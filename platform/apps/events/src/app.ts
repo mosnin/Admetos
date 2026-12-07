@@ -1,0 +1,322 @@
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+import {
+  Channel,
+  EventEnvelope,
+  MAX_INLINE_DATA_BYTES,
+  TypeFilter,
+  assertPublisherOwnsEvent,
+  channelOrg,
+  dataBytes,
+  hasScope,
+  matchesFilter,
+  type AccessTokenClaims,
+  type Scope,
+} from "@admetos/contracts";
+import type { RealtimeTokenIssuer } from "@admetos/sdk/realtime";
+import { checkWebhookEndpoint } from "./ssrf.js";
+
+/** What the bus puts on the `admetos-events` queue. Both kinds carry the org so the consumer never reads across orgs. */
+export type QueueMessage =
+  | { kind: "fanout"; orgid: string; id: string }
+  | { kind: "deliver"; orgid: string; eventId: string; subscriptionId: string };
+
+export interface Deps {
+  db: D1Database;
+  queue: Queue<QueueMessage>;
+  realtime: RealtimeTokenIssuer;
+  /** Verifies an access token (signature, issuer, audience "events"). Throws if invalid. */
+  verify(token: string): Promise<AccessTokenClaims>;
+}
+
+type Env = { Variables: { claims: AccessTokenClaims } };
+
+const MAX_SUBSCRIPTIONS_PER_APP = 50;
+const REALTIME_TOKEN_TTL_SECONDS = 3600;
+
+const PublishBody = z.object({ events: z.array(z.unknown()).min(1).max(100) });
+const SubscriptionBody = z.object({ filter: TypeFilter, endpoint: z.string().min(1).max(2048) });
+const RealtimeBody = z.object({ channels: z.array(Channel).min(1).max(20) });
+const ConsentBody = z.object({
+  granteeOrgId: z.string().min(1).max(128),
+  granteeApp: z.string().min(1).max(128),
+  filter: TypeFilter,
+  expiresAt: z.string().datetime({ offset: true }).optional(),
+});
+const ReadQuery = z.object({
+  after: z.string().min(1).max(128).optional(),
+  type: TypeFilter.optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
+
+export function createApp(deps: Deps) {
+  const app = new Hono<Env>();
+  const { db } = deps;
+
+  /** Every route but /health is authenticated and scope-checked. */
+  const requires = (...scopes: Scope[]) =>
+    async (c: Context<Env>, next: () => Promise<void>) => {
+      const header = c.req.header("authorization") ?? "";
+      const m = /^Bearer (\S+)$/.exec(header);
+      if (!m) return c.json({ error: "missing bearer token" }, 401);
+      let claims: AccessTokenClaims;
+      try {
+        claims = await deps.verify(m[1]!);
+      } catch {
+        return c.json({ error: "invalid token" }, 401);
+      }
+      for (const s of scopes) if (!hasScope(claims.scope, s)) return c.json({ error: `missing scope ${s}` }, 403);
+      c.set("claims", claims);
+      await next();
+    };
+
+  app.get("/health", (c) => c.json({ ok: true }));
+
+  // ---- publish -----------------------------------------------------------
+
+  app.post("/v1/events", requires("events:publish"), async (c) => {
+    const claims = c.get("claims");
+    const body = PublishBody.safeParse(await readJson(c));
+    if (!body.success) return c.json({ error: "body must be {events: [1..100]}" }, 400);
+
+    const events: EventEnvelope[] = [];
+    for (const [i, raw] of body.data.events.entries()) {
+      const parsed = EventEnvelope.safeParse(raw);
+      if (!parsed.success) return c.json({ error: `events[${i}] is not a valid envelope`, issues: parsed.error.issues }, 400);
+      if (parsed.data.data !== undefined && dataBytes(parsed.data.data) > MAX_INLINE_DATA_BYTES) {
+        return c.json({ error: `events[${i}] data exceeds ${MAX_INLINE_DATA_BYTES} bytes; send dataref` }, 400);
+      }
+      events.push(parsed.data);
+    }
+
+    const now = Date.now();
+    for (const [i, e] of events.entries()) {
+      try {
+        assertPublisherOwnsEvent(claims.client_id, e);
+      } catch {
+        return c.json({ error: `events[${i}]: ${claims.client_id} may not publish ${e.type} from ${e.source}` }, 403);
+      }
+      if (e.orgid !== claims.org.id && !(await consentAllows(db, claims, e, now))) {
+        return c.json({ error: `events[${i}]: no active consent to publish into org ${e.orgid}` }, 403);
+      }
+    }
+
+    // An id already taken in that org by another publisher is a conflict, not a duplicate.
+    const existing = await db.batch<{ publisher_org: string; publisher_app: string }>(
+      events.map((e) => db.prepare("SELECT publisher_org, publisher_app FROM events WHERE orgid = ? AND id = ?").bind(e.orgid, e.id)),
+    );
+    for (const [i, r] of existing.entries()) {
+      const row = r.results[0];
+      if (row && (row.publisher_app !== claims.client_id || row.publisher_org !== claims.org.id)) {
+        return c.json({ error: `events[${i}]: id ${events[i]!.id} is already used by another publisher` }, 409);
+      }
+    }
+
+    const inserted = await db.batch(
+      events.map((e) =>
+        db
+          .prepare(
+            `INSERT INTO events (orgid, id, type, source, publisher_org, publisher_app, envelope, received_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (orgid, id) DO NOTHING`,
+          )
+          .bind(e.orgid, e.id, e.type, e.source, claims.org.id, claims.client_id, JSON.stringify(e), now),
+      ),
+    );
+    const fresh = events.filter((_, i) => (inserted[i]?.meta.changes ?? 0) > 0);
+    if (fresh.length) {
+      await deps.queue.sendBatch(fresh.map((e) => ({ body: { kind: "fanout", orgid: e.orgid, id: e.id } })));
+    }
+    return c.json({ accepted: events.map((e) => e.id) });
+  });
+
+  // ---- cursor read -------------------------------------------------------
+
+  app.get("/v1/events", requires("events:subscribe"), async (c) => {
+    const orgid = c.get("claims").org.id;
+    const q = ReadQuery.safeParse(c.req.query());
+    if (!q.success) return c.json({ error: "invalid query", issues: q.error.issues }, 400);
+
+    let afterSeq = 0;
+    if (q.data.after) {
+      const row = await db.prepare("SELECT seq FROM events WHERE orgid = ? AND id = ?").bind(orgid, q.data.after).first<{ seq: number }>();
+      if (!row) return c.json({ error: "unknown cursor" }, 400);
+      afterSeq = row.seq;
+    }
+
+    let sql = "SELECT id, envelope FROM events WHERE orgid = ? AND seq > ?";
+    const params: (string | number)[] = [orgid, afterSeq];
+    const filter = q.data.type;
+    if (filter && filter !== "com.admetos.*") {
+      if (filter.endsWith(".*")) {
+        const prefix = filter.slice(0, -1);
+        sql += " AND substr(type, 1, ?) = ?";
+        params.push(prefix.length, prefix);
+      } else {
+        sql += " AND type = ?";
+        params.push(filter);
+      }
+    }
+    sql += " ORDER BY seq LIMIT ?";
+    params.push(q.data.limit);
+
+    const { results } = await db.prepare(sql).bind(...params).all<{ id: string; envelope: string }>();
+    return c.json({
+      events: results.map((r) => JSON.parse(r.envelope) as EventEnvelope),
+      next: results.length ? results[results.length - 1]!.id : (q.data.after ?? null),
+    });
+  });
+
+  // ---- webhook subscriptions (per org + app) -----------------------------
+
+  app.post("/v1/subscriptions", requires("events:subscribe"), async (c) => {
+    const claims = c.get("claims");
+    const body = SubscriptionBody.safeParse(await readJson(c));
+    if (!body.success) return c.json({ error: "body must be {filter, endpoint}", issues: body.error.issues }, 400);
+    const endpoint = checkWebhookEndpoint(body.data.endpoint);
+    if (!endpoint.ok) return c.json({ error: endpoint.reason }, 400);
+
+    const count = await db
+      .prepare("SELECT count(*) AS n FROM subscriptions WHERE orgid = ? AND app = ? AND disabled_at IS NULL")
+      .bind(claims.org.id, claims.client_id)
+      .first<{ n: number }>();
+    if ((count?.n ?? 0) >= MAX_SUBSCRIPTIONS_PER_APP) return c.json({ error: "subscription limit reached" }, 409);
+
+    const id = `sub_${randomToken(16)}`;
+    const secret = `whsec_${randomToken(32)}`;
+    const createdAt = Date.now();
+    await db
+      .prepare("INSERT INTO subscriptions (id, orgid, app, filter, endpoint, secret, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, claims.org.id, claims.client_id, body.data.filter, endpoint.url.toString(), secret, createdAt)
+      .run();
+    // The secret is returned once; it is never listed again.
+    return c.json({ id, filter: body.data.filter, endpoint: endpoint.url.toString(), secret, createdAt }, 201);
+  });
+
+  app.get("/v1/subscriptions", requires("events:subscribe"), async (c) => {
+    const claims = c.get("claims");
+    const { results } = await db
+      .prepare(
+        "SELECT id, filter, endpoint, created_at AS createdAt FROM subscriptions WHERE orgid = ? AND app = ? AND disabled_at IS NULL ORDER BY created_at",
+      )
+      .bind(claims.org.id, claims.client_id)
+      .all<{ id: string; filter: string; endpoint: string; createdAt: number }>();
+    return c.json({ subscriptions: results });
+  });
+
+  app.delete("/v1/subscriptions/:id", requires("events:subscribe"), async (c) => {
+    const claims = c.get("claims");
+    const r = await db
+      .prepare("UPDATE subscriptions SET disabled_at = ? WHERE id = ? AND orgid = ? AND app = ? AND disabled_at IS NULL")
+      .bind(Date.now(), c.req.param("id"), claims.org.id, claims.client_id)
+      .run();
+    if (!r.meta.changes) return c.json({ error: "not found" }, 404);
+    return c.body(null, 204);
+  });
+
+  // ---- consent grants (org admins) ---------------------------------------
+
+  const requireOrgAdmin = async (c: Context<Env>, next: () => Promise<void>) => {
+    const role = c.get("claims").org.role;
+    if (role !== "owner" && role !== "admin") return c.json({ error: "org admin required" }, 403);
+    await next();
+  };
+
+  app.post("/v1/consents", requires("org:admin"), requireOrgAdmin, async (c) => {
+    const claims = c.get("claims");
+    const body = ConsentBody.safeParse(await readJson(c));
+    if (!body.success) return c.json({ error: "body must be {granteeOrgId, granteeApp, filter, expiresAt?}", issues: body.error.issues }, 400);
+    if (body.data.granteeOrgId === claims.org.id) return c.json({ error: "an org needs no consent to publish into itself" }, 400);
+    const grant = {
+      id: `cns_${randomToken(16)}`,
+      granteeOrgId: body.data.granteeOrgId,
+      granteeApp: body.data.granteeApp,
+      filter: body.data.filter,
+      createdAt: Date.now(),
+      expiresAt: body.data.expiresAt ? Date.parse(body.data.expiresAt) : null,
+    };
+    await db
+      .prepare(
+        "INSERT INTO consent_grants (id, orgid, grantee_org, grantee_app, filter, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .bind(grant.id, claims.org.id, grant.granteeOrgId, grant.granteeApp, grant.filter, claims.sub, grant.createdAt, grant.expiresAt)
+      .run();
+    return c.json(grant, 201);
+  });
+
+  app.get("/v1/consents", requires("org:admin"), requireOrgAdmin, async (c) => {
+    const { results } = await db
+      .prepare(
+        `SELECT id, grantee_org AS granteeOrgId, grantee_app AS granteeApp, filter, created_at AS createdAt,
+                expires_at AS expiresAt, revoked_at AS revokedAt
+         FROM consent_grants WHERE orgid = ? ORDER BY created_at`,
+      )
+      .bind(c.get("claims").org.id)
+      .all();
+    return c.json({ consents: results });
+  });
+
+  app.delete("/v1/consents/:id", requires("org:admin"), requireOrgAdmin, async (c) => {
+    const r = await db
+      .prepare("UPDATE consent_grants SET revoked_at = ? WHERE id = ? AND orgid = ? AND revoked_at IS NULL")
+      .bind(Date.now(), c.req.param("id"), c.get("claims").org.id)
+      .run();
+    if (!r.meta.changes) return c.json({ error: "not found" }, 404);
+    return c.body(null, 204);
+  });
+
+  // ---- realtime ----------------------------------------------------------
+
+  app.post("/v1/realtime/token", requires("realtime:subscribe"), async (c) => {
+    const claims = c.get("claims");
+    const body = RealtimeBody.safeParse(await readJson(c));
+    if (!body.success) return c.json({ error: "body must be {channels: [1..20]}", issues: body.error.issues }, 400);
+    const foreign = body.data.channels.find((ch) => channelOrg(ch) !== claims.org.id);
+    if (foreign) return c.json({ error: `channel ${foreign} is outside your org` }, 403);
+    try {
+      const token = await deps.realtime.issueSubscribeToken({
+        orgId: claims.org.id,
+        clientId: claims.sub,
+        channels: body.data.channels,
+        ttlSeconds: REALTIME_TOKEN_TTL_SECONDS,
+      });
+      return c.json(token);
+    } catch (err) {
+      console.error("events: realtime token failed", err);
+      return c.json({ error: "realtime unavailable" }, 503);
+    }
+  });
+
+  app.notFound((c) => c.json({ error: "not found" }, 404));
+  app.onError((err, c) => {
+    console.error("events: unhandled", err);
+    return c.json({ error: "internal error" }, 500);
+  });
+
+  return app;
+}
+
+async function consentAllows(db: D1Database, claims: AccessTokenClaims, e: EventEnvelope, now: number): Promise<boolean> {
+  if (!e.consentid) return false;
+  const grant = await db
+    .prepare(
+      `SELECT filter FROM consent_grants
+       WHERE id = ? AND orgid = ? AND grantee_org = ? AND grantee_app = ?
+         AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`,
+    )
+    .bind(e.consentid, e.orgid, claims.org.id, claims.client_id, now)
+    .first<{ filter: string }>();
+  return !!grant && matchesFilter(grant.filter, e.type);
+}
+
+async function readJson(c: Context<Env>): Promise<unknown> {
+  try {
+    return await c.req.json();
+  } catch {
+    return undefined;
+  }
+}
+
+function randomToken(bytes: number): string {
+  const b = crypto.getRandomValues(new Uint8Array(bytes));
+  return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+}

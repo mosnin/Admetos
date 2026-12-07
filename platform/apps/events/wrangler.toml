@@ -1,0 +1,28 @@
+name = "admetos-events"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ISSUER = "https://accounts.admetos.com"
+
+# Secrets (set with `wrangler secret put`, never in this file):
+#   ABLY_API_KEY   optional; realtime is a no-op without it
+
+[[d1_databases]]
+binding = "DB"
+database_name = "admetos-events"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "migrations"
+
+[[queues.producers]]
+binding = "EVENTS_QUEUE"
+queue = "admetos-events"
+
+[[queues.consumers]]
+queue = "admetos-events"
+max_batch_size = 10
+max_batch_timeout = 5
+# 4 retries = 5 delivery attempts, then the dead-letter queue.
+max_retries = 4
+dead_letter_queue = "admetos-events-dlq"

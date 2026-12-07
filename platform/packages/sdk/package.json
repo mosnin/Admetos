@@ -8,8 +8,16 @@
     "./auth": "./src/auth.ts",
     "./events": "./src/events.ts",
     "./realtime": "./src/realtime.ts",
-    "./manifest": "./src/manifest.ts"
+    "./manifest": "./src/manifest.ts",
+    "./webhooks": "./src/webhooks.ts"
   },
-  "scripts": { "typecheck": "tsc -p .", "test": "vitest run" },
-  "dependencies": { "@admetos/contracts": "workspace:*", "jose": "^6.3.0", "zod": "^4.6.7" }
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@admetos/contracts": "workspace:*",
+    "jose": "^6.3.0",
+    "zod": "^4.6.7"
+  }
 }
