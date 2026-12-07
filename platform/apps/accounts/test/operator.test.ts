@@ -241,6 +241,33 @@ describe("registering", () => {
     expect(clientRows(env)).toHaveLength(1);
   });
 
+  it("moves an app to another origin only when the operator confirms it", async () => {
+    const env = await setup();
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const browser = await operatorBrowser(env);
+    const first = await registerThroughPage(env, manifest(), { browser });
+    const base = manifest() as { homepage: string; auth: Record<string, unknown> };
+    const elsewhere = {
+      ...base,
+      homepage: "https://elsewhere.example.net",
+      auth: { ...base.auth, redirectUris: ["https://elsewhere.example.net/callback"], backchannelLogoutUri: "https://elsewhere.example.net/logout" },
+    };
+
+    const review = await (await browser.post("/operator/apps/review", { manifest: JSON.stringify(elsewhere) })).text();
+    expect(review).toContain(`Move from ${new URL(base.homepage).origin}`);
+
+    const refused = await browser.post("/operator/apps", { manifest: JSON.stringify(elsewhere) });
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("Confirm the move");
+    const unchanged = await registerThroughPage(env, manifest(), { browser });
+    expect(unchanged.clientId).toBe(first.clientId);
+
+    const moved = await registerThroughPage(env, elsewhere, { browser, move: true });
+    expect(moved.clientId).toBe(first.clientId);
+    const again = await (await browser.post("/operator/apps/review", { manifest: JSON.stringify(elsewhere) })).text();
+    expect(again).not.toContain("Move from");
+  });
+
   it("rotates the secret only when asked", async () => {
     const env = await setup();
     vi.spyOn(console, "info").mockImplementation(() => {});

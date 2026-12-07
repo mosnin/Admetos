@@ -579,6 +579,31 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   });
 
   // Fetch or take the pasted manifest, check it as the conformance suite would offline, and show what would be registered.
+  /**
+   * Where an already registered app lives now, when a manifest would move it
+   * elsewhere: an update from another origin replaces the app's redirect URIs,
+   * so the operator must confirm the move on purpose.
+   */
+  async function movedFrom(appId: string, homepage: string): Promise<string | undefined> {
+    const db = (await auth.$context).adapter;
+    const client = await db.findOne<{ uri?: string | null }>({
+      model: "oauthClient",
+      where: [
+        { field: "softwareId", value: appId },
+        { field: "applicationType", value: "web" },
+      ],
+    });
+    if (!client?.uri) return undefined;
+    const origin = (u: string) => {
+      try {
+        return new URL(u).origin;
+      } catch {
+        return u;
+      }
+    };
+    return origin(client.uri) === origin(homepage) ? undefined : origin(client.uri);
+  }
+
   app.post("/operator/apps/review", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const user = await operator(c);
@@ -603,7 +628,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const text = JSON.stringify(json, null, 2);
     if (!checked.ok) return operatorAppsPage({ manifest: text, problems: checked.problems }, 400);
     const existing = await findApp((await auth.$context).adapter, checked.manifest.id);
-    return operatorReviewPage({ manifest: text, summary: manifestSummary(checked.manifest), existing: Boolean(existing) });
+    const from = existing ? await movedFrom(checked.manifest.id, checked.manifest.homepage) : undefined;
+    return operatorReviewPage({ manifest: text, summary: manifestSummary(checked.manifest), existing: Boolean(existing), ...(from ? { movedFrom: from } : {}) });
   });
 
   // Register or update exactly what the review page showed. The manifest is checked again here.
@@ -619,6 +645,13 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       return operatorAppsPage({ problems: ["Not JSON"] }, 400);
     }
     const rotateSecret = f.rotate === "true";
+    const claimed = json as { id?: unknown; homepage?: unknown } | null;
+    if (claimed && typeof claimed.id === "string" && typeof claimed.homepage === "string") {
+      const from = await movedFrom(claimed.id, claimed.homepage);
+      if (from && f.move !== "true") {
+        return operatorAppsPage({ manifest: f.manifest, problems: [`${claimed.id} is registered at ${from}. Confirm the move to register it elsewhere`] }, 400);
+      }
+    }
     let registered;
     try {
       registered = await registerAppFromManifest(auth, json, { headers: c.req.raw.headers, rotateSecret });

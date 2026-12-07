@@ -268,7 +268,7 @@ export function textById(html: string, id: string): string | undefined {
 export async function registerThroughPage(
   env: Env,
   input: unknown,
-  opts: { browser?: Browser; rotate?: boolean } = {},
+  opts: { browser?: Browser; rotate?: boolean; move?: boolean } = {},
 ): Promise<{ appId: string; clientId: string; clientSecret?: string; nativeClientId?: string; page: string }> {
   const browser = opts.browser ?? (await operatorBrowser(env));
   const review = await browser.post("/operator/apps/review", { manifest: JSON.stringify(input) });
@@ -276,7 +276,7 @@ export async function registerThroughPage(
   if (review.status !== 200) throw new Error(`review refused (${review.status}): ${reviewed}`);
   const manifest = /name="manifest" value="([^"]*)"/.exec(reviewed)?.[1];
   if (!manifest) throw new Error("review page carries no manifest");
-  const done = await browser.post("/operator/apps", { manifest: unescapeHtml(manifest), ...(opts.rotate ? { rotate: "true" } : {}) });
+  const done = await browser.post("/operator/apps", { manifest: unescapeHtml(manifest), ...(opts.rotate ? { rotate: "true" } : {}), ...(opts.move ? { move: "true" } : {}) });
   const page = await done.text();
   const clientId = textById(page, "client-id");
   if (done.status !== 200 || !clientId) throw new Error(`registration failed (${done.status}): ${page}`);
