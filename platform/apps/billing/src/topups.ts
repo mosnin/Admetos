@@ -171,11 +171,13 @@ export interface ClaimedSettlement {
 }
 
 /**
- * The one way an x402 payment credits a wallet, for a payer's request and for
- * reconciliation alike: the ledger line, the payment marked settled and the
- * intent marked settled, every statement guarded by both claims. Once either
- * claim is gone the whole batch changes nothing, and `tx_reference` is unique,
- * so a nonce or a transaction credits at most once.
+ * The one way an x402 payment credits a wallet, for a payer's request,
+ * reconciliation and an operator's resolution alike: the ledger line, the
+ * payment marked settled and the intent marked settled, every statement
+ * guarded by both claims and the payment's state (`pending`, or
+ * `needs_operator` when an operator resolves it). Once either claim is gone
+ * the whole batch changes nothing, and `tx_reference` is unique, so a nonce or
+ * a transaction credits at most once.
  */
 export function x402CreditStatements(
   db: D1Database,
@@ -183,17 +185,18 @@ export function x402CreditStatements(
   settled: { txReference: string; payer: string | null },
   ledgerId: string,
   now: number,
-  description = `x402 ${s.network}`,
+  opts: { description?: string; from?: "pending" | "needs_operator" } = {},
 ): D1PreparedStatement[] {
+  const from = opts.from ?? "pending";
   const guard: Guard = {
-    sql: "EXISTS (SELECT 1 FROM x402_payments WHERE nonce = ? AND claim = ? AND state = 'pending') AND EXISTS (SELECT 1 FROM topup_intents WHERE id = ? AND claim = ? AND state = 'settling')",
-    binds: [s.nonce, s.claim, s.intentId, s.claim],
+    sql: "EXISTS (SELECT 1 FROM x402_payments WHERE nonce = ? AND claim = ? AND state = ?) AND EXISTS (SELECT 1 FROM topup_intents WHERE id = ? AND claim = ? AND state = 'settling')",
+    binds: [s.nonce, s.claim, from, s.intentId, s.claim],
   };
   return [
-    ...creditStatements(db, { id: ledgerId, orgId: s.orgId, kind: "topup", amount: s.micros, description, ref: s.intentId }, now, guard),
+    ...creditStatements(db, { id: ledgerId, orgId: s.orgId, kind: "topup", amount: s.micros, description: opts.description ?? `x402 ${s.network}`, ref: s.intentId }, now, guard),
     db
-      .prepare("UPDATE x402_payments SET state = 'settled', payer = ?, tx_reference = ?, ledger_id = ?, updated_at = ? WHERE nonce = ? AND claim = ? AND state = 'pending'")
-      .bind(settled.payer, settled.txReference, ledgerId, now, s.nonce, s.claim),
+      .prepare("UPDATE x402_payments SET state = 'settled', payer = ?, tx_reference = ?, ledger_id = ?, updated_at = ? WHERE nonce = ? AND claim = ? AND state = ?")
+      .bind(settled.payer, settled.txReference, ledgerId, now, s.nonce, s.claim, from),
     db.prepare("UPDATE topup_intents SET state = 'settled', settled_at = ? WHERE id = ? AND claim = ? AND state = 'settling'").bind(now, s.intentId, s.claim),
   ];
 }

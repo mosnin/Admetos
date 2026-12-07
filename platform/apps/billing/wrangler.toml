@@ -27,6 +27,18 @@ database_name = "admetos-billing"
 database_id = "REPLACE_WITH_D1_ID"
 migrations_dir = "migrations"
 
+# Rate limits (ADR 0023): counters live in a Durable Object per scope (an org, an
+# operator, an address), so every isolate shares them. RATE_LIMITS, a var, raises
+# or lowers one org's caps without a code change, as JSON:
+#   RATE_LIMITS = '{"org_...": {"meter": {"principal": 3000, "org": 6000}}}'
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimitCounter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimitCounter"]
+
 # Release expired holds and publish ledger events every minute.
 [triggers]
 crons = ["* * * * *"]

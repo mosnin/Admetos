@@ -154,3 +154,75 @@ describe("reversals", () => {
     expect(() => h.raw.prepare("UPDATE reversal_limits SET reversed_micros = 20000").run()).toThrow(/reversal_limit/);
   });
 });
+
+describe("reversals and budgets", () => {
+  const admin = () => token({ role: "admin", scope: "org:admin wallet:read" });
+  const budget = async (h: H, subject: Record<string, unknown>, window: string, limitCredits: number) =>
+    expect((await h.call("PUT", "/v1/budgets", await admin(), { subject, window, limitCredits })).status).toBe(200);
+  const used = async (h: H) =>
+    Object.fromEntries(((await h.call("GET", "/v1/budgets", await token({}))).body.budgets as any[]).map((b) => [`${b.subject.kind}:${b.window}`, b.usedMicros]));
+
+  it("gives a reversed charge back to the budgets it counted against, so the agent can spend again", async () => {
+    const h = harness();
+    await h.fund(ORG_A, 200);
+    await budget(h, { kind: "agent", agentId: AGENT }, "day", 40);
+    await budget(h, { kind: "org" }, "month", 100);
+    const usage = await charged(h, 30);
+    // At its daily cap: another 20 is refused.
+    const twenty = async () => h.call("POST", "/v1/usage", await token({}), { idempotencyKey: `u-${crypto.randomUUID()}`, credits: 20, meter: "web_search", agentId: AGENT });
+    expect((await twenty()).body.error).toBe("budget_exceeded");
+
+    const r = await reverse(h, usage, { idempotencyKey: "rb-1", credits: 30 });
+    expect(r.status).toBe(201);
+    expect(await used(h)).toEqual({ "agent:day": 0, "org:month": 0 });
+    expect(JSON.parse(h.raw.prepare("SELECT detail FROM audit_log WHERE action = 'ledger.reversed'").get()!.detail as string)).toMatchObject({ budgetsRestored: 2 });
+    expect((await twenty()).status).toBe(201);
+  });
+
+  it("leaves a window that has closed as it was, and restores the ones still open", async () => {
+    const h = harness();
+    await h.fund(ORG_A, 200);
+    await budget(h, { kind: "agent", agentId: AGENT }, "day", 100);
+    await budget(h, { kind: "org" }, "month", 100);
+    await budget(h, { kind: "app", app: "operate" }, "total", 100);
+    const usage = await charged(h, 30);
+    const day = (ws: string) => (h.raw.prepare("SELECT used_micros FROM budget_counters WHERE window_start = ?").get(ws) as { used_micros: number }).used_micros;
+
+    h.state.clock += 24 * 3600 * 1000; // the next day, the same month
+    expect((await reverse(h, usage, { idempotencyKey: "rb-2", credits: 10 })).status).toBe(201);
+    expect(day("2026-12-07")).toBe(30_000); // yesterday is history
+    expect(day("2026-12")).toBe(20_000);
+    expect(day("total")).toBe(20_000);
+
+    h.state.clock = Date.UTC(2027, 0, 2, 12); // next month: only the total is still open
+    expect((await reverse(h, usage, { idempotencyKey: "rb-3", credits: 10 })).status).toBe(201);
+    expect(day("2026-12")).toBe(20_000);
+    expect(day("total")).toBe(10_000);
+  });
+
+  it("gives a reversed capture back to the budgets its hold reserved against", async () => {
+    const h = harness();
+    await h.fund(ORG_A, 200);
+    await budget(h, { kind: "agent", agentId: AGENT }, "day", 100);
+    const t = await token({});
+    const hold = await h.call("POST", "/v1/holds", t, { idempotencyKey: "h-1", credits: 50, agentId: AGENT });
+    const cap = await h.call("POST", `/v1/holds/${hold.body.hold.id}/capture`, t, { idempotencyKey: "c-1", credits: 40, final: true });
+    expect(cap.status).toBe(201);
+    expect(await used(h)).toEqual({ "agent:day": 40_000 });
+    expect((await reverse(h, cap.body.entry.id, { idempotencyKey: "rb-4", credits: 15 })).status).toBe(201);
+    expect(await used(h)).toEqual({ "agent:day": 25_000 });
+  });
+
+  it("restores only budgets the charge counted against, and none for a credit taken back", async () => {
+    const h = harness();
+    const funded = await h.fund(ORG_A, 200);
+    const usage = await charged(h, 30); // no budget yet: it counted against none
+    await budget(h, { kind: "org" }, "month", 100);
+    await charged(h, 10);
+    expect((await reverse(h, usage, { idempotencyKey: "rb-5", credits: 30 })).status).toBe(201);
+    expect(await used(h)).toEqual({ "org:month": 10_000 });
+    expect((await reverse(h, funded.body.entry.id, { idempotencyKey: "rb-6", credits: 50 })).status).toBe(201);
+    expect(await used(h)).toEqual({ "org:month": 10_000 });
+  });
+});
+

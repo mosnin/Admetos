@@ -220,6 +220,32 @@ export const ReversalRequest = z
   .and(Amount);
 export type ReversalRequest = z.infer<typeof ReversalRequest>;
 
+/** An on-chain transaction reference as a facilitator or an explorer gives it: a hash, or a prefixed id. */
+export const TxReference = z.string().min(1).max(200).regex(/^[A-Za-z0-9][A-Za-z0-9:._-]*$/);
+
+/**
+ * `POST /v1/operator/settlements/:nonce/resolution`: an operator decides an
+ * x402 settlement in `needs_operator`. `settled` credits the intent once,
+ * naming the on-chain transaction the operator verified; `failed` closes the
+ * payment and voids its intent, so neither can settle again. Idempotent on the
+ * key, in the settlement's workspace.
+ */
+export const SettlementResolution = z.discriminatedUnion("outcome", [
+  z.object({
+    outcome: z.literal("settled"),
+    idempotencyKey: IdempotencyKey,
+    txReference: TxReference,
+    /** Why, in the operator's words: what was checked. Recorded in the audit log. */
+    reason: z.string().min(1).max(200),
+  }),
+  z.object({
+    outcome: z.literal("failed"),
+    idempotencyKey: IdempotencyKey,
+    reason: z.string().min(1).max(200),
+  }),
+]);
+export type SettlementResolution = z.infer<typeof SettlementResolution>;
+
 // ---- responses -------------------------------------------------------------
 
 /** `reversal` gives back all or part of one earlier line (a charge returned to the wallet, or a credit taken back); its `ref` names that line. */
@@ -286,7 +312,9 @@ export type Budget = z.infer<typeof Budget>;
  * Machine-readable refusals. `insufficient_funds` answers HTTP 402 with a
  * payment challenge (topping up fixes it); `budget_exceeded` and
  * `over_per_action_cap` answer 403 (paying does not fix them; a budget
- * owner must).
+ * owner must). `rate_limited` answers 429 with `Retry-After` (ADR 0023).
+ * `not_needs_operator`, `intent_mismatch` and `tx_mismatch` refuse an
+ * operator's settlement resolution (ADR 0022).
  */
 export const BILLING_ERRORS = [
   "insufficient_funds",
@@ -302,6 +330,10 @@ export const BILLING_ERRORS = [
   "billing_unavailable",
   "not_reversible",
   "over_reversal",
+  "not_needs_operator",
+  "intent_mismatch",
+  "tx_mismatch",
+  "rate_limited",
 ] as const;
 export type BillingError = (typeof BILLING_ERRORS)[number];
 

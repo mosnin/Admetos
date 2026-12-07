@@ -1,6 +1,6 @@
 # Admetos Billing
 
-One wallet per workspace (ADR 0017; reconciliation and reversals, ADR 0022). Every product meters against the org's
+One wallet per workspace (ADR 0017; reconciliation, resolutions and reversals, ADR 0022; rate limits, ADR 0023). Every product meters against the org's
 wallet here instead of keeping a balance of its own. A Cloudflare Worker with
 D1 and a one-minute cron. Spec: [`../../docs/specs/billing.md`](../../docs/specs/billing.md).
 
@@ -17,8 +17,13 @@ D1 and a one-minute cron. Spec: [`../../docs/specs/billing.md`](../../docs/specs
   the facilitator's recorded or reported settlement, closes them when it says
   they failed, and hands the rest to an operator (ADR 0022).
 - Operators (`OPERATOR_USER_IDS`) list settlements that need a person and
-  reverse ledger lines: append-only `reversal` lines, never more than the line
-  moved, idempotent, audited in `audit_log`.
+  resolve them (settled, credited once against the transaction they verified,
+  or failed, closed for good), and reverse ledger lines: append-only
+  `reversal` lines, never more than the line moved, idempotent, audited in
+  `audit_log`. A reversed charge frees its budgets' room in windows still open.
+- Rate limits per product or person and per org, per operator, and per
+  address for unauthenticated, x402 payment and webhook requests, through the
+  SDK's `RateLimiter` and a Durable Object (ADR 0023).
 - Migrations in `migrations/` are forward-only; the tests apply them from empty.
 
 ```sh

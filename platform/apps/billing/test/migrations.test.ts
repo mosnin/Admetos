@@ -8,7 +8,7 @@ const tables = (raw: DatabaseSync) =>
 describe("migrations", () => {
   it("are numbered, forward-only files that apply from empty in order", () => {
     const files = migrationFiles();
-    expect(files).toEqual(["0001_init.sql", "0002_reconcile_and_reversals.sql"]);
+    expect(files).toEqual(["0001_init.sql", "0002_reconcile_and_reversals.sql", "0003_resolutions_and_charge_budgets.sql"]);
     const raw = new DatabaseSync(":memory:");
     migrate(raw, files);
     expect(tables(raw)).toEqual([
@@ -16,6 +16,7 @@ describe("migrations", () => {
       "budget_counters",
       "budgets",
       "card_payments",
+      "charge_counters",
       "holds",
       "imports",
       "ledger",
@@ -23,6 +24,7 @@ describe("migrations", () => {
       "requests",
       "reversal_limits",
       "reversals",
+      "settlement_resolutions",
       "topup_intents",
       "wallets",
       "x402_payments",
@@ -70,5 +72,24 @@ describe("migrations", () => {
     expect(() =>
       raw.exec(`INSERT INTO x402_payments (nonce, intent_id, org_id, state, claim, facilitator, tx_reference, created_at, updated_at) VALUES ('base:0x3', 'tpi_2', 'org_a', 'settled', 'c', 'mock', '0xt', 1, 1)`),
     ).toThrow(/UNIQUE/);
+  });
+
+  it("add 0003's tables over existing data, append-only, one resolution per settlement", () => {
+    const raw = new DatabaseSync(":memory:");
+    migrate(raw, ["0001_init.sql", "0002_reconcile_and_reversals.sql"]);
+    raw.exec(`INSERT INTO wallets (org_id, balance_micros, held_micros, created_at, updated_at) VALUES ('org_a', 5000, 0, 1, 1)`);
+    migrate(raw, ["0003_resolutions_and_charge_budgets.sql"]);
+    expect(raw.prepare("SELECT balance_micros FROM wallets").get()).toEqual({ balance_micros: 5000 });
+
+    raw.exec(`INSERT INTO settlement_resolutions (org_id, idem_key, fingerprint, nonce, outcome, actor, reason, created_at) VALUES ('org_a', 'k1', 'f', 'base:0x1', 'failed', 'usr_op', 'never landed', 1)`);
+    expect(() => raw.exec(`INSERT INTO settlement_resolutions (org_id, idem_key, fingerprint, nonce, outcome, actor, reason, created_at) VALUES ('org_a', 'k2', 'f', 'base:0x1', 'failed', 'usr_op', 'again', 1)`)).toThrow(/UNIQUE/);
+    // A settled resolution names its transaction and its credit; a failed one names neither.
+    expect(() => raw.exec(`INSERT INTO settlement_resolutions (org_id, idem_key, fingerprint, nonce, outcome, actor, reason, created_at) VALUES ('org_a', 'k3', 'f', 'base:0x2', 'settled', 'usr_op', 'x', 1)`)).toThrow(/CHECK/);
+    expect(() => raw.exec("UPDATE settlement_resolutions SET reason = 'x'")).toThrow(/append-only/);
+    expect(() => raw.exec("DELETE FROM settlement_resolutions")).toThrow(/append-only/);
+
+    raw.exec(`INSERT INTO charge_counters (ledger_id, org_id, counters) VALUES ('led_1', 'org_a', '[]')`);
+    expect(() => raw.exec("UPDATE charge_counters SET counters = '[]'")).toThrow(/append-only/);
+    expect(() => raw.exec("DELETE FROM charge_counters")).toThrow(/append-only/);
   });
 });

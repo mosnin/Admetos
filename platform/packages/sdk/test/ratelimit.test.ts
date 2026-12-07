@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RateLimitCounter, TokenBuckets, durableObjectLimiter, memoryLimiter, parseOrgOverrides, tierFor, type CounterNamespace, type LimitPolicy } from "../src/ratelimit.js";
+import { RateLimitCounter, TokenBuckets, addressBucket, durableObjectLimiter, memoryLimiter, parseOrgOverrides, tierFor, type CounterNamespace, type LimitPolicy } from "../src/ratelimit.js";
 
 const T0 = 1_800_000_000_000;
 
@@ -119,5 +119,16 @@ describe("per-org policy", () => {
     expect(() => parseOrgOverrides("[]", ["call"])).toThrow();
     expect(() => parseOrgOverrides(JSON.stringify({ o: { call: { org: 0 } } }), ["call"])).toThrow("positive integer");
     expect(() => parseOrgOverrides(JSON.stringify({ o: { call: { principal: 1.5 } } }), ["call"])).toThrow("positive integer");
+  });
+});
+
+describe("addressBucket", () => {
+  it("counts IPv4 as is and IPv6 by its /64", () => {
+    expect(addressBucket(" 192.0.2.7 ")).toBe("192.0.2.7");
+    expect(addressBucket("")).toBe("unknown");
+    expect(addressBucket("::ffff:192.0.2.1")).toBe("192.0.2.1");
+    expect(addressBucket("2001:db8:1:2::1")).toBe("2001:db8:1:2::/64");
+    expect(addressBucket("2001:0DB8:0001:0002:abcd::9")).toBe("2001:db8:1:2::/64");
+    expect(addressBucket("2001:db8::")).toBe("2001:db8:0:0::/64");
   });
 });

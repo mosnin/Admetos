@@ -126,7 +126,7 @@ async function reconcileOne(db: D1Database, facilitator: Facilitator | null, row
           sql: `${pending.sql} AND EXISTS (SELECT 1 FROM topup_intents WHERE id = ? AND claim = ? AND state = 'settling')`,
           binds: [...pending.binds, row.intent_id, row.claim],
         }),
-        ...x402CreditStatements(db, s, { txReference: status.txReference, payer: status.payer ?? row.payer }, ledgerId, now, `x402 ${network} (reconciled)`),
+        ...x402CreditStatements(db, s, { txReference: status.txReference, payer: status.payer ?? row.payer }, ledgerId, now, { description: `x402 ${network} (reconciled)` }),
       ]);
       changed = results[0]?.meta.changes ?? 0;
     } catch (err) {
@@ -240,21 +240,35 @@ export async function listSettlements(
     )
     .bind(state, staleBefore, cursor?.created_at ?? -1, cursor?.created_at ?? -1, cursor?.nonce ?? "", limit)
     .all<SettlementRow>();
+  return { settlements: results.map(toSettlement), next: results.length === limit ? results[results.length - 1]!.nonce : null };
+}
+
+/** One settlement as an operator sees it, whatever its state. */
+export async function readSettlement(db: D1Database, nonce: string): Promise<OperatorSettlement | null> {
+  const r = await db
+    .prepare(
+      `SELECT p.nonce, p.intent_id, p.org_id, p.state, i.micros, p.facilitator, p.facilitator_tx, p.payer, p.reason,
+              p.reconcile_attempts, p.created_at, p.updated_at
+         FROM x402_payments p LEFT JOIN topup_intents i ON i.id = p.intent_id WHERE p.nonce = ?`,
+    )
+    .bind(nonce)
+    .first<SettlementRow>();
+  return r ? toSettlement(r) : null;
+}
+
+function toSettlement(r: SettlementRow): OperatorSettlement {
   return {
-    settlements: results.map((r) => ({
-      nonce: r.nonce,
-      intentId: r.intent_id,
-      orgId: r.org_id,
-      state: r.state,
-      micros: r.micros ?? 0,
-      facilitator: r.facilitator,
-      facilitatorTx: r.facilitator_tx,
-      payer: r.payer,
-      reason: r.reason,
-      reconcileAttempts: r.reconcile_attempts,
-      createdAt: new Date(r.created_at).toISOString(),
-      updatedAt: new Date(r.updated_at).toISOString(),
-    })),
-    next: results.length === limit ? results[results.length - 1]!.nonce : null,
+    nonce: r.nonce,
+    intentId: r.intent_id,
+    orgId: r.org_id,
+    state: r.state,
+    micros: r.micros ?? 0,
+    facilitator: r.facilitator,
+    facilitatorTx: r.facilitator_tx,
+    payer: r.payer,
+    reason: r.reason,
+    reconcileAttempts: r.reconcile_attempts,
+    createdAt: new Date(r.created_at).toISOString(),
+    updatedAt: new Date(r.updated_at).toISOString(),
   };
 }

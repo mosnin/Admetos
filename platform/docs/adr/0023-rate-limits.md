@@ -1,6 +1,6 @@
 # 0023 Rate limits at the gateway and the bus
 
-Status: accepted (2026-12-07)
+Status: accepted (2026-12-07); updated (2026-12-07): billing is limited too. See "Update" below.
 
 ## Context
 
@@ -31,3 +31,17 @@ Accounts already limits sign-in, codes and registration (`apps/accounts/src/limi
 - A client behind a shared address (a corporate NAT) shares the unauthenticated budget with its neighbours until it has a token. Once it has one, it is counted as itself.
 - Accounts keeps its D1 limiter: its limits are on rare actions where an exact, durable sliding window matters, and it already owns the database.
 - Specs: `specs/mcp-gateway.md` and `specs/events.md`, "Rate limits"; the port in `specs/sdk.md`.
+
+## Update (2026-12-07): billing
+
+Billing had no limits. Its metering routes are on every product's hot path, its x402 resource takes requests from anyone and each paid one costs a facilitator settlement, and its card webhook is open to the internet behind a signature check. It now limits through the same port and adapter, with the same override shape.
+
+| # | Decision | Reason |
+|---|---|---|
+| B1 | **Three authenticated classes, per principal in an org and per org:** `meter` (usage, holds, captures, releases) 1200 a minute per principal, 3000 per org; `read` (wallet, ledger, budgets, a hold) 300 and 600; `manage` (budgets, challenges, card checkouts, imports) 60 and 120. A principal is a product (its manifest id, like the bus) or a person (their user id). `RATE_LIMITS` overrides them per org, as at the gateway and the bus. | Metering is the hot path and must not be the bottleneck of a busy product; changes to what the wallet allows and new top-ups are rare. An org cap of a few principals' worth keeps one runaway product from using its org's room. |
+| B2 | **Operators, per operator, 60 a minute**, on every operator route, with no org cap (an operator acts across orgs). Counted before the operator check, so a caller who is not an operator is counted too. | Operator routes move money by hand; a person does not need more, and a stolen or scripted session is slowed. |
+| B3 | **By address, stricter, failing closed:** requests without a valid token (none, a bad one, an unknown path) 30 a minute; the x402 payment resource (`GET` and `POST /v1/x402/:intentId`) 20; the card webhook 120. IPv6 counts by its /64 (`addressBucket`, moved from the gateway into `@admetos/sdk/ratelimit` so both use one). When the limiter cannot answer, these answer 503 with `Retry-After: 5`. | They guard credentials and money: guessing tokens, flooding the facilitator with settlements, or replaying webhook bodies at a signature check. A paying agent needs two requests per top-up. The card processor retries a refused webhook, so failing closed delays a credit and loses none. |
+| B4 | **Fail open for B1 and B2**, logged as `billing.ratelimit_unavailable`. A refusal is 429 `rate_limited` with `Retry-After` and `retryAfter` in the body, logged as `billing.rate_limited`, never with a token, an address or a person's id. | As at the gateway and the bus: verified, attributable callers, and a counter outage must not become a billing outage. |
+
+Spec: `specs/billing.md`, "Rate limits".
+

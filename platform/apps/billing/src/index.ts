@@ -7,7 +7,12 @@ import { reconcileStale } from "./reconcile.js";
 import { pruneIntents } from "./topups.js";
 import { sweepExpired } from "./wallet.js";
 import { configIssue, facilitatorFor, type X402Config } from "./x402.js";
+import { DEFAULT_BILLING_LIMITS, billingLimits, type BillingLimits } from "./limits.js";
 import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
+import { durableObjectLimiter, memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
+
+// The Durable Object that keeps rate-limit counters (ADR 0023), bound as RATE_LIMITER.
+export { RateLimitCounter } from "@admetos/sdk/ratelimit";
 
 const log = createLogger("billing");
 // Outbound calls (Stripe, the facilitator, Accounts, the bus) carry the current trace on.
@@ -41,6 +46,10 @@ export interface Env {
   EVENTS_URL?: string;
   /** Comma-separated user ids of platform operators (the same list as Accounts'). Unset: nobody. */
   OPERATOR_USER_IDS?: string;
+  /** Durable Object namespace of `RateLimitCounter`. Unset (a bare local run): each isolate counts alone. */
+  RATE_LIMITER?: DurableObjectNamespace;
+  /** Per-org cap overrides, JSON: `{"<org id>": {"meter": {"principal": n, "org": n}}}`. Malformed: logged, defaults kept. */
+  RATE_LIMITS?: string;
 }
 
 export function x402ConfigFrom(env: Env): X402Config | null {
@@ -80,11 +89,29 @@ function verifierFor(env: Env) {
   return verifier.v;
 }
 
+// One limiter and one parsed policy per isolate: the memory fallback must outlive a request to count anything.
+let limiting: { raw: string | undefined; bound: boolean; limiter: RateLimiter; limits: BillingLimits } | undefined;
+function limitingFor(env: Env) {
+  if (!limiting || limiting.raw !== env.RATE_LIMITS || limiting.bound !== Boolean(env.RATE_LIMITER)) {
+    let limits = DEFAULT_BILLING_LIMITS;
+    try {
+      limits = billingLimits(env.RATE_LIMITS);
+    } catch (err) {
+      // A bad override never takes billing down or lifts a limit: the defaults still hold.
+      log.error("RATE_LIMITS is malformed; using the defaults", errorFields(err));
+    }
+    const limiter = env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER) : memoryLimiter();
+    limiting = { raw: env.RATE_LIMITS, bound: Boolean(env.RATE_LIMITER), limiter, limits };
+  }
+  return limiting;
+}
+
 export default {
   fetch: withTrace("billing", (request: Request, env: Env, ctx: ExecutionContext) => {
     const x402 = x402ConfigFrom(env);
     const issue = configIssue(x402);
     if (x402 && issue) log.warn("x402 disabled", { issue });
+    const { limiter, limits } = limitingFor(env);
     const app = createApp({
       db: env.DB,
       verify: (token) => verifierFor(env).verifyAccessToken(token),
@@ -93,6 +120,8 @@ export default {
       card: cardFor(env),
       importApps: list(env.BILLING_IMPORT_APPS),
       operators: list(env.OPERATOR_USER_IDS),
+      limiter,
+      limits,
     });
     return app.fetch(request, env, ctx);
   }),

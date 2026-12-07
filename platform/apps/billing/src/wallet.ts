@@ -189,6 +189,22 @@ function counterSettle(db: D1Database, budgetId: string, ws: string, usedDelta: 
     .bind(usedDelta, heldDelta, budgetId, ws, ...guard.binds);
 }
 
+/**
+ * Giving back spending a reversed charge counted (ADR 0022, update): never
+ * below zero, and never refused by a lowered limit, since it only lowers the
+ * total.
+ */
+export function counterRestore(db: D1Database, budgetId: string, ws: string, micros: number): Stmt {
+  return db
+    .prepare("UPDATE budget_counters SET used_micros = MAX(0, used_micros - ?), ceiling_micros = NULL WHERE budget_id = ? AND window_start = ?")
+    .bind(micros, budgetId, ws);
+}
+
+/** Whether a counter's window (`2026-12-07`, `2026-12` or `total`) is still the one its budget counts in at `now`. */
+export function windowOpen(ws: string, now: number): boolean {
+  return ws === "total" || ws === windowStart("day", now) || ws === windowStart("month", now);
+}
+
 // ---- reads -----------------------------------------------------------------
 
 interface WalletRow {
@@ -427,13 +443,20 @@ export async function charge(db: D1Database, p: Principal, input: ChargeInput, n
     if (cap) return cap;
 
     const id = newId("led");
+    const refs = counterRefs(budgets, now);
     const stmts: Stmt[] = [
       ensureWallet(db, p.orgId, now),
       recordRequest(db, p, input.idempotencyKey, route, fp, id, now),
       moveWallet(db, p.orgId, -input.micros, 0, now),
-      ...counterRefs(budgets, now).map((c) => counterUp(db, p.orgId, c, input.micros, 0)),
+      ...refs.map((c) => counterUp(db, p.orgId, c, input.micros, 0)),
       ...appendLine(db, { id, orgId: p.orgId, kind: "usage", amount: -input.micros, held: 0, app: p.app, agentId: input.agentId, meter: input.meter, quantity: input.quantity, description: input.description }, now),
     ];
+    // Which budgets this charge counted against, as a hold records its own: a reversal gives the amount back to them (reversals.ts).
+    if (refs.length) {
+      stmts.push(
+        db.prepare("INSERT INTO charge_counters (ledger_id, org_id, counters) VALUES (?, ?, ?)").bind(id, p.orgId, JSON.stringify(refs.map((r) => [r.budgetId, r.windowStart]))),
+      );
+    }
     try {
       await db.batch(stmts);
     } catch (err) {

@@ -38,6 +38,8 @@ import {
   accountsUrn,
   isPlatformPublisher,
   needsBillingAudience,
+  SettlementResolution,
+  BILLING_ERRORS,
 } from "../src/index.js";
 
 const event = {
@@ -115,6 +117,20 @@ describe("billing scopes", () => {
     expect(needsBillingAudience(["openid", "wallet:read"])).toBe(true);
     expect(needsBillingAudience(["openid", "wallet:govern"])).toBe(true);
     expect(needsBillingAudience(["openid", "org:admin"])).toBe(false);
+  });
+});
+
+describe("settlement resolutions", () => {
+  it("needs the verified transaction to settle, and a reason either way", () => {
+    expect(SettlementResolution.parse({ outcome: "settled", idempotencyKey: "r-1", txReference: "0xabc123", reason: "seen on chain" })).toMatchObject({ outcome: "settled", txReference: "0xabc123" });
+    expect(SettlementResolution.parse({ outcome: "failed", idempotencyKey: "r-2", reason: "never landed" }).outcome).toBe("failed");
+    expect(SettlementResolution.safeParse({ outcome: "settled", idempotencyKey: "r-1", reason: "no tx" }).success).toBe(false);
+    expect(SettlementResolution.safeParse({ outcome: "settled", idempotencyKey: "r-1", txReference: "0x a", reason: "x" }).success).toBe(false);
+    expect(SettlementResolution.safeParse({ outcome: "failed", idempotencyKey: "r-1", reason: "" }).success).toBe(false);
+    expect(SettlementResolution.safeParse({ outcome: "refunded", idempotencyKey: "r-1", reason: "x" }).success).toBe(false);
+  });
+  it("names its refusals and the rate refusal", () => {
+    for (const e of ["not_needs_operator", "intent_mismatch", "tx_mismatch", "rate_limited"]) expect(BILLING_ERRORS).toContain(e);
   });
 });
 

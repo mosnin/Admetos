@@ -44,11 +44,12 @@ const logout = await admetos.verifyLogoutToken(logoutToken);
 
 ## Rate limits
 
-`@admetos/sdk/ratelimit` is the port the gateway and the bus limit through (ADR 0023). `RateLimiter.take(scope, limits)` counts one request under every `{ key, max, windowSeconds }` or under none, and answers `{ ok: true }` or `{ ok: false, key, retryAfterSeconds }`; it rejects when it cannot answer, and the caller decides whether that fails open or closed. Each limit is a token bucket: `max` at once, refilled at `max` per window. Keys must be whole on their own (an adapter may ignore `scope`) and never hold a secret.
+`@admetos/sdk/ratelimit` is the port the gateway, the bus and billing limit through (ADR 0023). `RateLimiter.take(scope, limits)` counts one request under every `{ key, max, windowSeconds }` or under none, and answers `{ ok: true }` or `{ ok: false, key, retryAfterSeconds }`; it rejects when it cannot answer, and the caller decides whether that fails open or closed. Each limit is a token bucket: `max` at once, refilled at `max` per window. Keys must be whole on their own (an adapter may ignore `scope`) and never hold a secret.
 
 - `memoryLimiter({ now? })`: one process's counters, for tests and local runs.
 - `durableObjectLimiter(namespace, { timeoutMs? })`: one Durable Object per scope, with a deadline (default 1 s). The Worker re-exports `RateLimitCounter` and binds it.
 - `tierFor(policy, class, orgId)` and `parseOrgOverrides(json, classes)`: per-class caps per principal and per org, with per-org overrides from configuration.
+- `addressBucket(ip)`: the bucket an unauthenticated caller counts in, an IPv4 address as is and an IPv6 address by its /64.
 
 ## Logs and traces
 

@@ -1,6 +1,6 @@
 import type { LedgerEntry } from "@admetos/contracts";
 import { auditStatement } from "./audit.js";
-import { appendLine, constraintOf, fingerprint, moveWallet, newId, readEntry, toEntry, type Outcome } from "./wallet.js";
+import { appendLine, constraintOf, counterRestore, fingerprint, moveWallet, newId, readEntry, toEntry, windowOpen, type Outcome } from "./wallet.js";
 
 /**
  * Reversals (ADR 0022): giving back all or part of one ledger line as a new
@@ -13,8 +13,15 @@ import { appendLine, constraintOf, fingerprint, moveWallet, newId, readEntry, to
  *
  * Exactly once per (workspace, idempotency key); never more in total than
  * the line moved, which the `reversal_limit` CHECK guards against racing
- * requests; never an overdraft, which `wallet_funds` guards. Budget counters
- * are not changed: a reversal corrects the wallet, not what a window spent.
+ * requests; never an overdraft, which `wallet_funds` guards.
+ *
+ * Budgets (ADR 0022, update): a reversal of a charge gives the amount back to
+ * the budgets the charge counted against, in the windows it counted in, while
+ * those windows are still open (today, this month, or `total`). A closed
+ * window is history Govern already acted on and is left as it was. A charge's
+ * budgets are the ones it recorded (`charge_counters` for usage, the hold's
+ * `counters` for a capture); a charge that recorded none restores nothing. A
+ * reversal of a credit changes no budget: budgets cap spending, not funding.
  */
 
 /** The sign a reversal of each kind carries: a charge comes back (+), a credit goes out (-). */
@@ -70,6 +77,7 @@ export async function reverseEntry(db: D1Database, actor: string, entryId: strin
 
     const ledgerId = newId("led");
     const delta = sign * input.micros;
+    const restore = sign === 1 ? (await chargedCounters(db, original)).filter(([, ws]) => windowOpen(ws, now)) : [];
     try {
       await db.batch([
         db
@@ -82,12 +90,13 @@ export async function reverseEntry(db: D1Database, actor: string, entryId: strin
           .prepare("INSERT INTO reversals (org_id, idem_key, fingerprint, entry_id, ledger_id, amount_micros, actor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
           .bind(orgId, input.idempotencyKey, fp, entryId, ledgerId, input.micros, actor, now),
         moveWallet(db, orgId, delta, 0, now),
+        ...restore.map(([budgetId, ws]) => counterRestore(db, budgetId, ws, input.micros)),
         ...appendLine(
           db,
           { id: ledgerId, orgId, kind: "reversal", amount: delta, held: 0, app: original.app, agentId: original.agent_id, holdId: original.hold_id, meter: original.meter, description: input.reason, ref: entryId },
           now,
         ),
-        auditStatement(db, { actor, action: "ledger.reversed", orgId, target: entryId, detail: { entryId: ledgerId, kind: original.kind, micros: delta, idempotencyKey: input.idempotencyKey } }, now),
+        auditStatement(db, { actor, action: "ledger.reversed", orgId, target: entryId, detail: { entryId: ledgerId, kind: original.kind, micros: delta, idempotencyKey: input.idempotencyKey, budgetsRestored: restore.length } }, now),
       ]);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -101,6 +110,15 @@ export async function reverseEntry(db: D1Database, actor: string, entryId: strin
     return result(db, orgId, entryId, ledgerId, 201, false);
   }
   return { ok: false, status: 409, error: "idempotency_conflict", message: "this reversal kept racing another; retry" };
+}
+
+/** The [budget id, window] pairs a charge counted against, as it recorded them. Empty when it recorded none. */
+async function chargedCounters(db: D1Database, original: OriginalRow): Promise<[string, string][]> {
+  const row =
+    original.kind === "capture" && original.hold_id
+      ? await db.prepare("SELECT counters FROM holds WHERE id = ? AND org_id = ?").bind(original.hold_id, original.org_id).first<{ counters: string }>()
+      : await db.prepare("SELECT counters FROM charge_counters WHERE ledger_id = ? AND org_id = ?").bind(original.id, original.org_id).first<{ counters: string }>();
+  return row ? (JSON.parse(row.counters) as [string, string][]) : [];
 }
 
 async function reversedSoFar(db: D1Database, entryId: string): Promise<number> {

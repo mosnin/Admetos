@@ -1,6 +1,6 @@
 # Billing: one wallet per workspace
 
-Decisions: [ADR 0017](../adr/0017-one-wallet-per-workspace.md), [ADR 0022](../adr/0022-reconciliation-and-reversals.md) (reconciliation, reversals). Contracts: `packages/contracts/src/billing.ts`. Service: `apps/billing` (Workers, D1, a one-minute cron).
+Decisions: [ADR 0017](../adr/0017-one-wallet-per-workspace.md), [ADR 0022](../adr/0022-reconciliation-and-reversals.md) (reconciliation, operator resolutions, reversals), [ADR 0023](../adr/0023-rate-limits.md) (rate limits). Contracts: `packages/contracts/src/billing.ts`. Service: `apps/billing` (Workers, D1, a one-minute cron).
 
 ## Units
 
@@ -45,6 +45,7 @@ Operators are the platform's operators, not a scope: a person whose user id is i
 | `POST /v1/webhooks/card` | the processor's signature | Credits a paid checkout once. |
 | `POST /v1/imports` | `wallet:charge`, a machine token of an app in `BILLING_IMPORT_APPS` | `{idempotencyKey, legacyWalletId, micros}`. Once per (app, legacy wallet id), across all orgs. |
 | `GET /v1/operator/settlements?state=&after=&limit=` | an operator | x402 settlements that need a person, across all orgs: `state=needs_operator` (default) or `pending` (still pending past the stale threshold). `{settlements: OperatorSettlement[], next}`, oldest first. |
+| `POST /v1/operator/settlements/:nonce/resolution` | an operator | `{outcome: "settled", idempotencyKey, txReference, reason}` or `{outcome: "failed", idempotencyKey, reason}`, for a settlement in `needs_operator` (the nonce URL-encoded). 201 `{settlement, entry}` (`entry` is the credit, null for `failed`). See "Resolving a settlement". |
 | `POST /v1/operator/entries/:entryId/reversals` | an operator | `{idempotencyKey, credits or micros, reason}`. Gives back part or all of one ledger line as a `reversal` line. 201 `{entry, reversedMicros, remainingMicros}`. |
 
 ## Ledger
@@ -76,8 +77,8 @@ An operator corrects the ledger with a new line, never an edit. A reversal of a 
 - Never more than the line moved, less earlier reversals of it: 409 `over_reversal` with `remainingMicros`. Racing reversals are bound by `reversal_limit`.
 - Taking back a credit never overdraws: 409 `insufficient_funds` (no challenge; topping up is not the answer here).
 - Idempotent on the key in the line's org: the same key and body answer the first reversal (200, `idempotent-replayed`); a different body is 409 `idempotency_conflict`; a refused reversal records nothing.
-- Budget counters do not change.
-- Every reversal writes an `audit_log` row (actor, `ledger.reversed`, org, the reversed line, the new line and amount) in its batch. `audit_log` is append-only.
+- Budgets: a reversal of a charge gives the amount back to the budgets the charge counted against, in the windows it counted in, while those windows are still open (today for `day`, this month for `month`, always for `total`). A window that has closed is left as it was. A usage line records its budgets when it is written (`charge_counters`); a capture uses its hold's. A charge written before that record existed, or one made before a budget was set, gives nothing back to that budget. A reversal of a credit changes no budget.
+- Every reversal writes an `audit_log` row (actor, `ledger.reversed`, org, the reversed line, the new line, amount and how many budgets it restored) in its batch. `audit_log` is append-only.
 
 ## Refusals
 
@@ -85,8 +86,9 @@ An operator corrects the ledger with a new line, never an edit. A reversal of a 
 |---|---|---|
 | 402 | `insufficient_funds` | Body is an x402 `PaymentRequired` for the org's wallet (at least the shortfall, at least `MIN_CHALLENGE_CREDITS`, a dollar) plus `shortfallMicros`. Without x402 configured: `{error, message, shortfallMicros}`. A product hands the body to an agent unchanged. |
 | 403 | `budget_exceeded`, `over_per_action_cap` | |
-| 409 | `idempotency_conflict`, `hold_not_open`, `hold_expired`, `over_hold`, `payment_replayed`, `payment_in_progress`, `not_reversible`, `over_reversal` | |
-| 503 | `billing_unavailable` | x402 or card not configured; an x402 settlement that could not be credited (left pending; the cron reconciles it). |
+| 409 | `idempotency_conflict`, `hold_not_open`, `hold_expired`, `over_hold`, `payment_replayed`, `payment_in_progress`, `not_reversible`, `over_reversal`, `not_needs_operator`, `intent_mismatch`, `tx_mismatch` | |
+| 429 | `rate_limited` | With `Retry-After` and `retryAfter` in the body. See "Rate limits". |
+| 503 | `billing_unavailable` | x402 or card not configured; an x402 settlement that could not be credited (left pending; the cron reconciles it); the rate limiter could not answer for a request limited by address (`Retry-After: 5`). |
 
 ## x402
 
@@ -108,7 +110,37 @@ The moment the facilitator reports a settlement, billing records its transaction
 
 The x402 facilitator protocol (`/verify`, `/settle`, `/supported`) has no status call, so the HTTP adapter cannot be asked: a payment interrupted before `/settle` answered reaches an operator. The port's `status` is optional; the development mock implements it. A payment in `needs_operator` answers its payer 409 `payment_in_progress`; a `void` intent answers 409 `payment_invalid`.
 
+### Resolving a settlement
+
+A settlement in `needs_operator` waits for a person, who checks the chain and resolves it at `POST /v1/operator/settlements/:nonce/resolution`:
+
+- `settled`, with `txReference`, the on-chain transaction the operator verified: the intent is credited once, through the same guarded statements as a payer's request and the reconciler (guarded by the payment's claim in state `needs_operator` and the intent's claim in state `settling`). `tx_reference` is unique, so a transaction already credited for another payment is refused (409 `payment_replayed`). A transaction other than the one the facilitator reported (`facilitatorTx`) is refused (409 `tx_mismatch`); an intent no longer `settling` under the payment's claim cannot be credited (409 `intent_mismatch`) and is resolved as `failed` after the payer is refunded outside billing.
+- `failed`: the payment becomes `failed` (its reason `operator: <reason>`) and its intent `void`, so neither the nonce nor the intent can settle again. The payer asks for a new challenge.
+
+One resolution per settlement. Idempotent on the key in the settlement's org: the same key and body answer the first resolution (200, `idempotent-replayed`); a different body is 409 `idempotency_conflict`. A settlement that is not `needs_operator` (pending, settled, failed, or resolved by another request) is 409 `not_needs_operator` with its `state`; one that does not exist is 404. Each resolution writes, in its batch, a `settlement_resolutions` row (append-only) and an `audit_log` row: the operator, `x402.resolved_settled` or `x402.resolved_failed`, the org, the nonce, the reason and, when settled, the transaction, credit and amount. A settled resolution's credit is published like any top-up.
+
 Fails closed: no facilitator URL and no mock opt-in, a zero or missing receiving address, or an asset with fewer than six decimals turns x402 off (503). `X402_ALLOW_MOCK=1` enables a mock that moves no money, only when no facilitator URL is set.
+
+## Rate limits
+
+Through the SDK's `RateLimiter` (ADR 0023), with the Durable Object adapter (`RATE_LIMITER`, `RateLimitCounter`). Each limit is a token bucket over a one-minute window.
+
+| Class | Routes | Per principal | Per org |
+|---|---|---|---|
+| `meter` | `POST /v1/usage`, `POST /v1/holds`, capture, release | 1200 | 3000 |
+| `read` | `GET /v1/wallet`, `/v1/ledger`, `/v1/budgets`, `/v1/holds/:id` | 300 | 600 |
+| `manage` | `PUT` and `DELETE /v1/budgets`, `POST /v1/challenges`, `/v1/topups/card`, `/v1/imports` | 60 | 120 |
+
+A principal is a product (its manifest id, for every client and machine token of it) or a person (their user id), within its org. `RATE_LIMITS`, a var holding JSON `{"<org id>": {"meter": {"principal": n, "org": n}}}`, overrides only what it names; malformed JSON is logged and ignored.
+
+| Limit | Routes | Cap | Counted per |
+|---|---|---|---|
+| `operator` | every `/v1/operator/*` route | 60 | operator (counted before the operator check, so a caller who is not one is counted too) |
+| `unauthenticated` | any request without a valid token: none, one that fails verification, an unknown path | 30 | address |
+| `payment` | `GET` and `POST /v1/x402/:intentId` | 20 | address |
+| `webhook` | `POST /v1/webhooks/card` | 120 | address |
+
+An address is `CF-Connecting-IP`, an IPv6 address counted by its /64. `/health` is not limited. A refusal is 429 `rate_limited` with `Retry-After`, the exact wait in whole seconds, and logs `billing.rate_limited` (class, which limit, org, the product when one is named; never a token, an address or a person's id). When the limiter cannot answer (an error, or its 1 s deadline), the address limits fail closed (503 `billing_unavailable`, `Retry-After: 5`; the card processor retries) and the others fail open, logged as `billing.ratelimit_unavailable`.
 
 ## Card
 
@@ -138,4 +170,6 @@ One event per ledger line, from an outbox written in the line's transaction and 
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Card top-ups; both or neither. |
 | `BILLING_IMPORT_APPS` | Comma-separated apps in their migration window. |
 | `OPERATOR_USER_IDS` | Comma-separated user ids of platform operators, the same list as Accounts. Unset: nobody. |
+| `RATE_LIMITER` | Durable Object binding of `RateLimitCounter` (wrangler.toml). Unbound (a bare local run): each isolate counts alone. |
+| `RATE_LIMITS` | Per-org cap overrides, JSON (see "Rate limits"). |
 | `BILLING_CLIENT_ID`, `BILLING_CLIENT_SECRET`, `EVENTS_URL` | Publishing to the bus. Register billing at Accounts as the first-party app `billing` (the id is reserved for a first-party manifest) with `events:publish`, and use its web client. As a platform publisher it gets a publish-only bus token in every workspace without an installation (specs/events.md, "Platform publishers"). |

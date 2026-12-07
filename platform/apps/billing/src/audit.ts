@@ -11,7 +11,7 @@ import { newId, type Guard } from "./wallet.js";
 /** The actor the reconciler's decisions are recorded under. */
 export const RECONCILER_ACTOR = "system:reconciler";
 
-export type AuditAction = "ledger.reversed" | "x402.reconciled" | "x402.reconcile_failed" | "x402.needs_operator";
+export type AuditAction = "ledger.reversed" | "x402.reconciled" | "x402.reconcile_failed" | "x402.needs_operator" | "x402.resolved_settled" | "x402.resolved_failed";
 
 export interface AuditRecord {
   actor: string;

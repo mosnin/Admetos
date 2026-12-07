@@ -184,6 +184,31 @@ export class RateLimitCounter {
   }
 }
 
+// ---- addresses -------------------------------------------------------------
+
+/**
+ * The bucket an address counts in: an IPv4 address as is, an IPv6 address by
+ * its /64, the smallest block one subscriber is normally given (counting per
+ * address would hand one caller 2^64 buckets).
+ */
+export function addressBucket(ip: string): string {
+  const v = ip.trim().toLowerCase();
+  if (!v.includes(":")) return v || "unknown";
+  // An IPv4 address written as IPv6 is that IPv4 address.
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(v);
+  if (mapped) return mapped[1]!;
+  const [head = "", tail] = v.split("::", 2);
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  // An embedded IPv4 tail fills the last two groups; it never reaches the /64.
+  const missing = Math.max(0, 8 - left.length - right.length);
+  const groups = tail === undefined ? left : [...left, ...Array<string>(missing).fill("0"), ...right];
+  return `${groups
+    .slice(0, 4)
+    .map((g) => (g || "0").replace(/^0+(?=.)/, ""))
+    .join(":")}::/64`;
+}
+
 // ---- per-org policy -------------------------------------------------------
 
 /** A class of request's two caps per window: one caller (a person, an agent, an app) and its whole org. */

@@ -36,25 +36,5 @@ export function gatewayLimits(raw: string | undefined): GatewayLimits {
   return { ...DEFAULT_GATEWAY_LIMITS, orgs: parseOrgOverrides(raw, GATEWAY_LIMIT_CLASSES) };
 }
 
-/**
- * The bucket an address counts in: an IPv4 address as is, an IPv6 address by
- * its /64, the smallest block one subscriber is normally given (counting per
- * address would hand one caller 2^64 buckets).
- */
-export function addressBucket(ip: string): string {
-  const v = ip.trim().toLowerCase();
-  if (!v.includes(":")) return v || "unknown";
-  // An IPv4 address written as IPv6 is that IPv4 address.
-  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(v);
-  if (mapped) return mapped[1]!;
-  const [head = "", tail] = v.split("::", 2);
-  const left = head ? head.split(":") : [];
-  const right = tail ? tail.split(":") : [];
-  // An embedded IPv4 tail fills the last two groups; it never reaches the /64.
-  const missing = Math.max(0, 8 - left.length - right.length);
-  const groups = tail === undefined ? left : [...left, ...Array<string>(missing).fill("0"), ...right];
-  return `${groups
-    .slice(0, 4)
-    .map((g) => (g || "0").replace(/^0+(?=.)/, ""))
-    .join(":")}::/64`;
-}
+/** The bucket an address counts in (IPv4 as is, IPv6 by its /64): shared with billing, so it lives in the SDK. */
+export { addressBucket } from "@admetos/sdk/ratelimit";
