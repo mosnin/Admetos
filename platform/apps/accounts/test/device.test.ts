@@ -7,12 +7,13 @@ import {
   ISSUER,
   appAudience,
   follow,
+  lastCode,
   location,
   manifest,
-  markVerified,
   queryOf,
   register,
   setup,
+  signInWithCode,
   verifier,
   type Env,
 } from "./helpers.js";
@@ -39,19 +40,23 @@ async function post(env: Env, path: string, form: Record<string, string>, header
 /** A verified, signed-in person with one org. */
 async function person(env: Env, email = "ada@example.com", org = "acme") {
   const browser = new Browser(env);
-  await browser.post("/login", { mode: "sign-up", name: "Ada", email, password: "correct horse battery" });
-  markVerified(env, email);
+  await signInWithCode(env, browser, email, { name: "Ada" });
   await env.auth.api.createOrganization({ headers: new Headers({ cookie: browser.cookieHeader() }), body: { name: org, slug: org } });
   return browser;
 }
 
-/** Approve (or deny) a user code on the /device page, as the person would. */
-async function decide(browser: Browser, userCode: string, accept: boolean, extra: Record<string, string> = {}) {
+/** The organizationId radio labelled `name` on a page, else the first one (the personal space). */
+function orgOption(html: string, name?: string): string | undefined {
+  const options = [...html.matchAll(/name="organizationId" value="([^"]+)"[^>]*> ([^<]+)</g)];
+  return (options.find((m) => m[2] === name) ?? options[0])?.[1];
+}
+
+/** Approve (or deny) a user code on the /device page, as the person would, in `org` (default acme). */
+async function decide(browser: Browser, userCode: string, accept: boolean, org = "acme") {
   const page = await browser.fetch(`/device?user_code=${encodeURIComponent(userCode)}`);
   expect(page.status).toBe(200);
-  const html = await page.text();
-  const org = /name="organizationId" value="([^"]+)"/.exec(html)?.[1];
-  return browser.post("/device", { user_code: userCode, accept: String(accept), ...(org ? { organizationId: org } : {}), ...extra });
+  const organizationId = orgOption(await page.text(), org);
+  return browser.post("/device", { user_code: userCode, accept: String(accept), ...(organizationId ? { organizationId } : {}) });
 }
 
 function useClock() {
@@ -130,20 +135,20 @@ describe("device authorization (RFC 8628)", () => {
     expect(poll.json.error).toBe("access_denied");
   });
 
-  it("creates an org on the spot for someone who has none", async () => {
+  it("connects a device to the personal space of someone with no team", async () => {
     const env = await setup();
     const app = await register(env, nativeManifest());
     const tick = useClock();
     const start = await post(env, "/device/code", { client_id: app.native!.clientId, scope: "openid org:read" });
     const browser = new Browser(env);
-    await browser.post("/login", { mode: "sign-up", name: "Bo", email: "bo@example.com", password: "correct horse battery" });
-    markVerified(env, "bo@example.com");
-    const done = await decide(browser, start.json.user_code as string, true, { name: "Bo Co", slug: "bo-co" });
+    await signInWithCode(env, browser, "bo@example.com", { name: "Bo" });
+    const done = await decide(browser, start.json.user_code as string, true);
     expect(await done.text()).toContain("Device connected");
     tick(6);
     const tokens = await post(env, "/oauth2/token", { grant_type: GRANT, device_code: start.json.device_code as string, client_id: app.native!.clientId });
     const claims = await (await verifier(env, appAudience("operate"))).verifyAccessToken(tokens.json.access_token as string);
-    expect(claims.org.slug).toBe("bo-co");
+    expect(claims.org).toMatchObject({ name: "Bo's space", role: "owner" });
+    expect(claims.org.slug).toMatch(/^p-[a-z0-9]{12}$/);
   });
 
   it("refuses an org the person does not belong to", async () => {
@@ -151,7 +156,7 @@ describe("device authorization (RFC 8628)", () => {
     const app = await register(env, nativeManifest());
     const start = await post(env, "/device/code", { client_id: app.native!.clientId, scope: "openid org:read" });
     const owner = await person(env, "owner@example.com", "other");
-    const otherOrg = /name="organizationId" value="([^"]+)"/.exec(await (await owner.fetch(`/device?user_code=${start.json.user_code}`)).text())![1]!;
+    const otherOrg = orgOption(await (await owner.fetch(`/device?user_code=${start.json.user_code}`)).text(), "other")!;
     const browser = await person(env);
     const res = await browser.post("/device", { user_code: start.json.user_code as string, accept: "true", organizationId: otherOrg });
     expect(res.status).toBe(400);
@@ -159,7 +164,7 @@ describe("device authorization (RFC 8628)", () => {
     expect(poll.json.error).toBe("authorization_pending");
   });
 
-  it("sends someone signed out to sign in, and someone unverified to check their email, then back", async () => {
+  it("sends someone signed out to sign in by code, then back", async () => {
     const env = await setup();
     const app = await register(env, nativeManifest());
     const start = await post(env, "/device/code", { client_id: app.native!.clientId, scope: "openid org:read" });
@@ -168,15 +173,26 @@ describe("device authorization (RFC 8628)", () => {
     const login = location(await browser.fetch(here));
     expect(new URL(login).pathname).toBe("/login");
     expect(new URL(login).searchParams.get("next")).toBe(here);
-    const signedUp = await browser.post("/login", { mode: "sign-up", name: "Cy", email: "cy@example.com", password: "correct horse battery", next: here });
-    expect(location(signedUp)).toBe(`${ISSUER}${here}`);
-    const check = await follow(browser, location(signedUp));
-    expect(new URL(check.url).pathname).toBe("/verify");
-    const link = new URL(env.mail.at(-1)!.text.match(/https:\S+/)![0]);
-    expect(link.searchParams.get("callbackURL")).toBe(here);
-    const back = await follow(browser, link.toString());
+    const signedIn = await signInWithCode(env, browser, "cy@example.com", { next: here, name: "Cy" });
+    expect(location(signedIn)).toBe(`${ISSUER}${here}`);
+    const back = await follow(browser, location(signedIn));
     expect(back.url).toBe(`${ISSUER}${here}`);
     expect(await back.res.text()).toContain("Connect a device");
+  });
+
+  it("sends someone with an unverified password account to confirm by code, then back", async () => {
+    const env = await setup();
+    const app = await register(env, nativeManifest());
+    const start = await post(env, "/device/code", { client_id: app.native!.clientId, scope: "openid org:read" });
+    const here = `/device?user_code=${start.json.user_code}`;
+    await env.auth.api.signUpEmail({ body: { name: "Di", email: "di@example.com", password: "correct horse battery" } });
+    const browser = new Browser(env);
+    const signedIn = await browser.post("/login/password", { email: "di@example.com", password: "correct horse battery", next: here });
+    const check = await follow(browser, location(signedIn));
+    expect(new URL(check.url).pathname).toBe("/verify");
+    const confirmed = await browser.post("/verify", { code: lastCode(env, "di@example.com"), next: here });
+    expect(location(confirmed)).toBe(`${ISSUER}${here}`);
+    expect(await (await follow(browser, location(confirmed))).res.text()).toContain("Connect a device");
   });
 
   it("does not let a confidential web client use the device grant", async () => {

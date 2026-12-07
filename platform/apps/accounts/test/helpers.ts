@@ -7,6 +7,7 @@ import init from "../migrations/0001_init.sql?raw";
 import deviceCode from "../migrations/0002_device_code.sql?raw";
 import appInstallation from "../migrations/0003_app_installation.sql?raw";
 import agentPrincipal from "../migrations/0004_agent_principal.sql?raw";
+import twoFactor from "../migrations/0005_two_factor.sql?raw";
 import type { ActivityOptions } from "../src/activity.js";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/auth.js";
@@ -18,9 +19,9 @@ import type { ManifestFetcher } from "../src/operator.js";
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
-export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal];
+export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor];
 
-export async function setup(opts: { activity?: ActivityOptions; manifestFetcher?: ManifestFetcher } = {}) {
+export async function setup(opts: { activity?: ActivityOptions; manifestFetcher?: ManifestFetcher; breachedPasswordCheck?: boolean } = {}) {
   const sqlite = new Database(":memory:");
   for (const sql of MIGRATIONS) sqlite.exec(sql);
   const deliveries: { uri: string; token: string }[] = [];
@@ -34,9 +35,12 @@ export async function setup(opts: { activity?: ActivityOptions; manifestFetcher?
         deliveries.push({ uri, token });
       },
       mailer,
+      // It calls api.pwnedpasswords.com; tests stay offline (one test stubs fetch and turns it on).
+      breachedPasswordCheck: opts.breachedPasswordCheck ?? false,
     },
   );
-  const app = createApp(auth, ISSUER, { mailer, forgotFloorMs: 0, operators: env, ...opts });
+  const { breachedPasswordCheck: _, ...appOpts } = opts;
+  const app = createApp(auth, ISSUER, { mailer, forgotFloorMs: 0, operators: env, ...appOpts });
 
   // A platform operator, the only principal allowed to register apps.
   const { headers, response } = await auth.api.signUpEmail({
@@ -73,9 +77,10 @@ export function manifest(overrides: Partial<{ id: string; firstParty: boolean; s
   };
 }
 
-/** A browser: a cookie jar over the app, redirects followed by hand. */
+/** A browser: a cookie jar over the app, redirects followed by hand. Keeps every URL it requested or was sent to. */
 export class Browser {
   private jar = new Map<string, string>();
+  readonly urls: string[] = [];
   constructor(private env: Env) {}
 
   cookieHeader(): string {
@@ -85,7 +90,11 @@ export class Browser {
   async fetch(url: string, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers);
     if (this.jar.size) headers.set("cookie", this.cookieHeader());
-    const res = await this.env.app.request(new URL(url, ISSUER).toString(), { ...init, headers });
+    const target = new URL(url, ISSUER).toString();
+    this.urls.push(target);
+    const res = await this.env.app.request(target, { ...init, headers });
+    const loc = res.headers.get("location");
+    if (loc) this.urls.push(new URL(loc, ISSUER).toString());
     for (const sc of res.headers.getSetCookie()) {
       const [pair] = sc.split(";");
       const eq = pair!.indexOf("=");
@@ -133,6 +142,35 @@ export function lastLink(env: Env, to: string, tag?: string): string {
   return link;
 }
 
+/** The code in the newest code email to `to`: the first line of its text. */
+export function lastCode(env: Env, to: string): string {
+  const mail = [...env.mail].reverse().find((m) => m.to === to && m.tag.endsWith("-code"));
+  if (!mail) throw new Error(`no code mail to ${to}`);
+  const code = /^(\d{6})\n/.exec(mail.text)?.[1];
+  if (!code) throw new Error("mail has no code");
+  return code;
+}
+
+/**
+ * Sign in by emailed code through the pages: email, code, and for a new
+ * account its name. Returns the response that leaves the sign-in pages (a
+ * redirect to where the person was going, or the two-factor page).
+ */
+export async function signInWithCode(
+  env: Env,
+  browser: Browser,
+  email: string,
+  opts: { oauthQuery?: string; next?: string; name?: string } = {},
+): Promise<Response> {
+  const resume: Record<string, string> = opts.oauthQuery ? { oauth_query: opts.oauthQuery } : opts.next ? { next: opts.next } : {};
+  const codePage = await browser.post("/login", { email, ...resume });
+  if (codePage.status !== 200) throw new Error(`expected the code page, got ${codePage.status}`);
+  const res = await browser.post("/login/code", { email, code: lastCode(env, email), ...resume });
+  const to = res.headers.get("location");
+  if (res.status !== 303 || !to || new URL(to, ISSUER).pathname !== "/welcome") return res;
+  return browser.post("/welcome", { name: opts.name ?? "Ada", next: new URL(to, ISSUER).searchParams.get("next")! });
+}
+
 /** Mark an address verified directly, for tests about something else. */
 export function markVerified(env: Env, email: string) {
   env.sqlite.prepare(`update "user" set "emailVerified" = 1 where "email" = ?`).run(email);
@@ -168,24 +206,23 @@ export async function follow(browser: Browser, url: string): Promise<{ url: stri
 }
 
 /**
- * Sign up a new user, verify the address from the emailed link, and create an
- * org through the real pages, ending at consent or the callback.
+ * Sign up a new user by emailed code through the real pages, starting from an
+ * authorization request. With `org`, the person also creates that team from
+ * the console before carrying on, and picks it on /select-org (they then have
+ * two spaces). Ends at consent or the callback.
  */
-export async function signUpThroughPages(env: Env, browser: Browser, pending: Pending, user: { email: string; org: string }) {
+export async function signUpThroughPages(env: Env, browser: Browser, pending: Pending, user: { email: string; org?: string }) {
   const login = await follow(browser, pending.url);
   if (!new URL(login.url).pathname.startsWith("/login")) throw new Error(`expected login, got ${login.url}`);
-  const afterLogin = await browser.post("/login", {
-    mode: "sign-up",
-    name: "Ada",
-    email: user.email,
-    password: "correct horse battery",
-    oauth_query: queryOf(login.url),
-  });
-  const check = await follow(browser, location(afterLogin));
-  if (new URL(check.url).pathname !== "/verify") throw new Error(`expected /verify, got ${check.url}`);
-  const selectOrg = await follow(browser, lastLink(env, user.email, "verify-email"));
+  const signedIn = await signInWithCode(env, browser, user.email, { oauthQuery: queryOf(login.url) });
+  const next = location(signedIn);
+  if (!user.org) return follow(browser, next);
+  const created = await browser.post("/orgs", { name: user.org, slug: user.org });
+  if (created.status !== 303) throw new Error(`team not created: ${created.status}`);
+  const selectOrg = await follow(browser, next);
   if (!new URL(selectOrg.url).pathname.startsWith("/select-org")) throw new Error(`expected select-org, got ${selectOrg.url}`);
-  const afterOrg = await browser.post("/select-org", { name: user.org, slug: user.org, oauth_query: queryOf(selectOrg.url) });
+  const orgId = (env.sqlite.prepare(`select "id" from "organization" where "slug" = ?`).get(user.org) as { id: string }).id;
+  const afterOrg = await browser.post("/select-org", { organizationId: orgId, oauth_query: queryOf(selectOrg.url) });
   return follow(browser, location(afterOrg));
 }
 
@@ -226,7 +263,7 @@ export async function person(env: Env, email: string, opts: { verified?: boolean
   const { user } = await env.auth.api.signUpEmail({ body: { name: email.split("@")[0]!, email, password } });
   if (opts.verified !== false) markVerified(env, email);
   const browser = new Browser(env);
-  const res = await browser.post("/login", { mode: "sign-in", email, password });
+  const res = await browser.post("/login/password", { email, password });
   if (res.status !== 303) throw new Error(`sign-in failed: ${res.status}`);
   return { id: user.id, email, browser, headers: new Headers({ cookie: browser.cookieHeader() }) };
 }
@@ -246,7 +283,7 @@ const OPERATOR = { email: "operator@example.com", password: "operator password 1
 export async function operatorBrowser(env: Env): Promise<Browser> {
   markVerified(env, OPERATOR.email);
   const browser = new Browser(env);
-  const res = await browser.post("/login", { mode: "sign-in", ...OPERATOR });
+  const res = await browser.post("/login/password", OPERATOR);
   if (res.status !== 303) throw new Error(`operator sign-in failed: ${res.status}`);
   return browser;
 }

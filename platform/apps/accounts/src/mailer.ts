@@ -1,7 +1,7 @@
 /**
- * Outbound email behind a port. Accounts only ever sends three messages (verify
- * an address, reset a password, join an org), so the port is one call. Vendor
- * details stay in the adapter.
+ * Outbound email behind a port. Accounts only ever sends three kinds of
+ * message (a sign-in or verification code, a password reset link, an
+ * invitation), so the port is one call. Vendor details stay in the adapter.
  */
 
 export interface Mail {
@@ -70,7 +70,7 @@ export function recordingMailer(): Mailer & { sent: Mail[] } {
   };
 }
 
-/** Local development only: prints the message, links included, to the console. */
+/** Local development only: prints the message, codes and links included, to the console. */
 export function consoleMailer(): Mailer {
   return {
     async send(mail) {
@@ -79,7 +79,7 @@ export function consoleMailer(): Mailer {
   };
 }
 
-/** Refuses every message. Links that grant access are never written to a production log. */
+/** Refuses every message. Codes and links that grant access are never written to a production log. */
 export function unconfiguredMailer(reason: string): Mailer {
   return {
     async send() {
@@ -101,12 +101,46 @@ export function mailerFromEnv(env: MailEnv): Mailer {
   return unconfiguredMailer(`set ${missing}`);
 }
 
-export function verificationMail(to: string, url: string): Mail {
+/** Email codes: 6 digits, good for 10 minutes and 5 tries. */
+export const CODE_LENGTH = 6;
+export const CODE_TTL_SECONDS = 600;
+export const CODE_ATTEMPTS = 5;
+
+/** What a code is for: Better Auth's sign-in or email verification OTP. */
+export type CodePurpose = "sign-in" | "email-verification";
+
+const CODE_USE: Record<CodePurpose, { use: string; ignore: string; tag: string }> = {
+  "sign-in": { use: "Enter it to sign in to Admetos.", ignore: "If you didn't try to sign in, you can ignore this email.", tag: "sign-in-code" },
+  "email-verification": {
+    use: "Enter it to confirm your email address for Admetos.",
+    ignore: "If you didn't ask for this, you can ignore this email.",
+    tag: "verify-code",
+  },
+};
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
+}
+
+/**
+ * A code by email. No links at all, in either body: there is nothing to click,
+ * so nothing to phish. No images and no tracking.
+ */
+export function codeMail(to: string, code: string, purpose: CodePurpose): Mail {
+  const { use, ignore, tag } = CODE_USE[purpose];
+  const expiry = `It expires in ${CODE_TTL_SECONDS / 60} minutes.`;
+  const c = escapeHtml(code);
   return {
     to,
-    subject: "Verify your email",
-    tag: "verify-email",
-    text: `Confirm this address for your Admetos account:\n\n${url}\n\nThe link expires in 1 hour. If you did not create an account, ignore this email.\n`,
+    subject: `${code} is your Admetos code`,
+    tag,
+    text: `${code}\n\n${use} ${expiry}\n\n${ignore}\n`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${c} is your Admetos code</title></head>
+<body style="margin:0;padding:32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111;text-align:center">
+<p style="margin:0 0 24px;font-size:32px;font-weight:600;letter-spacing:8px;font-variant-numeric:tabular-nums">${c}</p>
+<p style="margin:0 0 8px;font-size:15px;line-height:1.5">${escapeHtml(use)} ${escapeHtml(expiry)}</p>
+<p style="margin:0;font-size:13px;line-height:1.5;color:#555">${escapeHtml(ignore)}</p>
+</body></html>`,
   };
 }
 

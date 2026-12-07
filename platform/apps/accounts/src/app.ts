@@ -1,16 +1,19 @@
 import { Hono, type Context } from "hono";
+import { APIError } from "better-auth/api";
+import { z } from "zod";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
 import { MCP_AUDIENCE, MCP_ORIGIN, MemberRole } from "@admetos/contracts";
 import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
 import { checkManifest } from "@admetos/sdk/manifest";
-import { isOperator, type Auth, type AuthEnv } from "./auth.js";
+import { isPasswordCompromised } from "better-auth/plugins";
+import { BREACHED_PASSWORD, breachedPasswordCheckOn, isOperator, type Auth, type AuthEnv } from "./auth.js";
 import { appAudience } from "./apps.js";
 import { listOrgAgents } from "./agents.js";
 import { tokenGrant } from "./bus.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
 import { canManageApps, findApp, findOrg, install, listInstallations, machineScopes, uninstall } from "./installations.js";
-import { invitationMail, type Mailer } from "./mailer.js";
+import { invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
 import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, verifyGatewayToken } from "./mcp.js";
 import {
   assignableRoles,
@@ -30,12 +33,14 @@ import {
   type Role,
 } from "./members.js";
 import { defaultManifestFetcher, fetchManifestFrom, manifestSummary, type ManifestFetcher } from "./operator.js";
-import { findOrgClaim, listUserOrgs, resolveOrgHint } from "./org.js";
+import { findOrgClaim, isPersonal, listUserOrgs, namePersonalSpace, resolveOrgHint } from "./org.js";
 import {
   accountPage,
   activityFragment,
   activityPage,
+  backupCodesPage,
   checkEmailPage,
+  codePage,
   consentPage,
   deviceConfirmPage,
   deviceDonePage,
@@ -47,14 +52,18 @@ import {
   invitePage,
   inviteRefusedPage,
   loginPage,
+  namePage,
   operatorAppsPage,
   operatorDonePage,
   operatorReviewPage,
   orgPage,
+  passwordPage,
   resetDonePage,
   resetPage,
   selectOrgPage,
   tooManyPage,
+  twoFactorPage,
+  twoFactorSetupPage,
 } from "./pages.js";
 import { allow } from "./throttle.js";
 
@@ -68,6 +77,11 @@ interface AuthCall {
 function redirectUrl(json: unknown): string | undefined {
   if (json && typeof json === "object" && "url" in json && typeof json.url === "string") return json.url;
   return undefined;
+}
+
+/** Better Auth's error code (e.g. `OTP_EXPIRED`), if any. */
+function errorCode(json: unknown): string | undefined {
+  return json && typeof json === "object" && "code" in json && typeof json.code === "string" ? json.code : undefined;
 }
 
 function errorMessage(json: unknown): string {
@@ -89,14 +103,43 @@ const SIGNED_QUERY_PARAMS = ["sig", "exp", "ba_iat", "ba_pl", "ba_param"];
 
 /**
  * The original authorization request behind a signed page query. Re-entering
- * /oauth2/authorize re-validates everything, so the link in an email still
- * works after the signed query (valid for minutes) has expired.
+ * /oauth2/authorize re-validates everything, so a sign-in that took longer than
+ * the signed query lives (minutes: the code, the authenticator, the name) still
+ * carries on. Right after signing in, `prompt=login`, `prompt=create` and
+ * `max_age` have just been satisfied, so they are dropped rather than sending
+ * the person back to /login.
  */
-export function resumeAuthorize(oauthQuery: string): string {
+export function resumeAuthorize(oauthQuery: string, opts: { signedIn?: boolean } = {}): string {
   const params = new URLSearchParams(oauthQuery);
   for (const p of SIGNED_QUERY_PARAMS) params.delete(p);
+  if (opts.signedIn) {
+    params.delete("max_age");
+    const prompt = (params.get("prompt") ?? "")
+      .split(" ")
+      .filter((p) => p && p !== "login" && p !== "create");
+    if (prompt.length) params.set("prompt", prompt.join(" "));
+    else params.delete("prompt");
+  }
   return `/oauth2/authorize?${params.toString()}`;
 }
+
+/** The base32 key in an `otpauth://` URI, for typing into an authenticator by hand. */
+function totpKey(uri: string): string {
+  try {
+    return new URL(uri).searchParams.get("secret") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** A lowercased address, or undefined if it is not one. */
+function normalEmail(value: string | undefined): string | undefined {
+  const email = (value ?? "").trim().toLowerCase();
+  return z.email().safeParse(email).success ? email : undefined;
+}
+
+const CODE_FORMAT = /^[0-9]{6}$/;
+const BACKUP_CODE_FORMAT = /^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/;
 
 export interface AppOptions {
   /** Invitation mail. Verification and reset mail go through Better Auth (auth.ts). */
@@ -114,6 +157,16 @@ export interface AppOptions {
 }
 
 const RESEND_WINDOW_SECONDS = 60;
+/** Codes sent to one address, and from one IP, per window. Past them the page says to slow down. */
+const CODES_PER_EMAIL_MAX = 10;
+const CODES_PER_IP_MAX = 30;
+const CODES_WINDOW_SECONDS = 60 * 60;
+const TWO_FACTOR_OFF_MAX = 5;
+const TWO_FACTOR_OFF_WINDOW_SECONDS = 15 * 60;
+const WRONG_CODE = "That code isn't right";
+const CODE_NOT_SENT = "The code could not be sent. Try again.";
+const WAIT_TO_RESEND = "Wait a minute before sending another";
+const START_AGAIN = "That took too long. Start again.";
 const FORGOT_MAX = 3;
 const FORGOT_WINDOW_SECONDS = 15 * 60;
 const DEVICE_LOOKUPS_MAX = 10;
@@ -236,6 +289,68 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return auth.handler(c.req.raw);
   });
 
+  /** A response with Better Auth's cookies added (a session, or the two-factor challenge). */
+  function withCookies(res: Response, cookies: string[]): Response {
+    for (const sc of cookies) res.headers.append("set-cookie", sc);
+    return res;
+  }
+
+  /** Where a sign-in carries on to: the OAuth request it started from, or a page here. */
+  interface Resume {
+    oauthQuery?: string | undefined;
+    next?: string | undefined;
+  }
+
+  function resumeOf(f: Record<string, string | undefined>): Resume {
+    const oauthQuery = f.oauth_query || undefined;
+    return oauthQuery ? { oauthQuery } : { next: safeNext(f.next) };
+  }
+
+  /**
+   * Email a code, within the limits: one a minute per address (a second
+   * request inside the minute sends nothing; the first code still works), and
+   * a cap per address and per IP. Nothing here depends on whether the address
+   * has an account.
+   */
+  async function sendCode(c: Context, email: string, type: CodePurpose): Promise<"sent" | "wait" | "limited" | "failed"> {
+    const db = (await auth.$context).adapter;
+    if (!(await allow(db, `code-wait:${type}:${email}`, 1, RESEND_WINDOW_SECONDS))) return "wait";
+    if (!(await allow(db, `code-email:${email}`, CODES_PER_EMAIL_MAX, CODES_WINDOW_SECONDS))) return "limited";
+    if (!(await allow(db, `code-ip:${c.req.header("cf-connecting-ip") ?? "unknown"}`, CODES_PER_IP_MAX, CODES_WINDOW_SECONDS))) return "limited";
+    const sent = await callAuth(c, "/email-otp/send-verification-otp", { email, type });
+    return sent.status >= 400 ? "failed" : "sent";
+  }
+
+  /** What went wrong with an email code, in words that never say whether the address has an account. */
+  function codeRefusal(json: unknown): { error: string; status: number } {
+    const code = errorCode(json);
+    if (code === "OTP_EXPIRED") return { error: "That code has expired. Send a new one.", status: 400 };
+    if (code === "TOO_MANY_ATTEMPTS") return { error: "Too many tries. Send a new code.", status: 429 };
+    return { error: WRONG_CODE, status: 400 };
+  }
+
+  /**
+   * Signed in (a session cookie is in `cookies`): confirm the address if it is
+   * not yet, ask a new account its name, then carry on.
+   */
+  async function finishSignIn(c: Context, user: { email: string; emailVerified: boolean; name?: string | null }, cookies: string[], r: Resume) {
+    const target = r.oauthQuery ? resumeAuthorize(r.oauthQuery, { signedIn: true }) : (r.next ?? "/");
+    if (!user.emailVerified) {
+      await sendCode(c, user.email, "email-verification");
+      return seeOther(`/verify?next=${encodeURIComponent(target)}`, cookies);
+    }
+    if (!user.name?.trim()) return seeOther(`/welcome?next=${encodeURIComponent(target)}`, cookies);
+    return seeOther(target, cookies);
+  }
+
+  /** After the email code or the password: the authenticator step if it is on, else signed in. */
+  async function afterFirstFactor(c: Context, result: AuthCall, r: Resume) {
+    const json = result.json as { twoFactorRedirect?: boolean; user?: { email: string; emailVerified: boolean; name?: string | null } } | null;
+    if (json?.twoFactorRedirect) return withCookies(twoFactorPage(r), result.cookies);
+    if (!json?.user) return errorPage(errorMessage(result.json));
+    return finishSignIn(c, json.user, result.cookies, r);
+  }
+
   app.get("/login", async (c) => {
     const query = new URL(c.req.url).search.slice(1);
     const clientId = c.req.query("client_id");
@@ -244,21 +359,109 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return loginPage(next ? { next } : { oauthQuery: query || undefined, appName: app?.name });
   });
 
+  // Email first. Every address gets the same answer: the code page.
   app.post("/login", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const f = await form(c);
-    const oauthQuery = f.oauth_query || undefined;
-    const next = safeNext(f.next);
-    const signUp = f.mode === "sign-up";
-    const result = await callAuth(c, signUp ? "/sign-up/email" : "/sign-in/email", {
-      email: f.email ?? "",
-      password: f.password ?? "",
-      // The verification link signs the user in and carries on from here.
-      ...(signUp ? { name: f.name ?? "", callbackURL: oauthQuery ? resumeAuthorize(oauthQuery) : (next ?? "/") } : {}),
-      ...(oauthQuery ? { oauth_query: oauthQuery } : {}),
-    });
-    if (result.status >= 400) return loginPage({ oauthQuery, next, error: errorMessage(result.json) }, result.status === 401 ? 401 : 400);
-    return seeOther(redirectUrl(result.json) ?? next ?? "/", result.cookies);
+    const r = resumeOf(f);
+    const email = normalEmail(f.email);
+    if (!email) return loginPage({ ...r, ...(f.email ? { email: f.email } : {}), error: "Enter a valid email" }, 400);
+    const sent = await sendCode(c, email, "sign-in");
+    if (sent === "limited") return tooManyPage();
+    if (sent === "failed") return loginPage({ ...r, email, error: CODE_NOT_SENT }, 502);
+    return codePage({ ...r, email });
+  });
+
+  app.post("/login/resend", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const f = await form(c);
+    const r = resumeOf(f);
+    const email = normalEmail(f.email);
+    if (!email) return loginPage({ ...r, error: "Enter a valid email" }, 400);
+    const sent = await sendCode(c, email, "sign-in");
+    if (sent === "limited") return tooManyPage();
+    if (sent === "wait") return codePage({ ...r, email, error: WAIT_TO_RESEND }, 429);
+    if (sent === "failed") return codePage({ ...r, email, error: CODE_NOT_SENT }, 502);
+    return codePage({ ...r, email, sent: true });
+  });
+
+  // A right code signs in, creating the account (verified) for a new address.
+  app.post("/login/code", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const f = await form(c);
+    const r = resumeOf(f);
+    const email = normalEmail(f.email);
+    if (!email) return loginPage({ ...r, error: "Enter a valid email" }, 400);
+    const code = (f.code ?? "").trim();
+    if (!CODE_FORMAT.test(code)) return codePage({ ...r, email, error: WRONG_CODE }, 400);
+    const result = await callAuth(c, "/sign-in/email-otp", { email, otp: code });
+    if (result.status >= 400) {
+      const refusal = codeRefusal(result.json);
+      return codePage({ ...r, email, error: refusal.error }, refusal.status);
+    }
+    return afterFirstFactor(c, result, r);
+  });
+
+  app.get("/login/password", (c) => {
+    const r = resumeOf({ oauth_query: c.req.query("oauth_query"), next: c.req.query("next") });
+    return passwordPage({ ...r, email: c.req.query("email") ?? "" });
+  });
+
+  app.post("/login/password", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const f = await form(c);
+    const r = resumeOf(f);
+    const email = (f.email ?? "").trim();
+    const result = await callAuth(c, "/sign-in/email", { email, password: f.password ?? "" });
+    if (result.status === 429) return tooManyPage();
+    // An unknown address, an account without a password and a wrong password read the same.
+    if (result.status >= 400) return passwordPage({ ...r, email, error: "Wrong email or password" }, 401);
+    return afterFirstFactor(c, result, r);
+  });
+
+  // The second step: the authenticator code or a backup code, against the challenge cookie.
+  app.post("/login/two-factor", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const f = await form(c);
+    const r = resumeOf(f);
+    const backup = (f.backupCode ?? "").trim();
+    const result = backup
+      ? await callAuth(c, "/two-factor/verify-backup-code", { code: backup })
+      : await callAuth(c, "/two-factor/verify-totp", { code: (f.code ?? "").trim() });
+    if (result.status >= 400) {
+      const code = errorCode(result.json);
+      if (code === "ACCOUNT_TEMPORARILY_LOCKED") return tooManyPage();
+      if (code === "INVALID_TWO_FACTOR_COOKIE" || code === "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE") {
+        return withCookies(loginPage({ ...r, error: START_AGAIN }, 401), result.cookies);
+      }
+      return twoFactorPage({ ...r, error: WRONG_CODE }, 401);
+    }
+    return afterFirstFactor(c, result, r);
+  });
+
+  // A new account's name: asked once, before anything that shows it (tokens, invitations, the personal space).
+  app.get("/welcome", async (c) => {
+    const session = await sessionUser(c);
+    const next = continueTo(c);
+    if (!session) return c.redirect(`/login?next=${encodeURIComponent(next)}`, 302);
+    if (!session.user.emailVerified) return c.redirect(`/verify?next=${encodeURIComponent(next)}`, 302);
+    if (session.user.name?.trim()) return c.redirect(next, 302);
+    return namePage({ next });
+  });
+
+  app.post("/welcome", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const f = await form(c);
+    const next = safeNext(f.next) ?? "/";
+    const session = await sessionUser(c);
+    if (!session) return seeOther(`/login?next=${encodeURIComponent(next)}`, []);
+    if (session.user.name?.trim()) return seeOther(next, []);
+    const name = (f.name ?? "").trim().slice(0, 100);
+    if (!name) return namePage({ next, error: "Enter your name" }, 400);
+    const updated = await callAuth(c, "/update-user", { name });
+    if (updated.status >= 400) return namePage({ next, error: errorMessage(updated.json) }, 400);
+    await namePersonalSpace((await auth.$context).adapter, session.user.id, name);
+    return seeOther(next, updated.cookies);
   });
 
   app.get("/select-org", async (c) => {
@@ -318,7 +521,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return seeOther(url, result.cookies);
   });
 
-  /** Where to go once verified: an explicit `next`, else the OAuth request this page was reached from. */
+  /** Where to go from a page the authorize flow sent the person to: an explicit `next`, else that OAuth request. */
   function continueTo(c: Context): string {
     const next = safeNext(c.req.query("next"));
     if (next) return next;
@@ -334,7 +537,27 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return checkEmailPage({ email: session.user.email, next });
   });
 
+  // The code confirms the address of the signed-in person; it never signs anyone in.
   app.post("/verify", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const f = await form(c);
+    const next = safeNext(f.next) ?? "/";
+    const session = await sessionUser(c);
+    if (!session) return seeOther(`/login?next=${encodeURIComponent(next)}`, []);
+    const email = session.user.email;
+    if (!session.user.emailVerified) {
+      const code = (f.code ?? "").trim();
+      if (!CODE_FORMAT.test(code)) return checkEmailPage({ email, next, error: WRONG_CODE }, 400);
+      const verified = await callAuth(c, "/email-otp/verify-email", { email, otp: code });
+      if (verified.status >= 400) {
+        const refusal = codeRefusal(verified.json);
+        return checkEmailPage({ email, next, error: refusal.error }, refusal.status);
+      }
+    }
+    return seeOther(session.user.name?.trim() ? next : `/welcome?next=${encodeURIComponent(next)}`, []);
+  });
+
+  app.post("/verify/resend", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const f = await form(c);
     const next = safeNext(f.next) ?? "/";
@@ -342,12 +565,10 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!session) return seeOther(`/login?next=${encodeURIComponent(next)}`, []);
     if (session.user.emailVerified) return seeOther(next, []);
     const email = session.user.email;
-    const db = (await auth.$context).adapter;
-    if (!(await allow(db, `verify:${session.user.id}`, 1, RESEND_WINDOW_SECONDS))) {
-      return checkEmailPage({ email, next, error: "Wait a minute before sending another" }, 429);
-    }
-    const sent = await callAuth(c, "/send-verification-email", { email, callbackURL: next });
-    if (sent.status >= 400) return checkEmailPage({ email, next, error: errorMessage(sent.json) }, 502);
+    const sent = await sendCode(c, email, "email-verification");
+    if (sent === "limited") return tooManyPage();
+    if (sent === "wait") return checkEmailPage({ email, next, error: WAIT_TO_RESEND }, 429);
+    if (sent === "failed") return checkEmailPage({ email, next, error: CODE_NOT_SENT }, 502);
     return checkEmailPage({ email, next, sent: true });
   });
 
@@ -457,50 +678,33 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   for (const path of ["/device/approve", "/device/deny", "/device/token"]) app.all(path, (c) => c.json({ error: "not_found" }, 404));
 
   app.get("/device", async (c) => {
-    const session = await sessionUser(c);
     const userCode = (c.req.query("user_code") ?? "").trim();
-    const here = `/device${userCode ? `?user_code=${encodeURIComponent(userCode)}` : ""}`;
-    if (!session) return c.redirect(`/login?next=${encodeURIComponent(here)}`, 302);
-    if (!session.user.emailVerified) return c.redirect(`/verify?next=${encodeURIComponent(here)}`, 302);
+    const user = await verifiedUser(c, `/device${userCode ? `?user_code=${encodeURIComponent(userCode)}` : ""}`);
+    if (user instanceof Response) return user;
     if (!userCode) return deviceEntryPage();
-    const found = await pendingDevice(session.user.id, userCode);
+    const found = await pendingDevice(user.id, userCode);
     if (found instanceof Response) return found;
     const db = (await auth.$context).adapter;
-    return deviceConfirmPage({ userCode: found.row.userCode, appName: found.appName, scope: found.row.scope, orgs: await listUserOrgs(db, session.user.id) });
+    return deviceConfirmPage({ userCode: found.row.userCode, appName: found.appName, scope: found.row.scope, orgs: await listUserOrgs(db, user.id) });
   });
 
   app.post("/device", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const f = await form(c);
-    const session = await sessionUser(c);
-    if (!session) return seeOther(`/login?next=${encodeURIComponent("/device")}`, []);
-    if (!session.user.emailVerified) return seeOther(`/verify?next=${encodeURIComponent("/device")}`, []);
-    const found = await pendingDevice(session.user.id, f.user_code ?? "");
+    const user = await verifiedUser(c, "/device");
+    if (user instanceof Response) return user;
+    const found = await pendingDevice(user.id, f.user_code ?? "");
     if (found instanceof Response) return found;
     const db = (await auth.$context).adapter;
     if (f.accept !== "true") {
-      await denyDeviceCode(db, found.row, session.user.id);
+      await denyDeviceCode(db, found.row, user.id);
       return deviceDonePage(false);
     }
-    let orgId = f.organizationId;
-    let cookies: string[] = [];
-    if (!orgId) {
-      const created = await callAuth(c, "/organization/create", { name: f.name ?? "", slug: f.slug ?? "" });
-      const id = created.json && typeof created.json === "object" && "id" in created.json ? created.json.id : undefined;
-      if (created.status >= 400 || typeof id !== "string") {
-        return deviceConfirmPage(
-          { userCode: found.row.userCode, appName: found.appName, scope: found.row.scope, orgs: await listUserOrgs(db, session.user.id), error: errorMessage(created.json) },
-          400,
-        );
-      }
-      orgId = id;
-      cookies = created.cookies;
-    }
-    if (!(await findOrgClaim(db, orgId, session.user.id))) return errorPage("Not a member of that organization");
-    if (!(await approveDeviceCode(db, found.row, session.user.id, orgId))) return deviceEntryPage({ error: "That code is not valid or has expired" }, 400);
-    const done = deviceDonePage(true);
-    for (const sc of cookies) done.headers.append("set-cookie", sc);
-    return done;
+    // Every account has at least its personal space, so there is always one to pick.
+    const orgId = f.organizationId ?? "";
+    if (!(await findOrgClaim(db, orgId, user.id))) return errorPage(NOT_MEMBER);
+    if (!(await approveDeviceCode(db, found.row, user.id, orgId))) return deviceEntryPage({ error: "That code is not valid or has expired" }, 400);
+    return deviceDonePage(true);
   });
 
   /** A pending device request and its app, counting each lookup against the user's limit. */
@@ -515,11 +719,12 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   // ---- installations: an org admin grants an app its declared scopes (installations.ts)
 
-  /** A signed-in, verified user, or the redirect to get one. */
+  /** A signed-in, verified user who has given their name, or the redirect to get one. */
   async function verifiedUser(c: Context, here: string) {
     const session = await sessionUser(c);
     if (!session) return seeOther(`/login?next=${encodeURIComponent(here)}`, []);
     if (!session.user.emailVerified) return seeOther(`/verify?next=${encodeURIComponent(here)}`, []);
+    if (!session.user.name?.trim()) return seeOther(`/welcome?next=${encodeURIComponent(here)}`, []);
     return session.user;
   }
 
@@ -687,27 +892,125 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const session = await sessionUser(c);
     if (!session) return c.redirect("/login", 302);
     if (!session.user.emailVerified) return c.redirect("/verify?next=%2F", 302);
+    if (!session.user.name?.trim()) return c.redirect("/welcome?next=%2F", 302);
     return renderAccount(c);
   });
+
+  /** The user's password hash, if they have one. */
+  async function passwordHash(userId: string): Promise<string | undefined> {
+    const accounts = await (await auth.$context).internalAdapter.findAccounts(userId);
+    return accounts.find((a) => a.providerId === "credential" && a.password)?.password ?? undefined;
+  }
 
   async function renderAccount(c: Context, error?: string, status = 200) {
     const session = await sessionUser(c);
     if (!session) return c.redirect("/login", 302);
     const db = (await auth.$context).adapter;
+    // Personal space first, then teams (listUserOrgs' order).
     const orgs = [];
     for (const o of await listUserOrgs(db, session.user.id)) {
       const claim = await findOrgClaim(db, o.id, session.user.id);
       if (claim && isMemberRole(claim.role)) orgs.push({ slug: o.slug, name: o.name, role: claim.role });
     }
-    orgs.sort((a, b) => a.name.localeCompare(b.name));
     const sessions = (await listSessions(db, session.user.id)).map((s) => ({
       id: s.id,
       userAgent: s.userAgent,
       createdAt: s.createdAt,
       current: s.id === session.session.id,
     }));
-    return accountPage({ name: session.user.name, email: session.user.email, orgs, sessions, ...(error ? { error } : {}) }, status);
+    return accountPage(
+      {
+        name: session.user.name,
+        email: session.user.email,
+        orgs,
+        sessions,
+        hasPassword: Boolean(await passwordHash(session.user.id)),
+        twoFactor: Boolean(session.user.twoFactorEnabled),
+        ...(error ? { error } : {}),
+      },
+      status,
+    );
   }
+
+  // Set a first password, or change it (which signs out every other session, as a reset does).
+  app.post("/password", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await verifiedUser(c, "/");
+    if (user instanceof Response) return user;
+    const f = await form(c);
+    const newPassword = f.password ?? "";
+    if (await passwordHash(user.id)) {
+      const changed = await callAuth(c, "/change-password", { currentPassword: f.currentPassword ?? "", newPassword, revokeOtherSessions: true });
+      if (changed.status >= 400) return renderAccount(c, errorMessage(changed.json), 400);
+      return seeOther("/", changed.cookies);
+    }
+    try {
+      // Fails closed: if the breach service cannot be reached, no password is set.
+      if (breachedPasswordCheckOn(auth) && (await isPasswordCompromised(newPassword))) {
+        return renderAccount(c, BREACHED_PASSWORD, 400);
+      }
+      await auth.api.setPassword({ body: { newPassword }, headers: c.req.raw.headers });
+    } catch (err) {
+      if (err instanceof APIError) return renderAccount(c, err.message, 400);
+      throw err;
+    }
+    return seeOther("/", []);
+  });
+
+  // ---- two-step verification: an authenticator app and backup codes (Better Auth's twoFactor plugin)
+
+  app.post("/two-step/setup", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await verifiedUser(c, "/");
+    if (user instanceof Response) return user;
+    const f = await form(c);
+    const enabled = await callAuth(c, "/two-factor/enable", { method: "totp", ...(f.password ? { password: f.password } : {}) });
+    const uri = (enabled.json as { totpURI?: string } | null)?.totpURI;
+    if (enabled.status >= 400 || !uri) return renderAccount(c, errorMessage(enabled.json), 400);
+    return twoFactorSetupPage({ uri, key: totpKey(uri) });
+  });
+
+  // The first code from the app turns it on; the backup codes are shown this once.
+  app.post("/two-step/confirm", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await verifiedUser(c, "/");
+    if (user instanceof Response) return user;
+    const f = await form(c);
+    const uri = (f.uri ?? "").startsWith("otpauth://") ? f.uri! : "";
+    const code = (f.code ?? "").trim();
+    const confirmed = CODE_FORMAT.test(code) ? await callAuth(c, "/two-factor/verify-totp", { code }) : undefined;
+    if (!confirmed || confirmed.status >= 400) {
+      if (!uri) return renderAccount(c, WRONG_CODE, 400);
+      return twoFactorSetupPage({ uri, key: totpKey(uri), error: WRONG_CODE }, 400);
+    }
+    const { backupCodes } = await auth.api.viewBackupCodes({ body: { userId: user.id } });
+    // Turning it on replaces the session (Better Auth rotates it on the change).
+    return withCookies(backupCodesPage(backupCodes), confirmed.cookies);
+  });
+
+  // Turning it off takes a current authenticator code, a backup code, or the password.
+  app.post("/two-step/off", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await verifiedUser(c, "/");
+    if (user instanceof Response) return user;
+    const db = (await auth.$context).adapter;
+    if (!(await allow(db, `two-step-off:${user.id}`, TWO_FACTOR_OFF_MAX, TWO_FACTOR_OFF_WINDOW_SECONDS))) return tooManyPage();
+    const proof = (await form(c)).proof ?? "";
+    let proven = false;
+    if (CODE_FORMAT.test(proof.trim())) proven = (await callAuth(c, "/two-factor/verify-totp", { code: proof.trim() })).status < 400;
+    else if (BACKUP_CODE_FORMAT.test(proof.trim())) {
+      proven = (await callAuth(c, "/two-factor/verify-backup-code", { code: proof.trim(), disableSession: true })).status < 400;
+    }
+    if (!proven) {
+      const hash = await passwordHash(user.id);
+      proven = Boolean(hash && proof && (await (await auth.$context).password.verify({ hash, password: proof })));
+    }
+    if (!proven) return renderAccount(c, "That code or password isn't right", 400);
+    const context = await auth.$context;
+    await context.internalAdapter.updateUser(user.id, { twoFactorEnabled: false });
+    await context.adapter.deleteMany({ model: "twoFactor", where: [{ field: "userId", value: user.id }] });
+    return seeOther("/", []);
+  });
 
   app.post("/orgs", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
@@ -750,6 +1053,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   type Viewer = Exclude<Awaited<ReturnType<typeof orgViewer>>, Response>;
 
   async function renderOrg(v: Viewer, error?: string, status = 200) {
+    const org = { slug: v.org.slug, name: v.org.name, personal: isPersonal(v.org.metadata) };
     const manager = isManager(v.role);
     const members = (await listMembers(v.db, v.org.id)).map((m) => ({
       ...m,
@@ -765,7 +1069,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const agents = await listOrgAgents(v.db, v.org.id);
     return orgPage(
       {
-        org: v.org,
+        org,
         assignable: assignableRoles(v.role),
         canLeave: !leaveRefusal(v.role, owners),
         members,
@@ -987,6 +1291,13 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (await findOrgClaim(db, org.id, user.id)) return seeOther(`/orgs/${encodeURIComponent(org.slug)}`, []);
     if (!isPending(inv)) return inviteRefusedPage(INVITE_EXPIRED, 410);
     return { inv, org };
+  }
+
+  // Signing in, up and turning two-step verification on or off happen on the pages above, which call
+  // these through callAuth with their own limits and checks. Over HTTP they would skip them (send
+  // codes without limits, set a trusted device, turn two-step verification off with no proof).
+  for (const path of ["/sign-up/email", "/sign-in/email-otp", "/send-verification-email", "/verify-email", "/request-password-reset", "/email-otp/*", "/two-factor/*"]) {
+    app.all(path, (c) => c.json({ error: "not_found" }, 404));
   }
 
   // Everything else (sign-in API, /oauth2/*, discovery, JWKS) is Better Auth.

@@ -14,13 +14,15 @@ Issuer `https://accounts.admetos.org`. Discovery at `/.well-known/openid-configu
 | act | RFC 8693 actor when an agent acts: `{ sub: agt_… , act? }` |
 | sid | session id, for back-channel logout (absent on device-grant and machine tokens) |
 
+Which org a person's token names: `org_hint` when they belong to it; otherwise the org already chosen in this session (the active org), if they still belong to it; otherwise their only org (every account has at least its personal space, ADR 0014), with no question asked; otherwise they choose on `/select-org`, personal space first. A personal space is an ordinary org in the claim (its `slug` is generated, `p-` and 12 characters; its `role` is always `owner`); an app needs no special case for it.
+
 Lifetimes: access 15 min, refresh rotates on use and refuses reuse, authorization code 5 min single use.
 
 ## ID token (signed ES256)
 Standard OIDC claims plus `org`. `nonce` echoes the authorization request's `nonce` exactly; relying parties that require it (Better Auth 1.7 does by default) can rely on it. With the `email` scope the ID token carries `email` and `email_verified` (always `true`, see below), so a relying party that reads only the ID token can link accounts by verified email. Userinfo carries the same.
 
 ## Verified email
-No token of any kind is issued for an unverified address. A signed-in but unverified user is stopped at "check your email" before org selection or consent (`prompt=none` answers `interaction_required`), and the token endpoint refuses `invalid_grant` if the address is not verified at issuance, refresh included. Products link existing accounts by verified email, so `email_verified` is never `false` in a token. Details: `specs/sign-in.md`.
+No token of any kind is issued for an unverified address. A signed-in but unverified user is stopped at `/verify` ("Confirm your email", a code by email) before org selection or consent (`prompt=none` answers `interaction_required`), and the token endpoint refuses `invalid_grant` if the address is not verified at issuance, refresh included. Products link existing accounts by verified email, so `email_verified` is never `false` in a token. Details: `specs/sign-in.md`.
 
 ## Grants
 | grant | clients | notes |

@@ -19,15 +19,15 @@ Issuer: `https://accounts.admetos.org`
 | `/device/code` | RFC 8628 device authorization (native clients); `resource` defaults to the app |
 | `/oauth2/userinfo`, `/oauth2/introspect`, `/oauth2/revoke` | Standard |
 | `/oauth2/end-session` | RP-initiated logout |
-| `/login`, `/verify`, `/select-org`, `/consent` | Server-rendered pages the flow passes through |
+| `/login`, `/login/password`, `/login/two-factor`, `/welcome`, `/verify`, `/select-org`, `/consent` | Server-rendered pages the flow passes through: email, code, optional password and second step, a new account's name |
 | `/forgot`, `/reset` | Password reset |
 | `/device` | Enter a device code, choose the org, allow or deny |
 | `/install?app=<id>` | An org owner or admin installs an app in one of their orgs |
-| `/` | Your account: name, email, orgs with your role, a new org, your sessions (end any one) |
+| `/` | Your account: name, email, spaces with your role (personal first), a new team, password, two-step verification, your sessions (end any one) |
 | `/orgs/<slug>` | One org: members and installed apps, and Leave (everyone in it but the last owner); invitations, role changes, removals, app removal and the name (owners and admins) |
 | `/orgs/<slug>/activity` | The org's newest events, live (members only; `EVENTS_URL`, `REALTIME_FEED`; see `docs/specs/console.md`, "Activity"). `/orgs/<slug>/activity/feed` is the rows the page refetches; `/assets/activity.js` its script |
 | `/invite/<id>` | Join an org from an emailed invitation, signed in with the invited, verified address |
-| `/verify-email`, `/reset-password/:token` | Better Auth link targets in the emails |
+| `/reset-password/:token` | Better Auth link target in the reset email |
 | `/oauth2/register` | RFC 7591 registration for MCP clients only: public, code and refresh, linked to `urn:admetos:mcp`; 20 an hour per IP |
 | `/mcp/apps` | The MCP gateway's catalog of the caller's org (bearer: a gateway token) |
 | `/healthz` | Liveness |
@@ -48,9 +48,12 @@ Tokens:
   or the org picker). Consent is stored per user, app and org.
 - Only scopes in the closed vocabulary (`SCOPES` in `@admetos/contracts`) and
   in the app's manifest can be requested; anything else is `invalid_scope`.
-- No token is issued for an unverified email. Sign-up emails a 1 hour link;
-  until it is followed the flow stops at `/verify` ("check your email",
-  resend at most once a minute). The ID token carries `email` and
+- Sign-in is email first: a 6-digit code by email (10 minutes, 5 tries,
+  resend once a minute), the same answer whether or not the address has an
+  account. A password and two-step verification (authenticator app and backup
+  codes) are optional. Every account gets a personal space (ADR 0014).
+- No token is issued for an unverified email: an unverified account stops at
+  `/verify` and confirms with a code. The ID token carries `email` and
   `email_verified` with the `email` scope, and always echoes `nonce`.
 - Password reset (`/forgot`, `/reset`, 1 hour single-use link) answers the
   same for unknown addresses, ends every session (so back-channel logout
@@ -169,7 +172,7 @@ migrations with `wrangler d1 migrations apply admetos-accounts --remote`, set
 the secrets with `wrangler secret put BETTER_AUTH_SECRET` and
 `wrangler secret put POSTMARK_TOKEN`, and set `MAIL_FROM` to a Postmark sender
 signature. Without Postmark, a non-localhost issuer refuses to send email, so
-nobody can verify an address, reset a password or be invited.
+nobody can sign in by code, reset a password or be invited.
 
 ## Configuration
 
@@ -179,13 +182,14 @@ nobody can verify an address, reset a password or be invited.
 | `ISSUER` | var | Issuer and base URL |
 | `OPERATOR_USER_IDS` | var | Comma-separated user ids allowed to register apps |
 | `BETTER_AUTH_SECRET` | secret | Signs cookies and OAuth state; encrypts the JWKS private keys |
-| `POSTMARK_TOKEN` | secret | Postmark server token for verification and reset email |
+| `POSTMARK_TOKEN` | secret | Postmark server token for code, reset and invitation email |
 | `MAIL_FROM` | var | Sender address (a Postmark sender signature) |
 | `MCP_ORIGIN` | var | Origin of the MCP gateway; defaults to `https://mcp.admetos.org` |
 
 `migrations/` is generated from the Better Auth schema of the configured
 plugins (`0002_device_code.sql` adds the device-authorization table,
-`0003_app_installation.sql` the installations);
+`0003_app_installation.sql` the installations, `0004_agent_principal.sql`
+agent principals, `0005_two_factor.sql` two-step verification);
 `test/migration.test.ts` fails if it drifts or a file is not applied.
 
 Specs: `docs/specs/tokens.md`, `docs/specs/sign-in.md` and `docs/specs/console.md`.

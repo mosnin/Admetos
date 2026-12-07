@@ -73,7 +73,11 @@ describe("installing an app", () => {
     await register(env, manifest({ scopes: MACHINE }));
     const acme = await org(env, "acme");
     const { page, res } = await installThroughPages(acme.member.browser, "notes", acme.id);
-    expect(page.status).toBe(403);
+    // The page offers only the space they own: their personal space, never acme.
+    expect(page.status).toBe(200);
+    const offered = await page.text();
+    expect(offered).not.toContain(acme.id);
+    expect(offered).toContain("member&#39;s space");
     expect(res.status).toBe(403);
     expect(installations(env)).toHaveLength(0);
     // Members see the org's apps (none here) but get no controls for them.

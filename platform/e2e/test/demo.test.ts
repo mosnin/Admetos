@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createLocalJWKSet, type JSONWebKeySet, type JWTVerifyGetKey } from "jose";
 import { EVENTS_AUDIENCE, MCP_AUDIENCE, MCP_ORIGIN, MCP_TOOL_SCOPES_META, WEBHOOK_SIGNATURE_HEADER, orgEventsChannel, type EventEnvelope } from "@admetos/contracts";
 import { admetosVerifier, appAudience, appToken, createEvent, eventsClient, memoryProvider, mintAgentToken, verifyAgentToken, verifyWebhook, type RealtimeBrowserFeed } from "@admetos/sdk";
-import { Browser, ISSUER, follow, lastLink, location, manifest, operatorBrowser, person, registerThroughPage, setup, type Env } from "@admetos/accounts/test/helpers.js";
+import { Browser, ISSUER, follow, location, manifest, operatorBrowser, person, registerThroughPage, setup, signInWithCode, type Env } from "@admetos/accounts/test/helpers.js";
 import { createApp as createBus, type QueueMessage } from "@admetos/events/src/app.js";
 import { handleQueue } from "@admetos/events/src/queue.js";
 import { importSecretKey } from "@admetos/events/src/secrets.js";
@@ -185,12 +185,13 @@ async function world() {
 /** Beat 1: sign up with email, follow the emailed link, create the org from the console. */
 async function signUpAndCreateOrg(env: Env, who: { name: string; email: string; org: string; slug: string }) {
   const browser = new Browser(env);
-  const signedUp = await browser.post("/login", { mode: "sign-up", name: who.name, email: who.email, password: "correct horse battery" });
-  const check = await follow(browser, location(signedUp));
-  expect(new URL(check.url).pathname).toBe("/verify");
-  const home = await follow(browser, lastLink(env, who.email, "verify-email"));
+  // Email first, a code by email, then a name: the account comes with a personal space.
+  const signedIn = await signInWithCode(env, browser, who.email, { name: who.name });
+  const home = await follow(browser, location(signedIn));
   expect(new URL(home.url).pathname).toBe("/");
-  expect(await home.res.text()).toContain("Create organization");
+  const html = await home.res.text();
+  expect(html).toContain(`${who.name}&#39;s space`);
+  expect(html).toContain("Create a team");
   const created = await browser.post("/orgs", { name: who.org, slug: who.slug });
   expect(location(created)).toBe(`${ISSUER}/orgs/${who.slug}`);
   const row = env.sqlite.prepare(`select "id" from "organization" where "slug" = ?`).get(who.slug) as { id: string };

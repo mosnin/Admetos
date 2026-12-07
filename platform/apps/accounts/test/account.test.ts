@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { decodeJwt } from "jose";
 import {
   Browser,
@@ -7,6 +7,7 @@ import {
   consent,
   exchange,
   follow,
+  lastCode,
   lastLink,
   location,
   manifest,
@@ -22,13 +23,18 @@ import {
 
 const PASSWORD = "correct horse battery";
 
-/** Sign up through the authorize flow and stop at "check your email". */
+/**
+ * A password account whose address was never confirmed (made before codes, or
+ * by the server API), signing in with its password through the authorize flow
+ * and stopping at "confirm your email".
+ */
 async function signUpUnverified(env: Env, email: string) {
   const app = await register(env, manifest());
+  await env.auth.api.signUpEmail({ body: { name: "Ada", email, password: PASSWORD } });
   const browser = new Browser(env);
   const pending = await startAuthorize(app);
   const login = await follow(browser, pending.url);
-  const res = await browser.post("/login", { mode: "sign-up", name: "Ada", email, password: PASSWORD, oauth_query: queryOf(login.url) });
+  const res = await browser.post("/login/password", { email, password: PASSWORD, oauth_query: queryOf(login.url) });
   const check = await follow(browser, location(res));
   return { app, browser, pending, check };
 }
@@ -46,23 +52,23 @@ async function signedInWithTokens(env: Env, email: string) {
 }
 
 describe("email verification", () => {
-  it("emails a one-hour link on sign-up and stops the flow at check your email", async () => {
+  it("sends an unverified account a code, not a link, and stops the flow at confirm your email", async () => {
     const env = await setup();
     const { check } = await signUpUnverified(env, "ada@example.com");
     expect(new URL(check.url).pathname).toBe("/verify");
     expect(check.res.status).toBe(200);
     const html = await check.res.text();
-    expect(html).toContain("<h1>Check your email</h1>");
+    expect(html).toContain("<h1>Confirm your email</h1>");
     expect(html).toContain("ada@example.com");
-    const link = new URL(lastLink(env, "ada@example.com", "verify-email"));
-    expect(link.origin + link.pathname).toBe(`${ISSUER}/verify-email`);
-    const token = decodeJwt(link.searchParams.get("token")!);
-    expect(token.exp! - token.iat!).toBe(3600);
-    // The link resumes the original authorization request, not the short-lived signed query.
-    const callback = new URL(link.searchParams.get("callbackURL")!, ISSUER);
-    expect(callback.pathname).toBe("/oauth2/authorize");
-    expect(callback.searchParams.has("sig")).toBe(false);
-    expect(callback.searchParams.get("client_id")).toBeTruthy();
+    expect(html).toContain('autocomplete="one-time-code"');
+    const mail = env.mail.at(-1)!;
+    expect(mail).toMatchObject({ to: "ada@example.com", tag: "verify-code" });
+    expect(mail.text).not.toMatch(/https?:/);
+    // Where the flow resumes is the original authorization request, not the short-lived signed query.
+    const next = new URL(/name="next" value="([^"]+)"/.exec(html)![1]!.replace(/&amp;/g, "&"), ISSUER);
+    expect(next.pathname).toBe("/oauth2/authorize");
+    expect(next.searchParams.has("sig")).toBe(false);
+    expect(next.searchParams.get("client_id")).toBeTruthy();
   });
 
   it("issues no code to a signed-in but unverified user", async () => {
@@ -79,15 +85,17 @@ describe("email verification", () => {
     expect(none.searchParams.get("code")).toBeNull();
   });
 
-  it("signs in from the link, even in another browser, and carries on to the app", async () => {
+  it("confirms with the code and carries on to the app in the personal space", async () => {
     const env = await setup();
-    const { app, pending } = await signUpUnverified(env, "ada@example.com");
-    const other = new Browser(env);
-    const next = await follow(other, lastLink(env, "ada@example.com", "verify-email"));
-    expect(new URL(next.url).pathname).toBe("/select-org");
-    const afterOrg = await other.post("/select-org", { name: "acme", slug: "acme", oauth_query: queryOf(next.url) });
-    const consentStep = await follow(other, location(afterOrg));
-    const callback = new URL(await consent(other, consentStep.url));
+    const { app, browser, pending, check } = await signUpUnverified(env, "ada@example.com");
+    const next = /name="next" value="([^"]+)"/.exec(await check.res.text())![1]!.replace(/&amp;/g, "&");
+    const wrong = await browser.post("/verify", { code: "000000", next });
+    expect(wrong.status).toBe(400);
+    expect(await wrong.text()).toContain("That code isn&#39;t right");
+    const confirmed = await browser.post("/verify", { code: lastCode(env, "ada@example.com"), next });
+    const consentStep = await follow(browser, location(confirmed));
+    expect(new URL(consentStep.url).pathname).toBe("/consent");
+    const callback = new URL(await consent(browser, consentStep.url));
     expect(callback.searchParams.get("state")).toBe(pending.state);
     const tokens = await exchange(env, app, callback.searchParams.get("code")!, pending.verifier);
     expect(tokens.status).toBe(200);
@@ -97,14 +105,19 @@ describe("email verification", () => {
     const env = await setup();
     const { browser, check } = await signUpUnverified(env, "ada@example.com");
     const next = /name="next" value="([^"]+)"/.exec(await check.res.text())![1]!.replace(/&amp;/g, "&");
-    const before = env.mail.length;
-    const first = await browser.post("/verify", { next });
-    expect(first.status).toBe(200);
-    expect(await first.text()).toContain('role="status"');
-    expect(env.mail.length).toBe(before + 1);
-    const second = await browser.post("/verify", { next });
-    expect(second.status).toBe(429);
-    expect(env.mail.length).toBe(before + 1);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(Date.now() + 61_000));
+      const before = env.mail.length;
+      const first = await browser.post("/verify/resend", { next });
+      expect(first.status).toBe(200);
+      expect(env.mail.length).toBe(before + 1);
+      const second = await browser.post("/verify/resend", { next });
+      expect(second.status).toBe(429);
+      expect(env.mail.length).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("refuses tokens once the address is no longer verified", async () => {
@@ -142,6 +155,8 @@ describe("password reset", () => {
   it("sets the new password, ends every session and refresh token, and sends back-channel logout", async () => {
     const env = await setup();
     const { app, browser, tokens } = await signedInWithTokens(env, "ada@example.com");
+    // Signed up by code; a password set on the account page is what the reset replaces.
+    expect((await browser.post("/password", { password: PASSWORD })).status).toBe(303);
     expect(env.deliveries).toHaveLength(0);
 
     const stranger = new Browser(env);
@@ -170,9 +185,9 @@ describe("password reset", () => {
     const refreshed = await tokenRequest(env, app, new URLSearchParams({ grant_type: "refresh_token", refresh_token: tokens.json.refresh_token as string }));
     expect(refreshed.status).toBe(400);
 
-    const old = await new Browser(env).post("/login", { mode: "sign-in", email: "ada@example.com", password: PASSWORD });
+    const old = await new Browser(env).post("/login/password", { email: "ada@example.com", password: PASSWORD });
     expect(old.status).toBe(401);
-    const fresh = await new Browser(env).post("/login", { mode: "sign-in", email: "ada@example.com", password: "a brand new passphrase" });
+    const fresh = await new Browser(env).post("/login/password", { email: "ada@example.com", password: "a brand new passphrase" });
     expect(fresh.status).toBe(303);
 
     // The link is single use.

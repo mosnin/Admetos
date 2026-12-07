@@ -14,6 +14,7 @@ import {
   manifest,
   register,
   setup,
+  signInWithCode,
   signUpThroughPages,
   startAuthorize,
   tokenRequest,
@@ -251,7 +252,7 @@ describe("pages", () => {
   it("shows a wrong password as an error, not a redirect", async () => {
     const env = await setup();
     await env.auth.api.signUpEmail({ body: { name: "Di", email: "di@example.com", password: "correct horse battery" } });
-    const res = await new Browser(env).post("/login", { mode: "sign-in", email: "di@example.com", password: "wrong password!" });
+    const res = await new Browser(env).post("/login/password", { email: "di@example.com", password: "wrong password!" });
     expect(res.status).toBe(401);
     expect(await res.text()).toContain('role="alert"');
   });
@@ -314,7 +315,7 @@ describe("back-channel logout", () => {
     const env = await setup();
     await register(env, manifest());
     const browser = new Browser(env);
-    await browser.post("/login", { mode: "sign-up", name: "Ed", email: "ed@example.com", password: "correct horse battery" });
+    await signInWithCode(env, browser, "ed@example.com", { name: "Ed" });
     await browser.fetch("/sign-out", { method: "POST", headers: { origin: ISSUER, "content-type": "application/json" }, body: "{}" });
     expect(env.deliveries).toHaveLength(0);
   });
@@ -324,7 +325,7 @@ describe("client management", () => {
   it("refuses client registration by a signed-in user who is not an operator", async () => {
     const env = await setup();
     const browser = new Browser(env);
-    await browser.post("/login", { mode: "sign-up", name: "Mallory", email: "m@example.com", password: "correct horse battery" });
+    await signInWithCode(env, browser, "m@example.com", { name: "Mallory" });
     const res = await browser.fetch("/oauth2/create-client", {
       method: "POST",
       headers: { origin: ISSUER, "content-type": "application/json" },

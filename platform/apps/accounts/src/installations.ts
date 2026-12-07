@@ -71,9 +71,9 @@ export async function findApp(
 }
 
 /** An org by id or slug. */
-export async function findOrg(db: Db, idOrSlug: string): Promise<{ id: string; slug: string; name: string } | undefined> {
+export async function findOrg(db: Db, idOrSlug: string): Promise<{ id: string; slug: string; name: string; metadata?: unknown } | undefined> {
   if (!idOrSlug) return undefined;
-  type Row = { id: string; slug: string; name: string };
+  type Row = { id: string; slug: string; name: string; metadata?: unknown };
   return (
     (await db.findOne<Row>({ model: "organization", where: [{ field: "id", value: idOrSlug }] })) ??
     (await db.findOne<Row>({ model: "organization", where: [{ field: "slug", value: idOrSlug }] })) ??

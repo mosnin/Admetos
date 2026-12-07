@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mailerFromEnv, postmarkMailer, recordingMailer, verificationMail } from "../src/mailer.js";
+import { mailerFromEnv, postmarkMailer, recordingMailer, codeMail } from "../src/mailer.js";
 
 const mail = { to: "ada@example.com", subject: "Verify your email", text: "https://accounts.example/verify-email?token=t", tag: "verify-email" };
 
@@ -45,25 +45,51 @@ describe("mailerFromEnv", () => {
 
   it("fails closed with a clear error anywhere else", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
-    await expect(mailerFromEnv({ ISSUER: "https://accounts.admetos.com" }).send(mail)).rejects.toThrow(
+    await expect(mailerFromEnv({ ISSUER: "https://accounts.admetos.org" }).send(mail)).rejects.toThrow(
       "email is not configured: set the POSTMARK_TOKEN secret and the MAIL_FROM var",
     );
-    await expect(mailerFromEnv({ ISSUER: "https://accounts.admetos.com", POSTMARK_TOKEN: "t" }).send(mail)).rejects.toThrow(/MAIL_FROM/);
+    await expect(mailerFromEnv({ ISSUER: "https://accounts.admetos.org", POSTMARK_TOKEN: "t" }).send(mail)).rejects.toThrow(/MAIL_FROM/);
     expect(info).not.toHaveBeenCalled();
   });
 
   it("uses Postmark when both the token and the sender are set", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
-    await mailerFromEnv({ ISSUER: "https://accounts.admetos.com", POSTMARK_TOKEN: "t", MAIL_FROM: "a@example.com" }).send(mail);
+    await mailerFromEnv({ ISSUER: "https://accounts.admetos.org", POSTMARK_TOKEN: "t", MAIL_FROM: "a@example.com" }).send(mail);
     expect(fetch).toHaveBeenCalledWith("https://api.postmarkapp.com/email", expect.objectContaining({ method: "POST" }));
   });
 });
 
 describe("messages", () => {
-  it("records what it sends and says the link expires in an hour", async () => {
+  it("sends a code with nothing to click: subject, code alone on the first line, expiry, and what to do if it wasn't you", async () => {
     const mailer = recordingMailer();
-    await mailer.send(verificationMail("ada@example.com", "https://x/verify-email?token=t"));
-    expect(mailer.sent[0]).toMatchObject({ to: "ada@example.com", tag: "verify-email" });
-    expect(mailer.sent[0]!.text).toContain("expires in 1 hour");
+    await mailer.send(codeMail("ada@example.com", "042917", "sign-in"));
+    const sent = mailer.sent[0]!;
+    expect(sent).toMatchObject({ to: "ada@example.com", tag: "sign-in-code", subject: "042917 is your Admetos code" });
+    expect(sent.text).toBe(
+      "042917\n\nEnter it to sign in to Admetos. It expires in 10 minutes.\n\nIf you didn't try to sign in, you can ignore this email.\n",
+    );
+    expect(sent.html).toContain(">042917</p>");
+    expect(sent.html).toContain("letter-spacing:8px");
+    for (const body of [sent.text, sent.html!]) {
+      expect(body).not.toMatch(/https?:|<a\b|<img\b|href=|src=/i);
+    }
+  });
+
+  it("says what a verification code is for", () => {
+    const mail = codeMail("ada@example.com", "123456", "email-verification");
+    expect(mail.tag).toBe("verify-code");
+    expect(mail.text).toContain("Enter it to confirm your email address for Admetos. It expires in 10 minutes.");
+    expect(mail.text).toContain("If you didn't ask for this, you can ignore this email.");
+  });
+
+  it("sends the HTML body to Postmark alongside the text", async () => {
+    const calls: RequestInit[] = [];
+    const fetch = (async (_url: string, init: RequestInit) => {
+      calls.push(init);
+      return new Response("{}", { status: 200 });
+    }) as unknown as typeof globalThis.fetch;
+    const mail = codeMail("ada@example.com", "123456", "sign-in");
+    await postmarkMailer({ token: "t", from: "a@example.com", fetch }).send(mail);
+    expect(JSON.parse(String(calls[0]!.body))).toMatchObject({ TextBody: mail.text, HtmlBody: mail.html, Tag: "sign-in-code" });
   });
 });

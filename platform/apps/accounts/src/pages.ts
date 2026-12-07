@@ -50,27 +50,103 @@ function scopeList(scope: string | null | undefined): string {
     .join("")}</ul>`;
 }
 
-export function loginPage(opts: { oauthQuery?: string; next?: string; appName?: string; error?: string }, status = 200): Response {
-  const q = hidden("oauth_query", opts.oauthQuery) + hidden("next", opts.next);
+/** Where a sign-in carries on to: the OAuth request it came from, or a page on this site. */
+interface Resume {
+  oauthQuery?: string | undefined;
+  next?: string | undefined;
+}
+
+function resumeFields(r: Resume): string {
+  return hidden("oauth_query", r.oauthQuery) + hidden("next", r.next);
+}
+
+function codeInput(id: string, name: string, label: string): string {
+  return `<p><label for="${id}">${label}</label><br><input id="${id}" name="${name}" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></p>`;
+}
+
+/** Email first: one field. What happens next is the same whether or not the address has an account. */
+export function loginPage(opts: Resume & { appName?: string | undefined; email?: string; error?: string }, status = 200): Response {
   return page(
     "Sign in with Admetos",
     `<h1>Sign in with Admetos</h1>
 ${opts.appName ? `<p>${esc(opts.appName)}</p>` : ""}
 ${error(opts.error)}
-<form method="post" action="/login">${q}<input type="hidden" name="mode" value="sign-in">
-<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="username" required></p>
+<form method="post" action="/login">${resumeFields(opts)}
+<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" value="${esc(opts.email ?? "")}" required></p>
+<p><button type="submit">Continue</button></p>
+</form>`,
+    status,
+  );
+}
+
+/** The code we emailed. Shown for every address, with or without an account. */
+export function codePage(opts: Resume & { email: string; error?: string; sent?: boolean }, status = 200): Response {
+  const keep = hidden("email", opts.email) + resumeFields(opts);
+  const password = new URLSearchParams({ email: opts.email });
+  if (opts.oauthQuery) password.set("oauth_query", opts.oauthQuery);
+  else if (opts.next) password.set("next", opts.next);
+  return page(
+    "Sign in with Admetos",
+    `<h1>Sign in with Admetos</h1>
+<p>Enter the code we sent to ${esc(opts.email)}</p>
+${error(opts.error)}${notice(opts.sent ? "Sent" : undefined)}
+<form method="post" action="/login/code">${keep}
+${codeInput("code", "code", "Code")}
+<p><button type="submit">Continue</button></p>
+</form>
+<form method="post" action="/login/resend">${keep}<button type="submit">Send a new code</button></form>
+<p><a href="/login/password?${esc(password.toString())}">Use a password instead</a></p>`,
+    status,
+  );
+}
+
+/** For accounts that have a password. Wrong address and wrong password read the same. */
+export function passwordPage(opts: Resume & { email: string; error?: string }, status = 200): Response {
+  return page(
+    "Sign in with Admetos",
+    `<h1>Sign in with Admetos</h1>
+${error(opts.error)}
+<form method="post" action="/login/password">${resumeFields(opts)}
+<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="username" value="${esc(opts.email)}" required></p>
 <p><label for="password">Password</label><br><input id="password" name="password" type="password" autocomplete="current-password" required></p>
 <p><button type="submit">Sign in</button></p>
 </form>
-<p><a href="/forgot">Forgot password?</a></p>
-<details><summary>Create an account</summary>
-<form method="post" action="/login">${q}<input type="hidden" name="mode" value="sign-up">
-<p><label for="new-name">Name</label><br><input id="new-name" name="name" autocomplete="name" required></p>
-<p><label for="new-email">Email</label><br><input id="new-email" name="email" type="email" autocomplete="email" required></p>
-<p><label for="new-password">Password</label><br><input id="new-password" name="password" type="password" autocomplete="new-password" minlength="10" required></p>
-<p><button type="submit">Create account</button></p>
+<p><a href="/forgot">Forgot password?</a></p>`,
+    status,
+  );
+}
+
+/** Second step, when two-step verification is on: the authenticator code, or a backup code. */
+export function twoFactorPage(opts: Resume & { error?: string }, status = 200): Response {
+  const keep = resumeFields(opts);
+  return page(
+    "Two-step verification",
+    `<h1>Two-step verification</h1>
+${error(opts.error)}
+<form method="post" action="/login/two-factor">${keep}
+${codeInput("code", "code", "Code from your authenticator app")}
+<p><button type="submit">Continue</button></p>
+</form>
+<details><summary>Use a backup code</summary>
+<form method="post" action="/login/two-factor">${keep}
+<p><label for="backup-code">Backup code</label><br><input id="backup-code" name="backupCode" autocomplete="one-time-code" spellcheck="false" required></p>
+<p><button type="submit">Continue</button></p>
 </form>
 </details>`,
+    status,
+  );
+}
+
+/** A new account's one question. */
+export function namePage(opts: { next: string; error?: string }, status = 200): Response {
+  return page(
+    "Your name",
+    `<h1>What&#39;s your name?</h1>
+${error(opts.error)}
+<form method="post" action="/welcome">${hidden("next", opts.next)}
+<p><label for="name">Name</label><br><input id="name" name="name" autocomplete="name" maxlength="100" required></p>
+<p><button type="submit">Continue</button></p>
+</form>`,
     status,
   );
 }
@@ -90,6 +166,7 @@ ${scopeList(opts.scope)}
   );
 }
 
+/** Only reached with more than one org (or none): personal space first. */
 export function selectOrgPage(opts: { oauthQuery: string; orgs: { id: string; name: string }[]; error?: string }, status = 200): Response {
   const q = hidden("oauth_query", opts.oauthQuery);
   const choices = opts.orgs
@@ -100,13 +177,13 @@ export function selectOrgPage(opts: { oauthQuery: string; orgs: { id: string; na
     .join("");
   const create = `<form method="post" action="/select-org">${q}
 ${newOrgFields()}
-<p><button type="submit">Create organization</button></p>
+<p><button type="submit">Create team</button></p>
 </form>`;
   return page(
-    "Choose an organization",
-    `<h1>Choose an organization</h1>
+    "Choose a space",
+    `<h1>Choose a space</h1>
 ${error(opts.error)}
-${opts.orgs.length ? `<ul>${choices}</ul><details><summary>New organization</summary>${create}</details>` : create}`,
+${opts.orgs.length ? `<ul>${choices}</ul><details><summary>Create a team</summary>${create}</details>` : create}`,
     status,
   );
 }
@@ -127,21 +204,25 @@ function when(date: Date): string {
   return `<time datetime="${iso}">${iso.slice(0, 16).replace("T", " ")}</time>`;
 }
 
-/** Signed in: who you are, your orgs, your sessions. */
+/** Signed in: who you are, your spaces, how you sign in, your sessions. */
 export function accountPage(
   opts: {
     name: string;
     email: string;
+    /** Personal space first. */
     orgs: { slug: string; name: string; role: RoleName }[];
     sessions: { id: string; userAgent?: string | null; createdAt: Date; current: boolean }[];
+    hasPassword: boolean;
+    twoFactor: boolean;
     error?: string;
+    notice?: string;
   },
   status = 200,
 ): Response {
   const orgs = opts.orgs.map((o) => `<li><a href="/orgs/${esc(o.slug)}">${esc(o.name)}</a> ${ROLE_LABEL[o.role]}</li>`).join("");
   const create = `<form method="post" action="/orgs">
 ${newOrgFields()}
-<p><button type="submit">Create organization</button></p>
+<p><button type="submit">Create team</button></p>
 </form>`;
   const sessions = opts.sessions
     .map(
@@ -153,17 +234,74 @@ ${newOrgFields()}
         }</li>`,
     )
     .join("");
+  const password = opts.hasPassword
+    ? `<form method="post" action="/password">
+<p><label for="current-password">Current password</label><br><input id="current-password" name="currentPassword" type="password" autocomplete="current-password" required></p>
+<p><label for="new-password">New password</label><br><input id="new-password" name="password" type="password" autocomplete="new-password" minlength="10" required></p>
+<p><button type="submit">Change password</button></p>
+</form>`
+    : `<form method="post" action="/password">
+<p><label for="new-password">New password</label><br><input id="new-password" name="password" type="password" autocomplete="new-password" minlength="10" required></p>
+<p><button type="submit">Set password</button></p>
+</form>`;
+  const twoFactor = opts.twoFactor
+    ? `<p>On</p>
+<form method="post" action="/two-step/off">
+<p><label for="two-factor-proof">Authenticator code, backup code or password</label><br><input id="two-factor-proof" name="proof" type="password" autocomplete="off" required></p>
+<p><button type="submit">Turn off</button></p>
+</form>`
+    : `<p>Off</p>
+<form method="post" action="/two-step/setup">
+${opts.hasPassword ? `<p><label for="two-factor-password">Password</label><br><input id="two-factor-password" name="password" type="password" autocomplete="current-password" required></p>` : ""}
+<p><button type="submit">Turn on</button></p>
+</form>`;
   return page(
     "Admetos",
     `<h1>Admetos</h1>
 <p>${esc(opts.name)} ${esc(opts.email)}</p>
-${error(opts.error)}
-<h2>Organizations</h2>
-${orgs ? `<ul>${orgs}</ul><details${opts.error ? " open" : ""}><summary>New organization</summary>${create}</details>` : create}
+${error(opts.error)}${notice(opts.notice)}
+<h2>Spaces</h2>
+<ul>${orgs}</ul>
+<details${opts.error ? " open" : ""}><summary>Create a team</summary>${create}</details>
+<h2>Password</h2>
+${password}
+<h2>Two-step verification</h2>
+${twoFactor}
 <h2>Sessions</h2>
 <ul>${sessions}</ul>
 ${signOut()}`,
     status,
+  );
+}
+
+/** Turning on two-step verification: the key as text (no QR service), then a code to confirm it. */
+export function twoFactorSetupPage(opts: { uri: string; key: string; error?: string }, status = 200): Response {
+  return page(
+    "Two-step verification",
+    `<p><a href="/">Admetos</a></p>
+<h1>Two-step verification</h1>
+<p>Add this key to your authenticator app, then enter the code it shows.</p>
+${error(opts.error)}
+<dl>
+<dt>Key</dt><dd><code id="totp-key">${esc(opts.key)}</code></dd>
+<dt>Setup link</dt><dd><code id="totp-uri">${esc(opts.uri)}</code></dd>
+</dl>
+<form method="post" action="/two-step/confirm">${hidden("uri", opts.uri)}
+${codeInput("code", "code", "Code")}
+<p><button type="submit">Turn on</button></p>
+</form>`,
+    status,
+  );
+}
+
+/** Shown once, right after two-step verification is turned on. */
+export function backupCodesPage(codes: readonly string[]): Response {
+  return page(
+    "Backup codes",
+    `<h1>Two-step verification is on</h1>
+<p>Save these backup codes. Each one works once, if you lose your authenticator.</p>
+<ul id="backup-codes">${codes.map((c) => `<li><code>${esc(c)}</code></li>`).join("")}</ul>
+<p><a href="/">Done</a></p>`,
   );
 }
 
@@ -176,11 +314,11 @@ function roleSelect(roles: readonly RoleName[], selected: RoleName): string {
 /**
  * One org: its members and installed apps (everyone sees them), and for
  * owners and admins the invitations, app removal and name. Controls appear only where the viewer
- * is allowed to use them; the server checks again on every post.
+ * is allowed to use them; the server checks again on every post. A personal space has no invitations.
  */
 export function orgPage(
   opts: {
-    org: { slug: string; name: string };
+    org: { slug: string; name: string; personal: boolean };
     /** Roles the viewer may hand out; empty for members. */
     assignable: readonly RoleName[];
     /** Everyone but the last owner. */
@@ -238,7 +376,7 @@ export function orgPage(
 ${error(opts.error)}
 <h2>Members</h2>
 <ul>${members}${invitations}</ul>
-${manager ? invite : ""}
+${manager && !opts.org.personal ? invite : ""}
 <h2>Apps</h2>
 ${apps ? `<ul>${apps}</ul>` : "<p>None</p>"}
 ${agents ? `<h2>Agents</h2>\n<ul>${agents}</ul>` : ""}
@@ -262,14 +400,19 @@ export function inviteRefusedPage(message: string, status: number): Response {
   return page("Admetos", `<h1>Admetos</h1>${error(message)}${signOut()}`, status);
 }
 
-/** Signed in, address not yet confirmed. The link in the email carries on to `next`. */
+/** Signed in, address not yet confirmed: the emailed code confirms it, then carries on to `next`. */
 export function checkEmailPage(opts: { email: string; next: string; sent?: boolean; error?: string }, status = 200): Response {
+  const next = hidden("next", opts.next);
   return page(
-    "Check your email",
-    `<h1>Check your email</h1>
-<p>${esc(opts.email)}</p>
+    "Confirm your email",
+    `<h1>Confirm your email</h1>
+<p>Enter the code we sent to ${esc(opts.email)}</p>
 ${error(opts.error)}${notice(opts.sent ? "Sent" : undefined)}
-<form method="post" action="/verify">${hidden("next", opts.next)}<button type="submit">Resend</button></form>`,
+<form method="post" action="/verify">${next}
+${codeInput("code", "code", "Code")}
+<p><button type="submit">Continue</button></p>
+</form>
+<form method="post" action="/verify/resend">${next}<button type="submit">Send a new code</button></form>`,
     status,
   );
 }
@@ -325,13 +468,13 @@ export function deviceConfirmPage(
 ): Response {
   const code = hidden("user_code", opts.userCode);
   const orgChoice = opts.orgs.length
-    ? `<fieldset><legend>Organization</legend>${opts.orgs
+    ? `<fieldset><legend>Space</legend>${opts.orgs
         .map(
           (o, i) =>
             `<p><label><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}> ${esc(o.name)}</label></p>`,
         )
         .join("")}</fieldset>`
-    : `<fieldset><legend>New organization</legend>
+    : `<fieldset><legend>Create a team</legend>
 ${newOrgFields()}
 </fieldset>`;
   return page(
@@ -364,7 +507,7 @@ export function installPage(
   status = 200,
 ): Response {
   const app = hidden("app", opts.appId);
-  const orgChoice = `<fieldset><legend>Organization</legend>${opts.orgs
+  const orgChoice = `<fieldset><legend>Space</legend>${opts.orgs
     .map(
       (o, i) =>
         `<p><label><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}> ${esc(o.name)}</label></p>`,

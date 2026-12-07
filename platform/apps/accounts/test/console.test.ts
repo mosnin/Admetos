@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { unconfiguredMailer } from "../src/mailer.js";
 import { createApp } from "../src/app.js";
+
 import {
   LAST_OWNER,
   NOT_MANAGER,
@@ -23,6 +24,7 @@ import {
   person,
   register,
   setup,
+  signInWithCode,
   signUpThroughPages,
   startAuthorize,
   tokenRequest,
@@ -58,6 +60,8 @@ async function acmeWithAdmin(env: Env) {
   await env.auth.api.addMember({ body: { userId: admin.id, organizationId: acme.id, role: "admin" } });
   return { ...acme, admin };
 }
+
+afterEach(() => vi.useRealTimers());
 
 describe("role guard", () => {
   const roles: Role[] = ["owner", "admin", "member"];
@@ -303,7 +307,7 @@ describe("org boundaries", () => {
     for (const [path, form] of posts) expect((await forged(path, form)).status, path).toBe(403);
     expect(roleOf(env, acme.id, acme.member.email)).toBe("member");
     expect(env.mail.filter((m) => m.tag === "invitation")).toHaveLength(0);
-    expect(env.sqlite.prepare(`select count(*) as n from "organization"`).get()).toEqual({ n: 1 });
+    expect(env.sqlite.prepare(`select count(*) as n from "organization" where "metadata" is null`).get()).toEqual({ n: 1 });
   });
 });
 
@@ -321,7 +325,10 @@ describe("sessions", () => {
 
     // The same person on another device.
     const phone = new Browser(env);
-    expect((await phone.post("/login", { mode: "sign-in", email: "ada@example.com", password: "correct horse battery" })).status).toBe(303);
+    // A minute later: a new code is sent at most once a minute per address.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(Date.now() + 61_000));
+    expect((await signInWithCode(env, phone, "ada@example.com")).status).toBe(303);
     const page = await (await phone.fetch("/")).text();
     expect(page).toContain("This device");
     expect(page).not.toContain(phone.cookieHeader().split("=")[1]!.split(".")[0]!);
@@ -352,7 +359,7 @@ describe("deleting an org", () => {
       body: JSON.stringify({ organizationId: acme.id }),
     });
     expect(res.status).toBe(404);
-    expect(env.sqlite.prepare(`select count(*) as n from "organization"`).get()).toEqual({ n: 1 });
+    expect(env.sqlite.prepare(`select count(*) as n from "organization" where "metadata" is null`).get()).toEqual({ n: 1 });
   });
 });
 

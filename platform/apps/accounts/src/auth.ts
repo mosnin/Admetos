@@ -1,8 +1,9 @@
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
-import { APIError, createAuthEndpoint } from "better-auth/api";
+import { APIError, createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
+import { deleteSessionCookie } from "better-auth/cookies";
 import { generateRandomString } from "better-auth/crypto";
 import { clientAppMetadata } from "./apps.js";
-import { jwt, organization, signJWT, type JwtOptions } from "better-auth/plugins";
+import { emailOTP, haveIBeenPwned, jwt, organization, signJWT, twoFactor, type JwtOptions } from "better-auth/plugins";
 import { z } from "zod";
 import { oauthProvider, type OAuthClaimExtensionInput } from "@better-auth/oauth-provider";
 import type { Dialect } from "kysely";
@@ -13,13 +14,13 @@ import { agentTokenGrant } from "./agents.js";
 import { tokenExchangeGrant } from "./mcp.js";
 import { deliverBackchannelLogout, recordSessionClient, type LogoutDelivery, defaultLogoutDelivery } from "./backchannel.js";
 import { deviceAuthorizationPlugin } from "./device.js";
-import { INVITATION_TTL_SECONDS, resetPasswordMail, verificationMail, type Mailer } from "./mailer.js";
+import { CODE_ATTEMPTS, CODE_LENGTH, CODE_TTL_SECONDS, INVITATION_TTL_SECONDS, codeMail, resetPasswordMail, type Mailer } from "./mailer.js";
 import { machineOrgClaim } from "./installations.js";
 import { revokeOrgAccess } from "./members.js";
-import { activeOrgId, findOrgClaim, type Db } from "./org.js";
+import { activeOrgId, createPersonalSpace, findOrgClaim, isPersonal, soleOrgId, type Db } from "./org.js";
 
 export interface AuthEnv {
-  /** Public issuer URL, e.g. https://accounts.admetos.com. Also the base URL. */
+  /** Public issuer URL, e.g. https://accounts.admetos.org. Also the base URL. */
   ISSUER: string;
   /** Cookie/state signing and key encryption secret. Secret binding, never a var. */
   BETTER_AUTH_SECRET: string;
@@ -27,8 +28,14 @@ export interface AuthEnv {
   OPERATOR_USER_IDS?: string;
 }
 
-/** Email verification and password reset links stay valid this long (seconds). */
+/** Password reset links stay valid this long (seconds). */
 export const EMAIL_LINK_TTL_SECONDS = 3600;
+
+/** How long the second step of a sign-in (the authenticator code) may take (seconds). */
+export const TWO_FACTOR_STEP_SECONDS = 600;
+
+/** Better Auth's two-factor challenge cookie, named by the plugin. */
+const TWO_FACTOR_COOKIE = "two_factor";
 
 /** Platform operators: the only principals that may create or change OAuth clients. */
 export function isOperator(env: Pick<AuthEnv, "OPERATOR_USER_IDS">, userId: string | undefined): boolean {
@@ -47,8 +54,15 @@ export interface AuthDeps {
   dialect: Dialect;
   /** How logout tokens reach relying parties. Defaults to a timed-out POST. */
   deliverLogout?: LogoutDelivery;
-  /** Verification and password-reset mail. */
+  /** Sign-in codes, verification codes and password-reset mail. */
   mailer: Mailer;
+  /**
+   * Refuse new passwords found in Have I Been Pwned's corpus (only a 5-character
+   * SHA-1 prefix leaves the Worker). On unless set to false; tests turn it off
+   * because it calls api.pwnedpasswords.com. When the service cannot be reached
+   * the password is refused, never accepted unchecked.
+   */
+  breachedPasswordCheck?: boolean;
 }
 
 export const ALL_SCOPES = Object.keys(SCOPES) as Scope[];
@@ -56,7 +70,22 @@ export const ALL_SCOPES = Object.keys(SCOPES) as Scope[];
 /** Machine tokens (client credentials) live this long. Removing an installation does not reach issued ones, so keep it short. */
 export const MACHINE_TOKEN_TTL_SECONDS = 300;
 
-export const PAGES = { login: "/login", consent: "/consent", selectOrg: "/select-org", verify: "/verify" } as const;
+export const PAGES = { login: "/login", consent: "/consent", selectOrg: "/select-org", verify: "/verify", name: "/welcome" } as const;
+
+/**
+ * Paths where a new password is chosen, checked against breached passwords by
+ * the plugin. Setting a first password (`/set-password`) is a server-only call
+ * the plugin cannot see, so the account page checks it itself (`breachedPasswordCheckOn`).
+ */
+export const PASSWORD_PATHS = ["/change-password", "/reset-password"];
+
+export const BREACHED_PASSWORD = "That password has appeared in a data breach. Choose another.";
+
+/** Whether the breached-password check is on for this instance (it is unless a test turns it off). */
+export function breachedPasswordCheckOn(auth: Auth): boolean {
+  const plugin = auth.options.plugins?.find((p) => p.id === "have-i-been-pwned") as { options?: { enabled?: boolean } } | undefined;
+  return Boolean(plugin && plugin.options?.enabled !== false);
+}
 
 /**
  * How refresh tokens and codes are stored: SHA-256, base64url without padding,
@@ -104,6 +133,29 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
 
   const admetos = {
     id: "admetos",
+    hooks: {
+      after: [
+        {
+          // Better Auth asks for the second factor after a password, not after an email code.
+          // The same challenge applies here: no session until the authenticator or backup code.
+          matcher: (ctx) => ctx.path === "/sign-in/email-otp",
+          handler: createAuthMiddleware(async (ctx) => {
+            const signedIn = ctx.context.newSession;
+            if (!(signedIn?.user as { twoFactorEnabled?: boolean } | undefined)?.twoFactorEnabled) return;
+            deleteSessionCookie(ctx, true);
+            await ctx.context.internalAdapter.deleteSession(signedIn!.session.token);
+            ctx.context.setNewSession(null);
+            const expiresAt = new Date(Date.now() + TWO_FACTOR_STEP_SECONDS * 1000);
+            const identifier = `2fa-${generateRandomString(20)}`;
+            await ctx.context.internalAdapter.createVerificationValue({ value: signedIn!.user.id, identifier, expiresAt });
+            await ctx.context.internalAdapter.createVerificationValue({ value: "0", identifier: `2fa-attempts-${identifier}`, expiresAt });
+            const cookie = ctx.context.createAuthCookie(TWO_FACTOR_COOKIE, { maxAge: TWO_FACTOR_STEP_SECONDS });
+            await ctx.setSignedCookie(cookie.name, identifier, ctx.context.secret, cookie.attributes);
+            return ctx.json({ twoFactorRedirect: true, twoFactorMethods: ["totp"] });
+          }),
+        },
+      ],
+    },
     endpoints: {
       /**
        * The console's own bus token (activity.ts): server-only, so there is no
@@ -165,6 +217,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 10,
+      // People sign up with an emailed code (emailOTP below); a password is something they add later.
       resetPasswordTokenExpiresIn: EMAIL_LINK_TTL_SECONDS,
       // Ending every session fires back-channel logout through the session hook.
       revokeSessionsOnPasswordReset: true,
@@ -184,12 +237,9 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         if (!user.emailVerified) await context.internalAdapter.updateUser(user.id, { emailVerified: true });
       },
     },
-    emailVerification: {
-      sendOnSignUp: true,
-      autoSignInAfterVerification: true,
-      expiresIn: EMAIL_LINK_TTL_SECONDS,
-      sendVerificationEmail: async ({ user, url }) => deps.mailer.send(verificationMail(user.email, url)),
-    },
+    // Verification is by code (emailOTP's overrideDefaultEmailVerification). Confirming an
+    // address never signs anyone in: that would skip two-step verification.
+    emailVerification: { sendOnSignUp: false, autoSignInAfterVerification: false },
     session: { storeSessionInDatabase: true },
     advanced: {
       // Cloudflare sets this; rate limits key on it.
@@ -199,6 +249,14 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
       },
     },
     databaseHooks: {
+      // Every account has a personal space, so nobody has to start a company to use an app.
+      user: {
+        create: {
+          async after(user) {
+            await createPersonalSpace((await auth.$context).adapter, user);
+          },
+        },
+      },
       session: {
         delete: {
           async after(session, ctx) {
@@ -224,6 +282,13 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
             const context = await auth.$context;
             await revokeOrgAccess(context.adapter, org.id, member.userId);
           },
+          // A personal space is one person's: nobody joins it (they create a team instead).
+          beforeCreateInvitation: async ({ organization: org }) => {
+            if (isPersonal(org.metadata)) throw new APIError("BAD_REQUEST", { message: "A personal space has no other members" });
+          },
+          beforeAddMember: async ({ organization: org }) => {
+            if (isPersonal(org.metadata)) throw new APIError("BAD_REQUEST", { message: "A personal space has no other members" });
+          },
           // The slug travels in every token's org claim, so it must be a contract Slug.
           beforeCreateOrganization: async ({ organization: org }) => {
             if (!Slug.safeParse(org.slug).success) {
@@ -233,15 +298,37 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         },
       }),
       jwt(jwtOptions),
+      // Email first: one field, then a 6-digit code. A code for an unknown address
+      // creates the account, verified, so the answer never says whether one existed.
+      emailOTP({
+        otpLength: CODE_LENGTH,
+        expiresIn: CODE_TTL_SECONDS,
+        allowedAttempts: CODE_ATTEMPTS,
+        // Only a hash is stored; a database read does not reveal a live code.
+        storeOTP: "hashed",
+        overrideDefaultEmailVerification: true,
+        sendVerificationOTP: async ({ email, otp, type }) => {
+          if (type !== "sign-in" && type !== "email-verification") throw new APIError("BAD_REQUEST", { message: "unsupported code" });
+          await deps.mailer.send(codeMail(email, otp, type));
+        },
+      }),
+      // Optional second step: an authenticator app, with backup codes. Trust-this-device is not offered.
+      twoFactor({
+        issuer: "Admetos",
+        // People without a password (email codes only) can still turn it on; with a password, it is asked.
+        allowPasswordless: true,
+        twoFactorCookieMaxAge: TWO_FACTOR_STEP_SECONDS,
+      }),
+      haveIBeenPwned({ enabled: deps.breachedPasswordCheck !== false, paths: PASSWORD_PATHS, customPasswordCompromisedMessage: BREACHED_PASSWORD }),
       oauthProvider({
         scopes: ALL_SCOPES,
         requireOpenId: true,
         loginPage: PAGES.login,
         consentPage: PAGES.consent,
-        // Unverified users stop at "check your email" before any org or consent step.
+        // Unverified users stop at the code page, and new ones give their name, before any org or consent step.
         signup: {
           page: PAGES.verify,
-          shouldRedirect: ({ user }) => (user.emailVerified ? false : PAGES.verify),
+          shouldRedirect: ({ user }) => (!user.emailVerified ? PAGES.verify : !user.name?.trim() ? PAGES.name : false),
         },
         storeTokens: { hash: (token) => storedTokenHash(token) },
         codeExpiresIn: 300,
@@ -269,11 +356,12 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         clientReference: ({ user }) => (isOperator(env, user?.id) ? OPERATOR_REFERENCE : undefined),
         // Every token names exactly one org. The selected org is the consent
         // reference, so consent is per (user, app, org) and survives refresh.
+        // Someone with only their personal space is never asked.
         postLogin: {
           page: PAGES.selectOrg,
-          shouldRedirect: async ({ user, session }) => !(await activeMembership(await adapter(), session, user.id)),
+          shouldRedirect: async ({ user, session }) => !(await chosenOrg(await adapter(), session, user.id)),
           consentReferenceId: async ({ user, session }) => {
-            const orgId = await activeMembership(await adapter(), session, user.id);
+            const orgId = await chosenOrg(await adapter(), session, user.id);
             if (!orgId) throw new APIError("BAD_REQUEST", { error: "invalid_request", error_description: "no organization selected" });
             return orgId;
           },
@@ -319,9 +407,9 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
 
 export type Auth = ReturnType<typeof createAuth>;
 
-/** The session's active org id, if the user is still a member of it. */
-async function activeMembership(db: Db, session: Record<string, unknown>, userId: string): Promise<string | undefined> {
+/** The org a token is for: the session's active org if the user is still in it, else their only org. */
+async function chosenOrg(db: Db, session: Record<string, unknown>, userId: string): Promise<string | undefined> {
   const orgId = activeOrgId(session);
-  if (!orgId) return undefined;
-  return (await findOrgClaim(db, orgId, userId)) ? orgId : undefined;
+  if (orgId && (await findOrgClaim(db, orgId, userId))) return orgId;
+  return soleOrgId(db, userId);
 }

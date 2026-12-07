@@ -3,11 +3,15 @@
 The signed-in pages of Accounts (`apps/accounts`): the account and the orgs it belongs to. Roles are the platform's `owner | admin | member` (ADR 0002). Rules: `apps/accounts/src/members.ts`.
 
 ## Pages
-- `/`: name, email, each org with your role, "Create organization" (name and handle; the handle is the token's `org.slug` and does not change), your unexpired sessions. Any session but the current one can be ended; the current one signs out.
-- `/orgs/<slug>`: the org's members, installed apps and agents, to everyone in it, and Leave for everyone but the last owner. Owners and admins also see pending invitations, the invite form, app removal and the name (rename). Anyone else gets 403, whether or not the org exists. Agents are the ones Govern has bound to the org (`agentPrincipal`, ADR 0011), by name, revoked ones marked; the section is left out until there is one. The list is read-only: agents are added, suspended and deleted in Govern.
+- `/`: name, email; Spaces: each org with your role, your personal space first, then "Create a team" (name and handle; the handle is the token's `org.slug` and does not change); Password: "Set password" or "Change password" (`specs/sign-in.md`); Two-step verification: On or Off, with Turn on or Turn off; your unexpired sessions. Any session but the current one can be ended; the current one signs out.
+- `/two-step/setup`, `/two-step/confirm`: the key and setup link, then the backup codes, shown once (`specs/sign-in.md`, "Two-step verification").
+- `/orgs/<slug>`: the org's members, installed apps and agents, to everyone in it, and Leave for everyone but the last owner. Owners and admins also see pending invitations, the invite form (not in a personal space), app removal and the name (rename). Anyone else gets 403, whether or not the org exists. Agents are the ones Govern has bound to the org (`agentPrincipal`, ADR 0011), by name, revoked ones marked; the section is left out until there is one. The list is read-only: agents are added, suspended and deleted in Govern.
 - `/orgs/<slug>/activity`: the org's newest 50 events, newest first, live. Same membership check as `/orgs/<slug>` (403 whether or not the org exists; signed out goes to `/login` and back). Linked from `/orgs/<slug>`. Details below.
 - `/operator/apps`: register or update an app from its manifest. Operators only (below).
-- `/invite/<id>`: join. Requires a signed-in user whose verified email is the invited address; signed out goes to `/login`, unverified to `/verify`, both returning here. A used invitation opens the org; an expired or withdrawn one says so.
+- `/invite/<id>`: join. Requires a signed-in user whose verified email is the invited address; signed out goes to `/login` (where the code verifies the address), unverified to `/verify`, both returning here. A used invitation opens the org; an expired or withdrawn one says so.
+
+## Personal space
+Every account has one, made with the account (ADR 0014): an org named "<Name>'s space" ("Personal space" until the name is given), a generated handle (`p-` and 12 characters), the person as its only owner, and `metadata` `{"personal":true}`. It is an ordinary org everywhere else: tokens, apps installed in it, activity. It has no other members: its page has no invite form, and the organization plugin refuses invitations and new members for it. A team is created beside it from `/` or `/select-org`.
 
 ## Roles
 - Only owners and admins invite, change roles, remove members, withdraw invitations, remove apps and rename.
@@ -36,4 +40,4 @@ Operators are the user ids in `OPERATOR_USER_IDS`, the same list the provider al
 - Trail. Accounts has no audit table; each registration logs one line, `{"event":"operator.app_registered","operator","app","client","created","rotated"}`, never a secret.
 
 ## Every post
-Same origin (`Origin` equals the issuer), a verified session, membership and role in the org named in the path, and ids (member, invitation) that belong to that org. Operator posts: same origin, a session, the operator check, a verified address. Ending a session revokes it through Better Auth, which sends back-channel logout (`specs/tokens.md`).
+Same origin (`Origin` equals the issuer), a verified session with a name, membership and role in the org named in the path, and ids (member, invitation) that belong to that org. Operator posts: same origin, a session, the operator check, a verified address. Ending a session revokes it through Better Auth, which sends back-channel logout (`specs/tokens.md`).

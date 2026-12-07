@@ -23,10 +23,10 @@ Product apps (Govern, Operate, Stored) live in their own repositories. Here they
 
 ## The script
 
-**1. Sign in.** Open `accounts.admetos.org`, choose create account, enter name, email and password. A verification email arrives; follow the link. You land on the console: your name, email, "Create organization".
-Accounts (`/login`, `/verify`, `/`), mail through Postmark. **built**, needs config (`POSTMARK_TOKEN`, `MAIL_FROM`; without them a non-localhost issuer sends no email and nobody can verify).
+**1. Sign in.** Open `accounts.admetos.org`, enter your email, then the 6-digit code that arrives by email, then your name. You land on the console: your name, email, your personal space, "Create a team".
+Accounts (`/login`, `/welcome`, `/`; ADR 0014), mail through Postmark. **built**, needs config (`POSTMARK_TOKEN`, `MAIL_FROM`; without them a non-localhost issuer sends no email and nobody can sign in by code).
 
-**2. Create the company.** In the console, "Create organization": name "Acme", handle `acme`. You land on `/orgs/acme`, listing you as owner.
+**2. Create the company.** In the console, "Create a team": name "Acme", handle `acme`. You land on `/orgs/acme`, listing you as owner.
 Accounts (`POST /orgs`). **built**.
 
 **3. Describe the company.** **not built.** There is no page that asks what the company does, and nothing calls an app's `onboarding.intentUrl` (the manifest field exists in `@admetos/contracts`; no code reads it). Intent capture is a separate plan item. Closest real thing: the org's name and handle from beat 2. Say so on stage rather than skip it silently.
