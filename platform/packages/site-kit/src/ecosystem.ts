@@ -45,6 +45,12 @@ export function hosts(b: Brand) {
   };
 }
 
+/** The docs quickstart every "get started" link points at. One path, served by the shared docs engine. */
+export function quickstart(b: Brand): string | null {
+  const h = hosts(b);
+  return h ? `${h.docs}/docs/getting-started/quickstart` : null;
+}
+
 /** The ecosystem strip for a footer: every other brand with a confirmed domain. */
 export function siblings(id: string): Brand[] {
   return brands.filter((b) => b.id !== id && b.domain);

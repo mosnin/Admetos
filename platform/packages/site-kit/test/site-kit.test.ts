@@ -15,6 +15,11 @@ describe("ecosystem", () => {
     });
     expect(hosts(brand("pipes"))).toBeNull();
   });
+  it("points every quickstart at the docs engine's path", async () => {
+    const { quickstart } = await import("../src/ecosystem.js");
+    expect(quickstart(brand("govern"))).toBe("https://docs.govern.sh/docs/getting-started/quickstart");
+    expect(quickstart(brand("pipes"))).toBeNull();
+  });
   it("never links a brand whose domain is unconfirmed", () => {
     expect(siblings("operate").every((b) => b.domain)).toBe(true);
   });
