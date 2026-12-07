@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { SignJWT, createLocalJWKSet, decodeJwt, exportJWK, generateKeyPair, jwtVerify } from "jose";
-import { ACCESS_TOKEN_TYPE, AGENT_ROLE, MCP_AUDIENCE, MCP_TOOL_SCOPES_META, TOKEN_EXCHANGE_GRANT, agentSubject, type OrgClaim } from "@admetos/contracts";
+import { ACCESS_TOKEN_TYPE, AGENT_ROLE, EVENTS_AUDIENCE, MCP_AUDIENCE, MCP_TOOL_SCOPES_META, TOKEN_EXCHANGE_GRANT, agentSubject, type OrgClaim } from "@admetos/contracts";
 import { appAudience } from "@admetos/sdk/auth";
 import { httpAccounts } from "../src/accounts.js";
-import { createGateway, gatewayTokenVerifier, type CatalogApp } from "../src/gateway.js";
+import { CORE_TOOLS, TOOLS_PAGE_SIZE, createGateway, gatewayTokenVerifier, type CatalogApp } from "../src/gateway.js";
+import { httpGraph } from "../src/graph.js";
 
 const ISSUER = "https://accounts.admetos.org";
 const ORIGIN = "https://mcp.admetos.org";
@@ -82,6 +83,8 @@ function world() {
     { id: "slow", name: "Slow", mcp: "https://slow.test/mcp", scopes: ["org:read"] },
   ];
   const exchanges: { appId: string; subject: string }[] = [];
+  const graphTokens: string[] = [];
+  const graphState = { down: false };
 
   const apps: Record<string, (req: Request) => Promise<Response>> = {
     "operate.test": fakeApp(
@@ -118,6 +121,13 @@ function world() {
       if (form.get("grant_type") !== TOKEN_EXCHANGE_GRANT || form.get("subject_token_type") !== ACCESS_TOKEN_TYPE) return Response.json({ error: "invalid_request" }, { status: 400 });
       const subject = await verifyGatewayToken(form.get("subject_token") ?? "").catch(() => undefined);
       if (!subject) return Response.json({ error: "invalid_grant" }, { status: 400 });
+      if (form.get("resource") === EVENTS_AUDIENCE) {
+        if (!String(subject.scope).split(" ").includes("events:read")) return Response.json({ error: "invalid_scope" }, { status: 400 });
+        const org = subject.org as OrgClaim;
+        graphTokens.push(form.get("subject_token")!);
+        const token = await sign({ client_id: "mcp", app: "mcp", scope: "events:read", org: { ...org, role: "app" } }, EVENTS_AUDIENCE, "mcp");
+        return Response.json({ access_token: token, issued_token_type: ACCESS_TOKEN_TYPE, token_type: "Bearer", expires_in: 300, scope: "events:read" });
+      }
       const appId = (form.get("resource") ?? "").replace("urn:admetos:app:", "");
       const app = catalog.find((a) => a.id === appId);
       if (!app) return Response.json({ error: "invalid_target" }, { status: 400 });
@@ -129,12 +139,49 @@ function world() {
     return new Response("not found", { status: 404 });
   }
 
+  /** A fake event bus graph: verifies the graph token, then answers from GRAPH for that token's org. */
+  async function events(req: Request, url: URL): Promise<Response> {
+    if (graphState.down) return new Response("boom", { status: 503 });
+    const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";
+    const claims = await jwtVerify(bearer, jwks, { issuer: ISSUER, audience: EVENTS_AUDIENCE }).then((r) => r.payload, () => undefined);
+    if (!claims || !String(claims.scope).split(" ").includes("events:read")) return Response.json({ error: "invalid token" }, { status: 401 });
+    const org = (claims.org as OrgClaim).id;
+    const objects = GRAPH[org]?.objects ?? {};
+    if (url.pathname.startsWith("/v1/objects/")) {
+      const urn = url.pathname.slice("/v1/objects/".length);
+      const card = objects[urn];
+      return card ? Response.json({ urn, app: urn.split(":")[2], kind: urn.split(":")[3], card, eventId: "e1", time: "2026-12-07T12:00:00.000Z" }) : Response.json({ error: "not found" }, { status: 404 });
+    }
+    if (url.pathname === "/v1/links") {
+      const urn = url.searchParams.get("urn")!;
+      const dir = url.searchParams.get("direction") ?? "both";
+      const limit = Number(url.searchParams.get("limit") ?? "50");
+      const after = url.searchParams.get("after");
+      const links = GRAPH[org]?.links ?? [];
+      const view = (rows: { rel: string; urn: string; is?: string; title?: string }[]) => {
+        const start = after ? Number(after) : 0;
+        const page = rows.slice(start, start + limit).map((l) => ({ ...l, ...(objects[l.urn] ? { object: objects[l.urn] } : {}), eventId: "e1", time: "2026-12-07T12:00:00.000Z" }));
+        return { page, next: start + limit < rows.length ? String(start + limit) : null };
+      };
+      const out = view(links.filter((l) => l.from === urn).map((l) => ({ rel: l.rel, urn: l.to, ...(l.is ? { is: l.is } : {}), ...(l.title ? { title: l.title } : {}) })));
+      const inc = view(links.filter((l) => l.to === urn).map((l) => ({ rel: l.rel, urn: l.from })));
+      return Response.json({
+        urn,
+        ...(dir !== "incoming" ? { outgoing: out.page } : {}),
+        ...(dir !== "outgoing" ? { incoming: inc.page } : {}),
+        next: { ...(dir !== "incoming" ? { outgoing: out.next } : {}), ...(dir !== "outgoing" ? { incoming: inc.next } : {}) },
+      });
+    }
+    return Response.json({ error: "not found" }, { status: 404 });
+  }
+
   const net: typeof fetch = async (input, init) => {
     const req = new Request(input as string, init);
     const url = new URL(req.url);
     const body = req.method === "POST" ? await req.clone().text() : "";
     seen.push({ host: url.host, path: url.pathname, headers: Object.fromEntries(req.headers), body });
     if (url.host === "accounts.admetos.org") return accounts(req);
+    if (url.host === "events.test") return events(req, url);
     const app = apps[url.host];
     if (!app) throw new TypeError(`no route to ${url.host}`);
     return app(req);
@@ -146,13 +193,14 @@ function world() {
     issuer: ISSUER,
     verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
     accounts: httpAccounts({ issuer: ISSUER, clientId: GATEWAY.id, clientSecret: GATEWAY.secret, fetch: net }),
+    graph: httpGraph({ eventsUrl: "https://events.test", fetch: net }),
     fetch: net,
     timeouts: { accounts: 1000, list: 200, call: 500 },
     now: () => clock,
     log: (e) => logs.push(e),
   });
 
-  async function rpc(token: string | undefined, method: string, params: Record<string, unknown> = {}, slug = "acme") {
+  async function rpc(token: string | undefined, method: string, params: Record<string, unknown> = {}, slug = "acme/all") {
     const res = await gateway.fetch(
       new Request(`${ORIGIN}/${slug}`, {
         method: "POST",
@@ -164,7 +212,13 @@ function world() {
     return { res, json: text ? (JSON.parse(text) as { result?: Record<string, unknown>; error?: { code: number; message: string } }) : {} };
   }
 
-  return { gateway, rpc, seen, logs, modes, exchanges, advance: (ms: number) => (clock += ms) };
+  /** A tool call at the default address, `/<slug>`, answered with the tool's result. */
+  async function tool(token: string, name: string, args: Record<string, unknown> = {}) {
+    const { json } = await rpc(token, "tools/call", { name, arguments: args }, "acme");
+    return json.result as { isError?: boolean; content: { type: string; text: string }[]; structuredContent?: Record<string, unknown> };
+  }
+
+  return { gateway, rpc, tool, seen, logs, modes, exchanges, graphTokens, graphState, advance: (ms: number) => (clock += ms) };
 }
 
 let w: ReturnType<typeof world>;
@@ -173,7 +227,25 @@ beforeEach(() => {
 });
 
 const downstreamRequests = () => w.seen.filter((s) => s.host !== "accounts.admetos.org");
-const toolNames = (r: { result?: Record<string, unknown> }) => ((r.result?.tools ?? []) as { name: string }[]).map((t) => t.name).sort();
+/** The federated tools of a listing at `/<slug>/all`, without the five core tools that open it. */
+const toolNames = (r: { result?: Record<string, unknown> }) =>
+  ((r.result?.tools ?? []) as { name: string }[]).map((t) => t.name).filter((n) => !n.startsWith("admetos_")).sort();
+
+const TASK = "urn:admetos:operate:task:t1";
+const CALL = "urn:admetos:podium:call:c1";
+const CONTACT = "urn:admetos:scalar:contact:p1";
+const GRAPH: Record<string, { objects: Record<string, Record<string, unknown>>; links: { from: string; rel: string; to: string; is?: string; title?: string }[] }> = {
+  [ACME.id]: {
+    objects: {
+      [TASK]: { is: "work", title: "Send the deck", state: "open" },
+      [CALL]: { is: "meeting", title: "Weekly sync" },
+    },
+    links: [
+      { from: TASK, rel: "from", to: CALL },
+      { from: TASK, rel: "about", to: CONTACT, is: "person", title: "Ada" },
+    ],
+  },
+};
 
 describe("sign-in", () => {
   it("publishes protected resource metadata naming Accounts", async () => {
@@ -182,12 +254,18 @@ describe("sign-in", () => {
     const meta = (await res.json()) as Record<string, unknown>;
     expect(meta).toMatchObject({ resource: `${ORIGIN}/acme`, authorization_servers: [ISSUER], bearer_methods_supported: ["header"] });
     expect(meta.scopes_supported).toContain("openid");
+    const all = (await (await w.gateway.fetch(new Request(`${ORIGIN}/.well-known/oauth-protected-resource/acme/all`))).json()) as Record<string, unknown>;
+    expect(all.resource).toBe(`${ORIGIN}/acme/all`);
+    expect((await w.gateway.fetch(new Request(`${ORIGIN}/.well-known/oauth-protected-resource/acme/other`))).status).toBe(404);
+    expect((await w.gateway.fetch(new Request(`${ORIGIN}/acme/other`, { method: "POST" }))).status).toBe(404);
   });
 
   it("requires a token, answering 401 with the resource metadata", async () => {
-    const { res } = await w.rpc(undefined, "initialize");
+    const { res } = await w.rpc(undefined, "initialize", {}, "acme");
     expect(res.status).toBe(401);
     expect(res.headers.get("www-authenticate")).toContain(`resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/acme"`);
+    const all = await w.rpc(undefined, "initialize");
+    expect(all.res.headers.get("www-authenticate")).toContain(`resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/acme/all"`);
     expect(downstreamRequests()).toEqual([]);
   });
 
@@ -317,5 +395,168 @@ describe("federation", () => {
       }),
     );
     expect(res.status).toBe(202);
+  });
+});
+
+describe("one connection for every product", () => {
+  it("lists five tools at the default address, whatever is installed, without asking any app", async () => {
+    const { json } = await w.rpc(await personToken(), "tools/list", {}, "acme");
+    const tools = json.result?.tools as { name: string; inputSchema: { type: string }; annotations?: Record<string, unknown> }[];
+    expect(tools.map((t) => t.name)).toEqual(["admetos_search", "admetos_describe", "admetos_call", "admetos_object", "admetos_related"]);
+    for (const t of tools) expect(t.inputSchema.type).toBe("object");
+    expect(tools.find((t) => t.name === "admetos_search")!.annotations?.readOnlyHint).toBe(true);
+    expect(json.result?.nextCursor).toBeUndefined();
+    expect(downstreamRequests()).toEqual([]);
+    const init = await w.rpc(await personToken(), "initialize", { protocolVersion: "2025-06-18" }, "acme");
+    expect(init.json.result?.instructions).toContain("admetos_search");
+  });
+
+  it("finds tools by intent across apps, and narrows to one app", async () => {
+    const token = await personToken();
+    const found = await w.tool(token, "admetos_search", { query: "make a new task" });
+    expect(found.isError).toBeUndefined();
+    const hits = found.structuredContent!.tools as { name: string; app: string; arguments: string[] }[];
+    expect(hits[0]).toMatchObject({ name: "operate_create_task", app: "operate", description: "Create a task" });
+    expect(JSON.parse(found.content[0]!.text)).toEqual(found.structuredContent);
+    // Unreachable apps are named, never fatal.
+    expect(found.structuredContent!.unavailable).toEqual(expect.arrayContaining(["Down", "Slow"]));
+    // Tools the downstream token may not use are never found.
+    const charge = await w.tool(token, "admetos_search", { query: "charge wallet" });
+    expect((charge.structuredContent!.tools as { name: string }[]).map((t) => t.name)).not.toContain("operate_charge_wallet");
+
+    const inStored = await w.tool(token, "admetos_search", { app: "stored" });
+    expect((inStored.structuredContent!.tools as { name: string }[]).map((t) => t.name)).toEqual(["stored_search"]);
+    const overview = await w.tool(token, "admetos_search", {});
+    expect((overview.structuredContent!.apps as { id: string }[]).map((a) => a.id)).toEqual(["operate", "stored", "down", "slow"]);
+  });
+
+  it("describes a tool with its schema, and calls it through the same path as a direct call", async () => {
+    const token = await personToken();
+    const described = await w.tool(token, "admetos_describe", { name: "operate_create_task" });
+    expect(described.structuredContent).toMatchObject({ name: "operate_create_task", app: "operate", inputSchema: { type: "object" } });
+    expect((await w.tool(token, "admetos_describe", { name: "operate_charge_wallet" })).isError).toBe(true);
+
+    const result = await w.tool(token, "admetos_call", { name: "operate_create_task", arguments: { title: "Ship it" } });
+    expect(result).toEqual({ content: [{ type: "text", text: 'operate:create_task:{"title":"Ship it"}:usr_ada00001' }] });
+    const call = downstreamRequests().find((s) => s.body.includes('"tools/call"'))!;
+    expect(decodeJwt(/^Bearer (\S+)$/.exec(call.headers.authorization ?? "")![1]!).aud).toBe(appAudience("operate"));
+
+    // Refusals come back as tool errors a model can read.
+    expect(await w.tool(token, "admetos_call", { name: "operate_charge_wallet", arguments: {} })).toMatchObject({ isError: true });
+    expect((await w.tool(token, "admetos_call", { name: "operate_fail", arguments: {} })).content[0]!.text).toBe("bad arguments");
+    expect((await w.tool(token, "admetos_call", { name: "admetos_call", arguments: {} })).isError).toBe(true);
+    // A direct federated call still works at the default address.
+    const direct = await w.rpc(token, "tools/call", { name: "stored_search", arguments: {} }, "acme");
+    expect((direct.json.result?.content as { text: string }[])[0]!.text).toContain("stored:search");
+  });
+
+  it("keeps an agent to what its token reaches", async () => {
+    const token = await agentToken();
+    const found = await w.tool(token, "admetos_search", { query: "search" });
+    expect((found.structuredContent!.tools as { name: string }[]).map((t) => t.name)).not.toContain("stored_search");
+    expect((await w.tool(token, "admetos_call", { name: "stored_search", arguments: {} })).isError).toBe(true);
+    // Its token holds no events:read, so the graph says so.
+    const obj = await w.tool(token, "admetos_object", { urn: TASK });
+    expect(obj).toMatchObject({ isError: true });
+    expect(obj.content[0]!.text).toContain("events:read");
+  });
+
+  it("opens a record by URN, with the link that opens it", async () => {
+    const token = await personToken(ACME, "openid org:read context:read events:read");
+    const obj = await w.tool(token, "admetos_object", { urn: TASK });
+    expect(obj.structuredContent).toEqual({
+      urn: TASK,
+      app: "operate",
+      kind: "task",
+      card: { is: "work", title: "Send the deck", state: "open" },
+      url: `${ISSUER}/l/${TASK}`,
+      updated: "2026-12-07T12:00:00.000Z",
+    });
+    expect((await w.tool(token, "admetos_object", { urn: CONTACT })).isError).toBe(true);
+    expect((await w.tool(token, "admetos_object", { urn: "task-1" })).isError).toBe(true);
+    // The graph token is minted from the caller's token at Accounts, never sent anywhere else.
+    // One per lookup; a malformed URN never reaches Accounts.
+    expect(w.graphTokens).toEqual([token, token]);
+    for (const s of w.seen.filter((x) => x.host === "events.test")) expect(JSON.stringify(s.headers)).not.toContain(token);
+  });
+
+  it("follows links both ways, each with its card and link, and pages one direction", async () => {
+    const token = await personToken(ACME, "openid org:read context:read events:read");
+    const rel = await w.tool(token, "admetos_related", { urn: TASK });
+    expect(rel.structuredContent).toMatchObject({
+      urn: TASK,
+      outgoing: [
+        { rel: "from", urn: CALL, card: { is: "meeting", title: "Weekly sync" }, url: `${ISSUER}/l/${CALL}` },
+        { rel: "about", urn: CONTACT, is: "person", title: "Ada", url: `${ISSUER}/l/${CONTACT}` },
+      ],
+      incoming: [],
+    });
+    const back = await w.tool(token, "admetos_related", { urn: CALL, direction: "incoming" });
+    expect(back.structuredContent).toMatchObject({ incoming: [{ rel: "from", urn: TASK, card: { title: "Send the deck" } }] });
+    expect(back.structuredContent!.outgoing).toBeUndefined();
+
+    const first = await w.tool(token, "admetos_related", { urn: TASK, direction: "outgoing", limit: 1 });
+    const cursor = (first.structuredContent!.next as { outgoing: string }).outgoing;
+    expect(cursor.startsWith("o.")).toBe(true);
+    const second = await w.tool(token, "admetos_related", { urn: TASK, cursor });
+    expect((second.structuredContent!.outgoing as { urn: string }[]).map((l) => l.urn)).toEqual([CONTACT]);
+    expect(second.structuredContent!.next).toBeUndefined();
+    expect((await w.tool(token, "admetos_related", { urn: TASK, cursor: "nope" })).isError).toBe(true);
+  });
+
+  it("says the graph is unavailable, and logs it, when the bus fails", async () => {
+    const token = await personToken(ACME, "openid org:read events:read");
+    w.graphState.down = true;
+    const r = await w.tool(token, "admetos_related", { urn: TASK });
+    expect(r).toMatchObject({ isError: true, content: [{ text: "The workspace graph is unavailable right now." }] });
+    expect(w.logs.some((l) => l.event === "mcp.graph_unavailable")).toBe(true);
+  });
+
+  it("lists every federated tool at /<slug>/all, in pages", async () => {
+    const token = await personToken();
+    const { json } = await w.rpc(token, "tools/list");
+    const names = (json.result?.tools as { name: string }[]).map((t) => t.name);
+    expect(names.slice(0, CORE_TOOLS.length)).toEqual(CORE_TOOLS.map((c) => c.name));
+    expect(json.result?.nextCursor).toBeUndefined();
+    expect((await w.rpc(token, "tools/list", { cursor: "bogus!" })).json.error?.code).toBe(-32602);
+  });
+});
+
+describe("paging a large workspace", () => {
+  it("pages tools/list at /<slug>/all and returns each tool once", async () => {
+    // A world whose one app has more tools than a page.
+    const many = Array.from({ length: 230 }, (_, i) => ({ name: `tool_${String(i).padStart(3, "0")}`, description: `Tool ${i}`, inputSchema: { type: "object" } }));
+    const big = createGateway({
+      origin: ORIGIN,
+      issuer: ISSUER,
+      verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
+      accounts: {
+        catalog: async () => [{ id: "big", name: "Big", mcp: "https://big.test/mcp", scopes: ["org:read"] }],
+        exchange: async () => ({ access_token: await sign({ client_id: "x", scope: "org:read", org: ACME }, appAudience("big"), "usr_ada00001"), scope: "org:read" }),
+        graphToken: async () => {
+          throw new Error("unused");
+        },
+      },
+      fetch: async (input, init) => fakeApp("big", many, () => "ok")(new Request(input as string, init)),
+    });
+    const token = await personToken();
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < 10; i++) {
+      const res = await big.fetch(
+        new Request(`${ORIGIN}/acme/all`, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+          body: JSON.stringify({ jsonrpc: "2.0", id: i, method: "tools/list", params: cursor ? { cursor } : {} }),
+        }),
+      );
+      const body = (await res.json()) as { result: { tools: { name: string }[]; nextCursor?: string } };
+      expect(body.result.tools.length).toBeLessThanOrEqual(TOOLS_PAGE_SIZE);
+      seen.push(...body.result.tools.map((t) => t.name));
+      cursor = body.result.nextCursor;
+      if (!cursor) break;
+    }
+    expect(seen.length).toBe(many.length + CORE_TOOLS.length);
+    expect(new Set(seen).size).toBe(seen.length);
   });
 });

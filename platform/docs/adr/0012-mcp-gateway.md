@@ -13,6 +13,10 @@ An org's people and agents reach every installed app's MCP tools at one address,
 - **Limits.** Only apps installed in the org. A tool whose `_meta["com.admetos/scopes"]` names a scope the downstream token lacks is neither listed nor callable. Every downstream request has a deadline; an app that fails or times out is left out of the listing and logged, and the rest are listed. Tool results are never cached; tool lists are, for 30 seconds, per org, caller and scopes.
 - **Out of v1.** Prompts, resources, sampling, server-initiated streams (`GET` answers 405) and sessions: the gateway is stateless JSON-RPC. Browser-based MCP clients (CORS) wait for a need.
 
+## Amendment (2026-12-07): five tools by default
+
+Federating every tool into one `tools/list` gave a connected client about 750 tools across the products, more than Claude, ChatGPT or Grok choose well from. `/<slug>` now lists five tools that work with every product: search tools by intent across the installed apps (built from the same cached listings), describe one, call one, and open or follow any record by URN through the event bus's shared graph. `/<slug>/all` lists everything, paginated, for clients that want it. Calls take the same path and checks as before. The graph is read with a token Accounts mints for the gateway itself, `events:read` only, and only for a caller that holds `events:read`. Details: `specs/mcp-gateway.md`, "Tools".
+
 ## Consequences
 - Apps that declare `mcp.url` stop needing an OAuth server or agent keys of their own for MCP; they verify Admetos tokens as they already do.
 - Open registration lets anyone create a client that can only ask a person to consent to `MCP_AUDIENCE`. Client ID Metadata Documents (the newer MCP default) can replace it when clients support them; registration can then close.

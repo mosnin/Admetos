@@ -230,11 +230,22 @@ describe("the demo", () => {
     expect(principals).toEqual([{ agentId: AGENT.id, organizationId: owner.orgId, status: "active" }]);
     expect(await (await owner.browser.fetch("/orgs/acme")).text()).toContain(`<h2>Agents</h2>\n<ul><li>${AGENT.name}</li></ul>`);
 
-    // 4. The agent connects to https://mcp.admetos.org/acme and sees both apps' tools.
+    // 4. The agent connects to https://mcp.admetos.org/acme: five fixed tools, then it finds both apps' tools by intent.
     const init = await w.rpc(gatewayToken, "acme", "initialize", { protocolVersion: "2025-06-18" });
     expect(init.status).toBe(200);
     const listed = await w.rpc(gatewayToken, "acme", "tools/list");
-    expect(((listed.json.result?.tools ?? []) as { name: string }[]).map((t) => t.name).sort()).toEqual(["operate_complete_task", "stored_recall"]);
+    expect(((listed.json.result?.tools ?? []) as { name: string }[]).map((t) => t.name).sort()).toEqual([
+      "admetos_call",
+      "admetos_describe",
+      "admetos_object",
+      "admetos_related",
+      "admetos_search",
+    ]);
+    const found = await w.rpc(gatewayToken, "acme", "tools/call", { name: "admetos_search", arguments: { query: "complete a task" } });
+    expect(JSON.stringify(found.json.result)).toContain("operate_complete_task");
+    const all = await w.rpc(gatewayToken, "acme/all", "tools/list");
+    const allNames = ((all.json.result?.tools ?? []) as { name: string }[]).map((t) => t.name);
+    expect(allNames).toEqual(expect.arrayContaining(["operate_complete_task", "stored_recall"]));
     expect(w.gatewayLog).toEqual([]);
 
     // 5. It completes a task in Operate. Operate publishes the fact; the bus fans it out; Stored hears it and remembers.

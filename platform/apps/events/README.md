@@ -22,6 +22,8 @@ across orgs.
 | `POST /v1/events` `{events: [1..100]}` | `events:publish` | Validate, enforce type/source ownership, the actor (spec: Actor) and org (or an active consent via `consentid`), store idempotently on (org, id) with an outbox row in the same batch, enqueue. Returns `{accepted: ids}`. |
 | `GET /v1/events?after=&type=&limit=` | `events:subscribe` | Cursor read of the org's log in arrival order. Returns `{events, next}`. |
 | `GET /v1/activity?limit=` | `events:read` | The org's newest events (1 to 100, default 50), newest first, as summaries `{id, type, subject, source, time, actortype}`: never `data`, `dataref` or `actorid`. Returns `{activity}`. |
+| `GET /v1/objects/:urn` | `events:read` | The org's newest card for a record `{urn, app, kind, card, eventId, time}`, 404 when unknown or deleted. |
+| `GET /v1/links?urn=&direction=&limit=&after=` | `events:read` | The record's links `{urn, outgoing, incoming, next}`, each with the other record's card when known; keyset-paginated per direction. |
 | `POST /v1/subscriptions` `{filter, endpoint}` | `events:subscribe` | https-only, SSRF-checked webhook. The signing secret is returned once and stored AES-GCM sealed. |
 | `GET /v1/subscriptions`, `DELETE /v1/subscriptions/:id` | `events:subscribe` | The calling app's subscriptions in its org. |
 | `POST /v1/consents` `{granteeOrgId, granteeApp, filter, expiresAt?}` | `org:admin` + owner/admin role | Let another org's app publish matching events into this org. |
@@ -36,6 +38,15 @@ recorded in `deliveries`. Every attempt re-resolves the endpoint (DNS-over-HTTPS
 and refuses non-public addresses and redirects. A cron (every minute) re-drains
 outbox rows whose queue send failed at publish. Realtime publishes a summary to
 `org:<org>:events` and `org:<org>:app:<app>`; its failure never fails delivery.
+
+## Shared graph
+
+`src/graph.ts`. In the same batch as an event's insert, an event whose `subject`
+is a URN of the publishing app updates `objects` (newest card per org and URN,
+by event time, with tombstones for `.deleted`) and `links` (one row per org,
+from, rel, to). Another app's URN, or `data` that fails `EventObjectData`,
+indexes nothing and the event is still accepted. Rules: `docs/specs/events.md`,
+"Shared graph".
 
 ## Bindings and secrets
 

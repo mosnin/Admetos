@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
 import {
   ACCESS_TOKEN_TYPE,
+  EVENTS_AUDIENCE,
   EXCHANGED_TOKEN_TTL_SECONDS,
   MCP_AUDIENCE,
   MCP_CLIENT_SCOPES,
@@ -331,5 +332,36 @@ describe("an agent through the gateway", () => {
       fetch: (input, init) => Promise.resolve(w.env.app.request(input as string, init)),
     }).catch((e: { code?: string }) => e);
     expect((err as { code?: string }).code).toBe("invalid_scope");
+  });
+});
+
+describe("the gateway's read of the shared graph", () => {
+  const graph = (env: Env, client: RegisteredApp, subject: string, extra: Record<string, string> = {}) =>
+    tokenRequest(env, client, new URLSearchParams({ grant_type: TOKEN_EXCHANGE_GRANT, subject_token: subject, subject_token_type: ACCESS_TOKEN_TYPE, resource: EVENTS_AUDIENCE, ...extra }));
+
+  it("issues a person's gateway a read-only bus token that speaks for the gateway, in the person's org", async () => {
+    const w = await world();
+    const { token } = await personToken(w);
+    const res = await graph(w.env, w.gateway, token);
+    expect(res.status, JSON.stringify(res.json)).toBe(200);
+    expect(res.json.scope).toBe("events:read");
+    expect(res.json.refresh_token).toBeUndefined();
+    const v = admetosVerifier({ issuer: ISSUER, audience: EVENTS_AUDIENCE, jwks: await jwks(w.env) });
+    const claims = await v.verifyAccessToken(res.json.access_token as string, ["events:read"]);
+    expect(claims).toMatchObject({ sub: "mcp", app: "mcp", scope: "events:read", org: { slug: "acme", role: "app" } });
+    expect(claims.exp).toBeLessThanOrEqual(decodeJwt(token).exp!);
+    expect(claims.exp - claims.iat).toBeLessThanOrEqual(EXCHANGED_TOKEN_TTL_SECONDS);
+    // It reads and does nothing else.
+    expect((await graph(w.env, w.gateway, token, { scope: "events:publish" })).json.error).toBe("invalid_scope");
+  });
+
+  it("refuses any client but the gateway's, a subject that no longer resolves, and an agent without events:read", async () => {
+    const w = await world();
+    const member = await personToken(w, w.acme.member);
+    expect((await graph(w.env, w.operate, member.token)).json.error).toBe("unauthorized_client");
+    await w.env.auth.api.removeMember({ headers: w.acme.owner.headers, body: { memberIdOrEmail: w.acme.member.email, organizationId: w.acme.id } });
+    expect((await graph(w.env, w.gateway, member.token)).json.error).toBe("invalid_grant");
+    // No app in acme grants agents events:read.
+    expect((await graph(w.env, w.gateway, await agentGatewayToken(w))).json.error).toBe("invalid_scope");
   });
 });

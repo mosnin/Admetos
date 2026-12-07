@@ -8,6 +8,8 @@ compatibility_date = "2026-12-01"
 [vars]
 ISSUER = "https://accounts.admetos.org"
 PUBLIC_ORIGIN = "https://mcp.admetos.org"
+# The event bus: admetos_object and admetos_related read the workspace graph there.
+EVENTS_URL = "https://events.admetos.org"
 # The gateway's web client id at Accounts: register docs/specs/mcp-gateway.md's
 # manifest (id "mcp", first party) and put the client id here.
 MCP_CLIENT_ID = ""

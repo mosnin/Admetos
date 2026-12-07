@@ -2,9 +2,13 @@
 
 The MCP gateway: one address per org, `https://mcp.admetos.org/<org slug>`, serving the tools of every installed app that declares `mcp.url`. A Cloudflare Worker with no storage. ADR 0012; spec `docs/specs/mcp-gateway.md`.
 
-- `src/gateway.ts`: protected resource metadata, auth, JSON-RPC, federation.
+Two addresses, one token: `/<slug>` lists five tools that work with every product (`admetos_search`, `admetos_describe`, `admetos_call`, `admetos_object`, `admetos_related`); `/<slug>/all` also lists every federated tool, 100 per page. Both call any `<app>_<tool>`.
+
+- `src/gateway.ts`: protected resource metadata, auth, JSON-RPC, federation, the core tools.
+- `src/search.ts`: ranking tools by intent.
+- `src/graph.ts`: the shared graph at the event bus (cards and links).
 - `src/downstream.ts`: a minimal MCP client for the apps (JSON or SSE replies, no redirects, size cap).
-- `src/accounts.ts`: the catalog and the token exchange at Accounts.
+- `src/accounts.ts`: the catalog and the token exchanges (per app, and the graph token) at Accounts.
 - `src/index.ts`: composition root.
 
 ## Configuration
@@ -15,5 +19,6 @@ The MCP gateway: one address per org, `https://mcp.admetos.org/<org slug>`, serv
 | `PUBLIC_ORIGIN` | var | Defaults to `https://mcp.admetos.org` |
 | `MCP_CLIENT_ID` | var | The gateway's web client at Accounts (manifest id `mcp`, first party) |
 | `MCP_CLIENT_SECRET` | secret | Its secret |
+| `EVENTS_URL` | var | The event bus, for `admetos_object` and `admetos_related`. Unset: they answer that the graph is unavailable |
 
 `pnpm test` runs offline against a fake Accounts and fake apps.

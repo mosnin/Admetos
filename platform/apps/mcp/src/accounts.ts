@@ -1,3 +1,4 @@
+import { ACCESS_TOKEN_TYPE, EVENTS_AUDIENCE, TOKEN_EXCHANGE_GRANT } from "@admetos/contracts";
 import { exchangeToken, TokenRequestError } from "@admetos/sdk/auth";
 import type { Accounts, CatalogApp } from "./gateway.js";
 
@@ -17,6 +18,26 @@ export function httpAccounts(opts: { issuer: string; clientId: string; clientSec
     },
     exchange(callerToken, appId, signal) {
       return exchangeToken({ issuer: opts.issuer, clientId: opts.clientId, clientSecret: opts.clientSecret, subjectToken: callerToken, appId, fetch: doFetch, signal });
+    },
+    async graphToken(callerToken, signal) {
+      // The same exchange, for the event bus's audience: a read-only token for the caller's org's graph.
+      const enc = (v: string) => encodeURIComponent(v).replace(/%20/g, "+");
+      const res = await doFetch(`${opts.issuer}/oauth2/token`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          accept: "application/json",
+          authorization: `Basic ${btoa(`${enc(opts.clientId)}:${enc(opts.clientSecret)}`)}`,
+        },
+        body: new URLSearchParams({ grant_type: TOKEN_EXCHANGE_GRANT, subject_token: callerToken, subject_token_type: ACCESS_TOKEN_TYPE, resource: EVENTS_AUDIENCE }).toString(),
+        redirect: "manual",
+        signal,
+      });
+      const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok || typeof json.access_token !== "string") {
+        throw new TokenRequestError(typeof json.error === "string" ? json.error : `http_${res.status}`, typeof json.error_description === "string" ? json.error_description : "Accounts refused the graph token");
+      }
+      return { access_token: json.access_token };
     },
   };
 }

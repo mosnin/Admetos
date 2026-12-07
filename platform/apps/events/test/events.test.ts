@@ -719,3 +719,142 @@ describe("DNS-over-HTTPS resolver", () => {
     ).rejects.toThrow(/HTTP 502/);
   });
 });
+
+describe("the shared graph", () => {
+  const TASK = "urn:admetos:operate:task:t1";
+  const CALL = "urn:admetos:podium:call:c1";
+  const CONTACT = "urn:admetos:scalar:contact:p1";
+  const at = (s: number) => new Date(Date.UTC(2026, 11, 7, 12, 0, s)).toISOString();
+
+  function objEvent(app: string, orgid: string, subject: string, type: string, time: string, data?: unknown) {
+    return ev(app, orgid, { type: `com.admetos.${app}.${type}`, subject, time, ...(data === undefined ? { data: undefined } : { data: data as Record<string, unknown> }) });
+  }
+  const pub = (app: string, org = ORG_A) => token({ app, org, scope: "events:publish" });
+  const reader = (org = ORG_A, scope = "events:read") => token({ app: "accounts", org, scope });
+  async function publish(app: string, e: EventEnvelope, org = ORG_A) {
+    const r = await h.call("POST", "/v1/events", await pub(app, org), { events: [e] });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+  }
+  const object = async (urn: string, org = ORG_A) => h.call("GET", `/v1/objects/${urn}`, await reader(org));
+  const links = async (query: string, org = ORG_A) => h.call("GET", `/v1/links?${query}`, await reader(org));
+
+  it("keeps the newest card per record, by event time, whatever the arrival order", async () => {
+    await publish("operate", objEvent("operate", ORG_A.id, TASK, "task.updated", at(2), { object: { is: "work", title: "Second", state: "active" } }));
+    await publish("operate", objEvent("operate", ORG_A.id, TASK, "task.created", at(1), { object: { is: "work", title: "First", state: "open" } }));
+    let r = await object(TASK);
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ urn: TASK, app: "operate", kind: "task", card: { is: "work", title: "Second", state: "active" }, time: at(2) });
+    await publish("operate", objEvent("operate", ORG_A.id, TASK, "task.updated", at(3), { object: { is: "work", title: "Third", state: "done" } }));
+    r = await object(TASK);
+    expect((r.json.card as { title: string }).title).toBe("Third");
+  });
+
+  it("is the workspace's: another org never sees a card or a link", async () => {
+    await publish("operate", objEvent("operate", ORG_A.id, TASK, "task.created", at(1), { object: { is: "work", title: "Acme only", state: "open" }, links: [{ rel: "from", urn: CALL }] }));
+    expect((await object(TASK, ORG_B)).status).toBe(404);
+    const l = await links(`urn=${CALL}`, ORG_B);
+    expect(l.json).toMatchObject({ outgoing: [], incoming: [] });
+    // The same URN in org B is org B's own record.
+    await publish("operate", objEvent("operate", ORG_B.id, TASK, "task.created", at(1), { object: { is: "work", title: "Globex", state: "open" } }), ORG_B);
+    expect(((await object(TASK, ORG_B)).json.card as { title: string }).title).toBe("Globex");
+    expect(((await object(TASK)).json.card as { title: string }).title).toBe("Acme only");
+  });
+
+  it("refuses to index a card an app publishes about another app's record, and still accepts the event", async () => {
+    const spoof = objEvent("operate", ORG_A.id, CONTACT, "task.updated", at(1), { object: { is: "person", title: "Spoofed" }, links: [{ rel: "about", urn: TASK }] });
+    await publish("operate", spoof);
+    expect(h.raw.prepare("SELECT id FROM events WHERE id = ?").get(spoof.id)).toBeTruthy();
+    expect((await object(CONTACT)).status).toBe(404);
+    expect((await links(`urn=${TASK}`)).json.incoming).toEqual([]);
+    // A delete about another app's record drops nothing either.
+    await publish("scalar", objEvent("scalar", ORG_A.id, CONTACT, "contact.created", at(1), { object: { is: "person", title: "Ada" } }));
+    await publish("operate", objEvent("operate", ORG_A.id, CONTACT, "task.deleted", at(2)));
+    expect(((await object(CONTACT)).json.card as { title: string }).title).toBe("Ada");
+  });
+
+  it("indexes nothing from invalid object data, but accepts the event", async () => {
+    const bad = objEvent("operate", ORG_A.id, TASK, "task.created", at(1), { object: { is: "work", title: "No state" }, links: [{ rel: "from", urn: CALL }] });
+    await publish("operate", bad);
+    expect(h.raw.prepare("SELECT id FROM events WHERE id = ?").get(bad.id)).toBeTruthy();
+    expect((await object(TASK)).status).toBe(404);
+    expect((await links(`urn=${TASK}`)).json.outgoing).toEqual([]);
+    // A subject that is not a URN, or none at all, indexes nothing.
+    await publish("operate", ev("operate", ORG_A.id, { subject: "task-1", data: { object: { is: "work", title: "x", state: "open" } } }));
+    expect(h.raw.prepare("SELECT count(*) AS n FROM objects").get()).toEqual({ n: 0 });
+  });
+
+  it("answers backlinks with the other record's card, and pages both directions", async () => {
+    await publish("podium", objEvent("podium", ORG_A.id, CALL, "call.ended", at(1), { object: { is: "meeting", title: "Weekly sync" } }));
+    await publish("operate", objEvent("operate", ORG_A.id, TASK, "task.created", at(2), {
+      object: { is: "work", title: "Send the deck", state: "open" },
+      links: [
+        { rel: "from", urn: CALL, is: "meeting", title: "Weekly" },
+        { rel: "about", urn: CONTACT, is: "person", title: "Ada" },
+      ],
+    }));
+    const out = await links(`urn=${TASK}`);
+    expect(out.status).toBe(200);
+    expect(out.json.outgoing).toEqual([
+      expect.objectContaining({ rel: "about", urn: CONTACT, is: "person", title: "Ada" }),
+      expect.objectContaining({ rel: "from", urn: CALL, is: "meeting", title: "Weekly", object: { is: "meeting", title: "Weekly sync" } }),
+    ]);
+    expect((out.json.outgoing as { object?: unknown }[])[0]!.object).toBeUndefined();
+    const back = await links(`urn=${CALL}`);
+    expect(back.json.incoming).toEqual([expect.objectContaining({ rel: "from", urn: TASK, object: { is: "work", title: "Send the deck", state: "open" } })]);
+    expect(back.json.outgoing).toEqual([]);
+
+    // Pages: one at a time in one direction, then the cursor runs out.
+    const first = await links(`urn=${TASK}&direction=outgoing&limit=1`);
+    expect((first.json.outgoing as { urn: string }[]).map((l) => l.urn)).toEqual([CONTACT]);
+    expect(first.json.incoming).toBeUndefined();
+    const cursor = (first.json.next as { outgoing: string }).outgoing;
+    const second = await links(`urn=${TASK}&direction=outgoing&limit=1&after=${cursor}`);
+    expect((second.json.outgoing as { urn: string }[]).map((l) => l.urn)).toEqual([CALL]);
+    expect((second.json.next as { outgoing: string | null }).outgoing).toBeNull();
+    expect((await links(`urn=${TASK}&after=${cursor}`)).status).toBe(400);
+    expect((await links(`urn=${TASK}&direction=outgoing&after=garbage`)).status).toBe(400);
+    expect((await links("urn=not-a-urn")).status).toBe(400);
+  });
+
+  it("a newer statement of a link replaces its hint; an older one does not", async () => {
+    await publish("operate", objEvent("operate", ORG_A.id, TASK, "task.updated", at(5), { links: [{ rel: "from", urn: CALL, title: "New" }] }));
+    await publish("operate", objEvent("operate", ORG_A.id, TASK, "task.updated", at(4), { links: [{ rel: "from", urn: CALL, title: "Old" }] }));
+    expect((await links(`urn=${TASK}&direction=outgoing`)).json.outgoing).toEqual([expect.objectContaining({ title: "New", time: at(5) })]);
+  });
+
+  it("a delete drops the card and its outgoing links, keeps incoming ones, and cannot be undone by an older event", async () => {
+    await publish("operate", objEvent("operate", ORG_A.id, TASK, "task.created", at(1), { object: { is: "work", title: "Doomed", state: "open" }, links: [{ rel: "from", urn: CALL }] }));
+    await publish("scalar", objEvent("scalar", ORG_A.id, CONTACT, "contact.updated", at(1), { object: { is: "person", title: "Ada" }, links: [{ rel: "about", urn: TASK }] }));
+    await publish("operate", objEvent("operate", ORG_A.id, TASK, "task.deleted", at(3)));
+    expect((await object(TASK)).status).toBe(404);
+    const l = await links(`urn=${TASK}`);
+    expect(l.json.outgoing).toEqual([]);
+    // Scalar's statement about the task is Scalar's; it stays, now without a card for the task.
+    expect(l.json.incoming).toEqual([expect.objectContaining({ rel: "about", urn: CONTACT })]);
+    expect((await links(`urn=${CONTACT}`)).json.outgoing).toEqual([expect.not.objectContaining({ object: expect.anything() })]);
+
+    // An update stamped before the delete, arriving after it, brings back nothing.
+    await publish("operate", objEvent("operate", ORG_A.id, TASK, "task.updated", at(2), { object: { is: "work", title: "Zombie", state: "open" }, links: [{ rel: "from", urn: CALL }] }));
+    expect((await object(TASK)).status).toBe(404);
+    expect((await links(`urn=${TASK}&direction=outgoing`)).json.outgoing).toEqual([]);
+    // A record recreated after its delete is live again.
+    await publish("operate", objEvent("operate", ORG_A.id, TASK, "task.created", at(4), { object: { is: "work", title: "Back", state: "open" } }));
+    expect(((await object(TASK)).json.card as { title: string }).title).toBe("Back");
+  });
+
+  it("is read with events:read, like activity", async () => {
+    await publish("operate", objEvent("operate", ORG_A.id, TASK, "task.created", at(1), { object: { is: "work", title: "T", state: "open" } }));
+    expect((await h.call("GET", `/v1/objects/${TASK}`, await reader(ORG_A, "events:subscribe"))).status).toBe(403);
+    expect((await h.call("GET", `/v1/links?urn=${TASK}`, await reader(ORG_A, "events:publish"))).status).toBe(403);
+    expect((await h.call("GET", `/v1/objects/${TASK}`, null)).status).toBe(401);
+    expect((await h.call("GET", "/v1/objects/urn:admetos:operate", await reader())).status).toBe(400);
+  });
+
+  it("a duplicate publish re-indexes nothing new", async () => {
+    const e = objEvent("operate", ORG_A.id, TASK, "task.created", at(1), { object: { is: "work", title: "Once", state: "open" } });
+    await publish("operate", e);
+    await publish("operate", objEvent("operate", ORG_A.id, TASK, "task.updated", at(2), { object: { is: "work", title: "Twice", state: "open" } }));
+    await publish("operate", e);
+    expect(((await object(TASK)).json.card as { title: string }).title).toBe("Twice");
+  });
+});

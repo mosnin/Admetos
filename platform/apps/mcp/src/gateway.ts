@@ -4,14 +4,16 @@ import {
   MCP_CLIENT_SCOPES,
   MCP_TOOL_SCOPES_META,
   MemberRole,
+  ObjectUrn,
   Slug,
   federatedToolName,
   isAgentToken,
   splitFederatedToolName,
   type OrgClaim,
 } from "@admetos/contracts";
-import { admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
+import { TokenRequestError, admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
 import { DownstreamError, RpcError, openSession } from "./downstream.js";
+import { rank, summary, type IndexedTool } from "./search.js";
 
 /**
  * The org gateway (ADR 0012, specs/mcp-gateway.md): one Streamable HTTP MCP
@@ -21,7 +23,13 @@ import { DownstreamError, RpcError, openSession } from "./downstream.js";
  * Stateless JSON-RPC: initialize, ping, tools/list, tools/call. Each request
  * is authorized from its bearer token alone. The caller's token goes to
  * Accounts (its issuer) and nowhere else; each app gets a token exchanged for
- * its own audience.
+ * its own audience, and the event bus a read-only graph token.
+ *
+ * Two modes, one token. At `/<slug>` a client sees five tools that work with
+ * every product: find a tool by intent, describe it, call it, and open or
+ * follow any record by URN. Hundreds of federated tools in one list is more
+ * than any model chooses well from. At `/<slug>/all` a client sees every
+ * federated tool, paginated. Both call any `<app>_<tool>` directly.
  */
 
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"] as const;
@@ -45,10 +53,42 @@ export interface CatalogApp {
   scopes: string[];
 }
 
-/** Accounts, as the gateway uses it. Both calls present the caller's token to its issuer only. */
+/** Accounts, as the gateway uses it. Every call presents the caller's token to its issuer only. */
 export interface Accounts {
   catalog(callerToken: string, signal: AbortSignal): Promise<CatalogApp[]>;
   exchange(callerToken: string, appId: string, signal: AbortSignal): Promise<{ access_token: string; scope: string }>;
+  /** A read-only token for the caller's org's shared graph at the event bus. Refused when the caller lacks `events:read`. */
+  graphToken(callerToken: string, signal: AbortSignal): Promise<{ access_token: string }>;
+}
+
+/** A card from the shared graph (`GET /v1/objects/:urn`). */
+export interface GraphObject {
+  urn: string;
+  app: string;
+  kind: string;
+  card: Record<string, unknown>;
+  time: string;
+}
+
+export interface GraphLink {
+  rel: string;
+  urn: string;
+  is?: string;
+  title?: string;
+  object?: Record<string, unknown>;
+  time: string;
+}
+
+export interface GraphLinks {
+  outgoing?: GraphLink[];
+  incoming?: GraphLink[];
+  next?: { outgoing?: string | null; incoming?: string | null };
+}
+
+/** The event bus's graph reads, with a graph token. */
+export interface Graph {
+  object(token: string, urn: string, signal: AbortSignal): Promise<GraphObject | null>;
+  links(token: string, urn: string, q: { direction: "outgoing" | "incoming" | "both"; limit: number; after?: string }, signal: AbortSignal): Promise<GraphLinks>;
 }
 
 export interface GatewayDeps {
@@ -58,10 +98,12 @@ export interface GatewayDeps {
   /** Verify a gateway token; throw if it is not one. */
   verify(token: string): Promise<Caller>;
   accounts: Accounts;
+  /** The shared graph. Without it `admetos_object` and `admetos_related` answer that it is unavailable. */
+  graph?: Graph;
   /** For the apps' MCP endpoints. */
   fetch: typeof fetch;
   /** Deadlines in ms. */
-  timeouts?: { accounts?: number; list?: number; call?: number };
+  timeouts?: { accounts?: number; list?: number; call?: number; graph?: number };
   /** How long a tool list is reused, per org, caller, app and scopes. Tool results are never cached. */
   listCacheMs?: number;
   now?: () => number;
@@ -102,17 +144,18 @@ export function createGateway(deps: GatewayDeps) {
   const origin = new URL(deps.origin).origin;
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((entry) => console.log(JSON.stringify(entry)));
-  const t = { accounts: 5000, list: 8000, call: 30000, ...deps.timeouts };
+  const t = { accounts: 5000, list: 8000, call: 30000, graph: 5000, ...deps.timeouts };
   const listCacheMs = deps.listCacheMs ?? 30_000;
   const lists = new Map<string, { expires: number; tools: Tool[] }>();
 
-  const metadataUrl = (slug: string) => `${origin}/.well-known/oauth-protected-resource/${slug}`;
+  const metadataUrl = (path: string) => `${origin}/.well-known/oauth-protected-resource/${path}`;
+  const issuer = deps.issuer.replace(/\/+$/, "");
 
-  function challenge(slug: string, status: 401 | 403, error?: string, description?: string): Response {
+  function challenge(path: string, status: 401 | 403, error?: string, description?: string): Response {
     const parts = [
       ...(error ? [`error="${error}"`] : []),
       ...(description ? [`error_description="${description}"`] : []),
-      `resource_metadata="${metadataUrl(slug)}"`,
+      `resource_metadata="${metadataUrl(path)}"`,
       `scope="${MCP_CLIENT_SCOPES.join(" ")}"`,
     ];
     return Response.json(
@@ -121,10 +164,10 @@ export function createGateway(deps: GatewayDeps) {
     );
   }
 
-  function protectedResourceMetadata(slug: string): Response {
+  function protectedResourceMetadata(path: string): Response {
     return Response.json(
       {
-        resource: `${origin}/${slug}`,
+        resource: `${origin}/${path}`,
         authorization_servers: [deps.issuer],
         scopes_supported: MCP_CLIENT_SCOPES,
         bearer_methods_supported: ["header"],
@@ -162,21 +205,29 @@ export function createGateway(deps: GatewayDeps) {
     return tools;
   }
 
-  async function listTools(caller: Caller, token: string): Promise<Tool[]> {
-    const apps = await catalog(token);
+  /** Every federated tool the caller may use, and the apps that could not be listed. */
+  async function federated(caller: Caller, token: string, only?: string): Promise<{ tools: IndexedTool[]; unavailable: string[] }> {
+    const apps = (await catalog(token)).filter((a) => !only || a.id === only);
+    const unavailable: string[] = [];
     const perApp = await Promise.all(
       apps.map((app) =>
         appTools(caller, token, app).then(
-          (tools) => tools.map((tool) => ({ ...tool, name: federatedToolName(app.id, tool.name) })),
+          (tools) => tools.map((tool) => ({ name: federatedToolName(app.id, tool.name), app: { id: app.id, name: app.name }, tool })),
           (err: unknown) => {
             // One app failing never breaks the listing: leave it out and say why.
             log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/list", reason: reason(err) });
+            unavailable.push(app.name);
             return [];
           },
         ),
       ),
     );
-    return perApp.flat();
+    return { tools: perApp.flat(), unavailable };
+  }
+
+  /** Every federated tool, in a stable order, as `tools/list` shows it at `/<slug>/all`. */
+  async function listAll(caller: Caller, token: string): Promise<Tool[]> {
+    return (await federated(caller, token)).tools.map((t) => ({ ...t.tool, name: t.name }));
   }
 
   async function callTool(caller: Caller, token: string, params: Record<string, unknown>): Promise<{ result?: unknown; error?: { code: number; message: string; data?: unknown } }> {
@@ -208,7 +259,141 @@ export function createGateway(deps: GatewayDeps) {
     }
   }
 
-  async function handleRpc(caller: Caller, token: string, msg: RpcMessage): Promise<Response> {
+  // ---- the five tools every connection gets -------------------------------
+
+  const openUrl = (urn: string) => `${issuer}/l/${urn}`;
+
+  async function search(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
+    const query = typeof args.query === "string" ? args.query.slice(0, 500) : "";
+    const app = typeof args.app === "string" && args.app ? args.app : undefined;
+    const limit = clampInt(args.limit, 1, 25, 8);
+    if (!query.trim() && !app) {
+      // Nothing asked: say what is installed, so the next search can be narrower.
+      const apps = await catalog(token);
+      return ok({ apps: apps.map((a) => ({ id: a.id, name: a.name })), hint: "Search with a query, an app, or both." });
+    }
+    const { tools, unavailable: down } = await federated(caller, token, app);
+    const ranked = query.trim() ? rank(tools, query).map((r) => r.tool) : [...tools].sort((a, b) => a.name.localeCompare(b.name));
+    return ok({
+      tools: ranked.slice(0, limit).map(summary),
+      matches: ranked.length,
+      ...(down.length ? { unavailable: down } : {}),
+    });
+  }
+
+  async function describe(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
+    const name = typeof args.name === "string" ? args.name : "";
+    const core = CORE_TOOLS.find((c) => c.name === name);
+    if (core) return ok({ ...core, app: "admetos" });
+    const split = splitFederatedToolName(name);
+    const app = split && (await catalog(token)).find((a) => a.id === split.appId);
+    if (!split || !app) return fail(`No tool is named ${name}. Find one with admetos_search.`);
+    let tools: Tool[];
+    try {
+      tools = await appTools(caller, token, app);
+    } catch (err) {
+      log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/list", reason: reason(err) });
+      return unavailable(app).result;
+    }
+    const tool = tools.find((x) => x.name === split.tool);
+    if (!tool) return fail(`No tool is named ${name}. Find one with admetos_search.`);
+    return ok({ ...tool, name, app: app.id });
+  }
+
+  async function call(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
+    const name = typeof args.name === "string" ? args.name : "";
+    const inner = args.arguments && typeof args.arguments === "object" && !Array.isArray(args.arguments) ? (args.arguments as Record<string, unknown>) : {};
+    if (name === "admetos_call") return fail("admetos_call cannot call itself.");
+    if (CORE_NAMES.has(name)) return core(caller, token, name, inner);
+    const { result, error } = await callTool(caller, token, { name, arguments: inner });
+    // Through the meta tool an app's refusal is a tool result, which a model reads and can recover from.
+    if (error) return fail(error.code === -32602 && error.message.startsWith("Unknown tool") ? `No tool is named ${name}. Find one with admetos_search.` : error.message);
+    return result as ToolResult;
+  }
+
+  /** A graph token for the caller, or the tool result that explains why there is none. */
+  async function graphAccess(caller: Caller, token: string): Promise<{ graph: Graph; token: string } | { refused: ToolResult }> {
+    if (!deps.graph) return { refused: fail("The workspace graph is not available on this connection.") };
+    try {
+      const g = await deps.accounts.graphToken(token, AbortSignal.timeout(t.accounts));
+      return { graph: deps.graph, token: g.access_token };
+    } catch (err) {
+      if (err instanceof TokenRequestError && err.code === "invalid_scope") {
+        return { refused: fail("This connection may not read the workspace graph: it needs the events:read permission.") };
+      }
+      log({ event: "mcp.graph_unavailable", org: caller.org.id, op: "token", reason: reason(err) });
+      return { refused: fail("The workspace graph is unavailable right now.") };
+    }
+  }
+
+  async function object(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
+    const urn = ObjectUrn.safeParse(args.urn);
+    if (!urn.success) return fail("urn must look like urn:admetos:<app>:<kind>:<id>.");
+    const access = await graphAccess(caller, token);
+    if ("refused" in access) return access.refused;
+    try {
+      const found = await access.graph.object(access.token, urn.data, AbortSignal.timeout(t.graph));
+      if (!found) return fail(`Nothing is known about ${urn.data} in this workspace.`);
+      return ok({ urn: found.urn, app: found.app, kind: found.kind, card: found.card, url: openUrl(found.urn), updated: found.time });
+    } catch (err) {
+      log({ event: "mcp.graph_unavailable", org: caller.org.id, op: "object", reason: reason(err) });
+      return fail("The workspace graph is unavailable right now.");
+    }
+  }
+
+  async function related(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
+    const urn = ObjectUrn.safeParse(args.urn);
+    if (!urn.success) return fail("urn must look like urn:admetos:<app>:<kind>:<id>.");
+    const limit = clampInt(args.limit, 1, 100, 25);
+    // A cursor names its direction (`o.` or `i.`), so continuing one list needs nothing else.
+    const cursor = typeof args.cursor === "string" ? /^([oi])\.(.+)$/.exec(args.cursor) : null;
+    if (args.cursor !== undefined && !cursor) return fail("cursor must be one this tool returned.");
+    const asked = args.direction === "outgoing" || args.direction === "incoming" ? args.direction : "both";
+    const direction = cursor ? (cursor[1] === "o" ? "outgoing" : "incoming") : asked;
+    const access = await graphAccess(caller, token);
+    if ("refused" in access) return access.refused;
+    try {
+      const page = await access.graph.links(access.token, urn.data, { direction, limit, ...(cursor ? { after: cursor[2]! } : {}) }, AbortSignal.timeout(t.graph));
+      const shape = (links: GraphLink[] | undefined) =>
+        (links ?? []).map((l) => ({
+          rel: l.rel,
+          urn: l.urn,
+          ...(l.object ? { card: l.object } : { ...(l.is ? { is: l.is } : {}), ...(l.title ? { title: l.title } : {}) }),
+          url: openUrl(l.urn),
+        }));
+      const next = {
+        ...(page.next?.outgoing ? { outgoing: `o.${page.next.outgoing}` } : {}),
+        ...(page.next?.incoming ? { incoming: `i.${page.next.incoming}` } : {}),
+      };
+      return ok({
+        urn: urn.data,
+        url: openUrl(urn.data),
+        ...(direction !== "incoming" ? { outgoing: shape(page.outgoing) } : {}),
+        ...(direction !== "outgoing" ? { incoming: shape(page.incoming) } : {}),
+        ...(Object.keys(next).length ? { next } : {}),
+      });
+    } catch (err) {
+      log({ event: "mcp.graph_unavailable", org: caller.org.id, op: "related", reason: reason(err) });
+      return fail("The workspace graph is unavailable right now.");
+    }
+  }
+
+  function core(caller: Caller, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult> {
+    switch (name) {
+      case "admetos_search":
+        return search(caller, token, args);
+      case "admetos_describe":
+        return describe(caller, token, args);
+      case "admetos_call":
+        return call(caller, token, args);
+      case "admetos_object":
+        return object(caller, token, args);
+      default:
+        return related(caller, token, args);
+    }
+  }
+
+  async function handleRpc(caller: Caller, token: string, msg: RpcMessage, mode: Mode): Promise<Response> {
     const id = msg.id;
     const reply = (body: { result?: unknown; error?: unknown }) => Response.json({ jsonrpc: "2.0", id, ...body });
     const params = msg.params && typeof msg.params === "object" ? (msg.params as Record<string, unknown>) : {};
@@ -216,30 +401,44 @@ export function createGateway(deps: GatewayDeps) {
       case "initialize": {
         const asked = params.protocolVersion;
         const protocolVersion = (PROTOCOL_VERSIONS as readonly unknown[]).includes(asked) ? asked : PROTOCOL_VERSIONS[0];
-        return reply({ result: { protocolVersion, capabilities: { tools: { listChanged: false } }, serverInfo: SERVER_INFO } });
+        return reply({ result: { protocolVersion, capabilities: { tools: { listChanged: false } }, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS } });
       }
       case "ping":
         return reply({ result: {} });
-      case "tools/list":
-        return reply({ result: { tools: await listTools(caller, token) } });
-      case "tools/call":
+      case "tools/list": {
+        if (mode === "core") return reply({ result: { tools: CORE_TOOLS } });
+        const offset = params.cursor === undefined ? 0 : decodeOffset(params.cursor);
+        if (offset === null) return reply({ error: { code: -32602, message: "Invalid cursor" } });
+        const all = [...CORE_TOOLS, ...(await listAll(caller, token))];
+        const page = all.slice(offset, offset + TOOLS_PAGE_SIZE);
+        const nextCursor = offset + TOOLS_PAGE_SIZE < all.length ? encodeOffset(offset + TOOLS_PAGE_SIZE) : undefined;
+        return reply({ result: { tools: page, ...(nextCursor ? { nextCursor } : {}) } });
+      }
+      case "tools/call": {
+        const name = typeof params.name === "string" ? params.name : "";
+        if (CORE_NAMES.has(name)) {
+          const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? (params.arguments as Record<string, unknown>) : {};
+          return reply({ result: await core(caller, token, name, args) });
+        }
         return reply(await callTool(caller, token, params));
+      }
       default:
         return reply({ error: { code: -32601, message: `Method not found: ${String(msg.method)}` } });
     }
   }
 
-  async function handleMcp(req: Request, slug: string): Promise<Response> {
+  async function handleMcp(req: Request, slug: string, mode: Mode): Promise<Response> {
+    const path = mode === "all" ? `${slug}/${ALL_SEGMENT}` : slug;
     if (req.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
     const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
-    if (!bearer) return challenge(slug, 401);
+    if (!bearer) return challenge(path, 401);
     let caller: Caller;
     try {
       caller = await deps.verify(bearer);
     } catch {
-      return challenge(slug, 401, "invalid_token", "the token is not valid here");
+      return challenge(path, 401, "invalid_token", "the token is not valid here");
     }
-    if (caller.org.slug !== slug) return challenge(slug, 403, "invalid_token", "this address belongs to another organization");
+    if (caller.org.slug !== slug) return challenge(path, 403, "invalid_token", "this address belongs to another organization");
 
     let msg: unknown;
     try {
@@ -253,22 +452,145 @@ export function createGateway(deps: GatewayDeps) {
     const m = msg as RpcMessage;
     // Notifications and responses get no answer.
     if (m.id === undefined || m.id === null || typeof m.method !== "string") return new Response(null, { status: 202 });
-    return handleRpc(caller, bearer, m);
+    return handleRpc(caller, bearer, m, mode);
+  }
+
+  /** `<slug>` or `<slug>/all`; anything else is not an address. */
+  function address(segments: string[]): { slug: string; mode: Mode } | undefined {
+    if (!Slug.safeParse(segments[0]).success) return undefined;
+    if (segments.length === 1) return { slug: segments[0]!, mode: "core" };
+    if (segments.length === 2 && segments[1] === ALL_SEGMENT) return { slug: segments[0]!, mode: "all" };
+    return undefined;
   }
 
   return {
     async fetch(req: Request): Promise<Response> {
       const url = new URL(req.url);
-      const prm = /^\/\.well-known\/oauth-protected-resource\/([^/]+)$/.exec(url.pathname);
-      if (prm && req.method === "GET") return Slug.safeParse(prm[1]).success ? protectedResourceMetadata(prm[1]!) : notFound();
-      const segments = url.pathname.split("/").filter(Boolean);
-      if (segments.length === 1 && Slug.safeParse(segments[0]).success) return handleMcp(req, segments[0]!);
+      const prm = /^\/\.well-known\/oauth-protected-resource\/(.+)$/.exec(url.pathname);
+      if (prm && req.method === "GET") {
+        const at = address(prm[1]!.split("/"));
+        return at ? protectedResourceMetadata(at.mode === "all" ? `${at.slug}/${ALL_SEGMENT}` : at.slug) : notFound();
+      }
+      const at = address(url.pathname.split("/").filter(Boolean));
+      if (at) return handleMcp(req, at.slug, at.mode);
       return notFound();
     },
   };
 }
 
-function unavailable(app: CatalogApp) {
+type Mode = "core" | "all";
+type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
+
+/** The second path segment of the address that lists every federated tool. */
+export const ALL_SEGMENT = "all";
+/** Federated tools per `tools/list` page at `/<slug>/all`. */
+export const TOOLS_PAGE_SIZE = 100;
+
+const INSTRUCTIONS =
+  "Admetos connects every product installed in this workspace. To act in one, find a tool with admetos_search (describe the intent in plain words), check its arguments with admetos_describe, then run it with admetos_call. Records in any product are named by URN (urn:admetos:<app>:<kind>:<id>): admetos_object shows one and the link to open it, admetos_related shows what it links to and what links to it.";
+
+const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const URN_PROPERTY = { type: "string", description: "A record's URN, urn:admetos:<app>:<kind>:<id>." };
+
+export const CORE_TOOLS = [
+  {
+    name: "admetos_search",
+    title: "Find a tool",
+    description:
+      "Search the tools of every product installed in this workspace by what you want to do, for example \"create a task\", \"find a contact by email\" or \"send a message\". Returns the best matches with their arguments (? marks optional). Pass app to look inside one product; with no query and no app, lists the installed products.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "What you want to do, in plain words." },
+        app: { type: "string", description: "Only this product's tools, by id (the part of a tool name before the first _)." },
+        limit: { type: "integer", minimum: 1, maximum: 25, description: "Most results to return. Default 8." },
+      },
+      additionalProperties: false,
+    },
+    annotations: { title: "Find a tool", ...READ_ONLY },
+  },
+  {
+    name: "admetos_describe",
+    title: "Describe a tool",
+    description: "The full definition of one tool found with admetos_search: its description and the JSON Schema of its arguments.",
+    inputSchema: {
+      type: "object",
+      properties: { name: { type: "string", description: "The tool's name, <app>_<tool>." } },
+      required: ["name"],
+      additionalProperties: false,
+    },
+    annotations: { title: "Describe a tool", ...READ_ONLY },
+  },
+  {
+    name: "admetos_call",
+    title: "Run a tool",
+    description: "Run any tool found with admetos_search, in the product that owns it, as you. Returns that tool's own result.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "The tool's name, <app>_<tool>." },
+        arguments: { type: "object", description: "The tool's arguments, as admetos_describe shows them.", additionalProperties: true },
+      },
+      required: ["name"],
+      additionalProperties: false,
+    },
+    annotations: { title: "Run a tool", openWorldHint: true },
+  },
+  {
+    name: "admetos_object",
+    title: "Open a record",
+    description: "What any product in this workspace last said about a record: its kind, title and state, and the link that opens it.",
+    inputSchema: { type: "object", properties: { urn: URN_PROPERTY }, required: ["urn"], additionalProperties: false },
+    annotations: { title: "Open a record", ...READ_ONLY },
+  },
+  {
+    name: "admetos_related",
+    title: "Related records",
+    description:
+      "What a record links to (outgoing) and what links to it (incoming), across every product in this workspace, each with its card and link. Relations: from, about, part_of, blocks, mentions, result_of, same_as.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        urn: URN_PROPERTY,
+        direction: { type: "string", enum: ["both", "outgoing", "incoming"], description: "Default both." },
+        limit: { type: "integer", minimum: 1, maximum: 100, description: "Most links per direction. Default 25." },
+        cursor: { type: "string", description: "A next cursor from an earlier answer, to continue that list." },
+      },
+      required: ["urn"],
+      additionalProperties: false,
+    },
+    annotations: { title: "Related records", ...READ_ONLY },
+  },
+] as const satisfies readonly Tool[];
+const CORE_NAMES = new Set<string>(CORE_TOOLS.map((c) => c.name));
+
+function ok(data: Record<string, unknown>): ToolResult {
+  return { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data };
+}
+
+function fail(message: string): ToolResult {
+  return { isError: true, content: [{ type: "text", text: message }] };
+}
+
+function clampInt(v: unknown, min: number, max: number, fallback: number): number {
+  return typeof v === "number" && Number.isInteger(v) ? Math.min(max, Math.max(min, v)) : fallback;
+}
+
+function encodeOffset(n: number): string {
+  return btoa(`o${n}`).replace(/=+$/, "");
+}
+
+function decodeOffset(cursor: unknown): number | null {
+  if (typeof cursor !== "string" || cursor.length > 32) return null;
+  try {
+    const m = /^o(\d{1,7})$/.exec(atob(cursor + "=".repeat((4 - (cursor.length % 4)) % 4)));
+    return m ? Number(m[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function unavailable(app: CatalogApp): { result: ToolResult } {
   return { result: { isError: true, content: [{ type: "text", text: `${app.name} is unavailable right now.` }] } };
 }
 

@@ -6,9 +6,10 @@ One MCP address per org: `https://mcp.admetos.org/<org slug>`. Every app install
 
 | Request | Answer |
 |---|---|
-| `POST /<slug>` | Streamable HTTP MCP, JSON-RPC 2.0, answered with `application/json` |
+| `POST /<slug>` | Streamable HTTP MCP, JSON-RPC 2.0, answered with `application/json`. Lists the five core tools (see Tools) |
+| `POST /<slug>/all` | The same, listing every federated tool as well, paginated (see Tools) |
 | `GET /<slug>` | 405 (no server-initiated stream in v1) |
-| `GET /.well-known/oauth-protected-resource/<slug>` | RFC 9728 metadata: `resource` = the address, `authorization_servers` = [Accounts' issuer], `scopes_supported` = `MCP_CLIENT_SCOPES`, `bearer_methods_supported` = `["header"]` |
+| `GET /.well-known/oauth-protected-resource/<slug>[/all]` | RFC 9728 metadata: `resource` = the address, `authorization_servers` = [Accounts' issuer], `scopes_supported` = `MCP_CLIENT_SCOPES`, `bearer_methods_supported` = `["header"]` |
 
 Without a bearer token the gateway answers `401` with `WWW-Authenticate: Bearer resource_metadata="https://mcp.admetos.org/.well-known/oauth-protected-resource/<slug>", scope="…"`. A token that fails verification gets `401` with `error="invalid_token"`; a valid token for another org gets `403`.
 
@@ -35,13 +36,15 @@ grant_type=urn:ietf:params:oauth:grant-type:token-exchange
 &resource=urn:admetos:app:<id>[&scope=…]
 ```
 
+`resource=urn:admetos:events` instead asks for the gateway's graph token: the same client and subject checks, then `events:read` only, and only when the subject holds it (`invalid_scope` otherwise, or when `scope` asks for anything else). The token is `sub`, `client_id` and `app` `mcp`, `org` the subject's org with role `app`, `exp` no later than the subject's and at most 300 s.
+
 | refusal | when |
 |---|---|
 | `invalid_client` | wrong secret |
 | `unauthorized_client` | any client but the first-party `mcp` web client |
 | `invalid_request` | no subject token, another subject token type, an `actor_token`, or a `requested_token_type` other than an access token |
 | `invalid_grant` | subject token invalid, expired, not `MCP_AUDIENCE`, or its person is no longer a verified member (its agent no longer active, bound to the org, or Govern no longer installed with `agents:act`) |
-| `invalid_target` | `resource` not one app audience, the app not installed in the org, or (agents) the app declares no `auth.agents` |
+| `invalid_target` | `resource` neither one app audience nor `urn:admetos:events`, the app not installed in the org, or (agents) the app declares no `auth.agents` |
 | `invalid_scope` | `scope` asks for more than is left, or nothing is left |
 
 The answer: `access_token`, `issued_token_type` (access token), `token_type: Bearer`, `expires_in`, `scope`. The token has the one app audience, `exp` no later than the subject's and at most 300 s, no `sid`, no refresh token. Scopes: the subject's ∩ the installation's grant (∩ the app's agent scopes for an agent).
@@ -51,13 +54,29 @@ The answer: `access_token`, `issued_token_type` (access token), `token_type: Bea
 
 SDK: `exchangeToken()` in `@admetos/sdk/auth`.
 
+## Tools
+
+Every installed product together offers hundreds of tools, more than any model chooses well from in one list. So one connection gets five tools that work with every product, whatever is installed:
+
+| tool | what |
+|---|---|
+| `admetos_search` `{query?, app?, limit?}` | Tools of every installed app ranked by the intent in `query` (words matched against name, title, description, argument names and app, with stemming and a few verb synonyms), up to `limit` (1 to 25, default 8): `{tools: [{name, app, title?, description, arguments, readOnly?}], matches, unavailable?}`. `arguments` lists argument names, `?` marking optional ones. `app` alone lists that app's tools; neither lists the installed apps. |
+| `admetos_describe` `{name}` | One tool's full definition (description, `inputSchema`, annotations) under its federated name. |
+| `admetos_call` `{name, arguments}` | Calls `<app>_<tool>` exactly as a direct `tools/call` does (same permitted-list check, exchange and app), and returns that tool's result. Refusals and an app's JSON-RPC errors come back as `isError` results. |
+| `admetos_object` `{urn}` | The record's card from the shared graph: `{urn, app, kind, card, url, updated}`, `url` = `<issuer>/l/<urn>`. |
+| `admetos_related` `{urn, direction?, limit?, cursor?}` | The record's outgoing and incoming links, each `{rel, urn, card or is/title, url}`, with `next` cursors (`o.…`, `i.…`) that continue one direction. |
+
+Results carry `structuredContent` and the same JSON as text. `initialize` returns `instructions` saying how the five fit together. A client that wants everything connects to `/<slug>/all`: its `tools/list` is the five core tools then every federated tool, 100 per page with `nextCursor` (MCP pagination). At either address `tools/call` takes a core tool or any `<app>_<tool>`. The same token works at both: Accounts maps any resource on the gateway's origin to `MCP_AUDIENCE` and the first path segment to the org.
+
+**The graph.** `admetos_object` and `admetos_related` read the event bus's shared graph (`specs/events.md`, "Shared graph"), configured by `EVENTS_URL`. For each call the gateway exchanges the caller's token at Accounts with `resource=urn:admetos:events` (see Token exchange) for a 5-minute token that speaks for the gateway (`sub` and `app` `mcp`, `org.role` `app`) with `events:read` alone, issued only when the caller's own token holds `events:read`. A person's MCP client normally does; an agent does when an installed app grants agents `events:read`. Without it the tools answer that the connection may not read the graph. The caller's token still goes only to Accounts.
+
 ## Federation
 
-For `tools/list` the gateway reads the catalog, then for each app exchanges the caller's token, initializes an MCP session at `mcp.url` with the exchanged token, and lists its tools (at most 10 pages). Tool names become `<app>_<tool>`; a tool whose name does not fit `[A-Za-z0-9_-]` is dropped. A tool that names required scopes in `_meta["com.admetos/scopes"]` is kept only if the downstream token carries all of them. Lists are cached 30 s per org, caller, app and scopes.
+For a listing (`tools/list` at `/<slug>/all`, `admetos_search`, `admetos_describe`) the gateway reads the catalog, then for each app exchanges the caller's token, initializes an MCP session at `mcp.url` with the exchanged token, and lists its tools (at most 10 pages). Tool names become `<app>_<tool>`; a tool whose name does not fit `[A-Za-z0-9_-]` is dropped. A tool that names required scopes in `_meta["com.admetos/scopes"]` is kept only if the downstream token carries all of them. Lists are cached 30 s per org, caller, app and scopes.
 
-For `tools/call` the gateway splits the name at the first `_`, checks the tool is in the caller's permitted list, exchanges a fresh token and calls the app. An app's JSON-RPC error is passed through; an app that cannot be reached answers a tool result with `isError: true`. Results are never cached.
+For a call (`tools/call` with `<app>_<tool>`, or `admetos_call`) the gateway splits the name at the first `_`, checks the tool is in the caller's permitted list, exchanges a fresh token and calls the app. An app's JSON-RPC error is passed through; an app that cannot be reached answers a tool result with `isError: true`. Results are never cached.
 
-Rules: the inbound token goes only to Accounts. Redirects from apps are never followed. Deadlines: 5 s for Accounts, 8 s per app listing, 30 s per call. Bodies over 4 MB are refused. An app that fails is logged (`mcp.app_unavailable`, with org, app and reason) and left out; the rest are listed.
+Rules: the inbound token goes only to Accounts. Redirects from apps and the bus are never followed. Deadlines: 5 s for Accounts, 8 s per app listing, 30 s per call, 5 s per graph read. A failed graph read is logged as `mcp.graph_unavailable`. Bodies over 4 MB are refused. An app that fails is logged (`mcp.app_unavailable`, with org, app and reason) and left out; the rest are listed.
 
 ## Registering the gateway
 

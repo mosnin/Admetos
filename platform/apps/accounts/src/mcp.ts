@@ -6,6 +6,8 @@ import { jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
 import {
   ACCESS_TOKEN_TYPE,
   AGENT_AUTHORITY_APP,
+  APP_ROLE,
+  EVENTS_AUDIENCE,
   AGENT_ROLE,
   AgentTokenClaims,
   EXCHANGED_TOKEN_TTL_SECONDS,
@@ -160,11 +162,22 @@ export async function mcpCatalog(db: Db, subject: Subject): Promise<CatalogEntry
 const APP_AUDIENCE_PREFIX = appAudience("");
 
 /**
+ * What the gateway may read at the event bus for a subject: the workspace's
+ * shared graph (cards and links), and nothing else. Only for a subject that
+ * itself holds `events:read`.
+ */
+export const GATEWAY_GRAPH_SCOPE = "events:read";
+
+/**
  * RFC 8693 token exchange, for the gateway's first-party client only:
  *
  *   grant_type=urn:ietf:params:oauth:grant-type:token-exchange
  *   subject_token=<gateway token>&subject_token_type=urn:ietf:params:oauth:token-type:access_token
  *   resource=urn:admetos:app:<id>[&scope=…][&requested_token_type=…access_token]
+ *
+ * or `resource=urn:admetos:events` for a graph token: the gateway reading the
+ * bus as itself (`app` and `sub` `mcp`, `org.role` `app`, like the console's
+ * bus token), with `events:read` alone, for a subject that holds it.
  *
  * The client is authenticated first. The subject must be a gateway token
  * (`MCP_AUDIENCE`) that still resolves (`resolveSubject`); the resource one app
@@ -190,12 +203,14 @@ export function tokenExchangeGrant(jwtOptions: JwtOptions, jwks: () => Promise<J
       throw grantError("invalid_request", "only access tokens are issued");
     }
     const resource = body.resource;
-    if (typeof resource !== "string" || !resource.startsWith(APP_AUDIENCE_PREFIX)) {
-      throw grantError("invalid_target", "name one app audience as the resource");
+    const graph = resource === EVENTS_AUDIENCE;
+    if (typeof resource !== "string" || (!graph && !resource.startsWith(APP_AUDIENCE_PREFIX))) {
+      throw grantError("invalid_target", "name one app audience, or the events audience, as the resource");
     }
-    const appId = resource.slice(APP_AUDIENCE_PREFIX.length);
     const db = ctx.context.adapter;
     const issuer = jwtOptions.jwt?.issuer ?? "";
+    if (graph) return graphToken(ctx, jwtOptions, await jwks(), issuer, subjectToken, "scope" in body ? str("scope") : undefined);
+    const appId = resource.slice(APP_AUDIENCE_PREFIX.length);
 
     let subject: Subject;
     let reach: { scopes: string[] };
@@ -231,6 +246,60 @@ export function tokenExchangeGrant(jwtOptions: JwtOptions, jwks: () => Promise<J
       id_token: undefined,
     } as Awaited<ReturnType<OAuthExtensionGrantHandler>>;
   };
+}
+
+/**
+ * The gateway's read of the shared graph for a subject that still resolves
+ * and holds `events:read`. The token speaks for the gateway, never the
+ * subject: the bus serves reads per org and scope, and this one can do
+ * nothing but read.
+ */
+async function graphToken(
+  ctx: Parameters<OAuthExtensionGrantHandler>[0]["ctx"],
+  jwtOptions: JwtOptions,
+  jwks: JWTVerifyGetKey,
+  issuer: string,
+  subjectToken: string,
+  asked: string | undefined,
+): Promise<Awaited<ReturnType<OAuthExtensionGrantHandler>>> {
+  let subject: Subject;
+  try {
+    subject = await resolveSubject(ctx.context.adapter, await verifyGatewayToken(subjectToken, jwks, issuer));
+  } catch (err) {
+    if (err instanceof Refused) throw grantError(err.code, err.message);
+    throw err;
+  }
+  if (!subject.scopes.includes(GATEWAY_GRAPH_SCOPE)) throw grantError("invalid_scope", `the subject does not hold ${GATEWAY_GRAPH_SCOPE}`);
+  if (asked !== undefined && !(parseScopes(asked) as string[]).includes(GATEWAY_GRAPH_SCOPE)) {
+    throw grantError("invalid_scope", `only ${GATEWAY_GRAPH_SCOPE} is issued for the events audience`);
+  }
+  const iat = Math.floor(Date.now() / 1000);
+  const exp = Math.min(subject.exp, iat + EXCHANGED_TOKEN_TTL_SECONDS);
+  if (exp <= iat) throw grantError("invalid_grant", "the subject token has expired");
+  const { id, slug, name } = subject.org;
+  const payload = {
+    iss: issuer,
+    aud: EVENTS_AUDIENCE,
+    sub: MCP_GATEWAY_APP,
+    client_id: MCP_GATEWAY_APP,
+    app: MCP_GATEWAY_APP,
+    org: { id, slug, name, role: APP_ROLE },
+    scope: GATEWAY_GRAPH_SCOPE,
+    iat,
+    exp,
+    jti: generateRandomString(32, "a-z", "A-Z", "0-9"),
+  };
+  const accessToken = await signJWT(ctx, { options: jwtOptions, header: { typ: "at+jwt" }, payload });
+  return {
+    access_token: accessToken,
+    issued_token_type: ACCESS_TOKEN_TYPE,
+    token_type: "Bearer",
+    expires_in: exp - iat,
+    expires_at: exp,
+    scope: GATEWAY_GRAPH_SCOPE,
+    refresh_token: undefined,
+    id_token: undefined,
+  } as Awaited<ReturnType<OAuthExtensionGrantHandler>>;
 }
 
 function grantError(error: string, description: string): APIError {

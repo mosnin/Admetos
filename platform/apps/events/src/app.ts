@@ -11,12 +11,14 @@ import {
   dataBytes,
   hasScope,
   matchesFilter,
+  ObjectUrn,
   type AccessTokenClaims,
   type Scope,
 } from "@admetos/contracts";
 import type { RealtimeTokenIssuer } from "@admetos/sdk/realtime";
 import { outboxInsert, sendOutbox } from "./outbox.js";
 import { sealSecret, secretAad } from "./secrets.js";
+import { decodeCursor, graphStatements, readLinks, readObject } from "./graph.js";
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 
 /** What the bus puts on the `admetos-events` queue. Both kinds carry the org so the consumer never reads across orgs. */
@@ -61,6 +63,12 @@ const ReadQuery = z.object({
   after: z.string().min(1).max(128).optional(),
   type: TypeFilter.optional(),
   limit: z.coerce.number().int().min(1).max(500).default(100),
+});
+const LinksQuery = z.object({
+  urn: ObjectUrn,
+  direction: z.enum(["outgoing", "incoming", "both"]).default("both"),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  after: z.string().min(1).max(1024).optional(),
 });
 
 export function createApp(deps: Deps) {
@@ -131,21 +139,27 @@ export function createApp(deps: Deps) {
       }
     }
 
-    // Event and outbox row commit together, so an accepted event always has its fan-out on record.
-    const inserted = await db.batch(
-      events.flatMap((e) => [
+    // Event, outbox row and graph writes commit together, so an accepted event always has its
+    // fan-out on record and the graph never reflects an event the log lacks. The graph writes
+    // are idempotent and ordered by event time, so a duplicate publish changes nothing.
+    const statements: D1PreparedStatement[] = [];
+    const outboxAt: number[] = [];
+    for (const e of events) {
+      statements.push(
         db
           .prepare(
             `INSERT INTO events (orgid, id, type, source, publisher_org, publisher_app, envelope, received_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (orgid, id) DO NOTHING`,
           )
           .bind(e.orgid, e.id, e.type, e.source, claims.org.id, claims.app, JSON.stringify(e), now),
-        outboxInsert(db, e.orgid, e.id, now),
-      ]),
-    );
+      );
+      outboxAt.push(statements.length);
+      statements.push(outboxInsert(db, e.orgid, e.id, now), ...graphStatements(db, e, claims.app, now));
+    }
+    const inserted = await db.batch(statements);
     // Only rows this request created carry its lease; a duplicate publish enqueues nothing.
     const fresh = events
-      .filter((_, i) => (inserted[2 * i + 1]?.meta.changes ?? 0) > 0)
+      .filter((_, i) => (inserted[outboxAt[i]!]?.meta.changes ?? 0) > 0)
       .map((e) => ({ orgid: e.orgid, event_id: e.id }));
     try {
       await sendOutbox(db, deps.queue, fresh, now);
@@ -215,6 +229,39 @@ export function createApp(deps: Deps) {
       if (item.success) activity.push(item.data);
     }
     return c.json({ activity });
+  });
+
+  // ---- the shared graph: cards and links, same scope as activity ----------
+
+  app.get("/v1/objects/:urn", requires("events:read"), async (c) => {
+    const urn = ObjectUrn.safeParse(c.req.param("urn"));
+    if (!urn.success) return c.json({ error: "not an object urn" }, 400);
+    const object = await readObject(db, c.get("claims").org.id, urn.data);
+    if (!object) return c.json({ error: "not found" }, 404);
+    return c.json(object);
+  });
+
+  app.get("/v1/links", requires("events:read"), async (c) => {
+    const q = LinksQuery.safeParse(c.req.query());
+    if (!q.success) return c.json({ error: "invalid query", issues: q.error.issues }, 400);
+    const { urn, direction, limit } = q.data;
+    // A cursor belongs to one direction's order, so it is only accepted with that direction.
+    let after: [string, string] | null = null;
+    if (q.data.after) {
+      if (direction === "both") return c.json({ error: "after needs direction outgoing or incoming" }, 400);
+      after = decodeCursor(q.data.after);
+      if (!after) return c.json({ error: "invalid cursor" }, 400);
+    }
+    const orgid = c.get("claims").org.id;
+    const body: Record<string, unknown> = { urn };
+    const next: Record<string, string | null> = {};
+    for (const d of ["outgoing", "incoming"] as const) {
+      if (direction !== "both" && direction !== d) continue;
+      const page = await readLinks(db, orgid, urn, d, limit, after);
+      body[d] = page.links;
+      next[d] = page.next;
+    }
+    return c.json({ ...body, next });
   });
 
   // ---- webhook subscriptions (per org + app) -----------------------------
