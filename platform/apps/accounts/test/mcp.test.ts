@@ -254,6 +254,31 @@ describe("a person through the gateway", () => {
   });
 });
 
+describe("a person's gateway token after the client loses standing", () => {
+  it("is refused once the operator disables the MCP client", async () => {
+    const w = await world();
+    const { clientId, token } = await personToken(w);
+    expect((await exchange(w.env, w.gateway, token, "operate")).status).toBe(200);
+    expect((await catalog(w.env, token)).status).toBe(200);
+    const db = (await w.env.auth.$context).adapter;
+    await db.update({ model: "oauthClient", where: [{ field: "clientId", value: clientId }], update: { disabled: true } });
+    expect((await exchange(w.env, w.gateway, token, "operate")).json.error).toBe("invalid_grant");
+    expect((await catalog(w.env, token)).status).toBe(401);
+  });
+
+  it("is refused once the person revokes consent for the client", async () => {
+    const w = await world();
+    const { clientId, token } = await personToken(w);
+    expect((await exchange(w.env, w.gateway, token, "operate")).status).toBe(200);
+    const consents = (await w.env.auth.api.getOAuthConsents({ headers: w.acme.owner.headers })) as { id: string; clientId: string }[];
+    const mine = consents.filter((c) => c.clientId === clientId);
+    expect(mine).toHaveLength(1);
+    await w.env.auth.api.deleteOAuthConsent({ headers: w.acme.owner.headers, body: { id: mine[0]!.id } });
+    expect((await exchange(w.env, w.gateway, token, "operate")).json.error).toBe("invalid_grant");
+    expect((await catalog(w.env, token)).status).toBe(401);
+  });
+});
+
 describe("an agent through the gateway", () => {
   it("gets a gateway token from Govern with what the org's apps grant agents", async () => {
     const w = await world();

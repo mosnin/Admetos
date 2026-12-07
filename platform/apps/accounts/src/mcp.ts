@@ -58,7 +58,8 @@ export async function verifyGatewayToken(token: string, jwks: JWTVerifyGetKey, i
 
 /**
  * Who the token speaks for, checked against today's state: a person still a
- * member with a verified address, or an agent still bound to the org, not
+ * member with a verified address, through an MCP client still enabled and
+ * still consented to for that org, or an agent still bound to the org, not
  * revoked, with Govern still installed there with `agents:act`.
  */
 export async function resolveSubject(db: Db, payload: JWTPayload): Promise<Subject> {
@@ -103,6 +104,18 @@ export async function resolveSubject(db: Db, payload: JWTPayload): Promise<Subje
   if (!user || !user.emailVerified) throw new Refused("invalid_grant", "unknown user or unverified email address");
   const org = await findOrgClaim(db, claimed.data.id, user.id);
   if (!org) throw new Refused("invalid_grant", "not a member of the organization");
+  // The MCP client the person signed in through: still registered and enabled,
+  // and still holding their consent for this org (consent is per user, client and org).
+  if (!(await isMcpClient(db, clientId))) throw new Refused("invalid_grant", "the client is unknown or disabled");
+  const consent = await db.findOne({
+    model: "oauthConsent",
+    where: [
+      { field: "userId", value: user.id },
+      { field: "clientId", value: clientId },
+      { field: "referenceId", value: org.id },
+    ],
+  });
+  if (!consent) throw new Refused("invalid_grant", "consent for the client was revoked");
   return { kind: "person", userId: user.id, org, scopes, clientId, exp };
 }
 
