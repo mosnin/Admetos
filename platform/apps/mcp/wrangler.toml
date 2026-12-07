@@ -1,0 +1,18 @@
+name = "admetos-mcp"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+# The org gateway (ADR 0012): https://mcp.admetos.com/<org slug>. Attach the
+# custom domain mcp.admetos.com when cutting over; it is not a brand apex, so
+# the edge router does not front it.
+[vars]
+ISSUER = "https://accounts.admetos.com"
+PUBLIC_ORIGIN = "https://mcp.admetos.com"
+# The gateway's web client id at Accounts: register docs/specs/mcp-gateway.md's
+# manifest (id "mcp", first party) and put the client id here.
+MCP_CLIENT_ID = ""
+
+# Secrets (set with `wrangler secret put`, never in this file):
+#   MCP_CLIENT_SECRET   the gateway's web client secret at Accounts, shown once
+#                       at registration. Without it every tools/list is empty
+#                       and every tools/call fails.
