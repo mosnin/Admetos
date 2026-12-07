@@ -60,4 +60,4 @@ pnpm --filter @admetos/e2e test
 2. **"Describe the company" does not exist** (beat 3). Needs a page, a stored description, and a call to each installed app's `onboarding.intentUrl`.
 3. ~~**Registering an app has no operator tool.**~~ Resolved: operators register and update apps at `/operator/apps` (`specs/console.md`, "Operators"), and the test registers all four apps through that page.
 4. **Agents are added only in Govern.** The org's console page now lists every agent bound to it, revoked ones marked (`specs/console.md`), and the test checks the agent appears there. There is still no "add an agent" in Accounts; the person must go to Govern.
-5. **Manifest subscriptions are not wired.** `events.subscribes` in a manifest creates nothing; the app must call `POST /v1/subscriptions` itself (the test does this for Stored).
+5. **Manifest subscriptions are not wired.** `events.subscribes` in a manifest creates nothing; the app must call `POST /v1/subscriptions` itself (the test does this for Stored). Proposed fix: ADR 0013. Installing creates the subscriptions, and the bus signs those deliveries with a published key, so no secret has to reach the app.
