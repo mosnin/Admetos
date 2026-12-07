@@ -86,7 +86,7 @@ describe("email first, a code by email", () => {
     const knownHtml = blank(await known.text(), "known@example.com");
     const unknownHtml = blank(await unknown.text(), "unknown@example.com");
     expect(unknownHtml).toBe(knownHtml);
-    expect(knownHtml).toContain("Enter the code we sent to X");
+    expect(knownHtml).toContain("Enter the code we sent to <strong>X</strong>");
     expect(knownHtml).toContain('autocomplete="one-time-code"');
     expect(knownHtml).toContain('inputmode="numeric"');
     const codes = env.mail.filter((m) => m.tag === "sign-in-code").map((m) => m.to);
@@ -270,7 +270,7 @@ async function signInFrom(browser: Browser, env: Env, code: string, resume: Reco
   return browser.post("/login/code", { email: "ada@example.com", code, ...resume });
 }
 
-describe("a personal space by default", () => {
+describe("a personal workspace by default", () => {
   it("lets a new person sign up by code, give their name, and authorize an app without making an org", async () => {
     const env = await setup();
     const app = await register(env, manifest());
@@ -302,7 +302,7 @@ describe("a personal space by default", () => {
     const tokens = await exchange(env, app, callback.searchParams.get("code")!, pending.verifier);
     expect(tokens.status).toBe(200);
     const claims = await (await verifier(env, appAudience("notes"))).verifyAccessToken(tokens.json.access_token as string);
-    expect(claims.org).toMatchObject({ name: "Ada Lovelace's space", role: "owner" });
+    expect(claims.org).toMatchObject({ name: "Ada Lovelace's workspace", role: "owner" });
     expect(claims.org.slug).toMatch(/^p-[a-z0-9]{12}$/);
 
     const [space] = personalSpace(env, "ada@example.com");
@@ -311,25 +311,26 @@ describe("a personal space by default", () => {
     expect(env.sqlite.prepare(`select count(*) as n from "organization"`).get()).toEqual({ n: 2 });
   });
 
-  it("shows spaces personal first, with Create a team, and lists the personal space first on select-org", async () => {
+  it("shows workspaces personal first, with Create a workspace, and lists the personal workspace first on select-org", async () => {
     const env = await setup();
     const browser = await signedUp(env, "ada@example.com", "Ada");
     const home = await browser.fetch("/");
     const html = await home.text();
-    expect(html).toContain("<h2>Spaces</h2>");
-    expect(html).toContain("<summary>Create a team</summary>");
+    expect(html).toContain("<h2>Workspaces</h2>");
+    expect(html).toContain("<summary>Create a workspace</summary>");
     expect(await browser.post("/orgs", { name: "Acme", slug: "acme" })).toHaveProperty("status", 303);
     const after = await (await browser.fetch("/")).text();
-    expect(after.indexOf("Ada&#39;s space")).toBeGreaterThan(-1);
-    expect(after.indexOf("Ada&#39;s space")).toBeLessThan(after.indexOf(">Acme<"));
+    expect(after.indexOf("Ada&#39;s workspace")).toBeGreaterThan(-1);
+    expect(after.indexOf("Ada&#39;s workspace")).toBeLessThan(after.indexOf(">Acme<"));
+    expect(after).toMatch(/Ada&#39;s workspace<\/a><\/span> <span>Personal<\/span>/);
 
     const app = await register(env, manifest());
     const pending = await startAuthorize(app);
     const choose = await follow(browser, pending.url);
     expect(new URL(choose.url).pathname).toBe("/select-org");
     const page = await choose.res.text();
-    expect(page).toContain("<h1>Choose a space</h1>");
-    expect(page.indexOf("Ada&#39;s space")).toBeLessThan(page.indexOf(">Acme<"));
+    expect(page).toContain("<h1>Choose a workspace</h1>");
+    expect(page.indexOf("Ada&#39;s workspace")).toBeLessThan(page.indexOf(">Acme<"));
   });
 
   it("has no invitations and no other members", async () => {

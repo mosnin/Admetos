@@ -3,7 +3,8 @@ import { admetosVerifier } from "@admetos/sdk/auth";
 import { ablyProvider, type RealtimeProvider } from "@admetos/sdk/realtime";
 import { createApp, type QueueMessage } from "./app.js";
 import { drainOutbox, pruneOutbox } from "./outbox.js";
-import { handleQueue } from "./queue.js";
+import { handleDeadLetterQueue, handleQueue } from "./queue.js";
+import { unconfiguredDirectory, type InstallationDirectory } from "./installations.js";
 import { importSecretKey } from "./secrets.js";
 import { dohResolver } from "@admetos/sdk/ssrf";
 
@@ -19,7 +20,17 @@ export interface Env {
   ABLY_API_KEY?: string;
   /** Base64 32-byte AES key for webhook secrets at rest. Required: without it subscriptions and deliveries fail closed. */
   WEBHOOK_SECRET_KEY?: string;
+  /**
+   * Service binding to Accounts' `InstallationDirectory` entrypoint (RPC; the
+   * public internet cannot call it). Required: without it every installation
+   * check fails closed, so subscribing, cursor reads, machine-token publishing
+   * and deliveries refuse or retry.
+   */
+  ACCOUNTS?: InstallationDirectory;
 }
+
+/** The dead-letter queue's name, as wrangler.toml binds it. */
+const DLQ = "admetos-events-dlq";
 
 const noRealtime: RealtimeProvider = {
   async publish() {},
@@ -59,10 +70,12 @@ export default {
       realtime: realtimeFor(env),
       verify: (token) => verifierFor(env).verifyAccessToken(token),
       secretKey: () => secretKeyFor(env),
+      installations: env.ACCOUNTS ?? unconfiguredDirectory,
     });
     return app.fetch(request, env, ctx);
   },
   async queue(batch, env) {
+    if (batch.queue === DLQ) return handleDeadLetterQueue(batch, { db: env.DB, queue: env.EVENTS_QUEUE });
     const fetcher: typeof fetch = (input, init) => fetch(input, init);
     await handleQueue(batch, {
       db: env.DB,
@@ -71,6 +84,7 @@ export default {
       fetch: fetcher,
       resolve: dohResolver(fetcher),
       secretKey: () => secretKeyFor(env),
+      installations: env.ACCOUNTS ?? unconfiguredDirectory,
     });
   },
   /** Re-drains outbox rows a publish request did not get onto the queue. */

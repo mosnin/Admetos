@@ -6,6 +6,7 @@ import { createApp as createEventsApp, type QueueMessage } from "../../events/sr
 import { testD1 } from "../../events/test/d1.js";
 import { MACHINE_TOKEN_TTL_SECONDS } from "../src/auth.js";
 import { installFirstPartyApp, InstallRefused, type RegisteredApp } from "../src/clients.js";
+import { installationGrant } from "../src/installations.js";
 import { Browser, ISSUER, appAudience, location, manifest, org, register, setup, tokenRequest, verifier, type Env } from "./helpers.js";
 
 const MACHINE = ["openid", "profile", "email", "offline_access", "org:read", "org:admin", "context:read", "events:publish", "events:subscribe"];
@@ -73,11 +74,11 @@ describe("installing an app", () => {
     await register(env, manifest({ scopes: MACHINE }));
     const acme = await org(env, "acme");
     const { page, res } = await installThroughPages(acme.member.browser, "notes", acme.id);
-    // The page offers only the space they own: their personal space, never acme.
+    // The page offers only the space they own: their personal workspace, never acme.
     expect(page.status).toBe(200);
     const offered = await page.text();
     expect(offered).not.toContain(acme.id);
-    expect(offered).toContain("member&#39;s space");
+    expect(offered).toContain("member&#39;s workspace");
     expect(res.status).toBe(403);
     expect(installations(env)).toHaveLength(0);
     // Members see the org's apps (none here) but get no controls for them.
@@ -126,6 +127,53 @@ describe("installing an app", () => {
     await expect(installFirstPartyApp(env.auth, env.config, { org: "acme", appId: "notes" }, { headers: env.operator })).rejects.toBeInstanceOf(InstallRefused);
     await expect(installFirstPartyApp(env.auth, env.config, { org: "acme", appId: "operate" }, { headers: acme.owner.headers })).rejects.toBeInstanceOf(InstallRefused);
     expect(installations(env).map((r) => r.appId)).toEqual(["operate"]);
+  });
+});
+
+describe("what an installation grants on the bus", () => {
+  const SUBSCRIBES = ["com.admetos.operate.task.*", "com.admetos.stored.memory.created"];
+  const grant = async (env: Env, orgId: string, appId = "notes") => installationGrant((await env.auth.$context).adapter, orgId, appId);
+
+  it("records the event types the manifest subscribes to at install, and answers them while installed", async () => {
+    const env = await setup();
+    await register(env, manifest({ scopes: MACHINE, subscribes: SUBSCRIBES }));
+    const acme = await org(env, "acme");
+    expect(await grant(env, acme.id)).toBeNull();
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    const answer = await grant(env, acme.id);
+    expect(answer?.subscribes).toEqual(SUBSCRIBES);
+    expect(answer?.scopes.sort()).toEqual(["context:read", "events:publish", "events:subscribe", "org:read"]);
+    expect(await grant(env, (await org(env, "globex")).id)).toBeNull();
+
+    await acme.owner.browser.post("/orgs/acme/apps/remove", { app: "notes" });
+    expect(await grant(env, acme.id)).toBeNull();
+  });
+
+  it("narrows at once when the manifest narrows, and widens only when the workspace installs again", async () => {
+    const env = await setup();
+    await register(env, manifest({ scopes: MACHINE, subscribes: SUBSCRIBES }));
+    const acme = await org(env, "acme");
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+
+    await register(env, manifest({ scopes: MACHINE, subscribes: ["com.admetos.operate.*"] }));
+    expect((await grant(env, acme.id))?.subscribes).toEqual(["com.admetos.operate.task.*"]);
+    await register(env, manifest({ scopes: MACHINE, subscribes: ["com.admetos.*"] }));
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES);
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    expect((await grant(env, acme.id))?.subscribes).toEqual(["com.admetos.*"]);
+  });
+
+  it("grants no event types without events:subscribe, and reads rows from before grants were recorded as the manifest now", async () => {
+    const env = await setup();
+    await register(env, manifest({ scopes: ["openid", "org:read", "events:publish"] }));
+    const acme = await org(env, "acme");
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    expect(await grant(env, acme.id)).toEqual({ scopes: ["org:read", "events:publish"], subscribes: [] });
+
+    await register(env, manifest({ scopes: MACHINE, subscribes: SUBSCRIBES }));
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    env.sqlite.prepare(`update "appInstallation" set "subscribes" = null`).run();
+    expect((await grant(env, acme.id))?.subscribes).toEqual(SUBSCRIBES);
   });
 });
 
@@ -269,6 +317,8 @@ describe("a machine token on the event bus", () => {
       realtime: memoryProvider(),
       verify: (t) => verifier.verifyAccessToken(t),
       secretKey: () => Promise.reject(new Error("not needed")),
+      // What production's service binding calls: the same function, against this Accounts.
+      installations: { grant: async (orgId, app) => installationGrant((await env.auth.$context).adapter, orgId, app) },
     });
     const call = async (method: string, path: string, token: string, body?: unknown) => {
       const res = await app.request(path, {
@@ -287,7 +337,7 @@ describe("a machine token on the event bus", () => {
 
   it("publishes as system in its org, reads its org, and nothing else", async () => {
     const env = await setup();
-    const app = await register(env, manifest({ scopes: MACHINE }));
+    const app = await register(env, manifest({ scopes: MACHINE, subscribes: ["com.admetos.notes.*"] }));
     await register(env, manifest({ id: "ledger", scopes: MACHINE }));
     const acme = await org(env, "acme");
     const globex = await org(env, "globex");
@@ -311,5 +361,23 @@ describe("a machine token on the event bus", () => {
     expect((read.json.events as EventEnvelope[]).map((e) => e.id)).toEqual([ok.id]);
     // org:admin is never a machine scope, and role "app" is not an admin role.
     expect((await b.call("GET", "/v1/consents", token)).status).toBe(403);
+  });
+
+  it("stops the moment the workspace removes the app, though the token has not expired", async () => {
+    const env = await setup();
+    const app = await register(env, manifest({ scopes: MACHINE, subscribes: ["com.admetos.notes.*"] }));
+    const acme = await org(env, "acme");
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    const token = (await sdkAppToken(env, app, { org: "acme", resource: EVENTS_AUDIENCE })).access_token;
+    const b = await bus(env);
+    const subscribe = (filter: string) => b.call("POST", "/v1/subscriptions", token, { filter, endpoint: "https://notes.example.com/events" });
+    expect((await subscribe("com.admetos.operate.*")).status).toBe(403);
+    expect((await subscribe("com.admetos.notes.*")).status).toBe(503); // granted; this bus has no sealing key
+
+    await acme.owner.browser.post("/orgs/acme/apps/remove", { app: "notes" });
+    const refused = await b.call("POST", "/v1/events", token, { events: [ev("notes", acme.id, { actortype: "system", actorid: "notes" })] });
+    expect(refused).toEqual({ status: 403, json: { error: "notes is not installed in this workspace" } });
+    expect((await subscribe("com.admetos.notes.*")).status).toBe(403);
+    expect((await b.call("GET", "/v1/events", token)).status).toBe(403);
   });
 });

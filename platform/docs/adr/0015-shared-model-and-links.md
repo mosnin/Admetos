@@ -43,7 +43,7 @@ Without it each pair of products invents its own integration: Operate learns Pod
 - A product that declares nothing keeps working as before; its records just cannot be linked to by URN or opened through the resolver.
 - Adding a kind or a relation is a change to `@admetos/contracts` and to this ADR, never a manifest field.
 - The resolver is a public lookup of manifest data. It is cheap to answer and reveals nothing a manifest does not already publish.
-- Accounts pages still say "space" and "team" (ADR 0014). Aligning that copy with "workspace" is a visible change for a separate pass.
+- Accounts pages say "workspace": a person's own is their personal workspace ("<Name>'s workspace", marked "Personal"), the others are workspaces they belong to. Personal workspaces named "<Name>'s space" under ADR 0014 were renamed by migration 0006; names people chose themselves were left alone.
 
 ## Rejected
 

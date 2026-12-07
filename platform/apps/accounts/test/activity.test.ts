@@ -118,8 +118,8 @@ describe("activity page", () => {
     bus.publish(acme.id, event(acme.id));
     bus.publish(acme.id, event(acme.id, { source: "adm://stored", type: "com.admetos.stored.memory.created" }));
     const page = await get(acme.owner.browser, "/orgs/acme/activity");
-    expect(page.html).toMatch(/<\/time> Notes task\.completed/);
-    expect(page.html).toMatch(/<\/time> stored memory\.created/);
+    expect(page.html).toMatch(/<span>Notes task\.completed <small><time/);
+    expect(page.html).toMatch(/<span>stored memory\.created <small><time/);
   });
 
   it("refuses anyone outside the org, whether or not it exists, before reading the bus", async () => {

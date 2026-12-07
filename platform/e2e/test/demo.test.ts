@@ -3,7 +3,9 @@ import { createLocalJWKSet, type JSONWebKeySet, type JWTVerifyGetKey } from "jos
 import { EVENTS_AUDIENCE, MCP_AUDIENCE, MCP_ORIGIN, MCP_TOOL_SCOPES_META, WEBHOOK_SIGNATURE_HEADER, orgEventsChannel, type EventEnvelope } from "@admetos/contracts";
 import { admetosVerifier, appAudience, appToken, createEvent, eventsClient, memoryProvider, mintAgentToken, verifyAgentToken, verifyWebhook, type RealtimeBrowserFeed } from "@admetos/sdk";
 import { Browser, ISSUER, follow, location, manifest, operatorBrowser, person, registerThroughPage, setup, signInWithCode, type Env } from "@admetos/accounts/test/helpers.js";
+import { installationGrant } from "@admetos/accounts/src/installations.js";
 import { createApp as createBus, type QueueMessage } from "@admetos/events/src/app.js";
+import type { InstallationDirectory } from "@admetos/events/src/installations.js";
 import { handleQueue } from "@admetos/events/src/queue.js";
 import { importSecretKey } from "@admetos/events/src/secrets.js";
 import { testD1 } from "@admetos/events/test/d1.js";
@@ -78,7 +80,9 @@ async function world() {
   const realtime = memoryProvider();
   const busVerifier = admetosVerifier({ issuer: ISSUER, audience: EVENTS_AUDIENCE, jwks });
   const secretKey = () => importSecretKey(WEBHOOK_KEY);
-  bus = createBus({ db: d1, queue, realtime, verify: (t) => busVerifier.verifyAccessToken(t), secretKey });
+  // The bus asks Accounts about installations; production does it over a service binding (Accounts' InstallationDirectory).
+  const installations: InstallationDirectory = { grant: async (orgId, app) => installationGrant((await env.auth.$context).adapter, orgId, app) };
+  bus = createBus({ db: d1, queue, realtime, verify: (t) => busVerifier.verifyAccessToken(t), secretKey, installations });
 
   /** The bus's queue consumer, run until nothing is left: fan-out, the realtime nudge, signed webhook deliveries. */
   const webhooks = new Map<string, (req: Request) => Promise<Response>>();
@@ -91,7 +95,7 @@ async function world() {
   async function drainQueue() {
     for (let round = 0; queued.length && round < 20; round++) {
       const messages = queued.splice(0).map((body) => ({ body, attempts: 1, ack() {}, retry() {} })) as unknown as Message<QueueMessage>[];
-      await handleQueue({ messages }, { db: d1, queue, realtime, fetch: deliveryFetch, resolve: async () => ["93.184.216.34"], secretKey });
+      await handleQueue({ messages }, { db: d1, queue, realtime, fetch: deliveryFetch, resolve: async () => ["93.184.216.34"], secretKey, installations });
     }
   }
 
@@ -104,7 +108,9 @@ async function world() {
   const operate = await register(
     named(manifest({ id: "operate", scopes: APP_SCOPES, agentScopes: ["org:read", "context:read", "context:write"] }), "Operate", "https://operate.example.com/api/mcp"),
   );
-  const stored = await register(named(manifest({ id: "stored", scopes: APP_SCOPES, agentScopes: ["context:read"] }), "Stored", "https://stored.example.com/mcp"));
+  const stored = await register(
+    named(manifest({ id: "stored", scopes: APP_SCOPES, agentScopes: ["context:read"], subscribes: ["com.admetos.operate.task.*"] }), "Stored", "https://stored.example.com/mcp"),
+  );
 
   /** An app's backend: a 5-minute machine token for the bus from its installation, then publish. */
   async function publishAs(app: { clientId: string; clientSecret?: string }, orgId: string, event: EventEnvelope) {
@@ -185,13 +191,13 @@ async function world() {
 /** Beat 1: sign up with email, follow the emailed link, create the org from the console. */
 async function signUpAndCreateOrg(env: Env, who: { name: string; email: string; org: string; slug: string }) {
   const browser = new Browser(env);
-  // Email first, a code by email, then a name: the account comes with a personal space.
+  // Email first, a code by email, then a name: the account comes with a personal workspace.
   const signedIn = await signInWithCode(env, browser, who.email, { name: who.name });
   const home = await follow(browser, location(signedIn));
   expect(new URL(home.url).pathname).toBe("/");
   const html = await home.res.text();
-  expect(html).toContain(`${who.name}&#39;s space`);
-  expect(html).toContain("Create a team");
+  expect(html).toContain(`${who.name}&#39;s workspace`);
+  expect(html).toContain("Create a workspace");
   const created = await browser.post("/orgs", { name: who.org, slug: who.slug });
   expect(location(created)).toBe(`${ISSUER}/orgs/${who.slug}`);
   const row = env.sqlite.prepare(`select "id" from "organization" where "slug" = ?`).get(who.slug) as { id: string };
@@ -228,7 +234,7 @@ describe("the demo", () => {
     const gatewayToken = (await w.governMints("acme", MCP_AUDIENCE)).access_token;
     const principals = env.sqlite.prepare(`select "agentId", "organizationId", "status" from "agentPrincipal"`).all();
     expect(principals).toEqual([{ agentId: AGENT.id, organizationId: owner.orgId, status: "active" }]);
-    expect(await (await owner.browser.fetch("/orgs/acme")).text()).toContain(`<h2>Agents</h2>\n<ul><li>${AGENT.name}</li></ul>`);
+    expect(await (await owner.browser.fetch("/orgs/acme")).text()).toContain(`<h2>Agents</h2>\n<ul><li><span>${AGENT.name}</span></li></ul>`);
 
     // 4. The agent connects to https://mcp.admetos.org/acme: five fixed tools, then it finds both apps' tools by intent.
     const init = await w.rpc(gatewayToken, "acme", "initialize", { protocolVersion: "2025-06-18" });
@@ -259,10 +265,10 @@ describe("the demo", () => {
     const activity = await owner.browser.fetch("/orgs/acme/activity");
     expect(activity.status).toBe(200);
     const html = await activity.text();
-    expect(html).toMatch(/<\/time> Stored memory\.created/);
-    expect(html).toMatch(/<\/time> Operate task\.completed/);
-    expect(html).toContain("<code>tsk_launch</code> App</li>");
-    expect(html).not.toContain(" Agent</li>");
+    expect(html).toMatch(/<span>Stored memory\.created <small><time/);
+    expect(html).toMatch(/<span>Operate task\.completed <small><time/);
+    expect(html).toContain("<code>tsk_launch</code></small></span> <span>App</span></li>");
+    expect(html).not.toContain(" <span>Agent</span></li>");
     expect(rowIds(html)).toHaveLength(2);
     expect(html).not.toContain("Ship the launch post");
     const live = new URL(/data-live="([^"]+)"/.exec(html)![1]!.replaceAll("&amp;", "&"));
@@ -308,6 +314,28 @@ describe("the demo", () => {
     await expect(w.governMints("globex", MCP_AUDIENCE)).rejects.toThrow(/invalid_grant/);
     // No realtime nudge reached globex's channel.
     expect(w.realtime.messages.filter((m) => m.channel === orgEventsChannel(stranger.orgId))).toEqual([]);
+  });
+
+  it("stops delivering to an app the moment the workspace removes it", async () => {
+    const w = await world();
+    const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
+    for (const [id, name] of APPS) await installApp(owner.browser, id, name, owner.orgId);
+    await w.storedSubscribes(owner.orgId);
+    const token = (await w.governMints("acme", MCP_AUDIENCE)).access_token;
+
+    // A machine token Stored's backend got before the removal; it has not expired.
+    const accountsFetch = ((input: RequestInfo | URL, init?: RequestInit) => Promise.resolve(w.env.app.request(String(input), init))) as typeof fetch;
+    const busFetch = ((input: RequestInfo | URL, init?: RequestInit) => w.bus.request(String(input), init)) as typeof fetch;
+    const { access_token } = await appToken({ issuer: ISSUER, clientId: w.stored.clientId, clientSecret: w.stored.clientSecret!, org: owner.orgId, resource: EVENTS_AUDIENCE, scopes: ["events:publish"], fetch: accountsFetch });
+
+    // Stored is removed while Operate's completion is on its way: nothing reaches it, queued or not.
+    await w.rpc(token, "acme", "tools/call", { name: "operate_complete_task", arguments: { task: "tsk_after" } });
+    expect((await owner.browser.post("/orgs/acme/apps/remove", { app: "stored" })).status).toBe(303);
+    await w.drainQueue();
+    expect(w.storedState.received).toEqual([]);
+    // And its token can no longer publish.
+    const late = createEvent({ source: "adm://stored", type: "com.admetos.stored.memory.created", orgid: owner.orgId, actortype: "system", actorid: "stored" });
+    await expect(eventsClient({ baseUrl: EVENTS_URL, token: access_token, fetch: busFetch }).publish(late)).rejects.toThrow(/publish failed: 403/);
   });
 
   it("records the agent's work as the app's, not the agent's (gap: docs/demo.md)", async () => {

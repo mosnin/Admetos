@@ -17,15 +17,28 @@ realtime scope. The publishing/subscribing app is the token's `app` claim
 it is refused; the org is the token's `org.id`. Nothing reads or delivers
 across orgs.
 
+Accounts owns installations; the bus asks it, over a service binding, what an
+app's installation in the org grants (`src/installations.ts`; spec:
+`docs/specs/events.md`, "Installations"). Subscribing, enabling, redelivering
+and the cursor read need a live installation whose grant covers the filter,
+for every app including first-party ones; publishing with a machine token
+needs a live installation that grants `events:publish`. Fan-out and every
+delivery attempt ask again, so a removed app gets nothing more, queued or not,
+and its subscriptions are turned off. When Accounts cannot be asked, routes
+answer 503 and deliveries retry.
+
 | Route | Scope | |
 |---|---|---|
 | `POST /v1/events` `{events: [1..100]}` | `events:publish` | Validate, enforce type/source ownership, the actor (spec: Actor) and org (or an active consent via `consentid`), store idempotently on (org, id) with an outbox row in the same batch, enqueue. Returns `{accepted: ids}`. |
-| `GET /v1/events?after=&type=&limit=` | `events:subscribe` | Cursor read of the org's log in arrival order. Returns `{events, next}`. |
+| `GET /v1/events?after=&type=&limit=` | `events:subscribe` | Cursor read of the org's log in arrival order, bounded by the app's grant. Returns `{events, next}`. |
 | `GET /v1/activity?limit=` | `events:read` | The org's newest events (1 to 100, default 50), newest first, as summaries `{id, type, subject, source, time, actortype}`: never `data`, `dataref` or `actorid`. Returns `{activity}`. |
 | `GET /v1/objects/:urn` | `events:read` | The org's newest card for a record `{urn, app, kind, card, eventId, time}`, 404 when unknown or deleted. |
 | `GET /v1/links?urn=&direction=&limit=&after=` | `events:read` | The record's links `{urn, outgoing, incoming, next}`, each with the other record's card when known; keyset-paginated per direction. |
-| `POST /v1/subscriptions` `{filter, endpoint}` | `events:subscribe` | https-only, SSRF-checked webhook. The signing secret is returned once and stored AES-GCM sealed. |
-| `GET /v1/subscriptions`, `DELETE /v1/subscriptions/:id` | `events:subscribe` | The calling app's subscriptions in its org. |
+| `POST /v1/subscriptions` `{filter, endpoint}` | `events:subscribe` | https-only, SSRF-checked webhook; the filter must lie inside the installation's grant (403 names what was granted). The signing secret is returned once and stored AES-GCM sealed. |
+| `GET /v1/subscriptions`, `DELETE /v1/subscriptions/:id` | `events:subscribe` | The calling app's subscriptions in its org: active ones and the ones the bus turned off, with `status`, `disabledReason` (`failing`, `uninstalled`, `not_granted`) and `consecutiveFailures`. |
+| `POST /v1/subscriptions/:id/enable` | `events:subscribe` | Turn on a subscription the bus turned off; the only way back on. |
+| `GET /v1/failed-deliveries?subscription=&after=&limit=` | `events:subscribe` | The calling app's dead letters in its org: `{failures: [{id, subscriptionId, eventId, type, attempts, status, error, failedAt, redeliveredAt}], next}`. |
+| `POST /v1/failed-deliveries/:id/redeliver`, `POST /v1/subscriptions/:id/redeliver` | `events:subscribe` | Enqueue a fresh delivery (five attempts) for one dead letter, or up to 100 of a subscription's. The subscription must be active. Returns `202 {redelivered}`. |
 | `POST /v1/consents` `{granteeOrgId, granteeApp, filter, expiresAt?}` | `org:admin` + owner/admin role | Let another org's app publish matching events into this org. |
 | `GET /v1/consents`, `DELETE /v1/consents/:id` | `org:admin` + owner/admin role | List / revoke. |
 | `POST /v1/realtime/token` `{channels}` | `realtime:subscribe` | Subscribe-only token for the caller's own org channels. |
@@ -33,8 +46,13 @@ across orgs.
 Webhooks are `POST`ed with the envelope as the body and
 `admetos-signature: t=..,v1=..` (verify with `verifyWebhook` from
 `@admetos/sdk`). Delivery is at-least-once: 10s timeout, retried with
-exponential backoff, 5 attempts, then `admetos-events-dlq`. Every attempt is
-recorded in `deliveries`. Every attempt re-resolves the endpoint (DNS-over-HTTPS)
+exponential backoff, 5 attempts. A delivery that fails for good (attempts
+exhausted, or a failure retrying cannot fix) becomes a dead letter the app can
+list and redeliver (`src/failures.ts`); a message that throws every time
+reaches `admetos-events-dlq`, whose consumer records it the same way. After 10
+dead letters in a row, or 24 hours of failure, the subscription is turned off
+and the bus publishes `com.admetos.events.subscription.disabled` into the org.
+Every attempt is recorded in `deliveries`. Every attempt re-resolves the endpoint (DNS-over-HTTPS)
 and refuses non-public addresses and redirects. A cron (every minute) re-drains
 outbox rows whose queue send failed at publish. Realtime publishes a summary to
 `org:<org>:events` and `org:<org>:app:<app>`; its failure never fails delivery.
@@ -50,7 +68,8 @@ indexes nothing and the event is still accepted. Rules: `docs/specs/events.md`,
 
 ## Bindings and secrets
 
-- `DB` (D1, migrations in `migrations/`), `EVENTS_QUEUE` (producer and consumer of `admetos-events`, DLQ `admetos-events-dlq`), var `ISSUER`.
+- `DB` (D1, migrations in `migrations/`), `EVENTS_QUEUE` (producer and consumer of `admetos-events`, DLQ `admetos-events-dlq`, also consumed), var `ISSUER`.
+- `ACCOUNTS` (required): service binding to the `admetos-accounts` Worker's `InstallationDirectory` entrypoint. Without it every installation check fails closed: subscribing, cursor reads and machine-token publishing answer 503, and deliveries retry.
 - Secret `WEBHOOK_SECRET_KEY` (required): base64 of 32 random bytes. Without it, creating a subscription answers 503 and deliveries fail and retry. For `wrangler dev`, put it in `.dev.vars`.
 - Secret `ABLY_API_KEY` (optional). Without it realtime publishing is a no-op and `/v1/realtime/token` answers 503.
 

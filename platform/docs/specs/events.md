@@ -17,15 +17,33 @@ Envelope: CloudEvents 1.0 JSON, validated by `EventEnvelope` in `@admetos/contra
 
 ## Bus API (`events.admetos.org`)
 - `POST /v1/events` `{events: [...]}` (scope `events:publish`) → `{accepted: [ids]}`
-- `GET /v1/events?after=&type=&limit=` (scope `events:subscribe`) cursor read, own org only
+- `GET /v1/events?after=&type=&limit=` (scope `events:subscribe`) cursor read, own org only, bounded by the app's grant (see Installations): `type` must lie inside it, and without `type` only granted types are returned
 - `GET /v1/activity?limit=` (scope `events:read`) the token's org's newest events, newest first, `limit` 1 to 100 (default 50): `{activity: [{id, type, subject, source, time, actortype}]}` (`ActivityItem`). Cut out in SQL, so `data`, `dataref` and `actorid` never leave the store on this route; `subject` is null when the event has none.
 - `GET /v1/objects/<urn>` (scope `events:read`) the workspace's newest card for a record: `{urn, app, kind, card, eventId, time}`; 404 when unknown or deleted. See Shared graph.
 - `GET /v1/links?urn=&direction=&limit=&after=` (scope `events:read`) a record's links: `{urn, outgoing, incoming, next: {outgoing, incoming}}`. See Shared graph.
-- `POST|GET|DELETE /v1/subscriptions` webhook subscriptions (https only, SSRF-guarded); secret returned once
+- `POST|GET|DELETE /v1/subscriptions` webhook subscriptions (https only, SSRF-guarded, filter inside the app's grant); secret returned once. `GET` lists active ones and the ones the bus turned off, each with `status`, `disabledReason` and `consecutiveFailures`.
+- `POST /v1/subscriptions/<id>/enable` (scope `events:subscribe`) turns on a subscription the bus turned off; the only way back on. See Failed deliveries.
+- `GET /v1/failed-deliveries?subscription=&after=&limit=` (scope `events:subscribe`) the dead letters of the calling app's subscriptions in the token's org: `{failures: [{id, subscriptionId, eventId, type, attempts, status, error, failedAt, redeliveredAt}], next}`.
+- `POST /v1/failed-deliveries/<id>/redeliver`, `POST /v1/subscriptions/<id>/redeliver` (scope `events:subscribe`) enqueue a fresh delivery, one dead letter or up to 100 of a subscription's not yet redelivered; `202 {redelivered: [ids]}`.
 - `POST /v1/realtime/token` (scope `realtime:subscribe`) subscribe-only token for own-org channels
 
 ## Tokens
 Every route takes a bus token: audience `urn:admetos:events` (`EVENTS_AUDIENCE`), never an app's audience, obtained from the app's refresh token (`specs/tokens.md`, "Event bus tokens"; SDK `busToken`) or, for an app's backend with no user, a machine token from an installation (`specs/tokens.md`, "Machine tokens"; SDK `appToken` with `resource: EVENTS_AUDIENCE`). The bus knows the publishing or subscribing app by the token's `app` claim (manifest id), which an app's web and native clients share; a token without `app` is refused with 401.
+
+## Installations
+Accounts owns installations (ADR 0010): a workspace admin installs an app, granting the machine scopes its manifest declares and the event types its manifest `events.subscribes`. The bus does not keep a copy. It asks Accounts, over a service binding to Accounts' `InstallationDirectory` entrypoint (RPC, no URL, so nothing on the internet can call it), for the app's `InstallationGrant` in the org: `{scopes, subscribes}`, or null when it is not installed. `subscribes` is the filters granted at install that the manifest still declares, so a manifest that narrows takes effect at once and one that widens needs the workspace to install again. Installations from before grants were recorded grant what the manifest declares now.
+
+Why ask rather than be told: a pushed copy can miss a removal (a failed call, a deploy ordering) and keep delivering to an app that was removed, which fails open. A question asked at the moment of use cannot drift, and when Accounts cannot answer the bus fails closed.
+
+The bus asks:
+- **Delivery:** at fan-out, before anything is enqueued, and again on every delivery attempt, so a delivery already queued when the app is removed is dropped, not sent. Answers are kept for one queue batch at most.
+- **Subscribing, enabling and redelivering:** every token, people's included. The filter must lie inside the grant (`filterCovers` in `@admetos/contracts`), first-party apps included; otherwise 403 naming the filter and what was granted.
+- **Cursor read** (`GET /v1/events`): every token, bounded by the same grant.
+- **Publishing with a machine token** (client credentials, `org.role` `app`): the installation must be live and grant `events:publish`. A person's or an agent's token publishes as before; installations govern what an app's backend may do on its own.
+
+When the app is not installed, the call is refused with 403 (`<app> is not installed in this workspace`) and every active subscription it holds in the org is turned off with `disabledReason: "uninstalled"`; when a subscription's filter is no longer granted, that subscription is turned off with `not_granted`. Neither comes back by itself: after reinstalling, the app enables each one. When Accounts cannot be asked, routes answer 503 and deliveries retry. A removed app's machine tokens still verify until they expire (5 minutes), but every bus route that acts on the installation refuses them at once. Activity, objects and links (`events:read`) are read paths for any workspace member and do not ask.
+
+Delivery stops for a removed app on the next check. Turning its subscriptions off is recorded the first time the bus meets one of them afterwards: the next event that would match, or the app's next call.
 
 ## Actor
 A publisher cannot name someone else as the actor. The bus compares the envelope with the publishing access token (`specs/tokens.md`, ADR 0003):
@@ -44,9 +62,16 @@ Anything else is refused with 403, and the whole batch is refused. Under a conse
 The event row and an outbox row commit in one D1 batch, so an accepted event always has its fan-out on record. The publishing request leases its rows, sends them to the queue and marks them sent. If the queue send fails, publish still answers 200 (the event is durable) and a cron (every minute) leases and re-sends outbox rows whose lease (60 s) has lapsed. A duplicate publish inserts no outbox row and enqueues nothing. The one remaining duplicate is a crash between the queue send and marking the row sent; consumers dedupe on `id`. `events` and `deliveries` stay append-only; only `outbox` rows are updated, and the same cron deletes rows sent more than seven days ago. A publish writes an outbox row only for an event it newly stored, so republishing an old event after its row was pruned still enqueues nothing.
 
 ## Delivery
-Webhook `POST` of the envelope with `admetos-signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + body)>`. Receivers verify (`verifyWebhook`), refuse signatures older than 5 minutes, and dedupe on `id`. Retries back off up to 5 attempts, then dead-letter.
+Webhook `POST` of the envelope with `admetos-signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + body)>`. Receivers verify (`verifyWebhook`), refuse signatures older than 5 minutes, and dedupe on `id`. Retries back off up to 5 attempts, then dead-letter (see Failed deliveries).
 
 Every attempt re-checks the endpoint: https, no credentials, public name, then every A and AAAA address of the hostname (DNS-over-HTTPS, `cloudflare-dns.com/dns-query` JSON API). Any private, loopback, link-local, CGNAT, unique-local, multicast, documentation, NAT64/6to4/Teredo-embedded or metadata address refuses the attempt, recorded as a failed delivery with `refused: …`, not retried. A failed or empty lookup is recorded and retried. Redirects are not followed: a 3xx is recorded as `refused` and not retried; receivers register the final URL. The lookup and fetch's own resolution can still differ; Workers' fetch does not reach private networks, which is the second line.
+
+## Failed deliveries
+A delivery fails for good when its fifth attempt fails, or at once when retrying cannot help (a 4xx other than 408 and 429, a redirect, a refused endpoint). The consumer then records a dead letter, one per (subscription, event), with the attempts, last HTTP status and error. A message that throws on every attempt lands in `admetos-events-dlq`, and that queue's consumer records it the same way. `deliveries` stays the append-only log of attempts; dead letters are a work list: a redelivery request marks one, a later success deletes it, a later failure updates it.
+
+The subscribing app lists its dead letters (`GET /v1/failed-deliveries`), only its own and only in the token's org, and asks for any of them again. A redelivery is a new message with the full five attempts, and only for an active subscription that is still granted (409 while it is off).
+
+A subscription that keeps failing is turned off: 10 dead letters in a row, or 24 hours since the first failed attempt with no success since. A success resets both. One conditional update decides, so the bus turns it off and announces it once: it publishes `com.admetos.events.subscription.disabled` into the org (source `adm://events`, actor `system`/`events`, subject the subscription id, `data` `{subscriptionId, app, reason: "failing", consecutiveFailures, failingSince}`, never the endpoint). The notice goes through the outbox like any event, so it fans out, shows in activity and reaches realtime. A turned-off subscription receives nothing until the app calls `POST /v1/subscriptions/<id>/enable`, which checks the installation and grant as creating one does and resets the counters. A subscription the app deleted cannot be enabled.
 
 ## Webhook secrets at rest
 The signing secret is returned once at creation and stored sealed: `v1:` + base64(12-byte IV ‖ AES-256-GCM ciphertext), additional data `<orgid>/<subscription id>` so a ciphertext cannot be moved to another row. The key is the Worker secret `WEBHOOK_SECRET_KEY` (base64, 32 bytes). Only the delivery consumer unseals. Values without the `v1:` prefix are legacy plaintext and still work. Without the key the bus fails closed: subscription creation answers 503 and deliveries (plaintext rows included) retry and dead-letter rather than send.

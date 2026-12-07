@@ -17,6 +17,8 @@ export const AppMetadata = z.object({
   mcpUrl: z.string().url().optional(),
   /** The manifest's `objects`: the app's nouns in the shared model, and where each opens (resolve.ts). */
   objects: z.array(ObjectDeclaration).optional(),
+  /** The manifest's `events.subscribes` filters: the most an installation can grant it on the bus (installations.ts). */
+  subscribes: z.array(z.string()).optional(),
 });
 export type AppMetadata = z.infer<typeof AppMetadata>;
 

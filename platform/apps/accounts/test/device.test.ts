@@ -45,7 +45,7 @@ async function person(env: Env, email = "ada@example.com", org = "acme") {
   return browser;
 }
 
-/** The organizationId radio labelled `name` on a page, else the first one (the personal space). */
+/** The organizationId radio labelled `name` on a page, else the first one (the personal workspace). */
 function orgOption(html: string, name?: string): string | undefined {
   const options = [...html.matchAll(/name="organizationId" value="([^"]+)"[^>]*> ([^<]+)</g)];
   return (options.find((m) => m[2] === name) ?? options[0])?.[1];
@@ -135,7 +135,7 @@ describe("device authorization (RFC 8628)", () => {
     expect(poll.json.error).toBe("access_denied");
   });
 
-  it("connects a device to the personal space of someone with no team", async () => {
+  it("connects a device to the personal workspace of someone with no other workspace", async () => {
     const env = await setup();
     const app = await register(env, nativeManifest());
     const tick = useClock();
@@ -147,7 +147,7 @@ describe("device authorization (RFC 8628)", () => {
     tick(6);
     const tokens = await post(env, "/oauth2/token", { grant_type: GRANT, device_code: start.json.device_code as string, client_id: app.native!.clientId });
     const claims = await (await verifier(env, appAudience("operate"))).verifyAccessToken(tokens.json.access_token as string);
-    expect(claims.org).toMatchObject({ name: "Bo's space", role: "owner" });
+    expect(claims.org).toMatchObject({ name: "Bo's workspace", role: "owner" });
     expect(claims.org.slug).toMatch(/^p-[a-z0-9]{12}$/);
   });
 

@@ -80,12 +80,12 @@ export async function soleOrgId(db: Db, userId: string): Promise<string | undefi
 /** Organization metadata marking a personal space. */
 export const PERSONAL_METADATA = JSON.stringify({ personal: true });
 
-/** A personal space's name before its owner has given theirs. */
-export const UNNAMED_SPACE = "Personal space";
+/** A personal workspace's name before its owner has given theirs. */
+export const UNNAMED_SPACE = "Personal workspace";
 
 export function personalSpaceName(personName: string): string {
   const name = personName.trim();
-  return name ? `${name}'s space` : UNNAMED_SPACE;
+  return name ? `${name}'s workspace` : UNNAMED_SPACE;
 }
 
 /** A contract Slug no one chose: `p-` and 12 lowercase letters and digits. */

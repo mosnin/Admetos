@@ -92,6 +92,31 @@ export function matchesFilter(filter: string, type: string): boolean {
   return filter === type;
 }
 
+/**
+ * Whether every type `inner` can match, `outer` matches too: the test for "is
+ * this filter inside what was declared or granted". `com.admetos.*` covers
+ * everything; `com.admetos.operate.*` covers `com.admetos.operate.task.*` and
+ * `com.admetos.operate.task.created`; an exact type covers only itself.
+ */
+export function filterCovers(outer: string, inner: string): boolean {
+  if (outer === "com.admetos.*") return true;
+  if (outer.endsWith(".*")) return inner.startsWith(outer.slice(0, -1));
+  return outer === inner;
+}
+
+/**
+ * What an app's installation in one org lets it do on the bus, as Accounts
+ * answers it (specs/events.md, "Installations"): the machine scopes granted,
+ * and the event types it may receive. `subscribes` is the filters the workspace
+ * granted at install that the app's manifest still declares, so a manifest
+ * that narrows takes effect at once and one that widens needs a reinstall.
+ * No installation (never installed, or removed) is `null`.
+ */
+export interface InstallationGrant {
+  scopes: string[];
+  subscribes: string[];
+}
+
 /** Utf-8 byte length of the JSON payload. */
 export function dataBytes(data: unknown): number {
   return new TextEncoder().encode(JSON.stringify(data ?? null)).length;

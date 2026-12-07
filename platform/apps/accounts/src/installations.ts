@@ -1,6 +1,6 @@
 import { APIError } from "better-auth/api";
 import type { DBAdapter } from "better-auth";
-import { APP_ROLE, OrgClaim, PERSON_SCOPES, SCOPES, type Scope } from "@admetos/contracts";
+import { APP_ROLE, OrgClaim, PERSON_SCOPES, SCOPES, filterCovers, type InstallationGrant, type Scope } from "@admetos/contracts";
 import { clientAppMetadata } from "./apps.js";
 import { findOrgClaim, type Db } from "./org.js";
 
@@ -24,6 +24,8 @@ export interface Installation {
   appId: string;
   /** Granted at install: the app's machine scopes as declared then. Never wider than its manifest. */
   scopes: Scope[];
+  /** Granted at install: the event types the app may receive, its manifest's subscribes then. Null on older rows. */
+  subscribes?: string[] | null;
   status: InstallationStatus;
   installedBy: string;
   createdAt: Date;
@@ -44,11 +46,13 @@ export function machineScopes(declared: readonly string[]): Scope[] {
   return [...new Set(declared)].filter((s): s is Scope => s in SCOPES && !(PERSON_SCOPES as readonly string[]).includes(s));
 }
 
-/** The app's web (confidential) client: its name, declared scopes, agent scopes, MCP endpoint and first-party flag, by manifest id. */
+/** The app's web (confidential) client: its name, declared scopes, subscribe filters, agent scopes, MCP endpoint and first-party flag, by manifest id. */
 export async function findApp(
   db: Db,
   appId: string,
-): Promise<{ appId: string; name: string; clientId: string; scopes: string[]; firstParty: boolean; agentScopes?: Scope[]; mcpUrl?: string } | undefined> {
+): Promise<
+  { appId: string; name: string; clientId: string; scopes: string[]; subscribes: string[]; firstParty: boolean; agentScopes?: Scope[]; mcpUrl?: string } | undefined
+> {
   const client = await db.findOne<{ clientId: string; name?: string | null; scopes?: unknown; metadata?: unknown; disabled?: boolean | null }>({
     model: "oauthClient",
     where: [
@@ -64,6 +68,7 @@ export async function findApp(
     name: client.name ?? appId,
     clientId: client.clientId,
     scopes: list(client.scopes),
+    subscribes: meta.subscribes ?? [],
     firstParty: meta.firstParty,
     ...(agentScopes ? { agentScopes } : {}),
     ...(meta.mcpUrl ? { mcpUrl: meta.mcpUrl } : {}),
@@ -95,7 +100,7 @@ export async function findInstallation(db: Db, orgId: string, appId: string): Pr
       { field: "appId", value: appId },
     ],
   });
-  return row ? { ...row, scopes: list(row.scopes) as Scope[] } : undefined;
+  return row ? { ...row, scopes: list(row.scopes) as Scope[], subscribes: row.subscribes == null ? null : list(row.subscribes) } : undefined;
 }
 
 export async function activeInstallation(db: Db, orgId: string, appId: string): Promise<Installation | undefined> {
@@ -111,19 +116,43 @@ export async function listInstallations(db: Db, orgId: string): Promise<Installa
       { field: "status", value: INSTALLATION_STATUS.active },
     ],
   });
-  return rows.map((r) => ({ ...r, scopes: list(r.scopes) as Scope[] }));
+  return rows.map((r) => ({ ...r, scopes: list(r.scopes) as Scope[], subscribes: r.subscribes == null ? null : list(r.subscribes) }));
 }
 
 /**
- * Install (or reinstall) an app in an org, granting its machine scopes as
- * declared now. The caller has already decided `by` may do this.
+ * What the app's installation in the org lets it do on the event bus, as the
+ * bus asks it on every check (index.ts `InstallationDirectory`, specs/events.md
+ * "Installations"). Null when the app is not installed there, removed, or no
+ * longer registered. `subscribes` is the filters granted at install that the
+ * manifest still declares: a manifest that narrows takes effect at once, one
+ * that widens needs the workspace to install again. Without `events:subscribe`
+ * among the granted scopes it is empty.
  */
-export async function install(db: Writable, input: { orgId: string; appId: string; declared: readonly string[]; by: string }): Promise<Installation> {
+export async function installationGrant(db: Db, orgId: string, appId: string): Promise<InstallationGrant | null> {
+  const [installation, app] = await Promise.all([activeInstallation(db, orgId, appId), findApp(db, appId)]);
+  if (!installation || !app) return null;
+  const scopes: string[] = installation.scopes;
+  if (!scopes.includes("events:subscribe")) return { scopes, subscribes: [] };
+  // Rows installed before grants were recorded grant what the manifest declares now.
+  const granted = installation.subscribes ?? app.subscribes;
+  return { scopes, subscribes: granted.filter((g) => app.subscribes.some((d) => filterCovers(d, g))) };
+}
+
+/**
+ * Install (or reinstall) an app in an org, granting its machine scopes and the
+ * event types it subscribes to as declared now. The caller has already decided
+ * `by` may do this.
+ */
+export async function install(
+  db: Writable,
+  input: { orgId: string; appId: string; declared: readonly string[]; subscribes?: readonly string[]; by: string },
+): Promise<Installation> {
   const scopes = machineScopes(input.declared);
+  const subscribes = [...new Set(input.subscribes ?? [])];
   const now = new Date();
   const existing = await findInstallation(db, input.orgId, input.appId);
   if (existing) {
-    const update = { scopes, status: INSTALLATION_STATUS.active, installedBy: input.by, updatedAt: now, removedAt: null, removedBy: null };
+    const update = { scopes, subscribes, status: INSTALLATION_STATUS.active, installedBy: input.by, updatedAt: now, removedAt: null, removedBy: null };
     await db.update({ model: "appInstallation", where: [{ field: "id", value: existing.id }], update });
     return { ...existing, ...update };
   }
@@ -131,16 +160,21 @@ export async function install(db: Writable, input: { orgId: string; appId: strin
     organizationId: input.orgId,
     appId: input.appId,
     scopes,
+    subscribes,
     status: INSTALLATION_STATUS.active,
     installedBy: input.by,
     createdAt: now,
     updatedAt: now,
   };
   const row = await db.create<typeof data, Installation>({ model: "appInstallation", data });
-  return { ...row, scopes };
+  return { ...row, scopes, subscribes };
 }
 
-/** Remove an app from an org. New machine tokens fail at once; issued ones live until they expire. */
+/**
+ * Remove an app from an org. New machine tokens fail at once. Issued ones
+ * still verify until they expire, but the event bus asks `installationGrant`
+ * on every publish, subscribe and delivery, so on the bus they stop at once too.
+ */
 export async function uninstall(db: Writable, input: { orgId: string; appId: string; by: string }): Promise<boolean> {
   const row = await activeInstallation(db, input.orgId, input.appId);
   if (!row) return false;

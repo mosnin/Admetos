@@ -28,9 +28,27 @@ queue = "admetos-events"
 queue = "admetos-events"
 max_batch_size = 10
 max_batch_timeout = 5
-# 4 retries = 5 delivery attempts, then the dead-letter queue.
+# 4 retries = 5 delivery attempts (MAX_DELIVERY_ATTEMPTS in src/failures.ts). A
+# delivery still failing on its last attempt is recorded as a dead letter by the
+# consumer itself; only a message that throws every time reaches the DLQ.
 max_retries = 4
 dead_letter_queue = "admetos-events-dlq"
+
+# Consumes the DLQ: records each dead-lettered delivery so the app can list and
+# redeliver it (GET /v1/failed-deliveries).
+[[queues.consumers]]
+queue = "admetos-events-dlq"
+max_batch_size = 10
+max_batch_timeout = 5
+max_retries = 10
+
+# Accounts answers whether an app is installed in an org and what it may
+# receive (src/installations.ts). RPC to a named entrypoint, so nothing on the
+# internet can call it. Without this binding every installation check fails closed.
+[[services]]
+binding = "ACCOUNTS"
+service = "admetos-accounts"
+entrypoint = "InstallationDirectory"
 
 # Re-drain the transactional outbox: events whose queue send failed at publish.
 [triggers]

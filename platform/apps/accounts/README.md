@@ -23,7 +23,7 @@ Issuer: `https://accounts.admetos.org`
 | `/forgot`, `/reset` | Password reset by emailed code |
 | `/device` | Enter a device code, choose the org, allow or deny |
 | `/install?app=<id>` | An org owner or admin installs an app in one of their orgs |
-| `/` | Your account: name, email, spaces with your role (personal first), a new team, password, two-step verification, your sessions (end any one) |
+| `/` | Your account: name, email, workspaces with your role (personal first), a new workspace, password, two-step verification, your sessions (end any one) |
 | `/orgs/<slug>` | One org: members and installed apps, and Leave (everyone in it but the last owner); invitations, role changes, removals, app removal and the name (owners and admins) |
 | `/orgs/<slug>/activity` | The org's newest events, live (members only; `EVENTS_URL`, `REALTIME_FEED`; see `docs/specs/console.md`, "Activity"). `/orgs/<slug>/activity/feed` is the rows the page refetches; `/assets/activity.js` its script |
 | `/invite/<id>` | Join an org from an emailed invitation, signed in with the invited, verified address |
@@ -54,7 +54,7 @@ Tokens:
 - Sign-in is email first: a 6-digit code by email (10 minutes, 5 tries,
   resend once a minute), the same answer whether or not the address has an
   account. A password and two-step verification (authenticator app and backup
-  codes) are optional. Every account gets a personal space (ADR 0014).
+  codes) are optional. Every account gets a personal workspace (ADR 0014; "workspace" is the product word for an org, ADR 0015).
 - No token is issued for an unverified email: an unverified account stops at
   `/verify` and confirms with a code. The ID token carries `email` and
   `email_verified` with the `email` scope, and always echoes `nonce`.
@@ -101,6 +101,14 @@ app in `appInstallation`: the scopes granted (the app's declared scopes less
 on `/orgs/<slug>`; members cannot. Installing again reactivates the row
 with the scopes the app declares then. Removing it refuses the next machine
 token at once; issued ones last until they expire (5 minutes).
+
+An installation also records the event types it grants: the manifest's
+`events.subscribes` filters at install. The event bus asks for an app's grant
+on every subscribe, cursor read, machine-token publish and delivery through the
+`InstallationDirectory` entrypoint (`src/index.ts`, RPC over a service binding,
+no URL; `installationGrant` in `src/installations.ts`), so on the bus a removed
+app stops at once, issued tokens included (`docs/specs/events.md`,
+"Installations").
 
 Operators seed a first-party app (`publisher.firstParty`) in one org:
 

@@ -88,7 +88,25 @@ function errorCode(json: unknown): string | undefined {
   return json && typeof json === "object" && "code" in json && typeof json.code === "string" ? json.code : undefined;
 }
 
+/** Better Auth's organization refusals, in the product's word for an org: workspace (ADR 0015). */
+const WORKSPACE_ERRORS: Record<string, string> = {
+  ORGANIZATION_ALREADY_EXISTS: "That handle is taken",
+  ORGANIZATION_SLUG_ALREADY_TAKEN: "That handle is taken",
+  ORGANIZATION_NOT_FOUND: "Workspace not found",
+  USER_IS_ALREADY_A_MEMBER_OF_THIS_ORGANIZATION: "Already a member of this workspace",
+  USER_IS_ALREADY_INVITED_TO_THIS_ORGANIZATION: "Already invited to this workspace",
+  USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION: "Not a member of that workspace",
+  YOU_ARE_NOT_A_MEMBER_OF_THIS_ORGANIZATION: "Not a member of that workspace",
+  YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER: "A workspace needs an owner",
+  YOU_CANNOT_LEAVE_THE_ORGANIZATION_WITHOUT_AN_OWNER: "A workspace needs an owner",
+  YOU_HAVE_REACHED_THE_MAXIMUM_NUMBER_OF_ORGANIZATIONS: "You have reached the limit of workspaces",
+  ORGANIZATION_MEMBERSHIP_LIMIT_REACHED: "This workspace is full",
+  INVITATION_LIMIT_REACHED: "This workspace has too many open invitations",
+};
+
 function errorMessage(json: unknown): string {
+  const code = errorCode(json);
+  if (code && WORKSPACE_ERRORS[code]) return WORKSPACE_ERRORS[code];
   if (json && typeof json === "object") {
     const o = json as Record<string, unknown>;
     for (const k of ["message", "error_description", "error"]) if (typeof o[k] === "string") return o[k];
@@ -180,7 +198,7 @@ const INVITES_MAX = 20;
 const INVITES_WINDOW_SECONDS = 60 * 60;
 const REGISTRATIONS_MAX = 20;
 const REGISTRATIONS_WINDOW_SECONDS = 60 * 60;
-const NOT_MEMBER = "Not a member of that organization";
+const NOT_MEMBER = "Not a member of that workspace";
 const INVITE_EXPIRED = "This invitation has expired";
 /** Better Auth's refusals of an emailed code. A reset for an address with no account reads as a wrong code. */
 const CODE_REFUSALS = new Set(["INVALID_OTP", "OTP_EXPIRED", "TOO_MANY_ATTEMPTS", "USER_NOT_FOUND"]);
@@ -786,7 +804,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return only ? admin.filter((o) => o.id === only || o.slug === only) : admin;
   }
 
-  const NOT_ADMIN = "Only an organization's owners and admins can install apps";
+  const NOT_ADMIN = "Only a workspace's owners and admins can install apps";
 
   app.get("/install", async (c) => {
     const url = new URL(c.req.url);
@@ -809,7 +827,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!known) return errorPage("Unknown app");
     const org = await findOrg(db, f.organizationId ?? "");
     if (!org || !(await canManageApps(db, org.id, user.id))) return forbiddenPage(NOT_ADMIN);
-    await install(db, { orgId: org.id, appId: known.appId, declared: known.scopes, by: user.id });
+    await install(db, { orgId: org.id, appId: known.appId, declared: known.scopes, subscribes: known.subscribes, by: user.id });
     return seeOther(`/orgs/${encodeURIComponent(org.slug)}`, []);
   });
 
@@ -955,11 +973,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const session = await sessionUser(c);
     if (!session) return c.redirect("/login", 302);
     const db = (await auth.$context).adapter;
-    // Personal space first, then teams (listUserOrgs' order).
+    // Personal workspace first, then the others (listUserOrgs' order).
     const orgs = [];
     for (const o of await listUserOrgs(db, session.user.id)) {
       const claim = await findOrgClaim(db, o.id, session.user.id);
-      if (claim && isMemberRole(claim.role)) orgs.push({ slug: o.slug, name: o.name, role: claim.role });
+      if (claim && isMemberRole(claim.role)) orgs.push({ slug: o.slug, name: o.name, role: claim.role, personal: o.personal });
     }
     const sessions = (await listSessions(db, session.user.id)).map((s) => ({
       id: s.id,

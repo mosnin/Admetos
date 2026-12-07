@@ -82,7 +82,7 @@ describe("password reset by emailed code", () => {
     const knownHtml = blank(await known.text(), "di@example.com");
     expect(blank(await unknown.text(), "nobody@example.com")).toBe(knownHtml);
     expect(knownHtml).toContain("<h1>Reset your password</h1>");
-    expect(knownHtml).toContain("Enter the code we sent to X");
+    expect(knownHtml).toContain("Enter the code we sent to <strong>X</strong>");
     expect(knownHtml).toContain('autocomplete="one-time-code"');
     expect(knownHtml).toContain('autocomplete="new-password"');
     expect(knownHtml).toContain("Send a new code");
@@ -110,7 +110,7 @@ describe("password reset by emailed code", () => {
     tick(61);
     const again = await browser.post("/forgot/resend", { email: "di@example.com" });
     expect(again.status).toBe(200);
-    expect(await again.text()).toContain('role="status">Sent<');
+    expect(await again.text()).toContain('role="status">New code sent<');
     expect(env.mail.filter((m) => m.tag === "reset-code")).toHaveLength(2);
     const second = lastCode(env, "di@example.com");
     if (second !== first) {

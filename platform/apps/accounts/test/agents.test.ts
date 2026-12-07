@@ -139,10 +139,10 @@ describe("agent tokens", () => {
     expect(await page(acme.owner)).not.toContain("<h2>Agents</h2>");
 
     expect((await agentGrant(env, govern, {})).status).toBe(200);
-    expect(await page(acme.member)).toContain(`<h2>Agents</h2>\n<ul><li>${AGENT.name}</li></ul>`);
+    expect(await page(acme.member)).toContain(`<h2>Agents</h2>\n<ul><li><span>${AGENT.name}</span></li></ul>`);
 
     await setAgentStatus((await env.auth.$context).adapter, AGENT.id, "revoked");
-    expect(await page(acme.owner)).toContain(`<li>${AGENT.name} Revoked</li>`);
+    expect(await page(acme.owner)).toContain(`<li><span>${AGENT.name}</span> <span>Revoked</span></li>`);
 
     const other = await org(env, "globex");
     expect(await (await other.owner.browser.fetch("/orgs/globex")).text()).not.toContain(AGENT.name);

@@ -78,6 +78,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
       ...(agentScopes?.length ? { agentScopes } : {}),
       ...(manifest.mcp ? { mcpUrl: manifest.mcp.url } : {}),
       ...(manifest.objects.length ? { objects: manifest.objects } : {}),
+      ...(manifest.events.subscribes.length ? { subscribes: [...new Set(manifest.events.subscribes.map((s) => s.filter))] } : {}),
     },
   };
   // Govern, first-party, is the one client that may ask for agent tokens (agents.ts).
@@ -281,5 +282,5 @@ export async function installFirstPartyApp(
   if (!app.firstParty) throw new InstallRefused("only first-party apps are installed by an operator; an org admin installs the rest");
   const org = await findOrg(db, input.org);
   if (!org) throw new InstallRefused(`unknown organization ${input.org}`);
-  return install(db, { orgId: org.id, appId: app.appId, declared: app.scopes, by: session!.user.id });
+  return install(db, { orgId: org.id, appId: app.appId, declared: app.scopes, subscribes: app.subscribes, by: session!.user.id });
 }

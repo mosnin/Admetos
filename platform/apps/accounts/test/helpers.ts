@@ -9,6 +9,8 @@ import deviceCode from "../migrations/0002_device_code.sql?raw";
 import appInstallation from "../migrations/0003_app_installation.sql?raw";
 import agentPrincipal from "../migrations/0004_agent_principal.sql?raw";
 import twoFactor from "../migrations/0005_two_factor.sql?raw";
+import personalWorkspaceName from "../migrations/0006_personal_workspace_name.sql?raw";
+import installationSubscribes from "../migrations/0007_installation_subscribes.sql?raw";
 import type { ActivityOptions } from "../src/activity.js";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/auth.js";
@@ -20,7 +22,7 @@ import type { ManifestFetcher } from "../src/operator.js";
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
-export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor];
+export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes];
 
 export async function setup(opts: { activity?: ActivityOptions; manifestFetcher?: ManifestFetcher; breachedPasswordCheck?: boolean } = {}) {
   const sqlite = new Database(":memory:");
@@ -59,7 +61,9 @@ export function register(env: Env, input: unknown): Promise<RegisteredApp> {
   return registerAppFromManifest(env.auth, input, { headers: env.operator });
 }
 
-export function manifest(overrides: Partial<{ id: string; firstParty: boolean; scopes: string[]; backchannel: boolean; agentScopes: string[] }> = {}): unknown {
+export function manifest(
+  overrides: Partial<{ id: string; firstParty: boolean; scopes: string[]; backchannel: boolean; agentScopes: string[]; subscribes: string[] }> = {},
+): unknown {
   const id = overrides.id ?? "notes";
   return {
     manifestVersion: 1,
@@ -75,6 +79,7 @@ export function manifest(overrides: Partial<{ id: string; firstParty: boolean; s
       scopes: overrides.scopes ?? ["openid", "profile", "email", "offline_access", "org:read"],
       ...(overrides.agentScopes ? { agents: { scopes: overrides.agentScopes } } : {}),
     },
+    ...(overrides.subscribes ? { events: { subscribes: overrides.subscribes.map((filter) => ({ filter, endpoint: `https://${id}.example.com/events` })) } } : {}),
   };
 }
 

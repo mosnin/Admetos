@@ -2,16 +2,25 @@ import { WEBHOOK_SIGNATURE_HEADER, matchesFilter, type EventEnvelope } from "@ad
 import { publishEvent, type RealtimePublisher } from "@admetos/sdk/realtime";
 import { signWebhook } from "@admetos/sdk/webhooks";
 import type { QueueMessage } from "./app.js";
+import { MAX_DELIVERY_ATTEMPTS, deadLetter, noteDelivered, noteFailedAttempt } from "./failures.js";
+import { disableAppSubscriptions, disableUngranted, grantCovers, memoDirectory, type InstallationDirectory } from "./installations.js";
 import { openSecret, secretAad } from "./secrets.js";
 import { checkResolvedEndpoint, checkWebhookEndpoint, type Resolver } from "@admetos/sdk/ssrf";
 
 /**
  * Two stages on one queue, so each webhook retries on its own:
- *   fanout  -> one `deliver` message per matching subscription, then a realtime nudge
- *   deliver -> one signed POST; failures retry with backoff, and after the
- *              queue's max_retries (4, so 5 attempts) land in admetos-events-dlq.
- *              Every attempt re-checks the endpoint, resolving its hostname, and
- *              unseals the subscription secret; this is the only place that does.
+ *   fanout  -> one `deliver` message per matching subscription of an app still
+ *              installed in the org, then a realtime nudge
+ *   deliver -> one signed POST; failures retry with backoff. After
+ *              MAX_DELIVERY_ATTEMPTS, or on a failure retrying cannot fix, the
+ *              delivery becomes a dead letter the app can list and redeliver
+ *              (failures.ts). Every attempt first asks Accounts whether the
+ *              app is still installed and still granted the subscription's
+ *              filter, so a removed app gets nothing more, queued or not; then
+ *              re-checks the endpoint, resolving its hostname, and unseals the
+ *              subscription secret; this is the only place that does.
+ * A message that throws on its last attempt lands in admetos-events-dlq, whose
+ * consumer (handleDeadLetterQueue) records it as a dead letter too.
  */
 export interface ConsumerDeps {
   db: D1Database;
@@ -22,6 +31,8 @@ export interface ConsumerDeps {
   resolve: Resolver;
   /** The webhook secret sealing key. Rejects when not configured: delivery then fails closed and retries. */
   secretKey(): Promise<CryptoKey>;
+  /** Accounts' answer on installations. Rejects when unreachable: delivery then fails closed and retries. */
+  installations: InstallationDirectory;
   now?: () => number;
 }
 
@@ -31,20 +42,57 @@ export function backoffSeconds(attempts: number): number {
   return Math.min(30 * 2 ** Math.max(0, attempts - 1), 3600);
 }
 
+type Outcome =
+  | { kind: "delivered" }
+  | { kind: "dropped" } // nothing is owed any more: unsubscribed, turned off, uninstalled, not granted, or no such event
+  | { kind: "retry"; status: number | null; error: string | null }
+  | { kind: "failed"; status: number | null; error: string | null }; // retrying will not help
+
 export async function handleQueue(batch: { readonly messages: readonly Message<QueueMessage>[] }, deps: ConsumerDeps): Promise<void> {
+  const d = { ...deps, installations: memoDirectory(deps.installations) };
+  const now = deps.now ?? Date.now;
   for (const msg of batch.messages) {
     try {
-      if (msg.body.kind === "fanout") await fanout(msg.body, deps);
+      if (msg.body.kind === "fanout") await fanout(msg.body, d);
       else if (msg.body.kind === "deliver") {
-        if (!(await deliver(msg.body, msg.attempts, deps))) {
+        const m = msg.body;
+        const out = await deliver(m, msg.attempts, d);
+        if (out.kind === "retry" && msg.attempts < MAX_DELIVERY_ATTEMPTS) {
+          await noteFailedAttempt(d.db, m, now());
           msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
           continue;
         }
+        if (out.kind === "delivered") await noteDelivered(d.db, m);
+        else if (out.kind !== "dropped") await deadLetter(d.db, d.queue, m, { attempts: msg.attempts, status: out.status, error: out.error }, now());
       }
       msg.ack();
     } catch (err) {
       console.error("events: queue message failed", err);
       msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
+    }
+  }
+}
+
+/**
+ * Consumer of admetos-events-dlq: messages whose processing threw on every
+ * attempt. A delivery is recorded as a dead letter so the app sees it; a
+ * fan-out that never ran is logged, and its event stays in the log for
+ * cursor reads.
+ */
+export async function handleDeadLetterQueue(batch: { readonly messages: readonly Message<QueueMessage>[] }, deps: Pick<ConsumerDeps, "db" | "queue" | "now">): Promise<void> {
+  const now = deps.now ?? Date.now;
+  for (const msg of batch.messages) {
+    try {
+      const m = msg.body;
+      if (m.kind === "deliver") {
+        await deadLetter(deps.db, deps.queue, m, { attempts: MAX_DELIVERY_ATTEMPTS, status: null, error: "delivery could not be processed" }, now());
+      } else {
+        console.error(`events: fan-out of ${m.orgid}/${m.id} dead-lettered; no webhook was sent`);
+      }
+      msg.ack();
+    } catch (err) {
+      console.error("events: dead letter not recorded", err);
+      msg.retry({ delaySeconds: 60 });
     }
   }
 }
@@ -58,10 +106,19 @@ async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: Consum
   const loaded = await loadEvent(deps.db, m.orgid, m.id);
   if (!loaded) return;
   const { results } = await deps.db
-    .prepare("SELECT id, filter FROM subscriptions WHERE orgid = ? AND disabled_at IS NULL")
+    .prepare("SELECT id, app, filter FROM subscriptions WHERE orgid = ? AND disabled_at IS NULL")
     .bind(m.orgid)
-    .all<{ id: string; filter: string }>();
-  const targets = results.filter((s) => matchesFilter(s.filter, loaded.event.type));
+    .all<{ id: string; app: string; filter: string }>();
+  const matching = results.filter((s) => matchesFilter(s.filter, loaded.event.type));
+  // Every installation is checked before anything is sent, so a lookup failure retries the whole fan-out cleanly.
+  const now = (deps.now ?? Date.now)();
+  const targets: typeof matching = [];
+  for (const s of matching) {
+    const grant = await deps.installations.grant(m.orgid, s.app);
+    if (!grant) await disableAppSubscriptions(deps.db, m.orgid, s.app, now);
+    else if (!grantCovers(grant, s.filter)) await disableUngranted(deps.db, m.orgid, s.id, now);
+    else targets.push(s);
+  }
   for (let i = 0; i < targets.length; i += 100) {
     await deps.queue.sendBatch(
       targets.slice(i, i + 100).map((s) => ({
@@ -77,36 +134,46 @@ async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: Consum
   }
 }
 
-/** Returns false when the attempt should be retried. */
-async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attempt: number, deps: ConsumerDeps): Promise<boolean> {
+/** One attempt. Throws (so the message retries) when the key, the event store or Accounts cannot be read. */
+async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attempt: number, deps: ConsumerDeps): Promise<Outcome> {
   const sub = await deps.db
-    .prepare("SELECT endpoint, secret FROM subscriptions WHERE id = ? AND orgid = ? AND disabled_at IS NULL")
+    .prepare("SELECT app, filter, endpoint, secret FROM subscriptions WHERE id = ? AND orgid = ? AND disabled_at IS NULL")
     .bind(m.subscriptionId, m.orgid)
-    .first<{ endpoint: string; secret: string }>();
-  if (!sub) return true; // unsubscribed since fan-out
+    .first<{ app: string; filter: string; endpoint: string; secret: string }>();
+  if (!sub) return { kind: "dropped" }; // unsubscribed or turned off since fan-out
+  // Checked on every attempt, not only at subscribe time: a removed app gets nothing more, queued or not.
+  const grant = await deps.installations.grant(m.orgid, sub.app);
+  const now = (deps.now ?? Date.now)();
+  if (!grant) {
+    await disableAppSubscriptions(deps.db, m.orgid, sub.app, now);
+    return { kind: "dropped" };
+  }
+  if (!grantCovers(grant, sub.filter)) {
+    await disableUngranted(deps.db, m.orgid, m.subscriptionId, now);
+    return { kind: "dropped" };
+  }
   const loaded = await loadEvent(deps.db, m.orgid, m.eventId);
-  if (!loaded) return true;
+  if (!loaded) return { kind: "dropped" };
   // Throws (so the message retries) when the key is missing or the ciphertext does not open.
   const secret = await openSecret(await deps.secretKey(), sub.secret, secretAad(m.subscriptionId, m.orgid));
 
-  const record = (status: number | null, ok: boolean, error: string | null) =>
-    deps.db
+  const record = async (status: number | null, ok: boolean, error: string | null) => {
+    await deps.db
       .prepare(
         "INSERT INTO deliveries (orgid, event_id, subscription_id, attempt, status, ok, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .bind(m.orgid, m.eventId, m.subscriptionId, attempt, status, ok ? 1 : 0, error, (deps.now ?? Date.now)())
       .run();
+  };
+  const fail = async (kind: "retry" | "failed", status: number | null, error: string): Promise<Outcome> => {
+    await record(status, false, error);
+    return { kind, status, error };
+  };
 
   const endpoint = checkWebhookEndpoint(sub.endpoint);
-  if (!endpoint.ok) {
-    await record(null, false, endpoint.reason);
-    return true; // permanent
-  }
+  if (!endpoint.ok) return fail("failed", null, endpoint.reason);
   const resolved = await checkResolvedEndpoint(endpoint.url, deps.resolve);
-  if (!resolved.ok) {
-    await record(null, false, `refused: ${resolved.reason}`);
-    return !resolved.retry;
-  }
+  if (!resolved.ok) return fail(resolved.retry ? "retry" : "failed", null, `refused: ${resolved.reason}`);
 
   let res: Response;
   try {
@@ -121,18 +188,17 @@ async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attempt: n
       signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
     });
   } catch (err) {
-    await record(null, false, err instanceof Error ? err.message.slice(0, 500) : "network error");
-    return false;
+    return fail("retry", null, err instanceof Error ? err.message.slice(0, 500) : "network error");
   }
-  const ok = res.status >= 200 && res.status < 300;
   // Redirects are never followed: the target was not checked, and could be private.
   if (res.status >= 300 && res.status < 400) {
-    await record(res.status, false, `refused: HTTP ${res.status} redirect; redirects are not followed`);
-    return true; // permanent: the receiver must register the final URL
+    return fail("failed", res.status, `refused: HTTP ${res.status} redirect; redirects are not followed`); // the receiver must register the final URL
   }
-  await record(res.status, ok, ok ? null : `HTTP ${res.status}`);
-  if (ok) return true;
+  if (res.status >= 200 && res.status < 300) {
+    await record(res.status, true, null);
+    return { kind: "delivered" };
+  }
   // 4xx other than timeout/rate-limit is the receiver refusing: retrying will not help.
   const permanent = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
-  return permanent;
+  return fail(permanent ? "failed" : "retry", res.status, `HTTP ${res.status}`);
 }

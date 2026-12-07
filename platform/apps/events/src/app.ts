@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
+  APP_ROLE,
   ActivityItem,
   Channel,
   EventEnvelope,
@@ -13,6 +14,7 @@ import {
   matchesFilter,
   ObjectUrn,
   type AccessTokenClaims,
+  type InstallationGrant,
   type Scope,
 } from "@admetos/contracts";
 import type { RealtimeTokenIssuer } from "@admetos/sdk/realtime";
@@ -20,6 +22,7 @@ import { outboxInsert, sendOutbox } from "./outbox.js";
 import { sealSecret, secretAad } from "./secrets.js";
 import { decodeCursor, graphStatements, readLinks, readObject } from "./graph.js";
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
+import { ENABLEABLE_REASONS, disableAppSubscriptions, grantCovers, type DisabledReason, type InstallationDirectory } from "./installations.js";
 
 /** What the bus puts on the `admetos-events` queue. Both kinds carry the org so the consumer never reads across orgs. */
 export type QueueMessage =
@@ -34,6 +37,8 @@ export interface Deps {
   verify(token: string): Promise<AccessTokenClaims>;
   /** The webhook secret sealing key. Rejects when it is not configured; subscription creation then fails closed. */
   secretKey(): Promise<CryptoKey>;
+  /** Accounts' answer on installations (installations.ts). Rejects when unreachable: the routes that need it answer 503. */
+  installations: InstallationDirectory;
   now?: () => number;
 }
 
@@ -47,6 +52,8 @@ export type BusClaims = AccessTokenClaims & { app: string };
 type Env = { Variables: { claims: BusClaims } };
 
 const MAX_SUBSCRIPTIONS_PER_APP = 50;
+/** Dead letters one bulk redelivery request enqueues. */
+const REDELIVER_BATCH = 100;
 const REALTIME_TOKEN_TTL_SECONDS = 3600;
 
 const PublishBody = z.object({ events: z.array(z.unknown()).min(1).max(100) });
@@ -69,6 +76,11 @@ const LinksQuery = z.object({
   direction: z.enum(["outgoing", "incoming", "both"]).default("both"),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   after: z.string().min(1).max(1024).optional(),
+});
+const FailuresQuery = z.object({
+  subscription: z.string().min(1).max(128).optional(),
+  after: z.string().regex(/^dl_\d{1,15}$/).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
 export function createApp(deps: Deps) {
@@ -95,6 +107,28 @@ export function createApp(deps: Deps) {
       await next();
     };
 
+  /**
+   * The caller's app's installation in the token's org (specs/events.md,
+   * "Installations"), or the response refusing the request. Asked of Accounts
+   * on every call, so a removed app is refused at once. Finding no
+   * installation also turns off the app's subscriptions in the org.
+   */
+  const installed = async (c: Context<Env>): Promise<InstallationGrant | Response> => {
+    const { org, app } = c.get("claims");
+    let grant: InstallationGrant | null;
+    try {
+      grant = await deps.installations.grant(org.id, app);
+    } catch (err) {
+      console.error("events: installation lookup failed", err);
+      return c.json({ error: "installations cannot be checked right now" }, 503);
+    }
+    if (grant) return grant;
+    await disableAppSubscriptions(db, org.id, app, clock());
+    return c.json({ error: `${app} is not installed in this workspace` }, 403);
+  };
+  /** A machine token (client credentials) speaks for an installation; a person's token for the person. */
+  const isMachine = (claims: BusClaims) => claims.org.role === APP_ROLE;
+
   app.get("/health", (c) => c.json({ ok: true }));
 
   // ---- publish -----------------------------------------------------------
@@ -112,6 +146,13 @@ export function createApp(deps: Deps) {
         return c.json({ error: `events[${i}] data exceeds ${MAX_INLINE_DATA_BYTES} bytes; send dataref` }, 400);
       }
       events.push(parsed.data);
+    }
+
+    // A machine token publishes only while its installation lives and grants events:publish.
+    if (isMachine(claims)) {
+      const grant = await installed(c);
+      if (grant instanceof Response) return grant;
+      if (!grant.scopes.includes("events:publish")) return c.json({ error: "the installation does not grant events:publish" }, 403);
     }
 
     const now = clock();
@@ -173,9 +214,15 @@ export function createApp(deps: Deps) {
   // ---- cursor read -------------------------------------------------------
 
   app.get("/v1/events", requires("events:subscribe"), async (c) => {
-    const orgid = c.get("claims").org.id;
+    const { org, app: reader } = c.get("claims");
+    const orgid = org.id;
     const q = ReadQuery.safeParse(c.req.query());
     if (!q.success) return c.json({ error: "invalid query", issues: q.error.issues }, 400);
+    // Reading the log is receiving events: the same grant as a subscription bounds it.
+    const grant = await installed(c);
+    if (grant instanceof Response) return grant;
+    if (q.data.type && !grantCovers(grant, q.data.type)) return notGranted(c, reader, q.data.type, grant);
+    if (!grant.subscribes.length) return notGranted(c, reader, q.data.type ?? "com.admetos.*", grant);
 
     let afterSeq = 0;
     if (q.data.after) {
@@ -186,16 +233,21 @@ export function createApp(deps: Deps) {
 
     let sql = "SELECT id, envelope FROM events WHERE orgid = ? AND seq > ?";
     const params: (string | number)[] = [orgid, afterSeq];
-    const filter = q.data.type;
-    if (filter && filter !== "com.admetos.*") {
-      if (filter.endsWith(".*")) {
-        const prefix = filter.slice(0, -1);
-        sql += " AND substr(type, 1, ?) = ?";
-        params.push(prefix.length, prefix);
-      } else {
-        sql += " AND type = ?";
-        params.push(filter);
+    // The asked filter when there is one (inside the grant, checked above), else every granted filter.
+    const filters = q.data.type ? [q.data.type] : grant.subscribes;
+    if (!filters.includes("com.admetos.*")) {
+      const clauses: string[] = [];
+      for (const filter of filters) {
+        if (filter.endsWith(".*")) {
+          const prefix = filter.slice(0, -1);
+          clauses.push("substr(type, 1, ?) = ?");
+          params.push(prefix.length, prefix);
+        } else {
+          clauses.push("type = ?");
+          params.push(filter);
+        }
       }
+      sql += ` AND (${clauses.join(" OR ")})`;
     }
     sql += " ORDER BY seq LIMIT ?";
     params.push(q.data.limit);
@@ -272,6 +324,10 @@ export function createApp(deps: Deps) {
     if (!body.success) return c.json({ error: "body must be {filter, endpoint}", issues: body.error.issues }, 400);
     const endpoint = checkWebhookEndpoint(body.data.endpoint);
     if (!endpoint.ok) return c.json({ error: endpoint.reason }, 400);
+    // Least privilege, first-party apps included: only types the manifest declares and the workspace granted at install.
+    const grant = await installed(c);
+    if (grant instanceof Response) return grant;
+    if (!grantCovers(grant, body.data.filter)) return notGranted(c, claims.app, body.data.filter, grant);
 
     const count = await db
       .prepare("SELECT count(*) AS n FROM subscriptions WHERE orgid = ? AND app = ? AND disabled_at IS NULL")
@@ -298,26 +354,137 @@ export function createApp(deps: Deps) {
     return c.json({ id, filter: body.data.filter, endpoint: endpoint.url.toString(), secret, createdAt }, 201);
   });
 
+  // Active subscriptions, and the ones the bus turned off (failing, uninstalled, not granted) so the app can see why
+  // and enable them again. Ones the app deleted are gone.
   app.get("/v1/subscriptions", requires("events:subscribe"), async (c) => {
     const claims = c.get("claims");
     const { results } = await db
       .prepare(
-        "SELECT id, filter, endpoint, created_at AS createdAt FROM subscriptions WHERE orgid = ? AND app = ? AND disabled_at IS NULL ORDER BY created_at",
+        `SELECT ${SUBSCRIPTION_COLUMNS} FROM subscriptions
+         WHERE orgid = ? AND app = ? AND (disabled_at IS NULL OR disabled_reason IN ${ENABLEABLE_SQL}) ORDER BY created_at`,
       )
       .bind(claims.org.id, claims.app)
-      .all<{ id: string; filter: string; endpoint: string; createdAt: number }>();
-    return c.json({ subscriptions: results });
+      .all<SubscriptionRow>();
+    return c.json({ subscriptions: results.map(subscriptionView) });
   });
 
   app.delete("/v1/subscriptions/:id", requires("events:subscribe"), async (c) => {
     const claims = c.get("claims");
     const r = await db
-      .prepare("UPDATE subscriptions SET disabled_at = ? WHERE id = ? AND orgid = ? AND app = ? AND disabled_at IS NULL")
+      .prepare(
+        `UPDATE subscriptions SET disabled_at = COALESCE(disabled_at, ?), disabled_reason = 'unsubscribed'
+         WHERE id = ? AND orgid = ? AND app = ? AND (disabled_at IS NULL OR disabled_reason IN ${ENABLEABLE_SQL})`,
+      )
       .bind(clock(), c.req.param("id"), claims.org.id, claims.app)
       .run();
     if (!r.meta.changes) return c.json({ error: "not found" }, 404);
     return c.body(null, 204);
   });
+
+  // Turning a subscription back on is always an explicit call, with the same checks as creating it.
+  app.post("/v1/subscriptions/:id/enable", requires("events:subscribe"), async (c) => {
+    const claims = c.get("claims");
+    const row = await db
+      .prepare(`SELECT ${SUBSCRIPTION_COLUMNS} FROM subscriptions WHERE id = ? AND orgid = ? AND app = ?`)
+      .bind(c.req.param("id"), claims.org.id, claims.app)
+      .first<SubscriptionRow>();
+    if (!row || (row.disabledAt !== null && !isEnableable(row.disabledReason))) return c.json({ error: "not found" }, 404);
+    if (row.disabledAt === null) return c.json(subscriptionView(row));
+    const grant = await installed(c);
+    if (grant instanceof Response) return grant;
+    if (!grantCovers(grant, row.filter)) return notGranted(c, claims.app, row.filter, grant);
+    const count = await db
+      .prepare("SELECT count(*) AS n FROM subscriptions WHERE orgid = ? AND app = ? AND disabled_at IS NULL")
+      .bind(claims.org.id, claims.app)
+      .first<{ n: number }>();
+    if ((count?.n ?? 0) >= MAX_SUBSCRIPTIONS_PER_APP) return c.json({ error: "subscription limit reached" }, 409);
+    await db
+      .prepare(
+        `UPDATE subscriptions SET disabled_at = NULL, disabled_reason = NULL, consecutive_failures = 0, failing_since = NULL
+         WHERE id = ? AND orgid = ? AND app = ? AND disabled_reason IN ${ENABLEABLE_SQL}`,
+      )
+      .bind(row.id, claims.org.id, claims.app)
+      .run();
+    return c.json(subscriptionView({ ...row, disabledAt: null, disabledReason: null, consecutiveFailures: 0 }));
+  });
+
+  // ---- failed deliveries: the dead letters of the calling app's subscriptions ----
+
+  app.get("/v1/failed-deliveries", requires("events:subscribe"), async (c) => {
+    const claims = c.get("claims");
+    const q = FailuresQuery.safeParse(c.req.query());
+    if (!q.success) return c.json({ error: "invalid query", issues: q.error.issues }, 400);
+    let sql = `SELECT d.seq, d.subscription_id AS subscriptionId, d.event_id AS eventId, e.type, d.attempts, d.status, d.error,
+                      d.failed_at AS failedAt, d.redelivered_at AS redeliveredAt
+               FROM dead_letters d
+               JOIN subscriptions s ON s.id = d.subscription_id AND s.orgid = d.orgid
+               LEFT JOIN events e ON e.orgid = d.orgid AND e.id = d.event_id
+               WHERE d.orgid = ? AND s.app = ? AND d.seq > ?`;
+    const params: (string | number)[] = [claims.org.id, claims.app, q.data.after ? Number(q.data.after.slice(3)) : 0];
+    if (q.data.subscription) {
+      sql += " AND d.subscription_id = ?";
+      params.push(q.data.subscription);
+    }
+    sql += " ORDER BY d.seq LIMIT ?";
+    params.push(q.data.limit);
+    const { results } = await db.prepare(sql).bind(...params).all<{ seq: number } & Record<string, unknown>>();
+    const failures = results.map(({ seq, ...r }) => ({ id: `dl_${seq}`, ...r }));
+    return c.json({ failures, next: results.length === q.data.limit ? failures[failures.length - 1]!.id : null });
+  });
+
+  /**
+   * Enqueue a fresh delivery, with its full retries, for dead letters of the
+   * caller's app: one by id, or up to REDELIVER_BATCH of a subscription's not
+   * yet redelivered. The subscription must be active and still granted.
+   */
+  const redeliver = async (c: Context<Env>, where: { seq: number } | { subscriptionId: string }) => {
+    const claims = c.get("claims");
+    let sql = `SELECT d.seq, d.subscription_id AS subscriptionId, d.event_id AS eventId, s.filter, s.disabled_at AS disabledAt
+               FROM dead_letters d JOIN subscriptions s ON s.id = d.subscription_id AND s.orgid = d.orgid
+               WHERE d.orgid = ? AND s.app = ? AND (s.disabled_at IS NULL OR s.disabled_reason IN ${ENABLEABLE_SQL})`;
+    const params: (string | number)[] = [claims.org.id, claims.app];
+    let sub: SubscriptionRow | null = null;
+    if ("seq" in where) {
+      sql += " AND d.seq = ?";
+      params.push(where.seq);
+    } else {
+      sub = await db
+        .prepare(`SELECT ${SUBSCRIPTION_COLUMNS} FROM subscriptions WHERE id = ? AND orgid = ? AND app = ?`)
+        .bind(where.subscriptionId, claims.org.id, claims.app)
+        .first<SubscriptionRow>();
+      if (!sub || (sub.disabledAt !== null && !isEnableable(sub.disabledReason))) return c.json({ error: "not found" }, 404);
+      sql += " AND d.subscription_id = ? AND d.redelivered_at IS NULL ORDER BY d.seq LIMIT ?";
+      params.push(sub.id, REDELIVER_BATCH);
+    }
+    const { results } = await db
+      .prepare(sql)
+      .bind(...params)
+      .all<{ seq: number; subscriptionId: string; eventId: string; filter: string; disabledAt: number | null }>();
+    if ("seq" in where && !results.length) return c.json({ error: "not found" }, 404);
+    const filter = sub?.filter ?? results[0]?.filter;
+    if ((sub?.disabledAt ?? results[0]?.disabledAt ?? null) !== null) return c.json({ error: "the subscription is disabled; enable it first" }, 409);
+    const grant = await installed(c);
+    if (grant instanceof Response) return grant;
+    if (filter && !grantCovers(grant, filter)) return notGranted(c, claims.app, filter, grant);
+    if (results.length) {
+      await deps.queue.sendBatch(
+        results.map((r) => ({
+          body: { kind: "deliver", orgid: claims.org.id, eventId: r.eventId, subscriptionId: r.subscriptionId } satisfies QueueMessage,
+        })),
+      );
+      const now = clock();
+      await db.batch(results.map((r) => db.prepare("UPDATE dead_letters SET redelivered_at = ? WHERE seq = ?").bind(now, r.seq)));
+    }
+    return c.json({ redelivered: results.map((r) => `dl_${r.seq}`) }, 202);
+  };
+
+  app.post("/v1/failed-deliveries/:id/redeliver", requires("events:subscribe"), async (c) => {
+    const m = /^dl_(\d{1,15})$/.exec(c.req.param("id") ?? "");
+    if (!m) return c.json({ error: "not found" }, 404);
+    return redeliver(c, { seq: Number(m[1]) });
+  });
+
+  app.post("/v1/subscriptions/:id/redeliver", requires("events:subscribe"), (c) => redeliver(c, { subscriptionId: c.req.param("id") ?? "" }));
 
   // ---- consent grants (org admins) ---------------------------------------
 
@@ -419,6 +586,48 @@ export function actorMismatch(claims: BusClaims, e: Pick<EventEnvelope, "actorty
   if (!type) return `token principal ${principal} cannot be an event actor`;
   if (e.actortype !== type || e.actorid !== principal) return `actor must be ${type} ${principal}, the token's acting principal`;
   return null;
+}
+
+const ENABLEABLE_SQL = `(${ENABLEABLE_REASONS.map((r) => `'${r}'`).join(", ")})`;
+const SUBSCRIPTION_COLUMNS = `id, filter, endpoint, created_at AS createdAt, disabled_at AS disabledAt,
+  disabled_reason AS disabledReason, consecutive_failures AS consecutiveFailures`;
+type SubscriptionRow = {
+  id: string;
+  filter: string;
+  endpoint: string;
+  createdAt: number;
+  disabledAt: number | null;
+  disabledReason: string | null;
+  consecutiveFailures: number;
+};
+
+function isEnableable(reason: string | null): boolean {
+  return (ENABLEABLE_REASONS as readonly (string | null)[]).includes(reason);
+}
+
+function subscriptionView(r: SubscriptionRow) {
+  return {
+    id: r.id,
+    filter: r.filter,
+    endpoint: r.endpoint,
+    createdAt: r.createdAt,
+    status: r.disabledAt === null ? "active" : "disabled",
+    disabledAt: r.disabledAt,
+    disabledReason: r.disabledAt === null ? null : (r.disabledReason as DisabledReason),
+    consecutiveFailures: r.consecutiveFailures,
+  };
+}
+
+/** The refusal when a filter lies outside the grant: names the filter and what was granted. */
+function notGranted(c: Context<Env>, app: string, filter: string, grant: InstallationGrant): Response {
+  const granted = grant.subscribes.length ? grant.subscribes.join(", ") : "no event types";
+  return c.json(
+    {
+      error: `${app} may not receive ${filter}: subscribe only to types the app's manifest declares and this workspace granted at install (${granted})`,
+      granted: grant.subscribes,
+    },
+    403,
+  );
 }
 
 async function consentAllows(db: D1Database, claims: BusClaims, e: EventEnvelope, now: number): Promise<boolean> {

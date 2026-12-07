@@ -49,7 +49,12 @@ function hidden(name: string, value: string | undefined): string {
 }
 
 function error(message: string | undefined): string {
-  return message ? `<p role="alert">${esc(message)}</p>` : "";
+  return message ? `<p role="alert" id="error">${esc(message)}</p>` : "";
+}
+
+/** Ties a field to the page's error, so a screen reader reads it with the field. */
+function invalid(message: string | undefined): string {
+  return message ? ` aria-invalid="true" aria-describedby="error"` : "";
 }
 
 function notice(message: string | undefined): string {
@@ -58,8 +63,13 @@ function notice(message: string | undefined): string {
 
 /** Name and handle of an org being created; the handle travels in every token's org claim. */
 function newOrgFields(): string {
-  return `<p><label for="org-name">Name</label><br><input id="org-name" name="name" required></p>
-<p><label for="org-slug">Handle</label><br><input id="org-slug" name="slug" pattern="[a-z][a-z0-9-]*[a-z0-9]" minlength="2" maxlength="40" required></p>`;
+  return `<p><label for="org-name">Name</label><br><input id="org-name" name="name" autocomplete="organization" required></p>
+<p><label for="org-slug">Handle</label><br><input id="org-slug" name="slug" pattern="[a-z][a-z0-9-]*[a-z0-9]" minlength="2" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" required></p>`;
+}
+
+/** A workspace's name, marked when it is the person's own. */
+function workspaceName(o: { name: string; personal?: boolean | undefined }): string {
+  return `${esc(o.name)}${o.personal ? " <small>Personal</small>" : ""}`;
 }
 
 function scopeList(scope: string | null | undefined): string {
@@ -78,8 +88,8 @@ function resumeFields(r: Resume): string {
   return hidden("oauth_query", r.oauthQuery) + hidden("next", r.next);
 }
 
-function codeInput(id: string, name: string, label: string): string {
-  return `<p><label for="${id}">${label}</label><br><input id="${id}" name="${name}" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></p>`;
+function codeInput(id: string, name: string, label: string, err?: string): string {
+  return `<p><label for="${id}">${label}</label><br><input id="${id}" name="${name}" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"${invalid(err)} required></p>`;
 }
 
 /** Email first: one field. What happens next is the same whether or not the address has an account. */
@@ -87,10 +97,10 @@ export function loginPage(opts: Resume & { appName?: string | undefined; email?:
   return page(
     "Sign in with Admetos",
     `<h1>Sign in with Admetos</h1>
-${opts.appName ? `<p>${esc(opts.appName)}</p>` : ""}
+${opts.appName ? `<p>to continue to ${esc(opts.appName)}</p>` : ""}
 ${error(opts.error)}
 <form method="post" action="/login">${resumeFields(opts)}
-<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" value="${esc(opts.email ?? "")}" required></p>
+<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" value="${esc(opts.email ?? "")}"${invalid(opts.error)} required></p>
 <p><button type="submit">Continue</button></p>
 </form>`,
     status,
@@ -106,10 +116,10 @@ export function codePage(opts: Resume & { email: string; error?: string; sent?: 
   return page(
     "Sign in with Admetos",
     `<h1>Sign in with Admetos</h1>
-<p>Enter the code we sent to ${esc(opts.email)}</p>
-${error(opts.error)}${notice(opts.sent ? "Sent" : undefined)}
+<p>Enter the code we sent to <strong>${esc(opts.email)}</strong></p>
+${error(opts.error)}${notice(opts.sent ? "New code sent" : undefined)}
 <form method="post" action="/login/code">${keep}
-${codeInput("code", "code", "Code")}
+${codeInput("code", "code", "Code", opts.error)}
 <p><button type="submit">Continue</button></p>
 </form>
 <form method="post" action="/login/resend">${keep}<button type="submit">Send a new code</button></form>
@@ -126,7 +136,7 @@ export function passwordPage(opts: Resume & { email: string; error?: string }, s
 ${error(opts.error)}
 <form method="post" action="/login/password">${resumeFields(opts)}
 <p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="username" value="${esc(opts.email)}" required></p>
-<p><label for="password">Password</label><br><input id="password" name="password" type="password" autocomplete="current-password" required></p>
+<p><label for="password">Password</label><br><input id="password" name="password" type="password" autocomplete="current-password"${invalid(opts.error)} required></p>
 <p><button type="submit">Sign in</button></p>
 </form>
 <p><a href="/forgot">Forgot password?</a></p>`,
@@ -142,12 +152,12 @@ export function twoFactorPage(opts: Resume & { error?: string }, status = 200): 
     `<h1>Two-step verification</h1>
 ${error(opts.error)}
 <form method="post" action="/login/two-factor">${keep}
-${codeInput("code", "code", "Code from your authenticator app")}
+${codeInput("code", "code", "Code from your authenticator app", opts.error)}
 <p><button type="submit">Continue</button></p>
 </form>
 <details><summary>Use a backup code</summary>
 <form method="post" action="/login/two-factor">${keep}
-<p><label for="backup-code">Backup code</label><br><input id="backup-code" name="backupCode" autocomplete="one-time-code" spellcheck="false" required></p>
+<p><label for="backup-code">Backup code</label><br><input id="backup-code" name="backupCode" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required></p>
 <p><button type="submit">Continue</button></p>
 </form>
 </details>`,
@@ -162,7 +172,7 @@ export function namePage(opts: { next: string; error?: string }, status = 200): 
     `<h1>What&#39;s your name?</h1>
 ${error(opts.error)}
 <form method="post" action="/welcome">${hidden("next", opts.next)}
-<p><label for="name">Name</label><br><input id="name" name="name" autocomplete="name" maxlength="100" required></p>
+<p><label for="name">Name</label><br><input id="name" name="name" autocomplete="name" maxlength="100"${invalid(opts.error)} required></p>
 <p><button type="submit">Continue</button></p>
 </form>`,
     status,
@@ -185,23 +195,23 @@ ${scopeList(opts.scope)}
 }
 
 /** Only reached with more than one org (or none): personal space first. */
-export function selectOrgPage(opts: { oauthQuery: string; orgs: { id: string; name: string }[]; error?: string }, status = 200): Response {
+export function selectOrgPage(opts: { oauthQuery: string; orgs: { id: string; name: string; personal?: boolean }[]; error?: string }, status = 200): Response {
   const q = hidden("oauth_query", opts.oauthQuery);
   const choices = opts.orgs
     .map(
       (o) =>
-        `<li><form method="post" action="/select-org">${q}<input type="hidden" name="organizationId" value="${esc(o.id)}"><button type="submit">${esc(o.name)}</button></form></li>`,
+        `<li><form method="post" action="/select-org">${q}<input type="hidden" name="organizationId" value="${esc(o.id)}"><button type="submit">${workspaceName(o)}</button></form></li>`,
     )
     .join("");
   const create = `<form method="post" action="/select-org">${q}
 ${newOrgFields()}
-<p><button type="submit">Create team</button></p>
+<p><button type="submit">Create workspace</button></p>
 </form>`;
   return page(
-    "Choose a space",
-    `<h1>Choose a space</h1>
+    "Choose a workspace",
+    `<h1>Choose a workspace</h1>
 ${error(opts.error)}
-${opts.orgs.length ? `<ul>${choices}</ul><details><summary>Create a team</summary>${create}</details>` : create}`,
+${opts.orgs.length ? `<ul>${choices}</ul><details${opts.error ? " open" : ""}><summary>Create a workspace</summary>${create}</details>` : create}`,
     status,
   );
 }
@@ -217,18 +227,27 @@ function signOut(): string {
   return `<form method="post" action="/logout"><button type="submit">Sign out</button></form>`;
 }
 
+/** "Chrome on Mac" from a user agent; the full string stays in the title. */
+export function deviceName(ua: string | null | undefined): string {
+  if (!ua) return "Unknown device";
+  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : undefined;
+  const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac OS X|Macintosh/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : undefined;
+  if (browser && os) return `${browser} on ${os}`;
+  return browser ?? os ?? ua.slice(0, 60);
+}
+
 function when(date: Date): string {
   const iso = new Date(date).toISOString();
   return `<time datetime="${iso}">${iso.slice(0, 16).replace("T", " ")}</time>`;
 }
 
-/** Signed in: who you are, your spaces, how you sign in, your sessions. */
+/** Signed in: who you are, your workspaces, how you sign in, your sessions. */
 export function accountPage(
   opts: {
     name: string;
     email: string;
-    /** Personal space first. */
-    orgs: { slug: string; name: string; role: RoleName }[];
+    /** Personal workspace first. */
+    orgs: { slug: string; name: string; role: RoleName; personal?: boolean }[];
     sessions: { id: string; userAgent?: string | null; createdAt: Date; current: boolean }[];
     hasPassword: boolean;
     twoFactor: boolean;
@@ -237,20 +256,21 @@ export function accountPage(
   },
   status = 200,
 ): Response {
-  const orgs = opts.orgs.map((o) => `<li><a href="/orgs/${esc(o.slug)}">${esc(o.name)}</a> ${ROLE_LABEL[o.role]}</li>`).join("");
+  const orgs = opts.orgs
+    .map((o) => `<li><span><a href="/orgs/${esc(o.slug)}">${esc(o.name)}</a></span> <span>${o.personal ? "Personal" : ROLE_LABEL[o.role]}</span></li>`)
+    .join("");
   const create = `<form method="post" action="/orgs">
 ${newOrgFields()}
-<p><button type="submit">Create team</button></p>
+<p><button type="submit">Create workspace</button></p>
 </form>`;
   const sessions = opts.sessions
-    .map(
-      (s) =>
-        `<li>${esc(s.userAgent || "Unknown")} ${when(s.createdAt)} ${
-          s.current
-            ? "This device"
-            : `<form method="post" action="/sessions/end">${hidden("session", s.id)}<button type="submit">End</button></form>`
-        }</li>`,
-    )
+    .map((s) => {
+      const name = deviceName(s.userAgent);
+      const device = `<span${s.userAgent ? ` title="${esc(s.userAgent)}"` : ""}>${esc(name)} <small>${when(s.createdAt)}</small></span>`;
+      return s.current
+        ? `<li>${device} <span>This device</span></li>`
+        : `<li>${device} <form method="post" action="/sessions/end">${hidden("session", s.id)}<button type="submit" aria-label="End session on ${esc(name)}">End</button></form></li>`;
+    })
     .join("");
   const password = opts.hasPassword
     ? `<form method="post" action="/password">
@@ -274,13 +294,13 @@ ${opts.hasPassword ? `<p><label for="two-factor-password">Password</label><br><i
 <p><button type="submit">Turn on</button></p>
 </form>`;
   return page(
-    "Admetos",
-    `<h1>Admetos</h1>
-<p>${esc(opts.name)} ${esc(opts.email)}</p>
+    "Your account",
+    `<h1>${esc(opts.name)}</h1>
+<p>${esc(opts.email)}</p>
 ${error(opts.error)}${notice(opts.notice)}
-<h2>Spaces</h2>
+<h2>Workspaces</h2>
 <ul>${orgs}</ul>
-<details${opts.error ? " open" : ""}><summary>Create a team</summary>${create}</details>
+<details${opts.error ? " open" : ""}><summary>Create a workspace</summary>${create}</details>
 <h2>Password</h2>
 ${password}
 <h2>Two-step verification</h2>
@@ -327,8 +347,8 @@ export function backupCodesPage(codes: readonly string[]): Response {
   );
 }
 
-function roleSelect(roles: readonly RoleName[], selected: RoleName): string {
-  return `<select name="role" aria-label="Role">${roles
+function roleSelect(roles: readonly RoleName[], selected: RoleName, attrs = ` aria-label="Role"`): string {
+  return `<select name="role"${attrs}>${roles
     .map((r) => `<option value="${r}"${r === selected ? " selected" : ""}>${ROLE_LABEL[r]}</option>`)
     .join("")}</select>`;
 }
@@ -336,7 +356,7 @@ function roleSelect(roles: readonly RoleName[], selected: RoleName): string {
 /**
  * One org: its members and installed apps (everyone sees them), and for
  * owners and admins the invitations, app removal and name. Controls appear only where the viewer
- * is allowed to use them; the server checks again on every post. A personal space has no invitations.
+ * is allowed to use them; the server checks again on every post. A personal workspace has no invitations.
  */
 export function orgPage(
   opts: {
@@ -355,32 +375,33 @@ export function orgPage(
   status = 200,
 ): Response {
   const base = `/orgs/${esc(opts.org.slug)}`;
-  const agents = opts.agents.map((a) => `<li>${esc(a.name)}${a.revoked ? " Revoked" : ""}</li>`).join("");
+  const agents = opts.agents.map((a) => `<li><span>${esc(a.name)}</span>${a.revoked ? " <span>Revoked</span>" : ""}</li>`).join("");
   const manager = opts.assignable.length > 0;
   const members = opts.members
     .map((m) => {
-      const who = `${esc(m.name)} ${esc(m.email)}`;
-      if (!m.editable) return `<li>${who} ${ROLE_LABEL[m.role]}</li>`;
+      const who = `<span>${esc(m.name)} <small>${esc(m.email)}</small></span>`;
+      if (!m.editable) return `<li>${who} <span>${ROLE_LABEL[m.role]}</span></li>`;
       return `<li>${who}
-<form method="post" action="${base}/members/role">${hidden("member", m.id)}${roleSelect(opts.assignable, m.role)}<button type="submit">Save</button></form>
+<form method="post" action="${base}/members/role">${hidden("member", m.id)}${roleSelect(opts.assignable, m.role, ` aria-label="Role of ${esc(m.email)}"`)}<button type="submit" aria-label="Save role of ${esc(m.email)}">Save</button></form>
 <form method="post" action="${base}/members/remove">${hidden("member", m.id)}<button type="submit" aria-label="Remove ${esc(m.email)}">Remove</button></form></li>`;
     })
     .join("");
   const invitations = opts.invitations
     .map(
       (i) =>
-        `<li>${esc(i.email)} ${ROLE_LABEL[i.role]} Invited <form method="post" action="${base}/invitations/cancel">${hidden("invitation", i.id)}<button type="submit" aria-label="Cancel invitation to ${esc(i.email)}">Cancel</button></form></li>`,
+        `<li><span>${esc(i.email)} <small>Invited</small></span> <span>${ROLE_LABEL[i.role]}</span> <form method="post" action="${base}/invitations/cancel">${hidden("invitation", i.id)}<button type="submit" aria-label="Cancel invitation to ${esc(i.email)}">Cancel</button></form></li>`,
     )
     .join("");
   const invite = `<form method="post" action="${base}/invite">
-<p><label for="invite-email">Email</label><br><input id="invite-email" name="email" type="email" required> ${roleSelect(opts.assignable, "member")}</p>
+<p><label for="invite-email">Invite by email</label><br><input id="invite-email" name="email" type="email" autocomplete="off" required></p>
+<p><label for="invite-role">Role</label><br>${roleSelect(opts.assignable, "member", ` id="invite-role"`)}</p>
 <p><button type="submit">Invite</button></p>
 </form>`;
   const apps = opts.apps
     .map((a) =>
       manager
-        ? `<li>${esc(a.name)} <form method="post" action="${base}/apps/remove">${hidden("app", a.appId)}<button type="submit" aria-label="Remove ${esc(a.name)}">Remove</button></form></li>`
-        : `<li>${esc(a.name)}</li>`,
+        ? `<li><span>${esc(a.name)}</span> <form method="post" action="${base}/apps/remove">${hidden("app", a.appId)}<button type="submit" aria-label="Remove ${esc(a.name)}">Remove</button></form></li>`
+        : `<li><span>${esc(a.name)}</span></li>`,
     )
     .join("");
   const managed = manager
@@ -394,7 +415,7 @@ export function orgPage(
     opts.org.name,
     `
 <h1>${esc(opts.org.name)}</h1>
-<p><a href="${base}/activity">Activity</a></p>
+<p>${opts.org.personal ? "Personal workspace · " : ""}<a href="${base}/activity">Activity</a></p>
 ${error(opts.error)}
 <h2>Members</h2>
 <ul>${members}${invitations}</ul>
@@ -429,10 +450,10 @@ export function checkEmailPage(opts: { email: string; next: string; sent?: boole
   return page(
     "Confirm your email",
     `<h1>Confirm your email</h1>
-<p>Enter the code we sent to ${esc(opts.email)}</p>
-${error(opts.error)}${notice(opts.sent ? "Sent" : undefined)}
+<p>Enter the code we sent to <strong>${esc(opts.email)}</strong></p>
+${error(opts.error)}${notice(opts.sent ? "New code sent" : undefined)}
 <form method="post" action="/verify">${next}
-${codeInput("code", "code", "Code")}
+${codeInput("code", "code", "Code", opts.error)}
 <p><button type="submit">Continue</button></p>
 </form>
 <form method="post" action="/verify/resend">${next}<button type="submit">Send a new code</button></form>`,
@@ -447,7 +468,7 @@ export function forgotPage(opts: { email?: string; error?: string } = {}, status
     `<h1>Reset your password</h1>
 ${error(opts.error)}
 <form method="post" action="/forgot">
-<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" value="${esc(opts.email ?? "")}" required></p>
+<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" value="${esc(opts.email ?? "")}"${invalid(opts.error)} required></p>
 <p><button type="submit">Continue</button></p>
 </form>`,
     status,
@@ -460,8 +481,8 @@ export function resetPage(opts: { email: string; error?: string; sent?: boolean 
   return page(
     "Reset your password",
     `<h1>Reset your password</h1>
-<p>Enter the code we sent to ${esc(opts.email)}</p>
-${error(opts.error)}${notice(opts.sent ? "Sent" : undefined)}
+<p>Enter the code we sent to <strong>${esc(opts.email)}</strong></p>
+${error(opts.error)}${notice(opts.sent ? "New code sent" : undefined)}
 <form method="post" action="/reset">${email}
 ${codeInput("code", "code", "Code")}
 <p><label for="password">New password</label><br><input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required></p>
@@ -487,7 +508,7 @@ export function deviceEntryPage(opts: { error?: string } = {}, status = 200): Re
     `<h1>Connect a device</h1>
 ${error(opts.error)}
 <form method="get" action="/device">
-<p><label for="user_code">Code</label><br><input id="user_code" name="user_code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required></p>
+<p><label for="user_code">Code</label><br><input id="user_code" name="user_code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"${invalid(opts.error)} required></p>
 <p><button type="submit">Continue</button></p>
 </form>`,
     status,
@@ -495,25 +516,25 @@ ${error(opts.error)}
 }
 
 export function deviceConfirmPage(
-  opts: { userCode: string; appName: string; scope: string | null | undefined; orgs: { id: string; name: string }[]; error?: string },
+  opts: { userCode: string; appName: string; scope: string | null | undefined; orgs: { id: string; name: string; personal?: boolean }[]; error?: string },
   status = 200,
 ): Response {
   const code = hidden("user_code", opts.userCode);
   const orgChoice = opts.orgs.length
-    ? `<fieldset><legend>Space</legend>${opts.orgs
+    ? `<fieldset><legend>Workspace</legend>${opts.orgs
         .map(
           (o, i) =>
-            `<p><label><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}> ${esc(o.name)}</label></p>`,
+            `<p><label><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}> ${workspaceName(o)}</label></p>`,
         )
         .join("")}</fieldset>`
-    : `<fieldset><legend>Create a team</legend>
+    : `<fieldset><legend>Create a workspace</legend>
 ${newOrgFields()}
 </fieldset>`;
   return page(
     "Connect a device",
     `<h1>Connect a device</h1>
 <h2>${esc(opts.appName)}</h2>
-<p>${esc(opts.userCode)}</p>
+<p><code>${esc(opts.userCode)}</code></p>
 ${error(opts.error)}
 ${scopeList(opts.scope)}
 <form method="post" action="/device">${code}
@@ -535,14 +556,14 @@ export function tooManyPage(): Response {
 
 /** An org admin installs an app: the same look and copy rules as consent. */
 export function installPage(
-  opts: { appId: string; appName: string; scopes: readonly string[]; orgs: { id: string; name: string }[]; error?: string },
+  opts: { appId: string; appName: string; scopes: readonly string[]; orgs: { id: string; name: string; personal?: boolean }[]; error?: string },
   status = 200,
 ): Response {
   const app = hidden("app", opts.appId);
-  const orgChoice = `<fieldset><legend>Space</legend>${opts.orgs
+  const orgChoice = `<fieldset><legend>Workspace</legend>${opts.orgs
     .map(
       (o, i) =>
-        `<p><label><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}> ${esc(o.name)}</label></p>`,
+        `<p><label><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}> ${workspaceName(o)}</label></p>`,
     )
     .join("")}</fieldset>`;
   return page(
@@ -586,7 +607,7 @@ export function activityRows(rows: ActivityRow[]): string {
   return rows
     .map(
       (r) =>
-        `<li data-id="${esc(r.id)}">${when(new Date(r.time))} ${esc(r.app)} ${esc(r.what)}${r.subject ? ` <code>${esc(r.subject)}</code>` : ""} ${ACTOR_LABEL[r.actortype]}</li>`,
+        `<li data-id="${esc(r.id)}"><span>${esc(r.app)} ${esc(r.what)} <small>${when(new Date(r.time))}${r.subject ? ` <code>${esc(r.subject)}</code>` : ""}</small></span> <span>${ACTOR_LABEL[r.actortype]}</span></li>`,
     )
     .join("");
 }

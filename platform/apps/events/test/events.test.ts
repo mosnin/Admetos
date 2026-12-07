@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
-import { EVENTS_AUDIENCE, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type OrgClaim } from "@admetos/contracts";
+import { EVENTS_AUDIENCE, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
 import { admetosVerifier, createEvent, memoryProvider, verifyWebhook } from "@admetos/sdk";
 import { createApp, type QueueMessage } from "../src/app.js";
 import { OUTBOX_LEASE_MS, OUTBOX_RETENTION_MS, drainOutbox, pruneOutbox } from "../src/outbox.js";
-import { handleQueue } from "../src/queue.js";
+import { DISABLE_AFTER_FAILING_MS, MAX_DELIVERY_ATTEMPTS, SUBSCRIPTION_DISABLED_TYPE } from "../src/failures.js";
+import type { InstallationDirectory } from "../src/installations.js";
+import { handleDeadLetterQueue, handleQueue } from "../src/queue.js";
 import { importSecretKey } from "../src/secrets.js";
 import { checkWebhookEndpoint, dohResolver, isPrivateAddress, type Resolver } from "@admetos/sdk/ssrf";
 import { testD1 } from "./d1.js";
@@ -55,6 +57,19 @@ function harness() {
     clock: 1_800_000_000_000,
     secretKey: () => importSecretKey(TEST_KEY),
     dns: {} as Record<string, string[] | Error>,
+    /** Installations as Accounts answers them, by `<org>/<app>`. Both test apps start installed in both orgs. */
+    installs: new Map<string, InstallationGrant>(),
+    accountsDown: false,
+    lookups: 0,
+  };
+  const everything: InstallationGrant = { scopes: ["events:publish", "events:subscribe"], subscribes: ["com.admetos.*"] };
+  for (const org of [ORG_A.id, ORG_B.id]) for (const a of ["operate", "stored"]) state.installs.set(`${org}/${a}`, everything);
+  const installations: InstallationDirectory = {
+    async grant(orgId, app) {
+      state.lookups++;
+      if (state.accountsDown) throw new Error("accounts unreachable");
+      return state.installs.get(`${orgId}/${app}`) ?? null;
+    },
   };
   const queue = {
     async send(body: QueueMessage) {
@@ -74,7 +89,7 @@ function harness() {
   };
   const realtime = memoryProvider();
   const verifier = admetosVerifier({ issuer: ISS, audience: EVENTS_AUDIENCE, jwks });
-  const app = createApp({ db: d1, queue, realtime, verify: (t) => verifier.verifyAccessToken(t), secretKey: () => state.secretKey(), now });
+  const app = createApp({ db: d1, queue, realtime, verify: (t) => verifier.verifyAccessToken(t), secretKey: () => state.secretKey(), installations, now });
 
   const posts: { url: string; body: string; signature: string | null }[] = [];
   let respond: (url: string) => Response = () => new Response("ok");
@@ -104,15 +119,22 @@ function harness() {
       ack: () => outcome.acked.push(m.body),
       retry: (o?: { delaySeconds?: number }) => outcome.retried.push({ body: m.body, delaySeconds: o?.delaySeconds }),
     })) as unknown as Message<QueueMessage>[];
-    await handleQueue({ messages }, { db: d1, queue, realtime, fetch: fakeFetch, resolve, secretKey: () => state.secretKey(), now });
+    await handleQueue({ messages }, { db: d1, queue, realtime, fetch: fakeFetch, resolve, secretKey: () => state.secretKey(), installations, now });
     return outcome;
   }
   async function drain() {
     while (sent.length) await drainOnce();
   }
 
+  /** Run every queued message through the DLQ consumer, as if each had thrown on every attempt. */
+  async function drainDeadLetterQueue() {
+    const batch = sent.splice(0, sent.length);
+    const messages = batch.map((m, i) => ({ id: String(i), timestamp: new Date(), body: m.body, attempts: 1, ack() {}, retry() {} })) as unknown as Message<QueueMessage>[];
+    await handleDeadLetterQueue({ messages }, { db: d1, queue, now });
+  }
+
   return {
-    raw, sent, realtime, posts, call, drain, drainOnce, state,
+    raw, sent, realtime, posts, call, drain, drainOnce, drainDeadLetterQueue, state,
     drainOutbox: () => drainOutbox(d1, queue, now),
     pruneOutbox: () => pruneOutbox(d1, now()),
     setResponse: (fn: (url: string) => Response) => (respond = fn),
@@ -856,5 +878,371 @@ describe("the shared graph", () => {
     await publish("operate", objEvent("operate", ORG_A.id, TASK, "task.updated", at(2), { object: { is: "work", title: "Twice", state: "open" } }));
     await publish("operate", e);
     expect(((await object(TASK)).json.card as { title: string }).title).toBe("Twice");
+  });
+});
+
+describe("installations", () => {
+  const subTok = (app = "stored", org: OrgClaim = ORG_A) => token({ app, org, scope: "events:subscribe" });
+  const machine = (app: string, scope: string) => token({ app, org: { ...ORG_A, role: "app" }, scope, sub: `cl_${app}_web` });
+  const subRow = (id: string) => h.raw.prepare("SELECT disabled_at, disabled_reason FROM subscriptions WHERE id = ?").get(id) as { disabled_at: number | null; disabled_reason: string | null };
+
+  async function subscribeAndPublish(filter = "com.admetos.operate.*") {
+    const created = await h.call("POST", "/v1/subscriptions", await subTok(), { filter, endpoint: "https://hooks.example.com/a" });
+    expect(created.status).toBe(201);
+    await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_A, scope: "events:publish" }), { events: [ev("operate", ORG_A.id)] });
+    return String(created.json.id);
+  }
+
+  it("stops delivery the moment the workspace removes the app, including deliveries already queued", async () => {
+    const id = await subscribeAndPublish();
+    await h.drainOnce(); // fanout: the delivery is on the queue
+    expect(h.sent.map((m) => m.body.kind)).toEqual(["deliver"]);
+    h.state.installs.delete(`${ORG_A.id}/stored`);
+    const out = await h.drainOnce();
+    expect(out.acked).toHaveLength(1);
+    expect(h.posts).toEqual([]);
+    expect(subRow(id)).toMatchObject({ disabled_reason: "uninstalled" });
+    // Nothing is owed to an app that was removed, so nothing is dead-lettered either.
+    expect(h.raw.prepare("SELECT count(*) AS n FROM dead_letters").get()).toMatchObject({ n: 0 });
+  });
+
+  it("fans out to no app that is no longer installed, and turns its subscriptions off", async () => {
+    const id = await subscribeAndPublish();
+    h.state.installs.delete(`${ORG_A.id}/stored`);
+    await h.drainOnce(); // fanout
+    expect(h.sent).toEqual([]);
+    expect(subRow(id)).toMatchObject({ disabled_reason: "uninstalled" });
+  });
+
+  it("refuses a removed app's tokens: no publishing with a machine token, no subscribing, no reading the log", async () => {
+    h.state.installs.delete(`${ORG_A.id}/operate`);
+    const pub = await h.call("POST", "/v1/events", await machine("operate", "events:publish"), {
+      events: [ev("operate", ORG_A.id, { actortype: "system", actorid: "operate" })],
+    });
+    expect(pub.status).toBe(403);
+    expect(pub.json.error).toBe("operate is not installed in this workspace");
+    const sub = await h.call("POST", "/v1/subscriptions", await machine("operate", "events:subscribe"), { filter: "com.admetos.*", endpoint: "https://hooks.example.com/a" });
+    expect(sub.status).toBe(403);
+    expect((await h.call("GET", "/v1/events", await machine("operate", "events:subscribe"))).status).toBe(403);
+    // The same app's subscriptions in another org, where it is installed, are untouched.
+    expect((await h.call("POST", "/v1/subscriptions", await subTok("operate", ORG_B), { filter: "com.admetos.*", endpoint: "https://hooks.example.com/b" })).status).toBe(201);
+  });
+
+  it("refuses a machine token whose installation no longer grants events:publish", async () => {
+    h.state.installs.set(`${ORG_A.id}/operate`, { scopes: ["events:subscribe"], subscribes: ["com.admetos.*"] });
+    const r = await h.call("POST", "/v1/events", await machine("operate", "events:publish"), {
+      events: [ev("operate", ORG_A.id, { actortype: "system", actorid: "operate" })],
+    });
+    expect(r.status).toBe(403);
+  });
+
+  it("fails closed when Accounts cannot be asked", async () => {
+    await subscribeAndPublish();
+    h.state.accountsDown = true;
+    expect((await h.call("POST", "/v1/subscriptions", await subTok(), { filter: "com.admetos.*", endpoint: "https://hooks.example.com/c" })).status).toBe(503);
+    const pub = await h.call("POST", "/v1/events", await machine("operate", "events:publish"), {
+      events: [ev("operate", ORG_A.id, { actortype: "system", actorid: "operate" })],
+    });
+    expect(pub.status).toBe(503);
+    const fan = await h.drainOnce();
+    expect(fan.retried).toHaveLength(1);
+    expect(h.posts).toEqual([]);
+
+    h.state.accountsDown = false;
+    h.sent.push({ body: fan.retried[0]!.body, attempts: 2 });
+    await h.drainOnce(); // fanout, now answered
+    h.state.accountsDown = true;
+    const del = await h.drainOnce();
+    expect(del.retried).toHaveLength(1);
+    expect(h.posts).toEqual([]);
+  });
+
+  it("keeps a reinstalled app's subscriptions off until it enables them", async () => {
+    const id = await subscribeAndPublish();
+    const grant = h.state.installs.get(`${ORG_A.id}/stored`)!;
+    h.state.installs.delete(`${ORG_A.id}/stored`);
+    await h.drain();
+    h.state.installs.set(`${ORG_A.id}/stored`, grant);
+
+    const listed = await h.call("GET", "/v1/subscriptions", await subTok());
+    expect(listed.json.subscriptions).toEqual([expect.objectContaining({ id, status: "disabled", disabledReason: "uninstalled" })]);
+    const enabled = await h.call("POST", `/v1/subscriptions/${id}/enable`, await subTok());
+    expect(enabled.status).toBe(200);
+    expect(enabled.json).toMatchObject({ id, status: "active", disabledReason: null });
+
+    await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_A, scope: "events:publish" }), { events: [ev("operate", ORG_A.id)] });
+    await h.drain();
+    expect(h.posts).toHaveLength(1);
+  });
+
+  it("turns off a subscription the installation no longer grants, when the manifest narrows", async () => {
+    const id = await subscribeAndPublish();
+    h.state.installs.set(`${ORG_A.id}/stored`, { scopes: ["events:subscribe"], subscribes: ["com.admetos.govern.*"] });
+    await h.drain();
+    expect(h.posts).toEqual([]);
+    expect(subRow(id)).toMatchObject({ disabled_reason: "not_granted" });
+    expect((await h.call("POST", `/v1/subscriptions/${id}/enable`, await subTok())).status).toBe(403);
+  });
+
+  it("asks Accounts once per app and org in a queue batch", async () => {
+    await h.call("POST", "/v1/subscriptions", await subTok(), { filter: "com.admetos.operate.*", endpoint: "https://hooks.example.com/a" });
+    await h.call("POST", "/v1/subscriptions", await subTok(), { filter: "com.admetos.operate.task.*", endpoint: "https://hooks.example.com/b" });
+    await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_A, scope: "events:publish" }), { events: [ev("operate", ORG_A.id)] });
+    h.state.lookups = 0;
+    await h.drainOnce(); // fanout: two subscriptions of one app
+    expect(h.state.lookups).toBe(1);
+  });
+});
+
+describe("least privilege for subscribers", () => {
+  const install = (app: string, subscribes: string[], org = ORG_A.id) => h.state.installs.set(`${org}/${app}`, { scopes: ["events:subscribe"], subscribes });
+  const subscribe = async (app: string, filter: string) =>
+    h.call("POST", "/v1/subscriptions", await token({ app, org: ORG_A, scope: "events:subscribe" }), { filter, endpoint: "https://hooks.example.com/a" });
+
+  it("lets an app subscribe only inside what it declared and the workspace granted, first-party apps included", async () => {
+    install("govern", ["com.admetos.operate.task.*", "com.admetos.stored.memory.created"]);
+    expect((await subscribe("govern", "com.admetos.operate.task.*")).status).toBe(201);
+    expect((await subscribe("govern", "com.admetos.operate.task.completed")).status).toBe(201);
+    expect((await subscribe("govern", "com.admetos.stored.memory.created")).status).toBe(201);
+
+    for (const filter of ["com.admetos.operate.*", "com.admetos.*", "com.admetos.stored.memory.*", "com.admetos.podium.call.ended"]) {
+      const r = await subscribe("govern", filter);
+      expect(r.status, filter).toBe(403);
+      expect(r.json.error).toBe(
+        `govern may not receive ${filter}: subscribe only to types the app's manifest declares and this workspace granted at install (com.admetos.operate.task.*, com.admetos.stored.memory.created)`,
+      );
+      expect(r.json.granted).toEqual(["com.admetos.operate.task.*", "com.admetos.stored.memory.created"]);
+    }
+  });
+
+  it("refuses an installed app that was granted no event types, and an app that is not installed", async () => {
+    install("notes", []);
+    expect((await subscribe("notes", "com.admetos.operate.*")).json.error).toMatch(/granted at install \(no event types\)$/);
+    const r = await subscribe("strangers", "com.admetos.operate.*");
+    expect(r.status).toBe(403);
+    expect(r.json.error).toBe("strangers is not installed in this workspace");
+  });
+
+  it("bounds the cursor read by the same grant", async () => {
+    const pub = await token({ app: "operate", org: ORG_A, scope: "events:publish" });
+    const task = ev("operate", ORG_A.id);
+    const doc = ev("operate", ORG_A.id, { type: "com.admetos.operate.doc.updated" });
+    await h.call("POST", "/v1/events", pub, { events: [task, doc] });
+    install("govern", ["com.admetos.operate.task.*"]);
+    const reader = await token({ app: "govern", org: ORG_A, scope: "events:subscribe" });
+    expect(((await h.call("GET", "/v1/events", reader)).json.events as EventEnvelope[]).map((e) => e.id)).toEqual([task.id]);
+    expect((await h.call("GET", "/v1/events?type=com.admetos.operate.task.created", reader)).status).toBe(200);
+    expect((await h.call("GET", "/v1/events?type=com.admetos.operate.*", reader)).status).toBe(403);
+    install("notes", []);
+    expect((await h.call("GET", "/v1/events", await token({ app: "notes", org: ORG_A, scope: "events:subscribe" }))).status).toBe(403);
+  });
+
+  it("leaves activity and the shared graph as they are", async () => {
+    const reader = await token({ app: "strangers", org: ORG_A, scope: "events:read" });
+    expect((await h.call("GET", "/v1/activity", reader)).status).toBe(200);
+    expect((await h.call("GET", `/v1/links?urn=${encodeURIComponent("urn:admetos:operate:task:t1")}`, reader)).status).toBe(200);
+    expect((await h.call("GET", `/v1/objects/${encodeURIComponent("urn:admetos:operate:task:t1")}`, reader)).status).toBe(404);
+  });
+});
+
+describe("failed deliveries", () => {
+  const subTok = (app = "stored", org: OrgClaim = ORG_A) => token({ app, org, scope: "events:subscribe" });
+  const publish = async (n = 1) => {
+    const events = Array.from({ length: n }, () => ev("operate", ORG_A.id));
+    await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_A, scope: "events:publish" }), { events });
+    return events;
+  };
+  const subscribe = async () =>
+    String((await h.call("POST", "/v1/subscriptions", await subTok(), { filter: "com.admetos.operate.*", endpoint: "https://hooks.example.com/a" })).json.id);
+  /** Mark every queued delivery as on its last attempt, then run the batch. */
+  const lastAttempt = async () => {
+    for (const m of h.sent) if (m.body.kind === "deliver") m.attempts = MAX_DELIVERY_ATTEMPTS;
+    return h.drainOnce();
+  };
+  const subRow = (id: string) =>
+    h.raw.prepare("SELECT disabled_reason, consecutive_failures, failing_since FROM subscriptions WHERE id = ?").get(id) as {
+      disabled_reason: string | null;
+      consecutive_failures: number;
+      failing_since: number | null;
+    };
+
+  it("retries up to the last attempt, then records a dead letter only the subscribing app can see", async () => {
+    const id = await subscribe();
+    const [e] = await publish();
+    h.setResponse(() => new Response("down", { status: 500 }));
+    await h.drainOnce(); // fanout
+    for (let attempt = 1; attempt < MAX_DELIVERY_ATTEMPTS; attempt++) {
+      const out = await h.drainOnce();
+      expect(out.retried, `attempt ${attempt}`).toHaveLength(1);
+      h.sent.push({ body: out.retried[0]!.body, attempts: attempt + 1 });
+    }
+    const last = await h.drainOnce();
+    expect(last.acked).toHaveLength(1);
+    expect(last.retried).toEqual([]);
+    expect(h.posts).toHaveLength(MAX_DELIVERY_ATTEMPTS);
+
+    const list = await h.call("GET", "/v1/failed-deliveries", await subTok());
+    expect(list.status).toBe(200);
+    expect(list.json.failures).toEqual([
+      expect.objectContaining({ id: expect.stringMatching(/^dl_\d+$/), subscriptionId: id, eventId: e!.id, type: e!.type, attempts: 5, status: 500, error: "HTTP 500", redeliveredAt: null }),
+    ]);
+    expect((await h.call("GET", `/v1/failed-deliveries?subscription=${id}`, await subTok())).json.failures).toHaveLength(1);
+    expect((await h.call("GET", "/v1/failed-deliveries", await subTok("operate"))).json.failures).toEqual([]);
+    expect((await h.call("GET", "/v1/failed-deliveries", await subTok("stored", ORG_B))).json.failures).toEqual([]);
+    expect(subRow(id)).toMatchObject({ disabled_reason: null, consecutive_failures: 1 });
+  });
+
+  it("dead-letters at once a failure retrying cannot fix", async () => {
+    await subscribe();
+    await publish();
+    h.setResponse(() => new Response("gone", { status: 410 }));
+    await h.drainOnce(); // fanout
+    expect((await h.drainOnce()).acked).toHaveLength(1);
+    const list = await h.call("GET", "/v1/failed-deliveries", await subTok());
+    expect(list.json.failures).toEqual([expect.objectContaining({ attempts: 1, status: 410, error: "HTTP 410" })]);
+  });
+
+  it("redelivers on request with fresh retries, and a success clears the dead letter and the failure count", async () => {
+    const id = await subscribe();
+    await publish();
+    h.setResponse(() => new Response("down", { status: 503 }));
+    await h.drainOnce(); // fanout
+    await lastAttempt();
+    const [failure] = (await h.call("GET", "/v1/failed-deliveries", await subTok())).json.failures as { id: string }[];
+
+    expect((await h.call("POST", `/v1/failed-deliveries/${failure!.id}/redeliver`, await subTok("operate"))).status).toBe(404);
+    const r = await h.call("POST", `/v1/failed-deliveries/${failure!.id}/redeliver`, await subTok());
+    expect(r.status).toBe(202);
+    expect(r.json.redelivered).toEqual([failure!.id]);
+    expect(h.sent).toEqual([{ body: expect.objectContaining({ kind: "deliver", subscriptionId: id }), attempts: 1 }]);
+    expect((await h.call("GET", "/v1/failed-deliveries", await subTok())).json.failures).toEqual([expect.objectContaining({ redeliveredAt: h.state.clock })]);
+
+    h.setResponse(() => new Response("ok"));
+    await h.drain();
+    expect((await h.call("GET", "/v1/failed-deliveries", await subTok())).json.failures).toEqual([]);
+    expect(subRow(id)).toMatchObject({ consecutive_failures: 0, failing_since: null });
+  });
+
+  it("redelivers a subscription's outstanding failures in one call", async () => {
+    const id = await subscribe();
+    await publish(3);
+    h.setResponse(() => new Response("down", { status: 500 }));
+    await h.drainOnce(); // fanout
+    await lastAttempt();
+    const r = await h.call("POST", `/v1/subscriptions/${id}/redeliver`, await subTok());
+    expect(r.status).toBe(202);
+    expect(r.json.redelivered).toHaveLength(3);
+    expect(h.sent).toHaveLength(3);
+    // Already asked for: a second call has nothing new to send.
+    expect((await h.call("POST", `/v1/subscriptions/${id}/redeliver`, await subTok())).json.redelivered).toEqual([]);
+    expect((await h.call("POST", `/v1/subscriptions/${id}/redeliver`, await subTok("operate"))).status).toBe(404);
+  });
+
+  it("turns a subscription off after ten exhausted deliveries in a row, and announces it in the log", async () => {
+    const id = await subscribe();
+    await publish(10);
+    h.setResponse(() => new Response("down", { status: 500 }));
+    await h.drainOnce(); // fanout
+    await lastAttempt();
+    expect(subRow(id)).toMatchObject({ disabled_reason: "failing", consecutive_failures: 10 });
+
+    const notice = h.raw.prepare("SELECT envelope, publisher_app FROM events WHERE type = ?").get(SUBSCRIPTION_DISABLED_TYPE) as { envelope: string; publisher_app: string };
+    expect(notice.publisher_app).toBe("events");
+    const e = Envelope.parse(JSON.parse(notice.envelope));
+    expect(e).toMatchObject({ source: "adm://events", subject: id, orgid: ORG_A.id, actortype: "system", actorid: "events" });
+    expect(e.data).toEqual({ subscriptionId: id, app: "stored", reason: "failing", consecutiveFailures: 10, failingSince: new Date(h.state.clock).toISOString() });
+    expect(JSON.stringify(e)).not.toContain("hooks.example.com");
+    expect(h.sent).toEqual([{ body: { kind: "fanout", orgid: ORG_A.id, id: e.id }, attempts: 1 }]);
+    // Activity shows it like any event.
+    const activity = await h.call("GET", "/v1/activity", await token({ app: "stored", org: ORG_A, scope: "events:read" }));
+    expect((activity.json.activity as { type: string }[])[0]!.type).toBe(SUBSCRIPTION_DISABLED_TYPE);
+
+    // Off means off: new events are not delivered, and the app sees why.
+    await h.drain();
+    h.posts.length = 0;
+    await publish();
+    await h.drain();
+    expect(h.posts).toEqual([]);
+    const listed = await h.call("GET", "/v1/subscriptions", await subTok());
+    expect(listed.json.subscriptions).toEqual([expect.objectContaining({ id, status: "disabled", disabledReason: "failing", consecutiveFailures: 10 })]);
+  });
+
+  it("does not count failures across a success", async () => {
+    const id = await subscribe();
+    await publish(9);
+    h.setResponse(() => new Response("down", { status: 500 }));
+    await h.drainOnce(); // fanout
+    await lastAttempt();
+    h.setResponse(() => new Response("ok"));
+    await publish();
+    await h.drain();
+    h.setResponse(() => new Response("down", { status: 500 }));
+    await publish();
+    await h.drainOnce(); // fanout
+    await lastAttempt();
+    expect(subRow(id)).toMatchObject({ disabled_reason: null, consecutive_failures: 1 });
+  });
+
+  it("turns a subscription off after 24 hours of failure", async () => {
+    const id = await subscribe();
+    h.setResponse(() => new Response("down", { status: 500 }));
+    await publish();
+    await h.drainOnce(); // fanout
+    await lastAttempt();
+    h.state.clock += DISABLE_AFTER_FAILING_MS;
+    await publish();
+    await h.drainOnce(); // fanout
+    await lastAttempt();
+    expect(subRow(id)).toMatchObject({ disabled_reason: "failing", consecutive_failures: 2 });
+  });
+
+  it("re-enables only on an explicit call, and redelivery waits for it", async () => {
+    const id = await subscribe();
+    await publish(10);
+    h.setResponse(() => new Response("down", { status: 500 }));
+    await h.drainOnce(); // fanout
+    await lastAttempt();
+    await h.drain();
+    const [failure] = (await h.call("GET", "/v1/failed-deliveries", await subTok())).json.failures as { id: string }[];
+    expect((await h.call("POST", `/v1/failed-deliveries/${failure!.id}/redeliver`, await subTok())).status).toBe(409);
+    expect((await h.call("POST", `/v1/subscriptions/${id}/enable`, await subTok("operate"))).status).toBe(404);
+
+    const enabled = await h.call("POST", `/v1/subscriptions/${id}/enable`, await subTok());
+    expect(enabled.json).toMatchObject({ status: "active", consecutiveFailures: 0 });
+    expect(subRow(id)).toMatchObject({ disabled_reason: null, consecutive_failures: 0, failing_since: null });
+    h.setResponse(() => new Response("ok"));
+    expect((await h.call("POST", `/v1/subscriptions/${id}/redeliver`, await subTok())).json.redelivered).toHaveLength(10);
+    await h.drain();
+    // Ten failed last attempts, then ten redeliveries.
+    expect(h.posts).toHaveLength(20);
+    expect((await h.call("GET", "/v1/failed-deliveries", await subTok())).json.failures).toEqual([]);
+  });
+
+  it("never re-enables a subscription the app deleted", async () => {
+    const id = await subscribe();
+    expect((await h.call("DELETE", `/v1/subscriptions/${id}`, await subTok())).status).toBe(204);
+    expect((await h.call("POST", `/v1/subscriptions/${id}/enable`, await subTok())).status).toBe(404);
+    expect((await h.call("GET", "/v1/subscriptions", await subTok())).json.subscriptions).toEqual([]);
+  });
+
+  it("records a delivery that reached the dead-letter queue", async () => {
+    const id = await subscribe();
+    const [e] = await publish();
+    await h.drainOnce(); // fanout
+    await h.drainDeadLetterQueue();
+    const list = await h.call("GET", "/v1/failed-deliveries", await subTok());
+    expect(list.json.failures).toEqual([expect.objectContaining({ subscriptionId: id, eventId: e!.id, attempts: MAX_DELIVERY_ATTEMPTS, error: "delivery could not be processed" })]);
+  });
+
+  it("pages the list", async () => {
+    await subscribe();
+    await publish(3);
+    h.setResponse(() => new Response("gone", { status: 410 }));
+    await h.drain();
+    const first = await h.call("GET", "/v1/failed-deliveries?limit=2", await subTok());
+    expect(first.json.failures).toHaveLength(2);
+    const rest = await h.call("GET", `/v1/failed-deliveries?limit=2&after=${first.json.next}`, await subTok());
+    expect(rest.json.failures).toHaveLength(1);
+    expect(rest.json.next).toBeNull();
   });
 });

@@ -18,7 +18,7 @@ const RANK: Record<Role, number> = { member: 0, admin: 1, owner: 2 };
 
 export const NOT_MANAGER = "Only owners and admins can do that";
 export const OWNER_ONLY = "Only an owner can do that";
-export const LAST_OWNER = "An organization needs an owner";
+export const LAST_OWNER = "A workspace needs an owner";
 
 export function isRole(value: unknown): value is Role {
   return MemberRole.safeParse(value).success;

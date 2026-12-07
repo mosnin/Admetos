@@ -11,6 +11,7 @@ import {
   manifestProblems,
   RESERVED_APP_IDS,
   matchesFilter,
+  filterCovers,
   needsEventsAudience,
   parseScopes,
   channelOrg,
@@ -60,6 +61,17 @@ describe("event envelope", () => {
     expect(matchesFilter("com.admetos.op*", event.type)).toBe(false);
     expect(matchesFilter("com.admetos.marketer.*", event.type)).toBe(false);
     expect(matchesFilter("com.admetos.*", event.type)).toBe(true);
+  });
+  it("tells whether one filter lies inside another", () => {
+    expect(filterCovers("com.admetos.*", "com.admetos.operate.task.*")).toBe(true);
+    expect(filterCovers("com.admetos.operate.*", "com.admetos.operate.*")).toBe(true);
+    expect(filterCovers("com.admetos.operate.*", "com.admetos.operate.task.*")).toBe(true);
+    expect(filterCovers("com.admetos.operate.*", "com.admetos.operate.task.created")).toBe(true);
+    expect(filterCovers("com.admetos.operate.task.*", "com.admetos.operate.*")).toBe(false);
+    expect(filterCovers("com.admetos.operate.*", "com.admetos.*")).toBe(false);
+    expect(filterCovers("com.admetos.operate.*", "com.admetos.operates.task.created")).toBe(false);
+    expect(filterCovers("com.admetos.operate.task.created", "com.admetos.operate.task.*")).toBe(false);
+    expect(filterCovers("com.admetos.operate.task.created", "com.admetos.operate.task.created")).toBe(true);
   });
 });
 

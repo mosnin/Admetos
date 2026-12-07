@@ -1,9 +1,12 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { D1Dialect } from "kysely-d1";
+import type { InstallationGrant } from "@admetos/contracts";
 import type { Hono } from "hono";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import type { ActivityOptions } from "./activity.js";
 import { createApp } from "./app.js";
-import { createAuth } from "./auth.js";
+import { createAuth, type Auth } from "./auth.js";
+import { installationGrant } from "./installations.js";
 import { mailerFromEnv } from "./mailer.js";
 
 export interface Env {
@@ -28,22 +31,38 @@ function activityFor(env: Env): ActivityOptions | undefined {
   return { eventsUrl: env.EVENTS_URL, ...(env.REALTIME_FEED === "ably" ? { feed: ablyBrowserFeed() } : {}) };
 }
 
-let cached: { db: D1Database; app: Hono } | undefined;
+let cached: { db: D1Database; app: Hono; auth: Auth } | undefined;
 
 /** One auth instance per isolate and database binding. */
 function appFor(env: Env): Hono {
+  return instanceFor(env).app;
+}
+
+function instanceFor(env: Env): { app: Hono; auth: Auth } {
   if (cached?.db !== env.DB) {
     const mailer = mailerFromEnv(env);
     const activity = activityFor(env);
     const auth = createAuth(env, { dialect: new D1Dialect({ database: env.DB }), mailer });
-    cached = { db: env.DB, app: createApp(auth, env.ISSUER, {
+    cached = { db: env.DB, auth, app: createApp(auth, env.ISSUER, {
         mailer,
         operators: env,
         ...(env.MCP_ORIGIN ? { mcpOrigin: env.MCP_ORIGIN } : {}),
         ...(activity ? { activity } : {}),
       }) };
   }
-  return cached.app;
+  return cached;
+}
+
+/**
+ * The event bus's question, over a service binding (RPC; specs/events.md
+ * "Installations"): is this app installed in this org, and what does that
+ * grant on the bus. A named entrypoint, so it has no URL and only a Worker
+ * bound to it can ask.
+ */
+export class InstallationDirectory extends WorkerEntrypoint<Env> {
+  async grant(orgId: string, app: string): Promise<InstallationGrant | null> {
+    return installationGrant((await instanceFor(this.env).auth.$context).adapter, orgId, app);
+  }
 }
 
 export default {

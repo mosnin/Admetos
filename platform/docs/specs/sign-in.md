@@ -7,8 +7,8 @@ Email first, like Google Workspace: one field, then a code by email. Code: `apps
 
 1. `/login` asks for an email address and nothing else ("Continue").
 2. It always sends a 6-digit code and shows "Enter the code we sent to <email>", whether or not the address has an account. The page, its status and the email are the same either way; asking for a code creates nothing.
-3. The right code signs the person in. For a new address it creates the account, already verified (the code proves the mailbox), and its personal space.
-4. A new account is asked its name on `/welcome` (required, never prefilled). The personal space takes it: "<Name>'s space".
+3. The right code signs the person in. For a new address it creates the account, already verified (the code proves the mailbox), and its personal workspace.
+4. A new account is asked its name on `/welcome` (required, never prefilled). The personal workspace takes it: "<Name>'s workspace".
 5. With two-step verification on, the authenticator code or a backup code is asked next (`/login/two-factor`). There is no session until it is given.
 6. The flow resumes where it started: the original `/oauth2/authorize` request (re-signed by the provider, so the 5-minute signed page query never expires mid-sign-in, and without `prompt=login` or `max_age` once the person has just signed in), or the `next` path of a non-OAuth page such as `/device`.
 
@@ -50,7 +50,7 @@ For anything that cannot receive a browser redirect. The app declares `auth.nati
 
 1. The device POSTs `client_id`, `scope` (and optionally `resource`) to `device_authorization_endpoint` (`/device/code`). Without `resource` the app's own audience is used.
 2. It shows `user_code` and `verification_uri` (`/device`), or opens `verification_uri_complete`. Codes last 10 minutes; poll every 5 seconds.
-3. The person signs in if needed, enters the code, sees the app and scopes, picks the space (their personal space or a team), and allows or denies. Approval exists only on this page; the plugin's JSON approve/deny and first-party session-token routes answer 404. Code lookups are limited to 10 per user per 10 minutes.
+3. The person signs in if needed, enters the code, sees the app and scopes, picks the workspace (their personal workspace or another they belong to), and allows or denies. Approval exists only on this page; the plugin's JSON approve/deny and first-party session-token routes answer 404. Code lookups are limited to 10 per user per 10 minutes.
 4. The device polls `/oauth2/token` with `grant_type=urn:ietf:params:oauth:grant-type:device_code`, `device_code`, `client_id`: `authorization_pending`, `slow_down` (add 5 seconds to the interval), `access_denied`, `expired_token`, or the tokens. A code is single use.
 
 SDK: `deviceLogin({ clientId, scopes, appId, prompt })` from `@admetos/sdk/auth` does steps 1, 2 and 4.

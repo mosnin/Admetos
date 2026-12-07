@@ -129,7 +129,7 @@ describe("role guard", () => {
     const adminView = await (await acme.admin.browser.fetch("/orgs/acme")).text();
     expect(adminView).not.toContain('<option value="owner"');
     const memberView = await (await acme.member.browser.fetch("/orgs/acme")).text();
-    expect(memberView).toContain("Not a member of that organization");
+    expect(memberView).toContain("Not a member of that workspace");
   });
 
   it("keeps the last owner", async () => {
@@ -157,7 +157,7 @@ describe("the account page", () => {
     const acme = await org(env, "acme");
     const page = await (await acme.member.browser.fetch("/")).text();
     expect(page).toContain(acme.member.email);
-    expect(page).toContain('<a href="/orgs/acme">ACME</a> Member');
+    expect(page).toContain('<a href="/orgs/acme">ACME</a></span> <span>Member</span>');
 
     const created = await acme.member.browser.post("/orgs", { name: "Globex", slug: "globex" });
     expect(location(created)).toBe(`${ISSUER}/orgs/globex`);
@@ -190,7 +190,7 @@ describe("invitations", () => {
     const acme = await org(env, "acme");
     const path = await invite(env, acme, "new@example.com", "admin");
     expect(env.mail.at(-1)!.subject).toBe("Join ACME on Admetos");
-    expect(await (await acme.owner.browser.fetch("/orgs/acme")).text()).toContain("new@example.com Admin Invited");
+    expect(await (await acme.owner.browser.fetch("/orgs/acme")).text()).toContain("new@example.com <small>Invited</small></span> <span>Admin</span>");
 
     // Signed out: sign in first, then come back.
     const stranger = new Browser(env);
@@ -370,7 +370,7 @@ describe("apps and leaving", () => {
     const acme = await org(env, "acme");
     expect((await acme.owner.browser.post("/install", { app: "notes", organizationId: acme.id })).status).toBe(303);
     const memberView = await (await acme.member.browser.fetch("/orgs/acme")).text();
-    expect(memberView).toContain("<li>Notes</li>");
+    expect(memberView).toContain("<li><span>Notes</span></li>");
     expect(memberView).not.toContain("/apps/remove");
     expect(memberView).not.toContain("<h2>Settings</h2>");
     expect((await acme.member.browser.post("/orgs/acme/apps/remove", { app: "notes" })).status).toBe(403);

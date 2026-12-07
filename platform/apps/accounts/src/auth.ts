@@ -188,6 +188,8 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           updatedAt: { type: "date", required: true },
           removedAt: { type: "date", required: false },
           removedBy: { type: "string", required: false },
+          // The event types granted at install (the manifest's subscribes then); null on rows from before grants were recorded.
+          subscribes: { type: "string[]", required: false },
         },
         indexes: [{ fields: ["organizationId", "appId"], unique: true }],
       },
@@ -280,15 +282,15 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           },
           // A personal space is one person's: nobody joins it (they create a team instead).
           beforeCreateInvitation: async ({ organization: org }) => {
-            if (isPersonal(org.metadata)) throw new APIError("BAD_REQUEST", { message: "A personal space has no other members" });
+            if (isPersonal(org.metadata)) throw new APIError("BAD_REQUEST", { message: "A personal workspace has no other members" });
           },
           beforeAddMember: async ({ organization: org }) => {
-            if (isPersonal(org.metadata)) throw new APIError("BAD_REQUEST", { message: "A personal space has no other members" });
+            if (isPersonal(org.metadata)) throw new APIError("BAD_REQUEST", { message: "A personal workspace has no other members" });
           },
           // The slug travels in every token's org claim, so it must be a contract Slug.
           beforeCreateOrganization: async ({ organization: org }) => {
             if (!Slug.safeParse(org.slug).success) {
-              throw new APIError("BAD_REQUEST", { message: "slug must be lowercase letters, digits and hyphens" });
+              throw new APIError("BAD_REQUEST", { message: "A handle is lowercase letters, digits and hyphens" });
             }
           },
         },
