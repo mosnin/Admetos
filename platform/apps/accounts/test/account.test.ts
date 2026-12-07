@@ -3,12 +3,10 @@ import { decodeJwt } from "jose";
 import {
   Browser,
   ISSUER,
-  appAudience,
   consent,
   exchange,
   follow,
   lastCode,
-  lastLink,
   location,
   manifest,
   queryOf,
@@ -17,7 +15,6 @@ import {
   signUpThroughPages,
   startAuthorize,
   tokenRequest,
-  verifier,
   type Env,
 } from "./helpers.js";
 
@@ -127,90 +124,5 @@ describe("email verification", () => {
     const refreshed = await tokenRequest(env, app, new URLSearchParams({ grant_type: "refresh_token", refresh_token: tokens.json.refresh_token as string }));
     expect(refreshed.status).toBe(400);
     expect(refreshed.json.access_token).toBeUndefined();
-  });
-});
-
-describe("password reset", () => {
-  it("answers /forgot the same way whether or not the address has an account", async () => {
-    const env = await setup();
-    await env.auth.api.signUpEmail({ body: { name: "Di", email: "di@example.com", password: PASSWORD } });
-    const browser = new Browser(env);
-    const known = await browser.post("/forgot", { email: "di@example.com" });
-    const unknown = await browser.post("/forgot", { email: "nobody@example.com" });
-    expect(known.status).toBe(unknown.status);
-    expect(await known.text()).toBe(await unknown.text());
-    expect(env.mail.filter((m) => m.tag === "reset-password").map((m) => m.to)).toEqual(["di@example.com"]);
-  });
-
-  it("stops sending after a few requests, without saying so", async () => {
-    const env = await setup();
-    await env.auth.api.signUpEmail({ body: { name: "Di", email: "di@example.com", password: PASSWORD } });
-    const browser = new Browser(env);
-    const pages = [];
-    for (let i = 0; i < 5; i++) pages.push(await (await browser.post("/forgot", { email: "di@example.com" })).text());
-    expect(new Set(pages).size).toBe(1);
-    expect(env.mail.filter((m) => m.tag === "reset-password")).toHaveLength(3);
-  });
-
-  it("sets the new password, ends every session and refresh token, and sends back-channel logout", async () => {
-    const env = await setup();
-    const { app, browser, tokens } = await signedInWithTokens(env, "ada@example.com");
-    // Signed up by code; a password set on the account page is what the reset replaces.
-    expect((await browser.post("/password", { password: PASSWORD })).status).toBe(303);
-    expect(env.deliveries).toHaveLength(0);
-
-    const stranger = new Browser(env);
-    await stranger.post("/forgot", { email: "ada@example.com" });
-    const form = await follow(stranger, lastLink(env, "ada@example.com", "reset-password"));
-    expect(new URL(form.url).pathname).toBe("/reset");
-    const html = await form.res.text();
-    expect(html).toContain('autocomplete="new-password"');
-    const token = new URL(form.url).searchParams.get("token")!;
-
-    const short = await stranger.post("/reset", { token, password: "short" });
-    expect(short.status).toBe(400);
-    expect(await short.text()).toContain('role="alert"');
-
-    const done = await stranger.post("/reset", { token, password: "a brand new passphrase" });
-    expect(done.status).toBe(200);
-    expect(await done.text()).toContain("Password changed");
-
-    // The signed-in browser's session is gone, and the app was told.
-    expect(location(await browser.fetch("/"))).toBe(`${ISSUER}/login`);
-    expect(env.deliveries.map((d) => d.uri)).toEqual(["https://notes.example.com/backchannel-logout"]);
-    const logout = await (await verifier(env, app.clientId)).verifyLogoutToken(env.deliveries[0]!.token);
-    const access = await (await verifier(env, appAudience("notes"))).verifyAccessToken(tokens.json.access_token as string);
-    expect(logout.sid).toBe(access.sid);
-
-    const refreshed = await tokenRequest(env, app, new URLSearchParams({ grant_type: "refresh_token", refresh_token: tokens.json.refresh_token as string }));
-    expect(refreshed.status).toBe(400);
-
-    const old = await new Browser(env).post("/login/password", { email: "ada@example.com", password: PASSWORD });
-    expect(old.status).toBe(401);
-    const fresh = await new Browser(env).post("/login/password", { email: "ada@example.com", password: "a brand new passphrase" });
-    expect(fresh.status).toBe(303);
-
-    // The link is single use.
-    const reused = await stranger.post("/reset", { token, password: "yet another passphrase" });
-    expect(reused.status).toBe(400);
-    expect(await reused.text()).toContain('href="/forgot"');
-  });
-
-  it("counts a reset as proof of the mailbox", async () => {
-    const env = await setup();
-    await env.auth.api.signUpEmail({ body: { name: "Di", email: "di@example.com", password: PASSWORD } });
-    const browser = new Browser(env);
-    await browser.post("/forgot", { email: "di@example.com" });
-    const form = await follow(browser, lastLink(env, "di@example.com", "reset-password"));
-    await browser.post("/reset", { token: new URL(form.url).searchParams.get("token")!, password: "a brand new passphrase" });
-    const row = env.sqlite.prepare(`select "emailVerified" from "user" where "email" = ?`).get("di@example.com") as { emailVerified: number };
-    expect(row.emailVerified).toBe(1);
-  });
-
-  it("shows an expired page for a bad link", async () => {
-    const env = await setup();
-    const res = await new Browser(env).fetch("/reset?error=INVALID_TOKEN");
-    expect(res.status).toBe(400);
-    expect(await res.text()).toContain('href="/forgot"');
   });
 });

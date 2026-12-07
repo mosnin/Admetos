@@ -440,32 +440,41 @@ ${codeInput("code", "code", "Code")}
   );
 }
 
-export function forgotPage(opts: { sent?: boolean } = {}): Response {
-  return page(
-    "Reset your password",
-    `<h1>Reset your password</h1>
-${opts.sent ? notice("If that address has an account, a reset link is on its way.") : ""}
-<form method="post" action="/forgot">
-<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" required></p>
-<p><button type="submit">Send link</button></p>
-</form>`,
-  );
-}
-
-export function resetPage(opts: { token?: string; error?: string }, status = 200): Response {
-  if (!opts.token) {
-    return page("Reset your password", `<h1>Reset your password</h1>${error(opts.error ?? "This link has expired")}<p><a href="/forgot">Send a new link</a></p>`, status);
-  }
+/** Asks only for the address. What happens next is the same whether or not it has an account. */
+export function forgotPage(opts: { email?: string; error?: string } = {}, status = 200): Response {
   return page(
     "Reset your password",
     `<h1>Reset your password</h1>
 ${error(opts.error)}
-<form method="post" action="/reset">${hidden("token", opts.token)}
-<p><label for="password">New password</label><br><input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required></p>
-<p><button type="submit">Set password</button></p>
+<form method="post" action="/forgot">
+<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" value="${esc(opts.email ?? "")}" required></p>
+<p><button type="submit">Continue</button></p>
 </form>`,
     status,
   );
+}
+
+/** The emailed code and a new password. Shown for every address, with or without an account. */
+export function resetPage(opts: { email: string; error?: string; sent?: boolean }, status = 200): Response {
+  const email = hidden("email", opts.email);
+  return page(
+    "Reset your password",
+    `<h1>Reset your password</h1>
+<p>Enter the code we sent to ${esc(opts.email)}</p>
+${error(opts.error)}${notice(opts.sent ? "Sent" : undefined)}
+<form method="post" action="/reset">${email}
+${codeInput("code", "code", "Code")}
+<p><label for="password">New password</label><br><input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required></p>
+<p><button type="submit">Set password</button></p>
+</form>
+<form method="post" action="/forgot/resend">${email}<button type="submit">Send a new code</button></form>`,
+    status,
+  );
+}
+
+/** A reset link from before resets were by code. */
+export function resetLinkGonePage(): Response {
+  return page("Reset your password", `<h1>Reset your password</h1>${error("This link no longer works")}<p><a href="/forgot">Send a new code</a></p>`, 410);
 }
 
 export function resetDonePage(): Response {

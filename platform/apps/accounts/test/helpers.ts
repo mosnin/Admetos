@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import Database from "better-sqlite3";
 import { SqliteDialect } from "kysely";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
@@ -326,4 +327,17 @@ export async function registerThroughPage(
     ...(nativeClientId ? { nativeClientId } : {}),
     page,
   };
+}
+
+/** RFC 6238 TOTP (SHA-1, 6 digits, 30 s) for a base32 key, as an authenticator app computes it. */
+export function totp(key: string, at = Date.now()): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const ch of key.replace(/=+$/, "").toUpperCase()) bits += alphabet.indexOf(ch).toString(2).padStart(5, "0");
+  const secret = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 1000 / 30)));
+  const mac = createHmac("sha1", secret).update(counter).digest();
+  const offset = mac[mac.length - 1]! & 0xf;
+  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }

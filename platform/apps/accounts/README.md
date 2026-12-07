@@ -20,14 +20,13 @@ Issuer: `https://accounts.admetos.org`
 | `/oauth2/userinfo`, `/oauth2/introspect`, `/oauth2/revoke` | Standard |
 | `/oauth2/end-session` | RP-initiated logout |
 | `/login`, `/login/password`, `/login/two-factor`, `/welcome`, `/verify`, `/select-org`, `/consent` | Server-rendered pages the flow passes through: email, code, optional password and second step, a new account's name |
-| `/forgot`, `/reset` | Password reset |
+| `/forgot`, `/reset` | Password reset by emailed code |
 | `/device` | Enter a device code, choose the org, allow or deny |
 | `/install?app=<id>` | An org owner or admin installs an app in one of their orgs |
 | `/` | Your account: name, email, spaces with your role (personal first), a new team, password, two-step verification, your sessions (end any one) |
 | `/orgs/<slug>` | One org: members and installed apps, and Leave (everyone in it but the last owner); invitations, role changes, removals, app removal and the name (owners and admins) |
 | `/orgs/<slug>/activity` | The org's newest events, live (members only; `EVENTS_URL`, `REALTIME_FEED`; see `docs/specs/console.md`, "Activity"). `/orgs/<slug>/activity/feed` is the rows the page refetches; `/assets/activity.js` its script |
 | `/invite/<id>` | Join an org from an emailed invitation, signed in with the invited, verified address |
-| `/reset-password/:token` | Better Auth link target in the reset email |
 | `/oauth2/register` | RFC 7591 registration for MCP clients only: public, code and refresh, linked to `urn:admetos:mcp`; 20 an hour per IP |
 | `/mcp/apps` | The MCP gateway's catalog of the caller's org (bearer: a gateway token) |
 | `/healthz` | Liveness |
@@ -55,9 +54,10 @@ Tokens:
 - No token is issued for an unverified email: an unverified account stops at
   `/verify` and confirms with a code. The ID token carries `email` and
   `email_verified` with the `email` scope, and always echoes `nonce`.
-- Password reset (`/forgot`, `/reset`, 1 hour single-use link) answers the
-  same for unknown addresses, ends every session (so back-channel logout
-  fires) and revokes every refresh token.
+- Password reset is by emailed code too (`/forgot`, `/reset`; no link): the
+  same page and limits for unknown addresses, where any code reads as wrong.
+  It ends every session (so back-channel logout fires), revokes every refresh
+  token, and signs nobody in, so two-step verification is still asked next time.
 - Agents and CLIs sign in with the device grant on the app's native client:
   `deviceLogin()` in `@admetos/sdk/auth`. The person approves on `/device`
   and picks the org; tokens are identical to the code flow's.
@@ -200,7 +200,7 @@ nobody can sign in by code, reset a password or be invited.
 | `ISSUER` | var | Issuer and base URL |
 | `OPERATOR_USER_IDS` | var | Comma-separated user ids allowed to register apps |
 | `BETTER_AUTH_SECRET` | secret | Signs cookies and OAuth state; encrypts the JWKS private keys |
-| `POSTMARK_TOKEN` | secret | Postmark server token for code, reset and invitation email |
+| `POSTMARK_TOKEN` | secret | Postmark server token for code and invitation email |
 | `MAIL_FROM` | var | Sender address (a Postmark sender signature) |
 | `MCP_ORIGIN` | var | Origin of the MCP gateway; defaults to `https://mcp.admetos.org` |
 

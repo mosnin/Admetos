@@ -14,7 +14,7 @@ import { agentTokenGrant } from "./agents.js";
 import { tokenExchangeGrant } from "./mcp.js";
 import { deliverBackchannelLogout, recordSessionClient, type LogoutDelivery, defaultLogoutDelivery } from "./backchannel.js";
 import { deviceAuthorizationPlugin } from "./device.js";
-import { CODE_ATTEMPTS, CODE_LENGTH, CODE_TTL_SECONDS, INVITATION_TTL_SECONDS, codeMail, resetPasswordMail, type Mailer } from "./mailer.js";
+import { CODE_ATTEMPTS, CODE_LENGTH, CODE_TTL_SECONDS, INVITATION_TTL_SECONDS, codeMail, type Mailer } from "./mailer.js";
 import { machineOrgClaim } from "./installations.js";
 import { revokeOrgAccess } from "./members.js";
 import { activeOrgId, createPersonalSpace, findOrgClaim, isPersonal, soleOrgId, type Db } from "./org.js";
@@ -27,9 +27,6 @@ export interface AuthEnv {
   /** Comma-separated user ids allowed to register and manage OAuth clients. */
   OPERATOR_USER_IDS?: string;
 }
-
-/** Password reset links stay valid this long (seconds). */
-export const EMAIL_LINK_TTL_SECONDS = 3600;
 
 /** How long the second step of a sign-in (the authenticator code) may take (seconds). */
 export const TWO_FACTOR_STEP_SECONDS = 600;
@@ -54,7 +51,7 @@ export interface AuthDeps {
   dialect: Dialect;
   /** How logout tokens reach relying parties. Defaults to a timed-out POST. */
   deliverLogout?: LogoutDelivery;
-  /** Sign-in codes, verification codes and password-reset mail. */
+  /** Sign-in, verification and password-reset codes. */
   mailer: Mailer;
   /**
    * Refuse new passwords found in Have I Been Pwned's corpus (only a 5-character
@@ -74,10 +71,11 @@ export const PAGES = { login: "/login", consent: "/consent", selectOrg: "/select
 
 /**
  * Paths where a new password is chosen, checked against breached passwords by
- * the plugin. Setting a first password (`/set-password`) is a server-only call
- * the plugin cannot see, so the account page checks it itself (`breachedPasswordCheckOn`).
+ * the plugin: changing it, and resetting it with an emailed code. Setting a first
+ * password (`/set-password`) is a server-only call the plugin cannot see, so the
+ * account page checks it itself (`breachedPasswordCheckOn`).
  */
-export const PASSWORD_PATHS = ["/change-password", "/reset-password"];
+export const PASSWORD_PATHS = ["/change-password", "/email-otp/reset-password"];
 
 export const BREACHED_PASSWORD = "That password has appeared in a data breach. Choose another.";
 
@@ -218,10 +216,9 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
       enabled: true,
       minPasswordLength: 10,
       // People sign up with an emailed code (emailOTP below); a password is something they add later.
-      resetPasswordTokenExpiresIn: EMAIL_LINK_TTL_SECONDS,
+      // A reset is by emailed code too (emailOTP's /email-otp/reset-password); there is no reset link.
       // Ending every session fires back-channel logout through the session hook.
       revokeSessionsOnPasswordReset: true,
-      sendResetPassword: async ({ user, url }) => deps.mailer.send(resetPasswordMail(user.email, url)),
       onPasswordReset: async ({ user }) => {
         const context = await auth.$context;
         // Refresh tokens with offline_access outlive sessions; a reset ends them too.
@@ -233,8 +230,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           ],
           update: { revoked: new Date() },
         });
-        // Following the emailed link proves the mailbox, same as verification.
-        if (!user.emailVerified) await context.internalAdapter.updateUser(user.id, { emailVerified: true });
+        // The emailed code proves the mailbox; the plugin marks the address verified after this.
       },
     },
     // Verification is by code (emailOTP's overrideDefaultEmailVerification). Confirming an
@@ -308,7 +304,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         storeOTP: "hashed",
         overrideDefaultEmailVerification: true,
         sendVerificationOTP: async ({ email, otp, type }) => {
-          if (type !== "sign-in" && type !== "email-verification") throw new APIError("BAD_REQUEST", { message: "unsupported code" });
+          if (type !== "sign-in" && type !== "email-verification" && type !== "forget-password") throw new APIError("BAD_REQUEST", { message: "unsupported code" });
           await deps.mailer.send(codeMail(email, otp, type));
         },
       }),

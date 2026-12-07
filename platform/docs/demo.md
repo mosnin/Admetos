@@ -24,7 +24,7 @@ Product apps (Govern, Operate, Stored) live in their own repositories. Here they
 ## The script
 
 **1. Sign in.** Open `accounts.admetos.org`, enter your email, then the 6-digit code that arrives by email, then your name. You land on the console: your name, email, your personal space, "Create a team".
-Accounts (`/login`, `/welcome`, `/`; ADR 0014), mail through Postmark. **built**, needs config (`POSTMARK_TOKEN`, `MAIL_FROM`; without them a non-localhost issuer sends no email and nobody can sign in by code).
+Accounts (`/login`, `/welcome`, `/`; ADR 0014), mail through Postmark. **built**, needs config (`POSTMARK_TOKEN`, `MAIL_FROM`; without them a non-localhost issuer sends no email and nobody can sign in or reset a password by code).
 
 **2. Create the company.** In the console, "Create a team": name "Acme", handle `acme`. You land on `/orgs/acme`, listing you as owner.
 Accounts (`POST /orgs`). **built**.

@@ -1,7 +1,7 @@
 /**
- * Outbound email behind a port. Accounts only ever sends three kinds of
- * message (a sign-in or verification code, a password reset link, an
- * invitation), so the port is one call. Vendor details stay in the adapter.
+ * Outbound email behind a port. Accounts only ever sends two kinds of
+ * message (a code: sign-in, verification or password reset; an invitation),
+ * so the port is one call. Vendor details stay in the adapter.
  */
 
 export interface Mail {
@@ -106,8 +106,8 @@ export const CODE_LENGTH = 6;
 export const CODE_TTL_SECONDS = 600;
 export const CODE_ATTEMPTS = 5;
 
-/** What a code is for: Better Auth's sign-in or email verification OTP. */
-export type CodePurpose = "sign-in" | "email-verification";
+/** What a code is for: Better Auth's sign-in, email verification or password reset OTP. */
+export type CodePurpose = "sign-in" | "email-verification" | "forget-password";
 
 const CODE_USE: Record<CodePurpose, { use: string; ignore: string; tag: string }> = {
   "sign-in": { use: "Enter it to sign in to Admetos.", ignore: "If you didn't try to sign in, you can ignore this email.", tag: "sign-in-code" },
@@ -115,6 +115,11 @@ const CODE_USE: Record<CodePurpose, { use: string; ignore: string; tag: string }
     use: "Enter it to confirm your email address for Admetos.",
     ignore: "If you didn't ask for this, you can ignore this email.",
     tag: "verify-code",
+  },
+  "forget-password": {
+    use: "Enter it to reset your Admetos password.",
+    ignore: "If you didn't ask for this, you can ignore this email.",
+    tag: "reset-code",
   },
 };
 
@@ -141,15 +146,6 @@ export function codeMail(to: string, code: string, purpose: CodePurpose): Mail {
 <p style="margin:0 0 8px;font-size:15px;line-height:1.5">${escapeHtml(use)} ${escapeHtml(expiry)}</p>
 <p style="margin:0;font-size:13px;line-height:1.5;color:#555">${escapeHtml(ignore)}</p>
 </body></html>`,
-  };
-}
-
-export function resetPasswordMail(to: string, url: string): Mail {
-  return {
-    to,
-    subject: "Reset your password",
-    tag: "reset-password",
-    text: `Choose a new password for your Admetos account:\n\n${url}\n\nThe link expires in 1 hour and signs you out everywhere. If you did not ask for this, ignore this email.\n`,
   };
 }
 

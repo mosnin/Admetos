@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import { APIError } from "better-auth/api";
+import { generateRandomString } from "better-auth/crypto";
 import { z } from "zod";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
 import { MCP_AUDIENCE, MCP_ORIGIN, MemberRole } from "@admetos/contracts";
@@ -13,7 +14,7 @@ import { tokenGrant } from "./bus.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
 import { canManageApps, findApp, findOrg, install, listInstallations, machineScopes, uninstall } from "./installations.js";
-import { invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
+import { CODE_TTL_SECONDS, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
 import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, verifyGatewayToken } from "./mcp.js";
 import {
   assignableRoles,
@@ -59,6 +60,7 @@ import {
   orgPage,
   passwordPage,
   resetDonePage,
+  resetLinkGonePage,
   resetPage,
   selectOrgPage,
   tooManyPage,
@@ -142,9 +144,9 @@ const CODE_FORMAT = /^[0-9]{6}$/;
 const BACKUP_CODE_FORMAT = /^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/;
 
 export interface AppOptions {
-  /** Invitation mail. Verification and reset mail go through Better Auth (auth.ts). */
+  /** Invitation mail. Code mail goes through Better Auth (auth.ts). */
   mailer: Mailer;
-  /** Floor on /forgot response time, so it does not reveal whether a mail was sent. */
+  /** Floor on /forgot response time, so it does not reveal whether a code was sent. */
   forgotFloorMs?: number;
   /** The MCP gateway's public origin (ADR 0012). Defaults to `MCP_ORIGIN`. */
   mcpOrigin?: string;
@@ -157,9 +159,12 @@ export interface AppOptions {
 }
 
 const RESEND_WINDOW_SECONDS = 60;
-/** Codes sent to one address, and from one IP, per window. Past them the page says to slow down. */
+/**
+ * Codes sent to one address, and from one IP, per window. Past them the page says to slow down.
+ * The IP cap is high enough for a shared office behind one address.
+ */
 const CODES_PER_EMAIL_MAX = 10;
-const CODES_PER_IP_MAX = 30;
+const CODES_PER_IP_MAX = 100;
 const CODES_WINDOW_SECONDS = 60 * 60;
 const TWO_FACTOR_OFF_MAX = 5;
 const TWO_FACTOR_OFF_WINDOW_SECONDS = 15 * 60;
@@ -167,8 +172,6 @@ const WRONG_CODE = "That code isn't right";
 const CODE_NOT_SENT = "The code could not be sent. Try again.";
 const WAIT_TO_RESEND = "Wait a minute before sending another";
 const START_AGAIN = "That took too long. Start again.";
-const FORGOT_MAX = 3;
-const FORGOT_WINDOW_SECONDS = 15 * 60;
 const DEVICE_LOOKUPS_MAX = 10;
 const DEVICE_WINDOW_SECONDS = 10 * 60;
 const INVITES_MAX = 20;
@@ -177,6 +180,8 @@ const REGISTRATIONS_MAX = 20;
 const REGISTRATIONS_WINDOW_SECONDS = 60 * 60;
 const NOT_MEMBER = "Not a member of that organization";
 const INVITE_EXPIRED = "This invitation has expired";
+/** Better Auth's refusals of an emailed code. A reset for an address with no account reads as a wrong code. */
+const CODE_REFUSALS = new Set(["INVALID_OTP", "OTP_EXPIRED", "TOO_MANY_ATTEMPTS", "USER_NOT_FOUND"]);
 
 /**
  * Accounts HTTP surface. Better Auth owns the protocol endpoints; this adds the
@@ -317,7 +322,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!(await allow(db, `code-wait:${type}:${email}`, 1, RESEND_WINDOW_SECONDS))) return "wait";
     if (!(await allow(db, `code-email:${email}`, CODES_PER_EMAIL_MAX, CODES_WINDOW_SECONDS))) return "limited";
     if (!(await allow(db, `code-ip:${c.req.header("cf-connecting-ip") ?? "unknown"}`, CODES_PER_IP_MAX, CODES_WINDOW_SECONDS))) return "limited";
-    const sent = await callAuth(c, "/email-otp/send-verification-otp", { email, type });
+    // A reset code is sent only to an address with an account; the answer is the same either way.
+    const path = type === "forget-password" ? "/email-otp/request-password-reset" : "/email-otp/send-verification-otp";
+    const sent = await callAuth(c, path, type === "forget-password" ? { email } : { email, type });
     return sent.status >= 400 ? "failed" : "sent";
   }
 
@@ -574,36 +581,74 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   app.get("/forgot", () => forgotPage());
 
-  app.post("/forgot", async (c) => {
-    if (!sameOrigin(c)) return c.text("forbidden", 403);
+  /**
+   * Send a reset code, within the sendCode limits, taking at least `forgotFloorMs`.
+   * Better Auth sends nothing to an address without an account. So that wrong,
+   * expired and used-up codes read the same for it too, it gets a code nobody
+   * knows, stored in the same place and with the same lifetime and tries.
+   */
+  async function sendResetCode(c: Context, email: string) {
     const started = Date.now();
-    const email = ((await form(c)).email ?? "").trim().toLowerCase();
-    const db = (await auth.$context).adapter;
-    // Same page and roughly the same time whether or not the address has an
-    // account, whether or not it is over its limit.
-    if (email && (await allow(db, `forgot:${email}`, FORGOT_MAX, FORGOT_WINDOW_SECONDS))) {
-      await callAuth(c, "/request-password-reset", { email, redirectTo: "/reset" });
+    const sent = await sendCode(c, email, "forget-password");
+    if (sent === "sent") {
+      const context = await auth.$context;
+      if (!(await context.internalAdapter.findUserByEmail(email))) {
+        await context.internalAdapter.createVerificationValue({
+          identifier: `forget-password-otp-${email}`,
+          // Not the hash of any code, so nothing typed matches it.
+          value: `${generateRandomString(43, "a-z", "A-Z", "0-9")}:0`,
+          expiresAt: new Date(Date.now() + CODE_TTL_SECONDS * 1000),
+        });
+      }
     }
     const wait = forgotFloorMs - (Date.now() - started);
     if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-    return forgotPage({ sent: true });
+    // A failed send is not shown: only an address with an account reaches the mailer.
+    return sent;
+  }
+
+  // The same next page whether or not the address has an account.
+  app.post("/forgot", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const f = await form(c);
+    const email = normalEmail(f.email);
+    if (!email) return forgotPage({ ...(f.email ? { email: f.email } : {}), error: "Enter a valid email" }, 400);
+    if ((await sendResetCode(c, email)) === "limited") return tooManyPage();
+    return resetPage({ email });
   });
 
-  app.get("/reset", (c) => {
-    const token = c.req.query("token");
-    if (!token || c.req.query("error")) return resetPage({}, 400);
-    return resetPage({ token });
+  app.post("/forgot/resend", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const email = normalEmail((await form(c)).email);
+    if (!email) return forgotPage({ error: "Enter a valid email" }, 400);
+    const sent = await sendResetCode(c, email);
+    if (sent === "limited") return tooManyPage();
+    if (sent === "wait") return resetPage({ email, error: WAIT_TO_RESEND }, 429);
+    return resetPage({ email, sent: true });
   });
 
+  // Reset links are gone; one from before says so.
+  app.get("/reset", () => resetLinkGonePage());
+
+  // The right code sets the password and ends every session (back-channel logout to each app). It
+  // signs nobody in, so two-step verification is still asked at the next sign-in.
   app.post("/reset", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const f = await form(c);
-    if (!f.token) return resetPage({}, 400);
-    // Ends every session of the user, which sends back-channel logout to each app.
-    const result = await callAuth(c, "/reset-password", { token: f.token, newPassword: f.password ?? "" });
+    const email = normalEmail(f.email);
+    if (!email) return forgotPage({ error: "Enter a valid email" }, 400);
+    const code = (f.code ?? "").trim();
+    if (!CODE_FORMAT.test(code)) return resetPage({ email, error: WRONG_CODE }, 400);
+    const result = await callAuth(c, "/email-otp/reset-password", { email, otp: code, password: f.password ?? "" });
     if (result.status >= 400) {
-      const message = errorMessage(result.json);
-      return /token/i.test(message) ? resetPage({}, 400) : resetPage({ token: f.token, error: message }, 400);
+      const reason = errorCode(result.json);
+      // Password refusals (too short, breached, breach service unreachable) come only before the code is
+      // checked, or after a right one, so they say nothing about whether the address has an account.
+      if (reason && CODE_REFUSALS.has(reason)) {
+        const refusal = codeRefusal(result.json);
+        return resetPage({ email, error: refusal.error }, refusal.status);
+      }
+      return resetPage({ email, error: errorMessage(result.json) }, 400);
     }
     return resetDonePage();
   });
@@ -1296,7 +1341,19 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   // Signing in, up and turning two-step verification on or off happen on the pages above, which call
   // these through callAuth with their own limits and checks. Over HTTP they would skip them (send
   // codes without limits, set a trusted device, turn two-step verification off with no proof).
-  for (const path of ["/sign-up/email", "/sign-in/email-otp", "/send-verification-email", "/verify-email", "/request-password-reset", "/email-otp/*", "/two-factor/*"]) {
+  // Resetting a password by link is off; by code it is the /forgot and /reset pages.
+  for (const path of [
+    "/sign-up/email",
+    "/sign-in/email-otp",
+    "/send-verification-email",
+    "/verify-email",
+    "/request-password-reset",
+    "/reset-password",
+    "/reset-password/*",
+    "/forget-password/*",
+    "/email-otp/*",
+    "/two-factor/*",
+  ]) {
     app.all(path, (c) => c.json({ error: "not_found" }, 404));
   }
 

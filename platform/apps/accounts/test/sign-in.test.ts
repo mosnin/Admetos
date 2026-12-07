@@ -1,4 +1,4 @@
-import { createHash, createHmac } from "node:crypto";
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   Browser,
@@ -15,6 +15,7 @@ import {
   setup,
   signInWithCode,
   startAuthorize,
+  totp,
   verifier,
   type Env,
 } from "./helpers.js";
@@ -33,19 +34,6 @@ function useClock() {
 
 function unescape(html: string): string {
   return html.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-}
-
-/** RFC 6238 TOTP (SHA-1, 6 digits, 30 s) for a base32 key, as an authenticator app computes it. */
-function totp(key: string, at = Date.now()): string {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  let bits = "";
-  for (const ch of key.replace(/=+$/, "").toUpperCase()) bits += alphabet.indexOf(ch).toString(2).padStart(5, "0");
-  const secret = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(at / 1000 / 30)));
-  const mac = createHmac("sha1", secret).update(counter).digest();
-  const offset = mac[mac.length - 1]! & 0xf;
-  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }
 
 /** Turn two-step verification on through the account page. Returns the key and the backup codes. */
@@ -168,7 +156,7 @@ describe("email first, a code by email", () => {
     expect((await signInFrom(browser, env, second)).status).toBe(303);
   });
 
-  it("stops sending to one address after ten codes an hour, and from one address after thirty", async () => {
+  it("stops sending to one address after ten codes an hour, and from one network address after a hundred", async () => {
     const env = await setup();
     const tick = useClock();
     const browser = new Browser(env);
@@ -179,12 +167,12 @@ describe("email first, a code by email", () => {
     expect((await browser.post("/login", { email: "ada@example.com" })).status).toBe(429);
     expect(env.mail.filter((m) => m.to === "ada@example.com")).toHaveLength(10);
 
-    // Thirty codes an hour from one network address, whatever the email.
+    // A hundred codes an hour from one network address (a shared office), whatever the email.
     const env2 = await setup();
     const sprayer = new Browser(env2);
     const ip = { "x-forwarded-for": "203.0.113.9", "cf-connecting-ip": "203.0.113.9" };
     let refused = 0;
-    for (let i = 0; i < 31; i++) {
+    for (let i = 0; i < 101; i++) {
       const res = await sprayer.fetch("/login", {
         method: "POST",
         headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded", ...ip },
@@ -193,7 +181,7 @@ describe("email first, a code by email", () => {
       if (res.status === 429) refused++;
     }
     expect(refused).toBe(1);
-    expect(env2.mail.filter((m) => m.tag === "sign-in-code")).toHaveLength(30);
+    expect(env2.mail.filter((m) => m.tag === "sign-in-code")).toHaveLength(100);
   });
 
   it("never puts a code in a URL or a log", async () => {
@@ -223,6 +211,11 @@ describe("email first, a code by email", () => {
       "/send-verification-email",
       "/verify-email",
       "/request-password-reset",
+      "/reset-password",
+      "/reset-password/some-token",
+      "/forget-password/email-otp",
+      "/email-otp/request-password-reset",
+      "/email-otp/reset-password",
       "/email-otp/send-verification-otp",
       "/email-otp/verify-email",
       "/email-otp/check-verification-otp",
@@ -252,6 +245,9 @@ describe("email first, a code by email", () => {
       "/welcome",
       "/verify",
       "/verify/resend",
+      "/forgot",
+      "/forgot/resend",
+      "/reset",
       "/password",
       "/two-step/setup",
       "/two-step/confirm",

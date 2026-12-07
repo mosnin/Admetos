@@ -82,6 +82,17 @@ describe("messages", () => {
     expect(mail.text).toContain("If you didn't ask for this, you can ignore this email.");
   });
 
+  it("sends a reset code in the same plain form, with nothing to click", () => {
+    const mail = codeMail("ada@example.com", "305118", "forget-password");
+    expect(mail).toMatchObject({ to: "ada@example.com", tag: "reset-code", subject: "305118 is your Admetos code" });
+    expect(mail.text).toBe(
+      "305118\n\nEnter it to reset your Admetos password. It expires in 10 minutes.\n\nIf you didn't ask for this, you can ignore this email.\n",
+    );
+    for (const body of [mail.text, mail.html!]) {
+      expect(body).not.toMatch(/https?:|<a\b|<img\b|href=|src=/i);
+    }
+  });
+
   it("sends the HTML body to Postmark alongside the text", async () => {
     const calls: RequestInit[] = [];
     const fetch = (async (_url: string, init: RequestInit) => {
