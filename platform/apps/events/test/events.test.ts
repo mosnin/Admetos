@@ -12,6 +12,8 @@ import { importSecretKey } from "../src/secrets.js";
 import { checkWebhookEndpoint, dohResolver, isPrivateAddress, type Resolver } from "@admetos/sdk/ssrf";
 import { parseTraceparent, runWithTrace, startTrace, tracedFetch } from "@admetos/sdk/trace";
 import { testD1 } from "./d1.js";
+import type { LimitPolicy, RateLimiter } from "@admetos/sdk/ratelimit";
+import { DEFAULT_BUS_LIMITS, busLimits, type BusLimitClass } from "../src/limits.js";
 
 const ISS = "https://accounts.admetos.org";
 const ORG_A = { id: "org_aaaaaaaa", slug: "acme", name: "Acme", role: "admin" as const };
@@ -69,7 +71,7 @@ function ev(app: string, orgid: string, extra: Partial<EventEnvelope> = {}): Eve
 
 type Sent = { body: QueueMessage; attempts: number };
 
-function harness(opts: { noAgentVerifier?: boolean } = {}) {
+function harness(opts: { noAgentVerifier?: boolean; limiter?: RateLimiter; limits?: LimitPolicy<BusLimitClass> } = {}) {
   const { d1, raw } = testD1();
   const sent: Sent[] = [];
   const state = {
@@ -118,6 +120,8 @@ function harness(opts: { noAgentVerifier?: boolean } = {}) {
     secretKey: () => state.secretKey(),
     installations,
     now,
+    ...(opts.limiter ? { limiter: opts.limiter } : {}),
+    ...(opts.limits ? { limits: opts.limits } : {}),
   });
 
   const posts: { url: string; body: string; signature: string | null; traceparent: string | null }[] = [];
@@ -1396,5 +1400,93 @@ describe("failed deliveries", () => {
     const rest = await h.call("GET", `/v1/failed-deliveries?limit=2&after=${first.json.next}`, await subTok());
     expect(rest.json.failures).toHaveLength(1);
     expect(rest.json.next).toBeNull();
+  });
+});
+
+describe("rate limits", () => {
+  const SMALL: LimitPolicy<BusLimitClass> = {
+    windowSeconds: 60,
+    defaults: { publish: { principal: 2, org: 3 }, manage: { principal: 2, org: 3 } },
+    orgs: {},
+  };
+
+  async function raw(r: ReturnType<typeof harness>, method: string, path: string, tok: string, body?: unknown) {
+    const res = await r.app.request(path, { method, headers: { authorization: `Bearer ${tok}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { status: res.status, retryAfter: res.headers.get("retry-after"), json: (await res.json().catch(() => ({}))) as Record<string, unknown> };
+  }
+
+  it("limits publishing per app, answers 429 with Retry-After, and refills", async () => {
+    const r = harness({ limits: SMALL });
+    const tok = await token({ app: "operate", org: ORG_A, scope: "events:publish" });
+    for (let i = 0; i < 2; i++) expect((await raw(r, "POST", "/v1/events", tok, { events: [ev("operate", ORG_A.id)] })).status).toBe(200);
+    const refused = await raw(r, "POST", "/v1/events", tok, { events: [ev("operate", ORG_A.id)] });
+    expect(refused).toEqual({ status: 429, retryAfter: "30", json: { error: "rate limited", retryAfter: 30 } });
+    // Nothing of the refused request was stored or queued.
+    expect(r.sent).toHaveLength(2);
+    r.state.clock += 30_000;
+    expect((await raw(r, "POST", "/v1/events", tok, { events: [ev("operate", ORG_A.id)] })).status).toBe(200);
+  });
+
+  it("gives every app its own bucket and caps the org across apps", async () => {
+    const r = harness({ limits: SMALL });
+    const operate = await token({ app: "operate", org: ORG_A, scope: "events:publish" });
+    const stored = await token({ app: "stored", org: ORG_A, scope: "events:publish" });
+    for (let i = 0; i < 2; i++) await raw(r, "POST", "/v1/events", operate, { events: [ev("operate", ORG_A.id)] });
+    expect((await raw(r, "POST", "/v1/events", operate, { events: [ev("operate", ORG_A.id)] })).status).toBe(429);
+    expect((await raw(r, "POST", "/v1/events", stored, { events: [ev("stored", ORG_A.id)] })).status).toBe(200);
+    // Stored has room of its own, the org's three are spent.
+    expect((await raw(r, "POST", "/v1/events", stored, { events: [ev("stored", ORG_A.id)] })).status).toBe(429);
+    // Another org is untouched.
+    const other = await token({ app: "operate", org: ORG_B, scope: "events:publish" });
+    expect((await raw(r, "POST", "/v1/events", other, { events: [ev("operate", ORG_B.id)] })).status).toBe(200);
+  });
+
+  it("limits subscription management apart from publishing", async () => {
+    const r = harness({ limits: SMALL });
+    const tok = await token({ app: "operate", org: ORG_A, scope: "events:subscribe events:publish" });
+    expect((await raw(r, "POST", "/v1/subscriptions", tok, { filter: "com.admetos.*", endpoint: "https://hooks.example.com/a" })).status).toBe(201);
+    expect((await raw(r, "GET", "/v1/subscriptions", tok)).status).toBe(200);
+    const refused = await raw(r, "GET", "/v1/failed-deliveries", tok);
+    expect(refused.status).toBe(429);
+    expect(refused.retryAfter).toBe("30");
+    expect((await raw(r, "DELETE", "/v1/subscriptions/sub_x", tok)).status).toBe(429);
+    expect((await raw(r, "POST", "/v1/events", tok, { events: [ev("operate", ORG_A.id)] })).status).toBe(200);
+  });
+
+  it("counts only verified callers", async () => {
+    const r = harness({ limits: SMALL });
+    for (let i = 0; i < 5; i++) expect((await raw(r, "POST", "/v1/events", "not-a-token", { events: [] })).status).toBe(401);
+    const tok = await token({ app: "operate", org: ORG_A, scope: "events:publish" });
+    expect((await raw(r, "POST", "/v1/events", tok, { events: [ev("operate", ORG_A.id)] })).status).toBe(200);
+  });
+
+  it("fails open when the limiter cannot answer", async () => {
+    const broken: RateLimiter = { take: async () => Promise.reject(new Error("rate limiter timed out")) };
+    const r = harness({ limits: SMALL, limiter: broken });
+    const tok = await token({ app: "operate", org: ORG_A, scope: "events:publish" });
+    for (let i = 0; i < 5; i++) expect((await raw(r, "POST", "/v1/events", tok, { events: [ev("operate", ORG_A.id)] })).status).toBe(200);
+  });
+
+  it("never counts deliveries or their retries", async () => {
+    const r = harness({ limits: SMALL });
+    const sub = await token({ app: "stored", org: ORG_A, scope: "events:subscribe" });
+    expect((await raw(r, "POST", "/v1/subscriptions", sub, { filter: "com.admetos.*", endpoint: "https://hooks.example.com/b" })).status).toBe(201);
+    const pub = await token({ app: "operate", org: ORG_A, scope: "events:publish" });
+    expect((await raw(r, "POST", "/v1/events", pub, { events: [ev("operate", ORG_A.id), ev("operate", ORG_A.id)] })).status).toBe(200);
+    // A refused delivery is retried by the queue, never by a request the limiter sees.
+    r.setResponse(() => new Response("busy", { status: 503 }));
+    await r.drain();
+    const attempts = r.posts.length;
+    expect(attempts).toBeGreaterThanOrEqual(2);
+    for (const p of r.posts) expect(p.url).toBe("https://hooks.example.com/b");
+    // Stored's one remaining management request is still there.
+    expect((await raw(r, "GET", "/v1/subscriptions", sub)).status).toBe(200);
+  });
+
+  it("reads per-org overrides from configuration", () => {
+    const limits = busLimits(JSON.stringify({ [ORG_A.id]: { publish: { org: 5000 } } }));
+    expect(limits.orgs[ORG_A.id]).toEqual({ publish: { org: 5000 } });
+    expect(limits.defaults).toEqual(DEFAULT_BUS_LIMITS.defaults);
+    expect(() => busLimits("{\"x\": 1}")).toThrow();
   });
 });

@@ -72,6 +72,7 @@ indexes nothing and the event is still accepted. Rules: `docs/specs/events.md`,
 - `ACCOUNTS` (required): service binding to the `admetos-accounts` Worker's `InstallationDirectory` entrypoint. Without it every installation check fails closed: subscribing, cursor reads and machine-token publishing answer 503, and deliveries retry.
 - Secret `WEBHOOK_SECRET_KEY` (required): base64 of 32 random bytes. Without it, creating a subscription answers 503 and deliveries fail and retry. For `wrangler dev`, put it in `.dev.vars`.
 - Secret `ABLY_API_KEY` (optional). Without it realtime publishing is a no-op and `/v1/realtime/token` answers 503.
+- `RATE_LIMITER` (Durable Object `RateLimitCounter`): the rate limit counters, one object per org. Unset, each isolate counts alone. Var `RATE_LIMITS` (optional) changes one org's caps, JSON `{"<org id>": {"publish": {"principal": 1200, "org": 3000}}}`. Publishing and subscription management are limited per app and per org; deliveries never are (`docs/specs/events.md`, "Rate limits"; ADR 0023).
 
 ## Local dev
 

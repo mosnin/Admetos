@@ -8,7 +8,12 @@ import { handleDeadLetterQueue, handleQueue } from "./queue.js";
 import { unconfiguredDirectory, type InstallationDirectory } from "./installations.js";
 import { importSecretKey } from "./secrets.js";
 import { dohResolver } from "@admetos/sdk/ssrf";
-import { createLogger, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
+import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
+import { durableObjectLimiter, memoryLimiter, type LimitPolicy, type RateLimiter } from "@admetos/sdk/ratelimit";
+import { DEFAULT_BUS_LIMITS, busLimits, type BusLimitClass } from "./limits.js";
+
+// The rate limit counters (ADR 0023): one Durable Object per org.
+export { RateLimitCounter } from "@admetos/sdk/ratelimit";
 
 const log = createLogger("events");
 
@@ -31,6 +36,10 @@ export interface Env {
    * and deliveries refuse or retry.
    */
   ACCOUNTS?: InstallationDirectory;
+  /** Durable Object namespace of `RateLimitCounter`. Unset (a bare local run): each isolate counts alone. */
+  RATE_LIMITER?: DurableObjectNamespace;
+  /** Per-org rate limit overrides, JSON: `{"<org id>": {"publish": {"principal": 1200, "org": 3000}}}`. */
+  RATE_LIMITS?: string;
 }
 
 /** The dead-letter queue's name, as wrangler.toml binds it. */
@@ -70,9 +79,27 @@ function secretKeyFor(env: Env): Promise<CryptoKey> {
   return key;
 }
 
+// One limiter and one parsed policy per isolate: the memory fallback must outlive a request to count anything.
+let limiting: { raw: string | undefined; bound: boolean; limiter: RateLimiter; limits: LimitPolicy<BusLimitClass> } | undefined;
+function limitingFor(env: Env) {
+  if (!limiting || limiting.raw !== env.RATE_LIMITS || limiting.bound !== Boolean(env.RATE_LIMITER)) {
+    let limits = DEFAULT_BUS_LIMITS;
+    try {
+      limits = busLimits(env.RATE_LIMITS);
+    } catch (err) {
+      // A bad override never takes the bus down: the defaults still hold.
+      log.error("RATE_LIMITS is malformed; using the defaults", errorFields(err));
+    }
+    const limiter = env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER) : memoryLimiter();
+    limiting = { raw: env.RATE_LIMITS, bound: Boolean(env.RATE_LIMITER), limiter, limits };
+  }
+  return limiting;
+}
+
 export default {
   // Every request runs in a trace (traceparent in, or a new one), logged as one JSON line.
   fetch: withTrace("events", (request: Request, env: Env, ctx: ExecutionContext) => {
+    const { limiter, limits } = limitingFor(env);
     const app = createApp({
       db: env.DB,
       queue: env.EVENTS_QUEUE,
@@ -84,6 +111,8 @@ export default {
       },
       secretKey: () => secretKeyFor(env),
       installations: env.ACCOUNTS ?? unconfiguredDirectory,
+      limiter,
+      limits,
     });
     return app.fetch(request, env, ctx);
   }),

@@ -28,6 +28,17 @@ Envelope: CloudEvents 1.0 JSON, validated by `EventEnvelope` in `@admetos/contra
 - `POST|GET /v1/consents`, `DELETE /v1/consents/<id>` (scope `org:admin`, and the token's `org.role` owner or admin) the token's workspace grants another workspace's app the right to publish into it: `POST {granteeOrgId, granteeApp, filter, expiresAt?}` → `201` with the grant (`cns_…`), which that app names as `consentid`; `GET` lists them, revoked ones included; `DELETE` revokes one (`204`, 404 when unknown or already revoked).
 - `POST /v1/realtime/token` (scope `realtime:subscribe`) subscribe-only token for own-org channels
 
+## Rate limits
+
+Decision and reasons: ADR 0023. Per app in an org (every client and machine token of that app) and per org across its apps, as token buckets refilled each minute, in a Durable Object per org.
+
+| class | routes | per app | per org |
+|---|---|---|---|
+| `publish` | `POST /v1/events` | 600 / min | 1200 / min |
+| `manage` | every `/v1/subscriptions` and `/v1/failed-deliveries` route | 60 / min | 120 / min |
+
+A refusal is `429` with `Retry-After` and `{error: "rate limited", retryAfter}`, logged as `events.rate_limited` with the trace id. Only verified callers are counted (a bad token is 401 first). Deliveries and their retries are never counted. `RATE_LIMITS` (a var, JSON) changes one org's caps: `{"<org id>": {"publish": {"principal": 1200, "org": 3000}}}`. When the limiter cannot answer, the request goes on, logged as `events.ratelimit_unavailable` (fails open).
+
 ## Tokens
 Every route takes a bus token: audience `urn:admetos:events` (`EVENTS_AUDIENCE`), never an app's audience, obtained from the app's refresh token (`specs/tokens.md`, "Event bus tokens"; SDK `busToken`) or, for an app's backend with no user, a machine token from an installation (`specs/tokens.md`, "Machine tokens"; SDK `appToken` with `resource: EVENTS_AUDIENCE`). The bus knows the publishing or subscribing app by the token's `app` claim (manifest id), which an app's web and native clients share; a token without `app` is refused with 401.
 

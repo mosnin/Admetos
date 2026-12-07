@@ -23,7 +23,8 @@
     "./ssrf": "./src/ssrf.ts",
     "./objects": "./src/objects.ts",
     "./trace": "./src/trace.ts",
-    "./headers": "./src/headers.ts"
+    "./headers": "./src/headers.ts",
+    "./ratelimit": "./src/ratelimit.ts"
   },
   "files": [
     "dist",
@@ -72,6 +73,10 @@
       "./headers": {
         "types": "./dist/headers.d.ts",
         "default": "./dist/headers.js"
+      },
+      "./ratelimit": {
+        "types": "./dist/ratelimit.d.ts",
+        "default": "./dist/ratelimit.js"
       }
     }
   },

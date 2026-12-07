@@ -28,6 +28,8 @@ import { decodeCursor, graphStatements, readLinks, readObject } from "./graph.js
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 import { createLogger, currentTrace, errorFields, formatTraceparent } from "@admetos/sdk/trace";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
+import { memoryLimiter, tierFor, type LimitPolicy, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
+import { DEFAULT_BUS_LIMITS, type BusLimitClass } from "./limits.js";
 import { ENABLEABLE_REASONS, disableAppSubscriptions, grantCovers, type DisabledReason, type InstallationDirectory } from "./installations.js";
 
 const log = createLogger("events");
@@ -55,6 +57,14 @@ export interface Deps {
   /** Accounts' answer on installations (installations.ts). Rejects when unreachable: the routes that need it answer 503. */
   installations: InstallationDirectory;
   now?: () => number;
+  /**
+   * Rate limits on publishing and managing subscriptions (ADR 0023). Defaults
+   * to one process's counters, right for tests and local runs only; the
+   * Worker passes the Durable Object adapter.
+   */
+  limiter?: RateLimiter;
+  /** The caps, with per-org overrides. Defaults to `DEFAULT_BUS_LIMITS`. */
+  limits?: LimitPolicy<BusLimitClass>;
 }
 
 /**
@@ -107,6 +117,37 @@ export function createApp(deps: Deps) {
   });
   const { db } = deps;
   const clock = deps.now ?? Date.now;
+  const limiter = deps.limiter ?? memoryLimiter({ now: clock });
+  const limits = deps.limits ?? DEFAULT_BUS_LIMITS;
+
+  /**
+   * Count one request of the caller's app in its org, per app and per org.
+   * Runs after `requires`, so only verified callers are counted. Fails open:
+   * these caps guard throughput, so a limiter that cannot answer is logged
+   * and the request goes on.
+   */
+  const throttle = (cls: BusLimitClass) => async (c: Context<Env>, next: () => Promise<void>) => {
+    const { org, app } = c.get("claims");
+    const tier = tierFor(limits, cls, org.id);
+    const appKey = `events:${cls}:org:${org.id}:app:${app}`;
+    let d: RateDecision;
+    try {
+      d = await limiter.take(`org:${org.id}`, [
+        { key: appKey, max: tier.principal, windowSeconds: limits.windowSeconds },
+        { key: `events:${cls}:org:${org.id}`, max: tier.org, windowSeconds: limits.windowSeconds },
+      ]);
+    } catch (err) {
+      log.warn("rate limiter unavailable; allowed", { event: "events.ratelimit_unavailable", class: cls, org: org.id, app, ...errorFields(err) });
+      return next();
+    }
+    if (d.ok) return next();
+    log.warn("rate limited", { event: "events.rate_limited", class: cls, limit: d.key === appKey ? "app" : "org", org: org.id, app, retryAfter: d.retryAfterSeconds });
+    c.header("retry-after", String(d.retryAfterSeconds));
+    c.header("cache-control", "no-store");
+    return c.json({ error: "rate limited", retryAfter: d.retryAfterSeconds }, 429);
+  };
+  const publishing = throttle("publish");
+  const managing = throttle("manage");
 
   /** Every route but /health is authenticated and scope-checked. */
   const requires = (...scopes: Scope[]) =>
@@ -153,7 +194,7 @@ export function createApp(deps: Deps) {
 
   // ---- publish -----------------------------------------------------------
 
-  app.post("/v1/events", requires("events:publish"), async (c) => {
+  app.post("/v1/events", requires("events:publish"), publishing, async (c) => {
     const claims = c.get("claims");
     const body = PublishBody.safeParse(await readJson(c));
     if (!body.success) return c.json({ error: "body must be {events: [1..100]}" }, 400);
@@ -366,7 +407,7 @@ export function createApp(deps: Deps) {
 
   // ---- webhook subscriptions (per org + app) -----------------------------
 
-  app.post("/v1/subscriptions", requires("events:subscribe"), async (c) => {
+  app.post("/v1/subscriptions", requires("events:subscribe"), managing, async (c) => {
     const claims = c.get("claims");
     const body = SubscriptionBody.safeParse(await readJson(c));
     if (!body.success) return c.json({ error: "body must be {filter, endpoint}", issues: body.error.issues }, 400);
@@ -404,7 +445,7 @@ export function createApp(deps: Deps) {
 
   // Active subscriptions, and the ones the bus turned off (failing, uninstalled, not granted) so the app can see why
   // and enable them again. Ones the app deleted are gone.
-  app.get("/v1/subscriptions", requires("events:subscribe"), async (c) => {
+  app.get("/v1/subscriptions", requires("events:subscribe"), managing, async (c) => {
     const claims = c.get("claims");
     const { results } = await db
       .prepare(
@@ -416,7 +457,7 @@ export function createApp(deps: Deps) {
     return c.json({ subscriptions: results.map(subscriptionView) });
   });
 
-  app.delete("/v1/subscriptions/:id", requires("events:subscribe"), async (c) => {
+  app.delete("/v1/subscriptions/:id", requires("events:subscribe"), managing, async (c) => {
     const claims = c.get("claims");
     const r = await db
       .prepare(
@@ -430,7 +471,7 @@ export function createApp(deps: Deps) {
   });
 
   // Turning a subscription back on is always an explicit call, with the same checks as creating it.
-  app.post("/v1/subscriptions/:id/enable", requires("events:subscribe"), async (c) => {
+  app.post("/v1/subscriptions/:id/enable", requires("events:subscribe"), managing, async (c) => {
     const claims = c.get("claims");
     const row = await db
       .prepare(`SELECT ${SUBSCRIPTION_COLUMNS} FROM subscriptions WHERE id = ? AND orgid = ? AND app = ?`)
@@ -458,7 +499,7 @@ export function createApp(deps: Deps) {
 
   // ---- failed deliveries: the dead letters of the calling app's subscriptions ----
 
-  app.get("/v1/failed-deliveries", requires("events:subscribe"), async (c) => {
+  app.get("/v1/failed-deliveries", requires("events:subscribe"), managing, async (c) => {
     const claims = c.get("claims");
     const q = FailuresQuery.safeParse(c.req.query());
     if (!q.success) return c.json({ error: "invalid query", issues: q.error.issues }, 400);
@@ -526,13 +567,13 @@ export function createApp(deps: Deps) {
     return c.json({ redelivered: results.map((r) => `dl_${r.seq}`) }, 202);
   };
 
-  app.post("/v1/failed-deliveries/:id/redeliver", requires("events:subscribe"), async (c) => {
+  app.post("/v1/failed-deliveries/:id/redeliver", requires("events:subscribe"), managing, async (c) => {
     const m = /^dl_(\d{1,15})$/.exec(c.req.param("id") ?? "");
     if (!m) return c.json({ error: "not found" }, 404);
     return redeliver(c, { seq: Number(m[1]) });
   });
 
-  app.post("/v1/subscriptions/:id/redeliver", requires("events:subscribe"), (c) => redeliver(c, { subscriptionId: c.req.param("id") ?? "" }));
+  app.post("/v1/subscriptions/:id/redeliver", requires("events:subscribe"), managing, (c) => redeliver(c, { subscriptionId: c.req.param("id") ?? "" }));
 
   // ---- consent grants (org admins) ---------------------------------------
 

@@ -13,8 +13,10 @@ import {
 } from "@admetos/contracts";
 import { TokenRequestError, admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
+import { memoryLimiter, tierFor, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { DownstreamError, RpcError, openSession } from "./downstream.js";
 import { rank, summary, type IndexedTool } from "./search.js";
+import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type GatewayLimits } from "./limits.js";
 
 /**
  * The org gateway (ADR 0012, specs/mcp-gateway.md): one Streamable HTTP MCP
@@ -109,7 +111,19 @@ export interface GatewayDeps {
   listCacheMs?: number;
   now?: () => number;
   log?: (entry: Record<string, unknown>) => void;
+  /**
+   * Rate limits (ADR 0023). Defaults to one process's counters, which is right
+   * for tests and local runs only; the Worker passes the Durable Object adapter.
+   */
+  limiter?: RateLimiter;
+  /** The caps, with per-org overrides. Defaults to `DEFAULT_GATEWAY_LIMITS`. */
+  limits?: GatewayLimits;
 }
+
+/** The JSON-RPC error code of a refusal for rate (implementation-defined server error range). */
+export const RATE_LIMITED = -32029;
+/** Seconds a client is asked to wait when the limiter cannot answer for an unauthenticated request. */
+const LIMITER_DOWN_RETRY_SECONDS = 5;
 
 /** Verify a gateway token: a person's (role owner, admin or member) or an agent's, with `MCP_AUDIENCE`. */
 export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGetKey }): (token: string) => Promise<Caller> {
@@ -148,6 +162,75 @@ export function createGateway(deps: GatewayDeps) {
   const t = { accounts: 5000, list: 8000, call: 30000, graph: 5000, ...deps.timeouts };
   const listCacheMs = deps.listCacheMs ?? 30_000;
   const lists = new Map<string, { expires: number; tools: Tool[] }>();
+  const limiter = deps.limiter ?? memoryLimiter({ now });
+  const limits = deps.limits ?? DEFAULT_GATEWAY_LIMITS;
+
+  function tooMany(id: unknown, retryAfterSeconds: number): Response {
+    return Response.json(
+      {
+        jsonrpc: "2.0",
+        id: rpcId(id),
+        error: { code: RATE_LIMITED, message: `Too many requests. Retry after ${retryAfterSeconds} seconds.`, data: { retryAfter: retryAfterSeconds } },
+      },
+      { status: 429, headers: { "retry-after": String(retryAfterSeconds), "cache-control": "no-store" } },
+    );
+  }
+
+  /**
+   * A request without a valid token: counted per address, then answered by
+   * `respond`. Fails closed: this is the limit on guessing tokens, so when the
+   * limiter cannot answer the request is refused with 503.
+   */
+  async function unauthenticated(req: Request, respond: () => Response): Promise<Response> {
+    const bucket = addressBucket(req.headers.get("cf-connecting-ip") ?? "unknown");
+    let d: RateDecision;
+    try {
+      d = await limiter.take(`ip:${bucket}`, [{ key: `mcp:unauthenticated:ip:${bucket}`, max: limits.unauthenticated, windowSeconds: limits.windowSeconds }]);
+    } catch (err) {
+      log({ event: "mcp.ratelimit_unavailable", class: "unauthenticated", failed: "closed", reason: reason(err) });
+      return Response.json(
+        { jsonrpc: "2.0", id: null, error: { code: -32603, message: "Try again shortly." } },
+        { status: 503, headers: { "retry-after": String(LIMITER_DOWN_RETRY_SECONDS), "cache-control": "no-store" } },
+      );
+    }
+    if (d.ok) return respond();
+    log({ event: "mcp.rate_limited", class: "unauthenticated", limit: "address", retryAfter: d.retryAfterSeconds });
+    return tooMany(null, d.retryAfterSeconds);
+  }
+
+  /**
+   * One request from a verified caller, counted per principal and per org in
+   * its class. A refusal is the 429 to answer with. Fails open: these caps
+   * guard throughput, not credentials, so a limiter that cannot answer is
+   * logged and the request goes on.
+   */
+  async function limited(caller: Caller, cls: GatewayLimitClass, id: unknown): Promise<Response | undefined> {
+    const tier = tierFor(limits, cls, caller.org.id);
+    // Keys are whole on their own (the memory adapter has no scopes): a principal's key names its org.
+    const principalKey = `mcp:${cls}:org:${caller.org.id}:principal:${caller.sub}`;
+    let d: RateDecision;
+    try {
+      d = await limiter.take(`org:${caller.org.id}`, [
+        { key: principalKey, max: tier.principal, windowSeconds: limits.windowSeconds },
+        { key: `mcp:${cls}:org:${caller.org.id}`, max: tier.org, windowSeconds: limits.windowSeconds },
+      ]);
+    } catch (err) {
+      log({ event: "mcp.ratelimit_unavailable", class: cls, org: caller.org.id, failed: "open", reason: reason(err) });
+      return undefined;
+    }
+    if (d.ok) return undefined;
+    log({
+      event: "mcp.rate_limited",
+      class: cls,
+      limit: d.key === principalKey ? "principal" : "org",
+      org: caller.org.id,
+      principal: caller.kind,
+      // An agent id names a machine; a person's id is left out of the line.
+      ...(caller.kind === "agent" ? { agent: caller.sub } : {}),
+      retryAfter: d.retryAfterSeconds,
+    });
+    return tooMany(id, d.retryAfterSeconds);
+  }
 
   const metadataUrl = (path: string) => `${origin}/.well-known/oauth-protected-resource/${path}`;
   const issuer = deps.issuer.replace(/\/+$/, "");
@@ -430,27 +513,32 @@ export function createGateway(deps: GatewayDeps) {
 
   async function handleMcp(req: Request, slug: string, mode: Mode): Promise<Response> {
     const path = mode === "all" ? `${slug}/${ALL_SEGMENT}` : slug;
-    if (req.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+    if (req.method !== "POST") return unauthenticated(req, () => new Response(null, { status: 405, headers: { allow: "POST" } }));
     const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
-    if (!bearer) return challenge(path, 401);
+    if (!bearer) return unauthenticated(req, () => challenge(path, 401));
     let caller: Caller;
     try {
       caller = await deps.verify(bearer);
     } catch {
-      return challenge(path, 401, "invalid_token", "the token is not valid here");
+      return unauthenticated(req, () => challenge(path, 401, "invalid_token", "the token is not valid here"));
     }
-    if (caller.org.slug !== slug) return challenge(path, 403, "invalid_token", "this address belongs to another organization");
+    // From here every request is counted against the token's own principal and org.
+    if (caller.org.slug !== slug) {
+      return (await limited(caller, "list", null)) ?? challenge(path, 403, "invalid_token", "this address belongs to another organization");
+    }
 
     let msg: unknown;
     try {
       msg = await req.json();
     } catch {
-      return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400 });
+      return (await limited(caller, "list", null)) ?? Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400 });
     }
     if (Array.isArray(msg) || !msg || typeof msg !== "object") {
-      return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Send one JSON-RPC message" } }, { status: 400 });
+      return (await limited(caller, "list", null)) ?? Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Send one JSON-RPC message" } }, { status: 400 });
     }
     const m = msg as RpcMessage;
+    const refused = await limited(caller, m.method === "tools/call" ? "call" : "list", m.id);
+    if (refused) return refused;
     // Notifications and responses get no answer.
     if (m.id === undefined || m.id === null || typeof m.method !== "string") return new Response(null, { status: 202 });
     return handleRpc(caller, bearer, m, mode);
@@ -469,11 +557,11 @@ export function createGateway(deps: GatewayDeps) {
     const prm = /^\/\.well-known\/oauth-protected-resource\/(.+)$/.exec(url.pathname);
     if (prm && req.method === "GET") {
       const at = address(prm[1]!.split("/"));
-      return at ? protectedResourceMetadata(at.mode === "all" ? `${at.slug}/${ALL_SEGMENT}` : at.slug) : notFound();
+      return unauthenticated(req, () => (at ? protectedResourceMetadata(at.mode === "all" ? `${at.slug}/${ALL_SEGMENT}` : at.slug) : notFound()));
     }
     const at = address(url.pathname.split("/").filter(Boolean));
     if (at) return handleMcp(req, at.slug, at.mode);
-    return notFound();
+    return unauthenticated(req, notFound);
   }
 
   return {
@@ -614,6 +702,11 @@ function reason(err: unknown): string {
   if (err instanceof DownstreamError || err instanceof RpcError) return err.message;
   if (err instanceof Error) return err.name === "TimeoutError" || err.name === "AbortError" ? "timed out" : err.message;
   return String(err);
+}
+
+/** A JSON-RPC id to echo: a string or number the client sent, otherwise null. */
+function rpcId(id: unknown): string | number | null {
+  return typeof id === "string" || typeof id === "number" ? id : null;
 }
 
 function notFound(): Response {

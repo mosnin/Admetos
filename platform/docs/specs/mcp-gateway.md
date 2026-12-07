@@ -78,6 +78,26 @@ For a call (`tools/call` with `<app>_<tool>`, or `admetos_call`) the gateway spl
 
 Rules: the inbound token goes only to Accounts. Redirects from apps and the bus are never followed. Deadlines: 5 s for Accounts, 8 s per app listing, 30 s per call, 5 s per graph read. A failed graph read is logged as `mcp.graph_unavailable`. Bodies over 4 MB are refused. An app that fails is logged (`mcp.app_unavailable`, with org, app and reason) and left out; the rest are listed.
 
+## Rate limits
+
+Decision and reasons: ADR 0023. Each limit is a token bucket: the number below at once, refilled at that number a minute. Counters are shared by every isolate (a Durable Object per org, and per address for unauthenticated requests).
+
+| class | what counts | per principal | per org |
+|---|---|---|---|
+| `call` | `tools/call`, the core tools included | 120 / min | 600 / min |
+| `list` | `initialize`, `tools/list`, `ping`, notifications, any other method, a malformed body, a valid token at another org's address | 60 / min | 300 / min |
+| unauthenticated | any request without a valid token: no token, one that fails verification, the protected resource metadata, a wrong method, an unknown path | 30 / min per address (IPv4, or IPv6 /64) | |
+
+A principal is a person's `sub` or an agent's, within its org. A request is counted under its principal and its org together, or not at all. `RATE_LIMITS` (a var, JSON) changes one org's caps: `{"<org id>": {"call": {"principal": 300, "org": 2000}, "list": {"org": 1000}}}`; what it does not name keeps the default.
+
+A refusal is `429` with `Retry-After` (seconds until the request would fit) and a JSON-RPC error:
+
+```json
+{ "jsonrpc": "2.0", "id": 7, "error": { "code": -32029, "message": "Too many requests. Retry after 20 seconds.", "data": { "retryAfter": 20 } } }
+```
+
+`id` is the request's, or null when it has none (unauthenticated). Each refusal logs `mcp.rate_limited` with the trace id, class, limit (`principal`, `org`, `address`), org and, for an agent, its id; never a token, arguments, an address or a person's id. When the limiter cannot answer within 1 s, an unauthenticated request gets `503` with `Retry-After: 5` (fails closed); a verified caller's request goes on, logged as `mcp.ratelimit_unavailable` (fails open).
+
 ## Registering the gateway
 
 The gateway is an app with id `mcp`, first party, whose web client gets the token-exchange grant on registration. An operator registers it at `/operator/apps` like any app; `mcp` is a reserved id, and this first-party client is the only one that may hold it:

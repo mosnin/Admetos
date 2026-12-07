@@ -50,6 +50,18 @@ binding = "ACCOUNTS"
 service = "admetos-accounts"
 entrypoint = "InstallationDirectory"
 
+# Rate limits on publishing and subscription management (ADR 0023): the counters
+# live in a Durable Object per org, so every isolate shares them. RATE_LIMITS, a
+# var, raises or lowers one org's caps without a code change, as JSON:
+#   RATE_LIMITS = '{"org_...": {"publish": {"principal": 1200, "org": 3000}}}'
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimitCounter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimitCounter"]
+
 # Re-drain the transactional outbox: events whose queue send failed at publish.
 [triggers]
 crons = ["* * * * *"]

@@ -20,3 +20,15 @@ MCP_CLIENT_ID = ""
 #   MCP_CLIENT_SECRET   the gateway's web client secret at Accounts, shown once
 #                       at registration. Without it every tools/list is empty
 #                       and every tools/call fails.
+
+# Rate limits (ADR 0023): the counters live in a Durable Object per org (and per
+# unauthenticated address), so every isolate shares them. RATE_LIMITS, a var,
+# raises or lowers one org's caps without a code change, as JSON:
+#   RATE_LIMITS = '{"org_...": {"call": {"principal": 300, "org": 2000}}}'
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimitCounter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimitCounter"]
