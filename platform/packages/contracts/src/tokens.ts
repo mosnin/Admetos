@@ -31,6 +31,8 @@ export const AccessTokenClaims = z.object({
   iat: z.number().int(),
   jti: z.string().min(8),
   client_id: z.string().min(1),
+  /** The app the client belongs to, by manifest id. A web and a native client of one app share it; the event bus knows apps by it. */
+  app: z.string().min(1).optional(),
   scope: z.string(),
   org: OrgClaim,
   act: ActClaim.optional(),

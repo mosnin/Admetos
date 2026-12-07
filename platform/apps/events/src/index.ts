@@ -1,3 +1,4 @@
+import { EVENTS_AUDIENCE } from "@admetos/contracts";
 import { admetosVerifier } from "@admetos/sdk/auth";
 import { ablyProvider, type RealtimeProvider } from "@admetos/sdk/realtime";
 import { createApp, type QueueMessage } from "./app.js";
@@ -35,7 +36,7 @@ function realtimeFor(env: Env): RealtimeProvider {
 let verifier: { issuer: string; v: ReturnType<typeof admetosVerifier> } | undefined;
 function verifierFor(env: Env) {
   if (!env.ISSUER) throw new Error("ISSUER is not configured");
-  if (verifier?.issuer !== env.ISSUER) verifier = { issuer: env.ISSUER, v: admetosVerifier({ issuer: env.ISSUER, audience: "events" }) };
+  if (verifier?.issuer !== env.ISSUER) verifier = { issuer: env.ISSUER, v: admetosVerifier({ issuer: env.ISSUER, audience: EVENTS_AUDIENCE }) };
   return verifier.v;
 }
 

@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import type { Auth } from "./auth.js";
 import { appAudience } from "./apps.js";
+import { tokenGrant } from "./bus.js";
 import { appForClient } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
 import { findOrgClaim, listUserOrgs, resolveOrgHint } from "./org.js";
@@ -330,6 +331,16 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions = {}) 
     const headers = new Headers(req.headers);
     headers.delete("content-length");
     return auth.handler(new Request(req.url, { method: "POST", headers, body: params.toString() }));
+  });
+
+  // Token requests: the app's own audience by default, the event bus's from a refresh token (bus.ts).
+  app.post("/oauth2/token", async (c) => {
+    const req = c.req.raw;
+    if (!(req.headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded")) return auth.handler(req);
+    const params = new URLSearchParams(await req.clone().text());
+    const clientId = params.get("client_id") ?? basicClientId(req.headers.get("authorization"));
+    if (!clientId) return auth.handler(req);
+    return tokenGrant(auth, req, params, clientId);
   });
 
   // Approval happens on the /device page only, where the org is chosen and

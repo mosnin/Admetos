@@ -15,7 +15,7 @@ Issuer: `https://accounts.admetos.com`
 | `/.well-known/openid-configuration` | Discovery (also `/.well-known/oauth-authorization-server`) |
 | `/.well-known/jwks.json` | Signing keys (ES256, P-256: the algorithm every relying party verifies, Convex and Supabase included) |
 | `/oauth2/authorize` | Authorization; PKCE S256 required, exact redirect URI match, `org_hint` (org id or slug) |
-| `/oauth2/token` | Code, refresh and device-code grants; refresh tokens rotate |
+| `/oauth2/token` | Code, refresh and device-code grants; refresh tokens rotate; `resource` defaults to the app; `resource=urn:admetos:events` on the refresh grant issues a bus token |
 | `/device/code` | RFC 8628 device authorization (native clients); `resource` defaults to the app |
 | `/oauth2/userinfo`, `/oauth2/introspect`, `/oauth2/revoke` | Standard |
 | `/oauth2/end-session` | RP-initiated logout |
@@ -29,8 +29,14 @@ Tokens:
 
 - Access tokens are `at+jwt` with `aud` = `urn:admetos:app:<app id>` (plus the
   userinfo endpoint when `openid` is granted), `client_id`, `scope`, `sid` and
-  `org` {id, slug, name, role}. An app that does not send `resource` is given
-  its own audience. Verify with `admetosVerifier({ audience: "urn:admetos:app:<id>" })`.
+  `org` {id, slug, name, role}, and `app` (the manifest id). An app that does
+  not send `resource` is given its own audience. Verify with
+  `admetosVerifier({ audience: "urn:admetos:app:<id>" })`.
+- Event bus tokens (`aud` = `urn:admetos:events`) come from a refresh token:
+  `busToken()` in `@admetos/sdk/auth`, for apps whose manifest requests an
+  events or realtime scope. Bus scopes only, same org, user and session; the
+  rotated refresh token keeps the app's scopes. `src/bus.ts` and
+  `specs/tokens.md` ("Event bus tokens") have the rules.
 - The `org` is the one chosen at sign-in (`org_hint`, the session's active org,
   or the org picker). Consent is stored per user, app and org.
 - Only scopes in the closed vocabulary (`SCOPES` in `@admetos/contracts`) and
@@ -57,7 +63,8 @@ An app is registered from its `admetos.app.json` by a platform operator:
 
 ```ts
 const app = await registerAppFromManifest(auth, manifest, { headers: operatorSessionHeaders });
-// app.clientId, app.clientSecret (first registration only, shown once), app.audience
+// app.clientId, app.clientSecret (first registration only, shown once), app.audience,
+// app.eventsAudience when the manifest requests an events or realtime scope
 ```
 
 The manifest is validated with `AppManifest` and `manifestProblems`. Scopes are

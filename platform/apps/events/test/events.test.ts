@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
-import { WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type OrgClaim } from "@admetos/contracts";
+import { EVENTS_AUDIENCE, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type OrgClaim } from "@admetos/contracts";
 import { admetosVerifier, createEvent, memoryProvider, verifyWebhook } from "@admetos/sdk";
 import { createApp, type QueueMessage } from "../src/app.js";
 import { OUTBOX_LEASE_MS, OUTBOX_RETENTION_MS, drainOutbox, pruneOutbox } from "../src/outbox.js";
@@ -19,11 +19,13 @@ const jwks = createLocalJWKSet({ keys: [{ ...(await exportJWK(keyPair.publicKey)
 // A fixed test key (32 bytes of 0x07); never a real one.
 const TEST_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
 
-async function token(opts: { app: string; org: OrgClaim; scope: string; aud?: string; sub?: string; act?: ActClaim }) {
-  return new SignJWT({ client_id: opts.app, scope: opts.scope, org: opts.org, ...(opts.act ? { act: opts.act } : {}) })
+/** A token as Accounts issues it: an opaque client id, the app by manifest id. `app: null` omits the claim. */
+async function token(opts: { app: string | null; org: OrgClaim; scope: string; aud?: string; sub?: string; act?: ActClaim }) {
+  const app = opts.app === null ? {} : { app: opts.app };
+  return new SignJWT({ client_id: `cl_${opts.app ?? "none"}_web`, ...app, scope: opts.scope, org: opts.org, ...(opts.act ? { act: opts.act } : {}) })
     .setProtectedHeader({ alg: "EdDSA", kid: "k1", typ: "at+jwt" })
     .setIssuer(ISS)
-    .setAudience(opts.aud ?? "events")
+    .setAudience(opts.aud ?? EVENTS_AUDIENCE)
     .setSubject(opts.sub ?? "usr_tester01")
     .setJti(crypto.randomUUID())
     .setIssuedAt()
@@ -71,7 +73,7 @@ function harness() {
     return r;
   };
   const realtime = memoryProvider();
-  const verifier = admetosVerifier({ issuer: ISS, audience: "events", jwks });
+  const verifier = admetosVerifier({ issuer: ISS, audience: EVENTS_AUDIENCE, jwks });
   const app = createApp({ db: d1, queue, realtime, verify: (t) => verifier.verifyAccessToken(t), secretKey: () => state.secretKey(), now });
 
   const posts: { url: string; body: string; signature: string | null }[] = [];
@@ -191,6 +193,11 @@ describe("publish", () => {
     expect((await h.call("POST", "/v1/events", null, { events: [e] })).status).toBe(401);
     const wrongAud = await token({ app: "operate", org: ORG_A, scope: "events:publish", aud: "stored" });
     expect((await h.call("POST", "/v1/events", wrongAud, { events: [e] })).status).toBe(401);
+    // The app's own audience is not the bus's: an app token never publishes.
+    const appToken = await token({ app: "operate", org: ORG_A, scope: "events:publish", aud: "urn:admetos:app:operate" });
+    expect((await h.call("POST", "/v1/events", appToken, { events: [e] })).status).toBe(401);
+    const noApp = await token({ app: null, org: ORG_A, scope: "events:publish" });
+    expect((await h.call("POST", "/v1/events", noApp, { events: [e] })).status).toBe(401);
     const noScope = await token({ app: "operate", org: ORG_A, scope: "events:subscribe" });
     expect((await h.call("POST", "/v1/events", noScope, { events: [e] })).status).toBe(403);
   });

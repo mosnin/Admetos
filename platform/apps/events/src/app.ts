@@ -27,14 +27,21 @@ export interface Deps {
   db: D1Database;
   queue: Queue<QueueMessage>;
   realtime: RealtimeTokenIssuer;
-  /** Verifies an access token (signature, issuer, audience "events"). Throws if invalid. */
+  /** Verifies an access token (signature, issuer, audience `EVENTS_AUDIENCE`). Throws if invalid. */
   verify(token: string): Promise<AccessTokenClaims>;
   /** The webhook secret sealing key. Rejects when it is not configured; subscription creation then fails closed. */
   secretKey(): Promise<CryptoKey>;
   now?: () => number;
 }
 
-type Env = { Variables: { claims: AccessTokenClaims } };
+/**
+ * A verified token that names its app. The bus knows publishers and
+ * subscribers by manifest id (`app`), which the web and native clients of one
+ * app share; `client_id` is an opaque per-client id.
+ */
+export type BusClaims = AccessTokenClaims & { app: string };
+
+type Env = { Variables: { claims: BusClaims } };
 
 const MAX_SUBSCRIPTIONS_PER_APP = 50;
 const REALTIME_TOKEN_TTL_SECONDS = 3600;
@@ -71,8 +78,10 @@ export function createApp(deps: Deps) {
       } catch {
         return c.json({ error: "invalid token" }, 401);
       }
+      const app = claims.app;
+      if (!app) return c.json({ error: "token names no app" }, 401);
       for (const s of scopes) if (!hasScope(claims.scope, s)) return c.json({ error: `missing scope ${s}` }, 403);
-      c.set("claims", claims);
+      c.set("claims", { ...claims, app });
       await next();
     };
 
@@ -98,9 +107,9 @@ export function createApp(deps: Deps) {
     const now = clock();
     for (const [i, e] of events.entries()) {
       try {
-        assertPublisherOwnsEvent(claims.client_id, e);
+        assertPublisherOwnsEvent(claims.app, e);
       } catch {
-        return c.json({ error: `events[${i}]: ${claims.client_id} may not publish ${e.type} from ${e.source}` }, 403);
+        return c.json({ error: `events[${i}]: ${claims.app} may not publish ${e.type} from ${e.source}` }, 403);
       }
       const actorError = actorMismatch(claims, e);
       if (actorError) return c.json({ error: `events[${i}]: ${actorError}` }, 403);
@@ -115,7 +124,7 @@ export function createApp(deps: Deps) {
     );
     for (const [i, r] of existing.entries()) {
       const row = r.results[0];
-      if (row && (row.publisher_app !== claims.client_id || row.publisher_org !== claims.org.id)) {
+      if (row && (row.publisher_app !== claims.app || row.publisher_org !== claims.org.id)) {
         return c.json({ error: `events[${i}]: id ${events[i]!.id} is already used by another publisher` }, 409);
       }
     }
@@ -128,7 +137,7 @@ export function createApp(deps: Deps) {
             `INSERT INTO events (orgid, id, type, source, publisher_org, publisher_app, envelope, received_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (orgid, id) DO NOTHING`,
           )
-          .bind(e.orgid, e.id, e.type, e.source, claims.org.id, claims.client_id, JSON.stringify(e), now),
+          .bind(e.orgid, e.id, e.type, e.source, claims.org.id, claims.app, JSON.stringify(e), now),
         outboxInsert(db, e.orgid, e.id, now),
       ]),
     );
@@ -193,7 +202,7 @@ export function createApp(deps: Deps) {
 
     const count = await db
       .prepare("SELECT count(*) AS n FROM subscriptions WHERE orgid = ? AND app = ? AND disabled_at IS NULL")
-      .bind(claims.org.id, claims.client_id)
+      .bind(claims.org.id, claims.app)
       .first<{ n: number }>();
     if ((count?.n ?? 0) >= MAX_SUBSCRIPTIONS_PER_APP) return c.json({ error: "subscription limit reached" }, 409);
 
@@ -210,7 +219,7 @@ export function createApp(deps: Deps) {
     const createdAt = clock();
     await db
       .prepare("INSERT INTO subscriptions (id, orgid, app, filter, endpoint, secret, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, claims.org.id, claims.client_id, body.data.filter, endpoint.url.toString(), sealed, createdAt)
+      .bind(id, claims.org.id, claims.app, body.data.filter, endpoint.url.toString(), sealed, createdAt)
       .run();
     // The secret is returned once; it is never listed again.
     return c.json({ id, filter: body.data.filter, endpoint: endpoint.url.toString(), secret, createdAt }, 201);
@@ -222,7 +231,7 @@ export function createApp(deps: Deps) {
       .prepare(
         "SELECT id, filter, endpoint, created_at AS createdAt FROM subscriptions WHERE orgid = ? AND app = ? AND disabled_at IS NULL ORDER BY created_at",
       )
-      .bind(claims.org.id, claims.client_id)
+      .bind(claims.org.id, claims.app)
       .all<{ id: string; filter: string; endpoint: string; createdAt: number }>();
     return c.json({ subscriptions: results });
   });
@@ -231,7 +240,7 @@ export function createApp(deps: Deps) {
     const claims = c.get("claims");
     const r = await db
       .prepare("UPDATE subscriptions SET disabled_at = ? WHERE id = ? AND orgid = ? AND app = ? AND disabled_at IS NULL")
-      .bind(clock(), c.req.param("id"), claims.org.id, claims.client_id)
+      .bind(clock(), c.req.param("id"), claims.org.id, claims.app)
       .run();
     if (!r.meta.changes) return c.json({ error: "not found" }, 404);
     return c.body(null, 204);
@@ -323,13 +332,13 @@ export function createApp(deps: Deps) {
  * The envelope's actor must be the principal the token speaks for (specs/events.md, "Actor"):
  *   user / agent  actorid is the acting principal, `act.sub` when an agent acts (RFC 8693), else `sub`,
  *                 and actortype matches its id prefix (usr_ / agt_).
- *   system        actorid is the publishing app (client_id), and only without `act`:
+ *   system        actorid is the publishing app (the token's `app`), and only without `act`:
  *                 an agent may not hide behind the app.
  */
-export function actorMismatch(claims: AccessTokenClaims, e: Pick<EventEnvelope, "actortype" | "actorid">): string | null {
+export function actorMismatch(claims: BusClaims, e: Pick<EventEnvelope, "actortype" | "actorid">): string | null {
   if (e.actortype === "system") {
     if (claims.act) return "a delegated token may not publish as system; the actor is the agent";
-    return e.actorid === claims.client_id ? null : `a system actorid must be the publishing app ${claims.client_id}`;
+    return e.actorid === claims.app ? null : `a system actorid must be the publishing app ${claims.app}`;
   }
   const principal = claims.act?.sub ?? claims.sub;
   const type = principal.startsWith("agt_") ? "agent" : principal.startsWith("usr_") ? "user" : null;
@@ -338,7 +347,7 @@ export function actorMismatch(claims: AccessTokenClaims, e: Pick<EventEnvelope, 
   return null;
 }
 
-async function consentAllows(db: D1Database, claims: AccessTokenClaims, e: EventEnvelope, now: number): Promise<boolean> {
+async function consentAllows(db: D1Database, claims: BusClaims, e: EventEnvelope, now: number): Promise<boolean> {
   if (!e.consentid) return false;
   const grant = await db
     .prepare(
@@ -346,7 +355,7 @@ async function consentAllows(db: D1Database, claims: AccessTokenClaims, e: Event
        WHERE id = ? AND orgid = ? AND grantee_org = ? AND grantee_app = ?
          AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`,
     )
-    .bind(e.consentid, e.orgid, claims.org.id, claims.client_id, now)
+    .bind(e.consentid, e.orgid, claims.org.id, claims.app, now)
     .first<{ filter: string }>();
   return !!grant && matchesFilter(grant.filter, e.type);
 }

@@ -1,5 +1,7 @@
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
-import { ADMETOS_ISSUER, AccessTokenClaims, LogoutTokenClaims, hasScope, type Scope } from "@admetos/contracts";
+import { ADMETOS_ISSUER, AccessTokenClaims, EVENTS_AUDIENCE, LogoutTokenClaims, hasScope, type Scope } from "@admetos/contracts";
+
+export { EVENTS_AUDIENCE };
 
 /**
  * Relying-party helpers for "Sign in with Admetos". Standard OIDC: any app
@@ -195,4 +197,64 @@ export async function deviceLogin(opts: {
     throw new DeviceLoginError(error, typeof body.error_description === "string" ? body.error_description : undefined);
   }
   throw new DeviceLoginError("expired_token", "the device code expired before it was approved");
+}
+
+export interface BusTokens {
+  /** Access token for the event bus: audience `EVENTS_AUDIENCE`, bus scopes only. */
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  scope: string;
+  /** The rotated refresh token. Store it: the one sent is spent, and presenting it again ends the whole family. */
+  refresh_token?: string;
+}
+
+export class TokenRequestError extends Error {
+  constructor(
+    readonly code: string,
+    description?: string,
+  ) {
+    super(description ? `${code}: ${description}` : code);
+  }
+}
+
+/**
+ * Exchange a refresh token for an event-bus access token (RFC 8707 `resource`
+ * on the refresh grant), with no browser round trip. The app's manifest must
+ * request `events:publish`, `events:subscribe` or `realtime:subscribe`, and the
+ * refresh token must come from a consent that included them. The token keeps
+ * the org, user and session of the refresh token and carries only the bus
+ * scopes among those consented (narrow further with `scopes`); it does not
+ * verify at the app's own audience.
+ *
+ * Refresh tokens rotate: persist `refresh_token` from the result before using
+ * the access token. A web client passes its `clientSecret`; a native client
+ * passes none.
+ */
+export async function busToken(opts: {
+  issuer?: string;
+  clientId: string;
+  clientSecret?: string;
+  refreshToken: string;
+  scopes?: Scope[];
+  fetch?: typeof fetch;
+  signal?: AbortSignal;
+}): Promise<BusTokens> {
+  const doFetch = opts.fetch ?? fetch;
+  const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: opts.refreshToken, resource: EVENTS_AUDIENCE });
+  if (opts.scopes?.length) body.set("scope", opts.scopes.join(" "));
+  const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded", accept: "application/json" };
+  if (opts.clientSecret !== undefined) {
+    // RFC 6749 2.3.1: form-encode each part before Basic encoding.
+    const enc = (v: string) => encodeURIComponent(v).replace(/%20/g, "+");
+    headers.authorization = `Basic ${btoa(`${enc(opts.clientId)}:${enc(opts.clientSecret)}`)}`;
+  } else {
+    body.set("client_id", opts.clientId);
+  }
+  const res = await doFetch(`${opts.issuer ?? ADMETOS_ISSUER}/oauth2/token`, { method: "POST", headers, body: body.toString(), signal: opts.signal });
+  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok || typeof json.access_token !== "string") {
+    throw new TokenRequestError(typeof json.error === "string" ? json.error : `http_${res.status}`, typeof json.error_description === "string" ? json.error_description : undefined);
+  }
+  return json as unknown as BusTokens;
 }

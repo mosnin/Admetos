@@ -1,4 +1,4 @@
-import { AppManifest, manifestProblems, SCOPES, type Scope } from "@admetos/contracts";
+import { AppManifest, EVENTS_AUDIENCE, EVENTS_SCOPES, manifestProblems, needsEventsAudience, SCOPES, type Scope } from "@admetos/contracts";
 import { appAudience, clientAppMetadata, type AppMetadata } from "./apps.js";
 import type { Auth } from "./auth.js";
 
@@ -16,6 +16,8 @@ export interface RegisteredApp {
   /** Access-token audience; also the `resource` the app requests. */
   audience: string;
   scopes: Scope[];
+  /** `EVENTS_AUDIENCE` when the manifest requests a bus scope: the clients may then ask for a bus token. */
+  eventsAudience?: string;
   created: boolean;
   /** The public client for the app's CLI, desktop app or agents, when the manifest declares `auth.native`. */
   native?: { clientId: string; redirectUris: string[] };
@@ -34,6 +36,11 @@ export const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
  * vary, and the device authorization grant. It shares the app's scopes and
  * audience. Web clients match redirect URIs exactly and cannot use the device
  * grant.
+ *
+ * A manifest that requests `events:*` or `realtime:subscribe` also links both
+ * clients to the event bus's resource (`EVENTS_AUDIENCE`), creating it on
+ * first use, so they can exchange a refresh token for a bus token (bus.ts).
+ * Dropping those scopes unlinks them, and the bus audience is refused again.
  *
  * `headers` must carry a platform operator's session: the provider plugin
  * ties client management to a signed-in, privileged principal.
@@ -58,6 +65,9 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   if (!(await db.findOne({ model: "oauthResource", where: [{ field: "identifier", value: audience }] }))) {
     await auth.api.adminCreateOAuthResource({ headers, body: { identifier: audience, name: manifest.name } });
   }
+  const bus = needsEventsAudience(scopes);
+  if (bus) await ensureEventsResource(auth, db, headers);
+  const resources = bus ? [audience, EVENTS_AUDIENCE] : [audience];
 
   const fields = {
     client_name: manifest.name,
@@ -73,7 +83,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     metadata,
   };
 
-  const web = await upsertClient(auth, db, headers, manifest.id, audience, "web", {
+  const web = await upsertClient(auth, db, headers, manifest.id, resources, "web", {
     ...fields,
     token_endpoint_auth_method: "client_secret_basic",
   });
@@ -81,7 +91,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   let native: RegisteredApp["native"];
   if (manifest.auth.native) {
     const redirectUris = manifest.auth.native.redirectUris;
-    const client = await upsertClient(auth, db, headers, manifest.id, audience, "native", {
+    const client = await upsertClient(auth, db, headers, manifest.id, resources, "native", {
       client_name: manifest.name,
       client_uri: manifest.homepage,
       redirect_uris: redirectUris,
@@ -104,6 +114,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     ...(web.clientSecret ? { clientSecret: web.clientSecret } : {}),
     audience,
     scopes,
+    ...(bus ? { eventsAudience: EVENTS_AUDIENCE } : {}),
     created: web.created,
     ...(native ? { native } : {}),
   };
@@ -126,14 +137,14 @@ interface ClientFields {
 
 /**
  * Create or update one of an app's clients, found by (software id, application type),
- * and make sure it is linked to the app's audience.
+ * and make its resource links exactly `resources`: the app's audience, plus the bus when asked.
  */
 async function upsertClient(
   auth: Auth,
   db: Awaited<Auth["$context"]>["adapter"],
   headers: Headers,
   appId: string,
-  audience: string,
+  resources: string[],
   applicationType: "web" | "native",
   fields: ClientFields,
 ): Promise<{ clientId: string; clientSecret?: string; created: boolean }> {
@@ -146,22 +157,50 @@ async function upsertClient(
     ],
   });
   if (existing) {
-    await auth.api.adminUpdateOAuthClient({ headers, body: { client_id: existing.clientId, update } });
-    const linked = await db.findOne({
-      model: "oauthClientResource",
-      where: [
-        { field: "clientId", value: existing.clientId },
-        { field: "resourceId", value: audience },
-      ],
-    });
-    if (!linked) await auth.api.adminLinkClientResource({ headers, params: { identifier: audience, client_id: existing.clientId } });
-    return { clientId: existing.clientId, created: false };
+    const clientId = existing.clientId;
+    await auth.api.adminUpdateOAuthClient({ headers, body: { client_id: clientId, update } });
+    const links = await db.findMany<{ resourceId: string }>({ model: "oauthClientResource", where: [{ field: "clientId", value: clientId }] });
+    const linked = new Set(links.map((l) => l.resourceId));
+    for (const identifier of resources) {
+      if (!linked.has(identifier)) await auth.api.adminLinkClientResource({ headers, params: { identifier, client_id: clientId } });
+    }
+    // Only the bus link is managed here; links an operator added by hand stay.
+    if (linked.has(EVENTS_AUDIENCE) && !resources.includes(EVENTS_AUDIENCE)) {
+      await auth.api.adminUnlinkClientResource({ headers, params: { identifier: EVENTS_AUDIENCE, client_id: clientId } });
+    }
+    return { clientId, created: false };
   }
   const client = await auth.api.adminCreateOAuthClient({
     headers,
-    body: { ...update, software_id: appId, token_endpoint_auth_method, require_pkce: true, resources: [audience] },
+    body: { ...update, software_id: appId, token_endpoint_auth_method, require_pkce: true, resources },
   });
   return { clientId: client.client_id, ...(client.client_secret ? { clientSecret: client.client_secret } : {}), created: true };
+}
+
+/**
+ * The bus's resource row. Its allowed scopes are what keeps a bus token to
+ * bus scopes: the provider intersects a token's scopes with them at issuance.
+ */
+async function ensureEventsResource(auth: Auth, db: Awaited<Auth["$context"]>["adapter"], headers: Headers): Promise<void> {
+  const allowedScopes = [...EVENTS_SCOPES];
+  const row = await db.findOne<{ allowedScopes?: unknown }>({ model: "oauthResource", where: [{ field: "identifier", value: EVENTS_AUDIENCE }] });
+  if (!row) {
+    await auth.api.adminCreateOAuthResource({ headers, body: { identifier: EVENTS_AUDIENCE, name: "Admetos Events", allowedScopes } });
+    return;
+  }
+  const current = Array.isArray(row.allowedScopes) ? row.allowedScopes : typeof row.allowedScopes === "string" ? safeJsonArray(row.allowedScopes) : [];
+  if (current.length !== allowedScopes.length || !allowedScopes.every((s) => current.includes(s))) {
+    await auth.api.adminUpdateOAuthResource({ headers, params: { identifier: EVENTS_AUDIENCE }, body: { allowedScopes } });
+  }
+}
+
+function safeJsonArray(value: string): unknown[] {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
 /** The app behind a client id, for pages and the default resource. */

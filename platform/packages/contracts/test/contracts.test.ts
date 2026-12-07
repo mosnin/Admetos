@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   AppManifest,
+  EVENTS_AUDIENCE,
+  EVENTS_SCOPES,
   EventEnvelope,
+  SCOPES,
   assertPublisherOwnsEvent,
   manifestProblems,
   matchesFilter,
+  needsEventsAudience,
   parseScopes,
   channelOrg,
   AccessTokenClaims,
@@ -50,6 +54,16 @@ describe("event envelope", () => {
 describe("scopes", () => {
   it("drops scopes the platform does not enumerate", () => {
     expect(parseScopes("openid root:everything email openid")).toEqual(["openid", "email"]);
+  });
+  it("names the bus audience as an absolute URI no app audience can equal", () => {
+    expect(new URL(EVENTS_AUDIENCE).protocol).toBe("urn:");
+    expect(EVENTS_AUDIENCE.startsWith("urn:admetos:app:")).toBe(false);
+    for (const s of EVENTS_SCOPES) expect(s in SCOPES).toBe(true);
+  });
+  it("links an app to the bus only for an events or realtime scope", () => {
+    expect(needsEventsAudience(["openid", "events:publish"])).toBe(true);
+    expect(needsEventsAudience(["openid", "realtime:subscribe"])).toBe(true);
+    expect(needsEventsAudience(["openid", "org:admin", "context:read"])).toBe(false);
   });
 });
 

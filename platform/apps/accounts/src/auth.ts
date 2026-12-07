@@ -1,6 +1,7 @@
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { APIError } from "better-auth/api";
 import { generateRandomString } from "better-auth/crypto";
+import { clientAppMetadata } from "./apps.js";
 import { jwt, organization, type JwtOptions } from "better-auth/plugins";
 import { oauthProvider, type OAuthClaimExtensionInput } from "@better-auth/oauth-provider";
 import type { Dialect } from "kysely";
@@ -46,6 +47,19 @@ export interface AuthDeps {
 export const ALL_SCOPES = Object.keys(SCOPES) as Scope[];
 
 export const PAGES = { login: "/login", consent: "/consent", selectOrg: "/select-org", verify: "/verify" } as const;
+
+/**
+ * How refresh tokens and codes are stored: SHA-256, base64url without padding,
+ * the provider's own "hashed" format. Named here so the token route can find a
+ * refresh token's row (see bus.ts); a different function would orphan every
+ * stored token.
+ */
+export async function storedTokenHash(token: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
+  let s = "";
+  for (const b of digest) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
 
 const ID_PREFIX: Record<string, string> = { user: "usr_", organization: "org_", member: "mem_", session: "ses_" };
 
@@ -165,6 +179,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           page: PAGES.verify,
           shouldRedirect: ({ user }) => (user.emailVerified ? false : PAGES.verify),
         },
+        storeTokens: { hash: (token) => storedTokenHash(token) },
         codeExpiresIn: 300,
         accessTokenExpiresIn: 900,
         // Products link existing accounts by verified email, and many relying
@@ -192,7 +207,10 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
             claims: {
               accessToken: async (input) => {
                 await recordSessionClient(input);
-                return orgClaimFor(input);
+                // The app the token was issued to, by manifest id: resource servers
+                // shared across apps (the event bus) know apps by it, not by client id.
+                const app = clientAppMetadata(input.client.metadata)?.appId;
+                return { ...(await orgClaimFor(input)), ...(app ? { app } : {}) };
               },
               idToken: async (input) => {
                 await recordSessionClient(input);
@@ -202,7 +220,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           },
         ],
         advertisedMetadata: {
-          claims_supported: ["sub", "iss", "aud", "exp", "iat", "sid", "scope", "azp", "nonce", "email", "email_verified", "name", "picture", "org"],
+          claims_supported: ["sub", "iss", "aud", "exp", "iat", "sid", "scope", "azp", "nonce", "email", "email_verified", "name", "picture", "org", "app"],
         },
       }),
       deviceAuthorizationPlugin(),

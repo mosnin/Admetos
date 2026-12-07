@@ -7,9 +7,15 @@ channels. A Cloudflare Worker with D1 and Queues.
 
 ## Endpoints
 
-All routes take `Authorization: Bearer <Admetos access token>` (audience
-`events`). The publishing/subscribing app is the token's `client_id`; the org
-is the token's `org.id`. Nothing reads or delivers across orgs.
+All routes take `Authorization: Bearer <Admetos access token>` with audience
+`urn:admetos:events` (`EVENTS_AUDIENCE` in `@admetos/contracts`); an app's own
+token (`urn:admetos:app:<id>`) is refused. Apps get one from their refresh
+token with `busToken` from `@admetos/sdk` (spec: `specs/tokens.md`, "Event bus
+tokens"); Accounts issues it only to apps whose manifest requests an events or
+realtime scope. The publishing/subscribing app is the token's `app` claim
+(manifest id, shared by the app's web and native clients), and a token without
+it is refused; the org is the token's `org.id`. Nothing reads or delivers
+across orgs.
 
 | Route | Scope | |
 |---|---|---|

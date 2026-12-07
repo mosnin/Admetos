@@ -3,6 +3,9 @@ import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import {
   admetosVerifier,
   authorizeUrl,
+  busToken,
+  EVENTS_AUDIENCE,
+  TokenRequestError,
   checkManifest,
   createEvent,
   deviceLogin,
@@ -31,9 +34,9 @@ describe("access tokens", () => {
     const { privateKey, jwks } = await keys();
     const token = await new SignJWT({ client_id: "operate", scope: "openid events:publish", org })
       .setProtectedHeader({ alg: "EdDSA", kid: "k1", typ: "at+jwt" })
-      .setIssuer(ISS).setSubject("usr_abc12345").setAudience("events").setJti("jti-12345678")
+      .setIssuer(ISS).setSubject("usr_abc12345").setAudience(EVENTS_AUDIENCE).setJti("jti-12345678")
       .setIssuedAt().setExpirationTime("5m").sign(privateKey);
-    const v = admetosVerifier({ audience: "events", jwks });
+    const v = admetosVerifier({ audience: EVENTS_AUDIENCE, jwks });
     const claims = await v.verifyAccessToken(token, ["events:publish"]);
     expect(claims.org.slug).toBe("acme");
     await expect(v.verifyAccessToken(token, ["wallet:charge"])).rejects.toThrow(/missing scope/);
@@ -42,10 +45,10 @@ describe("access tokens", () => {
     const { privateKey, jwks } = await keys();
     const base = () => new SignJWT({ client_id: "operate", scope: "openid", org })
       .setSubject("usr_abc12345").setJti("jti-12345678").setIssuedAt().setExpirationTime("5m");
-    const v = admetosVerifier({ audience: "events", jwks });
+    const v = admetosVerifier({ audience: EVENTS_AUDIENCE, jwks });
     const wrongAud = await base().setProtectedHeader({ alg: "EdDSA", typ: "at+jwt" }).setIssuer(ISS).setAudience("stored").sign(privateKey);
-    const wrongIss = await base().setProtectedHeader({ alg: "EdDSA", typ: "at+jwt" }).setIssuer("https://evil.example").setAudience("events").sign(privateKey);
-    const idToken = await base().setProtectedHeader({ alg: "EdDSA", typ: "JWT" }).setIssuer(ISS).setAudience("events").sign(privateKey);
+    const wrongIss = await base().setProtectedHeader({ alg: "EdDSA", typ: "at+jwt" }).setIssuer("https://evil.example").setAudience(EVENTS_AUDIENCE).sign(privateKey);
+    const idToken = await base().setProtectedHeader({ alg: "EdDSA", typ: "JWT" }).setIssuer(ISS).setAudience(EVENTS_AUDIENCE).sign(privateKey);
     await expect(v.verifyAccessToken(wrongAud)).rejects.toThrow();
     await expect(v.verifyAccessToken(wrongIss)).rejects.toThrow();
     await expect(v.verifyAccessToken(idToken)).rejects.toThrow(/not an access token/);
@@ -177,5 +180,41 @@ describe("deviceLogin", () => {
     const err = await deviceLogin({ ...opts, fetch: expired.fetch }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(DeviceLoginError);
     expect((err as DeviceLoginError).code).toBe("expired_token");
+  });
+});
+
+describe("busToken", () => {
+  function capture(response: Response) {
+    const calls: { url: string; headers: Headers; body: URLSearchParams }[] = [];
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), headers: new Headers(init?.headers), body: new URLSearchParams(String(init?.body)) });
+      return response.clone();
+    }) as typeof globalThis.fetch;
+    return { calls, fetch };
+  }
+  const ok = () => Response.json({ access_token: "at", token_type: "Bearer", expires_in: 900, scope: "events:publish", refresh_token: "rt2" });
+
+  it("asks the token endpoint for the bus audience with the refresh grant, as a confidential client", async () => {
+    const { calls, fetch } = capture(ok());
+    const tokens = await busToken({ issuer: ISS, clientId: "web-client", clientSecret: "s3cr:t", refreshToken: "rt1", fetch });
+    expect(tokens).toMatchObject({ access_token: "at", refresh_token: "rt2", scope: "events:publish" });
+    expect(calls[0]!.url).toBe(`${ISS}/oauth2/token`);
+    expect(Object.fromEntries(calls[0]!.body)).toEqual({ grant_type: "refresh_token", refresh_token: "rt1", resource: EVENTS_AUDIENCE });
+    expect(calls[0]!.headers.get("authorization")).toBe(`Basic ${btoa("web-client:s3cr%3At")}`);
+  });
+
+  it("sends a public client's id in the body and narrows scopes on request", async () => {
+    const { calls, fetch } = capture(ok());
+    await busToken({ issuer: ISS, clientId: "native-client", refreshToken: "rt1", scopes: ["events:publish"], fetch });
+    expect(calls[0]!.headers.get("authorization")).toBeNull();
+    expect(calls[0]!.body.get("client_id")).toBe("native-client");
+    expect(calls[0]!.body.get("scope")).toBe("events:publish");
+  });
+
+  it("raises the issuer's OAuth error", async () => {
+    const { fetch } = capture(Response.json({ error: "invalid_target", error_description: "not linked" }, { status: 400 }));
+    const err = await busToken({ issuer: ISS, clientId: "c", refreshToken: "rt", fetch }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TokenRequestError);
+    expect((err as TokenRequestError).code).toBe("invalid_target");
   });
 });

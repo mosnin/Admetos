@@ -1,0 +1,124 @@
+import { EVENTS_AUDIENCE, EVENTS_SCOPES, parseScopes } from "@admetos/contracts";
+import { appAudience } from "./apps.js";
+import { storedTokenHash, type Auth } from "./auth.js";
+import { appForClient } from "./clients.js";
+
+/**
+ * The token endpoint, in front of the provider, for two audience rules.
+ *
+ * Audiences stay apart. A request without `resource` gets the app's own
+ * audience, never every resource its grant was bound to, and the event bus's
+ * audience (`EVENTS_AUDIENCE`) is only ever requested alone, so no token
+ * verifies at both an app and the bus.
+ *
+ * The bus audience comes from a refresh token (RFC 8707 `resource` on the
+ * `refresh_token` grant), never from a code or a device code: those grants
+ * also issue the refresh token, and the provider would store the narrowed bus
+ * scopes on it. The provider already refuses a resource the client is not
+ * linked to, a resource the refresh token was not bound to, and scopes the bus
+ * resource does not allow. Two things it does not do are done in busRefresh:
+ *
+ * 1. Bind the bus. A refresh token is bound to the resources of its
+ *    authorization request, which named only the app. When the client is
+ *    linked to the bus and the consented scopes include a bus scope, the bus
+ *    audience is added to the token's row before the provider sees it. The
+ *    consent was for those scopes, and the bus is where they are used, so an
+ *    app that already holds a refresh token needs no new sign-in.
+ * 2. Keep the refresh token whole. The provider stores the issued (narrowed)
+ *    scopes on the rotated refresh token, so one bus token would cost the app
+ *    its own scopes. The new row gets back the scopes of the one it replaced.
+ *
+ * `org`, `sub`, `sid` and `act` come from the same refresh token and the same
+ * claim hooks as the app's token. A revoked refresh token goes to the provider
+ * without `resource`, so reuse still ends the family.
+ */
+export async function tokenGrant(auth: Auth, req: Request, params: URLSearchParams, clientId: string): Promise<Response> {
+  const resources = params.getAll("resource");
+  if (resources.includes(EVENTS_AUDIENCE)) {
+    if (resources.length !== 1) return tokenError("invalid_target", "request the events audience on its own");
+    if (params.get("grant_type") !== "refresh_token") return tokenError("invalid_target", "the events audience is issued for a refresh token");
+    return busRefresh(auth, req, params, clientId);
+  }
+  if (resources.length) return auth.handler(req);
+  const app = await appForClient(auth, clientId);
+  if (!app) return auth.handler(req);
+  params.set("resource", appAudience(app.metadata.appId));
+  return forward(auth, req, params);
+}
+
+async function busRefresh(auth: Auth, req: Request, params: URLSearchParams, clientId: string): Promise<Response> {
+  const db = (await auth.$context).adapter;
+  const link = await db.findOne({
+    model: "oauthClientResource",
+    where: [
+      { field: "clientId", value: clientId },
+      { field: "resourceId", value: EVENTS_AUDIENCE },
+    ],
+  });
+  if (!link) return tokenError("invalid_target", "this client may not request the events audience");
+
+  const presented = params.get("refresh_token");
+  const row = presented
+    ? await db.findOne<RefreshRow>({ model: "oauthRefreshToken", where: [{ field: "token", value: await storedTokenHash(presented) }] })
+    : null;
+  if (!row || row.clientId !== clientId || row.revoked) {
+    // Let the provider answer: unknown, foreign, or replayed (which revokes the family).
+    params.delete("resource");
+    params.delete("scope");
+    return forward(auth, req, params);
+  }
+
+  const consented = list(row.scopes);
+  const asked = params.has("scope") ? parseScopes(params.get("scope")) : consented;
+  const scopes = EVENTS_SCOPES.filter((s) => consented.includes(s) && asked.includes(s));
+  if (!scopes.length) return tokenError("invalid_scope", "no consented scope applies to the events audience");
+  params.set("scope", scopes.join(" "));
+
+  const bound = list(row.resources);
+  if (!bound.includes(EVENTS_AUDIENCE)) {
+    await db.update({ model: "oauthRefreshToken", where: [{ field: "id", value: row.id }], update: { resources: [...bound, EVENTS_AUDIENCE] } });
+  }
+
+  const res = await forward(auth, req, params);
+  if (res.status !== 200) return res;
+  const body = (await res.clone().json()) as { refresh_token?: unknown };
+  if (typeof body.refresh_token === "string") {
+    await db.update({
+      model: "oauthRefreshToken",
+      where: [{ field: "token", value: await storedTokenHash(body.refresh_token) }],
+      update: { scopes: consented },
+    });
+  }
+  return res;
+}
+
+interface RefreshRow {
+  id: string;
+  clientId: string;
+  revoked?: Date | null;
+  scopes?: unknown;
+  resources?: unknown;
+}
+
+/** A string[] column as the adapter returns it: an array, or JSON text. */
+function list(value: unknown): string[] {
+  let v = value;
+  if (typeof v === "string") {
+    try {
+      v = JSON.parse(v);
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+}
+
+function forward(auth: Auth, req: Request, params: URLSearchParams): Promise<Response> {
+  const headers = new Headers(req.headers);
+  headers.delete("content-length");
+  return auth.handler(new Request(req.url, { method: "POST", headers, body: params.toString() }));
+}
+
+function tokenError(error: string, description: string): Response {
+  return Response.json({ error, error_description: description }, { status: 400, headers: { "cache-control": "no-store" } });
+}

@@ -40,3 +40,23 @@ export function hasScope(granted: readonly string[] | string, needed: Scope): bo
   const list = typeof granted === "string" ? granted.split(/\s+/) : granted;
   return list.includes(needed);
 }
+
+/**
+ * The event bus's access-token audience (RFC 8707 resource). Accounts issues
+ * tokens for it only to clients of apps whose manifest requests a bus scope,
+ * and the bus verifies nothing else. App audiences are `urn:admetos:app:<id>`,
+ * so no app can share it.
+ */
+export const EVENTS_AUDIENCE = "urn:admetos:events";
+
+/**
+ * The scopes a bus token may carry: the bus routes that need them and nothing
+ * else, so a consented app-private scope never reaches the bus audience.
+ * `org:admin` is here for the bus's consent routes.
+ */
+export const EVENTS_SCOPES = ["events:publish", "events:subscribe", "realtime:subscribe", "org:admin"] as const satisfies readonly Scope[];
+
+/** Whether scopes an app requests need the bus: any events or realtime scope (not `org:admin` alone). */
+export function needsEventsAudience(scopes: readonly string[]): boolean {
+  return scopes.some((s) => s === "events:publish" || s === "events:subscribe" || s === "realtime:subscribe");
+}
