@@ -12,7 +12,7 @@ Envelope: CloudEvents 1.0 JSON, validated by `EventEnvelope` in `@admetos/contra
 | data | JSON object, at most 64 KiB; larger goes to R2 and travels as `dataref` |
 | orgid | the org the event belongs to; must equal the publisher token's org unless `consentid` names an active grant |
 | actortype, actorid | who caused it: user, agent or system; must be the publisher token's acting principal (see Actor) |
-| traceparent | W3C trace context; the SDK's `createEvent` and `objectEvent` set it from the current trace unless given |
+| traceparent | W3C trace context; the SDK's `createEvent` and `objectEvent` set it from the current trace unless given, and the bus sets it to the publish request's span (its `traceparent` header continued) when the envelope arrives without one |
 | causationid | id of the event that caused this one |
 
 ## Bus API (`events.admetos.org`)
@@ -103,7 +103,7 @@ Nothing is downgraded: a request that fails any check stores nothing. One agent 
 The event row and an outbox row commit in one D1 batch, so an accepted event always has its fan-out on record. The publishing request leases its rows, sends them to the queue and marks them sent. If the queue send fails, publish still answers 200 (the event is durable) and a cron (every minute) leases and re-sends outbox rows whose lease (60 s) has lapsed. A duplicate publish inserts no outbox row and enqueues nothing. The one remaining duplicate is a crash between the queue send and marking the row sent; consumers dedupe on `id`. `events` and `deliveries` stay append-only; only `outbox` rows are updated, and the same cron deletes rows sent more than seven days ago. A publish writes an outbox row only for an event it newly stored, so republishing an old event after its row was pruned still enqueues nothing.
 
 ## Delivery
-Webhook `POST` of the envelope with `admetos-signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + body)>`. Receivers verify (`verifyWebhook`), refuse signatures older than 5 minutes, and dedupe on `id`. Retries back off up to 5 attempts, then dead-letter (see Failed deliveries).
+Webhook `POST` of the envelope with `admetos-signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + body)>`. Receivers verify (`verifyWebhook`), refuse signatures older than 5 minutes, and dedupe on `id`. The `POST` carries a `traceparent` header, a child span of the envelope's `traceparent`; a receiver continues it (new span, same trace id) on its own calls back to Admetos, so one trace id follows the event from publisher to subscriber and back. Retries back off up to 5 attempts, then dead-letter (see Failed deliveries).
 
 Every attempt re-checks the endpoint: https, no credentials, public name, then every A and AAAA address of the hostname (DNS-over-HTTPS, `cloudflare-dns.com/dns-query` JSON API). Any private, loopback, link-local, CGNAT, unique-local, multicast, documentation, NAT64/6to4/Teredo-embedded or metadata address refuses the attempt, recorded as a failed delivery with `refused: …`, not retried. A failed or empty lookup is recorded and retried. Redirects are not followed: a 3xx is recorded as `refused` and not retried; receivers register the final URL. The lookup and fetch's own resolution can still differ; Workers' fetch does not reach private networks, which is the second line.
 

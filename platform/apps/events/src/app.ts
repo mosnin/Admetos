@@ -26,7 +26,7 @@ import { outboxInsert, sendOutbox } from "./outbox.js";
 import { sealSecret, secretAad } from "./secrets.js";
 import { decodeCursor, graphStatements, readLinks, readObject } from "./graph.js";
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
-import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { createLogger, currentTrace, errorFields, formatTraceparent } from "@admetos/sdk/trace";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { ENABLEABLE_REASONS, disableAppSubscriptions, grantCovers, type DisabledReason, type InstallationDirectory } from "./installations.js";
 
@@ -167,6 +167,10 @@ export function createApp(deps: Deps) {
       }
       events.push(parsed.data);
     }
+    // An envelope without a traceparent joins the publish request's trace, so its webhooks continue
+    // the publisher's call (`traceparent` header in) rather than starting a trace of their own.
+    const trace = currentTrace();
+    if (trace) for (const e of events) e.traceparent ??= formatTraceparent(trace);
 
     // A machine token publishes only while its installation lives and grants events:publish.
     if (isMachine(claims)) {

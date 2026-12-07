@@ -10,6 +10,7 @@ import type { InstallationDirectory } from "../src/installations.js";
 import { handleDeadLetterQueue, handleQueue } from "../src/queue.js";
 import { importSecretKey } from "../src/secrets.js";
 import { checkWebhookEndpoint, dohResolver, isPrivateAddress, type Resolver } from "@admetos/sdk/ssrf";
+import { parseTraceparent, runWithTrace, startTrace, tracedFetch } from "@admetos/sdk/trace";
 import { testD1 } from "./d1.js";
 
 const ISS = "https://accounts.admetos.org";
@@ -119,11 +120,11 @@ function harness(opts: { noAgentVerifier?: boolean } = {}) {
     now,
   });
 
-  const posts: { url: string; body: string; signature: string | null }[] = [];
+  const posts: { url: string; body: string; signature: string | null; traceparent: string | null }[] = [];
   let respond: (url: string) => Response = () => new Response("ok");
   const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
-    posts.push({ url: String(input), body: String(init?.body), signature: headers.get(WEBHOOK_SIGNATURE_HEADER) });
+    posts.push({ url: String(input), body: String(init?.body), signature: headers.get(WEBHOOK_SIGNATURE_HEADER), traceparent: headers.get("traceparent") });
     return respond(String(input));
   }) as typeof fetch;
 
@@ -147,7 +148,8 @@ function harness(opts: { noAgentVerifier?: boolean } = {}) {
       ack: () => outcome.acked.push(m.body),
       retry: (o?: { delaySeconds?: number }) => outcome.retried.push({ body: m.body, delaySeconds: o?.delaySeconds }),
     })) as unknown as Message<QueueMessage>[];
-    await handleQueue({ messages }, { db: d1, queue, realtime, fetch: fakeFetch, resolve, secretKey: () => state.secretKey(), installations, now });
+    // As index.ts wires it: webhooks go through tracedFetch.
+    await handleQueue({ messages }, { db: d1, queue, realtime, fetch: tracedFetch(fakeFetch), resolve, secretKey: () => state.secretKey(), installations, now });
     return outcome;
   }
   async function drain() {
@@ -408,6 +410,40 @@ describe("queue consumer", () => {
     expect(h.raw.prepare("SELECT ok, status, attempt FROM deliveries").all()).toEqual([
       expect.objectContaining({ ok: 1, status: 200, attempt: 1 }),
     ]);
+  });
+
+  it("carries the publish request's trace onto the webhook when the envelope has none", async () => {
+    const sub = await token({ app: "stored", org: ORG_A, scope: "events:subscribe" });
+    await h.call("POST", "/v1/subscriptions", sub, { filter: "com.admetos.operate.task.*", endpoint: "https://hooks.example.com/match" });
+    const pub = await token({ app: "operate", org: ORG_A, scope: "events:publish" });
+    const inbound = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    // index.ts runs every request inside withTrace; this is that trace.
+    const request = startTrace(inbound);
+    const e = ev("operate", ORG_A.id);
+    expect(e.traceparent).toBeUndefined();
+    await runWithTrace("events", request, () => h.call("POST", "/v1/events", pub, { events: [e] }));
+    await h.drain();
+    const post = h.posts[0]!;
+    const stamped = parseTraceparent(JSON.parse(post.body).traceparent);
+    expect(stamped).toMatchObject({ traceId: request.traceId, parentId: request.spanId });
+    const header = parseTraceparent(post.traceparent);
+    expect(header?.traceId).toBe(request.traceId);
+    expect(header?.parentId).not.toBe(request.spanId);
+  });
+
+  it("keeps an envelope's own traceparent and continues it on the webhook", async () => {
+    const sub = await token({ app: "stored", org: ORG_A, scope: "events:subscribe" });
+    await h.call("POST", "/v1/subscriptions", sub, { filter: "com.admetos.operate.task.*", endpoint: "https://hooks.example.com/match" });
+    const own = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+    const e = ev("operate", ORG_A.id, { traceparent: own });
+    const pub = await token({ app: "operate", org: ORG_A, scope: "events:publish" });
+    await runWithTrace("events", startTrace(), () => h.call("POST", "/v1/events", pub, { events: [e] }));
+    await h.drain();
+    const post = h.posts[0]!;
+    expect(JSON.parse(post.body).traceparent).toBe(own);
+    const header = parseTraceparent(post.traceparent)!;
+    expect(header.traceId).toBe("0af7651916cd43dd8448eb211c80319c");
+    expect(header.parentId).not.toBe("b7ad6b7169203331");
   });
 
   it("publishes to the org and app realtime channels", async () => {
