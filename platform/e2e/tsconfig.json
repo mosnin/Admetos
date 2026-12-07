@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": { "types": ["@cloudflare/workers-types"] },
+  "include": ["test", "../apps/accounts/test/env.d.ts", "../apps/events/test/node-shims.d.ts"]
+}

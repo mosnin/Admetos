@@ -1,0 +1,21 @@
+{
+  "name": "@admetos/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@admetos/accounts": "workspace:*",
+    "@admetos/contracts": "workspace:*",
+    "@admetos/events": "workspace:*",
+    "@admetos/mcp": "workspace:*",
+    "@admetos/sdk": "workspace:*",
+    "jose": "^6.3.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1"
+  }
+}
