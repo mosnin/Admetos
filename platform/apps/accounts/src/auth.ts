@@ -6,6 +6,8 @@ import { oauthProvider, type OAuthClaimExtensionInput } from "@better-auth/oauth
 import type { Dialect } from "kysely";
 import { SCOPES, Slug, type Scope } from "@admetos/contracts";
 import { deliverBackchannelLogout, recordSessionClient, type LogoutDelivery, defaultLogoutDelivery } from "./backchannel.js";
+import { deviceAuthorizationPlugin } from "./device.js";
+import { resetPasswordMail, verificationMail, type Mailer } from "./mailer.js";
 import { activeOrgId, findOrgClaim, type Db } from "./org.js";
 
 export interface AuthEnv {
@@ -16,6 +18,9 @@ export interface AuthEnv {
   /** Comma-separated user ids allowed to register and manage OAuth clients. */
   OPERATOR_USER_IDS?: string;
 }
+
+/** Email verification and password reset links stay valid this long (seconds). */
+export const EMAIL_LINK_TTL_SECONDS = 3600;
 
 /** Platform operators: the only principals that may create or change OAuth clients. */
 export function isOperator(env: AuthEnv, userId: string | undefined): boolean {
@@ -34,11 +39,13 @@ export interface AuthDeps {
   dialect: Dialect;
   /** How logout tokens reach relying parties. Defaults to a timed-out POST. */
   deliverLogout?: LogoutDelivery;
+  /** Verification and password-reset mail. */
+  mailer: Mailer;
 }
 
 export const ALL_SCOPES = Object.keys(SCOPES) as Scope[];
 
-export const PAGES = { login: "/login", consent: "/consent", selectOrg: "/select-org" } as const;
+export const PAGES = { login: "/login", consent: "/consent", selectOrg: "/select-org", verify: "/verify" } as const;
 
 const ID_PREFIX: Record<string, string> = { user: "usr_", organization: "org_", member: "mem_", session: "ses_" };
 
@@ -57,6 +64,10 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
   /** org claim for the token's consent reference (the org chosen at authorize). */
   async function orgClaimFor(input: OAuthClaimExtensionInput) {
     if (!input.user) return {};
+    // Products link accounts by verified email, so an unverified address never gets a token.
+    if (!input.user.emailVerified) {
+      throw new APIError("BAD_REQUEST", { error: "invalid_grant", error_description: "email address not verified" });
+    }
     if (!input.referenceId) {
       throw new APIError("BAD_REQUEST", { error: "invalid_request", error_description: "no organization selected" });
     }
@@ -85,7 +96,34 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     basePath: "/",
     secret: env.BETTER_AUTH_SECRET,
     database: { dialect: deps.dialect, type: "sqlite" },
-    emailAndPassword: { enabled: true, minPasswordLength: 10 },
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 10,
+      resetPasswordTokenExpiresIn: EMAIL_LINK_TTL_SECONDS,
+      // Ending every session fires back-channel logout through the session hook.
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, url }) => deps.mailer.send(resetPasswordMail(user.email, url)),
+      onPasswordReset: async ({ user }) => {
+        const context = await auth.$context;
+        // Refresh tokens with offline_access outlive sessions; a reset ends them too.
+        await context.adapter.updateMany({
+          model: "oauthRefreshToken",
+          where: [
+            { field: "userId", value: user.id },
+            { field: "revoked", value: null },
+          ],
+          update: { revoked: new Date() },
+        });
+        // Following the emailed link proves the mailbox, same as verification.
+        if (!user.emailVerified) await context.internalAdapter.updateUser(user.id, { emailVerified: true });
+      },
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      autoSignInAfterVerification: true,
+      expiresIn: EMAIL_LINK_TTL_SECONDS,
+      sendVerificationEmail: async ({ user, url }) => deps.mailer.send(verificationMail(user.email, url)),
+    },
     session: { storeSessionInDatabase: true },
     advanced: {
       // Cloudflare sets this; rate limits key on it.
@@ -122,6 +160,11 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         requireOpenId: true,
         loginPage: PAGES.login,
         consentPage: PAGES.consent,
+        // Unverified users stop at "check your email" before any org or consent step.
+        signup: {
+          page: PAGES.verify,
+          shouldRedirect: ({ user }) => (user.emailVerified ? false : PAGES.verify),
+        },
         codeExpiresIn: 300,
         accessTokenExpiresIn: 900,
         // Client and resource management is operator-only. Without these the
@@ -155,9 +198,10 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           },
         ],
         advertisedMetadata: {
-          claims_supported: ["sub", "iss", "aud", "exp", "iat", "sid", "scope", "azp", "email", "email_verified", "name", "picture", "org"],
+          claims_supported: ["sub", "iss", "aud", "exp", "iat", "sid", "scope", "azp", "nonce", "email", "email_verified", "name", "picture", "org"],
         },
       }),
+      deviceAuthorizationPlugin(),
     ],
   });
 

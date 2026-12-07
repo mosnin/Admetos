@@ -2,8 +2,24 @@ import { Hono, type Context } from "hono";
 import type { Auth } from "./auth.js";
 import { appAudience } from "./apps.js";
 import { appForClient } from "./clients.js";
-import { listUserOrgs, resolveOrgHint } from "./org.js";
-import { accountPage, consentPage, errorPage, loginPage, selectOrgPage } from "./pages.js";
+import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
+import { findOrgClaim, listUserOrgs, resolveOrgHint } from "./org.js";
+import {
+  accountPage,
+  checkEmailPage,
+  consentPage,
+  deviceConfirmPage,
+  deviceDonePage,
+  deviceEntryPage,
+  errorPage,
+  forgotPage,
+  loginPage,
+  resetDonePage,
+  resetPage,
+  selectOrgPage,
+  tooManyPage,
+} from "./pages.js";
+import { allow } from "./throttle.js";
 
 interface AuthCall {
   status: number;
@@ -25,12 +41,45 @@ function errorMessage(json: unknown): string {
   return "Something went wrong";
 }
 
+/** A same-origin path to continue to, or undefined. Never another origin. */
+export function safeNext(value: string | undefined | null): string | undefined {
+  if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return undefined;
+  return value;
+}
+
+/** Parameters the provider adds when it signs a query for its pages. */
+const SIGNED_QUERY_PARAMS = ["sig", "exp", "ba_iat", "ba_pl", "ba_param"];
+
+/**
+ * The original authorization request behind a signed page query. Re-entering
+ * /oauth2/authorize re-validates everything, so the link in an email still
+ * works after the signed query (valid for minutes) has expired.
+ */
+export function resumeAuthorize(oauthQuery: string): string {
+  const params = new URLSearchParams(oauthQuery);
+  for (const p of SIGNED_QUERY_PARAMS) params.delete(p);
+  return `/oauth2/authorize?${params.toString()}`;
+}
+
+export interface AppOptions {
+  /** Floor on /forgot response time, so it does not reveal whether a mail was sent. */
+  forgotFloorMs?: number;
+}
+
+const RESEND_WINDOW_SECONDS = 60;
+const FORGOT_MAX = 3;
+const FORGOT_WINDOW_SECONDS = 15 * 60;
+const DEVICE_LOOKUPS_MAX = 10;
+const DEVICE_WINDOW_SECONDS = 10 * 60;
+
 /**
  * Accounts HTTP surface. Better Auth owns the protocol endpoints; this adds the
- * three pages it delegates to (login, org selection, consent), the default
- * `resource` for apps that do not send one, and `org_hint`.
+ * pages it delegates to (login, email verification, org selection, consent,
+ * password reset, device approval), the default `resource` for apps that do
+ * not send one, and `org_hint`.
  */
-export function createApp(auth: Auth, issuer: string) {
+export function createApp(auth: Auth, issuer: string, options: AppOptions = {}) {
+  const forgotFloorMs = options.forgotFloorMs ?? 1000;
   const origin = new URL(issuer).origin;
   const app = new Hono();
 
@@ -91,6 +140,7 @@ export function createApp(auth: Auth, issuer: string) {
   app.get("/", async (c) => {
     const session = await sessionUser(c);
     if (!session) return c.redirect("/login", 302);
+    if (!session.user.emailVerified) return c.redirect("/verify?next=%2F", 302);
     return accountPage(session.user.email);
   });
 
@@ -128,22 +178,25 @@ export function createApp(auth: Auth, issuer: string) {
     const query = new URL(c.req.url).search.slice(1);
     const clientId = c.req.query("client_id");
     const app = clientId ? await appForClient(auth, clientId) : undefined;
-    return loginPage({ oauthQuery: query || undefined, appName: app?.name });
+    const next = safeNext(c.req.query("next"));
+    return loginPage(next ? { next } : { oauthQuery: query || undefined, appName: app?.name });
   });
 
   app.post("/login", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const f = await form(c);
     const oauthQuery = f.oauth_query || undefined;
+    const next = safeNext(f.next);
     const signUp = f.mode === "sign-up";
     const result = await callAuth(c, signUp ? "/sign-up/email" : "/sign-in/email", {
       email: f.email ?? "",
       password: f.password ?? "",
-      ...(signUp ? { name: f.name ?? "" } : {}),
+      // The verification link signs the user in and carries on from here.
+      ...(signUp ? { name: f.name ?? "", callbackURL: oauthQuery ? resumeAuthorize(oauthQuery) : (next ?? "/") } : {}),
       ...(oauthQuery ? { oauth_query: oauthQuery } : {}),
     });
-    if (result.status >= 400) return loginPage({ oauthQuery, error: errorMessage(result.json) }, result.status === 401 ? 401 : 400);
-    return seeOther(redirectUrl(result.json) ?? "/", result.cookies);
+    if (result.status >= 400) return loginPage({ oauthQuery, next, error: errorMessage(result.json) }, result.status === 401 ? 401 : 400);
+    return seeOther(redirectUrl(result.json) ?? next ?? "/", result.cookies);
   });
 
   app.get("/select-org", async (c) => {
@@ -196,8 +249,165 @@ export function createApp(auth: Auth, issuer: string) {
     return seeOther(url, result.cookies);
   });
 
+  /** Where to go once verified: an explicit `next`, else the OAuth request this page was reached from. */
+  function continueTo(c: Context): string {
+    const next = safeNext(c.req.query("next"));
+    if (next) return next;
+    const query = new URL(c.req.url).search.slice(1);
+    return c.req.query("client_id") ? resumeAuthorize(query) : "/";
+  }
+
+  app.get("/verify", async (c) => {
+    const session = await sessionUser(c);
+    const next = continueTo(c);
+    if (!session) return c.redirect(`/login?next=${encodeURIComponent(next)}`, 302);
+    if (session.user.emailVerified) return c.redirect(next, 302);
+    return checkEmailPage({ email: session.user.email, next });
+  });
+
+  app.post("/verify", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const f = await form(c);
+    const next = safeNext(f.next) ?? "/";
+    const session = await sessionUser(c);
+    if (!session) return seeOther(`/login?next=${encodeURIComponent(next)}`, []);
+    if (session.user.emailVerified) return seeOther(next, []);
+    const email = session.user.email;
+    const db = (await auth.$context).adapter;
+    if (!(await allow(db, `verify:${session.user.id}`, 1, RESEND_WINDOW_SECONDS))) {
+      return checkEmailPage({ email, next, error: "Wait a minute before sending another" }, 429);
+    }
+    const sent = await callAuth(c, "/send-verification-email", { email, callbackURL: next });
+    if (sent.status >= 400) return checkEmailPage({ email, next, error: errorMessage(sent.json) }, 502);
+    return checkEmailPage({ email, next, sent: true });
+  });
+
+  app.get("/forgot", () => forgotPage());
+
+  app.post("/forgot", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const started = Date.now();
+    const email = ((await form(c)).email ?? "").trim().toLowerCase();
+    const db = (await auth.$context).adapter;
+    // Same page and roughly the same time whether or not the address has an
+    // account, whether or not it is over its limit.
+    if (email && (await allow(db, `forgot:${email}`, FORGOT_MAX, FORGOT_WINDOW_SECONDS))) {
+      await callAuth(c, "/request-password-reset", { email, redirectTo: "/reset" });
+    }
+    const wait = forgotFloorMs - (Date.now() - started);
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    return forgotPage({ sent: true });
+  });
+
+  app.get("/reset", (c) => {
+    const token = c.req.query("token");
+    if (!token || c.req.query("error")) return resetPage({}, 400);
+    return resetPage({ token });
+  });
+
+  app.post("/reset", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const f = await form(c);
+    if (!f.token) return resetPage({}, 400);
+    // Ends every session of the user, which sends back-channel logout to each app.
+    const result = await callAuth(c, "/reset-password", { token: f.token, newPassword: f.password ?? "" });
+    if (result.status >= 400) {
+      const message = errorMessage(result.json);
+      return /token/i.test(message) ? resetPage({}, 400) : resetPage({ token: f.token, error: message }, 400);
+    }
+    return resetDonePage();
+  });
+
+  // RFC 8628: an app without a `resource` gets its own audience, as on /oauth2/authorize.
+  app.post("/device/code", async (c) => {
+    const req = c.req.raw;
+    if (!(req.headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded")) return auth.handler(req);
+    const params = new URLSearchParams(await req.clone().text());
+    const clientId = params.get("client_id") ?? basicClientId(req.headers.get("authorization"));
+    const known = clientId && !params.has("resource") ? await appForClient(auth, clientId) : undefined;
+    if (!known) return auth.handler(req);
+    params.set("resource", appAudience(known.metadata.appId));
+    const headers = new Headers(req.headers);
+    headers.delete("content-length");
+    return auth.handler(new Request(req.url, { method: "POST", headers, body: params.toString() }));
+  });
+
+  // Approval happens on the /device page only, where the org is chosen and
+  // the email is known to be verified. The plugin's JSON routes would skip both,
+  // and its session-token route is not part of this provider.
+  for (const path of ["/device/approve", "/device/deny", "/device/token"]) app.all(path, (c) => c.json({ error: "not_found" }, 404));
+
+  app.get("/device", async (c) => {
+    const session = await sessionUser(c);
+    const userCode = (c.req.query("user_code") ?? "").trim();
+    const here = `/device${userCode ? `?user_code=${encodeURIComponent(userCode)}` : ""}`;
+    if (!session) return c.redirect(`/login?next=${encodeURIComponent(here)}`, 302);
+    if (!session.user.emailVerified) return c.redirect(`/verify?next=${encodeURIComponent(here)}`, 302);
+    if (!userCode) return deviceEntryPage();
+    const found = await pendingDevice(session.user.id, userCode);
+    if (found instanceof Response) return found;
+    const db = (await auth.$context).adapter;
+    return deviceConfirmPage({ userCode: found.row.userCode, appName: found.appName, scope: found.row.scope, orgs: await listUserOrgs(db, session.user.id) });
+  });
+
+  app.post("/device", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const f = await form(c);
+    const session = await sessionUser(c);
+    if (!session) return seeOther(`/login?next=${encodeURIComponent("/device")}`, []);
+    if (!session.user.emailVerified) return seeOther(`/verify?next=${encodeURIComponent("/device")}`, []);
+    const found = await pendingDevice(session.user.id, f.user_code ?? "");
+    if (found instanceof Response) return found;
+    const db = (await auth.$context).adapter;
+    if (f.accept !== "true") {
+      await denyDeviceCode(db, found.row, session.user.id);
+      return deviceDonePage(false);
+    }
+    let orgId = f.organizationId;
+    let cookies: string[] = [];
+    if (!orgId) {
+      const created = await callAuth(c, "/organization/create", { name: f.name ?? "", slug: f.slug ?? "" });
+      const id = created.json && typeof created.json === "object" && "id" in created.json ? created.json.id : undefined;
+      if (created.status >= 400 || typeof id !== "string") {
+        return deviceConfirmPage(
+          { userCode: found.row.userCode, appName: found.appName, scope: found.row.scope, orgs: await listUserOrgs(db, session.user.id), error: errorMessage(created.json) },
+          400,
+        );
+      }
+      orgId = id;
+      cookies = created.cookies;
+    }
+    if (!(await findOrgClaim(db, orgId, session.user.id))) return errorPage("Not a member of that organization");
+    if (!(await approveDeviceCode(db, found.row, session.user.id, orgId))) return deviceEntryPage({ error: "That code is not valid or has expired" }, 400);
+    const done = deviceDonePage(true);
+    for (const sc of cookies) done.headers.append("set-cookie", sc);
+    return done;
+  });
+
+  /** A pending device request and its app, counting each lookup against the user's limit. */
+  async function pendingDevice(userId: string, userCode: string) {
+    const db = (await auth.$context).adapter;
+    if (!(await allow(db, `device:${userId}`, DEVICE_LOOKUPS_MAX, DEVICE_WINDOW_SECONDS))) return tooManyPage();
+    const row = await findPendingDeviceCode(db, userCode);
+    const app = row?.oauthClientId ? await appForClient(auth, row.oauthClientId) : undefined;
+    if (!row || !app) return deviceEntryPage({ error: "That code is not valid or has expired" }, 400);
+    return { row, appName: app.name };
+  }
+
   // Everything else (sign-in API, /oauth2/*, discovery, JWKS) is Better Auth.
   app.all("*", (c) => auth.handler(c.req.raw));
 
   return app;
+}
+
+/** The client id of an HTTP Basic client authentication header. */
+function basicClientId(header: string | null): string | undefined {
+  if (!header?.toLowerCase().startsWith("basic ")) return undefined;
+  try {
+    const decoded = atob(header.slice(6).trim());
+    const id = decoded.slice(0, decoded.indexOf(":"));
+    return id ? decodeURIComponent(id) : undefined;
+  } catch {
+    return undefined;
+  }
 }

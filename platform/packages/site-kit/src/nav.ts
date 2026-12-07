@@ -55,5 +55,5 @@ export const LEGAL_PAGES = [
   { slug: "acceptable-use", title: "Acceptable Use Policy" },
   { slug: "dpa", title: "Data Processing Addendum" },
   { slug: "subprocessors", title: "Subprocessors" },
-  { slug: "security", title: "Security" },
+  { slug: "security", title: "Security Policy" },
 ] as const;

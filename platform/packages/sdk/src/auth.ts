@@ -98,3 +98,101 @@ function base64url(bytes: Uint8Array): string {
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
+
+export const DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
+
+/** What to show the person: open `verificationUri` and enter `userCode`, or open `verificationUriComplete`. */
+export interface DeviceCodePrompt {
+  userCode: string;
+  verificationUri: string;
+  verificationUriComplete?: string;
+  expiresIn: number;
+}
+
+export interface DeviceTokens {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  scope?: string;
+  id_token?: string;
+  refresh_token?: string;
+}
+
+export class DeviceLoginError extends Error {
+  constructor(
+    readonly code: string,
+    description?: string,
+  ) {
+    super(description ? `${code}: ${description}` : code);
+  }
+}
+
+/**
+ * Sign a CLI or agent in with the device authorization grant (RFC 8628): no
+ * browser redirect back to the caller. Asks the issuer for a code, hands it to
+ * `prompt`, then polls the token endpoint at the issuer's interval, backing
+ * off 5 seconds on each `slow_down`, until the person approves, denies, or the
+ * code expires. `clientId` is the app's public (native) client.
+ */
+export async function deviceLogin(opts: {
+  issuer?: string;
+  clientId: string;
+  scopes: Scope[];
+  /** Requests an access token bound to `appAudience(appId)`. The issuer defaults to the client's own app. */
+  appId?: string;
+  prompt: (p: DeviceCodePrompt) => void | Promise<void>;
+  fetch?: typeof fetch;
+  /** Injected for tests; defaults to setTimeout. */
+  sleep?: (ms: number) => Promise<void>;
+  signal?: AbortSignal;
+}): Promise<DeviceTokens> {
+  const issuer = opts.issuer ?? ADMETOS_ISSUER;
+  const doFetch = opts.fetch ?? fetch;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+  const discovery = await doFetch(`${issuer}/.well-known/openid-configuration`, { signal: opts.signal });
+  if (!discovery.ok) throw new DeviceLoginError("discovery_failed", `HTTP ${discovery.status}`);
+  const meta = (await discovery.json()) as { device_authorization_endpoint?: string; token_endpoint?: string };
+  if (!meta.device_authorization_endpoint || !meta.token_endpoint) throw new DeviceLoginError("unsupported", "issuer does not offer the device grant");
+
+  const form = (fields: Record<string, string>) => ({
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+    body: new URLSearchParams(fields).toString(),
+    signal: opts.signal,
+  });
+
+  const start = await doFetch(meta.device_authorization_endpoint, form({
+    client_id: opts.clientId,
+    scope: opts.scopes.join(" "),
+    ...(opts.appId ? { resource: appAudience(opts.appId) } : {}),
+  }));
+  const code = (await start.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!start.ok || typeof code.device_code !== "string" || typeof code.user_code !== "string" || typeof code.verification_uri !== "string") {
+    throw new DeviceLoginError(typeof code.error === "string" ? code.error : "invalid_response", typeof code.error_description === "string" ? code.error_description : undefined);
+  }
+  const expiresIn = typeof code.expires_in === "number" ? code.expires_in : 600;
+  await opts.prompt({
+    userCode: code.user_code,
+    verificationUri: code.verification_uri,
+    ...(typeof code.verification_uri_complete === "string" ? { verificationUriComplete: code.verification_uri_complete } : {}),
+    expiresIn,
+  });
+
+  let interval = (typeof code.interval === "number" ? code.interval : 5) * 1000;
+  const deadline = Date.now() + expiresIn * 1000;
+  while (Date.now() < deadline) {
+    await sleep(interval);
+    const res = await doFetch(meta.token_endpoint, form({ grant_type: DEVICE_CODE_GRANT_TYPE, device_code: code.device_code, client_id: opts.clientId }));
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (res.ok && typeof body.access_token === "string") return body as unknown as DeviceTokens;
+    const error = typeof body.error === "string" ? body.error : `http_${res.status}`;
+    if (error === "authorization_pending") continue;
+    if (error === "slow_down") {
+      interval += 5000;
+      continue;
+    }
+    throw new DeviceLoginError(error, typeof body.error_description === "string" ? body.error_description : undefined);
+  }
+  throw new DeviceLoginError("expired_token", "the device code expired before it was approved");
+}

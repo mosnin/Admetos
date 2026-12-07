@@ -3,18 +3,24 @@ import { SqliteDialect } from "kysely";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
 import { ADMETOS_ISSUER } from "@admetos/contracts";
 import { admetosVerifier, authorizeUrl, pkcePair } from "@admetos/sdk/auth";
-import migration from "../migrations/0001_init.sql?raw";
+import init from "../migrations/0001_init.sql?raw";
+import deviceCode from "../migrations/0002_device_code.sql?raw";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/auth.js";
 import { appAudience } from "../src/apps.js";
 import { registerAppFromManifest, type RegisteredApp } from "../src/clients.js";
+import { recordingMailer } from "../src/mailer.js";
 
 export const ISSUER = ADMETOS_ISSUER;
 
+/** Every file in migrations/, in order, as wrangler applies them. */
+export const MIGRATIONS = [init, deviceCode];
+
 export async function setup() {
   const sqlite = new Database(":memory:");
-  sqlite.exec(migration);
+  for (const sql of MIGRATIONS) sqlite.exec(sql);
   const deliveries: { uri: string; token: string }[] = [];
+  const mailer = recordingMailer();
   const env = { ISSUER, BETTER_AUTH_SECRET: "test-only-secret-not-for-production-use-000", OPERATOR_USER_IDS: "" };
   const auth = createAuth(
     env,
@@ -23,9 +29,10 @@ export async function setup() {
       deliverLogout: async (uri, token) => {
         deliveries.push({ uri, token });
       },
+      mailer,
     },
   );
-  const app = createApp(auth, ISSUER);
+  const app = createApp(auth, ISSUER, { forgotFloorMs: 0 });
 
   // A platform operator, the only principal allowed to register apps.
   const { headers, response } = await auth.api.signUpEmail({
@@ -34,7 +41,7 @@ export async function setup() {
   });
   env.OPERATOR_USER_IDS = response.user.id;
   const operator = new Headers({ cookie: headers.getSetCookie().map((c) => c.split(";")[0]).join("; ") });
-  return { auth, app, sqlite, deliveries, operator };
+  return { auth, app, sqlite, deliveries, operator, mail: mailer.sent };
 }
 
 export type Env = Awaited<ReturnType<typeof setup>>;
@@ -108,23 +115,39 @@ export interface Pending {
   url: string;
   verifier: string;
   state: string;
+  nonce: string;
   app: RegisteredApp;
+}
+
+/** The link in the newest email to `to` (optionally with a tag). */
+export function lastLink(env: Env, to: string, tag?: string): string {
+  const mail = [...env.mail].reverse().find((m) => m.to === to && (!tag || m.tag === tag));
+  if (!mail) throw new Error(`no mail to ${to}`);
+  const link = /https?:\/\/\S+/.exec(mail.text)?.[0];
+  if (!link) throw new Error("mail has no link");
+  return link;
+}
+
+/** Mark an address verified directly, for tests about something else. */
+export function markVerified(env: Env, email: string) {
+  env.sqlite.prepare(`update "user" set "emailVerified" = 1 where "email" = ?`).run(email);
 }
 
 export async function startAuthorize(app: RegisteredApp, opts: { scopes?: string[]; orgHint?: string; redirectUri?: string } = {}): Promise<Pending> {
   const { verifier, challenge } = await pkcePair();
   const state = crypto.randomUUID();
+  const nonce = crypto.randomUUID();
   const url = authorizeUrl({
     issuer: ISSUER,
     clientId: app.clientId,
     redirectUri: opts.redirectUri ?? `https://${app.appId}.example.com/callback`,
     scopes: (opts.scopes ?? ["openid", "profile", "email", "org:read"]) as never,
     state,
-    nonce: crypto.randomUUID(),
+    nonce,
     codeChallenge: challenge,
     ...(opts.orgHint ? { orgHint: opts.orgHint } : {}),
   });
-  return { url, verifier, state, app };
+  return { url, verifier, state, nonce, app };
 }
 
 /** Follow GET redirects until leaving the issuer or reaching a page. */
@@ -139,8 +162,11 @@ export async function follow(browser: Browser, url: string): Promise<{ url: stri
   throw new Error("redirect loop");
 }
 
-/** Sign up a new user and create an org through the real pages, ending at consent or the callback. */
-export async function signUpThroughPages(browser: Browser, pending: Pending, user: { email: string; org: string }) {
+/**
+ * Sign up a new user, verify the address from the emailed link, and create an
+ * org through the real pages, ending at consent or the callback.
+ */
+export async function signUpThroughPages(env: Env, browser: Browser, pending: Pending, user: { email: string; org: string }) {
   const login = await follow(browser, pending.url);
   if (!new URL(login.url).pathname.startsWith("/login")) throw new Error(`expected login, got ${login.url}`);
   const afterLogin = await browser.post("/login", {
@@ -150,7 +176,9 @@ export async function signUpThroughPages(browser: Browser, pending: Pending, use
     password: "correct horse battery",
     oauth_query: queryOf(login.url),
   });
-  const selectOrg = await follow(browser, location(afterLogin));
+  const check = await follow(browser, location(afterLogin));
+  if (new URL(check.url).pathname !== "/verify") throw new Error(`expected /verify, got ${check.url}`);
+  const selectOrg = await follow(browser, lastLink(env, user.email, "verify-email"));
   if (!new URL(selectOrg.url).pathname.startsWith("/select-org")) throw new Error(`expected select-org, got ${selectOrg.url}`);
   const afterOrg = await browser.post("/select-org", { name: user.org, slug: user.org, oauth_query: queryOf(selectOrg.url) });
   return follow(browser, location(afterOrg));

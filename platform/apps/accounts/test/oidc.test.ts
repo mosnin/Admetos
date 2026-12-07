@@ -24,7 +24,7 @@ async function fullFlow() {
   const app = await register(env, manifest());
   const browser = new Browser(env);
   const pending = await startAuthorize(app, { scopes: ["openid", "profile", "email", "offline_access", "org:read"] });
-  const consentStep = await signUpThroughPages(browser, pending, { email: "ada@example.com", org: "acme" });
+  const consentStep = await signUpThroughPages(env, browser, pending, { email: "ada@example.com", org: "acme" });
   expect(new URL(consentStep.url).pathname).toBe("/consent");
   const html = await consentStep.res.text();
   expect(html).toContain("Sign in with Admetos");
@@ -169,7 +169,7 @@ describe("authorization code + PKCE", () => {
     const app = await register(env, manifest());
     const browser = new Browser(env);
     const pending = await startAuthorize(app);
-    const step = await signUpThroughPages(browser, pending, { email: "bo@example.com", org: "bo-co" });
+    const step = await signUpThroughPages(env, browser, pending, { email: "bo@example.com", org: "bo-co" });
     const callback = new URL(await consent(browser, step.url, false));
     expect(callback.searchParams.get("error")).toBe("access_denied");
     expect(callback.searchParams.get("code")).toBeNull();
@@ -180,7 +180,7 @@ describe("authorization code + PKCE", () => {
     const app = await register(env, manifest({ id: "operate", firstParty: true }));
     const browser = new Browser(env);
     const pending = await startAuthorize(app);
-    const end = await signUpThroughPages(browser, pending, { email: "cy@example.com", org: "cy-co" });
+    const end = await signUpThroughPages(env, browser, pending, { email: "cy@example.com", org: "cy-co" });
     expect(new URL(end.url).origin).toBe("https://operate.example.com");
     const code = new URL(end.url).searchParams.get("code")!;
     const tokens = await exchange(env, app, code, pending.verifier);

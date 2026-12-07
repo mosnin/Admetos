@@ -12,6 +12,18 @@ const HttpsUrl = z
   }, "must be https (localhost allowed for development)");
 
 /**
+ * RFC 8252 loopback redirect for a native app or CLI: http on an IP literal,
+ * registered without a port. Any port the app binds at runtime then matches.
+ */
+const LoopbackRedirectUri = z
+  .string()
+  .url()
+  .refine((u) => {
+    const url = new URL(u);
+    return url.protocol === "http:" && (url.hostname === "127.0.0.1" || url.hostname === "[::1]") && !url.port && !url.hash && !url.username;
+  }, "must be http://127.0.0.1/<path> or http://[::1]/<path>, without a port");
+
+/**
  * admetos.app.json — the one file an app ships to join the ecosystem.
  * Served at /.well-known/admetos-app.json and submitted to the store.
  * It declares; Admetos grants. Nothing here is authority until an org admin
@@ -35,6 +47,12 @@ export const AppManifest = z.object({
     postLogoutRedirectUris: z.array(HttpsUrl).max(10).default([]),
     backchannelLogoutUri: HttpsUrl.optional(),
     scopes: z.array(Scope).min(1).refine((s) => s.includes("openid"), "openid is required"),
+    /**
+     * A public client for the app's CLI, desktop app or agents: PKCE with
+     * loopback redirects, and the device authorization grant (RFC 8628) for
+     * anything that cannot receive a redirect. Same scopes and audience.
+     */
+    native: z.object({ redirectUris: z.array(LoopbackRedirectUri).max(10).default([]) }).optional(),
   }),
   events: z
     .object({
