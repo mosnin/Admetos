@@ -72,6 +72,12 @@ export const AppManifest = z.object({
       subscribes: z.array(z.object({ filter: TypeFilter, endpoint: HttpsUrl })).max(50).default([]),
     })
     .default({ publishes: [], subscribes: [] }),
+  /**
+   * The app's Streamable HTTP MCP endpoint. The org's gateway (ADR 0012)
+   * federates its tools under `<id>_<tool>`, calling it with an Admetos access
+   * token for this app's audience: a person's, or an agent's when the app
+   * declares `auth.agents`.
+   */
   mcp: z.object({ url: HttpsUrl }).optional(),
   /** Universal links: URLs this app can open in place, ecosystem-wide. */
   links: z.array(z.object({ pattern: z.string().max(200), description: z.string().max(200).optional() })).max(50).default([]),
@@ -93,6 +99,10 @@ export function manifestProblems(m: AppManifest): string[] {
   for (const s of m.auth.agents?.scopes ?? []) {
     if ((PERSON_SCOPES as readonly string[]).includes(s)) problems.push(`agents.scopes: ${s} belongs to a person`);
     else if (!m.auth.scopes.includes(s)) problems.push(`agents.scopes: ${s} is not in auth.scopes`);
+  }
+  // The gateway's downstream token carries only scopes an installation granted, so it needs at least one.
+  if (m.mcp && !m.auth.scopes.some((s) => !(PERSON_SCOPES as readonly string[]).includes(s))) {
+    problems.push("mcp needs a scope an installation can grant; the gateway's token would carry none");
   }
   if (m.auth.backchannelLogoutUri) {
     const host = new URL(m.auth.backchannelLogoutUri).host;

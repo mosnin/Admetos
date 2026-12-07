@@ -18,6 +18,11 @@ import {
   AgentTokenClaims,
   agentSubject,
   isAgentToken,
+  MCP_CLIENT_SCOPES,
+  MCP_SCOPES,
+  PERSON_SCOPES,
+  federatedToolName,
+  splitFederatedToolName,
 } from "../src/index.js";
 
 const event = {
@@ -179,6 +184,13 @@ describe("app manifest", () => {
     expect(withAgents(["email"])).toHaveLength(1);
     expect(withAgents(["context:read"])).toHaveLength(1);
   });
+  it("needs an installable scope beside an MCP endpoint, and an https one", () => {
+    const withMcp = (scopes: string[], url = "https://operate.to/api/mcp") =>
+      AppManifest.safeParse({ ...manifest, auth: { ...manifest.auth, scopes }, events: {}, mcp: { url } });
+    expect(manifestProblems(withMcp(["openid", "org:read"]).data!)).toEqual([]);
+    expect(manifestProblems(withMcp(["openid", "profile", "email"]).data!)).toHaveLength(1);
+    expect(withMcp(["openid", "org:read"], "http://operate.to/api/mcp").success).toBe(false);
+  });
   it("accepts only portless loopback IP redirects for the native client", () => {
     const native = (redirectUris: string[]) => AppManifest.safeParse({ ...manifest, auth: { ...manifest.auth, native: { redirectUris } } }).success;
     expect(native(["http://127.0.0.1/callback", "http://[::1]/callback"])).toBe(true);
@@ -186,5 +198,18 @@ describe("app manifest", () => {
     for (const bad of ["http://127.0.0.1:8123/callback", "http://localhost/callback", "https://127.0.0.1/callback", "http://operate.to/callback"]) {
       expect(native([bad])).toBe(false);
     }
+  });
+});
+
+describe("MCP gateway", () => {
+  it("names federated tools <app>_<tool> and splits them back at the first underscore", () => {
+    expect(federatedToolName("operate", "create_task")).toBe("operate_create_task");
+    expect(splitFederatedToolName("operate_create_task")).toEqual({ appId: "operate", tool: "create_task" });
+    expect(splitFederatedToolName("company-os_read")).toEqual({ appId: "company-os", tool: "read" });
+    for (const bad of ["operate", "_x", "operate_"]) expect(splitFederatedToolName(bad), bad).toBeUndefined();
+  });
+  it("never lets a gateway token carry a person's scope beyond sign-in and refresh", () => {
+    for (const s of PERSON_SCOPES) expect(MCP_SCOPES).not.toContain(s);
+    expect(MCP_CLIENT_SCOPES.filter((s) => (PERSON_SCOPES as readonly string[]).includes(s)).sort()).toEqual(["offline_access", "openid"]);
   });
 });

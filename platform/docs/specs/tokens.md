@@ -108,6 +108,9 @@ Resource servers:
 
 Revocation: suspending or deleting an agent in Govern stops new tokens at once (Govern will not ask). An operator can also revoke an agent id at Accounts (`agentPrincipal.status`). Issued tokens live until they expire.
 
+## MCP gateway tokens
+`aud` = `urn:admetos:mcp`, for the org's one MCP address (ADR 0012). A person's MCP client gets one by the code flow after dynamic registration; Govern gets one for an agent with the agent grant and `resource=urn:admetos:mcp`. Only the gateway's first-party client may exchange one (RFC 8693) for a 5 minute token with one app's audience: a person token for a person, an agent token shaped as above for an agent. No app accepts the gateway audience. Rules and refusals: `specs/mcp-gateway.md`.
+
 ## Rules for resource servers
 Verify signature against JWKS, `iss`, `aud`, `exp`, `typ=at+jwt`; require `org`; enforce scopes per route; filter every query by `org.id`. `@admetos/conformance` tests each refusal.
 
