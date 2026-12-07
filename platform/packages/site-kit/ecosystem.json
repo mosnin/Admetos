@@ -46,8 +46,7 @@
       "theme": "buio-theme",
       "repo": "symbolic",
       "tagline": "Direct coding agents from brief to release.",
-      "category": "Workspaces",
-      "mcp": "https://symbolic.sh/api/mcp"
+      "category": "Workspaces"
     },
     {
       "id": "govern",
