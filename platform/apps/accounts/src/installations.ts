@@ -1,6 +1,22 @@
 import { APIError } from "better-auth/api";
 import type { DBAdapter } from "better-auth";
-import { ACCOUNTS_APP, APP_ROLE, OrgClaim, PERSON_SCOPES, SCOPES, filterCovers, isPlatformPublisher, type InstallationGrant, type Scope, type ToolPolicyDeclaration } from "@admetos/contracts";
+import {
+  ACCOUNTS_APP,
+  APP_ROLE,
+  OrgClaim,
+  PERSON_SCOPES,
+  SCOPES,
+  ToolPolicyDeclaration,
+  effectiveTools,
+  filterCovers,
+  isPlatformPublisher,
+  pendingToolChanges,
+  toolChanges,
+  toolsDigest,
+  type InstallationGrant,
+  type Scope,
+  type ToolChange,
+} from "@admetos/contracts";
 import { clientAppMetadata } from "./apps.js";
 import { findOrgClaim, type Db } from "./org.js";
 
@@ -26,6 +42,12 @@ export interface Installation {
   scopes: Scope[];
   /** Granted at install: the event types the app may receive, its manifest's subscribes then. Null on older rows. */
   subscribes?: string[] | null;
+  /**
+   * Granted at install: the manifest's tool declarations then (ADR 0026), the
+   * pin the gateway checks calls against. Null on rows from before pins were
+   * recorded, which pin nothing: every tool is a change for an admin.
+   */
+  tools?: ToolPolicyDeclaration[] | null;
   status: InstallationStatus;
   installedBy: string;
   createdAt: Date;
@@ -112,7 +134,7 @@ export async function findInstallation(db: Db, orgId: string, appId: string): Pr
       { field: "appId", value: appId },
     ],
   });
-  return row ? { ...row, scopes: list(row.scopes) as Scope[], subscribes: row.subscribes == null ? null : list(row.subscribes) } : undefined;
+  return row ? fromRow(row) : undefined;
 }
 
 export async function activeInstallation(db: Db, orgId: string, appId: string): Promise<Installation | undefined> {
@@ -128,7 +150,72 @@ export async function listInstallations(db: Db, orgId: string): Promise<Installa
       { field: "status", value: INSTALLATION_STATUS.active },
     ],
   });
-  return rows.map((r) => ({ ...r, scopes: list(r.scopes) as Scope[], subscribes: r.subscribes == null ? null : list(r.subscribes) }));
+  return rows.map(fromRow);
+}
+
+/** An installation row as the adapter returns it: arrays may be JSON text, and `tools` always is. */
+function fromRow(row: Installation): Installation {
+  return { ...row, scopes: list(row.scopes) as Scope[], subscribes: row.subscribes == null ? null : list(row.subscribes), tools: pinned(row.tools) };
+}
+
+/** The pinned declarations of a row: null when none were recorded, and only declarations that still parse. */
+function pinned(raw: unknown): ToolPolicyDeclaration[] | null {
+  if (raw == null) return null;
+  let v = raw;
+  if (typeof v === "string") {
+    try {
+      v = JSON.parse(v);
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(v) ? v.flatMap((d) => (ToolPolicyDeclaration.safeParse(d).success ? [ToolPolicyDeclaration.parse(d)] : [])) : [];
+}
+
+/** Every active installation of one app, across orgs. */
+export async function installationsOfApp(db: Db, appId: string): Promise<Installation[]> {
+  const rows = await db.findMany<Installation>({
+    model: "appInstallation",
+    where: [
+      { field: "appId", value: appId },
+      { field: "status", value: INSTALLATION_STATUS.active },
+    ],
+  });
+  return rows.map(fromRow);
+}
+
+/**
+ * The tool declarations an installation answers with (ADR 0026): the pin,
+ * never looser than what the app declares now (`effectiveTools`), the
+ * changes waiting for an org admin, and the digest of the app's current
+ * declarations that an approval must name.
+ */
+export async function installedTools(
+  installation: Pick<Installation, "tools">,
+  current: readonly ToolPolicyDeclaration[],
+): Promise<{ effective: ToolPolicyDeclaration[]; pending: ToolChange[]; digest: string }> {
+  const pin = installation.tools ?? [];
+  return { effective: effectiveTools(pin, current), pending: pendingToolChanges(pin, current), digest: await toolsDigest(current) };
+}
+
+/** What an approval did: the changes it accepted, or why it accepted none. */
+export type ToolApproval = { ok: true; changes: ToolChange[] } | { ok: false; reason: "not_installed" | "stale" | "nothing_pending" };
+
+/**
+ * An org admin accepts the app's current tool declarations: the pin becomes
+ * exactly what the app declares now. `digest` is what the admin was shown
+ * (`installedTools`); if the app has registered again since, nothing changes.
+ * The caller has already decided `by` may do this, and audits it.
+ */
+export async function approveTools(db: Writable, input: { orgId: string; appId: string; digest: string; by: string }): Promise<ToolApproval> {
+  const [installation, app] = await Promise.all([activeInstallation(db, input.orgId, input.appId), findApp(db, input.appId)]);
+  if (!installation || !app) return { ok: false, reason: "not_installed" };
+  const current = app.mcpTools ?? [];
+  if ((await toolsDigest(current)) !== input.digest) return { ok: false, reason: "stale" };
+  const changes = toolChanges(installation.tools ?? [], current);
+  if (!changes.length && installation.tools) return { ok: false, reason: "nothing_pending" };
+  await db.update({ model: "appInstallation", where: [{ field: "id", value: installation.id }], update: { tools: JSON.stringify(current), updatedAt: new Date() } });
+  return { ok: true, changes };
 }
 
 /**
@@ -180,29 +267,32 @@ async function installedGrant(db: Db, orgId: string, appId: string): Promise<Ins
  */
 export async function install(
   db: Writable,
-  input: { orgId: string; appId: string; declared: readonly string[]; subscribes?: readonly string[]; by: string },
+  input: { orgId: string; appId: string; declared: readonly string[]; subscribes?: readonly string[]; tools?: readonly ToolPolicyDeclaration[]; by: string },
 ): Promise<Installation> {
   const scopes = machineScopes(input.declared);
   const subscribes = [...new Set(input.subscribes ?? [])];
+  // The tool declarations are granted with the scopes: what the admin installed is what the gateway checks (ADR 0026).
+  const tools = [...(input.tools ?? [])];
   const now = new Date();
   const existing = await findInstallation(db, input.orgId, input.appId);
   if (existing) {
-    const update = { scopes, subscribes, status: INSTALLATION_STATUS.active, installedBy: input.by, updatedAt: now, removedAt: null, removedBy: null };
+    const update = { scopes, subscribes, tools: JSON.stringify(tools), status: INSTALLATION_STATUS.active, installedBy: input.by, updatedAt: now, removedAt: null, removedBy: null };
     await db.update({ model: "appInstallation", where: [{ field: "id", value: existing.id }], update });
-    return { ...existing, ...update };
+    return { ...existing, ...update, tools };
   }
   const data = {
     organizationId: input.orgId,
     appId: input.appId,
     scopes,
     subscribes,
+    tools: JSON.stringify(tools),
     status: INSTALLATION_STATUS.active,
     installedBy: input.by,
     createdAt: now,
     updatedAt: now,
   };
-  const row = await db.create<typeof data, Installation>({ model: "appInstallation", data });
-  return { ...row, scopes, subscribes };
+  const row = await db.create<typeof data, Installation>({ model: "appInstallation", data: data as typeof data });
+  return { ...row, scopes, subscribes, tools };
 }
 
 /**

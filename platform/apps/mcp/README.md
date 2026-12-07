@@ -1,8 +1,8 @@
 # apps/mcp
 
-The MCP gateway: one address per org, `https://mcp.admetos.org/<org slug>`, serving the tools of every installed app that declares `mcp.url`. A Cloudflare Worker whose only state is its rate limit counters, in a Durable Object. ADR 0012; spec `docs/specs/mcp-gateway.md`.
+The MCP gateway: one address per org, `https://mcp.admetos.org/<org slug>`, serving the tools of every installed app that declares `mcp.url`. A Cloudflare Worker whose only state is its rate limit counters and the calls it holds for approval, each in a Durable Object. ADR 0012; spec `docs/specs/mcp-gateway.md`.
 
-Two addresses, one token: `/<slug>` lists five tools that work with every product (`admetos_search`, `admetos_describe`, `admetos_call`, `admetos_object`, `admetos_related`); `/<slug>/all` also lists every federated tool, 100 per page. Both call any `<app>_<tool>`.
+Two addresses, one token: `/<slug>` lists six tools that work with every product (`admetos_search`, `admetos_describe`, `admetos_call`, `admetos_object`, `admetos_related`, `admetos_approval`); `/<slug>/all` also lists every federated tool, 100 per page. Both call any `<app>_<tool>`.
 
 - `src/gateway.ts`: protected resource metadata, auth, JSON-RPC, federation, the core tools.
 - `src/search.ts`: ranking tools by intent.
@@ -10,6 +10,8 @@ Two addresses, one token: `/<slug>` lists five tools that work with every produc
 - `src/downstream.ts`: a minimal MCP client for the apps (JSON or SSE replies, no redirects, size cap).
 - `src/accounts.ts`: the catalog and the token exchanges (per app, and the graph token) at Accounts.
 - `src/limits.ts`: the rate limit defaults and per-org overrides (ADR 0023).
+- `src/policy.ts`, `src/govern.ts`: the policy decision point, the approvals at Govern and the service token (ADR 0025, 0026).
+- `src/waitpoint.ts`: calls held for approval, run at most once (ADR 0026).
 - `src/policy.ts`: the policy decision point port, its Govern adapter and an in-memory one for tests, what a call does from the manifest, and the decision cache (ADR 0025).
 - `src/index.ts`: composition root.
 
@@ -25,6 +27,7 @@ Two addresses, one token: `/<slug>` lists five tools that work with every produc
 | `RATE_LIMITER` | Durable Object | `RateLimitCounter`, the rate limit counters (one object per org and per unauthenticated address). Unset: each isolate counts alone |
 | `RATE_LIMITS` | var | Optional per-org caps, JSON: `{"<org id>": {"call": {"principal": 300, "org": 2000}}}`. Defaults and refusals: `docs/specs/mcp-gateway.md`, "Rate limits" |
 | `POLICY_URL` | var | Govern, the policy decision point every tool call is put to (ADR 0025). Unset: every call is refused |
-| `POLICY_SECRET` | secret | The gateway's credential there |
+| `HELD_CALLS` | Durable Object | `HeldCallStore`, one object per call held for approval (ADR 0026). Unset: a call that needs approval is refused |
+| `POLICY_SECRET` | secret | Development only: a fixed credential at Govern (at least 32 characters) in place of the service token, which the gateway otherwise mints with `MCP_CLIENT_ID` and `MCP_CLIENT_SECRET`. Govern refuses it in production |
 
 `pnpm test` runs offline against a fake Accounts and fake apps.

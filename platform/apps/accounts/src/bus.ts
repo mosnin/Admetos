@@ -1,4 +1,4 @@
-import { AGENT_TOKEN_GRANT, EVENTS_AUDIENCE, MCP_AUDIENCE, MCP_ORIGIN, TOKEN_EXCHANGE_GRANT, parseScopes } from "@admetos/contracts";
+import { AGENT_TOKEN_GRANT, EVENTS_AUDIENCE, MCP_AUDIENCE, MCP_GATEWAY_APP, MCP_ORIGIN, POLICY_AUDIENCE, POLICY_SCOPE, TOKEN_EXCHANGE_GRANT, parseScopes } from "@admetos/contracts";
 import { appAudience } from "./apps.js";
 import { storedTokenHash, type Auth } from "./auth.js";
 import { SHARED_AUDIENCES, appForClient, sharedAudienceScopes } from "./clients.js";
@@ -148,6 +148,15 @@ async function machineGrant(auth: Auth, req: Request, params: URLSearchParams, c
 
   const own = appAudience(app.metadata.appId);
   const resources = params.getAll("resource");
+  // The gateway's service token at the policy decision point (ADR 0026): its first-party client only, one scope, no org.
+  if (resources.includes(POLICY_AUDIENCE)) {
+    if (resources.length !== 1) return tokenError("invalid_target", "request the policy audience on its own");
+    if (app.metadata.appId !== MCP_GATEWAY_APP || !app.metadata.firstParty) return tokenError("invalid_target", "only the MCP gateway asks the policy decision point");
+    if (params.has("scope") && params.get("scope") !== POLICY_SCOPE) return tokenError("invalid_scope", `the policy audience carries ${POLICY_SCOPE} alone`);
+    params.set("scope", POLICY_SCOPE);
+    params.delete("org");
+    return forward(auth, req, params);
+  }
   const shared = SHARED_AUDIENCES.find((a) => a === resources[0]);
   if (resources.length > 1 || (resources.length === 1 && resources[0] !== own && !shared)) {
     return tokenError("invalid_target", "request the app's own audience, the events audience or the billing audience, alone");

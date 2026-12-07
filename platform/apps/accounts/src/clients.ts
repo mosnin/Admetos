@@ -1,7 +1,27 @@
-import { AGENT_AUTHORITY_APP, AGENT_TOKEN_GRANT, AppManifest, BILLING_AUDIENCE, BILLING_SCOPES, MCP_GATEWAY_APP, needsBillingAudience, TOKEN_EXCHANGE_GRANT, EVENTS_AUDIENCE, EVENTS_SCOPES, manifestProblems, needsEventsAudience, SCOPES, type Scope } from "@admetos/contracts";
+import {
+  AGENT_AUTHORITY_APP,
+  AGENT_TOKEN_GRANT,
+  AppManifest,
+  BILLING_AUDIENCE,
+  BILLING_SCOPES,
+  MCP_GATEWAY_APP,
+  POLICY_AUDIENCE,
+  POLICY_SCOPE,
+  needsBillingAudience,
+  TOKEN_EXCHANGE_GRANT,
+  EVENTS_AUDIENCE,
+  EVENTS_SCOPES,
+  manifestProblems,
+  needsEventsAudience,
+  pendingToolChanges,
+  SCOPES,
+  toolChanges,
+  type Scope,
+  type ToolChange,
+} from "@admetos/contracts";
 import { appAudience, clientAppMetadata, type AppMetadata } from "./apps.js";
 import { isOperator, type Auth, type AuthEnv } from "./auth.js";
-import { findApp, findOrg, install, machineScopes, type Installation } from "./installations.js";
+import { findApp, findOrg, install, installationsOfApp, machineScopes, type Installation } from "./installations.js";
 
 export class ManifestRejected extends Error {
   constructor(readonly problems: string[]) {
@@ -26,6 +46,12 @@ export interface RegisteredApp {
   rotated?: boolean;
   /** The public client for the app's CLI, desktop app or agents, when the manifest declares `auth.native`. */
   native?: { clientId: string; redirectUris: string[] };
+  /**
+   * Installations whose tool declarations this registration changed (ADR
+   * 0026): what changed against the last registration, and how many changes
+   * now wait for that org's admin. For the audit log.
+   */
+  toolChanges?: { orgId: string; installationId: string; changes: ToolChange[]; pending: number }[];
 }
 
 export const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
@@ -92,6 +118,8 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   // The MCP gateway, first-party, is the one client that may exchange a gateway token for an app's (mcp.ts, ADR 0012).
   const mcpGateway = manifest.id === MCP_GATEWAY_APP && manifest.publisher.firstParty;
   const db = (await auth.$context).adapter;
+  // What the app declared before this registration, to tell each installation what moved.
+  const previousTools = (await findApp(db, manifest.id))?.mcpTools ?? [];
 
   const headers = opts.headers;
   if (!(await db.findOne({ model: "oauthResource", where: [{ field: "identifier", value: audience }] }))) {
@@ -101,6 +129,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   if (bus) await ensureEventsResource(auth, db, headers);
   const billing = needsBillingAudience(scopes);
   if (billing) await ensureSharedResource(auth, db, headers, BILLING_AUDIENCE, "Admetos Billing", BILLING_SCOPES);
+  if (mcpGateway) await ensureSharedResource(auth, db, headers, POLICY_AUDIENCE, "Admetos policy decision point", [POLICY_SCOPE]);
   const resources = [audience, ...(bus ? [EVENTS_AUDIENCE] : []), ...(billing ? [BILLING_AUDIENCE] : [])];
 
   const fields = {
@@ -120,7 +149,8 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   // The web client is confidential, so the app's backend may also use client
   // credentials, within the scopes an installation can grant; each token still
   // needs an active installation in the org it names (bus.ts, installations.ts).
-  const web = await upsertClient(auth, db, headers, manifest.id, resources, "web", {
+  // The gateway asks the policy decision point with a service token of its own (ADR 0026): its web client is linked to that audience.
+  const web = await upsertClient(auth, db, headers, manifest.id, mcpGateway ? [...resources, POLICY_AUDIENCE] : resources, "web", {
     ...fields,
     grant_types: [
       ...fields.grant_types,
@@ -128,7 +158,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
       ...(agentAuthority ? [AGENT_TOKEN_GRANT] : []),
       ...(mcpGateway ? [TOKEN_EXCHANGE_GRANT] : []),
     ],
-    client_credentials_scopes: machineScopes(scopes),
+    client_credentials_scopes: [...machineScopes(scopes), ...(mcpGateway ? [POLICY_SCOPE] : [])],
     token_endpoint_auth_method: "client_secret_basic",
   });
 
@@ -170,7 +200,29 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     created: web.created,
     ...(rotated ? { rotated: true } : {}),
     ...(native ? { native } : {}),
+    ...(await installationToolChanges(db, manifest.id, previousTools, manifest.mcp?.tools ?? [])),
   };
+}
+
+/**
+ * Each active installation's view of a re-registration that changed the
+ * app's tool declarations. Nothing is applied here: the pin stays as the org
+ * granted it, the gateway reads the stricter of pin and manifest, and what
+ * would loosen it waits for an org admin (installations.ts `approveTools`).
+ */
+async function installationToolChanges(
+  db: Awaited<Auth["$context"]>["adapter"],
+  appId: string,
+  previous: NonNullable<AppMetadata["mcpTools"]>,
+  current: NonNullable<AppMetadata["mcpTools"]>,
+): Promise<Pick<RegisteredApp, "toolChanges">> {
+  const changes = toolChanges(previous, current);
+  if (!changes.length) return {};
+  const out: NonNullable<RegisteredApp["toolChanges"]> = [];
+  for (const i of await installationsOfApp(db, appId)) {
+    out.push({ orgId: i.organizationId, installationId: i.id, changes, pending: pendingToolChanges(i.tools ?? [], current).length });
+  }
+  return out.length ? { toolChanges: out } : {};
 }
 
 interface ClientFields {
@@ -313,5 +365,5 @@ export async function installFirstPartyApp(
   if (!app.firstParty) throw new InstallRefused("only first-party apps are installed by an operator; an org admin installs the rest");
   const org = await findOrg(db, input.org);
   if (!org) throw new InstallRefused(`unknown organization ${input.org}`);
-  return install(db, { orgId: org.id, appId: app.appId, declared: app.scopes, subscribes: app.subscribes, by: session!.user.id });
+  return install(db, { orgId: org.id, appId: app.appId, declared: app.scopes, subscribes: app.subscribes, tools: app.mcpTools ?? [], by: session!.user.id });
 }

@@ -6,7 +6,7 @@ One MCP address per org: `https://mcp.admetos.org/<org slug>`. Every app install
 
 | Request | Answer |
 |---|---|
-| `POST /<slug>` | Streamable HTTP MCP, JSON-RPC 2.0, answered with `application/json`. Lists the five core tools (see Tools) |
+| `POST /<slug>` | Streamable HTTP MCP, JSON-RPC 2.0, answered with `application/json`. Lists the six core tools (see Tools) |
 | `POST /<slug>/all` | The same, listing every federated tool as well, paginated (see Tools) |
 | `GET /<slug>` | 405 (no server-initiated stream in v1) |
 | `GET /.well-known/oauth-protected-resource/<slug>[/all]` | RFC 9728 metadata: `resource` = the address, `authorization_servers` = [Accounts' issuer], `scopes_supported` = `MCP_CLIENT_SCOPES`, `bearer_methods_supported` = `["header"]` |
@@ -56,7 +56,7 @@ SDK: `exchangeToken()` in `@admetos/sdk/auth`.
 
 ## Tools
 
-Every installed product together offers hundreds of tools, more than any model chooses well from in one list. So one connection gets five tools that work with every product, whatever is installed:
+Every installed product together offers hundreds of tools, more than any model chooses well from in one list. So one connection gets six tools that work with every product, whatever is installed:
 
 | tool | what |
 |---|---|
@@ -65,8 +65,9 @@ Every installed product together offers hundreds of tools, more than any model c
 | `admetos_call` `{name, arguments}` | Calls `<app>_<tool>` exactly as a direct `tools/call` does (same permitted-list check, exchange and app), and returns that tool's result. Refusals and an app's JSON-RPC errors come back as `isError` results. |
 | `admetos_object` `{urn}` | The record's card from the shared graph: `{urn, app, kind, card, url, updated}`, `url` = `<issuer>/l/<urn>`. |
 | `admetos_related` `{urn, direction?, limit?, cursor?}` | The record's outgoing and incoming links, each `{rel, urn, card or is/title, url}`, with `next` cursors (`o.…`, `i.…`) that continue one direction. |
+| `admetos_approval` `{id}` | A call held for approval (see "Approvals"), followed by its handle: where it stands, and once it is approved, its one run and result. |
 
-Results carry `structuredContent` and the same JSON as text. `initialize` returns `instructions` saying how the five fit together. A client that wants everything connects to `/<slug>/all`: its `tools/list` is the five core tools then every federated tool, 100 per page with `nextCursor` (MCP pagination). At either address `tools/call` takes a core tool or any `<app>_<tool>`. The same token works at both: Accounts maps any resource on the gateway's origin to `MCP_AUDIENCE` and the first path segment to the org.
+Results carry `structuredContent` and the same JSON as text. `initialize` returns `instructions` saying how the six fit together. A client that wants everything connects to `/<slug>/all`: its `tools/list` is the six core tools then every federated tool, 100 per page with `nextCursor` (MCP pagination). At either address `tools/call` takes a core tool or any `<app>_<tool>`. The same token works at both: Accounts maps any resource on the gateway's origin to `MCP_AUDIENCE` and the first path segment to the org.
 
 **The graph.** `admetos_object` and `admetos_related` read the event bus's shared graph (`specs/events.md`, "Shared graph"), configured by `EVENTS_URL`. For each call the gateway exchanges the caller's token at Accounts with `resource=urn:admetos:events` (see Token exchange) for a 5-minute token that speaks for the gateway (`sub` and `app` `mcp`, `org.role` `app`) with `events:read` alone, issued only when the caller's own token holds `events:read`. A person's MCP client normally does; an agent does when an installed app grants agents `events:read`. Without it the tools answer that the connection may not read the graph. The caller's token still goes only to Accounts.
 
@@ -102,7 +103,7 @@ A refusal is `429` with `Retry-After` (seconds until the request would fit) and 
 
 Decision and reasons: ADR 0025. Before a federated call (`tools/call` with `<app>_<tool>`, or `admetos_call`) is forwarded, after the permitted-list check and before any token exchange, the gateway asks the policy decision point and runs the call only on `allow`. The core tools are not asked about.
 
-The request is `PolicyRequest` (`@admetos/contracts`): the principal from the verified token (a person's `sub` or the agent's id, org, role, sorted scopes, and the delegation chain: for a person the MCP client then each `act` hop), the action from the installed manifest's `mcp.tools` declaration for that tool (`specs/app-manifest.md`), and the trace id. The arguments are sent only as `argumentsHash`, `sha256:` of their canonical JSON. A tool the manifest does not declare is `destructive`, irreversible, `declared: false`. An environment taken from an argument that is missing or unknown is `production`; a target that is not a URN of this app is dropped.
+The request is `PolicyRequest` (`@admetos/contracts`): the principal from the verified token (a person's `sub` or the agent's id, org, role, sorted scopes, and the delegation chain: for a person the MCP client then each `act` hop), the action from the tool's declaration as the org's installation pinned it (`specs/app-manifest.md`, `mcp.tools`; ADR 0026): for each pinned tool the stricter of the pin and the app's current declaration, and a tool the pin does not hold (added since install, or installed before pins) is undeclared, and the trace id. The arguments are sent only as `argumentsHash`, `sha256:` of their canonical JSON. A tool the manifest does not declare is `destructive`, irreversible, `declared: false`. An environment taken from an argument that is missing or unknown is `production`; a target that is not a URN of this app is dropped.
 
 Floor rules, applied by the decision point whatever the org's policies say: an agent-driven call (the principal or any hop is an agent) that changes something in `production` is denied (`floor.agent_production_write`); an agent-driven irreversible call needs two approvals (`floor.irreversible_two_agents`); a change to `auth`, `billing` or `secrets` needs one admin person's approval (`floor.sensitive_human_approval`).
 
@@ -110,8 +111,8 @@ Floor rules, applied by the decision point whatever the org's policies say: an a
 |---|---|
 | `allow` | the app's result |
 | `deny` | JSON-RPC error `-32030`, `Refused by policy (<codes>). Nothing was run.`, `data` `{decision, reasons, receipt, traceId}` |
-| `require_approval` | a tool result, `isError: true`, `structuredContent` a `PendingApproval` `{status: "pending_approval", tool, reasons, obligations, argumentsHash, receipt, traceId}`, `_meta["com.admetos/pending"]: true`; nothing runs |
-| no answer | JSON-RPC error `-32031`, reason `policy.unavailable`: the decision point was not configured, took over 1.5 s, answered anything but a 200 decision for this trace |
+| `require_approval` | a tool result, `isError: true`, `structuredContent` a `PendingApproval` `{status: "pending_approval", tool, reasons, obligations, argumentsHash, receipt, traceId, approval: {id, url, expiresAt}}`, `_meta["com.admetos/pending"]: true`; the call is held, nothing runs (see "Approvals") |
+| no answer | JSON-RPC error `-32031`, reason `policy.unavailable`: the decision point was not configured, took over 1.5 s, answered anything but a 200 decision for this trace; reason `approval.unavailable` when the call needed approval and could not be held (arguments over 64 KiB of canonical JSON, or Govern did not take the approval) |
 
 ```json
 { "jsonrpc": "2.0", "id": 9, "error": { "code": -32030, "message": "Refused by policy (floor.agent_production_write). Nothing was run.", "data": { "decision": "deny", "reasons": [{ "code": "floor.agent_production_write" }], "receipt": { "id": "pdr_...", "at": "2026-12-07T10:00:00.000Z" }, "traceId": "4bf92f3577b34da6a3ce929d0e0e4736" } } }
@@ -119,7 +120,31 @@ Floor rules, applied by the decision point whatever the org's policies say: an a
 
 Decisions are reused for an identical request (principal, scopes, chain, tool, facts and arguments hash) for at most the decision's `maxAgeSeconds` and at most 10 s for `allow`, 5 s for `deny`, never for `require_approval`. Each answer logs `mcp.policy_decision` (org, app, tool, principal kind, agent id, decision, reason codes, receipt, whether cached); each failure logs `mcp.policy_unavailable` with `failed: "closed"`.
 
-The decision point is Govern, `POST <POLICY_URL>/api/v2/enforce` with `Authorization: Bearer <POLICY_SECRET>`, the request as JSON and the request's `traceparent`; redirects are not followed. Govern evaluates the floor in Cedar, then the bound workspace's own policies, records a signed receipt, and answers `PolicyDecision`. Tests and the offline demo use `memoryPolicy` (the floor in process).
+The decision point is Govern, `POST <POLICY_URL>/api/v2/enforce` with `Authorization: Bearer <service token>`, the request as JSON and the request's `traceparent`; redirects are not followed. Govern evaluates the floor in Cedar, then the bound workspace's own policies, records a signed receipt, and answers `PolicyDecision`. Tests and the offline demo use `memoryPolicy` (the floor in process).
+
+The service token (ADR 0026; `specs/tokens.md`, "Policy service token") is a client credentials token of the gateway's own client (`MCP_CLIENT_ID`, `MCP_CLIENT_SECRET`) for `resource=urn:admetos:policy`, `scope=policy:decide`, cached until 30 s before it expires. `POLICY_SECRET`, a fixed bearer of at least 32 characters, is a development fallback only: the gateway logs a warning when it is set, and Govern does not accept it in production.
+
+## Approvals
+
+Decision and reasons: ADR 0026. A `require_approval` answer holds the call; it never runs before it is approved, and runs at most once after.
+
+1. **Hold.** The gateway stores the call (caller, app, tool, the exact arguments, `argumentsHash`, obligations, receipt, trace id) in the `HELD_CALLS` Durable Object under a new handle, `apr_` and 26 characters, and opens the approval at Govern: `POST <POLICY_URL>/api/v2/approvals` `{handle, request, obligations, receipt, expiresAt}`, with the service token. The hold lapses after 24 hours. Arguments over 64 KiB, or Govern not taking it within 3 s, end the call with `-32031` and `approval.unavailable`. The client gets the `PendingApproval` above, with `approval.url` = `<origin>/<slug>/approvals/<handle>`.
+2. **Ask.** Govern publishes `com.admetos.govern.call_approval.requested`: a `work` card "Approve `<tool>` in `<app>`", due at the expiry, with `approvalsRequired`, the requester and the arguments hash, never the arguments. Operate turns it into a task in the workspace's Inbox that waits on that many different people's approval.
+3. **Answer.** Govern counts Operate's `task.approved` (a yes) and `task.completed` (`done` a yes, `canceled` a no) from a person on a task linked `from` the call approval. The requester and its delegation chain never count, an agent never stands in for a person, an admin obligation needs an admin or owner, one refusal ends it. Govern publishes `call_approval.decided` (`approved`, `denied`, `expired`).
+4. **Run.** The caller follows the handle with `admetos_approval {id}` (or reads `GET /<slug>/approvals/<handle>`, which never runs anything). Only the principal that made the call can follow it. When Govern says `approved`, the gateway checks the stored arguments still hash to what was approved, that the app is still installed, and asks the decision point again without the cache, with `context.approval` = the handle. `allow` runs it; `require_approval` runs it only if the votes Govern recorded meet the new obligations; anything else ends it (`policy_denied`, `policy_changed`). The run is claimed atomically, so concurrent polls run it once; a run that does not report back within the call timeout and 5 s is `interrupted` and is not run again.
+5. **Report.** Every later poll returns the same result (kept up to 256 KiB, its hash always). The gateway reports the outcome to Govern (`POST /api/v2/approvals/<handle>/outcome` `{outcome, reason?, resultHash?, traceId}`), which publishes `call_approval.executed`; a caller may wait for that event instead of polling.
+
+Until it runs, `admetos_approval` answers `structuredContent` `{id, status, tool, argumentsHash, expiresAt, traceId, approvals?: {needed, given}}` and one sentence; once it has run, the app's own result, every time.
+
+| status | meaning |
+|---|---|
+| `pending` | waiting for approval; nothing ran |
+| `approved`, `running` | approved and not run yet, or running now |
+| `denied`, `expired` | refused or lapsed; nothing ran (`isError`) |
+| `policy_denied`, `policy_changed`, `mismatch`, `app_unavailable`, `unknown` | not run: the policy now refuses it or asks for approvals not given, the arguments no longer match, the app is gone, or Govern has no record (`isError`) |
+| `interrupted` | the run started and never reported back; it is not run again (`isError`) |
+
+The three events carry ADR 0024 lineage: `correlationid` the requested event's id, `causationid` the event that led to each, `hopcount` 0, 1, 2, `idempotencykey`, and the call's trace in `traceparent`. Gateway log lines: `mcp.call_held`, `mcp.held_call_ran`, `mcp.held_call_ended`, and `mcp.hold_unavailable`, `mcp.waitpoint_unavailable`, `mcp.approvals_unavailable` for failures, each with the org, handle or receipt and trace id; never arguments.
 
 ## Registering the gateway
 

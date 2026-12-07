@@ -1,5 +1,14 @@
 import { decodeJwt, type JWTVerifyGetKey } from "jose";
 import {
+  ApprovalHandle,
+  HELD_CALL_TTL_SECONDS,
+  MAX_HELD_ARGUMENTS_BYTES,
+  MAX_HELD_RESULT_BYTES,
+  approvalSatisfied,
+  canonicalJson,
+  requesterIds,
+  type ApprovalObligation,
+  type ApprovalState,
   MCP_AUDIENCE,
   MCP_CLIENT_SCOPES,
   MCP_TOOL_SCOPES_META,
@@ -26,7 +35,9 @@ import { memoryLimiter, tierFor, type RateDecision, type RateLimiter } from "@ad
 import { DownstreamError, RpcError, openSession } from "./downstream.js";
 import { rank, summary, type IndexedTool } from "./search.js";
 import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type GatewayLimits } from "./limits.js";
-import { PolicyUnavailable, decisionCache, toolAction, type PolicyDecisionPoint } from "./policy.js";
+import { PolicyUnavailable, argumentsHash, decisionCache, toolAction, type PolicyDecisionPoint } from "./policy.js";
+import type { ApprovalAuthority } from "./govern.js";
+import type { HeldCall, Waitpoints } from "./waitpoint.js";
 import { currentTrace, startTrace } from "@admetos/sdk/trace";
 
 /**
@@ -46,7 +57,10 @@ import { currentTrace, startTrace } from "@admetos/sdk/trace";
  * federated tool, paginated. Both call any `<app>_<tool>` directly.
  *
  * Every federated call is put to the policy decision point first (ADR 0025)
- * and forwarded only on allow. No answer is a refusal.
+ * and forwarded only on allow. No answer is a refusal. A call that needs
+ * approval is held (ADR 0026): its exact arguments wait behind a handle while
+ * Govern collects the approvals, and run once, re-checked, when the caller
+ * follows the handle with `admetos_approval` after they are given.
  */
 
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"] as const;
@@ -128,8 +142,18 @@ export interface GatewayDeps {
    * forwarded (ADR 0025). Without one, every call is refused.
    */
   policy?: PolicyDecisionPoint;
+  /**
+   * Where held calls wait (ADR 0026), and Govern's approvals. Without both, a
+   * call that needs approval is refused with what it would take, as before.
+   */
+  waitpoints?: Waitpoints;
+  approvals?: ApprovalAuthority;
+  /** A new `apr_` handle. Defaults to 130 random bits. */
+  newHandle?: () => string;
+  /** How long a held call waits for approval. Defaults to `HELD_CALL_TTL_SECONDS` (24 hours). */
+  heldCallTtlSeconds?: number;
   /** Deadlines in ms. */
-  timeouts?: { accounts?: number; list?: number; call?: number; graph?: number; policy?: number };
+  timeouts?: { accounts?: number; list?: number; call?: number; graph?: number; policy?: number; approvals?: number };
   /** How long a tool list is reused, per org, caller, app and scopes. Tool results are never cached. */
   listCacheMs?: number;
   now?: () => number;
@@ -186,7 +210,9 @@ export function createGateway(deps: GatewayDeps) {
   const origin = new URL(deps.origin).origin;
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((entry) => console.log(JSON.stringify(entry)));
-  const t = { accounts: 5000, list: 8000, call: 30000, graph: 5000, policy: 1500, ...deps.timeouts };
+  const t = { accounts: 5000, list: 8000, call: 30000, graph: 5000, policy: 1500, approvals: 3000, ...deps.timeouts };
+  const newHandle = deps.newHandle ?? randomHandle;
+  const heldTtlMs = (deps.heldCallTtlSeconds ?? HELD_CALL_TTL_SECONDS) * 1000;
   const listCacheMs = deps.listCacheMs ?? 30_000;
   const lists = new Map<string, { expires: number; tools: Tool[] }>();
   const limiter = deps.limiter ?? memoryLimiter({ now });
@@ -362,11 +388,16 @@ export function createGateway(deps: GatewayDeps) {
     // Nothing is forwarded until the decision point allows it (ADR 0025).
     const gate = await checkPolicy(caller, app, split.tool, args);
     if (gate) return gate;
+    return forward(token, caller, app, split.tool, args);
+  }
+
+  /** Send one call to the app that owns it, as the caller. */
+  async function forward(token: string, caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>): Promise<CallOutcome> {
     const signal = AbortSignal.timeout(t.call);
     try {
       const downstream = await deps.accounts.exchange(token, app.id, signal);
       const session = await openSession(deps.fetch, app.mcp, downstream.access_token, signal);
-      return { result: await session.request("tools/call", { name: split.tool, arguments: args }) };
+      return { result: await session.request("tools/call", { name: tool, arguments: args }) };
     } catch (err) {
       if (err instanceof RpcError) return { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/call", reason: reason(err) });
@@ -379,10 +410,10 @@ export function createGateway(deps: GatewayDeps) {
    * anything else is the answer to give instead, and the call is not made.
    * The facts come from the verified token and the installed manifest only.
    */
-  async function checkPolicy(caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>): Promise<CallOutcome | undefined> {
+  async function policyRequest(caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>, approval?: string): Promise<PolicyRequest> {
     const traceId = currentTrace()?.traceId ?? startTrace().traceId;
     const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
-    const request: PolicyRequest = {
+    return {
       version: POLICY_VERSION,
       principal: {
         kind: caller.kind,
@@ -394,8 +425,29 @@ export function createGateway(deps: GatewayDeps) {
         delegation: caller.delegation ?? [],
       },
       action: await toolAction(app.id, tool, app.tools?.find((d) => d.name === tool), args),
-      context: { traceId, at: new Date(now()).toISOString() },
+      context: { traceId, at: new Date(now()).toISOString(), ...(approval ? { approval } : {}) },
     };
+  }
+
+  /** The decision point's answer, or undefined when none could be had. Never cached: for the re-check before a held call runs. */
+  async function decideNow(request: PolicyRequest): Promise<PolicyDecision | undefined> {
+    try {
+      if (!deps.policy) throw new PolicyUnavailable("no decision point is configured");
+      const signal = AbortSignal.timeout(t.policy);
+      return await Promise.race([
+        deps.policy.decide(request, signal),
+        new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new PolicyUnavailable("timed out")), { once: true })),
+      ]);
+    } catch (err) {
+      log({ event: "mcp.policy_unavailable", org: request.principal.org.id, app: request.action.app, tool: request.action.tool, failed: "closed", reason: err instanceof PolicyUnavailable ? err.message : reason(err) });
+      return undefined;
+    }
+  }
+
+  async function checkPolicy(caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>): Promise<CallOutcome | undefined> {
+    const request = await policyRequest(caller, app, tool, args);
+    const traceId = request.context.traceId;
+    const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
     const base = { org: caller.org.id, app: app.id, tool, principal: caller.kind, ...(agentId ? { agent: agentId } : {}) };
     let decision: PolicyDecision | undefined = decisions.get(request);
     const cached = Boolean(decision);
@@ -427,7 +479,9 @@ export function createGateway(deps: GatewayDeps) {
         },
       };
     }
-    // Needs approval. There is no waitpoint yet to park it at, so nothing runs; the result says what it would take.
+    // Needs approval: hold the exact call behind a handle while Govern collects the approvals (ADR 0026).
+    const held = await hold(caller, app, tool, args, request, decision);
+    if ("refused" in held) return held.refused;
     const pending: PendingApproval = {
       status: "pending_approval",
       tool: federatedToolName(app.id, tool),
@@ -436,18 +490,224 @@ export function createGateway(deps: GatewayDeps) {
       argumentsHash: request.action.argumentsHash,
       receipt: decision.receipt,
       traceId: decision.traceId,
+      ...(held.approval ? { approval: held.approval } : {}),
     };
-    return {
-      result: {
-        isError: true,
-        content: [{ type: "text", text: `Not run: this call needs approval first (${codes}). Nothing was changed.` }],
-        structuredContent: pending,
-        _meta: { [PENDING_APPROVAL_META]: true },
-      },
-    };
+    const text = held.approval
+      ? `Held for approval (${codes}); nothing has run yet. Follow it with admetos_approval and id ${held.approval.id}: once approved, that call runs it exactly as asked, once.`
+      : `Not run: this call needs approval first (${codes}), and ${held.why}. Nothing was changed.`;
+    return { result: { isError: true, content: [{ type: "text", text }], structuredContent: pending, _meta: { [PENDING_APPROVAL_META]: true } } };
   }
 
-  // ---- the five tools every connection gets -------------------------------
+  /**
+   * Put a call that needs approval in the waitpoint and open its approval at
+   * Govern. Without a waitpoint, or with arguments over the cap, nothing is
+   * held and the caller learns why. If Govern cannot take the approval, the
+   * held call is ended and the call is refused: nothing would ever approve it.
+   */
+  async function hold(
+    caller: Caller,
+    app: CatalogApp,
+    tool: string,
+    args: Record<string, unknown>,
+    request: PolicyRequest,
+    decision: PolicyDecision,
+  ): Promise<{ approval?: NonNullable<PendingApproval["approval"]>; why?: string } | { refused: CallOutcome }> {
+    if (!deps.waitpoints || !deps.approvals) return { why: "approvals are not available on this connection" };
+    const canonical = canonicalJson(args);
+    if (new TextEncoder().encode(canonical).length > MAX_HELD_ARGUMENTS_BYTES) return { why: `its arguments are over ${MAX_HELD_ARGUMENTS_BYTES} bytes, too large to hold` };
+    const handle = newHandle();
+    const obligations = decision.obligations.filter((o): o is ApprovalObligation => o.type === "approval");
+    const expiresAt = new Date(now() + heldTtlMs).toISOString();
+    const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
+    const call: HeldCall = {
+      handle,
+      orgId: caller.org.id,
+      principal: { kind: caller.kind, sub: caller.sub, id: agentId ?? caller.sub },
+      app: app.id,
+      tool,
+      arguments: canonical,
+      argumentsHash: request.action.argumentsHash,
+      request,
+      obligations,
+      receipt: decision.receipt,
+      traceId: decision.traceId,
+      createdAt: new Date(now()).toISOString(),
+      expiresAt,
+      status: "held",
+    };
+    const base = { org: caller.org.id, app: app.id, tool, principal: caller.kind, handle, traceId: decision.traceId };
+    const unavailableNow = (why: string): { refused: CallOutcome } => {
+      log({ event: "mcp.hold_unavailable", ...base, reason: why });
+      return {
+        refused: {
+          error: {
+            code: POLICY_UNAVAILABLE,
+            message: "Refused: this call needs approval and the approval could not be requested. Nothing was run; try again shortly.",
+            data: { reasons: [{ code: "approval.unavailable" }], receipt: decision.receipt, traceId: decision.traceId },
+          },
+        },
+      };
+    };
+    try {
+      if (!(await deps.waitpoints.put(call))) return unavailableNow("handle taken");
+    } catch (err) {
+      return unavailableNow(`waitpoint: ${reason(err)}`);
+    }
+    try {
+      await deps.approvals.open({ handle, request, obligations, receipt: decision.receipt, expiresAt }, AbortSignal.timeout(t.approvals));
+    } catch (err) {
+      await deps.waitpoints.finish(handle, { status: "ended", reason: "unavailable" }).catch(() => undefined);
+      return unavailableNow(`govern: ${reason(err)}`);
+    }
+    log({ event: "mcp.call_held", ...base, receipt: decision.receipt.id, approvals: obligations.map((o) => o.count), expiresAt });
+    return { approval: { id: handle, url: `${origin}/${caller.org.slug}/approvals/${handle}`, expiresAt } };
+  }
+
+  // ---- following a held call ----------------------------------------------
+
+  /**
+   * Where a held call stands, and the one place it runs. Only the principal
+   * that asked may follow it. A held call runs only when Govern says its
+   * approvals are given, the arguments still hash to what was approved, and a
+   * fresh decision either allows it or asks only for approvals the recorded
+   * votes already satisfy; then the stored arguments run, once.
+   */
+  async function followApproval(caller: Caller, token: string, args: Record<string, unknown>, run: boolean): Promise<ToolResult> {
+    const id = ApprovalHandle.safeParse(args.id);
+    if (!id.success) return fail("id must be the approval id a held call returned (apr_...).");
+    const handle = id.data;
+    if (!deps.waitpoints || !deps.approvals) return fail("Approvals are not available on this connection.");
+    let held: HeldCall | undefined;
+    try {
+      held = await deps.waitpoints.get(handle);
+    } catch (err) {
+      log({ event: "mcp.waitpoint_unavailable", org: caller.org.id, handle, reason: reason(err) });
+      return fail("Held calls are unavailable right now. Nothing was run; try again shortly.");
+    }
+    // Someone else's handle reads exactly like one that does not exist.
+    if (!held || held.orgId !== caller.org.id || held.principal.sub !== caller.sub) return fail(`No held call is named ${handle}.`);
+    const base = { org: held.orgId, app: held.app, tool: held.tool, principal: held.principal.kind, handle, traceId: held.traceId };
+
+    if (held.status === "running") {
+      if (now() - (held.runningSince ?? 0) <= t.call + 5000) return heldView(held, "running");
+      // The run never reported back. It may or may not have reached the app, so it is never tried again.
+      held = (await deps.waitpoints.finish(handle, { status: "failed", reason: "interrupted" })) ?? held;
+      await report(held, { outcome: "failed", reason: "interrupted" });
+    }
+    if (held.status !== "held") return heldView(held);
+    if (now() >= Date.parse(held.expiresAt)) return heldView(await end(held, "expired"));
+
+    let state: ApprovalState | null;
+    try {
+      state = await deps.approvals.state(held.orgId, handle, AbortSignal.timeout(t.approvals));
+    } catch (err) {
+      log({ event: "mcp.approvals_unavailable", ...base, reason: reason(err) });
+      return heldView(held, "pending", "Govern could not be reached; nothing was run. Try again shortly.");
+    }
+    if (!state) return heldView(await end(held, "unknown"));
+    if (state.argumentsHash !== held.argumentsHash) return heldView(await end(held, "mismatch"));
+    if (state.status === "pending") return heldView(held, "pending", undefined, state);
+    if (state.status !== "approved") return heldView(await end(held, state.status === "denied" ? "denied" : state.status === "expired" ? "expired" : "ended"));
+    if (!run) return heldView(held, "approved", "Approved. Call admetos_approval with this id to run it.", state);
+
+    // Approved. Re-check against the installation as it is now and the stored arguments, never the cache.
+    const stored = JSON.parse(held.arguments) as Record<string, unknown>;
+    if ((await argumentsHash(stored)) !== held.argumentsHash) return heldView(await end(held, "mismatch"));
+    const app = (await catalog(token)).find((a) => a.id === held.app);
+    if (!app) return heldView(await refuse(held, "app_unavailable"));
+    const request = await policyRequest(caller, app, held.tool, stored, handle);
+    const decision = await decideNow(request);
+    if (!decision) return heldView(held, "approved", "The policy check could not be made; nothing was run. Try again shortly.", state);
+    log({ event: "mcp.policy_decision", ...base, decision: decision.decision, reasons: decision.reasons.map((r) => r.code), receipt: decision.receipt.id, recheck: true });
+    const receipt = decision.receipt;
+    if (decision.decision === "deny") return heldView(await refuse(held, "policy_denied", receipt));
+    if (decision.decision === "require_approval") {
+      const now_ = decision.obligations.filter((o): o is ApprovalObligation => o.type === "approval");
+      const covered = now_.every((o) => o.argumentsHash === held!.argumentsHash) && approvalSatisfied(now_, state.votes, requesterIds(request.principal));
+      if (!covered) return heldView(await refuse(held, "policy_changed", receipt));
+    }
+
+    // Exactly once: only the caller that moves it from held to running sends it.
+    const claimed = await deps.waitpoints.claim(handle, now());
+    if (!claimed) return heldView((await deps.waitpoints.get(handle)) ?? held);
+    let outcome: CallOutcome;
+    const signal = AbortSignal.timeout(t.call);
+    let session: Awaited<ReturnType<typeof openSession>>;
+    try {
+      const downstream = await deps.accounts.exchange(token, app.id, signal);
+      session = await openSession(deps.fetch, app.mcp, downstream.access_token, signal);
+    } catch (err) {
+      // Nothing reached the tool: it may be tried again on the next poll.
+      await deps.waitpoints.release(handle);
+      log({ event: "mcp.app_unavailable", org: held.orgId, app: app.id, op: "tools/call", handle, reason: reason(err) });
+      return heldView(held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
+    }
+    try {
+      outcome = { result: await session.request("tools/call", { name: held.tool, arguments: stored }) };
+    } catch (err) {
+      outcome =
+        err instanceof RpcError
+          ? { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } }
+          : { error: { code: -32603, message: "interrupted" } };
+    }
+    const result = outcome.result ?? { isError: true, content: [{ type: "text", text: outcome.error?.message ?? "failed" }] };
+    const failed = Boolean(outcome.error) || (result as { isError?: unknown }).isError === true;
+    const kept = new TextEncoder().encode(JSON.stringify(result)).length <= MAX_HELD_RESULT_BYTES;
+    const resultHash = await argumentsHash(result);
+    const done = await deps.waitpoints.finish(handle, {
+      status: failed ? "failed" : "ran",
+      ...(failed && outcome.error?.message === "interrupted" ? { reason: "interrupted" } : {}),
+      ...(kept ? { result } : {}),
+      resultKept: kept,
+      resultHash,
+    });
+    log({ event: "mcp.held_call_ran", ...base, outcome: failed ? "failed" : "executed", receipt: receipt.id });
+    await report(done ?? held, { outcome: failed ? "failed" : "executed", resultHash, receipt });
+    return heldView(done ?? held);
+  }
+
+  async function end(held: HeldCall, why: string): Promise<HeldCall> {
+    log({ event: "mcp.held_call_ended", org: held.orgId, handle: held.handle, reason: why, traceId: held.traceId });
+    return (await deps.waitpoints!.finish(held.handle, { status: "ended", reason: why })) ?? held;
+  }
+
+  /** Approved, then not run because the re-check would not allow it. Govern is told. */
+  async function refuse(held: HeldCall, why: string, receipt?: { id: string; at: string }): Promise<HeldCall> {
+    const ended = await end(held, why);
+    await report(ended, { outcome: "refused", reason: why, ...(receipt ? { receipt } : {}) });
+    return ended;
+  }
+
+  async function report(held: HeldCall, outcome: { outcome: "executed" | "failed" | "refused"; reason?: string; resultHash?: string; receipt?: { id: string; at: string } }): Promise<void> {
+    const traceId = currentTrace()?.traceId ?? held.traceId;
+    try {
+      await deps.approvals!.report(held.orgId, held.handle, { ...outcome, traceId }, AbortSignal.timeout(t.approvals));
+    } catch (err) {
+      // The run is recorded here and in the gateway's log line; Govern's copy can be repaired from it.
+      log({ event: "mcp.approvals_unavailable", org: held.orgId, handle: held.handle, op: "report", outcome: outcome.outcome, reason: reason(err) });
+    }
+  }
+
+  /** What a follower sees. A run returns the tool's own result when it was kept. */
+  function heldView(held: HeldCall, status?: string, note?: string, state?: ApprovalState): ToolResult {
+    if ((held.status === "ran" || held.status === "failed") && held.result !== undefined) return held.result as ToolResult;
+    const shown = status ?? (held.status === "ran" ? "executed" : held.status === "failed" ? "failed" : held.status === "ended" ? (held.reason ?? "ended") : held.status);
+    const data = {
+      id: held.handle,
+      status: shown,
+      tool: federatedToolName(held.app, held.tool),
+      argumentsHash: held.argumentsHash,
+      expiresAt: held.expiresAt,
+      traceId: held.traceId,
+      ...(state ? { approvals: { needed: state.obligations.map((o) => ({ count: o.count, approvers: o.approvers, ...(o.role ? { role: o.role } : {}) })), given: state.votes.filter((v) => v.decision === "approve").length } } : {}),
+      ...(held.resultHash ? { resultHash: held.resultHash, resultKept: held.resultKept ?? false } : {}),
+      ...(note ? { note } : {}),
+    };
+    const isError = held.status === "ended" || held.status === "failed";
+    return { ...(isError ? { isError: true } : {}), content: [{ type: "text", text: note ?? heldSentence(shown) }], structuredContent: data };
+  }
+
+  // ---- the six tools every connection gets --------------------------------
 
   const openUrl = (urn: string) => `${issuer}/l/${urn}`;
 
@@ -576,6 +836,8 @@ export function createGateway(deps: GatewayDeps) {
         return call(caller, token, args);
       case "admetos_object":
         return object(caller, token, args);
+      case "admetos_approval":
+        return followApproval(caller, token, args, true);
       default:
         return related(caller, token, args);
     }
@@ -656,8 +918,29 @@ export function createGateway(deps: GatewayDeps) {
     return undefined;
   }
 
+  /** `GET /<slug>/approvals/<handle>`: where a held call stands, for the principal that asked. Never runs it. */
+  async function handleApproval(req: Request, slug: string, handle: string): Promise<Response> {
+    if (req.method !== "GET") return unauthenticated(req, () => new Response(null, { status: 405, headers: { allow: "GET" } }));
+    const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
+    if (!bearer) return unauthenticated(req, () => challenge(slug, 401));
+    let caller: Caller;
+    try {
+      caller = await deps.verify(bearer);
+    } catch {
+      return unauthenticated(req, () => challenge(slug, 401, "invalid_token", "the token is not valid here"));
+    }
+    const refused = await limited(caller, "list", null);
+    if (refused) return refused;
+    if (caller.org.slug !== slug) return challenge(slug, 403, "invalid_token", "this address belongs to another organization");
+    const view = await followApproval(caller, bearer, { id: handle }, false);
+    if (!view.structuredContent) return Response.json({ error: "not_found", error_description: view.content[0]?.text }, { status: 404, headers: { "cache-control": "no-store" } });
+    return Response.json(view.structuredContent, { headers: { "cache-control": "no-store" } });
+  }
+
   async function route(req: Request): Promise<Response> {
     const url = new URL(req.url);
+    const segments = url.pathname.split("/").filter(Boolean);
+    if (segments.length === 3 && segments[1] === "approvals" && Slug.safeParse(segments[0]).success) return handleApproval(req, segments[0]!, segments[2]!);
     const prm = /^\/\.well-known\/oauth-protected-resource\/(.+)$/.exec(url.pathname);
     if (prm && req.method === "GET") {
       const at = address(prm[1]!.split("/"));
@@ -686,7 +969,7 @@ export const ALL_SEGMENT = "all";
 export const TOOLS_PAGE_SIZE = 100;
 
 const INSTRUCTIONS =
-  "Admetos connects every product installed in this workspace. To act in one, find a tool with admetos_search (describe the intent in plain words), check its arguments with admetos_describe, then run it with admetos_call. Records in any product are named by URN (urn:admetos:<app>:<kind>:<id>): admetos_object shows one and the link to open it, admetos_related shows what it links to and what links to it.";
+  "Admetos connects every product installed in this workspace. To act in one, find a tool with admetos_search (describe the intent in plain words), check its arguments with admetos_describe, then run it with admetos_call. Records in any product are named by URN (urn:admetos:<app>:<kind>:<id>): admetos_object shows one and the link to open it, admetos_related shows what it links to and what links to it. A call that needs approval is held and returns an id: follow it with admetos_approval, which runs it once it is approved.";
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const URN_PROPERTY = { type: "string", description: "A record's URN, urn:admetos:<app>:<kind>:<id>." };
@@ -760,6 +1043,19 @@ export const CORE_TOOLS = [
     },
     annotations: { title: "Related records", ...READ_ONLY },
   },
+  {
+    name: "admetos_approval",
+    title: "Follow a held call",
+    description:
+      "Follow a call that was held for approval, by the id its pending result gave. Says whether it is still waiting and for whom, was denied or lapsed, or ran. Once it is approved, this runs it exactly as it was asked, once, and returns that tool's own result; asking again returns the same result.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string", description: "The held call's id, apr_..." } },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    annotations: { title: "Follow a held call", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
 ] as const satisfies readonly Tool[];
 const CORE_NAMES = new Set<string>(CORE_TOOLS.map((c) => c.name));
 
@@ -822,6 +1118,35 @@ function actHops(act: ActClaim | undefined): DelegationHop[] {
 /** A JSON-RPC id to echo: a string or number the client sent, otherwise null. */
 function rpcId(id: unknown): string | number | null {
   return typeof id === "string" || typeof id === "number" ? id : null;
+}
+
+const HELD_SENTENCES: Record<string, string> = {
+  pending: "Waiting for approval. Nothing has run.",
+  approved: "Approved and not run yet.",
+  running: "Running now. Ask again shortly for the result.",
+  executed: "Ran once, as approved.",
+  failed: "Ran once, as approved, and failed.",
+  interrupted: "Was started and never reported back, so it is not run again. Check the app before asking again.",
+  denied: "Not run: the approval was refused. Nothing was changed.",
+  expired: "Not run: the approval lapsed. Nothing was changed.",
+  policy_denied: "Not run: approved, but the policy no longer allows it. Nothing was changed.",
+  policy_changed: "Not run: approved, but the policy now asks for approvals that were not given. Nothing was changed.",
+  app_unavailable: "Not run: the app is no longer installed. Nothing was changed.",
+  mismatch: "Not run: the arguments no longer match what was approved. Nothing was changed.",
+  unavailable: "Not run: the approval could not be requested. Nothing was changed.",
+  unknown: "Not run: Govern has no record of this approval. Nothing was changed.",
+};
+
+function heldSentence(status: string): string {
+  return HELD_SENTENCES[status] ?? "Not run. Nothing was changed.";
+}
+
+const HANDLE_ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
+
+/** `apr_` and 26 characters of a 32-letter alphabet: 130 random bits. */
+function randomHandle(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(26));
+  return `apr_${[...bytes].map((b) => HANDLE_ALPHABET[b & 31]).join("")}`;
 }
 
 function notFound(): Response {

@@ -10,7 +10,7 @@ import { z } from "zod";
 import { oauthProvider, type OAuthClaimExtensionInput } from "@better-auth/oauth-provider";
 import type { Dialect } from "kysely";
 import { createLocalJWKSet, type JSONWebKeySet, type JWTVerifyGetKey } from "jose";
-import { AGENT_TOKEN_GRANT, MCP_AUDIENCE, MCP_CLIENT_SCOPES, SCOPES, Slug, TOKEN_EXCHANGE_GRANT, type Scope } from "@admetos/contracts";
+import { AGENT_TOKEN_GRANT, MCP_AUDIENCE, MCP_CLIENT_SCOPES, MCP_GATEWAY_APP, POLICY_SCOPE, SCOPES, Slug, TOKEN_EXCHANGE_GRANT, type Scope } from "@admetos/contracts";
 import { consoleBusClaims } from "./activity.js";
 import { agentTokenGrant } from "./agents.js";
 import { tokenExchangeGrant } from "./mcp.js";
@@ -305,6 +305,8 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           removedBy: { type: "string", required: false },
           // The event types granted at install (the manifest's subscribes then); null on rows from before grants were recorded.
           subscribes: { type: "string[]", required: false },
+          // The manifest's tool declarations granted at install, as JSON (ADR 0026); null on rows from before pins were recorded.
+          tools: { type: "string", required: false },
         },
         indexes: [{ fields: ["organizationId", "appId"], unique: true }],
       },
@@ -444,7 +446,8 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
       }),
       haveIBeenPwned({ enabled: deps.breachedPasswordCheck !== false, paths: PASSWORD_PATHS, customPasswordCompromisedMessage: BREACHED_PASSWORD }),
       oauthProvider({
-        scopes: ALL_SCOPES,
+        // Plus the gateway's service scope at the decision point (ADR 0026), which no manifest can request (it is not in SCOPES).
+        scopes: [...ALL_SCOPES, POLICY_SCOPE],
         requireOpenId: true,
         loginPage: PAGES.login,
         consentPage: PAGES.consent,
@@ -509,6 +512,8 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
                 const app = clientAppMetadata(input.client.metadata)?.appId;
                 // A machine token: no user; the org is the installation's (checked after client authentication).
                 if (input.grantType === "client_credentials") {
+                  // The gateway's service token at the policy decision point names no org (bus.ts machineGrant, ADR 0026).
+                  if (app === MCP_GATEWAY_APP && input.scopes.length === 1 && input.scopes[0] === POLICY_SCOPE) return { app };
                   const org = await machineOrgClaim(input.ctx.context.adapter, input.ctx.body, input.client, input.scopes);
                   return { org, app };
                 }

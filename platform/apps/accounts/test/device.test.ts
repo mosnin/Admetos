@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createLocalJWKSet, decodeProtectedHeader, jwtVerify, type JSONWebKeySet } from "jose";
 import { authorizeUrl, deviceLogin, pkcePair, type DeviceCodePrompt } from "@admetos/sdk/auth";
 import { ALL_SCOPES } from "../src/auth.js";
+import { POLICY_SCOPE } from "@admetos/contracts";
 import {
   Browser,
   ISSUER,
@@ -72,7 +73,7 @@ describe("device authorization (RFC 8628)", () => {
       const doc = (await (await env.app.request(`${ISSUER}${path}`)).json()) as Record<string, unknown>;
       expect(doc.device_authorization_endpoint).toBe(`${ISSUER}/device/code`);
       expect(doc.grant_types_supported).toContain(GRANT);
-      expect([...(doc.scopes_supported as string[])].sort()).toEqual([...ALL_SCOPES].sort());
+      expect([...(doc.scopes_supported as string[])].sort()).toEqual([...ALL_SCOPES, POLICY_SCOPE].sort());
     }
   });
 

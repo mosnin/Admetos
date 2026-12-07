@@ -3,7 +3,7 @@ import { APIError } from "better-auth/api";
 import { constantTimeEqual, generateRandomString, makeSignature } from "better-auth/crypto";
 import { z } from "zod";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
-import { ACCOUNTS_EVENT_TYPES, MCP_AUDIENCE, MCP_ORIGIN, MemberRole, accountsUrn } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_TYPES, MCP_AUDIENCE, MCP_ORIGIN, MemberRole, accountsUrn, toolsDigest, type ToolPolicyDeclaration } from "@admetos/contracts";
 import { createLogger } from "@admetos/sdk/trace";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
@@ -16,7 +16,7 @@ import { AGENT_STATUS, listOrgAgents, setAgentStatus } from "./agents.js";
 import { tokenGrant } from "./bus.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
-import { canManageApps, findApp, findInstallation, findOrg, install, listInstallations, machineScopes, uninstall } from "./installations.js";
+import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedTools, listInstallations, machineScopes, uninstall } from "./installations.js";
 import { CODE_ATTEMPTS, CODE_TTL_SECONDS, codeMail, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
 import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, verifyGatewayToken } from "./mcp.js";
 import {
@@ -1012,7 +1012,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!known) return errorPage("Unknown app");
     const orgs = await adminOrgs(user.id, c.req.query("org"));
     if (!orgs.length) return forbiddenPage(NOT_ADMIN);
-    return installPage({ appId: known.appId, appName: known.name, scopes: machineScopes(known.scopes), events: known.subscribes, orgs });
+    const tools = (known.mcpTools ?? []).filter((t) => t.effect !== "read").map((t) => ({ name: t.name, effect: t.effect }));
+    return installPage({ appId: known.appId, appName: known.name, scopes: machineScopes(known.scopes), events: known.subscribes, tools, orgs });
   });
 
   app.post("/install", async (c) => {
@@ -1025,14 +1026,14 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!known) return errorPage("Unknown app");
     const org = await findOrg(db, f.organizationId ?? "");
     if (!org || !(await canManageApps(db, org.id, user.id))) return forbiddenPage(NOT_ADMIN);
-    const installed = await install(db, { orgId: org.id, appId: known.appId, declared: known.scopes, subscribes: known.subscribes, by: user.id });
+    const installed = await install(db, { orgId: org.id, appId: known.appId, declared: known.scopes, subscribes: known.subscribes, tools: known.mcpTools ?? [], by: user.id });
     await record(c, {
       action: "installation.created",
       actorType: "user",
       actorId: user.id,
       organizationId: org.id,
       target: known.appId,
-      detail: { installationId: installed.id, scopes: installed.scopes.join(" "), events: (installed.subscribes ?? []).join(" ") },
+      detail: { installationId: installed.id, scopes: installed.scopes.join(" "), events: (installed.subscribes ?? []).join(" "), tools: await toolsDigest(installed.tools ?? []) },
     });
     return seeOther(`/orgs/${encodeURIComponent(org.slug)}`, []);
   });
@@ -1146,6 +1147,18 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       target: registered.appId,
       detail: { clientId: registered.clientId, created: registered.created, rotated: Boolean(registered.rotated) },
     });
+    // Each workspace's trail of what the registration changed about the tools it installed (ADR 0026). Nothing was applied.
+    for (const t of registered.toolChanges ?? []) {
+      const names = (kind: string) => t.changes.filter((c) => c.kind === kind).map((c) => c.tool).join(" ");
+      await record(c, {
+        action: "installation.tools_changed",
+        actorType: "operator",
+        actorId: user.id,
+        organizationId: t.orgId,
+        target: registered.appId,
+        detail: { installationId: t.installationId, added: names("added"), loosened: names("loosened"), tightened: names("tightened"), removed: names("removed"), pending: t.pending },
+      });
+    }
     const name = (await findApp((await auth.$context).adapter, registered.appId))?.name ?? registered.appId;
     return operatorDonePage({
       name,
@@ -1470,7 +1483,16 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       : [];
     // Every member sees which apps can act in the org; only owners and admins remove them.
     const apps = [];
-    for (const i of await listInstallations(v.db, v.org.id)) apps.push({ appId: i.appId, name: (await findApp(v.db, i.appId))?.name ?? i.appId });
+    for (const i of await listInstallations(v.db, v.org.id)) {
+      const known = await findApp(v.db, i.appId);
+      // Owners and admins see tool changes waiting for them (ADR 0026), described from the pin to the app's current declaration.
+      const tools = manager && known ? await installedTools(i, known.mcpTools ?? []) : undefined;
+      const describe = (d?: ToolPolicyDeclaration) => (d ? [d.effect, d.irreversible ? "irreversible" : "", ...(d.areas ?? []), typeof d.environment === "string" ? d.environment : d.environment ? `environment from ${d.environment.argument}` : ""].filter(Boolean).join(", ") : undefined);
+      const pending = tools?.pending.length
+        ? { digest: tools.digest, changes: tools.pending.map((p) => ({ tool: p.tool, kind: p.kind, ...(p.from ? { from: describe(p.from) } : {}), ...(p.to ? { to: describe(p.to) } : {}) })) }
+        : undefined;
+      apps.push({ appId: i.appId, name: known?.name ?? i.appId, ...(pending ? { pending } : {}) });
+    }
     const owners = members.filter((m) => m.role === "owner").length;
     const agents = await listOrgAgents(v.db, v.org.id);
     return orgPage(
@@ -1683,6 +1705,25 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const name = (f.name ?? "").trim();
     if (!name) return renderOrg(v, "Enter a name", 400);
     return refused(v, await callAuth(c, "/organization/update", { organizationId: v.org.id, data: { name } }));
+  });
+
+  // An owner or admin accepts the tool declarations the app has now (ADR 0026), exactly as the page showed them.
+  orgPost("apps/approve-tools", async (c, v, f) => {
+    if (!isManager(v.role)) return NOT_MANAGER;
+    const appId = f.app ?? "";
+    const approved = await approveTools(v.db, { orgId: v.org.id, appId, digest: f.digest ?? "", by: v.user.id });
+    if (!approved.ok) return approved.reason === "stale" ? renderOrg(v, "The app changed its tools again. Review the changes and approve again", 409) : undefined;
+    const names = (kind: string) => approved.changes.filter((x) => x.kind === kind).map((x) => x.tool).join(" ");
+    const installation = await findInstallation(v.db, v.org.id, appId);
+    await record(c, {
+      action: "installation.tools_approved",
+      actorType: "user",
+      actorId: v.user.id,
+      organizationId: v.org.id,
+      target: appId,
+      detail: { installationId: installation?.id ?? null, digest: f.digest ?? "", added: names("added"), loosened: names("loosened"), tightened: names("tightened"), removed: names("removed") },
+    });
+    return undefined;
   });
 
   orgPost("apps/remove", async (c, v, f) => {

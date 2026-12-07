@@ -23,7 +23,7 @@ import {
 } from "@admetos/contracts";
 import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS, type AgentPrincipal } from "./agents.js";
 import { appAudience, clientAppMetadata } from "./apps.js";
-import { activeInstallation, findApp, listInstallations } from "./installations.js";
+import { activeInstallation, findApp, installedTools, listInstallations } from "./installations.js";
 import { findOrgClaim, type Db } from "./org.js";
 import type { AuditLog } from "./audit.js";
 
@@ -143,10 +143,12 @@ export async function downstreamScopes(
     if (!app.agentScopes?.length) throw new Refused("invalid_target", "that app accepts no agent tokens");
     ceiling = ceiling.filter((s) => (app.agentScopes as string[]).includes(s));
   }
+  // The declarations the org pinned at install, never looser than the app's current ones (ADR 0026).
+  const { effective } = await installedTools(installed, app.mcpTools ?? []);
   return {
     name: app.name,
     ...(app.mcpUrl ? { mcpUrl: app.mcpUrl } : {}),
-    ...(app.mcpTools ? { mcpTools: app.mcpTools } : {}),
+    mcpTools: effective,
     scopes: subject.scopes.filter((s) => ceiling.includes(s)),
   };
 }
@@ -159,7 +161,11 @@ export interface CatalogEntry {
   mcp: string;
   /** The scopes an exchanged token would carry there now. */
   scopes: string[];
-  /** What the installed manifest declares each tool does (ADR 0025). A tool not listed is undeclared. */
+  /**
+   * What each tool does, as the org pinned it at install (ADR 0025, 0026):
+   * never looser than the app declares now. A tool not listed (one the app
+   * added since, until an org admin approves it) is undeclared.
+   */
   tools: ToolPolicyDeclaration[];
 }
 

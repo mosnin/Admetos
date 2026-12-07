@@ -412,7 +412,8 @@ export function orgPage(
     canLeave: boolean;
     members: { id: string; userId: string; name: string; email: string; role: RoleName; editable: boolean }[];
     invitations: { id: string; email: string; role: RoleName }[];
-    apps: { appId: string; name: string }[];
+    /** `pending` is shown to owners and admins: tool declaration changes waiting for their approval (ADR 0026). */
+    apps: { appId: string; name: string; pending?: { digest: string; changes: { tool: string; kind: string; from?: string; to?: string }[] } }[];
     /** Agents bound to the org; the section is left out until there is one. */
     agents: { name: string; revoked: boolean }[];
     /** Owners, of a workspace that is not personal. */
@@ -444,10 +445,16 @@ export function orgPage(
 <p><label for="invite-role">Role</label><br>${roleSelect(opts.assignable, "member", ` id="invite-role"`)}</p>
 <p><button type="submit">Invite</button></p>
 </form>`;
+  const toolChanges = (a: (typeof opts.apps)[number]) =>
+    a.pending?.changes.length
+      ? `<ul>${a.pending.changes
+          .map((t) => `<li><code>${esc(t.tool)}</code> ${t.kind === "added" ? `new, ${esc(t.to ?? "")}` : `${esc(t.from ?? "")} to ${esc(t.to ?? "")}`}</li>`)
+          .join("")}</ul><form method="post" action="${base}/apps/approve-tools">${hidden("app", a.appId)}${hidden("digest", a.pending.digest)}<button type="submit" aria-label="Approve tool changes of ${esc(a.name)}">Approve changes</button></form>`
+      : "";
   const apps = opts.apps
     .map((a) =>
       manager
-        ? `<li><span>${esc(a.name)}</span> <form method="post" action="${base}/apps/remove">${hidden("app", a.appId)}<button type="submit" aria-label="Remove ${esc(a.name)}">Remove</button></form></li>`
+        ? `<li><span>${esc(a.name)}</span> <form method="post" action="${base}/apps/remove">${hidden("app", a.appId)}<button type="submit" aria-label="Remove ${esc(a.name)}">Remove</button></form>${toolChanges(a)}</li>`
         : `<li><span>${esc(a.name)}</span></li>`,
     )
     .join("");
@@ -616,6 +623,8 @@ export function installPage(
     scopes: readonly string[];
     /** The event types the workspace grants it, as its manifest declares them. */
     events?: readonly string[];
+    /** Its tools that change something, with what they do, as its manifest declares them (ADR 0026). */
+    tools?: readonly { name: string; effect: string }[];
     orgs: { id: string; name: string; personal?: boolean }[];
     error?: string;
   },
@@ -636,6 +645,8 @@ ${error(opts.error)}
 ${scopeList(opts.scopes.join(" "))}
 ${opts.events?.length ? `<h2>Events it receives</h2>
 <ul>${opts.events.map((e) => `<li><span><code>${esc(e)}</code></span></li>`).join("")}</ul>` : ""}
+${opts.tools?.length ? `<h2>Tools that change things</h2>
+<ul>${opts.tools.map((t) => `<li><span><code>${esc(t.name)}</code> ${esc(t.effect)}</span></li>`).join("")}</ul>` : ""}
 <form method="post" action="/install">${app}
 ${orgChoice}
 <button type="submit">Install</button>
@@ -728,6 +739,8 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "installation.created": "App installed",
   "installation.removed": "App removed",
   "operator.app_registered": "App registered",
+  "installation.tools_changed": "App tools changed",
+  "installation.tools_approved": "App tool changes approved",
   "token.exchanged": "Token issued through the gateway",
   "token.exchange_refused": "Gateway token refused",
   "agent.revoked": "Agent revoked",

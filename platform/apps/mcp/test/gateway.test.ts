@@ -19,6 +19,8 @@ import { httpAccounts } from "../src/accounts.js";
 import { CORE_TOOLS, POLICY_DENIED, POLICY_UNAVAILABLE, TOOLS_PAGE_SIZE, createGateway, gatewayTokenVerifier, type CatalogApp } from "../src/gateway.js";
 import { httpGraph } from "../src/graph.js";
 import { PolicyUnavailable, argumentsHash, httpPolicy, memoryPolicy } from "../src/policy.js";
+import { accountsServiceToken, memoryApprovals, sharedSecret } from "../src/govern.js";
+import { memoryWaitpoints } from "../src/waitpoint.js";
 
 const ISSUER = "https://accounts.admetos.org";
 const ORIGIN = "https://mcp.admetos.org";
@@ -86,7 +88,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
   };
 }
 
-function world() {
+function world(opts: { hold?: boolean } = {}) {
   const seen: Seen[] = [];
   const logs: Record<string, unknown>[] = [];
   const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "slow" };
@@ -203,6 +205,9 @@ function world() {
 
   let clock = 1_800_000_000_000;
   const policy = memoryPolicy({ now: () => clock });
+  const waitpoints = memoryWaitpoints();
+  const approvals = memoryApprovals({ now: () => clock });
+  let handles = 0;
   const gateway = createGateway({
     origin: ORIGIN,
     issuer: ISSUER,
@@ -211,6 +216,7 @@ function world() {
     graph: httpGraph({ eventsUrl: "https://events.test", fetch: net }),
     fetch: net,
     policy,
+    ...(opts.hold ? { waitpoints, approvals, newHandle: () => `apr_${String(++handles).padStart(26, "0")}` } : {}),
     timeouts: { accounts: 1000, list: 200, call: 500 },
     now: () => clock,
     log: (e) => logs.push(e),
@@ -234,7 +240,7 @@ function world() {
     return json.result as { isError?: boolean; content: { type: string; text: string }[]; structuredContent?: Record<string, unknown> };
   }
 
-  return { gateway, rpc, tool, seen, logs, modes, exchanges, graphTokens, graphState, policy, catalog, advance: (ms: number) => (clock += ms) };
+  return { gateway, rpc, tool, seen, logs, modes, exchanges, graphTokens, graphState, policy, catalog, waitpoints, approvals, net, advance: (ms: number) => (clock += ms) };
 }
 
 let w: ReturnType<typeof world>;
@@ -422,10 +428,10 @@ describe("federation", () => {
 });
 
 describe("one connection for every product", () => {
-  it("lists five tools at the default address, whatever is installed, without asking any app", async () => {
+  it("lists six tools at the default address, whatever is installed, without asking any app", async () => {
     const { json } = await w.rpc(await personToken(), "tools/list", {}, "acme");
     const tools = json.result?.tools as { name: string; inputSchema: { type: string }; annotations?: Record<string, unknown> }[];
-    expect(tools.map((t) => t.name)).toEqual(["admetos_search", "admetos_describe", "admetos_call", "admetos_object", "admetos_related"]);
+    expect(tools.map((t) => t.name)).toEqual(["admetos_search", "admetos_describe", "admetos_call", "admetos_object", "admetos_related", "admetos_approval"]);
     for (const t of tools) expect(t.inputSchema.type).toBe("object");
     expect(tools.find((t) => t.name === "admetos_search")!.annotations?.readOnlyHint).toBe(true);
     expect(json.result?.nextCursor).toBeUndefined();
@@ -733,7 +739,7 @@ describe("the Govern adapter", () => {
 
   it("posts the request with its credential and the request's trace, and reads the decision", async () => {
     const sent: Request[] = [];
-    const point = httpPolicy({ url: "https://govern.test/", secret: "s3cret-not-real", fetch: async (input, init) => (sent.push(new Request(input as string, init)), Response.json(answer)) });
+    const point = httpPolicy({ url: "https://govern.test/", credential: sharedSecret("s3cret-not-real"), fetch: async (input, init) => (sent.push(new Request(input as string, init)), Response.json(answer)) });
     expect(await point.decide(request, AbortSignal.timeout(1000))).toEqual(answer);
     expect(sent[0]!.url).toBe("https://govern.test/api/v2/enforce");
     expect(sent[0]!.headers.get("authorization")).toBe("Bearer s3cret-not-real");
@@ -743,11 +749,196 @@ describe("the Govern adapter", () => {
   });
 
   it("treats anything but a decision for this request as no answer", async () => {
-    const reply = (r: Response) => httpPolicy({ url: "https://govern.test", secret: "x", fetch: async () => r }).decide(request, AbortSignal.timeout(1000));
+    const reply = (r: Response) => httpPolicy({ url: "https://govern.test", credential: sharedSecret("x"), fetch: async () => r }).decide(request, AbortSignal.timeout(1000));
     await expect(reply(new Response("no", { status: 503 }))).rejects.toBeInstanceOf(PolicyUnavailable);
     await expect(reply(new Response(null, { status: 307, headers: { location: "https://evil.test" } }))).rejects.toBeInstanceOf(PolicyUnavailable);
     await expect(reply(Response.json({ ...answer, decision: "maybe" }))).rejects.toBeInstanceOf(PolicyUnavailable);
     await expect(reply(Response.json({ ...answer, traceId: "0af7651916cd43dd8448eb211c80319c" }))).rejects.toBeInstanceOf(PolicyUnavailable);
-    await expect(httpPolicy({ url: "https://govern.test", secret: "x", fetch: async () => { throw new TypeError("refused"); } }).decide(request, AbortSignal.timeout(1000))).rejects.toBeInstanceOf(PolicyUnavailable);
+    await expect(httpPolicy({ url: "https://govern.test", credential: sharedSecret("x"), fetch: async () => { throw new TypeError("refused"); } }).decide(request, AbortSignal.timeout(1000))).rejects.toBeInstanceOf(PolicyUnavailable);
+  });
+});
+
+describe("the approval waitpoint (ADR 0026)", () => {
+  let h: ReturnType<typeof world>;
+  beforeEach(() => {
+    h = world({ hold: true });
+    // A destructive tool: an agent's call to it needs two approvals (floor 2).
+    h.catalog[0]!.tools = [{ name: "create_task", effect: "destructive" }];
+  });
+  const appCalls = () => h.seen.filter((s) => s.host === "operate.test" && s.body.includes('"tools/call"'));
+  const person = (id: string, role = "member") => ({ principal: { kind: "person" as const, id, role }, decision: "approve" as const, at: new Date(1_800_000_000_000).toISOString() });
+  const agentVote = (id: string, role: string) => ({ principal: { kind: "agent" as const, id, role }, decision: "approve" as const, at: new Date(1_800_000_000_000).toISOString() });
+  const follow = (token: string, id: string) => h.tool(token, "admetos_approval", { id });
+
+  async function heldCall(args: Record<string, unknown> = { title: "Drop the old board" }) {
+    const agent = await agentToken();
+    const r = await h.tool(agent, "operate_create_task", args);
+    const pending = PendingApproval.parse(r.structuredContent);
+    return { agent, pending, id: pending.approval!.id, r };
+  }
+
+  it("holds the exact call, runs it once when approved, and answers the same result after", async () => {
+    const { agent, pending, id, r } = await heldCall();
+    expect(r.isError).toBe(true);
+    expect(r.content[0]!.text).toContain(`admetos_approval and id ${id}`);
+    expect(pending.approval).toEqual({ id, url: `${ORIGIN}/acme/approvals/${id}`, expiresAt: new Date(1_800_000_000_000 + 86_400_000).toISOString() });
+    expect(appCalls()).toHaveLength(0);
+    // Govern got the request and the obligations, never the arguments.
+    expect(h.approvals.opened[0]).toMatchObject({ handle: id, obligations: [{ reason: "floor.irreversible_two_agents", count: 2 }] });
+    expect(JSON.stringify(h.approvals.opened[0])).not.toContain("Drop the old board");
+    expect(h.waitpoints.calls.get(id)).toMatchObject({ status: "held", arguments: '{"title":"Drop the old board"}', argumentsHash: pending.argumentsHash });
+
+    expect((await follow(agent, id)).structuredContent).toMatchObject({ id, status: "pending", approvals: { given: 0 } });
+    // The requester's own approval never counts.
+    h.approvals.vote(id, agentVote(AGENT.id, "ops"));
+    h.approvals.vote(id, agentVote("agt_live_rev00001", "reviewer"));
+    expect((await follow(agent, id)).structuredContent).toMatchObject({ status: "pending" });
+    expect(appCalls()).toHaveLength(0);
+    expect(h.approvals.vote(id, person("usr_bob00001"))).toBe("approved");
+
+    // Two polls at once: one run.
+    const [a, b] = await Promise.all([follow(agent, id), follow(agent, id)]);
+    expect(appCalls()).toHaveLength(1);
+    expect(JSON.parse(appCalls()[0]!.body).params).toEqual({ name: "create_task", arguments: { title: "Drop the old board" } });
+    const ran = [a, b].find((x) => x.content[0]!.text.startsWith("operate:create_task"))!;
+    expect(ran.content[0]!.text).toContain('{"title":"Drop the old board"}');
+    // Asked again: the same result, and the tool is not called again.
+    expect(await follow(agent, id)).toEqual(ran);
+    expect(appCalls()).toHaveLength(1);
+    // Re-checked without the cache, naming the approval, against the installation as it is.
+    const recheck = h.policy.requests.at(-1)!;
+    expect(recheck.context.approval).toBe(id);
+    expect(recheck.action.argumentsHash).toBe(pending.argumentsHash);
+    expect(h.approvals.reports).toEqual([{ handle: id, outcome: expect.objectContaining({ outcome: "executed", resultHash: expect.stringMatching(/^sha256:/) }) }]);
+    expect(h.logs.map((l) => l.event)).toEqual(expect.arrayContaining(["mcp.call_held", "mcp.held_call_ran"]));
+  });
+
+  it("never runs a denied call, and a later approval does not revive it", async () => {
+    const { agent, id } = await heldCall();
+    expect(h.approvals.vote(id, { ...person("usr_bob00001"), decision: "deny" })).toBe("denied");
+    h.approvals.vote(id, person("usr_cat00001"));
+    const r = await follow(agent, id);
+    expect(r).toMatchObject({ isError: true, structuredContent: { status: "denied" } });
+    expect(r.content[0]!.text).toContain("refused");
+    expect(appCalls()).toHaveLength(0);
+  });
+
+  it("never runs after it lapses, even when approved just before", async () => {
+    const { agent, id } = await heldCall();
+    h.advance(86_400_000);
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_cat00001"));
+    expect((await follow(agent, id)).structuredContent).toMatchObject({ status: "expired" });
+    expect(appCalls()).toHaveLength(0);
+  });
+
+  it("never runs when the policy changed after approval: denied now, or asking for an approval not given", async () => {
+    const one = await heldCall({ n: 1 });
+    const two = await heldCall({ n: 2 });
+    for (const { id } of [one, two]) {
+      h.approvals.vote(id, person("usr_bob00001"));
+      h.approvals.vote(id, person("usr_cat00001"));
+    }
+    const deny = h.policy.decide;
+    h.policy.decide = memoryPolicy({ rule: () => ({ decision: "deny", reasons: [{ code: "policy.denied" }] }) }).decide;
+    expect((await follow(one.agent, one.id)).structuredContent).toMatchObject({ status: "policy_denied" });
+    h.policy.decide = deny;
+    // The tool now touches secrets: an admin must approve, and no admin has.
+    h.catalog[0]!.tools = [{ name: "create_task", effect: "destructive", areas: ["secrets"] }];
+    expect((await follow(two.agent, two.id)).structuredContent).toMatchObject({ status: "policy_changed" });
+    expect(appCalls()).toHaveLength(0);
+    expect(h.approvals.reports.map((r) => [r.outcome.outcome, r.outcome.reason])).toEqual([
+      ["refused", "policy_denied"],
+      ["refused", "policy_changed"],
+    ]);
+  });
+
+  it("never runs arguments that no longer hash to what was approved", async () => {
+    const { agent, id } = await heldCall();
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_cat00001"));
+    h.waitpoints.calls.get(id)!.arguments = '{"title":"Drop every board"}';
+    expect((await follow(agent, id)).structuredContent).toMatchObject({ status: "mismatch" });
+    expect(appCalls()).toHaveLength(0);
+  });
+
+  it("lets only the principal that asked follow it", async () => {
+    const { id } = await heldCall();
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_cat00001"));
+    const r = await follow(await personToken(), id);
+    expect(r).toEqual({ isError: true, content: [{ type: "text", text: `No held call is named ${id}.` }] });
+    expect((await follow(await personToken(), "apr_nope")).content[0]!.text).toContain("must be the approval id");
+    expect(appCalls()).toHaveLength(0);
+  });
+
+  it("tries again when the app was unreachable before the call left the gateway", async () => {
+    const { agent, id } = await heldCall();
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_cat00001"));
+    h.modes.operate = "down";
+    expect((await follow(agent, id)).structuredContent).toMatchObject({ status: "approved", note: expect.stringContaining("unavailable") });
+    expect(h.waitpoints.calls.get(id)!.status).toBe("held");
+    h.modes.operate = "ok";
+    expect((await follow(agent, id)).content[0]!.text).toContain("operate:create_task");
+    expect(appCalls()).toHaveLength(1);
+  });
+
+  it("does not hold arguments over the cap, and refuses when Govern cannot take the approval", async () => {
+    const big = await h.tool(await agentToken(), "operate_create_task", { blob: "x".repeat(70 * 1024) });
+    expect(big.structuredContent).toMatchObject({ status: "pending_approval" });
+    expect(big.structuredContent!.approval).toBeUndefined();
+    expect(big.content[0]!.text).toContain("too large to hold");
+    expect(h.waitpoints.calls.size).toBe(0);
+
+    h.approvals.open = async () => {
+      throw new Error("govern down");
+    };
+    const { json } = await h.rpc(await agentToken(), "tools/call", { name: "operate_create_task", arguments: { title: "x" } });
+    expect(json.error).toMatchObject({ code: POLICY_UNAVAILABLE, data: { reasons: [{ code: "approval.unavailable" }] } });
+    expect([...h.waitpoints.calls.values()][0]).toMatchObject({ status: "ended", reason: "unavailable" });
+    expect(appCalls()).toHaveLength(0);
+  });
+
+  it("answers where a held call stands over HTTP, and never runs it there", async () => {
+    const { agent, id } = await heldCall();
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_cat00001"));
+    const get = (token?: string) => h.gateway.fetch(new Request(`${ORIGIN}/acme/approvals/${id}`, { headers: token ? { authorization: `Bearer ${token}` } : {} }));
+    expect((await get()).status).toBe(401);
+    expect((await get(await personToken())).status).toBe(404);
+    const res = await get(agent);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ id, status: "approved", tool: "operate_create_task" });
+    expect(appCalls()).toHaveLength(0);
+  });
+});
+
+describe("the service token at Govern (ADR 0026)", () => {
+  it("mints client credentials for the policy audience once and reuses them until shortly before expiry", async () => {
+    let clock = 0;
+    const sent: URLSearchParams[] = [];
+    const credential = accountsServiceToken({
+      issuer: ISSUER,
+      clientId: GATEWAY.id,
+      clientSecret: GATEWAY.secret,
+      now: () => clock,
+      fetch: async (input, init) => {
+        const req = new Request(input as string, init);
+        expect(req.url).toBe(`${ISSUER}/oauth2/token`);
+        expect(req.headers.get("authorization")).toBe(`Basic ${btoa(`${GATEWAY.id}:${GATEWAY.secret}`)}`);
+        sent.push(new URLSearchParams(await req.text()));
+        return Response.json({ access_token: `svc_${sent.length}`, token_type: "Bearer", expires_in: 300 });
+      },
+    });
+    const signal = AbortSignal.timeout(1000);
+    expect(await Promise.all([credential.bearer(signal), credential.bearer(signal)])).toEqual(["svc_1", "svc_1"]);
+    expect(Object.fromEntries(sent[0]!)).toEqual({ grant_type: "client_credentials", resource: "urn:admetos:policy", scope: "policy:decide" });
+    clock = 269_000;
+    expect(await credential.bearer(signal)).toBe("svc_1");
+    clock = 271_000;
+    expect(await credential.bearer(signal)).toBe("svc_2");
+    const refused = accountsServiceToken({ issuer: ISSUER, clientId: "x", clientSecret: "y", fetch: async () => Response.json({ error: "invalid_target" }, { status: 400 }) });
+    await expect(refused.bearer(signal)).rejects.toThrow("invalid_target");
   });
 });

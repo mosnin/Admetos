@@ -39,6 +39,8 @@ export const AUDIT_ACTIONS = [
   "organization.deleted",
   "installation.created",
   "installation.removed",
+  "installation.tools_changed",
+  "installation.tools_approved",
   "operator.app_registered",
   "token.exchanged",
   "token.exchange_refused",

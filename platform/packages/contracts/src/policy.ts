@@ -122,6 +122,16 @@ export const PolicyContext = z.object({
   traceId: TraceId,
   /** When the gateway asked, ISO 8601. */
   at: z.string().datetime(),
+  /**
+   * The held call this request re-checks before it runs (ADR 0026), so the
+   * decision point's receipt names the approval. It changes nothing about the
+   * decision: an approved call runs only if the fresh decision allows it, or
+   * asks for approvals the recorded votes already satisfy.
+   */
+  approval: z
+    .string()
+    .regex(/^apr_[0-9a-z]{26}$/)
+    .optional(),
 });
 export type PolicyContext = z.infer<typeof PolicyContext>;
 
@@ -305,7 +315,133 @@ export const PendingApproval = z.object({
   argumentsHash: Sha256Ref,
   receipt: z.object({ id: z.string(), at: z.string() }),
   traceId: TraceId,
-  /** Where to follow it. Absent until the approval waitpoint exists; then the call is resumed from there. */
+  /**
+   * The held call (ADR 0026): its handle, where to follow it, and when it
+   * lapses. Absent when the call could not be held (its arguments are over
+   * `MAX_HELD_ARGUMENTS_BYTES`); then nothing waits and the caller asks again
+   * some other way.
+   */
   approval: z.object({ id: z.string(), url: z.string().url(), expiresAt: z.string().datetime() }).optional(),
 });
 export type PendingApproval = z.infer<typeof PendingApproval>;
+
+// ---- Pinned tool declarations (ADR 0026) ----------------------------------
+
+/**
+ * How much a declaration's effect alone lets through, least checked first.
+ * `destructive` and `external` share a rank: neither is stricter than the
+ * other, so a move between them is never a tightening.
+ */
+const EFFECT_RANK: Record<PolicyEffect, number> = { read: 0, write: 1, destructive: 2, external: 2 };
+
+function declaredIrreversible(d: ToolPolicyDeclaration): boolean {
+  return isIrreversibleEffect(d.effect) || d.irreversible === true;
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+  return canonicalJson(a ?? null) === canonicalJson(b ?? null);
+}
+
+/**
+ * Whether `next` checks every call to the tool at least as strictly as
+ * `pinned`: the effect ranks no lower (and never moves sideways between
+ * destructive and external), irreversible is not dropped, no sensitive area is
+ * dropped, the environment is the same or fixed to production, and the target
+ * argument is unchanged.
+ */
+export function declarationTightens(pinned: ToolPolicyDeclaration, next: ToolPolicyDeclaration): boolean {
+  if (EFFECT_RANK[next.effect] < EFFECT_RANK[pinned.effect]) return false;
+  if (EFFECT_RANK[pinned.effect] === 2 && next.effect !== pinned.effect) return false;
+  if (declaredIrreversible(pinned) && !declaredIrreversible(next)) return false;
+  if (!(pinned.areas ?? []).every((a) => (next.areas ?? []).includes(a))) return false;
+  if (!sameJson(pinned.environment, next.environment) && next.environment !== "production") return false;
+  return sameJson(pinned.target, next.target);
+}
+
+/**
+ * What the gateway checks a pinned tool as: the pinned declaration, made
+ * stricter wherever the app now declares more, and never looser. With no
+ * current declaration (the app dropped the tool) the pinned one is read as
+ * undeclared: destructive (or external, if it was) and irreversible, keeping
+ * its areas, environment and target.
+ */
+export function effectiveDeclaration(pinned: ToolPolicyDeclaration, current: ToolPolicyDeclaration | undefined): ToolPolicyDeclaration {
+  const next: ToolPolicyDeclaration = current ?? {
+    name: pinned.name,
+    effect: pinned.effect === "external" ? "external" : UNDECLARED_TOOL.effect,
+    irreversible: true,
+    ...(pinned.areas ? { areas: pinned.areas } : {}),
+    ...(pinned.environment ? { environment: pinned.environment } : {}),
+    ...(pinned.target ? { target: pinned.target } : {}),
+  };
+  const lateral = EFFECT_RANK[pinned.effect] === 2 && EFFECT_RANK[next.effect] === 2;
+  const effect = lateral || EFFECT_RANK[pinned.effect] >= EFFECT_RANK[next.effect] ? pinned.effect : next.effect;
+  const areas = [...new Set([...(pinned.areas ?? []), ...(next.areas ?? [])])].sort();
+  const environment = sameJson(pinned.environment, next.environment) || next.environment !== "production" ? pinned.environment : "production";
+  const irreversible = declaredIrreversible(pinned) || declaredIrreversible(next);
+  return {
+    name: pinned.name,
+    effect,
+    ...(irreversible && !isIrreversibleEffect(effect) ? { irreversible: true } : {}),
+    ...(areas.length ? { areas } : {}),
+    ...(environment ? { environment } : {}),
+    ...(pinned.target ? { target: pinned.target } : {}),
+  };
+}
+
+/**
+ * The declarations the gateway uses for an installation: one per pinned
+ * tool, never looser than the pin (`effectiveDeclaration`). A tool the app
+ * declares but the installation never pinned is left out, so the gateway
+ * treats it as undeclared until an org admin approves it.
+ */
+export function effectiveTools(pinned: readonly ToolPolicyDeclaration[], current: readonly ToolPolicyDeclaration[]): ToolPolicyDeclaration[] {
+  const now = new Map(current.map((d) => [d.name, d]));
+  return pinned.map((p) => effectiveDeclaration(p, now.get(p.name)));
+}
+
+/**
+ * One difference between what an installation pinned and what the app
+ * declares now. `added` and `loosened` would let more through and wait for an
+ * org admin; `tightened` already applies (the gateway reads the stricter of
+ * the two) and waits only to be acknowledged; `removed` applies at once and
+ * waits for nobody.
+ */
+export interface ToolChange {
+  tool: string;
+  kind: "added" | "removed" | "tightened" | "loosened";
+  from?: ToolPolicyDeclaration;
+  to?: ToolPolicyDeclaration;
+}
+
+export function toolChanges(pinned: readonly ToolPolicyDeclaration[], current: readonly ToolPolicyDeclaration[]): ToolChange[] {
+  const before = new Map(pinned.map((d) => [d.name, d]));
+  const after = new Map(current.map((d) => [d.name, d]));
+  const names = [...new Set([...before.keys(), ...after.keys()])].sort();
+  const out: ToolChange[] = [];
+  for (const tool of names) {
+    const from = before.get(tool);
+    const to = after.get(tool);
+    if (!from) out.push({ tool, kind: "added", to: to! });
+    else if (!to) out.push({ tool, kind: "removed", from });
+    else if (!sameJson(from, to)) out.push({ tool, kind: declarationTightens(from, to) ? "tightened" : "loosened", from, to });
+  }
+  return out;
+}
+
+/** The changes an org admin must approve before the pin moves: every kind but `removed`. */
+export function pendingToolChanges(pinned: readonly ToolPolicyDeclaration[], current: readonly ToolPolicyDeclaration[]): ToolChange[] {
+  return toolChanges(pinned, current).filter((c) => c.kind !== "removed");
+}
+
+/**
+ * A digest of the declarations an app declares now, `sha256:` of their
+ * canonical JSON in name order. An admin's approval names the digest it was
+ * shown, so a re-registration between showing and approving is refused
+ * rather than approved unseen.
+ */
+export async function toolsDigest(declarations: readonly ToolPolicyDeclaration[]): Promise<string> {
+  const sorted = [...declarations].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(sorted)));
+  return `sha256:${[...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+}

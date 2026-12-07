@@ -13,6 +13,7 @@ import {
   type PolicyRequest,
   type ToolPolicyDeclaration,
 } from "@admetos/contracts";
+import type { ServiceCredential } from "./govern.js";
 
 /**
  * The policy decision point, as the gateway uses it (ADR 0025). One question
@@ -28,21 +29,22 @@ export class PolicyUnavailable extends Error {}
 
 /**
  * Govern's decision point over HTTP: `POST <url>/api/v2/enforce` with the
- * gateway's service credential, the request as JSON and the request's trace.
+ * gateway's service token (ADR 0026), the request as JSON and the request's trace.
  * A redirect is never followed; only a 200 with a decision for this very
  * request's trace is an answer.
  */
-export function httpPolicy(opts: { url: string; secret: string; fetch?: typeof fetch }): PolicyDecisionPoint {
+export function httpPolicy(opts: { url: string; credential: ServiceCredential; fetch?: typeof fetch }): PolicyDecisionPoint {
   const doFetch = opts.fetch ?? fetch;
   const endpoint = `${opts.url.replace(/\/+$/, "")}/api/v2/enforce`;
   return {
     async decide(request, signal) {
       let res: Response;
       try {
+        const bearer = await opts.credential.bearer(signal);
         res = await doFetch(endpoint, {
           method: "POST",
           headers: {
-            authorization: `Bearer ${opts.secret}`,
+            authorization: `Bearer ${bearer}`,
             "content-type": "application/json",
             accept: "application/json",
             traceparent: `00-${request.context.traceId}-${spanId()}-01`,
@@ -52,7 +54,7 @@ export function httpPolicy(opts: { url: string; secret: string; fetch?: typeof f
           signal,
         });
       } catch (err) {
-        throw new PolicyUnavailable(signal.aborted ? "timed out" : `unreachable: ${err instanceof Error ? err.message : String(err)}`);
+        throw new PolicyUnavailable(signal.aborted ? "timed out" : `unreachable or no service token: ${err instanceof Error ? err.message : String(err)}`);
       }
       if (res.status !== 200) {
         await res.body?.cancel().catch(() => undefined);

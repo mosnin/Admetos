@@ -32,7 +32,7 @@ No token of any kind is issued for an unverified address. A signed-in but unveri
 | `authorization_code` + PKCE S256 | web (confidential), native (public) | web: exact redirect match; native: RFC 8252 loopback, any port |
 | `refresh_token` | both | rotates; keeps the org |
 | `urn:ietf:params:oauth:grant-type:device_code` | native only | RFC 8628; `device_authorization_endpoint` in discovery |
-| `client_credentials` | web only | machine token in one org that installed the app (below); `org` parameter required; no refresh or ID token |
+| `client_credentials` | web only | machine token in one org that installed the app (below); `org` parameter required (except the MCP gateway's policy service token, below); no refresh or ID token |
 
 A request without `resource` gets the app's own audience, on every grant. A token never carries both an app's audience and the bus's or billing's.
 
@@ -81,6 +81,18 @@ A platform publisher (specs/events.md, "Platform publishers") that is not instal
 Accounts publishes its own events (`com.admetos.accounts.*`) with a token it signs for itself, with no token request: `sub`, `client_id` and `app` `accounts`, the workspace with role `app`, scope `events:publish`, 120 seconds (`platformBusToken`, server-only, no HTTP route).
 
 Accounts' own console reads the bus with a token shaped the same way, which it signs for itself with no token request: `sub`, `client_id` and `app` `accounts`, the viewer's org with role `app`, scope `events:read realtime:subscribe`, 60 seconds, only after checking the viewer's membership (`specs/console.md`, "Activity").
+
+## Policy service token
+
+The MCP gateway asks the policy decision point (Govern) with a token of its own (ADR 0026), from its first-party web client and no other:
+
+```
+grant_type=client_credentials&resource=urn:admetos:policy&scope=policy:decide
+```
+
+- No `org` parameter: the token speaks for the gateway, not an installation. `sub`, `client_id` = the gateway's client, `app` `mcp`, `scope` `policy:decide`, no `org`, no `sid`, no `act`; 5 minutes.
+- `policy:decide` is not a manifest scope: no app can declare it, and Accounts links `urn:admetos:policy` only to the client of the manifest `mcp` published first party.
+- Govern accepts exactly that: issuer, audience `urn:admetos:policy`, scope `policy:decide` alone, `app` `mcp`, no `org`, `exp - iat` at most 300 s.
 
 ## Agent tokens
 An agent Govern registered acts in its own name across apps with one short-lived token that any app verifies offline against this issuer's JWKS (ADR 0011). Govern does not sign: it asks, as its confidential web client, and Accounts signs.
