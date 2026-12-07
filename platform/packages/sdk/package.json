@@ -9,7 +9,8 @@
     "./events": "./src/events.ts",
     "./realtime": "./src/realtime.ts",
     "./manifest": "./src/manifest.ts",
-    "./webhooks": "./src/webhooks.ts"
+    "./webhooks": "./src/webhooks.ts",
+    "./ssrf": "./src/ssrf.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",

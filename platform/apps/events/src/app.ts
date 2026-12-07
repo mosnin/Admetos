@@ -17,7 +17,7 @@ import {
 import type { RealtimeTokenIssuer } from "@admetos/sdk/realtime";
 import { outboxInsert, sendOutbox } from "./outbox.js";
 import { sealSecret, secretAad } from "./secrets.js";
-import { checkWebhookEndpoint } from "./ssrf.js";
+import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 
 /** What the bus puts on the `admetos-events` queue. Both kinds carry the org so the consumer never reads across orgs. */
 export type QueueMessage =

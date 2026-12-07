@@ -2,10 +2,11 @@ import { Hono, type Context } from "hono";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
 import { MCP_AUDIENCE, MCP_ORIGIN, MemberRole } from "@admetos/contracts";
 import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
-import type { Auth } from "./auth.js";
+import { checkManifest } from "@admetos/sdk/manifest";
+import { isOperator, type Auth, type AuthEnv } from "./auth.js";
 import { appAudience } from "./apps.js";
 import { tokenGrant } from "./bus.js";
-import { appForClient } from "./clients.js";
+import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
 import { canManageApps, findApp, findOrg, install, listInstallations, machineScopes, uninstall } from "./installations.js";
 import { invitationMail, type Mailer } from "./mailer.js";
@@ -27,6 +28,7 @@ import {
   roleChangeRefusal,
   type Role,
 } from "./members.js";
+import { defaultManifestFetcher, fetchManifestFrom, manifestSummary, type ManifestFetcher } from "./operator.js";
 import { findOrgClaim, listUserOrgs, resolveOrgHint } from "./org.js";
 import {
   accountPage,
@@ -44,6 +46,9 @@ import {
   invitePage,
   inviteRefusedPage,
   loginPage,
+  operatorAppsPage,
+  operatorDonePage,
+  operatorReviewPage,
   orgPage,
   resetDonePage,
   resetPage,
@@ -101,6 +106,10 @@ export interface AppOptions {
   mcpOrigin?: string;
   /** Where the activity page reads the bus. Absent: the page says activity is unavailable. */
   activity?: ActivityOptions;
+  /** Who may use `/operator/*`: the same list that may manage OAuth clients (auth.ts). Absent: nobody. */
+  operators?: Pick<AuthEnv, "OPERATOR_USER_IDS">;
+  /** How `/operator/apps` fetches a manifest. Defaults to the global fetch and DNS over HTTPS. */
+  manifestFetcher?: ManifestFetcher;
 }
 
 const RESEND_WINDOW_SECONDS = 60;
@@ -547,6 +556,95 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!org || !(await canManageApps(db, org.id, user.id))) return forbiddenPage(NOT_ADMIN);
     await install(db, { orgId: org.id, appId: known.appId, declared: known.scopes, by: user.id });
     return seeOther(`/orgs/${encodeURIComponent(org.slug)}`, []);
+  });
+
+  // ---- operators: register an app from its manifest (operator.ts, specs/console.md "Operators")
+
+  /**
+   * A signed-in, verified operator, or the response refusing them. Anyone else
+   * gets exactly what an unknown path gets, so the page's existence is not revealed.
+   */
+  async function operator(c: Context) {
+    const here = encodeURIComponent("/operator/apps");
+    const session = await sessionUser(c);
+    if (!session) return seeOther(`/login?next=${here}`, []);
+    if (!options.operators || !isOperator(options.operators, session.user.id)) return auth.handler(c.req.raw);
+    if (!session.user.emailVerified) return seeOther(`/verify?next=${here}`, []);
+    return session.user;
+  }
+
+  app.get("/operator/apps", async (c) => {
+    const user = await operator(c);
+    return user instanceof Response ? user : operatorAppsPage();
+  });
+
+  // Fetch or take the pasted manifest, check it as the conformance suite would offline, and show what would be registered.
+  app.post("/operator/apps/review", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await operator(c);
+    if (user instanceof Response) return user;
+    const f = await form(c);
+    const pasted = f.manifest?.trim();
+    let json: unknown;
+    if (pasted) {
+      try {
+        json = JSON.parse(pasted);
+      } catch {
+        return operatorAppsPage({ manifest: pasted, problems: ["Not JSON"] }, 400);
+      }
+    } else {
+      const origin = (f.origin ?? "").trim();
+      if (!origin) return operatorAppsPage({ problems: ["Enter an origin"] }, 400);
+      const fetched = await fetchManifestFrom(origin, options.manifestFetcher ?? defaultManifestFetcher());
+      if (!fetched.ok) return operatorAppsPage({ origin, problems: [fetched.problem] }, 400);
+      json = fetched.json;
+    }
+    const checked = checkManifest(json);
+    const text = JSON.stringify(json, null, 2);
+    if (!checked.ok) return operatorAppsPage({ manifest: text, problems: checked.problems }, 400);
+    const existing = await findApp((await auth.$context).adapter, checked.manifest.id);
+    return operatorReviewPage({ manifest: text, summary: manifestSummary(checked.manifest), existing: Boolean(existing) });
+  });
+
+  // Register or update exactly what the review page showed. The manifest is checked again here.
+  app.post("/operator/apps", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await operator(c);
+    if (user instanceof Response) return user;
+    const f = await form(c);
+    let json: unknown;
+    try {
+      json = JSON.parse(f.manifest ?? "");
+    } catch {
+      return operatorAppsPage({ problems: ["Not JSON"] }, 400);
+    }
+    const rotateSecret = f.rotate === "true";
+    let registered;
+    try {
+      registered = await registerAppFromManifest(auth, json, { headers: c.req.raw.headers, rotateSecret });
+    } catch (err) {
+      if (err instanceof ManifestRejected) return operatorAppsPage({ manifest: f.manifest, problems: err.problems }, 400);
+      throw err;
+    }
+    // The operator's trail. Never the secret.
+    console.info(
+      JSON.stringify({
+        event: "operator.app_registered",
+        operator: user.id,
+        app: registered.appId,
+        client: registered.clientId,
+        created: registered.created,
+        rotated: Boolean(registered.rotated),
+      }),
+    );
+    const name = (await findApp((await auth.$context).adapter, registered.appId))?.name ?? registered.appId;
+    return operatorDonePage({
+      name,
+      created: registered.created,
+      clientId: registered.clientId,
+      ...(registered.clientSecret ? { clientSecret: registered.clientSecret } : {}),
+      ...(registered.native ? { nativeClientId: registered.native.clientId } : {}),
+    });
   });
 
   // ---- console: your account, your orgs and the people and apps in them (members.ts)

@@ -1,5 +1,6 @@
 /**
- * Webhook endpoint guard, in two parts:
+ * Guard for URLs Admetos fetches on someone else's say-so: the bus's webhook
+ * endpoints and the manifests an operator fetches in Accounts. Two parts:
  *   checkWebhookEndpoint   static: https, no credentials, public name or public IP literal.
  *                          Runs at subscription time and again at every delivery.
  *   checkResolvedEndpoint  dynamic: resolves the hostname (A and AAAA) at every delivery

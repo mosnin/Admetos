@@ -6,7 +6,7 @@ import { createApp, type QueueMessage } from "../src/app.js";
 import { OUTBOX_LEASE_MS, OUTBOX_RETENTION_MS, drainOutbox, pruneOutbox } from "../src/outbox.js";
 import { handleQueue } from "../src/queue.js";
 import { importSecretKey } from "../src/secrets.js";
-import { checkWebhookEndpoint, dohResolver, isPrivateAddress, type Resolver } from "../src/ssrf.js";
+import { checkWebhookEndpoint, dohResolver, isPrivateAddress, type Resolver } from "@admetos/sdk/ssrf";
 import { testD1 } from "./d1.js";
 
 const ISS = "https://accounts.admetos.com";

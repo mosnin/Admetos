@@ -3,7 +3,7 @@ import { publishEvent, type RealtimePublisher } from "@admetos/sdk/realtime";
 import { signWebhook } from "@admetos/sdk/webhooks";
 import type { QueueMessage } from "./app.js";
 import { openSecret, secretAad } from "./secrets.js";
-import { checkResolvedEndpoint, checkWebhookEndpoint, type Resolver } from "./ssrf.js";
+import { checkResolvedEndpoint, checkWebhookEndpoint, type Resolver } from "@admetos/sdk/ssrf";
 
 /**
  * Two stages on one queue, so each webhook retries on its own:

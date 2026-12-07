@@ -9,6 +9,7 @@ import {
   SCOPES,
   assertPublisherOwnsEvent,
   manifestProblems,
+  RESERVED_APP_IDS,
   matchesFilter,
   needsEventsAudience,
   parseScopes,
@@ -167,6 +168,15 @@ describe("app manifest", () => {
   it("flags events published outside the app namespace", () => {
     const m = AppManifest.parse({ ...manifest, events: { publishes: [{ type: "com.admetos.stored.memory.created" }] } });
     expect(manifestProblems(m)).toHaveLength(1);
+  });
+  it("reserves the platform's service ids, except the gateway's own first-party client", () => {
+    const as = (id: string, firstParty = true) => manifestProblems(AppManifest.parse({ ...manifest, id, events: {}, publisher: { ...manifest.publisher, firstParty } }));
+    for (const id of RESERVED_APP_IDS) {
+      if (id === "mcp") continue;
+      expect(as(id), id).toEqual([`id: ${id} is reserved for the platform`]);
+    }
+    expect(as("mcp")).toEqual([]);
+    expect(as("mcp", false)).toEqual(["id: mcp is reserved for the platform"]);
   });
   it("requires openid and https", () => {
     expect(AppManifest.safeParse({ ...manifest, auth: { ...manifest.auth, scopes: ["email"] } }).success).toBe(false);

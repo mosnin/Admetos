@@ -12,7 +12,7 @@ export class ManifestRejected extends Error {
 export interface RegisteredApp {
   appId: string;
   clientId: string;
-  /** Only on first registration. Show once; it is stored hashed. */
+  /** On first registration, and when `rotateSecret` is asked. Show once; it is stored hashed. */
   clientSecret?: string;
   /** Access-token audience; also the `resource` the app requests. */
   audience: string;
@@ -20,6 +20,8 @@ export interface RegisteredApp {
   /** `EVENTS_AUDIENCE` when the manifest requests a bus scope: the clients may then ask for a bus token. */
   eventsAudience?: string;
   created: boolean;
+  /** An existing app's web client got a new secret; the old one no longer authenticates. */
+  rotated?: boolean;
   /** The public client for the app's CLI, desktop app or agents, when the manifest declares `auth.native`. */
   native?: { clientId: string; redirectUris: string[] };
 }
@@ -47,10 +49,16 @@ export const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
  * app's backend), but only in an org with an active installation of the app
  * (installations.ts).
  *
+ * Updating an app keeps its client id and secret. `rotateSecret` replaces the
+ * web client's secret as well; a new app gets one either way.
+ *
+ * Ids that name a platform service (`RESERVED_APP_IDS`) are refused, through
+ * `manifestProblems`, so the conformance check refuses them too.
+ *
  * `headers` must carry a platform operator's session: the provider plugin
  * ties client management to a signed-in, privileged principal.
  */
-export async function registerAppFromManifest(auth: Auth, input: unknown, opts: { headers: Headers }): Promise<RegisteredApp> {
+export async function registerAppFromManifest(auth: Auth, input: unknown, opts: { headers: Headers; rotateSecret?: boolean }): Promise<RegisteredApp> {
   const parsed = AppManifest.safeParse(input);
   if (!parsed.success) throw new ManifestRejected(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
   const manifest = parsed.data;
@@ -114,6 +122,13 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     token_endpoint_auth_method: "client_secret_basic",
   });
 
+  let rotated: string | undefined;
+  if (!web.created && opts.rotateSecret) {
+    const client = await auth.api.rotateClientSecret({ headers, body: { client_id: web.clientId } });
+    rotated = client.client_secret;
+    if (!rotated) throw new Error("secret rotation returned no secret");
+  }
+
   let native: RegisteredApp["native"];
   if (manifest.auth.native) {
     const redirectUris = manifest.auth.native.redirectUris;
@@ -137,11 +152,12 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   return {
     appId: manifest.id,
     clientId: web.clientId,
-    ...(web.clientSecret ? { clientSecret: web.clientSecret } : {}),
+    ...(web.clientSecret ? { clientSecret: web.clientSecret } : rotated ? { clientSecret: rotated } : {}),
     audience,
     scopes,
     ...(bus ? { eventsAudience: EVENTS_AUDIENCE } : {}),
     created: web.created,
+    ...(rotated ? { rotated: true } : {}),
     ...(native ? { native } : {}),
   };
 }

@@ -17,8 +17,8 @@ Product apps (Govern, Operate, Stored) live in their own repositories. Here they
 | Create the D1 databases, put their ids in `wrangler.toml`, apply migrations | `apps/accounts`, `apps/events` | needs config |
 | Accounts secrets: `BETTER_AUTH_SECRET`, `POSTMARK_TOKEN`; vars `MAIL_FROM`, `OPERATOR_USER_IDS`, `EVENTS_URL`, `REALTIME_FEED=ably` | `apps/accounts` | needs config |
 | Bus: queue `admetos-events` and its dead-letter queue; secrets `WEBHOOK_SECRET_KEY`, `ABLY_API_KEY` | `apps/events` | needs config |
-| Gateway: register the `mcp` manifest (`specs/mcp-gateway.md`), set `MCP_CLIENT_ID` and the `MCP_CLIENT_SECRET` secret; custom domain `mcp.admetos.com` | `apps/mcp` | needs config |
-| Register Govern, Operate and Stored from their manifests as an operator | Accounts | needs config, and see gap 3 |
+| Gateway: register the `mcp` manifest at `/operator/apps` (`specs/mcp-gateway.md`), set `MCP_CLIENT_ID` and the `MCP_CLIENT_SECRET` secret; custom domain `mcp.admetos.com` | `apps/mcp` | needs config |
+| Sign in as an operator (your user id in `OPERATOR_USER_IDS`) and register each app at `/operator/apps`: Govern, Operate and Stored, from their origins or pasted manifests. Copy each client secret when it is shown; it is shown once | Accounts | needs config |
 | Deploy Govern, Operate and Stored with their client ids and secrets, MCP endpoints and bus publishing | product repos | outside this repo |
 
 ## The script
@@ -32,7 +32,7 @@ Accounts (`POST /orgs`). **built**.
 **3. Describe the company.** **not built.** There is no page that asks what the company does, and nothing calls an app's `onboarding.intentUrl` (the manifest field exists in `@admetos/contracts`; no code reads it). Intent capture is a separate plan item. Closest real thing: the org's name and handle from beat 2. Say so on stage rather than skip it silently.
 
 **4. Install the apps.** Open `/install?app=govern`, then `operate`, then `stored`. Each page names the app and the scopes it gets; choose the org and install. `/orgs/acme` now lists Govern, Operate and Stored.
-Accounts (`/install`, ADR 0010). Only owners and admins can. **built**; needs the apps registered (gap 3) and deployed.
+Accounts (`/install`, ADR 0010). Only owners and admins can. **built**; needs the apps registered (`/operator/apps`) and deployed.
 
 **5. Add an agent.** In Govern, register an agent ("Ops bot"). Govern authenticates the agent and asks Accounts for its token for the org's MCP address (`resource=urn:admetos:mcp`). Accounts checks Govern is installed with `agents:act`, binds the agent to Acme and signs a 5-minute token.
 Govern (its own repo), Accounts (agent grant, ADR 0011). Accounts side **built**; Govern's side is in Govern's repo and is faked in the test. The console shows no agents (gap 4).
@@ -48,7 +48,7 @@ Accounts activity page, bus `GET /v1/activity`, realtime nudge on `org:<id>:even
 
 ## The test
 
-`e2e/test/demo.test.ts` runs beats 1, 2, 4, 5 (Accounts side), 6, 7 and 8 across the real Accounts, bus and gateway in one process, offline. Fakes only at the edges: mail (recording mailer), realtime (memory adapter instead of Ably), Govern (the test asks for agent tokens with Govern's client), and Operate and Stored (small MCP servers and a webhook receiver built only on `@admetos/sdk`). It also checks that a person in another org sees none of it: 403 on Acme's activity, an empty feed of their own, no realtime message on their channel, and the agent's token refused at their MCP address.
+`e2e/test/demo.test.ts` registers the four apps on `/operator/apps` as an operator, then runs beats 1, 2, 4, 5 (Accounts side), 6, 7 and 8 across the real Accounts, bus and gateway in one process, offline. Fakes only at the edges: mail (recording mailer), realtime (memory adapter instead of Ably), Govern (the test asks for agent tokens with Govern's client), and Operate and Stored (small MCP servers and a webhook receiver built only on `@admetos/sdk`). It also checks that a person in another org sees none of it: 403 on Acme's activity, an empty feed of their own, no realtime message on their channel, and the agent's token refused at their MCP address.
 
 ```sh
 pnpm --filter @admetos/e2e test
@@ -58,6 +58,6 @@ pnpm --filter @admetos/e2e test
 
 1. **An agent's work shows as the app's.** Activity labels the actor from `actortype`, and nothing an agent does can produce `agent`. Agent tokens are only for an app's or the gateway's audience, never the bus's (`invalid_target`), and an app's machine token may publish only as `system` (`specs/events.md`, "Actor"). The bus's actor rule also expects an agent principal to start `agt_`, while agent tokens carry `sub` = `agent:agt_…`. So beat 8 reads "App", not "Agent". The test pins today's behaviour. Fixing it is a decision: either the bus accepts an app's machine token publishing `actortype: agent` with an agent id the app proves (for example by presenting the agent token it received), or agents get bus tokens of their own.
 2. **"Describe the company" does not exist** (beat 3). Needs a page, a stored description, and a call to each installed app's `onboarding.intentUrl`.
-3. **Registering an app has no operator tool.** `registerAppFromManifest` is a function that needs an operator's session headers; there is no route, page or script to call it against production. Someone has to write one before the demo can be set up.
+3. ~~**Registering an app has no operator tool.**~~ Resolved: operators register and update apps at `/operator/apps` (`specs/console.md`, "Operators"), and the test registers all four apps through that page.
 4. **Agents are invisible in the console.** Accounts records agent principals but no page lists them, and there is no "add an agent" in Accounts; the person must go to Govern.
 5. **Manifest subscriptions are not wired.** `events.subscribes` in a manifest creates nothing; the app must call `POST /v1/subscriptions` itself (the test does this for Stored).

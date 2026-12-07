@@ -438,3 +438,93 @@ ${opts.unavailable ? `<p role="alert" id="activity-error">Activity is unavailabl
     { csp, head: `<script src="/assets/activity.js" defer></script>` },
   );
 }
+
+// ---- operators: register an app from its manifest (specs/console.md, "Operators")
+
+function problemList(problems: readonly string[]): string {
+  return problems.length ? `<ul role="alert">${problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : "";
+}
+
+/** Fetch a manifest from an app's origin, or paste one. */
+export function operatorAppsPage(opts: { origin?: string; manifest?: string; problems?: readonly string[] } = {}, status = 200): Response {
+  return page(
+    "Register an app",
+    `<p><a href="/">Admetos</a></p>
+<h1>Register an app</h1>
+${problemList(opts.problems ?? [])}
+<form method="post" action="/operator/apps/review">
+<p><label for="origin">Origin</label><br><input id="origin" name="origin" type="url" value="${esc(opts.origin ?? "")}" required></p>
+<p><button type="submit">Fetch</button></p>
+</form>
+<details${opts.manifest ? " open" : ""}><summary>Paste a manifest</summary>
+<form method="post" action="/operator/apps/review">
+<p><label for="manifest">Manifest</label><br><textarea id="manifest" name="manifest" rows="16" cols="60" spellcheck="false" required>${esc(opts.manifest ?? "")}</textarea></p>
+<p><button type="submit">Review</button></p>
+</form>
+</details>`,
+    status,
+  );
+}
+
+export interface ManifestSummary {
+  id: string;
+  name: string;
+  homepage: string;
+  firstParty: boolean;
+  redirectUris: string[];
+  nativeRedirectUris: string[];
+  backchannelLogoutUri?: string;
+  scopes: string[];
+  agentScopes: string[];
+  mcpUrl?: string;
+  publishes: string[];
+  subscribes: string[];
+}
+
+function field(label: string, values: readonly string[]): string {
+  if (!values.length) return "";
+  const body = values.length === 1 ? `<code>${esc(values[0]!)}</code>` : `<ul>${values.map((v) => `<li><code>${esc(v)}</code></li>`).join("")}</ul>`;
+  return `<dt>${esc(label)}</dt><dd>${body}</dd>`;
+}
+
+/** What will be registered, and the one post that registers it. */
+export function operatorReviewPage(opts: { manifest: string; summary: ManifestSummary; existing: boolean }): Response {
+  const s = opts.summary;
+  return page(
+    `Register ${s.name}`,
+    `<p><a href="/operator/apps">Register an app</a></p>
+<h1>${esc(s.name)}</h1>
+<dl>
+${field("Id", [s.id])}
+<dt>First party</dt><dd>${s.firstParty ? "Yes" : "No"}</dd>
+${field("Homepage", [s.homepage])}
+${field("Redirect URIs", s.redirectUris)}
+${field("Native redirect URIs", s.nativeRedirectUris)}
+${field("Back-channel logout", s.backchannelLogoutUri ? [s.backchannelLogoutUri] : [])}
+${field("Scopes", s.scopes)}
+${field("Agent scopes", s.agentScopes)}
+${field("MCP", s.mcpUrl ? [s.mcpUrl] : [])}
+${field("Publishes", s.publishes)}
+${field("Subscribes", s.subscribes)}
+</dl>
+<form method="post" action="/operator/apps">${hidden("manifest", opts.manifest)}
+${opts.existing ? `<p><label><input type="checkbox" name="rotate" value="true"> Rotate secret</label></p>` : ""}
+<p><button type="submit">${opts.existing ? "Update" : "Register"}</button></p>
+</form>`,
+  );
+}
+
+/** The result. A client secret appears here once and nowhere else. */
+export function operatorDonePage(opts: { name: string; created: boolean; clientId: string; clientSecret?: string; nativeClientId?: string }): Response {
+  return page(
+    opts.name,
+    `<p><a href="/operator/apps">Register an app</a></p>
+<h1>${esc(opts.name)} ${opts.created ? "registered" : "updated"}</h1>
+<dl>
+<dt>Client id</dt><dd><code id="client-id">${esc(opts.clientId)}</code></dd>
+${opts.clientSecret ? `<dt>Client secret</dt><dd><code id="client-secret">${esc(opts.clientSecret)}</code></dd>` : ""}
+${opts.nativeClientId ? `<dt>Native client id</dt><dd><code id="native-client-id">${esc(opts.nativeClientId)}</code></dd>` : ""}
+</dl>
+${opts.clientSecret ? notice("Shown once.") : ""}`,
+  );
+}

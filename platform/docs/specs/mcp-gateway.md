@@ -61,7 +61,7 @@ Rules: the inbound token goes only to Accounts. Redirects from apps are never fo
 
 ## Registering the gateway
 
-The gateway is an app with id `mcp`, first party, whose web client gets the token-exchange grant on registration:
+The gateway is an app with id `mcp`, first party, whose web client gets the token-exchange grant on registration. An operator registers it at `/operator/apps` like any app; `mcp` is a reserved id, and this first-party client is the only one that may hold it:
 
 ```json
 {

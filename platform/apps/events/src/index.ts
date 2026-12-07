@@ -5,7 +5,7 @@ import { createApp, type QueueMessage } from "./app.js";
 import { drainOutbox, pruneOutbox } from "./outbox.js";
 import { handleQueue } from "./queue.js";
 import { importSecretKey } from "./secrets.js";
-import { dohResolver } from "./ssrf.js";
+import { dohResolver } from "@admetos/sdk/ssrf";
 
 /**
  * Composition root: the only place that knows which vendors are configured.

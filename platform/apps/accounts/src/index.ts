@@ -38,6 +38,7 @@ function appFor(env: Env): Hono {
     const auth = createAuth(env, { dialect: new D1Dialect({ database: env.DB }), mailer });
     cached = { db: env.DB, app: createApp(auth, env.ISSUER, {
         mailer,
+        operators: env,
         ...(env.MCP_ORIGIN ? { mcpOrigin: env.MCP_ORIGIN } : {}),
         ...(activity ? { activity } : {}),
       }) };

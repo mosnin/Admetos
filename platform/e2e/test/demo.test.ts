@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createLocalJWKSet, type JSONWebKeySet, type JWTVerifyGetKey } from "jose";
 import { EVENTS_AUDIENCE, MCP_AUDIENCE, MCP_ORIGIN, MCP_TOOL_SCOPES_META, WEBHOOK_SIGNATURE_HEADER, orgEventsChannel, type EventEnvelope } from "@admetos/contracts";
 import { admetosVerifier, appAudience, appToken, createEvent, eventsClient, memoryProvider, mintAgentToken, verifyAgentToken, verifyWebhook, type RealtimeBrowserFeed } from "@admetos/sdk";
-import { Browser, ISSUER, follow, lastLink, location, manifest, person, register, setup, type Env } from "@admetos/accounts/test/helpers.js";
-import type { RegisteredApp } from "@admetos/accounts/src/clients.js";
+import { Browser, ISSUER, follow, lastLink, location, manifest, operatorBrowser, person, registerThroughPage, setup, type Env } from "@admetos/accounts/test/helpers.js";
 import { createApp as createBus, type QueueMessage } from "@admetos/events/src/app.js";
 import { handleQueue } from "@admetos/events/src/queue.js";
 import { importSecretKey } from "@admetos/events/src/secrets.js";
@@ -96,18 +95,19 @@ async function world() {
     }
   }
 
-  // ---- An operator registers the apps from their manifests (a founder action in production).
+  // ---- An operator registers the apps from their manifests on /operator/apps (a founder action in production).
   const named = (m: unknown, name: string, mcp?: string) => ({ ...(m as object), name, ...(mcp ? { mcp: { url: mcp } } : {}) });
-  const govern = await register(env, named(manifest({ id: "govern", firstParty: true, scopes: GOVERN_SCOPES }), "Govern"));
-  const gatewayClient = await register(env, named(manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }), "Admetos MCP"));
+  const operator = await operatorBrowser(env);
+  const register = (m: unknown) => registerThroughPage(env, m, { browser: operator });
+  const govern = await register(named(manifest({ id: "govern", firstParty: true, scopes: GOVERN_SCOPES }), "Govern"));
+  const gatewayClient = await register(named(manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }), "Admetos MCP"));
   const operate = await register(
-    env,
     named(manifest({ id: "operate", scopes: APP_SCOPES, agentScopes: ["org:read", "context:read", "context:write"] }), "Operate", "https://operate.example.com/api/mcp"),
   );
-  const stored = await register(env, named(manifest({ id: "stored", scopes: APP_SCOPES, agentScopes: ["context:read"] }), "Stored", "https://stored.example.com/mcp"));
+  const stored = await register(named(manifest({ id: "stored", scopes: APP_SCOPES, agentScopes: ["context:read"] }), "Stored", "https://stored.example.com/mcp"));
 
   /** An app's backend: a 5-minute machine token for the bus from its installation, then publish. */
-  async function publishAs(app: RegisteredApp, orgId: string, event: EventEnvelope) {
+  async function publishAs(app: { clientId: string; clientSecret?: string }, orgId: string, event: EventEnvelope) {
     const { access_token } = await appToken({ issuer: ISSUER, clientId: app.clientId, clientSecret: app.clientSecret!, org: orgId, resource: EVENTS_AUDIENCE, scopes: ["events:publish"], fetch: accountsFetch });
     return eventsClient({ baseUrl: EVENTS_URL, token: access_token, fetch: busFetch }).publish(event);
   }

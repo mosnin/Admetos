@@ -132,11 +132,13 @@ tokens behind.
 
 ## Registering an app
 
-An app is registered from its `admetos.app.json` by a platform operator:
+An app is registered from its `admetos.app.json` by a platform operator, in
+production on `/operator/apps` (`specs/console.md`, "Operators"): fetch the
+manifest from the app's origin or paste it, review, confirm. The page calls:
 
 ```ts
 const app = await registerAppFromManifest(auth, manifest, { headers: operatorSessionHeaders });
-// app.clientId, app.clientSecret (first registration only, shown once), app.audience,
+// app.clientId, app.clientSecret (first registration, or with rotateSecret: true; shown once), app.audience,
 // app.eventsAudience when the manifest requests an events or realtime scope
 ```
 
@@ -145,8 +147,10 @@ the manifest's scopes within the vocabulary. Re-registering updates the client
 in place. `auth.native` in the manifest adds a public client for the app's
 CLI or desktop app (loopback redirects and the device grant), returned as
 `app.native.clientId`. First-party apps (`publisher.firstParty`) skip the consent screen;
-all others show it. Operators are the user ids in `OPERATOR_USER_IDS`; nobody
-else can create or change clients.
+all others show it. Ids that name a platform service (`RESERVED_APP_IDS` in
+`@admetos/contracts`: `accounts`, `admetos`, `console`, `edge`, `events`, `mcp`)
+are refused, except `mcp` for the gateway's own first-party client. Operators
+are the user ids in `OPERATOR_USER_IDS`; nobody else can create or change clients.
 
 ## Local development
 

@@ -39,6 +39,10 @@ The manifest declares; an installation grants (ADR 0010). An org owner or admin 
 
 Every other URL in a manifest is https, with no exception for localhost: redirects, logout, event endpoints, MCP and the homepage. A local build signs in through `auth.native`.
 
-Validation beyond the schema (`manifestProblems`): published types sit in the app's namespace; publishing needs `events:publish`; subscribing needs `events:subscribe`; the back-channel logout host matches a redirect host.
+Validation beyond the schema (`manifestProblems`): the id is not one of the platform's (`RESERVED_APP_IDS`: `accounts`, `admetos`, `console`, `edge`, `events`, `mcp`; `mcp` is allowed only as the gateway's own first-party client); published types sit in the app's namespace; publishing needs `events:publish`; subscribing needs `events:subscribe`; the back-channel logout host matches a redirect host.
 
 Check locally: `admetos-conformance admetos.app.json`.
+
+## Registering an app
+
+A platform operator (`OPERATOR_USER_IDS`) registers an app on Accounts at `/operator/apps` (`specs/console.md`, "Operators"): give the app's origin, and Accounts fetches `/.well-known/admetos-app.json` from it (https, public addresses only, no redirects), or paste the manifest. The page runs the same checks as `admetos-conformance`, shows what will be registered, and registers it on confirm. The first registration shows the web client's secret once; it goes to the app's backend as a secret and is never shown again. Registering the same id again updates the clients in place and keeps the secret; "Rotate secret" issues a new one and the old one stops working at once. Registering is not installing: an org owner or admin still installs the app at `/install?app=<id>`.

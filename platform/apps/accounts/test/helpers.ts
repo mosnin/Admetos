@@ -13,13 +13,14 @@ import { createAuth } from "../src/auth.js";
 import { appAudience } from "../src/apps.js";
 import { registerAppFromManifest, type RegisteredApp } from "../src/clients.js";
 import { recordingMailer } from "../src/mailer.js";
+import type { ManifestFetcher } from "../src/operator.js";
 
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
 export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal];
 
-export async function setup(opts: { activity?: ActivityOptions } = {}) {
+export async function setup(opts: { activity?: ActivityOptions; manifestFetcher?: ManifestFetcher } = {}) {
   const sqlite = new Database(":memory:");
   for (const sql of MIGRATIONS) sqlite.exec(sql);
   const deliveries: { uri: string; token: string }[] = [];
@@ -35,7 +36,7 @@ export async function setup(opts: { activity?: ActivityOptions } = {}) {
       mailer,
     },
   );
-  const app = createApp(auth, ISSUER, { mailer, forgotFloorMs: 0, ...opts });
+  const app = createApp(auth, ISSUER, { mailer, forgotFloorMs: 0, operators: env, ...opts });
 
   // A platform operator, the only principal allowed to register apps.
   const { headers, response } = await auth.api.signUpEmail({
@@ -237,4 +238,55 @@ export async function org(env: Env, slug: string) {
   const member = await person(env, `member@${slug}.example`);
   await env.auth.api.addMember({ body: { userId: member.id, organizationId: created!.id, role: "member" } });
   return { id: created!.id, slug, owner, member };
+}
+
+const OPERATOR = { email: "operator@example.com", password: "operator password 1" };
+
+/** The operator from `setup`, signed in through /login with a verified address. */
+export async function operatorBrowser(env: Env): Promise<Browser> {
+  markVerified(env, OPERATOR.email);
+  const browser = new Browser(env);
+  const res = await browser.post("/login", { mode: "sign-in", ...OPERATOR });
+  if (res.status !== 303) throw new Error(`operator sign-in failed: ${res.status}`);
+  return browser;
+}
+
+function unescapeHtml(value: string): string {
+  return value.replace(/&(quot|amp|lt|gt|#39);/g, (_, e: string) => ({ quot: '"', amp: "&", lt: "<", gt: ">", "#39": "'" })[e] ?? "");
+}
+
+/** The text of the element with this id on a page, if any. */
+export function textById(html: string, id: string): string | undefined {
+  const m = new RegExp(`id="${id}">([^<]*)<`).exec(html);
+  return m ? unescapeHtml(m[1]!) : undefined;
+}
+
+/**
+ * Register or update an app as an operator does in production: paste the
+ * manifest on /operator/apps, review, confirm, and read the result page.
+ */
+export async function registerThroughPage(
+  env: Env,
+  input: unknown,
+  opts: { browser?: Browser; rotate?: boolean } = {},
+): Promise<{ appId: string; clientId: string; clientSecret?: string; nativeClientId?: string; page: string }> {
+  const browser = opts.browser ?? (await operatorBrowser(env));
+  const review = await browser.post("/operator/apps/review", { manifest: JSON.stringify(input) });
+  const reviewed = await review.text();
+  if (review.status !== 200) throw new Error(`review refused (${review.status}): ${reviewed}`);
+  const manifest = /name="manifest" value="([^"]*)"/.exec(reviewed)?.[1];
+  if (!manifest) throw new Error("review page carries no manifest");
+  const done = await browser.post("/operator/apps", { manifest: unescapeHtml(manifest), ...(opts.rotate ? { rotate: "true" } : {}) });
+  const page = await done.text();
+  const clientId = textById(page, "client-id");
+  if (done.status !== 200 || !clientId) throw new Error(`registration failed (${done.status}): ${page}`);
+  const clientSecret = textById(page, "client-secret");
+  const nativeClientId = textById(page, "native-client-id");
+  return {
+    appId: (JSON.parse(unescapeHtml(manifest)) as { id: string }).id,
+    clientId,
+    ...(clientSecret ? { clientSecret } : {}),
+    ...(nativeClientId ? { nativeClientId } : {}),
+    page,
+  };
 }

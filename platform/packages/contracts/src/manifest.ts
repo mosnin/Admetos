@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Slug } from "./ids.js";
 import { PERSON_SCOPES, Scope } from "./scopes.js";
 import { EVENT_TYPE_PATTERN, TypeFilter } from "./events.js";
+import { MCP_GATEWAY_APP } from "./mcp.js";
 
 /**
  * Every web URL a manifest declares is https: redirects, logout, webhook
@@ -88,9 +89,23 @@ export type AppManifest = z.infer<typeof AppManifest>;
 
 export const MANIFEST_WELL_KNOWN_PATH = "/.well-known/admetos-app.json";
 
-/** Event types a manifest publishes must sit in the app's own namespace. */
+/**
+ * App ids that name a platform service. An app id becomes an audience
+ * (`urn:admetos:app:<id>`), an event namespace (`com.admetos.<id>.*`) and a
+ * tool prefix at the gateway, so none of these may belong to an app. The one
+ * exception is the gateway's own first-party client, `MCP_GATEWAY_APP`.
+ */
+export const RESERVED_APP_IDS = ["accounts", "admetos", "console", "edge", "events", "mcp"] as const;
+
+export function isReservedAppId(id: string, firstParty: boolean): boolean {
+  if (id === MCP_GATEWAY_APP && firstParty) return false;
+  return (RESERVED_APP_IDS as readonly string[]).includes(id);
+}
+
+/** Validation beyond the schema. Event types a manifest publishes must sit in the app's own namespace. */
 export function manifestProblems(m: AppManifest): string[] {
   const problems: string[] = [];
+  if (isReservedAppId(m.id, m.publisher.firstParty)) problems.push(`id: ${m.id} is reserved for the platform`);
   for (const p of m.events.publishes) {
     if (!p.type.startsWith(`com.admetos.${m.id}.`)) problems.push(`publishes ${p.type} outside com.admetos.${m.id}.*`);
   }
