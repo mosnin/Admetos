@@ -128,7 +128,8 @@ describe("password guessing", () => {
     expect(auditRows(env, `"action" = 'sign_in' and "userId" = ?`, ada.id).map((r) => r.detail)).toEqual(
       expect.arrayContaining([JSON.stringify({ method: "password" })]),
     );
-  });
+    // Fifty real password checks: slower than the default 5s on a shared CI runner.
+  }, 30_000);
 
   it("closes Better Auth's JSON password sign-in, which would skip the limits", async () => {
     const env = await setup();
