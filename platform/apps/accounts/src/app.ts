@@ -5,6 +5,22 @@ import { tokenGrant } from "./bus.js";
 import { appForClient } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
 import { canManageApps, findApp, findOrg, install, listInstallations, machineScopes, uninstall } from "./installations.js";
+import { invitationMail, type Mailer } from "./mailer.js";
+import {
+  assignableRoles,
+  findInvitation,
+  inviteRefusal,
+  isManager,
+  isPending,
+  isRole,
+  listMembers,
+  listSessions,
+  NOT_MANAGER,
+  pendingInvitations,
+  removalRefusal,
+  roleChangeRefusal,
+  type Role,
+} from "./members.js";
 import { findOrgClaim, listUserOrgs, resolveOrgHint } from "./org.js";
 import {
   accountPage,
@@ -17,8 +33,10 @@ import {
   forbiddenPage,
   forgotPage,
   installPage,
+  invitePage,
+  inviteRefusedPage,
   loginPage,
-  orgAppsPage,
+  orgPage,
   resetDonePage,
   resetPage,
   selectOrgPage,
@@ -67,6 +85,8 @@ export function resumeAuthorize(oauthQuery: string): string {
 }
 
 export interface AppOptions {
+  /** Invitation mail. Verification and reset mail go through Better Auth (auth.ts). */
+  mailer: Mailer;
   /** Floor on /forgot response time, so it does not reveal whether a mail was sent. */
   forgotFloorMs?: number;
 }
@@ -76,6 +96,10 @@ const FORGOT_MAX = 3;
 const FORGOT_WINDOW_SECONDS = 15 * 60;
 const DEVICE_LOOKUPS_MAX = 10;
 const DEVICE_WINDOW_SECONDS = 10 * 60;
+const INVITES_MAX = 20;
+const INVITES_WINDOW_SECONDS = 60 * 60;
+const NOT_MEMBER = "Not a member of that organization";
+const INVITE_EXPIRED = "This invitation has expired";
 
 /**
  * Accounts HTTP surface. Better Auth owns the protocol endpoints; this adds the
@@ -83,7 +107,7 @@ const DEVICE_WINDOW_SECONDS = 10 * 60;
  * password reset, device approval, app installation), the default `resource`
  * for apps that do not send one, `org_hint`, and the machine grant.
  */
-export function createApp(auth: Auth, issuer: string, options: AppOptions = {}) {
+export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   const forgotFloorMs = options.forgotFloorMs ?? 1000;
   const origin = new URL(issuer).origin;
   const app = new Hono();
@@ -141,13 +165,6 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions = {}) 
   }
 
   app.get("/healthz", (c) => c.text("ok"));
-
-  app.get("/", async (c) => {
-    const session = await sessionUser(c);
-    if (!session) return c.redirect("/login", 302);
-    if (!session.user.emailVerified) return c.redirect("/verify?next=%2F", 302);
-    return accountPage(session.user.email);
-  });
 
   app.post("/logout", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
@@ -452,30 +469,229 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions = {}) 
     const org = await findOrg(db, f.organizationId ?? "");
     if (!org || !(await canManageApps(db, org.id, user.id))) return forbiddenPage(NOT_ADMIN);
     await install(db, { orgId: org.id, appId: known.appId, declared: known.scopes, by: user.id });
-    return seeOther(`/orgs/${encodeURIComponent(org.slug)}/apps`, []);
+    return seeOther(`/orgs/${encodeURIComponent(org.slug)}`, []);
   });
 
-  app.get("/orgs/:org/apps", async (c) => {
-    const user = await verifiedUser(c, new URL(c.req.url).pathname);
-    if (user instanceof Response) return user;
+  // ---- console: your account, your orgs and the people and apps in them (members.ts)
+
+  app.get("/", async (c) => {
+    const session = await sessionUser(c);
+    if (!session) return c.redirect("/login", 302);
+    if (!session.user.emailVerified) return c.redirect("/verify?next=%2F", 302);
+    return renderAccount(c);
+  });
+
+  async function renderAccount(c: Context, error?: string, status = 200) {
+    const session = await sessionUser(c);
+    if (!session) return c.redirect("/login", 302);
     const db = (await auth.$context).adapter;
-    const org = await findOrg(db, c.req.param("org"));
-    if (!org || !(await canManageApps(db, org.id, user.id))) return forbiddenPage(NOT_ADMIN);
-    const apps = [];
-    for (const i of await listInstallations(db, org.id)) apps.push({ appId: i.appId, name: (await findApp(db, i.appId))?.name ?? i.appId });
-    return orgAppsPage({ orgSlug: org.slug, orgName: org.name, apps });
-  });
+    const orgs = [];
+    for (const o of await listUserOrgs(db, session.user.id)) {
+      const claim = await findOrgClaim(db, o.id, session.user.id);
+      if (claim && claim.role !== "app") orgs.push({ slug: o.slug, name: o.name, role: claim.role });
+    }
+    orgs.sort((a, b) => a.name.localeCompare(b.name));
+    const sessions = (await listSessions(db, session.user.id)).map((s) => ({
+      id: s.id,
+      userAgent: s.userAgent,
+      createdAt: s.createdAt,
+      current: s.id === session.session.id,
+    }));
+    return accountPage({ name: session.user.name, email: session.user.email, orgs, sessions, ...(error ? { error } : {}) }, status);
+  }
 
-  app.post("/orgs/:org/apps/remove", async (c) => {
+  app.post("/orgs", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
-    const user = await verifiedUser(c, `/orgs/${encodeURIComponent(c.req.param("org"))}/apps`);
+    const user = await verifiedUser(c, "/");
+    if (user instanceof Response) return user;
+    const f = await form(c);
+    // The console does not change which org the next sign-in picks.
+    const created = await callAuth(c, "/organization/create", { name: f.name ?? "", slug: f.slug ?? "", keepCurrentActiveOrganization: true });
+    const slug = created.json && typeof created.json === "object" && "slug" in created.json ? created.json.slug : undefined;
+    if (created.status >= 400 || typeof slug !== "string") return renderAccount(c, errorMessage(created.json), 400);
+    return seeOther(`/orgs/${encodeURIComponent(slug)}`, created.cookies);
+  });
+
+  // Ending a session goes through Better Auth's revoke, so the session hook sends back-channel logout (backchannel.ts).
+  app.post("/sessions/end", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await verifiedUser(c, "/");
+    if (user instanceof Response) return user;
+    const id = (await form(c)).session ?? "";
+    const target = (await listSessions((await auth.$context).adapter, user.id)).find((s) => s.id === id);
+    if (!target) return renderAccount(c, "That session has already ended", 400);
+    const ended = await callAuth(c, "/revoke-session", { token: target.token });
+    if (ended.status >= 400) return renderAccount(c, errorMessage(ended.json), 400);
+    return seeOther("/", []);
+  });
+
+  /** The signed-in, verified viewer and their role in the org named in the path, or the response refusing them. */
+  async function orgViewer(c: Context) {
+    const slug = c.req.param("org") ?? "";
+    const user = await verifiedUser(c, `/orgs/${encodeURIComponent(slug)}`);
     if (user instanceof Response) return user;
     const db = (await auth.$context).adapter;
-    const org = await findOrg(db, c.req.param("org"));
-    if (!org || !(await canManageApps(db, org.id, user.id))) return forbiddenPage(NOT_ADMIN);
-    await uninstall(db, { orgId: org.id, appId: (await form(c)).app ?? "", by: user.id });
-    return seeOther(`/orgs/${encodeURIComponent(org.slug)}/apps`, []);
+    const org = await findOrg(db, slug);
+    const claim = org ? await findOrgClaim(db, org.id, user.id) : undefined;
+    // Same answer whether the org does not exist or the viewer is not in it.
+    if (!org || !claim || claim.role === "app") return forbiddenPage(NOT_MEMBER);
+    return { db, user, org, role: claim.role as Role };
+  }
+
+  type Viewer = Exclude<Awaited<ReturnType<typeof orgViewer>>, Response>;
+
+  async function renderOrg(v: Viewer, error?: string, status = 200) {
+    const manager = isManager(v.role);
+    const members = (await listMembers(v.db, v.org.id)).map((m) => ({
+      ...m,
+      editable: manager && (m.role !== "owner" || v.role === "owner"),
+    }));
+    const invitations = manager
+      ? (await pendingInvitations(v.db, v.org.id)).map((i) => ({ id: i.id, email: i.email, role: isRole(i.role) ? i.role : "member" }))
+      : [];
+    const apps = [];
+    if (manager) for (const i of await listInstallations(v.db, v.org.id)) apps.push({ appId: i.appId, name: (await findApp(v.db, i.appId))?.name ?? i.appId });
+    return orgPage(
+      {
+        org: v.org,
+        assignable: assignableRoles(v.role),
+        members,
+        invitations,
+        apps,
+        ...(error ? { error } : {}),
+      },
+      status,
+    );
+  }
+
+  /** A state-changing post on an org page: same origin, a member, then `act`. */
+  function orgPost(path: string, act: (c: Context, v: Viewer, f: Record<string, string>) => Promise<Response | string | undefined>) {
+    app.post(`/orgs/:org/${path}`, async (c) => {
+      if (!sameOrigin(c)) return c.text("forbidden", 403);
+      const v = await orgViewer(c);
+      if (v instanceof Response) return v;
+      const result = await act(c, v, await form(c));
+      if (result instanceof Response) return result;
+      if (typeof result === "string") return renderOrg(v, result, result === NOT_MEMBER ? 404 : 403);
+      return seeOther(`/orgs/${encodeURIComponent(v.org.slug)}`, []);
+    });
+  }
+
+  /** A Better Auth call that failed, as the page's error. */
+  async function refused(v: Viewer, call: AuthCall) {
+    return call.status >= 400 ? renderOrg(v, errorMessage(call.json), 400) : undefined;
+  }
+
+  app.get("/orgs/:org", async (c) => {
+    const v = await orgViewer(c);
+    return v instanceof Response ? v : renderOrg(v);
   });
+
+  // Apps used to have their own page; they are a section of the org page now.
+  app.get("/orgs/:org/apps", (c) => c.redirect(`/orgs/${encodeURIComponent(c.req.param("org"))}`, 301));
+
+  /** The org's member row by id, or undefined if it is not in this org. */
+  async function memberIn(v: Viewer, memberId: string) {
+    return (await listMembers(v.db, v.org.id)).find((m) => m.id === memberId);
+  }
+
+  async function ownerCount(v: Viewer) {
+    return (await listMembers(v.db, v.org.id)).filter((m) => m.role === "owner").length;
+  }
+
+  orgPost("members/role", async (c, v, f) => {
+    const target = await memberIn(v, f.member ?? "");
+    if (!target) return NOT_MEMBER;
+    if (!isRole(f.role)) return renderOrg(v, "Choose a role", 400);
+    const refusal = roleChangeRefusal({ actor: v.role, target: target.role, to: f.role, owners: await ownerCount(v) });
+    if (refusal) return refusal;
+    return refused(v, await callAuth(c, "/organization/update-member-role", { memberId: target.id, role: f.role, organizationId: v.org.id }));
+  });
+
+  orgPost("members/remove", async (c, v, f) => {
+    const target = await memberIn(v, f.member ?? "");
+    if (!target) return NOT_MEMBER;
+    const refusal = removalRefusal({ actor: v.role, target: target.role, owners: await ownerCount(v) });
+    if (refusal) return refusal;
+    return refused(v, await callAuth(c, "/organization/remove-member", { memberIdOrEmail: target.id, organizationId: v.org.id }));
+  });
+
+  orgPost("invite", async (c, v, f) => {
+    const role = f.role ?? "member";
+    if (!isRole(role)) return renderOrg(v, "Choose a role", 400);
+    const refusal = inviteRefusal(v.role, role);
+    if (refusal) return refusal;
+    if (!(await allow(v.db, `invite:${v.user.id}`, INVITES_MAX, INVITES_WINDOW_SECONDS))) return tooManyPage();
+    // `resend` refreshes a pending invitation to the same address instead of refusing it.
+    const invited = await callAuth(c, "/organization/invite-member", { email: f.email ?? "", role, organizationId: v.org.id, resend: true });
+    const failed = await refused(v, invited);
+    if (failed) return failed;
+    const inv = invited.json as { id: string; email: string };
+    try {
+      await options.mailer.send(invitationMail(inv.email, v.org.name, v.user.name, `${issuer}/invite/${encodeURIComponent(inv.id)}`));
+    } catch {
+      // Fail closed: an invitation nobody was told about is withdrawn, never logged.
+      await callAuth(c, "/organization/cancel-invitation", { invitationId: inv.id });
+      return renderOrg(v, "The invitation could not be sent", 502);
+    }
+    return undefined;
+  });
+
+  orgPost("invitations/cancel", async (c, v, f) => {
+    if (!isManager(v.role)) return NOT_MANAGER;
+    const inv = await findInvitation(v.db, f.invitation ?? "");
+    if (!inv || inv.organizationId !== v.org.id) return NOT_MEMBER;
+    return refused(v, await callAuth(c, "/organization/cancel-invitation", { invitationId: inv.id }));
+  });
+
+  orgPost("rename", async (c, v, f) => {
+    if (!isManager(v.role)) return NOT_MANAGER;
+    const name = (f.name ?? "").trim();
+    if (!name) return renderOrg(v, "Enter a name", 400);
+    return refused(v, await callAuth(c, "/organization/update", { organizationId: v.org.id, data: { name } }));
+  });
+
+  orgPost("apps/remove", async (_c, v, f) => {
+    if (!isManager(v.role)) return NOT_MANAGER;
+    await uninstall(v.db, { orgId: v.org.id, appId: f.app ?? "", by: v.user.id });
+    return undefined;
+  });
+
+  // ---- invitations: the recipient, signed in with the invited and verified address, joins
+
+  app.get("/invite/:id", async (c) => {
+    const id = c.req.param("id");
+    const user = await verifiedUser(c, `/invite/${encodeURIComponent(id)}`);
+    if (user instanceof Response) return user;
+    const found = await usableInvitation(id, user);
+    if (found instanceof Response) return found;
+    return invitePage({ id: found.inv.id, orgName: found.org.name });
+  });
+
+  app.post("/invite/:id", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const id = c.req.param("id");
+    const user = await verifiedUser(c, `/invite/${encodeURIComponent(id)}`);
+    if (user instanceof Response) return user;
+    const found = await usableInvitation(id, user);
+    if (found instanceof Response) return found;
+    const accepted = await callAuth(c, "/organization/accept-invitation", { invitationId: found.inv.id });
+    if (accepted.status >= 400) return inviteRefusedPage(errorMessage(accepted.json), 400);
+    return seeOther(`/orgs/${encodeURIComponent(found.org.slug)}`, accepted.cookies);
+  });
+
+  /** A pending invitation addressed to this user, or the page saying why not. */
+  async function usableInvitation(id: string, user: { id: string; email: string }) {
+    const db = (await auth.$context).adapter;
+    const inv = await findInvitation(db, id);
+    const org = inv ? await findOrg(db, inv.organizationId) : undefined;
+    if (!inv || !org) return inviteRefusedPage(INVITE_EXPIRED, 404);
+    if (inv.email.toLowerCase() !== user.email.toLowerCase()) return inviteRefusedPage("This invitation is for a different email address", 403);
+    // Already in: the link just opens the org.
+    if (await findOrgClaim(db, org.id, user.id)) return seeOther(`/orgs/${encodeURIComponent(org.slug)}`, []);
+    if (!isPending(inv)) return inviteRefusedPage(INVITE_EXPIRED, 410);
+    return { inv, org };
+  }
 
   // Everything else (sign-in API, /oauth2/*, discovery, JWKS) is Better Auth.
   app.all("*", (c) => auth.handler(c.req.raw));

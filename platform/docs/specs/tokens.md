@@ -69,5 +69,5 @@ grant_type=client_credentials&org=<org id or slug>[&resource=urn:admetos:app:<id
 Verify signature against JWKS, `iss`, `aud`, `exp`, `typ=at+jwt`; require `org`; enforce scopes per route; filter every query by `org.id`. `@admetos/conformance` tests each refusal.
 
 ## Back-channel logout
-Sent when a session ends: sign-out, and every session of the user on a password reset.
+Sent when a session ends: sign-out, ending a session from the account page, and every session of the user on a password reset.
 Logout token `typ: logout+jwt`, `events` = `{"http://schemas.openid.net/event/backchannel-logout": {}}`, carries `sid` and `sub`, never `nonce`. Apps end the matching local session and answer 200/204.

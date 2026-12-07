@@ -1,7 +1,7 @@
 /**
- * Outbound email behind a port. Accounts only ever sends two messages (verify
- * an address, reset a password), so the port is one call. Vendor details stay
- * in the adapter.
+ * Outbound email behind a port. Accounts only ever sends three messages (verify
+ * an address, reset a password, join an org), so the port is one call. Vendor
+ * details stay in the adapter.
  */
 
 export interface Mail {
@@ -116,5 +116,17 @@ export function resetPasswordMail(to: string, url: string): Mail {
     subject: "Reset your password",
     tag: "reset-password",
     text: `Choose a new password for your Admetos account:\n\n${url}\n\nThe link expires in 1 hour and signs you out everywhere. If you did not ask for this, ignore this email.\n`,
+  };
+}
+
+/** Invitation lifetime: the organization plugin's default, 48 hours. */
+export const INVITATION_TTL_SECONDS = 48 * 3600;
+
+export function invitationMail(to: string, orgName: string, inviterName: string, url: string): Mail {
+  return {
+    to,
+    subject: `Join ${orgName} on Admetos`,
+    tag: "invitation",
+    text: `${inviterName} invited you to ${orgName} on Admetos:\n\n${url}\n\nThe link expires in 48 hours. If you were not expecting this, ignore this email.\n`,
   };
 }

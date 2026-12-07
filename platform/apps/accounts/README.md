@@ -23,7 +23,9 @@ Issuer: `https://accounts.admetos.com`
 | `/forgot`, `/reset` | Password reset |
 | `/device` | Enter a device code, choose the org, allow or deny |
 | `/install?app=<id>` | An org owner or admin installs an app in one of their orgs |
-| `/orgs/<slug>/apps` | The org's installed apps; owners and admins remove them |
+| `/` | Your account: name, email, orgs with your role, a new org, your sessions (end any one) |
+| `/orgs/<slug>` | One org: members (everyone in it); invitations, role changes, removals, installed apps and the name (owners and admins) |
+| `/invite/<id>` | Join an org from an emailed invitation, signed in with the invited, verified address |
 | `/verify-email`, `/reset-password/:token` | Better Auth link targets in the emails |
 | `/healthz` | Liveness |
 
@@ -73,7 +75,7 @@ A manifest declares; an installation grants (ADR 0010). One row per org and
 app in `appInstallation`: the scopes granted (the app's declared scopes less
 `openid`, `profile`, `email`, `offline_access`, `org:admin`), who installed it,
 `active` or `removed`. Org owners and admins install on `/install` and remove
-on `/orgs/<slug>/apps`; members cannot. Installing again reactivates the row
+on `/orgs/<slug>`; members cannot. Installing again reactivates the row
 with the scopes the app declares then. Removing it refuses the next machine
 token at once; issued ones last until they expire (5 minutes).
 
@@ -82,6 +84,28 @@ Operators seed a first-party app (`publisher.firstParty`) in one org:
 ```ts
 await installFirstPartyApp(auth, env, { org: "acme", appId: "operate" }, { headers: operatorSessionHeaders });
 ```
+
+## Console
+
+`/` and `/orgs/<slug>` (`src/members.ts` for the rules, `specs/console.md`
+for the spec). Everyone in an org sees its members; owners and admins invite
+by email, change roles, remove members, remove apps and rename the org. Nobody
+hands out a role above their own, only an owner touches an owner, and the last
+owner can be neither demoted nor removed. Better Auth's organization endpoints
+enforce the same rules; the console checks first so it can say why. Every post
+is same-origin and checked against the viewer's role in the org named in the
+path, and ids from another org are refused.
+
+Invitations go through the organization plugin and last 48 hours. The console
+sends the mail through the `Mailer` port itself (so outside localhost without
+Postmark it fails closed) and withdraws the invitation when sending fails.
+Inviting the same address again resends it. Each sender sends at most 20 an hour.
+
+Ending a session on `/` revokes it through Better Auth, so back-channel logout
+fires exactly as on sign-out. Session tokens never reach the page.
+
+Deleting an org is not offered: the plugin's delete leaves installations,
+consents and refresh tokens behind.
 
 ## Registering an app
 
@@ -118,7 +142,7 @@ migrations with `wrangler d1 migrations apply admetos-accounts --remote`, set
 the secrets with `wrangler secret put BETTER_AUTH_SECRET` and
 `wrangler secret put POSTMARK_TOKEN`, and set `MAIL_FROM` to a Postmark sender
 signature. Without Postmark, a non-localhost issuer refuses to send email, so
-nobody can verify an address or reset a password.
+nobody can verify an address, reset a password or be invited.
 
 ## Configuration
 
@@ -136,4 +160,4 @@ plugins (`0002_device_code.sql` adds the device-authorization table,
 `0003_app_installation.sql` the installations);
 `test/migration.test.ts` fails if it drifts or a file is not applied.
 
-Specs: `docs/specs/tokens.md` and `docs/specs/sign-in.md`.
+Specs: `docs/specs/tokens.md`, `docs/specs/sign-in.md` and `docs/specs/console.md`.

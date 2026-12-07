@@ -31,6 +31,12 @@ function notice(message: string | undefined): string {
   return message ? `<p role="status">${esc(message)}</p>` : "";
 }
 
+/** Name and handle of an org being created; the handle travels in every token's org claim. */
+function newOrgFields(): string {
+  return `<p><label for="org-name">Name</label><br><input id="org-name" name="name" required></p>
+<p><label for="org-slug">Handle</label><br><input id="org-slug" name="slug" pattern="[a-z][a-z0-9-]*[a-z0-9]" minlength="2" maxlength="40" required></p>`;
+}
+
 function scopeList(scope: string | null | undefined): string {
   return `<ul>${parseScopes(scope ?? undefined)
     .map((s) => `<li>${esc(SCOPES[s])}</li>`)
@@ -85,8 +91,7 @@ export function selectOrgPage(opts: { oauthQuery: string; orgs: { id: string; na
     )
     .join("");
   const create = `<form method="post" action="/select-org">${q}
-<p><label for="org-name">Name</label><br><input id="org-name" name="name" required></p>
-<p><label for="org-slug">Handle</label><br><input id="org-slug" name="slug" pattern="[a-z][a-z0-9-]*[a-z0-9]" minlength="2" maxlength="40" required></p>
+${newOrgFields()}
 <p><button type="submit">Create organization</button></p>
 </form>`;
   return page(
@@ -102,13 +107,142 @@ export function errorPage(message: string): Response {
   return page("Sign in with Admetos", `<h1>Sign in with Admetos</h1>${error(message)}`, 400);
 }
 
-export function accountPage(email: string): Response {
+const ROLE_LABEL = { owner: "Owner", admin: "Admin", member: "Member" } as const;
+type RoleName = keyof typeof ROLE_LABEL;
+
+function signOut(): string {
+  return `<form method="post" action="/logout"><button type="submit">Sign out</button></form>`;
+}
+
+function when(date: Date): string {
+  const iso = new Date(date).toISOString();
+  return `<time datetime="${iso}">${iso.slice(0, 16).replace("T", " ")}</time>`;
+}
+
+/** Signed in: who you are, your orgs, your sessions. */
+export function accountPage(
+  opts: {
+    name: string;
+    email: string;
+    orgs: { slug: string; name: string; role: RoleName }[];
+    sessions: { id: string; userAgent?: string | null; createdAt: Date; current: boolean }[];
+    error?: string;
+  },
+  status = 200,
+): Response {
+  const orgs = opts.orgs.map((o) => `<li><a href="/orgs/${esc(o.slug)}">${esc(o.name)}</a> ${ROLE_LABEL[o.role]}</li>`).join("");
+  const create = `<form method="post" action="/orgs">
+${newOrgFields()}
+<p><button type="submit">Create organization</button></p>
+</form>`;
+  const sessions = opts.sessions
+    .map(
+      (s) =>
+        `<li>${esc(s.userAgent || "Unknown")} ${when(s.createdAt)} ${
+          s.current
+            ? "This device"
+            : `<form method="post" action="/sessions/end">${hidden("session", s.id)}<button type="submit">End</button></form>`
+        }</li>`,
+    )
+    .join("");
   return page(
     "Admetos",
     `<h1>Admetos</h1>
-<p>${esc(email)}</p>
-<form method="post" action="/logout"><button type="submit">Sign out</button></form>`,
+<p>${esc(opts.name)} ${esc(opts.email)}</p>
+${error(opts.error)}
+<h2>Organizations</h2>
+${orgs ? `<ul>${orgs}</ul><details${opts.error ? " open" : ""}><summary>New organization</summary>${create}</details>` : create}
+<h2>Sessions</h2>
+<ul>${sessions}</ul>
+${signOut()}`,
+    status,
   );
+}
+
+function roleSelect(roles: readonly RoleName[], selected: RoleName): string {
+  return `<select name="role" aria-label="Role">${roles
+    .map((r) => `<option value="${r}"${r === selected ? " selected" : ""}>${ROLE_LABEL[r]}</option>`)
+    .join("")}</select>`;
+}
+
+/**
+ * One org: its members (everyone sees them), and for owners and admins the
+ * invitations, installed apps and name. Controls appear only where the viewer
+ * is allowed to use them; the server checks again on every post.
+ */
+export function orgPage(
+  opts: {
+    org: { slug: string; name: string };
+    /** Roles the viewer may hand out; empty for members. */
+    assignable: readonly RoleName[];
+    members: { id: string; userId: string; name: string; email: string; role: RoleName; editable: boolean }[];
+    invitations: { id: string; email: string; role: RoleName }[];
+    apps: { appId: string; name: string }[];
+    error?: string;
+  },
+  status = 200,
+): Response {
+  const base = `/orgs/${esc(opts.org.slug)}`;
+  const manager = opts.assignable.length > 0;
+  const members = opts.members
+    .map((m) => {
+      const who = `${esc(m.name)} ${esc(m.email)}`;
+      if (!m.editable) return `<li>${who} ${ROLE_LABEL[m.role]}</li>`;
+      return `<li>${who}
+<form method="post" action="${base}/members/role">${hidden("member", m.id)}${roleSelect(opts.assignable, m.role)}<button type="submit">Save</button></form>
+<form method="post" action="${base}/members/remove">${hidden("member", m.id)}<button type="submit" aria-label="Remove ${esc(m.email)}">Remove</button></form></li>`;
+    })
+    .join("");
+  const invitations = opts.invitations
+    .map(
+      (i) =>
+        `<li>${esc(i.email)} ${ROLE_LABEL[i.role]} Invited <form method="post" action="${base}/invitations/cancel">${hidden("invitation", i.id)}<button type="submit" aria-label="Cancel invitation to ${esc(i.email)}">Cancel</button></form></li>`,
+    )
+    .join("");
+  const invite = `<form method="post" action="${base}/invite">
+<p><label for="invite-email">Email</label><br><input id="invite-email" name="email" type="email" required> ${roleSelect(opts.assignable, "member")}</p>
+<p><button type="submit">Invite</button></p>
+</form>`;
+  const apps = opts.apps
+    .map(
+      (a) =>
+        `<li>${esc(a.name)} <form method="post" action="${base}/apps/remove">${hidden("app", a.appId)}<button type="submit" aria-label="Remove ${esc(a.name)}">Remove</button></form></li>`,
+    )
+    .join("");
+  const managed = manager
+    ? `<h2>Apps</h2>
+${apps ? `<ul>${apps}</ul>` : "<p>None</p>"}
+<h2>Settings</h2>
+<form method="post" action="${base}/rename">
+<p><label for="org-name">Name</label><br><input id="org-name" name="name" value="${esc(opts.org.name)}" required></p>
+<p><button type="submit">Save</button></p>
+</form>`
+    : "";
+  return page(
+    opts.org.name,
+    `<p><a href="/">Admetos</a></p>
+<h1>${esc(opts.org.name)}</h1>
+${error(opts.error)}
+<h2>Members</h2>
+<ul>${members}${invitations}</ul>
+${manager ? invite : ""}
+${managed}`,
+    status,
+  );
+}
+
+/** An invitation, opened by the signed-in, verified recipient. */
+export function invitePage(opts: { id: string; orgName: string }): Response {
+  return page(
+    `Join ${opts.orgName}`,
+    `<h1>Join ${esc(opts.orgName)}</h1>
+<form method="post" action="/invite/${esc(opts.id)}"><button type="submit">Join</button></form>`,
+  );
+}
+
+/** An invitation that cannot be used by this account, with a way to switch accounts. */
+export function inviteRefusedPage(message: string, status: number): Response {
+  return page("Admetos", `<h1>Admetos</h1>${error(message)}${signOut()}`, status);
 }
 
 /** Signed in, address not yet confirmed. The link in the email carries on to `next`. */
@@ -181,8 +315,7 @@ export function deviceConfirmPage(
         )
         .join("")}</fieldset>`
     : `<fieldset><legend>New organization</legend>
-<p><label for="org-name">Name</label><br><input id="org-name" name="name" required></p>
-<p><label for="org-slug">Handle</label><br><input id="org-slug" name="slug" pattern="[a-z][a-z0-9-]*[a-z0-9]" minlength="2" maxlength="40" required></p>
+${newOrgFields()}
 </fieldset>`;
   return page(
     "Connect a device",
@@ -232,17 +365,6 @@ ${orgChoice}
 </form>`,
     status,
   );
-}
-
-/** The apps an org has installed, each removable by an org admin. */
-export function orgAppsPage(opts: { orgSlug: string; orgName: string; apps: { appId: string; name: string }[] }): Response {
-  const rows = opts.apps
-    .map(
-      (a) =>
-        `<li>${esc(a.name)} <form method="post" action="/orgs/${esc(opts.orgSlug)}/apps/remove">${hidden("app", a.appId)}<button type="submit">Remove</button></form></li>`,
-    )
-    .join("");
-  return page("Apps", `<h1>Apps</h1><h2>${esc(opts.orgName)}</h2>${rows ? `<ul>${rows}</ul>` : "<p>None</p>"}`);
 }
 
 export function forbiddenPage(message: string): Response {

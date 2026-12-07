@@ -6,29 +6,9 @@ import { createApp as createEventsApp, type QueueMessage } from "../../events/sr
 import { testD1 } from "../../events/test/d1.js";
 import { MACHINE_TOKEN_TTL_SECONDS } from "../src/auth.js";
 import { installFirstPartyApp, InstallRefused, type RegisteredApp } from "../src/clients.js";
-import { Browser, ISSUER, appAudience, location, manifest, markVerified, register, setup, tokenRequest, verifier, type Env } from "./helpers.js";
+import { Browser, ISSUER, appAudience, location, manifest, org, register, setup, tokenRequest, verifier, type Env } from "./helpers.js";
 
 const MACHINE = ["openid", "profile", "email", "offline_access", "org:read", "org:admin", "context:read", "events:publish", "events:subscribe"];
-
-/** A verified user signed in through /login, with a browser holding the session. */
-async function person(env: Env, email: string) {
-  const password = "correct horse battery";
-  const { user } = await env.auth.api.signUpEmail({ body: { name: email.split("@")[0]!, email, password } });
-  markVerified(env, email);
-  const browser = new Browser(env);
-  const res = await browser.post("/login", { mode: "sign-in", email, password });
-  expect(res.status).toBe(303);
-  return { id: user.id, browser, headers: new Headers({ cookie: browser.cookieHeader() }) };
-}
-
-/** An org owned by `owner`, with `member` added as a plain member. */
-async function org(env: Env, slug: string) {
-  const owner = await person(env, `owner@${slug}.example`);
-  const created = await env.auth.api.createOrganization({ headers: owner.headers, body: { name: slug.toUpperCase(), slug } });
-  const member = await person(env, `member@${slug}.example`);
-  await env.auth.api.addMember({ body: { userId: member.id, organizationId: created!.id, role: "member" } });
-  return { id: created!.id, slug, owner, member };
-}
 
 async function installThroughPages(browser: Browser, appId: string, orgId: string) {
   const page = await browser.fetch(`/install?app=${appId}`);
@@ -76,14 +56,14 @@ describe("installing an app", () => {
     expect(html).not.toContain("Manage members, apps and billing");
     expect(html).not.toContain("Stay signed in");
     expect(res.status).toBe(303);
-    expect(location(res)).toBe(`${ISSUER}/orgs/acme/apps`);
+    expect(location(res)).toBe(`${ISSUER}/orgs/acme`);
 
     const rows = installations(env);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ organizationId: acme.id, appId: "notes", status: "active", installedBy: acme.owner.id });
     expect(JSON.parse(rows[0]!.scopes).sort()).toEqual(["context:read", "events:publish", "events:subscribe", "org:read"]);
 
-    const list = await acme.owner.browser.fetch("/orgs/acme/apps");
+    const list = await acme.owner.browser.fetch("/orgs/acme");
     expect(list.status).toBe(200);
     expect(await list.text()).toContain("Notes");
   });
@@ -96,7 +76,10 @@ describe("installing an app", () => {
     expect(page.status).toBe(403);
     expect(res.status).toBe(403);
     expect(installations(env)).toHaveLength(0);
-    expect((await acme.member.browser.fetch("/orgs/acme/apps")).status).toBe(403);
+    // Members see the org, not its apps, and cannot remove one.
+    const console = await acme.member.browser.fetch("/orgs/acme");
+    expect(console.status).toBe(200);
+    expect(await console.text()).not.toContain("<h2>Apps</h2>");
   });
 
   it("refuses an admin of another org, and a cross-origin post", async () => {
@@ -123,7 +106,7 @@ describe("installing an app", () => {
     expect(installations(env)).toHaveLength(1);
     await acme.owner.browser.post("/orgs/acme/apps/remove", { app: "notes" });
     expect(installations(env)[0]!.status).toBe("removed");
-    expect(await (await acme.owner.browser.fetch("/orgs/acme/apps")).text()).not.toContain("Notes</");
+    expect(await (await acme.owner.browser.fetch("/orgs/acme")).text()).not.toContain("Notes <form");
     await installThroughPages(acme.owner.browser, "notes", acme.id);
     expect(installations(env)).toHaveLength(1);
     expect(installations(env)[0]!.status).toBe("active");

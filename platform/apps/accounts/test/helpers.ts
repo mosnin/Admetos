@@ -33,7 +33,7 @@ export async function setup() {
       mailer,
     },
   );
-  const app = createApp(auth, ISSUER, { forgotFloorMs: 0 });
+  const app = createApp(auth, ISSUER, { mailer, forgotFloorMs: 0 });
 
   // A platform operator, the only principal allowed to register apps.
   const { headers, response } = await auth.api.signUpEmail({
@@ -215,3 +215,23 @@ export async function verifier(env: Env, audience: string) {
 }
 
 export { appAudience };
+
+/** A verified user signed in through /login, with a browser holding the session. */
+export async function person(env: Env, email: string, opts: { verified?: boolean } = {}) {
+  const password = "correct horse battery";
+  const { user } = await env.auth.api.signUpEmail({ body: { name: email.split("@")[0]!, email, password } });
+  if (opts.verified !== false) markVerified(env, email);
+  const browser = new Browser(env);
+  const res = await browser.post("/login", { mode: "sign-in", email, password });
+  if (res.status !== 303) throw new Error(`sign-in failed: ${res.status}`);
+  return { id: user.id, email, browser, headers: new Headers({ cookie: browser.cookieHeader() }) };
+}
+
+/** An org owned by `owner`, with `member` added as a plain member. */
+export async function org(env: Env, slug: string) {
+  const owner = await person(env, `owner@${slug}.example`);
+  const created = await env.auth.api.createOrganization({ headers: owner.headers, body: { name: slug.toUpperCase(), slug } });
+  const member = await person(env, `member@${slug}.example`);
+  await env.auth.api.addMember({ body: { userId: member.id, organizationId: created!.id, role: "member" } });
+  return { id: created!.id, slug, owner, member };
+}

@@ -19,8 +19,9 @@ let cached: { db: D1Database; app: Hono } | undefined;
 /** One auth instance per isolate and database binding. */
 function appFor(env: Env): Hono {
   if (cached?.db !== env.DB) {
-    const auth = createAuth(env, { dialect: new D1Dialect({ database: env.DB }), mailer: mailerFromEnv(env) });
-    cached = { db: env.DB, app: createApp(auth, env.ISSUER) };
+    const mailer = mailerFromEnv(env);
+    const auth = createAuth(env, { dialect: new D1Dialect({ database: env.DB }), mailer });
+    cached = { db: env.DB, app: createApp(auth, env.ISSUER, { mailer }) };
   }
   return cached.app;
 }

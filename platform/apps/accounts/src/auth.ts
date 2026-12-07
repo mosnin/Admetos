@@ -8,7 +8,7 @@ import type { Dialect } from "kysely";
 import { SCOPES, Slug, type Scope } from "@admetos/contracts";
 import { deliverBackchannelLogout, recordSessionClient, type LogoutDelivery, defaultLogoutDelivery } from "./backchannel.js";
 import { deviceAuthorizationPlugin } from "./device.js";
-import { resetPasswordMail, verificationMail, type Mailer } from "./mailer.js";
+import { INVITATION_TTL_SECONDS, resetPasswordMail, verificationMail, type Mailer } from "./mailer.js";
 import { machineOrgClaim } from "./installations.js";
 import { activeOrgId, findOrgClaim, type Db } from "./org.js";
 
@@ -65,7 +65,7 @@ export async function storedTokenHash(token: string): Promise<string> {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-const ID_PREFIX: Record<string, string> = { user: "usr_", organization: "org_", member: "mem_", session: "ses_" };
+const ID_PREFIX: Record<string, string> = { user: "usr_", organization: "org_", member: "mem_", session: "ses_", invitation: "inv_" };
 
 export function createAuth(env: AuthEnv, deps: AuthDeps) {
   const deliver = deps.deliverLogout ?? defaultLogoutDelivery;
@@ -178,6 +178,10 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
       admetos,
       organization({
         creatorRole: "owner",
+        // The console sends invitation mail itself (app.ts), so a failed send is reported, not swallowed.
+        invitationExpiresIn: INVITATION_TTL_SECONDS,
+        // An invitation is accepted by the address it was sent to, proven by verification.
+        requireEmailVerificationOnInvitation: true,
         organizationHooks: {
           // The slug travels in every token's org claim, so it must be a contract Slug.
           beforeCreateOrganization: async ({ organization: org }) => {

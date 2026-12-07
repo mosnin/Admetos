@@ -1,5 +1,5 @@
 import type { DBAdapter } from "better-auth";
-import { OrgClaim } from "@admetos/contracts";
+import { OrgClaim, type MemberRole } from "@admetos/contracts";
 
 /** The read side of Better Auth's adapter, independent of the options it was built with. */
 export type Db = Pick<DBAdapter, "findOne" | "findMany">;
@@ -19,7 +19,7 @@ export function activeOrgId(session: Record<string, unknown>): string | undefine
 }
 
 /** Better Auth stores multiple roles comma-separated; the claim carries the strongest. */
-function strongestRole(role: string): OrgClaim["role"] {
+export function strongestRole(role: string): MemberRole {
   const roles = role.split(",").map((r) => r.trim());
   if (roles.includes("owner")) return "owner";
   if (roles.includes("admin")) return "admin";
