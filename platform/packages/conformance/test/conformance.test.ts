@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { admetosVerifier, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
-import { mockIssuer, runConformance } from "../src/index.js";
+import { AppManifest } from "@admetos/contracts";
+import { admetosVerifier, createEvent, link, objectEvent, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
+import { mockIssuer, objectEventProblems, runConformance } from "../src/index.js";
 
 const manifest = {
   manifestVersion: 1,
@@ -86,5 +87,57 @@ describe("conformance", () => {
     const { ok, results } = await runConformance({ manifest: { ...manifest, id: "Bad Id" } });
     expect(ok).toBe(false);
     expect(results).toHaveLength(1);
+  });
+});
+
+describe("shared model", () => {
+  const withObjects = {
+    ...manifest,
+    auth: { redirectUris: manifest.auth.redirectUris, scopes: ["openid", "events:subscribe", "events:publish"] },
+    events: { ...manifest.events, publishes: [{ type: "com.admetos.demo.task.created" }] },
+    objects: [{ kind: "task", is: "work", url: "https://demo.example/t/{id}" }],
+  };
+  const task = (over: Partial<Parameters<typeof objectEvent>[0]> = {}) =>
+    objectEvent({
+      app: "demo",
+      kind: "task",
+      id: "t1",
+      verb: "created",
+      orgid: "org_workspace01",
+      actor: { type: "user", id: "usr_12345678" },
+      object: { is: "work", title: "Follow up", state: "open" },
+      links: [link("from", "urn:admetos:podium:action_item:a1", { is: "work" })],
+      ...over,
+    });
+
+  it("passes declared objects and events that name their record", async () => {
+    const { ok, results } = await runConformance({ manifest: withObjects, objectEvents: async () => [task()] });
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+    expect(ok).toBe(true);
+    expect(results.map((r) => r.id)).toEqual(["manifest.valid", "objects.urls-on-app-hosts", "objects.events-name-their-record"]);
+  });
+
+  it("fails objects on another host as a manifest problem", async () => {
+    const { ok, results } = await runConformance({ manifest: { ...withObjects, objects: [{ kind: "task", is: "work", url: "https://evil.example/t/{id}" }] } });
+    expect(ok).toBe(false);
+    expect(results[0]?.detail).toMatch(/objects.task/);
+  });
+
+  it("says exactly what is wrong with an event about a record", () => {
+    const m = AppManifest.parse(withObjects);
+    expect(objectEventProblems(m, task())).toEqual([]);
+    const plain = createEvent({ source: "adm://demo", type: "com.admetos.demo.task.created", orgid: "org_workspace01", actortype: "system", actorid: "demo", subject: "t1" });
+    expect(objectEventProblems(m, plain)).toEqual(["subject is not an object urn (urn:admetos:<app>:<kind>:<id>)"]);
+    expect(objectEventProblems(m, { ...task(), subject: "urn:admetos:operate:task:t1" }).join()).toMatch(/not a record of demo/);
+    expect(objectEventProblems(m, task({ kind: "project" })).join()).toMatch(/not in events.publishes.*kind project is not declared/);
+    expect(objectEventProblems(m, task({ object: { is: "document", title: "x" } })).join()).toMatch(/declared work/);
+    expect(objectEventProblems(m, { ...task(), data: { links: [{ rel: "likes", urn: "urn:admetos:podium:call:c1" }] } }).join()).toMatch(/data.links/);
+    expect(objectEventProblems(m, { ...task(), orgid: undefined }).join()).toMatch(/orgid/);
+  });
+
+  it("runs the event check through the adapter", async () => {
+    const { ok, results } = await runConformance({ manifest: withObjects, objectEvents: async () => [task(), task({ object: { is: "document", title: "x" } })] });
+    expect(ok).toBe(false);
+    expect(results.find((r) => r.id === "objects.events-name-their-record")?.detail).toMatch(/^events\[1\]: data.object is document/);
   });
 });

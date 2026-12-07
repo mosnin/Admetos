@@ -559,6 +559,11 @@ ${orgChoice}
   );
 }
 
+/** A link (`/l/<urn>`) no app opens: an unknown app, an undeclared kind, or not a link at all. */
+export function linkNotFoundPage(): Response {
+  return page("Link not found", `<h1>Link not found</h1><p>No app opens this link.</p><p><a href="/">Your account</a></p>`, 404);
+}
+
 export function forbiddenPage(message: string): Response {
   return page("Admetos", `<h1>Admetos</h1>${error(message)}`, 403);
 }
@@ -659,6 +664,8 @@ export interface ManifestSummary {
   mcpUrl?: string;
   publishes: string[];
   subscribes: string[];
+  /** `<kind> is <universal kind> <url template>` per declared object. */
+  objects: string[];
 }
 
 function field(label: string, values: readonly string[]): string {
@@ -686,6 +693,7 @@ ${field("Agent scopes", s.agentScopes)}
 ${field("MCP", s.mcpUrl ? [s.mcpUrl] : [])}
 ${field("Publishes", s.publishes)}
 ${field("Subscribes", s.subscribes)}
+${field("Objects", s.objects)}
 </dl>
 <form method="post" action="/operator/apps">${hidden("manifest", opts.manifest)}
 ${opts.movedFrom ? `<p><label><input type="checkbox" name="move" value="true" required> Move from ${esc(opts.movedFrom)}</label></p>` : ""}

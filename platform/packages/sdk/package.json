@@ -10,7 +10,8 @@
     "./realtime": "./src/realtime.ts",
     "./manifest": "./src/manifest.ts",
     "./webhooks": "./src/webhooks.ts",
-    "./ssrf": "./src/ssrf.ts"
+    "./ssrf": "./src/ssrf.ts",
+    "./objects": "./src/objects.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",

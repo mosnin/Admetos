@@ -90,6 +90,7 @@
               "org:admin",
               "events:publish",
               "events:subscribe",
+              "events:read",
               "context:read",
               "context:write",
               "agents:read",
@@ -134,6 +135,7 @@
                   "org:admin",
                   "events:publish",
                   "events:subscribe",
+                  "events:read",
                   "context:read",
                   "context:write",
                   "agents:read",
@@ -222,6 +224,48 @@
       "required": [
         "url"
       ]
+    },
+    "objects": {
+      "default": [],
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+          },
+          "is": {
+            "type": "string",
+            "enum": [
+              "person",
+              "agent",
+              "work",
+              "document",
+              "thread",
+              "message",
+              "meeting",
+              "run",
+              "file"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 300,
+            "format": "uri"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "kind",
+          "is",
+          "url"
+        ]
+      }
     },
     "links": {
       "default": [],

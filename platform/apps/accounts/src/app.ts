@@ -52,6 +52,7 @@ import {
   installPage,
   invitePage,
   inviteRefusedPage,
+  linkNotFoundPage,
   loginPage,
   namePage,
   operatorAppsPage,
@@ -67,6 +68,7 @@ import {
   twoFactorPage,
   twoFactorSetupPage,
 } from "./pages.js";
+import { resolveUrn } from "./resolve.js";
 import { allow } from "./throttle.js";
 
 interface AuthCall {
@@ -499,7 +501,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       const orgs = session ? await listUserOrgs((await auth.$context).adapter, session.user.id) : [];
       return selectOrgPage({ oauthQuery, orgs, error: errorMessage(selected.json) }, 400);
     }
-    const next = await callAuth(c, "/oauth2/continue", { postLogin: true, oauth_query: oauthQuery }, selected.cookies);
+    // Asked to switch (`prompt=select_account`): the choice ends that prompt. Otherwise the post-login step resumes.
+    const switching = (new URLSearchParams(oauthQuery).get("prompt") ?? "").split(" ").includes("select_account");
+    const next = await callAuth(c, "/oauth2/continue", { ...(switching ? { selected: true } : { postLogin: true }), oauth_query: oauthQuery }, selected.cookies);
     const url = redirectUrl(next.json);
     if (!url) return errorPage(errorMessage(next.json));
     return seeOther(url, [...selected.cookies, ...next.cookies]);
@@ -1356,6 +1360,22 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   ]) {
     app.all(path, (c) => c.json({ error: "not_found" }, 404));
   }
+
+  // ---- links: an object URN to the app that opens it (resolve.ts, ADR 0015)
+
+  app.get("/l/:urn", async (c) => {
+    const found = await resolveUrn((await auth.$context).adapter, c.req.param("urn"));
+    if (!found.ok) return linkNotFoundPage();
+    return new Response(null, { status: 302, headers: { location: found.resolved.url, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+  });
+
+  // Public and read-only: what any app or agent could learn from the manifests, nothing about a record.
+  app.get("/v1/resolve", async (c) => {
+    const headers = { "access-control-allow-origin": "*", "cache-control": "no-store" };
+    const found = await resolveUrn((await auth.$context).adapter, c.req.query("urn") ?? "");
+    if (!found.ok) return c.json({ error: found.status === 400 ? "invalid_request" : "not_found", error_description: found.error }, found.status, headers);
+    return c.json(found.resolved, 200, headers);
+  });
 
   // Everything else (sign-in API, /oauth2/*, discovery, JWKS) is Better Auth.
   app.all("*", (c) => auth.handler(c.req.raw));

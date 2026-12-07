@@ -116,5 +116,6 @@ export function manifestSummary(m: AppManifest): ManifestSummary {
     ...(m.mcp ? { mcpUrl: m.mcp.url } : {}),
     publishes: m.events.publishes.map((p) => p.type),
     subscribes: m.events.subscribes.map((s) => `${s.filter} ${s.endpoint}`),
+    objects: m.objects.map((o) => `${o.kind} is ${o.is} ${o.url}`),
   };
 }

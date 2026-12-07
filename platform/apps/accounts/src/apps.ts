@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ObjectDeclaration } from "@admetos/contracts";
 
 /** The access-token audience (RFC 8707 resource) of an app, by manifest id. */
 export function appAudience(appId: string): string {
@@ -14,6 +15,8 @@ export const AppMetadata = z.object({
   agentScopes: z.array(z.string()).optional(),
   /** The manifest's `mcp.url`: where the org's MCP gateway reaches the app's tools (mcp.ts, ADR 0012). */
   mcpUrl: z.string().url().optional(),
+  /** The manifest's `objects`: the app's nouns in the shared model, and where each opens (resolve.ts). */
+  objects: z.array(ObjectDeclaration).optional(),
 });
 export type AppMetadata = z.infer<typeof AppMetadata>;
 

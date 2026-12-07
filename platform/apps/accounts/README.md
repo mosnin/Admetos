@@ -29,6 +29,8 @@ Issuer: `https://accounts.admetos.org`
 | `/invite/<id>` | Join an org from an emailed invitation, signed in with the invited, verified address |
 | `/oauth2/register` | RFC 7591 registration for MCP clients only: public, code and refresh, linked to `urn:admetos:mcp`; 20 an hour per IP |
 | `/mcp/apps` | The MCP gateway's catalog of the caller's org (bearer: a gateway token) |
+| `/l/<urn>` | Open a record: 302 to the URL its app declares in manifest `objects`, or a short 404 page (`docs/specs/shared-model.md`, ADR 0015) |
+| `/v1/resolve?urn=` | The same as JSON: `{urn, app, kind, is, url}`; public, no token |
 | `/healthz` | Liveness |
 
 Tokens:
@@ -44,7 +46,9 @@ Tokens:
   rotated refresh token keeps the app's scopes. `src/bus.ts` and
   `specs/tokens.md` ("Event bus tokens") have the rules.
 - The `org` is the one chosen at sign-in (`org_hint`, the session's active org,
-  or the org picker). Consent is stored per user, app and org.
+  or the org picker). Consent is stored per user, app and org. An app's
+  workspace switcher sends `prompt=select_account` to show the picker again in
+  the same session.
 - Only scopes in the closed vocabulary (`SCOPES` in `@admetos/contracts`) and
   in the app's manifest can be requested; anything else is `invalid_scope`.
 - Sign-in is email first: a 6-digit code by email (10 minutes, 5 tries,

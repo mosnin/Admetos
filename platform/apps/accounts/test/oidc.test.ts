@@ -12,6 +12,7 @@ import {
   follow,
   location,
   manifest,
+  queryOf,
   register,
   setup,
   signInWithCode,
@@ -212,6 +213,35 @@ describe("authorization code + PKCE", () => {
     const tokens = await exchange(env, app, end.searchParams.get("code")!, pending.verifier);
     const claims = await (await verifier(env, appAudience("notes"))).verifyAccessToken(tokens.json.access_token as string);
     expect(claims.org.slug).toBe("acme");
+  });
+
+  it("moves to another workspace in the same session with prompt=select_account", async () => {
+    const { env, app, browser, tokens } = await fullFlow();
+    const notes = await verifier(env, appAudience("notes"));
+    expect((await notes.verifyAccessToken(tokens.json.access_token as string)).org.slug).toBe("acme");
+    // The app's workspace switcher: the same session, asked to choose again.
+    const pending = await startAuthorize(app, { scopes: ["openid", "org:read"] });
+    const url = new URL(pending.url);
+    url.searchParams.set("prompt", "select_account");
+    const choose = await follow(browser, url.toString());
+    expect(new URL(choose.url).pathname).toBe("/select-org");
+    const html = await choose.res.text();
+    expect(html).toContain(">acme</button>");
+    const personal = env.sqlite
+      .prepare(`select o."id", o."slug" from "organization" o join "member" m on m."organizationId" = o."id" join "user" u on u."id" = m."userId" where u."email" = 'ada@example.com' and o."slug" like 'p-%'`)
+      .get() as { id: string; slug: string };
+    const picked = await browser.post("/select-org", { organizationId: personal.id, oauth_query: queryOf(choose.url) });
+    // A new workspace is a new consent: consent is per (person, app, workspace).
+    const step = await follow(browser, location(picked));
+    expect(new URL(step.url).pathname).toBe("/consent");
+    const callback = new URL(await consent(browser, step.url));
+    const switched = await exchange(env, app, callback.searchParams.get("code")!, pending.verifier);
+    expect((await notes.verifyAccessToken(switched.json.access_token as string)).org.slug).toBe(personal.slug);
+    // Without the prompt, the session stays in the workspace it moved to.
+    const again = await startAuthorize(app, { scopes: ["openid", "org:read"] });
+    const end = new URL((await follow(browser, again.url)).url);
+    const stayed = await exchange(env, app, end.searchParams.get("code")!, again.verifier);
+    expect((await notes.verifyAccessToken(stayed.json.access_token as string)).org.slug).toBe(personal.slug);
   });
 
   it("does not leak another app's audience", async () => {

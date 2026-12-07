@@ -77,6 +77,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
       ...(bcl ? { backchannelLogoutUri: bcl } : {}),
       ...(agentScopes?.length ? { agentScopes } : {}),
       ...(manifest.mcp ? { mcpUrl: manifest.mcp.url } : {}),
+      ...(manifest.objects.length ? { objects: manifest.objects } : {}),
     },
   };
   // Govern, first-party, is the one client that may ask for agent tokens (agents.ts).

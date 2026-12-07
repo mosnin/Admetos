@@ -353,6 +353,10 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         // Every token names exactly one org. The selected org is the consent
         // reference, so consent is per (user, app, org) and survives refresh.
         // Someone with only their personal space is never asked.
+        // Moving to another workspace in the same session: an app sends
+        // `prompt=select_account` (its workspace switcher) and the person picks
+        // on the same page, personal first. Nothing else asks for it.
+        selectAccount: { page: PAGES.selectOrg, shouldRedirect: async () => false },
         postLogin: {
           page: PAGES.selectOrg,
           shouldRedirect: async ({ user, session }) => !(await chosenOrg(await adapter(), session, user.id)),

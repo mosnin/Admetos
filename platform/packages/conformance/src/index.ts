@@ -1,4 +1,4 @@
-import { MCP_AUDIENCE, type AppManifest } from "@admetos/contracts";
+import { EventEnvelope, EventObjectData, MCP_AUDIENCE, OBJECT_URN_PATTERN, objectUrl, parseUrn, type AppManifest } from "@admetos/contracts";
 import { checkManifest, signWebhook } from "@admetos/sdk";
 import { createEvent } from "@admetos/sdk";
 import { mockIssuer, TEST_ORG, type MockIssuer } from "./issuer.js";
@@ -28,6 +28,12 @@ export interface AppUnderTest {
   receiveLogout?: (logoutToken: string) => Promise<number>;
   /** Secret the app uses to verify webhooks in this run. */
   webhookSecret?: string;
+  /**
+   * Events the app publishes about its records, as it would send them: one of
+   * each type is enough. Each must name its record by URN (`subject`) and
+   * carry shared-model data that holds (ADR 0015).
+   */
+  objectEvents?: () => Promise<unknown[]>;
 }
 
 export interface CheckResult {
@@ -36,7 +42,12 @@ export interface CheckResult {
   detail?: string;
 }
 
-type Check = { id: string; needs: (keyof AppUnderTest)[]; when?: (m: AppManifest) => boolean; run(app: AppUnderTest, iss: MockIssuer, appId: string): Promise<string | null> };
+type Check = {
+  id: string;
+  needs: (keyof AppUnderTest)[];
+  when?: (m: AppManifest) => boolean;
+  run(app: AppUnderTest, iss: MockIssuer, appId: string, manifest: AppManifest): Promise<string | null>;
+};
 
 type TokenAdapter = "acceptsToken" | "acceptsPersonToken" | "acceptsAgentToken";
 
@@ -114,6 +125,33 @@ const CHECKS: Check[] = [
     },
   },
   {
+    // Every declared kind opens on the app's own hosts, with the record's id in the URL.
+    id: "objects.urls-on-app-hosts",
+    needs: [],
+    when: (m) => m.objects.length > 0,
+    async run(_app, _iss, appId, m) {
+      const hosts = new Set([m.homepage, ...m.auth.redirectUris].map((u) => new URL(u).host));
+      const problems = m.objects.flatMap((o) => {
+        const url = objectUrl(`urn:admetos:${appId}:${o.kind}:conformance-1`, m.objects);
+        if (!url) return [`${o.kind}: no url`];
+        const u = new URL(url);
+        if (u.protocol !== "https:" || !hosts.has(u.host)) return [`${o.kind}: ${url} is not on the app's hosts`];
+        return url.includes("conformance-1") ? [] : [`${o.kind}: ${url} does not carry the id`];
+      });
+      return problems.length ? problems.join("; ") : null;
+    },
+  },
+  {
+    id: "objects.events-name-their-record",
+    needs: ["objectEvents"],
+    async run(app, _iss, _appId, m) {
+      const events = await app.objectEvents!();
+      if (!events.length) return "objectEvents returned no events";
+      const problems = events.flatMap((e, i) => objectEventProblems(m, e).map((p) => `events[${i}]: ${p}`));
+      return problems.length ? problems.join("; ") : null;
+    },
+  },
+  {
     id: "logout.backchannel-accepted",
     needs: ["receiveLogout"],
     async run(app, iss, appId) {
@@ -122,6 +160,30 @@ const CHECKS: Check[] = [
     },
   },
 ];
+
+/**
+ * What is wrong with an event an app publishes about one of its records:
+ * a valid envelope in its own namespace, of a type it declares, whose subject
+ * is the URN of a kind it declares, and whose data holds the shared model
+ * (a card of the declared universal kind, links with closed relations).
+ */
+export function objectEventProblems(m: AppManifest, input: unknown): string[] {
+  const parsed = EventEnvelope.safeParse(input);
+  if (!parsed.success) return parsed.error.issues.map((i) => `${i.path.join(".") || "(envelope)"}: ${i.message}`);
+  const e = parsed.data;
+  const problems: string[] = [];
+  if (!e.type.startsWith(`com.admetos.${m.id}.`) || !e.source.match(new RegExp(`^adm://${m.id}(/|$)`))) problems.push(`${e.type} from ${e.source} is outside ${m.id}`);
+  else if (!m.events.publishes.some((p) => p.type === e.type)) problems.push(`${e.type} is not in events.publishes`);
+  if (!e.subject || !OBJECT_URN_PATTERN.test(e.subject)) return [...problems, "subject is not an object urn (urn:admetos:<app>:<kind>:<id>)"];
+  const urn = parseUrn(e.subject);
+  if (!urn || urn.app !== m.id) return [...problems, `subject ${e.subject} is not a record of ${m.id}`];
+  const decl = m.objects.find((o) => o.kind === urn.kind);
+  if (!decl) problems.push(`subject kind ${urn.kind} is not declared in objects`);
+  const data = EventObjectData.safeParse(e.data ?? {});
+  if (!data.success) return [...problems, ...data.error.issues.map((i) => `data.${i.path.join(".")}: ${i.message}`)];
+  if (decl && data.data.object && data.data.object.is !== decl.is) problems.push(`data.object is ${data.data.object.is}, but ${urn.kind} is declared ${decl.is}`);
+  return problems;
+}
 
 function sampleEvent() {
   return createEvent({ source: "adm://conformance", type: "com.admetos.conformance.task.created", orgid: TEST_ORG.id, actortype: "system", actorid: "conformance", data: { task: "t1" } });
@@ -139,7 +201,7 @@ export async function runConformance(app: AppUnderTest, opts: { issuer?: MockIss
   for (const check of CHECKS) {
     if (check.needs.some((k) => subject[k] === undefined) || (check.when && !check.when(manifest.manifest))) continue;
     try {
-      const problem = await check.run(subject, iss, appId);
+      const problem = await check.run(subject, iss, appId, manifest.manifest);
       results.push(problem ? { id: check.id, ok: false, detail: problem } : { id: check.id, ok: true });
     } catch (err) {
       results.push({ id: check.id, ok: false, detail: err instanceof Error ? err.message : String(err) });

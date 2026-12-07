@@ -16,6 +16,8 @@ Issuer `https://accounts.admetos.org`. Discovery at `/.well-known/openid-configu
 
 Which org a person's token names: `org_hint` when they belong to it; otherwise the org already chosen in this session (the active org), if they still belong to it; otherwise their only org (every account has at least its personal space, ADR 0014), with no question asked; otherwise they choose on `/select-org`, personal space first. A personal space is an ordinary org in the claim (its `slug` is generated, `p-` and 12 characters; its `role` is always `owner`); an app needs no special case for it.
 
+Moving to another workspace (the product word for org, ADR 0015) in the same session: the app sends `prompt=select_account` (`authorizeUrl({ prompt: "select_account" })`), or `org_hint` when it already knows which. With `prompt=select_account` Accounts always shows `/select-org`, even to someone with one org (they can create a team there), and the choice becomes the session's active org, so the next token for any app names it unless that app sends its own `org_hint`. Consent is per (person, app, org): moving to a workspace where the person has not yet allowed the app asks again.
+
 Lifetimes: access 15 min, refresh rotates on use and refuses reuse, authorization code 5 min single use.
 
 ## ID token (signed ES256)
