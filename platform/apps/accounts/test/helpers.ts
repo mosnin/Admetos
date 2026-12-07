@@ -12,6 +12,7 @@ import twoFactor from "../migrations/0005_two_factor.sql?raw";
 import personalWorkspaceName from "../migrations/0006_personal_workspace_name.sql?raw";
 import installationSubscribes from "../migrations/0007_installation_subscribes.sql?raw";
 import security from "../migrations/0008_security.sql?raw";
+import dataRights from "../migrations/0009_data_rights.sql?raw";
 import type { ActivityOptions } from "../src/activity.js";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/auth.js";
@@ -24,7 +25,7 @@ import type { GoogleConfig } from "../src/google.js";
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
-export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security];
+export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights];
 
 export async function setup(opts: { activity?: ActivityOptions; manifestFetcher?: ManifestFetcher; breachedPasswordCheck?: boolean; google?: GoogleConfig } = {}) {
   const sqlite = new Database(":memory:");

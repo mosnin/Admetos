@@ -246,7 +246,12 @@ function when(date: Date): string {
   return `<time datetime="${iso}">${iso.slice(0, 16).replace("T", " ")}</time>`;
 }
 
-/** Signed in: who you are, your workspaces, how you sign in, your sessions. */
+/** "A", "A and B", "A, B and C". */
+export function andList(items: readonly string[]): string {
+  return items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}` : (items[0] ?? "");
+}
+
+/** Signed in: who you are, your workspaces, how you sign in, your sessions, your data. */
 export function accountPage(
   opts: {
     name: string;
@@ -256,11 +261,19 @@ export function accountPage(
     sessions: { id: string; userAgent?: string | null; createdAt: Date; current: boolean }[];
     hasPassword: boolean;
     twoFactor: boolean;
+    /** Workspaces the person is the only owner of, with others in them: deleting the account waits on these. */
+    eraseBlockers?: readonly { slug: string; name: string }[];
+    /** The error is about deleting the account: open that disclosure, not the new-workspace one. */
+    eraseError?: boolean;
     error?: string;
     notice?: string;
   },
   status = 200,
 ): Response {
+  const blockers = opts.eraseBlockers ?? [];
+  const erase = blockers.length
+    ? `<p>First make someone else an owner of ${andList(blockers.map((b) => `<a href="/orgs/${esc(b.slug)}">${esc(b.name)}</a>`))}, or delete ${blockers.length > 1 ? "them" : "it"}.</p>`
+    : `<form method="post" action="/account/delete"><button type="submit">Email me a code</button></form>`;
   const orgs = opts.orgs
     .map((o) => `<li><span><a href="/orgs/${esc(o.slug)}">${esc(o.name)}</a></span> <span>${o.personal ? "Personal" : ROLE_LABEL[o.role]}</span></li>`)
     .join("");
@@ -305,17 +318,44 @@ ${opts.hasPassword ? `<p><label for="two-factor-password">Password</label><br><i
 ${error(opts.error)}${notice(opts.notice)}
 <h2>Workspaces</h2>
 <ul>${orgs}</ul>
-<details${opts.error ? " open" : ""}><summary>Create a workspace</summary>${create}</details>
+<details${opts.error && !opts.eraseError ? " open" : ""}><summary>Create a workspace</summary>${create}</details>
 <h2>Password</h2>
 ${password}
 <h2>Two-step verification</h2>
 ${twoFactor}
 <h2>Sessions</h2>
 <ul>${sessions}</ul>
+<h2>Your data</h2>
+<form method="post" action="/account/export"><button type="submit">Download your data</button></form>
+<details${opts.eraseError ? " open" : ""}><summary>Delete account</summary>${erase}</details>
 ${signOut()}`,
     status,
     { layout: "console" },
   );
+}
+
+/** Deleting the account, step two: the code we just emailed. Nothing is deleted until it is entered. */
+export function deleteAccountPage(opts: { email: string; error?: string; sent?: boolean }, status = 200): Response {
+  return page(
+    "Delete account",
+    `<h1>Delete your account</h1>
+<p>Your account and personal workspace are deleted, and you leave every other workspace. This can't be undone.</p>
+<p>Enter the code we sent to <strong>${esc(opts.email)}</strong></p>
+${error(opts.error)}${notice(opts.sent ? "New code sent" : undefined)}
+<form method="post" action="/account/delete/confirm">
+${codeInput("code", "code", "Code", opts.error)}
+<p><button type="submit">Delete account</button></p>
+</form>
+<form method="post" action="/account/delete">${hidden("resend", "1")}<button type="submit">Send a new code</button></form>
+<p><a href="/">Keep my account</a></p>`,
+    status,
+    { layout: "console" },
+  );
+}
+
+/** After deleting: there is no session left to show anything else to. */
+export function accountDeletedPage(): Response {
+  return page("Account deleted", `<h1>Account deleted</h1><p>You're signed out everywhere.</p>`);
 }
 
 /** Turning on two-step verification: the key as text (no QR service), then a code to confirm it. */
@@ -692,6 +732,8 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "token.exchange_refused": "Gateway token refused",
   "agent.revoked": "Agent revoked",
   "agent.reactivated": "Agent reactivated",
+  "account.exported": "Data downloaded",
+  "account.erased": "Account deleted",
 };
 
 /**

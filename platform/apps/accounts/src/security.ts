@@ -11,6 +11,8 @@ import { EventOutbox, type OutboxOrg } from "./outbox.js";
  * database.
  */
 export interface Security {
+  /** The same database, for the few raw statements data rights and retention need (rights.ts, retention.ts). */
+  db: Sql;
   limits: Limiter;
   audit: AuditLog;
   outbox: EventOutbox;
@@ -18,11 +20,11 @@ export interface Security {
 
 export function createSecurity(dialect: Dialect): Security {
   const db: Sql = new Kysely<Record<string, never>>({ dialect });
-  return { limits: new Limiter(db), audit: new AuditLog(db), outbox: new EventOutbox(db) };
+  return { db, limits: new Limiter(db), audit: new AuditLog(db), outbox: new EventOutbox(db) };
 }
 
 /** What a failure limit counts: one kind of secret guessed against one account and from one address. */
-export type GuessKind = "password" | "two-step" | "reset" | "code" | "google";
+export type GuessKind = "password" | "two-step" | "reset" | "code" | "google" | "erase";
 
 /** Failed guesses of one kind per account, and per IP, in the window. Past either, every answer is the same refusal. */
 export const GUESSES_PER_ACCOUNT = 10;

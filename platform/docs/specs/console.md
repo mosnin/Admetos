@@ -3,7 +3,8 @@
 The signed-in pages of Accounts (`apps/accounts`): the account and the orgs it belongs to. Roles are the platform's `owner | admin | member` (ADR 0002). Rules: `apps/accounts/src/members.ts`.
 
 ## Pages
-- `/`: name (the heading), email; Workspaces: each org with your role ("Personal" for your own), your personal workspace first, then "Create a workspace" (name and handle; the handle is the token's `org.slug` and does not change); Password: "Set password" or "Change password" (`specs/sign-in.md`); Two-step verification: On or Off, with Turn on or Turn off; your unexpired sessions, named by browser and system ("Chrome on Mac", the full user agent as the row's title). Any session but the current one can be ended; the current one signs out.
+- `/`: name (the heading), email; Workspaces: each org with your role ("Personal" for your own), your personal workspace first, then "Create a workspace" (name and handle; the handle is the token's `org.slug` and does not change); Password: "Set password" or "Change password" (`specs/sign-in.md`); Two-step verification: On or Off, with Turn on or Turn off; your unexpired sessions, named by browser and system ("Chrome on Mac", the full user agent as the row's title). Any session but the current one can be ended; the current one signs out. Your data: "Download your data", and "Delete account" (below).
+- `/account/export`, `/account/delete`, `/account/delete/confirm`: download your data and delete your account (below, "Your data").
 - `/two-step/setup`, `/two-step/confirm`: the key and setup link, then the backup codes, shown once (`specs/sign-in.md`, "Two-step verification").
 - `/orgs/<slug>`: the org's members, installed apps and agents, to everyone in it, and Leave for everyone but the last owner. Owners and admins also see pending invitations, the invite form (not in a personal workspace), app removal and the name (rename). Owners of a workspace that is not personal also see "Delete workspace", which asks them to type its handle. Anyone else gets 403, whether or not the org exists. Agents are the ones Govern has bound to the org (`agentPrincipal`, ADR 0011), by name, revoked ones marked; the section is left out until there is one. The list is read-only: agents are added, suspended and deleted in Govern.
 - `/orgs/<slug>/audit`: the workspace's security audit log, owners and admins only (below). Linked from `/orgs/<slug>` for them.
@@ -34,7 +35,7 @@ What a row shows is the event's summary and nothing else: time, the publishing a
 - Fallback. When realtime is not configured (`REALTIME_FEED` unset in Accounts), the bus will not mint a token, or the stream closes (an expired token included), the script refetches every 15 seconds instead. A 401 or 403 from the feed stops it; a redirect (signed out) or a network error is retried on the next nudge or poll. When the bus cannot be read (or `EVENTS_URL` is unset) the page still renders and says "Activity is unavailable right now", and the feed answers 503.
 
 ## Audit log
-An append-only record of security-relevant actions, in Accounts' D1 database (`auditLog`, migration 0008; `apps/accounts/src/audit.ts`). Triggers refuse every UPDATE and DELETE, so nothing, Accounts included, can rewrite or remove a row; rows about a deleted workspace stay. Each row has a sequence number, time, the workspace (null for an account-level action), the account it is about, who did it (`user`, `agent`, `app`, `operator`, `system`, or `anonymous` for a sign-in attempt that names no account), the action, its target (an id), success or failure, the caller's IP, the trace id and a small object of ids. Never a code, password, token or email body.
+An append-only record of security-relevant actions, in Accounts' D1 database (`auditLog`, migrations 0008 and 0009; `apps/accounts/src/audit.ts`). Triggers refuse every UPDATE and DELETE but two (ADR 0020): clearing a row's IP and nothing else (erasing an account), and deleting a row at least 365 days old (retention, above). So nothing, Accounts included, can rewrite a row or remove a recent one; rows about a deleted workspace or an erased person stay. Each row has a sequence number, time, the workspace (null for an account-level action), the account it is about, who did it (`user`, `agent`, `app`, `operator`, `system`, or `anonymous` for a sign-in attempt that names no account), the action, its target (an id), success or failure, the caller's IP, the trace id and a small object of ids. Never a code, password, token or email body.
 
 | Action | Recorded by |
 |---|---|
@@ -47,8 +48,31 @@ An append-only record of security-relevant actions, in Accounts' D1 database (`a
 | `operator.app_registered` | `/operator/apps` |
 | `token.exchanged`, `token.exchange_refused` | the MCP gateway's token exchange (ADR 0012), in the subject's workspace |
 | `agent.revoked`, `agent.reactivated` | the operator kill switch, `/operator/agents` (ADR 0011) |
+| `account.exported`, `account.erased` | "Your data" on the account page (ADR 0020) |
 
 `/orgs/<slug>/audit` shows the workspace's rows, newest first, 100 a page with "Older": what happened, to whom (a member by name, anything else by id), when, and who did it. A personal workspace's page also shows its owner's account rows (sign-ins, password and two-step changes). IPs are kept but not shown. Members get 403; anyone else gets what `/orgs/<slug>` gives them.
+
+## Your data (ADR 0020)
+Code: `apps/accounts/src/rights.ts`; routes in `app.ts`.
+
+- Download. "Download your data" posts to `/account/export` (same origin, a verified session with a name) and answers a JSON file, `admetos-account-<date>.json`, `cache-control: no-store`: `format` `admetos.account-export`, `version` 1, then `profile` (id, name, email, verified, image, two-step on or off, dates), `signIn` (whether a password is set; linked providers such as Google, with their account id), `memberships` (each workspace with your role), `ownedWorkspaces` (workspaces you own: member count and installed apps, never the members), `sessions` (unexpired, with browser, IP, workspace and which is this one), `connectedApps` (consents and live refresh grants by app and workspace, with scopes and dates) and `audit` (rows about you or done by you, oldest first, at most 10,000, `truncated` past that). Never a password hash, token, token hash, code, secret or backup code; never another person's name or address; the IP of an audit row only when you were its actor. 5 downloads an hour; each writes `account.exported`.
+- Delete. "Delete account" opens to "Email me a code", or, while you are the only owner of a workspace with other members, to "First make someone else an owner of <workspace>, or delete it." (each one linked), and posting anyway is refused with "You're the only owner of <workspace>. Make someone else an owner, or delete it, first." The code step is in `specs/sign-in.md` ("Deleting an account"); its page says "Your account and personal workspace are deleted, and you leave every other workspace. This can't be undone." Then, in order:
+  1. In every workspace: `member.removed` (reason `left`, by the person) and `person.erased` are published, the person's refresh tokens and consents there end and the membership goes, audited as `member.left`. A workspace nobody is left in (their personal one, or a team only they were in) also publishes `organization.deleted`; its invitations go, and a personal one is renamed "Personal workspace" (on its outbox rows too), so it no longer carries their name. It stays, with its installations, until its events are sent, so its apps receive them, then the retention job deletes it (below).
+  2. Every session ends through the session hook, so each app that had tokens in one gets a back-channel logout. Every refresh token is revoked and then deleted with the access token rows, consents, device codes, the two-step secret and backup codes, session-to-app records, invitations they sent or that were addressed to them, pending codes for their address and rate-limit counters keyed on their address or id. Apps an operator registered stay (the client's user id is cleared).
+  3. `account.erased` is written, and every audit row about them or done by them loses its IP (the only update the audit log allows). Rows stay, by user id; they never held an address. Then the sign-in methods and the user row are deleted. The id is never reused.
+- A person who is the only owner of a workspace with others in it hands it over (Owners can make another member an owner) or deletes it first. Erasing through the server endpoint refuses the same way.
+
+## Retention (ADR 0020)
+The cron (every five minutes, `src/retention.ts`) deletes, at most 500 rows per step per run, oldest first, so it is bounded and running it again deletes nothing twice:
+
+| What | Kept until |
+|---|---|
+| Verification rows (codes, two-step challenges, OAuth state) | they expire |
+| Sessions, and their session-to-app records | they expire (no back-channel logout: apps saw the session's own expiry) |
+| Rate-limit counters | they expire |
+| Sent outbox rows | `OUTBOX_RETENTION_DAYS` after the bus took them (default 7). Unsent rows stay. |
+| Audit rows | `AUDIT_RETENTION_DAYS` (default 400). A trigger refuses to delete a row younger than 365 days, whatever is configured, and a smaller setting is raised to 365. |
+| A workspace nobody is in (only erasing an account leaves one) | its events are sent, or 7 days have passed. Deleted as an owner's delete deletes one (grants, consents, installations, agent principals, invitations), audited as `organization.deleted` by Admetos. |
 
 ## Operators
 Operators are the user ids in `OPERATOR_USER_IDS`, the same list the provider allows to manage OAuth clients. `/operator/apps` is how an app gets registered in production (`specs/app-manifest.md`, "Registering an app"). Code: `apps/accounts/src/operator.ts`, routes in `app.ts`.

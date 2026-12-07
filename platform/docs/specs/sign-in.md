@@ -62,6 +62,15 @@ By emailed code, like sign-in. There is no reset link.
 
 The email: subject "<code> is your Admetos code", "Enter it to reset your Admetos password. It expires in 10 minutes.", "If you didn't ask for this, you can ignore this email.", no links. A reset link sent before this change opens `/reset`, which says "This link no longer works" with "Send a new code" (to `/forgot`).
 
+## Deleting an account (ADR 0020)
+Deleting the account asks for a fresh code by email, whatever else the person has signed in with: a session alone never deletes an account. `specs/console.md` ("Your data") has what deleting does.
+
+1. "Email me a code" on `/` (under "Your data", "Delete account") posts to `/account/delete`. It is refused, with no code sent, while the person is the only owner of a workspace that has other members.
+2. The code: 6 digits, stored as its hash with the tries used (`verification`, identifier `erase-account-<user id>`), 10 minutes, single use, 5 wrong tries end it. Asking again replaces it. It is sent within the sign-in code limits (once a minute, 10 per address and 100 per network address an hour), and wrong codes count toward the guessing limits (kind `erase`, per account and per network address).
+3. `/account/delete/confirm` takes the code, then deletes (Better Auth server-only endpoint `eraseAccount`; it has no HTTP route) and answers "Account deleted" with the session cookie cleared.
+
+The email: subject "<code> is your Admetos code", "Enter it to delete your Admetos account. It expires in 10 minutes.", "If you didn't ask for this, someone else may be signed in as you. End the sessions you don't recognize on your account page.", no links.
+
 ## Agents and CLIs: device authorization (RFC 8628)
 For anything that cannot receive a browser redirect. The app declares `auth.native` in its manifest, which registers a public client (no secret) with the device grant.
 

@@ -62,9 +62,19 @@ export class Limiter {
   }
 
   /** Delete every expired row (the cron), so keys never seen again do not stay. */
-  async prune(now = Date.now()): Promise<number> {
-    const r = await sql`delete from "rateLimitHit" where "expiresAt" <= ${now}`.execute(this.db);
+  async prune(now = Date.now(), limit = 5000): Promise<number> {
+    const r = await sql`
+      delete from "rateLimitHit" where rowid in (select rowid from "rateLimitHit" where "expiresAt" <= ${now} limit ${limit})`.execute(this.db);
     return Number(r.numAffectedRows ?? 0);
+  }
+
+  /** Forget every counter keyed on one of `values` (an erased person's address and id, rights.ts). */
+  async forget(values: readonly string[]): Promise<void> {
+    for (const v of values) {
+      if (!v) continue;
+      const suffix = `:${v}`;
+      await sql`delete from "rateLimitHit" where substr("key", -${suffix.length}) = ${suffix}`.execute(this.db);
+    }
   }
 
   private async sweep(key: string, now: number): Promise<void> {

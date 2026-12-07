@@ -106,8 +106,8 @@ export const CODE_LENGTH = 6;
 export const CODE_TTL_SECONDS = 600;
 export const CODE_ATTEMPTS = 5;
 
-/** What a code is for: Better Auth's sign-in, email verification or password reset OTP. */
-export type CodePurpose = "sign-in" | "email-verification" | "forget-password";
+/** What a code is for: Better Auth's sign-in, email verification or password reset OTP, or confirming an account's deletion (app.ts). */
+export type CodePurpose = "sign-in" | "email-verification" | "forget-password" | "delete-account";
 
 const CODE_USE: Record<CodePurpose, { use: string; ignore: string; tag: string }> = {
   "sign-in": { use: "Enter it to sign in to Admetos.", ignore: "If you didn't try to sign in, you can ignore this email.", tag: "sign-in-code" },
@@ -120,6 +120,11 @@ const CODE_USE: Record<CodePurpose, { use: string; ignore: string; tag: string }
     use: "Enter it to reset your Admetos password.",
     ignore: "If you didn't ask for this, you can ignore this email.",
     tag: "reset-code",
+  },
+  "delete-account": {
+    use: "Enter it to delete your Admetos account.",
+    ignore: "If you didn't ask for this, someone else may be signed in as you. End the sessions you don't recognize on your account page.",
+    tag: "delete-account-code",
   },
 };
 

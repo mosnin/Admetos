@@ -21,6 +21,10 @@ MAIL_FROM = ""
 EVENTS_URL = "https://events.admetos.org"
 # How browsers get live activity: "ably" (the bus's realtime provider) or "" to poll every 15 seconds.
 REALTIME_FEED = "ably"
+# Retention (src/retention.ts, ADR 0020): days the audit log keeps a row (default 400; a trigger
+# refuses to delete one younger than 365) and days a sent platform event stays in the outbox (default 7).
+AUDIT_RETENTION_DAYS = "400"
+OUTBOX_RETENTION_DAYS = "7"
 
 [[d1_databases]]
 binding = "DB"
@@ -35,7 +39,8 @@ migrations_dir = "migrations"
 #   GOOGLE_CLIENT_SECRET  redirect URI is <ISSUER>/login/google/callback. Both or neither;
 #                         without them the login page has no Google button.
 
-# Every five minutes: send platform events still in the outbox (src/outbox.ts) and
-# delete expired rate-limit rows (src/limits.ts).
+# Every five minutes: send platform events still in the outbox (src/outbox.ts), then delete what is
+# past its retention (src/retention.ts): expired codes, sessions and rate-limit rows, old sent events,
+# audit rows past AUDIT_RETENTION_DAYS and workspaces an erased account left empty. Bounded per run.
 [triggers]
 crons = ["*/5 * * * *"]

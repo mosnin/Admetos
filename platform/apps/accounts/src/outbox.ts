@@ -42,7 +42,7 @@ interface Row {
 
 /** After this many failed sends a row waits for the cron at most once an hour. */
 const MAX_BACKOFF_MS = 60 * 60 * 1000;
-/** Sent rows older than this are deleted; the bus keeps the event. */
+/** Sent rows older than this are deleted by default (OUTBOX_RETENTION_DAYS, retention.ts); the bus keeps the event. */
 export const OUTBOX_RETENTION_MS = 7 * 24 * 3600 * 1000;
 
 export class EventOutbox {
@@ -73,11 +73,11 @@ export class EventOutbox {
     return id;
   }
 
-  /** Unsent events, oldest first. */
+  /** Unsent events, oldest first; events written in the same millisecond in the order they were written. */
   async pending(limit = 100, now = Date.now()): Promise<{ id: string; org: OutboxOrg; envelope: EventEnvelope; attempts: number }[]> {
     const { rows } = await sql<Row>`
       select "id", "organizationId", "orgSlug", "orgName", "envelope", "attempts" from "eventOutbox"
-       where "sentAt" is null and "nextAttemptAt" <= ${now} order by "createdAt", "id" limit ${limit}`.execute(this.db);
+       where "sentAt" is null and "nextAttemptAt" <= ${now} order by "createdAt", rowid limit ${limit}`.execute(this.db);
     return rows.map((r) => ({
       id: r.id,
       org: { id: r.organizationId, slug: r.orgSlug, name: r.orgName },
@@ -115,9 +115,17 @@ export class EventOutbox {
     return sent;
   }
 
-  async prune(now = Date.now()): Promise<number> {
-    const r = await sql`delete from "eventOutbox" where "sentAt" is not null and "sentAt" < ${now - OUTBOX_RETENTION_MS}`.execute(this.db);
+  /** Delete at most `limit` rows the bus took more than `retentionMs` ago (retention.ts). Unsent rows always stay. */
+  async prune(now = Date.now(), retentionMs = OUTBOX_RETENTION_MS, limit = 500): Promise<number> {
+    const r = await sql`
+      delete from "eventOutbox" where "id" in (
+        select "id" from "eventOutbox" where "sentAt" is not null and "sentAt" < ${now - retentionMs} order by "sentAt" limit ${limit})`.execute(this.db);
     return Number(r.numAffectedRows ?? 0);
+  }
+
+  /** Rename a workspace on its rows (an erased person's personal workspace loses their name, rights.ts). */
+  async renameOrg(orgId: string, name: string): Promise<void> {
+    await sql`update "eventOutbox" set "orgName" = ${name} where "organizationId" = ${orgId}`.execute(this.db);
   }
 }
 

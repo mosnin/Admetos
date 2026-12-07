@@ -8,7 +8,7 @@ import { createLogger } from "@admetos/sdk/trace";
 import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
 import { checkManifest } from "@admetos/sdk/manifest";
 import { isPasswordCompromised } from "better-auth/plugins";
-import { BREACHED_PASSWORD, TWO_FACTOR_COOKIE, breachedPasswordCheckOn, isOperator, type Auth, type AuthEnv } from "./auth.js";
+import { BREACHED_PASSWORD, TWO_FACTOR_COOKIE, breachedPasswordCheckOn, isOperator, storedTokenHash, type Auth, type AuthEnv } from "./auth.js";
 import { GOOGLE_STEP_SECONDS, GoogleRefused, codeChallenge, googleAuthorizeUrl, googleIdentity, timingSafeEqual, type GoogleConfig, type GoogleRefusal } from "./google.js";
 import { appAudience } from "./apps.js";
 import { AGENT_STATUS, listOrgAgents, setAgentStatus } from "./agents.js";
@@ -16,7 +16,7 @@ import { tokenGrant } from "./bus.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
 import { canManageApps, findApp, findInstallation, findOrg, install, listInstallations, machineScopes, uninstall } from "./installations.js";
-import { CODE_TTL_SECONDS, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
+import { CODE_ATTEMPTS, CODE_TTL_SECONDS, codeMail, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
 import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, verifyGatewayToken } from "./mcp.js";
 import {
   assignableRoles,
@@ -38,7 +38,9 @@ import {
 import { defaultManifestFetcher, fetchManifestFrom, manifestSummary, type ManifestFetcher } from "./operator.js";
 import { findOrgClaim, isPersonal, listUserOrgs, namePersonalSpace, resolveOrgHint } from "./org.js";
 import {
+  accountDeletedPage,
   accountPage,
+  andList,
   activityFragment,
   activityPage,
   auditPage,
@@ -46,6 +48,7 @@ import {
   checkEmailPage,
   codePage,
   consentPage,
+  deleteAccountPage,
   deviceConfirmPage,
   deviceDonePage,
   deviceEntryPage,
@@ -73,6 +76,7 @@ import {
   twoFactorSetupPage,
 } from "./pages.js";
 import { resolveUrn } from "./resolve.js";
+import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier, exportAccount, type EraseBlocker } from "./rights.js";
 import { guessLimits, type GuessKind } from "./security.js";
 import type { AuditInput } from "./audit.js";
 import type { BusPublisher } from "./outbox.js";
@@ -1182,7 +1186,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return accounts.find((a) => a.providerId === "credential" && a.password)?.password ?? undefined;
   }
 
-  async function renderAccount(c: Context, error?: string, status = 200) {
+  async function renderAccount(c: Context, error?: string, status = 200, about?: "erase") {
     const session = await sessionUser(c);
     if (!session) return c.redirect("/login", 302);
     const db = (await auth.$context).adapter;
@@ -1206,6 +1210,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         sessions,
         hasPassword: Boolean(await passwordHash(session.user.id)),
         twoFactor: Boolean(session.user.twoFactorEnabled),
+        eraseBlockers: await eraseBlockers(db, session.user.id),
+        ...(about === "erase" ? { eraseError: true } : {}),
         ...(error ? { error } : {}),
       },
       status,
@@ -1318,6 +1324,117 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const ended = await callAuth(c, "/revoke-session", { token: target.token });
     if (ended.status >= 400) return renderAccount(c, errorMessage(ended.json), 400);
     return seeOther("/", []);
+  });
+
+  // ---- your data (rights.ts, ADR 0020): download it, or delete the account
+
+  // A download of everything Accounts holds about the viewer. A post, so another site cannot spend the limit.
+  app.post("/account/export", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await verifiedUser(c, "/");
+    if (user instanceof Response) return user;
+    const session = await sessionUser(c);
+    if (!(await allow(`exports:${user.id}`, EXPORTS_MAX, EXPORTS_WINDOW_SECONDS))) return tooManyPage();
+    const data = await exportAccount((await auth.$context).adapter, auth.security, user.id, session?.session.id);
+    if (!data) return seeOther("/login", []);
+    await record(c, { action: "account.exported", actorType: "user", actorId: user.id, userId: user.id });
+    return new Response(JSON.stringify(data, null, 2), {
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "content-disposition": `attachment; filename="admetos-account-${data.exportedAt.slice(0, 10)}.json"`,
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  });
+
+  /** Email a fresh code that confirms deleting the account, within the same limits as any code. */
+  async function sendEraseCode(c: Context, user: { id: string; email: string }): Promise<"sent" | "wait" | "limited" | "failed"> {
+    const email = user.email.toLowerCase();
+    if (!(await allow(`code-wait:erase:${email}`, 1, RESEND_WINDOW_SECONDS))) return "wait";
+    if (!(await allow(`code-email:${email}`, CODES_PER_EMAIL_MAX, CODES_WINDOW_SECONDS))) return "limited";
+    if (!(await allow(`code-ip:${ipOf(c)}`, CODES_PER_IP_MAX, CODES_WINDOW_SECONDS))) return "limited";
+    const code = generateRandomString(6, "0-9");
+    const internal = (await auth.$context).internalAdapter;
+    // One live code per person, stored as its hash with the tries used.
+    await internal.deleteVerificationByIdentifier(eraseCodeIdentifier(user.id));
+    await internal.createVerificationValue({
+      identifier: eraseCodeIdentifier(user.id),
+      value: `${await storedTokenHash(code)}:0`,
+      expiresAt: new Date(Date.now() + CODE_TTL_SECONDS * 1000),
+    });
+    try {
+      await options.mailer.send(codeMail(user.email, code, "delete-account"));
+    } catch (err) {
+      log.warn("erase code not sent", { error: err instanceof Error ? err.message : String(err) });
+      return "failed";
+    }
+    return "sent";
+  }
+
+  /** Whether `code` is the person's live erase code. A wrong one uses a try; the fifth wrong one ends the code. */
+  async function eraseCodeMatches(userId: string, code: string): Promise<"ok" | "wrong" | "expired" | "spent"> {
+    const internal = (await auth.$context).internalAdapter;
+    const identifier = eraseCodeIdentifier(userId);
+    const row = await internal.findVerificationValue(identifier);
+    if (!row || new Date(row.expiresAt) <= new Date()) return "expired";
+    const [hash = "", used = "0"] = row.value.split(":");
+    if (CODE_FORMAT.test(code) && constantTimeEqual(hash, await storedTokenHash(code))) {
+      // Single use: only the caller that consumes the row goes on.
+      return (await internal.consumeVerificationValue(identifier)) ? "ok" : "expired";
+    }
+    const tries = Number(used) + 1;
+    if (tries >= CODE_ATTEMPTS) {
+      await internal.deleteVerificationByIdentifier(identifier);
+      return "spent";
+    }
+    await internal.updateVerificationByIdentifier(identifier, { value: `${hash}:${tries}` });
+    return "wrong";
+  }
+
+  /** "You're the only owner of Acme and Beta": what stops an erase, as the account page says it. */
+  function blockedMessage(blockers: readonly EraseBlocker[]): string {
+    return `You're the only owner of ${andList(blockers.map((b) => b.name))}. Make someone else an owner, or delete ${blockers.length > 1 ? "them" : "it"}, first.`;
+  }
+
+  // Step one: a fresh code to the address on the account. Refused while the viewer is a workspace's only owner with others in it.
+  app.post("/account/delete", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await verifiedUser(c, "/");
+    if (user instanceof Response) return user;
+    const blockers = await eraseBlockers((await auth.$context).adapter, user.id);
+    if (blockers.length) return renderAccount(c, blockedMessage(blockers), 409, "erase");
+    const sent = await sendEraseCode(c, user);
+    const resend = (await form(c)).resend === "1";
+    if (sent === "limited") return tooManyPage();
+    if (sent === "failed") return deleteAccountPage({ email: user.email, error: CODE_NOT_SENT }, 502);
+    // A second request inside the minute sends nothing; the first code still works.
+    if (sent === "wait") return deleteAccountPage({ email: user.email, ...(resend ? { error: WAIT_TO_RESEND } : {}) }, resend ? 429 : 200);
+    return deleteAccountPage({ email: user.email, sent: resend });
+  });
+
+  // Step two: the code, then the erase (auth.ts eraseAccount). The answer clears the session cookie.
+  app.post("/account/delete/confirm", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await verifiedUser(c, "/");
+    if (user instanceof Response) return user;
+    const code = ((await form(c)).code ?? "").trim();
+    if (await guessesExhausted(c, "erase", user.id, user.id)) return tooManyPage();
+    const checked = await eraseCodeMatches(user.id, code);
+    if (checked !== "ok") {
+      await guessFailed(c, "erase", user.id, user.id);
+      const error = checked === "wrong" ? WRONG_CODE : checked === "spent" ? "Too many tries. Send a new code." : "That code has expired. Send a new one.";
+      return deleteAccountPage({ email: user.email, error }, checked === "spent" ? 429 : 400);
+    }
+    try {
+      const { headers } = await auth.api.eraseAccount({ body: { userId: user.id }, headers: c.req.raw.headers, returnHeaders: true });
+      publishSoon(c);
+      return withCookies(accountDeletedPage(), headers.getSetCookie());
+    } catch (err) {
+      const blockers = err instanceof APIError ? (err.body as { blockers?: EraseBlocker[] } | undefined)?.blockers : undefined;
+      if (blockers?.length) return renderAccount(c, blockedMessage(blockers), 409, "erase");
+      throw err;
+    }
   });
 
   /** The signed-in, verified viewer and their role in the org named in the path, or the response refusing them. */

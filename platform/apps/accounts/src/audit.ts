@@ -10,7 +10,12 @@ import type { Sql } from "./limits.js";
  * database binding) can rewrite or remove a row; a row about a deleted
  * workspace stays.
  *
- * A row names ids, never secrets, codes, passwords, tokens or email bodies.
+ * Two narrow exceptions, both enforced by triggers (migration 0009, ADR 0020):
+ * erasing an account clears the IP of the rows about that person (`forget`),
+ * and the retention job deletes rows older than the retention window, never
+ * one younger than 365 days (retention.ts).
+ *
+ * A row names ids, never secrets, codes, passwords, tokens, email addresses or email bodies.
  * `organizationId` is the workspace it is about (null for an account-level
  * action such as a sign-in); `userId` is the account it is about, when there is one.
  */
@@ -39,6 +44,8 @@ export const AUDIT_ACTIONS = [
   "token.exchange_refused",
   "agent.revoked",
   "agent.reactivated",
+  "account.exported",
+  "account.erased",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -133,5 +140,38 @@ export class AuditLog {
       detail: r.detail ? (JSON.parse(r.detail) as Record<string, unknown>) : null,
     }));
     return rows.length > limit ? { entries, next: page[page.length - 1]!.seq } : { entries };
+  }
+
+  /**
+   * Every row about one person, oldest first, for their data export
+   * (rights.ts): rows about them and rows of what they did. The IP is theirs
+   * only on rows they acted in, so it is returned for those alone.
+   */
+  async aboutPerson(userId: string, limit: number): Promise<{ entries: (AuditEntry & { ip: string | null })[]; truncated: boolean }> {
+    const { rows } = await sql<Row & { ip: string | null }>`
+      select "seq", "id", "at", "organizationId", "userId", "actorType", "actorId", "action", "target", "outcome", "ip", "traceId", "detail"
+        from "auditLog" where "userId" = ${userId} or "actorId" = ${userId}
+       order by "seq" limit ${limit + 1}`.execute(this.db);
+    const entries = rows.slice(0, limit).map((r) => ({
+      id: r.id,
+      at: Number(r.at),
+      organizationId: r.organizationId,
+      userId: r.userId,
+      actorType: r.actorType,
+      actorId: r.actorId,
+      action: r.action,
+      target: r.target,
+      outcome: r.outcome,
+      traceId: r.traceId,
+      detail: r.detail ? (JSON.parse(r.detail) as Record<string, unknown>) : null,
+      ip: r.actorId === userId ? r.ip : null,
+    }));
+    return { entries, truncated: rows.length > limit };
+  }
+
+  /** An erased person (rights.ts): their rows stay, by id, but lose the IP. The only update the triggers allow. */
+  async forget(userId: string): Promise<number> {
+    const r = await sql`update "auditLog" set "ip" = null where ("userId" = ${userId} or "actorId" = ${userId}) and "ip" is not null`.execute(this.db);
+    return Number(r.numAffectedRows ?? 0);
   }
 }

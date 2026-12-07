@@ -24,7 +24,9 @@ Issuer: `https://accounts.admetos.org`
 | `/forgot`, `/reset` | Password reset by emailed code |
 | `/device` | Enter a device code, choose the org, allow or deny |
 | `/install?app=<id>` | An org owner or admin installs an app in one of their orgs |
-| `/` | Your account: name, email, workspaces with your role (personal first), a new workspace, password, two-step verification, your sessions (end any one) |
+| `/` | Your account: name, email, workspaces with your role (personal first), a new workspace, password, two-step verification, your sessions (end any one), your data |
+| `/account/export` | Download your data as JSON (post, 5 an hour; `docs/specs/console.md`, "Your data") |
+| `/account/delete`, `/account/delete/confirm` | Delete your account with a fresh emailed code; refused while you are a workspace's only owner with others in it (ADR 0020) |
 | `/orgs/<slug>` | One org: members and installed apps, and Leave (everyone in it but the last owner); invitations, role changes, removals, app removal and the name (owners and admins) |
 | `/orgs/<slug>/activity` | The org's newest events, live (members only; `EVENTS_URL`, `REALTIME_FEED`; see `docs/specs/console.md`, "Activity"). `/orgs/<slug>/activity/feed` is the rows the page refetches; `/assets/activity.js` its script |
 | `/invite/<id>` | Join an org from an emailed invitation, signed in with the invited, verified address |
@@ -160,8 +162,10 @@ Sign-in guessing is limited per account and per address in D1
 
 Platform events wait in an outbox (`src/outbox.ts`) and are published to the
 bus with a token Accounts signs itself, right after the action and again from
-the cron every five minutes, which also prunes expired limit rows and sent
-events.
+the cron every five minutes, which then runs retention (`src/retention.ts`,
+ADR 0020): expired codes, sessions and limit rows, old sent events, audit rows
+past `AUDIT_RETENTION_DAYS` and workspaces an erased account left empty, a
+bounded batch per run.
 
 Production: create the D1 database, put its id in `wrangler.toml`, apply
 migrations with `wrangler d1 migrations apply admetos-accounts --remote`, set
@@ -182,13 +186,16 @@ nobody can sign in by code, reset a password or be invited.
 | `MAIL_FROM` | var | Sender address (a Postmark sender signature) |
 | `MCP_ORIGIN` | var | Origin of the MCP gateway; defaults to `https://mcp.admetos.org` |
 | `EVENTS_URL` | var | The event bus: the console's activity feed, and where Accounts publishes its own events. Unset: they wait in the outbox |
-| `[triggers] crons` | wrangler | Every five minutes: publish the outbox, prune rate-limit rows and sent events |
+| `AUDIT_RETENTION_DAYS` | var | Days the audit log keeps a row; default 400, never under 365 |
+| `OUTBOX_RETENTION_DAYS` | var | Days a sent platform event stays in the outbox; default 7 |
+| `[triggers] crons` | wrangler | Every five minutes: publish the outbox, then retention |
 
 `migrations/` is generated from the Better Auth schema of the configured
 plugins (`0002_device_code.sql` adds the device-authorization table,
 `0003_app_installation.sql` the installations, `0004_agent_principal.sql`
 agent principals, `0005_two_factor.sql` two-step verification; `0008_security.sql` the rate-limit
-hits, the append-only audit log and the event outbox, which are Accounts' own tables);
+hits, the append-only audit log and the event outbox, which are Accounts' own tables;
+`0009_data_rights.sql` the audit log's two exceptions: clearing an erased person's IP, and deleting rows a year old);
 `test/migration.test.ts` fails if it drifts or a file is not applied.
 
 Specs: `docs/specs/tokens.md`, `docs/specs/sign-in.md` and `docs/specs/console.md`.

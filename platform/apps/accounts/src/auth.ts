@@ -23,6 +23,7 @@ import { activeOrgId, createPersonalSpace, findOrgClaim, isPersonal, soleOrgId, 
 import { platformBusClaims } from "./outbox.js";
 import { ACCOUNTS_EVENT_TYPES, accountsUrn } from "@admetos/contracts";
 import { GOOGLE_PROVIDER } from "./google.js";
+import { EraseBlocked, eraseAccount } from "./rights.js";
 import { createSecurity, memberRoleOf, recordMemberGone, recordRoleChanged, type Security } from "./security.js";
 
 export interface AuthEnv {
@@ -241,6 +242,23 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           return ctx.json({ user: { id: user.id, email: user.email, emailVerified: Boolean(user.emailVerified), name: user.name } });
         },
       ),
+      /**
+       * Erase a person (rights.ts, ADR 0020). Server-only: app.ts calls it after a fresh
+       * emailed code, so there is no HTTP route that deletes an account. Runs here so that
+       * ending their sessions goes through the session hook (back-channel logout). Clears
+       * the caller's session cookie; refuses while they are the only owner of a workspace
+       * with other members.
+       */
+      eraseAccount: createAuthEndpoint.serverOnly({ method: "POST", body: z.object({ userId: z.string().min(1) }) }, async (ctx) => {
+        try {
+          const erased = await eraseAccount(ctx, security, ctx.body.userId);
+          deleteSessionCookie(ctx, true);
+          return ctx.json({ erased });
+        } catch (err) {
+          if (err instanceof EraseBlocked) throw new APIError("CONFLICT", { message: "ERASE_BLOCKED", blockers: err.blockers });
+          throw err;
+        }
+      }),
       /**
        * Accounts' own bus token for one workspace (outbox.ts): publish only,
        * as app `accounts`, a platform publisher. Server-only: no HTTP route.

@@ -11,6 +11,7 @@ import { googleFromEnv } from "./google.js";
 import { installationGrant } from "./installations.js";
 import { mailerFromEnv } from "./mailer.js";
 import { httpBusPublisher, type BusPublisher } from "./outbox.js";
+import { AUDIT_RETENTION_DAYS, AUDIT_RETENTION_MIN_DAYS, OUTBOX_RETENTION_DAYS, days, runRetention } from "./retention.js";
 
 const log = createLogger("accounts");
 
@@ -31,6 +32,10 @@ export interface Env {
   /** Sign in with Google (secrets, both or neither). Without them there is no Google button. */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  /** Days the audit log keeps a row (retention.ts). Default 400; never under 365. */
+  AUDIT_RETENTION_DAYS?: string;
+  /** Days a sent platform event stays in the outbox (retention.ts). Default 7. */
+  OUTBOX_RETENTION_DAYS?: string;
 }
 
 /** The only place that names the realtime vendor the browser talks to. */
@@ -80,15 +85,16 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
   return cached;
 }
 
-/** The cron: send what the outbox still holds, and delete expired rate-limit rows and old sent events. */
+/** The cron: send what the outbox still holds, then delete what is past its retention (retention.ts). */
 async function scheduled(env: Env): Promise<void> {
   const { auth, bus } = instanceFor(env);
-  const { outbox, limits } = auth.security;
   try {
-    const sent = bus ? await outbox.drain(bus) : 0;
-    const pruned = await limits.prune();
-    const old = await outbox.prune();
-    log.info("cron", { sent, pruned, old });
+    const sent = bus ? await auth.security.outbox.drain(bus) : 0;
+    const pruned = await runRetention((await auth.$context).adapter, auth.security, {
+      auditRetentionDays: days(env.AUDIT_RETENTION_DAYS, AUDIT_RETENTION_DAYS, AUDIT_RETENTION_MIN_DAYS),
+      outboxRetentionDays: days(env.OUTBOX_RETENTION_DAYS, OUTBOX_RETENTION_DAYS),
+    });
+    log.info("cron", { sent, ...pruned });
   } catch (err) {
     log.error("cron failed", errorFields(err));
   }

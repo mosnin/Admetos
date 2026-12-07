@@ -168,6 +168,7 @@ export const ACCOUNTS_EVENT_TYPES = {
   organizationDeleted: "com.admetos.accounts.organization.deleted",
   installationRemoved: "com.admetos.accounts.installation.removed",
   agentRevoked: "com.admetos.accounts.agent.revoked",
+  personErased: "com.admetos.accounts.person.erased",
 } as const;
 export type AccountsEventType = (typeof ACCOUNTS_EVENT_TYPES)[keyof typeof ACCOUNTS_EVENT_TYPES];
 
@@ -193,11 +194,20 @@ export const OrganizationDeletedData = z.object({ org: Id, by: Id });
 export const InstallationRemovedData = z.object({ org: Id, appId: Id, installationId: Id, by: Id });
 /** `agent.revoked`: subject is the agent's URN. Accounts' own kill switch; Govern publishes its own agent events. */
 export const AgentRevokedData = z.object({ org: Id, agentId: Id, by: Id });
+/**
+ * `person.erased`: subject is the person's URN. The person deleted their
+ * account. Published once in every workspace they were in, after
+ * `member.removed` (reason `left`) there, so every product in it can erase
+ * its copy of them: profile, memberships, anything it keyed on `userId`. The
+ * id is never reused. `by` is the person themselves.
+ */
+export const PersonErasedData = z.object({ org: Id, userId: Id, by: Id });
 export type MemberRemovedData = z.infer<typeof MemberRemovedData>;
 export type MemberRoleChangedData = z.infer<typeof MemberRoleChangedData>;
 export type OrganizationDeletedData = z.infer<typeof OrganizationDeletedData>;
 export type InstallationRemovedData = z.infer<typeof InstallationRemovedData>;
 export type AgentRevokedData = z.infer<typeof AgentRevokedData>;
+export type PersonErasedData = z.infer<typeof PersonErasedData>;
 
 /** Each Accounts event type's payload schema, so a consumer validates `data` by `type`. */
 export const ACCOUNTS_EVENT_DATA = {
@@ -206,6 +216,7 @@ export const ACCOUNTS_EVENT_DATA = {
   [ACCOUNTS_EVENT_TYPES.organizationDeleted]: OrganizationDeletedData,
   [ACCOUNTS_EVENT_TYPES.installationRemoved]: InstallationRemovedData,
   [ACCOUNTS_EVENT_TYPES.agentRevoked]: AgentRevokedData,
+  [ACCOUNTS_EVENT_TYPES.personErased]: PersonErasedData,
 } as const satisfies Record<AccountsEventType, z.ZodTypeAny>;
 
 export const SlugSchema = Slug;

@@ -33,6 +33,7 @@ import {
   EVENT_TYPE_PATTERN,
   MemberRemovedData,
   MemberRoleChangedData,
+  PersonErasedData,
   ACCOUNTS_EVENT_DATA,
   accountsUrn,
   isPlatformPublisher,
@@ -139,6 +140,16 @@ describe("platform events", () => {
     const changed = { org: "org_1", memberId: "mem_1", userId: "usr_1", role: "admin", previousRole: "member", by: "usr_2" };
     expect(MemberRoleChangedData.safeParse(changed).success).toBe(true);
     expect(accountsUrn("person", "usr_1")).toBe("urn:admetos:accounts:person:usr_1");
+  });
+  it("tells products a person erased their account, with ids only", () => {
+    expect(ACCOUNTS_EVENT_TYPES.personErased).toBe("com.admetos.accounts.person.erased");
+    expect(ACCOUNTS_EVENT_DATA[ACCOUNTS_EVENT_TYPES.personErased]).toBe(PersonErasedData);
+    const erased = { org: "org_1", userId: "usr_1", by: "usr_1" };
+    expect(PersonErasedData.safeParse(erased).success).toBe(true);
+    expect(PersonErasedData.safeParse({ ...erased, userId: "" }).success).toBe(false);
+    expect(PersonErasedData.safeParse({ ...erased, org: undefined }).success).toBe(false);
+    // The address that was erased is never in the payload.
+    expect(PersonErasedData.parse({ ...erased, email: "a@example.com", name: "Ada" })).toEqual(erased);
   });
   it("knows the platform publishers and nothing else", () => {
     expect(isPlatformPublisher("accounts")).toBe(true);
