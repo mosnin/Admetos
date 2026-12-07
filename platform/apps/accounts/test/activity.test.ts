@@ -134,6 +134,20 @@ describe("activity page", () => {
     expect(bus.calls).toHaveLength(0);
   });
 
+  it("has no HTTP route to the console's bus token", async () => {
+    const { acme } = await world();
+    const member = acme.member;
+    for (const path of ["/console-bus-token", "/api/auth/console-bus-token"]) {
+      const res = await member.browser.fetch(path, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: ISSUER },
+        body: JSON.stringify({ org: { id: acme.id, slug: "acme", name: "Acme" } }),
+      });
+      expect(res.status).not.toBe(200);
+      expect(await res.text()).not.toMatch(/eyJ[\w-]+\.eyJ/);
+    }
+  });
+
   it("sends a signed-out visitor to sign in and back", async () => {
     const { env } = await world();
     const res = await env.app.request(`${ISSUER}/orgs/acme/activity`);
