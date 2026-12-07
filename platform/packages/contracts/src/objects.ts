@@ -13,10 +13,11 @@ import { Slug } from "./ids.js";
  * that lets separate tools behave like one system for whoever uses them, a
  * single developer or a team of fifty.
  *
- * Nine kinds, closed on purpose: a reader can only rely on a shape it knows.
+ * Ten kinds, closed on purpose: a reader can only rely on a shape it knows.
  */
 export const UNIVERSAL_KINDS = [
   "person", // someone you work with: a contact, a member, a lead
+  "organization", // a company, a customer account, a group outside the workspace
   "agent", // an AI worker with an identity
   "work", // something to get done: a task, issue, ticket, action item
   "document", // something written: a page, note, spec, post, memory
@@ -104,7 +105,14 @@ const isoTime = z.string().datetime({ offset: true });
  * an app that does not know a value must be able to say so by leaving it out.
  */
 export const ObjectCard = z.discriminatedUnion("is", [
-  z.object({ is: z.literal("person"), title: z.string().max(200), email: z.string().email().max(254).optional(), org: z.string().max(200).optional() }),
+  z.object({
+    is: z.literal("person"),
+    title: z.string().max(200),
+    email: z.string().email().max(254).optional(),
+    org: z.string().max(200).optional(),
+    organization: Ref.optional(),
+  }),
+  z.object({ is: z.literal("organization"), title: z.string().max(200), domain: z.string().max(253).optional() }),
   z.object({ is: z.literal("agent"), title: z.string().max(200), status: z.enum(["active", "paused", "stopped"]).optional() }),
   z.object({
     is: z.literal("work"),

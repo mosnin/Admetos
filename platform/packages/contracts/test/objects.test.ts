@@ -38,6 +38,10 @@ describe("cards and event data", () => {
     expect(ObjectCard.safeParse({ is: "widget", title: "x" }).success).toBe(false);
     expect(ObjectCard.safeParse({ is: "work", title: "x", state: "maybe" }).success).toBe(false);
   });
+  it("accepts an organization and a person pointing at one", () => {
+    expect(ObjectCard.safeParse({ is: "organization", title: "Acme", domain: "acme.test" }).success).toBe(true);
+    expect(ObjectCard.safeParse({ is: "person", title: "Ada", organization: { urn: "urn:admetos:scalar:company:c1", is: "organization" } }).success).toBe(true);
+  });
   it("caps links", () => {
     const links = Array.from({ length: 21 }, (_, i) => ({ rel: "mentions", urn: `urn:admetos:operate:task:${i}` }));
     expect(EventObjectData.safeParse({ links }).success).toBe(false);
