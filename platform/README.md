@@ -9,8 +9,10 @@ The shared layer under independent products: one account, one event backbone, on
 | `packages/conformance` | Mock issuer and the offline suite an app passes before listing |
 | `apps/accounts` | Admetos Accounts: OAuth 2.1 / OIDC provider on Cloudflare Workers + D1 |
 | `apps/events` | Event bus on Workers + D1 + Queues: append-only log, signed webhooks, realtime notify |
+| `e2e` | The demo end to end, offline: real Accounts, bus and MCP gateway in one process (`docs/demo.md`) |
 | `docs/adr` | Decisions 0001-0007 |
 | `docs/specs` | Token, event, manifest and realtime specs |
+| `docs/demo.md` | The demo script, beat by beat, with what is built and what is missing |
 | `schemas` | JSON Schemas generated from contracts (`pnpm --filter @admetos/contracts schemas`) |
 
 ```sh
