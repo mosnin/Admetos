@@ -1,0 +1,18 @@
+/*
+ * Fallback look for Admetos Accounts: a readable column when the skin
+ * (/assets/skin/accounts.css, built in a private repository) is not deployed.
+ * Everything sits in one layer, so any skin rule wins over it.
+ */
+@layer fallback {
+  .ac { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  .ac-art { display: none; }
+  .ac-top, .ac main { box-sizing: border-box; width: 100%; max-width: 28rem; margin: 0 auto; padding: 1.5rem; }
+  .ac[data-layout="console"] .ac-top, .ac[data-layout="console"] main { max-width: 42rem; }
+  .ac-brand { display: inline-flex; align-items: center; gap: .5rem; color: inherit; font-weight: 600; text-decoration: none; }
+  .ac-brand img { width: 28px; height: 28px; border-radius: 50%; }
+  .ac main input, .ac main select { box-sizing: border-box; width: 100%; padding: .5rem; font: inherit; }
+  .ac main input[type="checkbox"], .ac main input[type="radio"] { width: auto; }
+  .ac main button { padding: .5rem 1rem; font: inherit; }
+  .ac main pre { overflow-x: auto; }
+  .ac [role="alert"] { color: #b00020; }
+}

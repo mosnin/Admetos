@@ -237,6 +237,22 @@ describe("pages", () => {
     expect(html).toContain('<label for="email">Email</label>');
   });
 
+  it("draws every page in the skin's frame, with styles, fonts and images from its own origin only", async () => {
+    const { app } = await setup();
+    const res = await app.request(`${ISSUER}/login`);
+    const csp = res.headers.get("content-security-policy")!;
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("style-src 'self'; font-src 'self'; img-src 'self'");
+    expect(csp).not.toContain("unsafe-inline");
+    const html = await res.text();
+    expect(html).toContain('<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/skin/accounts.css">');
+    expect(html).toContain('<body class="ac" data-layout="auth"><div class="ac-shell"><div class="ac-art" aria-hidden="true">');
+    expect(html).toContain('<a class="ac-brand" href="/"><img src="/brand-mark-96.png" width="28" height="28" alt="">Admetos</a>');
+    // No inline style and nothing from another origin.
+    expect(html).not.toMatch(/<style|style="/);
+    expect(html).not.toMatch(/(src|href)="https?:/);
+  });
+
   it("refuses cross-origin form posts", async () => {
     const { app } = await setup();
     for (const path of ["/login", "/consent", "/select-org", "/logout", "/verify", "/forgot", "/reset", "/device"]) {

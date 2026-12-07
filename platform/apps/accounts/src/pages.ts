@@ -1,15 +1,32 @@
 import { SCOPES, parseScopes } from "@admetos/contracts";
 
 /**
- * Server-rendered pages: plain HTML, no styling beyond the browser's, and no
- * scripts except the activity page's one same-origin script (activity.ts).
+ * Server-rendered pages: semantic HTML in one frame, styled only by same-origin
+ * stylesheets, and no scripts except the activity page's one same-origin script
+ * (activity.ts).
+ *
+ * The frame is the skin's markup contract: `body.ac[data-layout]`, `.ac-shell`,
+ * `.ac-art`, `.ac-main`, `header.ac-top` with `.ac-brand`, then `main`. The
+ * skin itself (/assets/skin/) is built from a licensed theme in a private
+ * repository and copied in at deploy; /assets/base.css is a public fallback,
+ * in a CSS layer so the skin always wins over it.
  */
 
 function esc(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 }
 
-const CSP = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+/** Styles, fonts and images from this origin only; nothing else loads. */
+export const ASSET_SOURCES = "style-src 'self'; font-src 'self'; img-src 'self'";
+
+const CSP = `default-src 'none'; ${ASSET_SOURCES}; base-uri 'none'; frame-ancestors 'none'`;
+
+/** `auth`: sign-in and every step around it. `console`: the signed-in pages. */
+export type Layout = "auth" | "console";
+
+const STYLES = `<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/skin/accounts.css">`;
+const ART = `<div class="ac-art" aria-hidden="true">${"<i></i>".repeat(18)}</div>`;
+const BRAND = `<a class="ac-brand" href="/"><img src="/brand-mark-96.png" width="28" height="28" alt="">Admetos</a>`;
 
 function securityHeaders(csp = CSP) {
   return {
@@ -21,8 +38,9 @@ function securityHeaders(csp = CSP) {
   };
 }
 
-export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string } = {}): Response {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>${opts.head ?? ""}</head><body><main>${body}</main></body></html>`;
+export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout } = {}): Response {
+  const layout = opts.layout ?? "auth";
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>${STYLES}${opts.head ?? ""}</head><body class="ac" data-layout="${layout}"><div class="ac-shell">${layout === "auth" ? ART : ""}<div class="ac-main"><header class="ac-top">${BRAND}</header><main>${body}</main></div></div></body></html>`;
   return new Response(html, { status, headers: securityHeaders(opts.csp) });
 }
 
@@ -271,6 +289,7 @@ ${twoFactor}
 <ul>${sessions}</ul>
 ${signOut()}`,
     status,
+    { layout: "console" },
   );
 }
 
@@ -278,7 +297,7 @@ ${signOut()}`,
 export function twoFactorSetupPage(opts: { uri: string; key: string; error?: string }, status = 200): Response {
   return page(
     "Two-step verification",
-    `<p><a href="/">Admetos</a></p>
+    `
 <h1>Two-step verification</h1>
 <p>Add this key to your authenticator app, then enter the code it shows.</p>
 ${error(opts.error)}
@@ -291,6 +310,7 @@ ${codeInput("code", "code", "Code")}
 <p><button type="submit">Turn on</button></p>
 </form>`,
     status,
+    { layout: "console" },
   );
 }
 
@@ -302,6 +322,8 @@ export function backupCodesPage(codes: readonly string[]): Response {
 <p>Save these backup codes. Each one works once, if you lose your authenticator.</p>
 <ul id="backup-codes">${codes.map((c) => `<li><code>${esc(c)}</code></li>`).join("")}</ul>
 <p><a href="/">Done</a></p>`,
+    200,
+    { layout: "console" },
   );
 }
 
@@ -370,7 +392,7 @@ export function orgPage(
     : "";
   return page(
     opts.org.name,
-    `<p><a href="/">Admetos</a></p>
+    `
 <h1>${esc(opts.org.name)}</h1>
 <p><a href="${base}/activity">Activity</a></p>
 ${error(opts.error)}
@@ -383,6 +405,7 @@ ${agents ? `<h2>Agents</h2>\n<ul>${agents}</ul>` : ""}
 ${managed}
 ${opts.canLeave ? `<form method="post" action="${base}/leave"><button type="submit">Leave</button></form>` : ""}`,
     status,
+    { layout: "console" },
   );
 }
 
@@ -573,7 +596,7 @@ export function activityPage(opts: {
 }): Response {
   const base = `/orgs/${esc(opts.org.slug)}`;
   const live = opts.live ? ` data-live="${esc(opts.live.url)}"` : "";
-  const csp = `default-src 'none'; script-src 'self'; connect-src 'self'${opts.live ? ` ${opts.live.origin}` : ""}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+  const csp = `default-src 'none'; ${ASSET_SOURCES}; script-src 'self'; connect-src 'self'${opts.live ? ` ${opts.live.origin}` : ""}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
   return page(
     `${opts.org.name} activity`,
     `<p><a href="${base}">${esc(opts.org.name)}</a></p>
@@ -582,7 +605,7 @@ ${opts.unavailable ? `<p role="alert" id="activity-error">Activity is unavailabl
 <p id="activity-empty"${opts.rows.length || opts.unavailable ? " hidden" : ""}>Nothing yet</p>
 <ol id="activity" role="log" aria-label="Activity" data-feed="${base}/activity/feed" data-max="${opts.max}" data-poll="${opts.pollMs}"${live}>${activityRows(opts.rows)}</ol>`,
     200,
-    { csp, head: `<script src="/assets/activity.js" defer></script>` },
+    { csp, head: `<script src="/assets/activity.js" defer></script>`, layout: "console" },
   );
 }
 
@@ -596,7 +619,7 @@ function problemList(problems: readonly string[]): string {
 export function operatorAppsPage(opts: { origin?: string; manifest?: string; problems?: readonly string[] } = {}, status = 200): Response {
   return page(
     "Register an app",
-    `<p><a href="/">Admetos</a></p>
+    `
 <h1>Register an app</h1>
 ${problemList(opts.problems ?? [])}
 <form method="post" action="/operator/apps/review">
@@ -610,6 +633,7 @@ ${problemList(opts.problems ?? [])}
 </form>
 </details>`,
     status,
+    { layout: "console" },
   );
 }
 
@@ -659,6 +683,8 @@ ${opts.movedFrom ? `<p><label><input type="checkbox" name="move" value="true" re
 ${opts.existing ? `<p><label><input type="checkbox" name="rotate" value="true"> Rotate secret</label></p>` : ""}
 <p><button type="submit">${opts.existing ? "Update" : "Register"}</button></p>
 </form>`,
+    200,
+    { layout: "console" },
   );
 }
 
@@ -674,5 +700,7 @@ ${opts.clientSecret ? `<dt>Client secret</dt><dd><code id="client-secret">${esc(
 ${opts.nativeClientId ? `<dt>Native client id</dt><dd><code id="native-client-id">${esc(opts.nativeClientId)}</code></dd>` : ""}
 </dl>
 ${opts.clientSecret ? notice("Shown once.") : ""}`,
+    200,
+    { layout: "console" },
   );
 }

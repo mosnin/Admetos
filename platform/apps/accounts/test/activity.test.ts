@@ -185,6 +185,8 @@ describe("activity page", () => {
     expect(url.searchParams.get("accessToken")).toBe(`mem.${acme.id}.org:${acme.id}:events`);
     const csp = page.headers.get("content-security-policy")!;
     expect(csp).toContain("script-src 'self'");
+    expect(csp).toContain("style-src 'self'");
+    expect(page.html).toContain('<body class="ac" data-layout="console">');
     expect(csp).toContain(`connect-src 'self' ${feed.origin};`);
     expect(page.html).toContain(`<script src="/assets/activity.js" defer></script>`);
     expect(page.html).toContain(`data-feed="/orgs/acme/activity/feed"`);

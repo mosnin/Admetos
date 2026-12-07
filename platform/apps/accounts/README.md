@@ -155,6 +155,24 @@ all others show it. Ids that name a platform service (`RESERVED_APP_IDS` in
 are refused, except `mcp` for the gateway's own first-party client. Operators
 are the user ids in `OPERATOR_USER_IDS`; nobody else can create or change clients.
 
+## Look
+
+Pages are plain semantic HTML in one frame (`src/pages.ts`): `body.ac` with
+`data-layout="auth"` for sign-in and the steps around it, `"console"` for the
+signed-in pages. Static files are in `public/`, served by Workers static assets:
+
+- `brand-mark-96.png`: the Admetos mark.
+- `assets/base.css`: a plain fallback, in a CSS layer so the skin always wins.
+- `assets/skin/`: the skin, built from a licensed theme in a private repository
+  and copied in before deploy. It is git-ignored and never committed here:
+
+  ```sh
+  mkdir -p public/assets/skin && cp -r <theme>/accounts/dist/* public/assets/skin/
+  ```
+
+The content security policy allows styles, fonts and images from this origin
+only, and no inline styles.
+
 ## Local development
 
 ```sh

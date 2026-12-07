@@ -3,6 +3,11 @@ main = "src/index.ts"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Static files: the brand mark, the fallback stylesheet and, at deploy, the skin
+# in public/assets/skin/. Paths without a file fall through to the Worker.
+[assets]
+directory = "./public"
+
 [vars]
 ISSUER = "https://accounts.admetos.org"
 # Comma-separated user ids allowed to register apps. Empty: nobody can.

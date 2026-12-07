@@ -56,7 +56,9 @@ async function turnOnTwoStep(browser: Browser) {
   const key = /id="totp-key">([^<]+)</.exec(html)![1]!;
   const uri = unescape(/id="totp-uri">([^<]+)</.exec(html)![1]!);
   expect(uri).toMatch(/^otpauth:\/\/totp\/Admetos/);
-  expect(html).not.toMatch(/<img\b|chart\.googleapis|qrserver/);
+  // The key never goes to an image service: the page's only image is the brand mark.
+  expect(html.match(/<img\b[^>]*>/g)).toEqual(['<img src="/brand-mark-96.png" width="28" height="28" alt="">']);
+  expect(html).not.toMatch(/chart\.googleapis|qrserver/);
   const wrong = await browser.post("/two-step/confirm", { uri, code: totp(key) === "000000" ? "111111" : "000000" });
   expect(wrong.status).toBe(400);
   const done = await browser.post("/two-step/confirm", { uri, code: totp(key) });
