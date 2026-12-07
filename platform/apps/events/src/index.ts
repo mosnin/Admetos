@@ -1,7 +1,7 @@
 import { admetosVerifier } from "@admetos/sdk/auth";
 import { ablyProvider, type RealtimeProvider } from "@admetos/sdk/realtime";
 import { createApp, type QueueMessage } from "./app.js";
-import { drainOutbox } from "./outbox.js";
+import { drainOutbox, pruneOutbox } from "./outbox.js";
 import { handleQueue } from "./queue.js";
 import { importSecretKey } from "./secrets.js";
 import { dohResolver } from "./ssrf.js";
@@ -76,5 +76,7 @@ export default {
   async scheduled(_controller, env) {
     const sent = await drainOutbox(env.DB, env.EVENTS_QUEUE, Date.now);
     if (sent) console.log(`events: outbox re-drained ${sent} event(s)`);
+    const pruned = await pruneOutbox(env.DB, Date.now());
+    if (pruned) console.log(`events: outbox pruned ${pruned} sent row(s)`);
   },
 } satisfies ExportedHandler<Env, QueueMessage>;

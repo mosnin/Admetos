@@ -12,14 +12,27 @@ import type { QueueMessage } from "./app.js";
 export const OUTBOX_LEASE_MS = 60_000;
 const DRAIN_BATCH = 100;
 const DRAIN_MAX_BATCHES = 10;
+/** Sent rows are kept this long, then pruned; the event itself is never touched. */
+export const OUTBOX_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const PRUNE_BATCH = 500;
+const PRUNE_MAX_BATCHES = 10;
 
 export type OutboxKey = { orgid: string; event_id: string };
 
-/** The statement that goes into the publish batch, right after the event insert. */
+/**
+ * The statement that goes into the publish batch, right after the event insert.
+ * A row is written only for an event received by this publish: an event that
+ * was already stored earlier gets none, even after its old outbox row was
+ * pruned, so a late duplicate publish never fans out twice.
+ */
 export function outboxInsert(db: D1Database, orgid: string, eventId: string, now: number): D1PreparedStatement {
   return db
-    .prepare("INSERT INTO outbox (orgid, event_id, created_at, claimed_until) VALUES (?, ?, ?, ?) ON CONFLICT (orgid, event_id) DO NOTHING")
-    .bind(orgid, eventId, now, now + OUTBOX_LEASE_MS);
+    .prepare(
+      `INSERT INTO outbox (orgid, event_id, created_at, claimed_until)
+       SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM events WHERE orgid = ? AND id = ? AND received_at < ?)
+       ON CONFLICT (orgid, event_id) DO NOTHING`,
+    )
+    .bind(orgid, eventId, now, now + OUTBOX_LEASE_MS, orgid, eventId, now);
 }
 
 /** Enqueue fan-out for rows this caller has leased, then mark them sent. Throws if the queue send fails. */
@@ -52,4 +65,22 @@ export async function drainOutbox(db: D1Database, queue: Queue<QueueMessage>, no
     if (results.length < DRAIN_BATCH) break;
   }
   return sent;
+}
+
+/** Cron: delete rows sent before the retention window. Unsent rows are never pruned. Returns how many were deleted. */
+export async function pruneOutbox(db: D1Database, now: number): Promise<number> {
+  let deleted = 0;
+  for (let i = 0; i < PRUNE_MAX_BATCHES; i++) {
+    const r = await db
+      .prepare(
+        `DELETE FROM outbox WHERE rowid IN
+         (SELECT rowid FROM outbox WHERE sent_at IS NOT NULL AND sent_at < ? ORDER BY sent_at LIMIT ?)`,
+      )
+      .bind(now - OUTBOX_RETENTION_MS, PRUNE_BATCH)
+      .run();
+    const n = r.meta.changes ?? 0;
+    deleted += n;
+    if (n < PRUNE_BATCH) break;
+  }
+  return deleted;
 }

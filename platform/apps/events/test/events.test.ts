@@ -3,7 +3,7 @@ import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import { WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type OrgClaim } from "@admetos/contracts";
 import { admetosVerifier, createEvent, memoryProvider, verifyWebhook } from "@admetos/sdk";
 import { createApp, type QueueMessage } from "../src/app.js";
-import { OUTBOX_LEASE_MS, drainOutbox } from "../src/outbox.js";
+import { OUTBOX_LEASE_MS, OUTBOX_RETENTION_MS, drainOutbox, pruneOutbox } from "../src/outbox.js";
 import { handleQueue } from "../src/queue.js";
 import { importSecretKey } from "../src/secrets.js";
 import { checkWebhookEndpoint, dohResolver, isPrivateAddress, type Resolver } from "../src/ssrf.js";
@@ -112,6 +112,7 @@ function harness() {
   return {
     raw, sent, realtime, posts, call, drain, drainOnce, state,
     drainOutbox: () => drainOutbox(d1, queue, now),
+    pruneOutbox: () => pruneOutbox(d1, now()),
     setResponse: (fn: (url: string) => Response) => (respond = fn),
   };
 }
@@ -396,6 +397,37 @@ describe("transactional outbox", () => {
     h.state.clock += OUTBOX_LEASE_MS;
     expect(await h.drainOutbox()).toBe(1);
     expect(h.sent).toHaveLength(1);
+  });
+
+  it("prunes sent rows after the retention window and never pending ones", async () => {
+    const sentEvent = ev("operate", ORG_A.id);
+    await h.call("POST", "/v1/events", await pubToken(), { events: [sentEvent] });
+    h.state.queueDown = true;
+    const pending = ev("operate", ORG_A.id);
+    await h.call("POST", "/v1/events", await pubToken(), { events: [pending] });
+    h.state.queueDown = false;
+
+    h.state.clock += OUTBOX_RETENTION_MS - 1;
+    expect(await h.pruneOutbox()).toBe(0);
+    h.state.clock += 2;
+    expect(await h.pruneOutbox()).toBe(1);
+    expect(outbox()).toEqual([expect.objectContaining({ event_id: pending.id, sent_at: null })]);
+    expect(h.raw.prepare("SELECT count(*) AS n FROM events").get()).toMatchObject({ n: 2 });
+  });
+
+  it("does not fan out again when an event is republished after its outbox row was pruned", async () => {
+    const e = ev("operate", ORG_A.id);
+    await h.call("POST", "/v1/events", await pubToken(), { events: [e] });
+    expect(h.sent).toHaveLength(1);
+    h.state.clock += OUTBOX_RETENTION_MS + 1;
+    expect(await h.pruneOutbox()).toBe(1);
+
+    const r = await h.call("POST", "/v1/events", await pubToken(), { events: [e] });
+    expect(r.status).toBe(200);
+    expect(h.sent).toHaveLength(1);
+    expect(outbox()).toEqual([]);
+    h.state.clock += OUTBOX_LEASE_MS;
+    expect(await h.drainOutbox()).toBe(0);
   });
 
   it("does not write the event without its outbox row", async () => {
