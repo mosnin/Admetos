@@ -61,6 +61,20 @@ describe("conformance", () => {
     expect(results.map((r) => r.id)).toEqual(expect.arrayContaining(["token.agent-refused-for-people", "token.agent-valid-accepted", "token.agent-person-token-refused"]));
   });
 
+  it("checks that an app with an MCP endpoint refuses the gateway's own token", async () => {
+    const iss = await mockIssuer();
+    const v = admetosVerifier({ audience: "demo", jwks: iss.jwks });
+    const withMcp = { ...manifest, mcp: { url: "https://demo.example/mcp" } };
+    const run = (acceptsToken: (t: string) => Promise<boolean>) =>
+      runConformance({ manifest: withMcp, acceptsToken, receiveLogout: (t) => v.verifyLogoutToken(t).then(() => 204, () => 400) }, { issuer: iss });
+    const strict = await run((t) => v.verifyAccessToken(t).then(() => true, () => false));
+    expect(strict.results.find((r) => r.id === "mcp.gateway-token-refused")).toEqual({ id: "mcp.gateway-token-refused", ok: true });
+    // An app that also trusts the gateway's audience fails.
+    const loose = admetosVerifier({ audience: ["demo", "urn:admetos:mcp"], jwks: iss.jwks });
+    const naive = await run((t) => loose.verifyAccessToken(t).then(() => true, () => false));
+    expect(naive.results.find((r) => r.id === "mcp.gateway-token-refused")?.ok).toBe(false);
+  });
+
   it("fails an app that trusts any token", async () => {
     const { ok, results } = await runConformance({ manifest, acceptsToken: async () => true, receiveLogout: async () => 204 });
     expect(ok).toBe(false);

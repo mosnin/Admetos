@@ -1,3 +1,4 @@
+import { MCP_AUDIENCE, type AppManifest } from "@admetos/contracts";
 import { checkManifest, signWebhook } from "@admetos/sdk";
 import { createEvent } from "@admetos/sdk";
 import { mockIssuer, TEST_ORG, type MockIssuer } from "./issuer.js";
@@ -35,7 +36,7 @@ export interface CheckResult {
   detail?: string;
 }
 
-type Check = { id: string; needs: (keyof AppUnderTest)[]; run(app: AppUnderTest, iss: MockIssuer, appId: string): Promise<string | null> };
+type Check = { id: string; needs: (keyof AppUnderTest)[]; when?: (m: AppManifest) => boolean; run(app: AppUnderTest, iss: MockIssuer, appId: string): Promise<string | null> };
 
 type TokenAdapter = "acceptsToken" | "acceptsPersonToken" | "acceptsAgentToken";
 
@@ -67,6 +68,13 @@ const CHECKS: Check[] = [
     id: "token.agent-person-token-refused",
     needs: ["acceptsAgentToken"],
     run: expectToken(false, (i, a) => i.accessToken({ audience: a }), "acceptsAgentToken"),
+  },
+  {
+    // The gateway's token is for the gateway alone; an app takes only the exchanged token for its own audience (ADR 0012).
+    id: "mcp.gateway-token-refused",
+    needs: ["acceptsToken"],
+    when: (m) => m.mcp !== undefined,
+    run: expectToken(false, (i) => i.accessToken({ audience: MCP_AUDIENCE })),
   },
   {
     id: "webhook.signed-accepted",
@@ -129,7 +137,7 @@ export async function runConformance(app: AppUnderTest, opts: { issuer?: MockIss
   const appId = manifest.manifest.id;
   const subject: AppUnderTest = { ...app, acceptsPersonToken: app.acceptsPersonToken ?? (manifest.manifest.auth.agents ? undefined : app.acceptsToken) };
   for (const check of CHECKS) {
-    if (check.needs.some((k) => subject[k] === undefined)) continue;
+    if (check.needs.some((k) => subject[k] === undefined) || (check.when && !check.when(manifest.manifest))) continue;
     try {
       const problem = await check.run(subject, iss, appId);
       results.push(problem ? { id: check.id, ok: false, detail: problem } : { id: check.id, ok: true });
