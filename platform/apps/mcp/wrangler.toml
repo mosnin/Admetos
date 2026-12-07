@@ -15,11 +15,16 @@ EVENTS_URL = "https://events.admetos.org"
 # The gateway's web client id at Accounts: register docs/specs/mcp-gateway.md's
 # manifest (id "mcp", first party) and put the client id here.
 MCP_CLIENT_ID = ""
+# The policy decision point (ADR 0025): Govern. Every tool call is put to it
+# before it is forwarded; unset, or unreachable, means every call is refused.
+POLICY_URL = "https://govern.sh"
 
 # Secrets (set with `wrangler secret put`, never in this file):
 #   MCP_CLIENT_SECRET   the gateway's web client secret at Accounts, shown once
 #                       at registration. Without it every tools/list is empty
 #                       and every tools/call fails.
+#   POLICY_SECRET       the gateway's credential at Govern's /api/v2/enforce
+#                       (Govern's ADMETOS_POLICY_SECRET, at least 32 characters).
 
 # Rate limits (ADR 0023): the counters live in a Durable Object per org (and per
 # unauthenticated address), so every isolate shares them. RATE_LIMITS, a var,

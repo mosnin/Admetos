@@ -221,6 +221,86 @@
         "url": {
           "type": "string",
           "format": "uri"
+        },
+        "tools": {
+          "default": [],
+          "maxItems": 500,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+              },
+              "effect": {
+                "type": "string",
+                "enum": [
+                  "read",
+                  "write",
+                  "destructive",
+                  "external"
+                ]
+              },
+              "irreversible": {
+                "type": "boolean"
+              },
+              "areas": {
+                "maxItems": 3,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "auth",
+                    "billing",
+                    "secrets"
+                  ]
+                }
+              },
+              "environment": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "production",
+                      "staging",
+                      "development"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "argument": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "required": [
+                      "argument"
+                    ]
+                  }
+                ]
+              },
+              "target": {
+                "type": "object",
+                "properties": {
+                  "argument": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "argument"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "effect"
+            ]
+          }
         }
       },
       "required": [

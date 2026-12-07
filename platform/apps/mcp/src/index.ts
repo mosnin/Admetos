@@ -5,6 +5,7 @@ import { httpGraph } from "./graph.js";
 import { createLogger, errorFields, tracedFetch, withTrace } from "@admetos/sdk/trace";
 import { durableObjectLimiter, memoryLimiter } from "@admetos/sdk/ratelimit";
 import { DEFAULT_GATEWAY_LIMITS, gatewayLimits, type GatewayLimits } from "./limits.js";
+import { httpPolicy } from "./policy.js";
 
 // The rate limit counters (ADR 0023): one Durable Object per org, and one per unauthenticated address.
 export { RateLimitCounter } from "@admetos/sdk/ratelimit";
@@ -28,6 +29,10 @@ export interface Env {
   RATE_LIMITER?: DurableObjectNamespace;
   /** Per-org rate limit overrides, JSON: `{"<org id>": {"call": {"principal": 300, "org": 2000}}}`. */
   RATE_LIMITS?: string;
+  /** Govern, the policy decision point (ADR 0025). Unset, or without its secret: every tool call is refused. */
+  POLICY_URL?: string;
+  /** Secret binding: the gateway's service credential at the decision point. */
+  POLICY_SECRET?: string;
 }
 
 function limitsFor(raw: string | undefined): GatewayLimits {
@@ -45,8 +50,10 @@ let cached: { key: string; gateway: ReturnType<typeof createGateway> } | undefin
 
 function gatewayFor(env: Env) {
   if (!env.ISSUER || !env.MCP_CLIENT_ID || !env.MCP_CLIENT_SECRET) throw new Error("ISSUER, MCP_CLIENT_ID and MCP_CLIENT_SECRET are required");
-  const key = [env.ISSUER, env.PUBLIC_ORIGIN, env.MCP_CLIENT_ID, env.MCP_CLIENT_SECRET, env.EVENTS_URL, env.RATE_LIMITS, Boolean(env.RATE_LIMITER)].join("\n");
+  const key = [env.ISSUER, env.PUBLIC_ORIGIN, env.MCP_CLIENT_ID, env.MCP_CLIENT_SECRET, env.EVENTS_URL, env.RATE_LIMITS, Boolean(env.RATE_LIMITER), env.POLICY_URL, env.POLICY_SECRET].join("\n");
   if (cached?.key !== key) {
+    // Fail closed, loudly: without a decision point the gateway lists tools but runs none.
+    if (!env.POLICY_URL || !env.POLICY_SECRET) log.error("POLICY_URL and POLICY_SECRET are required; every tool call will be refused");
     cached = {
       key,
       gateway: createGateway({
@@ -56,6 +63,7 @@ function gatewayFor(env: Env) {
         accounts: httpAccounts({ issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, fetch: outbound }),
         ...(env.EVENTS_URL ? { graph: httpGraph({ eventsUrl: env.EVENTS_URL, fetch: outbound }) } : {}),
         fetch: outbound,
+        ...(env.POLICY_URL && env.POLICY_SECRET ? { policy: httpPolicy({ url: env.POLICY_URL, secret: env.POLICY_SECRET, fetch: outbound }) } : {}),
         limiter: env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER) : memoryLimiter(),
         limits: limitsFor(env.RATE_LIMITS),
         log: (entry) => log.info("gateway", entry),

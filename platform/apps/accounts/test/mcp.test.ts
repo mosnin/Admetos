@@ -20,9 +20,14 @@ const APP_SCOPES = ["openid", "profile", "email", "org:read", "context:read", "c
 const AGENT = { id: "agt_live_mcp12345", name: "Ledger bot" };
 const REDIRECT = "http://127.0.0.1/callback";
 
-function withMcp(m: unknown, url: string) {
-  return { ...(m as object), mcp: { url } };
+function withMcp(m: unknown, url: string, tools?: unknown[]) {
+  return { ...(m as object), mcp: { url, ...(tools ? { tools } : {}) } };
 }
+
+const OPERATE_TOOLS = [
+  { name: "list_tasks", effect: "read" },
+  { name: "delete_task", effect: "destructive", target: { argument: "urn" } },
+];
 
 async function world() {
   const env = await setup();
@@ -30,7 +35,7 @@ async function world() {
   const gateway = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
   const operate = await register(
     env,
-    withMcp(manifest({ id: "operate", firstParty: true, scopes: APP_SCOPES, agentScopes: ["org:read", "context:read", "context:write"] }), "https://operate.example.com/api/mcp"),
+    withMcp(manifest({ id: "operate", firstParty: true, scopes: APP_SCOPES, agentScopes: ["org:read", "context:read", "context:write"] }), "https://operate.example.com/api/mcp", OPERATE_TOOLS),
   );
   // People only: no agent scopes.
   await register(env, withMcp(manifest({ id: "stored", firstParty: true, scopes: APP_SCOPES }), "https://stored.example.com/mcp"));
@@ -109,7 +114,7 @@ function exchange(env: Env, client: RegisteredApp, subject: string, appId: strin
 
 async function catalog(env: Env, token: string) {
   const res = await env.app.request(`${ISSUER}/mcp/apps`, { headers: { authorization: `Bearer ${token}` } });
-  return { status: res.status, json: (await res.json()) as { apps?: { id: string; mcp: string; scopes: string[] }[]; org?: { slug: string } } };
+  return { status: res.status, json: (await res.json()) as { apps?: { id: string; mcp: string; scopes: string[]; tools?: unknown[] }[]; org?: { slug: string } } };
 }
 
 async function jwks(env: Env) {
@@ -206,6 +211,9 @@ describe("a person through the gateway", () => {
     expect(json.apps?.map((a) => a.id)).toEqual(["operate", "stored"]);
     expect(json.apps?.[0]?.mcp).toBe("https://operate.example.com/api/mcp");
     expect(json.apps?.[0]?.scopes.sort()).toEqual(["context:read", "context:write", "events:publish", "org:read"]);
+    // What the installed manifest declares each tool does, for the gateway's policy check (ADR 0025).
+    expect(json.apps?.[0]?.tools).toEqual(OPERATE_TOOLS);
+    expect(json.apps?.[1]?.tools).toEqual([]);
     expect((await catalog(w.env, "not-a-token")).status).toBe(401);
   });
 

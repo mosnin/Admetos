@@ -25,7 +25,7 @@ Methods: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get `20
 
 ## Catalog
 
-`GET /mcp/apps` at Accounts, `Authorization: Bearer <gateway token>`. Answers `{ org: { id, slug, name }, apps: [{ id, name, mcp, scopes }] }`: the org's active installations whose manifest declares `mcp.url`, with the scopes the caller's downstream token would carry (apps where that is nothing are left out, so an agent sees only apps that accept agents). `401 invalid_token` for anything but a live gateway token of a current member or active agent.
+`GET /mcp/apps` at Accounts, `Authorization: Bearer <gateway token>`. Answers `{ org: { id, slug, name }, apps: [{ id, name, mcp, scopes, tools }] }`: the org's active installations whose manifest declares `mcp.url`, with the scopes the caller's downstream token would carry (apps where that is nothing are left out, so an agent sees only apps that accept agents). `401 invalid_token` for anything but a live gateway token of a current member or active agent.
 
 ## Token exchange
 
@@ -97,6 +97,29 @@ A refusal is `429` with `Retry-After` (seconds until the request would fit) and 
 ```
 
 `id` is the request's, or null when it has none (unauthenticated). Each refusal logs `mcp.rate_limited` with the trace id, class, limit (`principal`, `org`, `address`), org and, for an agent, its id; never a token, arguments, an address or a person's id. When the limiter cannot answer within 1 s, an unauthenticated request gets `503` with `Retry-After: 5` (fails closed); a verified caller's request goes on, logged as `mcp.ratelimit_unavailable` (fails open).
+
+## Policy
+
+Decision and reasons: ADR 0025. Before a federated call (`tools/call` with `<app>_<tool>`, or `admetos_call`) is forwarded, after the permitted-list check and before any token exchange, the gateway asks the policy decision point and runs the call only on `allow`. The core tools are not asked about.
+
+The request is `PolicyRequest` (`@admetos/contracts`): the principal from the verified token (a person's `sub` or the agent's id, org, role, sorted scopes, and the delegation chain: for a person the MCP client then each `act` hop), the action from the installed manifest's `mcp.tools` declaration for that tool (`specs/app-manifest.md`), and the trace id. The arguments are sent only as `argumentsHash`, `sha256:` of their canonical JSON. A tool the manifest does not declare is `destructive`, irreversible, `declared: false`. An environment taken from an argument that is missing or unknown is `production`; a target that is not a URN of this app is dropped.
+
+Floor rules, applied by the decision point whatever the org's policies say: an agent-driven call (the principal or any hop is an agent) that changes something in `production` is denied (`floor.agent_production_write`); an agent-driven irreversible call needs two approvals (`floor.irreversible_two_agents`); a change to `auth`, `billing` or `secrets` needs one admin person's approval (`floor.sensitive_human_approval`).
+
+| answer | what the client gets |
+|---|---|
+| `allow` | the app's result |
+| `deny` | JSON-RPC error `-32030`, `Refused by policy (<codes>). Nothing was run.`, `data` `{decision, reasons, receipt, traceId}` |
+| `require_approval` | a tool result, `isError: true`, `structuredContent` a `PendingApproval` `{status: "pending_approval", tool, reasons, obligations, argumentsHash, receipt, traceId}`, `_meta["com.admetos/pending"]: true`; nothing runs |
+| no answer | JSON-RPC error `-32031`, reason `policy.unavailable`: the decision point was not configured, took over 1.5 s, answered anything but a 200 decision for this trace |
+
+```json
+{ "jsonrpc": "2.0", "id": 9, "error": { "code": -32030, "message": "Refused by policy (floor.agent_production_write). Nothing was run.", "data": { "decision": "deny", "reasons": [{ "code": "floor.agent_production_write" }], "receipt": { "id": "pdr_...", "at": "2026-12-07T10:00:00.000Z" }, "traceId": "4bf92f3577b34da6a3ce929d0e0e4736" } } }
+```
+
+Decisions are reused for an identical request (principal, scopes, chain, tool, facts and arguments hash) for at most the decision's `maxAgeSeconds` and at most 10 s for `allow`, 5 s for `deny`, never for `require_approval`. Each answer logs `mcp.policy_decision` (org, app, tool, principal kind, agent id, decision, reason codes, receipt, whether cached); each failure logs `mcp.policy_unavailable` with `failed: "closed"`.
+
+The decision point is Govern, `POST <POLICY_URL>/api/v2/enforce` with `Authorization: Bearer <POLICY_SECRET>`, the request as JSON and the request's `traceparent`; redirects are not followed. Govern evaluates the floor in Cedar, then the bound workspace's own policies, records a signed receipt, and answers `PolicyDecision`. Tests and the offline demo use `memoryPolicy` (the floor in process).
 
 ## Registering the gateway
 

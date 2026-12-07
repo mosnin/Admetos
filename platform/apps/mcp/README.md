@@ -10,6 +10,7 @@ Two addresses, one token: `/<slug>` lists five tools that work with every produc
 - `src/downstream.ts`: a minimal MCP client for the apps (JSON or SSE replies, no redirects, size cap).
 - `src/accounts.ts`: the catalog and the token exchanges (per app, and the graph token) at Accounts.
 - `src/limits.ts`: the rate limit defaults and per-org overrides (ADR 0023).
+- `src/policy.ts`: the policy decision point port, its Govern adapter and an in-memory one for tests, what a call does from the manifest, and the decision cache (ADR 0025).
 - `src/index.ts`: composition root.
 
 ## Configuration
@@ -23,5 +24,7 @@ Two addresses, one token: `/<slug>` lists five tools that work with every produc
 | `EVENTS_URL` | var | The event bus, for `admetos_object` and `admetos_related`. Unset: they answer that the graph is unavailable |
 | `RATE_LIMITER` | Durable Object | `RateLimitCounter`, the rate limit counters (one object per org and per unauthenticated address). Unset: each isolate counts alone |
 | `RATE_LIMITS` | var | Optional per-org caps, JSON: `{"<org id>": {"call": {"principal": 300, "org": 2000}}}`. Defaults and refusals: `docs/specs/mcp-gateway.md`, "Rate limits" |
+| `POLICY_URL` | var | Govern, the policy decision point every tool call is put to (ADR 0025). Unset: every call is refused |
+| `POLICY_SECRET` | secret | The gateway's credential there |
 
 `pnpm test` runs offline against a fake Accounts and fake apps.

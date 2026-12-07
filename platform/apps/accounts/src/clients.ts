@@ -82,6 +82,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
       ...(bcl ? { backchannelLogoutUri: bcl } : {}),
       ...(agentScopes?.length ? { agentScopes } : {}),
       ...(manifest.mcp ? { mcpUrl: manifest.mcp.url } : {}),
+      ...(manifest.mcp?.tools.length ? { mcpTools: manifest.mcp.tools } : {}),
       ...(manifest.objects.length ? { objects: manifest.objects } : {}),
       ...(manifest.events.subscribes.length ? { subscribes: [...new Set(manifest.events.subscribes.map((s) => s.filter))] } : {}),
     },

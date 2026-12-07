@@ -1,4 +1,4 @@
-import { ACCESS_TOKEN_TYPE, EVENTS_AUDIENCE, TOKEN_EXCHANGE_GRANT } from "@admetos/contracts";
+import { ACCESS_TOKEN_TYPE, EVENTS_AUDIENCE, TOKEN_EXCHANGE_GRANT, ToolPolicyDeclaration } from "@admetos/contracts";
 import { exchangeToken, TokenRequestError } from "@admetos/sdk/auth";
 import type { Accounts, CatalogApp } from "./gateway.js";
 
@@ -14,7 +14,7 @@ export function httpAccounts(opts: { issuer: string; clientId: string; clientSec
       const res = await doFetch(`${opts.issuer}/mcp/apps`, { headers: { authorization: `Bearer ${callerToken}`, accept: "application/json" }, redirect: "manual", signal });
       if (!res.ok) throw new TokenRequestError(res.status === 401 ? "invalid_token" : `http_${res.status}`, "Accounts refused the catalog");
       const body = (await res.json()) as { apps?: unknown };
-      return (Array.isArray(body.apps) ? body.apps : []).filter(isCatalogApp);
+      return (Array.isArray(body.apps) ? body.apps : []).filter(isCatalogApp).map((a) => ({ ...a, tools: toolDeclarations((a as { tools?: unknown }).tools) }));
     },
     exchange(callerToken, appId, signal) {
       return exchangeToken({ issuer: opts.issuer, clientId: opts.clientId, clientSecret: opts.clientSecret, subjectToken: callerToken, appId, fetch: doFetch, signal });
@@ -53,4 +53,16 @@ function isCatalogApp(v: unknown): v is CatalogApp {
     Array.isArray(a.scopes) &&
     a.scopes.every((s) => typeof s === "string")
   );
+}
+
+/**
+ * The manifest's tool declarations as Accounts sent them. One that does not
+ * parse is dropped, so its tool counts as undeclared: the strictest reading.
+ */
+function toolDeclarations(raw: unknown): ToolPolicyDeclaration[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((t) => {
+    const parsed = ToolPolicyDeclaration.safeParse(t);
+    return parsed.success ? [parsed.data] : [];
+  });
 }

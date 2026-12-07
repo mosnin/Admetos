@@ -19,6 +19,7 @@ import {
   agentIdFromSubject,
   isAgentToken,
   parseScopes,
+  type ToolPolicyDeclaration,
 } from "@admetos/contracts";
 import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS, type AgentPrincipal } from "./agents.js";
 import { appAudience, clientAppMetadata } from "./apps.js";
@@ -128,7 +129,11 @@ export async function resolveSubject(db: Db, payload: JWTPayload): Promise<Subje
  * installation in the org granted, and for an agent ∩ the app's agent scopes
  * (the ADR 0011 rule, applied again per app).
  */
-export async function downstreamScopes(db: Db, subject: Subject, appId: string): Promise<{ name: string; mcpUrl?: string; scopes: string[] }> {
+export async function downstreamScopes(
+  db: Db,
+  subject: Subject,
+  appId: string,
+): Promise<{ name: string; mcpUrl?: string; mcpTools?: ToolPolicyDeclaration[]; scopes: string[] }> {
   const app = await findApp(db, appId);
   if (!app) throw new Refused("invalid_target", "unknown app");
   const installed = await activeInstallation(db, subject.org.id, appId);
@@ -138,7 +143,12 @@ export async function downstreamScopes(db: Db, subject: Subject, appId: string):
     if (!app.agentScopes?.length) throw new Refused("invalid_target", "that app accepts no agent tokens");
     ceiling = ceiling.filter((s) => (app.agentScopes as string[]).includes(s));
   }
-  return { name: app.name, ...(app.mcpUrl ? { mcpUrl: app.mcpUrl } : {}), scopes: subject.scopes.filter((s) => ceiling.includes(s)) };
+  return {
+    name: app.name,
+    ...(app.mcpUrl ? { mcpUrl: app.mcpUrl } : {}),
+    ...(app.mcpTools ? { mcpTools: app.mcpTools } : {}),
+    scopes: subject.scopes.filter((s) => ceiling.includes(s)),
+  };
 }
 
 export interface CatalogEntry {
@@ -149,6 +159,8 @@ export interface CatalogEntry {
   mcp: string;
   /** The scopes an exchanged token would carry there now. */
   scopes: string[];
+  /** What the installed manifest declares each tool does (ADR 0025). A tool not listed is undeclared. */
+  tools: ToolPolicyDeclaration[];
 }
 
 /** The org's installed apps that declare an MCP endpoint and that this subject could reach with at least one scope. */
@@ -156,7 +168,9 @@ export async function mcpCatalog(db: Db, subject: Subject): Promise<CatalogEntry
   const out: CatalogEntry[] = [];
   for (const installation of await listInstallations(db, subject.org.id)) {
     const reach = await downstreamScopes(db, subject, installation.appId).catch(() => undefined);
-    if (reach?.mcpUrl && reach.scopes.length) out.push({ id: installation.appId, name: reach.name, mcp: reach.mcpUrl, scopes: reach.scopes });
+    if (reach?.mcpUrl && reach.scopes.length) {
+      out.push({ id: installation.appId, name: reach.name, mcp: reach.mcpUrl, scopes: reach.scopes, tools: reach.mcpTools ?? [] });
+    }
   }
   return out.sort((a, b) => a.id.localeCompare(b.id));
 }

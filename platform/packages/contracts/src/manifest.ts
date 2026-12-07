@@ -5,6 +5,7 @@ import { EVENT_TYPE_PATTERN, TypeFilter } from "./events.js";
 import { MCP_GATEWAY_APP } from "./mcp.js";
 import { BILLING_APP } from "./billing.js";
 import { ObjectDeclaration } from "./objects.js";
+import { ToolPolicyDeclaration } from "./policy.js";
 
 /**
  * Every web URL a manifest declares is https: redirects, logout, webhook
@@ -81,7 +82,18 @@ export const AppManifest = z.object({
    * token for this app's audience: a person's, or an agent's when the app
    * declares `auth.agents`.
    */
-  mcp: z.object({ url: HttpsUrl }).optional(),
+  mcp: z
+    .object({
+      url: HttpsUrl,
+      /**
+       * What each tool does, for the policy plane (ADR 0025): its effect, the
+       * areas it touches, the environment and record it acts on. The gateway
+       * trusts this and never the caller. A tool left out is treated as
+       * destructive and irreversible, so an agent cannot call it without sign-off.
+       */
+      tools: z.array(ToolPolicyDeclaration).max(500).default([]),
+    })
+    .optional(),
   /**
    * The app's nouns in the shared model (objects.ts): each kind it owns, the
    * universal kind it is, and where a person opens one. Declaring a kind is
@@ -132,6 +144,8 @@ export function manifestProblems(m: AppManifest): string[] {
   if (m.mcp && !m.auth.scopes.some((s) => !(PERSON_SCOPES as readonly string[]).includes(s))) {
     problems.push("mcp needs a scope an installation can grant; the gateway's token would carry none");
   }
+  const toolNames = (m.mcp?.tools ?? []).map((t) => t.name);
+  if (new Set(toolNames).size !== toolNames.length) problems.push("mcp.tools: each tool once");
   // An object URL opens under this app's name, so it must be on a host the app already answers on.
   const hosts = new Set([m.homepage, ...m.auth.redirectUris].map((u) => new URL(u).host));
   for (const o of m.objects) {

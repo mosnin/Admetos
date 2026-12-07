@@ -5,11 +5,20 @@ import {
   MCP_TOOL_SCOPES_META,
   MemberRole,
   ObjectUrn,
+  PENDING_APPROVAL_META,
+  POLICY_VERSION,
   Slug,
+  agentIdFromSubject,
   federatedToolName,
   isAgentToken,
   splitFederatedToolName,
+  type ActClaim,
+  type DelegationHop,
   type OrgClaim,
+  type PendingApproval,
+  type PolicyDecision,
+  type PolicyRequest,
+  type ToolPolicyDeclaration,
 } from "@admetos/contracts";
 import { TokenRequestError, admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
@@ -17,6 +26,8 @@ import { memoryLimiter, tierFor, type RateDecision, type RateLimiter } from "@ad
 import { DownstreamError, RpcError, openSession } from "./downstream.js";
 import { rank, summary, type IndexedTool } from "./search.js";
 import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type GatewayLimits } from "./limits.js";
+import { PolicyUnavailable, decisionCache, toolAction, type PolicyDecisionPoint } from "./policy.js";
+import { currentTrace, startTrace } from "@admetos/sdk/trace";
 
 /**
  * The org gateway (ADR 0012, specs/mcp-gateway.md): one Streamable HTTP MCP
@@ -33,6 +44,9 @@ import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type Gat
  * follow any record by URN. Hundreds of federated tools in one list is more
  * than any model chooses well from. At `/<slug>/all` a client sees every
  * federated tool, paginated. Both call any `<app>_<tool>` directly.
+ *
+ * Every federated call is put to the policy decision point first (ADR 0025)
+ * and forwarded only on allow. No answer is a refusal.
  */
 
 export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"] as const;
@@ -46,6 +60,8 @@ export interface Caller {
   sub: string;
   org: OrgClaim;
   scope: string;
+  /** Who the token says acts for whom: the MCP client a person signed in through, and any `act` hops. */
+  delegation?: DelegationHop[];
 }
 
 /** An installed app the caller may reach (Accounts' `GET /mcp/apps`). */
@@ -54,6 +70,8 @@ export interface CatalogApp {
   name: string;
   mcp: string;
   scopes: string[];
+  /** What the installed manifest declares each tool does (ADR 0025). A tool not listed is undeclared. */
+  tools?: ToolPolicyDeclaration[];
 }
 
 /** Accounts, as the gateway uses it. Every call presents the caller's token to its issuer only. */
@@ -105,8 +123,13 @@ export interface GatewayDeps {
   graph?: Graph;
   /** For the apps' MCP endpoints. */
   fetch: typeof fetch;
+  /**
+   * The policy decision point every federated call is put to before it is
+   * forwarded (ADR 0025). Without one, every call is refused.
+   */
+  policy?: PolicyDecisionPoint;
   /** Deadlines in ms. */
-  timeouts?: { accounts?: number; list?: number; call?: number; graph?: number };
+  timeouts?: { accounts?: number; list?: number; call?: number; graph?: number; policy?: number };
   /** How long a tool list is reused, per org, caller, app and scopes. Tool results are never cached. */
   listCacheMs?: number;
   now?: () => number;
@@ -122,6 +145,10 @@ export interface GatewayDeps {
 
 /** The JSON-RPC error code of a refusal for rate (implementation-defined server error range). */
 export const RATE_LIMITED = -32029;
+/** The JSON-RPC error code of a call the policy decision point denied. */
+export const POLICY_DENIED = -32030;
+/** The JSON-RPC error code of a call refused because no policy decision could be had. */
+export const POLICY_UNAVAILABLE = -32031;
 /** Seconds a client is asked to wait when the limiter cannot answer for an unauthenticated request. */
 const LIMITER_DOWN_RETRY_SECONDS = 5;
 
@@ -137,12 +164,12 @@ export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGet
     }
     if (isAgentToken(unverified as { sub?: unknown; org?: { role?: unknown } })) {
       const c = await verifyAgentToken(token, { issuer: opts.issuer, audience: MCP_AUDIENCE, ...(opts.jwks ? { jwks: opts.jwks } : {}) });
-      return { kind: "agent", sub: c.sub, org: c.org, scope: c.scope };
+      return { kind: "agent", sub: c.sub, org: c.org, scope: c.scope, delegation: [] };
     }
     const c = await people.verifyAccessToken(token);
     // Positively a person: an app's machine token never speaks through the gateway.
     if (!MemberRole.safeParse(c.org.role).success) throw new Error("not a person's or an agent's token");
-    return { kind: "person", sub: c.sub, org: c.org, scope: c.scope };
+    return { kind: "person", sub: c.sub, org: c.org, scope: c.scope, delegation: [{ kind: "client", id: c.client_id }, ...actHops(c.act)] };
   };
 }
 
@@ -159,10 +186,11 @@ export function createGateway(deps: GatewayDeps) {
   const origin = new URL(deps.origin).origin;
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((entry) => console.log(JSON.stringify(entry)));
-  const t = { accounts: 5000, list: 8000, call: 30000, graph: 5000, ...deps.timeouts };
+  const t = { accounts: 5000, list: 8000, call: 30000, graph: 5000, policy: 1500, ...deps.timeouts };
   const listCacheMs = deps.listCacheMs ?? 30_000;
   const lists = new Map<string, { expires: number; tools: Tool[] }>();
   const limiter = deps.limiter ?? memoryLimiter({ now });
+  const decisions = decisionCache({ now });
   const limits = deps.limits ?? DEFAULT_GATEWAY_LIMITS;
 
   function tooMany(id: unknown, retryAfterSeconds: number): Response {
@@ -314,7 +342,7 @@ export function createGateway(deps: GatewayDeps) {
     return (await federated(caller, token)).tools.map((t) => ({ ...t.tool, name: t.name }));
   }
 
-  async function callTool(caller: Caller, token: string, params: Record<string, unknown>): Promise<{ result?: unknown; error?: { code: number; message: string; data?: unknown } }> {
+  async function callTool(caller: Caller, token: string, params: Record<string, unknown>): Promise<CallOutcome> {
     const name = typeof params.name === "string" ? params.name : "";
     const split = splitFederatedToolName(name);
     const unknown = { error: { code: -32602, message: `Unknown tool: ${name}` } };
@@ -330,17 +358,93 @@ export function createGateway(deps: GatewayDeps) {
       return unavailable(app);
     }
     if (!tools.some((tool) => tool.name === split.tool)) return unknown;
+    const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? (params.arguments as Record<string, unknown>) : {};
+    // Nothing is forwarded until the decision point allows it (ADR 0025).
+    const gate = await checkPolicy(caller, app, split.tool, args);
+    if (gate) return gate;
     const signal = AbortSignal.timeout(t.call);
     try {
       const downstream = await deps.accounts.exchange(token, app.id, signal);
       const session = await openSession(deps.fetch, app.mcp, downstream.access_token, signal);
-      const args = params.arguments && typeof params.arguments === "object" ? params.arguments : {};
       return { result: await session.request("tools/call", { name: split.tool, arguments: args }) };
     } catch (err) {
       if (err instanceof RpcError) return { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/call", reason: reason(err) });
       return unavailable(app);
     }
+  }
+
+  /**
+   * Ask the decision point about one federated call. Undefined means go on;
+   * anything else is the answer to give instead, and the call is not made.
+   * The facts come from the verified token and the installed manifest only.
+   */
+  async function checkPolicy(caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>): Promise<CallOutcome | undefined> {
+    const traceId = currentTrace()?.traceId ?? startTrace().traceId;
+    const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
+    const request: PolicyRequest = {
+      version: POLICY_VERSION,
+      principal: {
+        kind: caller.kind,
+        id: agentId ?? caller.sub,
+        org: { id: caller.org.id, slug: caller.org.slug },
+        // The verifier lets only people (owner, admin, member) and agents through; `app` never arrives here.
+        role: caller.org.role === "app" ? "member" : caller.org.role,
+        scopes: caller.scope.split(/\s+/).filter(Boolean).sort(),
+        delegation: caller.delegation ?? [],
+      },
+      action: await toolAction(app.id, tool, app.tools?.find((d) => d.name === tool), args),
+      context: { traceId, at: new Date(now()).toISOString() },
+    };
+    const base = { org: caller.org.id, app: app.id, tool, principal: caller.kind, ...(agentId ? { agent: agentId } : {}) };
+    let decision: PolicyDecision | undefined = decisions.get(request);
+    const cached = Boolean(decision);
+    if (!decision) {
+      try {
+        if (!deps.policy) throw new PolicyUnavailable("no decision point is configured");
+        const signal = AbortSignal.timeout(t.policy);
+        decision = await Promise.race([
+          deps.policy.decide(request, signal),
+          new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new PolicyUnavailable("timed out")), { once: true })),
+        ]);
+      } catch (err) {
+        log({ event: "mcp.policy_unavailable", ...base, failed: "closed", reason: err instanceof PolicyUnavailable ? err.message : reason(err) });
+        return {
+          error: { code: POLICY_UNAVAILABLE, message: "Refused: the policy check could not be made. Nothing was run; try again shortly.", data: { reasons: [{ code: "policy.unavailable" }], traceId } },
+        };
+      }
+      decisions.set(request, decision);
+    }
+    log({ event: "mcp.policy_decision", ...base, decision: decision.decision, reasons: decision.reasons.map((r) => r.code), receipt: decision.receipt.id, cached });
+    if (decision.decision === "allow") return undefined;
+    const codes = decision.reasons.map((r) => r.code).join(", ");
+    if (decision.decision === "deny") {
+      return {
+        error: {
+          code: POLICY_DENIED,
+          message: `Refused by policy (${codes}). Nothing was run.`,
+          data: { decision: "deny", reasons: decision.reasons, receipt: decision.receipt, traceId: decision.traceId },
+        },
+      };
+    }
+    // Needs approval. There is no waitpoint yet to park it at, so nothing runs; the result says what it would take.
+    const pending: PendingApproval = {
+      status: "pending_approval",
+      tool: federatedToolName(app.id, tool),
+      reasons: decision.reasons,
+      obligations: decision.obligations,
+      argumentsHash: request.action.argumentsHash,
+      receipt: decision.receipt,
+      traceId: decision.traceId,
+    };
+    return {
+      result: {
+        isError: true,
+        content: [{ type: "text", text: `Not run: this call needs approval first (${codes}). Nothing was changed.` }],
+        structuredContent: pending,
+        _meta: { [PENDING_APPROVAL_META]: true },
+      },
+    };
   }
 
   // ---- the five tools every connection gets -------------------------------
@@ -573,6 +677,7 @@ export function createGateway(deps: GatewayDeps) {
 }
 
 type Mode = "core" | "all";
+type CallOutcome = { result?: unknown; error?: { code: number; message: string; data?: unknown } };
 type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
 
 /** The second path segment of the address that lists every federated tool. */
@@ -702,6 +807,16 @@ function reason(err: unknown): string {
   if (err instanceof DownstreamError || err instanceof RpcError) return err.message;
   if (err instanceof Error) return err.name === "TimeoutError" || err.name === "AbortError" ? "timed out" : err.message;
   return String(err);
+}
+
+/** The `act` chain of a token as hops, outermost first. */
+function actHops(act: ActClaim | undefined): DelegationHop[] {
+  const hops: DelegationHop[] = [];
+  for (let a = act; a && hops.length < 8; a = a.act) {
+    const agent = agentIdFromSubject(a.sub);
+    hops.push(agent ? { kind: "agent", id: agent } : { kind: "person", id: a.sub });
+  }
+  return hops;
 }
 
 /** A JSON-RPC id to echo: a string or number the client sent, otherwise null. */

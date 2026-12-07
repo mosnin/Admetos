@@ -1,11 +1,24 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { SignJWT, createLocalJWKSet, decodeJwt, exportJWK, generateKeyPair, jwtVerify } from "jose";
-import { ACCESS_TOKEN_TYPE, AGENT_ROLE, EVENTS_AUDIENCE, MCP_AUDIENCE, MCP_TOOL_SCOPES_META, TOKEN_EXCHANGE_GRANT, agentSubject, type OrgClaim } from "@admetos/contracts";
+import {
+  ACCESS_TOKEN_TYPE,
+  AGENT_ROLE,
+  EVENTS_AUDIENCE,
+  MCP_AUDIENCE,
+  MCP_TOOL_SCOPES_META,
+  PENDING_APPROVAL_META,
+  PendingApproval,
+  TOKEN_EXCHANGE_GRANT,
+  agentSubject,
+  type OrgClaim,
+} from "@admetos/contracts";
+import { runWithTrace } from "@admetos/sdk/trace";
 import { appAudience } from "@admetos/sdk/auth";
 import { httpAccounts } from "../src/accounts.js";
-import { CORE_TOOLS, TOOLS_PAGE_SIZE, createGateway, gatewayTokenVerifier, type CatalogApp } from "../src/gateway.js";
+import { CORE_TOOLS, POLICY_DENIED, POLICY_UNAVAILABLE, TOOLS_PAGE_SIZE, createGateway, gatewayTokenVerifier, type CatalogApp } from "../src/gateway.js";
 import { httpGraph } from "../src/graph.js";
+import { PolicyUnavailable, argumentsHash, httpPolicy, memoryPolicy } from "../src/policy.js";
 
 const ISSUER = "https://accounts.admetos.org";
 const ORIGIN = "https://mcp.admetos.org";
@@ -78,7 +91,7 @@ function world() {
   const logs: Record<string, unknown>[] = [];
   const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "slow" };
   const catalog: CatalogApp[] = [
-    { id: "operate", name: "Operate", mcp: "https://operate.test/api/mcp", scopes: ["org:read", "context:read"] },
+    { id: "operate", name: "Operate", mcp: "https://operate.test/api/mcp", scopes: ["org:read", "context:read"], tools: [{ name: "create_task", effect: "write" }] },
     { id: "stored", name: "Stored", mcp: "https://stored.test/mcp", scopes: ["context:read"] },
     { id: "down", name: "Down", mcp: "https://down.test/mcp", scopes: ["org:read"] },
     { id: "slow", name: "Slow", mcp: "https://slow.test/mcp", scopes: ["org:read"] },
@@ -189,6 +202,7 @@ function world() {
   };
 
   let clock = 1_800_000_000_000;
+  const policy = memoryPolicy({ now: () => clock });
   const gateway = createGateway({
     origin: ORIGIN,
     issuer: ISSUER,
@@ -196,6 +210,7 @@ function world() {
     accounts: httpAccounts({ issuer: ISSUER, clientId: GATEWAY.id, clientSecret: GATEWAY.secret, fetch: net }),
     graph: httpGraph({ eventsUrl: "https://events.test", fetch: net }),
     fetch: net,
+    policy,
     timeouts: { accounts: 1000, list: 200, call: 500 },
     now: () => clock,
     log: (e) => logs.push(e),
@@ -219,7 +234,7 @@ function world() {
     return json.result as { isError?: boolean; content: { type: string; text: string }[]; structuredContent?: Record<string, unknown> };
   }
 
-  return { gateway, rpc, tool, seen, logs, modes, exchanges, graphTokens, graphState, advance: (ms: number) => (clock += ms) };
+  return { gateway, rpc, tool, seen, logs, modes, exchanges, graphTokens, graphState, policy, catalog, advance: (ms: number) => (clock += ms) };
 }
 
 let w: ReturnType<typeof world>;
@@ -566,5 +581,173 @@ describe("paging a large workspace", () => {
     }
     expect(seen.length).toBe(many.length + CORE_TOOLS.length);
     expect(new Set(seen).size).toBe(seen.length);
+  });
+});
+
+describe("policy before every call (ADR 0025)", () => {
+  const appCalls = () => downstreamRequests().filter((s) => s.body.includes('"tools/call"'));
+  const hashOf = async (v: unknown) => argumentsHash(v);
+
+  it("asks the decision point with facts from the token and the installed manifest, then forwards on allow", async () => {
+    const token = await personToken();
+    // The caller's own words about the call are just arguments: they change nothing the decision point sees.
+    const args = { title: "Ship it", effect: "read", environment: "development" };
+    const result = await runWithTrace("test", { traceId: "4bf92f3577b34da6a3ce929d0e0e4736", spanId: "00f067aa0ba902b7", sampled: true }, () =>
+      w.tool(token, "operate_create_task", args),
+    );
+    expect(result.isError).toBeUndefined();
+    expect(appCalls()).toHaveLength(1);
+    const [req] = w.policy.requests;
+    expect(req).toEqual({
+      version: 1,
+      principal: { kind: "person", id: "usr_ada00001", org: { id: ACME.id, slug: "acme" }, role: "owner", scopes: ["context:read", "context:write", "offline_access", "openid", "org:read"], delegation: [{ kind: "client", id: "cl_claude" }] },
+      action: { app: "operate", tool: "create_task", effect: "write", irreversible: false, areas: [], declared: true, argumentsHash: await hashOf(args) },
+      context: { traceId: "4bf92f3577b34da6a3ce929d0e0e4736", at: new Date(1_800_000_000_000).toISOString() },
+    });
+    expect(w.logs.find((l) => l.event === "mcp.policy_decision")).toMatchObject({ decision: "allow", app: "operate", tool: "create_task", reasons: ["policy.allowed"] });
+  });
+
+  it("refuses a denied call with a JSON-RPC error naming the reason, and never reaches the app", async () => {
+    w.policy.decide = memoryPolicy({ rule: () => ({ decision: "deny", reasons: [{ code: "policy.denied", policy: "No task churn" }] }) }).decide;
+    const token = await personToken();
+    const { json } = await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: { title: "x" } });
+    expect(json.error).toMatchObject({ code: POLICY_DENIED, message: "Refused by policy (policy.denied). Nothing was run.", data: { decision: "deny", reasons: [{ code: "policy.denied", policy: "No task churn" }] } });
+    expect(appCalls()).toHaveLength(0);
+    // Through the meta tool the refusal is a tool result a model can read.
+    const meta = await w.tool(token, "admetos_call", { name: "operate_create_task", arguments: { title: "x" } });
+    expect(meta).toMatchObject({ isError: true, content: [{ text: "Refused by policy (policy.denied). Nothing was run." }] });
+    expect(appCalls()).toHaveLength(0);
+  });
+
+  it("floor 1: an agent never writes to production, read from the argument the manifest names", async () => {
+    w.catalog[0]!.tools = [{ name: "create_task", effect: "write", environment: { argument: "env" } }];
+    const token = await agentToken();
+    for (const env of [undefined, "production", "prod"]) {
+      const { json } = await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: env ? { env } : {} });
+      expect(json.error).toMatchObject({ code: POLICY_DENIED, data: { reasons: [{ code: "floor.agent_production_write" }] } });
+    }
+    expect(appCalls()).toHaveLength(0);
+    const staging = await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: { env: "staging" } });
+    expect((staging.json.result?.content as { text: string }[])[0]!.text).toContain("operate:create_task");
+    expect(appCalls()).toHaveLength(1);
+  });
+
+  it("floor 2: an agent's undeclared tool is treated as irreversible, answered pending, and not run", async () => {
+    const token = await agentToken();
+    const { json } = await w.rpc(token, "tools/call", { name: "operate_fail", arguments: { id: 1 } });
+    expect(json.error).toBeUndefined();
+    const pending = json.result as { isError: boolean; structuredContent: Record<string, unknown>; _meta: Record<string, unknown> };
+    expect(pending.isError).toBe(true);
+    expect(pending._meta).toEqual({ [PENDING_APPROVAL_META]: true });
+    expect(PendingApproval.parse(pending.structuredContent)).toMatchObject({
+      status: "pending_approval",
+      tool: "operate_fail",
+      argumentsHash: await hashOf({ id: 1 }),
+      obligations: [{ reason: "floor.irreversible_two_agents", count: 2, approvers: ["agent", "person"], excludeRequester: true }],
+    });
+    expect(pending.structuredContent.approval).toBeUndefined();
+    expect(w.policy.requests[0]!.action).toMatchObject({ effect: "destructive", irreversible: true, declared: false });
+    expect(appCalls()).toHaveLength(0);
+    // Not even a downstream token was minted for it.
+    expect(w.exchanges.filter((e) => e.appId === "operate")).toHaveLength(1);
+  });
+
+  it("floor 3: a person's change to secrets waits for an admin's approval", async () => {
+    w.catalog[0]!.tools = [{ name: "create_task", effect: "write", areas: ["secrets"] }];
+    const r = await w.tool(await personToken(), "operate_create_task", {});
+    expect(r).toMatchObject({ isError: true, structuredContent: { status: "pending_approval", obligations: [{ reason: "floor.sensitive_human_approval", role: "admin", approvers: ["person"] }] } });
+    expect(appCalls()).toHaveLength(0);
+  });
+
+  it("fails closed: an error, a slow answer or no decision point at all refuses the call", async () => {
+    const token = await personToken();
+    w.policy.decide = async () => {
+      throw new PolicyUnavailable("answered 503");
+    };
+    const down = await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: {} });
+    expect(down.json.error).toMatchObject({ code: POLICY_UNAVAILABLE, data: { reasons: [{ code: "policy.unavailable" }] } });
+    expect(w.logs.find((l) => l.event === "mcp.policy_unavailable")).toMatchObject({ failed: "closed", reason: "answered 503", org: ACME.id });
+    // A decision point that ignores its deadline is cut off by the gateway's own.
+    w.policy.decide = () => new Promise(() => undefined);
+    const slow = await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: { n: 2 } });
+    expect(slow.json.error?.code).toBe(POLICY_UNAVAILABLE);
+    expect(appCalls()).toHaveLength(0);
+
+    const bare = createGateway({
+      origin: ORIGIN,
+      issuer: ISSUER,
+      verify: async () => ({ kind: "person", sub: "usr_ada00001", org: ACME, scope: "org:read" }),
+      accounts: {
+        catalog: async () => [{ id: "big", name: "Big", mcp: "https://big.test/mcp", scopes: ["org:read"], tools: [{ name: "go", effect: "read" }] }],
+        exchange: async () => ({ access_token: await sign({ client_id: "x", scope: "org:read", org: ACME }, appAudience("big"), "usr_ada00001"), scope: "org:read" }),
+        graphToken: async () => {
+          throw new Error("unused");
+        },
+      },
+      fetch: async (input, init) => fakeApp("big", [{ name: "go", inputSchema: { type: "object" } }], () => "ok")(new Request(input as string, init)),
+      log: () => undefined,
+    });
+    const res = await bare.fetch(
+      new Request(`${ORIGIN}/acme`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer t" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "big_go" } }) }),
+    );
+    expect(((await res.json()) as { error: { code: number } }).error.code).toBe(POLICY_UNAVAILABLE);
+  }, 10_000);
+
+  it("reuses an allow for the identical call briefly, a deny more briefly, and never an approval", async () => {
+    const token = await personToken();
+    await w.tool(token, "operate_create_task", { a: 1 });
+    await w.tool(token, "operate_create_task", { a: 1 });
+    expect(w.policy.requests).toHaveLength(1);
+    await w.tool(token, "operate_create_task", { a: 2 });
+    expect(w.policy.requests).toHaveLength(2);
+    w.advance(10_001);
+    await w.tool(token, "operate_create_task", { a: 1 });
+    expect(w.policy.requests).toHaveLength(3);
+
+    const denying = memoryPolicy({ rule: () => ({ decision: "deny", reasons: [{ code: "policy.denied" }] }) });
+    w.policy.decide = denying.decide;
+    await w.tool(token, "operate_create_task", { b: 1 });
+    await w.tool(token, "operate_create_task", { b: 1 });
+    expect(denying.requests).toHaveLength(1);
+    w.advance(5_001);
+    await w.tool(token, "operate_create_task", { b: 1 });
+    expect(denying.requests).toHaveLength(2);
+
+    const floorOnly = memoryPolicy();
+    w.policy.decide = floorOnly.decide;
+    const agent = await agentToken();
+    expect((await w.tool(agent, "operate_fail", {})).structuredContent?.status).toBe("pending_approval");
+    await w.tool(agent, "operate_fail", {});
+    expect(floorOnly.requests).toHaveLength(2);
+  });
+});
+
+describe("the Govern adapter", () => {
+  const request = {
+    version: 1 as const,
+    principal: { kind: "agent" as const, id: "agt_live_bot00001", org: { id: ACME.id, slug: "acme" }, role: "agent" as const, scopes: ["org:read"], delegation: [] },
+    action: { app: "operate", tool: "create_task", effect: "write" as const, irreversible: false, areas: [], declared: true, argumentsHash: `sha256:${"b".repeat(64)}` },
+    context: { traceId: "4bf92f3577b34da6a3ce929d0e0e4736", at: "2026-12-07T10:00:00.000Z" },
+  };
+  const answer = { version: 1, decision: "allow", reasons: [{ code: "policy.allowed" }], obligations: [], receipt: { id: "pdr_1", at: "2026-12-07T10:00:00.000Z" }, traceId: request.context.traceId, maxAgeSeconds: 10 };
+
+  it("posts the request with its credential and the request's trace, and reads the decision", async () => {
+    const sent: Request[] = [];
+    const point = httpPolicy({ url: "https://govern.test/", secret: "s3cret-not-real", fetch: async (input, init) => (sent.push(new Request(input as string, init)), Response.json(answer)) });
+    expect(await point.decide(request, AbortSignal.timeout(1000))).toEqual(answer);
+    expect(sent[0]!.url).toBe("https://govern.test/api/v2/enforce");
+    expect(sent[0]!.headers.get("authorization")).toBe("Bearer s3cret-not-real");
+    expect(sent[0]!.headers.get("traceparent")).toMatch(/^00-4bf92f3577b34da6a3ce929d0e0e4736-[0-9a-f]{16}-01$/);
+    expect(sent[0]!.redirect).toBe("manual");
+    expect(JSON.parse(await sent[0]!.text())).toEqual(request);
+  });
+
+  it("treats anything but a decision for this request as no answer", async () => {
+    const reply = (r: Response) => httpPolicy({ url: "https://govern.test", secret: "x", fetch: async () => r }).decide(request, AbortSignal.timeout(1000));
+    await expect(reply(new Response("no", { status: 503 }))).rejects.toBeInstanceOf(PolicyUnavailable);
+    await expect(reply(new Response(null, { status: 307, headers: { location: "https://evil.test" } }))).rejects.toBeInstanceOf(PolicyUnavailable);
+    await expect(reply(Response.json({ ...answer, decision: "maybe" }))).rejects.toBeInstanceOf(PolicyUnavailable);
+    await expect(reply(Response.json({ ...answer, traceId: "0af7651916cd43dd8448eb211c80319c" }))).rejects.toBeInstanceOf(PolicyUnavailable);
+    await expect(httpPolicy({ url: "https://govern.test", secret: "x", fetch: async () => { throw new TypeError("refused"); } }).decide(request, AbortSignal.timeout(1000))).rejects.toBeInstanceOf(PolicyUnavailable);
   });
 });

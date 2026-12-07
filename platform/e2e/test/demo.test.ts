@@ -11,6 +11,7 @@ import { importSecretKey } from "@admetos/events/src/secrets.js";
 import { testD1 } from "@admetos/events/test/d1.js";
 import { httpAccounts } from "@admetos/mcp/src/accounts.js";
 import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js";
+import { memoryPolicy } from "@admetos/mcp/src/policy.js";
 
 /**
  * The demo (docs/demo.md), end to end and offline: the real Accounts, event
@@ -100,13 +101,16 @@ async function world() {
   }
 
   // ---- An operator registers the apps from their manifests on /operator/apps (a founder action in production).
-  const named = (m: unknown, name: string, mcp?: string) => ({ ...(m as object), name, ...(mcp ? { mcp: { url: mcp } } : {}) });
+  const named = (m: unknown, name: string, mcp?: string, tools?: unknown[]) => ({ ...(m as object), name, ...(mcp ? { mcp: { url: mcp, ...(tools ? { tools } : {}) } } : {}) });
   const operator = await operatorBrowser(env);
   const register = (m: unknown) => registerThroughPage(env, m, { browser: operator });
   const govern = await register(named(manifest({ id: "govern", firstParty: true, scopes: GOVERN_SCOPES }), "Govern"));
   const gatewayClient = await register(named(manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }), "Admetos MCP"));
   const operate = await register(
-    named(manifest({ id: "operate", scopes: APP_SCOPES, agentScopes: ["org:read", "context:read", "context:write"] }), "Operate", "https://operate.example.com/api/mcp"),
+    named(manifest({ id: "operate", scopes: APP_SCOPES, agentScopes: ["org:read", "context:read", "context:write"] }), "Operate", "https://operate.example.com/api/mcp", [
+      // What the policy check reads (ADR 0025): completing a task is an ordinary write.
+      { name: "complete_task", effect: "write", target: { argument: "urn" } },
+    ]),
   );
   const stored = await register(
     named(manifest({ id: "stored", scopes: APP_SCOPES, agentScopes: ["context:read"], subscribes: ["com.admetos.operate.task.*"] }), "Stored", "https://stored.example.com/mcp"),
@@ -168,6 +172,8 @@ async function world() {
       if (!app) throw new TypeError(`no route to ${req.url}`);
       return app(req);
     }) as typeof fetch,
+    // The floor rules in process; deployed, the gateway asks Govern.
+    policy: memoryPolicy(),
     log: (e) => gatewayLog.push(e),
   });
   async function rpc(token: string, slug: string, method: string, params: Record<string, unknown> = {}) {

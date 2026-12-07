@@ -1,6 +1,6 @@
 import { APIError } from "better-auth/api";
 import type { DBAdapter } from "better-auth";
-import { ACCOUNTS_APP, APP_ROLE, OrgClaim, PERSON_SCOPES, SCOPES, filterCovers, isPlatformPublisher, type InstallationGrant, type Scope } from "@admetos/contracts";
+import { ACCOUNTS_APP, APP_ROLE, OrgClaim, PERSON_SCOPES, SCOPES, filterCovers, isPlatformPublisher, type InstallationGrant, type Scope, type ToolPolicyDeclaration } from "@admetos/contracts";
 import { clientAppMetadata } from "./apps.js";
 import { findOrgClaim, type Db } from "./org.js";
 
@@ -51,7 +51,18 @@ export async function findApp(
   db: Db,
   appId: string,
 ): Promise<
-  { appId: string; name: string; clientId: string; scopes: string[]; subscribes: string[]; firstParty: boolean; agentScopes?: Scope[]; mcpUrl?: string } | undefined
+  | {
+      appId: string;
+      name: string;
+      clientId: string;
+      scopes: string[];
+      subscribes: string[];
+      firstParty: boolean;
+      agentScopes?: Scope[];
+      mcpUrl?: string;
+      mcpTools?: ToolPolicyDeclaration[];
+    }
+  | undefined
 > {
   const client = await db.findOne<{ clientId: string; name?: string | null; scopes?: unknown; metadata?: unknown; disabled?: boolean | null }>({
     model: "oauthClient",
@@ -72,6 +83,7 @@ export async function findApp(
     firstParty: meta.firstParty,
     ...(agentScopes ? { agentScopes } : {}),
     ...(meta.mcpUrl ? { mcpUrl: meta.mcpUrl } : {}),
+    ...(meta.mcpTools ? { mcpTools: meta.mcpTools } : {}),
   };
 }
 

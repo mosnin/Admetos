@@ -37,6 +37,20 @@ Scopes `events:publish`, `events:subscribe`, `events:read` or `realtime:subscrib
 
 `mcp` (optional), `{ "url": "https://…" }`, is the app's Streamable HTTP MCP endpoint. In every org that installs the app its tools appear at the org's one MCP address, named `<app id>_<tool>`, and the endpoint receives a token with the app's own audience, never the gateway's (`specs/mcp-gateway.md`, ADR 0012). It needs a scope an installation can grant.
 
+`mcp.tools` (optional, default none), `[{ "name", "effect", "irreversible"?, "areas"?, "environment"?, "target"? }]`, says what each tool does, for the policy check before every call (ADR 0025; `specs/mcp-gateway.md`, "Policy"). `effect` is `read`, `write`, `destructive` or `external`; `destructive` and `external` are always irreversible, and `irreversible: true` marks a write that cannot be undone. `areas` is any of `auth`, `billing`, `secrets`. `environment` is `production`, `staging` or `development`, or `{ "argument": "<name>" }` to read it from that argument (missing or unknown counts as `production`). `target` is `{ "argument": "<name>" }`, an argument holding a URN of this app. Each tool once. The gateway trusts only this declaration, never the caller; a tool left out is treated as destructive and irreversible, so an agent's call to it waits for two approvals.
+
+```json
+"mcp": {
+  "url": "https://operate.to/api/mcp",
+  "tools": [
+    { "name": "list_tasks", "effect": "read" },
+    { "name": "complete_task", "effect": "write", "target": { "argument": "urn" } },
+    { "name": "deploy", "effect": "destructive", "environment": { "argument": "env" } },
+    { "name": "rotate_key", "effect": "write", "areas": ["secrets"], "irreversible": true }
+  ]
+}
+```
+
 The manifest declares; an installation grants (ADR 0010). An org owner or admin installs the app at `/install?app=<id>`, which grants its declared scopes less those only a person holds (`openid`, `profile`, `email`, `offline_access`, `org:admin`); from then on the app's backend can get a machine token for that org with client credentials (`specs/tokens.md`, "Machine tokens"). Scopes added to the manifest later are not granted until the app is installed again. Admins see and remove installed apps on the org page, `/orgs/<slug>`.
 
 Every other URL in a manifest is https, with no exception for localhost: redirects, logout, event endpoints, MCP and the homepage. A local build signs in through `auth.native`.
