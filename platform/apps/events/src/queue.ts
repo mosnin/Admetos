@@ -3,6 +3,7 @@ import { publishEvent, type RealtimePublisher } from "@admetos/sdk/realtime";
 import { signWebhook } from "@admetos/sdk/webhooks";
 import type { QueueMessage } from "./app.js";
 import { MAX_DELIVERY_ATTEMPTS, deadLetter, noteDelivered, noteFailedAttempt } from "./failures.js";
+import { hold, repause, resume, settleProbe } from "./backpressure.js";
 import { disableAppSubscriptions, disableUngranted, grantCovers, memoDirectory, type InstallationDirectory } from "./installations.js";
 import { openSecret, secretAad } from "./secrets.js";
 import { checkResolvedEndpoint, checkWebhookEndpoint, type Resolver } from "@admetos/sdk/ssrf";
@@ -47,6 +48,7 @@ export function backoffSeconds(attempts: number): number {
 
 type Outcome =
   | { kind: "delivered" }
+  | { kind: "held" } // the subscription is paused: the delivery waits in held_deliveries (backpressure.ts)
   | { kind: "dropped" } // nothing is owed any more: unsubscribed, turned off, uninstalled, not granted, or no such event
   | { kind: "retry"; status: number | null; error: string | null }
   | { kind: "failed"; status: number | null; error: string | null }; // retrying will not help
@@ -60,6 +62,7 @@ export async function handleQueue(batch: { readonly messages: readonly Message<Q
 async function consume(msg: Message<QueueMessage>, d: ConsumerDeps, now: () => number): Promise<void> {
   try {
     if (msg.body.kind === "fanout") await fanout(msg.body, d);
+    else if (msg.body.kind === "deliver" && msg.body.probe) await probe(msg.body, d, now());
     else if (msg.body.kind === "deliver") {
       const m = msg.body;
       const out = await deliver(m, msg.attempts, d);
@@ -69,13 +72,29 @@ async function consume(msg: Message<QueueMessage>, d: ConsumerDeps, now: () => n
         return;
       }
       if (out.kind === "delivered") await noteDelivered(d.db, m);
-      else if (out.kind !== "dropped") await deadLetter(d.db, d.queue, m, { attempts: msg.attempts, status: out.status, error: out.error }, now());
+      else if (out.kind === "failed" || out.kind === "retry") await deadLetter(d.db, d.queue, m, { attempts: msg.attempts, status: out.status, error: out.error }, now());
     }
     msg.ack();
   } catch (err) {
     log.error("queue message failed", errorFields(err));
     msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
   }
+}
+
+/**
+ * A probe of a paused subscription (backpressure.ts): one attempt with its
+ * oldest held delivery. Through: the held row is settled and the
+ * subscription resumes. A failure retrying might fix: paused again, for
+ * longer, the held row kept. A refusal retrying cannot fix: the endpoint is
+ * answering, so the delivery is dead-lettered and the subscription resumes.
+ */
+async function probe(m: Extract<QueueMessage, { kind: "deliver" }>, d: ConsumerDeps, now: number): Promise<void> {
+  const out = await deliver(m, 1, d);
+  if (out.kind === "retry") return repause(d.db, m, now);
+  if (out.kind === "delivered") await noteDelivered(d.db, m);
+  else if (out.kind === "failed") await deadLetter(d.db, d.queue, m, { attempts: 1, status: out.status, error: out.error }, now);
+  await settleProbe(d.db, m);
+  if (out.kind !== "dropped") await resume(d.db, d.queue, m.orgid, m.subscriptionId, now);
 }
 
 /**
@@ -111,9 +130,9 @@ async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: Consum
   const loaded = await loadEvent(deps.db, m.orgid, m.id);
   if (!loaded) return;
   const { results } = await deps.db
-    .prepare("SELECT id, app, filter FROM subscriptions WHERE orgid = ? AND disabled_at IS NULL")
+    .prepare("SELECT id, app, filter, paused_until AS pausedUntil FROM subscriptions WHERE orgid = ? AND disabled_at IS NULL")
     .bind(m.orgid)
-    .all<{ id: string; app: string; filter: string }>();
+    .all<{ id: string; app: string; filter: string; pausedUntil: number | null }>();
   const matching = results.filter((s) => matchesFilter(s.filter, loaded.event.type));
   // Every installation is checked before anything is sent, so a lookup failure retries the whole fan-out cleanly.
   const now = (deps.now ?? Date.now)();
@@ -124,9 +143,12 @@ async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: Consum
     else if (!grantCovers(grant, s.filter)) await disableUngranted(deps.db, m.orgid, s.id, now);
     else targets.push(s);
   }
-  for (let i = 0; i < targets.length; i += 100) {
+  // A paused subscription's delivery waits for it (backpressure.ts); it is not sent to fail.
+  for (const s of targets) if (s.pausedUntil !== null) await hold(deps.db, { orgid: m.orgid, eventId: m.id, subscriptionId: s.id }, now);
+  const flowing = targets.filter((s) => s.pausedUntil === null);
+  for (let i = 0; i < flowing.length; i += 100) {
     await deps.queue.sendBatch(
-      targets.slice(i, i + 100).map((s) => ({
+      flowing.slice(i, i + 100).map((s) => ({
         body: { kind: "deliver", orgid: m.orgid, eventId: m.id, subscriptionId: s.id } satisfies QueueMessage,
       })),
     );
@@ -142,9 +164,9 @@ async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: Consum
 /** One attempt. Throws (so the message retries) when the key, the event store or Accounts cannot be read. */
 async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attempt: number, deps: ConsumerDeps): Promise<Outcome> {
   const sub = await deps.db
-    .prepare("SELECT app, filter, endpoint, secret FROM subscriptions WHERE id = ? AND orgid = ? AND disabled_at IS NULL")
+    .prepare("SELECT app, filter, endpoint, secret, paused_until AS pausedUntil FROM subscriptions WHERE id = ? AND orgid = ? AND disabled_at IS NULL")
     .bind(m.subscriptionId, m.orgid)
-    .first<{ app: string; filter: string; endpoint: string; secret: string }>();
+    .first<{ app: string; filter: string; endpoint: string; secret: string; pausedUntil: number | null }>();
   if (!sub) return { kind: "dropped" }; // unsubscribed or turned off since fan-out
   // Checked on every attempt, not only at subscribe time: a removed app gets nothing more, queued or not.
   const grant = await deps.installations.grant(m.orgid, sub.app);
@@ -159,6 +181,11 @@ async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attempt: n
   }
   const loaded = await loadEvent(deps.db, m.orgid, m.eventId);
   if (!loaded) return { kind: "dropped" };
+  // Paused since this delivery was queued (or a redelivery asked for meanwhile): it waits with the backlog.
+  if (sub.pausedUntil !== null && !m.probe) {
+    await hold(deps.db, m, now);
+    return { kind: "held" };
+  }
   // Throws (so the message retries) when the key is missing or the ciphertext does not open.
   const secret = await openSecret(await deps.secretKey(), sub.secret, secretAad(m.subscriptionId, m.orgid));
 

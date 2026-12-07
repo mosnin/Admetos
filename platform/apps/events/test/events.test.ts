@@ -5,13 +5,16 @@ import { AGENT_TOKEN_HEADER, EVENTS_AUDIENCE, EventEnvelope as Envelope, WEBHOOK
 import { admetosVerifier, appAudience, createEvent, memoryProvider, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
 import { createApp, type QueueMessage } from "../src/app.js";
 import { OUTBOX_LEASE_MS, OUTBOX_RETENTION_MS, drainOutbox, pruneOutbox } from "../src/outbox.js";
-import { DISABLE_AFTER_FAILING_MS, MAX_DELIVERY_ATTEMPTS, SUBSCRIPTION_DISABLED_TYPE } from "../src/failures.js";
+import { MAX_DELIVERY_ATTEMPTS, PAUSE_AFTER_FAILING_MS, SUBSCRIPTION_PAUSED_TYPE, SUBSCRIPTION_RESUMED_TYPE } from "../src/failures.js";
+import { PAUSE_BASE_MS, tickBackpressure } from "../src/backpressure.js";
 import type { InstallationDirectory } from "../src/installations.js";
 import { handleDeadLetterQueue, handleQueue } from "../src/queue.js";
 import { importSecretKey } from "../src/secrets.js";
 import { checkWebhookEndpoint, dohResolver, isPrivateAddress, type Resolver } from "@admetos/sdk/ssrf";
 import { parseTraceparent, runWithTrace, startTrace, tracedFetch } from "@admetos/sdk/trace";
 import { testD1 } from "./d1.js";
+import { deriveEvent, memoryDedupeStore, processOnce, deliveryKey } from "@admetos/sdk/safety";
+import { chainFingerprint, parseOriginChain } from "@admetos/contracts";
 import type { LimitPolicy, RateLimiter } from "@admetos/sdk/ratelimit";
 import { DEFAULT_BUS_LIMITS, busLimits, type BusLimitClass } from "../src/limits.js";
 
@@ -71,7 +74,7 @@ function ev(app: string, orgid: string, extra: Partial<EventEnvelope> = {}): Eve
 
 type Sent = { body: QueueMessage; attempts: number };
 
-function harness(opts: { noAgentVerifier?: boolean; limiter?: RateLimiter; limits?: LimitPolicy<BusLimitClass> } = {}) {
+function harness(opts: { noAgentVerifier?: boolean; limiter?: RateLimiter; limits?: LimitPolicy<BusLimitClass>; hopLimits?: Record<string, number> } = {}) {
   const { d1, raw } = testD1();
   const sent: Sent[] = [];
   const state = {
@@ -122,6 +125,7 @@ function harness(opts: { noAgentVerifier?: boolean; limiter?: RateLimiter; limit
     now,
     ...(opts.limiter ? { limiter: opts.limiter } : {}),
     ...(opts.limits ? { limits: opts.limits } : {}),
+    ...(opts.hopLimits ? { hopLimits: opts.hopLimits } : {}),
   });
 
   const posts: { url: string; body: string; signature: string | null; traceparent: string | null }[] = [];
@@ -171,6 +175,7 @@ function harness(opts: { noAgentVerifier?: boolean; limiter?: RateLimiter; limit
     app, raw, sent, realtime, posts, call, drain, drainOnce, drainDeadLetterQueue, state,
     drainOutbox: () => drainOutbox(d1, queue, now),
     pruneOutbox: () => pruneOutbox(d1, now()),
+    tick: () => tickBackpressure(d1, queue, now()),
     setResponse: (fn: (url: string) => Response) => (respond = fn),
   };
 }
@@ -1216,10 +1221,12 @@ describe("failed deliveries", () => {
     return h.drainOnce();
   };
   const subRow = (id: string) =>
-    h.raw.prepare("SELECT disabled_reason, consecutive_failures, failing_since FROM subscriptions WHERE id = ?").get(id) as {
+    h.raw.prepare("SELECT disabled_reason, consecutive_failures, failing_since, paused_until, pause_count FROM subscriptions WHERE id = ?").get(id) as {
       disabled_reason: string | null;
       consecutive_failures: number;
       failing_since: number | null;
+      paused_until: number | null;
+      pause_count: number;
     };
 
   it("retries up to the last attempt, then records a dead letter only the subscribing app can see", async () => {
@@ -1294,33 +1301,80 @@ describe("failed deliveries", () => {
     expect((await h.call("POST", `/v1/subscriptions/${id}/redeliver`, await subTok("operate"))).status).toBe(404);
   });
 
-  it("turns a subscription off after ten exhausted deliveries in a row, and announces it in the log", async () => {
+  it("pauses a subscription after ten exhausted deliveries in a row, announces it, and holds new deliveries", async () => {
     const id = await subscribe();
     await publish(10);
     h.setResponse(() => new Response("down", { status: 500 }));
     await h.drainOnce(); // fanout
     await lastAttempt();
-    expect(subRow(id)).toMatchObject({ disabled_reason: "failing", consecutive_failures: 10 });
+    expect(subRow(id)).toMatchObject({ disabled_reason: null, consecutive_failures: 10, paused_until: h.state.clock + PAUSE_BASE_MS, pause_count: 1 });
 
-    const notice = h.raw.prepare("SELECT envelope, publisher_app FROM events WHERE type = ?").get(SUBSCRIPTION_DISABLED_TYPE) as { envelope: string; publisher_app: string };
+    const notice = h.raw.prepare("SELECT envelope, publisher_app FROM events WHERE type = ?").get(SUBSCRIPTION_PAUSED_TYPE) as { envelope: string; publisher_app: string };
     expect(notice.publisher_app).toBe("events");
     const e = Envelope.parse(JSON.parse(notice.envelope));
     expect(e).toMatchObject({ source: "adm://events", subject: id, orgid: ORG_A.id, actortype: "system", actorid: "events" });
-    expect(e.data).toEqual({ subscriptionId: id, app: "stored", reason: "failing", consecutiveFailures: 10, failingSince: new Date(h.state.clock).toISOString() });
+    expect(e.data).toEqual({
+      subscriptionId: id,
+      app: "stored",
+      reason: "failing",
+      consecutiveFailures: 10,
+      failingSince: new Date(h.state.clock).toISOString(),
+      probeAt: new Date(h.state.clock + PAUSE_BASE_MS).toISOString(),
+    });
     expect(JSON.stringify(e)).not.toContain("hooks.example.com");
     expect(h.sent).toEqual([{ body: { kind: "fanout", orgid: ORG_A.id, id: e.id }, attempts: 1 }]);
-    // Activity shows it like any event.
     const activity = await h.call("GET", "/v1/activity", await token({ app: "stored", org: ORG_A, scope: "events:read" }));
-    expect((activity.json.activity as { type: string }[])[0]!.type).toBe(SUBSCRIPTION_DISABLED_TYPE);
+    expect((activity.json.activity as { type: string }[])[0]!.type).toBe(SUBSCRIPTION_PAUSED_TYPE);
 
-    // Off means off: new events are not delivered, and the app sees why.
+    // Paused means held, not lost: new events wait, nothing is sent to fail, and the app sees the backlog.
     await h.drain();
     h.posts.length = 0;
-    await publish();
+    const [later] = await publish();
     await h.drain();
     expect(h.posts).toEqual([]);
     const listed = await h.call("GET", "/v1/subscriptions", await subTok());
-    expect(listed.json.subscriptions).toEqual([expect.objectContaining({ id, status: "disabled", disabledReason: "failing", consecutiveFailures: 10 })]);
+    expect(listed.json.subscriptions).toEqual([
+      expect.objectContaining({ id, status: "paused", disabledReason: null, consecutiveFailures: 10, pausedUntil: h.state.clock + PAUSE_BASE_MS, lag: { held: 1, oldestHeldAt: h.state.clock } }),
+    ]);
+    expect(h.raw.prepare("SELECT event_id FROM held_deliveries WHERE subscription_id = ?").all(id)).toEqual([{ event_id: later!.id }]);
+  });
+
+  it("probes a paused subscription when the pause lapses: a failure pauses longer, a success resumes and releases the backlog in order", async () => {
+    const id = await subscribe();
+    await publish(10);
+    h.setResponse(() => new Response("down", { status: 500 }));
+    await h.drainOnce(); // fanout
+    await lastAttempt();
+    await h.drain();
+    const held = await publish(3);
+    await h.drain();
+    h.posts.length = 0;
+
+    // Not yet: no probe before the pause lapses.
+    expect(await h.tick()).toEqual({ probes: 0, released: 0, shed: 0 });
+    h.state.clock += PAUSE_BASE_MS;
+    expect((await h.tick()).probes).toBe(1);
+    expect(h.sent).toEqual([{ body: { kind: "deliver", orgid: ORG_A.id, eventId: held[0]!.id, subscriptionId: id, probe: true }, attempts: 1 }]);
+    // One attempt, still failing: paused again for longer, and the held row stays.
+    expect((await h.drainOnce()).retried).toEqual([]);
+    expect(h.posts).toHaveLength(1);
+    expect(subRow(id)).toMatchObject({ pause_count: 2 });
+    expect(subRow(id).paused_until).toBeGreaterThan(h.state.clock + PAUSE_BASE_MS);
+    expect(h.raw.prepare("SELECT count(*) AS n FROM held_deliveries WHERE subscription_id = ?").get(id)).toEqual({ n: 3 });
+    expect((await h.tick()).probes).toBe(0);
+
+    h.state.clock = subRow(id).paused_until!;
+    h.setResponse(() => new Response("ok"));
+    expect((await h.tick()).probes).toBe(1);
+    await h.drainOnce(); // the probe: through, so the subscription resumes and the rest of the backlog is released
+    expect(subRow(id)).toMatchObject({ paused_until: null, pause_count: 0, consecutive_failures: 0 });
+    const resumed = h.raw.prepare("SELECT envelope FROM events WHERE type = ?").get(SUBSCRIPTION_RESUMED_TYPE) as { envelope: string };
+    expect(JSON.parse(resumed.envelope).data).toEqual({ subscriptionId: id, app: "stored", held: 2 });
+    await h.drain();
+    const delivered = h.posts.filter((p) => p.url.includes("hooks.example.com")).map((p) => JSON.parse(p.body).id);
+    expect(delivered.slice(0, 4)).toEqual([held[0]!.id, held[0]!.id, held[1]!.id, held[2]!.id]);
+    expect(h.raw.prepare("SELECT count(*) AS n FROM held_deliveries").get()).toEqual({ n: 0 });
+    expect((await h.call("GET", "/v1/subscriptions", await subTok())).json.subscriptions).toEqual([expect.objectContaining({ id, status: "active", lag: { held: 0, oldestHeldAt: null } })]);
   });
 
   it("does not count failures across a success", async () => {
@@ -1336,42 +1390,67 @@ describe("failed deliveries", () => {
     await publish();
     await h.drainOnce(); // fanout
     await lastAttempt();
-    expect(subRow(id)).toMatchObject({ disabled_reason: null, consecutive_failures: 1 });
+    expect(subRow(id)).toMatchObject({ disabled_reason: null, consecutive_failures: 1, paused_until: null });
   });
 
-  it("turns a subscription off after 24 hours of failure", async () => {
+  it("pauses a subscription after 24 hours of failure", async () => {
     const id = await subscribe();
     h.setResponse(() => new Response("down", { status: 500 }));
     await publish();
     await h.drainOnce(); // fanout
     await lastAttempt();
-    h.state.clock += DISABLE_AFTER_FAILING_MS;
+    h.state.clock += PAUSE_AFTER_FAILING_MS;
     await publish();
     await h.drainOnce(); // fanout
     await lastAttempt();
-    expect(subRow(id)).toMatchObject({ disabled_reason: "failing", consecutive_failures: 2 });
+    expect(subRow(id)).toMatchObject({ disabled_reason: null, consecutive_failures: 2, pause_count: 1 });
+    expect(subRow(id).paused_until).not.toBeNull();
   });
 
-  it("re-enables only on an explicit call, and redelivery waits for it", async () => {
+  it("resumes a paused subscription at once on an explicit enable, and redelivered dead letters join the backlog while paused", async () => {
     const id = await subscribe();
     await publish(10);
     h.setResponse(() => new Response("down", { status: 500 }));
     await h.drainOnce(); // fanout
     await lastAttempt();
     await h.drain();
-    const [failure] = (await h.call("GET", "/v1/failed-deliveries", await subTok())).json.failures as { id: string }[];
-    expect((await h.call("POST", `/v1/failed-deliveries/${failure!.id}/redeliver`, await subTok())).status).toBe(409);
-    expect((await h.call("POST", `/v1/subscriptions/${id}/enable`, await subTok("operate"))).status).toBe(404);
-
-    const enabled = await h.call("POST", `/v1/subscriptions/${id}/enable`, await subTok());
-    expect(enabled.json).toMatchObject({ status: "active", consecutiveFailures: 0 });
-    expect(subRow(id)).toMatchObject({ disabled_reason: null, consecutive_failures: 0, failing_since: null });
-    h.setResponse(() => new Response("ok"));
+    // A redelivery asked for while paused waits with the backlog rather than failing again.
     expect((await h.call("POST", `/v1/subscriptions/${id}/redeliver`, await subTok())).json.redelivered).toHaveLength(10);
     await h.drain();
-    // Ten failed last attempts, then ten redeliveries.
+    expect(h.raw.prepare("SELECT count(*) AS n FROM held_deliveries WHERE subscription_id = ?").get(id)).toEqual({ n: 10 });
+    expect((await h.call("POST", `/v1/subscriptions/${id}/enable`, await subTok("operate"))).status).toBe(404);
+
+    h.setResponse(() => new Response("ok"));
+    const enabled = await h.call("POST", `/v1/subscriptions/${id}/enable`, await subTok());
+    expect(enabled.json).toMatchObject({ status: "active", pausedUntil: null });
+    await h.drain();
+    // Ten failed last attempts, then ten deliveries from the backlog.
     expect(h.posts).toHaveLength(20);
     expect((await h.call("GET", "/v1/failed-deliveries", await subTok())).json.failures).toEqual([]);
+    expect(subRow(id)).toMatchObject({ consecutive_failures: 0, paused_until: null });
+  });
+
+  it("sheds deliveries held too long into dead letters, and forgets held deliveries of a deleted subscription", async () => {
+    const id = await subscribe();
+    await publish(10);
+    h.setResponse(() => new Response("down", { status: 500 }));
+    await h.drainOnce(); // fanout
+    await lastAttempt();
+    await h.drain();
+    const [late] = await publish();
+    await h.drain();
+    h.state.clock += 7 * 24 * 60 * 60 * 1000;
+    // Make the probe not due, so only the shedding runs.
+    h.raw.prepare("UPDATE subscriptions SET paused_until = ? WHERE id = ?").run(h.state.clock + 60_000, id);
+    expect((await h.tick()).shed).toBe(1);
+    const failures = (await h.call("GET", "/v1/failed-deliveries", await subTok())).json.failures as { eventId: string; attempts: number }[];
+    expect(failures).toContainEqual(expect.objectContaining({ eventId: late!.id, attempts: 0 }));
+
+    await publish();
+    await h.drain();
+    expect((await h.call("DELETE", `/v1/subscriptions/${id}`, await subTok())).status).toBe(204);
+    await h.tick();
+    expect(h.raw.prepare("SELECT count(*) AS n FROM held_deliveries").get()).toEqual({ n: 0 });
   });
 
   it("never re-enables a subscription the app deleted", async () => {
@@ -1406,7 +1485,7 @@ describe("failed deliveries", () => {
 describe("rate limits", () => {
   const SMALL: LimitPolicy<BusLimitClass> = {
     windowSeconds: 60,
-    defaults: { publish: { principal: 2, org: 3 }, manage: { principal: 2, org: 3 } },
+    defaults: { publish: { principal: 2, org: 3 }, manage: { principal: 2, org: 3 }, consume: { principal: 2, org: 3 } },
     orgs: {},
   };
 
@@ -1488,5 +1567,313 @@ describe("rate limits", () => {
     expect(limits.orgs[ORG_A.id]).toEqual({ publish: { org: 5000 } });
     expect(limits.defaults).toEqual(DEFAULT_BUS_LIMITS.defaults);
     expect(() => busLimits("{\"x\": 1}")).toThrow();
+  });
+});
+
+describe("event safety (ADR 0024)", () => {
+  /** A delegated token: `operate` publishing as the agent `id`. Cached, since signing is the slow part. */
+  const tokens = new Map<string, Promise<string>>();
+  const asAgent = (id: string, org: OrgClaim = ORG_A) => {
+    const k = `${org.id}/${id}`;
+    if (!tokens.has(k)) tokens.set(k, token({ app: "operate", org, scope: "events:publish", act: { sub: id } }));
+    return tokens.get(k)!;
+  };
+  const publishAs = async (id: string, events: EventEnvelope[], hx = h) => hx.call("POST", "/v1/events", await asAgent(id), { events });
+  const agentEv = (id: string, type: string, subject: string, extra: Partial<EventEnvelope> = {}) =>
+    ev("operate", ORG_A.id, { actortype: "agent", actorid: id, type: `com.admetos.operate.${type}`, subject, ...extra });
+  const stored = (hx = h) =>
+    (hx.raw.prepare("SELECT envelope FROM events ORDER BY seq").all() as { envelope: string }[]).map((r) => JSON.parse(r.envelope) as EventEnvelope);
+  const derive = (trigger: EventEnvelope, id: string, type: string, subject = trigger.subject) => {
+    const d = deriveEvent(trigger, { source: "adm://operate", type: `com.admetos.operate.${type}`, actortype: "agent", actorid: id, ...(subject ? { subject } : {}) }, { hopLimit: 16 });
+    if (!d.ok) throw new Error(`derive refused: ${d.code}`);
+    return d.event;
+  };
+
+  describe("hops", () => {
+    it("recomputes the hop, chain and correlation from the stored cause, whatever the publisher claims", async () => {
+      const root = agentEv("agt_alpha00001", "task.created", "urn:t:1");
+      expect((await publishAs("agt_alpha00001", [root])).status).toBe(200);
+      // A forged reaction: names its cause but claims to be an origin event.
+      const forged = agentEv("agt_beta000001", "task.reviewed", "urn:t:1", { causationid: root.id, hopcount: 0 });
+      expect((await publishAs("agt_beta000001", [forged])).status).toBe(200);
+      const [, s] = stored();
+      expect(s).toMatchObject({ hopcount: 1, correlationid: root.id, causationid: root.id });
+      expect(parseOriginChain(s!.originchain)).toEqual([{ actortype: "agent", actorid: "agt_alpha00001", fingerprint: chainFingerprint(root) }]);
+      // An origin event is stored as it was sent: no safety fields appear.
+      expect(stored()[0]).not.toHaveProperty("hopcount");
+    });
+
+    it("refuses the event one hop past the default limit of 8, with 422 and nothing stored", async () => {
+      let prev = agentEv("agt_alpha00001", "task.created", "urn:t:0");
+      expect((await publishAs("agt_alpha00001", [prev])).status).toBe(200);
+      for (let hop = 1; hop <= 9; hop++) {
+        // Fresh subjects, so only the hop limit can stop it.
+        const next = derive(prev, "agt_alpha00001", "task.created", `urn:t:${hop}`);
+        const r = await publishAs("agt_alpha00001", [next]);
+        if (hop <= 8) {
+          expect(r.status, `hop ${hop}`).toBe(200);
+        } else {
+          expect(r.status).toBe(422);
+          expect(r.json).toMatchObject({ code: "hop_limit", index: 0 });
+        }
+        prev = next;
+      }
+      expect(stored()).toHaveLength(9);
+      expect(Math.max(...stored().map((e) => e.hopcount ?? 0))).toBe(8);
+    });
+
+    it("applies a per-org hop limit, and only to that org", async () => {
+      const hx = harness({ hopLimits: { [ORG_A.id]: 2 } });
+      const root = agentEv("agt_alpha00001", "task.created", "urn:t:0");
+      await publishAs("agt_alpha00001", [root], hx);
+      const one = derive(root, "agt_alpha00001", "task.created", "urn:t:1");
+      const two = derive(one, "agt_alpha00001", "task.created", "urn:t:2");
+      const three = derive(two, "agt_alpha00001", "task.created", "urn:t:3");
+      // One request: each event's cause is the one before it in the batch.
+      const r = await publishAs("agt_alpha00001", [one, two, three], hx);
+      expect(r.status).toBe(422);
+      expect(r.json).toMatchObject({ code: "hop_limit", index: 2 });
+      expect(stored(hx)).toHaveLength(1);
+      expect((await publishAs("agt_alpha00001", [one, two], hx)).status).toBe(200);
+    });
+
+    it("counts a cause it does not hold as one hop, and checks the chain as sent", async () => {
+      const orphan = agentEv("agt_alpha00001", "task.created", "urn:t:1", { causationid: "evt_notonthisbus" });
+      expect((await publishAs("agt_alpha00001", [orphan])).status).toBe(200);
+      expect(stored()[0]).toMatchObject({ hopcount: 1, correlationid: "evt_notonthisbus" });
+    });
+  });
+
+  describe("cycles", () => {
+    it("cuts a two-agent ping-pong on one record off at the first repeat", async () => {
+      let trigger = agentEv("agt_alpha00001", "task.ping", "urn:t:1");
+      await publishAs("agt_alpha00001", [trigger]);
+      const players = [
+        ["agt_beta000001", "task.pong"],
+        ["agt_alpha00001", "task.ping"],
+      ] as const;
+      let refused: unknown = null;
+      for (let turn = 0; turn < 20 && !refused; turn++) {
+        const [id, type] = players[turn % 2]!;
+        // A naive agent: stamps the cause and nothing else.
+        const reply = agentEv(id, type, "urn:t:1", { causationid: trigger.id });
+        const r = await publishAs(id, [reply]);
+        if (r.status === 200) trigger = reply;
+        else refused = r.json;
+      }
+      expect(refused).toMatchObject({ code: "cycle" });
+      expect(stored()).toHaveLength(2);
+    });
+
+    it("cuts a ping-pong that changes record every turn off at the hop limit", async () => {
+      let trigger = agentEv("agt_alpha00001", "task.ping", "urn:t:0");
+      await publishAs("agt_alpha00001", [trigger]);
+      let refused: Record<string, unknown> | null = null;
+      for (let turn = 1; turn < 50 && !refused; turn++) {
+        const id = turn % 2 ? "agt_beta000001" : "agt_alpha00001";
+        const reply = agentEv(id, turn % 2 ? "task.pong" : "task.ping", `urn:t:${turn}`, { causationid: trigger.id });
+        const r = await publishAs(id, [reply]);
+        if (r.status === 200) trigger = reply;
+        else refused = r.json;
+      }
+      expect(refused).toMatchObject({ code: "hop_limit" });
+      expect(stored()).toHaveLength(9);
+    });
+
+    it("refuses a cycle in a chain the publisher sent, when the bus does not hold the cause", async () => {
+      const loop = agentEv("agt_alpha00001", "task.ping", "urn:t:1");
+      const chain = `agent:agt_alpha00001#${chainFingerprint(loop)}`;
+      const r = await publishAs("agt_alpha00001", [{ ...loop, causationid: "evt_elsewhere01", hopcount: 1, originchain: chain }]);
+      expect(r.status).toBe(422);
+      expect(r.json).toMatchObject({ code: "cycle" });
+    });
+  });
+
+  describe("idempotency keys", () => {
+    it("stores one event per key and answers a repeat with the first id, enqueuing nothing", async () => {
+      const first = agentEv("agt_alpha00001", "task.created", "urn:t:1", { idempotencykey: "react-1" });
+      expect((await publishAs("agt_alpha00001", [first])).json).toEqual({ accepted: [first.id] });
+      const before = h.sent.length;
+      const again = agentEv("agt_alpha00001", "task.created", "urn:t:1", { idempotencykey: "react-1" });
+      const twice = agentEv("agt_alpha00001", "task.created", "urn:t:1", { idempotencykey: "react-1" });
+      const r = await publishAs("agt_alpha00001", [again, twice]);
+      expect(r.json).toEqual({ accepted: [first.id, first.id], deduplicated: { [again.id]: first.id, [twice.id]: first.id } });
+      expect(stored()).toHaveLength(1);
+      expect(h.sent.length).toBe(before);
+    });
+
+    it("keeps keys per publishing app and per org", async () => {
+      const k = { idempotencykey: "same-key" };
+      await publishAs("agt_alpha00001", [agentEv("agt_alpha00001", "task.created", "urn:t:1", k)]);
+      const tokB = await token({ app: "operate", org: ORG_B, scope: "events:publish" });
+      const inB = ev("operate", ORG_B.id, k);
+      expect((await h.call("POST", "/v1/events", tokB, { events: [inB] })).json).toEqual({ accepted: [inB.id] });
+      const tokStored = await token({ app: "stored", org: ORG_A, scope: "events:publish" });
+      const other = ev("stored", ORG_A.id, k);
+      expect((await h.call("POST", "/v1/events", tokStored, { events: [other] })).json).toEqual({ accepted: [other.id] });
+      expect(stored()).toHaveLength(3);
+    });
+  });
+
+  describe("per-subject order", () => {
+    it("numbers each subject's events from 1, ignoring a publisher's number", async () => {
+      const events = [
+        agentEv("agt_alpha00001", "task.created", "urn:t:1", { subjectseq: 40 }),
+        agentEv("agt_alpha00001", "task.updated", "urn:t:2"),
+        agentEv("agt_alpha00001", "task.updated", "urn:t:1"),
+      ];
+      await publishAs("agt_alpha00001", events);
+      await publishAs("agt_alpha00001", [agentEv("agt_alpha00001", "task.done", "urn:t:1"), ev("operate", ORG_A.id, { actortype: "agent", actorid: "agt_alpha00001" })]);
+      expect(stored().map((e) => [e.subject, e.subjectseq])).toEqual([
+        ["urn:t:1", 1],
+        ["urn:t:2", 1],
+        ["urn:t:1", 2],
+        ["urn:t:1", 3],
+        [undefined, undefined],
+      ]);
+    });
+  });
+
+  describe("pull consumers", () => {
+    const subTok = (app = "operate", org: OrgClaim = ORG_A) => token({ app, org, scope: "events:subscribe" });
+    type Pulled = { id: string; attempt: number; event: EventEnvelope };
+    const pullAll = async (name = "work", max = 10) => {
+      const r = await h.call("POST", `/v1/consumers/${name}/pull`, await subTok(), { max });
+      expect(r.status).toBe(200);
+      return r.json as { events: Pulled[]; full: boolean; lag: Record<string, unknown> };
+    };
+
+    it("hands out one event per subject at a time, in order, and acks move the floor", async () => {
+      expect((await h.call("PUT", "/v1/consumers/work", await subTok(), { filter: "com.admetos.operate.*", maxAttempts: 2, leaseSeconds: 30 })).status).toBe(201);
+      const [a1, a2, b1] = [agentEv("agt_alpha00001", "task.created", "urn:a"), agentEv("agt_alpha00001", "task.updated", "urn:a"), agentEv("agt_alpha00001", "task.created", "urn:b")];
+      await publishAs("agt_alpha00001", [a1, a2, b1]);
+
+      let got = await pullAll();
+      expect(got.events.map((p) => p.event.id)).toEqual([a1.id, b1.id]);
+      expect(got.lag).toMatchObject({ pending: 3, inFlight: 2 });
+      expect((await pullAll()).events).toEqual([]);
+
+      const ack = await h.call("POST", "/v1/consumers/work/ack", await subTok(), { ids: [got.events[0]!.id] });
+      expect(ack.json).toEqual({ acked: [got.events[0]!.id], stale: [] });
+      got = await pullAll();
+      expect(got.events.map((p) => p.event.id)).toEqual([a2.id]);
+      // Acking twice is stale, not an error.
+      const handle = got.events[0]!.id;
+      await h.call("POST", "/v1/consumers/work/ack", await subTok(), { ids: [handle] });
+      expect((await h.call("POST", "/v1/consumers/work/ack", await subTok(), { ids: [handle] })).json).toEqual({ acked: [], stale: [handle] });
+    });
+
+    it("holds a nacked event's subject until the delay passes, redelivers a lapsed lease, and dead-letters after maxAttempts", async () => {
+      await h.call("PUT", "/v1/consumers/work", await subTok(), { filter: "com.admetos.operate.*", maxAttempts: 2, leaseSeconds: 30 });
+      const [a1, a2] = [agentEv("agt_alpha00001", "task.created", "urn:a"), agentEv("agt_alpha00001", "task.updated", "urn:a")];
+      await publishAs("agt_alpha00001", [a1, a2]);
+      const first = (await pullAll()).events[0]!;
+      await h.call("POST", "/v1/consumers/work/nack", await subTok(), { ids: [first.id], delaySeconds: 60 });
+      expect((await pullAll()).events).toEqual([]);
+      h.state.clock += 61_000;
+      const second = (await pullAll()).events;
+      expect(second.map((p) => [p.event.id, p.attempt])).toEqual([[a1.id, 2]]);
+      // The worker dies: the lease lapses after its last attempt, so the event is dead-lettered and a2 flows.
+      h.state.clock += 31_000;
+      const third = await pullAll();
+      expect(third.events.map((p) => p.event.id)).toEqual([a2.id]);
+      expect(third.lag).toMatchObject({ deadLettered: 1 });
+      const dl = await h.call("GET", "/v1/consumers/work/dead-letters", await subTok());
+      expect(dl.json.failures).toMatchObject([{ eventId: a1.id, attempts: 2 }]);
+      // A late ack with the old handle changes nothing.
+      expect((await h.call("POST", "/v1/consumers/work/ack", await subTok(), { ids: [second[0]!.id] })).json).toMatchObject({ acked: [] });
+    });
+
+    it("is the app's own, and stops when the installation no longer grants its filter", async () => {
+      await h.call("PUT", "/v1/consumers/work", await subTok(), { filter: "com.admetos.operate.*" });
+      expect((await h.call("POST", "/v1/consumers/work/pull", await subTok("stored"), {})).status).toBe(404);
+      expect((await h.call("POST", "/v1/consumers/work/pull", await subTok("operate", ORG_B), {})).status).toBe(404);
+      h.state.installs.set(`${ORG_A.id}/operate`, { scopes: ["events:subscribe"], subscribes: ["com.admetos.govern.*"] });
+      expect((await h.call("POST", "/v1/consumers/work/pull", await subTok(), {})).status).toBe(403);
+    });
+  });
+
+  describe("properties", () => {
+    function rng(seed: number) {
+      let a = seed >>> 0;
+      return () => {
+        a = (a + 0x6d2b79f5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    const SEEDS = Array.from({ length: 12 }, (_, i) => 101 + i * 7919);
+
+    it.each(SEEDS)("random agent graphs end within the hop limit, whatever the agents claim (seed %i)", async (seed) => {
+      const r = rng(seed);
+      const limit = 1 + Math.floor(r() * 5);
+      const hx = harness({ hopLimits: { [ORG_A.id]: limit } });
+      const types = ["task.a", "task.b", "task.c"];
+      const agents = Array.from({ length: 2 + Math.floor(r() * 3) }, (_, i) => ({
+        id: `agt_graph${seed}x${i}`,
+        listens: types[Math.floor(r() * types.length)]!,
+        emits: types[Math.floor(r() * types.length)]!,
+        fresh: r() < 0.5, // a new record every reaction, so only the hop limit stops it
+        forges: r() < 0.4, // claims hop 0 and drops the chain, keeping only the cause
+      }));
+      const root = agentEv(agents[0]!.id, agents[0]!.emits, "urn:root");
+      expect((await publishAs(agents[0]!.id, [root], hx)).status).toBe(200);
+      const depth = new Map<string, number>([[root.id, 0]]);
+      const queue: EventEnvelope[] = [root];
+      let published = 1;
+      const bound = Array.from({ length: limit + 1 }, (_, d) => agents.length ** d).reduce((x, y) => x + y, 0);
+      while (queue.length) {
+        expect(published).toBeLessThanOrEqual(bound);
+        const trigger = queue.shift()!;
+        for (const a of agents) {
+          if (`com.admetos.operate.${a.listens}` !== trigger.type) continue;
+          const subject = a.fresh ? `urn:${a.id}:${published}` : trigger.subject!;
+          // An honest agent derives with the SDK, which refuses a cycle before it is sent; the bus must
+          // refuse the same reaction from an agent that skips the SDK, so that one is sent in its place.
+          const honest = deriveEvent(trigger, { source: "adm://operate", type: `com.admetos.operate.${a.emits}`, actortype: "agent", actorid: a.id, subject }, { hopLimit: limit });
+          const reply = a.forges || !honest.ok ? agentEv(a.id, a.emits, subject, { causationid: trigger.id, hopcount: 0 }) : honest.event;
+          const res = await publishAs(a.id, [reply], hx);
+          if (res.status === 422) {
+            expect(res.json.code === "cycle" || depth.get(trigger.id)! + 1 > limit).toBe(true);
+            if (!honest.ok) expect(res.json.code).toBe(honest.code);
+            continue;
+          }
+          expect(res.status).toBe(200);
+          expect(honest.ok || a.forges).toBe(true);
+          published++;
+          const s = stored(hx).find((e) => e.id === reply.id)!;
+          depth.set(s.id, depth.get(trigger.id)! + 1);
+          queue.push(s);
+        }
+      }
+      for (const e of stored(hx)) {
+        expect(e.hopcount ?? 0).toBe(depth.get(e.id));
+        expect(e.hopcount ?? 0).toBeLessThanOrEqual(limit);
+        const chain = (parseOriginChain(e.originchain) ?? []).map((c) => c.fingerprint);
+        expect(new Set([...chain, chainFingerprint(e)]).size).toBe(chain.length + 1);
+        if (e.id !== root.id) expect(e.correlationid).toBe(root.id);
+      }
+    });
+
+    it.each(SEEDS)("a reaction to a redelivered trigger is one stored event, crashes included (seed %i)", async (seed) => {
+      const r = rng(seed);
+      const hx = harness();
+      const triggers = Array.from({ length: 5 }, (_, i) => agentEv("agt_alpha00001", "task.created", `urn:t:${i}`));
+      await publishAs("agt_alpha00001", triggers, hx);
+      const store = memoryDedupeStore({ now: () => hx.state.clock });
+      // Each trigger is delivered 1 to 4 times, in a shuffled order; a worker may crash after publishing.
+      const deliveries = triggers.flatMap((t) => Array.from({ length: 1 + Math.floor(r() * 4) }, () => t)).sort(() => r() - 0.5);
+      for (const t of deliveries) {
+        await processOnce(store, deliveryKey(t), async () => {
+          const reply = derive(t, "agt_beta000001", "task.reviewed");
+          expect((await publishAs("agt_beta000001", [reply], hx)).status).toBe(200);
+          if (r() < 0.3) throw new Error("crashed before recording the work");
+        }).catch(() => undefined);
+      }
+      const reactions = stored(hx).filter((e) => e.actorid === "agt_beta000001");
+      expect(reactions.map((e) => e.causationid).sort()).toEqual(triggers.map((t) => t.id).sort());
+    });
   });
 });

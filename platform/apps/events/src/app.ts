@@ -29,7 +29,10 @@ import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 import { createLogger, currentTrace, errorFields, formatTraceparent } from "@admetos/sdk/trace";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { memoryLimiter, tierFor, type LimitPolicy, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
-import { DEFAULT_BUS_LIMITS, type BusLimitClass } from "./limits.js";
+import { DEFAULT_BUS_LIMITS, hopLimitFor, type BusLimitClass } from "./limits.js";
+import { causeKey, insertEvent, loadCauses, stampChain } from "./chain.js";
+import { consumerRoutes, filterSql } from "./consumers.js";
+import { heldCounts, resume } from "./backpressure.js";
 import { ENABLEABLE_REASONS, disableAppSubscriptions, grantCovers, type DisabledReason, type InstallationDirectory } from "./installations.js";
 
 const log = createLogger("events");
@@ -37,7 +40,7 @@ const log = createLogger("events");
 /** What the bus puts on the `admetos-events` queue. Both kinds carry the org so the consumer never reads across orgs. */
 export type QueueMessage =
   | { kind: "fanout"; orgid: string; id: string }
-  | { kind: "deliver"; orgid: string; eventId: string; subscriptionId: string };
+  | { kind: "deliver"; orgid: string; eventId: string; subscriptionId: string; probe?: boolean };
 
 export interface Deps {
   db: D1Database;
@@ -65,6 +68,8 @@ export interface Deps {
   limiter?: RateLimiter;
   /** The caps, with per-org overrides. Defaults to `DEFAULT_BUS_LIMITS`. */
   limits?: LimitPolicy<BusLimitClass>;
+  /** Hop limits per org id (ADR 0024, `HOP_LIMITS`); an org without one gets `DEFAULT_HOP_LIMIT`. */
+  hopLimits?: Record<string, number>;
 }
 
 /**
@@ -119,6 +124,7 @@ export function createApp(deps: Deps) {
   const clock = deps.now ?? Date.now;
   const limiter = deps.limiter ?? memoryLimiter({ now: clock });
   const limits = deps.limits ?? DEFAULT_BUS_LIMITS;
+  const hopLimits = deps.hopLimits ?? {};
 
   /**
    * Count one request of the caller's app in its org, per app and per org.
@@ -148,6 +154,7 @@ export function createApp(deps: Deps) {
   };
   const publishing = throttle("publish");
   const managing = throttle("manage");
+  const consuming = throttle("consume");
 
   /** Every route but /health is authenticated and scope-checked. */
   const requires = (...scopes: Scope[]) =>
@@ -258,6 +265,23 @@ export function createApp(deps: Deps) {
       }
     }
 
+    // Hops and cycles (ADR 0024): the bus recomputes a derived event's chain from the cause it holds
+    // (or an earlier event of this request), then refuses it past the org's hop limit or on a cycle.
+    const causes = await loadCauses(db, events, claims.org.id);
+    for (const [i, e] of events.entries()) {
+      const inBatch = e.causationid ? events.slice(0, i).find((p) => p.id === e.causationid && p.orgid === e.orgid) : undefined;
+      const stamped = stampChain(e, inBatch ?? causes.get(causeKey(e)), hopLimitFor(hopLimits, e.orgid));
+      if (!stamped.ok) {
+        const why =
+          stamped.code === "hop_limit"
+            ? `hop ${stamped.hop} is over this workspace's hop limit of ${stamped.limit}`
+            : `${e.actortype} ${e.actorid} already published ${e.type} about this subject earlier in this causal chain`;
+        log.warn("derived event refused", { event: "events.chain_refused", code: stamped.code, org: e.orgid, app: claims.app, type: e.type, hop: stamped.hop });
+        return c.json({ error: `events[${i}]: ${why}`, code: stamped.code, index: i }, 422);
+      }
+      events[i] = stamped.event;
+    }
+
     // An id already taken in that org by another publisher is a conflict, not a duplicate.
     const existing = await db.batch<{ publisher_org: string; publisher_app: string }>(
       events.map((e) => db.prepare("SELECT publisher_org, publisher_app FROM events WHERE orgid = ? AND id = ?").bind(e.orgid, e.id)),
@@ -269,26 +293,48 @@ export function createApp(deps: Deps) {
       }
     }
 
+    // An idempotency key the app already used in the org answers with the first event's id and stores
+    // nothing: a reaction to a redelivered trigger is one event however often it is emitted (ADR 0024).
+    const keyed = events.map((e, i) => ({ e, i })).filter(({ e }) => e.idempotencykey);
+    const firstByKey = new Map<string, string>();
+    if (keyed.length) {
+      const found = await db.batch<{ id: string }>(
+        keyed.map(({ e }) =>
+          db.prepare("SELECT id FROM events WHERE orgid = ? AND publisher_app = ? AND idempotency_key = ?").bind(e.orgid, claims.app, e.idempotencykey!),
+        ),
+      );
+      for (const [j, r] of found.entries()) {
+        const { e } = keyed[j]!;
+        const id = r.results[0]?.id;
+        if (id) firstByKey.set(`${e.orgid}\u0000${e.idempotencykey}`, id);
+      }
+    }
+    const deduplicated: Record<string, string> = {};
+    const toStore: EventEnvelope[] = [];
+    for (const e of events) {
+      const k = e.idempotencykey ? `${e.orgid}\u0000${e.idempotencykey}` : null;
+      const first = k ? firstByKey.get(k) : undefined;
+      if (first && first !== e.id) {
+        deduplicated[e.id] = first;
+        continue;
+      }
+      if (k) firstByKey.set(k, e.id);
+      toStore.push(e);
+    }
+
     // Event, outbox row and graph writes commit together, so an accepted event always has its
     // fan-out on record and the graph never reflects an event the log lacks. The graph writes
     // are idempotent and ordered by event time, so a duplicate publish changes nothing.
     const statements: D1PreparedStatement[] = [];
     const outboxAt: number[] = [];
-    for (const e of events) {
-      statements.push(
-        db
-          .prepare(
-            `INSERT INTO events (orgid, id, type, source, publisher_org, publisher_app, envelope, received_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (orgid, id) DO NOTHING`,
-          )
-          .bind(e.orgid, e.id, e.type, e.source, claims.org.id, claims.app, JSON.stringify(e), now),
-      );
+    for (const e of toStore) {
+      statements.push(insertEvent(db, e, claims.org.id, claims.app, now));
       outboxAt.push(statements.length);
       statements.push(outboxInsert(db, e.orgid, e.id, now), ...graphStatements(db, e, claims.app, now));
     }
-    const inserted = await db.batch(statements);
+    const inserted = statements.length ? await db.batch(statements) : [];
     // Only rows this request created carry its lease; a duplicate publish enqueues nothing.
-    const fresh = events
+    const fresh = toStore
       .filter((_, i) => (inserted[outboxAt[i]!]?.meta.changes ?? 0) > 0)
       .map((e) => ({ orgid: e.orgid, event_id: e.id }));
     try {
@@ -297,7 +343,8 @@ export function createApp(deps: Deps) {
       // Accepted all the same: the events are durable and the cron re-drains the outbox once the lease lapses.
       log.error("queue send failed; left in outbox", errorFields(err));
     }
-    return c.json({ accepted: events.map((e) => e.id) });
+    const accepted = events.map((e) => deduplicated[e.id] ?? e.id);
+    return c.json(Object.keys(deduplicated).length ? { accepted, deduplicated } : { accepted });
   });
 
   // ---- cursor read -------------------------------------------------------
@@ -320,25 +367,10 @@ export function createApp(deps: Deps) {
       afterSeq = row.seq;
     }
 
-    let sql = "SELECT id, envelope FROM events WHERE orgid = ? AND seq > ?";
-    const params: (string | number)[] = [orgid, afterSeq];
     // The asked filter when there is one (inside the grant, checked above), else every granted filter.
-    const filters = q.data.type ? [q.data.type] : grant.subscribes;
-    if (!filters.includes("com.admetos.*")) {
-      const clauses: string[] = [];
-      for (const filter of filters) {
-        if (filter.endsWith(".*")) {
-          const prefix = filter.slice(0, -1);
-          clauses.push("substr(type, 1, ?) = ?");
-          params.push(prefix.length, prefix);
-        } else {
-          clauses.push("type = ?");
-          params.push(filter);
-        }
-      }
-      sql += ` AND (${clauses.join(" OR ")})`;
-    }
-    sql += " ORDER BY seq LIMIT ?";
+    const f = filterSql(q.data.type ? [q.data.type] : grant.subscribes);
+    const sql = `SELECT id, envelope FROM events WHERE orgid = ? AND seq > ?${f.sql} ORDER BY seq LIMIT ?`;
+    const params: (string | number)[] = [orgid, afterSeq, ...f.params];
     params.push(q.data.limit);
 
     const { results } = await db.prepare(sql).bind(...params).all<{ id: string; envelope: string }>();
@@ -454,7 +486,8 @@ export function createApp(deps: Deps) {
       )
       .bind(claims.org.id, claims.app)
       .all<SubscriptionRow>();
-    return c.json({ subscriptions: results.map(subscriptionView) });
+    const held = await heldCounts(db, claims.org.id);
+    return c.json({ subscriptions: results.map((r) => subscriptionView(r, held.get(r.id))) });
   });
 
   app.delete("/v1/subscriptions/:id", requires("events:subscribe"), managing, async (c) => {
@@ -478,7 +511,15 @@ export function createApp(deps: Deps) {
       .bind(c.req.param("id"), claims.org.id, claims.app)
       .first<SubscriptionRow>();
     if (!row || (row.disabledAt !== null && !isEnableable(row.disabledReason))) return c.json({ error: "not found" }, 404);
-    if (row.disabledAt === null) return c.json(subscriptionView(row));
+    if (row.disabledAt === null) {
+      // Paused: the app says its endpoint is back. Resume now rather than wait for the probe.
+      if (row.pausedUntil !== null) {
+        await resume(db, deps.queue, claims.org.id, row.id, clock());
+        const held = await heldCounts(db, claims.org.id);
+        return c.json(subscriptionView({ ...row, pausedUntil: null }, held.get(row.id)));
+      }
+      return c.json(subscriptionView(row));
+    }
     const grant = await installed(c);
     if (grant instanceof Response) return grant;
     if (!grantCovers(grant, row.filter)) return notGranted(c, claims.app, row.filter, grant);
@@ -489,12 +530,13 @@ export function createApp(deps: Deps) {
     if ((count?.n ?? 0) >= MAX_SUBSCRIPTIONS_PER_APP) return c.json({ error: "subscription limit reached" }, 409);
     await db
       .prepare(
-        `UPDATE subscriptions SET disabled_at = NULL, disabled_reason = NULL, consecutive_failures = 0, failing_since = NULL
+        `UPDATE subscriptions SET disabled_at = NULL, disabled_reason = NULL, consecutive_failures = 0, failing_since = NULL,
+                paused_until = NULL, pause_count = 0
          WHERE id = ? AND orgid = ? AND app = ? AND disabled_reason IN ${ENABLEABLE_SQL}`,
       )
       .bind(row.id, claims.org.id, claims.app)
       .run();
-    return c.json(subscriptionView({ ...row, disabledAt: null, disabledReason: null, consecutiveFailures: 0 }));
+    return c.json(subscriptionView({ ...row, disabledAt: null, disabledReason: null, consecutiveFailures: 0, pausedUntil: null }));
   });
 
   // ---- failed deliveries: the dead letters of the calling app's subscriptions ----
@@ -574,6 +616,10 @@ export function createApp(deps: Deps) {
   });
 
   app.post("/v1/subscriptions/:id/redeliver", requires("events:subscribe"), managing, (c) => redeliver(c, { subscriptionId: c.req.param("id") ?? "" }));
+
+  // ---- pull consumers (ADR 0024) ------------------------------------------
+
+  consumerRoutes(app, { db, clock, requires, managing, consuming, installed, notGranted });
 
   // ---- consent grants (org admins) ---------------------------------------
 
@@ -697,7 +743,7 @@ export function actorMismatch(
 
 const ENABLEABLE_SQL = `(${ENABLEABLE_REASONS.map((r) => `'${r}'`).join(", ")})`;
 const SUBSCRIPTION_COLUMNS = `id, filter, endpoint, created_at AS createdAt, disabled_at AS disabledAt,
-  disabled_reason AS disabledReason, consecutive_failures AS consecutiveFailures`;
+  disabled_reason AS disabledReason, consecutive_failures AS consecutiveFailures, paused_until AS pausedUntil`;
 type SubscriptionRow = {
   id: string;
   filter: string;
@@ -706,22 +752,31 @@ type SubscriptionRow = {
   disabledAt: number | null;
   disabledReason: string | null;
   consecutiveFailures: number;
+  pausedUntil: number | null;
 };
 
 function isEnableable(reason: string | null): boolean {
   return (ENABLEABLE_REASONS as readonly (string | null)[]).includes(reason);
 }
 
-function subscriptionView(r: SubscriptionRow) {
+/**
+ * A subscription as its app sees it. `status` is `active`, `paused` (failing:
+ * deliveries wait, a probe tests the endpoint at `pausedUntil`; ADR 0024) or
+ * `disabled`. `lag` is the push side's lag signal: deliveries held for it and
+ * when the oldest was held.
+ */
+function subscriptionView(r: SubscriptionRow, lag: { held: number; oldestHeldAt: number | null } = { held: 0, oldestHeldAt: null }) {
   return {
     id: r.id,
     filter: r.filter,
     endpoint: r.endpoint,
     createdAt: r.createdAt,
-    status: r.disabledAt === null ? "active" : "disabled",
+    status: r.disabledAt !== null ? "disabled" : r.pausedUntil !== null ? "paused" : "active",
     disabledAt: r.disabledAt,
     disabledReason: r.disabledAt === null ? null : (r.disabledReason as DisabledReason),
     consecutiveFailures: r.consecutiveFailures,
+    pausedUntil: r.disabledAt === null ? r.pausedUntil : null,
+    lag,
   };
 }
 

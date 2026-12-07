@@ -23,13 +23,14 @@ export type OutboxKey = { orgid: string; event_id: string };
  * The statement that goes into the publish batch, right after the event insert.
  * A row is written only for an event received by this publish: an event that
  * was already stored earlier gets none, even after its old outbox row was
- * pruned, so a late duplicate publish never fans out twice.
+ * pruned, so a late duplicate publish never fans out twice; and an event the
+ * insert skipped (a repeated idempotency key, ADR 0024) gets none either.
  */
 export function outboxInsert(db: D1Database, orgid: string, eventId: string, now: number): D1PreparedStatement {
   return db
     .prepare(
       `INSERT INTO outbox (orgid, event_id, created_at, claimed_until)
-       SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM events WHERE orgid = ? AND id = ? AND received_at < ?)
+       SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM events WHERE orgid = ? AND id = ? AND received_at >= ?)
        ON CONFLICT (orgid, event_id) DO NOTHING`,
     )
     .bind(orgid, eventId, now, now + OUTBOX_LEASE_MS, orgid, eventId, now);

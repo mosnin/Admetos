@@ -29,14 +29,16 @@ answer 503 and deliveries retry.
 
 | Route | Scope | |
 |---|---|---|
-| `POST /v1/events` `{events: [1..100]}` | `events:publish` | Validate, enforce type/source ownership, the actor (spec: Actor; an app's machine token publishes `agent` only with the agent's token in `admetos-agent-token`, verified offline) and org (or an active consent via `consentid`), store idempotently on (org, id) with an outbox row in the same batch, enqueue. Returns `{accepted: ids}`. |
+| `POST /v1/events` `{events: [1..100]}` | `events:publish` | Validate, enforce type/source ownership, the actor (spec: Actor; an app's machine token publishes `agent` only with the agent's token in `admetos-agent-token`, verified offline) and org (or an active consent via `consentid`), recompute hop, chain and correlation from the cause and refuse a hop over the limit or a cycle (`422`, ADR 0024), store idempotently on (org, id) and on (org, app, `idempotencykey`) with an outbox row in the same batch, number the subject's events, enqueue. Returns `{accepted: ids}` (and `deduplicated` for repeated keys). |
 | `GET /v1/events?after=&type=&limit=` | `events:subscribe` | Cursor read of the org's log in arrival order, bounded by the app's grant. Returns `{events, next}`. |
 | `GET /v1/activity?limit=` | `events:read` | The org's newest events (1 to 100, default 50), newest first, as summaries `{id, type, subject, source, time, actortype}`: never `data`, `dataref` or `actorid`. Returns `{activity}`. |
 | `GET /v1/objects/:urn` | `events:read` | The org's newest card for a record `{urn, app, kind, card, eventId, time}`, 404 when unknown or deleted. |
 | `GET /v1/links?urn=&direction=&limit=&after=` | `events:read` | The record's links `{urn, outgoing, incoming, next}`, each with the other record's card when known; keyset-paginated per direction. |
 | `POST /v1/subscriptions` `{filter, endpoint}` | `events:subscribe` | https-only, SSRF-checked webhook; the filter must lie inside the installation's grant (403 names what was granted). The signing secret is returned once and stored AES-GCM sealed. |
-| `GET /v1/subscriptions`, `DELETE /v1/subscriptions/:id` | `events:subscribe` | The calling app's subscriptions in its org: active ones and the ones the bus turned off, with `status`, `disabledReason` (`failing`, `uninstalled`, `not_granted`) and `consecutiveFailures`. |
-| `POST /v1/subscriptions/:id/enable` | `events:subscribe` | Turn on a subscription the bus turned off; the only way back on. |
+| `GET /v1/subscriptions`, `DELETE /v1/subscriptions/:id` | `events:subscribe` | The calling app's subscriptions in its org: active, paused and turned off, with `status`, `disabledReason` (`uninstalled`, `not_granted`), `consecutiveFailures`, `pausedUntil` and `lag: {held, oldestHeldAt}`. |
+| `POST /v1/subscriptions/:id/enable` | `events:subscribe` | Turn on a subscription the bus turned off (the only way back on), or resume a paused one at once. |
+| `PUT /v1/consumers/:name` `{filter, maxAttempts?, leaseSeconds?, start?}`, `GET /v1/consumers[/:name]`, `DELETE /v1/consumers/:name` | `events:subscribe` | Pull consumers: a named position in the org's log for the app, with its `lag`. |
+| `POST /v1/consumers/:name/pull` `{max?, leaseSeconds?}`, `.../ack`, `.../nack`, `.../extend` `{ids}`, `GET .../dead-letters` | `events:subscribe` | Leased events, one per subject at a time in order; ack, nack with a delay, extend; dead-lettered after `maxAttempts`. |
 | `GET /v1/failed-deliveries?subscription=&after=&limit=` | `events:subscribe` | The calling app's dead letters in its org: `{failures: [{id, subscriptionId, eventId, type, attempts, status, error, failedAt, redeliveredAt}], next}`. |
 | `POST /v1/failed-deliveries/:id/redeliver`, `POST /v1/subscriptions/:id/redeliver` | `events:subscribe` | Enqueue a fresh delivery (five attempts) for one dead letter, or up to 100 of a subscription's. The subscription must be active. Returns `202 {redelivered}`. |
 | `POST /v1/consents` `{granteeOrgId, granteeApp, filter, expiresAt?}` | `org:admin` + owner/admin role | Let another org's app publish matching events into this org. |
@@ -50,8 +52,12 @@ exponential backoff, 5 attempts. A delivery that fails for good (attempts
 exhausted, or a failure retrying cannot fix) becomes a dead letter the app can
 list and redeliver (`src/failures.ts`); a message that throws every time
 reaches `admetos-events-dlq`, whose consumer records it the same way. After 10
-dead letters in a row, or 24 hours of failure, the subscription is turned off
-and the bus publishes `com.admetos.events.subscription.disabled` into the org.
+dead letters in a row, or 24 hours of failure, the subscription is paused and
+the bus publishes `com.admetos.events.subscription.paused` into the org; its
+deliveries are held, a probe goes out when the pause lapses (1 minute, doubling
+to 1 hour), and a delivered probe resumes it and releases the backlog in order
+(`src/backpressure.ts`). Past 10 000 held or 7 days, held deliveries become
+dead letters.
 Every attempt is recorded in `deliveries`. Every attempt re-resolves the endpoint (DNS-over-HTTPS)
 and refuses non-public addresses and redirects. A cron (every minute) re-drains
 outbox rows whose queue send failed at publish. Realtime publishes a summary to
@@ -72,7 +78,8 @@ indexes nothing and the event is still accepted. Rules: `docs/specs/events.md`,
 - `ACCOUNTS` (required): service binding to the `admetos-accounts` Worker's `InstallationDirectory` entrypoint. Without it every installation check fails closed: subscribing, cursor reads and machine-token publishing answer 503, and deliveries retry.
 - Secret `WEBHOOK_SECRET_KEY` (required): base64 of 32 random bytes. Without it, creating a subscription answers 503 and deliveries fail and retry. For `wrangler dev`, put it in `.dev.vars`.
 - Secret `ABLY_API_KEY` (optional). Without it realtime publishing is a no-op and `/v1/realtime/token` answers 503.
-- `RATE_LIMITER` (Durable Object `RateLimitCounter`): the rate limit counters, one object per org. Unset, each isolate counts alone. Var `RATE_LIMITS` (optional) changes one org's caps, JSON `{"<org id>": {"publish": {"principal": 1200, "org": 3000}}}`. Publishing and subscription management are limited per app and per org; deliveries never are (`docs/specs/events.md`, "Rate limits"; ADR 0023).
+- Var `HOP_LIMITS` (optional): one org's hop limit for derived events, JSON `{"<org id>": 4}` (default 8, 1 to 16; ADR 0024).
+- `RATE_LIMITER` (Durable Object `RateLimitCounter`): the rate limit counters, one object per org. Unset, each isolate counts alone. Var `RATE_LIMITS` (optional) changes one org's caps, JSON `{"<org id>": {"publish": {"principal": 1200, "org": 3000}}}`. Publishing, subscription management and pull consumers are limited per app and per org; deliveries never are (`docs/specs/events.md`, "Rate limits"; ADR 0023).
 
 ## Local dev
 

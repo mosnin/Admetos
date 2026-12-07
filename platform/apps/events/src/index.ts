@@ -10,7 +10,8 @@ import { importSecretKey } from "./secrets.js";
 import { dohResolver } from "@admetos/sdk/ssrf";
 import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
 import { durableObjectLimiter, memoryLimiter, type LimitPolicy, type RateLimiter } from "@admetos/sdk/ratelimit";
-import { DEFAULT_BUS_LIMITS, busLimits, type BusLimitClass } from "./limits.js";
+import { DEFAULT_BUS_LIMITS, busLimits, parseHopLimits, type BusLimitClass } from "./limits.js";
+import { tickBackpressure } from "./backpressure.js";
 
 // The rate limit counters (ADR 0023): one Durable Object per org.
 export { RateLimitCounter } from "@admetos/sdk/ratelimit";
@@ -40,6 +41,8 @@ export interface Env {
   RATE_LIMITER?: DurableObjectNamespace;
   /** Per-org rate limit overrides, JSON: `{"<org id>": {"publish": {"principal": 1200, "org": 3000}}}`. */
   RATE_LIMITS?: string;
+  /** Per-org hop limits (ADR 0024), JSON: `{"<org id>": 4}`; 1 to 16, default 8. */
+  HOP_LIMITS?: string;
 }
 
 /** The dead-letter queue's name, as wrangler.toml binds it. */
@@ -79,6 +82,21 @@ function secretKeyFor(env: Env): Promise<CryptoKey> {
   return key;
 }
 
+// One parsed hop limit table per isolate. A malformed value never lifts the limit: the defaults hold.
+let hops: { raw: string | undefined; limits: Record<string, number> } | undefined;
+function hopLimitsFor(env: Env): Record<string, number> {
+  if (!hops || hops.raw !== env.HOP_LIMITS) {
+    let limits: Record<string, number> = {};
+    try {
+      limits = parseHopLimits(env.HOP_LIMITS);
+    } catch (err) {
+      log.error("HOP_LIMITS is malformed; using the default", errorFields(err));
+    }
+    hops = { raw: env.HOP_LIMITS, limits };
+  }
+  return hops.limits;
+}
+
 // One limiter and one parsed policy per isolate: the memory fallback must outlive a request to count anything.
 let limiting: { raw: string | undefined; bound: boolean; limiter: RateLimiter; limits: LimitPolicy<BusLimitClass> } | undefined;
 function limitingFor(env: Env) {
@@ -113,6 +131,7 @@ export default {
       installations: env.ACCOUNTS ?? unconfiguredDirectory,
       limiter,
       limits,
+      hopLimits: hopLimitsFor(env),
     });
     return app.fetch(request, env, ctx);
   }),
@@ -137,6 +156,9 @@ export default {
       if (sent) log.info("outbox re-drained", { events: sent });
       const pruned = await pruneOutbox(env.DB, Date.now());
       if (pruned) log.info("outbox pruned", { rows: pruned });
+      // Backpressure: probe paused subscriptions, release backlogs, shed what waited too long.
+      const bp = await tickBackpressure(env.DB, env.EVENTS_QUEUE, Date.now());
+      if (bp.probes || bp.released || bp.shed) log.info("backpressure", { ...bp });
     });
   },
 } satisfies ExportedHandler<Env, QueueMessage>;

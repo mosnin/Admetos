@@ -51,6 +51,19 @@ const logout = await admetos.verifyLogoutToken(logoutToken);
 - `tierFor(policy, class, orgId)` and `parseOrgOverrides(json, classes)`: per-class caps per principal and per org, with per-org overrides from configuration.
 - `addressBucket(ip)`: the bucket an unauthenticated caller counts in, an IPv4 address as is and an IPv6 address by its /64.
 
+## Event safety
+
+`@admetos/sdk/safety` is what an app that reacts to events uses so its reactions cannot storm or loop (ADR 0024). The bus enforces the hop limit, cycles, idempotency keys and per-subject numbering itself; these helpers make the rest one call each.
+
+- `deriveEvent(trigger, input, { hopLimit?, key? })`: the reaction to `trigger`, with `causationid`, `hopcount`, `correlationid`, `originchain`, a derived `idempotencykey` and the trace stamped, or `{ ok: false, code: "hop_limit" | "cycle" }` for what the bus would refuse.
+- `DedupeStore` (`begin`, `complete`, `abandon`) with `memoryDedupeStore()` and `durableObjectDedupeStore(namespace, scope)` over the `DedupeLedger` Durable Object; `processOnce(store, deliveryKey(event), work)` runs the work once per delivery key, and a crash in the work frees the key for the redelivery.
+- `Coalescer` and `debouncer({ windowMs, maxWaitMs, merge?, maxKeys?, onFlush })`: per subject, the last event wins once the subject is quiet for `windowMs`, and never later than `maxWaitMs` after its first event.
+- `FanInBarrier`: wait for a known set of members (or a count) and fire once, or report what is missing at the timeout.
+- `reactionBudget(limiter, policy?)`: per agent pair (20 an hour) and per org (600 an hour) on the `RateLimiter` port, failing closed by default.
+- `FlapGuard`, `conditionHolds`, `deadBand`: a condition with a dead band of `max(1, |threshold| x 0.1)`, so a value on its threshold does not flap.
+- `checkLoop(state, triggerFingerprint(e), now)`: the loop breaker, tripping on a third identical trigger in 10 minutes or a 31st in an hour.
+- `SubjectSequencer`: releases a subject's webhook events in `subjectseq` order, holding one ahead of a gap until the gap fills or a timeout passes.
+
 ## Logs and traces
 
 `@admetos/sdk/trace` is the one log and trace helper every platform Worker uses (Accounts, the bus, the MCP gateway, billing, the edge router); no vendor SDK.

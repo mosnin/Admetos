@@ -1,6 +1,8 @@
 import { createEvent } from "@admetos/sdk/events";
 import type { QueueMessage } from "./app.js";
 import { outboxInsert, sendOutbox } from "./outbox.js";
+import { insertEvent } from "./chain.js";
+import { PAUSE_UNTIL_SQL } from "./backpressure.js";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 
 const log = createLogger("events");
@@ -9,20 +11,22 @@ const log = createLogger("events");
  * Failed deliveries (specs/events.md, "Failed deliveries"). A delivery that
  * fails for good, retries exhausted or a failure retrying cannot fix, becomes
  * a dead letter the subscribing app can list and ask to redeliver. A
- * subscription that keeps failing is turned off, and the bus says so with an
- * event in the org's log; only the app turns it back on.
+ * subscription that keeps failing is paused (ADR 0024, backpressure.ts): its
+ * deliveries wait instead of failing, a probe tests the endpoint, and a
+ * success resumes it. The bus says so with an event in the org's log.
  */
 
 /** Attempts per delivery: the first and the queue's max_retries (4, wrangler.toml). */
 export const MAX_DELIVERY_ATTEMPTS = 5;
-/** Exhausted deliveries in a row that turn a subscription off. */
-export const DISABLE_AFTER_FAILURES = 10;
-/** Failing this long with no success in between also turns it off. */
-export const DISABLE_AFTER_FAILING_MS = 24 * 60 * 60 * 1000;
+/** Exhausted deliveries in a row that pause a subscription. */
+export const PAUSE_AFTER_FAILURES = 10;
+/** Failing this long with no success in between also pauses it. */
+export const PAUSE_AFTER_FAILING_MS = 24 * 60 * 60 * 1000;
 
 /** The bus's own app id: the source and system actor of the notices it publishes. */
 export const BUS_APP = "events";
-export const SUBSCRIPTION_DISABLED_TYPE = "com.admetos.events.subscription.disabled";
+export const SUBSCRIPTION_PAUSED_TYPE = "com.admetos.events.subscription.paused";
+export const SUBSCRIPTION_RESUMED_TYPE = "com.admetos.events.subscription.resumed";
 
 type Target = { orgid: string; eventId: string; subscriptionId: string };
 
@@ -48,9 +52,8 @@ export async function noteDelivered(db: D1Database, t: Target): Promise<void> {
 
 /**
  * Record a delivery that failed for good, count it against the subscription,
- * and turn the subscription off when it has failed `DISABLE_AFTER_FAILURES`
- * times in a row or for `DISABLE_AFTER_FAILING_MS`. Returns whether this call
- * turned it off.
+ * and pause the subscription when it has failed `PAUSE_AFTER_FAILURES` times
+ * in a row or for `PAUSE_AFTER_FAILING_MS`. Returns whether this call paused it.
  */
 export async function deadLetter(
   db: D1Database,
@@ -76,57 +79,60 @@ export async function deadLetter(
       .bind(now, t.subscriptionId, t.orgid),
   ]);
 
-  // One conditional update decides, so two consumers cannot both turn it off and both announce it.
-  const off = await db
+  // One conditional update decides, so two consumers cannot both pause it and both announce it.
+  const paused = await db
     .prepare(
-      `UPDATE subscriptions SET disabled_at = ?, disabled_reason = 'failing'
-       WHERE id = ? AND orgid = ? AND disabled_at IS NULL
+      `UPDATE subscriptions SET paused_until = ${PAUSE_UNTIL_SQL}, pause_count = pause_count + 1
+       WHERE id = ? AND orgid = ? AND disabled_at IS NULL AND paused_until IS NULL
          AND (consecutive_failures >= ? OR failing_since <= ?)
-       RETURNING app, consecutive_failures AS failures, failing_since AS since`,
+       RETURNING app, consecutive_failures AS failures, failing_since AS since, paused_until AS until`,
     )
-    .bind(now, t.subscriptionId, t.orgid, DISABLE_AFTER_FAILURES, now - DISABLE_AFTER_FAILING_MS)
-    .first<{ app: string; failures: number; since: number }>();
-  if (!off) return false;
-  await announceDisabled(db, queue, { orgid: t.orgid, subscriptionId: t.subscriptionId, app: off.app, failures: off.failures, since: off.since }, now);
+    .bind(now, t.subscriptionId, t.orgid, PAUSE_AFTER_FAILURES, now - PAUSE_AFTER_FAILING_MS)
+    .first<{ app: string; failures: number; since: number; until: number }>();
+  if (!paused) return false;
+  await announce(
+    db,
+    queue,
+    {
+      orgid: t.orgid,
+      type: SUBSCRIPTION_PAUSED_TYPE,
+      subject: t.subscriptionId,
+      data: {
+        subscriptionId: t.subscriptionId,
+        app: paused.app,
+        reason: "failing",
+        consecutiveFailures: paused.failures,
+        failingSince: new Date(paused.since).toISOString(),
+        probeAt: new Date(paused.until).toISOString(),
+      },
+    },
+    now,
+  );
   return true;
 }
 
 /**
- * The notice: `com.admetos.events.subscription.disabled`, published by the bus
- * itself into the org's log through the outbox, so it fans out and shows in
- * activity like any event. It names the subscription, never its endpoint.
+ * A notice from the bus itself (`com.admetos.events.subscription.*`),
+ * published into the org's log through the outbox, so it fans out and shows
+ * in activity like any event. It names the subscription, never its endpoint.
  */
-async function announceDisabled(
+export async function announce(
   db: D1Database,
   queue: Queue<QueueMessage>,
-  n: { orgid: string; subscriptionId: string; app: string; failures: number; since: number },
+  n: { orgid: string; type: string; subject: string; data: Record<string, unknown> },
   now: number,
 ): Promise<void> {
   const e = createEvent({
     source: `adm://${BUS_APP}`,
-    type: SUBSCRIPTION_DISABLED_TYPE,
+    type: n.type,
     time: new Date(now).toISOString(),
-    subject: n.subscriptionId,
+    subject: n.subject,
     orgid: n.orgid,
     actortype: "system",
     actorid: BUS_APP,
-    data: {
-      subscriptionId: n.subscriptionId,
-      app: n.app,
-      reason: "failing",
-      consecutiveFailures: n.failures,
-      failingSince: new Date(n.since).toISOString(),
-    },
+    data: n.data,
   });
-  await db.batch([
-    db
-      .prepare(
-        `INSERT INTO events (orgid, id, type, source, publisher_org, publisher_app, envelope, received_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (orgid, id) DO NOTHING`,
-      )
-      .bind(e.orgid, e.id, e.type, e.source, e.orgid, BUS_APP, JSON.stringify(e), now),
-    outboxInsert(db, e.orgid, e.id, now),
-  ]);
+  await db.batch([insertEvent(db, e, e.orgid, BUS_APP, now), outboxInsert(db, e.orgid, e.id, now)]);
   try {
     await sendOutbox(db, queue, [{ orgid: e.orgid, event_id: e.id }], now);
   } catch (err) {

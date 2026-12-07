@@ -24,7 +24,8 @@
     "./objects": "./src/objects.ts",
     "./trace": "./src/trace.ts",
     "./headers": "./src/headers.ts",
-    "./ratelimit": "./src/ratelimit.ts"
+    "./ratelimit": "./src/ratelimit.ts",
+    "./safety": "./src/safety.ts"
   },
   "files": [
     "dist",
@@ -77,6 +78,10 @@
       "./ratelimit": {
         "types": "./dist/ratelimit.d.ts",
         "default": "./dist/ratelimit.js"
+      },
+      "./safety": {
+        "types": "./dist/safety.d.ts",
+        "default": "./dist/safety.js"
       }
     }
   },

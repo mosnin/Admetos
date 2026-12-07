@@ -17,6 +17,105 @@ export const EVENT_SOURCE_PATTERN = /^adm:\/\/[a-z][a-z0-9-]*(\/[A-Za-z0-9._~-]{
 /** Inline payload ceiling. Larger payloads go to object storage and travel as `dataref`. */
 export const MAX_INLINE_DATA_BYTES = 64 * 1024;
 
+// ---- event safety: hops, causal chains, idempotency (ADR 0024) ------------
+
+/** How many derived hops a causal chain may take when the org sets nothing else. */
+export const DEFAULT_HOP_LIMIT = 8;
+/** The highest hop limit an org may configure. */
+export const MAX_HOP_LIMIT = 16;
+/** Ancestors an `originchain` keeps: the newest, when a chain is longer. */
+export const MAX_ORIGIN_CHAIN_ENTRIES = MAX_HOP_LIMIT;
+const MAX_ORIGIN_CHAIN_CHARS = 8192;
+
+/**
+ * Stable 64-bit hash of a string as 16 hex digits: two FNV-1a style 32-bit
+ * lanes (Everest's trigger fingerprint). Not cryptographic; used where a
+ * collision costs a needless refusal, never a security decision.
+ */
+export function stableHash(text: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ c, 0x5bd1e995) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
+}
+
+/** What a hop of a causal chain is: who did what to which record. */
+export interface ChainStep {
+  actortype: "user" | "agent" | "system";
+  actorid: string;
+  subject?: string | undefined;
+  type: string;
+}
+
+/** The (actor, subject, type) fingerprint a causal cycle is detected on. */
+export function chainFingerprint(step: ChainStep): string {
+  return stableHash(`${step.actortype}\u0000${step.actorid}\u0000${step.subject ?? ""}\u0000${step.type}`);
+}
+
+/** One ancestor in an `originchain`. */
+export interface OriginChainEntry {
+  actortype: "user" | "agent" | "system";
+  actorid: string;
+  fingerprint: string;
+}
+
+const CHAIN_ENTRY = /^(user|agent|system):([^\s#]{1,400})#([0-9a-f]{16})$/;
+
+/** Parse an `originchain` value; null when malformed. The empty string is an empty chain. */
+export function parseOriginChain(value: string | undefined): OriginChainEntry[] | null {
+  if (value === undefined || value === "") return [];
+  const parts = value.split(" ");
+  if (parts.length > MAX_ORIGIN_CHAIN_ENTRIES) return null;
+  const out: OriginChainEntry[] = [];
+  for (const p of parts) {
+    const m = CHAIN_ENTRY.exec(p);
+    if (!m) return null;
+    let actorid: string;
+    try {
+      actorid = decodeURIComponent(m[2]!);
+    } catch {
+      return null;
+    }
+    out.push({ actortype: m[1] as OriginChainEntry["actortype"], actorid, fingerprint: m[3]! });
+  }
+  return out;
+}
+
+/** Format entries as an `originchain` value, keeping the newest `MAX_ORIGIN_CHAIN_ENTRIES`; undefined when empty. */
+export function formatOriginChain(entries: readonly OriginChainEntry[]): string | undefined {
+  const kept = entries.slice(-MAX_ORIGIN_CHAIN_ENTRIES);
+  if (!kept.length) return undefined;
+  return kept.map((e) => `${e.actortype}:${encodeURIComponent(e.actorid)}#${e.fingerprint}`).join(" ");
+}
+
+/** An event as one ancestor entry of the events it causes. */
+export function chainEntryOf(e: ChainStep): OriginChainEntry {
+  return { actortype: e.actortype, actorid: e.actorid, fingerprint: chainFingerprint(e) };
+}
+
+/** The `originchain` of an event `cause` causes: the cause's own ancestors, then the cause. */
+export function chainAfter(cause: ChainStep & { originchain?: string | undefined }): OriginChainEntry[] {
+  return [...(parseOriginChain(cause.originchain) ?? []), chainEntryOf(cause)];
+}
+
+/**
+ * Whether `step` would close a causal cycle: the same actor already did the
+ * same type of thing to the same subject earlier in this chain. That is a loop
+ * by definition (an agent reacting to the consequences of its own action), so
+ * the bus refuses it and the SDK does not emit it.
+ */
+export function closesCycle(step: ChainStep, chain: readonly OriginChainEntry[]): boolean {
+  const fp = chainFingerprint(step);
+  return chain.some((c) => c.fingerprint === fp);
+}
+
+/** Why the bus or `deriveEvent` refuses a derived event. */
+export type ChainRefusal = "hop_limit" | "cycle";
+
 export const EventEnvelope = z
   .object({
     specversion: z.literal("1.0"),
@@ -41,6 +140,21 @@ export const EventEnvelope = z
     consentid: z.string().max(128).optional(),
     /** Id of the event that caused this one. */
     causationid: z.string().max(128).optional(),
+
+    // Event safety (ADR 0024). All optional: an envelope without them is an
+    // origin event, exactly as before. `deriveEvent` in `@admetos/sdk/safety`
+    // stamps them from the triggering event; the bus recomputes them from the
+    // cause it holds, so a publisher cannot lower them.
+    /** Derived hops since the origin event (0 or absent at the origin). The bus refuses one over the org's hop limit. */
+    hopcount: z.number().int().min(0).max(1000).optional(),
+    /** Id of the origin event of this causal chain: every event a trigger leads to shares it. */
+    correlationid: z.string().min(1).max(128).optional(),
+    /** The chain's ancestors, oldest first: `<actortype>:<actorid>#<fingerprint>` per hop, space separated (see `OriginChain`). */
+    originchain: z.string().max(MAX_ORIGIN_CHAIN_CHARS).refine((s) => parseOriginChain(s) !== null, "malformed originchain").optional(),
+    /** The publisher's idempotency key. The bus stores one event per (org, publishing app, key) and answers a repeat with the first id. */
+    idempotencykey: z.string().regex(/^[\x21-\x7e]{1,200}$/).optional(),
+    /** Set by the bus: this event's position among its subject's events in the org, from 1. A publisher's value is replaced. */
+    subjectseq: z.number().int().min(1).optional(),
   })
   .refine((e) => !(e.data && e.dataref), "data and dataref are exclusive");
 export type EventEnvelope = z.infer<typeof EventEnvelope>;
