@@ -74,3 +74,45 @@ describe("tags", () => {
     expect(TAG_ENV_VARS).toContain("PUBLIC_TIKTOK_PIXEL_ID");
   });
 });
+
+describe("seo", async () => {
+  const seo = await import("../src/seo.js");
+  const op = brand("operate");
+  it("titles pages without truncating the page name", () => {
+    expect(seo.pageTitle(op)).toBe("Operate: A place for agents to finish their work.");
+    expect(seo.pageTitle(op, "Pricing")).toBe("Pricing | Operate");
+    expect(seo.pageTitle(op, "x".repeat(70))).toBe("x".repeat(70));
+  });
+  it("trims descriptions at a word boundary and refuses thin ones", () => {
+    const d = seo.metaDescription("word ".repeat(60));
+    expect(d.length).toBeLessThanOrEqual(155);
+    expect(d.endsWith("…")).toBe(true);
+    expect(() => seo.metaDescription("Too thin")).toThrow();
+  });
+  it("puts canonicals on the apex and none for an unconfirmed domain", () => {
+    expect(seo.canonical(op, "/product/tasks/")).toBe("https://operate.to/product/tasks");
+    expect(seo.canonical(op, "/")).toBe("https://operate.to/");
+    expect(seo.canonical(brand("pipes"), "/")).toBeNull();
+  });
+  it("cannot be broken out of its script tag", () => {
+    const out = seo.jsonLd(seo.faqLd([{ q: "</script><script>alert(1)</script>", a: "no" }]));
+    expect(out).not.toContain("</script>");
+    expect(JSON.parse(out)["@graph"][0]["@type"]).toBe("FAQPage");
+  });
+  it("links every brand to one organization and invents no offers", () => {
+    expect(seo.organizationLd().sameAs).toContain("https://operate.to");
+    expect(seo.softwareLd(op)).not.toHaveProperty("offers");
+  });
+  it("keeps the app out of search but discovery readable", () => {
+    const r = seo.robotsTxt(op);
+    expect(r).toContain("Disallow: /dashboard");
+    expect(r).not.toContain("/.well-known");
+    expect(r).toContain("Sitemap: https://operate.to/sitemap-index.xml");
+  });
+  it("writes llms.txt with the MCP endpoint and absolute links", () => {
+    const t = seo.llmsTxt(op, "Tasks, docs and chat that people and agents share.", [{ title: "Product", links: [{ title: "Tasks", href: "/product/tasks" }] }]);
+    expect(t.startsWith("# Operate")).toBe(true);
+    expect(t).toContain("https://operate.to/api/mcp");
+    expect(t).toContain("- [Tasks](https://operate.to/product/tasks)");
+  });
+});

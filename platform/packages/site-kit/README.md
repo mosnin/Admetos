@@ -9,3 +9,13 @@ The shared contract for every Admetos marketing, docs and help site (ADR 0008, 0
 - `tagConfigFromEnv(env)` + `startTags(config)` + `consent`: the consent-gated tag layer. Env names are in `TAG_ENV_VARS`.
 
 Vendoring: copy `ecosystem.json`, `src/` and `marks/` into a site's `src/admetos/`. Install `posthog-js` and `@sentry/browser` only if the site sets their keys.
+
+## Search and agents (`src/seo.ts`)
+
+Every page gets a `pageTitle`, a `metaDescription`, a `canonical` on the brand apex, and one `jsonLd` graph. Organization and WebSite go on every page, SoftwareApplication on home, BreadcrumbList on everything else. FAQPage is only for answers the page visibly shows. Offers appear only when real prices are passed.
+
+Sites also serve two things for crawlers and agents:
+- `robots.txt` from `robotsTxt`. It welcomes crawlers, AI crawlers included, and keeps app paths out.
+- `llms.txt` from `llmsTxt`. Content pages also get a markdown twin at `<path>.md`. A site for the agent economy should be the easiest site for an agent to read.
+
+`PAGE_TYPES` lists every page a site may ship and the condition that earns it. A page type whose condition is false is left out.
