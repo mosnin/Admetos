@@ -3,8 +3,10 @@
  * its base layout and renders its own consent banner (in its theme) that calls
  * `consent.set(...)`. Nothing here draws UI.
  *
- * posthog-js and @sentry/browser are optional: a site installs them only when
- * it sets their keys. They are imported by name at runtime.
+ * posthog-js and @sentry/browser are optional. A bundler only includes a module
+ * it can see imported by a literal name, so the site passes the loaders it
+ * installed: `startTags(config, { posthog: () => import("posthog-js") })`.
+ * A loader that is not passed is simply not started.
  */
 import { categoryOf, type ConsentCategory, type PixelId, type TagConfig } from "./tags.js";
 
@@ -59,7 +61,12 @@ function script(src: string, attrs: Record<string, string> = {}) {
   document.head.appendChild(el);
 }
 
-const importOptional = (name: string) => import(/* @vite-ignore */ name).catch(() => null);
+export interface Loaders {
+  posthog?: () => Promise<any>;
+  sentry?: () => Promise<any>;
+}
+
+const load = (loader?: () => Promise<any>) => (loader ? loader().catch(() => null) : Promise.resolve(null));
 
 function gtag(...args: unknown[]) {
   const win = w();
@@ -133,7 +140,7 @@ const pixelLoaders: Record<PixelId, (id: string) => void> = {
 };
 
 /** Start every configured integration the current consent allows, and the rest when it changes. */
-export function startTags(config: TagConfig) {
+export function startTags(config: TagConfig, loaders: Loaders = {}) {
   if (typeof window === "undefined") return;
   const started = new Set<string>();
   const once = (key: string, fn: () => void) => {
@@ -170,9 +177,9 @@ export function startTags(config: TagConfig) {
 
   if (config.posthog)
     once("posthog", async () => {
-      const mod = await importOptional("posthog-js");
+      const mod = await load(loaders.posthog);
       if (!mod) return;
-      posthog = mod.default;
+      posthog = mod.default ?? mod;
       posthog.init(config.posthog!.key, {
         api_host: config.posthog!.host,
         persistence: consent.allows("analytics") ? "localStorage+cookie" : "memory",
@@ -182,7 +189,7 @@ export function startTags(config: TagConfig) {
 
   if (config.sentry)
     once("sentry", async () => {
-      const Sentry = await importOptional("@sentry/browser");
+      const Sentry = await load(loaders.sentry);
       Sentry?.init({ dsn: config.sentry!.dsn, environment: config.sentry!.environment, tracesSampleRate: 0.1 });
     });
 
