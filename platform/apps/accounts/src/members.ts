@@ -1,3 +1,4 @@
+import type { DBAdapter } from "better-auth";
 import { MemberRole } from "@admetos/contracts";
 import { strongestRole, type Db } from "./org.js";
 
@@ -52,6 +53,27 @@ export function removalRefusal(input: { actor: Role; target: Role; owners: numbe
   if (target === "owner" && actor !== "owner") return OWNER_ONLY;
   if (target === "owner" && owners <= 1) return LAST_OWNER;
   return undefined;
+}
+
+/** Anyone may leave, except the last owner. */
+export function leaveRefusal(role: Role, owners: number): string | undefined {
+  return role === "owner" && owners <= 1 ? LAST_OWNER : undefined;
+}
+
+/**
+ * A person left the org or was removed: their refresh tokens for apps in it
+ * are revoked and their consents there forgotten, so their access ends at the
+ * next refresh (access tokens are JWTs and live out their 15 minutes). The
+ * refresh grant also re-checks membership; this makes the end explicit and
+ * means rejoining asks for consent again.
+ */
+export async function revokeOrgAccess(db: Pick<DBAdapter, "updateMany" | "deleteMany">, orgId: string, userId: string): Promise<void> {
+  const where = [
+    { field: "userId", value: userId },
+    { field: "referenceId", value: orgId },
+  ];
+  await db.updateMany({ model: "oauthRefreshToken", where: [...where, { field: "revoked", value: null }], update: { revoked: new Date() } });
+  await db.deleteMany({ model: "oauthConsent", where });
 }
 
 export interface MemberView {

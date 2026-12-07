@@ -166,8 +166,8 @@ function roleSelect(roles: readonly RoleName[], selected: RoleName): string {
 }
 
 /**
- * One org: its members (everyone sees them), and for owners and admins the
- * invitations, installed apps and name. Controls appear only where the viewer
+ * One org: its members and installed apps (everyone sees them), and for
+ * owners and admins the invitations, app removal and name. Controls appear only where the viewer
  * is allowed to use them; the server checks again on every post.
  */
 export function orgPage(
@@ -175,6 +175,8 @@ export function orgPage(
     org: { slug: string; name: string };
     /** Roles the viewer may hand out; empty for members. */
     assignable: readonly RoleName[];
+    /** Everyone but the last owner. */
+    canLeave: boolean;
     members: { id: string; userId: string; name: string; email: string; role: RoleName; editable: boolean }[];
     invitations: { id: string; email: string; role: RoleName }[];
     apps: { appId: string; name: string }[];
@@ -204,15 +206,14 @@ export function orgPage(
 <p><button type="submit">Invite</button></p>
 </form>`;
   const apps = opts.apps
-    .map(
-      (a) =>
-        `<li>${esc(a.name)} <form method="post" action="${base}/apps/remove">${hidden("app", a.appId)}<button type="submit" aria-label="Remove ${esc(a.name)}">Remove</button></form></li>`,
+    .map((a) =>
+      manager
+        ? `<li>${esc(a.name)} <form method="post" action="${base}/apps/remove">${hidden("app", a.appId)}<button type="submit" aria-label="Remove ${esc(a.name)}">Remove</button></form></li>`
+        : `<li>${esc(a.name)}</li>`,
     )
     .join("");
   const managed = manager
-    ? `<h2>Apps</h2>
-${apps ? `<ul>${apps}</ul>` : "<p>None</p>"}
-<h2>Settings</h2>
+    ? `<h2>Settings</h2>
 <form method="post" action="${base}/rename">
 <p><label for="org-name">Name</label><br><input id="org-name" name="name" value="${esc(opts.org.name)}" required></p>
 <p><button type="submit">Save</button></p>
@@ -226,7 +227,10 @@ ${error(opts.error)}
 <h2>Members</h2>
 <ul>${members}${invitations}</ul>
 ${manager ? invite : ""}
-${managed}`,
+<h2>Apps</h2>
+${apps ? `<ul>${apps}</ul>` : "<p>None</p>"}
+${managed}
+${opts.canLeave ? `<form method="post" action="${base}/leave"><button type="submit">Leave</button></form>` : ""}`,
     status,
   );
 }

@@ -76,10 +76,10 @@ describe("installing an app", () => {
     expect(page.status).toBe(403);
     expect(res.status).toBe(403);
     expect(installations(env)).toHaveLength(0);
-    // Members see the org, not its apps, and cannot remove one.
+    // Members see the org's apps (none here) but get no controls for them.
     const console = await acme.member.browser.fetch("/orgs/acme");
     expect(console.status).toBe(200);
-    expect(await console.text()).not.toContain("<h2>Apps</h2>");
+    expect(await console.text()).not.toContain("/apps/remove");
   });
 
   it("refuses an admin of another org, and a cross-origin post", async () => {

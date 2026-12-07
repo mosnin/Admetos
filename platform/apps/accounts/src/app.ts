@@ -13,11 +13,13 @@ import {
   isManager,
   isPending,
   isRole,
+  leaveRefusal,
   listMembers,
   listSessions,
   NOT_MANAGER,
   pendingInvitations,
   removalRefusal,
+  revokeOrgAccess,
   roleChangeRefusal,
   type Role,
 } from "./members.js";
@@ -549,12 +551,15 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const invitations = manager
       ? (await pendingInvitations(v.db, v.org.id)).map((i) => ({ id: i.id, email: i.email, role: isRole(i.role) ? i.role : "member" }))
       : [];
+    // Every member sees which apps can act in the org; only owners and admins remove them.
     const apps = [];
-    if (manager) for (const i of await listInstallations(v.db, v.org.id)) apps.push({ appId: i.appId, name: (await findApp(v.db, i.appId))?.name ?? i.appId });
+    for (const i of await listInstallations(v.db, v.org.id)) apps.push({ appId: i.appId, name: (await findApp(v.db, i.appId))?.name ?? i.appId });
+    const owners = members.filter((m) => m.role === "owner").length;
     return orgPage(
       {
         org: v.org,
         assignable: assignableRoles(v.role),
+        canLeave: !leaveRefusal(v.role, owners),
         members,
         invitations,
         apps,
@@ -614,6 +619,30 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const refusal = removalRefusal({ actor: v.role, target: target.role, owners: await ownerCount(v) });
     if (refusal) return refusal;
     return refused(v, await callAuth(c, "/organization/remove-member", { memberIdOrEmail: target.id, organizationId: v.org.id }));
+  });
+
+  // Leaving goes to the account page, not back to an org the viewer is no longer in.
+  app.post("/orgs/:org/leave", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const v = await orgViewer(c);
+    if (v instanceof Response) return v;
+    const refusal = leaveRefusal(v.role, await ownerCount(v));
+    if (refusal) return renderOrg(v, refusal, 403);
+    const left = await callAuth(c, "/organization/leave", { organizationId: v.org.id });
+    const failed = await refused(v, left);
+    if (failed) return failed;
+    await revokeOrgAccess(v.db, v.org.id, v.user.id);
+    return seeOther("/", left.cookies);
+  });
+
+  // The plugin's own leave endpoint has no hook, so its callers lose app access the same way.
+  app.post("/organization/leave", async (c) => {
+    const session = await sessionUser(c);
+    const body: unknown = await c.req.raw.clone().json().catch(() => null);
+    const res = await auth.handler(c.req.raw);
+    const orgId = body && typeof body === "object" && "organizationId" in body && typeof body.organizationId === "string" ? body.organizationId : undefined;
+    if (res.ok && session && orgId) await revokeOrgAccess((await auth.$context).adapter, orgId, session.user.id);
+    return res;
   });
 
   orgPost("invite", async (c, v, f) => {

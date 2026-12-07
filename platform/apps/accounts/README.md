@@ -24,7 +24,7 @@ Issuer: `https://accounts.admetos.com`
 | `/device` | Enter a device code, choose the org, allow or deny |
 | `/install?app=<id>` | An org owner or admin installs an app in one of their orgs |
 | `/` | Your account: name, email, orgs with your role, a new org, your sessions (end any one) |
-| `/orgs/<slug>` | One org: members (everyone in it); invitations, role changes, removals, installed apps and the name (owners and admins) |
+| `/orgs/<slug>` | One org: members and installed apps, and Leave (everyone in it but the last owner); invitations, role changes, removals, app removal and the name (owners and admins) |
 | `/invite/<id>` | Join an org from an emailed invitation, signed in with the invited, verified address |
 | `/verify-email`, `/reset-password/:token` | Better Auth link targets in the emails |
 | `/healthz` | Liveness |
@@ -88,7 +88,7 @@ await installFirstPartyApp(auth, env, { org: "acme", appId: "operate" }, { heade
 ## Console
 
 `/` and `/orgs/<slug>` (`src/members.ts` for the rules, `specs/console.md`
-for the spec). Everyone in an org sees its members; owners and admins invite
+for the spec). Everyone in an org sees its members and installed apps; owners and admins invite
 by email, change roles, remove members, remove apps and rename the org. Nobody
 hands out a role above their own, only an owner touches an owner, and the last
 owner can be neither demoted nor removed. Better Auth's organization endpoints
@@ -104,8 +104,15 @@ Inviting the same address again resends it. Each sender sends at most 20 an hour
 Ending a session on `/` revokes it through Better Auth, so back-channel logout
 fires exactly as on sign-out. Session tokens never reach the page.
 
-Deleting an org is not offered: the plugin's delete leaves installations,
-consents and refresh tokens behind.
+Anyone may leave an org except its last owner. Removing or leaving revokes
+that person's refresh tokens for the org and forgets their consents there
+(`revokeOrgAccess`), so app access ends at the next refresh; issued access
+tokens live out their 15 minutes. The plugin's JSON leave and remove endpoints
+do the same.
+
+Deleting an org is off (`disableOrganizationDeletion`; `/organization/delete`
+answers 404): the plugin's delete leaves installations, consents and refresh
+tokens behind.
 
 ## Registering an app
 

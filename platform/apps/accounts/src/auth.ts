@@ -10,6 +10,7 @@ import { deliverBackchannelLogout, recordSessionClient, type LogoutDelivery, def
 import { deviceAuthorizationPlugin } from "./device.js";
 import { INVITATION_TTL_SECONDS, resetPasswordMail, verificationMail, type Mailer } from "./mailer.js";
 import { machineOrgClaim } from "./installations.js";
+import { revokeOrgAccess } from "./members.js";
 import { activeOrgId, findOrgClaim, type Db } from "./org.js";
 
 export interface AuthEnv {
@@ -182,7 +183,15 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         invitationExpiresIn: INVITATION_TTL_SECONDS,
         // An invitation is accepted by the address it was sent to, proven by verification.
         requireEmailVerificationOnInvitation: true,
+        // Deleting an org would leave installations, consents and refresh tokens behind. Off until a real delete exists.
+        disableOrganizationDeletion: true,
         organizationHooks: {
+          // Every removal path (console and JSON) ends the removed person's app access in the org.
+          // Leaving has no hook in the plugin; app.ts handles both leave paths.
+          afterRemoveMember: async ({ member, organization: org }) => {
+            const context = await auth.$context;
+            await revokeOrgAccess(context.adapter, org.id, member.userId);
+          },
           // The slug travels in every token's org claim, so it must be a contract Slug.
           beforeCreateOrganization: async ({ organization: org }) => {
             if (!Slug.safeParse(org.slug).success) {

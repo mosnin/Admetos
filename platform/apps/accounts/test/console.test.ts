@@ -25,6 +25,7 @@ import {
   setup,
   signUpThroughPages,
   startAuthorize,
+  tokenRequest,
   verifier,
   appAudience,
   type Env,
@@ -338,5 +339,115 @@ describe("sessions", () => {
     expect(logout.sid).toBe(access.sid);
     expect(location(await laptop.fetch("/"))).toBe(`${ISSUER}/login`);
     expect((await phone.fetch("/")).status).toBe(200);
+  });
+});
+
+describe("deleting an org", () => {
+  it("is refused while there is no clean delete", async () => {
+    const env = await setup();
+    const acme = await org(env, "acme");
+    const res = await acme.owner.browser.fetch("/organization/delete", {
+      method: "POST",
+      headers: { origin: ISSUER, "content-type": "application/json" },
+      body: JSON.stringify({ organizationId: acme.id }),
+    });
+    expect(res.status).toBe(404);
+    expect(env.sqlite.prepare(`select count(*) as n from "organization"`).get()).toEqual({ n: 1 });
+  });
+});
+
+describe("apps and leaving", () => {
+  it("shows every member the org's apps, with Remove only for owners and admins", async () => {
+    const env = await setup();
+    await register(env, manifest({ scopes: ["openid", "org:read"] }));
+    const acme = await org(env, "acme");
+    expect((await acme.owner.browser.post("/install", { app: "notes", organizationId: acme.id })).status).toBe(303);
+    const memberView = await (await acme.member.browser.fetch("/orgs/acme")).text();
+    expect(memberView).toContain("<li>Notes</li>");
+    expect(memberView).not.toContain("/apps/remove");
+    expect(memberView).not.toContain("<h2>Settings</h2>");
+    expect((await acme.member.browser.post("/orgs/acme/apps/remove", { app: "notes" })).status).toBe(403);
+    expect(await (await acme.owner.browser.fetch("/orgs/acme")).text()).toContain("/apps/remove");
+  });
+
+  it("lets anyone but the last owner leave", async () => {
+    const env = await setup();
+    const acme = await acmeWithAdmin(env);
+    const leave = `<form method="post" action="/orgs/acme/leave">`;
+    expect(await (await acme.owner.browser.fetch("/orgs/acme")).text()).not.toContain(leave);
+    const refused = await acme.owner.browser.post("/orgs/acme/leave", {});
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain(LAST_OWNER);
+    expect(roleOf(env, acme.id, acme.owner.email)).toBe("owner");
+
+    expect(await (await acme.member.browser.fetch("/orgs/acme")).text()).toContain(leave);
+    expect(location(await acme.member.browser.post("/orgs/acme/leave", {}))).toBe(`${ISSUER}/`);
+    expect(roleOf(env, acme.id, acme.member.email)).toBeUndefined();
+    expect((await acme.member.browser.fetch("/orgs/acme")).status).toBe(403);
+
+    // With a second owner, the first may go.
+    await acme.owner.browser.post("/orgs/acme/members/role", { member: memberId(env, acme.id, acme.admin.email), role: "owner" });
+    expect(await (await acme.owner.browser.fetch("/orgs/acme")).text()).toContain(leave);
+    expect((await acme.owner.browser.post("/orgs/acme/leave", {})).status).toBe(303);
+    expect(roleOf(env, acme.id, acme.owner.email)).toBeUndefined();
+  });
+});
+
+describe("losing access to an org", () => {
+  /** Ada signs in to Notes in acme with offline_access; Owen owns acme. */
+  async function adaInAcme() {
+    const env = await setup();
+    const app = await register(env, manifest());
+    const browser = new Browser(env);
+    const pending = await startAuthorize(app, { scopes: ["openid", "email", "offline_access", "org:read"] });
+    const consentStep = await signUpThroughPages(env, browser, pending, { email: "ada@example.com", org: "acme" });
+    const code = new URL(await consent(browser, consentStep.url)).searchParams.get("code")!;
+    const tokens = await exchange(env, app, code, pending.verifier);
+    const orgId = (env.sqlite.prepare(`select "id" from "organization" where "slug" = 'acme'`).get() as { id: string }).id;
+    const owen = await person(env, "owen@example.com");
+    await env.auth.api.addMember({ body: { userId: owen.id, organizationId: orgId, role: "owner" } });
+    return { env, app, browser, orgId, owen, refreshToken: tokens.json.refresh_token as string };
+  }
+
+  function access(env: Env, orgId: string) {
+    const live = env.sqlite.prepare(`select count(*) as n from "oauthRefreshToken" where "referenceId" = ? and "revoked" is null`).get(orgId) as { n: number };
+    const consents = env.sqlite.prepare(`select count(*) as n from "oauthConsent" where "referenceId" = ?`).get(orgId) as { n: number };
+    return { live: live.n, consents: consents.n };
+  }
+
+  async function refresh(s: Awaited<ReturnType<typeof adaInAcme>>) {
+    return tokenRequest(s.env, s.app, new URLSearchParams({ grant_type: "refresh_token", refresh_token: s.refreshToken }));
+  }
+
+  it("ends a removed member's refresh tokens and consents there", async () => {
+    const s = await adaInAcme();
+    expect(access(s.env, s.orgId)).toEqual({ live: 1, consents: 1 });
+    expect((await s.owen.browser.post("/orgs/acme/members/remove", { member: memberId(s.env, s.orgId, "ada@example.com") })).status).toBe(303);
+    expect(access(s.env, s.orgId)).toEqual({ live: 0, consents: 0 });
+    expect((await refresh(s)).status).toBeGreaterThanOrEqual(400);
+  });
+
+  it("ends them when the member leaves, from the console or the plugin's endpoint", async () => {
+    const s = await adaInAcme();
+    expect(location(await s.browser.post("/orgs/acme/leave", {}))).toBe(`${ISSUER}/`);
+    expect(access(s.env, s.orgId)).toEqual({ live: 0, consents: 0 });
+    expect((await refresh(s)).status).toBeGreaterThanOrEqual(400);
+
+    const t = await adaInAcme();
+    const res = await t.browser.fetch("/organization/leave", {
+      method: "POST",
+      headers: { origin: ISSUER, "content-type": "application/json" },
+      body: JSON.stringify({ organizationId: t.orgId }),
+    });
+    expect(res.status).toBe(200);
+    expect(access(t.env, t.orgId)).toEqual({ live: 0, consents: 0 });
+  });
+
+  it("leaves the member's access in other orgs alone", async () => {
+    const s = await adaInAcme();
+    s.env.sqlite.prepare(`update "oauthRefreshToken" set "referenceId" = 'org_other'`).run();
+    await s.owen.browser.post("/orgs/acme/members/remove", { member: memberId(s.env, s.orgId, "ada@example.com") });
+    const other = s.env.sqlite.prepare(`select count(*) as n from "oauthRefreshToken" where "revoked" is null`).get() as { n: number };
+    expect(other.n).toBe(1);
   });
 });
