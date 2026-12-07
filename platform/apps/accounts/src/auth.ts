@@ -1,6 +1,8 @@
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
-import { deleteSessionCookie } from "better-auth/cookies";
+import { deleteSessionCookie, setSessionCookie } from "better-auth/cookies";
+import { revokeUnprovenAccountAccess } from "better-auth/db";
+import type { GenericEndpointContext } from "better-auth";
 import { generateRandomString } from "better-auth/crypto";
 import { clientAppMetadata } from "./apps.js";
 import { emailOTP, haveIBeenPwned, jwt, organization, signJWT, twoFactor, type JwtOptions } from "better-auth/plugins";
@@ -20,7 +22,8 @@ import { revokeOrgAccess } from "./members.js";
 import { activeOrgId, createPersonalSpace, findOrgClaim, isPersonal, soleOrgId, type Db } from "./org.js";
 import { platformBusClaims } from "./outbox.js";
 import { ACCOUNTS_EVENT_TYPES, accountsUrn } from "@admetos/contracts";
-import { createSecurity, recordMemberGone, recordRoleChanged, type Security } from "./security.js";
+import { GOOGLE_PROVIDER } from "./google.js";
+import { createSecurity, memberRoleOf, recordMemberGone, recordRoleChanged, type Security } from "./security.js";
 
 export interface AuthEnv {
   /** Public issuer URL, e.g. https://accounts.admetos.org. Also the base URL. */
@@ -35,7 +38,7 @@ export interface AuthEnv {
 export const TWO_FACTOR_STEP_SECONDS = 600;
 
 /** Better Auth's two-factor challenge cookie, named by the plugin. */
-const TWO_FACTOR_COOKIE = "two_factor";
+export const TWO_FACTOR_COOKIE = "two_factor";
 
 /** Platform operators: the only principals that may create or change OAuth clients. */
 export function isOperator(env: Pick<AuthEnv, "OPERATOR_USER_IDS">, userId: string | undefined): boolean {
@@ -162,13 +165,29 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
             deleteSessionCookie(ctx, true);
             await ctx.context.internalAdapter.deleteSession(signedIn!.session.token);
             ctx.context.setNewSession(null);
-            const expiresAt = new Date(Date.now() + TWO_FACTOR_STEP_SECONDS * 1000);
-            const identifier = `2fa-${generateRandomString(20)}`;
-            await ctx.context.internalAdapter.createVerificationValue({ value: signedIn!.user.id, identifier, expiresAt });
-            await ctx.context.internalAdapter.createVerificationValue({ value: "0", identifier: `2fa-attempts-${identifier}`, expiresAt });
-            const cookie = ctx.context.createAuthCookie(TWO_FACTOR_COOKIE, { maxAge: TWO_FACTOR_STEP_SECONDS });
-            await ctx.setSignedCookie(cookie.name, identifier, ctx.context.secret, cookie.attributes);
-            return ctx.json({ twoFactorRedirect: true, twoFactorMethods: ["totp"] });
+            return startTwoFactorChallenge(ctx, signedIn!.user.id);
+          }),
+        },
+        {
+          // Adding a member directly (the server API: an operator or an admin tool; people join by
+          // invitation) is audited too. The endpoint has no HTTP path, so it is matched by its operation.
+          matcher: (ctx) => (ctx as { operationId?: string }).operationId === "addOrganizationMember",
+          handler: createAuthMiddleware(async (ctx) => {
+            const member = ctx.context.returned as { id?: string; userId?: string; role?: string; organizationId?: string } | undefined;
+            if (!member?.id || !member.organizationId || member instanceof Error || "statusCode" in member) return;
+            // An admin's call carries their session; Accounts' own code carries none.
+            const session = ctx.headers ? await getSessionFromCtx(ctx).catch(() => null) : null;
+            const ip = ctx.headers?.get("cf-connecting-ip") ?? null;
+            await security.audit.record({
+              action: "member.added",
+              actorType: session ? "user" : "system",
+              actorId: session?.user.id ?? "accounts",
+              organizationId: member.organizationId,
+              userId: member.userId ?? null,
+              target: member.id,
+              ip,
+              detail: { role: memberRoleOf(member.role) },
+            });
           }),
         },
         {
@@ -189,6 +208,39 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
       ],
     },
     endpoints: {
+      /**
+       * Sign in as the account behind an address Google verified (google.ts has
+       * checked the ID token; app.ts the state). Server-only: there is no HTTP
+       * route, so nobody can claim an address without Google's signature.
+       *
+       * The account is found by its Google link, else by the address (and linked),
+       * else created exactly as a code sign-in creates one: verified, without a
+       * name, its personal workspace made by the user hook. An unverified account
+       * with that address loses what nobody had proven (its password and sessions),
+       * as on a code sign-in. With two-step verification on, the answer is the
+       * challenge, not a session.
+       */
+      googleSignIn: createAuthEndpoint.serverOnly(
+        { method: "POST", body: z.object({ sub: z.string().min(1), email: z.email() }) },
+        async (ctx) => {
+          const internal = ctx.context.internalAdapter;
+          const email = ctx.body.email.toLowerCase();
+          const key = { providerId: GOOGLE_PROVIDER, accountId: ctx.body.sub };
+          const linked = await internal.findAccountByKey(key);
+          let user = linked ? await internal.findUserById(linked.userId) : null;
+          if (!user) {
+            const found = (await internal.findUserByEmail(email))?.user ?? null;
+            user = found && !found.emailVerified ? await revokeUnprovenAccountAccess(ctx, found.id) : found;
+            if (!user) user = await internal.createUser({ email, emailVerified: true, name: "" }, { method: "oauth", oauth: { providerId: GOOGLE_PROVIDER } });
+            if (linked) await internal.deleteAccount(linked.id);
+            await internal.linkAccount({ ...key, userId: user.id });
+          }
+          if ((user as { twoFactorEnabled?: boolean }).twoFactorEnabled) return startTwoFactorChallenge(ctx, user.id);
+          const session = await internal.createSession(user.id);
+          await setSessionCookie(ctx, { session, user });
+          return ctx.json({ user: { id: user.id, email: user.email, emailVerified: Boolean(user.emailVerified), name: user.name } });
+        },
+      ),
       /**
        * Accounts' own bus token for one workspace (outbox.ts): publish only,
        * as app `accounts`, a platform publisher. Server-only: no HTTP route.
@@ -538,6 +590,22 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
 }
 
 export type Auth = ReturnType<typeof createAuth>;
+
+/**
+ * The second step instead of a session: a challenge Better Auth's two-factor
+ * routes accept (its identifier in the signed `two_factor` cookie), for the
+ * authenticator or a backup code. Every first factor that can sign in ends
+ * here when two-step verification is on.
+ */
+async function startTwoFactorChallenge(ctx: GenericEndpointContext, userId: string) {
+  const expiresAt = new Date(Date.now() + TWO_FACTOR_STEP_SECONDS * 1000);
+  const identifier = `2fa-${generateRandomString(20)}`;
+  await ctx.context.internalAdapter.createVerificationValue({ value: userId, identifier, expiresAt });
+  await ctx.context.internalAdapter.createVerificationValue({ value: "0", identifier: `2fa-attempts-${identifier}`, expiresAt });
+  const cookie = ctx.context.createAuthCookie(TWO_FACTOR_COOKIE, { maxAge: TWO_FACTOR_STEP_SECONDS });
+  await ctx.setSignedCookie(cookie.name, identifier, ctx.context.secret, cookie.attributes);
+  return ctx.json({ twoFactorRedirect: true, twoFactorMethods: ["totp"] });
+}
 
 /** The org a token is for: the session's active org if the user is still in it, else their only org. */
 async function chosenOrg(db: Db, session: Record<string, unknown>, userId: string): Promise<string | undefined> {

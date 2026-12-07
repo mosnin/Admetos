@@ -94,16 +94,20 @@ function codeInput(id: string, name: string, label: string, err?: string): strin
 }
 
 /** Email first: one field. What happens next is the same whether or not the address has an account. */
-export function loginPage(opts: Resume & { appName?: string | undefined; email?: string; error?: string }, status = 200): Response {
+export function loginPage(
+  opts: Resume & { appName?: string | undefined; email?: string; error?: string; google?: boolean; /** The error is not about the address (Google, an expired step). */ emailValid?: boolean },
+  status = 200,
+): Response {
   return page(
     "Sign in with Admetos",
     `<h1>Sign in with Admetos</h1>
 ${opts.appName ? `<p>to continue to ${esc(opts.appName)}</p>` : ""}
 ${error(opts.error)}
 <form method="post" action="/login">${resumeFields(opts)}
-<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" value="${esc(opts.email ?? "")}"${invalid(opts.error)} required></p>
+<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" value="${esc(opts.email ?? "")}"${invalid(opts.emailValid ? undefined : opts.error)} required></p>
 <p><button type="submit">Continue</button></p>
-</form>`,
+</form>${opts.google ? `
+<form method="post" action="/login/google">${resumeFields(opts)}<button type="submit">Continue with Google</button></form>` : ""}`,
     status,
   );
 }
@@ -674,6 +678,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "two_factor.enabled": "Two-step verification on",
   "two_factor.disabled": "Two-step verification off",
   "member.invited": "Invited",
+  "member.added": "Added",
   "member.joined": "Joined",
   "member.role_changed": "Role changed",
   "member.removed": "Removed",
@@ -741,6 +746,22 @@ ${problemList(opts.problems ?? [])}
 <p><button type="submit">Review</button></p>
 </form>
 </details>`,
+    status,
+    { layout: "console" },
+  );
+}
+
+/** The operator kill switch (ADR 0011): stop or allow new tokens for one agent id, in every workspace. */
+export function operatorAgentsPage(opts: { agentId?: string; done?: string; error?: string } = {}, status = 200): Response {
+  return page(
+    "Agents",
+    `
+<h1>Agents</h1>
+${error(opts.error)}${notice(opts.done)}
+<form method="post" action="/operator/agents">
+<p><label for="agent-id">Agent id</label><br><input id="agent-id" name="agentId" value="${esc(opts.agentId ?? "")}" autocomplete="off" autocapitalize="none" spellcheck="false"${invalid(opts.error)} required></p>
+<p><button type="submit" name="status" value="revoked">Revoke</button> <button type="submit" name="status" value="active">Reactivate</button></p>
+</form>`,
     status,
     { layout: "console" },
   );

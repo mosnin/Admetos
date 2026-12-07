@@ -7,6 +7,7 @@ import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@adm
 import type { ActivityOptions } from "./activity.js";
 import { createApp } from "./app.js";
 import { createAuth, type Auth } from "./auth.js";
+import { googleFromEnv } from "./google.js";
 import { installationGrant } from "./installations.js";
 import { mailerFromEnv } from "./mailer.js";
 import { httpBusPublisher, type BusPublisher } from "./outbox.js";
@@ -27,6 +28,9 @@ export interface Env {
   EVENTS_URL?: string;
   /** How browsers listen for live activity: "ably", or empty to poll. Match the bus's realtime provider. */
   REALTIME_FEED?: string;
+  /** Sign in with Google (secrets, both or neither). Without them there is no Google button. */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
 }
 
 /** The only place that names the realtime vendor the browser talks to. */
@@ -58,6 +62,7 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
     const activity = activityFor(env);
     const auth = createAuth(env, { dialect: new D1Dialect({ database: env.DB }), mailer });
     const bus = busFor(env, auth);
+    const google = googleFromEnv(env);
     cached = {
       db: env.DB,
       auth,
@@ -68,6 +73,7 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
         ...(env.MCP_ORIGIN ? { mcpOrigin: env.MCP_ORIGIN } : {}),
         ...(activity ? { activity: { ...activity, fetch: tracedFetch(fetch) } } : {}),
         ...(bus ? { bus } : {}),
+        ...(google ? { google: { ...google, fetch: tracedFetch(fetch) } } : {}),
       }),
     };
   }

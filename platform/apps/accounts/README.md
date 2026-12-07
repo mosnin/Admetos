@@ -20,6 +20,7 @@ Issuer: `https://accounts.admetos.org`
 | `/oauth2/userinfo`, `/oauth2/introspect`, `/oauth2/revoke` | Standard |
 | `/oauth2/end-session` | RP-initiated logout |
 | `/login`, `/login/password`, `/login/two-factor`, `/welcome`, `/verify`, `/select-org`, `/consent` | Server-rendered pages the flow passes through: email, code, optional password and second step, a new account's name |
+| `/login/google`, `/login/google/callback` | Continue with Google (ADR 0018); 404 unless `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set |
 | `/forgot`, `/reset` | Password reset by emailed code |
 | `/device` | Enter a device code, choose the org, allow or deny |
 | `/install?app=<id>` | An org owner or admin installs an app in one of their orgs |
@@ -54,7 +55,7 @@ Tokens:
 - Sign-in is email first: a 6-digit code by email (10 minutes, 5 tries,
   resend once a minute), the same answer whether or not the address has an
   account. A password and two-step verification (authenticator app and backup
-  codes) are optional. Every account gets a personal workspace (ADR 0014; "workspace" is the product word for an org, ADR 0015).
+  codes) are optional, and so is Google, when configured (ADR 0018). Every account gets a personal workspace (ADR 0014; "workspace" is the product word for an org, ADR 0015).
 - No token is issued for an unverified email: an unverified account stops at
   `/verify` and confirms with a code. The ID token carries `email` and
   `email_verified` with the `email` scope, and always echoes `nonce`.

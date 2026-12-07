@@ -25,6 +25,7 @@ export const AUDIT_ACTIONS = [
   "two_factor.enabled",
   "two_factor.disabled",
   "member.invited",
+  "member.added",
   "member.joined",
   "member.role_changed",
   "member.removed",

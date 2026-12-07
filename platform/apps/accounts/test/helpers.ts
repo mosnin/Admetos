@@ -19,13 +19,14 @@ import { appAudience } from "../src/apps.js";
 import { registerAppFromManifest, type RegisteredApp } from "../src/clients.js";
 import { recordingMailer } from "../src/mailer.js";
 import type { ManifestFetcher } from "../src/operator.js";
+import type { GoogleConfig } from "../src/google.js";
 
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
 export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security];
 
-export async function setup(opts: { activity?: ActivityOptions; manifestFetcher?: ManifestFetcher; breachedPasswordCheck?: boolean } = {}) {
+export async function setup(opts: { activity?: ActivityOptions; manifestFetcher?: ManifestFetcher; breachedPasswordCheck?: boolean; google?: GoogleConfig } = {}) {
   const sqlite = new Database(":memory:");
   for (const sql of MIGRATIONS) sqlite.exec(sql);
   const deliveries: { uri: string; token: string }[] = [];

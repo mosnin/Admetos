@@ -121,9 +121,11 @@ No `sid`, `act`, refresh token or ID token. `act` stays for delegation (a person
 
 Resource servers:
 - Verify agent tokens with `verifyAgentToken(token, { audience })` (`@admetos/sdk`): signature, `iss`, the one `aud`, `exp`, `typ`, lifetime at most 5 minutes, and the agent shape. Key agent profiles by `agent.id`; filter by `org.id`.
+- Read the agent id out of `sub` with `agentIdFromSubject` (`@admetos/contracts`): `agent:<agt_…>` gives `agt_…`, anything else null. Store and publish the bare id; never strip the prefix by hand.
+- To tell the bus an agent did something, publish with the app's machine token and attach the agent token received, unchanged, in the `admetos-agent-token` header (SDK: `eventsClient(…).publish(events, { agentToken })`). The bus verifies it as above for the app's own audience and the org, and accepts `actortype: agent` with `actorid` = the token's agent id (`specs/events.md`, "Actor"; ADR 0019). The bus is the only other party a product hands an agent token to.
 - Where only people (or an app's machine token) may call, refuse agent tokens: `isAgentToken(claims)`. The SDK's `verifyAccessToken` already does. An app that declares no `auth.agents` never receives one, and the conformance kit checks it refuses one anyway (`token.agent-refused-for-people`).
 
-Revocation: suspending or deleting an agent in Govern stops new tokens at once (Govern will not ask). An operator can also revoke an agent id at Accounts (`agentPrincipal.status`). Issued tokens live until they expire.
+Revocation: suspending or deleting an agent in Govern stops new tokens at once (Govern will not ask). An operator can also revoke an agent id at Accounts (`agentPrincipal.status`, on `/operator/agents`), which publishes `com.admetos.accounts.agent.revoked`. Issued tokens live until they expire.
 
 ## MCP gateway tokens
 `aud` = `urn:admetos:mcp`, for the org's one MCP address (ADR 0012). A person's MCP client gets one by the code flow after dynamic registration; Govern gets one for an agent with the agent grant and `resource=urn:admetos:mcp`. Only the gateway's first-party client may exchange one (RFC 8693) for a 5 minute token with one app's audience: a person token for a person, an agent token shaped as above for an agent. No app accepts the gateway audience. Rules and refusals: `specs/mcp-gateway.md`.

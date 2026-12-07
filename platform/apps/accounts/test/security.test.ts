@@ -17,6 +17,7 @@ import {
   consent,
   exchange,
   manifest,
+  operatorBrowser,
   org,
   person,
   register,
@@ -532,5 +533,146 @@ describe("revoking an agent", () => {
     ]);
     await setAgentStatus(db, "agt_live_abc12345", "active", record);
     expect(auditRows(env, `"target" = 'agt_live_abc12345'`).map((r) => r.action)).toEqual(["agent.revoked", "agent.reactivated"]);
+  });
+});
+
+describe("the two-step challenge cookie", () => {
+  /** A password sign-in for someone with two-step verification on: the browser now holds the challenge. */
+  async function challenged(env: Env) {
+    const tess = await person(env, "tess@example.com");
+    env.sqlite.prepare(`update "user" set "twoFactorEnabled" = 1 where "email" = ?`).run("tess@example.com");
+    const browser = new Browser(env);
+    const res = await browser.post("/login/password", { email: tess.email, password: "correct horse battery" });
+    expect(res.status).toBe(200);
+    const pair = browser.cookieHeader().split("; ").find((p) => p.includes("two_factor="))!;
+    const eq = pair.indexOf("=");
+    const userId = (env.sqlite.prepare(`select "id" from "user" where "email" = ?`).get("tess@example.com") as { id: string }).id;
+    return { name: pair.slice(0, eq), value: pair.slice(eq + 1), userId };
+  }
+
+  function twoStep(env: Env, cookie: string, code = "000000") {
+    return env.app.request(`${ISSUER}/login/two-factor`, {
+      method: "POST",
+      headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded", cookie },
+      body: new URLSearchParams({ code }).toString(),
+    });
+  }
+
+  const accountHits = (env: Env, userId: string) =>
+    (env.sqlite.prepare(`select count(*) as "n" from "rateLimitHit" where "key" = ?`).get(`guess:two-step:account:${userId.toLowerCase()}`) as { n: number }).n;
+
+  it("counts a wrong code against the account the signed cookie names", async () => {
+    const env = await setup();
+    const c = await challenged(env);
+    const res = await twoStep(env, `${c.name}=${c.value}`);
+    expect(res.status).toBe(401);
+    expect(await res.text()).toContain("That code isn&#39;t right");
+    expect(accountHits(env, c.userId)).toBe(1);
+  });
+
+  it("refuses a forged, unsigned or doubled cookie before any code is checked", async () => {
+    const env = await setup();
+    const c = await challenged(env);
+    const decoded = decodeURIComponent(c.value);
+    const signature = decoded.slice(decoded.lastIndexOf(".") + 1);
+    const identifier = decoded.slice(0, decoded.lastIndexOf("."));
+    const forged = [
+      `${c.name}=${encodeURIComponent(`2fa-someoneelse0000000.${signature}`)}`,
+      `${c.name}=${encodeURIComponent(identifier)}`,
+      // Two copies: one parser could read the first while another checks the second.
+      `${c.name}=junk; ${c.name}=${c.value}`,
+      `${c.name}=${c.value}; ${c.name}=junk`,
+      // A space before "=": Better Auth trims the name, so it would check this copy while a stricter parser read the other.
+      `${c.name} =${c.value}; ${c.name}=junk`,
+    ];
+    for (const cookie of forged) {
+      const res = await twoStep(env, cookie, totp("JBSWY3DPEHPK3PXP"));
+      expect(res.status, cookie).toBe(401);
+      expect(await res.text()).toContain("That took too long. Start again.");
+    }
+    expect(auditRows(env, `"action" = 'sign_in.failed' and "detail" like '%two-step%'`)).toHaveLength(forged.length);
+    // Nothing reached Better Auth: the real challenge is untouched and still answers.
+    expect((await twoStep(env, `${c.name}=${c.value}`)).status).toBe(401);
+    expect(accountHits(env, c.userId)).toBe(1);
+  });
+});
+
+describe("the operator kill switch", () => {
+  async function agentEnv() {
+    const env = await setup();
+    const acme = await org(env, "acme");
+    const govern = await register(env, manifest({ id: "govern", firstParty: true, scopes: ["openid", "org:read", "agents:read", "agents:act"] }));
+    await register(env, manifest({ id: "operate", firstParty: true, scopes: ["openid", "org:read", "context:read"], agentScopes: ["org:read", "context:read"] }));
+    for (const appId of ["govern", "operate"]) await installFirstPartyApp(env.auth, env.config, { org: "acme", appId }, { headers: env.operator });
+    const grant = () =>
+      tokenRequest(env, govern, new URLSearchParams({ grant_type: AGENT_TOKEN_GRANT, org: "acme", agent_id: "agt_live_kill0001", agent_name: "Ledger bot", resource: appAudience("operate") }));
+    expect((await grant()).status).toBe(200);
+    return { env, acme, grant };
+  }
+
+  it("revokes from /operator/agents: no new tokens, agent.revoked published and audited", async () => {
+    const { env, acme, grant } = await agentEnv();
+    const browser = await operatorBrowser(env);
+    expect((await browser.fetch("/operator/agents")).status).toBe(200);
+    const revoked = await browser.post("/operator/agents", { agentId: "agt_live_kill0001", status: "revoked" });
+    expect(revoked.status).toBe(200);
+    expect(await revoked.text()).toContain("Revoked agt_live_kill0001");
+    expect((await grant()).status).toBe(400);
+    const recorded = recordingBus();
+    await env.auth.security.outbox.drain(recorded.bus);
+    const operatorId = env.config.OPERATOR_USER_IDS;
+    expect(recorded.events()).toEqual([
+      expect.objectContaining({
+        type: ACCOUNTS_EVENT_TYPES.agentRevoked,
+        subject: accountsUrn("agent", "agt_live_kill0001"),
+        data: { org: acme.id, agentId: "agt_live_kill0001", by: operatorId },
+      }),
+    ]);
+    expect(ACCOUNTS_EVENT_DATA[ACCOUNTS_EVENT_TYPES.agentRevoked].safeParse(recorded.events()[0]!.data).success).toBe(true);
+    const back = await browser.post("/operator/agents", { agentId: "agt_live_kill0001", status: "active" });
+    expect(await back.text()).toContain("Reactivated agt_live_kill0001");
+    expect((await grant()).status).toBe(200);
+    expect(auditRows(env, `"target" = 'agt_live_kill0001'`).map((r) => [r.action, r.actorType, r.actorId])).toEqual([
+      ["agent.revoked", "operator", operatorId],
+      ["agent.reactivated", "operator", operatorId],
+    ]);
+  });
+
+  it("is hidden from everyone else, and says when the id is unknown", async () => {
+    const { env } = await agentEnv();
+    const someone = await person(env, "someone@example.com");
+    expect((await someone.browser.fetch("/operator/agents")).status).toBe(404);
+    expect((await someone.browser.post("/operator/agents", { agentId: "agt_live_kill0001", status: "revoked" })).status).toBe(404);
+    const browser = await operatorBrowser(env);
+    const unknown = await browser.post("/operator/agents", { agentId: "agt_live_nobody00", status: "revoked" });
+    expect(unknown.status).toBe(404);
+    expect(await unknown.text()).toContain("No agent with that id");
+    const crossSite = await browser.fetch("/operator/agents", {
+      method: "POST",
+      headers: { origin: "https://evil.example", "content-type": "application/x-www-form-urlencoded" },
+      body: "agentId=agt_live_kill0001&status=revoked",
+    });
+    expect(crossSite.status).toBe(403);
+  });
+});
+
+describe("adding a member directly", () => {
+  it("is audited, with the admin who did it, or as Admetos when Accounts itself did", async () => {
+    const env = await setup();
+    const acme = await org(env, "acme");
+    const ana = await person(env, "ana@example.com");
+    const ben = await person(env, "ben@example.com");
+    await env.auth.api.addMember({ headers: acme.owner.headers, body: { userId: ana.id, organizationId: acme.id, role: "admin" } });
+    await env.auth.api.addMember({ body: { userId: ben.id, organizationId: acme.id, role: "member" } });
+    const rows = auditRows(env, `"action" = 'member.added' and "organizationId" = ?`, acme.id);
+    // The org helper adds its member without a session (Accounts' own call), the owner adds Ana.
+    expect(rows.map((r) => [r.actorType, r.actorId, r.userId, JSON.parse(String(r.detail))])).toEqual([
+      ["system", "accounts", acme.member.id, { role: "member" }],
+      ["user", acme.owner.id, ana.id, { role: "admin" }],
+      ["system", "accounts", ben.id, { role: "member" }],
+    ]);
+    // A refused add writes nothing.
+    await expect(env.auth.api.addMember({ body: { userId: ben.id, organizationId: acme.id, role: "member" } })).rejects.toThrow();
+    expect(auditRows(env, `"action" = 'member.added' and "organizationId" = ?`, acme.id)).toHaveLength(3);
   });
 });

@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { APIError } from "better-auth/api";
-import { generateRandomString } from "better-auth/crypto";
+import { constantTimeEqual, generateRandomString, makeSignature } from "better-auth/crypto";
 import { z } from "zod";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
 import { ACCOUNTS_EVENT_TYPES, MCP_AUDIENCE, MCP_ORIGIN, MemberRole, accountsUrn } from "@admetos/contracts";
@@ -8,9 +8,10 @@ import { createLogger } from "@admetos/sdk/trace";
 import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
 import { checkManifest } from "@admetos/sdk/manifest";
 import { isPasswordCompromised } from "better-auth/plugins";
-import { BREACHED_PASSWORD, breachedPasswordCheckOn, isOperator, type Auth, type AuthEnv } from "./auth.js";
+import { BREACHED_PASSWORD, TWO_FACTOR_COOKIE, breachedPasswordCheckOn, isOperator, type Auth, type AuthEnv } from "./auth.js";
+import { GOOGLE_STEP_SECONDS, GoogleRefused, codeChallenge, googleAuthorizeUrl, googleIdentity, timingSafeEqual, type GoogleConfig, type GoogleRefusal } from "./google.js";
 import { appAudience } from "./apps.js";
-import { listOrgAgents } from "./agents.js";
+import { AGENT_STATUS, listOrgAgents, setAgentStatus } from "./agents.js";
 import { tokenGrant } from "./bus.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
@@ -55,8 +56,9 @@ import {
   invitePage,
   inviteRefusedPage,
   linkNotFoundPage,
-  loginPage,
+  loginPage as loginPageView,
   namePage,
+  operatorAgentsPage,
   operatorAppsPage,
   operatorDonePage,
   operatorReviewPage,
@@ -182,6 +184,8 @@ export interface AppOptions {
   manifestFetcher?: ManifestFetcher;
   /** Where platform events go (outbox.ts). Absent: they wait in the outbox for the cron. */
   bus?: BusPublisher;
+  /** Sign in with Google (google.ts, ADR 0018). Absent: no button, and its routes answer 404. */
+  google?: GoogleConfig;
 }
 
 const RESEND_WINDOW_SECONDS = 60;
@@ -198,6 +202,11 @@ const WRONG_CODE = "That code isn't right";
 const CODE_NOT_SENT = "The code could not be sent. Try again.";
 const WAIT_TO_RESEND = "Wait a minute before sending another";
 const START_AGAIN = "That took too long. Start again.";
+const GOOGLE_FAILED = "Google sign-in didn't work. Try again.";
+const GOOGLE_UNVERIFIED = "Google hasn't verified that email. Continue with email instead.";
+/** Starts of a Google sign-in per network address, per window: each one writes a row. */
+const GOOGLE_STARTS_MAX = 30;
+const GOOGLE_STARTS_WINDOW_SECONDS = 10 * 60;
 const DEVICE_LOOKUPS_MAX = 10;
 const DEVICE_WINDOW_SECONDS = 10 * 60;
 const INVITES_MAX = 20;
@@ -222,6 +231,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   const app = new Hono();
   const { limits, audit, outbox } = auth.security;
   const log = createLogger("accounts");
+  const google = options.google;
+  /** The sign-in page, with "Continue with Google" when Google is configured. */
+  const loginPage = (opts: Parameters<typeof loginPageView>[0], status?: number) => loginPageView({ ...opts, google: Boolean(google) }, status);
 
   /** Count an action under `key`; false once `max` were counted in the window (limits.ts, durable in D1). */
   function allow(key: string, max: number, windowSeconds: number): Promise<boolean> {
@@ -276,25 +288,22 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   /**
    * The account a two-step challenge is for, from Better Auth's challenge
-   * cookie (auth.ts). The identifier is random and unguessable, and an unknown
-   * one finds nothing, so the cookie is not re-verified here; Better Auth
-   * verifies it when it checks the code.
+   * cookie (auth.ts). Its signature is checked here, with the same secret
+   * Better Auth signs it with, so the account the guess limit counts against
+   * cannot be forged, and a request carrying the cookie twice is refused
+   * outright: a parser that took one copy while Better Auth checked the other
+   * would count a wrong code against nobody.
    */
-  async function challengeUserId(c: Context): Promise<string | undefined> {
+  async function twoStepChallenge(c: Context): Promise<{ userId: string | undefined } | "none" | "forged"> {
     const context = await auth.$context;
-    const name = context.createAuthCookie("two_factor").name;
-    const raw = (c.req.header("cookie") ?? "").split(/;\s*/).find((p) => p.startsWith(`${name}=`))?.slice(name.length + 1);
-    if (!raw) return undefined;
-    let value: string;
-    try {
-      value = decodeURIComponent(raw);
-    } catch {
-      return undefined;
-    }
-    const identifier = value.slice(0, value.lastIndexOf(".") > 0 ? value.lastIndexOf(".") : value.length);
-    if (!identifier) return undefined;
+    const name = context.createAuthCookie(TWO_FACTOR_COOKIE).name;
+    const values = cookieValues(c.req.header("cookie"), name);
+    if (!values.length) return "none";
+    if (values.length > 1) return "forged";
+    const identifier = await verifiedCookieValue(values[0]!, context.secret);
+    if (!identifier) return "forged";
     const row = await context.internalAdapter.findVerificationValue(identifier);
-    return row && new Date(row.expiresAt) > new Date() ? row.value : undefined;
+    return { userId: row && new Date(row.expiresAt) > new Date() ? row.value : undefined };
   }
 
   /** Signed in: the audit row. */
@@ -548,7 +557,12 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const r = resumeOf(f);
     const backup = (f.backupCode ?? "").trim();
     // Authenticator and backup codes share one limit per account (the challenge's) and per address.
-    const challenged = await challengeUserId(c);
+    const challenge = await twoStepChallenge(c);
+    if (challenge === "forged") {
+      await guessFailed(c, "two-step", undefined);
+      return loginPage({ ...r, error: START_AGAIN, emailValid: true }, 401);
+    }
+    const challenged = challenge === "none" ? undefined : challenge.userId;
     if (await guessesExhausted(c, "two-step", challenged, challenged)) return tooManyPage();
     const result = backup
       ? await callAuth(c, "/two-factor/verify-backup-code", { code: backup })
@@ -558,11 +572,81 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       if (code !== "INVALID_TWO_FACTOR_COOKIE") await guessFailed(c, "two-step", challenged, challenged);
       if (code === "ACCOUNT_TEMPORARILY_LOCKED") return tooManyPage();
       if (code === "INVALID_TWO_FACTOR_COOKIE" || code === "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE") {
-        return withCookies(loginPage({ ...r, error: START_AGAIN }, 401), result.cookies);
+        return withCookies(loginPage({ ...r, error: START_AGAIN, emailValid: true }, 401), result.cookies);
       }
       return twoFactorPage({ ...r, error: WRONG_CODE }, 401);
     }
     return afterFirstFactor(c, result, r, backup ? "backup_code" : "authenticator");
+  });
+
+  // ---- Sign in with Google (google.ts, ADR 0018): an optional upstream, off unless both secrets are set.
+
+  const googleRedirectUri = `${origin}/login/google/callback`;
+  /** Binds the round trip to this browser: the state, signed. `__Host-` on https, so no subdomain can set it. */
+  const googleCookie = issuer.startsWith("https:") ? "__Host-google_state" : "google_state";
+
+  function googleCookieHeader(value: string, maxAge: number): string {
+    const secure = issuer.startsWith("https:") ? "; Secure" : "";
+    return `${googleCookie}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+  }
+
+  // Leaving for Google: a state, a nonce and a PKCE verifier, kept here for 10 minutes with where to come back to.
+  app.post("/login/google", async (c) => {
+    if (!google) return c.json({ error: "not_found" }, 404);
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const r = resumeOf(await form(c));
+    if (!(await allow(`google-start:${ipOf(c)}`, GOOGLE_STARTS_MAX, GOOGLE_STARTS_WINDOW_SECONDS))) return tooManyPage();
+    const state = generateRandomString(32, "a-z", "A-Z", "0-9");
+    const nonce = generateRandomString(32, "a-z", "A-Z", "0-9");
+    const verifier = generateRandomString(64, "a-z", "A-Z", "0-9");
+    const context = await auth.$context;
+    await context.internalAdapter.createVerificationValue({
+      identifier: `google-${state}`,
+      value: JSON.stringify({ nonce, verifier, ...r }),
+      expiresAt: new Date(Date.now() + GOOGLE_STEP_SECONDS * 1000),
+    });
+    const signed = encodeURIComponent(`${state}.${await makeSignature(state, context.secret)}`);
+    const to = googleAuthorizeUrl({ clientId: google.clientId, redirectUri: googleRedirectUri, state, nonce, codeChallenge: await codeChallenge(verifier) });
+    return seeOther(to, [googleCookieHeader(signed, GOOGLE_STEP_SECONDS)]);
+  });
+
+  // Back from Google. The state must match this browser's cookie and a live, unused round trip; the ID token must verify.
+  app.get("/login/google/callback", async (c) => {
+    if (!google) return c.json({ error: "not_found" }, 404);
+    const clear = googleCookieHeader("", 0);
+    const refuse = async (reason: GoogleRefusal | "state", r: Resume, message: string) => {
+      await limits.hit(guessLimits("google", undefined, ipOf(c)));
+      await record(c, { action: "sign_in.failed", actorType: "anonymous", actorId: "anonymous", outcome: "failure", detail: { kind: "google", reason } });
+      return withCookies(loginPage({ ...r, error: message, emailValid: true }, 400), [clear]);
+    };
+    if (await guessesExhausted(c, "google", undefined)) return withCookies(tooManyPage(), [clear]);
+    const context = await auth.$context;
+    const state = c.req.query("state") ?? "";
+    const values = cookieValues(c.req.header("cookie"), googleCookie);
+    const bound = values.length === 1 ? await verifiedCookieValue(values[0]!, context.secret) : undefined;
+    if (!state || !bound || !timingSafeEqual(bound, state)) return refuse("state", {}, START_AGAIN);
+    // Single use: the row is consumed before anything else, so a replayed callback finds nothing.
+    const row = await context.internalAdapter.consumeVerificationValue(`google-${state}`);
+    if (!row || new Date(row.expiresAt) <= new Date()) return refuse("state", {}, START_AGAIN);
+    const saved = JSON.parse(row.value) as { nonce: string; verifier: string } & Resume;
+    const r: Resume = saved.oauthQuery ? { oauthQuery: saved.oauthQuery } : { next: safeNext(saved.next) };
+    // Cancelled at Google: back to the sign-in page, nothing to say.
+    if (c.req.query("error")) return withCookies(loginPage(r), [clear]);
+    const code = c.req.query("code");
+    if (!code) return refuse("token_exchange", r, GOOGLE_FAILED);
+    let identity;
+    try {
+      identity = await googleIdentity(google, { code, verifier: saved.verifier, redirectUri: googleRedirectUri, nonce: saved.nonce });
+    } catch (err) {
+      if (!(err instanceof GoogleRefused)) throw err;
+      return refuse(err.reason, r, err.reason === "email_unverified" ? GOOGLE_UNVERIFIED : GOOGLE_FAILED);
+    }
+    const { headers, response } = await auth.api.googleSignIn({
+      body: { sub: identity.sub, email: identity.email },
+      headers: new Headers(forwarded(c, ["user-agent", "cf-connecting-ip"])),
+      returnHeaders: true,
+    });
+    return withCookies(await afterFirstFactor(c, { status: 200, json: response, cookies: headers.getSetCookie() }, r, "google"), [clear]);
   });
 
   // A new account's name: asked once, before anything that shows it (tokens, invitations, the personal space).
@@ -949,8 +1033,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
    * A signed-in, verified operator, or the response refusing them. Anyone else
    * gets exactly what an unknown path gets, so the page's existence is not revealed.
    */
-  async function operator(c: Context) {
-    const here = encodeURIComponent("/operator/apps");
+  async function operator(c: Context, path = "/operator/apps") {
+    const here = encodeURIComponent(path);
     const session = await sessionUser(c);
     if (!session) return seeOther(`/login?next=${here}`, []);
     if (!options.operators || !isOperator(options.operators, session.user.id)) return auth.handler(c.req.raw);
@@ -1060,6 +1144,26 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       ...(registered.clientSecret ? { clientSecret: registered.clientSecret } : {}),
       ...(registered.native ? { nativeClientId: registered.native.clientId } : {}),
     });
+  });
+
+  // The kill switch (ADR 0011): an agent id stops getting tokens in every workspace, and its workspace hears `agent.revoked`.
+  app.get("/operator/agents", async (c) => {
+    const user = await operator(c, "/operator/agents");
+    return user instanceof Response ? user : operatorAgentsPage();
+  });
+
+  app.post("/operator/agents", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await operator(c, "/operator/agents");
+    if (user instanceof Response) return user;
+    const f = await form(c);
+    const agentId = (f.agentId ?? "").trim();
+    const status = f.status === AGENT_STATUS.revoked ? AGENT_STATUS.revoked : f.status === AGENT_STATUS.active ? AGENT_STATUS.active : undefined;
+    if (!agentId || !status) return operatorAgentsPage({ agentId, error: "Enter an agent id" }, 400);
+    const found = await setAgentStatus((await auth.$context).adapter, agentId, status, { security: auth.security, by: user.id });
+    if (!found) return operatorAgentsPage({ agentId, error: "No agent with that id" }, 404);
+    publishSoon(c);
+    return operatorAgentsPage({ done: status === AGENT_STATUS.revoked ? `Revoked ${agentId}` : `Reactivated ${agentId}` });
   });
 
   // ---- console: your account, your orgs and the people and apps in them (members.ts)
@@ -1550,6 +1654,36 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   app.all("*", (c) => auth.handler(c.req.raw));
 
   return app;
+}
+
+/**
+ * Every value a `Cookie` header gives for `name`, with names trimmed and
+ * values unquoted and decoded as Better Auth reads them. More than one means
+ * the browser was sent a second copy: callers refuse rather than pick one.
+ */
+export function cookieValues(header: string | undefined, name: string): string[] {
+  const out: string[] = [];
+  for (const part of (header ?? "").split(";")) {
+    const eq = part.indexOf("=");
+    if (eq === -1 || part.slice(0, eq).trim() !== name) continue;
+    let value = part.slice(eq + 1).trim();
+    if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) value = value.slice(1, -1);
+    try {
+      out.push(decodeURIComponent(value));
+    } catch {
+      out.push(value);
+    }
+  }
+  return out;
+}
+
+/** The value of a cookie signed as Better Auth signs them (`value.base64(HMAC-SHA256)`), or undefined if the signature is not ours. */
+export async function verifiedCookieValue(signed: string, secret: string): Promise<string | undefined> {
+  const dot = signed.lastIndexOf(".");
+  if (dot < 1) return undefined;
+  const value = signed.slice(0, dot);
+  const signature = signed.slice(dot + 1);
+  return constantTimeEqual(signature, await makeSignature(value, secret)) ? value : undefined;
 }
 
 /** A person's role, checked positively: never an app's or an agent's. */

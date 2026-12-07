@@ -9,6 +9,7 @@ The signed-in pages of Accounts (`apps/accounts`): the account and the orgs it b
 - `/orgs/<slug>/audit`: the workspace's security audit log, owners and admins only (below). Linked from `/orgs/<slug>` for them.
 - `/orgs/<slug>/activity`: the org's newest 50 events, newest first, live. Same membership check as `/orgs/<slug>` (403 whether or not the org exists; signed out goes to `/login` and back). Linked from `/orgs/<slug>`. Details below.
 - `/operator/apps`: register or update an app from its manifest. Operators only (below).
+- `/operator/agents`: the kill switch for one agent id: Revoke or Reactivate. Operators only (below).
 - `/invite/<id>`: join. Requires a signed-in user whose verified email is the invited address; signed out goes to `/login` (where the code verifies the address), unverified to `/verify`, both returning here. A used invitation opens the org; an expired or withdrawn one says so.
 
 ## Personal workspace
@@ -41,10 +42,11 @@ An append-only record of security-relevant actions, in Accounts' D1 database (`a
 | `password.set`, `password.changed`, `password.reset` | the account page and `/reset` |
 | `two_factor.enabled`, `two_factor.disabled` | the account page |
 | `member.invited`, `member.joined`, `member.role_changed`, `member.removed`, `member.left`, `organization.created`, `organization.deleted` | the organization plugin's hook, console and JSON alike |
+| `member.added` | adding a member directly (`addMember`, server only): by the admin whose session the call carries, else by Admetos (`system`) |
 | `installation.created`, `installation.removed` | `/install` and app removal |
 | `operator.app_registered` | `/operator/apps` |
 | `token.exchanged`, `token.exchange_refused` | the MCP gateway's token exchange (ADR 0012), in the subject's workspace |
-| `agent.revoked`, `agent.reactivated` | the operator kill switch (ADR 0011) |
+| `agent.revoked`, `agent.reactivated` | the operator kill switch, `/operator/agents` (ADR 0011) |
 
 `/orgs/<slug>/audit` shows the workspace's rows, newest first, 100 a page with "Older": what happened, to whom (a member by name, anything else by id), when, and who did it. A personal workspace's page also shows its owner's account rows (sign-ins, password and two-step changes). IPs are kept but not shown. Members get 403; anyone else gets what `/orgs/<slug>` gives them.
 
@@ -55,6 +57,7 @@ Operators are the user ids in `OPERATOR_USER_IDS`, the same list the provider al
 - Fetch or paste. "Origin" fetches `<origin>/.well-known/admetos-app.json`; "Paste a manifest" takes the JSON as is. The fetch is guarded like a webhook delivery (`@admetos/sdk/ssrf`): https on the default port, no credentials, a public name or public IP literal, every A and AAAA address public, no redirects (a 3xx is refused, not followed), at most 64 KB, 5 seconds.
 - Review. The manifest is checked as `admetos-conformance` checks it offline (`checkManifest`: the schema and `manifestProblems`, which include reserved ids); every problem is listed and nothing is registered. A valid one shows id, first party, homepage, redirect URIs, native redirect URIs, back-channel logout, scopes, agent scopes, MCP URL, published types and subscriptions, then Register, or Update when the id exists, with "Rotate secret".
 - Confirm. `POST /operator/apps` checks the manifest again and calls `registerAppFromManifest` with the operator's session. A new app's page shows its client id and secret (and the native client id when declared) once; the secret is stored hashed and never logged. Updating keeps the client id and secret; with "Rotate secret" the web client gets a new one, shown once, and the old one stops working at once.
+- Agents. `/operator/agents` takes an agent id and Revoke or Reactivate. Revoking stops new agent tokens for that id in every workspace at once (`agentPrincipal.status`; issued tokens live until they expire), publishes `com.admetos.accounts.agent.revoked` in the agent's workspace so apps that cached it stop it too, and writes `agent.revoked`; reactivating writes `agent.reactivated` and publishes nothing. An unknown id reads "No agent with that id" (404). Agents are still added, suspended and deleted in Govern; this is Accounts' own stop.
 - Trail. Each registration writes an `operator.app_registered` audit row (above) with the operator, the app, the client id and whether it was created or its secret rotated, never a secret.
 
 ## Every post

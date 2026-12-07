@@ -31,6 +31,9 @@ migrations_dir = "migrations"
 # Secrets (set with `wrangler secret put`, never committed):
 #   BETTER_AUTH_SECRET  signs cookies and OAuth state, encrypts the JWKS private keys
 #   POSTMARK_TOKEN      Postmark server token (verification and password reset email)
+#   GOOGLE_CLIENT_ID    Sign in with Google (ADR 0018): a Google OAuth web client whose
+#   GOOGLE_CLIENT_SECRET  redirect URI is <ISSUER>/login/google/callback. Both or neither;
+#                         without them the login page has no Google button.
 
 # Every five minutes: send platform events still in the outbox (src/outbox.ts) and
 # delete expired rate-limit rows (src/limits.ts).

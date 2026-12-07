@@ -22,7 +22,7 @@ export function createSecurity(dialect: Dialect): Security {
 }
 
 /** What a failure limit counts: one kind of secret guessed against one account and from one address. */
-export type GuessKind = "password" | "two-step" | "reset" | "code";
+export type GuessKind = "password" | "two-step" | "reset" | "code" | "google";
 
 /** Failed guesses of one kind per account, and per IP, in the window. Past either, every answer is the same refusal. */
 export const GUESSES_PER_ACCOUNT = 10;
