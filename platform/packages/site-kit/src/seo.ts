@@ -10,7 +10,7 @@ import { type Brand, company, brands, hosts } from "./ecosystem.js";
  */
 
 /** App paths a crawler must not index. Mirrors the edge router's app paths, minus /.well-known (discovery must stay readable). */
-export const DEFAULT_SITE_DISALLOW = ["/app", "/dashboard", "/api", "/sign-in", "/sign-up", "/sign-out", "/oauth", "/onboarding"];
+export const DEFAULT_SITE_DISALLOW = ["/app", "/dashboard", "/api", "/sign-in", "/signin", "/login", "/sign-up", "/sign-out", "/oauth", "/onboarding"];
 
 const TITLE_MAX = 60;
 const DESCRIPTION_MAX = 155;

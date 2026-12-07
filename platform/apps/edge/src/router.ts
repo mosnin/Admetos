@@ -23,6 +23,8 @@ export const DEFAULT_APP_PATHS = [
   "/dashboard",
   "/api",
   "/sign-in",
+  "/signin",
+  "/login",
   "/sign-up",
   "/sign-out",
   "/oauth",

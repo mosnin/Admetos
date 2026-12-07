@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AccessTokenClaims, SCOPES } from "@admetos/contracts";
+import { createLocalJWKSet, decodeProtectedHeader, jwtVerify, type JSONWebKeySet } from "jose";
+import { AccessTokenClaims, IdTokenClaims, SCOPES } from "@admetos/contracts";
 import { ALL_SCOPES } from "../src/auth.js";
 import { ManifestRejected, registerAppFromManifest } from "../src/clients.js";
 import {
@@ -87,6 +88,19 @@ describe("authorization code + PKCE", () => {
     expect(claims.scope.split(" ").sort()).toEqual(["email", "offline_access", "openid", "org:read", "profile"]);
     expect(tokens.json.id_token).toBeTruthy();
     expect(tokens.json.refresh_token).toBeTruthy();
+  });
+
+  it("signs the ID token with ES256 and echoes the authorize request's nonce", async () => {
+    const { env, app, pending, tokens } = await fullFlow();
+    const idToken = tokens.json.id_token as string;
+    expect(decodeProtectedHeader(idToken).alg).toBe("ES256");
+    expect(decodeProtectedHeader(tokens.json.access_token as string).alg).toBe("ES256");
+    const jwks = (await (await env.app.request(`${ISSUER}/.well-known/jwks.json`)).json()) as JSONWebKeySet;
+    const { payload } = await jwtVerify(idToken, createLocalJWKSet(jwks), { issuer: ISSUER, audience: app.clientId });
+    const claims = IdTokenClaims.parse(payload);
+    expect(claims.nonce).toBe(pending.nonce);
+    expect(claims.email).toBe("ada@example.com");
+    expect(claims.email_verified).toBe(true);
   });
 
   it("rotates refresh tokens and refuses the old one", async () => {
@@ -224,7 +238,7 @@ describe("pages", () => {
 
   it("refuses cross-origin form posts", async () => {
     const { app } = await setup();
-    for (const path of ["/login", "/consent", "/select-org", "/logout"]) {
+    for (const path of ["/login", "/consent", "/select-org", "/logout", "/verify", "/forgot", "/reset", "/device"]) {
       const res = await app.request(`${ISSUER}${path}`, {
         method: "POST",
         headers: { origin: "https://evil.example.net", "content-type": "application/x-www-form-urlencoded" },

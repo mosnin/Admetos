@@ -167,6 +167,10 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         },
         codeExpiresIn: 300,
         accessTokenExpiresIn: 900,
+        // Products link existing accounts by verified email, and many relying
+        // parties read only the ID token, so it carries the address too.
+        customIdTokenClaims: ({ user, scopes }) =>
+          scopes.includes("email") ? { email: user.email, email_verified: Boolean(user.emailVerified) } : {},
         // Client and resource management is operator-only. Without these the
         // plugin lets any signed-in user create clients over HTTP.
         clientPrivileges: ({ user }) => isOperator(env, user?.id),

@@ -34,6 +34,7 @@
       "domain": "companyos.sh",
       "theme": "mulberry-theme",
       "repo": "company-os-web",
+      "signIn": "/signin",
       "tagline": "A shared workspace for your team and AI.",
       "category": "Workspaces",
       "mcp": "https://www.companyos.sh/api/mcp"
@@ -53,6 +54,7 @@
       "domain": "govern.sh",
       "theme": "spaziobianco-theme",
       "repo": "agentid",
+      "signIn": "/login",
       "tagline": "Identity and authority for agents that act.",
       "category": "Infrastructure"
     },

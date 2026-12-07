@@ -30,6 +30,11 @@ describe("navigation", () => {
     expect(n.signIn).toBe("/sign-in");
     expect(n.company.map((l) => l.label)).toContain("Legal");
   });
+  it("uses each product's own sign-in route", () => {
+    const one = [{ label: "x", href: "/x" }];
+    expect(nav(brand("govern"), one, one).signIn).toBe("/login");
+    expect(nav(brand("companyos"), one, one).signIn).toBe("/signin");
+  });
   it("refuses an empty Product or Solutions menu", () => {
     expect(() => nav(brand("operate"), [], [])).toThrow();
   });

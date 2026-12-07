@@ -5,6 +5,8 @@ import {
   authorizeUrl,
   checkManifest,
   createEvent,
+  deviceLogin,
+  DeviceLoginError,
   eventId,
   memoryProvider,
   ablyProvider,
@@ -121,5 +123,59 @@ describe("manifest", () => {
     const r = checkManifest({ manifestVersion: 1, id: "X" });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.problems.some((p) => p.startsWith("id"))).toBe(true);
+  });
+});
+
+describe("deviceLogin", () => {
+  /** A fake issuer: answers the token endpoint from a script of responses. */
+  function issuer(script: Record<string, unknown>[], deviceCode: Record<string, unknown> = {}) {
+    const requests: { url: string; body: URLSearchParams }[] = [];
+    const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      const body = new URLSearchParams(String(init?.body ?? ""));
+      requests.push({ url, body });
+      const json = (status: number, value: unknown) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
+      if (url.endsWith("/.well-known/openid-configuration")) {
+        return json(200, { device_authorization_endpoint: `${ISS}/device/code`, token_endpoint: `${ISS}/oauth2/token` });
+      }
+      if (url.endsWith("/device/code")) {
+        return json(200, { device_code: "dc", user_code: "ABCD-EFGH", verification_uri: `${ISS}/device`, verification_uri_complete: `${ISS}/device?user_code=ABCD-EFGH`, expires_in: 600, interval: 5, ...deviceCode });
+      }
+      const next = script.shift()!;
+      return json("access_token" in next ? 200 : 400, next);
+    }) as typeof globalThis.fetch;
+    return { fetch, requests };
+  }
+
+  it("polls at the interval, backs off on slow_down, and returns the tokens", async () => {
+    const { fetch, requests } = issuer([{ error: "authorization_pending" }, { error: "slow_down" }, { error: "authorization_pending" }, { access_token: "at", token_type: "Bearer", expires_in: 900 }]);
+    const sleeps: number[] = [];
+    const prompts: unknown[] = [];
+    const tokens = await deviceLogin({
+      issuer: ISS,
+      clientId: "cli",
+      scopes: ["openid", "org:read"],
+      appId: "operate",
+      prompt: (p) => void prompts.push(p),
+      fetch,
+      sleep: async (ms) => void sleeps.push(ms),
+    });
+    expect(tokens.access_token).toBe("at");
+    expect(sleeps).toEqual([5000, 5000, 10000, 10000]);
+    expect(prompts).toEqual([{ userCode: "ABCD-EFGH", verificationUri: `${ISS}/device`, verificationUriComplete: `${ISS}/device?user_code=ABCD-EFGH`, expiresIn: 600 }]);
+    const start = requests.find((r) => r.url.endsWith("/device/code"))!;
+    expect(Object.fromEntries(start.body)).toEqual({ client_id: "cli", scope: "openid org:read", resource: "urn:admetos:app:operate" });
+    const poll = requests.at(-1)!;
+    expect(Object.fromEntries(poll.body)).toEqual({ grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: "dc", client_id: "cli" });
+  });
+
+  it("stops on access_denied and on an expired code", async () => {
+    const denied = issuer([{ error: "access_denied" }]);
+    const opts = { issuer: ISS, clientId: "cli", scopes: ["openid" as const], prompt: () => {}, sleep: async () => {} };
+    await expect(deviceLogin({ ...opts, fetch: denied.fetch })).rejects.toMatchObject({ code: "access_denied" });
+    const expired = issuer([], { expires_in: 0 });
+    const err = await deviceLogin({ ...opts, fetch: expired.fetch }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DeviceLoginError);
+    expect((err as DeviceLoginError).code).toBe("expired_token");
   });
 });

@@ -11,6 +11,8 @@ export interface Brand {
   category: string;
   /** Streamable HTTP MCP endpoint agents connect to, when the product has one. */
   mcp?: string;
+  /** The product's own sign-in route (it hands off to Admetos). Defaults to /sign-in. */
+  signIn?: string;
 }
 
 export interface Company {

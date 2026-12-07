@@ -43,7 +43,7 @@ export function nav(b: Brand, product: NavLink[], solutions: NavLink[]): Nav {
     company: b.id === "admetos" ? companyMenu(b).filter((l) => l.label !== "Ecosystem") : companyMenu(b),
     docs: h?.docs ?? null,
     // Admetos is the only login: every product's sign-in is the Admetos-backed route on its own domain.
-    signIn: "/sign-in",
+    signIn: b.signIn ?? "/sign-in",
   };
 }
 
