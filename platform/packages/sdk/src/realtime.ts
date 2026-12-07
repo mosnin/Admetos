@@ -41,6 +41,35 @@ export async function publishEvent(publisher: RealtimePublisher, e: EventEnvelop
   ]);
 }
 
+/**
+ * How a browser listens: a subscribe token becomes one Server-Sent Events URL
+ * the page opens with a plain `EventSource`, so no vendor SDK reaches the
+ * client and swapping providers changes only this adapter. `origin` is what
+ * the page's Content-Security-Policy must allow for `connect-src`. The token
+ * rides in the URL (EventSource sends no headers): it is subscribe-only, names
+ * one org's channels and lasts at most an hour.
+ */
+export interface RealtimeBrowserFeed {
+  origin: string;
+  url(token: string, channels: string[]): string;
+}
+
+/** Ably's SSE endpoint. Each message is a nudge to refetch, never data to render. */
+export function ablyBrowserFeed(opts: { baseUrl?: string } = {}): RealtimeBrowserFeed {
+  const base = new URL(opts.baseUrl ?? "https://realtime.ably.io");
+  return {
+    origin: base.origin,
+    url(token, channels) {
+      for (const c of channels) assertChannel(c);
+      const url = new URL("/sse", base);
+      url.searchParams.set("v", "1.2");
+      url.searchParams.set("channels", channels.join(","));
+      url.searchParams.set("accessToken", token);
+      return url.toString();
+    },
+  };
+}
+
 type Fetch = typeof fetch;
 
 /** Ably over REST. apiKey is "<keyName>:<keySecret>" and stays server-side. */

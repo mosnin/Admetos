@@ -13,6 +13,7 @@ import {
   DeviceLoginError,
   eventId,
   memoryProvider,
+  ablyBrowserFeed,
   ablyProvider,
   pkcePair,
   publishEvent,
@@ -123,6 +124,16 @@ describe("realtime", () => {
     const body = JSON.parse(calls[0]!.body);
     expect(calls[0]!.url).toContain("/keys/app.key/requestToken");
     expect(JSON.parse(body.capability)).toEqual({ "org:org_a:events": ["subscribe"] });
+  });
+  it("ably browser feed is one SSE URL carrying the token, never the key", () => {
+    const feed = ablyBrowserFeed();
+    const url = new URL(feed.url("tok.en", ["org:org_a:events"]));
+    expect(feed.origin).toBe("https://realtime.ably.io");
+    expect(url.origin + url.pathname).toBe("https://realtime.ably.io/sse");
+    expect(url.searchParams.get("channels")).toBe("org:org_a:events");
+    expect(url.searchParams.get("accessToken")).toBe("tok.en");
+    expect(url.searchParams.has("key")).toBe(false);
+    expect(() => feed.url("t", ["not a channel"])).toThrow(/invalid channel/);
   });
 });
 

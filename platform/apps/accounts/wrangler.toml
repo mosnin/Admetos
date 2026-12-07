@@ -12,6 +12,10 @@ OPERATOR_USER_IDS = ""
 MAIL_FROM = ""
 # The MCP gateway's public origin (ADR 0012). Defaults to https://mcp.admetos.com.
 # MCP_ORIGIN = "https://mcp.admetos.com"
+# The event bus the console's activity page reads. Unset: the page says activity is unavailable.
+EVENTS_URL = "https://events.admetos.com"
+# How browsers get live activity: "ably" (the bus's realtime provider) or "" to poll every 15 seconds.
+REALTIME_FEED = "ably"
 
 [[d1_databases]]
 binding = "DB"

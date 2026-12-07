@@ -42,8 +42,8 @@ POST /oauth2/token
 grant_type=refresh_token&refresh_token=…&resource=urn:admetos:events[&scope=events:publish]
 ```
 
-- Only a client linked to the bus resource may ask: Accounts links an app's web and native clients when its manifest requests `events:publish`, `events:subscribe` or `realtime:subscribe`, and unlinks them when it stops. Otherwise `invalid_target`.
-- The token keeps the refresh token's `sub`, `org`, `sid` and any `act`, and carries only the consented scopes the bus accepts: `events:publish`, `events:subscribe`, `realtime:subscribe`, `org:admin` (`EVENTS_SCOPES`, enforced by the bus resource's allowed scopes). None of them consented: `invalid_scope`. A `scope` parameter narrows further.
+- Only a client linked to the bus resource may ask: Accounts links an app's web and native clients when its manifest requests `events:publish`, `events:subscribe`, `events:read` or `realtime:subscribe`, and unlinks them when it stops. Otherwise `invalid_target`.
+- The token keeps the refresh token's `sub`, `org`, `sid` and any `act`, and carries only the consented scopes the bus accepts: `events:publish`, `events:subscribe`, `events:read`, `realtime:subscribe`, `org:admin` (`EVENTS_SCOPES`, enforced by the bus resource's allowed scopes). None of them consented: `invalid_scope`. A `scope` parameter narrows further.
 - `aud` is the bus alone; the token does not verify at any app, and an app's token does not verify at the bus. `resource` naming the bus and anything else is `invalid_target`.
 - Only the refresh grant: `resource=urn:admetos:events` on a code or device-code exchange is `invalid_target` (those exchanges also issue the refresh token, which must keep the app's scopes).
 - The refresh token rotates as usual, and the rotated one keeps every consented scope and resource: the next refresh without `resource` gets the app's full token again. Store it. Presenting a spent one ends the family, bus request or not.
@@ -64,6 +64,8 @@ grant_type=client_credentials&org=<org id or slug>[&resource=urn:admetos:app:<id
 - The token: ES256 `at+jwt`, `sub` = the client id (RFC 9068 2.2, no resource owner), `client_id`, `app`, `org` `{ id, slug, name, role: "app" }`, `scope`; no `sid`, no `act`. No refresh token, no ID token. Lifetime 5 minutes.
 - Removing the installation refuses the next request at once; a token already issued lives until it expires. Mint one per job (SDK `appToken`).
 - A resource server tells a machine token by `org.role === "app"` (equivalently `sub === client_id`). It speaks for the app in that org, never for a person.
+
+Accounts' own console reads the bus with a token shaped the same way, which it signs for itself with no token request: `sub`, `client_id` and `app` `accounts`, the viewer's org with role `app`, scope `events:read realtime:subscribe`, 60 seconds, only after checking the viewer's membership (`specs/console.md`, "Activity").
 
 ## Agent tokens
 An agent Govern registered acts in its own name across apps with one short-lived token that any app verifies offline against this issuer's JWKS (ADR 0011). Govern does not sign: it asks, as its confidential web client, and Accounts signs.

@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
 import { MCP_AUDIENCE, MCP_ORIGIN, MemberRole } from "@admetos/contracts";
+import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
 import type { Auth } from "./auth.js";
 import { appAudience } from "./apps.js";
 import { tokenGrant } from "./bus.js";
@@ -29,6 +30,8 @@ import {
 import { findOrgClaim, listUserOrgs, resolveOrgHint } from "./org.js";
 import {
   accountPage,
+  activityFragment,
+  activityPage,
   checkEmailPage,
   consentPage,
   deviceConfirmPage,
@@ -96,6 +99,8 @@ export interface AppOptions {
   forgotFloorMs?: number;
   /** The MCP gateway's public origin (ADR 0012). Defaults to `MCP_ORIGIN`. */
   mcpOrigin?: string;
+  /** Where the activity page reads the bus. Absent: the page says activity is unavailable. */
+  activity?: ActivityOptions;
 }
 
 const RESEND_WINDOW_SECONDS = 60;
@@ -598,9 +603,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   });
 
   /** The signed-in, verified viewer and their role in the org named in the path, or the response refusing them. */
-  async function orgViewer(c: Context) {
+  async function orgViewer(c: Context, then = "") {
     const slug = c.req.param("org") ?? "";
-    const user = await verifiedUser(c, `/orgs/${encodeURIComponent(slug)}`);
+    const user = await verifiedUser(c, `/orgs/${encodeURIComponent(slug)}${then}`);
     if (user instanceof Response) return user;
     const db = (await auth.$context).adapter;
     const org = await findOrg(db, slug);
@@ -661,6 +666,64 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const v = await orgViewer(c);
     return v instanceof Response ? v : renderOrg(v);
   });
+
+  // ---- activity: the org's events as they happen (activity.ts, specs/console.md)
+
+  /** A bus token for the viewer's org, signed here; it never reaches the browser. */
+  async function consoleBusToken(v: Viewer): Promise<string> {
+    const { token } = await auth.api.consoleBusToken({ body: { org: { id: v.org.id, slug: v.org.slug, name: v.org.name } } });
+    return token;
+  }
+
+  /** The newest events as page rows, app ids named by their installed app. Undefined when the bus cannot be read. */
+  async function activityRowsFor(v: Viewer, token: string) {
+    if (!options.activity) return undefined;
+    const items = await readActivity(options.activity, token);
+    if (!items) return undefined;
+    const names = new Map<string, string>();
+    for (const i of await listInstallations(v.db, v.org.id)) names.set(i.appId, (await findApp(v.db, i.appId))?.name ?? i.appId);
+    return items.map((i) => {
+      const app = sourceApp(i.source);
+      return {
+        id: i.id,
+        what: i.type.split(".").slice(3).join("."),
+        subject: i.subject ?? null,
+        app: names.get(app) ?? app,
+        time: i.time,
+        actortype: i.actortype,
+      };
+    });
+  }
+
+  app.get("/orgs/:org/activity", async (c) => {
+    const v = await orgViewer(c, "/activity");
+    if (v instanceof Response) return v;
+    const opts = options.activity;
+    const token = opts ? await consoleBusToken(v) : undefined;
+    const [rows, live] = token ? await Promise.all([activityRowsFor(v, token), liveUrl(opts!, token, v.org.id)]) : [undefined, undefined];
+    return activityPage({
+      org: v.org,
+      rows: rows ?? [],
+      unavailable: !rows,
+      ...(live && opts?.feed ? { live: { url: live, origin: opts.feed.origin } } : {}),
+      max: ACTIVITY_LIMIT,
+      pollMs: ACTIVITY_POLL_MS,
+    });
+  });
+
+  // What the page's script refetches on every nudge or poll: membership is checked again each time.
+  app.get("/orgs/:org/activity/feed", async (c) => {
+    const v = await orgViewer(c, "/activity");
+    if (v instanceof Response) return v;
+    const rows = options.activity ? await activityRowsFor(v, await consoleBusToken(v)) : undefined;
+    return rows ? activityFragment(rows) : c.text("activity unavailable", 503);
+  });
+
+  app.get("/assets/activity.js", () =>
+    new Response(ACTIVITY_SCRIPT, {
+      headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" },
+    }),
+  );
 
   // Apps used to have their own page; they are a section of the org page now.
   app.get("/orgs/:org/apps", (c) => c.redirect(`/orgs/${encodeURIComponent(c.req.param("org"))}`, 301));

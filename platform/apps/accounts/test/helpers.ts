@@ -7,6 +7,7 @@ import init from "../migrations/0001_init.sql?raw";
 import deviceCode from "../migrations/0002_device_code.sql?raw";
 import appInstallation from "../migrations/0003_app_installation.sql?raw";
 import agentPrincipal from "../migrations/0004_agent_principal.sql?raw";
+import type { ActivityOptions } from "../src/activity.js";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/auth.js";
 import { appAudience } from "../src/apps.js";
@@ -18,7 +19,7 @@ export const ISSUER = ADMETOS_ISSUER;
 /** Every file in migrations/, in order, as wrangler applies them. */
 export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal];
 
-export async function setup() {
+export async function setup(opts: { activity?: ActivityOptions } = {}) {
   const sqlite = new Database(":memory:");
   for (const sql of MIGRATIONS) sqlite.exec(sql);
   const deliveries: { uri: string; token: string }[] = [];
@@ -34,7 +35,7 @@ export async function setup() {
       mailer,
     },
   );
-  const app = createApp(auth, ISSUER, { mailer, forgotFloorMs: 0 });
+  const app = createApp(auth, ISSUER, { mailer, forgotFloorMs: 0, ...opts });
 
   // A platform operator, the only principal allowed to register apps.
   const { headers, response } = await auth.api.signUpEmail({

@@ -1,22 +1,29 @@
 import { SCOPES, parseScopes } from "@admetos/contracts";
 
-/** Server-rendered pages: plain HTML, no scripts, no styling beyond the browser's. */
+/**
+ * Server-rendered pages: plain HTML, no styling beyond the browser's, and no
+ * scripts except the activity page's one same-origin script (activity.ts).
+ */
 
 function esc(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 }
 
-const SECURITY_HEADERS = {
-  "content-type": "text/html; charset=utf-8",
-  "cache-control": "no-store",
-  "content-security-policy": "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
-  "x-content-type-options": "nosniff",
-  "referrer-policy": "no-referrer",
-};
+const CSP = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
-export function page(title: string, body: string, status = 200): Response {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title></head><body><main>${body}</main></body></html>`;
-  return new Response(html, { status, headers: SECURITY_HEADERS });
+function securityHeaders(csp = CSP) {
+  return {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store",
+    "content-security-policy": csp,
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+  };
+}
+
+export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string } = {}): Response {
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>${opts.head ?? ""}</head><body><main>${body}</main></body></html>`;
+  return new Response(html, { status, headers: securityHeaders(opts.csp) });
 }
 
 function hidden(name: string, value: string | undefined): string {
@@ -224,6 +231,7 @@ export function orgPage(
     opts.org.name,
     `<p><a href="/">Admetos</a></p>
 <h1>${esc(opts.org.name)}</h1>
+<p><a href="${base}/activity">Activity</a></p>
 ${error(opts.error)}
 <h2>Members</h2>
 <ul>${members}${invitations}</ul>
@@ -374,4 +382,59 @@ ${orgChoice}
 
 export function forbiddenPage(message: string): Response {
   return page("Admetos", `<h1>Admetos</h1>${error(message)}`, 403);
+}
+
+const ACTOR_LABEL = { user: "Person", agent: "Agent", system: "App" } as const;
+
+export interface ActivityRow {
+  id: string;
+  /** The type without `com.admetos.<app>.`, e.g. `task.completed`. */
+  what: string;
+  subject: string | null;
+  /** The publishing app's name, or its id when it is not installed. */
+  app: string;
+  time: string;
+  actortype: keyof typeof ACTOR_LABEL;
+}
+
+/** One `<li>` per event, newest first. Also what the page's script refetches and merges. */
+export function activityRows(rows: ActivityRow[]): string {
+  return rows
+    .map(
+      (r) =>
+        `<li data-id="${esc(r.id)}">${when(new Date(r.time))} ${esc(r.app)} ${esc(r.what)}${r.subject ? ` <code>${esc(r.subject)}</code>` : ""} ${ACTOR_LABEL[r.actortype]}</li>`,
+    )
+    .join("");
+}
+
+export function activityFragment(rows: ActivityRow[]): Response {
+  return new Response(activityRows(rows), { headers: securityHeaders() });
+}
+
+/**
+ * The org's activity, live. The list carries where to refetch (`data-feed`)
+ * and, when realtime is on, the subscribe URL (`data-live`); the CSP lets the
+ * page reach exactly this origin and that URL's origin.
+ */
+export function activityPage(opts: {
+  org: { slug: string; name: string };
+  rows: ActivityRow[];
+  unavailable: boolean;
+  live?: { url: string; origin: string };
+  max: number;
+  pollMs: number;
+}): Response {
+  const base = `/orgs/${esc(opts.org.slug)}`;
+  const live = opts.live ? ` data-live="${esc(opts.live.url)}"` : "";
+  const csp = `default-src 'none'; script-src 'self'; connect-src 'self'${opts.live ? ` ${opts.live.origin}` : ""}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+  return page(
+    `${opts.org.name} activity`,
+    `<p><a href="${base}">${esc(opts.org.name)}</a></p>
+<h1>Activity</h1>
+${opts.unavailable ? `<p role="alert" id="activity-error">Activity is unavailable right now</p>` : ""}
+<p id="activity-empty"${opts.rows.length || opts.unavailable ? " hidden" : ""}>Nothing yet</p>
+<ol id="activity" role="log" aria-label="Activity" data-feed="${base}/activity/feed" data-max="${opts.max}" data-poll="${opts.pollMs}"${live}>${activityRows(opts.rows)}</ol>`,
+    200,
+    { csp, head: `<script src="/assets/activity.js" defer></script>` },
+  );
 }

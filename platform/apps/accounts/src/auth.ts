@@ -1,12 +1,14 @@
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthEndpoint } from "better-auth/api";
 import { generateRandomString } from "better-auth/crypto";
 import { clientAppMetadata } from "./apps.js";
-import { jwt, organization, type JwtOptions } from "better-auth/plugins";
+import { jwt, organization, signJWT, type JwtOptions } from "better-auth/plugins";
+import { z } from "zod";
 import { oauthProvider, type OAuthClaimExtensionInput } from "@better-auth/oauth-provider";
 import type { Dialect } from "kysely";
 import { createLocalJWKSet, type JSONWebKeySet, type JWTVerifyGetKey } from "jose";
 import { AGENT_TOKEN_GRANT, MCP_AUDIENCE, MCP_CLIENT_SCOPES, SCOPES, Slug, TOKEN_EXCHANGE_GRANT, type Scope } from "@admetos/contracts";
+import { consoleBusClaims } from "./activity.js";
 import { agentTokenGrant } from "./agents.js";
 import { tokenExchangeGrant } from "./mcp.js";
 import { deliverBackchannelLogout, recordSessionClient, type LogoutDelivery, defaultLogoutDelivery } from "./backchannel.js";
@@ -102,6 +104,19 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
 
   const admetos = {
     id: "admetos",
+    endpoints: {
+      /**
+       * The console's own bus token (activity.ts): server-only, so there is no
+       * HTTP route to it. The caller has already checked the viewer's membership.
+       */
+      consoleBusToken: createAuthEndpoint.serverOnly(
+        { method: "POST", body: z.object({ org: z.object({ id: z.string().min(1), slug: Slug, name: z.string().min(1) }) }) },
+        async (ctx) => {
+          const payload = consoleBusClaims(env.ISSUER, ctx.body.org, generateRandomString(32, "a-z", "A-Z", "0-9"));
+          return ctx.json({ token: await signJWT(ctx, { options: jwtOptions, header: { typ: "at+jwt" }, payload }) });
+        },
+      ),
+    },
     schema: {
       oauthSessionClient: {
         fields: {

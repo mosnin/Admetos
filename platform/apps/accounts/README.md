@@ -25,6 +25,7 @@ Issuer: `https://accounts.admetos.com`
 | `/install?app=<id>` | An org owner or admin installs an app in one of their orgs |
 | `/` | Your account: name, email, orgs with your role, a new org, your sessions (end any one) |
 | `/orgs/<slug>` | One org: members and installed apps, and Leave (everyone in it but the last owner); invitations, role changes, removals, app removal and the name (owners and admins) |
+| `/orgs/<slug>/activity` | The org's newest events, live (members only; `EVENTS_URL`, `REALTIME_FEED`; see `docs/specs/console.md`, "Activity"). `/orgs/<slug>/activity/feed` is the rows the page refetches; `/assets/activity.js` its script |
 | `/invite/<id>` | Join an org from an emailed invitation, signed in with the invited, verified address |
 | `/verify-email`, `/reset-password/:token` | Better Auth link targets in the emails |
 | `/oauth2/register` | RFC 7591 registration for MCP clients only: public, code and refresh, linked to `urn:admetos:mcp`; 20 an hour per IP |
