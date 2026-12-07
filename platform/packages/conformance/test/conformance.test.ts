@@ -31,7 +31,7 @@ describe("conformance", () => {
     );
     expect(results.filter((r) => !r.ok)).toEqual([]);
     expect(ok).toBe(true);
-    expect(results.length).toBe(14);
+    expect(results.length).toBe(16);
     expect(results.map((r) => r.id)).toContain("token.agent-refused-for-people");
   });
 

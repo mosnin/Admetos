@@ -1,0 +1,87 @@
+import { EventEnvelope, canonicalJson, matchesFilter, type AppManifest } from "@admetos/contracts";
+import { signWebhook } from "@admetos/sdk";
+import type { AppUnderTest } from "./index.js";
+import type { MockIssuer } from "./issuer.js";
+
+/** What one run of the suite shares between its checks. */
+export interface RunContext {
+  iss: MockIssuer;
+  appId: string;
+  manifest: AppManifest;
+  /** Run `fn` once per run and key; checks that read one scenario share its outcome. */
+  memo<T>(key: string, fn: () => Promise<T>): Promise<T>;
+}
+
+/**
+ * One rule. `needs` names the adapters it runs with; without them it is
+ * skipped, unless `required` says the manifest promises the behaviour, in
+ * which case it fails and says which adapter is missing.
+ */
+export type Check = {
+  id: string;
+  needs: (keyof AppUnderTest)[];
+  when?: (m: AppManifest) => boolean;
+  /** What in the manifest makes this check mandatory, as words for the failure ("declares mcp"). */
+  required?: (m: AppManifest) => string | null;
+  run(app: AppUnderTest, iss: MockIssuer, appId: string, manifest: AppManifest, ctx: RunContext): Promise<string | null>;
+};
+
+/** A W3C traceparent: version 00, non-zero trace and span ids. */
+export function parseTraceparent(value: string | null | undefined): { traceId: string; spanId: string } | null {
+  const m = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/.exec(value ?? "");
+  if (!m || /^0+$/.test(m[1]!) || /^0+$/.test(m[2]!)) return null;
+  return { traceId: m[1]!, spanId: m[2]! };
+}
+
+/** The trace every delivery in a run belongs to, so a check can tell a continued trace from a new one. */
+export const DELIVERY_TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
+/** The span that published the event (the envelope's `traceparent`). */
+export const PUBLISHER_SPAN_ID = "00f067aa0ba902b7";
+/** The bus's span for the webhook `POST` (its `traceparent` header), a child of the publisher's. */
+export const DELIVERY_SPAN_ID = "53995c3f42cd8ad8";
+export const ENVELOPE_TRACEPARENT = `00-${DELIVERY_TRACE_ID}-${PUBLISHER_SPAN_ID}-01`;
+export const DELIVERY_TRACEPARENT = `00-${DELIVERY_TRACE_ID}-${DELIVERY_SPAN_ID}-01`;
+
+/** Seconds a receiver may accept a signature for, either side of now (specs/events.md). */
+export const SIGNATURE_WINDOW_SECONDS = 300;
+
+/** A webhook delivery as the bus sends it: the raw body, signed, with the trace header. */
+export async function delivery(secret: string, event: unknown, opts: { at?: number } = {}): Promise<{ body: string; headers: Record<string, string> }> {
+  const body = JSON.stringify(event);
+  return {
+    body,
+    headers: {
+      "admetos-signature": await signWebhook(secret, body, opts.at ?? Math.floor(Date.now() / 1000)),
+      "content-type": "application/json",
+      traceparent: DELIVERY_TRACEPARENT,
+    },
+  };
+}
+
+/** HMAC-SHA256 as lowercase hex, to build signature headers the SDK would not. */
+export async function hmacHex(secret: string, message: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return [...new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(message)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Deliver to the app's receiver; resolve its status. */
+export async function deliver(app: AppUnderTest, event: unknown, opts: { at?: number } = {}): Promise<number> {
+  const d = await delivery(app.webhookSecret!, event, opts);
+  return app.receiveWebhook!(d.body, d.headers);
+}
+
+export const is2xx = (status: number) => status >= 200 && status < 300;
+
+/** Two states compare equal when their canonical JSON does (keys sorted at every depth). */
+export const sameState = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
+
+/** Parse an event an adapter supplied; the problem as text when it is not an envelope. */
+export function envelopeOf(input: unknown, what: string): EventEnvelope | string {
+  const parsed = EventEnvelope.safeParse(input);
+  if (parsed.success) return parsed.data;
+  return `${what} is not an event envelope: ${parsed.error.issues.map((i) => `${i.path.join(".") || "(envelope)"} ${i.message}`).join(", ")}`;
+}
+
+/** Whether the manifest subscribes to `type`. */
+export const subscribesTo = (m: AppManifest, type: string) => m.events.subscribes.some((s) => matchesFilter(s.filter, type));

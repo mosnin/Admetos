@@ -2,8 +2,32 @@ import { EventEnvelope, EventObjectData, MCP_AUDIENCE, OBJECT_URN_PATTERN, objec
 import { appAudience, checkManifest, signWebhook } from "@admetos/sdk";
 import { createEvent } from "@admetos/sdk";
 import { mockIssuer, TEST_ORG, type MockIssuer } from "./issuer.js";
+import type { Check, RunContext } from "./check.js";
+import { INBOUND_CHECKS } from "./inbound.js";
+import { OUTBOUND_CHECKS } from "./outbound.js";
+import { POLICY_CHECKS } from "./policy.js";
 
 export { mockIssuer, TEST_AGENT, TEST_ORG, type MockIssuer } from "./issuer.js";
+export { recordingBus, untracedRequests, type RecordedRequest, type RecordingBus } from "./bus.js";
+export { DELIVERY_TRACEPARENT, ENVELOPE_TRACEPARENT, SIGNATURE_WINDOW_SECONDS } from "./check.js";
+export { OTHER_ORG_ID } from "./inbound.js";
+
+export type MemberRole = "owner" | "admin" | "member";
+
+/** A person the lifecycle checks ask the app to hold, as if they had signed in and done some work. */
+export interface SeededMember {
+  org: string;
+  userId: string;
+  role: MemberRole;
+  name: string;
+  email: string;
+}
+
+/** The fake platform an app's reaction talks to: hand these to the code under test in place of the real ones. */
+export interface FakePlatform {
+  fetch: typeof fetch;
+  eventsUrl: string;
+}
 
 /**
  * The offline conformance suite. An app passes it before it can be listed.
@@ -40,6 +64,59 @@ export interface AppUnderTest {
    * carry shared-model data that holds (ADR 0015).
    */
   objectEvents?: () => Promise<unknown[]>;
+
+  // ---- receiving events (ADR 0024, specs/events.md) ----------------------
+
+  /**
+   * Everything the app holds, as JSON. The redelivery, cross-org and erasure
+   * checks compare it before and after a delivery, and search it for an
+   * erased person's name.
+   */
+  snapshot?: () => Promise<unknown>;
+  /**
+   * An event the app acts on, of a type its manifest subscribes to, in
+   * `TEST_ORG`. A new event (its own id) on every call. The suite signs and
+   * delivers it through `receiveWebhook`, and hands it to `react`.
+   */
+  inboundEvent?: () => Promise<unknown>;
+  /**
+   * Supply this when the app declares that it handles a record's events in
+   * order. `events(key)` returns at least three events about one record, in
+   * the order they were published; each key names a different record and the
+   * same sequence otherwise. `state(subject)` is what the app holds for that
+   * record. The suite numbers them (`subjectseq`), delivers one key's in
+   * order and the other's out of order, and compares the two states.
+   */
+  ordering?: { events(key: string): Promise<unknown[]>; state(subject: string): Promise<unknown> };
+  /**
+   * For the Accounts lifecycle events the manifest subscribes to.
+   * `seed` makes the app hold a member with one work record of theirs (a
+   * task, a document); `role` is the role it holds for them, null when they
+   * have no access; `workRecords` counts the org's work records.
+   */
+  members?: {
+    seed(member: SeededMember): Promise<void>;
+    role(org: string, userId: string): Promise<MemberRole | null>;
+    workRecords(org: string): Promise<number>;
+  };
+
+  // ---- acting on events -------------------------------------------------
+
+  /**
+   * Run the app's handler for a signed delivery (the `inboundEvent`, as the
+   * bus sends it, `traceparent` header included), with `platform` in place of
+   * the real fetch and bus URL. The handler publishes its reaction through
+   * `platform.fetch` to `platform.eventsUrl`. Rejecting is allowed: the bus
+   * fails the first publish on purpose, and the suite delivers again.
+   */
+  react?: (body: string, headers: Record<string, string>, platform: FakePlatform) => Promise<unknown>;
+
+  // ---- the policy plane (ADR 0025) ---------------------------------------
+
+  /** The app's MCP `tools/list` result (or its `tools` array), as its endpoint answers it. */
+  mcpTools?: () => Promise<unknown>;
+  /** Names of tools that spend money (pay, buy, top up). Each must be declared external, with the billing area. */
+  spendingTools?: string[];
 }
 
 export interface CheckResult {
@@ -47,13 +124,6 @@ export interface CheckResult {
   ok: boolean;
   detail?: string;
 }
-
-type Check = {
-  id: string;
-  needs: (keyof AppUnderTest)[];
-  when?: (m: AppManifest) => boolean;
-  run(app: AppUnderTest, iss: MockIssuer, appId: string, manifest: AppManifest): Promise<string | null>;
-};
 
 type TokenAdapter = "acceptsToken" | "acceptsPersonToken" | "acceptsAgentToken";
 
@@ -164,6 +234,7 @@ const CHECKS: Check[] = [
   {
     id: "logout.backchannel-accepted",
     needs: ["receiveLogout"],
+    required: (m) => (m.auth.backchannelLogoutUri ? "declares backchannelLogoutUri" : null),
     async run(app, iss, appId) {
       const status = await app.receiveLogout!(await iss.logoutToken({ audience: appId, sid: "sess_test" }));
       return status === 200 || status === 204 ? null : `logout got ${status}`;
@@ -208,17 +279,35 @@ export async function runConformance(app: AppUnderTest, opts: { issuer?: MockIss
   const iss = opts.issuer ?? (await mockIssuer());
   const appId = manifest.manifest.id;
   const subject: AppUnderTest = { ...app, acceptsPersonToken: app.acceptsPersonToken ?? (manifest.manifest.auth.agents ? undefined : app.acceptsToken) };
-  for (const check of CHECKS) {
-    if (check.needs.some((k) => subject[k] === undefined) || (check.when && !check.when(manifest.manifest))) continue;
+  const memos = new Map<string, Promise<unknown>>();
+  const ctx: RunContext = {
+    iss,
+    appId,
+    manifest: manifest.manifest,
+    memo: <T>(key: string, fn: () => Promise<T>) => {
+      if (!memos.has(key)) memos.set(key, fn());
+      return memos.get(key) as Promise<T>;
+    },
+  };
+  for (const check of [...CHECKS, ...INBOUND_CHECKS, ...OUTBOUND_CHECKS, ...POLICY_CHECKS]) {
+    const missing = check.needs.filter((k) => subject[k] === undefined);
+    if (missing.length) {
+      const reason = check.required?.(manifest.manifest);
+      if (reason) results.push({ id: check.id, ok: false, detail: `manifest ${reason} but no ${missing.join(", ")} adapter was supplied` });
+      continue;
+    }
+    if (check.when && !check.when(manifest.manifest)) continue;
     try {
-      const problem = await check.run(subject, iss, appId, manifest.manifest);
+      const problem = await check.run(subject, iss, appId, manifest.manifest, ctx);
       results.push(problem ? { id: check.id, ok: false, detail: problem } : { id: check.id, ok: true });
     } catch (err) {
       results.push({ id: check.id, ok: false, detail: err instanceof Error ? err.message : String(err) });
     }
   }
-  if (manifest.manifest.auth.backchannelLogoutUri && !app.receiveLogout) {
-    results.push({ id: "logout.backchannel-accepted", ok: false, detail: "manifest declares backchannelLogoutUri but no receiveLogout adapter was supplied" });
-  }
   return { ok: results.every((r) => r.ok), results };
+}
+
+/** One line per rule, `ok  <id>` or `FAIL <id>: <detail>`, for a CI log. */
+export function formatResults(results: readonly CheckResult[]): string {
+  return results.map((r) => (r.ok ? `ok   ${r.id}` : `FAIL ${r.id}: ${r.detail ?? ""}`)).join("\n");
 }

@@ -1,0 +1,230 @@
+import { ACCOUNTS_EVENT_DATA, ACCOUNTS_EVENT_TYPES, EventEnvelope, parseUrn, type AccountsEventType } from "@admetos/contracts";
+import { createEvent, eventsClient, verifyWebhook } from "@admetos/sdk";
+import { deliveryKey, deriveEvent, memoryDedupeStore, processOnce } from "@admetos/sdk/safety";
+import { inTrace, tracedFetch } from "@admetos/sdk/trace";
+import { TEST_ORG, type AppUnderTest, type MemberRole } from "../src/index.js";
+
+/**
+ * A small product built the way the kit asks, for the kit's own tests: it
+ * mirrors Operate tasks as tickets, keeps members, reacts to a task by
+ * opening a ticket on the bus, and lists four MCP tools. Each flaw breaks
+ * exactly one rule, so a test can say which rule must fail.
+ */
+export interface Flaws {
+  /** Accepts any header that looks like a signature. */
+  anySignature?: boolean;
+  /** Accepts signatures two hours either side of now. */
+  wideWindow?: boolean;
+  /** Applies a redelivered event again. */
+  noDedupe?: boolean;
+  /** The last delivery wins, whatever its subjectseq. */
+  arrivalOrder?: boolean;
+  /** Ignores member.removed. */
+  keepsRemoved?: boolean;
+  /** A role change for an unknown person adds them. */
+  roleChangeAdds?: boolean;
+  /** Erasure deletes the person's work. */
+  eraseDeletesWork?: boolean;
+  /** Erasure leaves the person's name on their work. */
+  eraseKeepsName?: boolean;
+  /** Trusts data.org over the envelope's org. */
+  trustsDataOrg?: boolean;
+  /** A fresh idempotency key on every attempt. */
+  randomKey?: boolean;
+  /** Drops causationid and correlationid from its reaction. */
+  dropsCause?: boolean;
+  /** Publishes its reaction at hop 0. */
+  resetsHop?: boolean;
+  /** Calls out without traceparent. */
+  untraced?: boolean;
+  /** Starts a new trace instead of continuing the delivery's. */
+  newTrace?: boolean;
+  /** Lists a tool its manifest does not declare. */
+  undeclaredTool?: boolean;
+  /** Declares its destructive delete as a reversible write. */
+  deleteAsWrite?: boolean;
+  /** Declares its credit purchase as a write outside billing. */
+  spendAsWrite?: boolean;
+}
+
+export const SECRET = "whsec_conformance_desk";
+
+export function deskManifest(flaws: Flaws = {}) {
+  return {
+    manifestVersion: 1,
+    id: "desk",
+    name: "Desk",
+    description: "Tickets for the work other apps hand over.",
+    homepage: "https://desk.example",
+    publisher: { name: "Desk Co", url: "https://desk.example" },
+    auth: { redirectUris: ["https://desk.example/cb"], scopes: ["openid", "events:subscribe", "events:publish"] },
+    events: {
+      publishes: [{ type: "com.admetos.desk.ticket.opened" }],
+      subscribes: [
+        { filter: "com.admetos.operate.task.*", endpoint: "https://desk.example/hooks" },
+        { filter: "com.admetos.accounts.*", endpoint: "https://desk.example/hooks" },
+      ],
+    },
+    mcp: {
+      url: "https://desk.example/mcp",
+      tools: [
+        { name: "list_tickets", effect: "read" },
+        { name: "close_ticket", effect: "write" },
+        flaws.deleteAsWrite ? { name: "delete_ticket", effect: "write" } : { name: "delete_ticket", effect: "destructive" },
+        flaws.spendAsWrite ? { name: "buy_credits", effect: "write" } : { name: "buy_credits", effect: "external", areas: ["billing"] },
+      ],
+    },
+  };
+}
+
+interface Ticket {
+  title: string;
+  state: string;
+  seq: number;
+}
+interface Member {
+  role: MemberRole;
+  name: string;
+  email: string;
+}
+interface Work {
+  title: string;
+  authorId: string;
+  author: string;
+}
+
+let counter = 0;
+const taskEvent = (subject: string, verb: string, state: string, title: string) =>
+  createEvent({ source: "adm://operate", type: `com.admetos.operate.task.${verb}`, subject, orgid: TEST_ORG.id, actortype: "user", actorid: "usr_operate01", data: { object: { is: "work", title, state } } });
+
+export function deskApp(flaws: Flaws = {}): AppUnderTest & { manifest: ReturnType<typeof deskManifest> } {
+  const tickets = new Map<string, Ticket>();
+  const members = new Map<string, Map<string, Member>>();
+  const work = new Map<string, Work[]>();
+  const log: string[] = [];
+  const seen = memoryDedupeStore();
+  const reacted = memoryDedupeStore();
+  const membersOf = (org: string) => members.get(org) ?? members.set(org, new Map()).get(org)!;
+
+  async function verify(body: string, headers: Record<string, string>): Promise<EventEnvelope | number> {
+    const header = headers["admetos-signature"];
+    if (flaws.anySignature) {
+      if (!/^t=\d+,v1=[0-9a-f]+$/.test(header ?? "")) return 401;
+    } else {
+      try {
+        await verifyWebhook(SECRET, body, header, { toleranceSeconds: flaws.wideWindow ? 7200 : 300 });
+      } catch {
+        return 401;
+      }
+    }
+    const e = EventEnvelope.safeParse(JSON.parse(body));
+    return e.success ? e.data : 400;
+  }
+
+  function lifecycle(e: EventEnvelope): void {
+    const schema = ACCOUNTS_EVENT_DATA[e.type as AccountsEventType];
+    const data = schema?.safeParse(e.data);
+    if (!data?.success) return;
+    const d = data.data as { org: string; userId?: string; role?: MemberRole };
+    if (!flaws.trustsDataOrg && d.org !== e.orgid) return;
+    const org = flaws.trustsDataOrg ? d.org : e.orgid;
+    const held = membersOf(org);
+    if (e.type === ACCOUNTS_EVENT_TYPES.memberRemoved && !flaws.keepsRemoved) held.delete(d.userId!);
+    if (e.type === ACCOUNTS_EVENT_TYPES.memberRoleChanged) {
+      const m = held.get(d.userId!);
+      if (m) m.role = d.role!;
+      else if (flaws.roleChangeAdds) held.set(d.userId!, { role: d.role!, name: "", email: "" });
+    }
+    if (e.type === ACCOUNTS_EVENT_TYPES.personErased) {
+      held.delete(d.userId!);
+      const records = work.get(org) ?? [];
+      if (flaws.eraseDeletesWork) work.set(org, records.filter((w) => w.authorId !== d.userId));
+      else if (!flaws.eraseKeepsName) for (const w of records) if (w.authorId === d.userId) w.author = "Former member";
+    }
+  }
+
+  function apply(e: EventEnvelope): void {
+    if (e.type.startsWith("com.admetos.accounts.")) return lifecycle(e);
+    if (!e.type.startsWith("com.admetos.operate.task.") || !e.subject || e.orgid !== TEST_ORG.id) return;
+    const card = (e.data?.object ?? {}) as { title?: string; state?: string };
+    const seq = e.subjectseq ?? 0;
+    const current = tickets.get(e.subject);
+    if (!flaws.arrivalOrder && current && seq <= current.seq) return;
+    tickets.set(e.subject, { title: card.title ?? "", state: card.state ?? "open", seq });
+    log.push(`${e.type} ${e.subject}`);
+  }
+
+  async function receiveWebhook(body: string, headers: Record<string, string>): Promise<number> {
+    const e = await verify(body, headers);
+    if (typeof e === "number") return e;
+    if (flaws.noDedupe) {
+      if (e.type.startsWith("com.admetos.operate.")) log.push(`received ${e.id}`);
+      apply(e);
+      return 200;
+    }
+    await processOnce(seen, `id:${e.orgid}:${e.id}`, async () => apply(e));
+    return 200;
+  }
+
+  async function react(body: string, headers: Record<string, string>, platform: { fetch: typeof fetch; eventsUrl: string }): Promise<void> {
+    const trigger = await verify(body, headers);
+    if (typeof trigger === "number") throw new Error(`refused ${trigger}`);
+    const run = () =>
+      processOnce(reacted, deliveryKey(trigger), async () => {
+        const derived = deriveEvent(trigger, {
+          source: "adm://desk",
+          type: "com.admetos.desk.ticket.opened",
+          subject: `urn:admetos:desk:ticket:${parseUrn(trigger.subject ?? "")?.id ?? "t"}`,
+          actortype: "system",
+          actorid: "desk",
+          ...(flaws.randomKey ? { idempotencykey: `k_${crypto.randomUUID()}` } : {}),
+        });
+        if (!derived.ok) return;
+        const event: EventEnvelope = { ...derived.event };
+        if (flaws.dropsCause) {
+          delete event.causationid;
+          delete event.correlationid;
+        }
+        if (flaws.resetsHop) event.hopcount = 0;
+        const doFetch = flaws.untraced ? platform.fetch : tracedFetch(platform.fetch);
+        await eventsClient({ baseUrl: platform.eventsUrl, token: "conformance", fetch: doFetch }).publish(event);
+      });
+    await inTrace("desk", run, flaws.newTrace ? undefined : headers.traceparent);
+  }
+
+  return {
+    manifest: deskManifest(flaws),
+    webhookSecret: SECRET,
+    receiveWebhook,
+    react,
+    snapshot: async () => ({ tickets: Object.fromEntries(tickets), members: Object.fromEntries([...members].map(([o, m]) => [o, Object.fromEntries(m)])), work: Object.fromEntries(work), log: [...log] }),
+    inboundEvent: async () => taskEvent(`urn:admetos:operate:task:inbound-${++counter}`, "created", "open", "Follow up"),
+    ordering: {
+      events: async (key) => {
+        const subject = `urn:admetos:operate:task:${key}`;
+        return [taskEvent(subject, "created", "open", `Follow up ${key}`), taskEvent(subject, "updated", "active", `Follow up ${key}`), taskEvent(subject, "completed", "done", `Follow up ${key}`)];
+      },
+      state: async (subject) => tickets.get(subject) ?? null,
+    },
+    members: {
+      async seed(m) {
+        membersOf(m.org).set(m.userId, { role: m.role, name: m.name, email: m.email });
+        const records = work.get(m.org) ?? [];
+        records.push({ title: "Onboarding checklist", authorId: m.userId, author: `${m.name} <${m.email}>` });
+        work.set(m.org, records);
+      },
+      role: async (org, userId) => members.get(org)?.get(userId)?.role ?? null,
+      workRecords: async (org) => work.get(org)?.length ?? 0,
+    },
+    mcpTools: async () => ({
+      tools: [
+        { name: "list_tickets", annotations: { readOnlyHint: true } },
+        { name: "close_ticket" },
+        { name: "delete_ticket", annotations: { destructiveHint: true } },
+        { name: "buy_credits" },
+        ...(flaws.undeclaredTool ? [{ name: "export_everything" }] : []),
+      ],
+    }),
+    spendingTools: ["buy_credits"],
+  };
+}
