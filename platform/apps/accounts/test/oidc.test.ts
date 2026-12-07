@@ -1,0 +1,323 @@
+import { describe, expect, it } from "vitest";
+import { AccessTokenClaims, SCOPES } from "@admetos/contracts";
+import { ALL_SCOPES } from "../src/auth.js";
+import { ManifestRejected, registerAppFromManifest } from "../src/clients.js";
+import {
+  Browser,
+  ISSUER,
+  appAudience,
+  consent,
+  exchange,
+  follow,
+  location,
+  manifest,
+  register,
+  setup,
+  signUpThroughPages,
+  startAuthorize,
+  tokenRequest,
+  verifier,
+} from "./helpers.js";
+
+async function fullFlow() {
+  const env = await setup();
+  const app = await register(env, manifest());
+  const browser = new Browser(env);
+  const pending = await startAuthorize(app, { scopes: ["openid", "profile", "email", "offline_access", "org:read"] });
+  const consentStep = await signUpThroughPages(browser, pending, { email: "ada@example.com", org: "acme" });
+  expect(new URL(consentStep.url).pathname).toBe("/consent");
+  const html = await consentStep.res.text();
+  expect(html).toContain("Sign in with Admetos");
+  expect(html).toContain("Notes");
+  expect(html).toContain(SCOPES["email"]);
+  expect(html).toContain(SCOPES["org:read"].replace("'", "&#39;"));
+  const callback = new URL(await consent(browser, consentStep.url));
+  expect(callback.origin + callback.pathname).toBe("https://notes.example.com/callback");
+  expect(callback.searchParams.get("state")).toBe(pending.state);
+  expect(callback.searchParams.get("iss")).toBe(ISSUER);
+  const code = callback.searchParams.get("code")!;
+  const tokens = await exchange(env, app, code, pending.verifier);
+  return { env, app, browser, pending, code, tokens };
+}
+
+describe("discovery", () => {
+  it("serves the OpenID configuration", async () => {
+    const { app } = await setup();
+    const res = await app.request(`${ISSUER}/.well-known/openid-configuration`);
+    expect(res.status).toBe(200);
+    const doc = (await res.json()) as Record<string, unknown>;
+    expect(doc.issuer).toBe(ISSUER);
+    expect(doc.authorization_endpoint).toBe(`${ISSUER}/oauth2/authorize`);
+    expect(doc.token_endpoint).toBe(`${ISSUER}/oauth2/token`);
+    expect(doc.jwks_uri).toBe(`${ISSUER}/.well-known/jwks.json`);
+    expect([...(doc.scopes_supported as string[])].sort()).toEqual([...ALL_SCOPES].sort());
+    expect(doc.code_challenge_methods_supported).toEqual(["S256"]);
+    expect(doc.backchannel_logout_supported).toBe(true);
+    expect(doc.backchannel_logout_session_supported).toBe(true);
+  });
+
+  it("serves the JWKS", async () => {
+    const { app } = await setup();
+    const res = await app.request(`${ISSUER}/.well-known/jwks.json`);
+    expect(res.status).toBe(200);
+    const { keys } = (await res.json()) as { keys: Record<string, unknown>[] };
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys[0]).toMatchObject({ kty: "OKP", crv: "Ed25519" });
+    expect(keys[0]).not.toHaveProperty("d");
+  });
+
+  it("answers health checks", async () => {
+    const { app } = await setup();
+    expect(await (await app.request(`${ISSUER}/healthz`)).text()).toBe("ok");
+  });
+});
+
+describe("authorization code + PKCE", () => {
+  it("issues an access token the SDK verifies, carrying the org claim", async () => {
+    const { env, app, tokens } = await fullFlow();
+    expect(tokens.status).toBe(200);
+    const accessToken = tokens.json.access_token as string;
+    const claims = await (await verifier(env, appAudience("notes"))).verifyAccessToken(accessToken, ["org:read"]);
+    expect(AccessTokenClaims.parse(claims)).toEqual(claims);
+    expect(claims.org).toMatchObject({ slug: "acme", name: "acme", role: "owner" });
+    expect(claims.org.id).toMatch(/^org_/);
+    expect(claims.sub).toMatch(/^usr_/);
+    expect(claims.client_id).toBe(app.clientId);
+    expect(claims.sid).toBeTruthy();
+    expect(claims.scope.split(" ").sort()).toEqual(["email", "offline_access", "openid", "org:read", "profile"]);
+    expect(tokens.json.id_token).toBeTruthy();
+    expect(tokens.json.refresh_token).toBeTruthy();
+  });
+
+  it("rotates refresh tokens and refuses the old one", async () => {
+    const { env, app, tokens } = await fullFlow();
+    const first = tokens.json.refresh_token as string;
+    const refreshed = await tokenRequest(env, app, new URLSearchParams({ grant_type: "refresh_token", refresh_token: first }));
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.json.refresh_token).not.toBe(first);
+    const claims = await (await verifier(env, appAudience("notes"))).verifyAccessToken(refreshed.json.access_token as string);
+    expect(claims.org.slug).toBe("acme");
+    const replay = await tokenRequest(env, app, new URLSearchParams({ grant_type: "refresh_token", refresh_token: first }));
+    expect(replay.status).toBe(400);
+  });
+
+  it("remembers consent per org and skips the pages next time", async () => {
+    const { env, app, browser } = await fullFlow();
+    const again = await startAuthorize(app, { scopes: ["openid", "profile", "email", "offline_access", "org:read"] });
+    const done = await follow(browser, again.url);
+    const code = new URL(done.url).searchParams.get("code");
+    expect(code).toBeTruthy();
+    expect((await exchange(env, app, code!, again.verifier)).status).toBe(200);
+  });
+
+  it("rejects a token request without the PKCE verifier", async () => {
+    const { env, app, browser } = await fullFlow();
+    const again = await startAuthorize(app, { scopes: ["openid", "profile", "email", "offline_access", "org:read"] });
+    const code = new URL((await follow(browser, again.url)).url).searchParams.get("code")!;
+    const res = await exchange(env, app, code, undefined);
+    expect(res.status).toBe(400);
+    expect(res.json.access_token).toBeUndefined();
+  });
+
+  it("rejects a token request with the wrong PKCE verifier", async () => {
+    const { env, app, browser } = await fullFlow();
+    const again = await startAuthorize(app, { scopes: ["openid", "profile", "email", "offline_access", "org:read"] });
+    const code = new URL((await follow(browser, again.url)).url).searchParams.get("code")!;
+    const res = await exchange(env, app, code, "x".repeat(43));
+    expect(res.status).toBe(400);
+    expect(res.json.error).toBe("invalid_grant");
+  });
+
+  it("refuses an authorization request without a code challenge", async () => {
+    const env = await setup();
+    const app = await register(env, manifest());
+    const pending = await startAuthorize(app);
+    const url = new URL(pending.url);
+    url.searchParams.delete("code_challenge");
+    url.searchParams.delete("code_challenge_method");
+    const end = new URL((await follow(new Browser(env), url.toString())).url);
+    expect(end.origin).toBe("https://notes.example.com");
+    expect(end.searchParams.get("error")).toBe("invalid_request");
+    expect(end.searchParams.get("code")).toBeNull();
+  });
+
+  it("refuses a redirect URI that is not registered, without redirecting to it", async () => {
+    const env = await setup();
+    const app = await register(env, manifest());
+    for (const redirectUri of ["https://evil.example.net/callback", "https://notes.example.com/callback/extra", "https://notes.example.com/callback?x=1"]) {
+      const pending = await startAuthorize(app, { redirectUri });
+      const end = await follow(new Browser(env), pending.url);
+      expect(end.url.startsWith(ISSUER)).toBe(true);
+      expect(new URL(end.url).searchParams.get("error")).toBe("invalid_redirect");
+    }
+  });
+
+  it("refuses scopes outside the vocabulary or the manifest", async () => {
+    const env = await setup();
+    const app = await register(env, manifest());
+    for (const scopes of [["openid", "superuser"], ["openid", "wallet:charge"]]) {
+      const pending = await startAuthorize(app, { scopes });
+      const end = new URL((await follow(new Browser(env), pending.url)).url);
+      expect(end.origin).toBe("https://notes.example.com");
+      expect(end.searchParams.get("error")).toBe("invalid_scope");
+      expect(end.searchParams.get("code")).toBeNull();
+    }
+  });
+
+  it("returns access_denied when consent is refused", async () => {
+    const env = await setup();
+    const app = await register(env, manifest());
+    const browser = new Browser(env);
+    const pending = await startAuthorize(app);
+    const step = await signUpThroughPages(browser, pending, { email: "bo@example.com", org: "bo-co" });
+    const callback = new URL(await consent(browser, step.url, false));
+    expect(callback.searchParams.get("error")).toBe("access_denied");
+    expect(callback.searchParams.get("code")).toBeNull();
+  });
+
+  it("lets a first-party app skip the consent screen", async () => {
+    const env = await setup();
+    const app = await register(env, manifest({ id: "operate", firstParty: true }));
+    const browser = new Browser(env);
+    const pending = await startAuthorize(app);
+    const end = await signUpThroughPages(browser, pending, { email: "cy@example.com", org: "cy-co" });
+    expect(new URL(end.url).origin).toBe("https://operate.example.com");
+    const code = new URL(end.url).searchParams.get("code")!;
+    const tokens = await exchange(env, app, code, pending.verifier);
+    const claims = await (await verifier(env, appAudience("operate"))).verifyAccessToken(tokens.json.access_token as string);
+    expect(claims.org.slug).toBe("cy-co");
+  });
+
+  it("selects the org named by org_hint", async () => {
+    const { env, app, browser } = await fullFlow();
+    // A second org; creating it makes it active, so hint back to the first.
+    await env.auth.api.createOrganization({ headers: new Headers({ cookie: browser.cookieHeader() }), body: { name: "Beta", slug: "beta" } });
+    const pending = await startAuthorize(app, { scopes: ["openid", "org:read"], orgHint: "acme" });
+    const end = new URL((await follow(browser, pending.url)).url);
+    const tokens = await exchange(env, app, end.searchParams.get("code")!, pending.verifier);
+    const claims = await (await verifier(env, appAudience("notes"))).verifyAccessToken(tokens.json.access_token as string);
+    expect(claims.org.slug).toBe("acme");
+  });
+
+  it("does not leak another app's audience", async () => {
+    const env = await setup();
+    const notes = await register(env, manifest());
+    await register(env, manifest({ id: "ledger" }));
+    const pending = await startAuthorize(notes);
+    const url = new URL(pending.url);
+    url.searchParams.set("resource", appAudience("ledger"));
+    const end = new URL((await follow(new Browser(env), url.toString())).url);
+    expect(end.searchParams.get("error")).toBe("invalid_target");
+  });
+});
+
+describe("pages", () => {
+  it("renders the login page", async () => {
+    const { app } = await setup();
+    const res = await app.request(`${ISSUER}/login`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    const html = await res.text();
+    expect(html).toContain("<h1>Sign in with Admetos</h1>");
+    expect(html).toContain('<label for="email">Email</label>');
+  });
+
+  it("refuses cross-origin form posts", async () => {
+    const { app } = await setup();
+    for (const path of ["/login", "/consent", "/select-org", "/logout"]) {
+      const res = await app.request(`${ISSUER}${path}`, {
+        method: "POST",
+        headers: { origin: "https://evil.example.net", "content-type": "application/x-www-form-urlencoded" },
+        body: "accept=true",
+      });
+      expect(res.status).toBe(403);
+    }
+  });
+
+  it("shows a wrong password as an error, not a redirect", async () => {
+    const env = await setup();
+    await env.auth.api.signUpEmail({ body: { name: "Di", email: "di@example.com", password: "correct horse battery" } });
+    const res = await new Browser(env).post("/login", { mode: "sign-in", email: "di@example.com", password: "wrong password!" });
+    expect(res.status).toBe(401);
+    expect(await res.text()).toContain('role="alert"');
+  });
+});
+
+describe("manifest registration", () => {
+  it("refuses a manifest with problems", async () => {
+    const env = await setup();
+    const bad = manifest() as { events?: unknown };
+    bad.events = { publishes: [{ type: "com.admetos.other.thing.created" }], subscribes: [] };
+    await expect(register(env, bad)).rejects.toBeInstanceOf(ManifestRejected);
+  });
+
+  it("refuses a manifest that does not parse", async () => {
+    const env = await setup();
+    await expect(register(env, manifest({ scopes: ["openid", "superuser"] }))).rejects.toBeInstanceOf(ManifestRejected);
+    await expect(register(env, { id: "x" })).rejects.toBeInstanceOf(ManifestRejected);
+  });
+
+  it("updates an existing app in place", async () => {
+    const env = await setup();
+    const first = await register(env, manifest());
+    expect(first.created).toBe(true);
+    expect(first.clientSecret).toBeTruthy();
+    const second = await register(env, manifest({ scopes: ["openid", "email"] }));
+    expect(second).toMatchObject({ created: false, clientId: first.clientId, scopes: ["openid", "email"] });
+    expect(second.clientSecret).toBeUndefined();
+    // profile was dropped from the manifest, so it is no longer grantable.
+    const pending = await startAuthorize(second, { scopes: ["openid", "profile"] });
+    expect(new URL((await follow(new Browser(env), pending.url)).url).searchParams.get("error")).toBe("invalid_scope");
+  });
+});
+
+describe("back-channel logout", () => {
+  it("posts a verifiable logout token to each app that got tokens in the session", async () => {
+    const { env, app, browser, tokens } = await fullFlow();
+    const access = await (await verifier(env, appAudience("notes"))).verifyAccessToken(tokens.json.access_token as string);
+    const res = await browser.fetch("/sign-out", { method: "POST", headers: { origin: ISSUER, "content-type": "application/json" }, body: "{}" });
+    expect(res.status).toBe(200);
+    expect(env.deliveries).toHaveLength(1);
+    const [delivery] = env.deliveries;
+    expect(delivery!.uri).toBe("https://notes.example.com/backchannel-logout");
+    const logout = await (await verifier(env, app.clientId)).verifyLogoutToken(delivery!.token);
+    expect(logout.sid).toBe(access.sid);
+    expect(logout.sub).toBe(access.sub);
+    expect(logout).not.toHaveProperty("nonce");
+    expect(logout.events).toHaveProperty(["http://schemas.openid.net/event/backchannel-logout"]);
+  });
+
+  it("also fires from the account page's sign out", async () => {
+    const { env, browser } = await fullFlow();
+    expect((await browser.fetch("/")).status).toBe(200);
+    const res = await browser.post("/logout", {});
+    expect(res.status).toBe(303);
+    expect(env.deliveries).toHaveLength(1);
+    expect(location(await browser.fetch("/"))).toBe(`${ISSUER}/login`);
+  });
+
+  it("does nothing for a session that issued no tokens", async () => {
+    const env = await setup();
+    await register(env, manifest());
+    const browser = new Browser(env);
+    await browser.post("/login", { mode: "sign-up", name: "Ed", email: "ed@example.com", password: "correct horse battery" });
+    await browser.fetch("/sign-out", { method: "POST", headers: { origin: ISSUER, "content-type": "application/json" }, body: "{}" });
+    expect(env.deliveries).toHaveLength(0);
+  });
+});
+
+describe("client management", () => {
+  it("refuses client registration by a signed-in user who is not an operator", async () => {
+    const env = await setup();
+    const browser = new Browser(env);
+    await browser.post("/login", { mode: "sign-up", name: "Mallory", email: "m@example.com", password: "correct horse battery" });
+    const res = await browser.fetch("/oauth2/create-client", {
+      method: "POST",
+      headers: { origin: ISSUER, "content-type": "application/json" },
+      body: JSON.stringify({ redirect_uris: ["https://phish.example.net/cb"], client_name: "Operate" }),
+    });
+    expect(res.status).toBe(401);
+    const asUser = new Headers({ cookie: browser.cookieHeader() });
+    await expect(registerAppFromManifest(env.auth, manifest(), { headers: asUser })).rejects.toThrow();
+  });
+});

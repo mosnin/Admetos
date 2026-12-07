@@ -1,0 +1,18 @@
+name = "admetos-accounts"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ISSUER = "https://accounts.admetos.com"
+# Comma-separated user ids allowed to register apps. Empty: nobody can.
+OPERATOR_USER_IDS = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "admetos-accounts"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "migrations"
+
+# Secrets (set with `wrangler secret put`, never committed):
+#   BETTER_AUTH_SECRET  signs cookies and OAuth state, encrypts the JWKS private keys
