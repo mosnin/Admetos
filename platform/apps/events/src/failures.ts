@@ -3,6 +3,7 @@ import type { QueueMessage } from "./app.js";
 import { outboxInsert, sendOutbox } from "./outbox.js";
 import { insertEvent } from "./chain.js";
 import { PAUSE_UNTIL_SQL } from "./backpressure.js";
+import { noteWebhookReceipt } from "./receipts.js";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 
 const log = createLogger("events");
@@ -38,9 +39,14 @@ export async function noteFailedAttempt(db: D1Database, t: Target, now: number):
     .run();
 }
 
-/** A delivered event: the subscription is healthy again, and a dead letter for this event is settled. */
-export async function noteDelivered(db: D1Database, t: Target): Promise<void> {
+/**
+ * A delivered event: the subscription is healthy again, a dead letter for
+ * this event is settled, and the subscribing app's receipt of the record is
+ * noted (unlinked follow-ups, receipts.ts).
+ */
+export async function noteDelivered(db: D1Database, t: Target, now: number): Promise<void> {
   await db.batch([
+    noteWebhookReceipt(db, t, now),
     db
       .prepare("UPDATE subscriptions SET consecutive_failures = 0, failing_since = NULL WHERE id = ? AND orgid = ?")
       .bind(t.subscriptionId, t.orgid),

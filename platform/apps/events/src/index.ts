@@ -10,8 +10,9 @@ import { importSecretKey } from "./secrets.js";
 import { dohResolver } from "@admetos/sdk/ssrf";
 import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
 import { durableObjectLimiter, memoryLimiter, type LimitPolicy, type RateLimiter } from "@admetos/sdk/ratelimit";
-import { DEFAULT_BUS_LIMITS, busLimits, parseHopLimits, type BusLimitClass } from "./limits.js";
+import { DEFAULT_BUS_LIMITS, busLimits, inflightLimitFor, parseHopLimits, parseInflightLimits, type BusLimitClass } from "./limits.js";
 import { tickBackpressure } from "./backpressure.js";
+import { pruneReceipts } from "./receipts.js";
 
 // The rate limit counters (ADR 0023): one Durable Object per org.
 export { RateLimitCounter } from "@admetos/sdk/ratelimit";
@@ -43,6 +44,8 @@ export interface Env {
   RATE_LIMITS?: string;
   /** Per-org hop limits (ADR 0024), JSON: `{"<org id>": 4}`; 1 to 16, default 8. */
   HOP_LIMITS?: string;
+  /** Per-org webhook deliveries in flight per subscription (ADR 0024 amendment), JSON: `{"<org id>": 25}`; 1 to 100, default 10. */
+  INFLIGHT_LIMITS?: string;
 }
 
 /** The dead-letter queue's name, as wrangler.toml binds it. */
@@ -97,6 +100,21 @@ function hopLimitsFor(env: Env): Record<string, number> {
   return hops.limits;
 }
 
+// One parsed in-flight limit table per isolate. A malformed value never lifts the cap: the default holds.
+let inflight: { raw: string | undefined; limits: Record<string, number> } | undefined;
+function inflightLimitsFor(env: Env): Record<string, number> {
+  if (!inflight || inflight.raw !== env.INFLIGHT_LIMITS) {
+    let limits: Record<string, number> = {};
+    try {
+      limits = parseInflightLimits(env.INFLIGHT_LIMITS);
+    } catch (err) {
+      log.error("INFLIGHT_LIMITS is malformed; using the default", errorFields(err));
+    }
+    inflight = { raw: env.INFLIGHT_LIMITS, limits };
+  }
+  return inflight.limits;
+}
+
 // One limiter and one parsed policy per isolate: the memory fallback must outlive a request to count anything.
 let limiting: { raw: string | undefined; bound: boolean; limiter: RateLimiter; limits: LimitPolicy<BusLimitClass> } | undefined;
 function limitingFor(env: Env) {
@@ -132,11 +150,12 @@ export default {
       limiter,
       limits,
       hopLimits: hopLimitsFor(env),
+      inflightLimits: inflightLimitsFor(env),
     });
     return app.fetch(request, env, ctx);
   }),
   async queue(batch, env) {
-    if (batch.queue === DLQ) return handleDeadLetterQueue(batch, { db: env.DB, queue: env.EVENTS_QUEUE });
+    if (batch.queue === DLQ) return handleDeadLetterQueue(batch, { db: env.DB, queue: env.EVENTS_QUEUE, inflightLimits: inflightLimitsFor(env) });
     // Webhooks carry the trace on; each message runs in its own (queue.ts).
     const fetcher: typeof fetch = tracedFetch((input, init) => fetch(input, init));
     await handleQueue(batch, {
@@ -147,6 +166,7 @@ export default {
       resolve: dohResolver(fetcher),
       secretKey: () => secretKeyFor(env),
       installations: env.ACCOUNTS ?? unconfiguredDirectory,
+      inflightLimits: inflightLimitsFor(env),
     });
   },
   /** Re-drains outbox rows a publish request did not get onto the queue. */
@@ -156,9 +176,11 @@ export default {
       if (sent) log.info("outbox re-drained", { events: sent });
       const pruned = await pruneOutbox(env.DB, Date.now());
       if (pruned) log.info("outbox pruned", { rows: pruned });
-      // Backpressure: probe paused subscriptions, release backlogs, shed what waited too long.
-      const bp = await tickBackpressure(env.DB, env.EVENTS_QUEUE, Date.now());
+      // Backpressure: probe paused subscriptions, release backlogs within each cap, shed what waited too long.
+      const limits = inflightLimitsFor(env);
+      const bp = await tickBackpressure(env.DB, env.EVENTS_QUEUE, Date.now(), (org) => inflightLimitFor(limits, org));
       if (bp.probes || bp.released || bp.shed) log.info("backpressure", { ...bp });
+      await pruneReceipts(env.DB, Date.now());
     });
   },
 } satisfies ExportedHandler<Env, QueueMessage>;

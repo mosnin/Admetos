@@ -3,7 +3,8 @@ import { publishEvent, type RealtimePublisher } from "@admetos/sdk/realtime";
 import { signWebhook } from "@admetos/sdk/webhooks";
 import type { QueueMessage } from "./app.js";
 import { MAX_DELIVERY_ATTEMPTS, deadLetter, noteDelivered, noteFailedAttempt } from "./failures.js";
-import { hold, repause, resume, settleProbe } from "./backpressure.js";
+import { admit, finish, hold, pump, repause, resume, settleProbe } from "./backpressure.js";
+import { inflightLimitFor } from "./limits.js";
 import { disableAppSubscriptions, disableUngranted, grantCovers, memoDirectory, type InstallationDirectory } from "./installations.js";
 import { openSecret, secretAad } from "./secrets.js";
 import { checkResolvedEndpoint, checkWebhookEndpoint, type Resolver } from "@admetos/sdk/ssrf";
@@ -38,6 +39,8 @@ export interface ConsumerDeps {
   /** Accounts' answer on installations. Rejects when unreachable: delivery then fails closed and retries. */
   installations: InstallationDirectory;
   now?: () => number;
+  /** Deliveries in flight per subscription, per org id (ADR 0024 amendment, `INFLIGHT_LIMITS`); default `DEFAULT_INFLIGHT_LIMIT`. */
+  inflightLimits?: Record<string, number>;
 }
 
 export const WEBHOOK_TIMEOUT_MS = 10_000;
@@ -67,17 +70,38 @@ async function consume(msg: Message<QueueMessage>, d: ConsumerDeps, now: () => n
       const m = msg.body;
       const out = await deliver(m, msg.attempts, d);
       if (out.kind === "retry" && msg.attempts < MAX_DELIVERY_ATTEMPTS) {
+        // A retry keeps its slot: the delivery is still in flight.
         await noteFailedAttempt(d.db, m, now());
         msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
         return;
       }
-      if (out.kind === "delivered") await noteDelivered(d.db, m);
+      if (out.kind === "delivered") await noteDelivered(d.db, m, now());
       else if (out.kind === "failed" || out.kind === "retry") await deadLetter(d.db, d.queue, m, { attempts: msg.attempts, status: out.status, error: out.error }, now());
+      // Held went back to waiting in its place; anything else ended, so its slot goes to the next waiting delivery.
+      if (out.kind !== "held") await endDelivery(d, m, now());
     }
     msg.ack();
   } catch (err) {
     log.error("queue message failed", errorFields(err));
     msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
+  }
+}
+
+function capFor(d: Pick<ConsumerDeps, "inflightLimits">) {
+  return (orgid: string) => inflightLimitFor(d.inflightLimits ?? {}, orgid);
+}
+
+/**
+ * Free a delivery's slot and send the next waiting one. The delivery itself
+ * is settled by now, so a failure to pump is logged, not retried: the cron
+ * pumps every minute.
+ */
+async function endDelivery(d: Pick<ConsumerDeps, "db" | "queue" | "inflightLimits">, m: { orgid: string; eventId: string; subscriptionId: string }, now: number): Promise<void> {
+  await finish(d.db, m);
+  try {
+    await pump(d.db, d.queue, m.orgid, m.subscriptionId, capFor(d)(m.orgid), now);
+  } catch (err) {
+    log.error("next delivery not sent; the cron will", { subscription: m.subscriptionId, ...errorFields(err) });
   }
 }
 
@@ -91,10 +115,10 @@ async function consume(msg: Message<QueueMessage>, d: ConsumerDeps, now: () => n
 async function probe(m: Extract<QueueMessage, { kind: "deliver" }>, d: ConsumerDeps, now: number): Promise<void> {
   const out = await deliver(m, 1, d);
   if (out.kind === "retry") return repause(d.db, m, now);
-  if (out.kind === "delivered") await noteDelivered(d.db, m);
+  if (out.kind === "delivered") await noteDelivered(d.db, m, now);
   else if (out.kind === "failed") await deadLetter(d.db, d.queue, m, { attempts: 1, status: out.status, error: out.error }, now);
   await settleProbe(d.db, m);
-  if (out.kind !== "dropped") await resume(d.db, d.queue, m.orgid, m.subscriptionId, now);
+  if (out.kind !== "dropped") await resume(d.db, d.queue, m.orgid, m.subscriptionId, now, capFor(d)(m.orgid));
 }
 
 /**
@@ -103,13 +127,17 @@ async function probe(m: Extract<QueueMessage, { kind: "deliver" }>, d: ConsumerD
  * fan-out that never ran is logged, and its event stays in the log for
  * cursor reads.
  */
-export async function handleDeadLetterQueue(batch: { readonly messages: readonly Message<QueueMessage>[] }, deps: Pick<ConsumerDeps, "db" | "queue" | "now">): Promise<void> {
+export async function handleDeadLetterQueue(
+  batch: { readonly messages: readonly Message<QueueMessage>[] },
+  deps: Pick<ConsumerDeps, "db" | "queue" | "now" | "inflightLimits">,
+): Promise<void> {
   const now = deps.now ?? Date.now;
   for (const msg of batch.messages) {
     try {
       const m = msg.body;
       if (m.kind === "deliver") {
         await deadLetter(deps.db, deps.queue, m, { attempts: MAX_DELIVERY_ATTEMPTS, status: null, error: "delivery could not be processed" }, now());
+        if (!m.probe) await endDelivery(deps, m, now());
       } else {
         log.error("fan-out dead-lettered; no webhook was sent", { orgid: m.orgid, eventId: m.id });
       }
@@ -143,16 +171,9 @@ async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: Consum
     else if (!grantCovers(grant, s.filter)) await disableUngranted(deps.db, m.orgid, s.id, now);
     else targets.push(s);
   }
-  // A paused subscription's delivery waits for it (backpressure.ts); it is not sent to fail.
-  for (const s of targets) if (s.pausedUntil !== null) await hold(deps.db, { orgid: m.orgid, eventId: m.id, subscriptionId: s.id }, now);
-  const flowing = targets.filter((s) => s.pausedUntil === null);
-  for (let i = 0; i < flowing.length; i += 100) {
-    await deps.queue.sendBatch(
-      flowing.slice(i, i + 100).map((s) => ({
-        body: { kind: "deliver", orgid: m.orgid, eventId: m.id, subscriptionId: s.id } satisfies QueueMessage,
-      })),
-    );
-  }
+  // Every delivery joins its subscription's queue and is sent while the subscription flows and is under its
+  // in-flight cap; a paused one's waits for it, and is not sent to fail (backpressure.ts).
+  await admit(deps.db, deps.queue, targets.map((s) => ({ orgid: m.orgid, eventId: m.id, subscriptionId: s.id })), capFor(deps), now);
   // Realtime is a notification, never truth: its failure must not fail the event.
   try {
     await publishEvent(deps.realtime, loaded.event);

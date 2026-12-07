@@ -10,6 +10,7 @@ import {
   TypeFilter,
   assertPublisherOwnsEvent,
   channelOrg,
+  stableHash,
   dataBytes,
   hasScope,
   matchesFilter,
@@ -29,10 +30,11 @@ import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 import { createLogger, currentTrace, errorFields, formatTraceparent } from "@admetos/sdk/trace";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { memoryLimiter, tierFor, type LimitPolicy, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
-import { DEFAULT_BUS_LIMITS, hopLimitFor, type BusLimitClass } from "./limits.js";
+import { DEFAULT_BUS_LIMITS, DEFAULT_UNLINKED_BUDGET, hopLimitFor, inflightLimitFor, type BusLimitClass, type UnlinkedClass } from "./limits.js";
 import { causeKey, insertEvent, loadCauses, stampChain } from "./chain.js";
 import { consumerRoutes, filterSql } from "./consumers.js";
-import { heldCounts, resume } from "./backpressure.js";
+import { admit, heldCounts, resume, type PushLag } from "./backpressure.js";
+import { suspectedCauses } from "./receipts.js";
 import { ENABLEABLE_REASONS, disableAppSubscriptions, grantCovers, type DisabledReason, type InstallationDirectory } from "./installations.js";
 
 const log = createLogger("events");
@@ -70,6 +72,10 @@ export interface Deps {
   limits?: LimitPolicy<BusLimitClass>;
   /** Hop limits per org id (ADR 0024, `HOP_LIMITS`); an org without one gets `DEFAULT_HOP_LIMIT`. */
   hopLimits?: Record<string, number>;
+  /** Webhook deliveries in flight per subscription, per org id (`INFLIGHT_LIMITS`); default `DEFAULT_INFLIGHT_LIMIT`. */
+  inflightLimits?: Record<string, number>;
+  /** The budget for unlinked follow-ups per agent and per org (ADR 0024 amendment). Defaults to `DEFAULT_UNLINKED_BUDGET`. */
+  unlinkedBudget?: LimitPolicy<UnlinkedClass>;
 }
 
 /**
@@ -125,6 +131,28 @@ export function createApp(deps: Deps) {
   const limiter = deps.limiter ?? memoryLimiter({ now: clock });
   const limits = deps.limits ?? DEFAULT_BUS_LIMITS;
   const hopLimits = deps.hopLimits ?? {};
+  const inflightLimits = deps.inflightLimits ?? {};
+  const capFor = (orgid: string) => inflightLimitFor(inflightLimits, orgid);
+  const unlinkedBudget = deps.unlinkedBudget ?? DEFAULT_UNLINKED_BUDGET;
+
+  /**
+   * Count one unlinked follow-up (receipts.ts) against its agent and its org.
+   * Fails open: the events it counts may be legitimate first events, so a
+   * limiter that cannot answer is logged and the event goes on, flagged.
+   */
+  const takeUnlinked = async (orgid: string, agent: string): Promise<RateDecision> => {
+    const tier = tierFor(unlinkedBudget, "unlinked", orgid);
+    const part = (v: string) => (/^[A-Za-z0-9_.:-]{1,64}$/.test(v) ? v : `h${stableHash(v)}`);
+    try {
+      return await limiter.take(`org:${orgid}`, [
+        { key: `events:unlinked:org:${part(orgid)}:agent:${part(agent)}`, max: tier.principal, windowSeconds: unlinkedBudget.windowSeconds },
+        { key: `events:unlinked:org:${part(orgid)}`, max: tier.org, windowSeconds: unlinkedBudget.windowSeconds },
+      ]);
+    } catch (err) {
+      log.warn("unlinked budget unavailable; allowed", { event: "events.ratelimit_unavailable", class: "unlinked", org: orgid, ...errorFields(err) });
+      return { ok: true };
+    }
+  };
 
   /**
    * Count one request of the caller's app in its org, per app and per org.
@@ -286,11 +314,13 @@ export function createApp(deps: Deps) {
     const existing = await db.batch<{ publisher_org: string; publisher_app: string }>(
       events.map((e) => db.prepare("SELECT publisher_org, publisher_app FROM events WHERE orgid = ? AND id = ?").bind(e.orgid, e.id)),
     );
+    const repeated = new Set<string>();
     for (const [i, r] of existing.entries()) {
       const row = r.results[0];
       if (row && (row.publisher_app !== claims.app || row.publisher_org !== claims.org.id)) {
         return c.json({ error: `events[${i}]: id ${events[i]!.id} is already used by another publisher` }, 409);
       }
+      if (row) repeated.add(`${events[i]!.orgid}\u0000${events[i]!.id}`);
     }
 
     // An idempotency key the app already used in the org answers with the first event's id and stores
@@ -322,13 +352,38 @@ export function createApp(deps: Deps) {
       toStore.push(e);
     }
 
+    // Unlinked follow-ups (ADR 0024 amendment): an agent event about a record this app was just handed an
+    // event about, by another actor, naming no cause. Stored and flagged, never relinked; past the agent's
+    // budget the request is refused. A repeat of a stored event is not counted again.
+    const suspects = await suspectedCauses(db, claims.app, toStore.filter((e) => !repeated.has(`${e.orgid}\u0000${e.id}`)), now);
+    for (const e of toStore) {
+      const cause = suspects.get(e.id);
+      if (!cause) continue;
+      const d = await takeUnlinked(e.orgid, e.actorid);
+      const index = events.findIndex((x) => x.id === e.id);
+      if (!d.ok) {
+        log.warn("unlinked follow-up refused", { event: "events.unlinked_refused", org: e.orgid, app: claims.app, actor: e.actorid, type: e.type, cause, retryAfter: d.retryAfterSeconds });
+        c.header("retry-after", String(d.retryAfterSeconds));
+        return c.json(
+          {
+            error: `events[${index}]: agent ${e.actorid} is over its budget for events that follow a delivered event without naming it; set causationid (deriveEvent does)`,
+            code: "unlinked_budget",
+            index,
+            retryAfter: d.retryAfterSeconds,
+          },
+          429,
+        );
+      }
+      log.warn("unlinked follow-up", { event: "events.unlinked_followup", org: e.orgid, app: claims.app, actor: e.actorid, type: e.type, cause });
+    }
+
     // Event, outbox row and graph writes commit together, so an accepted event always has its
     // fan-out on record and the graph never reflects an event the log lacks. The graph writes
     // are idempotent and ordered by event time, so a duplicate publish changes nothing.
     const statements: D1PreparedStatement[] = [];
     const outboxAt: number[] = [];
     for (const e of toStore) {
-      statements.push(insertEvent(db, e, claims.org.id, claims.app, now));
+      statements.push(insertEvent(db, e, claims.org.id, claims.app, now, suspects.get(e.id)));
       outboxAt.push(statements.length);
       statements.push(outboxInsert(db, e.orgid, e.id, now), ...graphStatements(db, e, claims.app, now));
     }
@@ -344,7 +399,11 @@ export function createApp(deps: Deps) {
       log.error("queue send failed; left in outbox", errorFields(err));
     }
     const accepted = events.map((e) => deduplicated[e.id] ?? e.id);
-    return c.json(Object.keys(deduplicated).length ? { accepted, deduplicated } : { accepted });
+    return c.json({
+      accepted,
+      ...(Object.keys(deduplicated).length ? { deduplicated } : {}),
+      ...(suspects.size ? { unlinked: Object.fromEntries(suspects) } : {}),
+    });
   });
 
   // ---- cursor read -------------------------------------------------------
@@ -514,7 +573,7 @@ export function createApp(deps: Deps) {
     if (row.disabledAt === null) {
       // Paused: the app says its endpoint is back. Resume now rather than wait for the probe.
       if (row.pausedUntil !== null) {
-        await resume(db, deps.queue, claims.org.id, row.id, clock());
+        await resume(db, deps.queue, claims.org.id, row.id, clock(), capFor(claims.org.id));
         const held = await heldCounts(db, claims.org.id);
         return c.json(subscriptionView({ ...row, pausedUntil: null }, held.get(row.id)));
       }
@@ -598,13 +657,15 @@ export function createApp(deps: Deps) {
     if (grant instanceof Response) return grant;
     if (filter && !grantCovers(grant, filter)) return notGranted(c, claims.app, filter, grant);
     if (results.length) {
-      await deps.queue.sendBatch(
-        results.map((r) => ({
-          body: { kind: "deliver", orgid: claims.org.id, eventId: r.eventId, subscriptionId: r.subscriptionId } satisfies QueueMessage,
-        })),
-      );
       const now = clock();
-      await db.batch(results.map((r) => db.prepare("UPDATE dead_letters SET redelivered_at = ? WHERE seq = ?").bind(now, r.seq)));
+      // Through the subscription's queue, so a redelivery respects its in-flight cap and its pause (joins the backlog).
+      await admit(db, deps.queue, results.map((r) => ({ orgid: claims.org.id, eventId: r.eventId, subscriptionId: r.subscriptionId })), capFor, now);
+      const ids = results.map((r) => `dl_${r.seq}`);
+      await db.batch([
+        ...results.map((r) => db.prepare("UPDATE dead_letters SET redelivered_at = ? WHERE seq = ?").bind(now, r.seq)),
+        auditRedelivery(db, claims, { kind: "subscription", id: results[0]!.subscriptionId }, ids, now),
+      ]);
+      log.info("dead letters redelivered", { event: "events.redelivered", org: claims.org.id, app: claims.app, subscription: results[0]!.subscriptionId, count: ids.length });
     }
     return c.json({ redelivered: results.map((r) => `dl_${r.seq}`) }, 202);
   };
@@ -619,7 +680,7 @@ export function createApp(deps: Deps) {
 
   // ---- pull consumers (ADR 0024) ------------------------------------------
 
-  consumerRoutes(app, { db, clock, requires, managing, consuming, installed, notGranted });
+  consumerRoutes(app, { db, clock, requires, managing, consuming, installed, notGranted, audit: auditRedelivery });
 
   // ---- consent grants (org admins) ---------------------------------------
 
@@ -762,10 +823,11 @@ function isEnableable(reason: string | null): boolean {
 /**
  * A subscription as its app sees it. `status` is `active`, `paused` (failing:
  * deliveries wait, a probe tests the endpoint at `pausedUntil`; ADR 0024) or
- * `disabled`. `lag` is the push side's lag signal: deliveries held for it and
- * when the oldest was held.
+ * `disabled`. `lag` is the push side's lag signal: deliveries waiting for it
+ * (paused, or over its in-flight cap), when the oldest was held, and how many
+ * are in flight.
  */
-function subscriptionView(r: SubscriptionRow, lag: { held: number; oldestHeldAt: number | null } = { held: 0, oldestHeldAt: null }) {
+function subscriptionView(r: SubscriptionRow, lag: PushLag = { held: 0, oldestHeldAt: null, inFlight: 0 }) {
   return {
     id: r.id,
     filter: r.filter,
@@ -779,6 +841,44 @@ function subscriptionView(r: SubscriptionRow, lag: { held: number; oldestHeldAt:
     lag,
   };
 }
+
+/**
+ * The audit row for a redelivery (`redelivery_audit`, append-only): who asked
+ * (the token's subject and, when an agent acted for it, the agent), for which
+ * target and which dead letters, under which trace. Goes in the batch that
+ * marks the dead letters redelivered. `deadLetters` is the list, or, when the
+ * batch marks them conditionally, the dead letters among `among` (seqs) that
+ * this batch marked at `markedAt`: then a request that marked none writes no
+ * row.
+ */
+export type AuditRedelivery = (
+  db: D1Database,
+  claims: BusClaims,
+  target: { kind: "subscription" | "consumer"; id: string },
+  deadLetters: string[] | { markedAt: number; among: number[] },
+  now: number,
+) => D1PreparedStatement;
+
+export const auditRedelivery: AuditRedelivery = (db, claims, target, deadLetters, now) => {
+  const trace = currentTrace()?.traceId ?? null;
+  const who = [claims.org.id, claims.app, target.kind, target.id, claims.sub, claims.act?.sub ?? null] as const;
+  if (Array.isArray(deadLetters)) {
+    return db
+      .prepare(
+        `INSERT INTO redelivery_audit (orgid, app, target_kind, target_id, principal, actor, dead_letters, trace_id, at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(...who, JSON.stringify(deadLetters), trace, now);
+  }
+  return db
+    .prepare(
+      `INSERT INTO redelivery_audit (orgid, app, target_kind, target_id, principal, actor, dead_letters, trace_id, at)
+       SELECT ?, ?, ?, ?, ?, ?, json_group_array('dl_' || seq), ?, ? FROM
+         (SELECT seq FROM dead_letters WHERE orgid = ? AND subscription_id = ? AND redelivered_at = ? AND seq IN (SELECT value FROM json_each(?)) ORDER BY seq)
+       HAVING count(*) > 0`,
+    )
+    .bind(...who, trace, now, claims.org.id, target.id, deadLetters.markedAt, JSON.stringify(deadLetters.among));
+};
 
 /** The refusal when a filter lies outside the grant: names the filter and what was granted. */
 function notGranted(c: Context<Env>, app: string, filter: string, grant: InstallationGrant): Response {

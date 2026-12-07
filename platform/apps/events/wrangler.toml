@@ -8,6 +8,9 @@ ISSUER = "https://accounts.admetos.org"
 # HOP_LIMITS (optional) changes one org's hop limit for derived events (default 8,
 # 1 to 16; ADR 0024), as JSON:
 #   HOP_LIMITS = '{"org_...": 4}'
+# INFLIGHT_LIMITS (optional) changes one org's cap on webhook deliveries in flight
+# per subscription (default 10, 1 to 100; ADR 0024 amendment), as JSON:
+#   INFLIGHT_LIMITS = '{"org_...": 20}'
 
 # Secrets (set with `wrangler secret put`, never in this file):
 #   ABLY_API_KEY         optional; realtime is a no-op without it

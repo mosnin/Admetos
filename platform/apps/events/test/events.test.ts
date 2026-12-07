@@ -6,7 +6,7 @@ import { admetosVerifier, appAudience, createEvent, memoryProvider, verifyAgentT
 import { createApp, type QueueMessage } from "../src/app.js";
 import { OUTBOX_LEASE_MS, OUTBOX_RETENTION_MS, drainOutbox, pruneOutbox } from "../src/outbox.js";
 import { MAX_DELIVERY_ATTEMPTS, PAUSE_AFTER_FAILING_MS, SUBSCRIPTION_PAUSED_TYPE, SUBSCRIPTION_RESUMED_TYPE } from "../src/failures.js";
-import { PAUSE_BASE_MS, tickBackpressure } from "../src/backpressure.js";
+import { INFLIGHT_STALE_MS, PAUSE_BASE_MS, tickBackpressure } from "../src/backpressure.js";
 import type { InstallationDirectory } from "../src/installations.js";
 import { handleDeadLetterQueue, handleQueue } from "../src/queue.js";
 import { importSecretKey } from "../src/secrets.js";
@@ -16,7 +16,17 @@ import { testD1 } from "./d1.js";
 import { deriveEvent, memoryDedupeStore, processOnce, deliveryKey } from "@admetos/sdk/safety";
 import { chainFingerprint, parseOriginChain } from "@admetos/contracts";
 import type { LimitPolicy, RateLimiter } from "@admetos/sdk/ratelimit";
-import { DEFAULT_BUS_LIMITS, busLimits, type BusLimitClass } from "../src/limits.js";
+import {
+  DEFAULT_BUS_LIMITS,
+  DEFAULT_INFLIGHT_LIMIT,
+  MAX_INFLIGHT_LIMIT,
+  busLimits,
+  inflightLimitFor,
+  parseInflightLimits,
+  UNLINKED_WINDOW_MS,
+  type BusLimitClass,
+  type UnlinkedClass,
+} from "../src/limits.js";
 
 const ISS = "https://accounts.admetos.org";
 const ORG_A = { id: "org_aaaaaaaa", slug: "acme", name: "Acme", role: "admin" as const };
@@ -74,7 +84,16 @@ function ev(app: string, orgid: string, extra: Partial<EventEnvelope> = {}): Eve
 
 type Sent = { body: QueueMessage; attempts: number };
 
-function harness(opts: { noAgentVerifier?: boolean; limiter?: RateLimiter; limits?: LimitPolicy<BusLimitClass>; hopLimits?: Record<string, number> } = {}) {
+function harness(
+  opts: {
+    noAgentVerifier?: boolean;
+    limiter?: RateLimiter;
+    limits?: LimitPolicy<BusLimitClass>;
+    hopLimits?: Record<string, number>;
+    inflightLimits?: Record<string, number>;
+    unlinkedBudget?: LimitPolicy<UnlinkedClass>;
+  } = {},
+) {
   const { d1, raw } = testD1();
   const sent: Sent[] = [];
   const state = {
@@ -126,7 +145,10 @@ function harness(opts: { noAgentVerifier?: boolean; limiter?: RateLimiter; limit
     ...(opts.limiter ? { limiter: opts.limiter } : {}),
     ...(opts.limits ? { limits: opts.limits } : {}),
     ...(opts.hopLimits ? { hopLimits: opts.hopLimits } : {}),
+    ...(opts.inflightLimits ? { inflightLimits: opts.inflightLimits } : {}),
+    ...(opts.unlinkedBudget ? { unlinkedBudget: opts.unlinkedBudget } : {}),
   });
+  const inflightLimits = opts.inflightLimits ?? {};
 
   const posts: { url: string; body: string; signature: string | null; traceparent: string | null }[] = [];
   let respond: (url: string) => Response = () => new Response("ok");
@@ -157,7 +179,7 @@ function harness(opts: { noAgentVerifier?: boolean; limiter?: RateLimiter; limit
       retry: (o?: { delaySeconds?: number }) => outcome.retried.push({ body: m.body, delaySeconds: o?.delaySeconds }),
     })) as unknown as Message<QueueMessage>[];
     // As index.ts wires it: webhooks go through tracedFetch.
-    await handleQueue({ messages }, { db: d1, queue, realtime, fetch: tracedFetch(fakeFetch), resolve, secretKey: () => state.secretKey(), installations, now });
+    await handleQueue({ messages }, { db: d1, queue, realtime, fetch: tracedFetch(fakeFetch), resolve, secretKey: () => state.secretKey(), installations, now, inflightLimits });
     return outcome;
   }
   async function drain() {
@@ -168,14 +190,14 @@ function harness(opts: { noAgentVerifier?: boolean; limiter?: RateLimiter; limit
   async function drainDeadLetterQueue() {
     const batch = sent.splice(0, sent.length);
     const messages = batch.map((m, i) => ({ id: String(i), timestamp: new Date(), body: m.body, attempts: 1, ack() {}, retry() {} })) as unknown as Message<QueueMessage>[];
-    await handleDeadLetterQueue({ messages }, { db: d1, queue, now });
+    await handleDeadLetterQueue({ messages }, { db: d1, queue, now, inflightLimits });
   }
 
   return {
     app, raw, sent, realtime, posts, call, drain, drainOnce, drainDeadLetterQueue, state,
     drainOutbox: () => drainOutbox(d1, queue, now),
     pruneOutbox: () => pruneOutbox(d1, now()),
-    tick: () => tickBackpressure(d1, queue, now()),
+    tick: () => tickBackpressure(d1, queue, now(), (org) => inflightLimitFor(inflightLimits, org)),
     setResponse: (fn: (url: string) => Response) => (respond = fn),
   };
 }
@@ -1334,7 +1356,7 @@ describe("failed deliveries", () => {
     expect(h.posts).toEqual([]);
     const listed = await h.call("GET", "/v1/subscriptions", await subTok());
     expect(listed.json.subscriptions).toEqual([
-      expect.objectContaining({ id, status: "paused", disabledReason: null, consecutiveFailures: 10, pausedUntil: h.state.clock + PAUSE_BASE_MS, lag: { held: 1, oldestHeldAt: h.state.clock } }),
+      expect.objectContaining({ id, status: "paused", disabledReason: null, consecutiveFailures: 10, pausedUntil: h.state.clock + PAUSE_BASE_MS, lag: { held: 1, oldestHeldAt: h.state.clock, inFlight: 0 } }),
     ]);
     expect(h.raw.prepare("SELECT event_id FROM held_deliveries WHERE subscription_id = ?").all(id)).toEqual([{ event_id: later!.id }]);
   });
@@ -1374,7 +1396,7 @@ describe("failed deliveries", () => {
     const delivered = h.posts.filter((p) => p.url.includes("hooks.example.com")).map((p) => JSON.parse(p.body).id);
     expect(delivered.slice(0, 4)).toEqual([held[0]!.id, held[0]!.id, held[1]!.id, held[2]!.id]);
     expect(h.raw.prepare("SELECT count(*) AS n FROM held_deliveries").get()).toEqual({ n: 0 });
-    expect((await h.call("GET", "/v1/subscriptions", await subTok())).json.subscriptions).toEqual([expect.objectContaining({ id, status: "active", lag: { held: 0, oldestHeldAt: null } })]);
+    expect((await h.call("GET", "/v1/subscriptions", await subTok())).json.subscriptions).toEqual([expect.objectContaining({ id, status: "active", lag: { held: 0, oldestHeldAt: null, inFlight: 0 } })]);
   });
 
   it("does not count failures across a success", async () => {
@@ -1874,6 +1896,590 @@ describe("event safety (ADR 0024)", () => {
       }
       const reactions = stored(hx).filter((e) => e.actorid === "agt_beta000001");
       expect(reactions.map((e) => e.causationid).sort()).toEqual(triggers.map((t) => t.id).sort());
+    });
+  });
+});
+
+describe("event safety, the deferred slice (ADR 0024 amendment)", () => {
+  function rng(seed: number) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const SEEDS = Array.from({ length: 10 }, (_, i) => 211 + i * 7919);
+  const tokens = new Map<string, Promise<string>>();
+  const cached = (k: string, make: () => Promise<string>) => {
+    if (!tokens.has(k)) tokens.set(k, make());
+    return tokens.get(k)!;
+  };
+  const asAgent = (id: string, org: OrgClaim = ORG_A) => cached(`agent/${org.id}/${id}`, () => token({ app: "operate", org, scope: "events:publish", act: { sub: id } }));
+  const asUser = () => cached("user", () => token({ app: "operate", org: ORG_A, scope: "events:publish" }));
+  const subTok = (app = "operate", org: OrgClaim = ORG_A) => cached(`sub/${org.id}/${app}`, () => token({ app, org, scope: "events:subscribe" }));
+  const agentEv = (id: string, type: string, subject?: string, extra: Partial<EventEnvelope> = {}) =>
+    ev("operate", ORG_A.id, { actortype: "agent", actorid: id, type: `com.admetos.operate.${type}`, ...(subject ? { subject } : {}), ...extra });
+  const userEv = (type: string, subject: string) => ev("operate", ORG_A.id, { type: `com.admetos.operate.${type}`, subject });
+  const publishAs = async (hx: ReturnType<typeof harness>, id: string, events: EventEnvelope[]) => hx.call("POST", "/v1/events", await asAgent(id), { events });
+  const publishUser = async (hx: ReturnType<typeof harness>, events: EventEnvelope[]) => hx.call("POST", "/v1/events", await asUser(), { events });
+  const storedRows = (hx: ReturnType<typeof harness>) =>
+    hx.raw.prepare("SELECT id, envelope, suspected_cause FROM events ORDER BY seq").all() as { id: string; envelope: string; suspected_cause: string | null }[];
+
+  // ---- 1. pull consumer dead-letter redelivery --------------------------------
+
+  describe("pull consumer redelivery", () => {
+    type Pulled = { id: string; attempt: number; event: EventEnvelope };
+    const pull = async (hx = h, name = "work", max = 10) => {
+      const r = await hx.call("POST", `/v1/consumers/${name}/pull`, await subTok(), { max });
+      expect(r.status).toBe(200);
+      return r.json as { events: Pulled[]; full: boolean; lag: Record<string, number | boolean | null> };
+    };
+    const ack = async (ids: string[], hx = h) => (await hx.call("POST", "/v1/consumers/work/ack", await subTok(), { ids })).json as { acked: string[]; stale: string[] };
+    const deadLetters = async (hx = h) =>
+      ((await hx.call("GET", "/v1/consumers/work/dead-letters", await subTok())).json.failures as { id: string; eventId: string; redeliveredAt: number | null; attempts: number }[]);
+    const create = async (hx = h, body: Record<string, unknown> = {}) =>
+      expect((await hx.call("PUT", "/v1/consumers/work", await subTok(), { filter: "com.admetos.operate.*", maxAttempts: 1, leaseSeconds: 30, ...body })).status).toBe(201);
+    /** Let every lease lapse, then pull: what was out on its last attempt is dead-lettered. */
+    const lapse = async (hx = h) => {
+      hx.state.clock += 31_000;
+      return pull(hx);
+    };
+
+    it("puts a dead letter back with fresh attempts, keeps its subject's order, and settles it on ack", async () => {
+      await create();
+      const [a1, a2, b1] = [agentEv("agt_alpha00001", "task.created", "urn:a"), agentEv("agt_alpha00001", "task.updated", "urn:a"), agentEv("agt_alpha00001", "task.created", "urn:b")];
+      await publishAs(h, "agt_alpha00001", [a1, a2, b1]);
+      expect((await pull()).events.map((p) => p.event.id)).toEqual([a1.id, b1.id]);
+      // The worker dies: a1 and b1 are dead on their only attempt, and a2 flows.
+      const second = await lapse();
+      expect(second.events.map((p) => p.event.id)).toEqual([a2.id]);
+      expect(second.lag).toMatchObject({ deadLettered: 2 });
+      const a3 = agentEv("agt_alpha00001", "task.done", "urn:a");
+      await publishAs(h, "agt_alpha00001", [a3]);
+      await ack([second.events[0]!.id]);
+
+      const dl = await deadLetters();
+      expect(dl).toMatchObject([
+        { id: expect.stringMatching(/^dl_\d+$/), eventId: a1.id, redeliveredAt: null, attempts: 1 },
+        { eventId: b1.id, redeliveredAt: null },
+      ]);
+      const a1dl = dl[0]!.id;
+      // Another app, another org, or an id that is not this consumer's: not found.
+      expect((await h.call("POST", `/v1/consumers/work/dead-letters/${a1dl}/redeliver`, await subTok("stored"))).status).toBe(404);
+      expect((await h.call("POST", `/v1/consumers/work/dead-letters/${a1dl}/redeliver`, await subTok("operate", ORG_B))).status).toBe(404);
+      expect((await h.call("POST", "/v1/consumers/work/dead-letters/dl_999999/redeliver", await subTok())).status).toBe(404);
+      expect((await h.call("POST", "/v1/consumers/work/dead-letters/nope/redeliver", await subTok())).status).toBe(404);
+
+      const r = await h.call("POST", `/v1/consumers/work/dead-letters/${a1dl}/redeliver`, await subTok());
+      expect(r.status).toBe(202);
+      expect(r.json).toEqual({ redelivered: [a1dl] });
+      // Asked again: nothing changes (idempotent), and the audit holds one row.
+      expect((await h.call("POST", `/v1/consumers/work/dead-letters/${a1dl}/redeliver`, await subTok())).json).toEqual({ redelivered: [] });
+      expect(h.raw.prepare("SELECT orgid, app, target_kind, principal, actor, dead_letters FROM redelivery_audit").all()).toEqual([
+        { orgid: ORG_A.id, app: "operate", target_kind: "consumer", principal: "usr_tester01", actor: null, dead_letters: JSON.stringify([a1dl]) },
+      ]);
+
+      // a1 is below the floor now, and rejoins urn:a at its place: before a3, with a fresh attempt.
+      const back = await pull();
+      expect(back.events.map((p) => [p.event.id, p.attempt])).toEqual([[a1.id, 1]]);
+      expect(back.lag).toMatchObject({ pending: 2, inFlight: 1, deadLettered: 1 });
+      expect((await pull()).events).toEqual([]);
+      expect(await ack([back.events[0]!.id])).toEqual({ acked: [back.events[0]!.id], stale: [] });
+      expect((await deadLetters()).map((d) => d.eventId)).toEqual([b1.id]);
+      expect((await pull()).events.map((p) => p.event.id)).toEqual([a3.id]);
+      // b1 was never asked for: it stays a dead letter.
+      expect((await pull()).lag).toMatchObject({ deadLettered: 1 });
+    });
+
+    it("puts back a subject's earlier dead letters with the one asked for, oldest first, and bulk up to 100", async () => {
+      await create();
+      const evs = [agentEv("agt_alpha00001", "task.a", "urn:s"), agentEv("agt_alpha00001", "task.b", "urn:t"), agentEv("agt_alpha00001", "task.c", "urn:s")];
+      await publishAs(h, "agt_alpha00001", evs);
+      for (let i = 0; i < 3; i++) await lapse();
+      const dl = await deadLetters();
+      expect(dl.map((d) => d.eventId)).toEqual([evs[0]!.id, evs[1]!.id, evs[2]!.id]);
+      // Asking for the later urn:s one brings the earlier urn:s one too, never urn:t.
+      const one = await h.call("POST", `/v1/consumers/work/dead-letters/${dl[2]!.id}/redeliver`, await subTok());
+      expect(one.json).toEqual({ redelivered: [dl[0]!.id, dl[2]!.id] });
+      const handed: string[] = [];
+      for (let i = 0; i < 4; i++) {
+        const got = await pull();
+        handed.push(...got.events.map((p) => p.event.id));
+        await ack(got.events.map((p) => p.id));
+      }
+      expect(handed).toEqual([evs[0]!.id, evs[2]!.id]);
+      const bulk = await h.call("POST", "/v1/consumers/work/redeliver", await subTok());
+      expect(bulk.status).toBe(202);
+      expect(bulk.json).toEqual({ redelivered: [dl[1]!.id] });
+      expect((await h.call("POST", "/v1/consumers/work/redeliver", await subTok())).json).toEqual({ redelivered: [] });
+      expect((await h.call("POST", "/v1/consumers/work/redeliver", await subTok("stored"))).status).toBe(404);
+    });
+
+    it("dead-letters a put-back event again after its attempts, and it can be put back again", async () => {
+      await create(h, { maxAttempts: 2 });
+      const e = agentEv("agt_alpha00001", "task.a", "urn:s");
+      await publishAs(h, "agt_alpha00001", [e]);
+      await pull();
+      await lapse();
+      await lapse();
+      const [first] = await deadLetters();
+      expect(first).toMatchObject({ eventId: e.id, attempts: 2 });
+      await h.call("POST", "/v1/consumers/work/redeliver", await subTok());
+      expect((await pull()).events.map((p) => p.attempt)).toEqual([1]);
+      expect((await lapse()).events.map((p) => p.attempt)).toEqual([2]);
+      await lapse();
+      expect(await deadLetters()).toMatchObject([{ eventId: e.id, redeliveredAt: null }]);
+      expect((await h.call("POST", "/v1/consumers/work/redeliver", await subTok())).json.redelivered).toHaveLength(1);
+      expect(h.raw.prepare("SELECT count(*) AS n FROM redelivery_audit").get()).toEqual({ n: 2 });
+    });
+
+    it("needs the installation to still grant the consumer's filter, and is a manage call", async () => {
+      const SMALL: LimitPolicy<BusLimitClass> = { ...DEFAULT_BUS_LIMITS, defaults: { ...DEFAULT_BUS_LIMITS.defaults, manage: { principal: 2, org: 10 } } };
+      const hx = harness({ limits: SMALL });
+      await create(hx);
+      await publishAs(hx, "agt_alpha00001", [agentEv("agt_alpha00001", "task.a", "urn:s")]);
+      await pull(hx);
+      await lapse(hx);
+      hx.state.installs.set(`${ORG_A.id}/operate`, { scopes: ["events:subscribe"], subscribes: ["com.admetos.govern.*"] });
+      expect((await hx.call("POST", "/v1/consumers/work/redeliver", await subTok())).status).toBe(403);
+      // Counted under manage, as a subscription's redelivery is; pulling (consume) is not.
+      const statuses: number[] = [];
+      for (let i = 0; i < 4; i++) statuses.push((await hx.call("POST", "/v1/consumers/work/redeliver", await subTok())).status);
+      expect(statuses).toContain(429);
+      expect((await hx.call("POST", "/v1/consumers/work/pull", await subTok(), {})).status).toBe(403);
+      expect(hx.raw.prepare("SELECT count(*) AS n FROM redelivery_audit").get()).toEqual({ n: 0 });
+    });
+
+    it.each(SEEDS)("keeps per-subject order and one lease per subject, and loses nothing, through random redeliveries (seed %i)", async (seed) => {
+      const r = rng(seed);
+      const hx = harness();
+      await create(hx, { maxAttempts: 1 + Math.floor(r() * 2) });
+      const subjects = ["urn:s:0", "urn:s:1", "urn:s:2"];
+      const seqOf = new Map<string, number>();
+      const subjectOf = new Map<string, string>();
+      let published = 0;
+      const acked = new Set<string>();
+      const out = new Map<string, { eventId: string; subject: string; until: number }>(); // handle -> lease
+      const publishSome = async () => {
+        const n = 1 + Math.floor(r() * 3);
+        const batch = Array.from({ length: n }, () => agentEv("agt_alpha00001", "task.a", subjects[Math.floor(r() * subjects.length)]!));
+        expect((await publishAs(hx, "agt_alpha00001", batch)).status).toBe(200);
+        for (const e of batch) {
+          seqOf.set(e.id, published++);
+          subjectOf.set(e.id, e.subject!);
+        }
+      };
+      const doPull = async () => {
+        const got = await pull(hx, "work", 1 + Math.floor(r() * 5));
+        const dead = new Set((await deadLetters(hx)).filter((d) => d.redeliveredAt === null).map((d) => d.eventId));
+        for (const p of got.events) {
+          const s = subjectOf.get(p.event.id)!;
+          // Nothing earlier on the subject is still owed: each one is acknowledged or a dead letter not put back.
+          for (const [id, seq] of seqOf) {
+            if (subjectOf.get(id) === s && seq < seqOf.get(p.event.id)!) expect(acked.has(id) || dead.has(id), `${id} before ${p.event.id}`).toBe(true);
+          }
+          // One lease per subject at a time.
+          for (const l of out.values()) if (l.subject === s && l.until > hx.state.clock) expect(l.eventId).toBe("another lease on the same subject");
+          out.set(p.id, { eventId: p.event.id, subject: s, until: hx.state.clock + 30_000 });
+        }
+      };
+      const doAck = async () => {
+        const live = [...out.entries()].filter(([, l]) => l.until > hx.state.clock && r() < 0.7);
+        if (!live.length) return;
+        const res = await ack(live.map(([hdl]) => hdl), hx);
+        for (const hdl of res.acked) {
+          acked.add(out.get(hdl)!.eventId);
+          out.delete(hdl);
+        }
+      };
+      const doRedeliver = async () => {
+        const dead = (await deadLetters(hx)).filter((d) => d.redeliveredAt === null);
+        if (!dead.length) return;
+        const path = r() < 0.5 ? "/v1/consumers/work/redeliver" : `/v1/consumers/work/dead-letters/${dead[Math.floor(r() * dead.length)]!.id}/redeliver`;
+        const first = await hx.call("POST", path, await subTok());
+        expect(first.status).toBe(202);
+        // Idempotent: the same request again puts nothing more back.
+        expect((await hx.call("POST", path, await subTok())).json).toEqual({ redelivered: [] });
+      };
+      for (let step = 0; step < 60; step++) {
+        const x = r();
+        if (x < 0.2) await publishSome();
+        else if (x < 0.5) await doPull();
+        else if (x < 0.75) await doAck();
+        else if (x < 0.85) await doRedeliver();
+        else hx.state.clock += 31_000; // leases lapse: those on their last attempt die at the next pull
+      }
+      // Drain: an honest worker acks everything, and every dead letter is put back until none is left.
+      for (let round = 0; round < 200 && acked.size < published; round++) {
+        await doPull();
+        const live = [...out.entries()].filter(([, l]) => l.until > hx.state.clock);
+        if (live.length) {
+          for (const hdl of (await ack(live.map(([hdl]) => hdl), hx)).acked) {
+            acked.add(out.get(hdl)!.eventId);
+            out.delete(hdl);
+          }
+        }
+        await hx.call("POST", "/v1/consumers/work/redeliver", await subTok());
+      }
+      expect(acked.size).toBe(published);
+      expect(await deadLetters(hx)).toEqual([]);
+      expect((await pull(hx)).lag).toMatchObject({ pending: 0, inFlight: 0, delayed: 0, deadLettered: 0 });
+      expect(hx.raw.prepare("SELECT count(*) AS n FROM consumer_pending").get()).toEqual({ n: 0 });
+    });
+  });
+
+  // ---- 2. in-flight cap per webhook subscription --------------------------------
+
+  describe("in-flight cap", () => {
+    const subscribe = async (hx: ReturnType<typeof harness>) =>
+      String((await hx.call("POST", "/v1/subscriptions", await subTok("stored"), { filter: "com.admetos.operate.*", endpoint: "https://hooks.example.com/a" })).json.id);
+    const publishN = async (hx: ReturnType<typeof harness>, n: number) => {
+      const events = Array.from({ length: n }, (_, i) => userEv("task.created", `urn:c:${i}`));
+      for (let i = 0; i < n; i += 100) expect((await publishUser(hx, events.slice(i, i + 100))).status).toBe(200);
+      return events;
+    };
+    const deliveries = (hx: ReturnType<typeof harness>) => hx.sent.filter((m) => m.body.kind === "deliver");
+    const lagOf = async (hx: ReturnType<typeof harness>) => ((await hx.call("GET", "/v1/subscriptions", await subTok("stored"))).json.subscriptions as { lag: Record<string, unknown> }[])[0]!.lag;
+    const fanouts = async (hx: ReturnType<typeof harness>) => {
+      const f = hx.sent.filter((m) => m.body.kind === "fanout");
+      hx.sent.splice(0, hx.sent.length, ...hx.sent.filter((m) => m.body.kind !== "fanout"));
+      const keep = hx.sent.splice(0, hx.sent.length);
+      hx.sent.push(...f);
+      await hx.drainOnce();
+      hx.sent.unshift(...keep);
+    };
+
+    it("parses INFLIGHT_LIMITS like HOP_LIMITS, and defaults conservatively", () => {
+      expect(DEFAULT_INFLIGHT_LIMIT).toBe(10);
+      expect(parseInflightLimits(undefined)).toEqual({});
+      expect(parseInflightLimits(`{"${ORG_A.id}": 25}`)).toEqual({ [ORG_A.id]: 25 });
+      expect(inflightLimitFor({ [ORG_A.id]: 25 }, ORG_A.id)).toBe(25);
+      expect(inflightLimitFor({ [ORG_A.id]: 25 }, ORG_B.id)).toBe(DEFAULT_INFLIGHT_LIMIT);
+      for (const bad of ["[]", "3", `{"${ORG_A.id}": 0}`, `{"${ORG_A.id}": ${MAX_INFLIGHT_LIMIT + 1}}`, `{"${ORG_A.id}": 2.5}`, "{nope"]) expect(() => parseInflightLimits(bad)).toThrow();
+    });
+
+    it("sends at most the cap, holds the rest in order, and sends the next as each ends", async () => {
+      const hx = harness({ inflightLimits: { [ORG_A.id]: 3 } });
+      await subscribe(hx);
+      const events = await publishN(hx, 8);
+      await hx.drainOnce(); // fan-outs
+      expect(deliveries(hx)).toHaveLength(3);
+      expect(await lagOf(hx)).toEqual({ held: 5, oldestHeldAt: hx.state.clock, inFlight: 3 });
+      await hx.drain();
+      expect(hx.posts.map((p) => JSON.parse(p.body).id)).toEqual(events.map((e) => e.id));
+      expect(await lagOf(hx)).toEqual({ held: 0, oldestHeldAt: null, inFlight: 0 });
+      expect(hx.raw.prepare("SELECT count(*) AS n FROM held_deliveries").get()).toEqual({ n: 0 });
+    });
+
+    it("keeps a retrying delivery's slot, and frees it when it dead-letters", async () => {
+      const hx = harness({ inflightLimits: { [ORG_A.id]: 2 } });
+      await subscribe(hx);
+      await publishN(hx, 5);
+      hx.setResponse(() => new Response("down", { status: 503 }));
+      await hx.drainOnce(); // fan-outs: two sent
+      const out = await hx.drainOnce();
+      expect(out.retried).toHaveLength(2);
+      expect(hx.sent).toEqual([]); // nothing more is sent while both retry
+      expect(await lagOf(hx)).toMatchObject({ held: 3, inFlight: 2 });
+      // Their last attempts: dead letters, which free the slots for the next two.
+      for (const m of out.retried) hx.sent.push({ body: m.body, attempts: MAX_DELIVERY_ATTEMPTS });
+      await hx.drainOnce();
+      expect(deliveries(hx)).toHaveLength(2);
+      expect(await lagOf(hx)).toMatchObject({ held: 1, inFlight: 2 });
+    });
+
+    it("composes with the pause: nothing is sent while paused, and resuming sends only up to the cap", async () => {
+      const hx = harness({ inflightLimits: { [ORG_A.id]: 4 } });
+      const id = await subscribe(hx);
+      hx.raw.prepare("UPDATE subscriptions SET paused_until = ?, pause_count = 1 WHERE id = ?").run(hx.state.clock + PAUSE_BASE_MS, id);
+      const events = await publishN(hx, 12);
+      await hx.drain();
+      expect(hx.posts).toEqual([]);
+      expect(await lagOf(hx)).toMatchObject({ held: 12, inFlight: 0 });
+      // An explicit enable resumes at once: four go out, the rest follow as slots free, in order.
+      await hx.call("POST", `/v1/subscriptions/${id}/enable`, await subTok("stored"));
+      expect(deliveries(hx)).toHaveLength(4);
+      await hx.drain();
+      expect(hx.posts.map((p) => JSON.parse(p.body).id)).toEqual(events.map((e) => e.id));
+    });
+
+    it("pauses a subscription with deliveries in flight: they go back to waiting in their place", async () => {
+      const hx = harness({ inflightLimits: { [ORG_A.id]: 2 } });
+      const id = await subscribe(hx);
+      const events = await publishN(hx, 4);
+      await hx.drainOnce(); // fan-outs: the first two are sent
+      hx.raw.prepare("UPDATE subscriptions SET paused_until = ?, pause_count = 1 WHERE id = ?").run(hx.state.clock + PAUSE_BASE_MS, id);
+      await hx.drain();
+      expect(hx.posts).toEqual([]);
+      expect(hx.raw.prepare("SELECT event_id FROM held_deliveries WHERE inflight_at IS NULL ORDER BY seq").all()).toEqual(events.map((e) => ({ event_id: e.id })));
+      hx.state.clock += PAUSE_BASE_MS;
+      expect((await hx.tick()).probes).toBe(1); // the probe is the oldest
+      await hx.drain();
+      expect(hx.posts.map((p) => JSON.parse(p.body).id)).toEqual(events.map((e) => e.id));
+    });
+
+    it("sends a lost delivery again once its slot is stale, and redeliveries respect the cap", async () => {
+      const hx = harness({ inflightLimits: { [ORG_A.id]: 2 } });
+      const id = await subscribe(hx);
+      const events = await publishN(hx, 3);
+      await hx.drainOnce(); // fan-outs: two sent
+      hx.sent.length = 0; // the queue loses them
+      expect((await hx.tick()).released).toBe(0);
+      hx.state.clock += INFLIGHT_STALE_MS;
+      expect((await hx.tick()).released).toBe(2);
+      await hx.drain();
+      expect(hx.posts.map((p) => JSON.parse(p.body).id)).toEqual(events.map((e) => e.id));
+
+      // Three dead letters redelivered at once: still two in flight at a time.
+      hx.setResponse(() => new Response("gone", { status: 410 }));
+      await publishN(hx, 3);
+      await hx.drain();
+      hx.setResponse(() => new Response("ok"));
+      expect((await hx.call("POST", `/v1/subscriptions/${id}/redeliver`, await subTok("stored"))).json.redelivered).toHaveLength(3);
+      expect(deliveries(hx)).toHaveLength(2);
+      expect(await lagOf(hx)).toMatchObject({ held: 1, inFlight: 2 });
+      expect(hx.raw.prepare("SELECT target_kind, target_id, principal FROM redelivery_audit").all()).toEqual([{ target_kind: "subscription", target_id: id, principal: "usr_tester01" }]);
+    });
+
+    it.each(SEEDS)("never has more than the cap in flight, sends in order, and loses nothing (seed %i)", async (seed) => {
+      const r = rng(seed);
+      const cap = 1 + Math.floor(r() * 4);
+      const hx = harness({ inflightLimits: { [ORG_A.id]: cap } });
+      const id = await subscribe(hx);
+      const published: string[] = [];
+      const firstSent: string[] = [];
+      const seen = new Set<string>();
+      let mode: "ok" | "flaky" | "down" = "ok";
+      hx.setResponse(() => (mode === "ok" || (mode === "flaky" && r() < 0.5) ? new Response("ok") : new Response("down", { status: 500 })));
+      const check = () => {
+        const inflight = (hx.raw.prepare("SELECT count(*) AS n FROM held_deliveries WHERE subscription_id = ? AND inflight_at IS NOT NULL").get(id) as { n: number }).n;
+        expect(inflight).toBeLessThanOrEqual(cap);
+        const queued = hx.sent.filter((m) => m.body.kind === "deliver" && !m.body.probe).length;
+        expect(queued).toBeLessThanOrEqual(cap);
+        for (const m of hx.sent) {
+          if (m.body.kind === "deliver" && !seen.has(m.body.eventId)) {
+            seen.add(m.body.eventId);
+            firstSent.push(m.body.eventId);
+          }
+        }
+      };
+      for (let step = 0; step < 50; step++) {
+        const x = r();
+        if (x < 0.25) {
+          const batch = Array.from({ length: 1 + Math.floor(r() * 4) }, () => userEv("task.created", `urn:p:${published.length}`));
+          await publishUser(hx, batch);
+          published.push(...batch.map((e) => e.id));
+          await fanouts(hx);
+        } else if (x < 0.65) {
+          const out = await hx.drainOnce();
+          // Retries come back with their attempt counted, as the queue would.
+          for (const m of out.retried) hx.sent.push({ body: m.body, attempts: Math.min(MAX_DELIVERY_ATTEMPTS, 1 + (r() < 0.5 ? MAX_DELIVERY_ATTEMPTS : 1)) });
+        } else if (x < 0.75) {
+          mode = (["ok", "flaky", "down"] as const)[Math.floor(r() * 3)]!;
+        } else if (x < 0.85) {
+          hx.state.clock += PAUSE_BASE_MS;
+          await hx.tick();
+        } else {
+          await hx.call("POST", `/v1/subscriptions/${id}/enable`, await subTok("stored"));
+        }
+        check();
+      }
+      // The receiver recovers: every event is delivered or a dead letter the app can redeliver; none is lost.
+      mode = "ok";
+      for (let i = 0; i < 100 && (hx.sent.length || (hx.raw.prepare("SELECT count(*) AS n FROM held_deliveries").get() as { n: number }).n); i++) {
+        const out = await hx.drainOnce();
+        for (const m of out.retried) hx.sent.push({ body: m.body, attempts: MAX_DELIVERY_ATTEMPTS });
+        check();
+        if (!hx.sent.length) {
+          hx.state.clock += 60 * 60 * 1000;
+          await hx.tick();
+        }
+      }
+      const delivered = new Set(hx.posts.filter((p) => p.url.includes("hooks.example.com")).map((p) => JSON.parse(p.body).id));
+      const dead = new Set((hx.raw.prepare("SELECT event_id FROM dead_letters").all() as { event_id: string }[]).map((d) => d.event_id));
+      for (const e of published) expect(delivered.has(e) || dead.has(e), e).toBe(true);
+      // First sends follow publish order: the queue releases oldest first.
+      expect(firstSent.filter((e) => published.includes(e))).toEqual(published.filter((e) => seen.has(e)));
+    });
+  });
+
+  // ---- 3. origin-less chains: unlinked follow-ups --------------------------------
+
+  describe("unlinked follow-ups", () => {
+    const BUDGET: LimitPolicy<UnlinkedClass> = { windowSeconds: 3600, defaults: { unlinked: { principal: 2, org: 100 } }, orgs: {} };
+    /** operate's own webhook: what it is handed becomes its receipts. */
+    const listen = async (hx: ReturnType<typeof harness>) =>
+      expect((await hx.call("POST", "/v1/subscriptions", await subTok("operate"), { filter: "com.admetos.operate.*", endpoint: "https://hooks.example.com/op" })).status).toBe(201);
+    const handed = async (hx: ReturnType<typeof harness>, e: EventEnvelope, as: "user" | string = "user") => {
+      expect((as === "user" ? await publishUser(hx, [e]) : await publishAs(hx, as, [e])).status).toBe(200);
+      await hx.drain();
+    };
+
+    it("flags an agent event that follows a delivered event on the same record without naming it, and changes nothing else", async () => {
+      const hx = harness();
+      await listen(hx);
+      const trigger = userEv("task.updated", "urn:r:1");
+      await handed(hx, trigger);
+      hx.state.clock += 5_000;
+      const reaction = agentEv("agt_alpha00001", "task.reviewed", "urn:r:1");
+      const res = await publishAs(hx, "agt_alpha00001", [reaction]);
+      expect(res.status).toBe(200);
+      expect(res.json).toEqual({ accepted: [reaction.id], unlinked: { [reaction.id]: trigger.id } });
+      const row = storedRows(hx).find((x) => x.id === reaction.id)!;
+      expect(row.suspected_cause).toBe(trigger.id);
+      // Never relinked: the stored envelope is an origin event, as sent.
+      const stored = JSON.parse(row.envelope) as EventEnvelope;
+      expect(stored).not.toHaveProperty("causationid");
+      expect(stored).not.toHaveProperty("hopcount");
+      expect(stored).not.toHaveProperty("correlationid");
+    });
+
+    it("leaves alone what is not an unlinked follow-up", async () => {
+      const hx = harness();
+      await listen(hx);
+      await handed(hx, userEv("task.updated", "urn:r:1"));
+      const cases: [string, EventEnvelope, string][] = [
+        ["names a cause", agentEv("agt_alpha00001", "task.a", "urn:r:1", { causationid: "evt_somewhere1" }), "agt_alpha00001"],
+        ["another record", agentEv("agt_alpha00001", "task.b", "urn:r:2"), "agt_alpha00001"],
+        ["no record", agentEv("agt_alpha00001", "task.c"), "agt_alpha00001"],
+      ];
+      for (const [why, e, as] of cases) expect((await publishAs(hx, as, [e])).json, why).toEqual({ accepted: [e.id] });
+      // A person is not an agent.
+      const person = userEv("task.d", "urn:r:1");
+      expect((await publishUser(hx, [person])).json).toEqual({ accepted: [person.id] });
+      // An agent's own event coming back to its app is not someone else's.
+      await handed(hx, agentEv("agt_beta000001", "task.e", "urn:r:3"), "agt_beta000001");
+      const own = agentEv("agt_beta000001", "task.f", "urn:r:3");
+      expect((await publishAs(hx, "agt_beta000001", [own])).json).toEqual({ accepted: [own.id] });
+      // Past the window.
+      hx.state.clock += UNLINKED_WINDOW_MS + 1;
+      const late = agentEv("agt_alpha00001", "task.g", "urn:r:1");
+      expect((await publishAs(hx, "agt_alpha00001", [late])).json).toEqual({ accepted: [late.id] });
+      // Another app was handed it: operate's agents are not reacting to stored's deliveries.
+      const hy = harness();
+      expect((await hy.call("POST", "/v1/subscriptions", await subTok("stored"), { filter: "com.admetos.operate.*", endpoint: "https://hooks.example.com/st" })).status).toBe(201);
+      await handed(hy, userEv("task.updated", "urn:r:1"));
+      const other = agentEv("agt_alpha00001", "task.h", "urn:r:1");
+      expect((await publishAs(hy, "agt_alpha00001", [other])).json).toEqual({ accepted: [other.id] });
+      expect(storedRows(hx).every((r) => r.suspected_cause === null)).toBe(true);
+    });
+
+    it("counts pull leases as receipts too", async () => {
+      const hx = harness();
+      await hx.call("PUT", "/v1/consumers/work", await subTok(), { filter: "com.admetos.operate.*" });
+      const trigger = userEv("task.updated", "urn:r:9");
+      await publishUser(hx, [trigger]);
+      await hx.call("POST", "/v1/consumers/work/pull", await subTok(), {});
+      const reaction = agentEv("agt_alpha00001", "task.reviewed", "urn:r:9");
+      expect((await publishAs(hx, "agt_alpha00001", [reaction])).json).toEqual({ accepted: [reaction.id], unlinked: { [reaction.id]: trigger.id } });
+    });
+
+    it("refuses an agent past its budget with 429, never its first events, and refills", async () => {
+      const hx = harness({ unlinkedBudget: BUDGET });
+      await listen(hx);
+      const reactions: EventEnvelope[] = [];
+      for (let i = 0; i < 3; i++) {
+        await handed(hx, userEv("task.updated", "urn:r:1"));
+        const e = agentEv("agt_alpha00001", "task.reviewed", "urn:r:1");
+        const res = await publishAs(hx, "agt_alpha00001", [e]);
+        if (i < 2) {
+          expect(res.status).toBe(200);
+          reactions.push(e);
+        } else {
+          expect(res.status).toBe(429);
+          expect(res.json).toMatchObject({ code: "unlinked_budget", index: 0 });
+        }
+      }
+      expect(storedRows(hx).filter((r) => r.suspected_cause !== null).map((r) => r.id)).toEqual(reactions.map((e) => e.id));
+      // A legitimate first event (no receipt on its record) is never counted, whatever the budget.
+      const first = agentEv("agt_alpha00001", "task.created", "urn:r:new");
+      expect((await publishAs(hx, "agt_alpha00001", [first])).json).toEqual({ accepted: [first.id] });
+      // Another agent has its own budget.
+      const other = agentEv("agt_beta000001", "task.reviewed", "urn:r:1");
+      expect((await publishAs(hx, "agt_beta000001", [other])).status).toBe(200);
+      // The bucket refills.
+      hx.state.clock += 30 * 60 * 1000;
+      await handed(hx, userEv("task.updated", "urn:r:1"));
+      expect((await publishAs(hx, "agt_alpha00001", [agentEv("agt_alpha00001", "task.reviewed", "urn:r:1")])).status).toBe(200);
+      // A repeat of a stored event is answered as before and not counted.
+      expect((await publishAs(hx, "agt_alpha00001", [reactions[0]!])).status).toBe(200);
+    });
+
+    it("stops a two-agent ping-pong that never names a cause at the budget", async () => {
+      const hx = harness({ unlinkedBudget: BUDGET });
+      await listen(hx);
+      await handed(hx, agentEv("agt_alpha00001", "task.ping", "urn:pp"), "agt_alpha00001");
+      let refused = 0;
+      let stored = 1;
+      for (let turn = 0; turn < 20; turn++) {
+        const id = turn % 2 ? "agt_alpha00001" : "agt_beta000001";
+        const res = await publishAs(hx, id, [agentEv(id, turn % 2 ? "task.ping" : "task.pong", "urn:pp")]);
+        if (res.status === 429) refused++;
+        else stored++;
+        await hx.drain();
+      }
+      // Two agents, two each: the loop is bounded by the budget, not by its own good sense.
+      expect(stored).toBe(1 + 2 * 2);
+      expect(refused).toBe(20 - 4);
+    });
+
+    it.each(SEEDS)("never refuses or flags an event without a receipt, never changes lineage, and holds the budget (seed %i)", async (seed) => {
+      const run = async () => {
+        const r = rng(seed);
+        const hx = harness({ unlinkedBudget: BUDGET });
+        await listen(hx);
+        const agents = ["agt_rand000001", "agt_rand000002", "agt_rand000003"];
+        const outcomes: string[] = [];
+        const flagged = new Map<string, number>();
+        for (let step = 0; step < 40; step++) {
+          const subject = `urn:x:${Math.floor(r() * 3)}`;
+          const touch = r() < 0.35;
+          if (touch && r() < 0.5) {
+            // A person touches a record, and operate is handed it.
+            await handed(hx, userEv("task.touched", subject));
+            outcomes.push(`handed user ${subject}`);
+            continue;
+          }
+          // An agent acts on a record (and operate is handed that too, when it is stored).
+          const agent = agents[Math.floor(r() * agents.length)]!;
+          const named = !touch && r() < 0.3;
+          const e = agentEv(agent, touch ? "task.touched" : "task.acted", subject, named ? { causationid: "evt_elsewhere01" } : {});
+          // What the bus may know before the publish: a receipt by another actor on this record, within the window.
+          const receipt = hx.raw
+            .prepare("SELECT event_id FROM receipts WHERE orgid = ? AND app = 'operate' AND subject = ? AND received_at >= ? AND NOT (actortype = 'agent' AND actorid = ?)")
+            .get(ORG_A.id, subject, hx.state.clock - UNLINKED_WINDOW_MS, agent) as { event_id: string } | undefined;
+          const res = await publishAs(hx, agent, [e]);
+          // Ids are random; what must repeat is who was refused, flagged or let through, and which record each flag points at.
+          const cause = res.json.unlinked ? (Object.values(res.json.unlinked as Record<string, string>)[0] ?? "") : null;
+          const causeSubject = cause ? (JSON.parse(storedRows(hx).find((x) => x.id === cause)!.envelope) as EventEnvelope).subject : "-";
+          outcomes.push(`${agent} ${subject} ${res.status} ${causeSubject}`);
+          if (named || !receipt) {
+            expect(res.status).toBe(200);
+            expect(res.json.unlinked).toBeUndefined();
+          } else if (res.status === 200) {
+            expect(res.json.unlinked).toEqual({ [e.id]: expect.any(String) });
+            flagged.set(agent, (flagged.get(agent) ?? 0) + 1);
+          } else {
+            expect(res.status).toBe(429);
+            expect(flagged.get(agent)).toBe(BUDGET.defaults.unlinked.principal);
+          }
+          if (res.status === 200) {
+            // Lineage is the bus's usual answer, flag or none.
+            const stored = JSON.parse(storedRows(hx).find((x) => x.id === e.id)!.envelope) as EventEnvelope;
+            expect(stored.hopcount ?? 0).toBe(named ? 1 : 0);
+            expect(stored.causationid).toBe(named ? "evt_elsewhere01" : undefined);
+          }
+          await hx.drain();
+          hx.state.clock += Math.floor(r() * 40_000);
+        }
+        for (const n of flagged.values()) expect(n).toBeLessThanOrEqual(BUDGET.defaults.unlinked.principal);
+        return outcomes;
+      };
+      // Deterministic: the same seed gives the same answers.
+      expect(await run()).toEqual(await run());
     });
   });
 });

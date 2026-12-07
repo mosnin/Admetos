@@ -94,18 +94,20 @@ export function causeKey(e: Pick<EventEnvelope, "orgid" | "causationid">): strin
  * It runs inside the publish batch, which D1 executes as one serialized
  * transaction, so two events on one subject never share a position. Does
  * nothing on a repeat of the (org, id) or of the (org, app, idempotency key).
+ * `suspectedCause` flags an unlinked follow-up (receipts.ts); it is stored
+ * beside the event, never in its envelope.
  */
-export function insertEvent(db: D1Database, e: EventEnvelope, publisherOrg: string, publisherApp: string, now: number): D1PreparedStatement {
+export function insertEvent(db: D1Database, e: EventEnvelope, publisherOrg: string, publisherApp: string, now: number, suspectedCause?: string): D1PreparedStatement {
   return db
     .prepare(
-      `INSERT INTO events (orgid, id, type, source, publisher_org, publisher_app, envelope, received_at, subject, subject_seq, hop_count, idempotency_key)
+      `INSERT INTO events (orgid, id, type, source, publisher_org, publisher_app, envelope, received_at, subject, subject_seq, hop_count, idempotency_key, suspected_cause)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6,
               CASE WHEN n.seq IS NULL THEN ?7 ELSE json_set(?7, '$.subjectseq', n.seq) END,
-              ?8, ?9, n.seq, ?10, ?11
+              ?8, ?9, n.seq, ?10, ?11, ?12
        FROM (SELECT CASE WHEN ?9 IS NULL THEN NULL
                          ELSE (SELECT COALESCE(MAX(subject_seq), 0) + 1 FROM events WHERE orgid = ?1 AND subject = ?9) END AS seq) AS n
        WHERE true
        ON CONFLICT DO NOTHING`,
     )
-    .bind(e.orgid, e.id, e.type, e.source, publisherOrg, publisherApp, JSON.stringify(e), now, e.subject ?? null, e.hopcount ?? 0, e.idempotencykey ?? null);
+    .bind(e.orgid, e.id, e.type, e.source, publisherOrg, publisherApp, JSON.stringify(e), now, e.subject ?? null, e.hopcount ?? 0, e.idempotencykey ?? null, suspectedCause ?? null);
 }
