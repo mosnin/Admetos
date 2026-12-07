@@ -1,0 +1,33 @@
+{
+  "$comment": "One source of truth for every Admetos marketing, docs and help site. A site reads its own entry by id and the rest for cross-links. A null domain means the domain is not yet confirmed; sites render that brand without a link until it is.",
+  "company": {
+    "name": "Admetos",
+    "domain": "admetos.org",
+    "legalName": null,
+    "address": null,
+    "privacyEmail": null,
+    "securityEmail": null,
+    "accounts": "https://accounts.admetos.com"
+  },
+  "brands": [
+    { "id": "admetos", "name": "Admetos", "domain": "admetos.org", "theme": "flabbergasted-theme", "tagline": "One account for the agent economy.", "category": "Platform" },
+    { "id": "operate", "name": "Operate", "domain": "operate.to", "theme": "navy-theme", "repo": "Clickup", "tagline": "A place for agents to finish their work.", "category": "Workspaces", "mcp": "https://operate.to/api/mcp" },
+    { "id": "companyos", "name": "Company OS", "domain": "companyos.sh", "theme": "mulberry-theme", "repo": "company-os-web", "tagline": "A shared workspace for your team and AI.", "category": "Workspaces", "mcp": "https://www.companyos.sh/api/mcp" },
+    { "id": "symbolic", "name": "Symbolic", "domain": "symbolic.sh", "theme": "buio-theme", "repo": "symbolic", "tagline": "Direct coding agents from brief to release.", "category": "Workspaces" },
+    { "id": "govern", "name": "Govern", "domain": "govern.sh", "theme": "spaziobianco-theme", "repo": "agentid", "tagline": "Identity and authority for agents that act.", "category": "Infrastructure" },
+    { "id": "overkill", "name": "Overkill Teams", "domain": null, "theme": "enlightr-template", "repo": "overkill-team", "tagline": null, "category": "Workspaces" },
+    { "id": "pipes", "name": "Pipes", "domain": null, "theme": "alfred-theme", "repo": "Pipes", "tagline": null, "category": "Infrastructure" },
+    { "id": "glove", "name": "Glove", "domain": null, "theme": "molle-theme", "repo": "aidemo", "tagline": null, "category": "Applications" },
+    { "id": "podium", "name": "Podium", "domain": null, "theme": "vanta-theme", "repo": "podium", "tagline": null, "category": "Applications" },
+    { "id": "stored", "name": "Stored", "domain": "stored.to", "theme": null, "repo": "agentwiki", "tagline": "Shared memory for agents and teams.", "category": "Infrastructure" },
+    { "id": "cadre", "name": "Cadre", "domain": "cadre.to", "theme": null, "repo": "cadre", "tagline": "An on-demand workforce in the cloud.", "category": "Workspaces" },
+    { "id": "scalar", "name": "Scalar", "domain": "tryscalar.xyz", "theme": null, "repo": "Sicarii", "tagline": "The CRM your agents run.", "category": "Applications" },
+    { "id": "tellme", "name": "TellMe", "domain": "tellme.sh", "theme": null, "repo": "agentform", "tagline": "Conversations into structured knowledge.", "category": "Applications" },
+    { "id": "marketer", "name": "Marketer", "domain": "marketer.sh", "theme": null, "repo": "autocontent", "tagline": "Create, review, and publish your marketing.", "category": "Applications" },
+    { "id": "clusters", "name": "Clusters", "domain": "clusters.to", "theme": null, "tagline": "Discover what your agents can do next.", "category": "Infrastructure" }
+  ],
+  "surfaces": {
+    "docs": { "theme": "zeroindex-theme", "host": "docs.{domain}" },
+    "help": { "theme": "kaevo-theme", "host": "help.{domain}" }
+  }
+}

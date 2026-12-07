@@ -124,6 +124,12 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  packages/site-kit:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.7
+        version: 22.20.7
+
 packages:
 
   '@better-auth/core@1.7.29':
