@@ -29,6 +29,8 @@ Schema: `@admetos/contracts` `AppManifest`; JSON Schema at `schemas/admetos.app.
 
 `auth.native` (optional) registers a second, public client for the app's CLI, desktop app or agents: RFC 8252 loopback redirects (`http://127.0.0.1/<path>` or `http://[::1]/<path>`, no port; any port matches at runtime) and the device authorization grant. Same scopes and audience as the web client; no secret, no back-channel logout. See `specs/sign-in.md`.
 
+Every other URL in a manifest is https, with no exception for localhost: redirects, logout, event endpoints, MCP and the homepage. A local build signs in through `auth.native`.
+
 Validation beyond the schema (`manifestProblems`): published types sit in the app's namespace; publishing needs `events:publish`; subscribing needs `events:subscribe`; the back-channel logout host matches a redirect host.
 
 Check locally: `admetos-conformance admetos.app.json`.

@@ -104,6 +104,13 @@ describe("app manifest", () => {
   it("requires openid and https", () => {
     expect(AppManifest.safeParse({ ...manifest, auth: { ...manifest.auth, scopes: ["email"] } }).success).toBe(false);
     expect(AppManifest.safeParse({ ...manifest, homepage: "http://operate.to" }).success).toBe(false);
+    for (const local of ["http://localhost:3000/callback", "http://127.0.0.1:3000/callback"]) {
+      expect(AppManifest.safeParse({ ...manifest, auth: { ...manifest.auth, redirectUris: [local] } }).success, local).toBe(false);
+      expect(
+        AppManifest.safeParse({ ...manifest, auth: { ...manifest.auth, scopes: [...manifest.auth.scopes, "events:subscribe"] }, events: { subscribes: [{ filter: "com.admetos.*", endpoint: local }] } }).success,
+        local,
+      ).toBe(false);
+    }
   });
   it("accepts only portless loopback IP redirects for the native client", () => {
     const native = (redirectUris: string[]) => AppManifest.safeParse({ ...manifest, auth: { ...manifest.auth, native: { redirectUris } } }).success;

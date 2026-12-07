@@ -3,13 +3,16 @@ import { Slug } from "./ids.js";
 import { Scope } from "./scopes.js";
 import { EVENT_TYPE_PATTERN, TypeFilter } from "./events.js";
 
+/**
+ * Every web URL a manifest declares is https: redirects, logout, webhook
+ * endpoints, MCP. A local build signs in through `auth.native` loopback
+ * redirects instead, and an http event endpoint would ask the bus to deliver
+ * to whatever answers on its own loopback.
+ */
 const HttpsUrl = z
   .string()
   .url()
-  .refine((u) => {
-    const url = new URL(u);
-    return url.protocol === "https:" || url.hostname === "localhost" || url.hostname === "127.0.0.1";
-  }, "must be https (localhost allowed for development)");
+  .refine((u) => new URL(u).protocol === "https:", "must be https");
 
 /**
  * RFC 8252 loopback redirect for a native app or CLI: http on an IP literal,
