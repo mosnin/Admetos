@@ -203,9 +203,27 @@ export const ImportRequest = z.object({
 });
 export type ImportRequest = z.infer<typeof ImportRequest>;
 
+/**
+ * `POST /v1/operator/entries/:entryId/reversals`: an operator gives back all or
+ * part of one ledger line, as a new line. A charge (`usage`, `capture`) is
+ * returned to the wallet; a credit (`topup`, `import`) is taken back, after the
+ * money went back to the payer outside billing. Never more than the line moved,
+ * less what earlier reversals of it gave back. Idempotent on the key, in the
+ * line's workspace.
+ */
+export const ReversalRequest = z
+  .object({
+    idempotencyKey: IdempotencyKey,
+    /** Why, in the operator's words. Shown on the ledger line to the workspace. */
+    reason: z.string().min(1).max(200),
+  })
+  .and(Amount);
+export type ReversalRequest = z.infer<typeof ReversalRequest>;
+
 // ---- responses -------------------------------------------------------------
 
-export const LEDGER_KINDS = ["topup", "import", "usage", "hold", "capture", "release"] as const;
+/** `reversal` gives back all or part of one earlier line (a charge returned to the wallet, or a credit taken back); its `ref` names that line. */
+export const LEDGER_KINDS = ["topup", "import", "usage", "hold", "capture", "release", "reversal"] as const;
 export const LedgerKind = z.enum(LEDGER_KINDS);
 export type LedgerKind = z.infer<typeof LedgerKind>;
 
@@ -282,8 +300,33 @@ export const BILLING_ERRORS = [
   "payment_replayed",
   "payment_in_progress",
   "billing_unavailable",
+  "not_reversible",
+  "over_reversal",
 ] as const;
 export type BillingError = (typeof BILLING_ERRORS)[number];
+
+/** Where one x402 settlement stands. `needs_operator`: money may have moved and nothing could tell billing whether; a person decides. */
+export const SETTLEMENT_STATES = ["pending", "settled", "failed", "needs_operator"] as const;
+export const SettlementState = z.enum(SETTLEMENT_STATES);
+export type SettlementState = z.infer<typeof SettlementState>;
+
+/** An x402 settlement as an operator sees it (`GET /v1/operator/settlements`). */
+export const OperatorSettlement = z.object({
+  nonce: z.string(),
+  intentId: z.string(),
+  orgId: z.string(),
+  state: SettlementState,
+  micros: z.number().int(),
+  facilitator: z.string(),
+  /** The transaction the facilitator reported, when it reported one. */
+  facilitatorTx: z.string().nullable(),
+  payer: z.string().nullable(),
+  reason: z.string().nullable(),
+  reconcileAttempts: z.number().int(),
+  createdAt: z.string().datetime({ offset: true }),
+  updatedAt: z.string().datetime({ offset: true }),
+});
+export type OperatorSettlement = z.infer<typeof OperatorSettlement>;
 
 // ---- x402 ------------------------------------------------------------------
 
@@ -361,6 +404,7 @@ export const BILLING_EVENT_TYPES = {
   hold: "com.admetos.billing.hold.placed",
   capture: "com.admetos.billing.hold.captured",
   release: "com.admetos.billing.hold.released",
+  reversal: "com.admetos.billing.entry.reversed",
 } as const satisfies Record<LedgerKind, string>;
 
 export const BillingEventData = z.object({

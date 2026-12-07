@@ -10,7 +10,7 @@ const log = createLogger("billing");
 const X402_INTENT_TTL_MS = (PAYMENT_TIMEOUT_SECONDS + 600) * 1000;
 /** A card checkout stays open a day. */
 const CARD_INTENT_TTL_MS = 24 * 3600 * 1000;
-/** A settlement still `pending` after this long is left for an operator to reconcile against the facilitator, never retried blindly. */
+/** A settlement still `pending` after this long is reconciled by the cron (reconcile.ts), never retried blindly. */
 export const STALE_PENDING_MS = 10 * 60 * 1000;
 
 interface IntentRow {
@@ -23,7 +23,7 @@ interface IntentRow {
   network: string | null;
   asset: string | null;
   pay_to: string | null;
-  state: "open" | "settling" | "settled";
+  state: "open" | "settling" | "settled" | "void";
   claim: string | null;
   expires_at: number;
 }
@@ -61,11 +61,15 @@ export type X402Answer =
   | { status: 402; body: unknown }
   | { status: 404 | 409 | 503; body: { error: string; message: string } };
 
+/** An intent whose settlement reconciliation closed as failed takes no further payment (ADR 0022). */
+const VOID: X402Answer = { status: 409, body: { error: "payment_invalid", message: "this top-up was closed; ask for a new challenge" } };
+
 /** What an unpaid request to an intent's resource answers: the challenge, while it can still be paid. */
 export async function challengeFor(db: D1Database, cfg: X402Config, intentId: string, now: number): Promise<X402Answer> {
   const r = await readIntent(db, intentId);
   if (!r || r.method !== "x402") return { status: 404, body: { error: "not_found", message: "no such top-up" } };
   if (r.state === "settled") return { status: 409, body: { error: "payment_replayed", message: "this top-up is already paid" } };
+  if (r.state === "void") return VOID;
   if (r.expires_at <= now) return { status: 409, body: { error: "payment_invalid", message: "this top-up expired; ask for a new challenge" } };
   return { status: 402, body: paymentRequired(forChallenge(r), cfg) };
 }
@@ -91,8 +95,10 @@ export async function settleX402(db: D1Database, cfg: X402Config, facilitator: F
   if (seen && seen.state === "settled") return replayed(db, seen, intentId);
   if (seen && seen.intent_id !== intentId) return { status: 409, body: { error: "payment_replayed", message: "this payment authorization was already used" } };
   if (seen && seen.state === "pending") return { status: 409, body: { error: "payment_in_progress", message: "this payment is being settled" } };
+  if (seen && seen.state === "needs_operator") return { status: 409, body: { error: "payment_in_progress", message: "this payment is waiting for an operator to reconcile it" } };
 
   if (r.state === "settled") return { status: 409, body: { error: "payment_replayed", message: "this top-up is already paid" } };
+  if (r.state === "void") return VOID;
   if (r.expires_at <= now) return { status: 409, body: { error: "payment_invalid", message: "this top-up expired; ask for a new challenge" } };
 
   const claim = newId("clm");
@@ -108,7 +114,7 @@ export async function settleX402(db: D1Database, cfg: X402Config, facilitator: F
       .prepare(
         `INSERT INTO x402_payments (nonce, intent_id, org_id, state, claim, facilitator, created_at, updated_at)
          VALUES (?, ?, ?, 'pending', ?, ?, ?, ?)
-         ON CONFLICT (nonce) DO UPDATE SET state = 'pending', claim = excluded.claim, reason = NULL, updated_at = excluded.updated_at
+         ON CONFLICT (nonce) DO UPDATE SET state = 'pending', claim = excluded.claim, reason = NULL, facilitator = excluded.facilitator, facilitator_tx = NULL, reconcile_attempts = 0, updated_at = excluded.updated_at
          WHERE x402_payments.state = 'failed' AND x402_payments.intent_id = excluded.intent_id`,
       )
       .bind(shape.nonce, intentId, r.org_id, claim, facilitator.name, now, now)
@@ -128,19 +134,21 @@ export async function settleX402(db: D1Database, cfg: X402Config, facilitator: F
     return { status: 402, body: { ...paymentRequired(forChallenge(r), cfg, `payment failed: ${result.reason}`), reason: "payment_invalid" } };
   }
 
-  const ledgerId = newId("led");
-  const guard: Guard = {
-    sql: "EXISTS (SELECT 1 FROM x402_payments WHERE nonce = ? AND claim = ? AND state = 'pending') AND EXISTS (SELECT 1 FROM topup_intents WHERE id = ? AND claim = ? AND state = 'settling')",
-    binds: [shape.nonce, claim, intentId, claim],
-  };
+  // Record what the facilitator answered before crediting, so a credit that fails now can be completed from evidence later (reconcile.ts).
   try {
-    await db.batch([
-      ...creditStatements(db, { id: ledgerId, orgId: r.org_id, kind: "topup", amount: r.micros, description: `x402 ${req.network}`, ref: intentId }, now, guard),
-      db
-        .prepare("UPDATE x402_payments SET state = 'settled', payer = ?, tx_reference = ?, ledger_id = ?, updated_at = ? WHERE nonce = ? AND claim = ? AND state = 'pending'")
-        .bind(result.payer ?? shape.payer, result.txReference, ledgerId, now, shape.nonce, claim),
-      db.prepare("UPDATE topup_intents SET state = 'settled', settled_at = ? WHERE id = ? AND claim = ? AND state = 'settling'").bind(now, intentId, claim),
-    ]);
+    await db
+      .prepare("UPDATE x402_payments SET facilitator_tx = ?, payer = ?, updated_at = ? WHERE nonce = ? AND claim = ? AND state = 'pending'")
+      .bind(result.txReference, result.payer ?? shape.payer, now, shape.nonce, claim)
+      .run();
+  } catch (err) {
+    log.error("could not record the facilitator's settlement before crediting", errorFields(err));
+  }
+
+  const ledgerId = newId("led");
+  try {
+    await db.batch(
+      x402CreditStatements(db, { nonce: shape.nonce, claim, intentId, orgId: r.org_id, micros: r.micros, network: req.network }, { txReference: result.txReference, payer: result.payer ?? shape.payer }, ledgerId, now),
+    );
   } catch (err) {
     // The money moved but the credit did not commit (a reused transaction reference, or the database refused):
     // leave the payment pending for reconciliation rather than free the nonce for a second settlement.
@@ -152,11 +160,49 @@ export async function settleX402(db: D1Database, cfg: X402Config, facilitator: F
   return { status: 200, entry: toEntry(row), paymentResponse: { success: true, transaction: result.txReference, network: req.network, payer: result.payer ?? shape.payer } };
 }
 
+/** The settlement a credit completes: one claimed payment nonce and its claimed intent. */
+export interface ClaimedSettlement {
+  nonce: string;
+  claim: string;
+  intentId: string;
+  orgId: string;
+  micros: number;
+  network: string;
+}
+
+/**
+ * The one way an x402 payment credits a wallet, for a payer's request and for
+ * reconciliation alike: the ledger line, the payment marked settled and the
+ * intent marked settled, every statement guarded by both claims. Once either
+ * claim is gone the whole batch changes nothing, and `tx_reference` is unique,
+ * so a nonce or a transaction credits at most once.
+ */
+export function x402CreditStatements(
+  db: D1Database,
+  s: ClaimedSettlement,
+  settled: { txReference: string; payer: string | null },
+  ledgerId: string,
+  now: number,
+  description = `x402 ${s.network}`,
+): D1PreparedStatement[] {
+  const guard: Guard = {
+    sql: "EXISTS (SELECT 1 FROM x402_payments WHERE nonce = ? AND claim = ? AND state = 'pending') AND EXISTS (SELECT 1 FROM topup_intents WHERE id = ? AND claim = ? AND state = 'settling')",
+    binds: [s.nonce, s.claim, s.intentId, s.claim],
+  };
+  return [
+    ...creditStatements(db, { id: ledgerId, orgId: s.orgId, kind: "topup", amount: s.micros, description, ref: s.intentId }, now, guard),
+    db
+      .prepare("UPDATE x402_payments SET state = 'settled', payer = ?, tx_reference = ?, ledger_id = ?, updated_at = ? WHERE nonce = ? AND claim = ? AND state = 'pending'")
+      .bind(settled.payer, settled.txReference, ledgerId, now, s.nonce, s.claim),
+    db.prepare("UPDATE topup_intents SET state = 'settled', settled_at = ? WHERE id = ? AND claim = ? AND state = 'settling'").bind(now, s.intentId, s.claim),
+  ];
+}
+
 interface PaymentRow {
   nonce: string;
   intent_id: string;
   org_id: string;
-  state: "pending" | "settled" | "failed";
+  state: "pending" | "settled" | "failed" | "needs_operator";
   payer: string | null;
   tx_reference: string | null;
   ledger_id: string | null;

@@ -3,10 +3,11 @@ import { admetosVerifier } from "@admetos/sdk/auth";
 import { createApp } from "./app.js";
 import { stripeProvider, type CardProvider } from "./card.js";
 import { drainOutbox, httpBusPublisher, pruneOutbox, type BusPublisher } from "./outbox.js";
+import { reconcileStale } from "./reconcile.js";
 import { pruneIntents } from "./topups.js";
 import { sweepExpired } from "./wallet.js";
 import { configIssue, facilitatorFor, type X402Config } from "./x402.js";
-import { createLogger, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
+import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
 
 const log = createLogger("billing");
 // Outbound calls (Stripe, the facilitator, Accounts, the bus) carry the current trace on.
@@ -38,6 +39,8 @@ export interface Env {
   BILLING_CLIENT_ID?: string;
   BILLING_CLIENT_SECRET?: string;
   EVENTS_URL?: string;
+  /** Comma-separated user ids of platform operators (the same list as Accounts'). Unset: nobody. */
+  OPERATOR_USER_IDS?: string;
 }
 
 export function x402ConfigFrom(env: Env): X402Config | null {
@@ -65,6 +68,10 @@ function busFor(env: Env): BusPublisher | null {
   return httpBusPublisher({ issuer: env.ISSUER || ADMETOS_ISSUER, clientId: env.BILLING_CLIENT_ID, clientSecret: env.BILLING_CLIENT_SECRET, eventsUrl: env.EVENTS_URL, fetch: outbound });
 }
 
+function list(value: string | undefined): string[] {
+  return (value ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+}
+
 // One verifier per isolate so the remote JWKS is cached between requests.
 let verifier: { issuer: string; v: ReturnType<typeof admetosVerifier> } | undefined;
 function verifierFor(env: Env) {
@@ -84,16 +91,23 @@ export default {
       x402,
       facilitator: facilitatorFor(x402, outbound),
       card: cardFor(env),
-      importApps: (env.BILLING_IMPORT_APPS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+      importApps: list(env.BILLING_IMPORT_APPS),
+      operators: list(env.OPERATOR_USER_IDS),
     });
     return app.fetch(request, env, ctx);
   }),
-  /** Releases expired holds, prunes unpaid intents and publishes ledger events. */
+  /** Releases expired holds, reconciles stuck x402 settlements, prunes unpaid intents and publishes ledger events. */
   scheduled(_controller, env) {
     return inTrace("billing", async () => {
       const now = Date.now();
       const released = await sweepExpired(env.DB, now);
       if (released) log.info("released expired holds", { holds: released });
+      try {
+        const decided = await reconcileStale(env.DB, facilitatorFor(x402ConfigFrom(env), outbound), now);
+        if (Object.values(decided).some(Boolean)) log.info("reconciled x402 settlements", decided);
+      } catch (err) {
+        log.error("x402 reconciliation run failed", errorFields(err));
+      }
       await pruneIntents(env.DB, now);
       const bus = busFor(env);
       if (bus) {

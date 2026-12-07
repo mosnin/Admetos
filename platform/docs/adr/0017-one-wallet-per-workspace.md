@@ -52,11 +52,11 @@ A wallet whose workspace has no Admetos org yet (a customer not on Admetos sign-
 - Accounts issues tokens for `urn:admetos:billing` (`BILLING_AUDIENCE`) to apps whose manifest requests a wallet scope, carrying only `BILLING_SCOPES`, the way it does for the bus (done: specs/tokens.md, "Billing tokens"). `wallet:govern` is in `SCOPES`, shown as "Set the workspace wallet's budgets and caps"; only an installation of Govern is expected to use it.
 - Billing publishes on the bus as a platform publisher: registered as the first-party app `billing`, it gets a publish-only bus token by client credentials in every workspace without an installation (specs/events.md, "Platform publishers"). Until `BILLING_CLIENT_ID`, `BILLING_CLIENT_SECRET` and `EVENTS_URL` are set, ledger events wait in the outbox.
 - A product's own credit prices stay its own; they are now prices in platform credits.
-- Refunds and staff adjustments are compensating ledger lines, not edits; neither has a route yet.
+- Refunds and staff adjustments are compensating ledger lines, not edits: `reversal` lines, by an operator (ADR 0022).
 
 ## Open risks
 
 - **Subscriptions.** Scalar plans and Marketer purchases mix subscription allotments with prepaid credit. This ADR moves prepaid money; whether plans become org subscriptions on the platform is a separate decision.
-- **Reconciliation.** An x402 settlement that moved money but could not be credited stays `pending`. An operator reconciles it against the facilitator's transaction reference; there is no automatic job yet.
+- **Reconciliation.** An x402 settlement that moved money but could not be credited stays `pending`. The cron now reconciles it, and hands what it cannot decide to an operator (ADR 0022).
 - **Agent attribution is the product's word.** A product names the agent it verified; billing cannot check it. Budgets per agent are as honest as the products installed in the workspace, which an admin chose.
 - **Graph volume.** Every agent-attributed line links to the agent in the shared graph. If that proves heavy, links move to holds and daily summaries.

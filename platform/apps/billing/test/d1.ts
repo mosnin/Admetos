@@ -37,10 +37,26 @@ function toValue(v: unknown): Value {
   throw new Error(`unsupported bind value: ${typeof v}`);
 }
 
-export function testD1(): { d1: D1Database; raw: DatabaseSync } {
+const MIGRATIONS = new URL("../migrations/", import.meta.url);
+
+/** The migration files, in the order D1 applies them. */
+export function migrationFiles(): string[] {
+  return readdirSync(MIGRATIONS).filter((n) => n.endsWith(".sql")).sort();
+}
+
+/** Apply migration files to a database, the way `wrangler d1 migrations apply` does: each file once, in order. */
+export function migrate(raw: DatabaseSync, files: string[]) {
+  for (const f of files) raw.exec(readFileSync(new URL(f, MIGRATIONS), "utf8"));
+}
+
+/** A database migrated from empty: every migration, or only those before `stopBefore`. */
+export function testD1(stopBefore?: string): { d1: D1Database; raw: DatabaseSync } {
   const raw = new DatabaseSync(":memory:");
-  const dir = new URL("../migrations/", import.meta.url);
-  for (const f of readdirSync(dir).filter((n) => n.endsWith(".sql")).sort()) raw.exec(readFileSync(new URL(f, dir), "utf8"));
+  migrate(raw, migrationFiles().filter((f) => !stopBefore || f < stopBefore));
+  return { d1: wrap(raw), raw };
+}
+
+export function wrap(raw: DatabaseSync): D1Database {
   const d1 = {
     prepare: (sql: string) => new Stmt(raw, sql),
     async batch(stmts: Stmt[]) {
@@ -55,5 +71,5 @@ export function testD1(): { d1: D1Database; raw: DatabaseSync } {
       }
     },
   };
-  return { d1: d1 as unknown as D1Database, raw };
+  return d1 as unknown as D1Database;
 }

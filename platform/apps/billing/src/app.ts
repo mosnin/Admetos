@@ -9,6 +9,7 @@ import {
   ChallengeRequest,
   HoldRequest,
   ImportRequest,
+  ReversalRequest,
   UsageRequest,
   X_PAYMENT_HEADER,
   X_PAYMENT_RESPONSE_HEADER,
@@ -22,6 +23,8 @@ import { WebhookSignatureError, type CardProvider } from "./card.js";
 import { challengeFor, createX402Intent, creditCardPayment, importLegacy, settleX402, startCardTopup } from "./topups.js";
 import { capture, charge, deleteBudget, listBudgets, listLedger, placeHold, putBudget, readHold, readWallet, release, toHold, type Outcome } from "./wallet.js";
 import { configIssue, encodeJson, type Facilitator, type X402Config } from "./x402.js";
+import { listSettlements } from "./reconcile.js";
+import { reverseEntry } from "./reversals.js";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 
@@ -38,6 +41,8 @@ export interface Deps {
   card: CardProvider | null;
   /** Apps the operator lets import legacy wallets during the migration window (ADR 0017). Empty: imports refused. */
   importApps: readonly string[];
+  /** Platform operators: the user ids in `OPERATOR_USER_IDS`, the same list Accounts uses. Empty: nobody. */
+  operators: readonly string[];
   now?: () => number;
 }
 
@@ -45,6 +50,12 @@ type Env = { Variables: { claims: AccessTokenClaims } };
 
 /** The smallest top-up a refusal's challenge asks for: a dollar. */
 export const MIN_CHALLENGE_CREDITS = 1_000;
+
+const SettlementQuery = z.object({
+  state: z.enum(["needs_operator", "pending"]).default("needs_operator"),
+  after: z.string().min(1).max(300).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
 
 const LedgerQuery = z.object({ after: z.string().min(1).max(64).optional(), limit: z.coerce.number().int().min(1).max(500).default(100) });
 
@@ -258,6 +269,40 @@ export function createApp(deps: Deps) {
     if (!body.success) return c.json({ error: "invalid_request", issues: body.error.issues }, 400);
     const out = await importLegacy(db, p, body.data, clock());
     return answer(c, out, (entry) => ({ entry, wallet: readWallet(db, p.orgId) }));
+  });
+
+  // ---- operators (ADR 0022) -------------------------------------------------
+
+  /**
+   * A platform operator, never a product: a person's own token (not a machine
+   * or agent token), as an owner or admin with `org:admin`, whose user id is in
+   * `OPERATOR_USER_IDS`. Operators act across workspaces, so the token's org
+   * does not bound what they may see here; the list does.
+   */
+  const operator = async (c: Context<Env>, next: () => Promise<void>) => {
+    const claims = c.get("claims");
+    if (claims.org.role === APP_ROLE || !isAdmin(claims) || !deps.operators.includes(claims.sub)) {
+      return c.json({ error: "forbidden", message: "for platform operators only" }, 403);
+    }
+    await next();
+  };
+
+  app.get("/v1/operator/settlements", authed, operator, async (c) => {
+    const q = SettlementQuery.safeParse(c.req.query());
+    if (!q.success) return c.json({ error: "invalid_request", issues: q.error.issues }, 400);
+    const page = await listSettlements(db, q.data.state, clock(), q.data.limit, q.data.after);
+    if (!page) return c.json({ error: "invalid_request", message: "unknown cursor" }, 400);
+    return c.json(page);
+  });
+
+  app.post("/v1/operator/entries/:entryId/reversals", authed, operator, async (c) => {
+    const body = ReversalRequest.safeParse(await readJson(c));
+    if (!body.success) return c.json({ error: "invalid_request", issues: body.error.issues }, 400);
+    const b = body.data;
+    const out = await reverseEntry(db, c.get("claims").sub, c.req.param("entryId")!, { idempotencyKey: b.idempotencyKey, micros: amountMicros(b), reason: b.reason, body: b }, clock());
+    if (!out.ok) return c.json({ error: out.error, message: out.message, ...(out.detail ?? {}) }, out.status);
+    if (out.replayed) c.header("idempotent-replayed", "true");
+    return c.json(out.value, out.status);
   });
 
   // ---- answers -------------------------------------------------------------

@@ -1,6 +1,6 @@
 # Billing: one wallet per workspace
 
-Decision: [ADR 0017](../adr/0017-one-wallet-per-workspace.md). Contracts: `packages/contracts/src/billing.ts`. Service: `apps/billing` (Workers, D1, a one-minute cron).
+Decisions: [ADR 0017](../adr/0017-one-wallet-per-workspace.md), [ADR 0022](../adr/0022-reconciliation-and-reversals.md) (reconciliation, reversals). Contracts: `packages/contracts/src/billing.ts`. Service: `apps/billing` (Workers, D1, a one-minute cron).
 
 ## Units
 
@@ -23,6 +23,8 @@ Bearer access tokens at `BILLING_AUDIENCE` (`urn:admetos:billing`), verified off
 | `wallet:govern` | Set budgets, for Govern's backend (`BUDGET_AUTHORITY_APP`). A registered scope; people see it as "Set the workspace wallet's budgets and caps". |
 | `org:admin` with role owner or admin | Set budgets; buy credits by card. |
 
+Operators are the platform's operators, not a scope: a person whose user id is in `OPERATOR_USER_IDS` (the same list as Accounts), calling with their own token as an owner or admin with `org:admin`. Machine and agent tokens are never operators. An operator acts across orgs; the token's org does not bound the operator routes.
+
 ## Endpoints
 
 | Route | Who | |
@@ -42,15 +44,18 @@ Bearer access tokens at `BILLING_AUDIENCE` (`urn:admetos:billing`), verified off
 | `POST /v1/topups/card` | owner/admin with `org:admin` | `{credits, successUrl, cancelUrl}` (https). 201 `{intentId, checkoutUrl}`. |
 | `POST /v1/webhooks/card` | the processor's signature | Credits a paid checkout once. |
 | `POST /v1/imports` | `wallet:charge`, a machine token of an app in `BILLING_IMPORT_APPS` | `{idempotencyKey, legacyWalletId, micros}`. Once per (app, legacy wallet id), across all orgs. |
+| `GET /v1/operator/settlements?state=&after=&limit=` | an operator | x402 settlements that need a person, across all orgs: `state=needs_operator` (default) or `pending` (still pending past the stale threshold). `{settlements: OperatorSettlement[], next}`, oldest first. |
+| `POST /v1/operator/entries/:entryId/reversals` | an operator | `{idempotencyKey, credits or micros, reason}`. Gives back part or all of one ledger line as a `reversal` line. 201 `{entry, reversedMicros, remainingMicros}`. |
 
 ## Ledger
 
-Kinds: `topup`, `import`, `usage`, `hold`, `capture`, `release`. Each line carries its signed change to the balance (`amountMicros`) and to what is held (`heldMicros`), and the totals after it. Invariants, all tested:
+Kinds: `topup`, `import`, `usage`, `hold`, `capture`, `release`, `reversal`. Each line carries its signed change to the balance (`amountMicros`) and to what is held (`heldMicros`), and the totals after it. Invariants, all tested:
 
 - The sum of `amountMicros` is the balance; the sum of `heldMicros` is what is held and equals what open holds have left.
 - `balance - held >= 0` and `held >= 0` after every line (CHECK `wallet_funds`, `wallet_held`).
 - A budget's spent plus held never exceeds the limit its last increasing write was checked against (CHECK `budget_ceiling`).
 - Lines are never updated or deleted (triggers).
+- A line is never given back more than it moved (CHECK `reversal_limit`).
 
 ## Idempotency
 
@@ -64,14 +69,24 @@ A hold reserves an amount against the wallet and every applicable budget's curre
 
 Subjects: `{kind: "org"}`, `{kind: "app", app}`, `{kind: "agent", agentId}`. Windows: UTC `day`, UTC `month`, `total`. A write is bound by the org's budgets, its app's, and its agent's when it names one. `perActionCredits` caps a single charge or hold (403 `over_per_action_cap`); `limitCredits` caps the window (403 `budget_exceeded`, with the budgets that would be exceeded). Paying does not lift a budget, so these are 403, not 402.
 
+## Reversals
+
+An operator corrects the ledger with a new line, never an edit. A reversal of a charge (`usage`, `capture`) returns that amount to the wallet; a reversal of a credit (`topup`, `import`) takes it back, once the money went back to the payer outside billing (billing moves no money out). `hold`, `release` and `reversal` lines are `not_reversible`. The reversal's `ref` is the reversed line, and it keeps that line's app, agent, hold and meter; its `description` is the operator's reason.
+
+- Never more than the line moved, less earlier reversals of it: 409 `over_reversal` with `remainingMicros`. Racing reversals are bound by `reversal_limit`.
+- Taking back a credit never overdraws: 409 `insufficient_funds` (no challenge; topping up is not the answer here).
+- Idempotent on the key in the line's org: the same key and body answer the first reversal (200, `idempotent-replayed`); a different body is 409 `idempotency_conflict`; a refused reversal records nothing.
+- Budget counters do not change.
+- Every reversal writes an `audit_log` row (actor, `ledger.reversed`, org, the reversed line, the new line and amount) in its batch. `audit_log` is append-only.
+
 ## Refusals
 
 | Status | `error` | |
 |---|---|---|
 | 402 | `insufficient_funds` | Body is an x402 `PaymentRequired` for the org's wallet (at least the shortfall, at least `MIN_CHALLENGE_CREDITS`, a dollar) plus `shortfallMicros`. Without x402 configured: `{error, message, shortfallMicros}`. A product hands the body to an agent unchanged. |
 | 403 | `budget_exceeded`, `over_per_action_cap` | |
-| 409 | `idempotency_conflict`, `hold_not_open`, `hold_expired`, `over_hold`, `payment_replayed`, `payment_in_progress` | |
-| 503 | `billing_unavailable` | x402 or card not configured; an x402 settlement that could not be credited (left pending for reconciliation). |
+| 409 | `idempotency_conflict`, `hold_not_open`, `hold_expired`, `over_hold`, `payment_replayed`, `payment_in_progress`, `not_reversible`, `over_reversal` | |
+| 503 | `billing_unavailable` | x402 or card not configured; an x402 settlement that could not be credited (left pending; the cron reconciles it). |
 
 ## x402
 
@@ -79,6 +94,19 @@ Subjects: `{kind: "org"}`, `{kind: "app", app}`, `{kind: "agent", agentId}`. Win
 2. The agent signs an `exact` authorization and sends it to `resource` in `X-PAYMENT`.
 3. Billing checks the shape before any facilitator: version, scheme, network, signature present, amount equal to the intent, receiver equal to `payTo`, validity window. Then it claims the intent and the payment nonce (`<network>:<nonce>`, unique across all orgs), has the facilitator verify and settle, and credits the wallet, the payment and the intent in one guarded transaction.
 4. A replay of a settled payment answers its first result; the nonce against another intent is refused. A facilitator refusal frees the nonce and reopens the intent. Intents live 15 minutes past the signing window.
+
+### Reconciliation
+
+The moment the facilitator reports a settlement, billing records its transaction reference on the payment (`facilitator_tx`), then credits. A payment still `pending` ten minutes after it last changed was interrupted; the cron decides it, at most 20 per run, oldest first, one audit row and one log line per decision:
+
+| Evidence | Decision |
+|---|---|
+| A recorded `facilitator_tx`, or the facilitator, asked now, reports a transaction | Credit, through the same guarded statements as a payer's request: once, whatever else races it. A transaction already credited for another payment goes to an operator. |
+| The facilitator, asked now, reports the settlement failed, or has no record of it | The payment is `failed` and its intent `void`: neither the nonce nor the intent can settle again. The payer asks for a new challenge. |
+| The facilitator cannot be asked, is not the one that took the payment, or the intent no longer matches | `needs_operator`. The nonce stays taken. |
+| The lookup times out (5 s) or fails | Asked again on a later run; after six runs, `needs_operator`. |
+
+The x402 facilitator protocol (`/verify`, `/settle`, `/supported`) has no status call, so the HTTP adapter cannot be asked: a payment interrupted before `/settle` answered reaches an operator. The port's `status` is optional; the development mock implements it. A payment in `needs_operator` answers its payer 409 `payment_in_progress`; a `void` intent answers 409 `payment_invalid`.
 
 Fails closed: no facilitator URL and no mock opt-in, a zero or missing receiving address, or an asset with fewer than six decimals turns x402 off (503). `X402_ALLOW_MOCK=1` enables a mock that moves no money, only when no facilitator URL is set.
 
@@ -98,6 +126,7 @@ One event per ledger line, from an outbox written in the line's transaction and 
 | hold | `com.admetos.billing.hold.placed` |
 | capture | `com.admetos.billing.hold.captured` |
 | release | `com.admetos.billing.hold.released` |
+| reversal | `com.admetos.billing.entry.reversed` (also links `about` `urn:admetos:billing:entry:<reversed line>`) |
 
 ## Configuration
 
@@ -108,4 +137,5 @@ One event per ledger line, from an outbox written in the line's transaction and 
 | `X402_ALLOW_MOCK` | `1` in local development only. |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Card top-ups; both or neither. |
 | `BILLING_IMPORT_APPS` | Comma-separated apps in their migration window. |
+| `OPERATOR_USER_IDS` | Comma-separated user ids of platform operators, the same list as Accounts. Unset: nobody. |
 | `BILLING_CLIENT_ID`, `BILLING_CLIENT_SECRET`, `EVENTS_URL` | Publishing to the bus. Register billing at Accounts as the first-party app `billing` (the id is reserved for a first-party manifest) with `events:publish`, and use its web client. As a platform publisher it gets a publish-only bus token in every workspace without an installation (specs/events.md, "Platform publishers"). |

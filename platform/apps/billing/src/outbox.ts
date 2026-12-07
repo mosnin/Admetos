@@ -27,6 +27,8 @@ interface Row {
   agent_id: string | null;
   hold_id: string | null;
   meter: string | null;
+  /** For a reversal, the line it reverses. */
+  ref?: string | null;
   created_at: number;
 }
 
@@ -42,8 +44,11 @@ export function envelopeFor(r: Row): EventEnvelope {
     balanceAfterMicros: r.balance_after,
     heldAfterMicros: r.held_after,
   };
-  // Shared model: the line is about the agent that spent, by its Govern record.
-  if (r.agent_id) data.links = [{ urn: `urn:admetos:govern:agent:${r.agent_id}`, is: "agent", rel: "about" }];
+  // Shared model: the line is about the agent that spent, by its Govern record; a reversal is about the line it reverses.
+  const links: { urn: string; is?: string; rel: string }[] = [];
+  if (r.agent_id) links.push({ urn: `urn:admetos:govern:agent:${r.agent_id}`, is: "agent", rel: "about" });
+  if (r.kind === "reversal" && r.ref) links.push({ urn: `urn:admetos:${BILLING_APP}:entry:${r.ref}`, rel: "about" });
+  if (links.length) data.links = links;
   return EventEnvelope.parse({
     specversion: "1.0",
     id: r.ledger_id,
@@ -69,7 +74,7 @@ export async function drainOutbox(db: D1Database, bus: BusPublisher, now: number
   const { results } = await db
     .prepare(
       `SELECT o.ledger_id, o.org_id, l.kind, l.amount_micros, l.held_delta_micros, l.balance_after, l.held_after,
-              l.app, l.agent_id, l.hold_id, l.meter, l.created_at
+              l.app, l.agent_id, l.hold_id, l.meter, l.ref, l.created_at
          FROM outbox o JOIN ledger l ON l.id = o.ledger_id
         WHERE o.sent_at IS NULL ORDER BY o.created_at LIMIT ?`,
     )

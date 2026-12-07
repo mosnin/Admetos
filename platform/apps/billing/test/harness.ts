@@ -61,7 +61,9 @@ export const X402: X402Config = {
   publicUrl: "https://billing.admetos.org",
 };
 
-export function harness(opts: { x402?: X402Config | null; facilitator?: Facilitator | null; card?: CardProvider | null; importApps?: string[] } = {}) {
+export const OPERATOR = "usr_operator01";
+
+export function harness(opts: { x402?: X402Config | null; facilitator?: Facilitator | null; card?: CardProvider | null; importApps?: string[]; operators?: string[] } = {}) {
   const { d1, raw } = testD1();
   const state = { clock: Date.UTC(2026, 11, 7, 12, 0, 0) };
   const verifier = admetosVerifier({ issuer: ISS, audience: BILLING_AUDIENCE, jwks });
@@ -73,6 +75,7 @@ export function harness(opts: { x402?: X402Config | null; facilitator?: Facilita
     facilitator: opts.facilitator === undefined ? (x402 ? mockFacilitator() : null) : opts.facilitator,
     card: opts.card ?? null,
     importApps: opts.importApps ?? ["operate", "scalar"],
+    operators: opts.operators ?? [OPERATOR],
     now: () => state.clock,
   });
 

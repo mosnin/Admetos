@@ -146,13 +146,36 @@ export function checkShape(payment: PaymentPayload, req: PaymentRequirements, no
 
 export type Settlement = { ok: true; txReference: string; payer: string | null } | { ok: false; reason: string };
 
-/** The facilitator port: verify and settle one payment. */
+/** What reconciliation knows about a settlement it is asking after (ADR 0022). */
+export interface SettlementQuery {
+  /** `<network>:<nonce>`, as stored. */
+  nonce: string;
+  network: string;
+  payer: string | null;
+  intentId: string;
+}
+
+/**
+ * A facilitator's answer about one settlement. `unknown`: it answered and
+ * holds no record of settling it. A facilitator that cannot be reached
+ * throws instead; that is never an answer.
+ */
+export type SettlementStatus = { state: "settled"; txReference: string; payer: string | null } | { state: "failed"; reason: string } | { state: "unknown" };
+
+/**
+ * The facilitator port: verify and settle one payment, and, where the
+ * facilitator's protocol has a way to ask, say what became of a settlement.
+ * The x402 facilitator protocol (`/verify`, `/settle`, `/supported`) has no
+ * such call, so the HTTP adapter leaves `status` out and reconciliation hands
+ * those settlements to an operator.
+ */
 export interface Facilitator {
   readonly name: string;
   settle(payment: PaymentPayload, req: PaymentRequirements): Promise<Settlement>;
+  status?(query: SettlementQuery, signal: AbortSignal): Promise<SettlementStatus>;
 }
 
-/** A real x402 facilitator over HTTP: `POST /verify`, then `POST /settle`. Every call has a deadline. */
+/** A real x402 facilitator over HTTP: `POST /verify`, then `POST /settle`. Every call has a deadline. No status lookup: the protocol has none. */
 export function httpFacilitator(url: string, fetcher: typeof fetch, timeoutMs = 20_000): Facilitator {
   const base = url.replace(/\/$/, "");
   const post = async (path: string, body: unknown) => {
@@ -194,6 +217,10 @@ export function mockFacilitator(): Facilitator {
       const nonce = payment.payload.authorization?.nonce;
       if (!nonce) return { ok: false, reason: "missing payment nonce" };
       return { ok: true, txReference: `mock:${nonce.toLowerCase()}`, payer: payment.payload.authorization?.from ?? null };
+    },
+    /** The mock settles anything that reached it, so whatever it was asked to settle, it settled. */
+    async status(q) {
+      return { state: "settled", txReference: `mock:${q.nonce.slice(q.network.length + 1)}`, payer: q.payer };
     },
   };
 }

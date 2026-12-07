@@ -7,6 +7,8 @@ compatibility_flags = ["nodejs_compat"]
 ISSUER = "https://accounts.admetos.org"
 PUBLIC_URL = "https://billing.admetos.org"
 X402_NETWORK = "base"
+# Platform operators (the same user ids as Accounts' OPERATOR_USER_IDS): list settlements that need a person, reverse ledger lines.
+OPERATOR_USER_IDS = ""
 # BILLING_IMPORT_APPS = "operate,scalar,marketer,swarms"   # only during the migration window (ADR 0017)
 
 # Secrets (set with `wrangler secret put`, never in this file):
