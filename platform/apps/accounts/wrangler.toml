@@ -7,6 +7,9 @@ compatibility_flags = ["nodejs_compat"]
 ISSUER = "https://accounts.admetos.com"
 # Comma-separated user ids allowed to register apps. Empty: nobody can.
 OPERATOR_USER_IDS = ""
+# Sender for verification and reset email, a Postmark sender signature.
+# With POSTMARK_TOKEN unset or this empty, a non-localhost issuer sends no email.
+MAIL_FROM = ""
 
 [[d1_databases]]
 binding = "DB"
@@ -16,3 +19,4 @@ migrations_dir = "migrations"
 
 # Secrets (set with `wrangler secret put`, never committed):
 #   BETTER_AUTH_SECRET  signs cookies and OAuth state, encrypts the JWKS private keys
+#   POSTMARK_TOKEN      Postmark server token (verification and password reset email)

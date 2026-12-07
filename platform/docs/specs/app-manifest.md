@@ -14,7 +14,8 @@ Schema: `@admetos/contracts` `AppManifest`; JSON Schema at `schemas/admetos.app.
   "auth": {
     "redirectUris": ["https://operate.to/api/auth/callback/admetos"],
     "backchannelLogoutUri": "https://operate.to/api/auth/backchannel-logout",
-    "scopes": ["openid", "profile", "email", "org:read", "events:publish", "events:subscribe"]
+    "scopes": ["openid", "profile", "email", "org:read", "events:publish", "events:subscribe"],
+    "native": { "redirectUris": ["http://127.0.0.1/callback"] }
   },
   "events": {
     "publishes": [{ "type": "com.admetos.operate.task.completed" }],
@@ -25,6 +26,8 @@ Schema: `@admetos/contracts` `AppManifest`; JSON Schema at `schemas/admetos.app.
   "onboarding": { "intentUrl": "https://operate.to/api/admetos/intent" }
 }
 ```
+
+`auth.native` (optional) registers a second, public client for the app's CLI, desktop app or agents: RFC 8252 loopback redirects (`http://127.0.0.1/<path>` or `http://[::1]/<path>`, no port; any port matches at runtime) and the device authorization grant. Same scopes and audience as the web client; no secret, no back-channel logout. See `specs/sign-in.md`.
 
 Validation beyond the schema (`manifestProblems`): published types sit in the app's namespace; publishing needs `events:publish`; subscribing needs `events:subscribe`; the back-channel logout host matches a redirect host.
 

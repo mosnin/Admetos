@@ -108,7 +108,7 @@ describe("app manifest", () => {
   it("accepts only portless loopback IP redirects for the native client", () => {
     const native = (redirectUris: string[]) => AppManifest.safeParse({ ...manifest, auth: { ...manifest.auth, native: { redirectUris } } }).success;
     expect(native(["http://127.0.0.1/callback", "http://[::1]/callback"])).toBe(true);
-    expect(native([])).toBe(true);
+    expect(native([])).toBe(false);
     for (const bad of ["http://127.0.0.1:8123/callback", "http://localhost/callback", "https://127.0.0.1/callback", "http://operate.to/callback"]) {
       expect(native([bad])).toBe(false);
     }

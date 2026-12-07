@@ -15,10 +15,14 @@ Issuer: `https://accounts.admetos.com`
 | `/.well-known/openid-configuration` | Discovery (also `/.well-known/oauth-authorization-server`) |
 | `/.well-known/jwks.json` | Signing keys (ES256, P-256: the algorithm every relying party verifies, Convex and Supabase included) |
 | `/oauth2/authorize` | Authorization; PKCE S256 required, exact redirect URI match, `org_hint` (org id or slug) |
-| `/oauth2/token` | Code and refresh grants; refresh tokens rotate |
+| `/oauth2/token` | Code, refresh and device-code grants; refresh tokens rotate |
+| `/device/code` | RFC 8628 device authorization (native clients); `resource` defaults to the app |
 | `/oauth2/userinfo`, `/oauth2/introspect`, `/oauth2/revoke` | Standard |
 | `/oauth2/end-session` | RP-initiated logout |
-| `/login`, `/select-org`, `/consent` | Server-rendered pages the flow passes through |
+| `/login`, `/verify`, `/select-org`, `/consent` | Server-rendered pages the flow passes through |
+| `/forgot`, `/reset` | Password reset |
+| `/device` | Enter a device code, choose the org, allow or deny |
+| `/verify-email`, `/reset-password/:token` | Better Auth link targets in the emails |
 | `/healthz` | Liveness |
 
 Tokens:
@@ -31,6 +35,19 @@ Tokens:
   or the org picker). Consent is stored per user, app and org.
 - Only scopes in the closed vocabulary (`SCOPES` in `@admetos/contracts`) and
   in the app's manifest can be requested; anything else is `invalid_scope`.
+- No token is issued for an unverified email. Sign-up emails a 1 hour link;
+  until it is followed the flow stops at `/verify` ("check your email",
+  resend at most once a minute). The ID token carries `email` and
+  `email_verified` with the `email` scope, and always echoes `nonce`.
+- Password reset (`/forgot`, `/reset`, 1 hour single-use link) answers the
+  same for unknown addresses, ends every session (so back-channel logout
+  fires) and revokes every refresh token.
+- Agents and CLIs sign in with the device grant on the app's native client:
+  `deviceLogin()` in `@admetos/sdk/auth`. The person approves on `/device`
+  and picks the org; tokens are identical to the code flow's.
+- Native clients accept RFC 8252 loopback redirects on any port
+  (`http://127.0.0.1/<path>` registered without a port). Web clients match
+  exactly.
 - Ending a session POSTs a `logout+jwt` back-channel logout token to every app
   that received tokens in it and declared `backchannelLogoutUri`.
 
@@ -45,7 +62,9 @@ const app = await registerAppFromManifest(auth, manifest, { headers: operatorSes
 
 The manifest is validated with `AppManifest` and `manifestProblems`. Scopes are
 the manifest's scopes within the vocabulary. Re-registering updates the client
-in place. First-party apps (`publisher.firstParty`) skip the consent screen;
+in place. `auth.native` in the manifest adds a public client for the app's
+CLI or desktop app (loopback redirects and the device grant), returned as
+`app.native.clientId`. First-party apps (`publisher.firstParty`) skip the consent screen;
 all others show it. Operators are the user ids in `OPERATOR_USER_IDS`; nobody
 else can create or change clients.
 
@@ -55,15 +74,18 @@ else can create or change clients.
 pnpm install
 wrangler d1 migrations apply admetos-accounts --local
 echo 'BETTER_AUTH_SECRET=<random 32+ chars>' > .dev.vars
-echo 'ISSUER=http://localhost:8787' >> .dev.vars
+echo 'ISSUER=http://localhost:8787' >> .dev.vars   # without Postmark, emails print to the console
 wrangler dev
 pnpm test        # offline, in-memory SQLite
 pnpm typecheck
 ```
 
 Production: create the D1 database, put its id in `wrangler.toml`, apply
-migrations with `wrangler d1 migrations apply admetos-accounts --remote`, and set
-the secret with `wrangler secret put BETTER_AUTH_SECRET`.
+migrations with `wrangler d1 migrations apply admetos-accounts --remote`, set
+the secrets with `wrangler secret put BETTER_AUTH_SECRET` and
+`wrangler secret put POSTMARK_TOKEN`, and set `MAIL_FROM` to a Postmark sender
+signature. Without Postmark, a non-localhost issuer refuses to send email, so
+nobody can verify an address or reset a password.
 
 ## Configuration
 
@@ -73,6 +95,11 @@ the secret with `wrangler secret put BETTER_AUTH_SECRET`.
 | `ISSUER` | var | Issuer and base URL |
 | `OPERATOR_USER_IDS` | var | Comma-separated user ids allowed to register apps |
 | `BETTER_AUTH_SECRET` | secret | Signs cookies and OAuth state; encrypts the JWKS private keys |
+| `POSTMARK_TOKEN` | secret | Postmark server token for verification and reset email |
+| `MAIL_FROM` | var | Sender address (a Postmark sender signature) |
 
-`migrations/0001_init.sql` is generated from the Better Auth schema of the
-configured plugins; `test/migration.test.ts` fails if it drifts.
+`migrations/` is generated from the Better Auth schema of the configured
+plugins (`0002_device_code.sql` adds the device-authorization table);
+`test/migration.test.ts` fails if it drifts or a file is not applied.
+
+Specs: `docs/specs/tokens.md` and `docs/specs/sign-in.md`.

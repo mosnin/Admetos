@@ -52,7 +52,7 @@ export const AppManifest = z.object({
      * loopback redirects, and the device authorization grant (RFC 8628) for
      * anything that cannot receive a redirect. Same scopes and audience.
      */
-    native: z.object({ redirectUris: z.array(LoopbackRedirectUri).max(10).default([]) }).optional(),
+    native: z.object({ redirectUris: z.array(LoopbackRedirectUri).min(1).max(10) }).optional(),
   }),
   events: z
     .object({
