@@ -37,9 +37,9 @@ Nine universal kinds and seven relations (`packages/contracts/src/objects.ts`, A
 |---|---|---|
 | person | Scalar (people outside the org). Members of the org are Accounts identities, not records | Everest (conversation participant, `same_as` Scalar), TellMe (respondent), Glove (attendee) |
 | agent | Govern | Cadre (bot profile), Operate (agent profile), Podium (seated agent), all keyed by the Govern agent id (ADR 0003) |
-| work | Operate | Symbolic (issue, gate criterion), Scalar (deal), Everest (follow-up), any app's approval request |
+| work | Operate | Symbolic (issue, gate criterion), Scalar (deal), Everest (follow-up), Cadre (routine), any app's approval request |
 | document | Company OS (the company record), Stored (memory) | Operate (page), Marketer (article, post), TellMe (submission record), Podium (call notes) |
-| thread | Podium (internal), Everest (customer conversation) | TellMe (form session), Scalar (email thread) |
+| thread | Podium (internal), Everest (customer conversation) | TellMe (form session), Scalar (email thread), Cadre (bot conversation) |
 | message | owner of its thread | |
 | meeting | Podium | Glove (demo session), Everest (booking) |
 | run | Symbolic (agent run trace, audit), Pipes (workflow run), Cadre (bot run) | Marketer (production, campaign send), Operate (agent run on a task) |
@@ -229,11 +229,11 @@ Two shared-model rules this map adds:
 
 **Its job in Admetos.** Where an org's agents live and work. Govern says who an agent is and what it may do; Cadre gives it a computer, a memory, routines and a way to be hired by other products (an Operate task, an Everest desk seat, a Podium call).
 
-**Owns in the shared model.** `bot` as `agent` (profile keyed by the Govern id), `bot_run` and `subagent_run` as `run`, `computer_artifact` as `file`.
+**Owns in the shared model.** `bot` as `agent` (a bot an Admetos agent token made is keyed by the Govern agent id and links `same_as` `urn:admetos:govern:agent:<id>`), `conversation` as `thread`, `routine` as `work`, `run` as `run` (a bot's runs and its subagents' runs alike). Computers and their files are not declared: a machine is none of the shared kinds, and artifacts are not published yet.
 
 **What changes.**
 - Absorbs Burst (runtime and native clients) and Swarms (on-demand workers API) below.
-- Bots get Govern identities and act in other products with Admetos agent tokens.
+- Bots get Govern identities and act in other products with Admetos agent tokens. Built: Cadre accepts person and agent tokens on its MCP endpoint, provisions an agent's bot on first use, pauses it when Govern stops or deletes the agent, and ends a person's access when Accounts removes them from the workspace.
 - Bot memory writes to Stored through its existing memory port.
 
 ## Burst (inside Cadre)
