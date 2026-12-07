@@ -5,7 +5,7 @@ Products install these instead of copying the Sign in with Admetos client by han
 | Package | What it is |
 |---|---|
 | `@admetos/contracts` | The shared types and zod schemas: ids, scopes, tokens, events, the app manifest, the shared model. |
-| `@admetos/sdk` | Sign in with Admetos and token verification (`/auth`), events (`/events`), webhooks (`/webhooks`), realtime (`/realtime`), manifests (`/manifest`), shared objects (`/objects`), the outbound URL guard (`/ssrf`), structured logs with a trace id (`/trace`). Depends on contracts. |
+| `@admetos/sdk` | Sign in with Admetos and token verification (`/auth`), events (`/events`), webhooks (`/webhooks`), realtime (`/realtime`), manifests (`/manifest`), shared objects (`/objects`), the outbound URL guard (`/ssrf`), structured logs with a trace id (`/trace`), the security headers every Worker answers with (`/headers`). Depends on contracts. |
 | `@admetos/conformance` | The mock issuer, the offline suite an app passes before listing (`runConformance`), and the `admetos-conformance` CLI. |
 
 All three are ESM with TypeScript types, need Node 20 or later, and are released together at one version.
@@ -53,6 +53,14 @@ const logout = await admetos.verifyLogoutToken(logoutToken);
 - `createEvent` and `objectEvent` (`/events`, `/objects`) set the envelope's `traceparent` to the current span when a trace is active (inside `withTrace`, `inTrace` or `runWithTrace`), so every event built in one span carries the same value. An explicit `traceparent` wins; outside a trace the envelope has none. The bus sends it on with each webhook. `/events` reads the trace through a global the trace module registers, so importing `/events` alone never loads `node:async_hooks`.
 
 The current trace lives in an `AsyncLocalStorage`, so a Worker needs `compatibility_flags = ["nodejs_compat"]`.
+
+## Security headers
+
+`@admetos/sdk/headers` is the one set of response headers every platform Worker sends (Accounts, the bus, the MCP gateway, billing), on HTML and JSON alike: `Strict-Transport-Security` (two years, subdomains), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, a `Permissions-Policy` that turns off camera, microphone, geolocation, payment and the other powerful features, and a `Content-Security-Policy`.
+
+- `withSecurityHeaders(response)` adds whichever of them the response does not already carry, so a page keeps its own CSP and referrer policy. It copies a response whose headers are immutable and leaves a 101 alone. Hono apps call it from one `app.use("*")`; the gateway wraps its `fetch`.
+- `DEFAULT_CSP` (`default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`) is what a response without its own CSP gets: JSON, redirects, errors, Better Auth's endpoints. Accounts pages send their own, which allows same-origin styles, fonts and images (and, on the activity page, its one script).
+- Accounts' static assets are served before the Worker runs, so `apps/accounts/public/_headers` declares the same set; a test fails when the two differ.
 
 ## Conformance in CI
 

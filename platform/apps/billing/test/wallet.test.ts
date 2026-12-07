@@ -9,6 +9,7 @@ import {
   microsToCredits,
   usdDecimalToMicros,
 } from "@admetos/contracts";
+import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { AGENT, AGENT_2, ORG_A, ORG_B, harness, token } from "./harness.js";
 
 const usage = (key: string, credits: number, extra: Record<string, unknown> = {}) => ({ idempotencyKey: key, credits, meter: "web_search", ...extra });
@@ -39,6 +40,16 @@ describe("amounts (contracts)", () => {
   it("needs a limit or a per-action cap on a budget", () => {
     expect(BudgetRequest.safeParse({ subject: { kind: "org" }, window: "day", limitCredits: null }).success).toBe(false);
     expect(BudgetRequest.safeParse({ subject: { kind: "agent", agentId: AGENT }, window: "day", limitCredits: 5 }).success).toBe(true);
+  });
+});
+
+describe("security headers", () => {
+  it("answers JSON, refusals and unknown routes with the platform set", async () => {
+    const h = harness();
+    for (const path of ["/health", "/v1/wallet", "/nope"]) {
+      const { headers } = await h.app.request(path);
+      for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(headers.get(name), `${path} ${name}`).toBe(value);
+    }
   });
 });
 

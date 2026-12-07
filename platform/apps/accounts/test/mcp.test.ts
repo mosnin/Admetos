@@ -323,6 +323,15 @@ describe("an agent through the gateway", () => {
     expect((await exchange(w.env, w.gateway, token, "operate")).status).toBe(200);
     await uninstall(db, { orgId: w.acme.id, appId: "govern", by: w.acme.owner.id });
     expect((await exchange(w.env, w.gateway, token, "operate")).json.error).toBe("invalid_grant");
+    // The audit rows name the agent by its bare id, never the `agent:` subject.
+    const trail = w.env.sqlite
+      .prepare(`select "action", "actorType", "actorId", "userId" from "auditLog" where "organizationId" = ? and "action" like 'token.%' order by "seq"`)
+      .all(w.acme.id);
+    expect(trail).toEqual([
+      { action: "token.exchange_refused", actorType: "agent", actorId: AGENT.id, userId: null },
+      { action: "token.exchanged", actorType: "agent", actorId: AGENT.id, userId: null },
+      { action: "token.exchange_refused", actorType: "agent", actorId: AGENT.id, userId: null },
+    ]);
   });
 
   it("refuses a gateway token for an org whose apps grant agents nothing", async () => {

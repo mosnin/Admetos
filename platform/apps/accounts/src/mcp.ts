@@ -16,6 +16,7 @@ import {
   MemberRole,
   OrgClaim,
   Slug,
+  agentIdFromSubject,
   isAgentToken,
   parseScopes,
 } from "@admetos/contracts";
@@ -389,7 +390,7 @@ async function auditExchange(
   await audit.record({
     action: outcome === "success" ? "token.exchanged" : "token.exchange_refused",
     actorType: agent ? "agent" : "user",
-    actorId: agent ? sub.replace(/^agent:/, "") : sub,
+    actorId: agent ? (agentIdFromSubject(sub) ?? sub) : sub,
     organizationId: org.success ? org.data.id : null,
     userId: agent ? null : sub,
     target: appId,

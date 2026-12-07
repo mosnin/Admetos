@@ -23,6 +23,7 @@ import { challengeFor, createX402Intent, creditCardPayment, importLegacy, settle
 import { capture, charge, deleteBudget, listBudgets, listLedger, placeHold, putBudget, readHold, readWallet, release, toHold, type Outcome } from "./wallet.js";
 import { configIssue, encodeJson, type Facilitator, type X402Config } from "./x402.js";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { withSecurityHeaders } from "@admetos/sdk/headers";
 
 const log = createLogger("billing");
 
@@ -49,6 +50,11 @@ const LedgerQuery = z.object({ after: z.string().min(1).max(64).optional(), limi
 
 export function createApp(deps: Deps) {
   const app = new Hono<Env>();
+  // HSTS, nosniff, framing, referrer and permissions on every answer; a CSP where a page does not set its own.
+  app.use("*", async (c, next) => {
+    await next();
+    c.res = withSecurityHeaders(c.res);
+  });
   const { db } = deps;
   const clock = deps.now ?? Date.now;
 

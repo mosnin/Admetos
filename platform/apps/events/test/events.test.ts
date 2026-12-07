@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import { AGENT_TOKEN_HEADER, EVENTS_AUDIENCE, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
 import { admetosVerifier, appAudience, createEvent, memoryProvider, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
@@ -161,7 +162,7 @@ function harness(opts: { noAgentVerifier?: boolean } = {}) {
   }
 
   return {
-    raw, sent, realtime, posts, call, drain, drainOnce, drainDeadLetterQueue, state,
+    app, raw, sent, realtime, posts, call, drain, drainOnce, drainDeadLetterQueue, state,
     drainOutbox: () => drainOutbox(d1, queue, now),
     pruneOutbox: () => pruneOutbox(d1, now()),
     setResponse: (fn: (url: string) => Response) => (respond = fn),
@@ -171,6 +172,15 @@ function harness(opts: { noAgentVerifier?: boolean } = {}) {
 let h: ReturnType<typeof harness>;
 beforeEach(() => {
   h = harness();
+});
+
+describe("security headers", () => {
+  it("answers JSON, refusals and unknown routes with the platform set", async () => {
+    for (const [path, init] of [["/health", {}], ["/v1/events", { method: "POST" }], ["/nope", {}]] as const) {
+      const res = await h.app.request(path, init);
+      for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(res.headers.get(name), `${path} ${name}`).toBe(value);
+    }
+  });
 });
 
 describe("publish", () => {

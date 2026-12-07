@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { SignJWT, createLocalJWKSet, decodeJwt, exportJWK, generateKeyPair, jwtVerify } from "jose";
 import { ACCESS_TOKEN_TYPE, AGENT_ROLE, EVENTS_AUDIENCE, MCP_AUDIENCE, MCP_TOOL_SCOPES_META, TOKEN_EXCHANGE_GRANT, agentSubject, type OrgClaim } from "@admetos/contracts";
 import { appAudience } from "@admetos/sdk/auth";
@@ -258,6 +259,13 @@ describe("sign-in", () => {
     expect(all.resource).toBe(`${ORIGIN}/acme/all`);
     expect((await w.gateway.fetch(new Request(`${ORIGIN}/.well-known/oauth-protected-resource/acme/other`))).status).toBe(404);
     expect((await w.gateway.fetch(new Request(`${ORIGIN}/acme/other`, { method: "POST" }))).status).toBe(404);
+  });
+
+  it("answers with the platform security headers, found or not", async () => {
+    for (const path of ["/.well-known/oauth-protected-resource/acme", "/acme", "/acme/other"]) {
+      const res = await w.gateway.fetch(new Request(`${ORIGIN}${path}`));
+      for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(res.headers.get(name), `${path} ${name}`).toBe(value);
+    }
   });
 
   it("requires a token, answering 401 with the resource metadata", async () => {

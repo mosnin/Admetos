@@ -22,7 +22,8 @@
     "./webhooks": "./src/webhooks.ts",
     "./ssrf": "./src/ssrf.ts",
     "./objects": "./src/objects.ts",
-    "./trace": "./src/trace.ts"
+    "./trace": "./src/trace.ts",
+    "./headers": "./src/headers.ts"
   },
   "files": [
     "dist",
@@ -67,6 +68,10 @@
       "./trace": {
         "types": "./dist/trace.d.ts",
         "default": "./dist/trace.js"
+      },
+      "./headers": {
+        "types": "./dist/headers.d.ts",
+        "default": "./dist/headers.js"
       }
     }
   },

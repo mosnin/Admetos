@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
 import { ACCOUNTS_EVENT_TYPES, MCP_AUDIENCE, MCP_ORIGIN, MemberRole, accountsUrn } from "@admetos/contracts";
 import { createLogger } from "@admetos/sdk/trace";
+import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
 import { checkManifest } from "@admetos/sdk/manifest";
 import { isPasswordCompromised } from "better-auth/plugins";
@@ -233,6 +234,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   const mcpOrigin = options.mcpOrigin ?? MCP_ORIGIN;
   const origin = new URL(issuer).origin;
   const app = new Hono();
+  // HSTS, nosniff, framing, referrer and permissions on every answer; a CSP where a page does not set its own.
+  app.use("*", async (c, next) => {
+    await next();
+    c.res = withSecurityHeaders(c.res);
+  });
   const { limits, audit, outbox } = auth.security;
   const log = createLogger("accounts");
   const google = options.google;

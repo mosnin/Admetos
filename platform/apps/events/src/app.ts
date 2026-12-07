@@ -27,6 +27,7 @@ import { sealSecret, secretAad } from "./secrets.js";
 import { decodeCursor, graphStatements, readLinks, readObject } from "./graph.js";
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { ENABLEABLE_REASONS, disableAppSubscriptions, grantCovers, type DisabledReason, type InstallationDirectory } from "./installations.js";
 
 const log = createLogger("events");
@@ -99,6 +100,11 @@ const FailuresQuery = z.object({
 
 export function createApp(deps: Deps) {
   const app = new Hono<Env>();
+  // HSTS, nosniff, framing, referrer and permissions on every answer; a CSP where a page does not set its own.
+  app.use("*", async (c, next) => {
+    await next();
+    c.res = withSecurityHeaders(c.res);
+  });
   const { db } = deps;
   const clock = deps.now ?? Date.now;
 

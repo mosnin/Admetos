@@ -12,6 +12,7 @@ import {
   type OrgClaim,
 } from "@admetos/contracts";
 import { TokenRequestError, admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
+import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { DownstreamError, RpcError, openSession } from "./downstream.js";
 import { rank, summary, type IndexedTool } from "./search.js";
 
@@ -463,17 +464,22 @@ export function createGateway(deps: GatewayDeps) {
     return undefined;
   }
 
+  async function route(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+    const prm = /^\/\.well-known\/oauth-protected-resource\/(.+)$/.exec(url.pathname);
+    if (prm && req.method === "GET") {
+      const at = address(prm[1]!.split("/"));
+      return at ? protectedResourceMetadata(at.mode === "all" ? `${at.slug}/${ALL_SEGMENT}` : at.slug) : notFound();
+    }
+    const at = address(url.pathname.split("/").filter(Boolean));
+    if (at) return handleMcp(req, at.slug, at.mode);
+    return notFound();
+  }
+
   return {
+    // The same security headers as every platform Worker (@admetos/sdk/headers).
     async fetch(req: Request): Promise<Response> {
-      const url = new URL(req.url);
-      const prm = /^\/\.well-known\/oauth-protected-resource\/(.+)$/.exec(url.pathname);
-      if (prm && req.method === "GET") {
-        const at = address(prm[1]!.split("/"));
-        return at ? protectedResourceMetadata(at.mode === "all" ? `${at.slug}/${ALL_SEGMENT}` : at.slug) : notFound();
-      }
-      const at = address(url.pathname.split("/").filter(Boolean));
-      if (at) return handleMcp(req, at.slug, at.mode);
-      return notFound();
+      return withSecurityHeaders(await route(req));
     },
   };
 }
