@@ -9,7 +9,7 @@ export interface Brand {
   repo?: string;
   tagline: string | null;
   category: string;
-  /** Streamable HTTP MCP endpoint agents connect to, when the product has one. */
+  /** MCP endpoint agents connect to over HTTP, when the product hosts one. */
   mcp?: string;
   /** The product's own sign-in route (it hands off to Admetos). Defaults to /sign-in. */
   signIn?: string;

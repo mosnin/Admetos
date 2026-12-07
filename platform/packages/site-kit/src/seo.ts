@@ -133,7 +133,7 @@ export function llmsTxt(b: Brand, summary: string, sections: LlmsSection[]): str
   const h = hosts(b);
   const abs = (href: string) => (h && href.startsWith("/") ? `${h.site}${href}` : href);
   const out = [`# ${b.name}`, "", `> ${b.tagline ?? summary}`, "", summary, ""];
-  if (b.mcp) out.push(`Agents connect over MCP (Streamable HTTP) at ${b.mcp}, signing in with an Admetos account.`, "");
+  if (b.mcp) out.push(`Agents connect over MCP at ${b.mcp}.`, "");
   if (h) out.push(`Docs: ${h.docs}`, "");
   for (const s of sections) {
     if (!s.links.length) continue;
