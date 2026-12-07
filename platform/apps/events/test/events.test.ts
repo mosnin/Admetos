@@ -532,6 +532,18 @@ describe("actor check", () => {
     expect(await publish(tok, { actortype: "system", actorid: "operate" })).toBe(403);
   });
 
+  it("lets an installation's machine token publish only as its own app, as system", async () => {
+    // Client credentials: sub is the client id, the org role is "app", no act, no sid.
+    const machine = { ...ORG_A, role: "app" as const };
+    const tok = await token({ app: "operate", org: machine, scope: "events:publish org:admin", sub: "cl_operate_web" });
+    expect(await publish(tok, { actortype: "system", actorid: "operate" })).toBe(200);
+    expect(await publish(tok, { actortype: "system", actorid: "govern" })).toBe(403);
+    expect(await publish(tok, { actortype: "user", actorid: "cl_operate_web" })).toBe(403);
+    expect(await publish(tok, { actortype: "user", actorid: "usr_tester01" })).toBe(403);
+    // Even if a machine token carried org:admin, the app role is not an admin role.
+    expect((await h.call("GET", "/v1/consents", tok)).status).toBe(403);
+  });
+
   it("uses the outermost act in a delegation chain", async () => {
     const tok = await token({ app: "operate", org: ORG_A, scope: "events:publish", act: { sub: "agt_latest0001", act: { sub: "agt_earlier001" } } });
     expect(await publish(tok, { actortype: "agent", actorid: "agt_latest0001" })).toBe(200);

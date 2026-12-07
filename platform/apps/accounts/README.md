@@ -15,13 +15,15 @@ Issuer: `https://accounts.admetos.com`
 | `/.well-known/openid-configuration` | Discovery (also `/.well-known/oauth-authorization-server`) |
 | `/.well-known/jwks.json` | Signing keys (ES256, P-256: the algorithm every relying party verifies, Convex and Supabase included) |
 | `/oauth2/authorize` | Authorization; PKCE S256 required, exact redirect URI match, `org_hint` (org id or slug) |
-| `/oauth2/token` | Code, refresh and device-code grants; refresh tokens rotate; `resource` defaults to the app; `resource=urn:admetos:events` on the refresh grant issues a bus token |
+| `/oauth2/token` | Code, refresh, device-code and client-credentials grants; refresh tokens rotate; `resource` defaults to the app; `resource=urn:admetos:events` on the refresh or client-credentials grant issues a bus token |
 | `/device/code` | RFC 8628 device authorization (native clients); `resource` defaults to the app |
 | `/oauth2/userinfo`, `/oauth2/introspect`, `/oauth2/revoke` | Standard |
 | `/oauth2/end-session` | RP-initiated logout |
 | `/login`, `/verify`, `/select-org`, `/consent` | Server-rendered pages the flow passes through |
 | `/forgot`, `/reset` | Password reset |
 | `/device` | Enter a device code, choose the org, allow or deny |
+| `/install?app=<id>` | An org owner or admin installs an app in one of their orgs |
+| `/orgs/<slug>/apps` | The org's installed apps; owners and admins remove them |
 | `/verify-email`, `/reset-password/:token` | Better Auth link targets in the emails |
 | `/healthz` | Liveness |
 
@@ -56,6 +58,30 @@ Tokens:
   exactly.
 - Ending a session POSTs a `logout+jwt` back-channel logout token to every app
   that received tokens in it and declared `backchannelLogoutUri`.
+- Machine tokens: an app's backend, with no user, calls the token endpoint
+  with `grant_type=client_credentials&org=<org id or slug>` as its web client
+  (`appToken()` in `@admetos/sdk/auth`). Only in an org with an active
+  installation; scopes are requested ∩ granted; `sub` is the client id, `org`
+  has role `app`; 5 minutes, no refresh token. `resource=urn:admetos:events`
+  gives a bus token that publishes as `system`. `src/bus.ts`
+  (`machineGrant`), `src/installations.ts` and `specs/tokens.md` ("Machine
+  tokens") have the rules.
+
+## Installations
+
+A manifest declares; an installation grants (ADR 0010). One row per org and
+app in `appInstallation`: the scopes granted (the app's declared scopes less
+`openid`, `profile`, `email`, `offline_access`, `org:admin`), who installed it,
+`active` or `removed`. Org owners and admins install on `/install` and remove
+on `/orgs/<slug>/apps`; members cannot. Installing again reactivates the row
+with the scopes the app declares then. Removing it refuses the next machine
+token at once; issued ones last until they expire (5 minutes).
+
+Operators seed a first-party app (`publisher.firstParty`) in one org:
+
+```ts
+await installFirstPartyApp(auth, env, { org: "acme", appId: "operate" }, { headers: operatorSessionHeaders });
+```
 
 ## Registering an app
 
@@ -106,7 +132,8 @@ nobody can verify an address or reset a password.
 | `MAIL_FROM` | var | Sender address (a Postmark sender signature) |
 
 `migrations/` is generated from the Better Auth schema of the configured
-plugins (`0002_device_code.sql` adds the device-authorization table);
+plugins (`0002_device_code.sql` adds the device-authorization table,
+`0003_app_installation.sql` the installations);
 `test/migration.test.ts` fails if it drifts or a file is not applied.
 
 Specs: `docs/specs/tokens.md` and `docs/specs/sign-in.md`.

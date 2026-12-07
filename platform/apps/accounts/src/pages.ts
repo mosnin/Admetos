@@ -207,3 +207,44 @@ export function deviceDonePage(approved: boolean): Response {
 export function tooManyPage(): Response {
   return page("Slow down", `<h1>Slow down</h1>${error("Too many attempts. Try again in a few minutes.")}`, 429);
 }
+
+/** An org admin installs an app: the same look and copy rules as consent. */
+export function installPage(
+  opts: { appId: string; appName: string; scopes: readonly string[]; orgs: { id: string; name: string }[]; error?: string },
+  status = 200,
+): Response {
+  const app = hidden("app", opts.appId);
+  const orgChoice = `<fieldset><legend>Organization</legend>${opts.orgs
+    .map(
+      (o, i) =>
+        `<p><label><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}> ${esc(o.name)}</label></p>`,
+    )
+    .join("")}</fieldset>`;
+  return page(
+    "Install an app",
+    `<h1>Install an app</h1>
+<h2>${esc(opts.appName)}</h2>
+${error(opts.error)}
+${scopeList(opts.scopes.join(" "))}
+<form method="post" action="/install">${app}
+${orgChoice}
+<button type="submit">Install</button>
+</form>`,
+    status,
+  );
+}
+
+/** The apps an org has installed, each removable by an org admin. */
+export function orgAppsPage(opts: { orgSlug: string; orgName: string; apps: { appId: string; name: string }[] }): Response {
+  const rows = opts.apps
+    .map(
+      (a) =>
+        `<li>${esc(a.name)} <form method="post" action="/orgs/${esc(opts.orgSlug)}/apps/remove">${hidden("app", a.appId)}<button type="submit">Remove</button></form></li>`,
+    )
+    .join("");
+  return page("Apps", `<h1>Apps</h1><h2>${esc(opts.orgName)}</h2>${rows ? `<ul>${rows}</ul>` : "<p>None</p>"}`);
+}
+
+export function forbiddenPage(message: string): Response {
+  return page("Admetos", `<h1>Admetos</h1>${error(message)}`, 403);
+}

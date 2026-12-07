@@ -4,6 +4,7 @@ import { appAudience } from "./apps.js";
 import { tokenGrant } from "./bus.js";
 import { appForClient } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
+import { canManageApps, findApp, findOrg, install, listInstallations, machineScopes, uninstall } from "./installations.js";
 import { findOrgClaim, listUserOrgs, resolveOrgHint } from "./org.js";
 import {
   accountPage,
@@ -13,8 +14,11 @@ import {
   deviceDonePage,
   deviceEntryPage,
   errorPage,
+  forbiddenPage,
   forgotPage,
+  installPage,
   loginPage,
+  orgAppsPage,
   resetDonePage,
   resetPage,
   selectOrgPage,
@@ -76,8 +80,8 @@ const DEVICE_WINDOW_SECONDS = 10 * 60;
 /**
  * Accounts HTTP surface. Better Auth owns the protocol endpoints; this adds the
  * pages it delegates to (login, email verification, org selection, consent,
- * password reset, device approval), the default `resource` for apps that do
- * not send one, and `org_hint`.
+ * password reset, device approval, app installation), the default `resource`
+ * for apps that do not send one, `org_hint`, and the machine grant.
  */
 export function createApp(auth: Auth, issuer: string, options: AppOptions = {}) {
   const forgotFloorMs = options.forgotFloorMs ?? 1000;
@@ -404,6 +408,74 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions = {}) 
     if (!row || !app) return deviceEntryPage({ error: "That code is not valid or has expired" }, 400);
     return { row, appName: app.name };
   }
+
+  // ---- installations: an org admin grants an app its declared scopes (installations.ts)
+
+  /** A signed-in, verified user, or the redirect to get one. */
+  async function verifiedUser(c: Context, here: string) {
+    const session = await sessionUser(c);
+    if (!session) return seeOther(`/login?next=${encodeURIComponent(here)}`, []);
+    if (!session.user.emailVerified) return seeOther(`/verify?next=${encodeURIComponent(here)}`, []);
+    return session.user;
+  }
+
+  /** The orgs the user may install apps in, narrowed to `only` (id or slug) when given. */
+  async function adminOrgs(userId: string, only?: string) {
+    const db = (await auth.$context).adapter;
+    const orgs = await listUserOrgs(db, userId);
+    const admin = [];
+    for (const o of orgs) if (await canManageApps(db, o.id, userId)) admin.push(o);
+    return only ? admin.filter((o) => o.id === only || o.slug === only) : admin;
+  }
+
+  const NOT_ADMIN = "Only an organization's owners and admins can install apps";
+
+  app.get("/install", async (c) => {
+    const url = new URL(c.req.url);
+    const user = await verifiedUser(c, `${url.pathname}${url.search}`);
+    if (user instanceof Response) return user;
+    const known = await findApp((await auth.$context).adapter, c.req.query("app") ?? "");
+    if (!known) return errorPage("Unknown app");
+    const orgs = await adminOrgs(user.id, c.req.query("org"));
+    if (!orgs.length) return forbiddenPage(NOT_ADMIN);
+    return installPage({ appId: known.appId, appName: known.name, scopes: machineScopes(known.scopes), orgs });
+  });
+
+  app.post("/install", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const f = await form(c);
+    const user = await verifiedUser(c, `/install?app=${encodeURIComponent(f.app ?? "")}`);
+    if (user instanceof Response) return user;
+    const db = (await auth.$context).adapter;
+    const known = await findApp(db, f.app ?? "");
+    if (!known) return errorPage("Unknown app");
+    const org = await findOrg(db, f.organizationId ?? "");
+    if (!org || !(await canManageApps(db, org.id, user.id))) return forbiddenPage(NOT_ADMIN);
+    await install(db, { orgId: org.id, appId: known.appId, declared: known.scopes, by: user.id });
+    return seeOther(`/orgs/${encodeURIComponent(org.slug)}/apps`, []);
+  });
+
+  app.get("/orgs/:org/apps", async (c) => {
+    const user = await verifiedUser(c, new URL(c.req.url).pathname);
+    if (user instanceof Response) return user;
+    const db = (await auth.$context).adapter;
+    const org = await findOrg(db, c.req.param("org"));
+    if (!org || !(await canManageApps(db, org.id, user.id))) return forbiddenPage(NOT_ADMIN);
+    const apps = [];
+    for (const i of await listInstallations(db, org.id)) apps.push({ appId: i.appId, name: (await findApp(db, i.appId))?.name ?? i.appId });
+    return orgAppsPage({ orgSlug: org.slug, orgName: org.name, apps });
+  });
+
+  app.post("/orgs/:org/apps/remove", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await verifiedUser(c, `/orgs/${encodeURIComponent(c.req.param("org"))}/apps`);
+    if (user instanceof Response) return user;
+    const db = (await auth.$context).adapter;
+    const org = await findOrg(db, c.req.param("org"));
+    if (!org || !(await canManageApps(db, org.id, user.id))) return forbiddenPage(NOT_ADMIN);
+    await uninstall(db, { orgId: org.id, appId: (await form(c)).app ?? "", by: user.id });
+    return seeOther(`/orgs/${encodeURIComponent(org.slug)}/apps`, []);
+  });
 
   // Everything else (sign-in API, /oauth2/*, discovery, JWKS) is Better Auth.
   app.all("*", (c) => auth.handler(c.req.raw));

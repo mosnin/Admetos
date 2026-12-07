@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import {
   admetosVerifier,
+  appToken,
   authorizeUrl,
   busToken,
   EVENTS_AUDIENCE,
@@ -216,5 +217,33 @@ describe("busToken", () => {
     const err = await busToken({ issuer: ISS, clientId: "c", refreshToken: "rt", fetch }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(TokenRequestError);
     expect((err as TokenRequestError).code).toBe("invalid_target");
+  });
+});
+
+describe("appToken", () => {
+  function capture(response: Response) {
+    const calls: { url: string; headers: Headers; body: URLSearchParams }[] = [];
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), headers: new Headers(init?.headers), body: new URLSearchParams(String(init?.body)) });
+      return response.clone();
+    }) as typeof globalThis.fetch;
+    return { calls, fetch };
+  }
+
+  it("asks for client credentials in one org, authenticating the confidential client", async () => {
+    const { calls, fetch } = capture(Response.json({ access_token: "at", token_type: "Bearer", expires_in: 300, scope: "events:publish" }));
+    const tokens = await appToken({ issuer: ISS, clientId: "web-client", clientSecret: "s3cr:t", org: "acme", resource: EVENTS_AUDIENCE, scopes: ["events:publish"], fetch });
+    expect(tokens).toMatchObject({ access_token: "at", expires_in: 300 });
+    expect(calls[0]!.url).toBe(`${ISS}/oauth2/token`);
+    expect(Object.fromEntries(calls[0]!.body)).toEqual({ grant_type: "client_credentials", org: "acme", resource: EVENTS_AUDIENCE, scope: "events:publish" });
+    expect(calls[0]!.headers.get("authorization")).toBe(`Basic ${btoa("web-client:s3cr%3At")}`);
+  });
+
+  it("leaves resource and scope to the issuer by default and raises its OAuth error", async () => {
+    const { calls, fetch } = capture(Response.json({ error: "invalid_grant", error_description: "not installed" }, { status: 400 }));
+    const err = await appToken({ issuer: ISS, clientId: "c", clientSecret: "s", org: "org_abc12345", fetch }).catch((e: unknown) => e);
+    expect(Object.fromEntries(calls[0]!.body)).toEqual({ grant_type: "client_credentials", org: "org_abc12345" });
+    expect(err).toBeInstanceOf(TokenRequestError);
+    expect((err as TokenRequestError).code).toBe("invalid_grant");
   });
 });

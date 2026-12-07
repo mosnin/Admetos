@@ -2,9 +2,11 @@ import { EVENTS_AUDIENCE, EVENTS_SCOPES, parseScopes } from "@admetos/contracts"
 import { appAudience } from "./apps.js";
 import { storedTokenHash, type Auth } from "./auth.js";
 import { appForClient } from "./clients.js";
+import { activeInstallation, findOrg, list } from "./installations.js";
 
 /**
- * The token endpoint, in front of the provider, for two audience rules.
+ * The token endpoint, in front of the provider, for two audience rules and
+ * the machine grant (client credentials, `machineGrant` below).
  *
  * Audiences stay apart. A request without `resource` gets the app's own
  * audience, never every resource its grant was bound to, and the event bus's
@@ -33,6 +35,7 @@ import { appForClient } from "./clients.js";
  * without `resource`, so reuse still ends the family.
  */
 export async function tokenGrant(auth: Auth, req: Request, params: URLSearchParams, clientId: string): Promise<Response> {
+  if (params.get("grant_type") === "client_credentials") return machineGrant(auth, req, params, clientId);
   const resources = params.getAll("resource");
   if (resources.includes(EVENTS_AUDIENCE)) {
     if (resources.length !== 1) return tokenError("invalid_target", "request the events audience on its own");
@@ -92,25 +95,57 @@ async function busRefresh(auth: Auth, req: Request, params: URLSearchParams, cli
   return res;
 }
 
+/**
+ * Client credentials: a machine token for an app's backend (crons, queue
+ * consumers, webhook handlers), in one org that installed the app.
+ *
+ * The provider authenticates the client (confidential only), checks the
+ * resource link and the client's client-credentials ceiling, and signs the
+ * token: `sub` is the client id (RFC 9068 2.2), no refresh token, no ID token,
+ * MACHINE_TOKEN_TTL_SECONDS. The `org` and `app` claims come from the claim
+ * hook (installations.ts `machineOrgClaim`), which refuses unless the org
+ * named by `org` (id or slug) has an active installation of the app and every
+ * scope is one it granted. That check runs after client authentication, so an
+ * unauthenticated caller learns nothing about installations.
+ *
+ * Here: the resource is the app's own audience (the default) or the bus's,
+ * alone; and when the installation is found, the scopes are narrowed to
+ * requested ∩ granted (∩ `EVENTS_SCOPES` for the bus). When they are not, the
+ * request goes on unchanged for the provider and the hook to refuse.
+ */
+async function machineGrant(auth: Auth, req: Request, params: URLSearchParams, clientId: string): Promise<Response> {
+  const db = (await auth.$context).adapter;
+  const client = await db.findOne<{ tokenEndpointAuthMethod?: string | null }>({ model: "oauthClient", where: [{ field: "clientId", value: clientId }] });
+  const app = await appForClient(auth, clientId);
+  if (!client || !app) return tokenError("unauthorized_client", "this client belongs to no app");
+  if (client.tokenEndpointAuthMethod === "none") return tokenError("unauthorized_client", "public clients cannot use client credentials");
+
+  const own = appAudience(app.metadata.appId);
+  const resources = params.getAll("resource");
+  if (resources.length > 1 || (resources.length === 1 && resources[0] !== own && resources[0] !== EVENTS_AUDIENCE)) {
+    return tokenError("invalid_target", "request the app's own audience or the events audience, alone");
+  }
+  const bus = resources[0] === EVENTS_AUDIENCE;
+  // Without a resource the provider would issue an opaque token, which skips the installation check.
+  params.set("resource", bus ? EVENTS_AUDIENCE : own);
+
+  const org = await findOrg(db, params.get("org") ?? "");
+  const installation = org ? await activeInstallation(db, org.id, app.metadata.appId) : undefined;
+  if (installation) {
+    const granted: string[] = installation.scopes;
+    const asked = params.has("scope") ? parseScopes(params.get("scope")) : granted;
+    const scopes = asked.filter((s) => granted.includes(s) && (!bus || (EVENTS_SCOPES as readonly string[]).includes(s)));
+    if (scopes.length) params.set("scope", scopes.join(" "));
+  }
+  return forward(auth, req, params);
+}
+
 interface RefreshRow {
   id: string;
   clientId: string;
   revoked?: Date | null;
   scopes?: unknown;
   resources?: unknown;
-}
-
-/** A string[] column as the adapter returns it: an array, or JSON text. */
-function list(value: unknown): string[] {
-  let v = value;
-  if (typeof v === "string") {
-    try {
-      v = JSON.parse(v);
-    } catch {
-      return [];
-    }
-  }
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
 function forward(auth: Auth, req: Request, params: URLSearchParams): Promise<Response> {

@@ -240,21 +240,74 @@ export async function busToken(opts: {
   fetch?: typeof fetch;
   signal?: AbortSignal;
 }): Promise<BusTokens> {
-  const doFetch = opts.fetch ?? fetch;
   const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: opts.refreshToken, resource: EVENTS_AUDIENCE });
   if (opts.scopes?.length) body.set("scope", opts.scopes.join(" "));
   const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded", accept: "application/json" };
   if (opts.clientSecret !== undefined) {
-    // RFC 6749 2.3.1: form-encode each part before Basic encoding.
-    const enc = (v: string) => encodeURIComponent(v).replace(/%20/g, "+");
-    headers.authorization = `Basic ${btoa(`${enc(opts.clientId)}:${enc(opts.clientSecret)}`)}`;
+    headers.authorization = basicAuth(opts.clientId, opts.clientSecret);
   } else {
     body.set("client_id", opts.clientId);
   }
+  return tokenEndpoint<BusTokens>(opts, headers, body);
+}
+
+export interface AppTokens {
+  /** A machine access token: `org` is the installing org (role `app`), `sub` is the client id, `app` the manifest id. */
+  access_token: string;
+  token_type: string;
+  /** Seconds; short (5 minutes). Mint one per job rather than caching it long. */
+  expires_in: number;
+  scope: string;
+}
+
+/**
+ * A machine token for an app's backend (crons, queue consumers, webhook
+ * handlers): client credentials, no user. Only in an org that installed the
+ * app, with the scopes the installation granted (narrow with `scopes`).
+ * `org` is the org's id or slug. `resource` is the app's own audience (the
+ * default) or `EVENTS_AUDIENCE` for the event bus, where the token publishes
+ * as `actortype: "system"`, `actorid: <app id>`.
+ *
+ * Web (confidential) clients only. Removing the installation refuses the next
+ * token; an issued one lasts until it expires.
+ */
+export async function appToken(opts: {
+  issuer?: string;
+  clientId: string;
+  clientSecret: string;
+  org: string;
+  resource?: string;
+  scopes?: Scope[];
+  fetch?: typeof fetch;
+  signal?: AbortSignal;
+}): Promise<AppTokens> {
+  const body = new URLSearchParams({ grant_type: "client_credentials", org: opts.org });
+  if (opts.resource) body.set("resource", opts.resource);
+  if (opts.scopes?.length) body.set("scope", opts.scopes.join(" "));
+  const headers: Record<string, string> = {
+    "content-type": "application/x-www-form-urlencoded",
+    accept: "application/json",
+    authorization: basicAuth(opts.clientId, opts.clientSecret),
+  };
+  return tokenEndpoint<AppTokens>(opts, headers, body);
+}
+
+/** RFC 6749 2.3.1: form-encode each part before Basic encoding. */
+function basicAuth(clientId: string, clientSecret: string): string {
+  const enc = (v: string) => encodeURIComponent(v).replace(/%20/g, "+");
+  return `Basic ${btoa(`${enc(clientId)}:${enc(clientSecret)}`)}`;
+}
+
+async function tokenEndpoint<T>(
+  opts: { issuer?: string; fetch?: typeof fetch; signal?: AbortSignal },
+  headers: Record<string, string>,
+  body: URLSearchParams,
+): Promise<T> {
+  const doFetch = opts.fetch ?? fetch;
   const res = await doFetch(`${opts.issuer ?? ADMETOS_ISSUER}/oauth2/token`, { method: "POST", headers, body: body.toString(), signal: opts.signal });
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok || typeof json.access_token !== "string") {
     throw new TokenRequestError(typeof json.error === "string" ? json.error : `http_${res.status}`, typeof json.error_description === "string" ? json.error_description : undefined);
   }
-  return json as unknown as BusTokens;
+  return json as T;
 }

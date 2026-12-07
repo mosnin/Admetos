@@ -46,3 +46,40 @@ minutes; `token` also takes an async function, so a long-lived publisher can
 mint one per batch. Errors from the issuer throw `TokenRequestError` with the
 OAuth `code` (`invalid_target`: the app's manifest does not request a bus
 scope; `invalid_scope`: the user's consent did not include one).
+
+### From a backend, with no user
+
+A cron, queue consumer or webhook handler has no refresh token. Once an org
+owner or admin has installed the app, its web client gets a machine token for
+that org with client credentials. It publishes as the app itself
+(`actortype: "system"`, `actorid`: the manifest id), lasts 5 minutes and has
+no refresh token, so mint one per job.
+
+```ts
+import { appToken, EVENTS_AUDIENCE } from "@admetos/sdk/auth";
+import { createEvent, eventsClient } from "@admetos/sdk/events";
+
+const { access_token } = await appToken({
+  clientId: process.env.ADMETOS_CLIENT_ID!,
+  clientSecret: process.env.ADMETOS_CLIENT_SECRET!,
+  org: workspace.admetosOrgId, // the org's id or slug
+  resource: EVENTS_AUDIENCE,
+  scopes: ["events:publish"],
+});
+
+const events = eventsClient({ baseUrl: "https://events.admetos.com", token: access_token });
+await events.publish(
+  createEvent({
+    source: "adm://operate",
+    type: "com.admetos.operate.digest.sent",
+    subject: digest.id,
+    orgid: workspace.admetosOrgId, // the org id: the token's org
+    actortype: "system",
+    actorid: "operate", // the app's own manifest id
+    data: { recipients: digest.recipients.length },
+  }),
+);
+```
+
+`invalid_grant` means the org has not installed the app (or removed it);
+`invalid_scope` that the installation did not grant what was asked.

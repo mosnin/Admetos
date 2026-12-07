@@ -333,7 +333,8 @@ export function createApp(deps: Deps) {
  *   user / agent  actorid is the acting principal, `act.sub` when an agent acts (RFC 8693), else `sub`,
  *                 and actortype matches its id prefix (usr_ / agt_).
  *   system        actorid is the publishing app (the token's `app`), and only without `act`:
- *                 an agent may not hide behind the app.
+ *                 an agent may not hide behind the app. An installation's machine token
+ *                 (client credentials: `sub` is the client id, org role `app`) can only be this.
  */
 export function actorMismatch(claims: BusClaims, e: Pick<EventEnvelope, "actortype" | "actorid">): string | null {
   if (e.actortype === "system") {

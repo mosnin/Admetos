@@ -1,6 +1,7 @@
 import { AppManifest, EVENTS_AUDIENCE, EVENTS_SCOPES, manifestProblems, needsEventsAudience, SCOPES, type Scope } from "@admetos/contracts";
 import { appAudience, clientAppMetadata, type AppMetadata } from "./apps.js";
-import type { Auth } from "./auth.js";
+import { isOperator, type Auth, type AuthEnv } from "./auth.js";
+import { findApp, findOrg, install, machineScopes, type Installation } from "./installations.js";
 
 export class ManifestRejected extends Error {
   constructor(readonly problems: string[]) {
@@ -41,6 +42,10 @@ export const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
  * clients to the event bus's resource (`EVENTS_AUDIENCE`), creating it on
  * first use, so they can exchange a refresh token for a bus token (bus.ts).
  * Dropping those scopes unlinks them, and the bus audience is refused again.
+ *
+ * The web client may also use client credentials (machine tokens for the
+ * app's backend), but only in an org with an active installation of the app
+ * (installations.ts).
  *
  * `headers` must carry a platform operator's session: the provider plugin
  * ties client management to a signed-in, privileged principal.
@@ -83,8 +88,13 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     metadata,
   };
 
+  // The web client is confidential, so the app's backend may also use client
+  // credentials, within the scopes an installation can grant; each token still
+  // needs an active installation in the org it names (bus.ts, installations.ts).
   const web = await upsertClient(auth, db, headers, manifest.id, resources, "web", {
     ...fields,
+    grant_types: [...fields.grant_types, "client_credentials"],
+    client_credentials_scopes: machineScopes(scopes),
     token_endpoint_auth_method: "client_secret_basic",
   });
 
@@ -132,6 +142,8 @@ interface ClientFields {
   skip_consent: boolean;
   enable_end_session: boolean;
   metadata: { admetos: AppMetadata };
+  /** The ceiling for client-credentials tokens; confidential clients only. */
+  client_credentials_scopes?: string[];
   token_endpoint_auth_method: "client_secret_basic" | "none";
 }
 
@@ -213,4 +225,28 @@ export async function appForClient(auth: Auth, clientId: string): Promise<{ name
   const metadata = client && !client.disabled ? clientAppMetadata(client.metadata) : undefined;
   if (!client || !metadata) return undefined;
   return { name: client.name ?? metadata.appId, metadata };
+}
+
+export class InstallRefused extends Error {}
+
+/**
+ * Seed a first-party app's installation in one org, without an org admin:
+ * operators only, first-party apps only, still one org at a time. Every other
+ * installation is an org owner's or admin's, on `/install`.
+ */
+export async function installFirstPartyApp(
+  auth: Auth,
+  env: Pick<AuthEnv, "OPERATOR_USER_IDS">,
+  input: { org: string; appId: string },
+  opts: { headers: Headers },
+): Promise<Installation> {
+  const session = await auth.api.getSession({ headers: opts.headers });
+  if (!isOperator(env, session?.user.id)) throw new InstallRefused("operators only");
+  const db = (await auth.$context).adapter;
+  const app = await findApp(db, input.appId);
+  if (!app) throw new InstallRefused(`unknown app ${input.appId}`);
+  if (!app.firstParty) throw new InstallRefused("only first-party apps are installed by an operator; an org admin installs the rest");
+  const org = await findOrg(db, input.org);
+  if (!org) throw new InstallRefused(`unknown organization ${input.org}`);
+  return install(db, { orgId: org.id, appId: app.appId, declared: app.scopes, by: session!.user.id });
 }

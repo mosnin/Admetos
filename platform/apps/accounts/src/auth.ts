@@ -9,6 +9,7 @@ import { SCOPES, Slug, type Scope } from "@admetos/contracts";
 import { deliverBackchannelLogout, recordSessionClient, type LogoutDelivery, defaultLogoutDelivery } from "./backchannel.js";
 import { deviceAuthorizationPlugin } from "./device.js";
 import { resetPasswordMail, verificationMail, type Mailer } from "./mailer.js";
+import { machineOrgClaim } from "./installations.js";
 import { activeOrgId, findOrgClaim, type Db } from "./org.js";
 
 export interface AuthEnv {
@@ -24,7 +25,7 @@ export interface AuthEnv {
 export const EMAIL_LINK_TTL_SECONDS = 3600;
 
 /** Platform operators: the only principals that may create or change OAuth clients. */
-export function isOperator(env: AuthEnv, userId: string | undefined): boolean {
+export function isOperator(env: Pick<AuthEnv, "OPERATOR_USER_IDS">, userId: string | undefined): boolean {
   if (!userId) return false;
   return (env.OPERATOR_USER_IDS ?? "")
     .split(",")
@@ -45,6 +46,9 @@ export interface AuthDeps {
 }
 
 export const ALL_SCOPES = Object.keys(SCOPES) as Scope[];
+
+/** Machine tokens (client credentials) live this long. Removing an installation does not reach issued ones, so keep it short. */
+export const MACHINE_TOKEN_TTL_SECONDS = 300;
 
 export const PAGES = { login: "/login", consent: "/consent", selectOrg: "/select-org", verify: "/verify" } as const;
 
@@ -100,6 +104,21 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           userId: { type: "string", required: true },
           createdAt: { type: "date", required: true },
         },
+      },
+      // An org's grant of an app's declared scopes (installations.ts). One row per (org, app).
+      appInstallation: {
+        fields: {
+          organizationId: { type: "string", required: true, references: { model: "organization", field: "id", onDelete: "cascade" }, index: true },
+          appId: { type: "string", required: true },
+          scopes: { type: "string[]", required: true },
+          status: { type: "string", required: true },
+          installedBy: { type: "string", required: true },
+          createdAt: { type: "date", required: true },
+          updatedAt: { type: "date", required: true },
+          removedAt: { type: "date", required: false },
+          removedBy: { type: "string", required: false },
+        },
+        indexes: [{ fields: ["organizationId", "appId"], unique: true }],
       },
     },
   } satisfies BetterAuthPlugin;
@@ -182,6 +201,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         storeTokens: { hash: (token) => storedTokenHash(token) },
         codeExpiresIn: 300,
         accessTokenExpiresIn: 900,
+        m2mAccessTokenExpiresIn: MACHINE_TOKEN_TTL_SECONDS,
         // Products link existing accounts by verified email, and many relying
         // parties read only the ID token, so it carries the address too.
         customIdTokenClaims: ({ user, scopes }) =>
@@ -210,6 +230,11 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
                 // The app the token was issued to, by manifest id: resource servers
                 // shared across apps (the event bus) know apps by it, not by client id.
                 const app = clientAppMetadata(input.client.metadata)?.appId;
+                // A machine token: no user; the org is the installation's (checked after client authentication).
+                if (input.grantType === "client_credentials") {
+                  const org = await machineOrgClaim(input.ctx.context.adapter, input.ctx.body, input.client, input.scopes);
+                  return { org, app };
+                }
                 return { ...(await orgClaimFor(input)), ...(app ? { app } : {}) };
               },
               idToken: async (input) => {

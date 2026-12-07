@@ -10,9 +10,9 @@ Issuer `https://accounts.admetos.com`. Discovery at `/.well-known/openid-configu
 | client_id | the OAuth client that obtained it (opaque; an app's web and native clients differ) |
 | app | the app's manifest id, shared by its clients; resource servers that serve several apps (the bus) know apps by it |
 | scope | space-delimited, closed vocabulary (`@admetos/contracts` `SCOPES`) |
-| org | `{ id, slug, name, role }`: exactly one org |
+| org | `{ id, slug, name, role }`: exactly one org. `role` is `owner`, `admin` or `member` for a person, `app` for a machine token (below); check roles positively |
 | act | RFC 8693 actor when an agent acts: `{ sub: agt_… , act? }` |
-| sid | session id, for back-channel logout |
+| sid | session id, for back-channel logout (absent on device-grant and machine tokens) |
 
 Lifetimes: access 15 min, refresh rotates on use and refuses reuse, authorization code 5 min single use.
 
@@ -28,6 +28,7 @@ No token of any kind is issued for an unverified address. A signed-in but unveri
 | `authorization_code` + PKCE S256 | web (confidential), native (public) | web: exact redirect match; native: RFC 8252 loopback, any port |
 | `refresh_token` | both | rotates; keeps the org |
 | `urn:ietf:params:oauth:grant-type:device_code` | native only | RFC 8628; `device_authorization_endpoint` in discovery |
+| `client_credentials` | web only | machine token in one org that installed the app (below); `org` parameter required; no refresh or ID token |
 
 A request without `resource` gets the app's own audience, on every grant. A token never carries both an app's audience and the bus's.
 
@@ -47,6 +48,22 @@ grant_type=refresh_token&refresh_token=…&resource=urn:admetos:events[&scope=ev
 - Only the refresh grant: `resource=urn:admetos:events` on a code or device-code exchange is `invalid_target` (those exchanges also issue the refresh token, which must keep the app's scopes).
 - The refresh token rotates as usual, and the rotated one keeps every consented scope and resource: the next refresh without `resource` gets the app's full token again. Store it. Presenting a spent one ends the family, bus request or not.
 - A refresh token issued before an app requested bus scopes was bound to the app alone. Accounts binds the bus to it on first use when the client is linked and the consent included a bus scope, so existing sessions need no new sign-in; a consent without bus scopes needs one, as for any new scope.
+
+## Machine tokens
+An app's backend (crons, queue consumers, webhook handlers) acts with no user present through an installation (ADR 0010): an org owner or admin installed the app, granting its declared scopes less `openid`, `profile`, `email`, `offline_access` and `org:admin`.
+
+```
+POST /oauth2/token            (HTTP Basic: the web client's id and secret)
+grant_type=client_credentials&org=<org id or slug>[&resource=urn:admetos:app:<id> | urn:admetos:events][&scope=…]
+```
+
+- Confidential (web) clients only; a native client is `unauthorized_client`. The client is authenticated before anything about installations is checked: a wrong secret is `invalid_client` whether or not the org installed the app.
+- `org` names the org by id or slug (as `org_hint`). Missing: `invalid_request`. No active installation of the client's app there (none, removed, unknown org): `invalid_grant`.
+- `resource` is the app's own audience (the default) or `urn:admetos:events`, alone; anything else `invalid_target`. The bus audience also needs the client linked to the bus (a bus scope in the manifest).
+- Scopes: requested ∩ granted, and ∩ `EVENTS_SCOPES` for the bus; without `scope`, everything granted (that the audience allows). Nothing left: `invalid_scope`. Scopes the manifest declares after the install are not granted until an admin installs again.
+- The token: ES256 `at+jwt`, `sub` = the client id (RFC 9068 2.2, no resource owner), `client_id`, `app`, `org` `{ id, slug, name, role: "app" }`, `scope`; no `sid`, no `act`. No refresh token, no ID token. Lifetime 5 minutes.
+- Removing the installation refuses the next request at once; a token already issued lives until it expires. Mint one per job (SDK `appToken`).
+- A resource server tells a machine token by `org.role === "app"` (equivalently `sub === client_id`). It speaks for the app in that org, never for a person.
 
 ## Rules for resource servers
 Verify signature against JWKS, `iss`, `aud`, `exp`, `typ=at+jwt`; require `org`; enforce scopes per route; filter every query by `org.id`. `@admetos/conformance` tests each refusal.

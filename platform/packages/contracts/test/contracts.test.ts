@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  APP_ROLE,
   AppManifest,
+  MemberRole,
   EVENTS_AUDIENCE,
   EVENTS_SCOPES,
   EventEnvelope,
@@ -89,6 +91,14 @@ describe("tokens", () => {
       act: { sub: "agt_abc12345" },
     });
     expect(claims.act?.sub).toBe("agt_abc12345");
+  });
+
+  it("parses a machine token (role app), which is not a member role", () => {
+    const base = { iss: "https://accounts.admetos.com", sub: "client123", aud: "urn:admetos:events", exp: 2, iat: 1, jti: "jti-12345678", client_id: "client123", app: "operate", scope: "events:publish" };
+    const claims = AccessTokenClaims.parse({ ...base, org: { id: "org_abc12345", slug: "acme", name: "Acme", role: APP_ROLE } });
+    expect(claims.org.role).toBe("app");
+    expect(MemberRole.safeParse("app").success).toBe(false);
+    expect(AccessTokenClaims.safeParse({ ...base, org: { id: "org_abc12345", slug: "acme", name: "Acme", role: "robot" } }).success).toBe(false);
   });
 });
 

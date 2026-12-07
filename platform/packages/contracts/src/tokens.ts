@@ -3,12 +3,23 @@ import { Slug } from "./ids.js";
 
 export const ADMETOS_ISSUER = "https://accounts.admetos.com";
 
+/** A person's role in an org. */
+export const MemberRole = z.enum(["owner", "admin", "member"]);
+export type MemberRole = z.infer<typeof MemberRole>;
+
+/**
+ * The role of an app's machine token (client credentials, from an
+ * installation): never a person's role, so it grants nothing a role check
+ * grants. Check roles positively (`role === "admin"`), never by exclusion.
+ */
+export const APP_ROLE = "app";
+
 /** The org a token acts within. Every token is scoped to exactly one org. */
 export const OrgClaim = z.object({
   id: z.string().min(1),
   slug: Slug,
   name: z.string().min(1).max(200),
-  role: z.enum(["owner", "admin", "member"]),
+  role: z.enum([...MemberRole.options, APP_ROLE]),
 });
 export type OrgClaim = z.infer<typeof OrgClaim>;
 

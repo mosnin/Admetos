@@ -5,6 +5,7 @@ import { ADMETOS_ISSUER } from "@admetos/contracts";
 import { admetosVerifier, authorizeUrl, pkcePair } from "@admetos/sdk/auth";
 import init from "../migrations/0001_init.sql?raw";
 import deviceCode from "../migrations/0002_device_code.sql?raw";
+import appInstallation from "../migrations/0003_app_installation.sql?raw";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/auth.js";
 import { appAudience } from "../src/apps.js";
@@ -14,7 +15,7 @@ import { recordingMailer } from "../src/mailer.js";
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
-export const MIGRATIONS = [init, deviceCode];
+export const MIGRATIONS = [init, deviceCode, appInstallation];
 
 export async function setup() {
   const sqlite = new Database(":memory:");
@@ -41,7 +42,7 @@ export async function setup() {
   });
   env.OPERATOR_USER_IDS = response.user.id;
   const operator = new Headers({ cookie: headers.getSetCookie().map((c) => c.split(";")[0]).join("; ") });
-  return { auth, app, sqlite, deliveries, operator, mail: mailer.sent };
+  return { auth, app, sqlite, deliveries, operator, mail: mailer.sent, config: env };
 }
 
 export type Env = Awaited<ReturnType<typeof setup>>;

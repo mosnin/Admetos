@@ -22,7 +22,7 @@ Envelope: CloudEvents 1.0 JSON, validated by `EventEnvelope` in `@admetos/contra
 - `POST /v1/realtime/token` (scope `realtime:subscribe`) subscribe-only token for own-org channels
 
 ## Tokens
-Every route takes a bus token: audience `urn:admetos:events` (`EVENTS_AUDIENCE`), never an app's audience, obtained from the app's refresh token (`specs/tokens.md`, "Event bus tokens"; SDK `busToken`). The bus knows the publishing or subscribing app by the token's `app` claim (manifest id), which an app's web and native clients share; a token without `app` is refused with 401.
+Every route takes a bus token: audience `urn:admetos:events` (`EVENTS_AUDIENCE`), never an app's audience, obtained from the app's refresh token (`specs/tokens.md`, "Event bus tokens"; SDK `busToken`) or, for an app's backend with no user, a machine token from an installation (`specs/tokens.md`, "Machine tokens"; SDK `appToken` with `resource: EVENTS_AUDIENCE`). The bus knows the publishing or subscribing app by the token's `app` claim (manifest id), which an app's web and native clients share; a token without `app` is refused with 401.
 
 ## Actor
 A publisher cannot name someone else as the actor. The bus compares the envelope with the publishing access token (`specs/tokens.md`, ADR 0003):
@@ -33,6 +33,7 @@ A publisher cannot name someone else as the actor. The bus compares the envelope
 | no `act`, `sub` is `usr_…` | `actortype: user`, `actorid` = `sub` |
 | no `act`, `sub` is `agt_…` | `actortype: agent`, `actorid` = `sub` |
 | no `act` | `actortype: system`, `actorid` = the token's `app`: the publishing app itself, never another app |
+| machine token (client credentials: `org.role` is `app`, `sub` is the client id, no `act`) | only `actortype: system`, `actorid` = the token's `app`. Its `sub` is neither `usr_…` nor `agt_…`, so it is never a user or agent actor. |
 
 Anything else is refused with 403, and the whole batch is refused. Under a consent grant the same rule applies to the publisher's token.
 
