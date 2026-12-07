@@ -4,6 +4,8 @@
  * This decides, per request, which origin answers. It holds no state.
  */
 
+import { SECURITY_HEADERS } from "@admetos/sdk/headers";
+
 export interface HostRoute {
   /** Static site origin, e.g. the brand's Pages project. */
   site: string;
@@ -87,13 +89,50 @@ export function decide(requestUrl: string, config: RouterConfig): Decision {
   };
 }
 
+/** The trace context edge sends upstream: its child span, and whether the client's trace was continued. */
+export interface UpstreamTrace {
+  traceparent: string;
+  /** False when edge started the trace: the client's `tracestate` belongs to no trace that exists, so it is dropped. */
+  continued: boolean;
+}
+
 /** Headers the origin may trust. Anything the client sent under these names is replaced. */
-export function forwardHeaders(incoming: Headers, publicHost: string, clientIp: string | null): Headers {
+export function forwardHeaders(incoming: Headers, publicHost: string, clientIp: string | null, trace?: UpstreamTrace): Headers {
   const headers = new Headers(incoming);
   for (const name of ["x-forwarded-host", "x-forwarded-proto", "x-forwarded-for", "forwarded", "x-real-ip"]) headers.delete(name);
   headers.delete("host");
   headers.set("x-forwarded-host", publicHost);
   headers.set("x-forwarded-proto", "https");
   if (clientIp) headers.set("x-forwarded-for", clientIp);
+  if (trace) {
+    headers.set("traceparent", trace.traceparent);
+    if (!trace.continued) headers.delete("tracestate");
+  }
   return headers;
+}
+
+/**
+ * Referrer policy for a proxied page that sets none (ADR 0021). Not the
+ * platform's `no-referrer`: a product may rely on a same-origin Referer or on
+ * a checkout seeing its origin. This one never sends a path cross-origin and
+ * never sends anything to plain http.
+ */
+export const PROXY_REFERRER_POLICY = "strict-origin-when-cross-origin";
+
+const FRAME_ANCESTORS = /(^|[;,])\s*frame-ancestors(\s|;|,|$)/i;
+
+/**
+ * The baseline edge adds to a proxied response (ADR 0021). A header the
+ * product set is never touched; a missing one is filled. Framing is denied
+ * only when the product said nothing about it (no `X-Frame-Options` and no
+ * CSP `frame-ancestors`). Edge never adds a CSP or a Permissions-Policy to a
+ * product's response: those depend on what the page loads and uses.
+ */
+export function addBaselineHeaders(headers: Headers): void {
+  for (const name of ["strict-transport-security", "x-content-type-options"]) {
+    if (!headers.has(name)) headers.set(name, SECURITY_HEADERS[name]!);
+  }
+  if (!headers.has("referrer-policy")) headers.set("referrer-policy", PROXY_REFERRER_POLICY);
+  const framing = headers.has("x-frame-options") || FRAME_ANCESTORS.test(headers.get("content-security-policy") ?? "");
+  if (!framing) headers.set("x-frame-options", SECURITY_HEADERS["x-frame-options"]!);
 }

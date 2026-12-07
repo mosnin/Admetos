@@ -1,6 +1,7 @@
 name = "admetos-edge"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
 
 # One Worker fronts every brand apex plus its docs. and help. hosts. Attach a
 # route per host (e.g. operate.to/*, docs.operate.to/*) when cutting over DNS.

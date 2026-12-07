@@ -84,6 +84,10 @@ importers:
         version: 4.171.0(@cloudflare/workers-types@5.20261203.1)(@types/node@26.6.11)(vitest@5.1.2(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)))
 
   apps/edge:
+    dependencies:
+      '@admetos/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261203.1

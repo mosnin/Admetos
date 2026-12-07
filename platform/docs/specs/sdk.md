@@ -44,7 +44,9 @@ const logout = await admetos.verifyLogoutToken(logoutToken);
 
 ## Logs and traces
 
-`@admetos/sdk/trace` is the one log and trace helper every platform Worker uses (Accounts, the bus, the MCP gateway, billing); no vendor SDK.
+`@admetos/sdk/trace` is the one log and trace helper every platform Worker uses (Accounts, the bus, the MCP gateway, billing, the edge router); no vendor SDK.
+
+**Where a trace begins.** On a brand host, at the edge router (`apps/edge`, ADR 0021): it continues a valid `traceparent` from the client (judged by `parseTraceparent`; a malformed one is ignored, and the client's `tracestate` with it) or starts a new trace, sends each upstream call a child span, answers with its own span as `traceparent`, and logs one line per request (method, host, path without the query string, upstream, status, duration). On a platform host (Accounts, the bus, the gateway, billing), the trace begins in that Worker's `withTrace`. A cron or queue message begins one in `inTrace`, or continues the one its message carries. A client that wants its own id on the whole path sends `traceparent`; otherwise it reads the trace id from the response's `traceparent`.
 
 - `withTrace(service, handler)` wraps a fetch handler: it continues the caller's W3C `traceparent` with a new span, or starts a trace when there is none, answers with `traceparent`, and logs one JSON line per request (method, path without the query string, status, duration).
 - `inTrace(service, fn, traceparent?)` does the same for a cron or a queue message.
@@ -60,6 +62,7 @@ The current trace lives in an `AsyncLocalStorage`, so a Worker needs `compatibil
 
 - `withSecurityHeaders(response)` adds whichever of them the response does not already carry, so a page keeps its own CSP and referrer policy. It copies a response whose headers are immutable and leaves a 101 alone. Hono apps call it from one `app.use("*")`; the gateway wraps its `fetch`.
 - `DEFAULT_CSP` (`default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`) is what a response without its own CSP gets: JSON, redirects, errors, Better Auth's endpoints. Accounts pages send their own, which allows same-origin styles, fonts and images (and, on the activity page, its one script).
+- The edge router (ADR 0021) sends the full set on the responses it writes itself (unknown host, `www` redirect, upstream unreachable). On a product's response it never overwrites a header and never adds a CSP or a `Permissions-Policy`; it fills only a missing `nosniff`, HSTS, `Referrer-Policy: strict-origin-when-cross-origin`, and `X-Frame-Options: DENY` when the product set no `X-Frame-Options` and no CSP `frame-ancestors`.
 - Accounts' static assets are served before the Worker runs, so `apps/accounts/public/_headers` declares the same set; a test fails when the two differ.
 
 ## Conformance in CI
