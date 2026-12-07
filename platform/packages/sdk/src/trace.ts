@@ -84,6 +84,20 @@ export function currentTrace(): Trace | undefined {
   return storage.getStore()?.trace;
 }
 
+/**
+ * Lets `createEvent` (`@admetos/sdk/events`) read the current trace without
+ * importing this module: the events entry point stays free of
+ * `node:async_hooks`, so it still loads where there is no AsyncLocalStorage.
+ * Registered once, when this module is first loaded, which is before any
+ * trace can be current. Keyed by `Symbol.for`, so two copies of the SDK in
+ * one bundle share it.
+ */
+export const CURRENT_TRACEPARENT = Symbol.for("@admetos/sdk/trace.currentTraceparent");
+(globalThis as Record<symbol, unknown>)[CURRENT_TRACEPARENT] ??= (): string | undefined => {
+  const trace = currentTrace();
+  return trace ? formatTraceparent(trace) : undefined;
+};
+
 /** The `traceparent` to send on an outbound call: a child span of the current trace. Undefined outside one. */
 export function outboundTraceparent(): string | undefined {
   const trace = currentTrace();

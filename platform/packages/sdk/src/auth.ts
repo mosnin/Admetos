@@ -24,15 +24,38 @@ export { EVENTS_AUDIENCE };
 
 export interface AdmetosAuthOptions {
   issuer?: string;
-  /** The audience this resource server accepts: `appAudience(<manifest id>)`. */
+  /**
+   * The access-token audience this resource server accepts:
+   * `appAudience(<manifest id>)`, i.e. `urn:admetos:app:<id>`. A bare
+   * manifest id (`"operate"`) is read as `appAudience("operate")`, because
+   * Accounts never issues an access token addressed to a bare id and a
+   * verifier set up that way would otherwise refuse every real token.
+   */
   audience: string | string[];
+  /**
+   * The app's OAuth client id. Back-channel logout tokens are addressed to it
+   * (OIDC: `aud` = client id), not to the app's audience. Defaults to
+   * `audience` exactly as given.
+   */
+  clientId?: string;
   /** Injected key set, for tests and offline verification. */
   jwks?: JWTVerifyGetKey;
+}
+
+/** A bare manifest id becomes its app audience; anything else (a URN, a URL) is kept as given. */
+const BARE_APP_ID = /^[a-z][a-z0-9-]*[a-z0-9]$/;
+function accessAudience(audience: string): string;
+function accessAudience(audience: string | string[]): string | string[];
+function accessAudience(audience: string | string[]): string | string[] {
+  const one = (a: string) => (BARE_APP_ID.test(a) ? appAudience(a) : a);
+  return Array.isArray(audience) ? audience.map(one) : one(audience);
 }
 
 export function admetosVerifier(opts: AdmetosAuthOptions) {
   const issuer = opts.issuer ?? ADMETOS_ISSUER;
   const jwks = opts.jwks ?? createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`));
+  const audience = accessAudience(opts.audience);
+  const logoutAudience = opts.clientId ?? opts.audience;
 
   return {
     /**
@@ -43,7 +66,7 @@ export function admetosVerifier(opts: AdmetosAuthOptions) {
     async verifyAccessToken(token: string, needs: Scope[] = []): Promise<AccessTokenClaims> {
       const { payload, protectedHeader } = await jwtVerify(token, jwks, {
         issuer,
-        audience: opts.audience,
+        audience,
         algorithms: ["EdDSA", "ES256", "RS256"],
         clockTolerance: 30,
       });
@@ -57,7 +80,7 @@ export function admetosVerifier(opts: AdmetosAuthOptions) {
     async verifyLogoutToken(token: string): Promise<LogoutTokenClaims> {
       const { payload, protectedHeader } = await jwtVerify(token, jwks, {
         issuer,
-        audience: opts.audience,
+        audience: logoutAudience,
         algorithms: ["EdDSA", "ES256", "RS256"],
         clockTolerance: 30,
         maxTokenAge: "5m",
@@ -79,13 +102,19 @@ export function admetosVerifier(opts: AdmetosAuthOptions) {
  */
 export async function verifyAgentToken(
   token: string,
-  opts: { issuer?: string; audience: string; jwks?: JWTVerifyGetKey; needs?: Scope[] },
+  opts: {
+    issuer?: string;
+    /** `appAudience(<manifest id>)`; a bare manifest id is read the same way, as in `admetosVerifier`. */
+    audience: string;
+    jwks?: JWTVerifyGetKey;
+    needs?: Scope[];
+  },
 ): Promise<AgentTokenClaims> {
   const issuer = opts.issuer ?? ADMETOS_ISSUER;
   const jwks = opts.jwks ?? createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`));
   const { payload, protectedHeader } = await jwtVerify(token, jwks, {
     issuer,
-    audience: opts.audience,
+    audience: accessAudience(opts.audience),
     algorithms: ["EdDSA", "ES256", "RS256"],
     clockTolerance: 30,
     typ: "at+jwt",

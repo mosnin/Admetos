@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AppManifest } from "@admetos/contracts";
-import { admetosVerifier, createEvent, link, objectEvent, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
+import { admetosVerifier, appAudience, createEvent, link, objectEvent, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
 import { mockIssuer, objectEventProblems, runConformance } from "../src/index.js";
 
 const manifest = {
@@ -17,7 +17,7 @@ const manifest = {
 describe("conformance", () => {
   it("passes a correct app built on the SDK", async () => {
     const iss = await mockIssuer();
-    const v = admetosVerifier({ audience: "demo", jwks: iss.jwks });
+    const v = admetosVerifier({ audience: appAudience("demo"), clientId: "demo", jwks: iss.jwks });
     const secret = "whsec_test";
     const { ok, results } = await runConformance(
       {
@@ -37,7 +37,7 @@ describe("conformance", () => {
 
   it("fails an app without agents that lets an agent token through", async () => {
     const iss = await mockIssuer();
-    const v = admetosVerifier({ audience: "demo", jwks: iss.jwks });
+    const v = admetosVerifier({ audience: appAudience("demo"), clientId: "demo", jwks: iss.jwks });
     // Checks the signature and audience but not who the token is for.
     const naive = (t: string) => v.verifyAccessToken(t).then(() => true, (e: Error) => /agent token/.test(e.message));
     const { results } = await runConformance({ manifest, acceptsToken: naive }, { issuer: iss });
@@ -46,14 +46,14 @@ describe("conformance", () => {
 
   it("checks both sides for an app that declares agent scopes", async () => {
     const iss = await mockIssuer();
-    const v = admetosVerifier({ audience: "demo", jwks: iss.jwks });
+    const v = admetosVerifier({ audience: appAudience("demo"), clientId: "demo", jwks: iss.jwks });
     const agents = { ...manifest, auth: { ...manifest.auth, scopes: ["openid", "org:read", "events:subscribe"], agents: { scopes: ["org:read"] } } };
     const { results } = await runConformance(
       {
         manifest: agents,
         acceptsToken: (t) => v.verifyAccessToken(t).then(() => true, () => false),
         acceptsPersonToken: (t) => v.verifyAccessToken(t).then(() => true, () => false),
-        acceptsAgentToken: (t) => verifyAgentToken(t, { audience: "demo", jwks: iss.jwks }).then(() => true, () => false),
+        acceptsAgentToken: (t) => verifyAgentToken(t, { audience: appAudience("demo"), jwks: iss.jwks }).then(() => true, () => false),
         receiveLogout: (t) => v.verifyLogoutToken(t).then(() => 204, () => 400),
       },
       { issuer: iss },
@@ -64,14 +64,14 @@ describe("conformance", () => {
 
   it("checks that an app with an MCP endpoint refuses the gateway's own token", async () => {
     const iss = await mockIssuer();
-    const v = admetosVerifier({ audience: "demo", jwks: iss.jwks });
+    const v = admetosVerifier({ audience: appAudience("demo"), clientId: "demo", jwks: iss.jwks });
     const withMcp = { ...manifest, mcp: { url: "https://demo.example/mcp" } };
     const run = (acceptsToken: (t: string) => Promise<boolean>) =>
       runConformance({ manifest: withMcp, acceptsToken, receiveLogout: (t) => v.verifyLogoutToken(t).then(() => 204, () => 400) }, { issuer: iss });
     const strict = await run((t) => v.verifyAccessToken(t).then(() => true, () => false));
     expect(strict.results.find((r) => r.id === "mcp.gateway-token-refused")).toEqual({ id: "mcp.gateway-token-refused", ok: true });
     // An app that also trusts the gateway's audience fails.
-    const loose = admetosVerifier({ audience: ["demo", "urn:admetos:mcp"], jwks: iss.jwks });
+    const loose = admetosVerifier({ audience: [appAudience("demo"), "urn:admetos:mcp"], clientId: "demo", jwks: iss.jwks });
     const naive = await run((t) => loose.verifyAccessToken(t).then(() => true, () => false));
     expect(naive.results.find((r) => r.id === "mcp.gateway-token-refused")?.ok).toBe(false);
   });

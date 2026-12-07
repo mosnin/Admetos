@@ -20,16 +20,34 @@ export type NewEvent = Omit<EventEnvelopeInput, "specversion" | "id" | "time" | 
   time?: string;
 };
 
-/** Build and validate an envelope. Throws if it would not be accepted by the bus. */
+/**
+ * The current trace's `traceparent` (this span), when `@admetos/sdk/trace` is
+ * loaded and a trace is active (`withTrace`, `inTrace`, `runWithTrace`).
+ * Read through a global the trace module registers, so this entry point does
+ * not import `node:async_hooks` itself.
+ */
+function activeTraceparent(): string | undefined {
+  const read = (globalThis as Record<symbol, unknown>)[Symbol.for("@admetos/sdk/trace.currentTraceparent")];
+  return typeof read === "function" ? (read as () => string | undefined)() : undefined;
+}
+
+/**
+ * Build and validate an envelope. Throws if it would not be accepted by the bus.
+ * Inside a trace, the envelope carries it as `traceparent` (the current span,
+ * so the same trace always yields the same value) unless `input.traceparent`
+ * is given; the bus then sends it on with each webhook.
+ */
 export function createEvent(input: NewEvent): EventEnvelope {
   if (input.data !== undefined && dataBytes(input.data) > MAX_INLINE_DATA_BYTES) {
     throw new Error(`event data exceeds ${MAX_INLINE_DATA_BYTES} bytes; store it and send dataref`);
   }
+  const traceparent = input.traceparent ?? activeTraceparent();
   return EventEnvelope.parse({
     specversion: "1.0",
     id: input.id ?? eventId(),
     time: input.time ?? new Date().toISOString(),
     ...input,
+    ...(traceparent ? { traceparent } : {}),
   });
 }
 

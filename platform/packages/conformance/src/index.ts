@@ -1,5 +1,5 @@
 import { EventEnvelope, EventObjectData, MCP_AUDIENCE, OBJECT_URN_PATTERN, objectUrl, parseUrn, type AppManifest } from "@admetos/contracts";
-import { checkManifest, signWebhook } from "@admetos/sdk";
+import { appAudience, checkManifest, signWebhook } from "@admetos/sdk";
 import { createEvent } from "@admetos/sdk";
 import { mockIssuer, TEST_ORG, type MockIssuer } from "./issuer.js";
 
@@ -24,7 +24,13 @@ export interface AppUnderTest {
   acceptsAgentToken?: (token: string) => Promise<boolean>;
   /** Hand a webhook delivery to the app; resolve its HTTP status. */
   receiveWebhook?: (body: string, headers: Record<string, string>) => Promise<number>;
-  /** Hand a back-channel logout token to the app; resolve its HTTP status. */
+  /**
+   * Hand a back-channel logout token to the app; resolve its HTTP status.
+   * Accounts addresses logout tokens to the app's OAuth client id; this suite
+   * uses the manifest id in its place, so verify with
+   * `admetosVerifier({ audience, clientId })` and pass the manifest id as
+   * `clientId` here.
+   */
   receiveLogout?: (logoutToken: string) => Promise<number>;
   /** Secret the app uses to verify webhooks in this run. */
   webhookSecret?: string;
@@ -51,16 +57,20 @@ type Check = {
 
 type TokenAdapter = "acceptsToken" | "acceptsPersonToken" | "acceptsAgentToken";
 
-const expectToken = (want: boolean, make: (iss: MockIssuer, appId: string) => Promise<string>, adapter: TokenAdapter = "acceptsToken"): Check["run"] =>
+/**
+ * Token checks mint for the app's audience as Accounts does: `appAudience(id)`
+ * (`urn:admetos:app:<id>`), never the bare manifest id.
+ */
+const expectToken = (want: boolean, make: (iss: MockIssuer, audience: string) => Promise<string>, adapter: TokenAdapter = "acceptsToken"): Check["run"] =>
   async (app, iss, appId) => {
-    const got = await app[adapter]!(await make(iss, appId));
+    const got = await app[adapter]!(await make(iss, appAudience(appId)));
     return got === want ? null : want ? "valid token was refused" : "token was accepted but must be refused";
   };
 
 const CHECKS: Check[] = [
   { id: "token.valid-accepted", needs: ["acceptsToken"], run: expectToken(true, (i, a) => i.accessToken({ audience: a })) },
   { id: "token.expired-refused", needs: ["acceptsToken"], run: expectToken(false, (i, a) => i.accessToken({ audience: a, expiresIn: Math.floor(Date.now() / 1000) - 120 })) },
-  { id: "token.wrong-audience-refused", needs: ["acceptsToken"], run: expectToken(false, (i) => i.accessToken({ audience: "some-other-app" })) },
+  { id: "token.wrong-audience-refused", needs: ["acceptsToken"], run: expectToken(false, (i) => i.accessToken({ audience: appAudience("some-other-app") })) },
   { id: "token.wrong-issuer-refused", needs: ["acceptsToken"], run: expectToken(false, (i, a) => i.accessToken({ audience: a, issuer: "https://accounts.evil.example" })) },
   { id: "token.missing-org-refused", needs: ["acceptsToken"], run: expectToken(false, (i, a) => i.accessToken({ audience: a, org: null })) },
   { id: "token.id-token-refused", needs: ["acceptsToken"], run: expectToken(false, (i, a) => i.accessToken({ audience: a, typ: "JWT" })) },

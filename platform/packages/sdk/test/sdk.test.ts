@@ -71,6 +71,36 @@ describe("access tokens", () => {
   });
 });
 
+describe("verifier audiences", () => {
+  const access = async (privateKey: CryptoKey, aud: string) =>
+    new SignJWT({ client_id: "client_7f3k", scope: "openid", org })
+      .setProtectedHeader({ alg: "EdDSA", typ: "at+jwt" }).setIssuer(ISS).setSubject("usr_abc12345").setAudience(aud)
+      .setJti("jti-12345678").setIssuedAt().setExpirationTime("5m").sign(privateKey);
+  const logout = async (privateKey: CryptoKey, aud: string) =>
+    new SignJWT({ events: { "http://schemas.openid.net/event/backchannel-logout": {} }, sid: "s1" })
+      .setProtectedHeader({ alg: "EdDSA", typ: "logout+jwt" }).setIssuer(ISS).setAudience(aud).setJti("j1").setIssuedAt().sign(privateKey);
+
+  it("verifies access tokens for appAudience(id), and reads a bare manifest id the same way", async () => {
+    const { privateKey, jwks } = await keys();
+    const real = await access(privateKey, appAudience("operate"));
+    for (const audience of [appAudience("operate"), "operate", ["operate"]]) {
+      const v = admetosVerifier({ audience, jwks });
+      expect((await v.verifyAccessToken(real)).org.slug, JSON.stringify(audience)).toBe("acme");
+      await expect(v.verifyAccessToken(await access(privateKey, "operate"))).rejects.toThrow();
+      await expect(v.verifyAccessToken(await access(privateKey, appAudience("stored")))).rejects.toThrow();
+    }
+    expect(admetosVerifier({ audience: EVENTS_AUDIENCE, jwks })).toBeTruthy();
+  });
+
+  it("verifies logout tokens for the client id when one is given", async () => {
+    const { privateKey, jwks } = await keys();
+    const v = admetosVerifier({ audience: appAudience("operate"), clientId: "client_7f3k", jwks });
+    expect((await v.verifyLogoutToken(await logout(privateKey, "client_7f3k"))).sid).toBe("s1");
+    await expect(v.verifyLogoutToken(await logout(privateKey, appAudience("operate")))).rejects.toThrow();
+    await expect(v.verifyLogoutToken(await logout(privateKey, "someone-else"))).rejects.toThrow();
+  });
+});
+
 describe("pkce and authorize url", () => {
   it("builds an S256 authorize url", async () => {
     const { verifier, challenge } = await pkcePair();
@@ -357,6 +387,13 @@ describe("agent tokens", () => {
     await expect(verifyAgentToken(await iss.sign({}, { ttl: 3600 }), opts)).rejects.toThrow(/lifetime/);
     await expect(verifyAgentToken(await iss.sign({}, { sub: "agent:agt_someone1234" }), opts)).rejects.toThrow(/not an agent token/);
     await expect(verifyAgentToken(await iss.sign({}, { typ: "JWT" }), opts)).rejects.toThrow();
+  });
+
+  it("reads a bare manifest id as the app audience for agent tokens too", async () => {
+    const iss = await fakeIssuer();
+    expect(AUD).toBe(appAudience("operate"));
+    const claims = await verifyAgentToken(await iss.sign({}), { issuer: ISS, audience: "operate", jwks: iss.jwks });
+    expect(claims.sub).toBe(`agent:${agent.id}`);
   });
 
   it("keeps agent tokens out of routes that verify people and apps", async () => {

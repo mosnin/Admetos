@@ -29,12 +29,16 @@ In GitHub Actions, `NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}` works when the
 ## Use
 
 ```ts
-import { admetosVerifier } from "@admetos/sdk/auth";
+import { admetosVerifier, appAudience } from "@admetos/sdk/auth";
 import { verifyWebhook } from "@admetos/sdk/webhooks";
 
-const admetos = admetosVerifier({ audience: "operate" });
+const admetos = admetosVerifier({ audience: appAudience("operate"), clientId: process.env.ADMETOS_CLIENT_ID });
 const claims = await admetos.verifyAccessToken(bearer);
+const logout = await admetos.verifyLogoutToken(logoutToken);
 ```
+
+- `audience` is the app's access-token audience, `appAudience(<manifest id>)` = `urn:admetos:app:<id>`, which is what Accounts puts in `aud`. A bare manifest id (`"operate"`) is read as `appAudience("operate")`, the same in `verifyAgentToken`; any other value (`EVENTS_AUDIENCE`, a URL) is used as given.
+- `clientId` is the app's OAuth client id. Back-channel logout tokens are addressed to it (`aud` = client id, OIDC), not to the audience, so `verifyLogoutToken` checks `clientId`, or `audience` as given when there is none.
 
 `packages/sdk/README.md` covers sign-in, bus tokens and publishing events; `sign-in.md`, `tokens.md` and `events.md` are the contracts behind them.
 
@@ -45,7 +49,8 @@ const claims = await admetos.verifyAccessToken(bearer);
 - `withTrace(service, handler)` wraps a fetch handler: it continues the caller's W3C `traceparent` with a new span, or starts a trace when there is none, answers with `traceparent`, and logs one JSON line per request (method, path without the query string, status, duration).
 - `inTrace(service, fn, traceparent?)` does the same for a cron or a queue message.
 - `createLogger(service)` writes one JSON object per line: time, level, service, message, `traceId`, `spanId`, then the fields given. Never log a secret, token, code or email body.
-- `tracedFetch(fetch)` sends `traceparent` (a child span of the current trace) on every outbound call. Events published inside a trace carry it as the envelope's `traceparent`, and the bus sends it on with each webhook.
+- `tracedFetch(fetch)` sends `traceparent` (a child span of the current trace) on every outbound call.
+- `createEvent` and `objectEvent` (`/events`, `/objects`) set the envelope's `traceparent` to the current span when a trace is active (inside `withTrace`, `inTrace` or `runWithTrace`), so every event built in one span carries the same value. An explicit `traceparent` wins; outside a trace the envelope has none. The bus sends it on with each webhook. `/events` reads the trace through a global the trace module registers, so importing `/events` alone never loads `node:async_hooks`.
 
 The current trace lives in an `AsyncLocalStorage`, so a Worker needs `compatibility_flags = ["nodejs_compat"]`.
 

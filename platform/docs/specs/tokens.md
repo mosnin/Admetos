@@ -135,4 +135,4 @@ Verify signature against JWKS, `iss`, `aud`, `exp`, `typ=at+jwt`; require `org`;
 
 ## Back-channel logout
 Sent when a session ends: sign-out, ending a session from the account page, and every session of the user on a password reset.
-Logout token `typ: logout+jwt`, `events` = `{"http://schemas.openid.net/event/backchannel-logout": {}}`, carries `sid` and `sub`, never `nonce`. Apps end the matching local session and answer 200/204.
+Logout token `typ: logout+jwt`, `aud` = the app's OAuth client id (not its access-token audience), `events` = `{"http://schemas.openid.net/event/backchannel-logout": {}}`, carries `sid` and `sub`, never `nonce`, lives 2 minutes. Apps verify it with `admetosVerifier({ audience, clientId }).verifyLogoutToken`, end the matching local session and answer 200/204.

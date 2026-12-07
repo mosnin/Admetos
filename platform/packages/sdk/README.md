@@ -2,8 +2,24 @@
 
 Helpers for products on Admetos: OIDC relying-party helpers (`/auth`), event
 creation and publishing (`/events`), webhook signing (`/webhooks`), the
-realtime port (`/realtime`) and manifest checks (`/manifest`). Standard
-protocols underneath; nothing here is required to integrate.
+realtime port (`/realtime`), manifest checks (`/manifest`), shared-model
+records and links (`/objects`), the outbound URL guard (`/ssrf`) and logs with
+a trace id (`/trace`). Standard protocols underneath; nothing here is required
+to integrate.
+
+## Verifying tokens
+
+```ts
+import { admetosVerifier, appAudience } from "@admetos/sdk/auth";
+
+const admetos = admetosVerifier({ audience: appAudience("operate"), clientId: process.env.ADMETOS_CLIENT_ID });
+const claims = await admetos.verifyAccessToken(bearer, ["org:read"]);
+```
+
+`audience` is what Accounts puts in an access token's `aud`:
+`urn:admetos:app:<manifest id>`. A bare manifest id is read the same way.
+Back-channel logout tokens are addressed to the OAuth client id instead, so
+pass `clientId` to verify them with `verifyLogoutToken`.
 
 ## Publishing an event
 
@@ -93,19 +109,40 @@ the token is valid (5 minutes), one agent per call.
 
 ```ts
 import { agentIdFromSubject } from "@admetos/contracts";
+import { appAudience, appToken, EVENTS_AUDIENCE, verifyAgentToken } from "@admetos/sdk/auth";
+import { createEvent, eventsClient } from "@admetos/sdk/events";
+import { urn } from "@admetos/sdk/objects";
 
-const agent = await verifyAgentToken(agentAccessToken, { audience: appAudience("operate") });
-await events.publish(
-  createEvent({
-    source: "adm://operate",
-    type: "com.admetos.operate.task.completed",
-    subject: task.urn,
-    orgid: agent.org.id,
-    actortype: "agent",
-    actorid: agentIdFromSubject(agent.sub)!, // agt_..., never the agent: subject
-  }),
-  { agentToken: agentAccessToken },
-);
+/** An agent called `POST /tasks/:id/complete` with its agent token as the bearer. */
+export async function completeTask(request: Request, taskId: string): Promise<Response> {
+  const agentAccessToken = (request.headers.get("authorization") ?? "").replace(/^Bearer /, "");
+  const agent = await verifyAgentToken(agentAccessToken, { audience: appAudience("operate") });
+
+  // ...complete the task in the app's own store, for agent.org.id...
+
+  // The app's own machine token for the agent's org (see above).
+  const { access_token } = await appToken({
+    clientId: process.env.ADMETOS_CLIENT_ID!,
+    clientSecret: process.env.ADMETOS_CLIENT_SECRET!,
+    org: agent.org.id,
+    resource: EVENTS_AUDIENCE,
+    scopes: ["events:publish"],
+  });
+  const events = eventsClient({ baseUrl: "https://events.admetos.org", token: access_token });
+
+  await events.publish(
+    createEvent({
+      source: "adm://operate",
+      type: "com.admetos.operate.task.completed",
+      subject: urn("operate", "task", taskId),
+      orgid: agent.org.id,
+      actortype: "agent",
+      actorid: agentIdFromSubject(agent.sub)!, // agt_..., never the agent: subject
+    }),
+    { agentToken: agentAccessToken },
+  );
+  return new Response(null, { status: 204 });
+}
 ```
 
 The bus answers 401 for a token that does not verify and 403 for another
@@ -129,4 +166,8 @@ export default {
 
 Each request continues the caller's `traceparent` or starts a trace, logs one
 JSON line, and every log line and outbound call made inside it names the same
-trace id. Workers need `compatibility_flags = ["nodejs_compat"]`.
+trace id. Events built inside it with `createEvent` or `objectEvent` carry the
+current span as the envelope's `traceparent` (the same value for every event in
+that span), unless the event sets its own; outside a trace they carry none. The
+bus sends it on with each webhook. Workers need
+`compatibility_flags = ["nodejs_compat"]`.

@@ -12,7 +12,7 @@ Envelope: CloudEvents 1.0 JSON, validated by `EventEnvelope` in `@admetos/contra
 | data | JSON object, at most 64 KiB; larger goes to R2 and travels as `dataref` |
 | orgid | the org the event belongs to; must equal the publisher token's org unless `consentid` names an active grant |
 | actortype, actorid | who caused it: user, agent or system; must be the publisher token's acting principal (see Actor) |
-| traceparent | W3C trace context |
+| traceparent | W3C trace context; the SDK's `createEvent` and `objectEvent` set it from the current trace unless given |
 | causationid | id of the event that caused this one |
 
 ## Bus API (`events.admetos.org`)
@@ -25,6 +25,7 @@ Envelope: CloudEvents 1.0 JSON, validated by `EventEnvelope` in `@admetos/contra
 - `POST /v1/subscriptions/<id>/enable` (scope `events:subscribe`) turns on a subscription the bus turned off; the only way back on. See Failed deliveries.
 - `GET /v1/failed-deliveries?subscription=&after=&limit=` (scope `events:subscribe`) the dead letters of the calling app's subscriptions in the token's org: `{failures: [{id, subscriptionId, eventId, type, attempts, status, error, failedAt, redeliveredAt}], next}`.
 - `POST /v1/failed-deliveries/<id>/redeliver`, `POST /v1/subscriptions/<id>/redeliver` (scope `events:subscribe`) enqueue a fresh delivery, one dead letter or up to 100 of a subscription's not yet redelivered; `202 {redelivered: [ids]}`.
+- `POST|GET /v1/consents`, `DELETE /v1/consents/<id>` (scope `org:admin`, and the token's `org.role` owner or admin) the token's workspace grants another workspace's app the right to publish into it: `POST {granteeOrgId, granteeApp, filter, expiresAt?}` → `201` with the grant (`cns_…`), which that app names as `consentid`; `GET` lists them, revoked ones included; `DELETE` revokes one (`204`, 404 when unknown or already revoked).
 - `POST /v1/realtime/token` (scope `realtime:subscribe`) subscribe-only token for own-org channels
 
 ## Tokens
@@ -55,11 +56,14 @@ Accounts publishes when someone or something gains a different footing in a work
 |---|---|---|---|
 | `com.admetos.accounts.member.removed` | the person, `urn:admetos:accounts:person:<userId>` | `org, memberId, userId, role, reason (removed or left), by` | A member was removed, or left. By then Accounts has revoked their refresh tokens and consents in the workspace, ended their sessions there (back-channel logout to each app) and refuses the gateway's exchange for them. |
 | `com.admetos.accounts.member.role_changed` | the person | `org, memberId, userId, role, previousRole, by` | An owner or admin changed a member's role. |
-| `com.admetos.accounts.organization.deleted` | the workspace, `urn:admetos:accounts:organization:<orgId>` | `org, by` | An owner deleted the workspace. |
+| `com.admetos.accounts.organization.deleted` | the workspace, `urn:admetos:accounts:organization:<orgId>` | `org, by` | An owner deleted the workspace, or its only member deleted their account (after their `person.erased`; the workspace goes once its events are sent). |
 | `com.admetos.accounts.installation.removed` | `urn:admetos:accounts:installation:<id>` | `org, appId, installationId, by` | An owner or admin removed an app. |
 | `com.admetos.accounts.agent.revoked` | `urn:admetos:accounts:agent:<agentId>` | `org, agentId, by` | An operator revoked an agent principal (ADR 0011). Govern publishes its own agent events. |
+| `com.admetos.accounts.person.erased` | the person | `org, userId, by` (the person) | The person deleted their account (ADR 0020). Published in every workspace they were in, right after `member.removed` with reason `left` there. Erase what you hold about `userId` in that workspace. The id is never reused. |
 
 Subscribing: a product declares the filter in its manifest (`events.subscribes`, for example `com.admetos.accounts.member.*`), the workspace grants it at install, and the product subscribes through `POST /v1/subscriptions` like any other type. A product should treat `member.removed` as the end of that person's access to the workspace: end their sessions, drop cached memberships and stop delivering to them.
+
+A product should treat `person.erased` as a request to erase: delete or anonymise its copy of the person (profile, membership, anything keyed on `userId`) in the workspace named in `data.org`, keeping only what it must keep by law, by id. The person's other workspaces get their own `person.erased`. Events in one workspace from one request are sent in the order they were written.
 
 Delivery to the app that was just removed (`installation.removed`) and to every app of a deleted workspace is not possible: the grant is gone when the event fans out. The event stays in the log and in the workspace's activity.
 

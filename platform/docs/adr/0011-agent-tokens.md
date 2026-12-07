@@ -12,3 +12,9 @@ An agent registered in Govern needs one identity across the ecosystem, in place 
 - **Revocation.** Suspending or deleting an agent in Govern stops new tokens at once, because Govern stops asking. Issued tokens expire within 5 minutes; nothing reaches them earlier. Govern already publishes `com.admetos.govern.agent.status_changed` and `agent.deleted`; Accounts does not consume them now, since they would only duplicate what Govern already enforces at the source. Consuming them to flip `agentPrincipal.status` is the path if Accounts must hold a revocation independent of Govern.
 - **Proof of possession** (`cnf`) is left out: agents present bearer tokens, like every other Admetos access token. DPoP is the upgrade when apps can check it.
 - `@admetos/sdk`: `mintAgentToken` (Govern's side) and `verifyAgentToken` (apps); `verifyAccessToken` refuses agent tokens. Spec: `specs/tokens.md`, "Agent tokens".
+
+## Update (2026-12-07): Accounts' own revocation
+
+The Revocation point above says Accounts holds no revocation of its own. That changed with the operator kill switch: an operator can revoke or reactivate an agent id at `/operator/agents`. Revoking sets `agentPrincipal.status`, so Accounts refuses new agent tokens for that id in every workspace at once, whatever Govern asks; it publishes `com.admetos.accounts.agent.revoked` in the agent's workspace so apps that cached the agent stop it too, and writes an `agent.revoked` audit row. Reactivating writes `agent.reactivated` and publishes nothing. Issued tokens still live until they expire (5 minutes).
+
+What did not change: Accounts still does not consume Govern's `agent.status_changed` or `agent.deleted`. Govern remains the authority for adding, suspending and deleting agents; the kill switch is a stop held at the issuer, for when Govern cannot be relied on. Specs: `specs/tokens.md` ("Agent tokens"), `specs/console.md`, `specs/events.md`.

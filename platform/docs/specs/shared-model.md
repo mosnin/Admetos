@@ -9,7 +9,7 @@ Why: ADR 0015. Types: `@admetos/contracts` `objects.ts`. SDK: `@admetos/sdk/obje
 | workspace | the product word for an org (ADR 0002): a person's personal workspace or a team workspace. Code, claims and events say `org` |
 | record | one thing a product stores: a task, a call, a contact. It belongs to one workspace |
 | noun | the product's own name for a kind of record (`task`, `action_item`), lowercase letters, digits and `_`, at most 40 characters |
-| universal kind | what a noun is, one of nine: `person`, `agent`, `work`, `document`, `thread`, `message`, `meeting`, `run`, `file` |
+| universal kind | what a noun is, one of ten: `person`, `organization`, `agent`, `work`, `document`, `thread`, `message`, `meeting`, `run`, `file`. Each has its own card shape; an `organization` card carries an optional `domain`, and a `person` card may point at its organization with `organization` (a ref) |
 | URN | `urn:admetos:<app>:<noun>:<id>`, the one name for a record everywhere. `<id>` is the product's own id: letters, digits and `._~-`, at most 128 characters |
 | card | what any reader may rely on for a kind (`ObjectCard`): a title and a few optional fields, never the record |
 | link | a pointer to a record with a relation: `from`, `about`, `part_of`, `blocks`, `mentions`, `result_of`, `same_as` |

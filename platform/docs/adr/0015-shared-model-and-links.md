@@ -45,6 +45,10 @@ Without it each pair of products invents its own integration: Operate learns Pod
 - The resolver is a public lookup of manifest data. It is cheap to answer and reveals nothing a manifest does not already publish.
 - Accounts pages say "workspace": a person's own is their personal workspace ("<Name>'s workspace", marked "Personal"), the others are workspaces they belong to. Personal workspaces named "<Name>'s space" under ADR 0014 were renamed by migration 0006; names people chose themselves were left alone.
 
+## Update (2026-12-07): a tenth kind
+
+ADR 0016 (decision 17) added `organization`, a company, a customer account or a team outside the workspace, with its own card (`title`, optional `domain`); a `person` card may point at one through `organization`. There are now ten universal kinds; where this record says nine, read ten. The rule above held: the kind was added in `@admetos/contracts` and recorded here, not in a manifest.
+
 ## Rejected
 
 - **Renaming `org` to `workspace` in claims, tables and events.** Every product verifies `org` today. The word changes nothing about the rule.
