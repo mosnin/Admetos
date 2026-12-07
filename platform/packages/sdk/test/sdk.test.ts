@@ -17,13 +17,14 @@ import {
   ablyProvider,
   pkcePair,
   publishEvent,
+  eventsClient,
   signWebhook,
   verifyWebhook,
   mintAgentToken,
   verifyAgentToken,
   appAudience,
 } from "../src/index.js";
-import { AGENT_TOKEN_GRANT, type AgentTokenClaims } from "@admetos/contracts";
+import { AGENT_TOKEN_GRANT, AGENT_TOKEN_HEADER, type AgentTokenClaims } from "@admetos/contracts";
 
 const ISS = "https://accounts.admetos.org";
 
@@ -99,6 +100,39 @@ describe("webhooks", () => {
     await expect(verifyWebhook("sec", '{"a":2}', header, { nowSeconds: 1010 })).rejects.toThrow(/bad signature/);
     await expect(verifyWebhook("other", '{"a":1}', header, { nowSeconds: 1010 })).rejects.toThrow(/bad signature/);
     await expect(verifyWebhook("sec", '{"a":1}', header, { nowSeconds: 5000 })).rejects.toThrow(/stale/);
+  });
+});
+
+describe("events client", () => {
+  const e = createEvent({ source: "adm://operate", type: "com.admetos.operate.task.created", orgid: "org_abc12345", actortype: "agent", actorid: "agt_helper0001" });
+  function bus() {
+    const calls: { url: string; headers: Headers; body: unknown }[] = [];
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
+      return Response.json({ accepted: [e.id] });
+    }) as typeof globalThis.fetch;
+    return { calls, client: eventsClient({ baseUrl: "https://events.example.com", token: async () => "machine-token", fetch }) };
+  }
+  it("attaches the agent token as a header, never in the envelope", async () => {
+    const { calls, client } = bus();
+    await expect(client.publish(e, { agentToken: "agent-token" })).resolves.toEqual({ accepted: [e.id] });
+    expect(calls[0]!.url).toBe("https://events.example.com/v1/events");
+    expect(calls[0]!.headers.get("authorization")).toBe("Bearer machine-token");
+    expect(calls[0]!.headers.get(AGENT_TOKEN_HEADER)).toBe("agent-token");
+    expect(JSON.stringify(calls[0]!.body)).not.toContain("agent-token");
+    expect(calls[0]!.body).toEqual({ events: [e] });
+  });
+  it("sends no agent header without one, and refuses an empty one", async () => {
+    const { calls, client } = bus();
+    await client.publish([e]);
+    expect(calls[0]!.headers.has(AGENT_TOKEN_HEADER)).toBe(false);
+    await expect(client.publish(e, { agentToken: "" })).rejects.toThrow(/agentToken is empty/);
+    expect(calls).toHaveLength(1);
+  });
+  it("surfaces the bus's refusal", async () => {
+    const fetch = (async () => Response.json({ error: "invalid agent token" }, { status: 401 })) as typeof globalThis.fetch;
+    const client = eventsClient({ baseUrl: "https://events.example.com", token: "t", fetch });
+    await expect(client.publish(e, { agentToken: "stale" })).rejects.toThrow(/publish failed: 401 .*invalid agent token/);
   });
 });
 

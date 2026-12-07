@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
-import { EVENTS_AUDIENCE, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
-import { admetosVerifier, createEvent, memoryProvider, verifyWebhook } from "@admetos/sdk";
+import { AGENT_TOKEN_HEADER, EVENTS_AUDIENCE, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
+import { admetosVerifier, appAudience, createEvent, memoryProvider, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
 import { createApp, type QueueMessage } from "../src/app.js";
 import { OUTBOX_LEASE_MS, OUTBOX_RETENTION_MS, drainOutbox, pruneOutbox } from "../src/outbox.js";
 import { DISABLE_AFTER_FAILING_MS, MAX_DELIVERY_ATTEMPTS, SUBSCRIPTION_DISABLED_TYPE } from "../src/failures.js";
@@ -35,6 +35,24 @@ async function token(opts: { app: string | null; org: OrgClaim; scope: string; a
     .sign(keyPair.privateKey);
 }
 
+const AGENT = { id: "agt_helper0001", name: "Helper" };
+
+/** An agent token as Accounts mints one when Govern asks (ADR 0011). Defaults: for operate, in ORG_A, fresh. */
+async function agentToken(opts: { aud?: string; org?: OrgClaim; agent?: { id: string; name: string }; sub?: string; iss?: string; typ?: string; iat?: number; exp?: number; key?: CryptoKey } = {}) {
+  const agent = opts.agent ?? AGENT;
+  const now = Math.floor(Date.now() / 1000);
+  const iat = opts.iat ?? now;
+  return new SignJWT({ client_id: "cl_govern_web", app: "govern", scope: "context:read", org: { ...(opts.org ?? ORG_A), role: "agent" }, agent })
+    .setProtectedHeader({ alg: "EdDSA", kid: "k1", typ: opts.typ ?? "at+jwt" })
+    .setIssuer(opts.iss ?? ISS)
+    .setAudience(opts.aud ?? appAudience("operate"))
+    .setSubject(opts.sub ?? `agent:${agent.id}`)
+    .setJti(crypto.randomUUID())
+    .setIssuedAt(iat)
+    .setExpirationTime(opts.exp ?? iat + 300)
+    .sign(opts.key ?? keyPair.privateKey);
+}
+
 function ev(app: string, orgid: string, extra: Partial<EventEnvelope> = {}): EventEnvelope {
   return createEvent({
     source: `adm://${app}`,
@@ -49,7 +67,7 @@ function ev(app: string, orgid: string, extra: Partial<EventEnvelope> = {}): Eve
 
 type Sent = { body: QueueMessage; attempts: number };
 
-function harness() {
+function harness(opts: { noAgentVerifier?: boolean } = {}) {
   const { d1, raw } = testD1();
   const sent: Sent[] = [];
   const state = {
@@ -89,7 +107,16 @@ function harness() {
   };
   const realtime = memoryProvider();
   const verifier = admetosVerifier({ issuer: ISS, audience: EVENTS_AUDIENCE, jwks });
-  const app = createApp({ db: d1, queue, realtime, verify: (t) => verifier.verifyAccessToken(t), secretKey: () => state.secretKey(), installations, now });
+  const app = createApp({
+    db: d1,
+    queue,
+    realtime,
+    verify: (t) => verifier.verifyAccessToken(t),
+    ...(opts.noAgentVerifier ? {} : { verifyAgentToken: (t: string, audience: string) => verifyAgentToken(t, { issuer: ISS, audience, jwks }) }),
+    secretKey: () => state.secretKey(),
+    installations,
+    now,
+  });
 
   const posts: { url: string; body: string; signature: string | null }[] = [];
   let respond: (url: string) => Response = () => new Response("ok");
@@ -99,8 +126,8 @@ function harness() {
     return respond(String(input));
   }) as typeof fetch;
 
-  async function call(method: string, path: string, tok: string | null, body?: unknown) {
-    const headers: Record<string, string> = { "content-type": "application/json" };
+  async function call(method: string, path: string, tok: string | null, body?: unknown, extra: Record<string, string> = {}) {
+    const headers: Record<string, string> = { "content-type": "application/json", ...extra };
     if (tok) headers.authorization = `Bearer ${tok}`;
     const res = await app.request(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     const text = await res.text();
@@ -613,6 +640,85 @@ describe("actor check", () => {
     expect(await publish(tok, { actortype: "user", actorid: "usr_tester01" })).toBe(403);
     // Even if a machine token carried org:admin, the app role is not an admin role.
     expect((await h.call("GET", "/v1/consents", tok)).status).toBe(403);
+  });
+
+  describe("an app's machine token with the agent's token attached", () => {
+    const machineToken = (org: OrgClaim = ORG_A) => token({ app: "operate", org: { ...org, role: "app" }, scope: "events:publish", sub: "cl_operate_web" });
+    const send = async (tok: string, events: EventEnvelope[], agent?: string) =>
+      h.call("POST", "/v1/events", tok, { events }, agent === undefined ? {} : { [AGENT_TOKEN_HEADER]: agent });
+    const agentEv = (extra: Partial<EventEnvelope> = {}) => ev("operate", ORG_A.id, { actortype: "agent", actorid: AGENT.id, ...extra });
+
+    it("publishes as the agent the token names, and never stores the token", async () => {
+      const at = await agentToken();
+      const r = await send(await machineToken(), [agentEv(), ev("operate", ORG_A.id, { actortype: "system", actorid: "operate" })], at);
+      expect(r.status).toBe(200);
+      const rows = h.raw.prepare("SELECT envelope FROM events ORDER BY seq").all() as { envelope: string }[];
+      expect(JSON.parse(rows[0]!.envelope)).toMatchObject({ actortype: "agent", actorid: AGENT.id });
+      for (const row of rows) expect(row.envelope).not.toContain(at);
+    });
+
+    it("refuses an agent actor without the agent's token, naming the header", async () => {
+      const r = await send(await machineToken(), [agentEv()]);
+      expect(r.status).toBe(403);
+      expect(String(r.json.error)).toContain(AGENT_TOKEN_HEADER);
+    });
+
+    it("refuses a token that does not verify for the publishing app, with 401 and nothing stored", async () => {
+      const foreign = await generateKeyPair("EdDSA", { crv: "Ed25519" });
+      const old = Math.floor(Date.now() / 1000) - 600;
+      const bad = [
+        await agentToken({ aud: appAudience("stored") }),
+        await agentToken({ aud: EVENTS_AUDIENCE }),
+        await agentToken({ iss: "https://evil.example.com" }),
+        await agentToken({ typ: "JWT" }),
+        await agentToken({ iat: old, exp: old + 300 }),
+        await agentToken({ iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600 }),
+        await agentToken({ key: foreign.privateKey }),
+        await agentToken({ sub: "agent:agt_someone0001" }),
+        await token({ app: "operate", org: ORG_A, scope: "events:publish", aud: appAudience("operate") }),
+        "not-a-jwt",
+      ];
+      for (const at of bad) {
+        const r = await send(await machineToken(), [agentEv()], at);
+        expect(r.status, at).toBe(401);
+        expect(String(r.json.error)).toMatch(/^invalid agent token/);
+      }
+      expect(h.raw.prepare("SELECT count(*) AS n FROM events").get()).toMatchObject({ n: 0 });
+    });
+
+    it("accepts a token just past expiry, inside the small clock skew", async () => {
+      const iat = Math.floor(Date.now() / 1000) - 310;
+      expect((await send(await machineToken(), [agentEv()], await agentToken({ iat, exp: iat + 300 }))).status).toBe(200);
+    });
+
+    it("refuses another agent, another workspace, or an event outside the token's workspace", async () => {
+      const at = await agentToken();
+      const other = await send(await machineToken(), [agentEv({ actorid: "agt_other00001" })], at);
+      expect(other.status).toBe(403);
+      expect(String(other.json.error)).toContain(AGENT.id);
+      const elsewhere = await send(await machineToken(), [agentEv()], await agentToken({ org: ORG_B }));
+      expect(elsewhere.status).toBe(403);
+      expect((await send(await machineToken(), [agentEv({ orgid: ORG_B.id })], at)).status).toBe(403);
+    });
+
+    it("refuses the header on a person's token, and with no agent event to vouch for", async () => {
+      const at = await agentToken();
+      const person = await token({ app: "operate", org: ORG_A, scope: "events:publish" });
+      expect((await send(person, [ev("operate", ORG_A.id)], at)).status).toBe(400);
+      expect((await send(await machineToken(), [ev("operate", ORG_A.id, { actortype: "system", actorid: "operate" })], at)).status).toBe(400);
+    });
+
+    it("fails closed when the bus has no agent token verifier", async () => {
+      h = harness({ noAgentVerifier: true });
+      expect((await send(await machineToken(), [agentEv()], await agentToken())).status).toBe(503);
+      expect((await send(await machineToken(), [agentEv()])).status).toBe(403);
+    });
+
+    it("still refuses user actors from a machine token", async () => {
+      const r = await send(await machineToken(), [agentEv(), ev("operate", ORG_A.id)], await agentToken());
+      expect(r.status).toBe(403);
+      expect(String(r.json.error)).toMatch(/^events\[1\]: an app's machine token cannot publish as a user/);
+    });
   });
 
   it("uses the outermost act in a delegation chain", async () => {

@@ -1,4 +1,4 @@
-import { EventEnvelope, MAX_INLINE_DATA_BYTES, dataBytes, type EventEnvelopeInput } from "@admetos/contracts";
+import { AGENT_TOKEN_HEADER, EventEnvelope, MAX_INLINE_DATA_BYTES, dataBytes, type EventEnvelopeInput } from "@admetos/contracts";
 
 /** Time-sortable id: 48-bit ms timestamp + 80 random bits, Crockford base32 (ULID layout). */
 const B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -41,16 +41,33 @@ export interface EventsClientOptions {
   fetch?: typeof fetch;
 }
 
+export interface PublishOptions {
+  /**
+   * The Admetos agent token the app received for the action these events
+   * report (ADR 0019). With it, an app's machine token may publish
+   * `actortype: agent` with `actorid` = that token's agent id; the bus
+   * verifies it for the app's own audience and the token's org. Send it while
+   * it is still valid (agent tokens live 5 minutes), and one agent per
+   * request. It travels as a header and is never stored in the event.
+   */
+  agentToken?: string;
+}
+
 /** Thin client for the event bus. Publishing is idempotent on event id. */
 export function eventsClient(opts: EventsClientOptions) {
   const doFetch = opts.fetch ?? fetch;
   const token = async () => (typeof opts.token === "string" ? opts.token : opts.token());
   return {
-    async publish(events: EventEnvelope | EventEnvelope[]): Promise<{ accepted: string[] }> {
+    async publish(events: EventEnvelope | EventEnvelope[], options: PublishOptions = {}): Promise<{ accepted: string[] }> {
       const batch = Array.isArray(events) ? events : [events];
+      const headers: Record<string, string> = { authorization: `Bearer ${await token()}`, "content-type": "application/json" };
+      if (options.agentToken !== undefined) {
+        if (!options.agentToken) throw new Error("agentToken is empty");
+        headers[AGENT_TOKEN_HEADER] = options.agentToken;
+      }
       const res = await doFetch(`${opts.baseUrl}/v1/events`, {
         method: "POST",
-        headers: { authorization: `Bearer ${await token()}`, "content-type": "application/json" },
+        headers,
         body: JSON.stringify({ events: batch }),
         signal: AbortSignal.timeout(10000),
       });

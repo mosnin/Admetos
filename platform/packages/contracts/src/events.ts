@@ -125,6 +125,16 @@ export function dataBytes(data: unknown): number {
 export const WEBHOOK_SIGNATURE_HEADER = "admetos-signature";
 
 /**
+ * Request header on `POST /v1/events` carrying the Admetos agent token an
+ * app received for the action it is reporting (ADR 0019). With it, an app's
+ * machine token may publish `actortype: agent`: the bus verifies the token
+ * (issuer, signature, `typ`, the publishing app's audience, expiry, org) and
+ * requires `actorid` to be its agent id. The token is read per request and
+ * never stored in the log or delivered.
+ */
+export const AGENT_TOKEN_HEADER = "admetos-agent-token";
+
+/**
  * Platform services that publish in their own namespace without being
  * installed (specs/events.md, "Platform publishers"). Accounts answers the
  * bus's installation question for them with `events:publish` alone, in every

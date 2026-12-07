@@ -84,6 +84,33 @@ await events.publish(
 `invalid_grant` means the org has not installed the app (or removed it);
 `invalid_scope` that the installation did not grant what was asked.
 
+### Reporting what an agent did
+
+When an agent called the app with its agent token, the backend can publish
+the event as that agent: attach the agent token, unchanged, and the bus
+verifies it for the app's own audience and the org (ADR 0019). Do it while
+the token is valid (5 minutes), one agent per call.
+
+```ts
+import { agentIdFromSubject } from "@admetos/contracts";
+
+const agent = await verifyAgentToken(agentAccessToken, { audience: appAudience("operate") });
+await events.publish(
+  createEvent({
+    source: "adm://operate",
+    type: "com.admetos.operate.task.completed",
+    subject: task.urn,
+    orgid: agent.org.id,
+    actortype: "agent",
+    actorid: agentIdFromSubject(agent.sub)!, // agt_..., never the agent: subject
+  }),
+  { agentToken: agentAccessToken },
+);
+```
+
+The bus answers 401 for a token that does not verify and 403 for another
+agent or workspace; it never falls back to `system`.
+
 ## Logs and traces
 
 ```ts

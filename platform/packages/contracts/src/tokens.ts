@@ -112,6 +112,19 @@ export function agentSubject(agentId: string): string {
   return `${AGENT_SUBJECT_PREFIX}${agentId}`;
 }
 
+/**
+ * The agent id an agent token's subject names (`agent:<agt_…>` to `agt_…`), or
+ * null when the subject is not one. The one way to read the prefix: a
+ * subject that merely starts with `agent:` but does not carry a valid agent
+ * id is not an agent, and a bare `agt_…` is not an agent token's subject.
+ * Event actors, presence and audit rows store the bare id.
+ */
+export function agentIdFromSubject(sub: string): string | null {
+  if (!sub.startsWith(AGENT_SUBJECT_PREFIX)) return null;
+  const id = sub.slice(AGENT_SUBJECT_PREFIX.length);
+  return AgentId.safeParse(id).success ? id : null;
+}
+
 /** The agent an agent token speaks for: its Govern id and display handle. */
 export const AgentClaim = z.object({ id: AgentId, name: z.string().min(1).max(200) });
 export type AgentClaim = z.infer<typeof AgentClaim>;
@@ -136,7 +149,7 @@ export const AgentTokenClaims = z
     act: z.undefined().optional(),
     sid: z.undefined().optional(),
   })
-  .refine((c) => c.sub === agentSubject(c.agent.id), "sub must be agent:<agent.id>");
+  .refine((c) => agentIdFromSubject(c.sub) === c.agent.id, "sub must be agent:<agent.id>");
 export type AgentTokenClaims = z.infer<typeof AgentTokenClaims>;
 
 /** Whether access-token claims are an agent token's, by either mark. Resource servers refuse these where only people (or apps) may call. */

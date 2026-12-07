@@ -19,6 +19,9 @@ import {
   AGENT_ROLE,
   AgentTokenClaims,
   agentSubject,
+  agentIdFromSubject,
+  AGENT_SUBJECT_PREFIX,
+  AGENT_TOKEN_HEADER,
   isAgentToken,
   MCP_CLIENT_SCOPES,
   MCP_SCOPES,
@@ -203,6 +206,17 @@ describe("agent tokens", () => {
     expect(AgentTokenClaims.safeParse({ ...agent, org: { ...agent.org, role: "admin" } }).success).toBe(false);
     expect(AgentTokenClaims.safeParse({ ...agent, act: { sub: "usr_abc12345" } }).success).toBe(false);
     expect(AgentTokenClaims.safeParse({ ...agent, aud: ["urn:admetos:app:operate", "urn:admetos:app:stored"] }).success).toBe(false);
+  });
+  it("reads the agent id out of an agent subject, and nothing else", () => {
+    expect(agentIdFromSubject("agent:agt_live_abc12345")).toBe("agt_live_abc12345");
+    expect(agentIdFromSubject(agentSubject("agt_0123456789ab"))).toBe("agt_0123456789ab");
+    expect(AGENT_SUBJECT_PREFIX).toBe("agent:");
+    for (const sub of ["agt_live_abc12345", "usr_abc12345", "client123", "agent:", "agent:usr_abc12345", "agent:agt_x", "Agent:agt_live_abc12345", "agent:agt_live_abc12345 ", "agent:agent:agt_live_abc12345"]) {
+      expect(agentIdFromSubject(sub), sub).toBeNull();
+    }
+  });
+  it("names the header an app attaches an agent token in, in lowercase", () => {
+    expect(AGENT_TOKEN_HEADER).toBe("admetos-agent-token");
   });
   it("tells a person's and an app's token from an agent's", () => {
     expect(isAgentToken({ sub: "usr_abc12345", org: { role: "member" } })).toBe(false);

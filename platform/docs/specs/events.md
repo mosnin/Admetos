@@ -16,7 +16,7 @@ Envelope: CloudEvents 1.0 JSON, validated by `EventEnvelope` in `@admetos/contra
 | causationid | id of the event that caused this one |
 
 ## Bus API (`events.admetos.org`)
-- `POST /v1/events` `{events: [...]}` (scope `events:publish`) → `{accepted: [ids]}`
+- `POST /v1/events` `{events: [...]}` (scope `events:publish`) → `{accepted: [ids]}`. An app's machine token may add the header `admetos-agent-token` (`AGENT_TOKEN_HEADER`) to publish as an agent (see Actor).
 - `GET /v1/events?after=&type=&limit=` (scope `events:subscribe`) cursor read, own org only, bounded by the app's grant (see Installations): `type` must lie inside it, and without `type` only granted types are returned
 - `GET /v1/activity?limit=` (scope `events:read`) the token's org's newest events, newest first, `limit` 1 to 100 (default 50): `{activity: [{id, type, subject, source, time, actortype}]}` (`ActivityItem`). Cut out in SQL, so `data`, `dataref` and `actorid` never leave the store on this route; `subject` is null when the event has none.
 - `GET /v1/objects/<urn>` (scope `events:read`) the workspace's newest card for a record: `{urn, app, kind, card, eventId, time}`; 404 when unknown or deleted. See Shared graph.
@@ -74,9 +74,26 @@ A publisher cannot name someone else as the actor. The bus compares the envelope
 | no `act`, `sub` is `usr_…` | `actortype: user`, `actorid` = `sub` |
 | no `act`, `sub` is `agt_…` | `actortype: agent`, `actorid` = `sub` |
 | no `act` | `actortype: system`, `actorid` = the token's `app`: the publishing app itself, never another app |
-| machine token (client credentials: `org.role` is `app`, `sub` is the client id, no `act`) | only `actortype: system`, `actorid` = the token's `app`. Its `sub` is neither `usr_…` nor `agt_…`, so it is never a user or agent actor. |
+| machine token (client credentials: `org.role` is `app`, `sub` is the client id, no `act`) | `actortype: system`, `actorid` = the token's `app`. Its `sub` is neither `usr_…` nor `agt_…`, so it is never a user or agent actor on its own. |
+| machine token with an agent token attached (header `admetos-agent-token`) | `actortype: agent`, `actorid` = the attached token's agent id, and `system` as above. Never `user`. |
 
 Anything else is refused with 403, and the whole batch is refused. Under a consent grant the same rule applies to the publisher's token.
+
+### An agent's action, reported by the app's backend
+When an agent acts in a product with its agent token (`specs/tokens.md`, "Agent tokens"), the product's backend can say on the bus that the agent did it, with the agent's own token as the proof (ADR 0019). It publishes with its machine token and attaches the agent token it received, unchanged, in the `admetos-agent-token` request header. The token is never part of the envelope: it is read for the request and is not stored in the log, delivered to subscribers or shown in activity.
+
+The bus verifies the attached token offline against the issuer's JWKS, as an app would (`verifyAgentToken`): signature, `iss`, `typ: at+jwt`, the agent shape (`sub` = `agent:<agent id>`, read with `agentIdFromSubject`; `org.role` `agent`), a lifetime of at most 5 minutes, and expiry with 30 seconds of clock skew. Its one audience must be the publishing app's own (`urn:admetos:app:<the machine token's app>`): an agent token for another app, or for the bus or the gateway, is refused. Its org must be the machine token's org, and every agent event in the request must be in that org (no agent events under a consent grant) with `actorid` equal to the token's agent id. Events in the same request may still be `system`.
+
+| refusal | status |
+|---|---|
+| the header with a person's or delegated token, which already names its actor | 400 |
+| the header and no event with `actortype: agent` | 400 |
+| the token does not verify (signature, issuer, `typ`, audience, expired, too long-lived, not an agent token) | 401 `invalid agent token: …` |
+| the token is for another workspace than the machine token | 403 |
+| an agent event from a machine token without the header, with another agent's id, or in another org | 403, naming the event |
+| the bus cannot verify agent tokens | 503 |
+
+Nothing is downgraded: a request that fails any check stores nothing. One agent per request; a product reporting several agents publishes once per agent. Publish while the token is valid (5 minutes); work that runs later publishes as `system` and names the agent in `data`, as before. The proof is that the agent presented this token to this app in that window, which is what an app can prove; it does not prove which action inside that window the agent took.
 
 ## Publish durability
 The event row and an outbox row commit in one D1 batch, so an accepted event always has its fan-out on record. The publishing request leases its rows, sends them to the queue and marks them sent. If the queue send fails, publish still answers 200 (the event is durable) and a cron (every minute) leases and re-sends outbox rows whose lease (60 s) has lapsed. A duplicate publish inserts no outbox row and enqueues nothing. The one remaining duplicate is a crash between the queue send and marking the row sent; consumers dedupe on `id`. `events` and `deliveries` stay append-only; only `outbox` rows are updated, and the same cron deletes rows sent more than seven days ago. A publish writes an outbox row only for an event it newly stored, so republishing an old event after its row was pruned still enqueues nothing.

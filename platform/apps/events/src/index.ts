@@ -1,5 +1,6 @@
 import { EVENTS_AUDIENCE } from "@admetos/contracts";
-import { admetosVerifier } from "@admetos/sdk/auth";
+import { createRemoteJWKSet } from "jose";
+import { admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
 import { ablyProvider, type RealtimeProvider } from "@admetos/sdk/realtime";
 import { createApp, type QueueMessage } from "./app.js";
 import { drainOutbox, pruneOutbox } from "./outbox.js";
@@ -47,11 +48,15 @@ function realtimeFor(env: Env): RealtimeProvider {
 }
 
 // One verifier per isolate so the remote JWKS is cached between requests.
-let verifier: { issuer: string; v: ReturnType<typeof admetosVerifier> } | undefined;
+// Bus tokens and attached agent tokens are checked against the same key set.
+let verifier: { issuer: string; v: ReturnType<typeof admetosVerifier>; jwks: ReturnType<typeof createRemoteJWKSet> } | undefined;
 function verifierFor(env: Env) {
   if (!env.ISSUER) throw new Error("ISSUER is not configured");
-  if (verifier?.issuer !== env.ISSUER) verifier = { issuer: env.ISSUER, v: admetosVerifier({ issuer: env.ISSUER, audience: EVENTS_AUDIENCE }) };
-  return verifier.v;
+  if (verifier?.issuer !== env.ISSUER) {
+    const jwks = createRemoteJWKSet(new URL(`${env.ISSUER}/.well-known/jwks.json`));
+    verifier = { issuer: env.ISSUER, jwks, v: admetosVerifier({ issuer: env.ISSUER, audience: EVENTS_AUDIENCE, jwks }) };
+  }
+  return verifier;
 }
 
 // One imported key per isolate; a missing or malformed key rejects on every use, never falls back to plaintext.
@@ -72,7 +77,11 @@ export default {
       db: env.DB,
       queue: env.EVENTS_QUEUE,
       realtime: realtimeFor(env),
-      verify: (token) => verifierFor(env).verifyAccessToken(token),
+      verify: (token) => verifierFor(env).v.verifyAccessToken(token),
+      verifyAgentToken: (token, audience) => {
+        const { issuer, jwks } = verifierFor(env);
+        return verifyAgentToken(token, { issuer, audience, jwks });
+      },
       secretKey: () => secretKeyFor(env),
       installations: env.ACCOUNTS ?? unconfiguredDirectory,
     });

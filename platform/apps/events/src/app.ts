@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
+  AGENT_TOKEN_HEADER,
   APP_ROLE,
   ActivityItem,
   Channel,
@@ -13,11 +14,14 @@ import {
   hasScope,
   matchesFilter,
   ObjectUrn,
+  agentIdFromSubject,
   type AccessTokenClaims,
+  type AgentTokenClaims,
   type InstallationGrant,
   type Scope,
 } from "@admetos/contracts";
 import type { RealtimeTokenIssuer } from "@admetos/sdk/realtime";
+import { appAudience } from "@admetos/sdk/auth";
 import { outboxInsert, sendOutbox } from "./outbox.js";
 import { sealSecret, secretAad } from "./secrets.js";
 import { decodeCursor, graphStatements, readLinks, readObject } from "./graph.js";
@@ -38,6 +42,13 @@ export interface Deps {
   realtime: RealtimeTokenIssuer;
   /** Verifies an access token (signature, issuer, audience `EVENTS_AUDIENCE`). Throws if invalid. */
   verify(token: string): Promise<AccessTokenClaims>;
+  /**
+   * Verifies an Admetos agent token offline for one audience (signature,
+   * issuer, `typ: at+jwt`, that audience alone, expiry with a small skew,
+   * lifetime, agent shape). Throws if invalid. Absent: an attached agent
+   * token is refused with 503, never ignored.
+   */
+  verifyAgentToken?(token: string, audience: string): Promise<AgentTokenClaims>;
   /** The webhook secret sealing key. Rejects when it is not configured; subscription creation then fails closed. */
   secretKey(): Promise<CryptoKey>;
   /** Accounts' answer on installations (installations.ts). Rejects when unreachable: the routes that need it answer 503. */
@@ -158,6 +169,30 @@ export function createApp(deps: Deps) {
       if (!grant.scopes.includes("events:publish")) return c.json({ error: "the installation does not grant events:publish" }, 403);
     }
 
+    // An agent's token attached by an app's machine token: the authority for `actortype: agent` (specs/events.md, "Actor").
+    const agentHeader = c.req.header(AGENT_TOKEN_HEADER);
+    let agent: VerifiedAgent | undefined;
+    if (agentHeader !== undefined) {
+      if (!isMachine(claims)) {
+        return c.json({ error: `${AGENT_TOKEN_HEADER} goes with an app's machine token; a person's or delegated token already names its actor` }, 400);
+      }
+      if (!events.some((e) => e.actortype === "agent")) {
+        return c.json({ error: `${AGENT_TOKEN_HEADER} is attached but no event names an agent actor` }, 400);
+      }
+      if (!deps.verifyAgentToken) return c.json({ error: "agent tokens cannot be verified right now" }, 503);
+      const audience = appAudience(claims.app);
+      let verified: AgentTokenClaims;
+      try {
+        verified = await deps.verifyAgentToken(agentHeader.trim(), audience);
+      } catch {
+        return c.json({ error: `invalid agent token: it must be an unexpired Admetos agent token for ${audience}` }, 401);
+      }
+      const id = agentIdFromSubject(verified.sub);
+      if (!id || id !== verified.agent.id) return c.json({ error: "invalid agent token: its subject names no agent" }, 401);
+      if (verified.org.id !== claims.org.id) return c.json({ error: "the agent token is for another workspace than the publishing token" }, 403);
+      agent = { id, orgId: verified.org.id };
+    }
+
     const now = clock();
     for (const [i, e] of events.entries()) {
       try {
@@ -165,7 +200,7 @@ export function createApp(deps: Deps) {
       } catch {
         return c.json({ error: `events[${i}]: ${claims.app} may not publish ${e.type} from ${e.source}` }, 403);
       }
-      const actorError = actorMismatch(claims, e);
+      const actorError = actorMismatch(claims, e, agent);
       if (actorError) return c.json({ error: `events[${i}]: ${actorError}` }, 403);
       if (e.orgid !== claims.org.id && !(await consentAllows(db, claims, e, now))) {
         return c.json({ error: `events[${i}]: no active consent to publish into org ${e.orgid}` }, 403);
@@ -571,18 +606,36 @@ export function createApp(deps: Deps) {
   return app;
 }
 
+/** The agent an app's machine token attached a verified agent token for: its Govern id and the token's org. */
+export type VerifiedAgent = { id: string; orgId: string };
+
 /**
  * The envelope's actor must be the principal the token speaks for (specs/events.md, "Actor"):
  *   user / agent  actorid is the acting principal, `act.sub` when an agent acts (RFC 8693), else `sub`,
  *                 and actortype matches its id prefix (usr_ / agt_).
+ *   agent, from   only with the agent's own token attached (`agent`, verified by the caller):
+ *   a machine     actorid is that token's agent id and the event is in that token's org.
+ *   token
  *   system        actorid is the publishing app (the token's `app`), and only without `act`:
  *                 an agent may not hide behind the app. An installation's machine token
- *                 (client credentials: `sub` is the client id, org role `app`) can only be this.
+ *                 (client credentials: `sub` is the client id, org role `app`) can be this
+ *                 with or without an agent token attached.
  */
-export function actorMismatch(claims: BusClaims, e: Pick<EventEnvelope, "actortype" | "actorid">): string | null {
+export function actorMismatch(
+  claims: BusClaims,
+  e: Pick<EventEnvelope, "actortype" | "actorid" | "orgid">,
+  agent?: VerifiedAgent,
+): string | null {
   if (e.actortype === "system") {
     if (claims.act) return "a delegated token may not publish as system; the actor is the agent";
     return e.actorid === claims.app ? null : `a system actorid must be the publishing app ${claims.app}`;
+  }
+  if (claims.org.role === APP_ROLE) {
+    if (e.actortype !== "agent") return `an app's machine token cannot publish as a ${e.actortype}`;
+    if (!agent) return `an app's machine token publishes an agent actor only with that agent's token in the ${AGENT_TOKEN_HEADER} header`;
+    if (e.actorid !== agent.id) return `actor must be agent ${agent.id}, the attached agent token's agent`;
+    if (e.orgid !== agent.orgId) return "an agent actor's event must be in the agent token's workspace";
+    return null;
   }
   const principal = claims.act?.sub ?? claims.sub;
   const type = principal.startsWith("agt_") ? "agent" : principal.startsWith("usr_") ? "user" : null;

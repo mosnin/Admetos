@@ -29,7 +29,7 @@ answer 503 and deliveries retry.
 
 | Route | Scope | |
 |---|---|---|
-| `POST /v1/events` `{events: [1..100]}` | `events:publish` | Validate, enforce type/source ownership, the actor (spec: Actor) and org (or an active consent via `consentid`), store idempotently on (org, id) with an outbox row in the same batch, enqueue. Returns `{accepted: ids}`. |
+| `POST /v1/events` `{events: [1..100]}` | `events:publish` | Validate, enforce type/source ownership, the actor (spec: Actor; an app's machine token publishes `agent` only with the agent's token in `admetos-agent-token`, verified offline) and org (or an active consent via `consentid`), store idempotently on (org, id) with an outbox row in the same batch, enqueue. Returns `{accepted: ids}`. |
 | `GET /v1/events?after=&type=&limit=` | `events:subscribe` | Cursor read of the org's log in arrival order, bounded by the app's grant. Returns `{events, next}`. |
 | `GET /v1/activity?limit=` | `events:read` | The org's newest events (1 to 100, default 50), newest first, as summaries `{id, type, subject, source, time, actortype}`: never `data`, `dataref` or `actorid`. Returns `{activity}`. |
 | `GET /v1/objects/:urn` | `events:read` | The org's newest card for a record `{urn, app, kind, card, eventId, time}`, 404 when unknown or deleted. |
