@@ -27,6 +27,8 @@ Issuer: `https://accounts.admetos.com`
 | `/orgs/<slug>` | One org: members and installed apps, and Leave (everyone in it but the last owner); invitations, role changes, removals, app removal and the name (owners and admins) |
 | `/invite/<id>` | Join an org from an emailed invitation, signed in with the invited, verified address |
 | `/verify-email`, `/reset-password/:token` | Better Auth link targets in the emails |
+| `/oauth2/register` | RFC 7591 registration for MCP clients only: public, code and refresh, linked to `urn:admetos:mcp`; 20 an hour per IP |
+| `/mcp/apps` | The MCP gateway's catalog of the caller's org (bearer: a gateway token) |
 | `/healthz` | Liveness |
 
 Tokens:
@@ -75,6 +77,12 @@ Tokens:
   role `agent`; 5 minutes. `src/agents.ts`, ADR 0011 and `specs/tokens.md`
   ("Agent tokens"). Re-register Govern's manifest once to give its client the
   grant.
+- MCP gateway tokens (`aud` = `urn:admetos:mcp`): MCP clients sign in with
+  `resource=https://mcp.admetos.com/<slug>`, Govern with the agent grant. Only
+  the gateway's first-party client (`mcp`) may exchange one for an app token
+  (RFC 8693, `exchangeToken()`). `src/mcp.ts`, ADR 0012 and
+  `specs/mcp-gateway.md`. Register the gateway's manifest to give its client
+  the grant.
 
 ## Installations
 
@@ -168,6 +176,7 @@ nobody can verify an address, reset a password or be invited.
 | `BETTER_AUTH_SECRET` | secret | Signs cookies and OAuth state; encrypts the JWKS private keys |
 | `POSTMARK_TOKEN` | secret | Postmark server token for verification and reset email |
 | `MAIL_FROM` | var | Sender address (a Postmark sender signature) |
+| `MCP_ORIGIN` | var | Origin of the MCP gateway; defaults to `https://mcp.admetos.com` |
 
 `migrations/` is generated from the Better Auth schema of the configured
 plugins (`0002_device_code.sql` adds the device-authorization table,

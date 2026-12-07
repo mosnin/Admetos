@@ -1,8 +1,9 @@
-import { AGENT_TOKEN_GRANT, EVENTS_AUDIENCE, EVENTS_SCOPES, parseScopes } from "@admetos/contracts";
+import { AGENT_TOKEN_GRANT, EVENTS_AUDIENCE, EVENTS_SCOPES, MCP_AUDIENCE, MCP_ORIGIN, TOKEN_EXCHANGE_GRANT, parseScopes } from "@admetos/contracts";
 import { appAudience } from "./apps.js";
 import { storedTokenHash, type Auth } from "./auth.js";
 import { appForClient } from "./clients.js";
 import { activeInstallation, findOrg, list } from "./installations.js";
+import { gatewayResource, isMcpClient } from "./mcp.js";
 
 /**
  * The token endpoint, in front of the provider, for two audience rules and
@@ -34,21 +35,31 @@ import { activeInstallation, findOrg, list } from "./installations.js";
  * claim hooks as the app's token. A revoked refresh token goes to the provider
  * without `resource`, so reuse still ends the family.
  */
-export async function tokenGrant(auth: Auth, req: Request, params: URLSearchParams, clientId: string): Promise<Response> {
+export async function tokenGrant(auth: Auth, req: Request, params: URLSearchParams, clientId: string, mcpOrigin = MCP_ORIGIN): Promise<Response> {
   if (params.get("grant_type") === "client_credentials") return machineGrant(auth, req, params, clientId);
-  // Agent tokens name their audience and are checked whole by their grant (agents.ts).
-  if (params.get("grant_type") === AGENT_TOKEN_GRANT) return auth.handler(req);
-  const resources = params.getAll("resource");
+  // Agent tokens and token exchange name their audience and are checked whole by their grants (agents.ts, mcp.ts).
+  if (params.get("grant_type") === AGENT_TOKEN_GRANT || params.get("grant_type") === TOKEN_EXCHANGE_GRANT) return auth.handler(req);
+  // An MCP client names the gateway address it connects to; that is the gateway's one audience (ADR 0012).
+  const resources = params.getAll("resource").map((r) => (gatewayResource(r, mcpOrigin) ? MCP_AUDIENCE : r));
+  params.delete("resource");
+  for (const r of resources) params.append("resource", r);
   if (resources.includes(EVENTS_AUDIENCE)) {
     if (resources.length !== 1) return tokenError("invalid_target", "request the events audience on its own");
     if (params.get("grant_type") !== "refresh_token") return tokenError("invalid_target", "the events audience is issued for a refresh token");
     return busRefresh(auth, req, params, clientId);
   }
-  if (resources.length) return auth.handler(req);
+  if (resources.length) return forward(auth, req, params);
   const app = await appForClient(auth, clientId);
-  if (!app) return auth.handler(req);
-  params.set("resource", appAudience(app.metadata.appId));
-  return forward(auth, req, params);
+  if (app) {
+    params.set("resource", appAudience(app.metadata.appId));
+    return forward(auth, req, params);
+  }
+  // A registered MCP client has one audience, so it never needs to name it.
+  if (await isMcpClient((await auth.$context).adapter, clientId)) {
+    params.set("resource", MCP_AUDIENCE);
+    return forward(auth, req, params);
+  }
+  return auth.handler(req);
 }
 
 async function busRefresh(auth: Auth, req: Request, params: URLSearchParams, clientId: string): Promise<Response> {

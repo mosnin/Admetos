@@ -68,12 +68,13 @@ ${error(opts.error)}
   );
 }
 
-export function consentPage(opts: { oauthQuery: string; appName: string; scope: string | undefined }): Response {
+export function consentPage(opts: { oauthQuery: string; appName: string; scope: string | undefined; returnsTo?: string }): Response {
   const q = hidden("oauth_query", opts.oauthQuery);
   return page(
     "Sign in with Admetos",
     `<h1>Sign in with Admetos</h1>
 <h2>${esc(opts.appName)}</h2>
+${opts.returnsTo ? `<p>Returns to ${esc(opts.returnsTo)}</p>` : ""}
 ${scopeList(opts.scope)}
 <form method="post" action="/consent">${q}
 <button type="submit" name="accept" value="true">Allow</button>

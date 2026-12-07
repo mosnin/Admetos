@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import {
+  ACCESS_TOKEN_TYPE,
   ADMETOS_ISSUER,
   AGENT_TOKEN_GRANT,
   AGENT_TOKEN_TTL_SECONDS,
@@ -7,6 +8,7 @@ import {
   AgentTokenClaims,
   EVENTS_AUDIENCE,
   LogoutTokenClaims,
+  TOKEN_EXCHANGE_GRANT,
   hasScope,
   isAgentToken,
   type Scope,
@@ -127,17 +129,21 @@ export async function mintAgentToken(opts: {
   org: string;
   agent: { id: string; name: string };
   /** The app the agent will call, by manifest id. */
-  appId: string;
+  appId?: string;
+  /** Instead of `appId`: another audience, such as the org's MCP gateway (`MCP_AUDIENCE`, ADR 0012). */
+  resource?: string;
   scopes?: Scope[];
   fetch?: typeof fetch;
   signal?: AbortSignal;
 }): Promise<AgentTokens> {
+  const resource = opts.resource ?? (opts.appId ? appAudience(opts.appId) : undefined);
+  if (!resource) throw new TokenRequestError("invalid_request", "name the app (appId) or the resource");
   const body = new URLSearchParams({
     grant_type: AGENT_TOKEN_GRANT,
     org: opts.org,
     agent_id: opts.agent.id,
     agent_name: opts.agent.name,
-    resource: appAudience(opts.appId),
+    resource,
   });
   if (opts.scopes?.length) body.set("scope", opts.scopes.join(" "));
   const headers: Record<string, string> = {
@@ -387,6 +393,51 @@ export async function appToken(opts: {
     authorization: basicAuth(opts.clientId, opts.clientSecret),
   };
   return tokenEndpoint<AppTokens>(opts, headers, body);
+}
+
+export interface ExchangedTokens {
+  /** A token for the one app asked for: an agent token for an agent's subject, a person access token for a person's. */
+  access_token: string;
+  issued_token_type: string;
+  token_type: string;
+  /** Seconds; at most 5 minutes and never past the subject token's own expiry. */
+  expires_in: number;
+  scope: string;
+}
+
+/**
+ * The MCP gateway's side of RFC 8693 token exchange (ADR 0012): trade a
+ * gateway token (audience `MCP_AUDIENCE`) for one app's, as the gateway's
+ * confidential client. Accounts refuses unless the subject still resolves
+ * (a verified member, or an agent bound to the org with Govern installed),
+ * the app is installed in the org (and, for an agent, declares agent scopes);
+ * scopes are the subject's ∩ what the installation granted, narrowed by
+ * `scopes`. Never send the subject token to the app itself.
+ */
+export async function exchangeToken(opts: {
+  issuer?: string;
+  clientId: string;
+  clientSecret: string;
+  subjectToken: string;
+  /** The app, by manifest id. */
+  appId: string;
+  scopes?: Scope[];
+  fetch?: typeof fetch;
+  signal?: AbortSignal;
+}): Promise<ExchangedTokens> {
+  const body = new URLSearchParams({
+    grant_type: TOKEN_EXCHANGE_GRANT,
+    subject_token: opts.subjectToken,
+    subject_token_type: ACCESS_TOKEN_TYPE,
+    resource: appAudience(opts.appId),
+  });
+  if (opts.scopes?.length) body.set("scope", opts.scopes.join(" "));
+  const headers: Record<string, string> = {
+    "content-type": "application/x-www-form-urlencoded",
+    accept: "application/json",
+    authorization: basicAuth(opts.clientId, opts.clientSecret),
+  };
+  return tokenEndpoint<ExchangedTokens>(opts, headers, body);
 }
 
 /** RFC 6749 2.3.1: form-encode each part before Basic encoding. */

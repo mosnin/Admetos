@@ -5,8 +5,10 @@ import { clientAppMetadata } from "./apps.js";
 import { jwt, organization, type JwtOptions } from "better-auth/plugins";
 import { oauthProvider, type OAuthClaimExtensionInput } from "@better-auth/oauth-provider";
 import type { Dialect } from "kysely";
-import { AGENT_TOKEN_GRANT, SCOPES, Slug, type Scope } from "@admetos/contracts";
+import { createLocalJWKSet, type JSONWebKeySet, type JWTVerifyGetKey } from "jose";
+import { AGENT_TOKEN_GRANT, MCP_AUDIENCE, MCP_CLIENT_SCOPES, SCOPES, Slug, TOKEN_EXCHANGE_GRANT, type Scope } from "@admetos/contracts";
 import { agentTokenGrant } from "./agents.js";
+import { tokenExchangeGrant } from "./mcp.js";
 import { deliverBackchannelLogout, recordSessionClient, type LogoutDelivery, defaultLogoutDelivery } from "./backchannel.js";
 import { deviceAuthorizationPlugin } from "./device.js";
 import { INVITATION_TTL_SECONDS, resetPasswordMail, verificationMail, type Mailer } from "./mailer.js";
@@ -80,6 +82,8 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
 
   // Hooks need the auth context, which only exists once betterAuth() returns.
   const adapter = async (): Promise<Db> => (await auth.$context).adapter;
+  // This issuer's own keys, for checking a token presented back to it (the MCP gateway's exchange, mcp.ts).
+  const localJwks = async (): Promise<JWTVerifyGetKey> => createLocalJWKSet((await auth.api.getJwks()) as unknown as JSONWebKeySet);
 
   /** org claim for the token's consent reference (the org chosen at authorize). */
   async function orgClaimFor(input: OAuthClaimExtensionInput) {
@@ -228,6 +232,17 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         codeExpiresIn: 300,
         accessTokenExpiresIn: 900,
         m2mAccessTokenExpiresIn: MACHINE_TOKEN_TTL_SECONDS,
+        // The MCP gateway's audience (ADR 0012): sign-in and a refresh token (without offline_access a
+        // refresh would issue no new one) plus the scopes an installation can grant; never profile,
+        // email or org:admin. The exchange narrows to one app's grant (mcp.ts).
+        resources: [{ identifier: MCP_AUDIENCE, name: "Admetos MCP", allowedScopes: [...MCP_CLIENT_SCOPES] }],
+        // MCP clients register themselves (RFC 7591), through app.ts, which keeps only a name and
+        // redirect URIs. Whatever they ask, such a client is public, holds MCP_CLIENT_SCOPES, and is
+        // linked to the gateway's audience alone; it is never first party, so consent is always shown.
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+        clientRegistrationDefaultScopes: [...MCP_CLIENT_SCOPES],
+        clientRegistrationDefaultResources: [MCP_AUDIENCE],
         // Products link existing accounts by verified email, and many relying
         // parties read only the ID token, so it carries the address too.
         customIdTokenClaims: ({ user, scopes }) =>
@@ -251,7 +266,11 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         extensions: [
           {
             // Agent tokens: Govern asks, Accounts signs (agents.ts, ADR 0011).
-            grants: { [AGENT_TOKEN_GRANT]: agentTokenGrant(jwtOptions) },
+            grants: {
+              [AGENT_TOKEN_GRANT]: agentTokenGrant(jwtOptions),
+              // The MCP gateway trades a gateway token for one app's (mcp.ts, ADR 0012).
+              [TOKEN_EXCHANGE_GRANT]: tokenExchangeGrant(jwtOptions, localJwks),
+            },
             claims: {
               accessToken: async (input) => {
                 await recordSessionClient(input);

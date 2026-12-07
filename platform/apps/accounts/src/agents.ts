@@ -8,13 +8,14 @@ import {
   AGENT_ROLE,
   AGENT_TOKEN_TTL_SECONDS,
   AgentId,
+  MCP_AUDIENCE,
   OrgClaim,
   agentSubject,
   parseScopes,
   type Scope,
 } from "@admetos/contracts";
 import { appAudience, clientAppMetadata } from "./apps.js";
-import { activeInstallation, findApp, findOrg } from "./installations.js";
+import { activeInstallation, findApp, findOrg, listInstallations } from "./installations.js";
 
 /**
  * Agent tokens (ADR 0011): Govern, the one agent authority, asks for a
@@ -33,7 +34,9 @@ import { activeInstallation, findApp, findOrg } from "./installations.js";
  * 2. Govern is installed in the org, and the installation granted `agents:act`.
  * 3. The audience is one app that declares agent scopes and is installed in
  *    the org. Scopes are its agent scopes ∩ what its installation granted,
- *    narrowed by `scope`.
+ *    narrowed by `scope`. Or it is the org's MCP gateway (`MCP_AUDIENCE`,
+ *    ADR 0012), with the union of that over the installed apps; the gateway
+ *    exchanges it per app, where this rule is applied again (mcp.ts).
  * 4. The agent id is bound to this org and not revoked (`agentPrincipal`).
  *    The first token binds it; an agent id never moves to another org.
  *
@@ -116,15 +119,20 @@ export function agentTokenGrant(jwtOptions: JwtOptions): OAuthExtensionGrantHand
     if (!name || name.length > 200) throw grantError("invalid_request", "agent_name is required, at most 200 characters");
 
     const resource = body.resource;
-    if (typeof resource !== "string" || !resource.startsWith(APP_AUDIENCE_PREFIX)) {
-      throw grantError("invalid_target", "name one app audience as the resource");
+    let allowed: Scope[];
+    if (resource === MCP_AUDIENCE) {
+      // The org's MCP gateway (ADR 0012): what any installed app grants agents. The gateway exchanges per app, checked again there.
+      allowed = await agentScopesInOrg(db, org.id);
+    } else {
+      if (typeof resource !== "string" || !resource.startsWith(APP_AUDIENCE_PREFIX)) {
+        throw grantError("invalid_target", "name one app audience, or the MCP gateway's, as the resource");
+      }
+      const target = await findApp(db, resource.slice(APP_AUDIENCE_PREFIX.length));
+      if (!target?.agentScopes?.length) throw grantError("invalid_target", "that app accepts no agent tokens");
+      const installed = await activeInstallation(db, org.id, target.appId);
+      if (!installed) throw grantError("invalid_target", "that app is not installed in the organization");
+      allowed = target.agentScopes.filter((s) => (installed.scopes as string[]).includes(s));
     }
-    const target = await findApp(db, resource.slice(APP_AUDIENCE_PREFIX.length));
-    if (!target?.agentScopes?.length) throw grantError("invalid_target", "that app accepts no agent tokens");
-    const installed = await activeInstallation(db, org.id, target.appId);
-    if (!installed) throw grantError("invalid_target", "that app is not installed in the organization");
-
-    const allowed = target.agentScopes.filter((s) => (installed.scopes as string[]).includes(s));
     const asked = "scope" in body ? parseScopes(str("scope")) : allowed;
     const scopes = asked.filter((s) => allowed.includes(s));
     if (!scopes.length) throw grantError("invalid_scope", "no requested scope is one this app grants agents in the organization");
@@ -160,6 +168,16 @@ export function agentTokenGrant(jwtOptions: JwtOptions): OAuthExtensionGrantHand
       id_token: undefined,
     };
   };
+}
+
+/** The union, over the org's installed apps, of each app's agent scopes ∩ what its installation granted. */
+async function agentScopesInOrg(db: Pick<DBAdapter, "findOne" | "findMany">, orgId: string): Promise<Scope[]> {
+  const out = new Set<Scope>();
+  for (const installation of await listInstallations(db, orgId)) {
+    const app = await findApp(db, installation.appId);
+    for (const s of app?.agentScopes ?? []) if ((installation.scopes as string[]).includes(s)) out.add(s);
+  }
+  return [...out];
 }
 
 function grantError(error: string, description: string): APIError {

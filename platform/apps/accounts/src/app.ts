@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
-import { MemberRole } from "@admetos/contracts";
+import { createLocalJWKSet, type JSONWebKeySet } from "jose";
+import { MCP_AUDIENCE, MCP_ORIGIN, MemberRole } from "@admetos/contracts";
 import type { Auth } from "./auth.js";
 import { appAudience } from "./apps.js";
 import { tokenGrant } from "./bus.js";
@@ -7,6 +8,7 @@ import { appForClient } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
 import { canManageApps, findApp, findOrg, install, listInstallations, machineScopes, uninstall } from "./installations.js";
 import { invitationMail, type Mailer } from "./mailer.js";
+import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, verifyGatewayToken } from "./mcp.js";
 import {
   assignableRoles,
   findInvitation,
@@ -92,6 +94,8 @@ export interface AppOptions {
   mailer: Mailer;
   /** Floor on /forgot response time, so it does not reveal whether a mail was sent. */
   forgotFloorMs?: number;
+  /** The MCP gateway's public origin (ADR 0012). Defaults to `MCP_ORIGIN`. */
+  mcpOrigin?: string;
 }
 
 const RESEND_WINDOW_SECONDS = 60;
@@ -101,6 +105,8 @@ const DEVICE_LOOKUPS_MAX = 10;
 const DEVICE_WINDOW_SECONDS = 10 * 60;
 const INVITES_MAX = 20;
 const INVITES_WINDOW_SECONDS = 60 * 60;
+const REGISTRATIONS_MAX = 20;
+const REGISTRATIONS_WINDOW_SECONDS = 60 * 60;
 const NOT_MEMBER = "Not a member of that organization";
 const INVITE_EXPIRED = "This invitation has expired";
 
@@ -112,6 +118,7 @@ const INVITE_EXPIRED = "This invitation has expired";
  */
 export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   const forgotFloorMs = options.forgotFloorMs ?? 1000;
+  const mcpOrigin = options.mcpOrigin ?? MCP_ORIGIN;
   const origin = new URL(issuer).origin;
   const app = new Hono();
 
@@ -178,12 +185,27 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   app.get("/oauth2/authorize", async (c) => {
     const url = new URL(c.req.url);
     const clientId = url.searchParams.get("client_id");
+    // An MCP client names the gateway address it connects to, `<origin>/<org slug>`:
+    // that is the gateway's one audience, in that org (ADR 0012).
+    const resources = url.searchParams.getAll("resource");
+    const gateway = resources.map((r) => gatewayResource(r, mcpOrigin));
+    if (gateway.some(Boolean)) {
+      url.searchParams.delete("resource");
+      resources.forEach((r, i) => url.searchParams.append("resource", gateway[i] ? MCP_AUDIENCE : r));
+      const slug = gateway.find((g) => g?.slug)?.slug;
+      if (slug && !url.searchParams.has("org_hint")) url.searchParams.set("org_hint", slug);
+      return c.redirect(`${url.pathname}${url.search}`, 302);
+    }
     // Access tokens are JWTs only when a resource is named, so an app that
-    // does not send one gets its own audience.
-    if (clientId && !url.searchParams.has("resource")) {
+    // does not send one gets its own audience, and an MCP client the gateway's.
+    if (clientId && !resources.length) {
       const app = await appForClient(auth, clientId);
       if (app) {
         url.searchParams.set("resource", appAudience(app.metadata.appId));
+        return c.redirect(`${url.pathname}${url.search}`, 302);
+      }
+      if (await isMcpClient((await auth.$context).adapter, clientId)) {
+        url.searchParams.set("resource", MCP_AUDIENCE);
         return c.redirect(`${url.pathname}${url.search}`, 302);
       }
     }
@@ -260,9 +282,16 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   app.get("/consent", async (c) => {
     const clientId = c.req.query("client_id");
+    const oauthQuery = new URL(c.req.url).search.slice(1);
     const app = clientId ? await appForClient(auth, clientId) : undefined;
-    if (!app) return errorPage("Unknown app");
-    return consentPage({ oauthQuery: new URL(c.req.url).search.slice(1), appName: app.name, scope: c.req.query("scope") });
+    if (app) return consentPage({ oauthQuery, appName: app.name, scope: c.req.query("scope") });
+    // An MCP client named itself, so say where it returns to as well.
+    const db = (await auth.$context).adapter;
+    if (!clientId || !(await isMcpClient(db, clientId))) return errorPage("Unknown app");
+    const client = await db.findOne<{ name?: string | null }>({ model: "oauthClient", where: [{ field: "clientId", value: clientId }] });
+    const redirect = c.req.query("redirect_uri");
+    const returnsTo = redirect && URL.canParse(redirect) ? new URL(redirect).host : undefined;
+    return consentPage({ oauthQuery, appName: client?.name || "MCP client", scope: c.req.query("scope"), ...(returnsTo ? { returnsTo } : {}) });
   });
 
   app.post("/consent", async (c) => {
@@ -364,7 +393,47 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const params = new URLSearchParams(await req.clone().text());
     const clientId = params.get("client_id") ?? basicClientId(req.headers.get("authorization"));
     if (!clientId) return auth.handler(req);
-    return tokenGrant(auth, req, params, clientId);
+    return tokenGrant(auth, req, params, clientId, mcpOrigin);
+  });
+
+  // ---- the MCP gateway (mcp.ts, ADR 0012)
+
+  // RFC 7591, for MCP clients only: a name and redirect URIs are all a client chooses here.
+  // No cookie or credential is passed on, so the provider registers it as anonymous and
+  // applies its fixed defaults: public, MCP_CLIENT_SCOPES, linked to the gateway's audience alone.
+  app.post("/oauth2/register", async (c) => {
+    const db = (await auth.$context).adapter;
+    if (!(await allow(db, `register:${c.req.header("cf-connecting-ip") ?? "unknown"}`, REGISTRATIONS_MAX, REGISTRATIONS_WINDOW_SECONDS))) {
+      return c.json({ error: "temporarily_unavailable", error_description: "too many registrations; try again later" }, 429);
+    }
+    const body = registrationBody(await c.req.json().catch(() => null));
+    if (typeof body === "string") return c.json({ error: "invalid_client_metadata", error_description: body }, 400);
+    return auth.handler(
+      new Request(`${issuer}/oauth2/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+  });
+
+  // The installed apps the gateway may reach for the bearer of a gateway token, with
+  // the scopes an exchange would give there. Only ever presented to its own issuer.
+  app.get("/mcp/apps", async (c) => {
+    const bearer = /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
+    const unauthorized = (description: string) =>
+      c.json({ error: "invalid_token", error_description: description }, 401, { "www-authenticate": 'Bearer error="invalid_token"', "cache-control": "no-store" });
+    if (!bearer) return unauthorized("send a gateway token");
+    const db = (await auth.$context).adapter;
+    try {
+      const jwks = createLocalJWKSet((await auth.api.getJwks()) as unknown as JSONWebKeySet);
+      const subject = await resolveSubject(db, await verifyGatewayToken(bearer, jwks, issuer));
+      const { id, slug, name } = subject.org;
+      return c.json({ org: { id, slug, name }, apps: await mcpCatalog(db, subject) }, 200, { "cache-control": "no-store" });
+    } catch (err) {
+      if (err instanceof Refused) return unauthorized(err.message);
+      throw err;
+    }
   });
 
   // Approval happens on the /device page only, where the org is chosen and

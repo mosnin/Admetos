@@ -1,0 +1,285 @@
+import { APIError } from "better-auth/api";
+import { generateRandomString } from "better-auth/crypto";
+import { signJWT, type JwtOptions } from "better-auth/plugins";
+import type { OAuthExtensionGrantHandler } from "@better-auth/oauth-provider";
+import { jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
+import {
+  ACCESS_TOKEN_TYPE,
+  AGENT_AUTHORITY_APP,
+  AGENT_ROLE,
+  AgentTokenClaims,
+  EXCHANGED_TOKEN_TTL_SECONDS,
+  MCP_AUDIENCE,
+  MCP_GATEWAY_APP,
+  MemberRole,
+  OrgClaim,
+  Slug,
+  isAgentToken,
+  parseScopes,
+} from "@admetos/contracts";
+import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS, type AgentPrincipal } from "./agents.js";
+import { appAudience, clientAppMetadata } from "./apps.js";
+import { activeInstallation, findApp, listInstallations } from "./installations.js";
+import { findOrgClaim, type Db } from "./org.js";
+
+/**
+ * Accounts' side of the MCP gateway (ADR 0012, specs/mcp-gateway.md).
+ *
+ * The gateway holds a token with audience `MCP_AUDIENCE`: a person's, from an
+ * MCP client that registered itself and signed in, or an agent's, minted
+ * through the ADR 0011 grant. It never forwards that token to an app. It asks
+ * here which installed apps it may reach (`mcpCatalog`) and exchanges the
+ * token for one per app (`tokenExchangeGrant`, RFC 8693). Both re-check the
+ * subject now, not as it was when the token was issued.
+ */
+
+export type Subject =
+  | { kind: "person"; userId: string; org: OrgClaim; scopes: string[]; clientId: string; exp: number }
+  | { kind: "agent"; agentId: string; name: string; org: OrgClaim; scopes: string[]; clientId: string; app: string; exp: number };
+
+export class Refused extends Error {
+  constructor(
+    readonly code: string,
+    description: string,
+  ) {
+    super(description);
+  }
+}
+
+/** Signature, issuer, `typ`, expiry, and the gateway's audience. Anything else is not a gateway token. */
+export async function verifyGatewayToken(token: string, jwks: JWTVerifyGetKey, issuer: string): Promise<JWTPayload> {
+  try {
+    const { payload } = await jwtVerify(token, jwks, { issuer, audience: MCP_AUDIENCE, typ: "at+jwt", algorithms: ["ES256"] });
+    return payload;
+  } catch {
+    throw new Refused("invalid_grant", "the subject token is not a valid gateway token");
+  }
+}
+
+/**
+ * Who the token speaks for, checked against today's state: a person still a
+ * member with a verified address, or an agent still bound to the org, not
+ * revoked, with Govern still installed there with `agents:act`.
+ */
+export async function resolveSubject(db: Db, payload: JWTPayload): Promise<Subject> {
+  const claimed = OrgClaim.safeParse(payload.org);
+  if (!claimed.success) throw new Refused("invalid_grant", "the subject token names no organization");
+  const scopes = parseScopes(typeof payload.scope === "string" ? payload.scope : "");
+  const exp = typeof payload.exp === "number" ? payload.exp : 0;
+  const clientId = typeof payload.client_id === "string" ? payload.client_id : "";
+  if (!clientId) throw new Refused("invalid_grant", "the subject token names no client");
+
+  if (isAgentToken(payload as { sub?: unknown; org?: { role?: unknown } })) {
+    const agent = AgentTokenClaims.safeParse(payload);
+    if (!agent.success) throw new Refused("invalid_grant", "malformed agent token");
+    const org = agent.data.org;
+    const principal = await db.findOne<AgentPrincipal>({ model: "agentPrincipal", where: [{ field: "agentId", value: agent.data.agent.id }] });
+    if (!principal || principal.organizationId !== org.id || principal.status !== AGENT_STATUS.active) {
+      throw new Refused("invalid_grant", "the agent is not active in that organization");
+    }
+    const authority = await activeInstallation(db, org.id, AGENT_AUTHORITY_APP);
+    if (!authority || !(authority.scopes as string[]).includes(AGENT_AUTHORITY_SCOPE)) {
+      throw new Refused("invalid_grant", `${AGENT_AUTHORITY_APP} is no longer installed with ${AGENT_AUTHORITY_SCOPE} in that organization`);
+    }
+    const current = await db.findOne<{ id: string; slug: string; name: string }>({ model: "organization", where: [{ field: "id", value: org.id }] });
+    if (!current) throw new Refused("invalid_grant", "unknown organization");
+    return {
+      kind: "agent",
+      agentId: principal.agentId,
+      name: principal.name,
+      org: OrgClaim.parse({ id: current.id, slug: current.slug, name: current.name, role: AGENT_ROLE }),
+      scopes,
+      clientId,
+      app: agent.data.app,
+      exp,
+    };
+  }
+
+  // A person, positively: a machine token (role `app`) never reaches the gateway.
+  if (!MemberRole.safeParse(claimed.data.role).success || typeof payload.sub !== "string") {
+    throw new Refused("invalid_grant", "the subject token is neither a person's nor an agent's");
+  }
+  const user = await db.findOne<{ id: string; emailVerified?: boolean | number | null }>({ model: "user", where: [{ field: "id", value: payload.sub }] });
+  if (!user || !user.emailVerified) throw new Refused("invalid_grant", "unknown user or unverified email address");
+  const org = await findOrgClaim(db, claimed.data.id, user.id);
+  if (!org) throw new Refused("invalid_grant", "not a member of the organization");
+  return { kind: "person", userId: user.id, org, scopes, clientId, exp };
+}
+
+/**
+ * What the subject may carry at one app: its own scopes ∩ what the app's
+ * installation in the org granted, and for an agent ∩ the app's agent scopes
+ * (the ADR 0011 rule, applied again per app).
+ */
+export async function downstreamScopes(db: Db, subject: Subject, appId: string): Promise<{ name: string; mcpUrl?: string; scopes: string[] }> {
+  const app = await findApp(db, appId);
+  if (!app) throw new Refused("invalid_target", "unknown app");
+  const installed = await activeInstallation(db, subject.org.id, appId);
+  if (!installed) throw new Refused("invalid_target", "that app is not installed in the organization");
+  let ceiling: string[] = installed.scopes;
+  if (subject.kind === "agent") {
+    if (!app.agentScopes?.length) throw new Refused("invalid_target", "that app accepts no agent tokens");
+    ceiling = ceiling.filter((s) => (app.agentScopes as string[]).includes(s));
+  }
+  return { name: app.name, ...(app.mcpUrl ? { mcpUrl: app.mcpUrl } : {}), scopes: subject.scopes.filter((s) => ceiling.includes(s)) };
+}
+
+export interface CatalogEntry {
+  /** The app's manifest id; its tools are named `<id>_<tool>`. */
+  id: string;
+  name: string;
+  /** The app's MCP endpoint, from its manifest. */
+  mcp: string;
+  /** The scopes an exchanged token would carry there now. */
+  scopes: string[];
+}
+
+/** The org's installed apps that declare an MCP endpoint and that this subject could reach with at least one scope. */
+export async function mcpCatalog(db: Db, subject: Subject): Promise<CatalogEntry[]> {
+  const out: CatalogEntry[] = [];
+  for (const installation of await listInstallations(db, subject.org.id)) {
+    const reach = await downstreamScopes(db, subject, installation.appId).catch(() => undefined);
+    if (reach?.mcpUrl && reach.scopes.length) out.push({ id: installation.appId, name: reach.name, mcp: reach.mcpUrl, scopes: reach.scopes });
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+const APP_AUDIENCE_PREFIX = appAudience("");
+
+/**
+ * RFC 8693 token exchange, for the gateway's first-party client only:
+ *
+ *   grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+ *   subject_token=<gateway token>&subject_token_type=urn:ietf:params:oauth:token-type:access_token
+ *   resource=urn:admetos:app:<id>[&scope=…][&requested_token_type=…access_token]
+ *
+ * The client is authenticated first. The subject must be a gateway token
+ * (`MCP_AUDIENCE`) that still resolves (`resolveSubject`); the resource one app
+ * installed in its org. An agent gets an ADR 0011 agent token for the app, a
+ * person a person access token. `exp` is the subject's or 5 minutes, whichever
+ * is first; no `sid`, refresh token or ID token.
+ */
+export function tokenExchangeGrant(jwtOptions: JwtOptions, jwks: () => Promise<JWTVerifyGetKey>): OAuthExtensionGrantHandler {
+  return async ({ ctx, provider }) => {
+    const { client } = await provider.authenticateClient();
+    const meta = clientAppMetadata(client.metadata);
+    if (client.tokenEndpointAuthMethod === "none" || !meta || meta.appId !== MCP_GATEWAY_APP || !meta.firstParty) {
+      throw grantError("unauthorized_client", "only the MCP gateway may exchange tokens");
+    }
+    const body = (ctx.body ?? {}) as Record<string, unknown>;
+    const str = (k: string) => (typeof body[k] === "string" ? (body[k] as string) : "");
+    const subjectToken = str("subject_token");
+    if (!subjectToken || str("subject_token_type") !== ACCESS_TOKEN_TYPE) {
+      throw grantError("invalid_request", "send subject_token with subject_token_type access_token");
+    }
+    if ("actor_token" in body) throw grantError("invalid_request", "actor tokens are not accepted");
+    if ("requested_token_type" in body && str("requested_token_type") !== ACCESS_TOKEN_TYPE) {
+      throw grantError("invalid_request", "only access tokens are issued");
+    }
+    const resource = body.resource;
+    if (typeof resource !== "string" || !resource.startsWith(APP_AUDIENCE_PREFIX)) {
+      throw grantError("invalid_target", "name one app audience as the resource");
+    }
+    const appId = resource.slice(APP_AUDIENCE_PREFIX.length);
+    const db = ctx.context.adapter;
+    const issuer = jwtOptions.jwt?.issuer ?? "";
+
+    let subject: Subject;
+    let reach: { scopes: string[] };
+    try {
+      subject = await resolveSubject(db, await verifyGatewayToken(subjectToken, await jwks(), issuer));
+      reach = await downstreamScopes(db, subject, appId);
+    } catch (err) {
+      if (err instanceof Refused) throw grantError(err.code, err.message);
+      throw err;
+    }
+    const asked = "scope" in body ? parseScopes(str("scope")) : reach.scopes;
+    const scopes = reach.scopes.filter((s) => (asked as string[]).includes(s));
+    if (!scopes.length) throw grantError("invalid_scope", "nothing the subject holds is granted at that app");
+
+    const iat = Math.floor(Date.now() / 1000);
+    const exp = Math.min(subject.exp, iat + EXCHANGED_TOKEN_TTL_SECONDS);
+    if (exp <= iat) throw grantError("invalid_grant", "the subject token has expired");
+    const common = { iss: issuer, aud: resource, iat, exp, jti: generateRandomString(32, "a-z", "A-Z", "0-9"), scope: scopes.join(" ") };
+    // An agent's is shaped exactly as ADR 0011 mints it, so apps verify it as they already do.
+    const payload =
+      subject.kind === "agent"
+        ? { ...common, sub: `agent:${subject.agentId}`, client_id: subject.clientId, app: subject.app, org: subject.org, agent: { id: subject.agentId, name: subject.name } }
+        : { ...common, sub: subject.userId, client_id: subject.clientId, org: subject.org };
+    const accessToken = await signJWT(ctx, { options: jwtOptions, header: { typ: "at+jwt" }, payload });
+    return {
+      access_token: accessToken,
+      issued_token_type: ACCESS_TOKEN_TYPE,
+      token_type: "Bearer",
+      expires_in: exp - iat,
+      expires_at: exp,
+      scope: scopes.join(" "),
+      refresh_token: undefined,
+      id_token: undefined,
+    } as Awaited<ReturnType<OAuthExtensionGrantHandler>>;
+  };
+}
+
+function grantError(error: string, description: string): APIError {
+  return new APIError("BAD_REQUEST", { error, error_description: description });
+}
+
+/**
+ * A `resource` on the gateway's origin (an MCP client sends the address it
+ * connects to, RFC 9728/8707) stands for `MCP_AUDIENCE`; the path's first
+ * segment, when it is a slug, names the org.
+ */
+export function gatewayResource(resource: string, mcpOrigin: string): { slug?: string } | undefined {
+  let url: URL;
+  try {
+    url = new URL(resource);
+  } catch {
+    return undefined;
+  }
+  if (url.origin !== new URL(mcpOrigin).origin) return undefined;
+  const first = url.pathname.split("/")[1] ?? "";
+  return Slug.safeParse(first).success ? { slug: first } : {};
+}
+
+/** A client an MCP client registered for itself: no app behind it, linked to the gateway's audience. */
+export async function isMcpClient(db: Db, clientId: string): Promise<boolean> {
+  const client = await db.findOne<{ metadata?: unknown; disabled?: boolean | null }>({ model: "oauthClient", where: [{ field: "clientId", value: clientId }] });
+  if (!client || client.disabled || clientAppMetadata(client.metadata)) return false;
+  return Boolean(
+    await db.findOne({
+      model: "oauthClientResource",
+      where: [
+        { field: "clientId", value: clientId },
+        { field: "resourceId", value: MCP_AUDIENCE },
+      ],
+    }),
+  );
+}
+
+const MAX_REDIRECTS = 10;
+
+/**
+ * An RFC 7591 registration body reduced to what an MCP client may choose: its
+ * name and redirect URIs. Everything else is fixed: a public client, the code
+ * and refresh grants, PKCE. Scopes and the one resource (`MCP_AUDIENCE`) come
+ * from the provider's registration defaults, whatever the body says.
+ */
+export function registrationBody(raw: unknown): Record<string, unknown> | string {
+  if (!raw || typeof raw !== "object") return "send a JSON object";
+  const body = raw as Record<string, unknown>;
+  const uris = body.redirect_uris;
+  if (!Array.isArray(uris) || !uris.length || uris.length > MAX_REDIRECTS || !uris.every((u) => typeof u === "string" && u.length <= 2048)) {
+    return "redirect_uris must list 1 to 10 URIs";
+  }
+  const name = typeof body.client_name === "string" ? body.client_name.trim().slice(0, 100) : "";
+  // Loopback and custom-scheme redirects are a native client's; https-only is a web client's (still public).
+  const native = (uris as string[]).some((u) => !u.startsWith("https://"));
+  return {
+    client_name: name || "MCP client",
+    redirect_uris: uris,
+    token_endpoint_auth_method: "none",
+    grant_types: ["authorization_code", "refresh_token"],
+    response_types: ["code"],
+    application_type: native ? "native" : "web",
+  };
+}

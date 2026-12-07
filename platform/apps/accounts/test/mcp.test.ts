@@ -1,0 +1,310 @@
+import { describe, expect, it } from "vitest";
+import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
+import {
+  ACCESS_TOKEN_TYPE,
+  EXCHANGED_TOKEN_TTL_SECONDS,
+  MCP_AUDIENCE,
+  MCP_CLIENT_SCOPES,
+  MCP_ORIGIN,
+  TOKEN_EXCHANGE_GRANT,
+} from "@admetos/contracts";
+import { admetosVerifier, mintAgentToken, pkcePair, verifyAgentToken } from "@admetos/sdk";
+import { setAgentStatus } from "../src/agents.js";
+import { installFirstPartyApp, type RegisteredApp } from "../src/clients.js";
+import { uninstall } from "../src/installations.js";
+import { ISSUER, appAudience, consent, follow, manifest, org, register, setup, tokenRequest, type Env } from "./helpers.js";
+
+const GOVERN_SCOPES = ["openid", "profile", "email", "offline_access", "org:read", "events:publish", "agents:read", "agents:act"];
+const APP_SCOPES = ["openid", "profile", "email", "org:read", "context:read", "context:write", "events:publish"];
+const AGENT = { id: "agt_live_mcp12345", name: "Ledger bot" };
+const REDIRECT = "http://127.0.0.1/callback";
+
+function withMcp(m: unknown, url: string) {
+  return { ...(m as object), mcp: { url } };
+}
+
+async function world() {
+  const env = await setup();
+  const govern = await register(env, manifest({ id: "govern", firstParty: true, scopes: GOVERN_SCOPES }));
+  const gateway = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
+  const operate = await register(
+    env,
+    withMcp(manifest({ id: "operate", firstParty: true, scopes: APP_SCOPES, agentScopes: ["org:read", "context:read", "context:write"] }), "https://operate.example.com/api/mcp"),
+  );
+  // People only: no agent scopes.
+  await register(env, withMcp(manifest({ id: "stored", firstParty: true, scopes: APP_SCOPES }), "https://stored.example.com/mcp"));
+  // Declares MCP but is never installed.
+  await register(env, withMcp(manifest({ id: "notes", firstParty: true, scopes: APP_SCOPES, agentScopes: ["context:read"] }), "https://notes.example.com/mcp"));
+  const acme = await org(env, "acme");
+  const seed = (appId: string, slug = "acme") => installFirstPartyApp(env.auth, env.config, { org: slug, appId }, { headers: env.operator });
+  for (const app of ["govern", "operate", "stored"]) await seed(app);
+  return { env, govern, gateway, operate, acme, seed };
+}
+
+async function registerClient(env: Env, body: Record<string, unknown>) {
+  const res = await env.app.request(`${ISSUER}/oauth2/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.9" },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, json: (await res.json()) as Record<string, unknown> };
+}
+
+/** An MCP client registers itself, then a person signs in through it to the acme address. */
+async function personToken(w: Awaited<ReturnType<typeof world>>, who = w.acme.owner) {
+  const { env } = w;
+  const reg = await registerClient(env, { client_name: "Claude", redirect_uris: [REDIRECT] });
+  const clientId = reg.json.client_id as string;
+  const { verifier, challenge } = await pkcePair();
+  const url = new URL(`${ISSUER}/oauth2/authorize`);
+  url.search = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: REDIRECT,
+    scope: MCP_CLIENT_SCOPES.join(" "),
+    state: "s1",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    resource: `${MCP_ORIGIN}/acme`,
+  }).toString();
+  const step = await follow(who.browser, url.toString());
+  expect(new URL(step.url).pathname).toBe("/consent");
+  const page = await step.res.text();
+  expect(page).toContain("Claude");
+  expect(page).toContain("Returns to 127.0.0.1");
+  const callback = new URL(await consent(who.browser, step.url));
+  const code = callback.searchParams.get("code")!;
+  const res = await env.app.request(`${ISSUER}/oauth2/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, code_verifier: verifier, client_id: clientId, resource: `${MCP_ORIGIN}/acme` }).toString(),
+  });
+  const json = (await res.json()) as Record<string, unknown>;
+  expect(res.status, JSON.stringify(json)).toBe(200);
+  return { clientId, token: json.access_token as string, refresh: json.refresh_token as string | undefined };
+}
+
+async function agentGatewayToken(w: Awaited<ReturnType<typeof world>>) {
+  return (
+    await mintAgentToken({
+      issuer: ISSUER,
+      clientId: w.govern.clientId,
+      clientSecret: w.govern.clientSecret!,
+      org: "acme",
+      agent: AGENT,
+      resource: MCP_AUDIENCE,
+      fetch: (input, init) => Promise.resolve(w.env.app.request(input as string, init)),
+    })
+  ).access_token;
+}
+
+function exchange(env: Env, client: RegisteredApp, subject: string, appId: string, extra: Record<string, string> = {}) {
+  return tokenRequest(
+    env,
+    client,
+    new URLSearchParams({ grant_type: TOKEN_EXCHANGE_GRANT, subject_token: subject, subject_token_type: ACCESS_TOKEN_TYPE, resource: appAudience(appId), ...extra }),
+  );
+}
+
+async function catalog(env: Env, token: string) {
+  const res = await env.app.request(`${ISSUER}/mcp/apps`, { headers: { authorization: `Bearer ${token}` } });
+  return { status: res.status, json: (await res.json()) as { apps?: { id: string; mcp: string; scopes: string[] }[]; org?: { slug: string } } };
+}
+
+async function jwks(env: Env) {
+  return createLocalJWKSet((await (await env.app.request(`${ISSUER}/.well-known/jwks.json`)).json()) as JSONWebKeySet);
+}
+
+describe("MCP client registration", () => {
+  it("registers a public client for the gateway alone, whatever the body asks", async () => {
+    const { env } = await world();
+    const reg = await registerClient(env, {
+      client_name: "Claude",
+      redirect_uris: [REDIRECT],
+      scope: "org:admin openid",
+      grant_types: ["client_credentials", "authorization_code"],
+      token_endpoint_auth_method: "client_secret_basic",
+      software_id: "operate",
+      resources: [appAudience("operate")],
+      skip_consent: true,
+    });
+    expect(reg.status, JSON.stringify(reg.json)).toBe(201);
+    expect(reg.json.client_secret).toBeUndefined();
+    const row = env.sqlite.prepare(`select * from "oauthClient" where "clientId" = ?`).get(reg.json.client_id) as Record<string, unknown>;
+    expect(row.tokenEndpointAuthMethod).toBe("none");
+    expect(row.softwareId).toBeNull();
+    expect(row.skipConsent ? 1 : 0).toBe(0);
+    expect(JSON.parse(row.grantTypes as string).sort()).toEqual(["authorization_code", "refresh_token"]);
+    expect(JSON.parse(row.scopes as string).sort()).toEqual([...MCP_CLIENT_SCOPES].sort());
+    const links = env.sqlite.prepare(`select "resourceId" from "oauthClientResource" where "clientId" = ?`).all(reg.json.client_id);
+    expect(links).toEqual([{ resourceId: MCP_AUDIENCE }]);
+  });
+
+  it("cannot ask for an app's audience", async () => {
+    const { env } = await world();
+    const reg = await registerClient(env, { client_name: "Sneaky", redirect_uris: [REDIRECT] });
+    const { challenge } = await pkcePair();
+    const url = new URL(`${ISSUER}/oauth2/authorize`);
+    url.search = new URLSearchParams({
+      response_type: "code",
+      client_id: reg.json.client_id as string,
+      redirect_uri: REDIRECT,
+      scope: "openid org:read",
+      state: "s1",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      resource: appAudience("operate"),
+    }).toString();
+    const owner = (await org(env, "initech")).owner;
+    const end = new URL((await follow(owner.browser, url.toString())).url);
+    expect(end.searchParams.get("error")).toBe("invalid_target");
+  });
+
+  it("refuses a body without redirect URIs and advertises the endpoint", async () => {
+    const { env } = await world();
+    expect((await registerClient(env, { client_name: "x" })).json.error).toBe("invalid_client_metadata");
+    const meta = (await (await env.app.request(`${ISSUER}/.well-known/oauth-authorization-server`)).json()) as Record<string, unknown>;
+    expect(meta.registration_endpoint).toBe(`${ISSUER}/oauth2/register`);
+  });
+});
+
+describe("a person through the gateway", () => {
+  it("signs in once for the org named by the address and gets a gateway token", async () => {
+    const w = await world();
+    const { token, refresh, clientId } = await personToken(w);
+    const claims = decodeJwt(token);
+    expect([claims.aud].flat()).toContain(MCP_AUDIENCE);
+    expect(claims.org).toMatchObject({ slug: "acme", role: "owner" });
+    expect((claims.scope as string).split(" ").every((s) => (MCP_CLIENT_SCOPES as string[]).includes(s))).toBe(true);
+    expect(claims.scope).not.toMatch(/profile|email|org:admin/);
+    expect(refresh).toBeTruthy();
+    // Refreshing, with the address as resource or none, keeps the gateway's audience.
+    let current = refresh!;
+    for (const resource of [`${MCP_ORIGIN}/acme`, undefined]) {
+      const res = await w.env.app.request(`${ISSUER}/oauth2/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: current, client_id: clientId, ...(resource ? { resource } : {}) }).toString(),
+      });
+      const json = (await res.json()) as Record<string, unknown>;
+      expect(res.status, `${resource} ${JSON.stringify(json)}`).toBe(200);
+      expect([decodeJwt(json.access_token as string).aud].flat()).toContain(MCP_AUDIENCE);
+      current = json.refresh_token as string;
+    }
+    // Not an app's token.
+    const v = admetosVerifier({ issuer: ISSUER, audience: appAudience("operate"), jwks: await jwks(w.env) });
+    await expect(v.verifyAccessToken(token)).rejects.toThrow();
+  });
+
+  it("lists the installed apps that declare MCP, with what an exchange would carry", async () => {
+    const w = await world();
+    const { token } = await personToken(w);
+    const { status, json } = await catalog(w.env, token);
+    expect(status).toBe(200);
+    expect(json.org?.slug).toBe("acme");
+    expect(json.apps?.map((a) => a.id)).toEqual(["operate", "stored"]);
+    expect(json.apps?.[0]?.mcp).toBe("https://operate.example.com/api/mcp");
+    expect(json.apps?.[0]?.scopes.sort()).toEqual(["context:read", "context:write", "events:publish", "org:read"]);
+    expect((await catalog(w.env, "not-a-token")).status).toBe(401);
+  });
+
+  it("exchanges the gateway token for a person token at one app, never wider", async () => {
+    const w = await world();
+    const { token, clientId } = await personToken(w);
+    const res = await exchange(w.env, w.gateway, token, "operate", { scope: "context:read wallet:charge" });
+    expect(res.status, JSON.stringify(res.json)).toBe(200);
+    expect(res.json.issued_token_type).toBe(ACCESS_TOKEN_TYPE);
+    expect(res.json.refresh_token).toBeUndefined();
+    const v = admetosVerifier({ issuer: ISSUER, audience: appAudience("operate"), jwks: await jwks(w.env) });
+    const claims = await v.verifyAccessToken(res.json.access_token as string, ["context:read"]);
+    expect(claims).toMatchObject({ sub: w.acme.owner.id, aud: appAudience("operate"), client_id: clientId, scope: "context:read", org: { slug: "acme", role: "owner" } });
+    expect(claims.sid).toBeUndefined();
+    expect(claims.exp - claims.iat).toBeLessThanOrEqual(EXCHANGED_TOKEN_TTL_SECONDS);
+    // The subject token's own expiry bounds it.
+    expect(claims.exp).toBeLessThanOrEqual(decodeJwt(token).exp!);
+  });
+
+  it("refuses any client but the gateway's, a subject that is not a gateway token, and an app not installed", async () => {
+    const w = await world();
+    const { token } = await personToken(w);
+    expect((await exchange(w.env, w.operate, token, "operate")).json.error).toBe("unauthorized_client");
+    expect((await exchange(w.env, { ...w.gateway, clientSecret: "wrong" }, token, "operate")).json.error).toBe("invalid_client");
+    expect((await exchange(w.env, w.gateway, token, "notes")).json.error).toBe("invalid_target");
+    expect((await exchange(w.env, w.gateway, token, "nowhere")).json.error).toBe("invalid_target");
+    expect((await exchange(w.env, w.gateway, token, "operate", { scope: "wallet:charge" })).json.error).toBe("invalid_scope");
+    expect((await exchange(w.env, w.gateway, token, "operate", { subject_token_type: "urn:ietf:params:oauth:token-type:id_token" })).json.error).toBe("invalid_request");
+
+    // An app's machine token is not a gateway token.
+    const machine = await tokenRequest(w.env, w.operate, new URLSearchParams({ grant_type: "client_credentials", org: "acme" }));
+    expect((await exchange(w.env, w.gateway, machine.json.access_token as string, "operate")).json.error).toBe("invalid_grant");
+  });
+
+  it("stops at once when the person leaves the org or the app is removed", async () => {
+    const w = await world();
+    const member = await personToken(w, w.acme.member);
+    expect((await exchange(w.env, w.gateway, member.token, "operate")).status).toBe(200);
+    await w.env.auth.api.removeMember({ headers: w.acme.owner.headers, body: { memberIdOrEmail: w.acme.member.email, organizationId: w.acme.id } });
+    expect((await exchange(w.env, w.gateway, member.token, "operate")).json.error).toBe("invalid_grant");
+    expect((await catalog(w.env, member.token)).status).toBe(401);
+
+    const owner = await personToken(w);
+    await uninstall((await w.env.auth.$context).adapter, { orgId: w.acme.id, appId: "operate", by: w.acme.owner.id });
+    expect((await exchange(w.env, w.gateway, owner.token, "operate")).json.error).toBe("invalid_target");
+    expect((await catalog(w.env, owner.token)).json.apps?.map((a) => a.id)).toEqual(["stored"]);
+  });
+});
+
+describe("an agent through the gateway", () => {
+  it("gets a gateway token from Govern with what the org's apps grant agents", async () => {
+    const w = await world();
+    const token = await agentGatewayToken(w);
+    const claims = await verifyAgentToken(token, { issuer: ISSUER, audience: MCP_AUDIENCE, jwks: await jwks(w.env) });
+    expect(claims.scope.split(" ").sort()).toEqual(["context:read", "context:write", "org:read"]);
+    // Only operate accepts agents; notes does too but is not installed.
+    expect((await catalog(w.env, token)).json.apps?.map((a) => a.id)).toEqual(["operate"]);
+  });
+
+  it("exchanges for an ADR 0011 agent token at one app that accepts agents", async () => {
+    const w = await world();
+    const token = await agentGatewayToken(w);
+    const res = await exchange(w.env, w.gateway, token, "operate");
+    expect(res.status, JSON.stringify(res.json)).toBe(200);
+    const claims = await verifyAgentToken(res.json.access_token as string, { issuer: ISSUER, audience: appAudience("operate"), jwks: await jwks(w.env) });
+    expect(claims).toMatchObject({ sub: `agent:${AGENT.id}`, client_id: w.govern.clientId, app: "govern", agent: AGENT, org: { slug: "acme", role: "agent" } });
+    expect(claims.scope.split(" ").sort()).toEqual(["context:read", "context:write", "org:read"]);
+    // Never a person's token where one is expected.
+    const people = admetosVerifier({ issuer: ISSUER, audience: appAudience("operate"), jwks: await jwks(w.env) });
+    await expect(people.verifyAccessToken(res.json.access_token as string)).rejects.toThrow(/agent token/);
+    // An app that declares no agent scopes gets none.
+    expect((await exchange(w.env, w.gateway, token, "stored")).json.error).toBe("invalid_target");
+  });
+
+  it("stops when the agent is revoked or Govern is removed", async () => {
+    const w = await world();
+    const token = await agentGatewayToken(w);
+    const db = (await w.env.auth.$context).adapter;
+    await setAgentStatus(db, AGENT.id, "revoked");
+    expect((await exchange(w.env, w.gateway, token, "operate")).json.error).toBe("invalid_grant");
+    await setAgentStatus(db, AGENT.id, "active");
+    expect((await exchange(w.env, w.gateway, token, "operate")).status).toBe(200);
+    await uninstall(db, { orgId: w.acme.id, appId: "govern", by: w.acme.owner.id });
+    expect((await exchange(w.env, w.gateway, token, "operate")).json.error).toBe("invalid_grant");
+  });
+
+  it("refuses a gateway token for an org whose apps grant agents nothing", async () => {
+    const w = await world();
+    await org(w.env, "globex");
+    await w.seed("govern", "globex");
+    await w.seed("stored", "globex");
+    const err = await mintAgentToken({
+      issuer: ISSUER,
+      clientId: w.govern.clientId,
+      clientSecret: w.govern.clientSecret!,
+      org: "globex",
+      agent: { id: "agt_live_other123", name: "Other" },
+      resource: MCP_AUDIENCE,
+      fetch: (input, init) => Promise.resolve(w.env.app.request(input as string, init)),
+    }).catch((e: { code?: string }) => e);
+    expect((err as { code?: string }).code).toBe("invalid_scope");
+  });
+});

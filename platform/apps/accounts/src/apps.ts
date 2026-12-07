@@ -12,6 +12,8 @@ export const AppMetadata = z.object({
   backchannelLogoutUri: z.string().url().optional(),
   /** The manifest's `auth.agents.scopes`: what agent tokens for this app may carry (agents.ts). Absent: none are minted. */
   agentScopes: z.array(z.string()).optional(),
+  /** The manifest's `mcp.url`: where the org's MCP gateway reaches the app's tools (mcp.ts, ADR 0012). */
+  mcpUrl: z.string().url().optional(),
 });
 export type AppMetadata = z.infer<typeof AppMetadata>;
 

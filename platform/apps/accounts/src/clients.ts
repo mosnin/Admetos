@@ -1,4 +1,4 @@
-import { AGENT_AUTHORITY_APP, AGENT_TOKEN_GRANT, AppManifest, EVENTS_AUDIENCE, EVENTS_SCOPES, manifestProblems, needsEventsAudience, SCOPES, type Scope } from "@admetos/contracts";
+import { AGENT_AUTHORITY_APP, AGENT_TOKEN_GRANT, AppManifest, MCP_GATEWAY_APP, TOKEN_EXCHANGE_GRANT, EVENTS_AUDIENCE, EVENTS_SCOPES, manifestProblems, needsEventsAudience, SCOPES, type Scope } from "@admetos/contracts";
 import { appAudience, clientAppMetadata, type AppMetadata } from "./apps.js";
 import { isOperator, type Auth, type AuthEnv } from "./auth.js";
 import { findApp, findOrg, install, machineScopes, type Installation } from "./installations.js";
@@ -68,10 +68,13 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
       firstParty: manifest.publisher.firstParty,
       ...(bcl ? { backchannelLogoutUri: bcl } : {}),
       ...(agentScopes?.length ? { agentScopes } : {}),
+      ...(manifest.mcp ? { mcpUrl: manifest.mcp.url } : {}),
     },
   };
   // Govern, first-party, is the one client that may ask for agent tokens (agents.ts).
   const agentAuthority = manifest.id === AGENT_AUTHORITY_APP && manifest.publisher.firstParty;
+  // The MCP gateway, first-party, is the one client that may exchange a gateway token for an app's (mcp.ts, ADR 0012).
+  const mcpGateway = manifest.id === MCP_GATEWAY_APP && manifest.publisher.firstParty;
   const db = (await auth.$context).adapter;
 
   const headers = opts.headers;
@@ -101,7 +104,12 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   // needs an active installation in the org it names (bus.ts, installations.ts).
   const web = await upsertClient(auth, db, headers, manifest.id, resources, "web", {
     ...fields,
-    grant_types: [...fields.grant_types, "client_credentials", ...(agentAuthority ? [AGENT_TOKEN_GRANT] : [])],
+    grant_types: [
+      ...fields.grant_types,
+      "client_credentials",
+      ...(agentAuthority ? [AGENT_TOKEN_GRANT] : []),
+      ...(mcpGateway ? [TOKEN_EXCHANGE_GRANT] : []),
+    ],
     client_credentials_scopes: machineScopes(scopes),
     token_endpoint_auth_method: "client_secret_basic",
   });

@@ -44,11 +44,11 @@ export function machineScopes(declared: readonly string[]): Scope[] {
   return [...new Set(declared)].filter((s): s is Scope => s in SCOPES && !(PERSON_SCOPES as readonly string[]).includes(s));
 }
 
-/** The app's web (confidential) client: its name, declared scopes, agent scopes and first-party flag, by manifest id. */
+/** The app's web (confidential) client: its name, declared scopes, agent scopes, MCP endpoint and first-party flag, by manifest id. */
 export async function findApp(
   db: Db,
   appId: string,
-): Promise<{ appId: string; name: string; clientId: string; scopes: string[]; firstParty: boolean; agentScopes?: Scope[] } | undefined> {
+): Promise<{ appId: string; name: string; clientId: string; scopes: string[]; firstParty: boolean; agentScopes?: Scope[]; mcpUrl?: string } | undefined> {
   const client = await db.findOne<{ clientId: string; name?: string | null; scopes?: unknown; metadata?: unknown; disabled?: boolean | null }>({
     model: "oauthClient",
     where: [
@@ -59,7 +59,15 @@ export async function findApp(
   const meta = client && !client.disabled ? clientAppMetadata(client.metadata) : undefined;
   if (!client || !meta || meta.appId !== appId) return undefined;
   const agentScopes = meta.agentScopes ? machineScopes(meta.agentScopes) : undefined;
-  return { appId, name: client.name ?? appId, clientId: client.clientId, scopes: list(client.scopes), firstParty: meta.firstParty, ...(agentScopes ? { agentScopes } : {}) };
+  return {
+    appId,
+    name: client.name ?? appId,
+    clientId: client.clientId,
+    scopes: list(client.scopes),
+    firstParty: meta.firstParty,
+    ...(agentScopes ? { agentScopes } : {}),
+    ...(meta.mcpUrl ? { mcpUrl: meta.mcpUrl } : {}),
+  };
 }
 
 /** An org by id or slug. */
