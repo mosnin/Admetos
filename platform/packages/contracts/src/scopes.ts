@@ -14,6 +14,7 @@ export const SCOPES = {
   "org:admin": "Manage members, apps and billing",
   "events:publish": "Publish events for this app",
   "events:subscribe": "Receive events other apps publish",
+  "events:read": "See the organization's activity",
   "context:read": "Read company context (Company OS, Stored)",
   "context:write": "Write company context",
   "agents:read": "See the org's verified agents",
@@ -60,9 +61,9 @@ export const EVENTS_AUDIENCE = "urn:admetos:events";
  * else, so a consented app-private scope never reaches the bus audience.
  * `org:admin` is here for the bus's consent routes.
  */
-export const EVENTS_SCOPES = ["events:publish", "events:subscribe", "realtime:subscribe", "org:admin"] as const satisfies readonly Scope[];
+export const EVENTS_SCOPES = ["events:publish", "events:subscribe", "events:read", "realtime:subscribe", "org:admin"] as const satisfies readonly Scope[];
 
 /** Whether scopes an app requests need the bus: any events or realtime scope (not `org:admin` alone). */
 export function needsEventsAudience(scopes: readonly string[]): boolean {
-  return scopes.some((s) => s === "events:publish" || s === "events:subscribe" || s === "realtime:subscribe");
+  return scopes.some((s) => s === "events:publish" || s === "events:subscribe" || s === "events:read" || s === "realtime:subscribe");
 }

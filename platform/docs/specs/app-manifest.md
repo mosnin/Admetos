@@ -31,7 +31,7 @@ Schema: `@admetos/contracts` `AppManifest`; JSON Schema at `schemas/admetos.app.
 
 `auth.agents` (optional), `{ "scopes": [...] }`, says the app accepts agent tokens and what they may carry: scopes from `auth.scopes`, never a person's (`openid`, `profile`, `email`, `offline_access`, `org:admin`). Absent, Accounts mints no agent token for the app and the app must refuse them everywhere (`specs/tokens.md`, "Agent tokens"; ADR 0011).
 
-Scopes `events:publish`, `events:subscribe` or `realtime:subscribe` also link the app's clients (web and native) to the event bus's resource, `urn:admetos:events`, so a refresh token can be exchanged for a bus token (`specs/tokens.md`, "Event bus tokens"). Re-registering without them unlinks the clients, and the bus audience is refused from then on.
+Scopes `events:publish`, `events:subscribe`, `events:read` or `realtime:subscribe` also link the app's clients (web and native) to the event bus's resource, `urn:admetos:events`, so a refresh token can be exchanged for a bus token (`specs/tokens.md`, "Event bus tokens"). Re-registering without them unlinks the clients, and the bus audience is refused from then on.
 
 `mcp` (optional), `{ "url": "https://…" }`, is the app's Streamable HTTP MCP endpoint. In every org that installs the app its tools appear at the org's one MCP address, named `<app id>_<tool>`, and the endpoint receives a token with the app's own audience, never the gateway's (`specs/mcp-gateway.md`, ADR 0012). It needs a scope an installation can grant.
 

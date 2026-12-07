@@ -68,6 +68,21 @@ export function assertPublisherOwnsEvent(app: string, e: Pick<EventEnvelope, "ty
   }
 }
 
+/**
+ * One line of an org's activity (`GET /v1/activity`): what the envelope says
+ * about itself, never its payload. `data`, `dataref` and `actorid` stay in the
+ * event store; a reader that needs them reads the event with `events:subscribe`.
+ */
+export const ActivityItem = z.object({
+  id: z.string().min(8).max(128),
+  type: z.string().regex(EVENT_TYPE_PATTERN).max(200),
+  subject: z.string().max(256).nullish(),
+  source: z.string().regex(EVENT_SOURCE_PATTERN),
+  time: z.string().datetime({ offset: true }),
+  actortype: ActorType,
+});
+export type ActivityItem = z.infer<typeof ActivityItem>;
+
 /** Subscription filter: exact type, or a prefix ending in `.*`. */
 export const TypeFilter = z.string().regex(/^com\.admetos\.([a-z0-9_.-]+|\*)(\.\*)?$/);
 

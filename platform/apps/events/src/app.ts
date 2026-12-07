@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
+  ActivityItem,
   Channel,
   EventEnvelope,
   MAX_INLINE_DATA_BYTES,
@@ -55,6 +56,7 @@ const ConsentBody = z.object({
   filter: TypeFilter,
   expiresAt: z.string().datetime({ offset: true }).optional(),
 });
+const ActivityQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50) });
 const ReadQuery = z.object({
   after: z.string().min(1).max(128).optional(),
   type: TypeFilter.optional(),
@@ -189,6 +191,30 @@ export function createApp(deps: Deps) {
       events: results.map((r) => JSON.parse(r.envelope) as EventEnvelope),
       next: results.length ? results[results.length - 1]!.id : (q.data.after ?? null),
     });
+  });
+
+  // ---- activity: the org's newest events, summaries only ------------------
+
+  app.get("/v1/activity", requires("events:read"), async (c) => {
+    const q = ActivityQuery.safeParse(c.req.query());
+    if (!q.success) return c.json({ error: "limit must be 1..100" }, 400);
+    // The summary is cut out in SQL: payload, dataref and actor id never leave the store on this route.
+    const { results } = await db
+      .prepare(
+        `SELECT id, type, source,
+                json_extract(envelope, '$.subject') AS subject,
+                json_extract(envelope, '$.time') AS time,
+                json_extract(envelope, '$.actortype') AS actortype
+         FROM events WHERE orgid = ? ORDER BY seq DESC LIMIT ?`,
+      )
+      .bind(c.get("claims").org.id, q.data.limit)
+      .all<Record<string, unknown>>();
+    const activity: ActivityItem[] = [];
+    for (const r of results) {
+      const item = ActivityItem.safeParse({ ...r, subject: r.subject ?? null });
+      if (item.success) activity.push(item.data);
+    }
+    return c.json({ activity });
   });
 
   // ---- webhook subscriptions (per org + app) -----------------------------

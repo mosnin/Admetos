@@ -240,6 +240,55 @@ describe("cursor read", () => {
   });
 });
 
+describe("activity", () => {
+  /** The console's token: Accounts itself, as an app in the org, reading activity only. */
+  const consoleToken = (org: OrgClaim, scope = "events:read") =>
+    token({ app: "accounts", org: { ...org, role: "app" } as unknown as OrgClaim, scope, sub: "accounts" });
+
+  it("lists the token's org newest first, summaries only", async () => {
+    const a = await token({ app: "operate", org: ORG_A, scope: "events:publish" });
+    const b = await token({ app: "operate", org: ORG_B, scope: "events:publish" });
+    const a1 = ev("operate", ORG_A.id, { subject: "tsk_1", data: { title: "secret plan" } });
+    const a2 = ev("operate", ORG_A.id, { type: "com.admetos.operate.task.completed", subject: "tsk_1" });
+    const a3 = ev("operate", ORG_A.id, { subject: undefined, data: undefined, dataref: "https://r2.example/blob" });
+    await h.call("POST", "/v1/events", a, { events: [a1, a2] });
+    await h.call("POST", "/v1/events", a, { events: [a3] });
+    await h.call("POST", "/v1/events", b, { events: [ev("operate", ORG_B.id)] });
+
+    const res = await h.call("GET", "/v1/activity", await consoleToken(ORG_A));
+    expect(res.status).toBe(200);
+    const items = res.json.activity as Record<string, unknown>[];
+    expect(items.map((i) => i.id)).toEqual([a3.id, a2.id, a1.id]);
+    expect(items[1]).toEqual({ id: a2.id, type: a2.type, subject: "tsk_1", source: "adm://operate", time: a2.time, actortype: "user" });
+    expect(items[0]!.subject).toBeNull();
+    for (const i of items) expect(Object.keys(i).sort()).toEqual(["actortype", "id", "source", "subject", "time", "type"]);
+    const text = JSON.stringify(res.json);
+    for (const leak of ["secret plan", "r2.example", "usr_tester01"]) expect(text).not.toContain(leak);
+
+    const limited = await h.call("GET", "/v1/activity?limit=1", await consoleToken(ORG_A));
+    expect((limited.json.activity as { id: string }[]).map((i) => i.id)).toEqual([a3.id]);
+    expect((await h.call("GET", "/v1/activity?limit=0", await consoleToken(ORG_A))).status).toBe(400);
+    expect((await h.call("GET", "/v1/activity?limit=101", await consoleToken(ORG_A))).status).toBe(400);
+  });
+
+  it("needs events:read and reads only the token's org", async () => {
+    await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_A, scope: "events:publish" }), { events: [ev("operate", ORG_A.id)] });
+    expect((await h.call("GET", "/v1/activity", await token({ app: "stored", org: ORG_A, scope: "events:subscribe" }))).status).toBe(403);
+    expect((await h.call("GET", "/v1/activity", null)).status).toBe(401);
+    const other = await h.call("GET", "/v1/activity", await consoleToken(ORG_B));
+    expect(other.json.activity).toEqual([]);
+  });
+
+  it("cannot read payloads or publish with the console's token", async () => {
+    const tok = await consoleToken(ORG_A, "events:read realtime:subscribe");
+    expect((await h.call("GET", "/v1/events", tok)).status).toBe(403);
+    expect((await h.call("POST", "/v1/events", tok, { events: [ev("accounts", ORG_A.id, { actortype: "system", actorid: "accounts" })] })).status).toBe(403);
+    const rt = await h.call("POST", "/v1/realtime/token", tok, { channels: [`org:${ORG_A.id}:events`] });
+    expect(rt.status).toBe(200);
+    expect((await h.call("POST", "/v1/realtime/token", tok, { channels: [`org:${ORG_B.id}:events`] })).status).toBe(403);
+  });
+});
+
 describe("subscriptions", () => {
   it("refuses non-https and private endpoints", async () => {
     const tok = await token({ app: "stored", org: ORG_A, scope: "events:subscribe" });

@@ -150,7 +150,7 @@ describe("event bus audience", () => {
     expect(linked(app.clientId).n).toBe(1);
     expect(linked(app.native!.clientId).n).toBe(1);
     const resource = env.sqlite.prepare(`select "allowedScopes" from "oauthResource" where "identifier" = ?`).get(EVENTS_AUDIENCE) as { allowedScopes: string };
-    expect(JSON.parse(resource.allowedScopes).sort()).toEqual(["events:publish", "events:subscribe", "org:admin", "realtime:subscribe"]);
+    expect(JSON.parse(resource.allowedScopes).sort()).toEqual(["events:publish", "events:read", "events:subscribe", "org:admin", "realtime:subscribe"]);
     const nativeOnly = manifest({ scopes: ["openid", "offline_access"] }) as { auth: Record<string, unknown> };
     nativeOnly.auth.native = { redirectUris: ["http://127.0.0.1/callback"] };
     await register(env, nativeOnly);

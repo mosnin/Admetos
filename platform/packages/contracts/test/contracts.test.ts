@@ -74,6 +74,7 @@ describe("scopes", () => {
   it("links an app to the bus only for an events or realtime scope", () => {
     expect(needsEventsAudience(["openid", "events:publish"])).toBe(true);
     expect(needsEventsAudience(["openid", "realtime:subscribe"])).toBe(true);
+    expect(needsEventsAudience(["openid", "events:read"])).toBe(true);
     expect(needsEventsAudience(["openid", "org:admin", "context:read"])).toBe(false);
   });
 });
