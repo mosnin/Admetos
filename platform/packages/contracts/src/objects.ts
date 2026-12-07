@@ -1,0 +1,169 @@
+import { z } from "zod";
+import { Slug } from "./ids.js";
+
+/**
+ * The shared model: what every app's records are, underneath the app's own
+ * name for them.
+ *
+ * An app keeps its nouns. Operate has tasks, Scalar has contacts and deals,
+ * Podium has calls and action items. Each declares which universal kind its
+ * noun *is* (manifest `objects`), and from then on every other app can read,
+ * link to and open it without knowing the app exists: a task is `work`, a
+ * contact is a `person`, a call's notes are a `document`. This is the layer
+ * that lets separate tools behave like one system for whoever uses them, a
+ * single developer or a team of fifty.
+ *
+ * Nine kinds, closed on purpose: a reader can only rely on a shape it knows.
+ */
+export const UNIVERSAL_KINDS = [
+  "person", // someone you work with: a contact, a member, a lead
+  "agent", // an AI worker with an identity
+  "work", // something to get done: a task, issue, ticket, action item
+  "document", // something written: a page, note, spec, post, memory
+  "thread", // a conversation: a channel, DM, email thread, form session
+  "message", // one thing said in a thread
+  "meeting", // a time people and agents meet: a call, a calendar event
+  "run", // one execution: an agent run, a pipeline, a deploy, a campaign send
+  "file", // bytes with a name: a recording, an upload, an export
+] as const;
+export const UniversalKind = z.enum(UNIVERSAL_KINDS);
+export type UniversalKind = z.infer<typeof UniversalKind>;
+
+/** An app's own noun for a record: `task`, `contact`, `action_item`. */
+export const ObjectKind = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "lowercase letters, digits and underscores");
+
+/** The app's own id for a record. URN-safe characters only. */
+export const ObjectLocalId = z.string().regex(/^[A-Za-z0-9._~-]{1,128}$/);
+
+/**
+ * `urn:admetos:<app>:<kind>:<id>`: the one name for a record, everywhere.
+ * Five segments, so it never collides with an audience (`urn:admetos:app:<id>`,
+ * four segments).
+ */
+export const OBJECT_URN_PATTERN = /^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$/;
+export const ObjectUrn = z.string().max(256).regex(OBJECT_URN_PATTERN, "urn:admetos:<app>:<kind>:<id>");
+export type ObjectUrn = z.infer<typeof ObjectUrn>;
+
+export interface ParsedUrn {
+  app: string;
+  kind: string;
+  id: string;
+}
+
+export function formatUrn(app: string, kind: string, id: string): ObjectUrn {
+  const urn = `urn:admetos:${app}:${kind}:${id}`;
+  if (!OBJECT_URN_PATTERN.test(urn) || !Slug.safeParse(app).success) throw new Error(`cannot form an object urn from ${app}/${kind}/${id}`);
+  return urn;
+}
+
+export function parseUrn(urn: string): ParsedUrn | null {
+  const m = OBJECT_URN_PATTERN.exec(urn);
+  if (!m || !Slug.safeParse(m[1]).success) return null;
+  return { app: m[1]!, kind: m[2]!, id: m[3]! };
+}
+
+/**
+ * How one record relates to another. Closed for the same reason as kinds:
+ * a relation nobody else understands is a private note, not a link.
+ */
+export const LINK_RELATIONS = [
+  "from", // this was made from that (an action item from a call, a task from a form answer)
+  "about", // this concerns that (a note about a person, a deal about a company)
+  "part_of", // this belongs inside that (a message in a thread, a run of a task)
+  "blocks", // that cannot finish until this does
+  "mentions", // this names that in passing
+  "result_of", // this is what that produced (a document a run wrote)
+  "same_as", // the same thing recorded in two apps
+] as const;
+export const LinkRelation = z.enum(LINK_RELATIONS);
+export type LinkRelation = z.infer<typeof LinkRelation>;
+
+/**
+ * A pointer to a record in any app. `is` and `title` let a reader draw it
+ * without asking the owning app; the URN is the only part that is authority.
+ * A title is a hint written by the publisher, not the record's current name.
+ */
+export const Ref = z.object({
+  urn: ObjectUrn,
+  is: UniversalKind.optional(),
+  title: z.string().max(200).optional(),
+});
+export type Ref = z.infer<typeof Ref>;
+
+export const Link = Ref.extend({ rel: LinkRelation });
+export type Link = z.infer<typeof Link>;
+
+/** Most links one event may carry. A record linking to more than this is describing a list, not a relation. */
+export const MAX_LINKS = 20;
+
+const isoTime = z.string().datetime({ offset: true });
+
+/**
+ * What any reader may rely on for each kind: enough to draw a row, a card or
+ * a mention, never the record. Every field past `title` is optional, because
+ * an app that does not know a value must be able to say so by leaving it out.
+ */
+export const ObjectCard = z.discriminatedUnion("is", [
+  z.object({ is: z.literal("person"), title: z.string().max(200), email: z.string().email().max(254).optional(), org: z.string().max(200).optional() }),
+  z.object({ is: z.literal("agent"), title: z.string().max(200), status: z.enum(["active", "paused", "stopped"]).optional() }),
+  z.object({
+    is: z.literal("work"),
+    title: z.string().max(200),
+    state: z.enum(["open", "active", "done", "canceled"]),
+    due: isoTime.optional(),
+    assignee: Ref.optional(),
+  }),
+  z.object({ is: z.literal("document"), title: z.string().max(200), excerpt: z.string().max(500).optional() }),
+  z.object({ is: z.literal("thread"), title: z.string().max(200) }),
+  z.object({ is: z.literal("message"), title: z.string().max(200), author: Ref.optional(), at: isoTime.optional() }),
+  z.object({ is: z.literal("meeting"), title: z.string().max(200), starts: isoTime.optional(), ends: isoTime.optional() }),
+  z.object({ is: z.literal("run"), title: z.string().max(200), state: z.enum(["queued", "running", "succeeded", "failed", "canceled"]) }),
+  z.object({ is: z.literal("file"), title: z.string().max(200), mediaType: z.string().max(100).optional(), bytes: z.number().int().nonnegative().optional() }),
+]);
+export type ObjectCard = z.infer<typeof ObjectCard>;
+
+/**
+ * The manifest entry that puts an app's noun in the shared model.
+ * `url` is an https template with exactly one `{id}`: where a person opens the
+ * record. It must live on the app's homepage host, so a manifest cannot
+ * send people somewhere else under its name.
+ */
+export const ObjectDeclaration = z.object({
+  kind: ObjectKind,
+  is: UniversalKind,
+  url: z
+    .string()
+    .url()
+    .max(300)
+    .refine((u) => u.startsWith("https://") && u.split("{id}").length === 2, "https template with exactly one {id}"),
+  description: z.string().max(200).optional(),
+});
+export type ObjectDeclaration = z.infer<typeof ObjectDeclaration>;
+
+/**
+ * The shared-model fields of an event's `data`. An event about a record sets
+ * the envelope's `subject` to the record's URN, then:
+ *   - `object`: the record's card as of this event, so subscribers can act
+ *     without calling back;
+ *   - `links`: the records it relates to, in any app.
+ * Both are optional; an event that has neither still works as before.
+ */
+export const EventObjectData = z.object({
+  object: ObjectCard.optional(),
+  links: z.array(Link).max(MAX_LINKS).optional(),
+});
+export type EventObjectData = z.infer<typeof EventObjectData>;
+
+/** The URL a person opens for a record, from its app's declaration. Null when the app does not declare the kind. */
+export function objectUrl(urn: string, objects: readonly ObjectDeclaration[]): string | null {
+  const p = parseUrn(urn);
+  if (!p) return null;
+  const decl = objects.find((o) => o.kind === p.kind);
+  return decl ? decl.url.replace("{id}", encodeURIComponent(p.id)) : null;
+}
+
+/** The universal kind an app's noun maps to, from its declaration. */
+export function universalKindOf(urn: string, objects: readonly ObjectDeclaration[]): UniversalKind | null {
+  const p = parseUrn(urn);
+  return p ? (objects.find((o) => o.kind === p.kind)?.is ?? null) : null;
+}

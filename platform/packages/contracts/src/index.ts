@@ -5,3 +5,4 @@ export * from "./events.js";
 export * from "./realtime.js";
 export * from "./manifest.js";
 export * from "./mcp.js";
+export * from "./objects.js";

@@ -3,6 +3,7 @@ import { Slug } from "./ids.js";
 import { PERSON_SCOPES, Scope } from "./scopes.js";
 import { EVENT_TYPE_PATTERN, TypeFilter } from "./events.js";
 import { MCP_GATEWAY_APP } from "./mcp.js";
+import { ObjectDeclaration } from "./objects.js";
 
 /**
  * Every web URL a manifest declares is https: redirects, logout, webhook
@@ -80,6 +81,16 @@ export const AppManifest = z.object({
    * declares `auth.agents`.
    */
   mcp: z.object({ url: HttpsUrl }).optional(),
+  /**
+   * The app's nouns in the shared model (objects.ts): each kind it owns, the
+   * universal kind it is, and where a person opens one. Declaring a kind is
+   * what lets every other app link to, show and open this app's records.
+   */
+  objects: z
+    .array(ObjectDeclaration)
+    .max(50)
+    .default([])
+    .refine((o) => new Set(o.map((d) => d.kind)).size === o.length, "each kind once"),
   /** Universal links: URLs this app can open in place, ecosystem-wide. */
   links: z.array(z.object({ pattern: z.string().max(200), description: z.string().max(200).optional() })).max(50).default([]),
   onboarding: z.object({ intentUrl: HttpsUrl }).optional(),
@@ -118,6 +129,11 @@ export function manifestProblems(m: AppManifest): string[] {
   // The gateway's downstream token carries only scopes an installation granted, so it needs at least one.
   if (m.mcp && !m.auth.scopes.some((s) => !(PERSON_SCOPES as readonly string[]).includes(s))) {
     problems.push("mcp needs a scope an installation can grant; the gateway's token would carry none");
+  }
+  // An object URL opens under this app's name, so it must be on a host the app already answers on.
+  const hosts = new Set([m.homepage, ...m.auth.redirectUris].map((u) => new URL(u).host));
+  for (const o of m.objects) {
+    if (!hosts.has(new URL(o.url.replace("{id}", "x")).host)) problems.push(`objects.${o.kind}: url host is not the homepage or a redirect host`);
   }
   if (m.auth.backchannelLogoutUri) {
     const host = new URL(m.auth.backchannelLogoutUri).host;
