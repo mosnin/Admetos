@@ -1,6 +1,9 @@
 import { createEvent } from "@admetos/sdk/events";
 import type { QueueMessage } from "./app.js";
 import { outboxInsert, sendOutbox } from "./outbox.js";
+import { createLogger, errorFields } from "@admetos/sdk/trace";
+
+const log = createLogger("events");
 
 /**
  * Failed deliveries (specs/events.md, "Failed deliveries"). A delivery that
@@ -128,6 +131,6 @@ async function announceDisabled(
     await sendOutbox(db, queue, [{ orgid: e.orgid, event_id: e.id }], now);
   } catch (err) {
     // The notice is on record; the cron sends it once the lease lapses.
-    console.error("events: notice send failed; left in outbox", err);
+    log.error("notice send failed; left in outbox", errorFields(err));
   }
 }

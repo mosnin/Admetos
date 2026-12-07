@@ -2,6 +2,9 @@ import { CREDIT_MICROS, MICROS_PER_CENT, type PaymentRequirements, type LedgerEn
 import type { CardProvider, CardPayment } from "./card.js";
 import { checkShape, decodePayment, microsToAtomic, paymentRequired, requirementsFor, PAYMENT_TIMEOUT_SECONDS, type Facilitator, type IntentForChallenge, type X402Config } from "./x402.js";
 import { constraintOf, creditStatements, newId, readEntry, toEntry, type Guard, type Outcome, type Principal } from "./wallet.js";
+import { createLogger, errorFields } from "@admetos/sdk/trace";
+
+const log = createLogger("billing");
 
 /** An x402 intent stays payable a little longer than the payer has to sign. */
 const X402_INTENT_TTL_MS = (PAYMENT_TIMEOUT_SECONDS + 600) * 1000;
@@ -141,7 +144,7 @@ export async function settleX402(db: D1Database, cfg: X402Config, facilitator: F
   } catch (err) {
     // The money moved but the credit did not commit (a reused transaction reference, or the database refused):
     // leave the payment pending for reconciliation rather than free the nonce for a second settlement.
-    console.error("billing: x402 settled but credit failed; left pending for reconciliation", constraintOf(err) ?? err);
+    log.error("x402 settled but credit failed; left pending for reconciliation", errorFields(constraintOf(err) ?? err));
     return { status: 503, body: { error: "billing_unavailable", message: "the payment settled but could not be credited yet; it will be reconciled" } };
   }
   const row = await readEntry(db, r.org_id, ledgerId);

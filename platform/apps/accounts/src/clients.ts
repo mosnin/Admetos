@@ -1,4 +1,4 @@
-import { AGENT_AUTHORITY_APP, AGENT_TOKEN_GRANT, AppManifest, MCP_GATEWAY_APP, TOKEN_EXCHANGE_GRANT, EVENTS_AUDIENCE, EVENTS_SCOPES, manifestProblems, needsEventsAudience, SCOPES, type Scope } from "@admetos/contracts";
+import { AGENT_AUTHORITY_APP, AGENT_TOKEN_GRANT, AppManifest, BILLING_AUDIENCE, BILLING_SCOPES, MCP_GATEWAY_APP, needsBillingAudience, TOKEN_EXCHANGE_GRANT, EVENTS_AUDIENCE, EVENTS_SCOPES, manifestProblems, needsEventsAudience, SCOPES, type Scope } from "@admetos/contracts";
 import { appAudience, clientAppMetadata, type AppMetadata } from "./apps.js";
 import { isOperator, type Auth, type AuthEnv } from "./auth.js";
 import { findApp, findOrg, install, machineScopes, type Installation } from "./installations.js";
@@ -19,6 +19,8 @@ export interface RegisteredApp {
   scopes: Scope[];
   /** `EVENTS_AUDIENCE` when the manifest requests a bus scope: the clients may then ask for a bus token. */
   eventsAudience?: string;
+  /** `BILLING_AUDIENCE` when the manifest requests a wallet scope: the clients may then ask for a billing token. */
+  billingAudience?: string;
   created: boolean;
   /** An existing app's web client got a new secret; the old one no longer authenticates. */
   rotated?: boolean;
@@ -44,6 +46,9 @@ export const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
  * clients to the event bus's resource (`EVENTS_AUDIENCE`), creating it on
  * first use, so they can exchange a refresh token for a bus token (bus.ts).
  * Dropping those scopes unlinks them, and the bus audience is refused again.
+ * A manifest that requests a wallet scope (`wallet:read`, `wallet:charge`,
+ * `wallet:govern`) is linked the same way to the billing service's resource
+ * (`BILLING_AUDIENCE`), whose tokens carry only `BILLING_SCOPES`.
  *
  * The web client may also use client credentials (machine tokens for the
  * app's backend), but only in an org with an active installation of the app
@@ -93,7 +98,9 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   }
   const bus = needsEventsAudience(scopes);
   if (bus) await ensureEventsResource(auth, db, headers);
-  const resources = bus ? [audience, EVENTS_AUDIENCE] : [audience];
+  const billing = needsBillingAudience(scopes);
+  if (billing) await ensureSharedResource(auth, db, headers, BILLING_AUDIENCE, "Admetos Billing", BILLING_SCOPES);
+  const resources = [audience, ...(bus ? [EVENTS_AUDIENCE] : []), ...(billing ? [BILLING_AUDIENCE] : [])];
 
   const fields = {
     client_name: manifest.name,
@@ -158,6 +165,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     audience,
     scopes,
     ...(bus ? { eventsAudience: EVENTS_AUDIENCE } : {}),
+    ...(billing ? { billingAudience: BILLING_AUDIENCE } : {}),
     created: web.created,
     ...(rotated ? { rotated: true } : {}),
     ...(native ? { native } : {}),
@@ -210,9 +218,11 @@ async function upsertClient(
     for (const identifier of resources) {
       if (!linked.has(identifier)) await auth.api.adminLinkClientResource({ headers, params: { identifier, client_id: clientId } });
     }
-    // Only the bus link is managed here; links an operator added by hand stay.
-    if (linked.has(EVENTS_AUDIENCE) && !resources.includes(EVENTS_AUDIENCE)) {
-      await auth.api.adminUnlinkClientResource({ headers, params: { identifier: EVENTS_AUDIENCE, client_id: clientId } });
+    // Only the bus and billing links are managed here; links an operator added by hand stay.
+    for (const identifier of SHARED_AUDIENCES) {
+      if (linked.has(identifier) && !resources.includes(identifier)) {
+        await auth.api.adminUnlinkClientResource({ headers, params: { identifier, client_id: clientId } });
+      }
     }
     return { clientId, created: false };
   }
@@ -223,20 +233,40 @@ async function upsertClient(
   return { clientId: client.client_id, ...(client.client_secret ? { clientSecret: client.client_secret } : {}), created: true };
 }
 
-/**
- * The bus's resource row. Its allowed scopes are what keeps a bus token to
- * bus scopes: the provider intersects a token's scopes with them at issuance.
- */
+/** Platform audiences every app may be linked to, each requested alone (bus.ts). */
+export const SHARED_AUDIENCES = [EVENTS_AUDIENCE, BILLING_AUDIENCE] as const;
+
+/** The scopes a token at a shared audience may carry. */
+export function sharedAudienceScopes(audience: string): readonly string[] {
+  return audience === BILLING_AUDIENCE ? BILLING_SCOPES : EVENTS_SCOPES;
+}
+
 async function ensureEventsResource(auth: Auth, db: Awaited<Auth["$context"]>["adapter"], headers: Headers): Promise<void> {
-  const allowedScopes = [...EVENTS_SCOPES];
-  const row = await db.findOne<{ allowedScopes?: unknown }>({ model: "oauthResource", where: [{ field: "identifier", value: EVENTS_AUDIENCE }] });
+  await ensureSharedResource(auth, db, headers, EVENTS_AUDIENCE, "Admetos Events", EVENTS_SCOPES);
+}
+
+/**
+ * A shared audience's resource row. Its allowed scopes are what keeps a bus or
+ * billing token to its own scopes: the provider intersects a token's scopes
+ * with them at issuance.
+ */
+async function ensureSharedResource(
+  auth: Auth,
+  db: Awaited<Auth["$context"]>["adapter"],
+  headers: Headers,
+  identifier: string,
+  name: string,
+  scopes: readonly string[],
+): Promise<void> {
+  const allowedScopes = [...scopes];
+  const row = await db.findOne<{ allowedScopes?: unknown }>({ model: "oauthResource", where: [{ field: "identifier", value: identifier }] });
   if (!row) {
-    await auth.api.adminCreateOAuthResource({ headers, body: { identifier: EVENTS_AUDIENCE, name: "Admetos Events", allowedScopes } });
+    await auth.api.adminCreateOAuthResource({ headers, body: { identifier, name, allowedScopes } });
     return;
   }
   const current = Array.isArray(row.allowedScopes) ? row.allowedScopes : typeof row.allowedScopes === "string" ? safeJsonArray(row.allowedScopes) : [];
   if (current.length !== allowedScopes.length || !allowedScopes.every((s) => current.includes(s))) {
-    await auth.api.adminUpdateOAuthResource({ headers, params: { identifier: EVENTS_AUDIENCE }, body: { allowedScopes } });
+    await auth.api.adminUpdateOAuthResource({ headers, params: { identifier }, body: { allowedScopes } });
   }
 }
 

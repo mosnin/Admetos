@@ -45,6 +45,26 @@ When the app is not installed, the call is refused with 403 (`<app> is not insta
 
 Delivery stops for a removed app on the next check. Turning its subscriptions off is recorded the first time the bus meets one of them afterwards: the next event that would match, or the app's next call.
 
+## Platform publishers
+Accounts and billing are platform services, not installed apps (`PLATFORM_PUBLISHERS` in `@admetos/contracts`). Each publishes its own namespace in every workspace without an installation: Accounts answers the bus's installation question for them with `{scopes: ["events:publish"], subscribes: []}`, which lets them publish and nothing else. Billing must be registered as a first-party app with id `billing` (a manifest that is not first party cannot take the id); it gets its bus token by client credentials on its web client (`specs/tokens.md`, "Machine tokens"), and without an installation that token can be only `events:publish` at the bus. Accounts signs its own bus token per workspace (auth.ts `platformBusToken`, server-only, 2 minutes): `sub`, `client_id` and `app` `accounts`, the workspace with role `app`, scope `events:publish`. Both publish as `actortype: system` with `actorid` their own id, like any machine token.
+
+### Accounts events
+Accounts publishes when someone or something gains a different footing in a workspace or loses access to it, so every product can end or narrow it on its side as well, at once, instead of when its tokens expire. The contract is `ACCOUNTS_EVENT_TYPES` and `ACCOUNTS_EVENT_DATA` (one payload schema per type) in `@admetos/contracts`. Every payload names its workspace in `data.org`; payloads are ids and roles only, never names or addresses. Who did it is `data.by` (a user id, or an operator's).
+
+| Type | Subject | `data` | When |
+|---|---|---|---|
+| `com.admetos.accounts.member.removed` | the person, `urn:admetos:accounts:person:<userId>` | `org, memberId, userId, role, reason (removed or left), by` | A member was removed, or left. By then Accounts has revoked their refresh tokens and consents in the workspace, ended their sessions there (back-channel logout to each app) and refuses the gateway's exchange for them. |
+| `com.admetos.accounts.member.role_changed` | the person | `org, memberId, userId, role, previousRole, by` | An owner or admin changed a member's role. |
+| `com.admetos.accounts.organization.deleted` | the workspace, `urn:admetos:accounts:organization:<orgId>` | `org, by` | An owner deleted the workspace. |
+| `com.admetos.accounts.installation.removed` | `urn:admetos:accounts:installation:<id>` | `org, appId, installationId, by` | An owner or admin removed an app. |
+| `com.admetos.accounts.agent.revoked` | `urn:admetos:accounts:agent:<agentId>` | `org, agentId, by` | An operator revoked an agent principal (ADR 0011). Govern publishes its own agent events. |
+
+Subscribing: a product declares the filter in its manifest (`events.subscribes`, for example `com.admetos.accounts.member.*`), the workspace grants it at install, and the product subscribes through `POST /v1/subscriptions` like any other type. A product should treat `member.removed` as the end of that person's access to the workspace: end their sessions, drop cached memberships and stop delivering to them.
+
+Delivery to the app that was just removed (`installation.removed`) and to every app of a deleted workspace is not possible: the grant is gone when the event fans out. The event stays in the log and in the workspace's activity.
+
+Accounts writes each event to its outbox (`eventOutbox`, migration 0008) in the request that made the change, sends it after the response, and a cron every five minutes sends what is left with backoff. The event id is the outbox id, so a resend is a duplicate the bus ignores.
+
 ## Actor
 A publisher cannot name someone else as the actor. The bus compares the envelope with the publishing access token (`specs/tokens.md`, ADR 0003):
 

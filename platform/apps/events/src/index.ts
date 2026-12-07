@@ -7,6 +7,9 @@ import { handleDeadLetterQueue, handleQueue } from "./queue.js";
 import { unconfiguredDirectory, type InstallationDirectory } from "./installations.js";
 import { importSecretKey } from "./secrets.js";
 import { dohResolver } from "@admetos/sdk/ssrf";
+import { createLogger, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
+
+const log = createLogger("events");
 
 /**
  * Composition root: the only place that knows which vendors are configured.
@@ -63,7 +66,8 @@ function secretKeyFor(env: Env): Promise<CryptoKey> {
 }
 
 export default {
-  fetch(request, env, ctx) {
+  // Every request runs in a trace (traceparent in, or a new one), logged as one JSON line.
+  fetch: withTrace("events", (request: Request, env: Env, ctx: ExecutionContext) => {
     const app = createApp({
       db: env.DB,
       queue: env.EVENTS_QUEUE,
@@ -73,10 +77,11 @@ export default {
       installations: env.ACCOUNTS ?? unconfiguredDirectory,
     });
     return app.fetch(request, env, ctx);
-  },
+  }),
   async queue(batch, env) {
     if (batch.queue === DLQ) return handleDeadLetterQueue(batch, { db: env.DB, queue: env.EVENTS_QUEUE });
-    const fetcher: typeof fetch = (input, init) => fetch(input, init);
+    // Webhooks carry the trace on; each message runs in its own (queue.ts).
+    const fetcher: typeof fetch = tracedFetch((input, init) => fetch(input, init));
     await handleQueue(batch, {
       db: env.DB,
       queue: env.EVENTS_QUEUE,
@@ -88,10 +93,12 @@ export default {
     });
   },
   /** Re-drains outbox rows a publish request did not get onto the queue. */
-  async scheduled(_controller, env) {
-    const sent = await drainOutbox(env.DB, env.EVENTS_QUEUE, Date.now);
-    if (sent) console.log(`events: outbox re-drained ${sent} event(s)`);
-    const pruned = await pruneOutbox(env.DB, Date.now());
-    if (pruned) console.log(`events: outbox pruned ${pruned} sent row(s)`);
+  scheduled(_controller, env) {
+    return inTrace("events", async () => {
+      const sent = await drainOutbox(env.DB, env.EVENTS_QUEUE, Date.now);
+      if (sent) log.info("outbox re-drained", { events: sent });
+      const pruned = await pruneOutbox(env.DB, Date.now());
+      if (pruned) log.info("outbox pruned", { rows: pruned });
+    });
   },
 } satisfies ExportedHandler<Env, QueueMessage>;

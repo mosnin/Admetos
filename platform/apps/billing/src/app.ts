@@ -22,6 +22,9 @@ import { WebhookSignatureError, type CardProvider } from "./card.js";
 import { challengeFor, createX402Intent, creditCardPayment, importLegacy, settleX402, startCardTopup } from "./topups.js";
 import { capture, charge, deleteBudget, listBudgets, listLedger, placeHold, putBudget, readHold, readWallet, release, toHold, type Outcome } from "./wallet.js";
 import { configIssue, encodeJson, type Facilitator, type X402Config } from "./x402.js";
+import { createLogger, errorFields } from "@admetos/sdk/trace";
+
+const log = createLogger("billing");
 
 export interface Deps {
   db: D1Database;
@@ -36,9 +39,6 @@ export interface Deps {
   importApps: readonly string[];
   now?: () => number;
 }
-
-/** Any scope string, including one proposed in `billing.ts` that `scopes.ts` does not enumerate yet. */
-type AnyScope = Scope | "wallet:govern";
 
 type Env = { Variables: { claims: AccessTokenClaims } };
 
@@ -67,9 +67,9 @@ export function createApp(deps: Deps) {
     await next();
   };
 
-  const scoped = (c: Context<Env>, scope: AnyScope) => hasScope(c.get("claims").scope, scope as Scope);
+  const scoped = (c: Context<Env>, scope: Scope) => hasScope(c.get("claims").scope, scope);
 
-  const requires = (...scopes: AnyScope[]) =>
+  const requires = (...scopes: Scope[]) =>
     async (c: Context<Env>, next: () => Promise<void>) => {
       for (const s of scopes) if (!scoped(c, s)) return c.json({ error: "forbidden", message: `missing scope ${s}` }, 403);
       await next();
@@ -150,7 +150,7 @@ export function createApp(deps: Deps) {
 
   /** Govern's backend with `wallet:govern`, or a person who is an owner or admin with `org:admin`. */
   const governs = (claims: AccessTokenClaims) =>
-    (claims.org.role === APP_ROLE && claims.app === BUDGET_AUTHORITY_APP && hasScope(claims.scope, "wallet:govern" as Scope)) || isAdmin(claims);
+    (claims.org.role === APP_ROLE && claims.app === BUDGET_AUTHORITY_APP && hasScope(claims.scope, "wallet:govern")) || isAdmin(claims);
 
   app.get("/v1/budgets", authed, requires("wallet:read"), async (c) => c.json({ budgets: await listBudgets(db, c.get("claims").org.id, clock()) }));
 
@@ -214,7 +214,7 @@ export function createApp(deps: Deps) {
     try {
       return c.json(await startCardTopup(db, deps.card, claims.org.id, body.data, claims.sub, clock()), 201);
     } catch (err) {
-      console.error("billing: card checkout failed", err instanceof Error ? err.message : err);
+      log.error("card checkout failed", errorFields(err));
       return c.json({ error: "billing_unavailable", message: "the card processor did not answer" }, 502);
     }
   });
@@ -234,7 +234,7 @@ export function createApp(deps: Deps) {
     const out = await creditCardPayment(db, deps.card.name, payment, clock());
     if (!out.credited) {
       // Acknowledged so the provider stops retrying; logged for an operator. Nothing is credited.
-      console.error(`billing: card payment ${payment.providerRef} not credited: ${out.reason}`);
+      log.error("card payment not credited", { providerRef: payment.providerRef, reason: out.reason });
       return c.json({ received: true, credited: false });
     }
     return c.json({ received: true, credited: true });

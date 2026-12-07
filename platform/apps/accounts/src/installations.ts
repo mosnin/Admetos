@@ -1,6 +1,6 @@
 import { APIError } from "better-auth/api";
 import type { DBAdapter } from "better-auth";
-import { APP_ROLE, OrgClaim, PERSON_SCOPES, SCOPES, filterCovers, type InstallationGrant, type Scope } from "@admetos/contracts";
+import { ACCOUNTS_APP, APP_ROLE, OrgClaim, PERSON_SCOPES, SCOPES, filterCovers, isPlatformPublisher, type InstallationGrant, type Scope } from "@admetos/contracts";
 import { clientAppMetadata } from "./apps.js";
 import { findOrgClaim, type Db } from "./org.js";
 
@@ -129,6 +129,29 @@ export async function listInstallations(db: Db, orgId: string): Promise<Installa
  * among the granted scopes it is empty.
  */
 export async function installationGrant(db: Db, orgId: string, appId: string): Promise<InstallationGrant | null> {
+  const grant = await installedGrant(db, orgId, appId);
+  // A platform publisher publishes its own namespace in every workspace, installed or not (specs/events.md, "Platform publishers").
+  // Accounts publishes about workspaces it has deleted too (organization.deleted), so only billing needs the workspace to exist.
+  if (!(await isPlatformPublisherApp(db, appId)) || (appId !== ACCOUNTS_APP && !(await findOrg(db, orgId)))) return grant;
+  if (!grant) return { scopes: [...PLATFORM_PUBLISHER_SCOPES], subscribes: [] };
+  return grant.scopes.includes("events:publish") ? grant : { ...grant, scopes: [...grant.scopes, "events:publish"] };
+}
+
+/** What a platform publisher holds in every workspace without an installation. */
+export const PLATFORM_PUBLISHER_SCOPES = ["events:publish"] as const;
+
+/**
+ * Whether `appId` is a platform publisher here: Accounts itself, or billing
+ * when its registered client is first-party (a manifest cannot claim the id
+ * otherwise, contracts `isReservedAppId`).
+ */
+export async function isPlatformPublisherApp(db: Db, appId: string): Promise<boolean> {
+  if (appId === ACCOUNTS_APP) return true;
+  if (!isPlatformPublisher(appId)) return false;
+  return (await findApp(db, appId))?.firstParty === true;
+}
+
+async function installedGrant(db: Db, orgId: string, appId: string): Promise<InstallationGrant | null> {
   const [installation, app] = await Promise.all([activeInstallation(db, orgId, appId), findApp(db, appId)]);
   if (!installation || !app) return null;
   const scopes: string[] = installation.scopes;
@@ -200,6 +223,10 @@ export async function machineOrgClaim(db: Db, body: unknown, client: { metadata?
   if (!named) throw tokenError("invalid_request", "name the organization with the org parameter");
   const org = await findOrg(db, named);
   const installation = org ? await activeInstallation(db, org.id, appId) : undefined;
+  // A platform publisher (billing) needs no installation to publish its own events (bus.ts machineGrant narrows it to the bus).
+  if (org && !installation && scopes.length && scopes.every((s) => (PLATFORM_PUBLISHER_SCOPES as readonly string[]).includes(s)) && (await isPlatformPublisherApp(db, appId))) {
+    return OrgClaim.parse({ id: org.id, slug: org.slug, name: org.name, role: APP_ROLE });
+  }
   if (!org || !installation) throw tokenError("invalid_grant", "the app is not installed in that organization");
   const ungranted = scopes.filter((s) => !(installation.scopes as string[]).includes(s));
   if (ungranted.length) throw tokenError("invalid_scope", `not granted by the installation: ${ungranted.join(" ")}`);

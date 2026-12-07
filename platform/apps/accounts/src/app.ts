@@ -3,7 +3,8 @@ import { APIError } from "better-auth/api";
 import { generateRandomString } from "better-auth/crypto";
 import { z } from "zod";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
-import { MCP_AUDIENCE, MCP_ORIGIN, MemberRole } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_TYPES, MCP_AUDIENCE, MCP_ORIGIN, MemberRole, accountsUrn } from "@admetos/contracts";
+import { createLogger } from "@admetos/sdk/trace";
 import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
 import { checkManifest } from "@admetos/sdk/manifest";
 import { isPasswordCompromised } from "better-auth/plugins";
@@ -13,7 +14,7 @@ import { listOrgAgents } from "./agents.js";
 import { tokenGrant } from "./bus.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
-import { canManageApps, findApp, findOrg, install, listInstallations, machineScopes, uninstall } from "./installations.js";
+import { canManageApps, findApp, findInstallation, findOrg, install, listInstallations, machineScopes, uninstall } from "./installations.js";
 import { CODE_TTL_SECONDS, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
 import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, verifyGatewayToken } from "./mcp.js";
 import {
@@ -27,9 +28,9 @@ import {
   listMembers,
   listSessions,
   NOT_MANAGER,
+  OWNER_ONLY,
   pendingInvitations,
   removalRefusal,
-  revokeOrgAccess,
   roleChangeRefusal,
   type Role,
 } from "./members.js";
@@ -39,6 +40,7 @@ import {
   accountPage,
   activityFragment,
   activityPage,
+  auditPage,
   backupCodesPage,
   checkEmailPage,
   codePage,
@@ -69,7 +71,9 @@ import {
   twoFactorSetupPage,
 } from "./pages.js";
 import { resolveUrn } from "./resolve.js";
-import { allow } from "./throttle.js";
+import { guessLimits, type GuessKind } from "./security.js";
+import type { AuditInput } from "./audit.js";
+import type { BusPublisher } from "./outbox.js";
 
 interface AuthCall {
   status: number;
@@ -176,6 +180,8 @@ export interface AppOptions {
   operators?: Pick<AuthEnv, "OPERATOR_USER_IDS">;
   /** How `/operator/apps` fetches a manifest. Defaults to the global fetch and DNS over HTTPS. */
   manifestFetcher?: ManifestFetcher;
+  /** Where platform events go (outbox.ts). Absent: they wait in the outbox for the cron. */
+  bus?: BusPublisher;
 }
 
 const RESEND_WINDOW_SECONDS = 60;
@@ -214,6 +220,87 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   const mcpOrigin = options.mcpOrigin ?? MCP_ORIGIN;
   const origin = new URL(issuer).origin;
   const app = new Hono();
+  const { limits, audit, outbox } = auth.security;
+  const log = createLogger("accounts");
+
+  /** Count an action under `key`; false once `max` were counted in the window (limits.ts, durable in D1). */
+  function allow(key: string, max: number, windowSeconds: number): Promise<boolean> {
+    return limits.take(key, max, windowSeconds);
+  }
+
+  function ipOf(c: Context): string {
+    return c.req.header("cf-connecting-ip") ?? "unknown";
+  }
+
+  /** Record a security action with the caller's address. */
+  function record(c: Context, e: AuditInput): Promise<void> {
+    return audit.record({ ip: ipOf(c), ...e });
+  }
+
+  /**
+   * Send what the outbox holds now, after the response where the platform
+   * gives us that (Workers' waitUntil); the cron sends anything left.
+   */
+  function publishSoon(c: Context): void {
+    if (!options.bus) return;
+    const bus = options.bus;
+    const sending = outbox.drain(bus).catch((err: unknown) => log.warn("outbox drain failed", { error: err instanceof Error ? err.message : String(err) }));
+    try {
+      c.executionCtx.waitUntil(sending);
+    } catch {
+      // No execution context (tests, Node): the send runs on its own.
+    }
+  }
+
+  /**
+   * Whether guessing `kind` is already refused for this account or address.
+   * The refusal is the same page for every address, with or without an account.
+   */
+  async function guessesExhausted(c: Context, kind: GuessKind, account: string | undefined, userId?: string | null): Promise<boolean> {
+    if (!(await limits.over(guessLimits(kind, account, ipOf(c))))) return false;
+    await record(c, { action: "sign_in.locked", actorType: userId ? "user" : "anonymous", actorId: userId ?? "anonymous", userId: userId ?? null, outcome: "failure", detail: { kind } });
+    return true;
+  }
+
+  /** Count a failed guess against the account and the address, and record it. */
+  async function guessFailed(c: Context, kind: GuessKind, account: string | undefined, userId?: string | null): Promise<void> {
+    await limits.hit(guessLimits(kind, account, ipOf(c)));
+    await record(c, { action: "sign_in.failed", actorType: userId ? "user" : "anonymous", actorId: userId ?? "anonymous", userId: userId ?? null, outcome: "failure", detail: { kind } });
+  }
+
+  /** The account an address belongs to, for the audit row only: never shown to the person signing in. */
+  async function userIdFor(email: string): Promise<string | null> {
+    if (!email) return null;
+    return (await (await auth.$context).internalAdapter.findUserByEmail(email.toLowerCase()))?.user.id ?? null;
+  }
+
+  /**
+   * The account a two-step challenge is for, from Better Auth's challenge
+   * cookie (auth.ts). The identifier is random and unguessable, and an unknown
+   * one finds nothing, so the cookie is not re-verified here; Better Auth
+   * verifies it when it checks the code.
+   */
+  async function challengeUserId(c: Context): Promise<string | undefined> {
+    const context = await auth.$context;
+    const name = context.createAuthCookie("two_factor").name;
+    const raw = (c.req.header("cookie") ?? "").split(/;\s*/).find((p) => p.startsWith(`${name}=`))?.slice(name.length + 1);
+    if (!raw) return undefined;
+    let value: string;
+    try {
+      value = decodeURIComponent(raw);
+    } catch {
+      return undefined;
+    }
+    const identifier = value.slice(0, value.lastIndexOf(".") > 0 ? value.lastIndexOf(".") : value.length);
+    if (!identifier) return undefined;
+    const row = await context.internalAdapter.findVerificationValue(identifier);
+    return row && new Date(row.expiresAt) > new Date() ? row.value : undefined;
+  }
+
+  /** Signed in: the audit row. */
+  async function signedIn(c: Context, userId: string, method: string): Promise<void> {
+    await record(c, { action: "sign_in", actorType: "user", actorId: userId, userId, detail: { method } });
+  }
 
   /** Call a Better Auth endpoint as the browser would, carrying its cookies. */
   async function callAuth(c: Context, path: string, body: Record<string, unknown>, extraCookies: string[] = []): Promise<AuthCall> {
@@ -338,10 +425,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
    * has an account.
    */
   async function sendCode(c: Context, email: string, type: CodePurpose): Promise<"sent" | "wait" | "limited" | "failed"> {
-    const db = (await auth.$context).adapter;
-    if (!(await allow(db, `code-wait:${type}:${email}`, 1, RESEND_WINDOW_SECONDS))) return "wait";
-    if (!(await allow(db, `code-email:${email}`, CODES_PER_EMAIL_MAX, CODES_WINDOW_SECONDS))) return "limited";
-    if (!(await allow(db, `code-ip:${c.req.header("cf-connecting-ip") ?? "unknown"}`, CODES_PER_IP_MAX, CODES_WINDOW_SECONDS))) return "limited";
+    if (!(await allow(`code-wait:${type}:${email}`, 1, RESEND_WINDOW_SECONDS))) return "wait";
+    if (!(await allow(`code-email:${email}`, CODES_PER_EMAIL_MAX, CODES_WINDOW_SECONDS))) return "limited";
+    if (!(await allow(`code-ip:${ipOf(c)}`, CODES_PER_IP_MAX, CODES_WINDOW_SECONDS))) return "limited";
     // A reset code is sent only to an address with an account; the answer is the same either way.
     const path = type === "forget-password" ? "/email-otp/request-password-reset" : "/email-otp/send-verification-otp";
     const sent = await callAuth(c, path, type === "forget-password" ? { email } : { email, type });
@@ -371,10 +457,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   }
 
   /** After the email code or the password: the authenticator step if it is on, else signed in. */
-  async function afterFirstFactor(c: Context, result: AuthCall, r: Resume) {
-    const json = result.json as { twoFactorRedirect?: boolean; user?: { email: string; emailVerified: boolean; name?: string | null } } | null;
+  async function afterFirstFactor(c: Context, result: AuthCall, r: Resume, method: string) {
+    const json = result.json as { twoFactorRedirect?: boolean; user?: { id: string; email: string; emailVerified: boolean; name?: string | null } } | null;
     if (json?.twoFactorRedirect) return withCookies(twoFactorPage(r), result.cookies);
     if (!json?.user) return errorPage(errorMessage(result.json));
+    await signedIn(c, json.user.id, method);
     return finishSignIn(c, json.user, result.cookies, r);
   }
 
@@ -420,13 +507,15 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const email = normalEmail(f.email);
     if (!email) return loginPage({ ...r, error: "Enter a valid email" }, 400);
     const code = (f.code ?? "").trim();
+    if (await guessesExhausted(c, "code", email, await userIdFor(email))) return tooManyPage();
     if (!CODE_FORMAT.test(code)) return codePage({ ...r, email, error: WRONG_CODE }, 400);
     const result = await callAuth(c, "/sign-in/email-otp", { email, otp: code });
     if (result.status >= 400) {
+      await guessFailed(c, "code", email, await userIdFor(email));
       const refusal = codeRefusal(result.json);
       return codePage({ ...r, email, error: refusal.error }, refusal.status);
     }
-    return afterFirstFactor(c, result, r);
+    return afterFirstFactor(c, result, r, "code");
   });
 
   app.get("/login/password", (c) => {
@@ -439,11 +528,17 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const f = await form(c);
     const r = resumeOf(f);
     const email = (f.email ?? "").trim();
+    const account = email.toLowerCase();
+    // Locked out reads the same for every address, with an account or without.
+    if (await guessesExhausted(c, "password", account, await userIdFor(account))) return tooManyPage();
     const result = await callAuth(c, "/sign-in/email", { email, password: f.password ?? "" });
     if (result.status === 429) return tooManyPage();
     // An unknown address, an account without a password and a wrong password read the same.
-    if (result.status >= 400) return passwordPage({ ...r, email, error: "Wrong email or password" }, 401);
-    return afterFirstFactor(c, result, r);
+    if (result.status >= 400) {
+      await guessFailed(c, "password", account, await userIdFor(account));
+      return passwordPage({ ...r, email, error: "Wrong email or password" }, 401);
+    }
+    return afterFirstFactor(c, result, r, "password");
   });
 
   // The second step: the authenticator code or a backup code, against the challenge cookie.
@@ -452,18 +547,22 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const f = await form(c);
     const r = resumeOf(f);
     const backup = (f.backupCode ?? "").trim();
+    // Authenticator and backup codes share one limit per account (the challenge's) and per address.
+    const challenged = await challengeUserId(c);
+    if (await guessesExhausted(c, "two-step", challenged, challenged)) return tooManyPage();
     const result = backup
       ? await callAuth(c, "/two-factor/verify-backup-code", { code: backup })
       : await callAuth(c, "/two-factor/verify-totp", { code: (f.code ?? "").trim() });
     if (result.status >= 400) {
       const code = errorCode(result.json);
+      if (code !== "INVALID_TWO_FACTOR_COOKIE") await guessFailed(c, "two-step", challenged, challenged);
       if (code === "ACCOUNT_TEMPORARILY_LOCKED") return tooManyPage();
       if (code === "INVALID_TWO_FACTOR_COOKIE" || code === "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE") {
         return withCookies(loginPage({ ...r, error: START_AGAIN }, 401), result.cookies);
       }
       return twoFactorPage({ ...r, error: WRONG_CODE }, 401);
     }
-    return afterFirstFactor(c, result, r);
+    return afterFirstFactor(c, result, r, backup ? "backup_code" : "authenticator");
   });
 
   // A new account's name: asked once, before anything that shows it (tokens, invitations, the personal space).
@@ -576,9 +675,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const email = session.user.email;
     if (!session.user.emailVerified) {
       const code = (f.code ?? "").trim();
+      if (await guessesExhausted(c, "code", email.toLowerCase(), session.user.id)) return tooManyPage();
       if (!CODE_FORMAT.test(code)) return checkEmailPage({ email, next, error: WRONG_CODE }, 400);
       const verified = await callAuth(c, "/email-otp/verify-email", { email, otp: code });
       if (verified.status >= 400) {
+        await guessFailed(c, "code", email.toLowerCase(), session.user.id);
         const refusal = codeRefusal(verified.json);
         return checkEmailPage({ email, next, error: refusal.error }, refusal.status);
       }
@@ -660,10 +761,13 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const email = normalEmail(f.email);
     if (!email) return forgotPage({ error: "Enter a valid email" }, 400);
     const code = (f.code ?? "").trim();
+    const userId = await userIdFor(email);
+    if (await guessesExhausted(c, "reset", email, userId)) return tooManyPage();
     if (!CODE_FORMAT.test(code)) return resetPage({ email, error: WRONG_CODE }, 400);
     const result = await callAuth(c, "/email-otp/reset-password", { email, otp: code, password: f.password ?? "" });
     if (result.status >= 400) {
       const reason = errorCode(result.json);
+      if (reason && CODE_REFUSALS.has(reason)) await guessFailed(c, "reset", email, userId);
       // Password refusals (too short, breached, breach service unreachable) come only before the code is
       // checked, or after a right one, so they say nothing about whether the address has an account.
       if (reason && CODE_REFUSALS.has(reason)) {
@@ -672,6 +776,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       }
       return resetPage({ email, error: errorMessage(result.json) }, 400);
     }
+    if (userId) await record(c, { action: "password.reset", actorType: "user", actorId: userId, userId });
     return resetDonePage();
   });
 
@@ -705,8 +810,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   // No cookie or credential is passed on, so the provider registers it as anonymous and
   // applies its fixed defaults: public, MCP_CLIENT_SCOPES, linked to the gateway's audience alone.
   app.post("/oauth2/register", async (c) => {
-    const db = (await auth.$context).adapter;
-    if (!(await allow(db, `register:${c.req.header("cf-connecting-ip") ?? "unknown"}`, REGISTRATIONS_MAX, REGISTRATIONS_WINDOW_SECONDS))) {
+    if (!(await allow(`register:${ipOf(c)}`, REGISTRATIONS_MAX, REGISTRATIONS_WINDOW_SECONDS))) {
       return c.json({ error: "temporarily_unavailable", error_description: "too many registrations; try again later" }, 429);
     }
     const body = registrationBody(await c.req.json().catch(() => null));
@@ -777,7 +881,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   /** A pending device request and its app, counting each lookup against the user's limit. */
   async function pendingDevice(userId: string, userCode: string) {
     const db = (await auth.$context).adapter;
-    if (!(await allow(db, `device:${userId}`, DEVICE_LOOKUPS_MAX, DEVICE_WINDOW_SECONDS))) return tooManyPage();
+    if (!(await allow(`device:${userId}`, DEVICE_LOOKUPS_MAX, DEVICE_WINDOW_SECONDS))) return tooManyPage();
     const row = await findPendingDeviceCode(db, userCode);
     const app = row?.oauthClientId ? await appForClient(auth, row.oauthClientId) : undefined;
     if (!row || !app) return deviceEntryPage({ error: "That code is not valid or has expired" }, 400);
@@ -814,7 +918,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!known) return errorPage("Unknown app");
     const orgs = await adminOrgs(user.id, c.req.query("org"));
     if (!orgs.length) return forbiddenPage(NOT_ADMIN);
-    return installPage({ appId: known.appId, appName: known.name, scopes: machineScopes(known.scopes), orgs });
+    return installPage({ appId: known.appId, appName: known.name, scopes: machineScopes(known.scopes), events: known.subscribes, orgs });
   });
 
   app.post("/install", async (c) => {
@@ -827,7 +931,15 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!known) return errorPage("Unknown app");
     const org = await findOrg(db, f.organizationId ?? "");
     if (!org || !(await canManageApps(db, org.id, user.id))) return forbiddenPage(NOT_ADMIN);
-    await install(db, { orgId: org.id, appId: known.appId, declared: known.scopes, subscribes: known.subscribes, by: user.id });
+    const installed = await install(db, { orgId: org.id, appId: known.appId, declared: known.scopes, subscribes: known.subscribes, by: user.id });
+    await record(c, {
+      action: "installation.created",
+      actorType: "user",
+      actorId: user.id,
+      organizationId: org.id,
+      target: known.appId,
+      detail: { installationId: installed.id, scopes: installed.scopes.join(" "), events: (installed.subscribes ?? []).join(" ") },
+    });
     return seeOther(`/orgs/${encodeURIComponent(org.slug)}`, []);
   });
 
@@ -932,17 +1044,14 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       if (err instanceof ManifestRejected) return operatorAppsPage({ manifest: f.manifest, problems: err.problems }, 400);
       throw err;
     }
-    // The operator's trail. Never the secret.
-    console.info(
-      JSON.stringify({
-        event: "operator.app_registered",
-        operator: user.id,
-        app: registered.appId,
-        client: registered.clientId,
-        created: registered.created,
-        rotated: Boolean(registered.rotated),
-      }),
-    );
+    // The operator's trail, in the audit log. Never the secret.
+    await record(c, {
+      action: "operator.app_registered",
+      actorType: "operator",
+      actorId: user.id,
+      target: registered.appId,
+      detail: { clientId: registered.clientId, created: registered.created, rotated: Boolean(registered.rotated) },
+    });
     const name = (await findApp((await auth.$context).adapter, registered.appId))?.name ?? registered.appId;
     return operatorDonePage({
       name,
@@ -1009,6 +1118,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (await passwordHash(user.id)) {
       const changed = await callAuth(c, "/change-password", { currentPassword: f.currentPassword ?? "", newPassword, revokeOtherSessions: true });
       if (changed.status >= 400) return renderAccount(c, errorMessage(changed.json), 400);
+      await record(c, { action: "password.changed", actorType: "user", actorId: user.id, userId: user.id });
       return seeOther("/", changed.cookies);
     }
     try {
@@ -1021,6 +1131,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       if (err instanceof APIError) return renderAccount(c, err.message, 400);
       throw err;
     }
+    await record(c, { action: "password.set", actorType: "user", actorId: user.id, userId: user.id });
     return seeOther("/", []);
   });
 
@@ -1051,6 +1162,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       return twoFactorSetupPage({ uri, key: totpKey(uri), error: WRONG_CODE }, 400);
     }
     const { backupCodes } = await auth.api.viewBackupCodes({ body: { userId: user.id } });
+    await record(c, { action: "two_factor.enabled", actorType: "user", actorId: user.id, userId: user.id });
     // Turning it on replaces the session (Better Auth rotates it on the change).
     return withCookies(backupCodesPage(backupCodes), confirmed.cookies);
   });
@@ -1060,8 +1172,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const user = await verifiedUser(c, "/");
     if (user instanceof Response) return user;
-    const db = (await auth.$context).adapter;
-    if (!(await allow(db, `two-step-off:${user.id}`, TWO_FACTOR_OFF_MAX, TWO_FACTOR_OFF_WINDOW_SECONDS))) return tooManyPage();
+    if (!(await allow(`two-step-off:${user.id}`, TWO_FACTOR_OFF_MAX, TWO_FACTOR_OFF_WINDOW_SECONDS))) return tooManyPage();
     const proof = (await form(c)).proof ?? "";
     let proven = false;
     if (CODE_FORMAT.test(proof.trim())) proven = (await callAuth(c, "/two-factor/verify-totp", { code: proof.trim() })).status < 400;
@@ -1076,6 +1187,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const context = await auth.$context;
     await context.internalAdapter.updateUser(user.id, { twoFactorEnabled: false });
     await context.adapter.deleteMany({ model: "twoFactor", where: [{ field: "userId", value: user.id }] });
+    await record(c, { action: "two_factor.disabled", actorType: "user", actorId: user.id, userId: user.id });
     return seeOther("/", []);
   });
 
@@ -1143,6 +1255,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         invitations,
         apps,
         agents,
+        canDelete: v.role === "owner" && !org.personal,
         ...(error ? { error } : {}),
       },
       status,
@@ -1248,7 +1361,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!isRole(f.role)) return renderOrg(v, "Choose a role", 400);
     const refusal = roleChangeRefusal({ actor: v.role, target: target.role, to: f.role, owners: await ownerCount(v) });
     if (refusal) return refusal;
-    return refused(v, await callAuth(c, "/organization/update-member-role", { memberId: target.id, role: f.role, organizationId: v.org.id }));
+    const changed = await callAuth(c, "/organization/update-member-role", { memberId: target.id, role: f.role, organizationId: v.org.id });
+    publishSoon(c);
+    return refused(v, changed);
   });
 
   orgPost("members/remove", async (c, v, f) => {
@@ -1256,7 +1371,10 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!target) return NOT_MEMBER;
     const refusal = removalRefusal({ actor: v.role, target: target.role, owners: await ownerCount(v) });
     if (refusal) return refusal;
-    return refused(v, await callAuth(c, "/organization/remove-member", { memberIdOrEmail: target.id, organizationId: v.org.id }));
+    // The hook ends their access and sessions in the workspace and publishes member.removed (auth.ts).
+    const removed = await callAuth(c, "/organization/remove-member", { memberIdOrEmail: target.id, organizationId: v.org.id });
+    publishSoon(c);
+    return refused(v, removed);
   });
 
   // Leaving goes to the account page, not back to an org the viewer is no longer in.
@@ -1266,21 +1384,43 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (v instanceof Response) return v;
     const refusal = leaveRefusal(v.role, await ownerCount(v));
     if (refusal) return renderOrg(v, refusal, 403);
+    // Leaving ends the person's app access, their other sessions in the workspace, and is published (auth.ts).
     const left = await callAuth(c, "/organization/leave", { organizationId: v.org.id });
     const failed = await refused(v, left);
     if (failed) return failed;
-    await revokeOrgAccess(v.db, v.org.id, v.user.id);
+    publishSoon(c);
     return seeOther("/", left.cookies);
   });
 
-  // The plugin's own leave endpoint has no hook, so its callers lose app access the same way.
-  app.post("/organization/leave", async (c) => {
-    const session = await sessionUser(c);
-    const body: unknown = await c.req.raw.clone().json().catch(() => null);
-    const res = await auth.handler(c.req.raw);
-    const orgId = body && typeof body === "object" && "organizationId" in body && typeof body.organizationId === "string" ? body.organizationId : undefined;
-    if (res.ok && session && orgId) await revokeOrgAccess((await auth.$context).adapter, orgId, session.user.id);
-    return res;
+  // Deleting a workspace: owners only, never a personal one, confirmed by typing its handle.
+  // Better Auth's delete runs the cleanup and the event (auth.ts).
+  app.post("/orgs/:org/delete", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const v = await orgViewer(c);
+    if (v instanceof Response) return v;
+    if (v.role !== "owner") return renderOrg(v, OWNER_ONLY, 403);
+    if (isPersonal(v.org.metadata)) return renderOrg(v, "A personal workspace cannot be deleted", 400);
+    if (((await form(c)).confirm ?? "").trim() !== v.org.slug) return renderOrg(v, "Type the workspace's handle to delete it", 400);
+    const deleted = await callAuth(c, "/organization/delete", { organizationId: v.org.id });
+    const failed = await refused(v, deleted);
+    if (failed) return failed;
+    publishSoon(c);
+    return seeOther("/", deleted.cookies);
+  });
+
+  // The workspace's security audit log (audit.ts, specs/console.md "Audit log"): owners and admins only.
+  app.get("/orgs/:org/audit", async (c) => {
+    const v = await orgViewer(c, "/audit");
+    if (v instanceof Response) return v;
+    if (!isManager(v.role)) return forbiddenPage(NOT_MANAGER);
+    const before = Number(c.req.query("before"));
+    const page = await audit.forWorkspace(v.org.id, {
+      ...(isPersonal(v.org.metadata) ? { personalOwner: v.user.id } : {}),
+      ...(Number.isSafeInteger(before) && before > 0 ? { before } : {}),
+    });
+    const names = new Map((await listMembers(v.db, v.org.id)).map((m) => [m.userId, m.name || m.email]));
+    names.set(v.user.id, v.user.name || v.user.email);
+    return auditPage({ org: v.org, entries: page.entries, names, ...(page.next ? { next: page.next } : {}) });
   });
 
   orgPost("invite", async (c, v, f) => {
@@ -1288,7 +1428,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!isRole(role)) return renderOrg(v, "Choose a role", 400);
     const refusal = inviteRefusal(v.role, role);
     if (refusal) return refusal;
-    if (!(await allow(v.db, `invite:${v.user.id}`, INVITES_MAX, INVITES_WINDOW_SECONDS))) return tooManyPage();
+    if (!(await allow(`invite:${v.user.id}`, INVITES_MAX, INVITES_WINDOW_SECONDS))) return tooManyPage();
     // `resend` refreshes a pending invitation to the same address instead of refusing it.
     const invited = await callAuth(c, "/organization/invite-member", { email: f.email ?? "", role, organizationId: v.org.id, resend: true });
     const failed = await refused(v, invited);
@@ -1318,9 +1458,19 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return refused(v, await callAuth(c, "/organization/update", { organizationId: v.org.id, data: { name } }));
   });
 
-  orgPost("apps/remove", async (_c, v, f) => {
+  orgPost("apps/remove", async (c, v, f) => {
     if (!isManager(v.role)) return NOT_MANAGER;
-    await uninstall(v.db, { orgId: v.org.id, appId: f.app ?? "", by: v.user.id });
+    const appId = f.app ?? "";
+    const installation = await findInstallation(v.db, v.org.id, appId);
+    if (!(await uninstall(v.db, { orgId: v.org.id, appId, by: v.user.id })) || !installation) return undefined;
+    await outbox.enqueue(v.org, ACCOUNTS_EVENT_TYPES.installationRemoved, accountsUrn("installation", installation.id), {
+      org: v.org.id,
+      appId,
+      installationId: installation.id,
+      by: v.user.id,
+    });
+    await record(c, { action: "installation.removed", actorType: "user", actorId: v.user.id, organizationId: v.org.id, target: appId, detail: { installationId: installation.id } });
+    publishSoon(c);
     return undefined;
   });
 
@@ -1366,6 +1516,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   // Resetting a password by link is off; by code it is the /forgot and /reset pages.
   for (const path of [
     "/sign-up/email",
+    "/sign-in/email",
     "/sign-in/email-otp",
     "/send-verification-email",
     "/verify-email",

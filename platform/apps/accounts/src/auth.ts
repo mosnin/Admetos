@@ -1,5 +1,5 @@
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
-import { APIError, createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { deleteSessionCookie } from "better-auth/cookies";
 import { generateRandomString } from "better-auth/crypto";
 import { clientAppMetadata } from "./apps.js";
@@ -18,6 +18,9 @@ import { CODE_ATTEMPTS, CODE_LENGTH, CODE_TTL_SECONDS, INVITATION_TTL_SECONDS, c
 import { machineOrgClaim } from "./installations.js";
 import { revokeOrgAccess } from "./members.js";
 import { activeOrgId, createPersonalSpace, findOrgClaim, isPersonal, soleOrgId, type Db } from "./org.js";
+import { platformBusClaims } from "./outbox.js";
+import { ACCOUNTS_EVENT_TYPES, accountsUrn } from "@admetos/contracts";
+import { createSecurity, recordMemberGone, recordRoleChanged, type Security } from "./security.js";
 
 export interface AuthEnv {
   /** Public issuer URL, e.g. https://accounts.admetos.org. Also the base URL. */
@@ -100,8 +103,24 @@ export async function storedTokenHash(token: string): Promise<string> {
 
 const ID_PREFIX: Record<string, string> = { user: "usr_", organization: "org_", member: "mem_", session: "ses_", invitation: "inv_" };
 
+/** The org paths whose outcome is audited and, for members leaving or changing role, published (security.ts). */
+const ORG_AUDITED = new Set([
+  "/organization/remove-member",
+  "/organization/leave",
+  "/organization/update-member-role",
+  "/organization/invite-member",
+  "/organization/accept-invitation",
+  "/organization/create",
+  "/organization/delete",
+]);
+
 export function createAuth(env: AuthEnv, deps: AuthDeps) {
   const deliver = deps.deliverLogout ?? defaultLogoutDelivery;
+  const security: Security = createSecurity(deps.dialect);
+  // A role change's previous role, from the plugin's hook to the after hook that knows who changed it.
+  const previousRoles = new Map<string, string>();
+  // A deleted workspace, from the plugin's hook (which still sees it) to the after hook.
+  const deletedOrgs = new Map<string, { id: string; slug: string; name: string }>();
   const jwtOptions: JwtOptions = {
     jwks: { keyPairConfig: { alg: "ES256" }, jwksPath: "/.well-known/jwks.json" },
     jwt: { issuer: env.ISSUER },
@@ -152,9 +171,35 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
             return ctx.json({ twoFactorRedirect: true, twoFactorMethods: ["totp"] });
           }),
         },
+        {
+          // Every path that changes who is in a workspace, console or JSON, is audited here, with the
+          // person who did it; a member leaving or removed also loses their sessions there and is published.
+          matcher: (ctx) => ORG_AUDITED.has(ctx.path ?? ""),
+          handler: createAuthMiddleware(async (ctx) => {
+            const returned = ctx.context.returned as Record<string, unknown> | undefined;
+            if (!returned || returned instanceof Error || ("statusCode" in returned && "status" in returned)) return;
+            // The endpoint's session is not on the hook's context; read it again from the request.
+            const session = ctx.context.session ?? ctx.context.newSession ?? (await getSessionFromCtx(ctx).catch(() => null));
+            const actor = session?.user.id;
+            if (!actor) return;
+            const ip = ctx.request?.headers.get("cf-connecting-ip") ?? ctx.headers?.get("cf-connecting-ip") ?? null;
+            await orgAfter(ctx.path!, returned, actor, ip, session?.session.id);
+          }),
+        },
       ],
     },
     endpoints: {
+      /**
+       * Accounts' own bus token for one workspace (outbox.ts): publish only,
+       * as app `accounts`, a platform publisher. Server-only: no HTTP route.
+       */
+      platformBusToken: createAuthEndpoint.serverOnly(
+        { method: "POST", body: z.object({ org: z.object({ id: z.string().min(1), slug: z.string().min(1), name: z.string().min(1) }) }) },
+        async (ctx) => {
+          const payload = platformBusClaims(env.ISSUER, ctx.body.org, generateRandomString(32, "a-z", "A-Z", "0-9"));
+          return ctx.json({ token: await signJWT(ctx, { options: jwtOptions, header: { typ: "at+jwt" }, payload }) });
+        },
+      ),
       /**
        * The console's own bus token (activity.ts): server-only, so there is no
        * HTTP route to it. The caller has already checked the viewer's membership.
@@ -271,11 +316,21 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         invitationExpiresIn: INVITATION_TTL_SECONDS,
         // An invitation is accepted by the address it was sent to, proven by verification.
         requireEmailVerificationOnInvitation: true,
-        // Deleting an org would leave installations, consents and refresh tokens behind. Off until a real delete exists.
-        disableOrganizationDeletion: true,
+        // Owners only (the plugin's default); a personal workspace is never deleted, and deleting one
+        // ends every token, consent, session and installation in it first (beforeDeleteOrganization).
+        disableOrganizationDeletion: false,
         organizationHooks: {
-          // Every removal path (console and JSON) ends the removed person's app access in the org.
-          // Leaving has no hook in the plugin; app.ts handles both leave paths.
+          beforeDeleteOrganization: async ({ organization: org, user }) => {
+            if (isPersonal(org.metadata)) throw new APIError("BAD_REQUEST", { message: "A personal workspace cannot be deleted" });
+            await endOrgAccess(org.id, user.id);
+            deletedOrgs.set(org.id, { id: org.id, slug: org.slug, name: org.name });
+          },
+          afterUpdateMemberRole: async ({ member, previousRole }) => {
+            previousRoles.set(member.id, previousRole);
+          },
+          // Every removal path (console and JSON) ends the removed person's app access in the org, even
+          // before the after hook (orgAfter) ends their sessions and publishes. Leaving has no plugin
+          // hook; orgAfter handles it for both paths.
           afterRemoveMember: async ({ member, organization: org }) => {
             const context = await auth.$context;
             await revokeOrgAccess(context.adapter, org.id, member.userId);
@@ -374,7 +429,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
             grants: {
               [AGENT_TOKEN_GRANT]: agentTokenGrant(jwtOptions),
               // The MCP gateway trades a gateway token for one app's (mcp.ts, ADR 0012).
-              [TOKEN_EXCHANGE_GRANT]: tokenExchangeGrant(jwtOptions, localJwks),
+              [TOKEN_EXCHANGE_GRANT]: tokenExchangeGrant(jwtOptions, localJwks, security.audit),
             },
             claims: {
               accessToken: async (input) => {
@@ -404,7 +459,82 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     ],
   });
 
-  return auth;
+  /** End a member's sessions that are in the org, through the session hook (back-channel logout). `keep` stays. */
+  async function endSessionsIn(orgId: string, userId: string | undefined, keep?: string): Promise<void> {
+    const context = await auth.$context;
+    const where = [{ field: "activeOrganizationId", value: orgId }, ...(userId ? [{ field: "userId", value: userId }] : [])];
+    const sessions = await context.adapter.findMany<{ id: string; token: string }>({ model: "session", where });
+    for (const s of sessions) if (s.id !== keep) await context.internalAdapter.deleteSession(s.token);
+  }
+
+  /**
+   * Before a workspace is deleted: every refresh token, consent and installation in it ends, and so
+   * does every session in it but the deleting owner's (the plugin moves theirs out of it).
+   * Installations and agent principals are deleted here rather than left to the foreign keys'
+   * cascade, so the same happens wherever foreign keys are not enforced.
+   */
+  async function endOrgAccess(orgId: string, owner: string): Promise<void> {
+    const db = (await auth.$context).adapter;
+    await db.updateMany({ model: "oauthRefreshToken", where: [{ field: "referenceId", value: orgId }, { field: "revoked", value: null }], update: { revoked: new Date() } });
+    await db.deleteMany({ model: "oauthConsent", where: [{ field: "referenceId", value: orgId }] });
+    await db.deleteMany({ model: "appInstallation", where: [{ field: "organizationId", value: orgId }] });
+    await db.deleteMany({ model: "agentPrincipal", where: [{ field: "organizationId", value: orgId }] });
+    const sessions = await db.findMany<{ token: string; userId: string }>({ model: "session", where: [{ field: "activeOrganizationId", value: orgId }] });
+    const internal = (await auth.$context).internalAdapter;
+    for (const s of sessions) if (s.userId !== owner) await internal.deleteSession(s.token);
+  }
+
+  async function orgOf(orgId: string): Promise<{ id: string; slug: string; name: string } | undefined> {
+    const db = (await auth.$context).adapter;
+    return (await db.findOne<{ id: string; slug: string; name: string }>({ model: "organization", where: [{ field: "id", value: orgId }] })) ?? undefined;
+  }
+
+  async function orgAfter(path: string, returned: Record<string, unknown>, actor: string, ip: string | null, currentSession?: string): Promise<void> {
+    if (path === "/organization/remove-member" || path === "/organization/leave") {
+      const member = (path === "/organization/remove-member" ? returned.member : returned) as { id: string; userId: string; role: string; organizationId: string } | undefined;
+      if (!member?.organizationId) return;
+      const org = await orgOf(member.organizationId);
+      if (!org) return;
+      const left = path === "/organization/leave";
+      await revokeOrgAccess((await auth.$context).adapter, org.id, member.userId);
+      await endSessionsIn(org.id, member.userId, left ? currentSession : undefined);
+      await recordMemberGone(security, org, member, left ? "left" : "removed", actor, ip);
+      return;
+    }
+    if (path === "/organization/update-member-role") {
+      const member = returned as { id: string; userId: string; role: string; organizationId: string };
+      const previous = previousRoles.get(member.id);
+      previousRoles.delete(member.id);
+      const org = member.organizationId ? await orgOf(member.organizationId) : undefined;
+      if (org && previous !== undefined) await recordRoleChanged(security, org, member, previous, actor, ip);
+      return;
+    }
+    if (path === "/organization/delete") {
+      const id = typeof returned.id === "string" ? returned.id : undefined;
+      const org = id ? deletedOrgs.get(id) : undefined;
+      if (!org) return;
+      deletedOrgs.delete(org.id);
+      await security.outbox.enqueue(org, ACCOUNTS_EVENT_TYPES.organizationDeleted, accountsUrn("organization", org.id), { org: org.id, by: actor });
+      await security.audit.record({ action: "organization.deleted", actorType: "user", actorId: actor, organizationId: org.id, target: org.id, ip, detail: { slug: org.slug } });
+      return;
+    }
+    if (path === "/organization/invite-member") {
+      const inv = returned as { id?: string; organizationId?: string; role?: string };
+      if (inv.organizationId) await security.audit.record({ action: "member.invited", actorType: "user", actorId: actor, organizationId: inv.organizationId, target: inv.id ?? null, ip, detail: { role: inv.role ?? "member" } });
+      return;
+    }
+    if (path === "/organization/accept-invitation") {
+      const member = returned.member as { id: string; userId: string; role: string; organizationId: string } | undefined;
+      if (member) await security.audit.record({ action: "member.joined", actorType: "user", actorId: actor, organizationId: member.organizationId, userId: member.userId, target: member.id, ip, detail: { role: member.role } });
+      return;
+    }
+    if (path === "/organization/create") {
+      const id = typeof returned.id === "string" ? returned.id : undefined;
+      if (id) await security.audit.record({ action: "organization.created", actorType: "user", actorId: actor, organizationId: id, target: id, ip });
+    }
+  }
+
+  return Object.assign(auth, { security });
 }
 
 export type Auth = ReturnType<typeof createAuth>;

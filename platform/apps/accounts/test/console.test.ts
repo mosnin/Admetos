@@ -350,16 +350,21 @@ describe("sessions", () => {
 });
 
 describe("deleting an org", () => {
-  it("is refused while there is no clean delete", async () => {
+  it("runs the same cleanup through the plugin's endpoint, and never deletes a personal workspace", async () => {
     const env = await setup();
     const acme = await org(env, "acme");
-    const res = await acme.owner.browser.fetch("/organization/delete", {
-      method: "POST",
-      headers: { origin: ISSUER, "content-type": "application/json" },
-      body: JSON.stringify({ organizationId: acme.id }),
-    });
-    expect(res.status).toBe(404);
-    expect(env.sqlite.prepare(`select count(*) as n from "organization" where "metadata" is null`).get()).toEqual({ n: 1 });
+    const call = (body: unknown) =>
+      acme.owner.browser.fetch("/organization/delete", {
+        method: "POST",
+        headers: { origin: ISSUER, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const personal = env.sqlite.prepare(`select o."id" from "organization" o join "member" m on m."organizationId" = o."id" where m."userId" = ? and o."id" != ?`).get(acme.owner.id, acme.id) as { id: string };
+    expect((await call({ organizationId: personal.id })).status).toBeGreaterThanOrEqual(400);
+    expect(env.sqlite.prepare(`select count(*) as n from "organization" where "id" = ?`).get(personal.id)).toEqual({ n: 1 });
+    expect((await call({ organizationId: acme.id })).status).toBe(200);
+    expect(env.sqlite.prepare(`select count(*) as n from "organization" where "id" = ?`).get(acme.id)).toEqual({ n: 0 });
+    expect(env.sqlite.prepare(`select count(*) as n from "auditLog" where "action" = 'organization.deleted'`).get()).toEqual({ n: 1 });
   });
 });
 

@@ -1,5 +1,8 @@
-import { BILLING_EVENT_TYPES, EVENTS_AUDIENCE, EventEnvelope, type BillingEventData, type LedgerKind } from "@admetos/contracts";
+import { BILLING_APP, BILLING_EVENT_TYPES, EVENTS_AUDIENCE, EventEnvelope, type BillingEventData, type LedgerKind } from "@admetos/contracts";
 import { appToken } from "@admetos/sdk/auth";
+import { createLogger, errorFields } from "@admetos/sdk/trace";
+
+const log = createLogger("billing");
 
 /**
  * Every ledger line becomes one bus event (`com.admetos.billing.*`), so
@@ -10,7 +13,7 @@ import { appToken } from "@admetos/sdk/auth";
  * ignores. Payloads are ids and amounts only.
  */
 
-export const BILLING_APP = "billing";
+export { BILLING_APP };
 
 interface Row {
   ledger_id: string;
@@ -85,7 +88,7 @@ export async function drainOutbox(db: D1Database, bus: BusPublisher, now: number
         await db.prepare(`UPDATE outbox SET sent_at = ?, attempts = attempts + 1 WHERE ledger_id IN (${marks})`).bind(now, ...ids).run();
         sent += chunk.length;
       } catch (err) {
-        console.error(`billing: publishing ${chunk.length} event(s) for ${orgId} failed`, err instanceof Error ? err.message : err);
+        log.error("publishing events failed", { events: chunk.length, orgId, ...errorFields(err) });
         await db.prepare(`UPDATE outbox SET attempts = attempts + 1 WHERE ledger_id IN (${marks})`).bind(...ids).run();
         break;
       }

@@ -1,6 +1,8 @@
 name = "admetos-mcp"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
+# AsyncLocalStorage, for the trace id on every log line and outbound call (@admetos/sdk/trace).
+compatibility_flags = ["nodejs_compat"]
 
 # The org gateway (ADR 0012): https://mcp.admetos.org/<org slug>. Attach the
 # custom domain mcp.admetos.org when cutting over; it is not a brand apex, so

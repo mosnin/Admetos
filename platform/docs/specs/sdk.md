@@ -5,7 +5,7 @@ Products install these instead of copying the Sign in with Admetos client by han
 | Package | What it is |
 |---|---|
 | `@admetos/contracts` | The shared types and zod schemas: ids, scopes, tokens, events, the app manifest, the shared model. |
-| `@admetos/sdk` | Sign in with Admetos and token verification (`/auth`), events (`/events`), webhooks (`/webhooks`), realtime (`/realtime`), manifests (`/manifest`), shared objects (`/objects`), the outbound URL guard (`/ssrf`). Depends on contracts. |
+| `@admetos/sdk` | Sign in with Admetos and token verification (`/auth`), events (`/events`), webhooks (`/webhooks`), realtime (`/realtime`), manifests (`/manifest`), shared objects (`/objects`), the outbound URL guard (`/ssrf`), structured logs with a trace id (`/trace`). Depends on contracts. |
 | `@admetos/conformance` | The mock issuer, the offline suite an app passes before listing (`runConformance`), and the `admetos-conformance` CLI. |
 
 All three are ESM with TypeScript types, need Node 20 or later, and are released together at one version.
@@ -37,6 +37,17 @@ const claims = await admetos.verifyAccessToken(bearer);
 ```
 
 `packages/sdk/README.md` covers sign-in, bus tokens and publishing events; `sign-in.md`, `tokens.md` and `events.md` are the contracts behind them.
+
+## Logs and traces
+
+`@admetos/sdk/trace` is the one log and trace helper every platform Worker uses (Accounts, the bus, the MCP gateway, billing); no vendor SDK.
+
+- `withTrace(service, handler)` wraps a fetch handler: it continues the caller's W3C `traceparent` with a new span, or starts a trace when there is none, answers with `traceparent`, and logs one JSON line per request (method, path without the query string, status, duration).
+- `inTrace(service, fn, traceparent?)` does the same for a cron or a queue message.
+- `createLogger(service)` writes one JSON object per line: time, level, service, message, `traceId`, `spanId`, then the fields given. Never log a secret, token, code or email body.
+- `tracedFetch(fetch)` sends `traceparent` (a child span of the current trace) on every outbound call. Events published inside a trace carry it as the envelope's `traceparent`, and the bus sends it on with each webhook.
+
+The current trace lives in an `AsyncLocalStorage`, so a Worker needs `compatibility_flags = ["nodejs_compat"]`.
 
 ## Conformance in CI
 

@@ -247,6 +247,14 @@ describe("a person through the gateway", () => {
     await w.env.auth.api.removeMember({ headers: w.acme.owner.headers, body: { memberIdOrEmail: w.acme.member.email, organizationId: w.acme.id } });
     expect((await exchange(w.env, w.gateway, member.token, "operate")).json.error).toBe("invalid_grant");
     expect((await catalog(w.env, member.token)).status).toBe(401);
+    // Both exchanges are in the workspace's audit log: the one issued and the one refused after the removal.
+    const trail = w.env.sqlite
+      .prepare(`select "action", "outcome", "actorId", "target" from "auditLog" where "organizationId" = ? and "action" like 'token.%' order by "seq"`)
+      .all(w.acme.id);
+    expect(trail).toEqual([
+      { action: "token.exchanged", outcome: "success", actorId: w.acme.member.id, target: "operate" },
+      { action: "token.exchange_refused", outcome: "failure", actorId: w.acme.member.id, target: "operate" },
+    ]);
 
     const owner = await personToken(w);
     await uninstall((await w.env.auth.$context).adapter, { orgId: w.acme.id, appId: "operate", by: w.acme.owner.id });

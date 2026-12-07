@@ -1,0 +1,111 @@
+import { Kysely, type Dialect } from "kysely";
+import { ACCOUNTS_EVENT_TYPES, accountsUrn, type MemberRole } from "@admetos/contracts";
+import { AuditLog, type AuditInput } from "./audit.js";
+import { Limiter, type Limit, type Sql } from "./limits.js";
+import { EventOutbox, type OutboxOrg } from "./outbox.js";
+
+/**
+ * The security tables Accounts keeps beside Better Auth's (migration 0008):
+ * durable rate limits, the append-only audit log and the platform event
+ * outbox. One object per auth instance (auth.ts `createAuth`), over the same
+ * database.
+ */
+export interface Security {
+  limits: Limiter;
+  audit: AuditLog;
+  outbox: EventOutbox;
+}
+
+export function createSecurity(dialect: Dialect): Security {
+  const db: Sql = new Kysely<Record<string, never>>({ dialect });
+  return { limits: new Limiter(db), audit: new AuditLog(db), outbox: new EventOutbox(db) };
+}
+
+/** What a failure limit counts: one kind of secret guessed against one account and from one address. */
+export type GuessKind = "password" | "two-step" | "reset" | "code";
+
+/** Failed guesses of one kind per account, and per IP, in the window. Past either, every answer is the same refusal. */
+export const GUESSES_PER_ACCOUNT = 10;
+export const GUESSES_PER_IP = 50;
+export const GUESS_WINDOW_SECONDS = 15 * 60;
+
+/**
+ * The limits on guessing `kind`. `account` is the address as typed
+ * (lowercased) or the user id, never looked up first, so the limit on an
+ * address without an account is the same limit and its refusal the same page.
+ */
+export function guessLimits(kind: GuessKind, account: string | undefined, ip: string): Limit[] {
+  const limits: Limit[] = [{ key: `guess:${kind}:ip:${ip}`, max: GUESSES_PER_IP, windowSeconds: GUESS_WINDOW_SECONDS }];
+  if (account) limits.push({ key: `guess:${kind}:account:${account.toLowerCase()}`, max: GUESSES_PER_ACCOUNT, windowSeconds: GUESS_WINDOW_SECONDS });
+  return limits;
+}
+
+/** A role as stored ("admin" or "member,admin"), as one contract role. */
+export function memberRoleOf(role: unknown): MemberRole {
+  const parts = String(role ?? "").split(",").map((r) => r.trim());
+  for (const r of ["owner", "admin", "member"] as const) if (parts.includes(r)) return r;
+  return "member";
+}
+
+/** Record that a member was removed or left: the bus event (subject: the person) and the audit row. */
+export async function recordMemberGone(
+  security: Security,
+  org: OutboxOrg,
+  member: { id: string; userId: string; role: unknown },
+  reason: "removed" | "left",
+  by: string,
+  ip?: string | null,
+): Promise<void> {
+  const role = memberRoleOf(member.role);
+  await security.outbox.enqueue(org, ACCOUNTS_EVENT_TYPES.memberRemoved, accountsUrn("person", member.userId), {
+    org: org.id,
+    memberId: member.id,
+    userId: member.userId,
+    role,
+    reason,
+    by,
+  });
+  await security.audit.record({
+    action: reason === "left" ? "member.left" : "member.removed",
+    actorType: "user",
+    actorId: by,
+    organizationId: org.id,
+    userId: member.userId,
+    target: member.id,
+    ip: ip ?? null,
+    detail: { role },
+  });
+}
+
+export async function recordRoleChanged(
+  security: Security,
+  org: OutboxOrg,
+  member: { id: string; userId: string; role: unknown },
+  previousRole: unknown,
+  by: string,
+  ip?: string | null,
+): Promise<void> {
+  const role = memberRoleOf(member.role);
+  const previous = memberRoleOf(previousRole);
+  if (role === previous) return;
+  await security.outbox.enqueue(org, ACCOUNTS_EVENT_TYPES.memberRoleChanged, accountsUrn("person", member.userId), {
+    org: org.id,
+    memberId: member.id,
+    userId: member.userId,
+    role,
+    previousRole: previous,
+    by,
+  });
+  await security.audit.record({
+    action: "member.role_changed",
+    actorType: "user",
+    actorId: by,
+    organizationId: org.id,
+    userId: member.userId,
+    target: member.id,
+    ip: ip ?? null,
+    detail: { role, previousRole: previous },
+  });
+}
+
+export type { AuditInput };

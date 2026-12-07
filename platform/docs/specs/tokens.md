@@ -34,7 +34,7 @@ No token of any kind is issued for an unverified address. A signed-in but unveri
 | `urn:ietf:params:oauth:grant-type:device_code` | native only | RFC 8628; `device_authorization_endpoint` in discovery |
 | `client_credentials` | web only | machine token in one org that installed the app (below); `org` parameter required; no refresh or ID token |
 
-A request without `resource` gets the app's own audience, on every grant. A token never carries both an app's audience and the bus's.
+A request without `resource` gets the app's own audience, on every grant. A token never carries both an app's audience and the bus's or billing's.
 
 Device-grant tokens are the same tokens: ES256 `at+jwt`, the app's audience (`resource` defaults to the app, as on `/oauth2/authorize`), the org chosen on `/device`, an ID token with `openid`, a refresh token with `offline_access`. They carry no `sid`: no browser session issued them, so back-channel logout does not reach them; a password reset revokes their refresh tokens.
 
@@ -53,6 +53,13 @@ grant_type=refresh_token&refresh_token=…&resource=urn:admetos:events[&scope=ev
 - The refresh token rotates as usual, and the rotated one keeps every consented scope and resource: the next refresh without `resource` gets the app's full token again. Store it. Presenting a spent one ends the family, bus request or not.
 - A refresh token issued before an app requested bus scopes was bound to the app alone. Accounts binds the bus to it on first use when the client is linked and the consent included a bus scope, so existing sessions need no new sign-in; a consent without bus scopes needs one, as for any new scope.
 
+## Billing tokens
+The billing service (`billing.admetos.org`) verifies audience `urn:admetos:billing` (`BILLING_AUDIENCE`). It follows the bus's rules with `BILLING_SCOPES` (`wallet:read`, `wallet:charge`, `wallet:govern`, `org:admin`) in place of `EVENTS_SCOPES`:
+
+- Accounts links an app's clients to the billing resource when its manifest asks for a wallet scope (`needsBillingAudience`), and unlinks them when it stops. Otherwise `invalid_target`.
+- From a refresh token (`resource=urn:admetos:billing` on the refresh grant, alone) or client credentials. Never from a code or device-code exchange.
+- The token carries only the consented (or granted) scopes in `BILLING_SCOPES`; the rotated refresh token keeps the app's own.
+
 ## Machine tokens
 An app's backend (crons, queue consumers, webhook handlers) acts with no user present through an installation (ADR 0010): an org owner or admin installed the app, granting its declared scopes less `openid`, `profile`, `email`, `offline_access` and `org:admin`.
 
@@ -63,11 +70,15 @@ grant_type=client_credentials&org=<org id or slug>[&resource=urn:admetos:app:<id
 
 - Confidential (web) clients only; a native client is `unauthorized_client`. The client is authenticated before anything about installations is checked: a wrong secret is `invalid_client` whether or not the org installed the app.
 - `org` names the org by id or slug (as `org_hint`). Missing: `invalid_request`. No active installation of the client's app there (none, removed, unknown org): `invalid_grant`.
-- `resource` is the app's own audience (the default) or `urn:admetos:events`, alone; anything else `invalid_target`. The bus audience also needs the client linked to the bus (a bus scope in the manifest).
-- Scopes: requested ∩ granted, and ∩ `EVENTS_SCOPES` for the bus; without `scope`, everything granted (that the audience allows). Nothing left: `invalid_scope`. Scopes the manifest declares after the install are not granted until an admin installs again.
+- `resource` is the app's own audience (the default), `urn:admetos:events` or `urn:admetos:billing`, alone; anything else `invalid_target`. The bus and billing audiences also need the client linked to them (a bus or wallet scope in the manifest).
+- Scopes: requested ∩ granted, and ∩ `EVENTS_SCOPES` for the bus or ∩ `BILLING_SCOPES` for billing; without `scope`, everything granted (that the audience allows). Nothing left: `invalid_scope`. Scopes the manifest declares after the install are not granted until an admin installs again.
 - The token: ES256 `at+jwt`, `sub` = the client id (RFC 9068 2.2, no resource owner), `client_id`, `app`, `org` `{ id, slug, name, role: "app" }`, `scope`; no `sid`, no `act`. No refresh token, no ID token. Lifetime 5 minutes.
 - Removing the installation refuses the next request at once; a token already issued lives until it expires. Mint one per job (SDK `appToken`).
 - A resource server tells a machine token by `org.role === "app"` (equivalently `sub === client_id`). It speaks for the app in that org, never for a person.
+
+A platform publisher (specs/events.md, "Platform publishers") that is not installed gets one thing this way: `resource=urn:admetos:events` with `events:publish` only, in any existing workspace. Today that is the first-party `billing` app. Anything else without an installation is refused as above.
+
+Accounts publishes its own events (`com.admetos.accounts.*`) with a token it signs for itself, with no token request: `sub`, `client_id` and `app` `accounts`, the workspace with role `app`, scope `events:publish`, 120 seconds (`platformBusToken`, server-only, no HTTP route).
 
 Accounts' own console reads the bus with a token shaped the same way, which it signs for itself with no token request: `sub`, `client_id` and `app` `accounts`, the viewer's org with role `app`, scope `events:read realtime:subscribe`, 60 seconds, only after checking the viewer's membership (`specs/console.md`, "Activity").
 

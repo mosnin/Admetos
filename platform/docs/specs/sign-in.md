@@ -32,7 +32,13 @@ Two-step verification (optional, per person):
 - Then every sign-in, by code or by password, OAuth included, asks for the authenticator code or a backup code after the first step. A backup code works once. 5 wrong codes end the challenge ("That took too long. Start again."); the challenge lasts 10 minutes. Trust-this-device is not offered.
 - Turned off from the account page with a current authenticator code, a backup code or the password; at most 5 tries per 15 minutes.
 
-Over HTTP only the pages exist: Better Auth's JSON routes for sign-up, code sign-in, code sending, verification, password reset and two-factor (`/sign-up/email`, `/sign-in/email-otp`, `/email-otp/*`, `/two-factor/*`, `/send-verification-email`, `/verify-email`, `/request-password-reset`, `/reset-password`, `/reset-password/*`, `/forget-password/*`) answer 404. Every page post must come from the issuer's origin.
+Guessing limits (`apps/accounts/src/limits.ts`, `security.ts`), on top of the per-code tries above:
+- Wrong passwords, wrong sign-in and verification codes, wrong authenticator and backup codes, and wrong reset codes are each counted per account and per network address: at most 10 failures per account and 50 per address in any 15 minutes, as a sliding window (no window edge to wait for). Authenticator and backup codes share one count.
+- The account is the address as typed for passwords and codes, and the account behind the sign-in challenge for two-step codes. An address without an account is counted exactly like one with an account, and past either limit every answer is "Too many attempts" (429), so a lockout says nothing about whether the account exists. Success does not reset the count.
+- The counts live in D1 (`rateLimitHit`), not in a Worker's memory, so they hold across every isolate and deploy. Code sending, registrations, device lookups, invitations and turning two-step verification off use the same store. A cron deletes expired rows.
+- Every failure and every refusal is an audit row (`specs/console.md`, "Audit log").
+
+Over HTTP only the pages exist: Better Auth's JSON routes for sign-up, password sign-in (`/sign-in/email`), code sign-in, code sending, verification, password reset and two-factor (`/sign-up/email`, `/sign-in/email-otp`, `/email-otp/*`, `/two-factor/*`, `/send-verification-email`, `/verify-email`, `/request-password-reset`, `/reset-password`, `/reset-password/*`, `/forget-password/*`) answer 404. Every page post must come from the issuer's origin.
 
 ## Password reset (ADR 0014, "Decisions")
 By emailed code, like sign-in. There is no reset link.

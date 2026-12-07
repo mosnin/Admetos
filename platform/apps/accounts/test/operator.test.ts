@@ -110,7 +110,8 @@ describe("checking a manifest", () => {
   it("refuses the platform's own ids, on the page and in the registration itself", async () => {
     const env = await setup();
     const browser = await operatorBrowser(env);
-    for (const id of RESERVED_APP_IDS.filter((r) => r !== "mcp")) {
+    // The gateway and billing are first-party services registered as apps; their ids are tested below and in the contracts.
+    for (const id of RESERVED_APP_IDS.filter((r) => r !== "mcp" && r !== "billing")) {
       const res = await browser.post("/operator/apps/review", { manifest: JSON.stringify(manifest({ id, firstParty: true })) });
       expect(res.status, id).toBe(400);
       expect(await res.text()).toContain(`id: ${id} is reserved for the platform`);
@@ -204,7 +205,7 @@ describe("fetching a manifest from an origin", () => {
 describe("registering", () => {
   it("creates the app, shows its secret once and stores it hashed, and never logs it", async () => {
     const env = await setup();
-    const log = vi.spyOn(console, "info").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const done = await registerThroughPage(env, { ...(manifest() as Record<string, unknown>), auth: { ...(manifest() as { auth: object }).auth, native: { redirectUris: ["http://127.0.0.1/callback"] } } });
     expect(done.page).toContain("Notes registered");
     expect(done.clientSecret).toBeTruthy();
@@ -218,8 +219,12 @@ describe("registering", () => {
     expect(web.softwareId).toBe("notes");
     expect(web.clientSecret).toBeTruthy();
 
+    // The trail is an audit row, never the secret, and no log line carries the secret either.
+    const trail = env.sqlite.prepare(`select * from "auditLog" where "action" = 'operator.app_registered'`).all() as Record<string, unknown>[];
+    expect(trail).toHaveLength(1);
+    expect(trail[0]).toMatchObject({ actorType: "operator", target: "notes" });
+    expect(JSON.stringify(trail)).not.toContain(done.clientSecret!);
     const logged = log.mock.calls.map((c) => String(c[0]));
-    expect(logged.some((l) => l.includes('"event":"operator.app_registered"') && l.includes('"app":"notes"'))).toBe(true);
     expect(logged.join("\n")).not.toContain(done.clientSecret!);
   });
 

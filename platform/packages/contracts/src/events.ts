@@ -124,4 +124,78 @@ export function dataBytes(data: unknown): number {
 
 export const WEBHOOK_SIGNATURE_HEADER = "admetos-signature";
 
+/**
+ * Platform services that publish in their own namespace without being
+ * installed (specs/events.md, "Platform publishers"). Accounts answers the
+ * bus's installation question for them with `events:publish` alone, in every
+ * org, and nothing to receive. Accounts signs its own token; billing uses
+ * client credentials on its first-party client.
+ */
+export const PLATFORM_PUBLISHERS = ["accounts", "billing"] as const;
+export type PlatformPublisher = (typeof PLATFORM_PUBLISHERS)[number];
+
+export function isPlatformPublisher(app: string): app is PlatformPublisher {
+  return (PLATFORM_PUBLISHERS as readonly string[]).includes(app);
+}
+
+/** Accounts' manifest id and event namespace (`com.admetos.accounts.*`, source `adm://accounts`). */
+export const ACCOUNTS_APP = "accounts";
+
+/**
+ * The Accounts event registry: what Accounts publishes when someone or
+ * something gains a different footing in a workspace or loses access to it,
+ * so every installed product can end or narrow it on its side too. Actor is
+ * always `system`/`accounts`; who did it travels in `data.by` as an id. Every
+ * payload names its workspace in `data.org`. Payloads are ids and roles only:
+ * never names or addresses. A product receives them like any other type: its
+ * manifest declares the filter (`com.admetos.accounts.member.*`) in
+ * `events.subscribes`, the workspace grants it at install, and the app
+ * subscribes through `POST /v1/subscriptions`.
+ */
+export const ACCOUNTS_EVENT_TYPES = {
+  memberRemoved: "com.admetos.accounts.member.removed",
+  memberRoleChanged: "com.admetos.accounts.member.role_changed",
+  organizationDeleted: "com.admetos.accounts.organization.deleted",
+  installationRemoved: "com.admetos.accounts.installation.removed",
+  agentRevoked: "com.admetos.accounts.agent.revoked",
+} as const;
+export type AccountsEventType = (typeof ACCOUNTS_EVENT_TYPES)[keyof typeof ACCOUNTS_EVENT_TYPES];
+
+/** The URN of an Accounts record, the `subject` of its events: `urn:admetos:accounts:<kind>:<id>`. */
+export function accountsUrn(kind: "person" | "organization" | "installation" | "agent", id: string): string {
+  return `urn:admetos:${ACCOUNTS_APP}:${kind}:${id}`;
+}
+
+const Id = z.string().min(1).max(128);
+const Role = z.enum(["owner", "admin", "member"]);
+
+/**
+ * `member.removed`: subject is the person's URN (`accountsUrn("person", userId)`).
+ * `role` is the one they held; `reason` says whether they were removed or left.
+ * Their sessions in the workspace are already ended and their tokens refused.
+ */
+export const MemberRemovedData = z.object({ org: Id, memberId: Id, userId: Id, role: Role, reason: z.enum(["removed", "left"]), by: Id });
+/** `member.role_changed`: subject is the person's URN. */
+export const MemberRoleChangedData = z.object({ org: Id, memberId: Id, userId: Id, role: Role, previousRole: Role, by: Id });
+/** `organization.deleted`: subject is the workspace's URN. */
+export const OrganizationDeletedData = z.object({ org: Id, by: Id });
+/** `installation.removed`: subject is the installation's URN. */
+export const InstallationRemovedData = z.object({ org: Id, appId: Id, installationId: Id, by: Id });
+/** `agent.revoked`: subject is the agent's URN. Accounts' own kill switch; Govern publishes its own agent events. */
+export const AgentRevokedData = z.object({ org: Id, agentId: Id, by: Id });
+export type MemberRemovedData = z.infer<typeof MemberRemovedData>;
+export type MemberRoleChangedData = z.infer<typeof MemberRoleChangedData>;
+export type OrganizationDeletedData = z.infer<typeof OrganizationDeletedData>;
+export type InstallationRemovedData = z.infer<typeof InstallationRemovedData>;
+export type AgentRevokedData = z.infer<typeof AgentRevokedData>;
+
+/** Each Accounts event type's payload schema, so a consumer validates `data` by `type`. */
+export const ACCOUNTS_EVENT_DATA = {
+  [ACCOUNTS_EVENT_TYPES.memberRemoved]: MemberRemovedData,
+  [ACCOUNTS_EVENT_TYPES.memberRoleChanged]: MemberRoleChangedData,
+  [ACCOUNTS_EVENT_TYPES.organizationDeleted]: OrganizationDeletedData,
+  [ACCOUNTS_EVENT_TYPES.installationRemoved]: InstallationRemovedData,
+  [ACCOUNTS_EVENT_TYPES.agentRevoked]: AgentRevokedData,
+} as const satisfies Record<AccountsEventType, z.ZodTypeAny>;
+
 export const SlugSchema = Slug;

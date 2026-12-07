@@ -1,4 +1,5 @@
 import { SCOPES, parseScopes } from "@admetos/contracts";
+import type { AuditAction, AuditEntry } from "./audit.js";
 
 /**
  * Server-rendered pages: semantic HTML in one frame, styled only by same-origin
@@ -370,6 +371,8 @@ export function orgPage(
     apps: { appId: string; name: string }[];
     /** Agents bound to the org; the section is left out until there is one. */
     agents: { name: string; revoked: boolean }[];
+    /** Owners, of a workspace that is not personal. */
+    canDelete?: boolean;
     error?: string;
   },
   status = 200,
@@ -411,11 +414,17 @@ export function orgPage(
 <p><button type="submit">Save</button></p>
 </form>`
     : "";
+  const remove = opts.canDelete
+    ? `<form method="post" action="${base}/delete">
+<p><label for="delete-confirm">Type ${esc(opts.org.slug)} to delete this workspace</label><br><input id="delete-confirm" name="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" required></p>
+<p><button type="submit">Delete workspace</button></p>
+</form>`
+    : "";
   return page(
     opts.org.name,
     `
 <h1>${esc(opts.org.name)}</h1>
-<p>${opts.org.personal ? "Personal workspace · " : ""}<a href="${base}/activity">Activity</a></p>
+<p>${opts.org.personal ? "Personal workspace · " : ""}<a href="${base}/activity">Activity</a>${manager ? ` · <a href="${base}/audit">Audit</a>` : ""}</p>
 ${error(opts.error)}
 <h2>Members</h2>
 <ul>${members}${invitations}</ul>
@@ -424,6 +433,7 @@ ${manager && !opts.org.personal ? invite : ""}
 ${apps ? `<ul>${apps}</ul>` : "<p>None</p>"}
 ${agents ? `<h2>Agents</h2>\n<ul>${agents}</ul>` : ""}
 ${managed}
+${remove}
 ${opts.canLeave ? `<form method="post" action="${base}/leave"><button type="submit">Leave</button></form>` : ""}`,
     status,
     { layout: "console" },
@@ -556,7 +566,15 @@ export function tooManyPage(): Response {
 
 /** An org admin installs an app: the same look and copy rules as consent. */
 export function installPage(
-  opts: { appId: string; appName: string; scopes: readonly string[]; orgs: { id: string; name: string; personal?: boolean }[]; error?: string },
+  opts: {
+    appId: string;
+    appName: string;
+    scopes: readonly string[];
+    /** The event types the workspace grants it, as its manifest declares them. */
+    events?: readonly string[];
+    orgs: { id: string; name: string; personal?: boolean }[];
+    error?: string;
+  },
   status = 200,
 ): Response {
   const app = hidden("app", opts.appId);
@@ -572,6 +590,8 @@ export function installPage(
 <h2>${esc(opts.appName)}</h2>
 ${error(opts.error)}
 ${scopeList(opts.scopes.join(" "))}
+${opts.events?.length ? `<h2>Events it receives</h2>
+<ul>${opts.events.map((e) => `<li><span><code>${esc(e)}</code></span></li>`).join("")}</ul>` : ""}
 <form method="post" action="/install">${app}
 ${orgChoice}
 <button type="submit">Install</button>
@@ -641,6 +661,60 @@ ${opts.unavailable ? `<p role="alert" id="activity-error">Activity is unavailabl
 <ol id="activity" role="log" aria-label="Activity" data-feed="${base}/activity/feed" data-max="${opts.max}" data-poll="${opts.pollMs}"${live}>${activityRows(opts.rows)}</ol>`,
     200,
     { csp, head: `<script src="/assets/activity.js" defer></script>`, layout: "console" },
+  );
+}
+
+const AUDIT_LABEL: Record<AuditAction, string> = {
+  sign_in: "Signed in",
+  "sign_in.failed": "Sign-in failed",
+  "sign_in.locked": "Sign-in refused, too many tries",
+  "password.set": "Password set",
+  "password.changed": "Password changed",
+  "password.reset": "Password reset",
+  "two_factor.enabled": "Two-step verification on",
+  "two_factor.disabled": "Two-step verification off",
+  "member.invited": "Invited",
+  "member.joined": "Joined",
+  "member.role_changed": "Role changed",
+  "member.removed": "Removed",
+  "member.left": "Left",
+  "organization.created": "Workspace created",
+  "organization.deleted": "Workspace deleted",
+  "installation.created": "App installed",
+  "installation.removed": "App removed",
+  "operator.app_registered": "App registered",
+  "token.exchanged": "Token issued through the gateway",
+  "token.exchange_refused": "Gateway token refused",
+  "agent.revoked": "Agent revoked",
+  "agent.reactivated": "Agent reactivated",
+};
+
+/**
+ * A workspace's audit log, newest first, for its owners and admins. People
+ * are named when they are members; anything else by id. Addresses are kept in
+ * the log but not shown.
+ */
+export function auditPage(opts: { org: { slug: string; name: string }; entries: readonly AuditEntry[]; names: ReadonlyMap<string, string>; next?: number }): Response {
+  const base = `/orgs/${esc(opts.org.slug)}`;
+  // People by name; someone no longer in the workspace has no name here. Internal ids are never shown.
+  const who = (id: string | null) => (id ? esc(opts.names.get(id) ?? "Former member") : "");
+  const internal = /^(mem|org|inv|usr|aud)_/;
+  const by = (e: AuditEntry) => (e.actorType === "anonymous" ? "Unknown" : e.actorType === "operator" ? "Operator" : e.actorType === "system" ? "Admetos" : who(e.actorId));
+  const rows = opts.entries
+    .map((e) => {
+      const about =
+        e.userId && e.userId !== e.actorId ? ` ${who(e.userId)}` : e.target && e.target !== e.userId && !internal.test(e.target) ? ` <code>${esc(e.target)}</code>` : "";
+      return `<li><span>${esc(AUDIT_LABEL[e.action] ?? e.action)}${about} <small>${when(new Date(e.at))}</small></span> <span>${by(e)}</span></li>`;
+    })
+    .join("");
+  return page(
+    `${opts.org.name} audit`,
+    `<p><a href="${base}">${esc(opts.org.name)}</a></p>
+<h1>Audit</h1>
+${rows ? `<ol aria-label="Audit log">${rows}</ol>` : "<p>Nothing yet</p>"}
+${opts.next ? `<p><a href="${base}/audit?before=${opts.next}">Older</a></p>` : ""}`,
+    200,
+    { layout: "console" },
   );
 }
 

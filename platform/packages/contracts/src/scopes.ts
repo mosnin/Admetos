@@ -21,6 +21,7 @@ export const SCOPES = {
   "agents:act": "Act as an agent the workspace verified",
   "wallet:read": "Read the workspace wallet balance",
   "wallet:charge": "Charge the workspace wallet within its limits",
+  "wallet:govern": "Set the workspace wallet's budgets and caps",
   "realtime:subscribe": "Receive live updates",
 } as const;
 

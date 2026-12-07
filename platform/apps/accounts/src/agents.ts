@@ -4,17 +4,20 @@ import { generateRandomString } from "better-auth/crypto";
 import { signJWT, type JwtOptions } from "better-auth/plugins";
 import type { OAuthExtensionGrantHandler } from "@better-auth/oauth-provider";
 import {
+  ACCOUNTS_EVENT_TYPES,
   AGENT_AUTHORITY_APP,
   AGENT_ROLE,
   AGENT_TOKEN_TTL_SECONDS,
   AgentId,
   MCP_AUDIENCE,
   OrgClaim,
+  accountsUrn,
   agentSubject,
   parseScopes,
   type Scope,
 } from "@admetos/contracts";
 import { appAudience, clientAppMetadata } from "./apps.js";
+import type { Security } from "./security.js";
 import { activeInstallation, findApp, findOrg, listInstallations } from "./installations.js";
 
 /**
@@ -60,7 +63,7 @@ export interface AgentPrincipal {
   updatedAt: Date;
 }
 
-type Store = Pick<DBAdapter, "findOne" | "create" | "update">;
+type Store = Pick<DBAdapter, "findOne" | "findMany" | "create" | "update">;
 
 /** The scope Govern's installation must grant before Accounts mints agent tokens in the org. */
 export const AGENT_AUTHORITY_SCOPE: Scope = "agents:act";
@@ -90,11 +93,35 @@ export async function listOrgAgents(db: Pick<DBAdapter, "findMany">, orgId: stri
   return rows.map((r) => ({ name: r.name, revoked: r.status !== AGENT_STATUS.active })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Operator kill switch: no new agent tokens for this agent id, in any org, until reactivated. */
-export async function setAgentStatus(db: Store, agentId: string, status: AgentStatus): Promise<boolean> {
+/**
+ * Operator kill switch: no new agent tokens for this agent id, in any org,
+ * until reactivated. With `record`, the change is audited in the agent's
+ * workspace and a revocation is published there (`agent.revoked`), so apps
+ * that cached the agent stop it too.
+ */
+export async function setAgentStatus(
+  db: Store,
+  agentId: string,
+  status: AgentStatus,
+  record?: { security: Security; by: string },
+): Promise<boolean> {
   const row = await db.findOne<AgentPrincipal>({ model: "agentPrincipal", where: [{ field: "agentId", value: agentId }] });
   if (!row) return false;
   await db.update({ model: "agentPrincipal", where: [{ field: "id", value: row.id }], update: { status, updatedAt: new Date() } });
+  if (record && row.status !== status) {
+    const org = await findOrg(db, row.organizationId);
+    const revoked = status === "revoked";
+    if (org && revoked) {
+      await record.security.outbox.enqueue(org, ACCOUNTS_EVENT_TYPES.agentRevoked, accountsUrn("agent", agentId), { org: org.id, agentId, by: record.by });
+    }
+    await record.security.audit.record({
+      action: revoked ? "agent.revoked" : "agent.reactivated",
+      actorType: "operator",
+      actorId: record.by,
+      organizationId: row.organizationId,
+      target: agentId,
+    });
+  }
   return true;
 }
 

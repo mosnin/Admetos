@@ -1,8 +1,8 @@
-import { AGENT_TOKEN_GRANT, EVENTS_AUDIENCE, EVENTS_SCOPES, MCP_AUDIENCE, MCP_ORIGIN, TOKEN_EXCHANGE_GRANT, parseScopes } from "@admetos/contracts";
+import { AGENT_TOKEN_GRANT, EVENTS_AUDIENCE, MCP_AUDIENCE, MCP_ORIGIN, TOKEN_EXCHANGE_GRANT, parseScopes } from "@admetos/contracts";
 import { appAudience } from "./apps.js";
 import { storedTokenHash, type Auth } from "./auth.js";
-import { appForClient } from "./clients.js";
-import { activeInstallation, findOrg, list } from "./installations.js";
+import { SHARED_AUDIENCES, appForClient, sharedAudienceScopes } from "./clients.js";
+import { PLATFORM_PUBLISHER_SCOPES, activeInstallation, findOrg, isPlatformPublisherApp, list } from "./installations.js";
 import { gatewayResource, isMcpClient } from "./mcp.js";
 
 /**
@@ -34,6 +34,11 @@ import { gatewayResource, isMcpClient } from "./mcp.js";
  * `org`, `sub`, `sid` and `act` come from the same refresh token and the same
  * claim hooks as the app's token. A revoked refresh token goes to the provider
  * without `resource`, so reuse still ends the family.
+ *
+ * The billing service's audience (`BILLING_AUDIENCE`) follows the same rules
+ * as the bus's, with `BILLING_SCOPES` in place of `EVENTS_SCOPES`: alone, from
+ * a refresh token or client credentials, and only for a client linked to it
+ * (a manifest that requests a wallet scope, clients.ts).
  */
 export async function tokenGrant(auth: Auth, req: Request, params: URLSearchParams, clientId: string, mcpOrigin = MCP_ORIGIN): Promise<Response> {
   if (params.get("grant_type") === "client_credentials") return machineGrant(auth, req, params, clientId);
@@ -43,10 +48,12 @@ export async function tokenGrant(auth: Auth, req: Request, params: URLSearchPara
   const resources = params.getAll("resource").map((r) => (gatewayResource(r, mcpOrigin) ? MCP_AUDIENCE : r));
   params.delete("resource");
   for (const r of resources) params.append("resource", r);
-  if (resources.includes(EVENTS_AUDIENCE)) {
-    if (resources.length !== 1) return tokenError("invalid_target", "request the events audience on its own");
-    if (params.get("grant_type") !== "refresh_token") return tokenError("invalid_target", "the events audience is issued for a refresh token");
-    return busRefresh(auth, req, params, clientId);
+  const shared = SHARED_AUDIENCES.find((a) => resources.includes(a));
+  if (shared) {
+    const name = shared === EVENTS_AUDIENCE ? "events" : "billing";
+    if (resources.length !== 1) return tokenError("invalid_target", `request the ${name} audience on its own`);
+    if (params.get("grant_type") !== "refresh_token") return tokenError("invalid_target", `the ${name} audience is issued for a refresh token`);
+    return sharedRefresh(auth, req, params, clientId, shared);
   }
   if (resources.length) return forward(auth, req, params);
   const app = await appForClient(auth, clientId);
@@ -62,16 +69,17 @@ export async function tokenGrant(auth: Auth, req: Request, params: URLSearchPara
   return auth.handler(req);
 }
 
-async function busRefresh(auth: Auth, req: Request, params: URLSearchParams, clientId: string): Promise<Response> {
+async function sharedRefresh(auth: Auth, req: Request, params: URLSearchParams, clientId: string, audience: string): Promise<Response> {
   const db = (await auth.$context).adapter;
+  const name = audience === EVENTS_AUDIENCE ? "events" : "billing";
   const link = await db.findOne({
     model: "oauthClientResource",
     where: [
       { field: "clientId", value: clientId },
-      { field: "resourceId", value: EVENTS_AUDIENCE },
+      { field: "resourceId", value: audience },
     ],
   });
-  if (!link) return tokenError("invalid_target", "this client may not request the events audience");
+  if (!link) return tokenError("invalid_target", `this client may not request the ${name} audience`);
 
   const presented = params.get("refresh_token");
   const row = presented
@@ -86,13 +94,13 @@ async function busRefresh(auth: Auth, req: Request, params: URLSearchParams, cli
 
   const consented = list(row.scopes);
   const asked = params.has("scope") ? parseScopes(params.get("scope")) : consented;
-  const scopes = EVENTS_SCOPES.filter((s) => consented.includes(s) && asked.includes(s));
-  if (!scopes.length) return tokenError("invalid_scope", "no consented scope applies to the events audience");
+  const scopes = sharedAudienceScopes(audience).filter((s) => consented.includes(s) && asked.includes(s));
+  if (!scopes.length) return tokenError("invalid_scope", `no consented scope applies to the ${name} audience`);
   params.set("scope", scopes.join(" "));
 
   const bound = list(row.resources);
-  if (!bound.includes(EVENTS_AUDIENCE)) {
-    await db.update({ model: "oauthRefreshToken", where: [{ field: "id", value: row.id }], update: { resources: [...bound, EVENTS_AUDIENCE] } });
+  if (!bound.includes(audience)) {
+    await db.update({ model: "oauthRefreshToken", where: [{ field: "id", value: row.id }], update: { resources: [...bound, audience] } });
   }
 
   const res = await forward(auth, req, params);
@@ -121,10 +129,15 @@ async function busRefresh(auth: Auth, req: Request, params: URLSearchParams, cli
  * scope is one it granted. That check runs after client authentication, so an
  * unauthenticated caller learns nothing about installations.
  *
- * Here: the resource is the app's own audience (the default) or the bus's,
- * alone; and when the installation is found, the scopes are narrowed to
- * requested ∩ granted (∩ `EVENTS_SCOPES` for the bus). When they are not, the
- * request goes on unchanged for the provider and the hook to refuse.
+ * Here: the resource is the app's own audience (the default), the bus's or
+ * billing's, alone; and when the installation is found, the scopes are
+ * narrowed to requested ∩ granted (∩ `EVENTS_SCOPES` for the bus,
+ * `BILLING_SCOPES` for billing). When they are not, the request goes on
+ * unchanged for the provider and the hook to refuse.
+ *
+ * A platform publisher (first-party billing, specs/events.md "Platform
+ * publishers") gets a bus token with `events:publish` in any workspace without
+ * an installation, and nothing else that way.
  */
 async function machineGrant(auth: Auth, req: Request, params: URLSearchParams, clientId: string): Promise<Response> {
   const db = (await auth.$context).adapter;
@@ -135,20 +148,28 @@ async function machineGrant(auth: Auth, req: Request, params: URLSearchParams, c
 
   const own = appAudience(app.metadata.appId);
   const resources = params.getAll("resource");
-  if (resources.length > 1 || (resources.length === 1 && resources[0] !== own && resources[0] !== EVENTS_AUDIENCE)) {
-    return tokenError("invalid_target", "request the app's own audience or the events audience, alone");
+  const shared = SHARED_AUDIENCES.find((a) => a === resources[0]);
+  if (resources.length > 1 || (resources.length === 1 && resources[0] !== own && !shared)) {
+    return tokenError("invalid_target", "request the app's own audience, the events audience or the billing audience, alone");
   }
-  const bus = resources[0] === EVENTS_AUDIENCE;
   // Without a resource the provider would issue an opaque token, which skips the installation check.
-  params.set("resource", bus ? EVENTS_AUDIENCE : own);
+  params.set("resource", shared ?? own);
 
   const org = await findOrg(db, params.get("org") ?? "");
   const installation = org ? await activeInstallation(db, org.id, app.metadata.appId) : undefined;
   if (installation) {
     const granted: string[] = installation.scopes;
     const asked = params.has("scope") ? parseScopes(params.get("scope")) : granted;
-    const scopes = asked.filter((s) => granted.includes(s) && (!bus || (EVENTS_SCOPES as readonly string[]).includes(s)));
+    const ceiling = shared ? sharedAudienceScopes(shared) : undefined;
+    const scopes = asked.filter((s) => granted.includes(s) && (!ceiling || ceiling.includes(s)));
     if (scopes.length) params.set("scope", scopes.join(" "));
+  } else if (org && (await isPlatformPublisherApp(db, app.metadata.appId))) {
+    if (shared !== EVENTS_AUDIENCE) return tokenError("invalid_target", "without an installation, request the events audience");
+    const asked = params.has("scope") ? parseScopes(params.get("scope")) : [...PLATFORM_PUBLISHER_SCOPES];
+    if (!asked.length || asked.some((s) => !(PLATFORM_PUBLISHER_SCOPES as readonly string[]).includes(s))) {
+      return tokenError("invalid_scope", "without an installation, only events:publish");
+    }
+    params.set("scope", asked.join(" "));
   }
   return forward(auth, req, params);
 }

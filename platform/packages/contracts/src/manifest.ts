@@ -3,6 +3,7 @@ import { Slug } from "./ids.js";
 import { PERSON_SCOPES, Scope } from "./scopes.js";
 import { EVENT_TYPE_PATTERN, TypeFilter } from "./events.js";
 import { MCP_GATEWAY_APP } from "./mcp.js";
+import { BILLING_APP } from "./billing.js";
 import { ObjectDeclaration } from "./objects.js";
 
 /**
@@ -103,13 +104,14 @@ export const MANIFEST_WELL_KNOWN_PATH = "/.well-known/admetos-app.json";
 /**
  * App ids that name a platform service. An app id becomes an audience
  * (`urn:admetos:app:<id>`), an event namespace (`com.admetos.<id>.*`) and a
- * tool prefix at the gateway, so none of these may belong to an app. The one
- * exception is the gateway's own first-party client, `MCP_GATEWAY_APP`.
+ * tool prefix at the gateway, so none of these may belong to an app. The
+ * exceptions are platform services that hold a first-party client of their
+ * own: the gateway (`MCP_GATEWAY_APP`) and billing (`BILLING_APP`).
  */
-export const RESERVED_APP_IDS = ["accounts", "admetos", "console", "edge", "events", "mcp"] as const;
+export const RESERVED_APP_IDS = ["accounts", "admetos", "billing", "console", "edge", "events", "mcp"] as const;
 
 export function isReservedAppId(id: string, firstParty: boolean): boolean {
-  if (id === MCP_GATEWAY_APP && firstParty) return false;
+  if ((id === MCP_GATEWAY_APP || id === BILLING_APP) && firstParty) return false;
   return (RESERVED_APP_IDS as readonly string[]).includes(id);
 }
 

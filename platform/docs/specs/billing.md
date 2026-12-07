@@ -14,13 +14,13 @@ Requests take an `Amount`: exactly one of `credits` (positive integer) or `micro
 
 ## Authentication
 
-Bearer access tokens at `BILLING_AUDIENCE` (`urn:admetos:billing`), verified offline like the bus. The org is `org.id`; nothing reads or writes across orgs. The product a metering call bills for is the token's `app` claim, never the body. Agent tokens are refused: a product meters on its agent's behalf and names it with `agentId` (the Govern id it verified).
+Bearer access tokens at `BILLING_AUDIENCE` (`urn:admetos:billing`), verified offline like the bus. Accounts issues them from a refresh token or client credentials, to an app whose manifest asks for a wallet scope, and they carry only `BILLING_SCOPES` (`wallet:read`, `wallet:charge`, `wallet:govern`, `org:admin`); see specs/tokens.md, "Billing tokens". The org is `org.id`; nothing reads or writes across orgs. The product a metering call bills for is the token's `app` claim, never the body. Agent tokens are refused: a product meters on its agent's behalf and names it with `agentId` (the Govern id it verified).
 
 | Scope | Grants |
 |---|---|
 | `wallet:read` | Read the wallet, ledger and budgets; ask for a top-up challenge. |
 | `wallet:charge` | Meter usage, place and settle holds (the token's own app's holds only). |
-| `wallet:govern` (proposed, `BILLING_PROPOSED_SCOPES`) | Set budgets, for Govern's backend (`BUDGET_AUTHORITY_APP`). |
+| `wallet:govern` | Set budgets, for Govern's backend (`BUDGET_AUTHORITY_APP`). A registered scope; people see it as "Set the workspace wallet's budgets and caps". |
 | `org:admin` with role owner or admin | Set budgets; buy credits by card. |
 
 ## Endpoints
@@ -108,4 +108,4 @@ One event per ledger line, from an outbox written in the line's transaction and 
 | `X402_ALLOW_MOCK` | `1` in local development only. |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Card top-ups; both or neither. |
 | `BILLING_IMPORT_APPS` | Comma-separated apps in their migration window. |
-| `BILLING_CLIENT_ID`, `BILLING_CLIENT_SECRET`, `EVENTS_URL` | Publishing to the bus. |
+| `BILLING_CLIENT_ID`, `BILLING_CLIENT_SECRET`, `EVENTS_URL` | Publishing to the bus. Register billing at Accounts as the first-party app `billing` (the id is reserved for a first-party manifest) with `events:publish`, and use its web client. As a platform publisher it gets a publish-only bus token in every workspace without an installation (specs/events.md, "Platform publishers"). |

@@ -25,6 +25,15 @@ import {
   PERSON_SCOPES,
   federatedToolName,
   splitFederatedToolName,
+  ACCOUNTS_EVENT_TYPES,
+  BILLING_SCOPES,
+  EVENT_TYPE_PATTERN,
+  MemberRemovedData,
+  MemberRoleChangedData,
+  ACCOUNTS_EVENT_DATA,
+  accountsUrn,
+  isPlatformPublisher,
+  needsBillingAudience,
 } from "../src/index.js";
 
 const event = {
@@ -89,6 +98,49 @@ describe("scopes", () => {
     expect(needsEventsAudience(["openid", "realtime:subscribe"])).toBe(true);
     expect(needsEventsAudience(["openid", "events:read"])).toBe(true);
     expect(needsEventsAudience(["openid", "org:admin", "context:read"])).toBe(false);
+  });
+});
+
+describe("billing scopes", () => {
+  it("enumerates wallet:govern with a plain label, and every billing scope", () => {
+    expect(SCOPES["wallet:govern"]).toBe("Set the workspace wallet's budgets and caps");
+    for (const s of BILLING_SCOPES) expect(s in SCOPES).toBe(true);
+    expect(PERSON_SCOPES).not.toContain("wallet:govern");
+  });
+  it("links an app to billing only for a wallet scope", () => {
+    expect(needsBillingAudience(["openid", "wallet:read"])).toBe(true);
+    expect(needsBillingAudience(["openid", "wallet:govern"])).toBe(true);
+    expect(needsBillingAudience(["openid", "org:admin"])).toBe(false);
+  });
+});
+
+describe("platform events", () => {
+  it("names Accounts' lifecycle events in its own namespace, with ids-only payloads", () => {
+    for (const t of Object.values(ACCOUNTS_EVENT_TYPES)) {
+      expect(t).toMatch(EVENT_TYPE_PATTERN);
+      expect(t.startsWith("com.admetos.accounts.")).toBe(true);
+      // Every type has a payload schema in the registry.
+      expect(ACCOUNTS_EVENT_DATA[t]).toBeDefined();
+      // A product can subscribe to it with the namespace filter it declares in its manifest.
+      expect(matchesFilter("com.admetos.accounts.*", t)).toBe(true);
+    }
+    expect(matchesFilter("com.admetos.accounts.member.*", ACCOUNTS_EVENT_TYPES.memberRemoved)).toBe(true);
+    expect(matchesFilter("com.admetos.accounts.member.*", ACCOUNTS_EVENT_TYPES.memberRoleChanged)).toBe(true);
+    const removed = { org: "org_1", memberId: "mem_1", userId: "usr_1", role: "admin", reason: "left", by: "usr_1" };
+    expect(MemberRemovedData.safeParse(removed).success).toBe(true);
+    expect(MemberRemovedData.safeParse({ ...removed, reason: "fired" }).success).toBe(false);
+    expect(MemberRemovedData.safeParse({ ...removed, org: undefined }).success).toBe(false);
+    expect(MemberRemovedData.safeParse({ ...removed, role: "app" }).success).toBe(false);
+    // Ids and roles only: a name or an address is not part of the payload.
+    expect(MemberRemovedData.parse({ ...removed, email: "a@example.com", name: "Ada" })).toEqual(removed);
+    const changed = { org: "org_1", memberId: "mem_1", userId: "usr_1", role: "admin", previousRole: "member", by: "usr_2" };
+    expect(MemberRoleChangedData.safeParse(changed).success).toBe(true);
+    expect(accountsUrn("person", "usr_1")).toBe("urn:admetos:accounts:person:usr_1");
+  });
+  it("knows the platform publishers and nothing else", () => {
+    expect(isPlatformPublisher("accounts")).toBe(true);
+    expect(isPlatformPublisher("billing")).toBe(true);
+    expect(isPlatformPublisher("operate")).toBe(false);
   });
 });
 
@@ -184,11 +236,13 @@ describe("app manifest", () => {
   it("reserves the platform's service ids, except the gateway's own first-party client", () => {
     const as = (id: string, firstParty = true) => manifestProblems(AppManifest.parse({ ...manifest, id, events: {}, publisher: { ...manifest.publisher, firstParty } }));
     for (const id of RESERVED_APP_IDS) {
-      if (id === "mcp") continue;
+      if (id === "mcp" || id === "billing") continue;
       expect(as(id), id).toEqual([`id: ${id} is reserved for the platform`]);
     }
     expect(as("mcp")).toEqual([]);
     expect(as("mcp", false)).toEqual(["id: mcp is reserved for the platform"]);
+    expect(as("billing")).toEqual([]);
+    expect(as("billing", false)).toEqual(["id: billing is reserved for the platform"]);
   });
   it("requires openid and https", () => {
     expect(AppManifest.safeParse({ ...manifest, auth: { ...manifest.auth, scopes: ["email"] } }).success).toBe(false);

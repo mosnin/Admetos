@@ -83,3 +83,23 @@ await events.publish(
 
 `invalid_grant` means the org has not installed the app (or removed it);
 `invalid_scope` that the installation did not grant what was asked.
+
+## Logs and traces
+
+```ts
+import { createLogger, tracedFetch, withTrace } from "@admetos/sdk/trace";
+
+const log = createLogger("operate");
+const outbound = tracedFetch(fetch);
+
+export default {
+  fetch: withTrace("operate", async (request: Request) => {
+    log.info("digest queued", { recipients: 3 });
+    return outbound("https://events.admetos.org/v1/events", { method: "POST" });
+  }),
+};
+```
+
+Each request continues the caller's `traceparent` or starts a trace, logs one
+JSON line, and every log line and outbound call made inside it names the same
+trace id. Workers need `compatibility_flags = ["nodejs_compat"]`.

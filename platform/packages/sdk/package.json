@@ -21,7 +21,8 @@
     "./manifest": "./src/manifest.ts",
     "./webhooks": "./src/webhooks.ts",
     "./ssrf": "./src/ssrf.ts",
-    "./objects": "./src/objects.ts"
+    "./objects": "./src/objects.ts",
+    "./trace": "./src/trace.ts"
   },
   "files": [
     "dist",
@@ -62,6 +63,10 @@
       "./objects": {
         "types": "./dist/objects.d.ts",
         "default": "./dist/objects.js"
+      },
+      "./trace": {
+        "types": "./dist/trace.d.ts",
+        "default": "./dist/trace.js"
       }
     }
   },

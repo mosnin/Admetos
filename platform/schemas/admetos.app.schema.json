@@ -97,6 +97,7 @@
               "agents:act",
               "wallet:read",
               "wallet:charge",
+              "wallet:govern",
               "realtime:subscribe"
             ]
           }
@@ -142,6 +143,7 @@
                   "agents:act",
                   "wallet:read",
                   "wallet:charge",
+                  "wallet:govern",
                   "realtime:subscribe"
                 ]
               }
@@ -240,6 +242,7 @@
             "type": "string",
             "enum": [
               "person",
+              "organization",
               "agent",
               "work",
               "document",

@@ -136,66 +136,31 @@ Ending a session on `/` revokes it through Better Auth, so back-channel logout
 fires exactly as on sign-out. Session tokens never reach the page.
 
 Anyone may leave an org except its last owner. Removing or leaving revokes
-that person's refresh tokens for the org and forgets their consents there
-(`revokeOrgAccess`), so app access ends at the next refresh; issued access
-tokens live out their 15 minutes. The plugin's JSON leave and remove endpoints
-do the same.
+that person's refresh tokens for the org, forgets their consents there
+(`revokeOrgAccess`), ends their sessions in it (a leaver keeps the session
+they left from) and publishes `com.admetos.accounts.member.removed`; a role
+change publishes `member.role_changed`. Token exchange for the gateway is
+refused from then on. App access ends at the next refresh; issued access tokens
+live out their 15 minutes. The plugin's JSON endpoints run the same hook
+(`src/auth.ts`), so no path skips it.
 
-Deleting an org is off (`disableOrganizationDeletion`; `/organization/delete`
-answers 404): the plugin's delete leaves installations, consents and refresh
-tokens behind.
+An owner deletes a team workspace from its page by typing its handle; a
+personal workspace is never deleted. Deleting ends every installation, agent,
+consent, refresh token and session in it except the owner's, then publishes
+`organization.deleted`.
 
-## Registering an app
+Owners and admins read the workspace's audit log at `/orgs/<slug>/audit`
+(`src/audit.ts`): sign-ins, failures and lockouts, two-step and password
+changes, membership, installs, token exchange and agent changes. Rows are
+append-only (triggers refuse UPDATE and DELETE).
 
-An app is registered from its `admetos.app.json` by a platform operator, in
-production on `/operator/apps` (`specs/console.md`, "Operators"): fetch the
-manifest from the app's origin or paste it, review, confirm. The page calls:
+Sign-in guessing is limited per account and per address in D1
+(`src/limits.ts`, `src/security.ts`; `specs/sign-in.md`, "Guessing limits").
 
-```ts
-const app = await registerAppFromManifest(auth, manifest, { headers: operatorSessionHeaders });
-// app.clientId, app.clientSecret (first registration, or with rotateSecret: true; shown once), app.audience,
-// app.eventsAudience when the manifest requests an events or realtime scope
-```
-
-The manifest is validated with `AppManifest` and `manifestProblems`. Scopes are
-the manifest's scopes within the vocabulary. Re-registering updates the client
-in place. `auth.native` in the manifest adds a public client for the app's
-CLI or desktop app (loopback redirects and the device grant), returned as
-`app.native.clientId`. First-party apps (`publisher.firstParty`) skip the consent screen;
-all others show it. Ids that name a platform service (`RESERVED_APP_IDS` in
-`@admetos/contracts`: `accounts`, `admetos`, `console`, `edge`, `events`, `mcp`)
-are refused, except `mcp` for the gateway's own first-party client. Operators
-are the user ids in `OPERATOR_USER_IDS`; nobody else can create or change clients.
-
-## Look
-
-Pages are plain semantic HTML in one frame (`src/pages.ts`): `body.ac` with
-`data-layout="auth"` for sign-in and the steps around it, `"console"` for the
-signed-in pages. Static files are in `public/`, served by Workers static assets:
-
-- `brand-mark-96.png`: the Admetos mark.
-- `assets/base.css`: a plain fallback, in a CSS layer so the skin always wins.
-- `assets/skin/`: the skin, built from a licensed theme in a private repository
-  and copied in before deploy. It is git-ignored and never committed here:
-
-  ```sh
-  mkdir -p public/assets/skin && cp -r <theme>/accounts/dist/* public/assets/skin/
-  ```
-
-The content security policy allows styles, fonts and images from this origin
-only, and no inline styles.
-
-## Local development
-
-```sh
-pnpm install
-wrangler d1 migrations apply admetos-accounts --local
-echo 'BETTER_AUTH_SECRET=<random 32+ chars>' > .dev.vars
-echo 'ISSUER=http://localhost:8787' >> .dev.vars   # without Postmark, emails print to the console
-wrangler dev
-pnpm test        # offline, in-memory SQLite
-pnpm typecheck
-```
+Platform events wait in an outbox (`src/outbox.ts`) and are published to the
+bus with a token Accounts signs itself, right after the action and again from
+the cron every five minutes, which also prunes expired limit rows and sent
+events.
 
 Production: create the D1 database, put its id in `wrangler.toml`, apply
 migrations with `wrangler d1 migrations apply admetos-accounts --remote`, set
@@ -215,11 +180,14 @@ nobody can sign in by code, reset a password or be invited.
 | `POSTMARK_TOKEN` | secret | Postmark server token for code and invitation email |
 | `MAIL_FROM` | var | Sender address (a Postmark sender signature) |
 | `MCP_ORIGIN` | var | Origin of the MCP gateway; defaults to `https://mcp.admetos.org` |
+| `EVENTS_URL` | var | The event bus: the console's activity feed, and where Accounts publishes its own events. Unset: they wait in the outbox |
+| `[triggers] crons` | wrangler | Every five minutes: publish the outbox, prune rate-limit rows and sent events |
 
 `migrations/` is generated from the Better Auth schema of the configured
 plugins (`0002_device_code.sql` adds the device-authorization table,
 `0003_app_installation.sql` the installations, `0004_agent_principal.sql`
-agent principals, `0005_two_factor.sql` two-step verification);
+agent principals, `0005_two_factor.sql` two-step verification; `0008_security.sql` the rate-limit
+hits, the append-only audit log and the event outbox, which are Accounts' own tables);
 `test/migration.test.ts` fails if it drifts or a file is not applied.
 
 Specs: `docs/specs/tokens.md`, `docs/specs/sign-in.md` and `docs/specs/console.md`.

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AgentId, Slug } from "./ids.js";
+import type { Scope } from "./scopes.js";
 
 /**
  * One wallet per workspace (ADR 0017, specs/billing.md).
@@ -25,19 +26,20 @@ export const MICROS_PER_USD = 1_000_000;
 export const CREDIT_MICROS = 1_000;
 export const MICROS_PER_CENT = 10_000;
 
-/**
- * A scope the billing service needs that `scopes.ts` does not enumerate yet:
- * Govern's backend (and an org's owner or admin) setting budgets and caps.
- * It is not a person scope: an installation of Govern may grant it. Until it
- * is added to `SCOPES`, no token carries it and only owners and admins (with
- * `org:admin`) can set budgets.
- */
-export const BILLING_PROPOSED_SCOPES = {
-  "wallet:govern": "Set the org wallet's budgets and caps",
-} as const;
+/** The billing service's manifest id: its event namespace (`com.admetos.billing.*`) and its first-party client at Accounts. */
+export const BILLING_APP = "billing";
 
-/** The scopes a billing token may carry: the routes that need them and nothing else. */
-export const BILLING_SCOPES = ["wallet:read", "wallet:charge", "wallet:govern", "org:admin"] as const;
+/**
+ * The scopes a billing token may carry: the routes that need them and nothing
+ * else. `wallet:govern` sets budgets (Govern's backend); `org:admin` lets an
+ * owner or admin set budgets and buy credits by card.
+ */
+export const BILLING_SCOPES = ["wallet:read", "wallet:charge", "wallet:govern", "org:admin"] as const satisfies readonly Scope[];
+
+/** Whether scopes an app requests need the billing service: any wallet scope (not `org:admin` alone). */
+export function needsBillingAudience(scopes: readonly string[]): boolean {
+  return scopes.some((s) => s === "wallet:read" || s === "wallet:charge" || s === "wallet:govern");
+}
 
 /** The only app whose machine token may set budgets: Govern owns agent policy (ADR 0003, 0016). */
 export const BUDGET_AUTHORITY_APP = "govern";

@@ -6,6 +6,11 @@ import { drainOutbox, httpBusPublisher, pruneOutbox, type BusPublisher } from ".
 import { pruneIntents } from "./topups.js";
 import { sweepExpired } from "./wallet.js";
 import { configIssue, facilitatorFor, type X402Config } from "./x402.js";
+import { createLogger, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
+
+const log = createLogger("billing");
+// Outbound calls (Stripe, the facilitator, Accounts, the bus) carry the current trace on.
+const outbound = tracedFetch((i, init) => fetch(i, init));
 
 /**
  * Composition root: the only place that knows which vendors are configured.
@@ -52,12 +57,12 @@ export function x402ConfigFrom(env: Env): X402Config | null {
 
 function cardFor(env: Env): CardProvider | null {
   if (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET) return null;
-  return stripeProvider({ secretKey: env.STRIPE_SECRET_KEY, webhookSecret: env.STRIPE_WEBHOOK_SECRET, fetch: (i, init) => fetch(i, init) });
+  return stripeProvider({ secretKey: env.STRIPE_SECRET_KEY, webhookSecret: env.STRIPE_WEBHOOK_SECRET, fetch: outbound });
 }
 
 function busFor(env: Env): BusPublisher | null {
   if (!env.BILLING_CLIENT_ID || !env.BILLING_CLIENT_SECRET || !env.EVENTS_URL) return null;
-  return httpBusPublisher({ issuer: env.ISSUER || ADMETOS_ISSUER, clientId: env.BILLING_CLIENT_ID, clientSecret: env.BILLING_CLIENT_SECRET, eventsUrl: env.EVENTS_URL, fetch: (i, init) => fetch(i, init) });
+  return httpBusPublisher({ issuer: env.ISSUER || ADMETOS_ISSUER, clientId: env.BILLING_CLIENT_ID, clientSecret: env.BILLING_CLIENT_SECRET, eventsUrl: env.EVENTS_URL, fetch: outbound });
 }
 
 // One verifier per isolate so the remote JWKS is cached between requests.
@@ -69,31 +74,33 @@ function verifierFor(env: Env) {
 }
 
 export default {
-  fetch(request, env, ctx) {
+  fetch: withTrace("billing", (request: Request, env: Env, ctx: ExecutionContext) => {
     const x402 = x402ConfigFrom(env);
     const issue = configIssue(x402);
-    if (x402 && issue) console.warn(`billing: x402 disabled: ${issue}`);
+    if (x402 && issue) log.warn("x402 disabled", { issue });
     const app = createApp({
       db: env.DB,
       verify: (token) => verifierFor(env).verifyAccessToken(token),
       x402,
-      facilitator: facilitatorFor(x402, (i, init) => fetch(i, init)),
+      facilitator: facilitatorFor(x402, outbound),
       card: cardFor(env),
       importApps: (env.BILLING_IMPORT_APPS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     });
     return app.fetch(request, env, ctx);
-  },
+  }),
   /** Releases expired holds, prunes unpaid intents and publishes ledger events. */
-  async scheduled(_controller, env) {
-    const now = Date.now();
-    const released = await sweepExpired(env.DB, now);
-    if (released) console.log(`billing: released ${released} expired hold(s)`);
-    await pruneIntents(env.DB, now);
-    const bus = busFor(env);
-    if (bus) {
-      const sent = await drainOutbox(env.DB, bus, now);
-      if (sent) console.log(`billing: published ${sent} event(s)`);
-      await pruneOutbox(env.DB, now);
-    }
+  scheduled(_controller, env) {
+    return inTrace("billing", async () => {
+      const now = Date.now();
+      const released = await sweepExpired(env.DB, now);
+      if (released) log.info("released expired holds", { holds: released });
+      await pruneIntents(env.DB, now);
+      const bus = busFor(env);
+      if (bus) {
+        const sent = await drainOutbox(env.DB, bus, now);
+        if (sent) log.info("published events", { events: sent });
+        await pruneOutbox(env.DB, now);
+      }
+    });
   },
 } satisfies ExportedHandler<Env>;

@@ -23,6 +23,7 @@ import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS, type AgentPrincipal } from "./agen
 import { appAudience, clientAppMetadata } from "./apps.js";
 import { activeInstallation, findApp, listInstallations } from "./installations.js";
 import { findOrgClaim, type Db } from "./org.js";
+import type { AuditLog } from "./audit.js";
 
 /**
  * Accounts' side of the MCP gateway (ADR 0012, specs/mcp-gateway.md).
@@ -185,7 +186,7 @@ export const GATEWAY_GRAPH_SCOPE = "events:read";
  * person a person access token. `exp` is the subject's or 5 minutes, whichever
  * is first; no `sid`, refresh token or ID token.
  */
-export function tokenExchangeGrant(jwtOptions: JwtOptions, jwks: () => Promise<JWTVerifyGetKey>): OAuthExtensionGrantHandler {
+export function tokenExchangeGrant(jwtOptions: JwtOptions, jwks: () => Promise<JWTVerifyGetKey>, audit?: AuditLog): OAuthExtensionGrantHandler {
   return async ({ ctx, provider }) => {
     const { client } = await provider.authenticateClient();
     const meta = clientAppMetadata(client.metadata);
@@ -214,16 +215,23 @@ export function tokenExchangeGrant(jwtOptions: JwtOptions, jwks: () => Promise<J
 
     let subject: Subject;
     let reach: { scopes: string[] };
+    let claims: JWTPayload | undefined;
     try {
-      subject = await resolveSubject(db, await verifyGatewayToken(subjectToken, await jwks(), issuer));
+      claims = await verifyGatewayToken(subjectToken, await jwks(), issuer);
+      subject = await resolveSubject(db, claims);
       reach = await downstreamScopes(db, subject, appId);
     } catch (err) {
-      if (err instanceof Refused) throw grantError(err.code, err.message);
+      if (err instanceof Refused) {
+        // A token this issuer signed but that no longer resolves (a removed member, a revoked agent) is audited in its workspace.
+        if (claims) await auditExchange(audit, claims, appId, "failure", { reason: err.code });
+        throw grantError(err.code, err.message);
+      }
       throw err;
     }
     const asked = "scope" in body ? parseScopes(str("scope")) : reach.scopes;
     const scopes = reach.scopes.filter((s) => (asked as string[]).includes(s));
     if (!scopes.length) throw grantError("invalid_scope", "nothing the subject holds is granted at that app");
+    await auditExchange(audit, claims, appId, "success", { scopes: scopes.join(" ") });
 
     const iat = Math.floor(Date.now() / 1000);
     const exp = Math.min(subject.exp, iat + EXCHANGED_TOKEN_TTL_SECONDS);
@@ -364,4 +372,28 @@ export function registrationBody(raw: unknown): Record<string, unknown> | string
     response_types: ["code"],
     application_type: native ? "native" : "web",
   };
+}
+
+/** The gateway exchanged (or was refused) a token for one app: an audit row in the subject's workspace. */
+async function auditExchange(
+  audit: AuditLog | undefined,
+  claims: JWTPayload,
+  appId: string,
+  outcome: "success" | "failure",
+  detail: Record<string, string>,
+): Promise<void> {
+  if (!audit) return;
+  const org = OrgClaim.safeParse(claims.org);
+  const agent = isAgentToken(claims as { sub?: unknown; org?: { role?: unknown } });
+  const sub = typeof claims.sub === "string" ? claims.sub : "unknown";
+  await audit.record({
+    action: outcome === "success" ? "token.exchanged" : "token.exchange_refused",
+    actorType: agent ? "agent" : "user",
+    actorId: agent ? sub.replace(/^agent:/, "") : sub,
+    organizationId: org.success ? org.data.id : null,
+    userId: agent ? null : sub,
+    target: appId,
+    outcome,
+    detail: { via: MCP_GATEWAY_APP, ...detail },
+  });
 }

@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
-import { EVENTS_AUDIENCE, type EventEnvelope } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_TYPES, EVENTS_AUDIENCE, accountsUrn, type EventEnvelope } from "@admetos/contracts";
 import { admetosVerifier, appToken, createEvent, memoryProvider, TokenRequestError } from "@admetos/sdk";
 import { createApp as createEventsApp, type QueueMessage } from "../../events/src/app.js";
 import { testD1 } from "../../events/test/d1.js";
+import { importSecretKey } from "../../events/src/secrets.js";
+import { httpBusPublisher } from "../src/outbox.js";
 import { MACHINE_TOKEN_TTL_SECONDS } from "../src/auth.js";
 import { installFirstPartyApp, InstallRefused, type RegisteredApp } from "../src/clients.js";
 import { installationGrant } from "../src/installations.js";
@@ -306,8 +308,9 @@ describe("machine tokens (client credentials)", () => {
 
 describe("a machine token on the event bus", () => {
   /** The events Worker's app over an in-memory D1, verifying with this issuer's JWKS. */
-  async function bus(env: Env) {
+  async function bus(env: Env, opts: { sealing?: boolean } = {}) {
     const { d1, raw } = testD1();
+    const key = opts.sealing ? await importSecretKey(btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))) : undefined;
     const jwks = createLocalJWKSet((await (await env.app.request(`${ISSUER}/.well-known/jwks.json`)).json()) as JSONWebKeySet);
     const verifier = admetosVerifier({ issuer: ISSUER, audience: EVENTS_AUDIENCE, jwks });
     const queue = { async send() {}, async sendBatch() {} } as unknown as Queue<QueueMessage>;
@@ -316,7 +319,7 @@ describe("a machine token on the event bus", () => {
       queue,
       realtime: memoryProvider(),
       verify: (t) => verifier.verifyAccessToken(t),
-      secretKey: () => Promise.reject(new Error("not needed")),
+      secretKey: () => (key ? Promise.resolve(key) : Promise.reject(new Error("not needed"))),
       // What production's service binding calls: the same function, against this Accounts.
       installations: { grant: async (orgId, app) => installationGrant((await env.auth.$context).adapter, orgId, app) },
     });
@@ -328,7 +331,7 @@ describe("a machine token on the event bus", () => {
       });
       return { status: res.status, json: (await res.json()) as Record<string, unknown> };
     };
-    return { raw, call };
+    return { raw, call, app };
   }
 
   function ev(app: string, orgid: string, actor: Pick<EventEnvelope, "actortype" | "actorid">): EventEnvelope {
@@ -379,5 +382,41 @@ describe("a machine token on the event bus", () => {
     expect(refused).toEqual({ status: 403, json: { error: "notes is not installed in this workspace" } });
     expect((await subscribe("com.admetos.notes.*")).status).toBe(403);
     expect((await b.call("GET", "/v1/events", token)).status).toBe(403);
+  });
+
+  it("carries Accounts' member.removed to an app subscribed to com.admetos.accounts.member.*", async () => {
+    const env = await setup();
+    const app = await register(env, manifest({ scopes: MACHINE, subscribes: ["com.admetos.accounts.member.*"] }));
+    const acme = await org(env, "acme");
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    const token = (await sdkAppToken(env, app, { org: "acme", resource: EVENTS_AUDIENCE })).access_token;
+    const b = await bus(env, { sealing: true });
+    const sub = await b.call("POST", "/v1/subscriptions", token, { filter: "com.admetos.accounts.member.*", endpoint: "https://notes.example.com/events" });
+    expect(sub.status).toBe(201);
+    // Another namespace is not in the grant.
+    expect((await b.call("POST", "/v1/subscriptions", token, { filter: "com.admetos.accounts.*", endpoint: "https://notes.example.com/events" })).status).toBe(403);
+
+    const memberId = (env.sqlite.prepare(`select "id" from "member" where "userId" = ? and "organizationId" = ?`).get(acme.member.id, acme.id) as { id: string }).id;
+    await acme.owner.browser.post("/orgs/acme/members/remove", { member: memberId });
+    // Accounts publishes with its own token, over HTTP, as production does.
+    const publisher = httpBusPublisher({
+      eventsUrl: "https://events.admetos.test",
+      token: async (o) => (await env.auth.api.platformBusToken({ body: { org: o } })).token,
+      fetch: (input, init) => Promise.resolve(b.app.request(String(input), init)),
+    });
+    expect(await env.auth.security.outbox.drain(publisher)).toBe(1);
+
+    const read = await b.call("GET", "/v1/events?type=com.admetos.accounts.member.removed", token);
+    expect(read.status).toBe(200);
+    const [event] = read.json.events as EventEnvelope[];
+    expect(event).toMatchObject({
+      type: ACCOUNTS_EVENT_TYPES.memberRemoved,
+      source: "adm://accounts",
+      subject: accountsUrn("person", acme.member.id),
+      actortype: "system",
+      actorid: "accounts",
+      data: { org: acme.id, userId: acme.member.id, role: "member", reason: "removed" },
+    });
+    expect(b.raw.prepare("SELECT publisher_app FROM events WHERE id = ?").get(event!.id)).toEqual({ publisher_app: "accounts" });
   });
 });

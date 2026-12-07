@@ -22,7 +22,10 @@ import { outboxInsert, sendOutbox } from "./outbox.js";
 import { sealSecret, secretAad } from "./secrets.js";
 import { decodeCursor, graphStatements, readLinks, readObject } from "./graph.js";
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
+import { createLogger, errorFields } from "@admetos/sdk/trace";
 import { ENABLEABLE_REASONS, disableAppSubscriptions, grantCovers, type DisabledReason, type InstallationDirectory } from "./installations.js";
+
+const log = createLogger("events");
 
 /** What the bus puts on the `admetos-events` queue. Both kinds carry the org so the consumer never reads across orgs. */
 export type QueueMessage =
@@ -119,7 +122,7 @@ export function createApp(deps: Deps) {
     try {
       grant = await deps.installations.grant(org.id, app);
     } catch (err) {
-      console.error("events: installation lookup failed", err);
+      log.error("installation lookup failed", errorFields(err));
       return c.json({ error: "installations cannot be checked right now" }, 503);
     }
     if (grant) return grant;
@@ -206,7 +209,7 @@ export function createApp(deps: Deps) {
       await sendOutbox(db, deps.queue, fresh, now);
     } catch (err) {
       // Accepted all the same: the events are durable and the cron re-drains the outbox once the lease lapses.
-      console.error("events: queue send failed; left in outbox", err);
+      log.error("queue send failed; left in outbox", errorFields(err));
     }
     return c.json({ accepted: events.map((e) => e.id) });
   });
@@ -339,7 +342,7 @@ export function createApp(deps: Deps) {
     try {
       key = await deps.secretKey();
     } catch (err) {
-      console.error("events: webhook secret key unavailable", err);
+      log.error("webhook secret key unavailable", errorFields(err));
       return c.json({ error: "webhook secrets are not configured" }, 503);
     }
     const id = `sub_${randomToken(16)}`;
@@ -554,14 +557,14 @@ export function createApp(deps: Deps) {
       });
       return c.json(token);
     } catch (err) {
-      console.error("events: realtime token failed", err);
+      log.error("realtime token failed", errorFields(err));
       return c.json({ error: "realtime unavailable" }, 503);
     }
   });
 
   app.notFound((c) => c.json({ error: "not found" }, 404));
   app.onError((err, c) => {
-    console.error("events: unhandled", err);
+    log.error("unhandled", errorFields(err));
     return c.json({ error: "internal error" }, 500);
   });
 

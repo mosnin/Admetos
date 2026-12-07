@@ -6,6 +6,9 @@ import { MAX_DELIVERY_ATTEMPTS, deadLetter, noteDelivered, noteFailedAttempt } f
 import { disableAppSubscriptions, disableUngranted, grantCovers, memoDirectory, type InstallationDirectory } from "./installations.js";
 import { openSecret, secretAad } from "./secrets.js";
 import { checkResolvedEndpoint, checkWebhookEndpoint, type Resolver } from "@admetos/sdk/ssrf";
+import { createLogger, errorFields, inTrace } from "@admetos/sdk/trace";
+
+const log = createLogger("events");
 
 /**
  * Two stages on one queue, so each webhook retries on its own:
@@ -51,25 +54,27 @@ type Outcome =
 export async function handleQueue(batch: { readonly messages: readonly Message<QueueMessage>[] }, deps: ConsumerDeps): Promise<void> {
   const d = { ...deps, installations: memoDirectory(deps.installations) };
   const now = deps.now ?? Date.now;
-  for (const msg of batch.messages) {
-    try {
-      if (msg.body.kind === "fanout") await fanout(msg.body, d);
-      else if (msg.body.kind === "deliver") {
-        const m = msg.body;
-        const out = await deliver(m, msg.attempts, d);
-        if (out.kind === "retry" && msg.attempts < MAX_DELIVERY_ATTEMPTS) {
-          await noteFailedAttempt(d.db, m, now());
-          msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
-          continue;
-        }
-        if (out.kind === "delivered") await noteDelivered(d.db, m);
-        else if (out.kind !== "dropped") await deadLetter(d.db, d.queue, m, { attempts: msg.attempts, status: out.status, error: out.error }, now());
+  for (const msg of batch.messages) await inTrace("events", () => consume(msg, d, now));
+}
+
+async function consume(msg: Message<QueueMessage>, d: ConsumerDeps, now: () => number): Promise<void> {
+  try {
+    if (msg.body.kind === "fanout") await fanout(msg.body, d);
+    else if (msg.body.kind === "deliver") {
+      const m = msg.body;
+      const out = await deliver(m, msg.attempts, d);
+      if (out.kind === "retry" && msg.attempts < MAX_DELIVERY_ATTEMPTS) {
+        await noteFailedAttempt(d.db, m, now());
+        msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
+        return;
       }
-      msg.ack();
-    } catch (err) {
-      console.error("events: queue message failed", err);
-      msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
+      if (out.kind === "delivered") await noteDelivered(d.db, m);
+      else if (out.kind !== "dropped") await deadLetter(d.db, d.queue, m, { attempts: msg.attempts, status: out.status, error: out.error }, now());
     }
+    msg.ack();
+  } catch (err) {
+    log.error("queue message failed", errorFields(err));
+    msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
   }
 }
 
@@ -87,11 +92,11 @@ export async function handleDeadLetterQueue(batch: { readonly messages: readonly
       if (m.kind === "deliver") {
         await deadLetter(deps.db, deps.queue, m, { attempts: MAX_DELIVERY_ATTEMPTS, status: null, error: "delivery could not be processed" }, now());
       } else {
-        console.error(`events: fan-out of ${m.orgid}/${m.id} dead-lettered; no webhook was sent`);
+        log.error("fan-out dead-lettered; no webhook was sent", { orgid: m.orgid, eventId: m.id });
       }
       msg.ack();
     } catch (err) {
-      console.error("events: dead letter not recorded", err);
+      log.error("dead letter not recorded", errorFields(err));
       msg.retry({ delaySeconds: 60 });
     }
   }
@@ -130,7 +135,7 @@ async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: Consum
   try {
     await publishEvent(deps.realtime, loaded.event);
   } catch (err) {
-    console.error("events: realtime publish failed", err);
+    log.error("realtime publish failed", errorFields(err));
   }
 }
 
@@ -177,16 +182,18 @@ async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attempt: n
 
   let res: Response;
   try {
-    res = await deps.fetch(endpoint.url.toString(), {
+    // The webhook carries the publisher's trace on (the envelope's traceparent), as a child span.
+    const signature = await signWebhook(secret, loaded.raw);
+    res = await inTrace("events", () => deps.fetch(endpoint.url.toString(), {
       method: "POST",
       headers: {
         "content-type": "application/cloudevents+json",
-        [WEBHOOK_SIGNATURE_HEADER]: await signWebhook(secret, loaded.raw),
+        [WEBHOOK_SIGNATURE_HEADER]: signature,
       },
       body: loaded.raw,
       redirect: "manual",
       signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
-    });
+    }), loaded.event.traceparent);
   } catch (err) {
     return fail("retry", null, err instanceof Error ? err.message.slice(0, 500) : "network error");
   }
