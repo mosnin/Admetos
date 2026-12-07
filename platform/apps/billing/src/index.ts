@@ -1,0 +1,99 @@
+import { ADMETOS_ISSUER, BILLING_AUDIENCE } from "@admetos/contracts";
+import { admetosVerifier } from "@admetos/sdk/auth";
+import { createApp } from "./app.js";
+import { stripeProvider, type CardProvider } from "./card.js";
+import { drainOutbox, httpBusPublisher, pruneOutbox, type BusPublisher } from "./outbox.js";
+import { pruneIntents } from "./topups.js";
+import { sweepExpired } from "./wallet.js";
+import { configIssue, facilitatorFor, type X402Config } from "./x402.js";
+
+/**
+ * Composition root: the only place that knows which vendors are configured.
+ * Without x402 settings the wallet takes no crypto; without both Stripe
+ * secrets it takes no cards and never calls Stripe; without billing's own
+ * client credentials and the bus URL, ledger events wait in the outbox.
+ */
+export interface Env {
+  DB: D1Database;
+  ISSUER: string;
+  /** Public origin of this service; x402 intents are resources under it. */
+  PUBLIC_URL: string;
+  X402_NETWORK?: string;
+  X402_ASSET?: string;
+  X402_ASSET_SYMBOL?: string;
+  X402_ASSET_DECIMALS?: string;
+  X402_PAY_TO?: string;
+  X402_FACILITATOR_URL?: string;
+  /** "1" lets the built-in mock facilitator settle when no facilitator URL is set. Development only. */
+  X402_ALLOW_MOCK?: string;
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  /** Comma-separated app ids allowed to import legacy wallets during their migration window. */
+  BILLING_IMPORT_APPS?: string;
+  BILLING_CLIENT_ID?: string;
+  BILLING_CLIENT_SECRET?: string;
+  EVENTS_URL?: string;
+}
+
+export function x402ConfigFrom(env: Env): X402Config | null {
+  if (!env.X402_PAY_TO && !env.X402_FACILITATOR_URL && env.X402_ALLOW_MOCK !== "1") return null;
+  return {
+    network: env.X402_NETWORK ?? "base",
+    // USDC on Base by default.
+    asset: env.X402_ASSET ?? "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    assetSymbol: env.X402_ASSET_SYMBOL ?? "USDC",
+    assetDecimals: Number(env.X402_ASSET_DECIMALS ?? "6"),
+    payTo: env.X402_PAY_TO ?? "",
+    facilitatorUrl: env.X402_FACILITATOR_URL || null,
+    allowMock: env.X402_ALLOW_MOCK === "1" && !env.X402_FACILITATOR_URL,
+    publicUrl: env.PUBLIC_URL,
+  };
+}
+
+function cardFor(env: Env): CardProvider | null {
+  if (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET) return null;
+  return stripeProvider({ secretKey: env.STRIPE_SECRET_KEY, webhookSecret: env.STRIPE_WEBHOOK_SECRET, fetch: (i, init) => fetch(i, init) });
+}
+
+function busFor(env: Env): BusPublisher | null {
+  if (!env.BILLING_CLIENT_ID || !env.BILLING_CLIENT_SECRET || !env.EVENTS_URL) return null;
+  return httpBusPublisher({ issuer: env.ISSUER || ADMETOS_ISSUER, clientId: env.BILLING_CLIENT_ID, clientSecret: env.BILLING_CLIENT_SECRET, eventsUrl: env.EVENTS_URL, fetch: (i, init) => fetch(i, init) });
+}
+
+// One verifier per isolate so the remote JWKS is cached between requests.
+let verifier: { issuer: string; v: ReturnType<typeof admetosVerifier> } | undefined;
+function verifierFor(env: Env) {
+  if (!env.ISSUER) throw new Error("ISSUER is not configured");
+  if (verifier?.issuer !== env.ISSUER) verifier = { issuer: env.ISSUER, v: admetosVerifier({ issuer: env.ISSUER, audience: BILLING_AUDIENCE }) };
+  return verifier.v;
+}
+
+export default {
+  fetch(request, env, ctx) {
+    const x402 = x402ConfigFrom(env);
+    const issue = configIssue(x402);
+    if (x402 && issue) console.warn(`billing: x402 disabled: ${issue}`);
+    const app = createApp({
+      db: env.DB,
+      verify: (token) => verifierFor(env).verifyAccessToken(token),
+      x402,
+      facilitator: facilitatorFor(x402, (i, init) => fetch(i, init)),
+      card: cardFor(env),
+      importApps: (env.BILLING_IMPORT_APPS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+    });
+    return app.fetch(request, env, ctx);
+  },
+  /** Releases expired holds, prunes unpaid intents and publishes ledger events. */
+  async scheduled(_controller, env) {
+    const now = Date.now();
+    const released = await sweepExpired(env.DB, now);
+    if (released) console.log(`billing: released ${released} expired hold(s)`);
+    await pruneIntents(env.DB, now);
+    const bus = busFor(env);
+    if (bus) {
+      const sent = await drainOutbox(env.DB, bus, now);
+      if (sent) console.log(`billing: published ${sent} event(s)`);
+      await pruneOutbox(env.DB, now);
+    }
+  },
+} satisfies ExportedHandler<Env>;

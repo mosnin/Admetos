@@ -1,0 +1,30 @@
+name = "admetos-billing"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ISSUER = "https://accounts.admetos.org"
+PUBLIC_URL = "https://billing.admetos.org"
+X402_NETWORK = "base"
+# BILLING_IMPORT_APPS = "operate,scalar,marketer,swarms"   # only during the migration window (ADR 0017)
+
+# Secrets (set with `wrangler secret put`, never in this file):
+#   X402_PAY_TO            receiving address; without it (and a facilitator) x402 is off
+#   X402_FACILITATOR_URL   https x402 facilitator; without it nothing settles
+#   X402_ALLOW_MOCK        "1" only in local development (.dev.vars), never deployed
+#   STRIPE_SECRET_KEY      with STRIPE_WEBHOOK_SECRET turns card top-ups on
+#   STRIPE_WEBHOOK_SECRET
+#   BILLING_CLIENT_ID      billing's own client, to publish com.admetos.billing.* events
+#   BILLING_CLIENT_SECRET
+#   EVENTS_URL             e.g. https://events.admetos.org
+
+[[d1_databases]]
+binding = "DB"
+database_name = "admetos-billing"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "migrations"
+
+# Release expired holds and publish ledger events every minute.
+[triggers]
+crons = ["* * * * *"]
