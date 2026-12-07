@@ -45,7 +45,7 @@ const ID_PREFIX: Record<string, string> = { user: "usr_", organization: "org_", 
 export function createAuth(env: AuthEnv, deps: AuthDeps) {
   const deliver = deps.deliverLogout ?? defaultLogoutDelivery;
   const jwtOptions: JwtOptions = {
-    jwks: { keyPairConfig: { alg: "EdDSA", crv: "Ed25519" }, jwksPath: "/.well-known/jwks.json" },
+    jwks: { keyPairConfig: { alg: "ES256" }, jwksPath: "/.well-known/jwks.json" },
     jwt: { issuer: env.ISSUER },
     // Session JWTs are not part of this provider's surface.
     disableSettingJwtHeader: true,

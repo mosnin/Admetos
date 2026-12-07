@@ -13,7 +13,7 @@ Issuer: `https://accounts.admetos.com`
 | Path | What |
 | --- | --- |
 | `/.well-known/openid-configuration` | Discovery (also `/.well-known/oauth-authorization-server`) |
-| `/.well-known/jwks.json` | Signing keys (EdDSA, Ed25519) |
+| `/.well-known/jwks.json` | Signing keys (ES256, P-256: the algorithm every relying party verifies, Convex and Supabase included) |
 | `/oauth2/authorize` | Authorization; PKCE S256 required, exact redirect URI match, `org_hint` (org id or slug) |
 | `/oauth2/token` | Code and refresh grants; refresh tokens rotate |
 | `/oauth2/userinfo`, `/oauth2/introspect`, `/oauth2/revoke` | Standard |

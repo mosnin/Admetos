@@ -2,7 +2,7 @@
 
 Issuer `https://accounts.admetos.com`. Discovery at `/.well-known/openid-configuration`, keys at `/.well-known/jwks.json`.
 
-## Access token (RFC 9068, header `typ: at+jwt`, EdDSA preferred)
+## Access token (RFC 9068, header `typ: at+jwt`, signed ES256)
 | claim | meaning |
 |---|---|
 | iss, sub, exp, iat, jti | standard |

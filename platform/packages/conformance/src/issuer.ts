@@ -28,8 +28,8 @@ export interface AccessTokenOptions {
 export const TEST_ORG: OrgClaim = { id: "org_test0001", slug: "test-org", name: "Test Org", role: "admin" };
 
 export async function mockIssuer(issuer = ADMETOS_ISSUER): Promise<MockIssuer> {
-  const { privateKey, publicKey } = await generateKeyPair("EdDSA", { crv: "Ed25519", extractable: true });
-  const jwk: JWK = { ...(await exportJWK(publicKey)), kid: "conformance", alg: "EdDSA", use: "sig" };
+  const { privateKey, publicKey } = await generateKeyPair("ES256", { extractable: true });
+  const jwk: JWK = { ...(await exportJWK(publicKey)), kid: "conformance", alg: "ES256", use: "sig" };
   const publicJwks = { keys: [jwk] };
   return {
     issuer,
@@ -43,7 +43,7 @@ export async function mockIssuer(issuer = ADMETOS_ISSUER): Promise<MockIssuer> {
       if (o.org !== null) payload.org = o.org ?? TEST_ORG;
       if (o.act) payload.act = o.act;
       return new SignJWT(payload)
-        .setProtectedHeader({ alg: "EdDSA", kid: "conformance", typ: o.typ ?? "at+jwt" })
+        .setProtectedHeader({ alg: "ES256", kid: "conformance", typ: o.typ ?? "at+jwt" })
         .setIssuer(o.issuer ?? issuer)
         .setSubject(o.sub ?? "usr_test0001")
         .setAudience(o.audience)
@@ -54,7 +54,7 @@ export async function mockIssuer(issuer = ADMETOS_ISSUER): Promise<MockIssuer> {
     },
     async logoutToken(o) {
       return new SignJWT({ events: { "http://schemas.openid.net/event/backchannel-logout": {} }, ...(o.sid ? { sid: o.sid } : {}) })
-        .setProtectedHeader({ alg: "EdDSA", kid: "conformance", typ: "logout+jwt" })
+        .setProtectedHeader({ alg: "ES256", kid: "conformance", typ: "logout+jwt" })
         .setIssuer(issuer)
         .setAudience(o.audience)
         .setJti(crypto.randomUUID())

@@ -62,7 +62,7 @@ describe("discovery", () => {
     expect(res.status).toBe(200);
     const { keys } = (await res.json()) as { keys: Record<string, unknown>[] };
     expect(keys.length).toBeGreaterThan(0);
-    expect(keys[0]).toMatchObject({ kty: "OKP", crv: "Ed25519" });
+    expect(keys[0]).toMatchObject({ kty: "EC", crv: "P-256" });
     expect(keys[0]).not.toHaveProperty("d");
   });
 
