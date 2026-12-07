@@ -29,6 +29,8 @@ Schema: `@admetos/contracts` `AppManifest`; JSON Schema at `schemas/admetos.app.
 
 `auth.native` (optional) registers a second, public client for the app's CLI, desktop app or agents: RFC 8252 loopback redirects (`http://127.0.0.1/<path>` or `http://[::1]/<path>`, no port; any port matches at runtime) and the device authorization grant. Same scopes and audience as the web client; no secret, no back-channel logout. See `specs/sign-in.md`.
 
+`auth.agents` (optional), `{ "scopes": [...] }`, says the app accepts agent tokens and what they may carry: scopes from `auth.scopes`, never a person's (`openid`, `profile`, `email`, `offline_access`, `org:admin`). Absent, Accounts mints no agent token for the app and the app must refuse them everywhere (`specs/tokens.md`, "Agent tokens"; ADR 0011).
+
 Scopes `events:publish`, `events:subscribe` or `realtime:subscribe` also link the app's clients (web and native) to the event bus's resource, `urn:admetos:events`, so a refresh token can be exchanged for a bus token (`specs/tokens.md`, "Event bus tokens"). Re-registering without them unlinks the clients, and the bus audience is refused from then on.
 
 The manifest declares; an installation grants (ADR 0010). An org owner or admin installs the app at `/install?app=<id>`, which grants its declared scopes less those only a person holds (`openid`, `profile`, `email`, `offline_access`, `org:admin`); from then on the app's backend can get a machine token for that org with client credentials (`specs/tokens.md`, "Machine tokens"). Scopes added to the manifest later are not granted until the app is installed again. Admins see and remove installed apps on the org page, `/orgs/<slug>`.

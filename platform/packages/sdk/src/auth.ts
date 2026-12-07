@@ -1,5 +1,16 @@
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
-import { ADMETOS_ISSUER, AccessTokenClaims, EVENTS_AUDIENCE, LogoutTokenClaims, hasScope, type Scope } from "@admetos/contracts";
+import {
+  ADMETOS_ISSUER,
+  AGENT_TOKEN_GRANT,
+  AGENT_TOKEN_TTL_SECONDS,
+  AccessTokenClaims,
+  AgentTokenClaims,
+  EVENTS_AUDIENCE,
+  LogoutTokenClaims,
+  hasScope,
+  isAgentToken,
+  type Scope,
+} from "@admetos/contracts";
 
 export { EVENTS_AUDIENCE };
 
@@ -22,7 +33,11 @@ export function admetosVerifier(opts: AdmetosAuthOptions) {
   const jwks = opts.jwks ?? createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`));
 
   return {
-    /** Verify an access token offline against the issuer's JWKS. */
+    /**
+     * Verify an access token offline against the issuer's JWKS: a person's
+     * token or an app's machine token. Agent tokens are refused here; a route
+     * agents may call verifies them with `verifyAgentToken`.
+     */
     async verifyAccessToken(token: string, needs: Scope[] = []): Promise<AccessTokenClaims> {
       const { payload, protectedHeader } = await jwtVerify(token, jwks, {
         issuer,
@@ -31,6 +46,7 @@ export function admetosVerifier(opts: AdmetosAuthOptions) {
         clockTolerance: 30,
       });
       if (protectedHeader.typ && protectedHeader.typ.toLowerCase() !== "at+jwt") throw new Error("not an access token");
+      if (isAgentToken(payload as { sub?: unknown; org?: { role?: unknown } })) throw new Error("agent token where a person or app is required");
       const claims = AccessTokenClaims.parse(payload);
       for (const s of needs) if (!hasScope(claims.scope, s)) throw new Error(`missing scope ${s}`);
       return claims;
@@ -49,6 +65,87 @@ export function admetosVerifier(opts: AdmetosAuthOptions) {
       return LogoutTokenClaims.parse(payload);
     },
   };
+}
+
+/**
+ * Verify an agent token offline (ADR 0011): signed by the issuer's JWKS,
+ * `typ: at+jwt`, this app's audience alone, unexpired, no longer-lived than
+ * agent tokens are issued for, and shaped as an agent's (`sub` = `agent:<id>`,
+ * `org.role` = `agent`). Anything else, a person's token included, is refused.
+ * Filter every query by `claims.org.id`, and key agent profiles by
+ * `claims.agent.id`.
+ */
+export async function verifyAgentToken(
+  token: string,
+  opts: { issuer?: string; audience: string; jwks?: JWTVerifyGetKey; needs?: Scope[] },
+): Promise<AgentTokenClaims> {
+  const issuer = opts.issuer ?? ADMETOS_ISSUER;
+  const jwks = opts.jwks ?? createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`));
+  const { payload, protectedHeader } = await jwtVerify(token, jwks, {
+    issuer,
+    audience: opts.audience,
+    algorithms: ["EdDSA", "ES256", "RS256"],
+    clockTolerance: 30,
+    typ: "at+jwt",
+  });
+  if (typeof payload.exp !== "number" || typeof payload.iat !== "number" || payload.exp - payload.iat > AGENT_TOKEN_TTL_SECONDS) {
+    throw new Error("agent token lifetime out of bounds");
+  }
+  if (protectedHeader.typ?.toLowerCase() !== "at+jwt") throw new Error("not an access token");
+  const parsed = AgentTokenClaims.safeParse(payload);
+  if (!parsed.success) throw new Error("not an agent token");
+  const claims = parsed.data;
+  for (const s of opts.needs ?? []) if (!hasScope(claims.scope, s)) throw new Error(`missing scope ${s}`);
+  return claims;
+}
+
+export interface AgentTokens {
+  /** The agent token: `sub` = `agent:<id>`, `org.role` = `agent`, the one audience asked for. */
+  access_token: string;
+  token_type: string;
+  /** Seconds; short (5 minutes). Mint one per call to the app rather than caching it long. */
+  expires_in: number;
+  scope: string;
+}
+
+/**
+ * Govern's side of agent tokens (ADR 0011): ask Accounts to mint a token for
+ * an agent Govern vouches for, for one app. Authenticates as Govern's web
+ * (confidential) client. Accounts refuses unless Govern is installed in `org`
+ * with `agents:act`, the app is installed there and declares agent scopes, and
+ * the agent id is not bound to another org or revoked. Scopes are the app's
+ * agent scopes ∩ what its installation granted, narrowed by `scopes`.
+ *
+ * Only call this for an agent that is active in Govern now: Accounts trusts
+ * the ask, and a suspended agent must not get a token.
+ */
+export async function mintAgentToken(opts: {
+  issuer?: string;
+  clientId: string;
+  clientSecret: string;
+  /** The org, by id or slug. */
+  org: string;
+  agent: { id: string; name: string };
+  /** The app the agent will call, by manifest id. */
+  appId: string;
+  scopes?: Scope[];
+  fetch?: typeof fetch;
+  signal?: AbortSignal;
+}): Promise<AgentTokens> {
+  const body = new URLSearchParams({
+    grant_type: AGENT_TOKEN_GRANT,
+    org: opts.org,
+    agent_id: opts.agent.id,
+    agent_name: opts.agent.name,
+    resource: appAudience(opts.appId),
+  });
+  if (opts.scopes?.length) body.set("scope", opts.scopes.join(" "));
+  const headers: Record<string, string> = {
+    "content-type": "application/x-www-form-urlencoded",
+    accept: "application/json",
+    authorization: basicAuth(opts.clientId, opts.clientSecret),
+  };
+  return tokenEndpoint<AgentTokens>(opts, headers, body);
 }
 
 /** An app's access-token audience (RFC 8707 resource). Tokens for one app never verify at another. */

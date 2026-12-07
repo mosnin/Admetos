@@ -1,4 +1,4 @@
-import { EVENTS_AUDIENCE, EVENTS_SCOPES, parseScopes } from "@admetos/contracts";
+import { AGENT_TOKEN_GRANT, EVENTS_AUDIENCE, EVENTS_SCOPES, parseScopes } from "@admetos/contracts";
 import { appAudience } from "./apps.js";
 import { storedTokenHash, type Auth } from "./auth.js";
 import { appForClient } from "./clients.js";
@@ -36,6 +36,8 @@ import { activeInstallation, findOrg, list } from "./installations.js";
  */
 export async function tokenGrant(auth: Auth, req: Request, params: URLSearchParams, clientId: string): Promise<Response> {
   if (params.get("grant_type") === "client_credentials") return machineGrant(auth, req, params, clientId);
+  // Agent tokens name their audience and are checked whole by their grant (agents.ts).
+  if (params.get("grant_type") === AGENT_TOKEN_GRANT) return auth.handler(req);
   const resources = params.getAll("resource");
   if (resources.includes(EVENTS_AUDIENCE)) {
     if (resources.length !== 1) return tokenError("invalid_target", "request the events audience on its own");

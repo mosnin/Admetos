@@ -1,0 +1,167 @@
+import { APIError } from "better-auth/api";
+import type { DBAdapter } from "better-auth";
+import { generateRandomString } from "better-auth/crypto";
+import { signJWT, type JwtOptions } from "better-auth/plugins";
+import type { OAuthExtensionGrantHandler } from "@better-auth/oauth-provider";
+import {
+  AGENT_AUTHORITY_APP,
+  AGENT_ROLE,
+  AGENT_TOKEN_TTL_SECONDS,
+  AgentId,
+  OrgClaim,
+  agentSubject,
+  parseScopes,
+  type Scope,
+} from "@admetos/contracts";
+import { appAudience, clientAppMetadata } from "./apps.js";
+import { activeInstallation, findApp, findOrg } from "./installations.js";
+
+/**
+ * Agent tokens (ADR 0011): Govern, the one agent authority, asks for a
+ * short-lived token for an agent it vouches for, for one app, in one org. The
+ * token is signed with this issuer's key, so apps trust one JWKS.
+ *
+ * The request is an extension grant on /oauth2/token (`AGENT_TOKEN_GRANT`):
+ *
+ *   grant_type, org (id or slug), agent_id, agent_name, resource (one app audience)[, scope]
+ *
+ * The provider authenticates the client first (secret, not disabled, allowed
+ * this grant), so an unauthenticated caller learns nothing about orgs or
+ * agents. Then, in order:
+ *
+ * 1. The client is Govern's confidential, first-party web client.
+ * 2. Govern is installed in the org, and the installation granted `agents:act`.
+ * 3. The audience is one app that declares agent scopes and is installed in
+ *    the org. Scopes are its agent scopes ∩ what its installation granted,
+ *    narrowed by `scope`.
+ * 4. The agent id is bound to this org and not revoked (`agentPrincipal`).
+ *    The first token binds it; an agent id never moves to another org.
+ *
+ * Govern only asks for agents that are active in Govern at that moment; that
+ * is where suspension and deletion take effect, at once. Issued tokens expire
+ * on their own (AGENT_TOKEN_TTL_SECONDS).
+ */
+
+export const AGENT_STATUS = { active: "active", revoked: "revoked" } as const;
+export type AgentStatus = (typeof AGENT_STATUS)[keyof typeof AGENT_STATUS];
+
+export interface AgentPrincipal {
+  id: string;
+  agentId: string;
+  organizationId: string;
+  name: string;
+  status: AgentStatus;
+  /** The authority that vouched for it, by manifest id. */
+  appId: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+type Store = Pick<DBAdapter, "findOne" | "create" | "update">;
+
+/** The scope Govern's installation must grant before Accounts mints agent tokens in the org. */
+export const AGENT_AUTHORITY_SCOPE: Scope = "agents:act";
+
+/**
+ * Bind an agent id to an org on first use, keep its display name current, and
+ * refuse one bound to another org or revoked.
+ */
+export async function bindAgent(db: Store, input: { orgId: string; agentId: string; name: string; appId: string }): Promise<AgentPrincipal> {
+  const now = new Date();
+  const row = await db.findOne<AgentPrincipal>({ model: "agentPrincipal", where: [{ field: "agentId", value: input.agentId }] });
+  if (!row) {
+    const data = { agentId: input.agentId, organizationId: input.orgId, name: input.name, status: AGENT_STATUS.active, appId: input.appId, createdAt: now, updatedAt: now };
+    return db.create<typeof data, AgentPrincipal>({ model: "agentPrincipal", data });
+  }
+  if (row.organizationId !== input.orgId) throw grantError("invalid_grant", "the agent belongs to another organization");
+  if (row.status !== AGENT_STATUS.active) throw grantError("invalid_grant", "the agent is revoked");
+  if (row.name !== input.name) {
+    await db.update({ model: "agentPrincipal", where: [{ field: "id", value: row.id }], update: { name: input.name, updatedAt: now } });
+  }
+  return { ...row, name: input.name };
+}
+
+/** Operator kill switch: no new agent tokens for this agent id, in any org, until reactivated. */
+export async function setAgentStatus(db: Store, agentId: string, status: AgentStatus): Promise<boolean> {
+  const row = await db.findOne<AgentPrincipal>({ model: "agentPrincipal", where: [{ field: "agentId", value: agentId }] });
+  if (!row) return false;
+  await db.update({ model: "agentPrincipal", where: [{ field: "id", value: row.id }], update: { status, updatedAt: new Date() } });
+  return true;
+}
+
+const APP_AUDIENCE_PREFIX = appAudience("");
+
+export function agentTokenGrant(jwtOptions: JwtOptions): OAuthExtensionGrantHandler {
+  return async ({ ctx, provider }) => {
+    const { client } = await provider.authenticateClient();
+    const meta = clientAppMetadata(client.metadata);
+    if (client.tokenEndpointAuthMethod === "none" || !meta || meta.appId !== AGENT_AUTHORITY_APP || !meta.firstParty) {
+      throw grantError("unauthorized_client", "only the agent authority may ask for agent tokens");
+    }
+    const db = ctx.context.adapter;
+    const body = (ctx.body ?? {}) as Record<string, unknown>;
+    const str = (k: string) => (typeof body[k] === "string" ? (body[k] as string) : "");
+
+    const named = str("org");
+    if (!named) throw grantError("invalid_request", "name the organization with the org parameter");
+    const org = await findOrg(db, named);
+    const authority = org ? await activeInstallation(db, org.id, AGENT_AUTHORITY_APP) : undefined;
+    if (!org || !authority || !(authority.scopes as string[]).includes(AGENT_AUTHORITY_SCOPE)) {
+      throw grantError("invalid_grant", `${AGENT_AUTHORITY_APP} is not installed with ${AGENT_AUTHORITY_SCOPE} in that organization`);
+    }
+
+    const agentId = AgentId.safeParse(str("agent_id"));
+    const name = str("agent_name").trim();
+    if (!agentId.success) throw grantError("invalid_request", "agent_id is not an agent id");
+    if (!name || name.length > 200) throw grantError("invalid_request", "agent_name is required, at most 200 characters");
+
+    const resource = body.resource;
+    if (typeof resource !== "string" || !resource.startsWith(APP_AUDIENCE_PREFIX)) {
+      throw grantError("invalid_target", "name one app audience as the resource");
+    }
+    const target = await findApp(db, resource.slice(APP_AUDIENCE_PREFIX.length));
+    if (!target?.agentScopes?.length) throw grantError("invalid_target", "that app accepts no agent tokens");
+    const installed = await activeInstallation(db, org.id, target.appId);
+    if (!installed) throw grantError("invalid_target", "that app is not installed in the organization");
+
+    const allowed = target.agentScopes.filter((s) => (installed.scopes as string[]).includes(s));
+    const asked = "scope" in body ? parseScopes(str("scope")) : allowed;
+    const scopes = asked.filter((s) => allowed.includes(s));
+    if (!scopes.length) throw grantError("invalid_scope", "no requested scope is one this app grants agents in the organization");
+
+    const principal = await bindAgent(db, { orgId: org.id, agentId: agentId.data, name, appId: meta.appId });
+    const claim = OrgClaim.parse({ id: org.id, slug: org.slug, name: org.name, role: AGENT_ROLE });
+    const iat = Math.floor(Date.now() / 1000);
+    const exp = iat + AGENT_TOKEN_TTL_SECONDS;
+    const accessToken = await signJWT(ctx, {
+      options: jwtOptions,
+      header: { typ: "at+jwt" },
+      payload: {
+        iss: jwtOptions.jwt?.issuer,
+        sub: agentSubject(principal.agentId),
+        aud: resource,
+        iat,
+        exp,
+        jti: generateRandomString(32, "a-z", "A-Z", "0-9"),
+        client_id: client.clientId,
+        app: meta.appId,
+        scope: scopes.join(" "),
+        org: claim,
+        agent: { id: principal.agentId, name: principal.name },
+      },
+    });
+    return {
+      access_token: accessToken,
+      token_type: "Bearer",
+      expires_in: AGENT_TOKEN_TTL_SECONDS,
+      expires_at: exp,
+      scope: scopes.join(" "),
+      refresh_token: undefined,
+      id_token: undefined,
+    };
+  };
+}
+
+function grantError(error: string, description: string): APIError {
+  return new APIError("BAD_REQUEST", { error, error_description: description });
+}

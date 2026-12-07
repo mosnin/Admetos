@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { admetosVerifier, verifyWebhook } from "@admetos/sdk";
+import { admetosVerifier, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
 import { mockIssuer, runConformance } from "../src/index.js";
 
 const manifest = {
@@ -30,7 +30,35 @@ describe("conformance", () => {
     );
     expect(results.filter((r) => !r.ok)).toEqual([]);
     expect(ok).toBe(true);
-    expect(results.length).toBe(13);
+    expect(results.length).toBe(14);
+    expect(results.map((r) => r.id)).toContain("token.agent-refused-for-people");
+  });
+
+  it("fails an app without agents that lets an agent token through", async () => {
+    const iss = await mockIssuer();
+    const v = admetosVerifier({ audience: "demo", jwks: iss.jwks });
+    // Checks the signature and audience but not who the token is for.
+    const naive = (t: string) => v.verifyAccessToken(t).then(() => true, (e: Error) => /agent token/.test(e.message));
+    const { results } = await runConformance({ manifest, acceptsToken: naive }, { issuer: iss });
+    expect(results.find((r) => r.id === "token.agent-refused-for-people")?.ok).toBe(false);
+  });
+
+  it("checks both sides for an app that declares agent scopes", async () => {
+    const iss = await mockIssuer();
+    const v = admetosVerifier({ audience: "demo", jwks: iss.jwks });
+    const agents = { ...manifest, auth: { ...manifest.auth, scopes: ["openid", "org:read", "events:subscribe"], agents: { scopes: ["org:read"] } } };
+    const { results } = await runConformance(
+      {
+        manifest: agents,
+        acceptsToken: (t) => v.verifyAccessToken(t).then(() => true, () => false),
+        acceptsPersonToken: (t) => v.verifyAccessToken(t).then(() => true, () => false),
+        acceptsAgentToken: (t) => verifyAgentToken(t, { audience: "demo", jwks: iss.jwks }).then(() => true, () => false),
+        receiveLogout: (t) => v.verifyLogoutToken(t).then(() => 204, () => 400),
+      },
+      { issuer: iss },
+    );
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+    expect(results.map((r) => r.id)).toEqual(expect.arrayContaining(["token.agent-refused-for-people", "token.agent-valid-accepted", "token.agent-person-token-refused"]));
   });
 
   it("fails an app that trusts any token", async () => {

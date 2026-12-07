@@ -26,6 +26,12 @@ export const SCOPES = {
 export type Scope = keyof typeof SCOPES;
 export const Scope = z.enum(Object.keys(SCOPES) as [Scope, ...Scope[]]);
 
+/**
+ * Scopes that are about a person: no installation grants them, and no agent
+ * token carries them. `org:admin` stays with people too.
+ */
+export const PERSON_SCOPES = ["openid", "profile", "email", "offline_access", "org:admin"] as const satisfies readonly Scope[];
+
 /** Parse a space-delimited scope string, dropping anything not enumerated. */
 export function parseScopes(value: string | undefined | null): Scope[] {
   if (!value) return [];

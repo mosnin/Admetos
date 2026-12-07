@@ -10,7 +10,7 @@ Issuer `https://accounts.admetos.com`. Discovery at `/.well-known/openid-configu
 | client_id | the OAuth client that obtained it (opaque; an app's web and native clients differ) |
 | app | the app's manifest id, shared by its clients; resource servers that serve several apps (the bus) know apps by it |
 | scope | space-delimited, closed vocabulary (`@admetos/contracts` `SCOPES`) |
-| org | `{ id, slug, name, role }`: exactly one org. `role` is `owner`, `admin` or `member` for a person, `app` for a machine token (below); check roles positively |
+| org | `{ id, slug, name, role }`: exactly one org. `role` is `owner`, `admin` or `member` for a person, `app` for a machine token, `agent` for an agent token (below); check roles positively |
 | act | RFC 8693 actor when an agent acts: `{ sub: agt_… , act? }` |
 | sid | session id, for back-channel logout (absent on device-grant and machine tokens) |
 
@@ -64,6 +64,49 @@ grant_type=client_credentials&org=<org id or slug>[&resource=urn:admetos:app:<id
 - The token: ES256 `at+jwt`, `sub` = the client id (RFC 9068 2.2, no resource owner), `client_id`, `app`, `org` `{ id, slug, name, role: "app" }`, `scope`; no `sid`, no `act`. No refresh token, no ID token. Lifetime 5 minutes.
 - Removing the installation refuses the next request at once; a token already issued lives until it expires. Mint one per job (SDK `appToken`).
 - A resource server tells a machine token by `org.role === "app"` (equivalently `sub === client_id`). It speaks for the app in that org, never for a person.
+
+## Agent tokens
+An agent Govern registered acts in its own name across apps with one short-lived token that any app verifies offline against this issuer's JWKS (ADR 0011). Govern does not sign: it asks, as its confidential web client, and Accounts signs.
+
+```
+POST /oauth2/token            (HTTP Basic: Govern's web client id and secret)
+grant_type=urn:admetos:params:oauth:grant-type:agent
+&org=<org id or slug>&agent_id=<agt_…>&agent_name=<display handle>
+&resource=urn:admetos:app:<id>[&scope=…]
+```
+
+Govern authenticates the agent first (the agent's own Ed25519 key, see Govern's `docs/OAUTH.md`) and only asks for an agent that is active in Govern at that moment. Accounts refuses, in this order:
+
+| refusal | when |
+|---|---|
+| `invalid_client` | wrong secret (checked before anything else, so nothing about orgs or agents leaks) |
+| `unauthorized_client` | any client but Govern's first-party web client (`AGENT_AUTHORITY_APP`, the only one registered with the grant) |
+| `invalid_grant` | `org` unknown, Govern not installed there, or installed without `agents:act` |
+| `invalid_request` | `agent_id` not an agent id, `agent_name` empty or over 200 characters |
+| `invalid_target` | `resource` not exactly one app audience, the app declares no `auth.agents`, or it is not installed in the org |
+| `invalid_scope` | nothing left of requested ∩ the app's agent scopes ∩ what its installation granted |
+| `invalid_grant` | the agent id is bound to another org, or revoked at Accounts |
+
+The first token for an agent id binds it to that org (`agentPrincipal`); it never moves. The token:
+
+| claim | value |
+|---|---|
+| header | `typ: at+jwt`, ES256, the issuer's `kid` |
+| sub | `agent:<agent id>` (`agentSubject`): never equal to a person's (`usr_…`) or a client's subject |
+| aud | the one app audience asked for; one token per app |
+| org | the org, `role: "agent"` |
+| agent | `{ id, name }`: the Govern agent id and its display handle |
+| client_id, app | Govern's client and `govern` |
+| scope | as above, never a person scope |
+| iat, exp, jti, iss | standard; 5 minutes (`AGENT_TOKEN_TTL_SECONDS`) |
+
+No `sid`, `act`, refresh token or ID token. `act` stays for delegation (a person's token with an agent acting for them, ADR 0003); an agent token is the agent itself.
+
+Resource servers:
+- Verify agent tokens with `verifyAgentToken(token, { audience })` (`@admetos/sdk`): signature, `iss`, the one `aud`, `exp`, `typ`, lifetime at most 5 minutes, and the agent shape. Key agent profiles by `agent.id`; filter by `org.id`.
+- Where only people (or an app's machine token) may call, refuse agent tokens: `isAgentToken(claims)`. The SDK's `verifyAccessToken` already does. An app that declares no `auth.agents` never receives one, and the conformance kit checks it refuses one anyway (`token.agent-refused-for-people`).
+
+Revocation: suspending or deleting an agent in Govern stops new tokens at once (Govern will not ask). An operator can also revoke an agent id at Accounts (`agentPrincipal.status`). Issued tokens live until they expire.
 
 ## Rules for resource servers
 Verify signature against JWKS, `iss`, `aud`, `exp`, `typ=at+jwt`; require `org`; enforce scopes per route; filter every query by `org.id`. `@admetos/conformance` tests each refusal.

@@ -68,6 +68,13 @@ Tokens:
   gives a bus token that publishes as `system`. `src/bus.ts`
   (`machineGrant`), `src/installations.ts` and `specs/tokens.md` ("Machine
   tokens") have the rules.
+- Agent tokens: Govern, as its web client, asks with
+  `grant_type=urn:admetos:params:oauth:grant-type:agent` for an agent it
+  vouches for, for one app that declares `auth.agents` (`mintAgentToken()`;
+  apps verify with `verifyAgentToken()`). `sub` is `agent:<id>`, `org` has
+  role `agent`; 5 minutes. `src/agents.ts`, ADR 0011 and `specs/tokens.md`
+  ("Agent tokens"). Re-register Govern's manifest once to give its client the
+  grant.
 
 ## Installations
 

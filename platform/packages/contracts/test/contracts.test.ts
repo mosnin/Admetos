@@ -14,6 +14,10 @@ import {
   parseScopes,
   channelOrg,
   AccessTokenClaims,
+  AGENT_ROLE,
+  AgentTokenClaims,
+  agentSubject,
+  isAgentToken,
 } from "../src/index.js";
 
 const event = {
@@ -102,6 +106,39 @@ describe("tokens", () => {
   });
 });
 
+describe("agent tokens", () => {
+  const agent = {
+    iss: "https://accounts.admetos.com",
+    sub: "agent:agt_live_abc12345",
+    aud: "urn:admetos:app:operate",
+    exp: 2,
+    iat: 1,
+    jti: "jti-12345678",
+    client_id: "govern-client",
+    app: "govern",
+    scope: "context:read",
+    org: { id: "org_abc12345", slug: "acme", name: "Acme", role: AGENT_ROLE },
+    agent: { id: "agt_live_abc12345", name: "Ledger bot" },
+  };
+  it("parses an agent token, whose subject cannot be a person's", () => {
+    const claims = AgentTokenClaims.parse(agent);
+    expect(claims.sub).toBe(agentSubject(claims.agent.id));
+    expect(isAgentToken(claims)).toBe(true);
+    expect(MemberRole.safeParse(AGENT_ROLE).success).toBe(false);
+  });
+  it("refuses a mismatched subject, a person's role, delegation, or two audiences", () => {
+    expect(AgentTokenClaims.safeParse({ ...agent, sub: "agent:agt_other1234" }).success).toBe(false);
+    expect(AgentTokenClaims.safeParse({ ...agent, sub: "usr_abc12345" }).success).toBe(false);
+    expect(AgentTokenClaims.safeParse({ ...agent, org: { ...agent.org, role: "admin" } }).success).toBe(false);
+    expect(AgentTokenClaims.safeParse({ ...agent, act: { sub: "usr_abc12345" } }).success).toBe(false);
+    expect(AgentTokenClaims.safeParse({ ...agent, aud: ["urn:admetos:app:operate", "urn:admetos:app:stored"] }).success).toBe(false);
+  });
+  it("tells a person's and an app's token from an agent's", () => {
+    expect(isAgentToken({ sub: "usr_abc12345", org: { role: "member" } })).toBe(false);
+    expect(isAgentToken({ sub: "client123", org: { role: APP_ROLE } })).toBe(false);
+  });
+});
+
 describe("app manifest", () => {
   const manifest = {
     manifestVersion: 1,
@@ -135,6 +172,12 @@ describe("app manifest", () => {
         local,
       ).toBe(false);
     }
+  });
+  it("lets an app declare agent scopes from its own, never a person's", () => {
+    const withAgents = (scopes: string[]) => manifestProblems(AppManifest.parse({ ...manifest, auth: { ...manifest.auth, agents: { scopes } } }));
+    expect(withAgents(["events:publish"])).toEqual([]);
+    expect(withAgents(["email"])).toHaveLength(1);
+    expect(withAgents(["context:read"])).toHaveLength(1);
   });
   it("accepts only portless loopback IP redirects for the native client", () => {
     const native = (redirectUris: string[]) => AppManifest.safeParse({ ...manifest, auth: { ...manifest.auth, native: { redirectUris } } }).success;

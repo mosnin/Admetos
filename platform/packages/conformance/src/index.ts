@@ -2,7 +2,7 @@ import { checkManifest, signWebhook } from "@admetos/sdk";
 import { createEvent } from "@admetos/sdk";
 import { mockIssuer, TEST_ORG, type MockIssuer } from "./issuer.js";
 
-export { mockIssuer, TEST_ORG, type MockIssuer } from "./issuer.js";
+export { mockIssuer, TEST_AGENT, TEST_ORG, type MockIssuer } from "./issuer.js";
 
 /**
  * The offline conformance suite. An app passes it before it can be listed.
@@ -13,6 +13,14 @@ export interface AppUnderTest {
   manifest: unknown;
   /** Resolve true if the app accepts this bearer token for a protected call. */
   acceptsToken?: (token: string) => Promise<boolean>;
+  /**
+   * Resolve true if the app accepts this token on a call only people may make.
+   * Defaults to `acceptsToken` when the manifest declares no `auth.agents`: an
+   * app that accepts no agents must refuse agent tokens everywhere.
+   */
+  acceptsPersonToken?: (token: string) => Promise<boolean>;
+  /** Resolve true if the app accepts this agent token on a call agents may make (apps that declare `auth.agents`). */
+  acceptsAgentToken?: (token: string) => Promise<boolean>;
   /** Hand a webhook delivery to the app; resolve its HTTP status. */
   receiveWebhook?: (body: string, headers: Record<string, string>) => Promise<number>;
   /** Hand a back-channel logout token to the app; resolve its HTTP status. */
@@ -29,9 +37,11 @@ export interface CheckResult {
 
 type Check = { id: string; needs: (keyof AppUnderTest)[]; run(app: AppUnderTest, iss: MockIssuer, appId: string): Promise<string | null> };
 
-const expectToken = (want: boolean, make: (iss: MockIssuer, appId: string) => Promise<string>): Check["run"] =>
+type TokenAdapter = "acceptsToken" | "acceptsPersonToken" | "acceptsAgentToken";
+
+const expectToken = (want: boolean, make: (iss: MockIssuer, appId: string) => Promise<string>, adapter: TokenAdapter = "acceptsToken"): Check["run"] =>
   async (app, iss, appId) => {
-    const got = await app.acceptsToken!(await make(iss, appId));
+    const got = await app[adapter]!(await make(iss, appId));
     return got === want ? null : want ? "valid token was refused" : "token was accepted but must be refused";
   };
 
@@ -50,6 +60,13 @@ const CHECKS: Check[] = [
       const header = btoa(JSON.stringify({ alg: "none", typ: "at+jwt" })).replace(/=+$/, "");
       return `${header}.${payload}.`;
     }),
+  },
+  { id: "token.agent-refused-for-people", needs: ["acceptsPersonToken"], run: expectToken(false, (i, a) => i.agentToken({ audience: a }), "acceptsPersonToken") },
+  { id: "token.agent-valid-accepted", needs: ["acceptsAgentToken"], run: expectToken(true, (i, a) => i.agentToken({ audience: a }), "acceptsAgentToken") },
+  {
+    id: "token.agent-person-token-refused",
+    needs: ["acceptsAgentToken"],
+    run: expectToken(false, (i, a) => i.accessToken({ audience: a }), "acceptsAgentToken"),
   },
   {
     id: "webhook.signed-accepted",
@@ -110,10 +127,11 @@ export async function runConformance(app: AppUnderTest, opts: { issuer?: MockIss
 
   const iss = opts.issuer ?? (await mockIssuer());
   const appId = manifest.manifest.id;
+  const subject: AppUnderTest = { ...app, acceptsPersonToken: app.acceptsPersonToken ?? (manifest.manifest.auth.agents ? undefined : app.acceptsToken) };
   for (const check of CHECKS) {
-    if (check.needs.some((k) => app[k] === undefined)) continue;
+    if (check.needs.some((k) => subject[k] === undefined)) continue;
     try {
-      const problem = await check.run(app, iss, appId);
+      const problem = await check.run(subject, iss, appId);
       results.push(problem ? { id: check.id, ok: false, detail: problem } : { id: check.id, ok: true });
     } catch (err) {
       results.push({ id: check.id, ok: false, detail: err instanceof Error ? err.message : String(err) });

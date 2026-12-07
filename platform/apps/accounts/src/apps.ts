@@ -10,6 +10,8 @@ export const AppMetadata = z.object({
   appId: z.string(),
   firstParty: z.boolean(),
   backchannelLogoutUri: z.string().url().optional(),
+  /** The manifest's `auth.agents.scopes`: what agent tokens for this app may carry (agents.ts). Absent: none are minted. */
+  agentScopes: z.array(z.string()).optional(),
 });
 export type AppMetadata = z.infer<typeof AppMetadata>;
 

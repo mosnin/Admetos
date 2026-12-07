@@ -1,4 +1,4 @@
-import { AppManifest, EVENTS_AUDIENCE, EVENTS_SCOPES, manifestProblems, needsEventsAudience, SCOPES, type Scope } from "@admetos/contracts";
+import { AGENT_AUTHORITY_APP, AGENT_TOKEN_GRANT, AppManifest, EVENTS_AUDIENCE, EVENTS_SCOPES, manifestProblems, needsEventsAudience, SCOPES, type Scope } from "@admetos/contracts";
 import { appAudience, clientAppMetadata, type AppMetadata } from "./apps.js";
 import { isOperator, type Auth, type AuthEnv } from "./auth.js";
 import { findApp, findOrg, install, machineScopes, type Installation } from "./installations.js";
@@ -61,9 +61,17 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
 
   const scopes = manifest.auth.scopes.filter((s): s is Scope => s in SCOPES);
   const audience = appAudience(manifest.id);
+  const agentScopes = manifest.auth.agents ? machineScopes(manifest.auth.agents.scopes) : undefined;
   const metadata: { admetos: AppMetadata } = {
-    admetos: { appId: manifest.id, firstParty: manifest.publisher.firstParty, ...(bcl ? { backchannelLogoutUri: bcl } : {}) },
+    admetos: {
+      appId: manifest.id,
+      firstParty: manifest.publisher.firstParty,
+      ...(bcl ? { backchannelLogoutUri: bcl } : {}),
+      ...(agentScopes?.length ? { agentScopes } : {}),
+    },
   };
+  // Govern, first-party, is the one client that may ask for agent tokens (agents.ts).
+  const agentAuthority = manifest.id === AGENT_AUTHORITY_APP && manifest.publisher.firstParty;
   const db = (await auth.$context).adapter;
 
   const headers = opts.headers;
@@ -93,7 +101,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   // needs an active installation in the org it names (bus.ts, installations.ts).
   const web = await upsertClient(auth, db, headers, manifest.id, resources, "web", {
     ...fields,
-    grant_types: [...fields.grant_types, "client_credentials"],
+    grant_types: [...fields.grant_types, "client_credentials", ...(agentAuthority ? [AGENT_TOKEN_GRANT] : [])],
     client_credentials_scopes: machineScopes(scopes),
     token_endpoint_auth_method: "client_secret_basic",
   });

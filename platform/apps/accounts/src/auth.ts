@@ -5,7 +5,8 @@ import { clientAppMetadata } from "./apps.js";
 import { jwt, organization, type JwtOptions } from "better-auth/plugins";
 import { oauthProvider, type OAuthClaimExtensionInput } from "@better-auth/oauth-provider";
 import type { Dialect } from "kysely";
-import { SCOPES, Slug, type Scope } from "@admetos/contracts";
+import { AGENT_TOKEN_GRANT, SCOPES, Slug, type Scope } from "@admetos/contracts";
+import { agentTokenGrant } from "./agents.js";
 import { deliverBackchannelLogout, recordSessionClient, type LogoutDelivery, defaultLogoutDelivery } from "./backchannel.js";
 import { deviceAuthorizationPlugin } from "./device.js";
 import { INVITATION_TTL_SECONDS, resetPasswordMail, verificationMail, type Mailer } from "./mailer.js";
@@ -120,6 +121,18 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           removedBy: { type: "string", required: false },
         },
         indexes: [{ fields: ["organizationId", "appId"], unique: true }],
+      },
+      // An agent Govern vouched for, bound to one org by its first agent token (agents.ts).
+      agentPrincipal: {
+        fields: {
+          agentId: { type: "string", required: true, unique: true },
+          organizationId: { type: "string", required: true, references: { model: "organization", field: "id", onDelete: "cascade" }, index: true },
+          name: { type: "string", required: true },
+          status: { type: "string", required: true },
+          appId: { type: "string", required: true },
+          createdAt: { type: "date", required: true },
+          updatedAt: { type: "date", required: true },
+        },
       },
     },
   } satisfies BetterAuthPlugin;
@@ -237,6 +250,8 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         },
         extensions: [
           {
+            // Agent tokens: Govern asks, Accounts signs (agents.ts, ADR 0011).
+            grants: { [AGENT_TOKEN_GRANT]: agentTokenGrant(jwtOptions) },
             claims: {
               accessToken: async (input) => {
                 await recordSessionClient(input);
@@ -258,7 +273,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           },
         ],
         advertisedMetadata: {
-          claims_supported: ["sub", "iss", "aud", "exp", "iat", "sid", "scope", "azp", "nonce", "email", "email_verified", "name", "picture", "org", "app"],
+          claims_supported: ["sub", "iss", "aud", "exp", "iat", "sid", "scope", "azp", "nonce", "email", "email_verified", "name", "picture", "org", "app", "agent"],
         },
       }),
       deviceAuthorizationPlugin(),

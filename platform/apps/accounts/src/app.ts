@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { MemberRole } from "@admetos/contracts";
 import type { Auth } from "./auth.js";
 import { appAudience } from "./apps.js";
 import { tokenGrant } from "./bus.js";
@@ -490,7 +491,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const orgs = [];
     for (const o of await listUserOrgs(db, session.user.id)) {
       const claim = await findOrgClaim(db, o.id, session.user.id);
-      if (claim && claim.role !== "app") orgs.push({ slug: o.slug, name: o.name, role: claim.role });
+      if (claim && isMemberRole(claim.role)) orgs.push({ slug: o.slug, name: o.name, role: claim.role });
     }
     orgs.sort((a, b) => a.name.localeCompare(b.name));
     const sessions = (await listSessions(db, session.user.id)).map((s) => ({
@@ -726,6 +727,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   app.all("*", (c) => auth.handler(c.req.raw));
 
   return app;
+}
+
+/** A person's role, checked positively: never an app's or an agent's. */
+function isMemberRole(role: string): role is MemberRole {
+  return (MemberRole.options as readonly string[]).includes(role);
 }
 
 /** The client id of an HTTP Basic client authentication header. */

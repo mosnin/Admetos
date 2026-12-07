@@ -116,6 +116,38 @@
           "required": [
             "redirectUris"
           ]
+        },
+        "agents": {
+          "type": "object",
+          "properties": {
+            "scopes": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "openid",
+                  "profile",
+                  "email",
+                  "offline_access",
+                  "org:read",
+                  "org:admin",
+                  "events:publish",
+                  "events:subscribe",
+                  "context:read",
+                  "context:write",
+                  "agents:read",
+                  "agents:act",
+                  "wallet:read",
+                  "wallet:charge",
+                  "realtime:subscribe"
+                ]
+              }
+            }
+          },
+          "required": [
+            "scopes"
+          ]
         }
       },
       "required": [

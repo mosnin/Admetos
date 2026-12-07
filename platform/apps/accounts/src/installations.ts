@@ -1,6 +1,6 @@
 import { APIError } from "better-auth/api";
 import type { DBAdapter } from "better-auth";
-import { APP_ROLE, OrgClaim, SCOPES, type Scope } from "@admetos/contracts";
+import { APP_ROLE, OrgClaim, PERSON_SCOPES, SCOPES, type Scope } from "@admetos/contracts";
 import { clientAppMetadata } from "./apps.js";
 import { findOrgClaim, type Db } from "./org.js";
 
@@ -35,20 +35,20 @@ export interface Installation {
 type Writable = Pick<DBAdapter, "findOne" | "findMany" | "create" | "update">;
 
 /**
- * Scopes that are about a person, never an installation: an app's backend has
- * no user to sign in, profile, email or offline session for. `org:admin`
- * (members, apps, billing) stays with people too: an unattended backend never
- * manages the org that installed it.
+ * The scopes an installation can grant: the app's declared scopes, less the
+ * ones only a person holds (`PERSON_SCOPES`): an app's backend has no user to
+ * sign in, profile, email or offline session for, and an unattended backend
+ * never manages the org that installed it (`org:admin`).
  */
-const PERSON_SCOPES: readonly string[] = ["openid", "profile", "email", "offline_access", "org:admin"];
-
-/** The scopes an installation can grant: the app's declared scopes, less the ones only a person holds. */
 export function machineScopes(declared: readonly string[]): Scope[] {
-  return [...new Set(declared)].filter((s): s is Scope => s in SCOPES && !PERSON_SCOPES.includes(s));
+  return [...new Set(declared)].filter((s): s is Scope => s in SCOPES && !(PERSON_SCOPES as readonly string[]).includes(s));
 }
 
-/** The app's web (confidential) client: its name, declared scopes and first-party flag, by manifest id. */
-export async function findApp(db: Db, appId: string): Promise<{ appId: string; name: string; clientId: string; scopes: string[]; firstParty: boolean } | undefined> {
+/** The app's web (confidential) client: its name, declared scopes, agent scopes and first-party flag, by manifest id. */
+export async function findApp(
+  db: Db,
+  appId: string,
+): Promise<{ appId: string; name: string; clientId: string; scopes: string[]; firstParty: boolean; agentScopes?: Scope[] } | undefined> {
   const client = await db.findOne<{ clientId: string; name?: string | null; scopes?: unknown; metadata?: unknown; disabled?: boolean | null }>({
     model: "oauthClient",
     where: [
@@ -58,7 +58,8 @@ export async function findApp(db: Db, appId: string): Promise<{ appId: string; n
   });
   const meta = client && !client.disabled ? clientAppMetadata(client.metadata) : undefined;
   if (!client || !meta || meta.appId !== appId) return undefined;
-  return { appId, name: client.name ?? appId, clientId: client.clientId, scopes: list(client.scopes), firstParty: meta.firstParty };
+  const agentScopes = meta.agentScopes ? machineScopes(meta.agentScopes) : undefined;
+  return { appId, name: client.name ?? appId, clientId: client.clientId, scopes: list(client.scopes), firstParty: meta.firstParty, ...(agentScopes ? { agentScopes } : {}) };
 }
 
 /** An org by id or slug. */

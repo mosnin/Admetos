@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Slug } from "./ids.js";
+import { AgentId, Slug } from "./ids.js";
 
 export const ADMETOS_ISSUER = "https://accounts.admetos.com";
 
@@ -14,12 +14,18 @@ export type MemberRole = z.infer<typeof MemberRole>;
  */
 export const APP_ROLE = "app";
 
+/**
+ * The role of an agent token (ADR 0011): an agent Govern verified, acting in
+ * its own name. Never a person's role either.
+ */
+export const AGENT_ROLE = "agent";
+
 /** The org a token acts within. Every token is scoped to exactly one org. */
 export const OrgClaim = z.object({
   id: z.string().min(1),
   slug: Slug,
   name: z.string().min(1).max(200),
-  role: z.enum([...MemberRole.options, APP_ROLE]),
+  role: z.enum([...MemberRole.options, APP_ROLE, AGENT_ROLE]),
 });
 export type OrgClaim = z.infer<typeof OrgClaim>;
 
@@ -83,3 +89,57 @@ export type LogoutTokenClaims = z.infer<typeof LogoutTokenClaims>;
 
 /** Unified API key format: adm_<kind>_<random>. Only a SHA-256 hash is stored. */
 export const API_KEY_PATTERN = /^adm_(live|test)_(org|agent|app)_[A-Za-z0-9]{32,64}$/;
+
+/**
+ * Agent tokens (ADR 0011, specs/tokens.md "Agent tokens"). Accounts mints one
+ * when Govern, the one agent authority, asks for an agent it vouches for, in
+ * an org where Govern is installed, for one app that declared what agents may
+ * do there. `sub` is the agent, namespaced so it can never equal a person's or
+ * a client's subject.
+ */
+export const AGENT_SUBJECT_PREFIX = "agent:";
+
+/** The token-endpoint grant Govern uses to mint an agent token (an RFC 6749 4.5 extension grant). */
+export const AGENT_TOKEN_GRANT = "urn:admetos:params:oauth:grant-type:agent";
+
+/** The only app whose backend may ask for agent tokens: Govern registers and verifies agents (ADR 0003). */
+export const AGENT_AUTHORITY_APP = "govern";
+
+/** Agent tokens live this long (seconds). Revocation does not reach issued ones. */
+export const AGENT_TOKEN_TTL_SECONDS = 300;
+
+export function agentSubject(agentId: string): string {
+  return `${AGENT_SUBJECT_PREFIX}${agentId}`;
+}
+
+/** The agent an agent token speaks for: its Govern id and display handle. */
+export const AgentClaim = z.object({ id: AgentId, name: z.string().min(1).max(200) });
+export type AgentClaim = z.infer<typeof AgentClaim>;
+
+export const AgentTokenClaims = z
+  .object({
+    iss: z.string().url(),
+    sub: z.string().startsWith(AGENT_SUBJECT_PREFIX),
+    /** Exactly one app: one token per audience. */
+    aud: z.union([z.string().min(1), z.array(z.string().min(1)).length(1)]),
+    exp: z.number().int(),
+    iat: z.number().int(),
+    jti: z.string().min(8),
+    /** The client that asked: Govern's. */
+    client_id: z.string().min(1),
+    /** The app that asked, by manifest id: `AGENT_AUTHORITY_APP`. */
+    app: z.string().min(1),
+    scope: z.string(),
+    org: OrgClaim.extend({ role: z.literal(AGENT_ROLE) }),
+    agent: AgentClaim,
+    /** An agent token is not delegated and belongs to no browser session. */
+    act: z.undefined().optional(),
+    sid: z.undefined().optional(),
+  })
+  .refine((c) => c.sub === agentSubject(c.agent.id), "sub must be agent:<agent.id>");
+export type AgentTokenClaims = z.infer<typeof AgentTokenClaims>;
+
+/** Whether access-token claims are an agent token's, by either mark. Resource servers refuse these where only people (or apps) may call. */
+export function isAgentToken(claims: { sub?: unknown; org?: { role?: unknown } }): boolean {
+  return (typeof claims.sub === "string" && claims.sub.startsWith(AGENT_SUBJECT_PREFIX)) || claims.org?.role === AGENT_ROLE;
+}

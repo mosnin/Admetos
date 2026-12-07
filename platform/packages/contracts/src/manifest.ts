@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Slug } from "./ids.js";
-import { Scope } from "./scopes.js";
+import { PERSON_SCOPES, Scope } from "./scopes.js";
 import { EVENT_TYPE_PATTERN, TypeFilter } from "./events.js";
 
 /**
@@ -56,6 +56,12 @@ export const AppManifest = z.object({
      * anything that cannot receive a redirect. Same scopes and audience.
      */
     native: z.object({ redirectUris: z.array(LoopbackRedirectUri).min(1).max(10) }).optional(),
+    /**
+     * Agent tokens this app accepts (ADR 0011): the scopes an agent Govern
+     * verified may hold here, from `scopes` and never a person's. Absent: the
+     * app accepts no agent tokens, and Accounts mints none for it.
+     */
+    agents: z.object({ scopes: z.array(Scope).min(1) }).optional(),
   }),
   events: z
     .object({
@@ -84,6 +90,10 @@ export function manifestProblems(m: AppManifest): string[] {
   }
   if (m.events.publishes.length && !m.auth.scopes.includes("events:publish")) problems.push("publishes events without events:publish scope");
   if (m.events.subscribes.length && !m.auth.scopes.includes("events:subscribe")) problems.push("subscribes to events without events:subscribe scope");
+  for (const s of m.auth.agents?.scopes ?? []) {
+    if ((PERSON_SCOPES as readonly string[]).includes(s)) problems.push(`agents.scopes: ${s} belongs to a person`);
+    else if (!m.auth.scopes.includes(s)) problems.push(`agents.scopes: ${s} is not in auth.scopes`);
+  }
   if (m.auth.backchannelLogoutUri) {
     const host = new URL(m.auth.backchannelLogoutUri).host;
     if (!m.auth.redirectUris.some((u) => new URL(u).host === host)) problems.push("backchannelLogoutUri host matches no redirect URI host");

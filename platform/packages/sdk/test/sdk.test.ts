@@ -18,7 +18,11 @@ import {
   publishEvent,
   signWebhook,
   verifyWebhook,
+  mintAgentToken,
+  verifyAgentToken,
+  appAudience,
 } from "../src/index.js";
+import { AGENT_TOKEN_GRANT, type AgentTokenClaims } from "@admetos/contracts";
 
 const ISS = "https://accounts.admetos.com";
 
@@ -245,5 +249,74 @@ describe("appToken", () => {
     expect(Object.fromEntries(calls[0]!.body)).toEqual({ grant_type: "client_credentials", org: "org_abc12345" });
     expect(err).toBeInstanceOf(TokenRequestError);
     expect((err as TokenRequestError).code).toBe("invalid_grant");
+  });
+});
+
+describe("agent tokens", () => {
+  const AUD = appAudience("operate");
+  const agentOrg = { ...org, role: "agent" };
+  const agent = { id: "agt_live_abc12345", name: "Ledger bot" };
+
+  /** A stand-in for Accounts: checks the grant request and signs what it would sign. */
+  async function fakeIssuer() {
+    const k = await keys();
+    const calls: { headers: Headers; body: URLSearchParams }[] = [];
+    const sign = (claims: Record<string, unknown>, opts: { typ?: string; aud?: string | string[]; ttl?: number; sub?: string } = {}) =>
+      new SignJWT({ client_id: "govern-client", app: "govern", scope: "context:read", org: agentOrg, agent, ...claims })
+        .setProtectedHeader({ alg: "EdDSA", kid: "k1", typ: opts.typ ?? "at+jwt" })
+        .setIssuer(ISS).setSubject(opts.sub ?? `agent:${agent.id}`).setAudience(opts.aud ?? AUD).setJti("jti-12345678")
+        .setIssuedAt().setExpirationTime(`${opts.ttl ?? 300}s`).sign(k.privateKey);
+    const fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = new URLSearchParams(String(init?.body));
+      calls.push({ headers: new Headers(init?.headers), body });
+      if (body.get("grant_type") !== AGENT_TOKEN_GRANT) return Response.json({ error: "unsupported_grant_type" }, { status: 400 });
+      if (body.get("org") !== "acme") return Response.json({ error: "invalid_grant", error_description: "Govern is not installed in that organization" }, { status: 400 });
+      const access_token = await sign({ agent: { id: body.get("agent_id"), name: body.get("agent_name") } }, { aud: body.get("resource")!, sub: `agent:${body.get("agent_id")}` });
+      return Response.json({ access_token, token_type: "Bearer", expires_in: 300, scope: "context:read" });
+    }) as typeof globalThis.fetch;
+    return { ...k, calls, fetch, sign };
+  }
+
+  it("mints through the agent grant as Govern's confidential client, and the app verifies it offline", async () => {
+    const iss = await fakeIssuer();
+    const tokens = await mintAgentToken({ issuer: ISS, clientId: "govern-client", clientSecret: "s", org: "acme", agent, appId: "operate", scopes: ["context:read"], fetch: iss.fetch });
+    expect(Object.fromEntries(iss.calls[0]!.body)).toEqual({
+      grant_type: AGENT_TOKEN_GRANT,
+      org: "acme",
+      agent_id: agent.id,
+      agent_name: agent.name,
+      resource: AUD,
+      scope: "context:read",
+    });
+    expect(iss.calls[0]!.headers.get("authorization")).toBe(`Basic ${btoa("govern-client:s")}`);
+    const claims: AgentTokenClaims = await verifyAgentToken(tokens.access_token, { issuer: ISS, audience: AUD, jwks: iss.jwks, needs: ["context:read"] });
+    expect(claims).toMatchObject({ sub: `agent:${agent.id}`, agent, org: { role: "agent" } });
+    await expect(verifyAgentToken(tokens.access_token, { issuer: ISS, audience: AUD, jwks: iss.jwks, needs: ["wallet:charge"] })).rejects.toThrow(/missing scope/);
+  });
+
+  it("raises the issuer's refusal", async () => {
+    const iss = await fakeIssuer();
+    const err = await mintAgentToken({ issuer: ISS, clientId: "govern-client", clientSecret: "s", org: "globex", agent, appId: "operate", fetch: iss.fetch }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TokenRequestError);
+    expect((err as TokenRequestError).code).toBe("invalid_grant");
+  });
+
+  it("refuses a person's token, another audience, a long-lived token and a forged subject as an agent token", async () => {
+    const iss = await fakeIssuer();
+    const opts = { issuer: ISS, audience: AUD, jwks: iss.jwks };
+    const personToken = await new SignJWT({ client_id: "operate", scope: "openid", org })
+      .setProtectedHeader({ alg: "EdDSA", typ: "at+jwt" }).setIssuer(ISS).setSubject("usr_abc12345").setAudience(AUD)
+      .setJti("jti-12345678").setIssuedAt().setExpirationTime("5m").sign(iss.privateKey);
+    await expect(verifyAgentToken(personToken, opts)).rejects.toThrow(/not an agent token/);
+    await expect(verifyAgentToken(await iss.sign({}, { aud: appAudience("stored") }), opts)).rejects.toThrow();
+    await expect(verifyAgentToken(await iss.sign({}, { ttl: 3600 }), opts)).rejects.toThrow(/lifetime/);
+    await expect(verifyAgentToken(await iss.sign({}, { sub: "agent:agt_someone1234" }), opts)).rejects.toThrow(/not an agent token/);
+    await expect(verifyAgentToken(await iss.sign({}, { typ: "JWT" }), opts)).rejects.toThrow();
+  });
+
+  it("keeps agent tokens out of routes that verify people and apps", async () => {
+    const iss = await fakeIssuer();
+    const v = admetosVerifier({ issuer: ISS, audience: AUD, jwks: iss.jwks });
+    await expect(v.verifyAccessToken(await iss.sign({}))).rejects.toThrow(/agent token/);
   });
 });

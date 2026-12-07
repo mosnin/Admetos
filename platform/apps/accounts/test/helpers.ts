@@ -6,6 +6,7 @@ import { admetosVerifier, authorizeUrl, pkcePair } from "@admetos/sdk/auth";
 import init from "../migrations/0001_init.sql?raw";
 import deviceCode from "../migrations/0002_device_code.sql?raw";
 import appInstallation from "../migrations/0003_app_installation.sql?raw";
+import agentPrincipal from "../migrations/0004_agent_principal.sql?raw";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/auth.js";
 import { appAudience } from "../src/apps.js";
@@ -15,7 +16,7 @@ import { recordingMailer } from "../src/mailer.js";
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
-export const MIGRATIONS = [init, deviceCode, appInstallation];
+export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal];
 
 export async function setup() {
   const sqlite = new Database(":memory:");
@@ -51,7 +52,7 @@ export function register(env: Env, input: unknown): Promise<RegisteredApp> {
   return registerAppFromManifest(env.auth, input, { headers: env.operator });
 }
 
-export function manifest(overrides: Partial<{ id: string; firstParty: boolean; scopes: string[]; backchannel: boolean }> = {}): unknown {
+export function manifest(overrides: Partial<{ id: string; firstParty: boolean; scopes: string[]; backchannel: boolean; agentScopes: string[] }> = {}): unknown {
   const id = overrides.id ?? "notes";
   return {
     manifestVersion: 1,
@@ -65,6 +66,7 @@ export function manifest(overrides: Partial<{ id: string; firstParty: boolean; s
       postLogoutRedirectUris: [`https://${id}.example.com/`],
       ...(overrides.backchannel === false ? {} : { backchannelLogoutUri: `https://${id}.example.com/backchannel-logout` }),
       scopes: overrides.scopes ?? ["openid", "profile", "email", "offline_access", "org:read"],
+      ...(overrides.agentScopes ? { agents: { scopes: overrides.agentScopes } } : {}),
     },
   };
 }
