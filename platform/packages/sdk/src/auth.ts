@@ -9,7 +9,7 @@ import { ADMETOS_ISSUER, AccessTokenClaims, LogoutTokenClaims, hasScope, type Sc
 
 export interface AdmetosAuthOptions {
   issuer?: string;
-  /** The audience this resource server accepts (usually the app id). */
+  /** The audience this resource server accepts: `appAudience(<manifest id>)`. */
   audience: string | string[];
   /** Injected key set, for tests and offline verification. */
   jwks?: JWTVerifyGetKey;
@@ -49,6 +49,11 @@ export function admetosVerifier(opts: AdmetosAuthOptions) {
   };
 }
 
+/** An app's access-token audience (RFC 8707 resource). Tokens for one app never verify at another. */
+export function appAudience(appId: string): string {
+  return `urn:admetos:app:${appId}`;
+}
+
 /** PKCE (S256) pair for the authorization code flow. */
 export async function pkcePair(): Promise<{ verifier: string; challenge: string }> {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -68,6 +73,8 @@ export function authorizeUrl(opts: {
   /** "none" for silent re-auth across brand domains. */
   prompt?: "none" | "login" | "consent" | "select_account";
   orgHint?: string;
+  /** The app's manifest id; requests an access token bound to `appAudience(appId)`. */
+  appId?: string;
 }): string {
   const url = new URL(`${opts.issuer ?? ADMETOS_ISSUER}/oauth2/authorize`);
   url.search = new URLSearchParams({
@@ -81,6 +88,7 @@ export function authorizeUrl(opts: {
     code_challenge_method: "S256",
     ...(opts.prompt ? { prompt: opts.prompt } : {}),
     ...(opts.orgHint ? { org_hint: opts.orgHint } : {}),
+    ...(opts.appId ? { resource: appAudience(opts.appId) } : {}),
   }).toString();
   return url.toString();
 }
