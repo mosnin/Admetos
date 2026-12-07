@@ -1,0 +1,71 @@
+import { z } from "zod";
+import { Slug } from "./ids.js";
+import { Scope } from "./scopes.js";
+import { EVENT_TYPE_PATTERN, TypeFilter } from "./events.js";
+
+const HttpsUrl = z
+  .string()
+  .url()
+  .refine((u) => {
+    const url = new URL(u);
+    return url.protocol === "https:" || url.hostname === "localhost" || url.hostname === "127.0.0.1";
+  }, "must be https (localhost allowed for development)");
+
+/**
+ * admetos.app.json — the one file an app ships to join the ecosystem.
+ * Served at /.well-known/admetos-app.json and submitted to the store.
+ * It declares; Admetos grants. Nothing here is authority until an org admin
+ * installs the app and approves the scopes.
+ */
+export const AppManifest = z.object({
+  $schema: z.string().optional(),
+  manifestVersion: z.literal(1),
+  id: Slug,
+  name: z.string().min(1).max(60),
+  description: z.string().min(1).max(280),
+  homepage: HttpsUrl,
+  publisher: z.object({
+    name: z.string().min(1).max(100),
+    url: HttpsUrl,
+    /** first-party apps are published by Admetos itself */
+    firstParty: z.boolean().default(false),
+  }),
+  auth: z.object({
+    redirectUris: z.array(HttpsUrl).min(1).max(10),
+    postLogoutRedirectUris: z.array(HttpsUrl).max(10).default([]),
+    backchannelLogoutUri: HttpsUrl.optional(),
+    scopes: z.array(Scope).min(1).refine((s) => s.includes("openid"), "openid is required"),
+  }),
+  events: z
+    .object({
+      publishes: z
+        .array(z.object({ type: z.string().regex(EVENT_TYPE_PATTERN), description: z.string().max(200).optional(), schema: HttpsUrl.optional() }))
+        .max(200)
+        .default([]),
+      subscribes: z.array(z.object({ filter: TypeFilter, endpoint: HttpsUrl })).max(50).default([]),
+    })
+    .default({ publishes: [], subscribes: [] }),
+  mcp: z.object({ url: HttpsUrl }).optional(),
+  /** Universal links: URLs this app can open in place, ecosystem-wide. */
+  links: z.array(z.object({ pattern: z.string().max(200), description: z.string().max(200).optional() })).max(50).default([]),
+  onboarding: z.object({ intentUrl: HttpsUrl }).optional(),
+  categories: z.array(z.string().max(40)).max(5).default([]),
+});
+export type AppManifest = z.infer<typeof AppManifest>;
+
+export const MANIFEST_WELL_KNOWN_PATH = "/.well-known/admetos-app.json";
+
+/** Event types a manifest publishes must sit in the app's own namespace. */
+export function manifestProblems(m: AppManifest): string[] {
+  const problems: string[] = [];
+  for (const p of m.events.publishes) {
+    if (!p.type.startsWith(`com.admetos.${m.id}.`)) problems.push(`publishes ${p.type} outside com.admetos.${m.id}.*`);
+  }
+  if (m.events.publishes.length && !m.auth.scopes.includes("events:publish")) problems.push("publishes events without events:publish scope");
+  if (m.events.subscribes.length && !m.auth.scopes.includes("events:subscribe")) problems.push("subscribes to events without events:subscribe scope");
+  if (m.auth.backchannelLogoutUri) {
+    const host = new URL(m.auth.backchannelLogoutUri).host;
+    if (!m.auth.redirectUris.some((u) => new URL(u).host === host)) problems.push("backchannelLogoutUri host matches no redirect URI host");
+  }
+  return problems;
+}

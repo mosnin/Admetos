@@ -1,0 +1,42 @@
+import { z } from "zod";
+
+/**
+ * The closed scope vocabulary. Apps request a subset in their manifest; an org
+ * admin grants it at install. A scope the platform does not enumerate is never
+ * granted, so a manifest cannot invent authority.
+ */
+export const SCOPES = {
+  openid: "Sign in",
+  profile: "Name and avatar",
+  email: "Email address",
+  offline_access: "Stay signed in",
+  "org:read": "Read the organization's name, members and installed apps",
+  "org:admin": "Manage members, apps and billing",
+  "events:publish": "Publish events for this app",
+  "events:subscribe": "Receive events other apps publish",
+  "context:read": "Read company context (Company OS, Stored)",
+  "context:write": "Write company context",
+  "agents:read": "See the org's verified agents",
+  "agents:act": "Act as an agent the org verified",
+  "wallet:read": "Read the org wallet balance",
+  "wallet:charge": "Charge the org wallet within its limits",
+  "realtime:subscribe": "Receive live updates",
+} as const;
+
+export type Scope = keyof typeof SCOPES;
+export const Scope = z.enum(Object.keys(SCOPES) as [Scope, ...Scope[]]);
+
+/** Parse a space-delimited scope string, dropping anything not enumerated. */
+export function parseScopes(value: string | undefined | null): Scope[] {
+  if (!value) return [];
+  const out = new Set<Scope>();
+  for (const part of value.split(/\s+/)) {
+    if (part in SCOPES) out.add(part as Scope);
+  }
+  return [...out];
+}
+
+export function hasScope(granted: readonly string[] | string, needed: Scope): boolean {
+  const list = typeof granted === "string" ? granted.split(/\s+/) : granted;
+  return list.includes(needed);
+}

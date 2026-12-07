@@ -1,0 +1,22 @@
+# Admetos platform
+
+The shared layer under independent products: one account, one event backbone, one realtime port, one manifest, one conformance suite. The marketing site lives at the repository root; this directory is its own pnpm workspace.
+
+| path | what |
+|---|---|
+| `packages/contracts` | Zod schemas and types every service and app shares: token claims, scopes, event envelope, realtime channels, app manifest |
+| `packages/sdk` | `@admetos/sdk`: OIDC relying-party helpers, event creation and publishing, webhook signing, realtime port with Ably and memory adapters, manifest checks |
+| `packages/conformance` | Mock issuer and the offline suite an app passes before listing |
+| `apps/accounts` | Admetos Accounts: OAuth 2.1 / OIDC provider on Cloudflare Workers + D1 |
+| `apps/events` | Event bus on Workers + D1 + Queues: append-only log, signed webhooks, realtime notify |
+| `docs/adr` | Decisions 0001-0007 |
+| `docs/specs` | Token, event, manifest and realtime specs |
+| `schemas` | JSON Schemas generated from contracts (`pnpm --filter @admetos/contracts schemas`) |
+
+```sh
+pnpm install
+pnpm typecheck
+pnpm test
+```
+
+Tests are offline and deterministic. Nothing here deploys on push.

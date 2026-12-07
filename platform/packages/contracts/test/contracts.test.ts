@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import {
+  AppManifest,
+  EventEnvelope,
+  assertPublisherOwnsEvent,
+  manifestProblems,
+  matchesFilter,
+  parseScopes,
+  channelOrg,
+  AccessTokenClaims,
+} from "../src/index.js";
+
+const event = {
+  specversion: "1.0",
+  id: "01JABCDEF0123456",
+  source: "adm://operate",
+  type: "com.admetos.operate.task.created",
+  time: "2026-12-07T08:00:00Z",
+  data: { taskId: "t1" },
+  orgid: "org_abc12345",
+  actortype: "agent",
+  actorid: "agt_abc12345",
+} as const;
+
+describe("event envelope", () => {
+  it("accepts a well formed event and defaults content type", () => {
+    const e = EventEnvelope.parse(event);
+    expect(e.datacontenttype).toBe("application/json");
+  });
+  it("rejects types outside the com.admetos namespace", () => {
+    expect(EventEnvelope.safeParse({ ...event, type: "task.created" }).success).toBe(false);
+  });
+  it("rejects data and dataref together", () => {
+    expect(EventEnvelope.safeParse({ ...event, dataref: "https://r2.example/x" }).success).toBe(false);
+  });
+  it("stops one app publishing another's events", () => {
+    expect(() => assertPublisherOwnsEvent("operate", event)).not.toThrow();
+    expect(() => assertPublisherOwnsEvent("marketer", event)).toThrow();
+    expect(() => assertPublisherOwnsEvent("operate", { ...event, source: "adm://marketer" })).toThrow();
+  });
+  it("matches filters by exact type and prefix", () => {
+    expect(matchesFilter("com.admetos.operate.*", event.type)).toBe(true);
+    expect(matchesFilter("com.admetos.operate.task.created", event.type)).toBe(true);
+    expect(matchesFilter("com.admetos.op*", event.type)).toBe(false);
+    expect(matchesFilter("com.admetos.marketer.*", event.type)).toBe(false);
+    expect(matchesFilter("com.admetos.*", event.type)).toBe(true);
+  });
+});
+
+describe("scopes", () => {
+  it("drops scopes the platform does not enumerate", () => {
+    expect(parseScopes("openid root:everything email openid")).toEqual(["openid", "email"]);
+  });
+});
+
+describe("realtime channels", () => {
+  it("extracts the org a channel belongs to", () => {
+    expect(channelOrg("org:org_abc12345:events")).toBe("org_abc12345");
+    expect(() => channelOrg("public:events")).toThrow();
+  });
+});
+
+describe("tokens", () => {
+  it("parses an agent acting for a user", () => {
+    const claims = AccessTokenClaims.parse({
+      iss: "https://accounts.admetos.com",
+      sub: "usr_abc12345",
+      aud: "operate",
+      exp: 2,
+      iat: 1,
+      jti: "jti-12345678",
+      client_id: "operate",
+      scope: "openid events:publish",
+      org: { id: "org_abc12345", slug: "acme", name: "Acme", role: "admin" },
+      act: { sub: "agt_abc12345" },
+    });
+    expect(claims.act?.sub).toBe("agt_abc12345");
+  });
+});
+
+describe("app manifest", () => {
+  const manifest = {
+    manifestVersion: 1,
+    id: "operate",
+    name: "Operate",
+    description: "Work management for people and agents.",
+    homepage: "https://operate.to",
+    publisher: { name: "Admetos", url: "https://admetos.com", firstParty: true },
+    auth: {
+      redirectUris: ["https://operate.to/api/auth/callback/admetos"],
+      backchannelLogoutUri: "https://operate.to/api/auth/backchannel-logout",
+      scopes: ["openid", "profile", "email", "events:publish"],
+    },
+    events: { publishes: [{ type: "com.admetos.operate.task.created" }] },
+  };
+  it("parses and has no problems", () => {
+    const m = AppManifest.parse(manifest);
+    expect(manifestProblems(m)).toEqual([]);
+  });
+  it("flags events published outside the app namespace", () => {
+    const m = AppManifest.parse({ ...manifest, events: { publishes: [{ type: "com.admetos.stored.memory.created" }] } });
+    expect(manifestProblems(m)).toHaveLength(1);
+  });
+  it("requires openid and https", () => {
+    expect(AppManifest.safeParse({ ...manifest, auth: { ...manifest.auth, scopes: ["email"] } }).success).toBe(false);
+    expect(AppManifest.safeParse({ ...manifest, homepage: "http://operate.to" }).success).toBe(false);
+  });
+});

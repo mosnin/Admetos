@@ -1,0 +1,61 @@
+import { EventEnvelope, MAX_INLINE_DATA_BYTES, dataBytes, type EventEnvelopeInput } from "@admetos/contracts";
+
+/** Time-sortable id: 48-bit ms timestamp + 80 random bits, Crockford base32 (ULID layout). */
+const B32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+export function eventId(now = Date.now()): string {
+  let ts = "";
+  let t = now;
+  for (let i = 0; i < 10; i++) {
+    ts = B32[t % 32] + ts;
+    t = Math.floor(t / 32);
+  }
+  const rand = crypto.getRandomValues(new Uint8Array(16));
+  let r = "";
+  for (let i = 0; i < 16; i++) r += B32[rand[i]! % 32];
+  return ts + r;
+}
+
+export type NewEvent = Omit<EventEnvelopeInput, "specversion" | "id" | "time" | "datacontenttype"> & {
+  id?: string;
+  time?: string;
+};
+
+/** Build and validate an envelope. Throws if it would not be accepted by the bus. */
+export function createEvent(input: NewEvent): EventEnvelope {
+  if (input.data !== undefined && dataBytes(input.data) > MAX_INLINE_DATA_BYTES) {
+    throw new Error(`event data exceeds ${MAX_INLINE_DATA_BYTES} bytes; store it and send dataref`);
+  }
+  return EventEnvelope.parse({
+    specversion: "1.0",
+    id: input.id ?? eventId(),
+    time: input.time ?? new Date().toISOString(),
+    ...input,
+  });
+}
+
+export interface EventsClientOptions {
+  /** e.g. https://events.admetos.com */
+  baseUrl: string;
+  /** An Admetos access token carrying events:publish, or an adm_ app key. */
+  token: string | (() => Promise<string>);
+  fetch?: typeof fetch;
+}
+
+/** Thin client for the event bus. Publishing is idempotent on event id. */
+export function eventsClient(opts: EventsClientOptions) {
+  const doFetch = opts.fetch ?? fetch;
+  const token = async () => (typeof opts.token === "string" ? opts.token : opts.token());
+  return {
+    async publish(events: EventEnvelope | EventEnvelope[]): Promise<{ accepted: string[] }> {
+      const batch = Array.isArray(events) ? events : [events];
+      const res = await doFetch(`${opts.baseUrl}/v1/events`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${await token()}`, "content-type": "application/json" },
+        body: JSON.stringify({ events: batch }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) throw new Error(`publish failed: ${res.status} ${await res.text()}`);
+      return (await res.json()) as { accepted: string[] };
+    },
+  };
+}
