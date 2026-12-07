@@ -35,7 +35,7 @@ Accounts (`POST /orgs`). **built**.
 Accounts (`/install`, ADR 0010). Only owners and admins can. **built**; needs the apps registered (`/operator/apps`) and deployed.
 
 **5. Add an agent.** In Govern, register an agent ("Ops bot"). Govern authenticates the agent and asks Accounts for its token for the org's MCP address (`resource=urn:admetos:mcp`). Accounts checks Govern is installed with `agents:act`, binds the agent to Acme and signs a 5-minute token.
-Govern (its own repo), Accounts (agent grant, ADR 0011). Accounts side **built**; Govern's side is in Govern's repo and is faked in the test. The console shows no agents (gap 4).
+Govern (its own repo), Accounts (agent grant, ADR 0011). Accounts side **built**; Govern's side is in Govern's repo and is faked in the test. The org's console page lists the agent once Govern has bound it (gap 4, partly resolved).
 
 **6. Connect the agent.** The agent's MCP client points at `https://mcp.admetos.com/acme` with that token. `tools/list` shows `operate_complete_task` and `stored_recall`: every installed app that declares `mcp.url`, filtered to what the agent may do.
 MCP gateway (ADR 0012), Accounts catalog and token exchange. **built**, needs config (gateway client and domain). A person can do the same from Claude or an IDE: the client registers itself and the person signs in once.
@@ -59,5 +59,5 @@ pnpm --filter @admetos/e2e test
 1. **An agent's work shows as the app's.** Activity labels the actor from `actortype`, and nothing an agent does can produce `agent`. Agent tokens are only for an app's or the gateway's audience, never the bus's (`invalid_target`), and an app's machine token may publish only as `system` (`specs/events.md`, "Actor"). The bus's actor rule also expects an agent principal to start `agt_`, while agent tokens carry `sub` = `agent:agt_…`. So beat 8 reads "App", not "Agent". The test pins today's behaviour. Fixing it is a decision: either the bus accepts an app's machine token publishing `actortype: agent` with an agent id the app proves (for example by presenting the agent token it received), or agents get bus tokens of their own.
 2. **"Describe the company" does not exist** (beat 3). Needs a page, a stored description, and a call to each installed app's `onboarding.intentUrl`.
 3. ~~**Registering an app has no operator tool.**~~ Resolved: operators register and update apps at `/operator/apps` (`specs/console.md`, "Operators"), and the test registers all four apps through that page.
-4. **Agents are invisible in the console.** Accounts records agent principals but no page lists them, and there is no "add an agent" in Accounts; the person must go to Govern.
+4. **Agents are added only in Govern.** The org's console page now lists every agent bound to it, revoked ones marked (`specs/console.md`), and the test checks the agent appears there. There is still no "add an agent" in Accounts; the person must go to Govern.
 5. **Manifest subscriptions are not wired.** `events.subscribes` in a manifest creates nothing; the app must call `POST /v1/subscriptions` itself (the test does this for Stored).

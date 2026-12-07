@@ -84,6 +84,12 @@ export async function bindAgent(db: Store, input: { orgId: string; agentId: stri
   return { ...row, name: input.name };
 }
 
+/** The agents bound to an org, by name: who can act in it besides its people and apps. */
+export async function listOrgAgents(db: Pick<DBAdapter, "findMany">, orgId: string): Promise<{ name: string; revoked: boolean }[]> {
+  const rows = await db.findMany<AgentPrincipal>({ model: "agentPrincipal", where: [{ field: "organizationId", value: orgId }] });
+  return rows.map((r) => ({ name: r.name, revoked: r.status !== AGENT_STATUS.active })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** Operator kill switch: no new agent tokens for this agent id, in any org, until reactivated. */
 export async function setAgentStatus(db: Store, agentId: string, status: AgentStatus): Promise<boolean> {
   const row = await db.findOne<AgentPrincipal>({ model: "agentPrincipal", where: [{ field: "agentId", value: agentId }] });

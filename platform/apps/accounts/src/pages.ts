@@ -188,11 +188,14 @@ export function orgPage(
     members: { id: string; userId: string; name: string; email: string; role: RoleName; editable: boolean }[];
     invitations: { id: string; email: string; role: RoleName }[];
     apps: { appId: string; name: string }[];
+    /** Agents bound to the org; the section is left out until there is one. */
+    agents: { name: string; revoked: boolean }[];
     error?: string;
   },
   status = 200,
 ): Response {
   const base = `/orgs/${esc(opts.org.slug)}`;
+  const agents = opts.agents.map((a) => `<li>${esc(a.name)}${a.revoked ? " Revoked" : ""}</li>`).join("");
   const manager = opts.assignable.length > 0;
   const members = opts.members
     .map((m) => {
@@ -238,6 +241,7 @@ ${error(opts.error)}
 ${manager ? invite : ""}
 <h2>Apps</h2>
 ${apps ? `<ul>${apps}</ul>` : "<p>None</p>"}
+${agents ? `<h2>Agents</h2>\n<ul>${agents}</ul>` : ""}
 ${managed}
 ${opts.canLeave ? `<form method="post" action="${base}/leave"><button type="submit">Leave</button></form>` : ""}`,
     status,

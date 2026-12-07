@@ -4,7 +4,7 @@ The signed-in pages of Accounts (`apps/accounts`): the account and the orgs it b
 
 ## Pages
 - `/`: name, email, each org with your role, "Create organization" (name and handle; the handle is the token's `org.slug` and does not change), your unexpired sessions. Any session but the current one can be ended; the current one signs out.
-- `/orgs/<slug>`: the org's members and installed apps, to everyone in it, and Leave for everyone but the last owner. Owners and admins also see pending invitations, the invite form, app removal and the name (rename). Anyone else gets 403, whether or not the org exists.
+- `/orgs/<slug>`: the org's members, installed apps and agents, to everyone in it, and Leave for everyone but the last owner. Owners and admins also see pending invitations, the invite form, app removal and the name (rename). Anyone else gets 403, whether or not the org exists. Agents are the ones Govern has bound to the org (`agentPrincipal`, ADR 0011), by name, revoked ones marked; the section is left out until there is one. The list is read-only: agents are added, suspended and deleted in Govern.
 - `/orgs/<slug>/activity`: the org's newest 50 events, newest first, live. Same membership check as `/orgs/<slug>` (403 whether or not the org exists; signed out goes to `/login` and back). Linked from `/orgs/<slug>`. Details below.
 - `/operator/apps`: register or update an app from its manifest. Operators only (below).
 - `/invite/<id>`: join. Requires a signed-in user whose verified email is the invited address; signed out goes to `/login`, unverified to `/verify`, both returning here. A used invitation opens the org; an expired or withdrawn one says so.

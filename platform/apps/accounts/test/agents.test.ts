@@ -133,6 +133,21 @@ describe("agent tokens", () => {
     expect((await agentGrant(env, govern, {})).json.error).toBe("invalid_grant");
   });
 
+  it("lists an org's agents on its console page, to every member, and nowhere else", async () => {
+    const { env, govern, acme } = await world();
+    const page = async (who: typeof acme.owner) => (await (await who.browser.fetch("/orgs/acme")).text());
+    expect(await page(acme.owner)).not.toContain("<h2>Agents</h2>");
+
+    expect((await agentGrant(env, govern, {})).status).toBe(200);
+    expect(await page(acme.member)).toContain(`<h2>Agents</h2>\n<ul><li>${AGENT.name}</li></ul>`);
+
+    await setAgentStatus((await env.auth.$context).adapter, AGENT.id, "revoked");
+    expect(await page(acme.owner)).toContain(`<li>${AGENT.name} Revoked</li>`);
+
+    const other = await org(env, "globex");
+    expect(await (await other.owner.browser.fetch("/orgs/globex")).text()).not.toContain(AGENT.name);
+  });
+
   it("refuses a malformed agent id or a missing name", async () => {
     const { env, govern } = await world();
     expect((await agentGrant(env, govern, { agent_id: "usr_abc12345" })).json.error).toBe("invalid_request");

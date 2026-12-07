@@ -5,6 +5,7 @@ import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivit
 import { checkManifest } from "@admetos/sdk/manifest";
 import { isOperator, type Auth, type AuthEnv } from "./auth.js";
 import { appAudience } from "./apps.js";
+import { listOrgAgents } from "./agents.js";
 import { tokenGrant } from "./bus.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
@@ -761,6 +762,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const apps = [];
     for (const i of await listInstallations(v.db, v.org.id)) apps.push({ appId: i.appId, name: (await findApp(v.db, i.appId))?.name ?? i.appId });
     const owners = members.filter((m) => m.role === "owner").length;
+    const agents = await listOrgAgents(v.db, v.org.id);
     return orgPage(
       {
         org: v.org,
@@ -769,6 +771,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         members,
         invitations,
         apps,
+        agents,
         ...(error ? { error } : {}),
       },
       status,
