@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
-import { WEBHOOK_SIGNATURE_HEADER, type EventEnvelope, type OrgClaim } from "@admetos/contracts";
+import { WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type OrgClaim } from "@admetos/contracts";
 import { admetosVerifier, createEvent, memoryProvider, verifyWebhook } from "@admetos/sdk";
 import { createApp, type QueueMessage } from "../src/app.js";
+import { OUTBOX_LEASE_MS, drainOutbox } from "../src/outbox.js";
 import { handleQueue } from "../src/queue.js";
-import { checkWebhookEndpoint } from "../src/ssrf.js";
+import { importSecretKey } from "../src/secrets.js";
+import { checkWebhookEndpoint, dohResolver, isPrivateAddress, type Resolver } from "../src/ssrf.js";
 import { testD1 } from "./d1.js";
 
 const ISS = "https://accounts.admetos.com";
@@ -14,12 +16,15 @@ const ORG_B = { id: "org_bbbbbbbb", slug: "globex", name: "Globex", role: "admin
 const keyPair = await generateKeyPair("EdDSA", { crv: "Ed25519" });
 const jwks = createLocalJWKSet({ keys: [{ ...(await exportJWK(keyPair.publicKey)), kid: "k1", alg: "EdDSA", use: "sig" }] });
 
-async function token(opts: { app: string; org: OrgClaim; scope: string; aud?: string }) {
-  return new SignJWT({ client_id: opts.app, scope: opts.scope, org: opts.org })
+// A fixed test key (32 bytes of 0x07); never a real one.
+const TEST_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
+
+async function token(opts: { app: string; org: OrgClaim; scope: string; aud?: string; sub?: string; act?: ActClaim }) {
+  return new SignJWT({ client_id: opts.app, scope: opts.scope, org: opts.org, ...(opts.act ? { act: opts.act } : {}) })
     .setProtectedHeader({ alg: "EdDSA", kid: "k1", typ: "at+jwt" })
     .setIssuer(ISS)
     .setAudience(opts.aud ?? "events")
-    .setSubject("usr_tester01")
+    .setSubject(opts.sub ?? "usr_tester01")
     .setJti(crypto.randomUUID())
     .setIssuedAt()
     .setExpirationTime("5m")
@@ -43,17 +48,31 @@ type Sent = { body: QueueMessage; attempts: number };
 function harness() {
   const { d1, raw } = testD1();
   const sent: Sent[] = [];
+  const state = {
+    queueDown: false,
+    clock: 1_800_000_000_000,
+    secretKey: () => importSecretKey(TEST_KEY),
+    dns: {} as Record<string, string[] | Error>,
+  };
   const queue = {
     async send(body: QueueMessage) {
+      if (state.queueDown) throw new Error("queue unavailable");
       sent.push({ body, attempts: 1 });
     },
     async sendBatch(msgs: Iterable<{ body: QueueMessage }>) {
+      if (state.queueDown) throw new Error("queue unavailable");
       for (const m of msgs) sent.push({ body: m.body, attempts: 1 });
     },
   } as unknown as Queue<QueueMessage>;
+  const now = () => state.clock;
+  const resolve: Resolver = async (host) => {
+    const r = state.dns[host] ?? ["93.184.216.34"];
+    if (r instanceof Error) throw r;
+    return r;
+  };
   const realtime = memoryProvider();
   const verifier = admetosVerifier({ issuer: ISS, audience: "events", jwks });
-  const app = createApp({ db: d1, queue, realtime, verify: (t) => verifier.verifyAccessToken(t) });
+  const app = createApp({ db: d1, queue, realtime, verify: (t) => verifier.verifyAccessToken(t), secretKey: () => state.secretKey(), now });
 
   const posts: { url: string; body: string; signature: string | null }[] = [];
   let respond: (url: string) => Response = () => new Response("ok");
@@ -83,7 +102,7 @@ function harness() {
       ack: () => outcome.acked.push(m.body),
       retry: (o?: { delaySeconds?: number }) => outcome.retried.push({ body: m.body, delaySeconds: o?.delaySeconds }),
     })) as unknown as Message<QueueMessage>[];
-    await handleQueue({ messages }, { db: d1, queue, realtime, fetch: fakeFetch });
+    await handleQueue({ messages }, { db: d1, queue, realtime, fetch: fakeFetch, resolve, secretKey: () => state.secretKey(), now });
     return outcome;
   }
   async function drain() {
@@ -91,7 +110,8 @@ function harness() {
   }
 
   return {
-    raw, sent, realtime, posts, call, drain, drainOnce,
+    raw, sent, realtime, posts, call, drain, drainOnce, state,
+    drainOutbox: () => drainOutbox(d1, queue, now),
     setResponse: (fn: (url: string) => Response) => (respond = fn),
   };
 }
@@ -323,5 +343,279 @@ describe("consent administration", () => {
     expect((await h.call("POST", "/v1/consents", await token({ app: "console", org: ORG_B, scope: "events:publish" }), body)).status).toBe(403);
     const member = { ...ORG_B, role: "member" as const };
     expect((await h.call("POST", "/v1/consents", await token({ app: "console", org: member, scope: "org:admin" }), body)).status).toBe(403);
+  });
+});
+
+describe("transactional outbox", () => {
+  const pubToken = () => token({ app: "operate", org: ORG_A, scope: "events:publish" });
+  const outbox = () => h.raw.prepare("SELECT orgid, event_id, sent_at FROM outbox ORDER BY event_id").all();
+
+  it("writes the outbox row with the event and marks it sent once enqueued", async () => {
+    const e = ev("operate", ORG_A.id);
+    await h.call("POST", "/v1/events", await pubToken(), { events: [e] });
+    expect(outbox()).toEqual([{ orgid: ORG_A.id, event_id: e.id, sent_at: h.state.clock }]);
+    expect(await h.drainOutbox()).toBe(0);
+  });
+
+  it("keeps an accepted event's fan-out when the queue send fails, and the cron sends it once", async () => {
+    h.state.queueDown = true;
+    const e = ev("operate", ORG_A.id);
+    const r = await h.call("POST", "/v1/events", await pubToken(), { events: [e] });
+    expect(r.status).toBe(200);
+    expect(r.json.accepted).toEqual([e.id]);
+    expect(h.sent).toEqual([]);
+    expect(outbox()).toEqual([{ orgid: ORG_A.id, event_id: e.id, sent_at: null }]);
+
+    h.state.queueDown = false;
+    // A retried publish of the same event is a duplicate: it enqueues nothing.
+    await h.call("POST", "/v1/events", await pubToken(), { events: [e] });
+    expect(h.sent).toEqual([]);
+    // The publishing request still holds the lease, so the cron leaves the row alone.
+    expect(await h.drainOutbox()).toBe(0);
+
+    h.state.clock += OUTBOX_LEASE_MS;
+    expect(await h.drainOutbox()).toBe(1);
+    expect(h.sent.map((m) => m.body)).toEqual([{ kind: "fanout", orgid: ORG_A.id, id: e.id }]);
+    expect(outbox()).toEqual([{ orgid: ORG_A.id, event_id: e.id, sent_at: h.state.clock }]);
+
+    h.state.clock += OUTBOX_LEASE_MS;
+    expect(await h.drainOutbox()).toBe(0);
+    expect(h.sent).toHaveLength(1);
+  });
+
+  it("leaves rows pending when the cron's own send fails, and retries after the lease", async () => {
+    h.state.queueDown = true;
+    const e = ev("operate", ORG_A.id);
+    await h.call("POST", "/v1/events", await pubToken(), { events: [e] });
+    h.state.clock += OUTBOX_LEASE_MS;
+    await expect(h.drainOutbox()).rejects.toThrow(/queue unavailable/);
+    expect(outbox()).toEqual([expect.objectContaining({ sent_at: null })]);
+
+    h.state.queueDown = false;
+    expect(await h.drainOutbox()).toBe(0); // the failed drain's lease is still held
+    h.state.clock += OUTBOX_LEASE_MS;
+    expect(await h.drainOutbox()).toBe(1);
+    expect(h.sent).toHaveLength(1);
+  });
+
+  it("does not write the event without its outbox row", async () => {
+    const e = ev("operate", ORG_A.id);
+    // Make the outbox insert fail inside the batch: the event insert must roll back with it.
+    h.raw.exec("CREATE TRIGGER outbox_boom BEFORE INSERT ON outbox BEGIN SELECT RAISE(ABORT, 'boom'); END");
+    const r = await h.call("POST", "/v1/events", await pubToken(), { events: [e] });
+    expect(r.status).toBe(500);
+    expect(h.raw.prepare("SELECT count(*) AS n FROM events").get()).toMatchObject({ n: 0 });
+  });
+});
+
+describe("webhook secrets at rest", () => {
+  const subToken = () => token({ app: "stored", org: ORG_A, scope: "events:subscribe" });
+
+  async function subscribeAndPublish() {
+    const created = await h.call("POST", "/v1/subscriptions", await subToken(), {
+      filter: "com.admetos.operate.*",
+      endpoint: "https://hooks.example.com/a",
+    });
+    await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_A, scope: "events:publish" }), { events: [ev("operate", ORG_A.id)] });
+    return { id: String(created.json.id), secret: String(created.json.secret) };
+  }
+  const stored = (id: string) => (h.raw.prepare("SELECT secret FROM subscriptions WHERE id = ?").get(id) as { secret: string }).secret;
+
+  it("stores only a v1 ciphertext, and delivery signs with the original secret", async () => {
+    const { id, secret } = await subscribeAndPublish();
+    expect(stored(id)).toMatch(/^v1:[A-Za-z0-9+/=]+$/);
+    expect(stored(id)).not.toContain(secret.slice(6));
+    await h.drain();
+    expect(h.posts).toHaveLength(1);
+    await expect(verifyWebhook(secret, h.posts[0]!.body, h.posts[0]!.signature)).resolves.toBeUndefined();
+  });
+
+  it("keeps legacy plaintext rows working", async () => {
+    const { id } = await subscribeAndPublish();
+    h.raw.prepare("UPDATE subscriptions SET secret = ? WHERE id = ?").run("whsec_legacyplaintext", id);
+    await h.drain();
+    await expect(verifyWebhook("whsec_legacyplaintext", h.posts[0]!.body, h.posts[0]!.signature)).resolves.toBeUndefined();
+  });
+
+  it("refuses a ciphertext copied onto another subscription", async () => {
+    const a = await subscribeAndPublish();
+    const b = await h.call("POST", "/v1/subscriptions", await subToken(), { filter: "com.admetos.govern.*", endpoint: "https://hooks.example.com/b" });
+    h.raw.prepare("UPDATE subscriptions SET secret = ? WHERE id = ?").run(stored(String(b.json.id)), a.id);
+    await h.drainOnce(); // fanout
+    const out = await h.drainOnce();
+    expect(out.retried).toHaveLength(1);
+    expect(h.posts).toEqual([]);
+  });
+
+  it("fails closed without the key: no subscription is created, no delivery is sent", async () => {
+    const { id } = await subscribeAndPublish();
+    h.state.secretKey = () => importSecretKey(undefined);
+    const r = await h.call("POST", "/v1/subscriptions", await subToken(), { filter: "com.admetos.*", endpoint: "https://hooks.example.com/c" });
+    expect(r.status).toBe(503);
+    expect(h.raw.prepare("SELECT count(*) AS n FROM subscriptions").get()).toMatchObject({ n: 1 });
+
+    await h.drainOnce(); // fanout needs no key
+    expect((await h.drainOnce()).retried).toHaveLength(1);
+    // Legacy plaintext rows fail closed too: a missing key is a misconfiguration, not a downgrade.
+    h.raw.prepare("UPDATE subscriptions SET secret = ? WHERE id = ?").run("whsec_legacyplaintext", id);
+    const eventId = (h.raw.prepare("SELECT id FROM events").get() as { id: string }).id;
+    h.sent.push({ body: { kind: "deliver", orgid: ORG_A.id, eventId, subscriptionId: id }, attempts: 2 });
+    expect((await h.drainOnce()).retried).toHaveLength(1);
+    expect(h.posts).toEqual([]);
+  });
+
+  it("rejects a malformed key", async () => {
+    await expect(importSecretKey("not base64!")).rejects.toThrow(/base64/);
+    await expect(importSecretKey(btoa("short"))).rejects.toThrow(/32 bytes/);
+    await expect(importSecretKey("")).rejects.toThrow(/not configured/);
+  });
+});
+
+describe("actor check", () => {
+  const publish = async (tok: string, extra: Partial<EventEnvelope>) =>
+    (await h.call("POST", "/v1/events", tok, { events: [ev("operate", ORG_A.id, extra)] })).status;
+
+  it("lets a user token publish only as that user, or as its own app for system events", async () => {
+    const tok = await token({ app: "operate", org: ORG_A, scope: "events:publish" });
+    expect(await publish(tok, { actortype: "user", actorid: "usr_tester01" })).toBe(200);
+    expect(await publish(tok, { actortype: "user", actorid: "usr_someoneelse" })).toBe(403);
+    expect(await publish(tok, { actortype: "agent", actorid: "usr_tester01" })).toBe(403);
+    expect(await publish(tok, { actortype: "agent", actorid: "agt_madeup0001" })).toBe(403);
+    expect(await publish(tok, { actortype: "system", actorid: "operate" })).toBe(200);
+    expect(await publish(tok, { actortype: "system", actorid: "govern" })).toBe(403);
+  });
+
+  it("makes a delegated token publish as the acting agent, never as the user or the system", async () => {
+    const tok = await token({ app: "operate", org: ORG_A, scope: "events:publish", act: { sub: "agt_helper0001" } });
+    expect(await publish(tok, { actortype: "agent", actorid: "agt_helper0001" })).toBe(200);
+    expect(await publish(tok, { actortype: "user", actorid: "usr_tester01" })).toBe(403);
+    expect(await publish(tok, { actortype: "agent", actorid: "agt_other00001" })).toBe(403);
+    expect(await publish(tok, { actortype: "system", actorid: "operate" })).toBe(403);
+  });
+
+  it("uses the outermost act in a delegation chain", async () => {
+    const tok = await token({ app: "operate", org: ORG_A, scope: "events:publish", act: { sub: "agt_latest0001", act: { sub: "agt_earlier001" } } });
+    expect(await publish(tok, { actortype: "agent", actorid: "agt_latest0001" })).toBe(200);
+    expect(await publish(tok, { actortype: "agent", actorid: "agt_earlier001" })).toBe(403);
+  });
+
+  it("refuses the whole batch when one event forges its actor", async () => {
+    const tok = await token({ app: "operate", org: ORG_A, scope: "events:publish" });
+    const good = ev("operate", ORG_A.id);
+    const forged = ev("operate", ORG_A.id, { actorid: "usr_someoneelse" });
+    const r = await h.call("POST", "/v1/events", tok, { events: [good, forged] });
+    expect(r.status).toBe(403);
+    expect(String(r.json.error)).toMatch(/^events\[1\]/);
+    expect(h.raw.prepare("SELECT count(*) AS n FROM events").get()).toMatchObject({ n: 0 });
+  });
+});
+
+describe("delivery-time SSRF re-check", () => {
+  async function setup(endpoint = "https://hooks.example.com/a") {
+    await h.call("POST", "/v1/subscriptions", await token({ app: "stored", org: ORG_A, scope: "events:subscribe" }), { filter: "com.admetos.*", endpoint });
+    await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_A, scope: "events:publish" }), { events: [ev("operate", ORG_A.id)] });
+    await h.drainOnce(); // fanout
+  }
+  const deliveries = () => h.raw.prepare("SELECT ok, status, error FROM deliveries").all() as { ok: number; status: number | null; error: string | null }[];
+
+  for (const addrs of [
+    ["10.0.0.1"],
+    ["127.0.0.1"],
+    ["169.254.169.254"],
+    ["100.64.0.1"],
+    ["224.0.0.1"],
+    ["::1"],
+    ["fe80::1"],
+    ["fd00:ec2::254"],
+    ["ff02::1"],
+    ["::ffff:127.0.0.1"],
+    ["93.184.216.34", "192.168.1.1"],
+  ]) {
+    it(`refuses a host that now resolves to ${addrs.join(", ")} and records it`, async () => {
+      await setup();
+      h.state.dns["hooks.example.com"] = addrs;
+      const out = await h.drainOnce();
+      expect(out.acked).toHaveLength(1);
+      expect(out.retried).toEqual([]);
+      expect(h.posts).toEqual([]);
+      expect(deliveries()).toEqual([{ ok: 0, status: null, error: expect.stringMatching(/^refused: .*non-public address/) }]);
+    });
+  }
+
+  it("retries when the lookup fails or the name does not resolve, without posting", async () => {
+    await setup();
+    h.state.dns["hooks.example.com"] = new Error("DoH HTTP 503");
+    const first = await h.drainOnce();
+    expect(first.retried).toHaveLength(1);
+    expect(deliveries()[0]).toMatchObject({ ok: 0, error: expect.stringMatching(/dns lookup failed.*DoH HTTP 503/) });
+
+    h.sent.push({ body: first.retried[0]!.body, attempts: 2 });
+    h.state.dns["hooks.example.com"] = [];
+    expect((await h.drainOnce()).retried).toHaveLength(1);
+    expect(deliveries()[1]).toMatchObject({ ok: 0, error: expect.stringMatching(/does not resolve/) });
+    expect(h.posts).toEqual([]);
+  });
+
+  it("delivers to a host that resolves only to public addresses", async () => {
+    await setup();
+    h.state.dns["hooks.example.com"] = ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"];
+    expect((await h.drainOnce()).acked).toHaveLength(1);
+    expect(h.posts).toHaveLength(1);
+  });
+
+  it("refuses redirects without following them", async () => {
+    await setup();
+    h.setResponse(() => new Response(null, { status: 302, headers: { location: "https://169.254.169.254/latest" } }));
+    const out = await h.drainOnce();
+    expect(out.acked).toHaveLength(1);
+    expect(h.posts.map((p) => p.url)).toEqual(["https://hooks.example.com/a"]);
+    expect(deliveries()).toEqual([{ ok: 0, status: 302, error: expect.stringMatching(/^refused: .*redirects are not followed/) }]);
+  });
+
+  it("classifies addresses", () => {
+    for (const a of ["93.184.216.34", "1.1.1.1", "2606:4700:4700::1111", "2a00:1450:4001:80b::200e", "2002:5db8:d822::1"]) {
+      expect(isPrivateAddress(a), a).toBe(false);
+    }
+    for (const a of [
+      "0.0.0.0", "10.1.2.3", "100.127.255.255", "127.0.0.1", "169.254.169.254", "172.16.0.1", "192.168.0.1", "198.51.100.7", "255.255.255.255",
+      "::", "::1", "::ffff:a00:1", "::ffff:10.0.0.1", "::10.0.0.1", "64:ff9b::a00:1", "fc00::1", "fd12:3456::1", "fe80::1%eth0", "fec0::1",
+      "ff02::1", "2001:db8::1", "2001:0:4136:e378::1", "2002:a00:1::1", "100::1", "not-an-ip", "1:2:3:4:5:6:7:8:9", "1::2::3",
+    ]) {
+      expect(isPrivateAddress(a), a).toBe(true);
+    }
+  });
+});
+
+describe("DNS-over-HTTPS resolver", () => {
+  function fakeDoh(answers: Record<string, unknown>) {
+    const calls: { url: string; accept: string | null }[] = [];
+    const f = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      calls.push({ url: String(input), accept: new Headers(init?.headers).get("accept") });
+      const body = answers[url.searchParams.get("type")!];
+      return body instanceof Response ? body : Response.json(body);
+    }) as typeof fetch;
+    return { f, calls };
+  }
+
+  it("returns A and AAAA addresses and ignores CNAMEs", async () => {
+    const { f, calls } = fakeDoh({
+      A: { Status: 0, Answer: [{ type: 5, data: "edge.example.net." }, { type: 1, data: "93.184.216.34" }] },
+      AAAA: { Status: 0, Answer: [{ type: 28, data: "2606:2800:220:1::1" }] },
+    });
+    expect(await dohResolver(f)("hooks.example.com")).toEqual(["93.184.216.34", "2606:2800:220:1::1"]);
+    expect(calls.map((c) => c.url).sort()).toEqual([
+      "https://cloudflare-dns.com/dns-query?name=hooks.example.com&type=A",
+      "https://cloudflare-dns.com/dns-query?name=hooks.example.com&type=AAAA",
+    ]);
+    expect(calls.every((c) => c.accept === "application/dns-json")).toBe(true);
+  });
+
+  it("treats NXDOMAIN as no addresses and other failures as errors", async () => {
+    expect(await dohResolver(fakeDoh({ A: { Status: 3 }, AAAA: { Status: 3 } }).f)("gone.example.com")).toEqual([]);
+    await expect(dohResolver(fakeDoh({ A: { Status: 2 }, AAAA: { Status: 0 } }).f)("x.example.com")).rejects.toThrow(/status 2/);
+    await expect(
+      dohResolver(fakeDoh({ A: new Response("no", { status: 502 }), AAAA: { Status: 0 } }).f)("x.example.com"),
+    ).rejects.toThrow(/HTTP 502/);
   });
 });

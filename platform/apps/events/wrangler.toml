@@ -7,7 +7,12 @@ compatibility_flags = ["nodejs_compat"]
 ISSUER = "https://accounts.admetos.com"
 
 # Secrets (set with `wrangler secret put`, never in this file):
-#   ABLY_API_KEY   optional; realtime is a no-op without it
+#   ABLY_API_KEY         optional; realtime is a no-op without it
+#   WEBHOOK_SECRET_KEY   required; base64 of 32 random bytes (AES-256-GCM key for
+#                        webhook signing secrets at rest). Without it, creating a
+#                        subscription answers 503 and deliveries fail and retry.
+#                        Generate: openssl rand -base64 32
+#                        Local dev: put it in .dev.vars (gitignored), never here.
 
 [[d1_databases]]
 binding = "DB"
@@ -26,3 +31,7 @@ max_batch_timeout = 5
 # 4 retries = 5 delivery attempts, then the dead-letter queue.
 max_retries = 4
 dead_letter_queue = "admetos-events-dlq"
+
+# Re-drain the transactional outbox: events whose queue send failed at publish.
+[triggers]
+crons = ["* * * * *"]

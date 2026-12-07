@@ -13,9 +13,9 @@ is the token's `org.id`. Nothing reads or delivers across orgs.
 
 | Route | Scope | |
 |---|---|---|
-| `POST /v1/events` `{events: [1..100]}` | `events:publish` | Validate, enforce type/source ownership and org (or an active consent via `consentid`), store idempotently on (org, id), enqueue. Returns `{accepted: ids}`. |
+| `POST /v1/events` `{events: [1..100]}` | `events:publish` | Validate, enforce type/source ownership, the actor (spec: Actor) and org (or an active consent via `consentid`), store idempotently on (org, id) with an outbox row in the same batch, enqueue. Returns `{accepted: ids}`. |
 | `GET /v1/events?after=&type=&limit=` | `events:subscribe` | Cursor read of the org's log in arrival order. Returns `{events, next}`. |
-| `POST /v1/subscriptions` `{filter, endpoint}` | `events:subscribe` | https-only, SSRF-checked webhook. The signing secret is returned once. |
+| `POST /v1/subscriptions` `{filter, endpoint}` | `events:subscribe` | https-only, SSRF-checked webhook. The signing secret is returned once and stored AES-GCM sealed. |
 | `GET /v1/subscriptions`, `DELETE /v1/subscriptions/:id` | `events:subscribe` | The calling app's subscriptions in its org. |
 | `POST /v1/consents` `{granteeOrgId, granteeApp, filter, expiresAt?}` | `org:admin` + owner/admin role | Let another org's app publish matching events into this org. |
 | `GET /v1/consents`, `DELETE /v1/consents/:id` | `org:admin` + owner/admin role | List / revoke. |
@@ -25,19 +25,22 @@ Webhooks are `POST`ed with the envelope as the body and
 `admetos-signature: t=..,v1=..` (verify with `verifyWebhook` from
 `@admetos/sdk`). Delivery is at-least-once: 10s timeout, retried with
 exponential backoff, 5 attempts, then `admetos-events-dlq`. Every attempt is
-recorded in `deliveries`. Realtime publishes a summary to
+recorded in `deliveries`. Every attempt re-resolves the endpoint (DNS-over-HTTPS)
+and refuses non-public addresses and redirects. A cron (every minute) re-drains
+outbox rows whose queue send failed at publish. Realtime publishes a summary to
 `org:<org>:events` and `org:<org>:app:<app>`; its failure never fails delivery.
 
 ## Bindings and secrets
 
 - `DB` (D1, migrations in `migrations/`), `EVENTS_QUEUE` (producer and consumer of `admetos-events`, DLQ `admetos-events-dlq`), var `ISSUER`.
+- Secret `WEBHOOK_SECRET_KEY` (required): base64 of 32 random bytes. Without it, creating a subscription answers 503 and deliveries fail and retry. For `wrangler dev`, put it in `.dev.vars`.
 - Secret `ABLY_API_KEY` (optional). Without it realtime publishing is a no-op and `/v1/realtime/token` answers 503.
 
 ## Local dev
 
 ```sh
 pnpm --filter @admetos/events typecheck
-pnpm --filter @admetos/events test          # offline: node:sqlite D1 adapter, local JWKS, fake queue/fetch
+pnpm --filter @admetos/events test          # offline: node:sqlite D1 adapter, local JWKS, fake queue/fetch/DNS, fixed key and clock
 npx wrangler d1 migrations apply admetos-events --local
 pnpm --filter @admetos/events dev
 ```

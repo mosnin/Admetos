@@ -1,7 +1,10 @@
 import { admetosVerifier } from "@admetos/sdk/auth";
 import { ablyProvider, type RealtimeProvider } from "@admetos/sdk/realtime";
 import { createApp, type QueueMessage } from "./app.js";
+import { drainOutbox } from "./outbox.js";
 import { handleQueue } from "./queue.js";
+import { importSecretKey } from "./secrets.js";
+import { dohResolver } from "./ssrf.js";
 
 /**
  * Composition root: the only place that knows which vendors are configured.
@@ -13,6 +16,8 @@ export interface Env {
   EVENTS_QUEUE: Queue<QueueMessage>;
   ISSUER: string;
   ABLY_API_KEY?: string;
+  /** Base64 32-byte AES key for webhook secrets at rest. Required: without it subscriptions and deliveries fail closed. */
+  WEBHOOK_SECRET_KEY?: string;
 }
 
 const noRealtime: RealtimeProvider = {
@@ -34,6 +39,17 @@ function verifierFor(env: Env) {
   return verifier.v;
 }
 
+// One imported key per isolate; a missing or malformed key rejects on every use, never falls back to plaintext.
+let sealing: { raw: string | undefined; key: Promise<CryptoKey> } | undefined;
+function secretKeyFor(env: Env): Promise<CryptoKey> {
+  if (!sealing || sealing.raw !== env.WEBHOOK_SECRET_KEY) {
+    sealing = { raw: env.WEBHOOK_SECRET_KEY, key: importSecretKey(env.WEBHOOK_SECRET_KEY) };
+  }
+  const key = sealing.key;
+  key.catch(() => {}); // the caller sees the rejection; this only stops an unhandled-rejection report
+  return key;
+}
+
 export default {
   fetch(request, env, ctx) {
     const app = createApp({
@@ -41,10 +57,24 @@ export default {
       queue: env.EVENTS_QUEUE,
       realtime: realtimeFor(env),
       verify: (token) => verifierFor(env).verifyAccessToken(token),
+      secretKey: () => secretKeyFor(env),
     });
     return app.fetch(request, env, ctx);
   },
   async queue(batch, env) {
-    await handleQueue(batch, { db: env.DB, queue: env.EVENTS_QUEUE, realtime: realtimeFor(env), fetch: (input, init) => fetch(input, init) });
+    const fetcher: typeof fetch = (input, init) => fetch(input, init);
+    await handleQueue(batch, {
+      db: env.DB,
+      queue: env.EVENTS_QUEUE,
+      realtime: realtimeFor(env),
+      fetch: fetcher,
+      resolve: dohResolver(fetcher),
+      secretKey: () => secretKeyFor(env),
+    });
+  },
+  /** Re-drains outbox rows a publish request did not get onto the queue. */
+  async scheduled(_controller, env) {
+    const sent = await drainOutbox(env.DB, env.EVENTS_QUEUE, Date.now);
+    if (sent) console.log(`events: outbox re-drained ${sent} event(s)`);
   },
 } satisfies ExportedHandler<Env, QueueMessage>;

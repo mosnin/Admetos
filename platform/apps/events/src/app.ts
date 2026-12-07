@@ -14,6 +14,8 @@ import {
   type Scope,
 } from "@admetos/contracts";
 import type { RealtimeTokenIssuer } from "@admetos/sdk/realtime";
+import { outboxInsert, sendOutbox } from "./outbox.js";
+import { sealSecret, secretAad } from "./secrets.js";
 import { checkWebhookEndpoint } from "./ssrf.js";
 
 /** What the bus puts on the `admetos-events` queue. Both kinds carry the org so the consumer never reads across orgs. */
@@ -27,6 +29,9 @@ export interface Deps {
   realtime: RealtimeTokenIssuer;
   /** Verifies an access token (signature, issuer, audience "events"). Throws if invalid. */
   verify(token: string): Promise<AccessTokenClaims>;
+  /** The webhook secret sealing key. Rejects when it is not configured; subscription creation then fails closed. */
+  secretKey(): Promise<CryptoKey>;
+  now?: () => number;
 }
 
 type Env = { Variables: { claims: AccessTokenClaims } };
@@ -52,6 +57,7 @@ const ReadQuery = z.object({
 export function createApp(deps: Deps) {
   const app = new Hono<Env>();
   const { db } = deps;
+  const clock = deps.now ?? Date.now;
 
   /** Every route but /health is authenticated and scope-checked. */
   const requires = (...scopes: Scope[]) =>
@@ -89,13 +95,15 @@ export function createApp(deps: Deps) {
       events.push(parsed.data);
     }
 
-    const now = Date.now();
+    const now = clock();
     for (const [i, e] of events.entries()) {
       try {
         assertPublisherOwnsEvent(claims.client_id, e);
       } catch {
         return c.json({ error: `events[${i}]: ${claims.client_id} may not publish ${e.type} from ${e.source}` }, 403);
       }
+      const actorError = actorMismatch(claims, e);
+      if (actorError) return c.json({ error: `events[${i}]: ${actorError}` }, 403);
       if (e.orgid !== claims.org.id && !(await consentAllows(db, claims, e, now))) {
         return c.json({ error: `events[${i}]: no active consent to publish into org ${e.orgid}` }, 403);
       }
@@ -112,19 +120,27 @@ export function createApp(deps: Deps) {
       }
     }
 
+    // Event and outbox row commit together, so an accepted event always has its fan-out on record.
     const inserted = await db.batch(
-      events.map((e) =>
+      events.flatMap((e) => [
         db
           .prepare(
             `INSERT INTO events (orgid, id, type, source, publisher_org, publisher_app, envelope, received_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (orgid, id) DO NOTHING`,
           )
           .bind(e.orgid, e.id, e.type, e.source, claims.org.id, claims.client_id, JSON.stringify(e), now),
-      ),
+        outboxInsert(db, e.orgid, e.id, now),
+      ]),
     );
-    const fresh = events.filter((_, i) => (inserted[i]?.meta.changes ?? 0) > 0);
-    if (fresh.length) {
-      await deps.queue.sendBatch(fresh.map((e) => ({ body: { kind: "fanout", orgid: e.orgid, id: e.id } })));
+    // Only rows this request created carry its lease; a duplicate publish enqueues nothing.
+    const fresh = events
+      .filter((_, i) => (inserted[2 * i + 1]?.meta.changes ?? 0) > 0)
+      .map((e) => ({ orgid: e.orgid, event_id: e.id }));
+    try {
+      await sendOutbox(db, deps.queue, fresh, now);
+    } catch (err) {
+      // Accepted all the same: the events are durable and the cron re-drains the outbox once the lease lapses.
+      console.error("events: queue send failed; left in outbox", err);
     }
     return c.json({ accepted: events.map((e) => e.id) });
   });
@@ -181,12 +197,20 @@ export function createApp(deps: Deps) {
       .first<{ n: number }>();
     if ((count?.n ?? 0) >= MAX_SUBSCRIPTIONS_PER_APP) return c.json({ error: "subscription limit reached" }, 409);
 
+    let key: CryptoKey;
+    try {
+      key = await deps.secretKey();
+    } catch (err) {
+      console.error("events: webhook secret key unavailable", err);
+      return c.json({ error: "webhook secrets are not configured" }, 503);
+    }
     const id = `sub_${randomToken(16)}`;
     const secret = `whsec_${randomToken(32)}`;
-    const createdAt = Date.now();
+    const sealed = await sealSecret(key, secret, secretAad(id, claims.org.id));
+    const createdAt = clock();
     await db
       .prepare("INSERT INTO subscriptions (id, orgid, app, filter, endpoint, secret, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, claims.org.id, claims.client_id, body.data.filter, endpoint.url.toString(), secret, createdAt)
+      .bind(id, claims.org.id, claims.client_id, body.data.filter, endpoint.url.toString(), sealed, createdAt)
       .run();
     // The secret is returned once; it is never listed again.
     return c.json({ id, filter: body.data.filter, endpoint: endpoint.url.toString(), secret, createdAt }, 201);
@@ -207,7 +231,7 @@ export function createApp(deps: Deps) {
     const claims = c.get("claims");
     const r = await db
       .prepare("UPDATE subscriptions SET disabled_at = ? WHERE id = ? AND orgid = ? AND app = ? AND disabled_at IS NULL")
-      .bind(Date.now(), c.req.param("id"), claims.org.id, claims.client_id)
+      .bind(clock(), c.req.param("id"), claims.org.id, claims.client_id)
       .run();
     if (!r.meta.changes) return c.json({ error: "not found" }, 404);
     return c.body(null, 204);
@@ -293,6 +317,25 @@ export function createApp(deps: Deps) {
   });
 
   return app;
+}
+
+/**
+ * The envelope's actor must be the principal the token speaks for (specs/events.md, "Actor"):
+ *   user / agent  actorid is the acting principal, `act.sub` when an agent acts (RFC 8693), else `sub`,
+ *                 and actortype matches its id prefix (usr_ / agt_).
+ *   system        actorid is the publishing app (client_id), and only without `act`:
+ *                 an agent may not hide behind the app.
+ */
+export function actorMismatch(claims: AccessTokenClaims, e: Pick<EventEnvelope, "actortype" | "actorid">): string | null {
+  if (e.actortype === "system") {
+    if (claims.act) return "a delegated token may not publish as system; the actor is the agent";
+    return e.actorid === claims.client_id ? null : `a system actorid must be the publishing app ${claims.client_id}`;
+  }
+  const principal = claims.act?.sub ?? claims.sub;
+  const type = principal.startsWith("agt_") ? "agent" : principal.startsWith("usr_") ? "user" : null;
+  if (!type) return `token principal ${principal} cannot be an event actor`;
+  if (e.actortype !== type || e.actorid !== principal) return `actor must be ${type} ${principal}, the token's acting principal`;
+  return null;
 }
 
 async function consentAllows(db: D1Database, claims: AccessTokenClaims, e: EventEnvelope, now: number): Promise<boolean> {
