@@ -1,0 +1,78 @@
+# Packages: `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance`
+
+Products install these instead of copying the Sign in with Admetos client by hand.
+
+| Package | What it is |
+|---|---|
+| `@admetos/contracts` | The shared types and zod schemas: ids, scopes, tokens, events, the app manifest, the shared model. |
+| `@admetos/sdk` | Sign in with Admetos and token verification (`/auth`), events (`/events`), webhooks (`/webhooks`), realtime (`/realtime`), manifests (`/manifest`), shared objects (`/objects`), the outbound URL guard (`/ssrf`). Depends on contracts. |
+| `@admetos/conformance` | The mock issuer, the offline suite an app passes before listing (`runConformance`), and the `admetos-conformance` CLI. |
+
+All three are ESM with TypeScript types, need Node 20 or later, and are released together at one version.
+
+## Install
+
+They are published to GitHub Packages. Point the `@admetos` scope at it in the product's `.npmrc`; GitHub Packages asks for a token even to read, so use one with `read:packages`:
+
+```ini
+@admetos:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
+```
+
+```sh
+pnpm add @admetos/sdk @admetos/contracts
+pnpm add -D @admetos/conformance
+```
+
+In GitHub Actions, `NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}` works when the job has `permissions: packages: read` and the product's repository has been granted access to the packages.
+
+## Use
+
+```ts
+import { admetosVerifier } from "@admetos/sdk/auth";
+import { verifyWebhook } from "@admetos/sdk/webhooks";
+
+const admetos = admetosVerifier({ audience: "operate" });
+const claims = await admetos.verifyAccessToken(bearer);
+```
+
+`packages/sdk/README.md` covers sign-in, bus tokens and publishing events; `sign-in.md`, `tokens.md` and `events.md` are the contracts behind them.
+
+## Conformance in CI
+
+The CLI checks a manifest the way registration does (`checkManifest`: the schema and `manifestProblems`). It takes a file, an app origin (it fetches `/.well-known/admetos-app.json`) or the full URL of a manifest:
+
+```sh
+npx admetos-conformance admetos.app.json
+npx admetos-conformance https://operate.to
+```
+
+Without the package installed, `npx @admetos/conformance <manifest>` does the same. It exits 0 when the manifest is valid, 1 with one `err` line per problem when it is not, and 2 when the manifest could not be read.
+
+The token, webhook, logout and object checks need the app's own handlers, so they run in the product's tests:
+
+```ts
+import { mockIssuer, runConformance } from "@admetos/conformance";
+
+const iss = await mockIssuer();
+const { ok, results } = await runConformance(
+  { manifest, acceptsToken, receiveWebhook, receiveLogout, webhookSecret },
+  { issuer: iss },
+);
+expect(results.filter((r) => !r.ok)).toEqual([]);
+```
+
+## Provenance
+
+Every release tarball carries a signed build provenance attestation from the release workflow. Check one before trusting it:
+
+```sh
+npm pack @admetos/sdk
+gh attestation verify admetos-sdk-*.tgz --repo mosnin/Admetos
+```
+
+## Releasing
+
+Inside this repository the packages resolve to their TypeScript sources, so the apps need no build step; `publishConfig` swaps in `dist/` when a package is packed. `pnpm build:packages` builds all three in dependency order.
+
+To release, set the same `version` in the three `package.json` files, merge to main, and push a tag `v<version>`. `.github/workflows/platform-release.yml` typechecks, tests, audits, builds, packs, installs the tarballs into an empty project, attests them and publishes contracts, then sdk, then conformance. Run by hand it is a dry run unless `publish` is ticked, and it never publishes from a branch other than main. GitHub Packages accepts a scope only from a repository owned by the account of the same name, so `@admetos/*` publishes from a repository under the `admetos` account; the workflow stops with that message anywhere else.

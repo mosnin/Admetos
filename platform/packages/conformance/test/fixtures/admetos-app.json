@@ -1,0 +1,14 @@
+{
+  "manifestVersion": 1,
+  "id": "demo",
+  "name": "Demo",
+  "description": "A demo app.",
+  "homepage": "https://demo.example",
+  "publisher": { "name": "Demo Co", "url": "https://demo.example" },
+  "auth": {
+    "redirectUris": ["https://demo.example/cb"],
+    "backchannelLogoutUri": "https://demo.example/logout",
+    "scopes": ["openid", "events:subscribe"]
+  },
+  "events": { "subscribes": [{ "filter": "com.admetos.operate.*", "endpoint": "https://demo.example/hooks" }] }
+}

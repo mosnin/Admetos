@@ -5,7 +5,8 @@
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "build:packages": "pnpm --filter @admetos/contracts --filter @admetos/sdk --filter @admetos/conformance run build"
   },
   "devDependencies": {
     "typescript": "^5.9.3",
