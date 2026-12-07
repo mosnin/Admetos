@@ -25,7 +25,7 @@ const bus = await busToken({
 // Refresh tokens rotate: store the new one before anything else.
 await saveRefreshToken(session.id, bus.refresh_token);
 
-const events = eventsClient({ baseUrl: "https://events.admetos.com", token: bus.access_token });
+const events = eventsClient({ baseUrl: "https://events.admetos.org", token: bus.access_token });
 await events.publish(
   createEvent({
     source: "adm://operate",
@@ -67,7 +67,7 @@ const { access_token } = await appToken({
   scopes: ["events:publish"],
 });
 
-const events = eventsClient({ baseUrl: "https://events.admetos.com", token: access_token });
+const events = eventsClient({ baseUrl: "https://events.admetos.org", token: access_token });
 await events.publish(
   createEvent({
     source: "adm://operate",

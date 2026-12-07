@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { AgentId, Slug } from "./ids.js";
 
-export const ADMETOS_ISSUER = "https://accounts.admetos.com";
+export const ADMETOS_ISSUER = "https://accounts.admetos.org";
 
 /** A person's role in an org. */
 export const MemberRole = z.enum(["owner", "admin", "member"]);

@@ -229,7 +229,7 @@ describe("the demo", () => {
     expect(principals).toEqual([{ agentId: AGENT.id, organizationId: owner.orgId, status: "active" }]);
     expect(await (await owner.browser.fetch("/orgs/acme")).text()).toContain(`<h2>Agents</h2>\n<ul><li>${AGENT.name}</li></ul>`);
 
-    // 4. The agent connects to https://mcp.admetos.com/acme and sees both apps' tools.
+    // 4. The agent connects to https://mcp.admetos.org/acme and sees both apps' tools.
     const init = await w.rpc(gatewayToken, "acme", "initialize", { protocolVersion: "2025-06-18" });
     expect(init.status).toBe(200);
     const listed = await w.rpc(gatewayToken, "acme", "tools/list");

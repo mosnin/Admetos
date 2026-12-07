@@ -4,7 +4,7 @@ Status: accepted (2026-12-07)
 
 ## Decision
 - Every product publishes state changes as Admetos events: CloudEvents 1.0 plus `orgid`, `actortype`, `actorid`, `traceparent`, `consentid`, `causationid` (spec: `specs/events.md`).
-- One bus (`events.admetos.com`, Workers + D1 + Queues) persists events append-only, fans them out to signed webhooks with retries, and notifies realtime channels.
+- One bus (`events.admetos.org`, Workers + D1 + Queues) persists events append-only, fans them out to signed webhooks with retries, and notifies realtime channels.
 - Products integrate through events and the documented APIs, never through each other's databases.
 - Publishing is idempotent on event id. Consumers dedupe on id.
 

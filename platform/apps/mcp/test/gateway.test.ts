@@ -5,8 +5,8 @@ import { appAudience } from "@admetos/sdk/auth";
 import { httpAccounts } from "../src/accounts.js";
 import { createGateway, gatewayTokenVerifier, type CatalogApp } from "../src/gateway.js";
 
-const ISSUER = "https://accounts.admetos.com";
-const ORIGIN = "https://mcp.admetos.com";
+const ISSUER = "https://accounts.admetos.org";
+const ORIGIN = "https://mcp.admetos.org";
 const GATEWAY = { id: "cl_gateway", secret: "gateway-secret-not-real" };
 const ACME: OrgClaim = { id: "org_acme0001", slug: "acme", name: "Acme", role: "owner" };
 
@@ -134,7 +134,7 @@ function world() {
     const url = new URL(req.url);
     const body = req.method === "POST" ? await req.clone().text() : "";
     seen.push({ host: url.host, path: url.pathname, headers: Object.fromEntries(req.headers), body });
-    if (url.host === "accounts.admetos.com") return accounts(req);
+    if (url.host === "accounts.admetos.org") return accounts(req);
     const app = apps[url.host];
     if (!app) throw new TypeError(`no route to ${url.host}`);
     return app(req);
@@ -172,7 +172,7 @@ beforeEach(() => {
   w = world();
 });
 
-const downstreamRequests = () => w.seen.filter((s) => s.host !== "accounts.admetos.com");
+const downstreamRequests = () => w.seen.filter((s) => s.host !== "accounts.admetos.org");
 const toolNames = (r: { result?: Record<string, unknown> }) => ((r.result?.tools ?? []) as { name: string }[]).map((t) => t.name).sort();
 
 describe("sign-in", () => {
@@ -266,7 +266,7 @@ describe("federation", () => {
       expect(s.body).not.toContain(inbound);
     }
     // Accounts, its issuer, is the only place it goes.
-    expect(w.seen.filter((s) => JSON.stringify(s) .includes(inbound)).every((s) => s.host === "accounts.admetos.com")).toBe(true);
+    expect(w.seen.filter((s) => JSON.stringify(s) .includes(inbound)).every((s) => s.host === "accounts.admetos.org")).toBe(true);
   });
 
   it("serves agents with agent tokens, only where the app accepts agents", async () => {

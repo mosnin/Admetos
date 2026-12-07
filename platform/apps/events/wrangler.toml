@@ -4,7 +4,7 @@ compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]
-ISSUER = "https://accounts.admetos.com"
+ISSUER = "https://accounts.admetos.org"
 
 # Secrets (set with `wrangler secret put`, never in this file):
 #   ABLY_API_KEY         optional; realtime is a no-op without it

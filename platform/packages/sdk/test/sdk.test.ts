@@ -25,7 +25,7 @@ import {
 } from "../src/index.js";
 import { AGENT_TOKEN_GRANT, type AgentTokenClaims } from "@admetos/contracts";
 
-const ISS = "https://accounts.admetos.com";
+const ISS = "https://accounts.admetos.org";
 
 async function keys() {
   const { privateKey, publicKey } = await generateKeyPair("EdDSA", { crv: "Ed25519" });

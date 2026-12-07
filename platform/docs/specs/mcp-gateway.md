@@ -1,6 +1,6 @@
 # MCP gateway
 
-One MCP address per org: `https://mcp.admetos.com/<org slug>`. Every app installed in the org that declares `mcp.url` contributes its tools; people and agents sign in once, at Accounts. Decision and reasons: ADR 0012. Code: `apps/mcp` (the gateway), `apps/accounts/src/mcp.ts` (registration, catalog, token exchange). Constants: `@admetos/contracts` `mcp.ts`.
+One MCP address per org: `https://mcp.admetos.org/<org slug>`. Every app installed in the org that declares `mcp.url` contributes its tools; people and agents sign in once, at Accounts. Decision and reasons: ADR 0012. Code: `apps/mcp` (the gateway), `apps/accounts/src/mcp.ts` (registration, catalog, token exchange). Constants: `@admetos/contracts` `mcp.ts`.
 
 ## Address and discovery
 
@@ -10,7 +10,7 @@ One MCP address per org: `https://mcp.admetos.com/<org slug>`. Every app install
 | `GET /<slug>` | 405 (no server-initiated stream in v1) |
 | `GET /.well-known/oauth-protected-resource/<slug>` | RFC 9728 metadata: `resource` = the address, `authorization_servers` = [Accounts' issuer], `scopes_supported` = `MCP_CLIENT_SCOPES`, `bearer_methods_supported` = `["header"]` |
 
-Without a bearer token the gateway answers `401` with `WWW-Authenticate: Bearer resource_metadata="https://mcp.admetos.com/.well-known/oauth-protected-resource/<slug>", scope="…"`. A token that fails verification gets `401` with `error="invalid_token"`; a valid token for another org gets `403`.
+Without a bearer token the gateway answers `401` with `WWW-Authenticate: Bearer resource_metadata="https://mcp.admetos.org/.well-known/oauth-protected-resource/<slug>", scope="…"`. A token that fails verification gets `401` with `error="invalid_token"`; a valid token for another org gets `403`.
 
 Methods: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get `202`. Batches are refused (`-32600`), anything else is `-32601`. The gateway keeps no session.
 
@@ -18,7 +18,7 @@ Methods: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get `20
 
 `aud` = `urn:admetos:mcp` (`MCP_AUDIENCE`). Never an app's audience; no app accepts one (conformance check `mcp.gateway-token-refused`).
 
-**People.** The MCP client registers at `POST /oauth2/register` (RFC 7591, advertised as `registration_endpoint`). Accounts keeps only `client_name` (default "MCP client", at most 100 characters) and `redirect_uris` (1 to 10) and forces the rest: public client (`token_endpoint_auth_method: none`), `authorization_code` and `refresh_token` grants, linked to `MCP_AUDIENCE` alone, scopes `MCP_CLIENT_SCOPES`, never first party. At most 20 registrations an hour per IP. The client then runs the code flow with PKCE S256 and `resource=https://mcp.admetos.com/<slug>`: Accounts maps the resource to `MCP_AUDIENCE` and the slug to `org_hint`. The consent page names the client and the host it returns to. A refresh keeps the gateway audience; an MCP client can ask for no other.
+**People.** The MCP client registers at `POST /oauth2/register` (RFC 7591, advertised as `registration_endpoint`). Accounts keeps only `client_name` (default "MCP client", at most 100 characters) and `redirect_uris` (1 to 10) and forces the rest: public client (`token_endpoint_auth_method: none`), `authorization_code` and `refresh_token` grants, linked to `MCP_AUDIENCE` alone, scopes `MCP_CLIENT_SCOPES`, never first party. At most 20 registrations an hour per IP. The client then runs the code flow with PKCE S256 and `resource=https://mcp.admetos.org/<slug>`: Accounts maps the resource to `MCP_AUDIENCE` and the slug to `org_hint`. The consent page names the client and the host it returns to. A refresh keeps the gateway audience; an MCP client can ask for no other.
 
 **Agents.** Govern uses the agent grant (`specs/tokens.md`, "Agent tokens") with `resource=urn:admetos:mcp`. Every ADR 0011 check applies. Scopes: the union, over the org's installed apps, of each app's `auth.agents.scopes` ∩ its installation, narrowed by `scope`; nothing left is `invalid_scope`.
 
@@ -69,9 +69,9 @@ The gateway is an app with id `mcp`, first party, whose web client gets the toke
   "id": "mcp",
   "name": "Admetos MCP",
   "description": "One MCP address per organization.",
-  "homepage": "https://mcp.admetos.com",
-  "publisher": { "name": "Admetos", "url": "https://admetos.com", "firstParty": true },
-  "auth": { "redirectUris": ["https://mcp.admetos.com/callback"], "scopes": ["openid"] }
+  "homepage": "https://mcp.admetos.org",
+  "publisher": { "name": "Admetos", "url": "https://admetos.org", "firstParty": true },
+  "auth": { "redirectUris": ["https://mcp.admetos.org/callback"], "scopes": ["openid"] }
 }
 ```
 

@@ -2,12 +2,12 @@ name = "admetos-mcp"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
-# The org gateway (ADR 0012): https://mcp.admetos.com/<org slug>. Attach the
-# custom domain mcp.admetos.com when cutting over; it is not a brand apex, so
+# The org gateway (ADR 0012): https://mcp.admetos.org/<org slug>. Attach the
+# custom domain mcp.admetos.org when cutting over; it is not a brand apex, so
 # the edge router does not front it.
 [vars]
-ISSUER = "https://accounts.admetos.com"
-PUBLIC_ORIGIN = "https://mcp.admetos.com"
+ISSUER = "https://accounts.admetos.org"
+PUBLIC_ORIGIN = "https://mcp.admetos.org"
 # The gateway's web client id at Accounts: register docs/specs/mcp-gateway.md's
 # manifest (id "mcp", first party) and put the client id here.
 MCP_CLIENT_ID = ""

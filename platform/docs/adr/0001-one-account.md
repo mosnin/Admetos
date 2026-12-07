@@ -6,7 +6,7 @@ Status: accepted (2026-12-07)
 Fourteen-plus products ship under their own brands. None has users yet, so there is no migration cost to choosing one identity now.
 
 ## Decision
-- Admetos Accounts (`accounts.admetos.com`) is the only hosted login. Every product offers "Sign in with Admetos" and nothing else.
+- Admetos Accounts (`accounts.admetos.org`) is the only hosted login. Every product offers "Sign in with Admetos" and nothing else.
 - Products are standard OIDC relying parties: authorization code + PKCE (S256), exact redirect match, JWKS verification offline. No product imports Admetos-specific auth code to sign in; the SDK only removes boilerplate.
 - A self-hosted or spun-out product points its OIDC client at a different issuer. Nothing else changes.
 - Brands stay independent: own domain, own UI, own data store. The account is shared; the product is not.

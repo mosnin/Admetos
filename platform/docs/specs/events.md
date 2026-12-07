@@ -15,7 +15,7 @@ Envelope: CloudEvents 1.0 JSON, validated by `EventEnvelope` in `@admetos/contra
 | traceparent | W3C trace context |
 | causationid | id of the event that caused this one |
 
-## Bus API (`events.admetos.com`)
+## Bus API (`events.admetos.org`)
 - `POST /v1/events` `{events: [...]}` (scope `events:publish`) → `{accepted: [ids]}`
 - `GET /v1/events?after=&type=&limit=` (scope `events:subscribe`) cursor read, own org only
 - `GET /v1/activity?limit=` (scope `events:read`) the token's org's newest events, newest first, `limit` 1 to 100 (default 50): `{activity: [{id, type, subject, source, time, actortype}]}` (`ActivityItem`). Cut out in SQL, so `data`, `dataref` and `actorid` never leave the store on this route; `subject` is null when the event has none.

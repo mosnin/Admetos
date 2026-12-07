@@ -90,7 +90,7 @@ describe("realtime channels", () => {
 describe("tokens", () => {
   it("parses an agent acting for a user", () => {
     const claims = AccessTokenClaims.parse({
-      iss: "https://accounts.admetos.com",
+      iss: "https://accounts.admetos.org",
       sub: "usr_abc12345",
       aud: "operate",
       exp: 2,
@@ -105,7 +105,7 @@ describe("tokens", () => {
   });
 
   it("parses a machine token (role app), which is not a member role", () => {
-    const base = { iss: "https://accounts.admetos.com", sub: "client123", aud: "urn:admetos:events", exp: 2, iat: 1, jti: "jti-12345678", client_id: "client123", app: "operate", scope: "events:publish" };
+    const base = { iss: "https://accounts.admetos.org", sub: "client123", aud: "urn:admetos:events", exp: 2, iat: 1, jti: "jti-12345678", client_id: "client123", app: "operate", scope: "events:publish" };
     const claims = AccessTokenClaims.parse({ ...base, org: { id: "org_abc12345", slug: "acme", name: "Acme", role: APP_ROLE } });
     expect(claims.org.role).toBe("app");
     expect(MemberRole.safeParse("app").success).toBe(false);
@@ -115,7 +115,7 @@ describe("tokens", () => {
 
 describe("agent tokens", () => {
   const agent = {
-    iss: "https://accounts.admetos.com",
+    iss: "https://accounts.admetos.org",
     sub: "agent:agt_live_abc12345",
     aud: "urn:admetos:app:operate",
     exp: 2,
@@ -153,7 +153,7 @@ describe("app manifest", () => {
     name: "Operate",
     description: "Work management for people and agents.",
     homepage: "https://operate.to",
-    publisher: { name: "Admetos", url: "https://admetos.com", firstParty: true },
+    publisher: { name: "Admetos", url: "https://admetos.org", firstParty: true },
     auth: {
       redirectUris: ["https://operate.to/api/auth/callback/admetos"],
       backchannelLogoutUri: "https://operate.to/api/auth/backchannel-logout",

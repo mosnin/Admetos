@@ -4,16 +4,16 @@ compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]
-ISSUER = "https://accounts.admetos.com"
+ISSUER = "https://accounts.admetos.org"
 # Comma-separated user ids allowed to register apps. Empty: nobody can.
 OPERATOR_USER_IDS = ""
 # Sender for verification and reset email, a Postmark sender signature.
 # With POSTMARK_TOKEN unset or this empty, a non-localhost issuer sends no email.
 MAIL_FROM = ""
-# The MCP gateway's public origin (ADR 0012). Defaults to https://mcp.admetos.com.
-# MCP_ORIGIN = "https://mcp.admetos.com"
+# The MCP gateway's public origin (ADR 0012). Defaults to https://mcp.admetos.org.
+# MCP_ORIGIN = "https://mcp.admetos.org"
 # The event bus the console's activity page reads. Unset: the page says activity is unavailable.
-EVENTS_URL = "https://events.admetos.com"
+EVENTS_URL = "https://events.admetos.org"
 # How browsers get live activity: "ably" (the bus's realtime provider) or "" to poll every 15 seconds.
 REALTIME_FEED = "ably"
 

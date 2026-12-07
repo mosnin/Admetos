@@ -1,6 +1,6 @@
 # apps/mcp
 
-The MCP gateway: one address per org, `https://mcp.admetos.com/<org slug>`, serving the tools of every installed app that declares `mcp.url`. A Cloudflare Worker with no storage. ADR 0012; spec `docs/specs/mcp-gateway.md`.
+The MCP gateway: one address per org, `https://mcp.admetos.org/<org slug>`, serving the tools of every installed app that declares `mcp.url`. A Cloudflare Worker with no storage. ADR 0012; spec `docs/specs/mcp-gateway.md`.
 
 - `src/gateway.ts`: protected resource metadata, auth, JSON-RPC, federation.
 - `src/downstream.ts`: a minimal MCP client for the apps (JSON or SSE replies, no redirects, size cap).
@@ -12,7 +12,7 @@ The MCP gateway: one address per org, `https://mcp.admetos.com/<org slug>`, serv
 | Name | Kind | What |
 | --- | --- | --- |
 | `ISSUER` | var | Accounts' issuer |
-| `PUBLIC_ORIGIN` | var | Defaults to `https://mcp.admetos.com` |
+| `PUBLIC_ORIGIN` | var | Defaults to `https://mcp.admetos.org` |
 | `MCP_CLIENT_ID` | var | The gateway's web client at Accounts (manifest id `mcp`, first party) |
 | `MCP_CLIENT_SECRET` | secret | Its secret |
 

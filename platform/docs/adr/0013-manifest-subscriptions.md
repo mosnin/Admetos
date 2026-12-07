@@ -19,7 +19,7 @@ Take the secret out instead of moving it.
    Removing the installation disables all of them.
 
    The rows are marked `source = manifest`. Subscriptions the app created itself through the API are never touched. Accounts calls the bus with a token it signs for the app (`app` = the manifest id, `events:subscribe`, the installing org), the way it signs the console's bus token. The bus checks it exactly as it checks the app's own machine token.
-2. **Manifest subscriptions are signed with a key, not a secret.** For a `source = manifest` row the bus signs each delivery with an ES256 key. The JWKS is published at `https://events.admetos.com/.well-known/jwks.json`. The header is:
+2. **Manifest subscriptions are signed with a key, not a secret.** For a `source = manifest` row the bus signs each delivery with an ES256 key. The JWKS is published at `https://events.admetos.org/.well-known/jwks.json`. The header is:
 
    `admetos-signature: t=<unix>,kid=<key id>,es256=<base64url signature over t + "." + body>`
 

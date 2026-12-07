@@ -6,7 +6,7 @@ password, organizations, JWT/JWKS, OAuth provider). Products are ordinary OIDC
 relying parties (authorization code + PKCE S256), so any of them can point at
 another issuer.
 
-Issuer: `https://accounts.admetos.com`
+Issuer: `https://accounts.admetos.org`
 
 ## Endpoints
 
@@ -79,7 +79,7 @@ Tokens:
   ("Agent tokens"). Re-register Govern's manifest once to give its client the
   grant.
 - MCP gateway tokens (`aud` = `urn:admetos:mcp`): MCP clients sign in with
-  `resource=https://mcp.admetos.com/<slug>`, Govern with the agent grant. Only
+  `resource=https://mcp.admetos.org/<slug>`, Govern with the agent grant. Only
   the gateway's first-party client (`mcp`) may exchange one for an app token
   (RFC 8693, `exchangeToken()`). `src/mcp.ts`, ADR 0012 and
   `specs/mcp-gateway.md`. Register the gateway's manifest to give its client
@@ -181,7 +181,7 @@ nobody can verify an address, reset a password or be invited.
 | `BETTER_AUTH_SECRET` | secret | Signs cookies and OAuth state; encrypts the JWKS private keys |
 | `POSTMARK_TOKEN` | secret | Postmark server token for verification and reset email |
 | `MAIL_FROM` | var | Sender address (a Postmark sender signature) |
-| `MCP_ORIGIN` | var | Origin of the MCP gateway; defaults to `https://mcp.admetos.com` |
+| `MCP_ORIGIN` | var | Origin of the MCP gateway; defaults to `https://mcp.admetos.org` |
 
 `migrations/` is generated from the Better Auth schema of the configured
 plugins (`0002_device_code.sql` adds the device-authorization table,

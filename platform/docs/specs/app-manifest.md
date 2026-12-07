@@ -4,13 +4,13 @@ Schema: `@admetos/contracts` `AppManifest`; JSON Schema at `schemas/admetos.app.
 
 ```json
 {
-  "$schema": "https://admetos.com/schemas/admetos.app.schema.json",
+  "$schema": "https://admetos.org/schemas/admetos.app.schema.json",
   "manifestVersion": 1,
   "id": "operate",
   "name": "Operate",
   "description": "Work management for people and agents.",
   "homepage": "https://operate.to",
-  "publisher": { "name": "Admetos", "url": "https://admetos.com", "firstParty": true },
+  "publisher": { "name": "Admetos", "url": "https://admetos.org", "firstParty": true },
   "auth": {
     "redirectUris": ["https://operate.to/api/auth/callback/admetos"],
     "backchannelLogoutUri": "https://operate.to/api/auth/backchannel-logout",

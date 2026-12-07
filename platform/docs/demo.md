@@ -17,13 +17,13 @@ Product apps (Govern, Operate, Stored) live in their own repositories. Here they
 | Create the D1 databases, put their ids in `wrangler.toml`, apply migrations | `apps/accounts`, `apps/events` | needs config |
 | Accounts secrets: `BETTER_AUTH_SECRET`, `POSTMARK_TOKEN`; vars `MAIL_FROM`, `OPERATOR_USER_IDS`, `EVENTS_URL`, `REALTIME_FEED=ably` | `apps/accounts` | needs config |
 | Bus: queue `admetos-events` and its dead-letter queue; secrets `WEBHOOK_SECRET_KEY`, `ABLY_API_KEY` | `apps/events` | needs config |
-| Gateway: register the `mcp` manifest at `/operator/apps` (`specs/mcp-gateway.md`), set `MCP_CLIENT_ID` and the `MCP_CLIENT_SECRET` secret; custom domain `mcp.admetos.com` | `apps/mcp` | needs config |
+| Gateway: register the `mcp` manifest at `/operator/apps` (`specs/mcp-gateway.md`), set `MCP_CLIENT_ID` and the `MCP_CLIENT_SECRET` secret; custom domain `mcp.admetos.org` | `apps/mcp` | needs config |
 | Sign in as an operator (your user id in `OPERATOR_USER_IDS`) and register each app at `/operator/apps`: Govern, Operate and Stored, from their origins or pasted manifests. Copy each client secret when it is shown; it is shown once | Accounts | needs config |
 | Deploy Govern, Operate and Stored with their client ids and secrets, MCP endpoints and bus publishing | product repos | outside this repo |
 
 ## The script
 
-**1. Sign in.** Open `accounts.admetos.com`, choose create account, enter name, email and password. A verification email arrives; follow the link. You land on the console: your name, email, "Create organization".
+**1. Sign in.** Open `accounts.admetos.org`, choose create account, enter name, email and password. A verification email arrives; follow the link. You land on the console: your name, email, "Create organization".
 Accounts (`/login`, `/verify`, `/`), mail through Postmark. **built**, needs config (`POSTMARK_TOKEN`, `MAIL_FROM`; without them a non-localhost issuer sends no email and nobody can verify).
 
 **2. Create the company.** In the console, "Create organization": name "Acme", handle `acme`. You land on `/orgs/acme`, listing you as owner.
@@ -37,7 +37,7 @@ Accounts (`/install`, ADR 0010). Only owners and admins can. **built**; needs th
 **5. Add an agent.** In Govern, register an agent ("Ops bot"). Govern authenticates the agent and asks Accounts for its token for the org's MCP address (`resource=urn:admetos:mcp`). Accounts checks Govern is installed with `agents:act`, binds the agent to Acme and signs a 5-minute token.
 Govern (its own repo), Accounts (agent grant, ADR 0011). Accounts side **built**; Govern's side is in Govern's repo and is faked in the test. The org's console page lists the agent once Govern has bound it (gap 4, partly resolved).
 
-**6. Connect the agent.** The agent's MCP client points at `https://mcp.admetos.com/acme` with that token. `tools/list` shows `operate_complete_task` and `stored_recall`: every installed app that declares `mcp.url`, filtered to what the agent may do.
+**6. Connect the agent.** The agent's MCP client points at `https://mcp.admetos.org/acme` with that token. `tools/list` shows `operate_complete_task` and `stored_recall`: every installed app that declares `mcp.url`, filtered to what the agent may do.
 MCP gateway (ADR 0012), Accounts catalog and token exchange. **built**, needs config (gateway client and domain). A person can do the same from Claude or an IDE: the client registers itself and the person signs in once.
 
 **7. Watch it work across apps.** Ask the agent to complete a task. The gateway exchanges its token for an Operate token and calls Operate. Operate completes the task and publishes `com.admetos.operate.task.completed` to the bus. The bus delivers it, signed, to Stored's webhook; Stored remembers it and publishes `com.admetos.stored.memory.created`, pointing back with `causationid`.

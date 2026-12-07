@@ -34,7 +34,7 @@ export function createEvent(input: NewEvent): EventEnvelope {
 }
 
 export interface EventsClientOptions {
-  /** e.g. https://events.admetos.com */
+  /** e.g. https://events.admetos.org */
   baseUrl: string;
   /** An Admetos access token carrying events:publish, or an adm_ app key. */
   token: string | (() => Promise<string>);

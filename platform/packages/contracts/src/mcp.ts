@@ -2,7 +2,7 @@ import { PERSON_SCOPES, SCOPES, type Scope } from "./scopes.js";
 
 /**
  * The MCP gateway (ADR 0012): one Streamable HTTP MCP address per org,
- * `https://mcp.admetos.com/<org slug>`, that federates the tools of every app
+ * `https://mcp.admetos.org/<org slug>`, that federates the tools of every app
  * installed in the org. Spec: specs/mcp-gateway.md.
  */
 
@@ -10,7 +10,7 @@ import { PERSON_SCOPES, SCOPES, type Scope } from "./scopes.js";
 export const MCP_AUDIENCE = "urn:admetos:mcp";
 
 /** The gateway's public origin. Accounts maps any `resource` on it to `MCP_AUDIENCE`. */
-export const MCP_ORIGIN = "https://mcp.admetos.com";
+export const MCP_ORIGIN = "https://mcp.admetos.org";
 
 /** The manifest id of the gateway's own client: the only client that may exchange tokens. */
 export const MCP_GATEWAY_APP = "mcp";

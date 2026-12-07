@@ -52,7 +52,7 @@ export interface Accounts {
 }
 
 export interface GatewayDeps {
-  /** Public origin, e.g. https://mcp.admetos.com. */
+  /** Public origin, e.g. https://mcp.admetos.org. */
   origin: string;
   issuer: string;
   /** Verify a gateway token; throw if it is not one. */

@@ -9,7 +9,7 @@ import { importSecretKey } from "../src/secrets.js";
 import { checkWebhookEndpoint, dohResolver, isPrivateAddress, type Resolver } from "@admetos/sdk/ssrf";
 import { testD1 } from "./d1.js";
 
-const ISS = "https://accounts.admetos.com";
+const ISS = "https://accounts.admetos.org";
 const ORG_A = { id: "org_aaaaaaaa", slug: "acme", name: "Acme", role: "admin" as const };
 const ORG_B = { id: "org_bbbbbbbb", slug: "globex", name: "Globex", role: "admin" as const };
 

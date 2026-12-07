@@ -23,7 +23,7 @@ export const ACTIVITY_POLL_MS = 15_000;
 const BUS_TIMEOUT_MS = 5000;
 
 export interface ActivityOptions {
-  /** The event bus's origin, e.g. https://events.admetos.com. */
+  /** The event bus's origin, e.g. https://events.admetos.org. */
   eventsUrl: string;
   /** How the browser listens. Absent: the page polls. */
   feed?: RealtimeBrowserFeed;

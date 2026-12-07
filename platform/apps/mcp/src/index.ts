@@ -5,7 +5,7 @@ import { createGateway, gatewayTokenVerifier } from "./gateway.js";
 /** Composition root: the only place that reads configuration. */
 export interface Env {
   ISSUER: string;
-  /** Public origin; defaults to https://mcp.admetos.com. */
+  /** Public origin; defaults to https://mcp.admetos.org. */
   PUBLIC_ORIGIN?: string;
   /** The gateway's web client at Accounts (manifest id `mcp`, first party). */
   MCP_CLIENT_ID: string;

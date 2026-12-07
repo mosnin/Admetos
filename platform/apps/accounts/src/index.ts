@@ -14,7 +14,7 @@ export interface Env {
   /** Postmark server token (secret). With MAIL_FROM, enables email. */
   POSTMARK_TOKEN?: string;
   MAIL_FROM?: string;
-  /** The MCP gateway's public origin; defaults to https://mcp.admetos.com. */
+  /** The MCP gateway's public origin; defaults to https://mcp.admetos.org. */
   MCP_ORIGIN?: string;
   /** The event bus's origin; with it the console's activity page reads the org's events. */
   EVENTS_URL?: string;

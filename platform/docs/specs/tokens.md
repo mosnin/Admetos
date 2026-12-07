@@ -1,6 +1,6 @@
 # Token spec
 
-Issuer `https://accounts.admetos.com`. Discovery at `/.well-known/openid-configuration`, keys at `/.well-known/jwks.json`.
+Issuer `https://accounts.admetos.org`. Discovery at `/.well-known/openid-configuration`, keys at `/.well-known/jwks.json`.
 
 ## Access token (RFC 9068, header `typ: at+jwt`, signed ES256)
 | claim | meaning |
@@ -35,7 +35,7 @@ A request without `resource` gets the app's own audience, on every grant. A toke
 Device-grant tokens are the same tokens: ES256 `at+jwt`, the app's audience (`resource` defaults to the app, as on `/oauth2/authorize`), the org chosen on `/device`, an ID token with `openid`, a refresh token with `offline_access`. They carry no `sid`: no browser session issued them, so back-channel logout does not reach them; a password reset revokes their refresh tokens.
 
 ## Event bus tokens
-The bus (`events.admetos.com`) verifies audience `urn:admetos:events` (`EVENTS_AUDIENCE` in `@admetos/contracts`), never an app's. An app gets a bus token from its refresh token, with no browser round trip (RFC 8707 `resource` on the refresh grant; SDK `busToken`):
+The bus (`events.admetos.org`) verifies audience `urn:admetos:events` (`EVENTS_AUDIENCE` in `@admetos/contracts`), never an app's. An app gets a bus token from its refresh token, with no browser round trip (RFC 8707 `resource` on the refresh grant; SDK `busToken`):
 
 ```
 POST /oauth2/token
