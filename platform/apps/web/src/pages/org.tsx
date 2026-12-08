@@ -256,7 +256,7 @@ function MemberSheet({ m, names, manage, onClose }: { m: Member | null; names: M
               ))}
             </ul>
           ) : (
-            <EmptyLine>None yet.</EmptyLine>
+            <EmptyLine>No agents you can see.</EmptyLine>
           )}
         </>
       ) : null}
