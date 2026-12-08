@@ -29,6 +29,8 @@ export const SCOPES = {
   "research:read": "Search and read the web with citations, paid from the wallet",
   "research:run": "Start deep research tasks, paid from the wallet",
   "catalog:call": "Call read-only tools from the tool catalog, paid from the wallet",
+  "messaging:read": "Read messages people send to it",
+  "messaging:send": "Text people who chose it",
 } as const;
 
 export type Scope = keyof typeof SCOPES;
