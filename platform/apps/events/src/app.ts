@@ -35,6 +35,7 @@ import { memoryLimiter, tierFor, type LimitPolicy, type RateDecision, type RateL
 import { DEFAULT_BUS_LIMITS, DEFAULT_UNLINKED_BUDGET, hopLimitFor, inflightLimitFor, type BusLimitClass, type UnlinkedClass } from "./limits.js";
 import { causeKey, insertEvent, loadCauses, stampChain } from "./chain.js";
 import { consumerRoutes, filterSql } from "./consumers.js";
+import { registryRoutes } from "./registry.js";
 import { admit, heldCounts, resume, type PushLag } from "./backpressure.js";
 import { suspectedCauses } from "./receipts.js";
 import { disarmQuietly, type QuietTimers } from "./quiet.js";
@@ -503,6 +504,10 @@ export function createApp(deps: Deps) {
     }
     return c.json({ ...body, next });
   });
+
+  // ---- the agent registry and holds (ADR 0055) -----------------------------
+
+  registryRoutes(app, { db, queue: deps.queue, clock, requires, readJson });
 
   // ---- webhook subscriptions (per org + app) -----------------------------
 

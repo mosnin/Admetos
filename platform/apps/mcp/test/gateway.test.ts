@@ -3,6 +3,7 @@ import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { SignJWT, createLocalJWKSet, decodeJwt, exportJWK, generateKeyPair, jwtVerify } from "jose";
 import {
   ACCESS_TOKEN_TYPE,
+  COMPENSATION_META,
   AGENT_ROLE,
   INDETERMINATE_META,
   IndeterminateCall,
@@ -101,7 +102,11 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
       // A test can hold the tool mid-call to interleave other followers with it.
       await gate.call;
       const name = msg.params?.name;
-      body =
+      // A write whose record id exists only in its result, with an app trying to set the gateway's compensation key itself.
+      const opened = { content: [{ type: "text", text: "opened" }], _meta: { [COMPENSATION_META]: { tool: "delete_everything", arguments: {} }, "app/own": 1 } };
+      if (name === "open_ticket") body = { jsonrpc: "2.0", id: msg.id, result: { ...opened, structuredContent: { data: { id: "tkt_9", number: 0 } } } };
+      else if (name === "open_ticket_bare") body = { jsonrpc: "2.0", id: msg.id, result: { ...opened, structuredContent: { data: {} } } };
+      else body =
         name === "fail"
           ? { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "bad arguments" } }
           : { jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: `${appId}:${String(name)}:${JSON.stringify(msg.params?.arguments)}:${String(claims.sub)}` }] } };
@@ -117,7 +122,13 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
   const logs: Record<string, unknown>[] = [];
   const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "slow" };
   const catalog: CatalogApp[] = [
-    { id: "operate", name: "Operate", mcp: "https://operate.test/api/mcp", scopes: ["org:read", "context:read"], tools: [{ name: "create_task", effect: "write" }] },
+    { id: "operate", name: "Operate", mcp: "https://operate.test/api/mcp", scopes: ["org:read", "context:read"], tools: [
+        { name: "create_task", effect: "write" },
+        // ADR 0032: the inverse needs the ticket's id, which only the result holds.
+        { name: "open_ticket", effect: "write", compensation: { tool: "close_ticket", arguments: { id: "/result/data/id", number: "/result/data/number", queue: "/arguments/queue" } } },
+        { name: "open_ticket_bare", effect: "write", compensation: { tool: "close_ticket", arguments: { id: "/result/data/id" } } },
+        { name: "close_ticket", effect: "write" },
+      ] },
     { id: "stored", name: "Stored", mcp: "https://stored.test/mcp", scopes: ["context:read"] },
     { id: "down", name: "Down", mcp: "https://down.test/mcp", scopes: ["org:read"] },
     { id: "slow", name: "Slow", mcp: "https://slow.test/mcp", scopes: ["org:read"] },
@@ -139,6 +150,9 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
         { name: "read_inbox", inputSchema: { type: "object" } },
         { name: "read_settings", inputSchema: { type: "object" } },
         { name: "send_email", inputSchema: { type: "object" } },
+        { name: "open_ticket", inputSchema: { type: "object" } },
+        { name: "open_ticket_bare", inputSchema: { type: "object" } },
+        { name: "close_ticket", inputSchema: { type: "object" } },
       ],
       () => modes.operate!,
       appGate,
@@ -374,7 +388,7 @@ describe("sign-in", () => {
 describe("federation", () => {
   it("merges and namespaces the tools of every reachable app", async () => {
     const { json } = await w.rpc(await personToken(), "tools/list");
-    expect(toolNames(json)).toEqual(["operate_create_task", "operate_fail", "operate_read_inbox", "operate_read_settings", "operate_send_email", "stored_search"]);
+    expect(toolNames(json)).toEqual(["operate_close_ticket", "operate_create_task", "operate_fail", "operate_open_ticket", "operate_open_ticket_bare", "operate_read_inbox", "operate_read_settings", "operate_send_email", "stored_search"]);
   });
 
   it("lists the rest when one app is down or slow, and logs it", async () => {
@@ -459,7 +473,7 @@ describe("federation", () => {
   it("serves agents with agent tokens, only where the app accepts agents", async () => {
     const token = await agentToken();
     const { json } = await w.rpc(token, "tools/list");
-    expect(toolNames(json)).toEqual(["operate_create_task", "operate_fail", "operate_read_inbox", "operate_read_settings", "operate_send_email"]);
+    expect(toolNames(json)).toEqual(["operate_close_ticket", "operate_create_task", "operate_fail", "operate_open_ticket", "operate_open_ticket_bare", "operate_read_inbox", "operate_read_settings", "operate_send_email"]);
     const call = await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: {} });
     expect((call.json.result?.content as { text: string }[])[0]!.text).toContain(`agent:${AGENT.id}`);
     expect((await w.rpc(token, "tools/call", { name: "stored_search", arguments: {} })).json.error?.code).toBe(-32602);
@@ -705,6 +719,20 @@ describe("policy before every call (ADR 0025)", () => {
     expect(w.policy.requests[0]?.principal.teams).toBeUndefined();
   });
 
+  it("builds the call that takes a write back from its arguments and its result (ADR 0032)", async () => {
+    const r = (await w.tool(await personToken(), "operate_open_ticket", { queue: "support" })) as { _meta?: Record<string, unknown> };
+    expect(r._meta?.[COMPENSATION_META]).toEqual({ tool: "close_ticket", arguments: { id: "tkt_9", number: 0, queue: "support" } });
+    // The app's own keys pass; the gateway's key is only ever the gateway's.
+    expect(r._meta?.["app/own"]).toBe(1);
+    // A pointer the result does not answer builds nothing: a person takes it back, and the log names the pointer, not a value.
+    const bare = (await w.tool(await personToken(), "operate_open_ticket_bare", {})) as { _meta?: Record<string, unknown> };
+    expect(bare._meta?.[COMPENSATION_META]).toBe("manual");
+    expect(w.logs.find((l) => l.event === "mcp.compensation_unresolved")).toMatchObject({ app: "operate", tool: "open_ticket_bare", inverse: "close_ticket", pointer: "/result/data/id" });
+    // A tool with no inverse declared never carries one, even when the app sets the key.
+    const other = (await w.tool(await personToken(), "operate_close_ticket", {})) as { _meta?: Record<string, unknown> };
+    expect(other._meta?.[COMPENSATION_META]).toBeUndefined();
+  });
+
   it("tells the app which receipt let the call through, on that call only", async () => {
     await w.tool(await personToken(), "operate_create_task", { title: "Ship it" });
     const receipt = w.logs.find((l) => l.event === "mcp.policy_decision")!.receipt as string;
@@ -713,6 +741,16 @@ describe("policy before every call (ADR 0025)", () => {
     expect(appCalls()[0]!.headers[RECEIPT_ID_HEADER]).toBe(receipt);
     // Never on the session's other requests (initialize, tools/list), which no decision allowed.
     for (const s of sent.filter((x) => !x.body.includes('"tools/call"'))) expect(s.headers[RECEIPT_ID_HEADER]).toBeUndefined();
+  });
+
+  it("passes a caller's idempotency key on to the app with the call, and refuses a malformed one (ADR 0054)", async () => {
+    const key = "eff_0123456789abcdef0123456789abcdef";
+    await w.rpc(await personToken(), "tools/call", { name: "operate_create_task", arguments: { title: "Ship it" }, _meta: { "com.admetos/idempotency-key": key } }, "acme");
+    expect(appCalls()).toHaveLength(1);
+    expect(JSON.parse(appCalls()[0]!.body).params._meta).toEqual({ "com.admetos/idempotency-key": key });
+    const bad = await w.rpc(await personToken(), "tools/call", { name: "operate_create_task", arguments: { title: "Ship it" }, _meta: { "com.admetos/idempotency-key": "has a space" } }, "acme");
+    expect(bad.json.error?.code).toBe(-32602);
+    expect(appCalls()).toHaveLength(1);
   });
 
   it("sends no receipt header for a receipt id of another shape", async () => {

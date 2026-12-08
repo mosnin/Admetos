@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CONNECTIONS_EVENT_TYPES, DEVELOPER_EVENT_TYPES, connectionsToolDeclarations, declaredArguments, catalogTool, developerEventData } from "@admetos/contracts";
+import { CONNECTIONS_EVENT_TYPES, DEVELOPER_EVENT_TYPES, buildCompensatingCall, connectionsToolDeclarations, declaredArguments, catalogTool, developerEventData } from "@admetos/contracts";
 import { checkDeveloperEvent } from "@admetos/conformance";
 import { ADMIN, AGENT, ALICE, BOB, ORG_A, agentToken, harness, manageToken } from "./harness.js";
 import { aesSealer, base64url, hmacHex, pkcs8FromPem, utf8 } from "../src/crypto.js";
@@ -61,7 +61,7 @@ function pkcs1Pem(pkcs8: Uint8Array): string {
   return `-----BEGIN RSA PRIVATE KEY-----\n${btoa(b)}\n-----END RSA PRIVATE KEY-----`;
 }
 
-function platforms(opts: { installations?: string[]; publicKey?: CryptoKey; cfExpiresIn?: number } = {}) {
+function platforms(opts: { installations?: string[]; publicKey?: CryptoKey; cfExpiresIn?: number; vercelSignedIn?: string } = {}) {
   const seen: Seen[] = [];
   const installations = opts.installations ?? [INSTALLATION];
   let cfRefreshes = 0;
@@ -87,11 +87,19 @@ function platforms(opts: { installations?: string[]; publicKey?: CryptoKey; cfEx
       if (path === `/app/installations/${INSTALLATION}`) return new Response(null, { status: 204 });
       if (path === "/repos/acme-inc/site/git/refs") return json({ ref: "refs/heads/feature", object: { sha: SHA_A } }, 201);
       if (path === "/repos/acme-inc/site/issues") return json([{ number: 1 }]);
+      if (path === "/repos/acme-inc/site/pulls" && init?.method === "POST") return json({ number: 17, html_url: "https://github.com/acme-inc/site/pull/17" }, 201);
       return json({ message: "Not Found" }, 404);
     }
     // Vercel
     if (url.host === "api.vercel.com") {
       if (path === "/v2/oauth/access_token") return json({ token_type: "Bearer", access_token: "vercel_secret_token", installation_id: "icfg_abc123", user_id: "u123", team_id: TEAM });
+      // Sign in with Vercel: the code is redeemed with the PKCE verifier, and userinfo names who signed in.
+      if (path === "/login/oauth/token") {
+        const p = new URLSearchParams(body);
+        if (p.get("client_id") !== "signin_test" || (p.get("code_verifier") ?? "").length < 43) return json({ error: "invalid_grant" }, 400);
+        return json({ access_token: "vercel_signin_token", token_type: "Bearer", id_token: "x.y.z" });
+      }
+      if (path === "/login/oauth/userinfo") return headers.get("authorization") === "Bearer vercel_signin_token" ? json({ sub: opts.vercelSignedIn ?? "u123" }) : json({ error: "invalid_token" }, 401);
       if (path === "/v10/projects/site/env") return json({ created: { key: "API_KEY" } }, 201);
       if (path === "/v13/deployments") return json({ id: "dpl_new123", url: "site-new.vercel.app" });
       if (path === "/v1/integrations/configuration/icfg_abc123") return new Response(null, { status: 204 });
@@ -122,7 +130,7 @@ const GH_SECRET = "gh-webhook-secret";
 const VERCEL_SECRET = "vercel-client-secret";
 const CF_KEY = "cf-webhook-key";
 
-async function world(opts: { installations?: string[]; cfExpiresIn?: number; pkcs1?: boolean } = {}) {
+async function world(opts: { installations?: string[]; cfExpiresIn?: number; pkcs1?: boolean; vercelSignedIn?: string } = {}) {
   const { pem, publicKey } = await rsaPem();
   const fake = platforms({ ...opts, publicKey });
   let clock = Date.UTC(2026, 11, 8, 12, 0, 0);
@@ -131,7 +139,7 @@ async function world(opts: { installations?: string[]; cfExpiresIn?: number; pkc
     sealer: await aesSealer(SEAL_KEY),
     connectors: {
       github: githubConnector({ appSlug: "admetos-test", clientId: "Iv23testclient", clientSecret: "gh-client-secret", privateKey: keyPem, fetch: fake.fetch, now: () => clock }),
-      vercel: vercelConnector({ installUrl: "https://vercel.com/integrations/admetos-test/new", clientId: "oac_test", clientSecret: VERCEL_SECRET, fetch: fake.fetch }),
+      vercel: vercelConnector({ installUrl: "https://vercel.com/integrations/admetos-test/new", clientId: "oac_test", clientSecret: VERCEL_SECRET, signIn: { clientId: "signin_test", clientSecret: "signin-secret" }, fetch: fake.fetch }),
       cloudflare: cloudflareConnector({ clientId: "cf-client", clientSecret: "cf-client-secret", scopes: ["zone.read", "dns.edit"], fetch: fake.fetch, now: () => clock }),
     },
   };
@@ -227,6 +235,19 @@ describe("GitHub, as a GitHub App (ADR 0045)", () => {
     expect(JSON.parse(call.body)).toEqual({ ref: "refs/heads/feature", sha: SHA_A });
   });
 
+  it("answers in the shape its declared inverse points into, so a pull request can be closed again (ADR 0032)", async () => {
+    const { h } = await world();
+    const { id } = await linkGithub(h, "org");
+    await h.call("PUT", `/v1/manage/connections/${id}/grants/agent:${AGENT}`, manageToken({ user: ADMIN, role: "admin" }));
+    const args = { owner: "acme-inc", repo: "site", title: "Fix the build", head: "feature", base: "main" };
+    const r = await h.rpc(agentToken(), "tools/call", { name: "github_create_pull_request", arguments: args });
+    expect(r.json.result.isError).toBe(false);
+    const declared = connectionsToolDeclarations().find((d) => d.name === "github_create_pull_request")!;
+    expect(typeof declared.compensation).toBe("object");
+    const built = buildCompensatingCall(declared.compensation as Exclude<typeof declared.compensation, string | undefined>, { arguments: args, result: r.json.result.structuredContent });
+    expect(built).toEqual({ ok: true, call: { tool: "github_close_pull_request", arguments: { owner: "acme-inc", repo: "site", pull_number: 17 } } });
+  });
+
   it("refuses arguments its schema does not allow before anything reaches GitHub", async () => {
     const { h, fake } = await world();
     const { id } = await linkGithub(h, "org");
@@ -253,6 +274,17 @@ describe("GitHub, as a GitHub App (ADR 0045)", () => {
   });
 });
 
+/** Install, then sign in with Vercel as whoever the fake says signed in. Returns the last step's answer. */
+async function linkVercel(h: Awaited<ReturnType<typeof world>>["h"], started: { connection: { id: string }; state: string }, installParams: Record<string, string> = {}) {
+  const path = `/v1/manage/connections/${started.connection.id}/link`;
+  const admin = manageToken({ user: ADMIN, role: "admin" });
+  const first = await h.call("POST", path, admin, { state: started.state, redirectUri: linkRoute("vercel"), params: { code: "v-code", ...installParams } });
+  if (first.json.kind !== "next") return first.json;
+  const signIn = new URL(first.json.url);
+  expect(signIn.searchParams.get("state")).toBe(started.state);
+  return (await h.call("POST", path, admin, { state: started.state, redirectUri: linkRoute("vercel"), params: { code: "signin-code", state: started.state } })).json;
+}
+
 describe("Vercel and Cloudflare, over OAuth (ADR 0045)", () => {
   it("seals Vercel's token, names the team on each call, and never keeps a secret value", async () => {
     const { h, fake } = await world();
@@ -264,8 +296,7 @@ describe("Vercel and Cloudflare, over OAuth (ADR 0045)", () => {
     const s2 = await wrong.h.call("POST", "/v1/manage/connections", manageToken({ user: ADMIN, role: "admin" }), { toolkit: "vercel", owner: "org", callbackUrl: linkRoute("vercel") });
     expect((await wrong.h.call("POST", `/v1/manage/connections/${s2.json.connection.id}/link`, manageToken({ user: ADMIN, role: "admin" }), { state: s2.json.state, redirectUri: linkRoute("vercel"), params: { code: "v", configurationId: "icfg_other" } })).json).toEqual({ kind: "refused", reason: "mismatch" });
 
-    const linked = await h.call("POST", `/v1/manage/connections/${id}/link`, manageToken({ user: ADMIN, role: "admin" }), { state: started.json.state, redirectUri: linkRoute("vercel"), params: { code: "v-code", configurationId: "icfg_abc123", teamId: TEAM } });
-    expect(linked.json).toEqual({ kind: "linked" });
+    expect(await linkVercel(h, started.json, { configurationId: "icfg_abc123", teamId: TEAM })).toEqual({ kind: "linked" });
     const row = h.raw.prepare("SELECT provider_account_id, external_scope, sealed_credential FROM connections").get() as Record<string, string>;
     expect(row.provider_account_id).toBe("vercel:icfg_abc123");
     expect(row.external_scope).toBe(TEAM);
@@ -287,6 +318,47 @@ describe("Vercel and Cloudflare, over OAuth (ADR 0045)", () => {
     // A preview deployment has no target; production names it.
     await h.rpc(agentToken(), "tools/call", { name: "vercel_create_deployment", arguments: { project: "site", deployment_id: "dpl_old123", environment: "development" } });
     expect(JSON.parse(fake.seen.find((s) => s.url.pathname === "/v13/deployments")!.body)).toEqual({ name: "site", deploymentId: "dpl_old123" });
+  });
+
+  it("does not activate a Vercel install until the installer signs in as themselves (no confused deputy)", async () => {
+    const { h, fake } = await world();
+    const admin = manageToken({ user: ADMIN, role: "admin" });
+    const started = await h.call("POST", "/v1/manage/connections", admin, { toolkit: "vercel", owner: "org", callbackUrl: linkRoute("vercel") });
+    const id = started.json.connection.id;
+    const path = `/v1/manage/connections/${id}/link`;
+    // Step one: the install's code is redeemed, but the connection stays pending and the person is sent to sign in.
+    const first = await h.call("POST", path, admin, { state: started.json.state, redirectUri: linkRoute("vercel"), params: { code: "v-code", configurationId: "icfg_abc123", teamId: TEAM } });
+    expect(first.json.kind).toBe("next");
+    const signIn = new URL(first.json.url);
+    expect(signIn.origin + signIn.pathname).toBe("https://vercel.com/oauth/authorize");
+    expect(signIn.searchParams.get("client_id")).toBe("signin_test");
+    expect(signIn.searchParams.get("scope")).toBe("openid");
+    expect(signIn.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(signIn.searchParams.get("state")).toBe(started.json.state);
+    const pending = h.raw.prepare("SELECT status, sealed_credential FROM connections WHERE id = ?").get(id) as Record<string, string | null>;
+    expect(pending).toEqual({ status: "pending", sealed_credential: null });
+    // The installation token waits sealed, bound to this link; it is in no row in the clear.
+    const held = h.raw.prepare("SELECT candidate FROM link_states WHERE connection_id = ?").get(id) as { candidate: string };
+    expect(held.candidate.startsWith("sealed:")).toBe(true);
+    expect(JSON.stringify(h.raw.prepare("SELECT * FROM link_states").all())).not.toContain("vercel_secret_token");
+    // No agent can use it yet.
+    await h.call("PUT", `/v1/manage/connections/${id}/grants/agent:${AGENT}`, admin);
+    expect(fake.seen.some((s) => s.headers.get("authorization") === "Bearer vercel_secret_token")).toBe(false);
+    // A sign-in redirect whose state is not this browser's is refused.
+    expect((await h.call("POST", path, admin, { state: started.json.state, redirectUri: linkRoute("vercel"), params: { code: "signin-code", state: "someone-elses" } })).json).toEqual({ kind: "refused", reason: "mismatch" });
+  });
+
+  it("refuses a Vercel install when someone else signs in, and drops the installation token", async () => {
+    // The code in the redirect was an attacker's install; the person in this browser is a different Vercel user.
+    const { h, fake } = await world({ vercelSignedIn: "u_victim" });
+    const started = await h.call("POST", "/v1/manage/connections", manageToken({ user: ADMIN, role: "admin" }), { toolkit: "vercel", owner: "org", callbackUrl: linkRoute("vercel") });
+    expect(await linkVercel(h, started.json, { configurationId: "icfg_abc123" })).toEqual({ kind: "refused", reason: "mismatch" });
+    const row = h.raw.prepare("SELECT status, sealed_credential FROM connections WHERE id = ?").get(started.json.connection.id);
+    expect(row).toEqual({ status: "failed", sealed_credential: null });
+    expect(h.raw.prepare("SELECT COUNT(*) AS n FROM link_states").get()).toEqual({ n: 0 });
+    expect(outbox(h.raw).some((e) => e.type === CONNECTIONS_EVENT_TYPES.connected)).toBe(false);
+    // The token was never used for anything.
+    expect(fake.seen.some((s) => s.headers.get("authorization") === "Bearer vercel_secret_token")).toBe(false);
   });
 
   it("renews an expiring Cloudflare token before the call and seals the new one", async () => {
@@ -356,7 +428,7 @@ describe("provider webhooks on the bus (ADR 0046)", () => {
   it("publishes a Vercel deployment that is ready, routed by team", async () => {
     const { h } = await world();
     const started = await h.call("POST", "/v1/manage/connections", manageToken({ user: ADMIN, role: "admin" }), { toolkit: "vercel", owner: "org", callbackUrl: linkRoute("vercel") });
-    await h.call("POST", `/v1/manage/connections/${started.json.connection.id}/link`, manageToken({ user: ADMIN, role: "admin" }), { state: started.json.state, redirectUri: linkRoute("vercel"), params: { code: "v" } });
+    expect(await linkVercel(h, started.json)).toEqual({ kind: "linked" });
     const body = JSON.stringify({ id: "evt_vercel_1", type: "deployment.ready", createdAt: 1, region: "iad1", payload: { team: { id: TEAM }, user: { id: "u123" }, deployment: { id: "dpl_ready1", url: "site-abc.vercel.app", name: "site" }, project: { id: "prj_site1" }, target: "production" } });
     expect((await h.call("POST", "/v1/webhooks/vercel", null, body, { "x-vercel-signature": "00".repeat(20) })).status).toBe(401);
     expect((await h.call("POST", "/v1/webhooks/vercel", null, body, { "x-vercel-signature": await hmacHex("SHA-1", VERCEL_SECRET, utf8(body)) })).status).toBe(204);

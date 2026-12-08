@@ -1,8 +1,11 @@
 import { decodeJwt, type JWTVerifyGetKey } from "jose";
 import {
   ApprovalHandle,
+  COMPENSATION_META,
+  buildCompensatingCall,
   HELD_CALL_TTL_SECONDS,
   MANDATE_META,
+  IDEMPOTENCY_META,
   MandateId,
   toolOutput,
   INDETERMINATE_META,
@@ -50,6 +53,9 @@ import type { HeldCall, Waitpoints } from "./waitpoint.js";
 import { callFacts, type AutonomyMeters, type MeteredCall } from "./autonomy.js";
 import { currentTrace, setSpanAttributes, startTrace } from "@admetos/sdk/trace";
 import { memoryTaintLabels, taintKey, type TaintLabels } from "./taint.js";
+
+/** The shape of an idempotency key a caller may pass on (the wallet's `IdempotencyKey`, which an effect key fits). */
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 
 /**
  * The org gateway (ADR 0012, specs/mcp-gateway.md): one Streamable HTTP MCP
@@ -490,10 +496,15 @@ export function createGateway(deps: GatewayDeps) {
       if (!parsed.success) return { error: { code: -32602, message: `${MANDATE_META} must be a mandate id (mnd_…).` } };
       mandate = parsed.data;
     }
+    // An idempotency key the caller names (ADR 0054): passed on to the app as it came, so an app can tell a repeat.
+    const idem = meta[IDEMPOTENCY_META];
+    if (idem !== undefined && (typeof idem !== "string" || !IDEMPOTENCY_KEY.test(idem))) {
+      return { error: { code: -32602, message: `${IDEMPOTENCY_META} must be 1 to 200 of A-Z a-z 0-9 . _ : -` } };
+    }
     // Nothing is forwarded until the decision point allows it (ADR 0025).
     const served = new Set(tools.map((tool) => tool.name));
     const gate = await checkPolicy(caller, app, split.tool, args, (name) => served.has(name), mandate);
-    if ("allowed" in gate) return forward(token, caller, app, split.tool, args, gate.allowed);
+    if ("allowed" in gate) return forward(token, caller, app, split.tool, args, gate.allowed, idem);
     return gate;
   }
 
@@ -512,7 +523,7 @@ export function createGateway(deps: GatewayDeps) {
    * may have run, so the caller is told not to repeat it rather than that the
    * app is unavailable.
    */
-  async function forward(token: string, caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>, receipt?: { id: string }): Promise<CallOutcome> {
+  async function forward(token: string, caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>, receipt?: { id: string }, idempotencyKey?: string): Promise<CallOutcome> {
     const signal = AbortSignal.timeout(t.call);
     const open = async (fresh: boolean) => downstreamSession(token, app, signal, fresh);
     let opened: Awaited<ReturnType<typeof open>>;
@@ -523,7 +534,7 @@ export function createGateway(deps: GatewayDeps) {
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/call", reason: reason(err) });
       return unavailable(app, true);
     }
-    const send = (session: DownstreamSession) => session.request("tools/call", { name: tool, arguments: args }, receiptHeaders(receipt), signal);
+    const send = (session: DownstreamSession) => session.request("tools/call", { name: tool, arguments: args, ...(idempotencyKey ? { _meta: { [IDEMPOTENCY_META]: idempotencyKey } } : {}) }, receiptHeaders(receipt), signal);
     try {
       let result: unknown;
       try {
@@ -541,6 +552,7 @@ export function createGateway(deps: GatewayDeps) {
         }
         result = await send(opened.session);
       }
+      result = compensated(caller.org.id, app, tool, args, result);
       return (await labelled(caller, app, tool)) ?? { result };
     } catch (err) {
       if (err instanceof RpcError) return (await labelled(caller, app, tool)) ?? { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
@@ -555,9 +567,34 @@ export function createGateway(deps: GatewayDeps) {
       }
       const traceId = currentTrace()?.traceId ?? startTrace().traceId;
       const hash = await argumentsHash(args);
-      log({ event: "mcp.call_indeterminate", org: caller.org.id, app: app.id, tool, effect, principal: caller.kind, argumentsHash: hash, traceId, reason: reason(err) });
+      log({ event: "mcp.call_indeterminate", org: caller.org.id, app: app.id, tool, effect, principal: caller.kind, argumentsHash: hash, traceId, ...(idempotencyKey ? { idempotencyKey } : {}), reason: reason(err) });
       return { result: indeterminate(app, tool, effect, hash, traceId) };
     }
+  }
+
+  /**
+   * After an app answers a call whose tool declares an inverse (ADR 0032):
+   * the compensating call, built from this call's arguments and result (its
+   * `structuredContent`), rides on the result under `COMPENSATION_META`, so
+   * what takes the call back is fixed when the call is made, while the result
+   * still exists. A pointer that names nothing gives `"manual"`: a person must
+   * take it back. The key is the gateway's alone; an app's own is removed.
+   */
+  function compensated(org: string, app: CatalogApp, tool: string, args: Record<string, unknown>, result: unknown): unknown {
+    if (!result || typeof result !== "object" || Array.isArray(result)) return result;
+    const r = result as { isError?: unknown; structuredContent?: unknown; _meta?: unknown };
+    const meta = r._meta && typeof r._meta === "object" && !Array.isArray(r._meta) ? { ...(r._meta as Record<string, unknown>) } : {};
+    delete meta[COMPENSATION_META];
+    const template = declaration(app, tool)?.compensation;
+    if (r.isError !== true && template && typeof template === "object") {
+      const built = buildCompensatingCall(template, { arguments: args, result: r.structuredContent });
+      meta[COMPENSATION_META] = built.ok ? built.call : "manual";
+      // The pointer, never a value: the inverse's arguments stay with the caller.
+      if (!built.ok) log({ event: "mcp.compensation_unresolved", org, app: app.id, tool, inverse: template.tool, pointer: built.unresolved });
+    }
+    const rest = { ...(result as Record<string, unknown>) };
+    delete rest._meta;
+    return Object.keys(meta).length > 0 ? { ...rest, _meta: meta } : rest;
   }
 
   /**
@@ -896,7 +933,7 @@ export function createGateway(deps: GatewayDeps) {
       return heldView(held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
     }
     try {
-      outcome = { result: await session.request("tools/call", { name: held.tool, arguments: stored }, receiptHeaders(receipt)) };
+      outcome = { result: compensated(held.orgId, app, held.tool, stored, await session.request("tools/call", { name: held.tool, arguments: stored }, receiptHeaders(receipt))) };
       withheld = await labelled(caller, app, held.tool);
     } catch (err) {
       if (err instanceof DownstreamError && !err.maybeDelivered) {

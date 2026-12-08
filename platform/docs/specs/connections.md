@@ -111,7 +111,7 @@ An uninstall at the platform revokes the connection (`connection.disconnected`, 
 
 ## Developer platforms (ADR 0045)
 
-GitHub, Vercel and Cloudflare connect directly, not through the provider, when their connector is configured: a GitHub App (an installation token minted per call, narrowed to one repository), a Vercel integration (a sealed per-installation token) and Cloudflare OAuth with PKCE (sealed tokens renewed before expiry). Accounts' link route `/connections/link/<toolkit>` carries each return to the service with the state its `__Host-adm_link` cookie holds. Tools have JSON Schemas the service enforces, and deploy-shaped tools declare their environment, so the floor's production deny and two-approval rule apply. Unconfigured, the toolkit falls back to the provider.
+GitHub, Vercel and Cloudflare connect directly, not through the provider, when their connector is configured: a GitHub App (an installation token minted per call, narrowed to one repository), a Vercel integration (a sealed per-installation token, activated only after the installer signs in with Vercel as themselves) and Cloudflare OAuth with PKCE (sealed tokens renewed before expiry). Accounts' link route `/connections/link/<toolkit>` carries each return to the service with the state its `__Host-adm_link` cookie holds. Tools have JSON Schemas the service enforces, and deploy-shaped tools declare their environment, so the floor's production deny and two-approval rule apply. Unconfigured, the toolkit falls back to the provider.
 
 ## Lifecycle
 
@@ -142,6 +142,8 @@ Revoked connections are removed at the provider by the cron (`removeRevoked`), t
 | `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET` | connections, secrets | |
 | `VERCEL_INTEGRATION_INSTALL_URL`, `VERCEL_CLIENT_ID` | connections, vars | The Vercel integration. |
 | `VERCEL_CLIENT_SECRET` | connections, secret | Also verifies Vercel's webhooks. |
+| `VERCEL_SIGNIN_CLIENT_ID` | connections, vars | The Sign in with Vercel app that proves who installed (ADR 0045). |
+| `VERCEL_SIGNIN_CLIENT_SECRET` | connections, secret | Its client secret. Without both, Vercel is not offered. |
 | `CLOUDFLARE_CLIENT_ID`, `CLOUDFLARE_SCOPES` | connections, vars | The Cloudflare OAuth client and its scopes, space separated. |
 | `CLOUDFLARE_CLIENT_SECRET`, `CLOUDFLARE_WEBHOOK_KEY` | connections, secrets | The key derives each connection's alert secret. |
 

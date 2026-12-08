@@ -65,6 +65,24 @@ export async function storeRenewed(db: D1Database, direct: DirectDeps, c: Connec
 
 // ---- linking ---------------------------------------------------------------------------
 
+/**
+ * What a connector keeps between link steps can hold a credential (Vercel's
+ * installation token, before the installer is proved), so it is sealed at
+ * rest like one, bound to the connection and to its purpose.
+ */
+const SEALED_CANDIDATE = "sealed:";
+
+async function sealCandidate(direct: DirectDeps, connectionId: string, candidate: string): Promise<string> {
+  if (!direct.sealer) return candidate;
+  return SEALED_CANDIDATE + (await direct.sealer.seal(candidate, `${connectionId}/candidate`));
+}
+
+async function openCandidate(direct: DirectDeps, connectionId: string, stored: string): Promise<string> {
+  if (!stored.startsWith(SEALED_CANDIDATE)) return stored;
+  if (!direct.sealer) throw new Error("a sealed candidate needs CONNECTIONS_SEAL_KEY");
+  return direct.sealer.open(stored.slice(SEALED_CANDIDATE.length), `${connectionId}/candidate`);
+}
+
 export interface DirectStart {
   connectionId: string;
   redirectUrl: string;
@@ -124,20 +142,21 @@ export async function linkDirect(
 
   let step;
   try {
+    const candidate = row.candidate ? await openCandidate(direct, c.id, row.candidate) : undefined;
     step = await connector.complete({
       params: input.params,
       redirectUri: input.redirectUri,
       state: input.state,
       codeVerifier: row.code_verifier,
       codeChallenge: await pkceChallenge(row.code_verifier),
-      ...(row.candidate ? { candidate: row.candidate } : {}),
+      ...(candidate !== undefined ? { candidate } : {}),
     });
   } catch (err) {
     log.warn("a link step failed", { connection: c.id, toolkit: c.toolkit, ...errorFields(err) });
     return fail({ kind: "refused", reason: "provider_error" });
   }
   if (step.kind === "continue") {
-    await db.prepare("UPDATE link_states SET candidate = ? WHERE connection_id = ?").bind(step.candidate, c.id).run();
+    await db.prepare("UPDATE link_states SET candidate = ? WHERE connection_id = ?").bind(await sealCandidate(direct, c.id, step.candidate), c.id).run();
     return { kind: "next", url: step.url };
   }
   if (step.kind === "refused") return fail({ kind: "refused", reason: step.reason });

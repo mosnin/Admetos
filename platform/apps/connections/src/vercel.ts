@@ -1,20 +1,30 @@
-import type { DirectConnector, DirectExecuteInput } from "@admetos/contracts";
+import type { DirectConnector, DirectExecuteInput, LinkStepResult } from "@admetos/contracts";
 import { DirectUnavailable, directFetch, form, jsonOf, outcome, seg } from "./direct-http.js";
 
 /**
  * The Vercel integration connector (ADR 0045): the only file that knows
  * Vercel's API. A connection is one installation (configuration) of the
- * Admetos integration on a Vercel team or personal account. Vercel returns
- * the person to the integration's redirect URL with a single-use code, which
- * is exchanged once for an access token scoped to that installation. The
- * token is sealed by the service; it never leaves it.
+ * Admetos integration on a Vercel team or personal account.
+ *
+ * Linking takes two steps, because the install flow carries no state: a code
+ * arriving at the redirect URL proves only that somebody installed, not that
+ * it was the person whose browser holds this link. So the code is exchanged
+ * for the installation's token, which is kept only as a sealed candidate, and
+ * the person then signs in with Vercel (OAuth with PKCE and this link's
+ * state). The connection becomes active only when the signed-in Vercel user
+ * is the user who installed. Anything else refuses, and the candidate token
+ * is dropped unused.
  */
 export interface VercelOptions {
   /** The integration's install page, https://vercel.com/integrations/<slug>/new. */
   installUrl: string;
   clientId: string;
   clientSecret: string;
+  /** The Sign in with Vercel app that proves who installed. */
+  signIn: { clientId: string; clientSecret: string };
   apiBase?: string;
+  /** https://vercel.com, where the sign-in authorize page lives. */
+  webBase?: string;
   fetch?: typeof fetch;
 }
 
@@ -26,6 +36,14 @@ function deployTarget(env: unknown): "production" | "staging" | undefined {
 /** The same, as an environment variable's targets. */
 function envTargets(env: unknown): string[] {
   return env === "production" ? ["production"] : env === "staging" ? ["preview"] : ["development"];
+}
+
+/** What step one keeps for step two. The service seals it at rest; the token is never used before the installer is proved. */
+interface VercelCandidate {
+  installationId: string;
+  user: string;
+  team?: string;
+  token: string;
 }
 
 interface Spec {
@@ -60,12 +78,66 @@ export function vercelSpec(tool: string, a: Record<string, unknown>): Spec | und
 export function vercelConnector(opts: VercelOptions): DirectConnector {
   const api = (opts.apiBase ?? "https://api.vercel.com").replace(/\/$/, "");
   const doFetch = opts.fetch ?? fetch;
+  const web = (opts.webBase ?? "https://vercel.com").replace(/\/$/, "");
 
   /** Requests on a team's installation name the team; a personal account's do not. */
   const withTeam = (url: URL, scope: string | undefined) => {
     if (scope?.startsWith("team_")) url.searchParams.set("teamId", scope);
     return url;
   };
+
+  /** Step one: the install's code becomes a candidate, held until the installer is proved. */
+  async function installed(p: Record<string, string>, input: { redirectUri: string; state: string; codeChallenge: string }, signal?: AbortSignal): Promise<LinkStepResult> {
+    const res = await directFetch(doFetch, `${api}/v2/oauth/access_token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+      body: form({ client_id: opts.clientId, client_secret: opts.clientSecret, code: p.code!, redirect_uri: input.redirectUri }),
+      signal,
+    });
+    const t = (await jsonOf(res)) as { access_token?: unknown; installation_id?: unknown; team_id?: unknown; user_id?: unknown } | null;
+    if (!res.ok || typeof t?.access_token !== "string" || typeof t.installation_id !== "string") return { kind: "refused", reason: res.status >= 500 ? "provider_unavailable" : "denied" };
+    if (!/^icfg_[A-Za-z0-9]{1,64}$/.test(t.installation_id)) return { kind: "refused", reason: "provider_error" };
+    // The configuration Vercel named in the redirect must be the one the code was issued for.
+    if (p.configurationId && p.configurationId !== t.installation_id) return { kind: "refused", reason: "mismatch" };
+    const team = typeof t.team_id === "string" && /^team_[A-Za-z0-9]{1,64}$/.test(t.team_id) ? t.team_id : undefined;
+    // Without the installing user there is nobody to prove, so nothing is linked.
+    const user = typeof t.user_id === "string" && /^[A-Za-z0-9]{1,64}$/.test(t.user_id) ? t.user_id : undefined;
+    if (!user) return { kind: "refused", reason: "provider_error" };
+    const candidate: VercelCandidate = { installationId: t.installation_id, user, ...(team ? { team } : {}), token: t.access_token };
+    const url = new URL(`${web}/oauth/authorize`);
+    url.searchParams.set("client_id", opts.signIn.clientId);
+    url.searchParams.set("redirect_uri", input.redirectUri);
+    url.searchParams.set("response_type", "code");
+    url.searchParams.set("scope", "openid");
+    url.searchParams.set("state", input.state);
+    url.searchParams.set("code_challenge", input.codeChallenge);
+    url.searchParams.set("code_challenge_method", "S256");
+    return { kind: "continue", url: url.toString(), candidate: JSON.stringify(candidate) };
+  }
+
+  /** Step two: the person signs in with Vercel, and must be the user who installed. */
+  async function proveInstaller(code: string, input: { redirectUri: string; codeVerifier: string }, raw: string, signal?: AbortSignal): Promise<LinkStepResult> {
+    let c: VercelCandidate;
+    try {
+      c = JSON.parse(raw) as VercelCandidate;
+    } catch {
+      return { kind: "refused", reason: "invalid_request" };
+    }
+    if (typeof c?.token !== "string" || typeof c.user !== "string" || typeof c.installationId !== "string") return { kind: "refused", reason: "invalid_request" };
+    const res = await directFetch(doFetch, `${api}/login/oauth/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+      body: form({ grant_type: "authorization_code", client_id: opts.signIn.clientId, client_secret: opts.signIn.clientSecret, code, code_verifier: input.codeVerifier, redirect_uri: input.redirectUri }),
+      signal,
+    });
+    const t = (await jsonOf(res)) as { access_token?: unknown } | null;
+    if (!res.ok || typeof t?.access_token !== "string") return { kind: "refused", reason: res.status >= 500 ? "provider_unavailable" : "denied" };
+    const who = await directFetch(doFetch, `${api}/login/oauth/userinfo`, { method: "POST", headers: { authorization: `Bearer ${t.access_token}`, accept: "application/json" }, signal });
+    const info = (await jsonOf(who)) as { sub?: unknown } | null;
+    if (!who.ok || typeof info?.sub !== "string") return { kind: "refused", reason: who.status >= 500 ? "provider_unavailable" : "provider_error" };
+    if (info.sub !== c.user) return { kind: "refused", reason: "mismatch" };
+    return { kind: "linked", externalId: c.installationId, scope: c.team ?? c.user, label: c.team ? "Team" : "Personal account", credential: { token: c.token } };
+  }
 
   return {
     toolkit: "vercel",
@@ -77,21 +149,7 @@ export function vercelConnector(opts: VercelOptions): DirectConnector {
       if (p.error) return { kind: "refused", reason: "denied" };
       if (!p.code || p.code.length > 512) return { kind: "refused", reason: "invalid_request" };
       try {
-        const res = await directFetch(doFetch, `${api}/v2/oauth/access_token`, {
-          method: "POST",
-          headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-          body: form({ client_id: opts.clientId, client_secret: opts.clientSecret, code: p.code, redirect_uri: input.redirectUri }),
-          signal,
-        });
-        const t = (await jsonOf(res)) as { access_token?: unknown; installation_id?: unknown; team_id?: unknown; user_id?: unknown } | null;
-        if (!res.ok || typeof t?.access_token !== "string" || typeof t.installation_id !== "string") return { kind: "refused", reason: res.status >= 500 ? "provider_unavailable" : "denied" };
-        if (!/^icfg_[A-Za-z0-9]{1,64}$/.test(t.installation_id)) return { kind: "refused", reason: "provider_error" };
-        // The configuration Vercel named in the redirect must be the one the code was issued for.
-        if (p.configurationId && p.configurationId !== t.installation_id) return { kind: "refused", reason: "mismatch" };
-        const team = typeof t.team_id === "string" && /^team_[A-Za-z0-9]{1,64}$/.test(t.team_id) ? t.team_id : undefined;
-        const user = typeof t.user_id === "string" && /^[A-Za-z0-9]{1,64}$/.test(t.user_id) ? t.user_id : undefined;
-        const scope = team ?? user;
-        return { kind: "linked", externalId: t.installation_id, ...(scope ? { scope } : {}), label: team ? "Team" : "Personal account", credential: { token: t.access_token } };
+        return input.candidate ? await proveInstaller(p.code, input, input.candidate, signal) : await installed(p, input, signal);
       } catch (err) {
         if (err instanceof DirectUnavailable) return { kind: "refused", reason: "provider_unavailable" };
         throw err;

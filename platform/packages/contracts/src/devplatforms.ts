@@ -105,6 +105,8 @@ const github: CatalogToolkit = {
         { owner, repo, title: str("The title.", { maxLength: 256 }), head: branch("The branch with the changes."), base: branch("The branch to merge into."), body: str("The description.", { maxLength: 65536 }), draft: { type: "boolean" } },
         ["owner", "repo", "title", "head", "base"],
       ),
+      // The number exists only in GitHub's answer; the gateway reads it from the result (ADR 0032).
+      { tool: "github_close_pull_request", arguments: { owner: "/arguments/owner", repo: "/arguments/repo", pull_number: "/result/data/number" } },
     ),
     write("github_close_pull_request", "Close a pull request without merging it.", obj({ owner, repo, pull_number: int("The pull request number.") }, ["owner", "repo", "pull_number"])),
     destructive(
@@ -176,7 +178,7 @@ const cloudflare: CatalogToolkit = {
         },
         ["zone_id", "type", "name", "content"],
       ),
-      "manual",
+      { tool: "cloudflare_delete_dns_record", arguments: { zone_id: "/arguments/zone_id", record_id: "/result/data/result/id" } },
       { environment: "production" },
     ),
     destructive("cloudflare_delete_dns_record", "Delete a DNS record.", obj({ zone_id: CF_ID("The zone."), record_id: CF_ID("The record.") }, ["zone_id", "record_id"]), { environment: "production" }),
