@@ -14,6 +14,7 @@ The shared layer under independent products: one account, one event backbone, on
 | `apps/cards` | The card vault on Workers + D1: references to cards people and workspaces keep at the provider (never a card number), grants that let one agent pay with one card within limits, the `pay` tool behind the gateway, lifecycle cut-offs (ADR 0036, `docs/specs/cards.md`) |
 | `apps/connections` | Apps connected once for the account (ADR 0035): connections owned by a person or a workspace, grants to members, people, agents and products, a provider port with Composio as the first adapter, Instant tools paid from the wallet, an MCP endpoint the gateway federates (`docs/specs/connections.md`) |
 | `apps/research` | Web research with citations (Parallel) and read-only tools from the tool catalog (treg.to) for every agent, behind provider-neutral ports, metered through the wallet with receipts, completion events and rate limits (ADR 0033, `docs/specs/research.md`) |
+| `apps/messaging` | Text your agents from iMessage, WhatsApp, Telegram, SMS or email through your own account: verified handles, routing to the agent you choose per workspace, one send API with consent, STOP, limits and quiet hours, and approvals by reply (Photon behind a provider-neutral port; ADR 0037, `docs/specs/messaging.md`) |
 | `e2e` | The demo end to end, offline: real Accounts, bus and MCP gateway in one process (`docs/demo.md`) |
 | `docs/adr` | Decisions |
 | `docs/specs` | Token, event, manifest and realtime specs |

@@ -55,7 +55,6 @@
         }
       }
     },
-    "instructions": "Admetos connects every product installed in this workspace. To act in one, find a tool with admetos_search (describe the intent in plain words), check its arguments with admetos_describe, then run it with admetos_call. Records in any product are named by URN (urn:admetos:<app>:<kind>:<id>): admetos_object shows one and the link to open it, admetos_related shows what it links to and what links to it. A call that needs approval is held and returns an id: follow it with admetos_approval, which runs it once it is approved.",
     "protocolVersion": "2025-11-25",
     "serverCapabilities": {
       "tools": {
@@ -68,6 +67,10 @@
       "version": "0.1.0"
     },
     "transport": "streamable-http"
+  },
+  "instructions": {
+    "length": 524,
+    "sha256": "a85e09db49c6314471c952fb5f6e9a2f692bc356a06ee92d9861ca086d3d5192"
   },
   "kind": "server-snapshot",
   "prompts": [],
