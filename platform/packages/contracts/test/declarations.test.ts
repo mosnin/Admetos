@@ -340,6 +340,11 @@ describe("what a call left behind (ADR 0032 decision 5)", () => {
       compensation: { tool: "gmail_untrash_message" },
       observe: { tool: "gmail_fetch_message_by_message_id", fields: { "/result/data/labelIds": "/result/data/labelIds" } },
     });
+    // Cloudflare's connector answers the record itself as `data`: the inverse and the check read it there.
+    const dns = decl.find((d) => d.name === "cloudflare_create_dns_record")!;
+    const made = { arguments: { zone_id: "z1", type: "TXT", name: "a.example.com", content: "v=1" }, result: { data: { id: "rec1", type: "TXT", name: "a.example.com", content: "\"v=1\"", ttl: 1, proxied: false } } };
+    expect(buildCompensatingCall(dns.compensation as never, made)).toEqual({ ok: true, call: { tool: "cloudflare_delete_dns_record", arguments: { zone_id: "z1", record_id: "rec1" } } });
+    expect(missingWrittenField(dns.observe!, made)).toBeUndefined();
     expect(decl.find((d) => d.name === "gmail_untrash_message")).toMatchObject({ compensation: { tool: "gmail_move_to_trash" }, observe: { tool: "gmail_fetch_message_by_message_id" } });
   });
 
