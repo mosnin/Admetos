@@ -2,7 +2,7 @@
 
 The MCP gateway: one address per org, `https://mcp.admetos.org/<org slug>`, serving the tools of every installed app that declares `mcp.url`. A Cloudflare Worker whose only state is its rate limit counters and the calls it holds for approval, each in a Durable Object, and its autonomy meters in D1. ADR 0012; spec `docs/specs/mcp-gateway.md`.
 
-Two addresses, one token: `/<slug>` lists six tools that work with every product (`admetos_search`, `admetos_describe`, `admetos_call`, `admetos_object`, `admetos_related`, `admetos_approval`); `/<slug>/all` also lists every federated tool, 100 per page. Both call any `<app>_<tool>`.
+Two addresses, one token: `/<slug>` lists seven tools that work with every product (`admetos_search`, `admetos_describe`, `admetos_call`, `admetos_object`, `admetos_related`, `admetos_approval`, `admetos_undo`); `/<slug>/all` also lists every federated tool, 100 per page. Both call any `<app>_<tool>`.
 
 - `src/gateway.ts`: protected resource metadata, auth, JSON-RPC, federation, the core tools.
 - `src/search.ts`: ranking tools by intent.

@@ -21,6 +21,24 @@ export function isDirectToolkit(slug: string): slug is DirectToolkit {
 }
 
 /**
+ * The tools of a direct toolkit the provider adapter can also run, on a
+ * connection made through it before the toolkit was direct (ADR 0045,
+ * decision 11): the catalog's GitHub tools from before, under their provider
+ * slugs. Every other tool of a direct toolkit runs only on a direct
+ * connection, and a call prefers one whenever the caller has one.
+ */
+export const PROVIDER_RUNNABLE_TOOLS: Readonly<Record<DirectToolkit, readonly string[]>> = {
+  github: ["github_list_repository_issues", "github_create_an_issue", "github_create_an_issue_comment"],
+  vercel: [],
+  cloudflare: [],
+};
+
+/** Whether a tool of a direct toolkit may run on a connection the provider adapter made. */
+export function providerRunnable(toolkit: DirectToolkit, tool: string): boolean {
+  return PROVIDER_RUNNABLE_TOOLS[toolkit].includes(tool);
+}
+
+/**
  * What an agent's call actually carries, per kind of connection, so the
  * connections page can say how much of the account's access is short-lived.
  * `per_call`: a token minted for each call and narrowed to it (a GitHub App

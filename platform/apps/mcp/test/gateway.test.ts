@@ -525,10 +525,10 @@ describe("federation", () => {
 });
 
 describe("one connection for every product", () => {
-  it("lists six tools at the default address, whatever is installed, without asking any app", async () => {
+  it("lists seven tools at the default address, whatever is installed, without asking any app", async () => {
     const { json } = await w.rpc(await personToken(), "tools/list", {}, "acme");
     const tools = json.result?.tools as { name: string; inputSchema: { type: string }; annotations?: Record<string, unknown> }[];
-    expect(tools.map((t) => t.name)).toEqual(["admetos_search", "admetos_describe", "admetos_call", "admetos_object", "admetos_related", "admetos_approval"]);
+    expect(tools.map((t) => t.name)).toEqual(["admetos_search", "admetos_describe", "admetos_call", "admetos_object", "admetos_related", "admetos_approval", "admetos_undo"]);
     for (const t of tools) expect(t.inputSchema.type).toBe("object");
     expect(tools.find((t) => t.name === "admetos_search")!.annotations?.readOnlyHint).toBe(true);
     expect(json.result?.nextCursor).toBeUndefined();

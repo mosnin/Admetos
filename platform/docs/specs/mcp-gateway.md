@@ -6,7 +6,7 @@ One MCP address per org: `https://mcp.admetos.org/<org slug>`. Every app install
 
 | Request | Answer |
 |---|---|
-| `POST /<slug>` | Streamable HTTP MCP, JSON-RPC 2.0, answered with `application/json`. Lists the six core tools (see Tools) |
+| `POST /<slug>` | Streamable HTTP MCP, JSON-RPC 2.0, answered with `application/json`. Lists the seven core tools (see Tools) |
 | `POST /<slug>/all` | The same, listing every federated tool as well, paginated (see Tools) |
 | `GET /<slug>` | 405 (no server-initiated stream in v1) |
 | `GET /.well-known/oauth-protected-resource/<slug>[/all]` | RFC 9728 metadata: `resource` = the address, `authorization_servers` = [Accounts' issuer], `scopes_supported` = `MCP_CLIENT_SCOPES`, `bearer_methods_supported` = `["header"]` |
@@ -58,7 +58,7 @@ SDK: `exchangeToken()` in `@admetos/sdk/auth`.
 
 ## Tools
 
-Every installed product together offers hundreds of tools, more than any model chooses well from in one list. So one connection gets six tools that work with every product, whatever is installed:
+Every installed product together offers hundreds of tools, more than any model chooses well from in one list. So one connection gets seven tools that work with every product, whatever is installed:
 
 | tool | what |
 |---|---|
@@ -68,8 +68,9 @@ Every installed product together offers hundreds of tools, more than any model c
 | `admetos_object` `{urn}` | The record's card from the shared graph: `{urn, app, kind, card, url, updated}`, `url` = `<issuer>/l/<urn>`. |
 | `admetos_related` `{urn, direction?, limit?, cursor?}` | The record's outgoing and incoming links, each `{rel, urn, card or is/title, url}`, with `next` cursors (`o.…`, `i.…`) that continue one direction. |
 | `admetos_approval` `{id}` | A call held for approval (see "Approvals"), followed by its handle: where it stands, and once it is approved, its one run and result. |
+| `admetos_undo` `{call}` | Takes back a call the caller made, by the journal id its result named (see "Journal and undo"): runs the inverse once, through policy and approval, or says why a person must. |
 
-Results carry `structuredContent` and the same JSON as text. `initialize` returns `instructions` saying how the six fit together. A client that wants everything connects to `/<slug>/all`: its `tools/list` is the six core tools then every federated tool, 100 per page with `nextCursor` (MCP pagination). At either address `tools/call` takes a core tool or any `<app>_<tool>`. The same token works at both: Accounts maps any resource on the gateway's origin to `MCP_AUDIENCE` and the first path segment to the org.
+Results carry `structuredContent` and the same JSON as text. `initialize` returns `instructions` saying how the seven fit together. A client that wants everything connects to `/<slug>/all`: its `tools/list` is the seven core tools then every federated tool, 100 per page with `nextCursor` (MCP pagination). At either address `tools/call` takes a core tool or any `<app>_<tool>`. The same token works at both: Accounts maps any resource on the gateway's origin to `MCP_AUDIENCE` and the first path segment to the org.
 
 **The graph.** `admetos_object` and `admetos_related` read the event bus's shared graph (`specs/events.md`, "Shared graph"), configured by `EVENTS_URL`. For each call the gateway exchanges the caller's token at Accounts with `resource=urn:admetos:events` (see Token exchange) for a 5-minute token that speaks for the gateway (`sub` and `app` `mcp`, `org.role` `app`) with `events:read` alone, issued only when the caller's own token holds `events:read`. A person's MCP client normally does; an agent does when an installed app grants agents `events:read`. Without it the tools answer that the connection may not read the graph. The caller's token still goes only to Accounts.
 
@@ -159,6 +160,14 @@ Until it runs, `admetos_approval` answers `structuredContent` `{id, status, tool
 | `interrupted` | the run started and never reported back; it is not run again (`isError`). A run that left and got no usable answer is recorded the same way, reported to Govern as `failed` with reason `interrupted`, and every later follow answers the `IndeterminateCall` result (ADR 0038). A run the app turned away (a redirect, or a 4xx other than 408) is released instead and stays `approved`, so the next follow may run it |
 
 The three events carry ADR 0024 lineage: `correlationid` the requested event's id, `causationid` the event that led to each, `hopcount` 0, 1, 2, `idempotencykey`, and the call's trace in `traceparent`. Gateway log lines: `mcp.call_held`, `mcp.held_call_ran`, `mcp.held_call_ended`, and `mcp.hold_unavailable`, `mcp.waitpoint_unavailable`, `mcp.approvals_unavailable` for failures, each with the org, handle or receipt and trace id; never arguments.
+
+## Journal and undo
+
+Decision: ADR 0032. When an app answers a call whose tool declares a `compensation` (and the call is not an error), the gateway builds the inverse from the call's arguments and its `structuredContent` and puts it on the result under `_meta["com.admetos/compensation"]`. It is `"manual"` when the tool says so, when a pointer names nothing (`mcp.compensation_unresolved` logs the pointer), when the app's `tools/list` does not serve the inverse to this caller (it runs as the caller and no one else), or when it is over 16 KiB. The call is then journaled in the `JOURNAL` Durable Object (`JournalEntryStore`, one object per entry, deleted 30 days after the call): caller, app, tool, trace id, receipt id, and the built inverse or why there is none. Its id, `jrn_` and 26 characters, goes on the result under `_meta["com.admetos/journal"]`. A journal that cannot be written loses only the way back; the call's answer stands and `mcp.journal_unavailable` names the trace. Both keys are the gateway's; an app's own are removed.
+
+`admetos_undo {call}` takes one entry back. Only the principal that made the call can; anyone else is told no such call exists. A `manual` entry is refused with its reason (`declared_manual`, `not_served`, `unresolved`, `too_large`) and status `cannot_be_taken_back`. Otherwise the inverse goes to the decision point like any call (`admetos_undo` adds no authority): a denial changes nothing and undo may be asked again; `require_approval` holds the inverse as any call is held (see "Approvals"), the entry records the handle, and a later `admetos_undo` follows that approval, so asking again never opens a second one; `allow` claims the entry (`recorded` to `compensating`, once) and runs the inverse with the journal id as its idempotency key. An inverse that never reached the app is released for another try; one the app refused, or one that left with no usable answer, is `failed` and is not tried again; one that ran is `compensated`. Every later `admetos_undo` answers `structuredContent` `{call, status, tool, inverse?, manual?, approval?, reason?, traceId, at}`.
+
+Not yet built: undo by trace or by agent and time range, the `observe` check for later edits (ADR 0032 decision 5), the `compensate` effect, and the `call.compensated` event.
 
 ## Autonomy meters
 
