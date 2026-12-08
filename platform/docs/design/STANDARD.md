@@ -10,6 +10,30 @@ monochrome, Podium's guarded effects, Symbolic's no-dot rule). Record it in MAPP
 looser product rule is a violation, not an exception. Purchased marketing templates (Cloudlight, Alfred,
 Wireframe, OriginKit) keep their structure and art: this standard governs app UI only.
 
+## 0. Product before pixels
+
+Pixels come last. Before any screen work:
+
+1. **Name the end user** and the situation they arrive in (what they were doing a second before).
+2. **List their jobs**, in their words, ranked by how often they happen. The top job gets the top screen; a
+   job nobody has is a feature to cut (`80-20-rule`).
+3. **Fix the flow** for the top jobs: the fewest steps, each one a question the person can answer, with the
+   system's state visible after every step (Norman's gulfs: can they see what to do, can they tell it
+   worked). A broken flow is not fixed by a better screen.
+4. **Then the UI**, screen by screen, from section 1 down.
+
+Skills to load, by the question you are asking (installed globally; load before the work, not after):
+
+| Question | Skills |
+|---|---|
+| Can they tell what to do and whether it worked? | `design-everyday-things`, `affordance`, `feedback-loop`, `mental-model`, `errors`, `constraint`, `forgiveness` |
+| Can they see what matters first? | `perception-router`, `hierarchy`, `proximity`, `alignment`, `signal-to-noise-ratio`, `consistency` |
+| Is it too much to think about? | `cognition-router`, `hicks-law`, `progressive-disclosure`, `recognition-over-recall`, `80-20-rule` |
+| Does it feel right in the hand? | `fitts-law` (targets), `emil-design-eng`, `animate`, `choreograph`, `gestures`, `review-animations`, `apple-design` |
+| Does it hold up? | `break-ui` (worst-case data), `fix-layout-shift`, `better-accessibility` |
+
+The routers (`perception-router`, `cognition-router`) pick the narrower principle when you are unsure.
+
 ## 1. Start from the person
 
 Before touching a screen, write its card as a comment at the top of the page component:
