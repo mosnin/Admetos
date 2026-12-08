@@ -118,6 +118,22 @@ describe("property: what the gateway sends is built from the manifest, worst cas
     );
   });
 
+  it("sends the declared facts and cardinality read from the arguments, and nothing else of them", async () => {
+    const send: ToolPolicyDeclaration = {
+      name: "send_email",
+      effect: "external",
+      cardinality: { recipients: { argument: "to", max: 50 } },
+      facts: [{ name: "recipientDomain", argument: "to", type: "domain" }],
+    };
+    const act = await toolAction("scalar", "send_email", send, { to: ["ada@example.com", "bob@example.com"], body: "private words" });
+    expect(act.facts).toEqual([{ name: "recipientDomain", type: "domain", value: "example.com" }]);
+    expect(act.cardinality).toEqual({ records: 1, recipients: 2 });
+    expect(JSON.stringify(act)).not.toContain("private words");
+    const bare = await toolAction("scalar", "send_email", undefined, { to: "ada@example.com" });
+    expect(bare.facts).toBeUndefined();
+    expect(bare.cardinality).toBeUndefined();
+  });
+
   it("the arguments hash ignores key order and nothing else", async () => {
     await fc.assert(
       fc.asyncProperty(fc.dictionary(fc.string({ maxLength: 6 }), fc.jsonValue(), { maxKeys: 6 }), fc.dictionary(fc.string({ maxLength: 6 }), fc.jsonValue(), { maxKeys: 6 }), async (x, y) => {

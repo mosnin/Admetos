@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
-import { TypeFilter, type EventEnvelope, type InstallationGrant, type Scope } from "@admetos/contracts";
+import { TypeFilter, parseAppWildcard, type EventEnvelope, type InstallationGrant, type Scope } from "@admetos/contracts";
 import { grantCovers } from "./installations.js";
 import type { AuditRedelivery, BusClaims } from "./app.js";
 import { notePullReceipts } from "./receipts.js";
@@ -84,7 +84,11 @@ export function filterSql(filters: readonly string[]): { sql: string; params: (s
   const clauses: string[] = [];
   const params: (string | number)[] = [];
   for (const filter of filters) {
-    if (filter.endsWith(".*")) {
+    if (parseAppWildcard(filter)) {
+      // Types have five segments and no `*`, so GLOB's `*` here stands for exactly one app.
+      clauses.push("type GLOB ?");
+      params.push(filter);
+    } else if (filter.endsWith(".*")) {
       const prefix = filter.slice(0, -1);
       clauses.push("substr(type, 1, ?) = ?");
       params.push(prefix.length, prefix);

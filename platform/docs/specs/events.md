@@ -58,6 +58,8 @@ Why ask rather than be told: a pushed copy can miss a removal (a failed call, a 
 The bus asks:
 - **Delivery:** at fan-out, before anything is enqueued, and again on every delivery attempt, so a delivery already queued when the app is removed is dropped, not sent. Answers are kept for one queue batch at most.
 - **Subscribing, enabling and redelivering:** every token, people's included. The filter must lie inside the grant (`filterCovers` in `@admetos/contracts`), first-party apps included; otherwise 403 naming the filter and what was granted.
+
+A filter (`TypeFilter`) is an exact type, a prefix ending in `.*` (`com.admetos.operate.*`, `com.admetos.operate.task.*`, `com.admetos.*`), or an app wildcard: `com.admetos.*.<entity>.<verb>` or `com.admetos.*.<entity>.*`, one entity's events from every app, such as every product's `claim.graded`. A type always has five segments, so the `*` stands for exactly one app, including apps registered after the subscription. An app wildcard is covered only by `com.admetos.*` or a wildcard at least as wide; no one app's prefix covers it, and it covers an app's prefix only for its own entity (`com.admetos.*.claim.*` covers `com.admetos.operate.claim.*`). A granted wildcard delivers every app's events of that entity in the workspace, so granting one is a decision about apps not yet installed.
 - **Cursor read** (`GET /v1/events`): every token, bounded by the same grant.
 - **Publishing with a machine token** (client credentials, `org.role` `app`): the installation must be live and grant `events:publish`. A person's or an agent's token publishes as before; installations govern what an app's backend may do on its own.
 
