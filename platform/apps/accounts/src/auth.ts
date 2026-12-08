@@ -661,7 +661,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
             grants: {
               [AGENT_TOKEN_GRANT]: agentTokenGrant(jwtOptions),
               // The MCP gateway trades a gateway token for one app's (mcp.ts, ADR 0012).
-              [TOKEN_EXCHANGE_GRANT]: tokenExchangeGrant(jwtOptions, localJwks, security.audit),
+              [TOKEN_EXCHANGE_GRANT]: tokenExchangeGrant(jwtOptions, localJwks, security.audit, (orgId, userId) => currentMembershipVersion(security.db, orgId, userId)),
             },
             claims: {
               accessToken: async (input) => {

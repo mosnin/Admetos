@@ -307,6 +307,9 @@ describe("app manifest", () => {
     expect(as("mcp", false)).toEqual(["id: mcp is reserved for the platform"]);
     expect(as("billing")).toEqual([]);
     expect(as("billing", false)).toEqual(["id: billing is reserved for the platform"]);
+    // The card vault (ADR 0036) is a platform service with a first-party client, like billing.
+    expect(as("cards")).toEqual([]);
+    expect(as("cards", false)).toEqual(["id: cards is reserved for the platform"]);
     // The agent layer (ADR 0027) holds the agents audience, so only its first-party manifest may use the id.
     expect(as("agents")).toEqual([]);
     expect(as("agents", false)).toEqual(["id: agents is reserved for the platform"]);

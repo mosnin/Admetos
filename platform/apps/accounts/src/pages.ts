@@ -15,7 +15,7 @@ import { AUTONOMY_PERIODS, type AutonomyReport } from "./autonomy.js";
  * in a CSS layer so the skin always wins over it.
  */
 
-function esc(value: string): string {
+export function esc(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 }
 
@@ -47,11 +47,11 @@ export function page(title: string, body: string, status = 200, opts: { csp?: st
   return new Response(html, { status, headers: securityHeaders(opts.csp) });
 }
 
-function hidden(name: string, value: string | undefined): string {
+export function hidden(name: string, value: string | undefined): string {
   return value ? `<input type="hidden" name="${esc(name)}" value="${esc(value)}">` : "";
 }
 
-function error(message: string | undefined): string {
+export function error(message: string | undefined): string {
   return message ? `<p role="alert" id="error">${esc(message)}</p>` : "";
 }
 
@@ -60,7 +60,7 @@ function invalid(message: string | undefined): string {
   return message ? ` aria-invalid="true" aria-describedby="error"` : "";
 }
 
-function notice(message: string | undefined): string {
+export function notice(message: string | undefined): string {
   return message ? `<p role="status">${esc(message)}</p>` : "";
 }
 
@@ -243,7 +243,7 @@ export function deviceName(ua: string | null | undefined): string {
   return browser ?? os ?? ua.slice(0, 60);
 }
 
-function when(date: Date): string {
+export function when(date: Date): string {
   const iso = new Date(date).toISOString();
   return `<time datetime="${iso}">${iso.slice(0, 16).replace("T", " ")}</time>`;
 }
@@ -269,6 +269,8 @@ export function accountPage(
     eraseBlockers?: readonly { slug: string; name: string }[];
     /** The error is about deleting the account: open that disclosure, not the new-workspace one. */
     eraseError?: boolean;
+    /** The card vault is connected: link the person's cards (cards.ts). */
+    cards?: boolean;
     error?: string;
     notice?: string;
   },
@@ -323,7 +325,7 @@ ${error(opts.error)}${notice(opts.notice)}
 <h2>Workspaces</h2>
 <ul>${orgs}</ul>
 <details${opts.error && !opts.eraseError ? " open" : ""}><summary>Create a workspace</summary>${create}</details>
-<h2>Password</h2>
+${opts.cards ? `<h2><a href="/cards">Cards</a></h2>\n` : ""}<h2>Password</h2>
 ${password}
 <h2>Two-step verification</h2>
 ${twoFactor}
@@ -423,6 +425,8 @@ export function orgPage(
     agents: { name: string; revoked: boolean }[];
     /** Owners, of a workspace that is not personal. */
     canDelete?: boolean;
+    /** Owners and admins of a workspace that is not personal, with the card vault connected (cards.ts). */
+    cards?: boolean;
     /** The connections service is configured (ADR 0035). */
     connections?: boolean;
     error?: string;
@@ -482,7 +486,7 @@ export function orgPage(
     opts.org.name,
     `
 <h1>${esc(opts.org.name)}</h1>
-<p>${opts.org.personal ? "Personal workspace · " : ""}<a href="${base}/activity">Activity</a>${opts.connections ? ` · <a href="${base}/connections">Connections</a>` : ""}${manager ? ` · <a href="${base}/audit">Audit</a> · <a href="${base}/autonomy">Autonomy</a>` : ""}</p>
+<p>${opts.org.personal ? "Personal workspace · " : ""}<a href="${base}/activity">Activity</a>${opts.connections ? ` · <a href="${base}/connections">Connections</a>` : ""}${manager ? ` · <a href="${base}/audit">Audit</a> · <a href="${base}/autonomy">Autonomy</a>` : ""}${opts.cards ? ` · <a href="${base}/cards">Cards</a>` : ""}</p>
 ${error(opts.error)}
 <h2>Members</h2>
 <ul>${members}${invitations}</ul>

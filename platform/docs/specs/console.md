@@ -11,6 +11,7 @@ The signed-in pages of Accounts (`apps/accounts`): the account and the orgs it b
 - `/orgs/<slug>/audit`: the workspace's security audit log, owners and admins only (below). Linked from `/orgs/<slug>` for them.
 - `/orgs/<slug>/autonomy`: what the org's agents asked of the gateway and of people, owners and admins only (below, "Autonomy"). Linked from `/orgs/<slug>` for them.
 - `/orgs/<slug>/activity`: the org's newest 50 events, newest first, live. Same membership check as `/orgs/<slug>` (403 whether or not the org exists; signed out goes to `/login` and back). Linked from `/orgs/<slug>`. Details below.
+- `/cards`: your cards, and `/orgs/<slug>/cards`: the workspace's, owners and admins only (below, "Cards"). Linked from `/` and, for them, from `/orgs/<slug>`.
 - `/operator/apps`: register or update an app from its manifest. Operators only (below).
 - `/operator/agents`: the kill switch for one agent id: Revoke or Reactivate. Operators only (below).
 - `/operator/keys`: the issuer's signing keys: Rotate, and Retire immediately for a key that is no longer current. Operators only (below).
@@ -68,6 +69,16 @@ The gateway's autonomy meters for one workspace (`specs/mcp-gateway.md`, "Autono
 - The default budgets, stated as counted and not enforced.
 
 Accounts asks the gateway's `AutonomyReports` entrypoint over a service binding (`GATEWAY_METERS`, RPC; it has no URL), for the viewer's workspace only, and keeps an answer only if it parses as that workspace's report. Without the binding the page says the meters are not connected; when the gateway cannot answer, "The report is unavailable right now". With no agent calls in the period it says so instead of showing zeros.
+
+## Cards
+The card vault's pages (ADR 0036, `specs/cards.md`; `apps/accounts/src/cards.ts`). Shown only with the `CARDS` binding.
+
+- Each card by brand, last four and expiry, then the agents that may pay with it, each with its limits, what it used this period and its end, and Stop.
+- "Let an agent pay with this card" opens the grant form: agent, currency, most per payment, most per period, period, sites (optional), until. Agents are the live ones bound in a workspace the viewer can grant in; on `/cards`, every workspace the person is in, each agent marked with its workspace.
+- "Remove card", "Add a card" (to the provider's hosted page, https only), and the latest payments.
+- A personal workspace's `/orgs/<slug>/cards` redirects to `/cards`. Members get 403. When the vault cannot be read the page says "Cards are unavailable right now. Try again." with 503.
+
+No field on these pages takes a card number.
 
 ## Messaging
 A person's handles for texting their agents (ADR 0037, `specs/messaging.md`; `apps/accounts/src/messaging.ts`). One page for the account, because handles are the person's in every workspace.

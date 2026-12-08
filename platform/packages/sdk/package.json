@@ -27,6 +27,7 @@
     "./ratelimit": "./src/ratelimit.ts",
     "./safety": "./src/safety.ts",
     "./spans": "./src/spans.ts",
+    "./cards": "./src/cards.ts",
     "./connections": "./src/connections.ts",
     "./messaging": "./src/messaging.ts"
   },
@@ -89,6 +90,10 @@
       "./spans": {
         "types": "./dist/spans.d.ts",
         "default": "./dist/spans.js"
+      },
+      "./cards": {
+        "types": "./dist/cards.d.ts",
+        "default": "./dist/cards.js"
       },
       "./connections": {
         "types": "./dist/connections.d.ts",

@@ -216,7 +216,15 @@ export const GATEWAY_GRAPH_SCOPE = "events:read";
  * person a person access token. `exp` is the subject's or 5 minutes, whichever
  * is first; no `sid`, refresh token or ID token.
  */
-export function tokenExchangeGrant(jwtOptions: JwtOptions, jwks: () => Promise<JWTVerifyGetKey>, audit?: AuditLog): OAuthExtensionGrantHandler {
+/** Reads a membership's current version (`currentMembershipVersion`), so an exchanged person token carries it as every other person token does. */
+export type MembershipVersionOf = (orgId: string, userId: string) => Promise<number | undefined>;
+
+export function tokenExchangeGrant(
+  jwtOptions: JwtOptions,
+  jwks: () => Promise<JWTVerifyGetKey>,
+  audit?: AuditLog,
+  membershipVersionOf?: MembershipVersionOf,
+): OAuthExtensionGrantHandler {
   return async ({ ctx, provider }) => {
     const { client } = await provider.authenticateClient();
     const meta = clientAppMetadata(client.metadata);
@@ -271,7 +279,7 @@ export function tokenExchangeGrant(jwtOptions: JwtOptions, jwks: () => Promise<J
     const payload =
       subject.kind === "agent"
         ? { ...common, sub: `agent:${subject.agentId}`, client_id: subject.clientId, app: subject.app, org: subject.org, agent: { id: subject.agentId, name: subject.name } }
-        : { ...common, sub: subject.userId, client_id: subject.clientId, org: subject.org };
+        : { ...common, sub: subject.userId, client_id: subject.clientId, org: await stampVersion(subject.org, subject.userId, membershipVersionOf) };
     const accessToken = await signJWT(ctx, { options: jwtOptions, header: { typ: "at+jwt" }, payload });
     return {
       access_token: accessToken,
@@ -460,4 +468,10 @@ async function auditExchange(
     outcome,
     detail: { via: MCP_GATEWAY_APP, ...detail },
   });
+}
+
+/** The person's org claim with the membership's version as it stands now, which is what an app compares with the newest change it applied. */
+async function stampVersion(org: OrgClaim, userId: string, membershipVersionOf?: MembershipVersionOf): Promise<OrgClaim> {
+  const membershipVersion = membershipVersionOf ? await membershipVersionOf(org.id, userId) : undefined;
+  return membershipVersion === undefined ? org : { ...org, membershipVersion };
 }
