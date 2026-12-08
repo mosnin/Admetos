@@ -207,7 +207,7 @@ describe("activity page", () => {
 
   it("is linked from the org page", async () => {
     const { acme } = await world();
-    expect((await get(acme.member.browser, "/orgs/acme")).html).toContain(`<a href="/orgs/acme/activity">Activity</a>`);
+    expect((await get(acme.member.browser, "/orgs/acme")).html).toContain(`<a class="ui-tab" href="/orgs/acme/activity">Activity</a>`);
   });
 });
 
