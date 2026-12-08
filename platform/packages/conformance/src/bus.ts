@@ -1,4 +1,4 @@
-import { ADMETOS_ISSUER, EventEnvelope, appFromSource, appFromType, matchesFilter } from "@admetos/contracts";
+import { ADMETOS_ISSUER, EventEnvelope, QuietWatch, appFromSource, appFromType, matchesFilter } from "@admetos/contracts";
 import { appAudience } from "@admetos/sdk";
 import { parseTraceparent } from "./check.js";
 
@@ -82,6 +82,8 @@ export interface FakeSubscription {
   filter: string;
   endpoint: string;
   createdAt: number;
+  /** The quiet watch it declared (ADR 0039), as the bus stores it. */
+  quiet?: QuietWatch;
   /** The org of the token that created it; null when the token named none. */
   org: string | null;
 }
@@ -205,16 +207,18 @@ export function recordingBus(opts: {
     const org = bearerOrg(headers.authorization);
     const mine = subscriptions.filter((s) => s.org === org);
     if (id === undefined && method === "GET")
-      return { status: 200, json: { subscriptions: mine.map((s) => ({ id: s.id, filter: s.filter, endpoint: s.endpoint, createdAt: s.createdAt, status: "active", disabledAt: null, disabledReason: null })) } };
+      return { status: 200, json: { subscriptions: mine.map((s) => ({ id: s.id, filter: s.filter, endpoint: s.endpoint, createdAt: s.createdAt, ...(s.quiet ? { quiet: s.quiet } : {}), status: "active", disabledAt: null, disabledReason: null })) } };
     if (id === undefined && method === "POST") {
-      let input: { filter?: unknown; endpoint?: unknown };
+      let input: { filter?: unknown; endpoint?: unknown; quiet?: unknown };
       try {
         input = JSON.parse(body);
       } catch {
         return { status: 400, json: { error: "body must be {filter, endpoint}" } };
       }
       if (typeof input.filter !== "string" || !input.filter || typeof input.endpoint !== "string" || !/^https:\/\//.test(input.endpoint)) return { status: 400, json: { error: "body must be {filter, endpoint}" } };
-      const sub = { id: `sub_conformance${++created}`, filter: input.filter, endpoint: input.endpoint, createdAt: Date.now() };
+      const quiet = input.quiet === undefined ? undefined : QuietWatch.safeParse(input.quiet);
+      if (quiet && !quiet.success) return { status: 400, json: { error: "quiet must be {after_seconds, match?}", issues: quiet.error.issues } };
+      const sub = { id: `sub_conformance${++created}`, filter: input.filter, endpoint: input.endpoint, createdAt: Date.now(), ...(quiet ? { quiet: quiet.data } : {}) };
       const secret = `whsec_conformance_${crypto.randomUUID().replaceAll("-", "")}`;
       subscriptions.push({ ...sub, org });
       secrets[sub.id] = secret;
