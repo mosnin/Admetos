@@ -15,4 +15,6 @@
   .ac main button { padding: .5rem 1rem; font: inherit; }
   .ac main pre { overflow-x: auto; }
   .ac [role="alert"] { color: #b00020; }
+  /* A timestamp never breaks inside itself. The skin sets no white-space, so this holds with it too. */
+  .ac time { white-space: nowrap; }
 }

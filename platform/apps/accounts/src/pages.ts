@@ -860,7 +860,7 @@ ${error(opts.error)}
 <p><label for="retire-reason">Reason</label><br><input id="retire-reason" name="reason" maxlength="200" autocomplete="off"${invalid(opts.error)} required></p>
 <p><button type="submit">Retire immediately</button></p>
 </form>
-<p><a href="/operator/keys">Keep it</a></p>`,
+<form method="get" action="/operator/keys"><button type="submit">Keep it</button></form>`,
     status,
     { layout: "console" },
   );
