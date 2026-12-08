@@ -16,6 +16,9 @@ import {
   POLICY_AUDIENCE,
   POLICY_SCOPE,
   needsBillingAudience,
+  needsResearchAudience,
+  RESEARCH_AUDIENCE,
+  RESEARCH_SCOPES,
   TOKEN_EXCHANGE_GRANT,
   EVENTS_AUDIENCE,
   EVENTS_SCOPES,
@@ -49,6 +52,8 @@ export interface RegisteredApp {
   eventsAudience?: string;
   /** `BILLING_AUDIENCE` when the manifest requests a wallet scope: the clients may then ask for a billing token. */
   billingAudience?: string;
+  /** `RESEARCH_AUDIENCE` when the manifest requests a research scope: the clients may then ask for a research token (ADR 0033). */
+  researchAudience?: string;
   created: boolean;
   /** An existing app's web client got a new secret; the old one no longer authenticates. */
   rotated?: boolean;
@@ -148,12 +153,14 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   if (bus) await ensureEventsResource(auth, db, headers);
   const billing = needsBillingAudience(scopes);
   if (billing) await ensureSharedResource(auth, db, headers, BILLING_AUDIENCE, "Admetos Billing", BILLING_SCOPES);
+  const research = needsResearchAudience(scopes);
+  if (research) await ensureSharedResource(auth, db, headers, RESEARCH_AUDIENCE, "Admetos Research", RESEARCH_SCOPES);
   if (mcpGateway) await ensureSharedResource(auth, db, headers, POLICY_AUDIENCE, "Admetos policy decision point", [POLICY_SCOPE]);
   if (agentLayer) {
     await ensureSharedResource(auth, db, headers, AGENTS_AUDIENCE, "Admetos agents", AGENTS_SCOPES, AGENTS_TOKEN_TTL_SECONDS);
     await ensureSharedResource(auth, db, headers, SPECIALISTS_AUDIENCE, "Admetos specialists at Govern", [SPECIALISTS_SCOPE]);
   }
-  const resources = [audience, ...(bus ? [EVENTS_AUDIENCE] : []), ...(billing ? [BILLING_AUDIENCE] : [])];
+  const resources = [audience, ...(bus ? [EVENTS_AUDIENCE] : []), ...(billing ? [BILLING_AUDIENCE] : []), ...(research ? [RESEARCH_AUDIENCE] : [])];
 
   const fields = {
     client_name: manifest.name,
@@ -223,6 +230,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     scopes,
     ...(bus ? { eventsAudience: EVENTS_AUDIENCE } : {}),
     ...(billing ? { billingAudience: BILLING_AUDIENCE } : {}),
+    ...(research ? { researchAudience: RESEARCH_AUDIENCE } : {}),
     created: web.created,
     ...(rotated ? { rotated: true } : {}),
     ...(native ? { native } : {}),
@@ -297,7 +305,7 @@ async function upsertClient(
     for (const identifier of resources) {
       if (!linked.has(identifier)) await auth.api.adminLinkClientResource({ headers, params: { identifier, client_id: clientId } });
     }
-    // Only the bus and billing links are managed here; links an operator added by hand stay.
+    // Only the bus, billing and research links are managed here; links an operator added by hand stay.
     for (const identifier of SHARED_AUDIENCES) {
       if (linked.has(identifier) && !resources.includes(identifier)) {
         await auth.api.adminUnlinkClientResource({ headers, params: { identifier, client_id: clientId } });
@@ -313,11 +321,13 @@ async function upsertClient(
 }
 
 /** Platform audiences every app may be linked to, each requested alone (bus.ts). */
-export const SHARED_AUDIENCES = [EVENTS_AUDIENCE, BILLING_AUDIENCE] as const;
+export const SHARED_AUDIENCES = [EVENTS_AUDIENCE, BILLING_AUDIENCE, RESEARCH_AUDIENCE] as const;
 
 /** The scopes a token at a shared audience may carry. */
 export function sharedAudienceScopes(audience: string): readonly string[] {
-  return audience === BILLING_AUDIENCE ? BILLING_SCOPES : EVENTS_SCOPES;
+  if (audience === BILLING_AUDIENCE) return BILLING_SCOPES;
+  if (audience === RESEARCH_AUDIENCE) return RESEARCH_SCOPES;
+  return EVENTS_SCOPES;
 }
 
 async function ensureEventsResource(auth: Auth, db: Awaited<Auth["$context"]>["adapter"], headers: Headers): Promise<void> {
