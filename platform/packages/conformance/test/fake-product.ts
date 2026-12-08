@@ -1,4 +1,4 @@
-import { ACCOUNTS_EVENT_DATA, ACCOUNTS_EVENT_TYPES, EVENTS_AUDIENCE, EventEnvelope, QUIET_TYPE, QuietNotice, parseUrn, type AccountsEventType } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_DATA, ACCOUNTS_EVENT_TYPES, EVENTS_AUDIENCE, EventEnvelope, QUIET_TYPE, QuietNotice, membershipChangeApplies, parseUrn, type AccountsEventType } from "@admetos/contracts";
 import { appToken, createEvent, eventsClient, verifyWebhook } from "@admetos/sdk";
 import { matchesFilter } from "@admetos/contracts";
 import { deliveryKey, deriveEvent, memoryDedupeStore, processOnce } from "@admetos/sdk/safety";
@@ -29,6 +29,8 @@ export interface Flaws {
   keepsRemoved?: boolean;
   /** A role change for an unknown person adds them. */
   roleChangeAdds?: boolean;
+  /** Applies membership changes in arrival order, whatever their membershipVersion. */
+  membershipArrivalOrder?: boolean;
   /** Erasure deletes the person's work. */
   eraseDeletesWork?: boolean;
   /** Erasure leaves the person's name on their work. */
@@ -73,6 +75,8 @@ export interface Flaws {
   countFromString?: boolean;
   /** Declares a count fact read from an array argument. */
   factWrongType?: boolean;
+  /** Declares its web search, which it annotates openWorldHint, as returning trusted output. */
+  openWorldTrusted?: boolean;
   /** With a secret per subscription: verifies every delivery with the first secret it was given. */
   oneSecret?: boolean;
   /** Republishes, alongside its reaction, a ticket left in its outbox by earlier work, still carrying that work's trace. */
@@ -106,7 +110,7 @@ export function deskManifest(flaws: Flaws = {}) {
     mcp: {
       url: "https://desk.example/mcp",
       tools: [
-        { name: "list_tickets", effect: "read" },
+        { name: "list_tickets", effect: "read", output: "trusted" },
         {
           name: "close_ticket",
           effect: "write",
@@ -125,7 +129,7 @@ export function deskManifest(flaws: Flaws = {}) {
         },
         flaws.deleteAsWrite ? { name: "delete_ticket", effect: "write" } : { name: "delete_ticket", effect: "destructive" },
         flaws.spendAsWrite ? { name: "buy_credits", effect: "write" } : { name: "buy_credits", effect: "external", areas: ["billing"] },
-        flaws.openWorldAsRead ? { name: "search_web", effect: "read" } : { name: "search_web", effect: "external" },
+        flaws.openWorldAsRead ? { name: "search_web", effect: "read" } : { name: "search_web", effect: "external", ...(flaws.openWorldTrusted ? { output: "trusted" as const } : {}) },
       ],
     },
   };
@@ -208,6 +212,8 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
   /** The first delivery's traceparent, for the staleTrace flaw. */
   let firstTrace: string | undefined;
   const membersOf = (org: string) => members.get(org) ?? members.set(org, new Map()).get(org)!;
+  // The newest membershipVersion applied per workspace and person; deleting the member keeps it.
+  const versions = new Map<string, number>();
 
   async function verify(body: string, headers: Record<string, string>): Promise<EventEnvelope | number> {
     const header = headers["admetos-signature"];
@@ -236,7 +242,7 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
     const schema = ACCOUNTS_EVENT_DATA[e.type as AccountsEventType];
     const data = schema?.safeParse(e.data);
     if (!data?.success) return;
-    const d = data.data as { org: string; userId?: string; role?: MemberRole; appId?: string };
+    const d = data.data as { org: string; userId?: string; role?: MemberRole; appId?: string; membershipVersion?: number };
     if (!flaws.trustsDataOrg && d.org !== e.orgid) return;
     const org = flaws.trustsDataOrg ? d.org : e.orgid;
     const held = membersOf(org);
@@ -249,6 +255,11 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
       held.clear();
     }
     if (e.type === ACCOUNTS_EVENT_TYPES.installationRemoved && d.appId === "desk") endOrg();
+    if (d.userId && e.type !== ACCOUNTS_EVENT_TYPES.personErased) {
+      const key = `${org}:${d.userId}`;
+      if (!flaws.membershipArrivalOrder && !membershipChangeApplies(versions.get(key), d.membershipVersion)) return;
+      if (d.membershipVersion !== undefined) versions.set(key, Math.max(versions.get(key) ?? 0, d.membershipVersion));
+    }
     if (e.type === ACCOUNTS_EVENT_TYPES.memberRemoved && !flaws.keepsRemoved) {
       held.delete(d.userId!);
       sessions.delete(`${org}:${d.userId}`);

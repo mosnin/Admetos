@@ -48,6 +48,13 @@ class_name = "RateLimitCounter"
 name = "HELD_CALLS"
 class_name = "HeldCallStore"
 
+# Taint labels (ADR 0040): one object per principal chain (org, kind, id,
+# delegation), holding when it last read untrusted output; its alarm deletes it
+# once no org's window could still count it.
+[[durable_objects.bindings]]
+name = "TAINT"
+class_name = "TaintLabelStore"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RateLimitCounter"]
@@ -55,6 +62,10 @@ new_sqlite_classes = ["RateLimitCounter"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["HeldCallStore"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["TaintLabelStore"]
 
 # The autonomy meters (src/autonomy.ts, specs/mcp-gateway.md "Autonomy meters"):
 # agents' calls, the decisions they got and what they reached, per org per day.

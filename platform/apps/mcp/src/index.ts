@@ -11,12 +11,15 @@ import { DEFAULT_GATEWAY_LIMITS, gatewayLimits, type GatewayLimits } from "./lim
 import { httpPolicy } from "./policy.js";
 import { accountsServiceToken, httpApprovals, sharedSecret, type ServiceCredential } from "./govern.js";
 import { durableObjectWaitpoints } from "./waitpoint.js";
+import { durableObjectTaintLabels, memoryTaintLabels } from "./taint.js";
 import { REPORT_MAX_DAYS, autonomyMeters, autonomyReport, d1MeterStore, type AutonomyMeters, type AutonomyReport } from "./autonomy.js";
 
 // The rate limit counters (ADR 0023): one Durable Object per org, and one per unauthenticated address.
 export { RateLimitCounter } from "@admetos/sdk/ratelimit";
 // Held calls waiting for approval (ADR 0026): one Durable Object per handle.
 export { HeldCallStore } from "./waitpoint.js";
+// Taint labels (ADR 0040): one Durable Object per principal chain.
+export { TaintLabelStore } from "./taint.js";
 
 const log = createLogger("mcp");
 // Every outbound call (Accounts, the bus, the apps' MCP servers) carries the current trace on.
@@ -48,6 +51,8 @@ export interface Env extends TracingEnv {
   POLICY_SECRET?: string;
   /** Durable Object namespace of `HeldCallStore`. Unset: calls that need approval are refused, not held. */
   HELD_CALLS?: DurableObjectNamespace;
+  /** Durable Object namespace of `TaintLabelStore` (ADR 0040). Unset (a bare local run): each isolate keeps its own labels. */
+  TAINT?: DurableObjectNamespace;
   /** D1 database of the autonomy meters (migrations/). Unset: nothing is counted and the console's Autonomy report says so. */
   METERS?: D1Database;
 }
@@ -75,7 +80,7 @@ function metersFor(env: Env): AutonomyMeters | undefined {
 
 function gatewayFor(env: Env) {
   if (!env.ISSUER || !env.MCP_CLIENT_ID || !env.MCP_CLIENT_SECRET) throw new Error("ISSUER, MCP_CLIENT_ID and MCP_CLIENT_SECRET are required");
-  const key = [env.ISSUER, env.PUBLIC_ORIGIN, env.MCP_CLIENT_ID, env.MCP_CLIENT_SECRET, env.EVENTS_URL, env.RATE_LIMITS, Boolean(env.RATE_LIMITER), env.POLICY_URL, env.POLICY_SECRET, Boolean(env.HELD_CALLS)].join("\n");
+  const key = [env.ISSUER, env.PUBLIC_ORIGIN, env.MCP_CLIENT_ID, env.MCP_CLIENT_SECRET, env.EVENTS_URL, env.RATE_LIMITS, Boolean(env.RATE_LIMITER), env.POLICY_URL, env.POLICY_SECRET, Boolean(env.HELD_CALLS), Boolean(env.TAINT)].join("\n");
   const metered = metersFor(env);
   if (cached?.key !== key || cached.meters !== metered) {
     // Fail closed, loudly: without a decision point the gateway lists tools but runs none.
@@ -83,6 +88,7 @@ function gatewayFor(env: Env) {
     const credential: ServiceCredential = env.POLICY_SECRET
       ? sharedSecret(env.POLICY_SECRET)
       : accountsServiceToken({ issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, fetch: outbound });
+    if (!env.TAINT) log.warn("TAINT is not bound: taint labels are kept per isolate, which only a local run may rely on");
     if (env.POLICY_SECRET) log.warn("POLICY_SECRET is set: using the development credential at Govern, which production Govern refuses");
     cached = {
       key,
@@ -100,6 +106,7 @@ function gatewayFor(env: Env) {
           : {}),
         limiter: env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER) : memoryLimiter(),
         limits: limitsFor(env.RATE_LIMITS),
+        taint: env.TAINT ? durableObjectTaintLabels(env.TAINT) : memoryTaintLabels(),
         log: (entry) => log.info("gateway", entry),
         ...(metered ? { meters: metered } : {}),
       }),

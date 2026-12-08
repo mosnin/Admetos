@@ -1,4 +1,4 @@
-import { Kysely, type Dialect } from "kysely";
+import { Kysely, sql, type Dialect } from "kysely";
 import { ACCOUNTS_EVENT_TYPES, accountsUrn, type MemberRole } from "@admetos/contracts";
 import { AuditLog, type AuditInput } from "./audit.js";
 import { Limiter, type Limit, type Sql } from "./limits.js";
@@ -49,6 +49,27 @@ export function memberRoleOf(role: unknown): MemberRole {
   return "member";
 }
 
+/**
+ * Move the version of `userId`'s membership in `orgId` forward and return it
+ * (`MembershipVersion` in the contracts, migration 0012). One statement, so
+ * two changes never share a version; the row is never deleted. Call it after
+ * every change to a membership: added, role changed, removed, erased.
+ */
+export async function bumpMembershipVersion(db: Sql, orgId: string, userId: string): Promise<number> {
+  const { rows } = await sql<{ version: number }>`
+    insert into "membershipVersion" ("organizationId", "userId", "version") values (${orgId}, ${userId}, 1)
+    on conflict ("organizationId", "userId") do update set "version" = "membershipVersion"."version" + 1
+    returning "version"`.execute(db);
+  return Number(rows[0]!.version);
+}
+
+/** The current version of a membership, for a person's token; undefined while it never changed. */
+export async function currentMembershipVersion(db: Sql, orgId: string, userId: string): Promise<number | undefined> {
+  const { rows } = await sql<{ version: number }>`
+    select "version" from "membershipVersion" where "organizationId" = ${orgId} and "userId" = ${userId}`.execute(db);
+  return rows[0] ? Number(rows[0].version) : undefined;
+}
+
 /** Record that a member was removed or left: the bus event (subject: the person) and the audit row. */
 export async function recordMemberGone(
   security: Security,
@@ -59,6 +80,7 @@ export async function recordMemberGone(
   ip?: string | null,
 ): Promise<void> {
   const role = memberRoleOf(member.role);
+  const membershipVersion = await bumpMembershipVersion(security.db, org.id, member.userId);
   await security.outbox.enqueue(org, ACCOUNTS_EVENT_TYPES.memberRemoved, accountsUrn("person", member.userId), {
     org: org.id,
     memberId: member.id,
@@ -66,6 +88,7 @@ export async function recordMemberGone(
     role,
     reason,
     by,
+    membershipVersion,
   });
   await security.audit.record({
     action: reason === "left" ? "member.left" : "member.removed",
@@ -90,6 +113,7 @@ export async function recordRoleChanged(
   const role = memberRoleOf(member.role);
   const previous = memberRoleOf(previousRole);
   if (role === previous) return;
+  const membershipVersion = await bumpMembershipVersion(security.db, org.id, member.userId);
   await security.outbox.enqueue(org, ACCOUNTS_EVENT_TYPES.memberRoleChanged, accountsUrn("person", member.userId), {
     org: org.id,
     memberId: member.id,
@@ -97,6 +121,7 @@ export async function recordRoleChanged(
     role,
     previousRole: previous,
     by,
+    membershipVersion,
   });
   await security.audit.record({
     action: "member.role_changed",

@@ -81,7 +81,7 @@ describe("spans", () => {
       return new Response("done");
     });
     const ctx = context();
-    const res = await handler(new Request("https://events.admetos.org/v1/events?code=123", { method: "POST", headers: { traceparent: SAMPLED } }), {}, ctx);
+    const res = await handler(new Request("https://events.admetos.org/v1/events?code=querysecret", { method: "POST", headers: { traceparent: SAMPLED } }), {}, ctx);
     expect(res.status).toBe(200);
     expect(ctx.waits).toHaveLength(1);
     await ctx.settle();
@@ -106,7 +106,7 @@ describe("spans", () => {
     // Someone else's URL keeps its path and query to itself: a webhook path can hold a secret.
     expect(attr(client!, "url.path")).toBeUndefined();
     expect(c.requests[0]!.body).not.toContain("whsec_abc");
-    expect(c.requests[0]!.body).not.toContain("123");
+    expect(c.requests[0]!.body).not.toContain("querysecret");
   });
 
   it("records nothing, and passes the flag on, when the caller did not sample", async () => {

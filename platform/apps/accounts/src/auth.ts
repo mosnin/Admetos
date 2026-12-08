@@ -40,7 +40,7 @@ import { GOOGLE_PROVIDER } from "./google.js";
 import { ID_TOKEN_TTL_SECONDS, JWKS_OPTIONS } from "./keys.js";
 import { EraseBlocked, eraseAccount } from "./rights.js";
 import { countQueries } from "./queries.js";
-import { createSecurity, memberRoleOf, recordMemberGone, recordRoleChanged, type Security } from "./security.js";
+import { bumpMembershipVersion, createSecurity, currentMembershipVersion, memberRoleOf, recordMemberGone, recordRoleChanged, type Security } from "./security.js";
 
 export interface AuthEnv {
   /** Public issuer URL, e.g. https://accounts.admetos.org. Also the base URL. */
@@ -175,7 +175,9 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     }
     const org = await findOrgClaim(input.ctx.context.adapter, input.referenceId, input.user.id);
     if (!org) throw new APIError("BAD_REQUEST", { error: "invalid_grant", error_description: "not a member of the organization" });
-    return { org };
+    // The membership's version, so a product can tell this token from one minted before a later change.
+    const membershipVersion = await currentMembershipVersion(security.db, org.id, input.user.id);
+    return { org: membershipVersion === undefined ? org : { ...org, membershipVersion } };
   }
 
   // A consent about to be revoked, from the before hook (which still sees it) to the after hook.
@@ -542,6 +544,14 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
             if (isPersonal(org.metadata)) throw new APIError("BAD_REQUEST", { message: "A personal workspace cannot be deleted" });
             await endOrgAccess(org.id, user.id);
             deletedOrgs.set(org.id, { id: org.id, slug: org.slug, name: org.name });
+          },
+          // Joining moves the membership's version too, so a token minted after someone is invited back
+          // is newer than the member.removed that ended their earlier membership.
+          afterAddMember: async ({ member, organization: org }) => {
+            await bumpMembershipVersion(security.db, org.id, member.userId);
+          },
+          afterAcceptInvitation: async ({ member, organization: org }) => {
+            await bumpMembershipVersion(security.db, org.id, member.userId);
           },
           afterUpdateMemberRole: async ({ member, previousRole }) => {
             previousRoles.set(member.id, previousRole);

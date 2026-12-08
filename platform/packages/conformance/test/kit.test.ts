@@ -14,6 +14,7 @@ const NEW_RULES = [
   "webhook.out-of-order-converges",
   "lifecycle.member-removed-ends-access",
   "lifecycle.role-change-never-widens",
+  "lifecycle.role-change-out-of-order",
   "lifecycle.person-erased-replaces-names",
   "lifecycle.cross-org-ignored",
   "lifecycle.org-end-declared",
@@ -31,6 +32,7 @@ const NEW_RULES = [
   "policy.spend-declared",
   "policy.environment-declared",
   "policy.declarations-match-tools",
+  "policy.untrusted-output-declared",
 ];
 
 const failed = async (flaws: Flaws) => (await runConformance(deskApp(flaws))).results.filter((r) => !r.ok).map((r) => r.id);
@@ -56,6 +58,7 @@ describe("known-bad products fail the rule they break", () => {
     ["arrivalOrder", ["webhook.out-of-order-converges"]],
     ["keepsRemoved", ["lifecycle.member-removed-ends-access"]],
     ["roleChangeAdds", ["lifecycle.role-change-never-widens"]],
+    ["membershipArrivalOrder", ["lifecycle.role-change-out-of-order"]],
     ["eraseDeletesWork", ["lifecycle.person-erased-replaces-names"]],
     ["eraseKeepsName", ["lifecycle.person-erased-replaces-names"]],
     // The full name is gone, so only a search for each part finds what is left.
@@ -78,6 +81,7 @@ describe("known-bad products fail the rule they break", () => {
     ["inverseWrongParameter", ["policy.declarations-match-tools"]],
     ["countFromString", ["policy.declarations-match-tools"]],
     ["factWrongType", ["policy.declarations-match-tools"]],
+    ["openWorldTrusted", ["policy.untrusted-output-declared"]],
     // Without attribution an outbox's backlog is judged as part of the reaction.
     ["quietRefused", ["webhook.quiet-notice-idempotent"]],
     ["quietCounted", ["webhook.quiet-notice-idempotent"]],
@@ -413,6 +417,7 @@ describe("a secret per subscription", () => {
       "lifecycle.other-app-removal-ignored",
       "lifecycle.person-erased-replaces-names",
       "lifecycle.role-change-never-widens",
+      "lifecycle.role-change-out-of-order",
       // The quiet notice comes under its own subscription, so it is signed with that one's secret.
       "webhook.quiet-notice-idempotent",
     ]);
