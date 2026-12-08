@@ -1,6 +1,6 @@
 {
   "name": "@admetos/conformance",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "The Admetos conformance suite: a mock issuer, the offline checks an app passes before listing, and a manifest CLI for CI.",
   "license": "Apache-2.0",
   "repository": {

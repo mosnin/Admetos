@@ -61,6 +61,8 @@ Add `ordering: { events(key), state(subject) }` when your app handles a record's
 
 `notApplicable: { [ruleId]: reason }` names the rules that do not apply to your app and says why. Each leaves a result, `ok` with `notApplicable` set to the reason, printed by `formatResults` as `n/a  <id>: <reason>`. A listed rule fails when the reason is empty, when you supply every adapter it needs (so it would run), when your manifest promises it, or when the suite has no rule with that id.
 
+A key may also name a rule group, for a family of rules that do not apply for one reason: `notApplicable: { AGENT_TOKEN_RULES: "the manifest declares no auth.agents" }`. The groups are exported (`TOKEN_RULES`, `AGENT_TOKEN_RULES`, `SIGNATURE_RULES`, `LIFECYCLE_RULES`, `REACTION_RULES`, `POLICY_RULES`, all in `RULE_GROUPS`). A group stands for each of its rules with that reason: each still leaves its own `n/a` line, and each is checked as if listed alone, so a group with an empty reason, or with a rule that would run or that the manifest promises, fails that rule (`named not applicable through <GROUP> ...`). A rule also listed by its own id keeps its own reason.
+
 Supplying `notApplicable`, even `{}`, also turns on full accounting: every rule in `RULE_IDS` then leaves a result. A rule your manifest makes inapplicable (no `mcp`, no objects, no subscription to a lifecycle event) is `n/a` with the suite's own reason, and a rule skipped for a missing adapter fails unless you list it. Without `notApplicable` a run reports as before: skipped rules leave no line.
 
 ### Agent tokens on a shared endpoint
@@ -99,7 +101,9 @@ The suite then signs every delivery with the secret for its type and org, and th
 
 ### Outboxes: what counts as the reaction
 
-`react` and `publish` may publish through an outbox the adapter drains itself, retries included, so long as the work under test reaches `platform.fetch` before they resolve. By default every event sent in their window counts as the work. When a drain also sends rows left by earlier work, name the work's events with `attribute(event, trigger)`: `byCausation` keeps a reaction's events by `causationid` (for `publish`, all of them), `bySubject(urns)` or `bySubject((trigger) => urns)` by the records they are about. The reaction and trace rules then ignore the other events, and every publish request that carried only those; token and subscription requests still count. An attribution that names none of a reaction's events fails every reaction rule.
+`react` and `publish` may publish through an outbox the adapter drains itself, retries included, so long as the work under test reaches `platform.fetch` before they resolve. By default every event sent in their window counts as the work, less what an earlier delivery left (below). When a drain also sends rows left by other work, name the work's events with `attribute(event, trigger)`: `byCausation` keeps a reaction's events by `causationid` (for `publish`, all of them), `bySubject(urns)` or `bySubject((trigger) => urns)` by the records they are about. The reaction and trace rules then ignore the other events, and every publish request that carried only those; token and subscription requests still count. An attribution that names none of a reaction's events fails every reaction rule.
+
+Each event the suite delivers has a trace of its own: the `traceparent` header is a span of the event's trace (its envelope's `traceparent`, or a trace derived from its id), a redelivery of the same event keeps it, and no two events share one. That tells a reaction from leftover work an earlier delivery started, without `attribute`: an event on another delivery's trace whose `causationid` names another event (a row an earlier delivery queued, drained now on its own trace) is not the reaction, and a token or subscription request on another delivery's trace does not count for it. So an outbox may drain earlier rows first, each under its own trace and minting its token there, with no flush before `react`. Everything else still counts: an event caused by the trigger is judged on whatever trace it carries, and a request with no trace, or on a trace no delivery started, fails `trace.inbound-continued`. In `publish`, every token and subscription request counts.
 
 ## Rules
 
@@ -121,18 +125,30 @@ The suite then signs every delivery with the secret for its type and org, and th
 | `events.cause-carried` | A reaction names the trigger as `causationid` and keeps its `correlationid`. |
 | `events.hop-not-lowered` | A reaction's `hopcount` is above the trigger's. |
 | `trace.outbound-traceparent` | Every outbound call a reaction makes carries a valid W3C `traceparent`. |
-| `trace.inbound-continued` | Outbound calls and published events continue the delivery's trace id under a new span. |
+| `trace.inbound-continued` | Outbound calls and published events continue the delivery's trace id under a new span. Each delivery has its own trace, so a trace cached from an earlier delivery fails. |
 | `trace.self-initiated-traceparent` | With `publish`: every call the app makes on its own (token, subscriptions, publish) carries a valid `traceparent`, of a trace no delivery started. |
 | `policy.tools-declared` | Every tool the MCP endpoint lists is declared in `mcp.tools`. |
 | `policy.irreversible-declared` | No destructive or external tool says `irreversible: false`; a tool annotated `destructiveHint` is declared destructive, external or irreversible; a tool annotated `openWorldHint: true` is not declared `read` (it reaches past the app, so it is `external`, ADR 0025). |
 | `policy.spend-declared` | Each tool in `spendingTools` is declared `external` with the `billing` area. |
 | `objects.*`, `logout.backchannel-accepted` | Shared-model events and URLs, back-channel logout. |
 
+## Vendoring the kit
+
+An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them.
+
 ## The manifest alone
 
 `npx admetos-conformance admetos.app.json` (or an app origin) checks only the manifest, for a pipeline step before the tests run.
 
 ## Changes
+
+0.3.1
+
+- Each event delivered has its own trace id, where every delivery used to share one (`DELIVERY_TRACEPARENT`). A redelivery of the same event keeps its trace. The reaction rules leave out work on another delivery's trace that the trigger did not cause, and token and subscription requests on another delivery's trace, so an outbox may drain earlier rows first, each on its own trace, without a flush and without `attribute`. `trace.inbound-continued` names the delivery's own trace.
+- **May break a passing app**: one that carries on a trace cached from an earlier delivery, which passed only because every delivery had the same trace. A correct app, one that continues the `traceparent` of the delivery it handles, passes as before.
+- Rule groups: `TOKEN_RULES`, `AGENT_TOKEN_RULES`, `SIGNATURE_RULES`, `LIFECYCLE_RULES`, `REACTION_RULES`, `POLICY_RULES` and `RULE_GROUPS`. `notApplicable` takes a group's name with one reason for all its rules; each still leaves its own result and is validated alone. An unknown key's detail now reads `the suite has no rule or rule group with this name`.
+- `DELIVERY_TRACEPARENT` and `ENVELOPE_TRACEPARENT` are still exported, as a sample of the shape; work on that trace is still treated as a delivery's.
+- Vendoring (above): the bundle is the reproducible artifact; declaration union order is not significant.
 
 0.3.0
 

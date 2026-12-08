@@ -1,4 +1,4 @@
-import { EVENT_TYPE_PATTERN, EventEnvelope, PERSON_SCOPES, canonicalJson, matchesFilter, type AppManifest } from "@admetos/contracts";
+import { EVENT_TYPE_PATTERN, EventEnvelope, PERSON_SCOPES, canonicalJson, matchesFilter, stableHash, type AppManifest } from "@admetos/contracts";
 import { createEvent, signWebhook } from "@admetos/sdk";
 import type { AppUnderTest } from "./index.js";
 import { TEST_ORG, type MockIssuer } from "./issuer.js";
@@ -34,14 +34,46 @@ export function parseTraceparent(value: string | null | undefined): { traceId: s
   return { traceId: m[1]!, spanId: m[2]! };
 }
 
-/** The trace every delivery in a run belongs to, so a check can tell a continued trace from a new one. */
+/**
+ * A sample trace id, the one 0.3.0 gave every delivery. Deliveries no longer
+ * share it: each event the suite delivers has a trace of its own
+ * (`deliveryTraceId`), so leftover work an earlier delivery started can be
+ * told from the reaction to this one.
+ */
 export const DELIVERY_TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 /** The span that published the event (the envelope's `traceparent`). */
 export const PUBLISHER_SPAN_ID = "00f067aa0ba902b7";
 /** The bus's span for the webhook `POST` (its `traceparent` header), a child of the publisher's. */
 export const DELIVERY_SPAN_ID = "53995c3f42cd8ad8";
+/** The shape of an envelope's `traceparent` and of a delivery's header, on the sample trace. */
 export const ENVELOPE_TRACEPARENT = `00-${DELIVERY_TRACE_ID}-${PUBLISHER_SPAN_ID}-01`;
 export const DELIVERY_TRACEPARENT = `00-${DELIVERY_TRACE_ID}-${DELIVERY_SPAN_ID}-01`;
+
+/**
+ * Every trace id the suite has delivered under in this process. Work that
+ * carries one of them, other than the delivery at hand, was started by an
+ * earlier delivery: an outbox row left behind, drained now on its own trace.
+ */
+const deliveredTraces = new Set<string>([DELIVERY_TRACE_ID]);
+export const isDeliveredTrace = (traceId: string | undefined) => traceId !== undefined && deliveredTraces.has(traceId);
+
+/**
+ * The trace a delivery of `event` belongs to. The trace follows the event
+ * (specs/events.md: the `POST` is a child span of the envelope's
+ * `traceparent`), so a redelivery keeps it. An envelope without one gets a
+ * trace derived from its id: one per event, never shared with another.
+ */
+export function deliveryTraceId(event: unknown): string {
+  const e = event !== null && typeof event === "object" ? (event as { id?: unknown; traceparent?: unknown }) : {};
+  const carried = parseTraceparent(typeof e.traceparent === "string" ? e.traceparent : undefined);
+  if (carried) return carried.traceId;
+  return freshTraceId(typeof e.id === "string" ? e.id : JSON.stringify(event));
+}
+
+/** A trace id of the suite's own for `key`: the same key, the same id. */
+export function freshTraceId(key: string): string {
+  return `${stableHash(`conformance-trace:${key}`)}${stableHash(`conformance-span:${key}`)}`;
+}
 
 /** Seconds a receiver may accept a signature for, either side of now (specs/events.md). */
 export const SIGNATURE_WINDOW_SECONDS = 300;
@@ -86,15 +118,17 @@ export function concreteType(filter: string): string {
   return EVENT_TYPE_PATTERN.test(type) ? type : "com.admetos.conformance.task.created";
 }
 
-/** A webhook delivery as the bus sends it: the raw body, signed, with the trace header. */
+/** A webhook delivery as the bus sends it: the raw body, signed, with the trace header (a span of the event's own trace). */
 export async function delivery(secret: string, event: unknown, opts: { at?: number } = {}): Promise<{ body: string; headers: Record<string, string> }> {
   const body = JSON.stringify(event);
+  const traceId = deliveryTraceId(event);
+  deliveredTraces.add(traceId);
   return {
     body,
     headers: {
       "admetos-signature": await signWebhook(secret, body, opts.at ?? Math.floor(Date.now() / 1000)),
       "content-type": "application/json",
-      traceparent: DELIVERY_TRACEPARENT,
+      traceparent: `00-${traceId}-${DELIVERY_SPAN_ID}-01`,
     },
   };
 }

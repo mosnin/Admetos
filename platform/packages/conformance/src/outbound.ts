@@ -2,12 +2,12 @@ import { EventEnvelope, formatOriginChain, stableHash } from "@admetos/contracts
 import { recordingBus, untracedRequests, type RecordedRequest, type RecordingBus } from "./bus.js";
 import {
   DELIVERY_SPAN_ID,
-  DELIVERY_TRACE_ID,
-  ENVELOPE_TRACEPARENT,
   PUBLISHER_SPAN_ID,
   delivery,
   envelopeOf,
+  freshTraceId,
   installableScopes,
+  isDeliveredTrace,
   parseTraceparent,
   secretFor,
   subscribesTo,
@@ -34,7 +34,7 @@ export function bySubject(subjects: readonly string[] | ((trigger: EventEnvelope
   return (event, trigger) => event.subject !== undefined && (typeof subjects === "function" ? subjects(trigger) : subjects).includes(event.subject);
 }
 
-/** What a reaction or a publish sent, narrowed to the work under test when the app names it (`attribute`). */
+/** What a reaction or a publish sent, narrowed to the work under test. */
 interface Window {
   sent: RecordingBus["sent"];
   stored: EventEnvelope[];
@@ -43,21 +43,38 @@ interface Window {
   ignored: number;
 }
 
+const traceOf = (traceparent: string | undefined) => parseTraceparent(traceparent)?.traceId;
+
+/**
+ * What a reaction (`trigger` set) or a publish sent, less work an earlier
+ * delivery started. With `attribute`, the events it names. Without it, every
+ * event but those left over: on the trace of another delivery of the run and
+ * caused by something other than this trigger (for a publish, by anything),
+ * such as outbox rows earlier deliveries queued. A publish request counts
+ * when it carried an event that does. Any other request (a token, a
+ * subscription) counts for a publish; for a reaction, unless it carries
+ * another delivery's trace (one with no trace, or a trace no delivery
+ * started, still counts).
+ */
 function windowOf(bus: RecordingBus, attribute: Attribution | undefined, trigger: EventEnvelope | undefined): Window {
-  if (!attribute) return { sent: bus.sent, stored: bus.stored, requests: bus.requests, ignored: 0 };
+  const own = traceOf(trigger?.traceparent);
+  const earlier = (traceparent: string | undefined) => {
+    const t = traceOf(traceparent);
+    return t !== own && isDeliveredTrace(t);
+  };
+  const keep = (e: EventEnvelope) => (attribute ? attribute(e, trigger) : !(earlier(e.traceparent) && e.causationid !== undefined && e.causationid !== trigger?.id));
   const mine = (event: unknown) => {
     const e = EventEnvelope.safeParse(event);
     // An envelope the bus refused is shown, never hidden: it is this work's until shown otherwise.
-    return !e.success || attribute(e.data, trigger);
+    return !e.success || keep(e.data);
   };
   const sent = bus.sent.filter((s) => mine(s.event));
   const kept = new Set(sent.map((s) => s.request));
   const publishes = new Set(bus.sent.map((s) => s.request));
   return {
     sent,
-    stored: bus.stored.filter((e) => attribute(e, trigger)),
-    // A publish request is this work's when it carried an event that is; every other request counts.
-    requests: bus.requests.filter((_q, i) => !publishes.has(i) || kept.has(i)),
+    stored: bus.stored.filter(keep),
+    requests: bus.requests.filter((q, i) => (publishes.has(i) ? kept.has(i) : !(trigger && earlier(q.headers.traceparent)))),
     ignored: bus.sent.length - sent.length,
   };
 }
@@ -85,7 +102,9 @@ function reaction(app: AppUnderTest, ctx: RunContext): Promise<Reaction | string
       { actortype: "user" as const, actorid: "usr_conformance_origin", fingerprint: stableHash("conformance-origin") },
       { actortype: "agent" as const, actorid: "agt_conformance_relay", fingerprint: stableHash("conformance-relay") },
     ];
-    const parsed = EventEnvelope.safeParse({ ...e, hopcount: TRIGGER_HOP, correlationid: ORIGIN_ID, originchain: formatOriginChain(chain), causationid: "evt_conformance_relay", traceparent: ENVELOPE_TRACEPARENT });
+    // A trace of the trigger's own, which no other delivery of the run carries.
+    const traceparent = `00-${freshTraceId(`trigger:${e.id}`)}-${PUBLISHER_SPAN_ID}-01`;
+    const parsed = EventEnvelope.safeParse({ ...e, hopcount: TRIGGER_HOP, correlationid: ORIGIN_ID, originchain: formatOriginChain(chain), causationid: "evt_conformance_relay", traceparent });
     if (!parsed.success) return `inboundEvent cannot carry a causal chain: ${parsed.error.message}`;
     const trigger = parsed.data;
     const bus = platformBus(ctx);
@@ -99,7 +118,7 @@ function reaction(app: AppUnderTest, ctx: RunContext): Promise<Reaction | string
     await app.react!(again.body, again.headers, platform).catch(() => undefined);
     if (!bus.sent.length) return "the reaction published nothing through the fake bus: react must publish through platform.fetch to platform.eventsUrl";
     const window = windowOf(bus, app.attribute, trigger);
-    if (!window.sent.length) return `the app sent ${window.ignored} events while reacting, and attribute named none of them as the reaction`;
+    if (!window.sent.length) return app.attribute ? `the app sent ${window.ignored} events while reacting, and attribute named none of them as the reaction` : `the app sent ${window.ignored} events while reacting, all on earlier deliveries' traces with other causes: none of them is the reaction`;
     return { trigger, bus, window, redeliveredAt: firstSent };
   });
 }
@@ -178,14 +197,16 @@ export const OUTBOUND_CHECKS: Check[] = [
     async run(app, _iss, _appId, _m, ctx) {
       const r = await reaction(app, ctx);
       if (typeof r === "string") return r;
+      const own = traceOf(r.trigger.traceparent)!;
       const problems: string[] = [];
       const continues = (tp: string | undefined) => {
         const t = parseTraceparent(tp);
-        return t !== null && t.traceId === DELIVERY_TRACE_ID && t.spanId !== DELIVERY_SPAN_ID && t.spanId !== PUBLISHER_SPAN_ID;
+        return t !== null && t.traceId === own && t.spanId !== DELIVERY_SPAN_ID && t.spanId !== PUBLISHER_SPAN_ID;
       };
-      for (const q of r.window.requests) if (parseTraceparent(q.headers.traceparent) && !continues(q.headers.traceparent)) problems.push(`${q.method} ${q.url} carries ${q.headers.traceparent}`);
-      for (const e of r.window.stored) if (!continues(e.traceparent)) problems.push(`event ${e.type} carries ${e.traceparent ?? "no traceparent"}`);
-      return problems.length ? `not a new span of trace ${DELIVERY_TRACE_ID}: ${problems.join("; ")}` : null;
+      const which = (tp: string | undefined) => (traceOf(tp) !== own && isDeliveredTrace(traceOf(tp)) ? `${tp} (an earlier delivery's trace)` : tp ?? "no traceparent");
+      for (const q of r.window.requests) if (parseTraceparent(q.headers.traceparent) && !continues(q.headers.traceparent)) problems.push(`${q.method} ${q.url} carries ${which(q.headers.traceparent)}`);
+      for (const e of r.window.stored) if (!continues(e.traceparent)) problems.push(`event ${e.type} carries ${which(e.traceparent)}`);
+      return problems.length ? `not a new span of trace ${own}, the delivery's: ${problems.join("; ")}` : null;
     },
   },
   {
@@ -197,7 +218,7 @@ export const OUTBOUND_CHECKS: Check[] = [
       if (!bus.requests.length) return "publish made no calls through platform.fetch: run the app's own publish (and subscription and token calls) through it";
       const bad = untracedRequests(bus.requests);
       if (bad.length) return `no valid traceparent on ${bad.join(", ")}`;
-      const reused = bus.requests.filter((q) => parseTraceparent(q.headers.traceparent)?.traceId === DELIVERY_TRACE_ID);
+      const reused = bus.requests.filter((q) => isDeliveredTrace(traceOf(q.headers.traceparent)));
       return reused.length ? `${reused.map((q) => `${q.method} ${q.url}`).join(", ")} continue a delivery's trace, but no delivery started this work` : null;
     },
   },

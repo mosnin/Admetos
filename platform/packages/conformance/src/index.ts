@@ -179,9 +179,11 @@ export interface AppUnderTest {
    *
    * An app that publishes through an outbox may drain it in the adapter,
    * retries included, so long as the work under test reaches
-   * `platform.fetch` before `react` resolves. By default every event sent in
-   * the window counts as the reaction; drain rows left by earlier work
-   * elsewhere first, or name the reaction's events with `attribute`.
+   * `platform.fetch` before `react` resolves. Each delivery has a trace of
+   * its own, so rows an earlier delivery queued, drained now on their own
+   * traces and caused by something else, are not judged as the reaction, nor
+   * are token requests on those traces. Every other event sent counts, unless
+   * `attribute` names the reaction's events.
    */
   react?: (body: string, headers: Record<string, string>, platform: FakePlatform) => Promise<unknown>;
 
@@ -219,11 +221,14 @@ export interface AppUnderTest {
 
   /**
    * Rules that do not apply to this app, each with the reason
-   * (`{ "events.cause-carried": "publishes nothing in reaction" }`). Each
+   * (`{ "events.cause-carried": "publishes nothing in reaction" }`). A key
+   * may also name a rule group (`RULE_GROUPS`: `{ REACTION_RULES: "publishes
+   * nothing" }`), which stands for each of its rules with that reason; a rule
+   * also listed by its own id keeps its own reason. Each
    * leaves a result, `ok` with `notApplicable` set to the reason. A listed
    * rule fails when its reason is empty, when the app supplies every adapter
    * it needs (so it would run), when the manifest promises it, or when no
-   * rule has that id.
+   * rule or group has that name.
    *
    * Supplying it, even `{}`, also turns on full accounting: every rule of
    * the suite (`RULE_IDS`) then leaves a result. A rule the manifest makes
@@ -441,6 +446,58 @@ const ALL_CHECKS: Check[] = [...CHECKS, ...INBOUND_CHECKS, ...OUTBOUND_CHECKS, .
 /** Every rule id the suite has, in the order a run reports them. */
 export const RULE_IDS: readonly string[] = ["manifest.valid", ...ALL_CHECKS.map((c) => c.id)];
 
+/** Rules about person tokens on the app's own calls (`acceptsToken`, `acceptsPersonToken`). */
+export const TOKEN_RULES = [
+  "token.valid-accepted",
+  "token.expired-refused",
+  "token.wrong-audience-refused",
+  "token.wrong-issuer-refused",
+  "token.missing-org-refused",
+  "token.id-token-refused",
+  "token.unsigned-refused",
+  "token.missing-scope-refused",
+  "token.agent-refused-for-people",
+  "mcp.gateway-token-refused",
+] as const;
+/** Rules about agent tokens (`acceptsAgentToken`), for apps that declare `auth.agents`. */
+export const AGENT_TOKEN_RULES = ["token.agent-valid-accepted", "token.agent-missing-scope-refused", "token.agent-person-token-refused"] as const;
+/** Rules about how a webhook delivery's signature is verified (`receiveWebhook`, `webhookSecret`). */
+export const SIGNATURE_RULES = [
+  "webhook.signed-accepted",
+  "webhook.unsigned-refused",
+  "webhook.tampered-refused",
+  "webhook.stale-refused",
+  "webhook.bad-signature-refused",
+  "webhook.replay-outside-window-refused",
+] as const;
+/** Rules about the Accounts lifecycle events (`members`). */
+export const LIFECYCLE_RULES = ["lifecycle.member-removed-ends-access", "lifecycle.role-change-never-widens", "lifecycle.person-erased-replaces-names", "lifecycle.cross-org-ignored"] as const;
+/** Rules about what the app publishes in reaction to a delivery (`react`, `inboundEvent`). */
+export const REACTION_RULES = ["events.idempotency-key-stable", "events.cause-carried", "events.hop-not-lowered", "trace.outbound-traceparent", "trace.inbound-continued"] as const;
+/** Rules about the MCP tools the app lists against what its manifest declares (`mcpTools`, `spendingTools`). */
+export const POLICY_RULES = ["policy.tools-declared", "policy.irreversible-declared", "policy.spend-declared"] as const;
+
+/**
+ * The named rule groups. A group's name is a key `notApplicable` takes in
+ * place of its rules, with one reason for all of them: each rule still
+ * leaves its own result, and is validated as if it were listed alone.
+ */
+export const RULE_GROUPS = { TOKEN_RULES, AGENT_TOKEN_RULES, SIGNATURE_RULES, LIFECYCLE_RULES, REACTION_RULES, POLICY_RULES } as const;
+export type RuleGroup = keyof typeof RULE_GROUPS;
+
+/** `notApplicable` with each group key expanded to its rules. A rule listed by its own id keeps its own reason. */
+function expandNotApplicable(listed: Record<string, string>): Map<string, { reason: string; via?: string }> {
+  const out = new Map<string, { reason: string; via?: string }>();
+  for (const [key, reason] of Object.entries(listed)) {
+    if (!Object.hasOwn(RULE_GROUPS, key)) out.set(key, { reason });
+  }
+  for (const [key, reason] of Object.entries(listed)) {
+    if (!Object.hasOwn(RULE_GROUPS, key)) continue;
+    for (const id of RULE_GROUPS[key as RuleGroup]) if (!out.has(id)) out.set(id, { reason, via: key });
+  }
+  return out;
+}
+
 export async function runConformance(app: AppUnderTest, opts: { issuer?: MockIssuer } = {}): Promise<{ ok: boolean; results: CheckResult[] }> {
   const results: CheckResult[] = [];
   const manifest = checkManifest(app.manifest);
@@ -462,16 +519,18 @@ export async function runConformance(app: AppUnderTest, opts: { issuer?: MockIss
   };
   /** With `notApplicable` supplied, every rule is accounted for. */
   const accounting = app.notApplicable !== undefined;
-  const listed = app.notApplicable ?? {};
+  const listed = expandNotApplicable(app.notApplicable ?? {});
   for (const check of ALL_CHECKS) {
     const missing = check.needs.filter((k) => subject[k] === undefined);
     const promised = check.required?.(manifest.manifest) ?? null;
     const inapplicable = check.notFor?.(manifest.manifest) ?? null;
-    if (Object.hasOwn(listed, check.id)) {
-      const reason = listed[check.id]!;
-      if (typeof reason !== "string" || !reason.trim()) results.push({ id: check.id, ok: false, detail: "named not applicable with no reason; say why it does not apply" });
-      else if (promised) results.push({ id: check.id, ok: false, detail: `named not applicable (${reason}), but the manifest ${promised}, so it applies` });
-      else if (!missing.length && !inapplicable) results.push({ id: check.id, ok: false, detail: `named not applicable (${reason}), but every adapter it needs is supplied, so it would run: take it out of notApplicable` });
+    const entry = listed.get(check.id);
+    if (entry) {
+      const { reason } = entry;
+      const named = entry.via ? `named not applicable through ${entry.via}` : "named not applicable";
+      if (typeof reason !== "string" || !reason.trim()) results.push({ id: check.id, ok: false, detail: `${named} with no reason; say why it does not apply` });
+      else if (promised) results.push({ id: check.id, ok: false, detail: `${named} (${reason}), but the manifest ${promised}, so it applies` });
+      else if (!missing.length && !inapplicable) results.push({ id: check.id, ok: false, detail: `${named} (${reason}), but every adapter it needs is supplied, so it would run: take it out of notApplicable` });
       else results.push({ id: check.id, ok: true, notApplicable: reason });
       continue;
     }
@@ -491,9 +550,10 @@ export async function runConformance(app: AppUnderTest, opts: { issuer?: MockIss
       results.push({ id: check.id, ok: false, detail: err instanceof Error ? err.message : String(err) });
     }
   }
-  for (const id of Object.keys(listed)) {
+  for (const [id, entry] of listed) {
+    if (entry.via) continue;
     if (id === "manifest.valid") results.push({ id, ok: false, detail: "named not applicable, but manifest.valid always runs" });
-    else if (!ALL_CHECKS.some((c) => c.id === id)) results.push({ id, ok: false, detail: "named not applicable, but the suite has no rule with this id" });
+    else if (!ALL_CHECKS.some((c) => c.id === id)) results.push({ id, ok: false, detail: "named not applicable, but the suite has no rule or rule group with this name" });
   }
   return { ok: results.every((r) => r.ok), results };
 }

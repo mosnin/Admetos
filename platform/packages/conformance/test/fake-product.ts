@@ -46,6 +46,12 @@ export interface Flaws {
   untraced?: boolean;
   /** Starts a new trace instead of continuing the delivery's. */
   newTrace?: boolean;
+  /**
+   * Continues the trace of the first delivery it ever received, whatever
+   * delivery it handles: a trace context cached once. Kit 0.3.0 gave every
+   * delivery one trace id, so this passed there by luck.
+   */
+  staleTrace?: boolean;
   /** Publishes, subscribes and mints its token on its own without traceparent. */
   untracedPublish?: boolean;
   /** Lists a tool its manifest does not declare. */
@@ -119,13 +125,20 @@ const BACKLOG_TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b716920333
 
 export interface DeskOptions {
   /**
+   * Publish through an outbox: every task.created delivery, to the webhook or
+   * to react, queues a ticket on its own trace, and react drains the queue
+   * oldest first, each row under its own trace with a token minted there.
+   * Rows queued by earlier deliveries go out before the reaction's.
+   */
+  outbox?: boolean;
+  /**
    * Verify each delivery with the secret of the subscription its type falls
    * under, as handed out by `/v1/subscriptions`, instead of one secret.
    */
   secrets?: Map<string, string>;
 }
 
-export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest & { manifest: ReturnType<typeof deskManifest> } {
+export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest & { manifest: ReturnType<typeof deskManifest>; drained: string[] } {
   const tickets = new Map<string, Ticket>();
   const members = new Map<string, Map<string, Member>>();
   const work = new Map<string, Work[]>();
@@ -134,6 +147,12 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
   const received = new Set<string>();
   const seen = memoryDedupeStore();
   const reacted = memoryDedupeStore();
+  /** The outbox: tickets queued and not yet published, oldest first. */
+  const outbox: EventEnvelope[] = [];
+  /** The subjects the outbox published, in order. */
+  const drained: string[] = [];
+  /** The first delivery's traceparent, for the staleTrace flaw. */
+  let firstTrace: string | undefined;
   const membersOf = (org: string) => members.get(org) ?? members.set(org, new Map()).get(org)!;
 
   async function verify(body: string, headers: Record<string, string>): Promise<EventEnvelope | number> {
@@ -196,6 +215,8 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
   async function receiveWebhook(body: string, headers: Record<string, string>): Promise<number> {
     const e = await verify(body, headers);
     if (typeof e === "number") return e;
+    firstTrace ??= headers.traceparent;
+    if (opts.outbox) await inTrace("desk", () => processOnce(reacted, deliveryKey(e), async () => queue(e)), headers.traceparent);
     if (flaws.ledgerless) {
       apply(e);
       return 200;
@@ -210,32 +231,69 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
     return 200;
   }
 
-  async function react(body: string, headers: Record<string, string>, platform: { fetch: typeof fetch; eventsUrl: string }): Promise<void> {
+  /** The ticket a task opens, derived from it (cause, hop, key and the current trace carried on). */
+  function ticketFor(trigger: EventEnvelope): EventEnvelope | null {
+    const derived = deriveEvent(trigger, {
+      source: "adm://desk",
+      type: "com.admetos.desk.ticket.opened",
+      subject: `urn:admetos:desk:ticket:${parseUrn(trigger.subject ?? "")?.id ?? "t"}`,
+      actortype: "system",
+      actorid: "desk",
+      ...(flaws.randomKey ? { idempotencykey: `k_${crypto.randomUUID()}` } : {}),
+    });
+    if (!derived.ok) return null;
+    const event: EventEnvelope = { ...derived.event };
+    if (flaws.dropsCause) {
+      delete event.causationid;
+      delete event.correlationid;
+    }
+    if (flaws.resetsHop) event.hopcount = 0;
+    return event;
+  }
+
+  function queue(e: EventEnvelope): void {
+    if (e.type !== "com.admetos.operate.task.created" || e.orgid !== TEST_ORG.id) return;
+    const ticket = ticketFor(e);
+    if (ticket) outbox.push(ticket);
+  }
+
+  /** Publish the outbox oldest first, each row under its own trace, minting the bus token there; stop at the first failure. */
+  async function drain(platform: FakePlatform): Promise<void> {
+    while (outbox.length) {
+      const row = outbox[0]!;
+      await inTrace(
+        "desk",
+        async () => {
+          const f = tracedFetch(platform.fetch);
+          const { access_token } = await appToken({ issuer: platform.issuer, clientId: "desk", clientSecret: "desk-secret", org: TEST_ORG.id, resource: EVENTS_AUDIENCE, fetch: f });
+          await eventsClient({ baseUrl: platform.eventsUrl, token: access_token, fetch: f }).publish(row);
+        },
+        row.traceparent,
+      );
+      outbox.shift();
+      drained.push(row.subject!);
+    }
+  }
+
+  async function react(body: string, headers: Record<string, string>, platform: FakePlatform): Promise<void> {
     const trigger = await verify(body, headers);
     if (typeof trigger === "number") throw new Error(`refused ${trigger}`);
+    firstTrace ??= headers.traceparent;
+    const trace = flaws.newTrace ? undefined : flaws.staleTrace ? firstTrace : headers.traceparent;
+    if (opts.outbox) {
+      await inTrace("desk", () => processOnce(reacted, deliveryKey(trigger), async () => queue(trigger)), trace);
+      return drain(platform);
+    }
     const run = () =>
       processOnce(reacted, deliveryKey(trigger), async () => {
-        const derived = deriveEvent(trigger, {
-          source: "adm://desk",
-          type: "com.admetos.desk.ticket.opened",
-          subject: `urn:admetos:desk:ticket:${parseUrn(trigger.subject ?? "")?.id ?? "t"}`,
-          actortype: "system",
-          actorid: "desk",
-          ...(flaws.randomKey ? { idempotencykey: `k_${crypto.randomUUID()}` } : {}),
-        });
-        if (!derived.ok) return;
-        const event: EventEnvelope = { ...derived.event };
-        if (flaws.dropsCause) {
-          delete event.causationid;
-          delete event.correlationid;
-        }
-        if (flaws.resetsHop) event.hopcount = 0;
+        const event = ticketFor(trigger);
+        if (!event) return;
         const doFetch = flaws.untraced ? platform.fetch : tracedFetch(platform.fetch);
         await eventsClient({ baseUrl: platform.eventsUrl, token: "conformance", fetch: doFetch }).publish(event);
       });
     // An outbox drain: the row earlier work left goes out first, on its own trace.
     if (flaws.outboxBacklog) await flushBacklog(platform);
-    await inTrace("desk", run, flaws.newTrace ? undefined : headers.traceparent);
+    await inTrace("desk", run, trace);
   }
 
   async function flushBacklog(platform: { fetch: typeof fetch; eventsUrl: string }): Promise<void> {
@@ -262,6 +320,7 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
 
   return {
     manifest: deskManifest(flaws),
+    drained,
     webhookSecret: SECRET,
     receiveWebhook,
     react,
@@ -317,7 +376,7 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
  * once, and verifies a delivery with the secret of the subscription its type
  * falls under. The suite signs with `bus.secretFor`.
  */
-export async function deskWithSubscriptions(flaws: Flaws = {}): Promise<AppUnderTest & { manifest: ReturnType<typeof deskManifest> }> {
+export async function deskWithSubscriptions(flaws: Flaws = {}): Promise<AppUnderTest & { manifest: ReturnType<typeof deskManifest>; drained: string[] }> {
   const bus = recordingBus({ app: "desk", issuer: "https://accounts.conformance.invalid" });
   const secrets = new Map<string, string>();
   await subscribe({ fetch: bus.fetch, eventsUrl: bus.eventsUrl, issuer: "https://accounts.conformance.invalid" }, secrets);

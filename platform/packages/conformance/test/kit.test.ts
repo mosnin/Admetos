@@ -3,7 +3,7 @@ import { EVENTS_AUDIENCE, EventEnvelope, parseUrn } from "@admetos/contracts";
 import { appToken, createEvent, TokenRequestError } from "@admetos/sdk";
 import { deriveEvent } from "@admetos/sdk/safety";
 import { inTrace, tracedFetch } from "@admetos/sdk/trace";
-import { byCausation, bySubject, DELIVERY_TRACEPARENT, FAKE_TOKEN_TTL_SECONDS, formatResults, recordingBus, RULE_IDS, runConformance, TEST_ORG, untracedRequests, type FakePlatform } from "../src/index.js";
+import { byCausation, bySubject, DELIVERY_TRACEPARENT, FAKE_TOKEN_TTL_SECONDS, formatResults, recordingBus, RULE_GROUPS, RULE_IDS, runConformance, TEST_ORG, untracedRequests, type FakePlatform } from "../src/index.js";
 import { deskApp, deskWithSubscriptions, type Flaws } from "./fake-product.js";
 
 const NEW_RULES = [
@@ -59,6 +59,8 @@ describe("known-bad products fail the rule they break", () => {
     ["resetsHop", ["events.hop-not-lowered"]],
     ["untraced", ["trace.outbound-traceparent"]],
     ["newTrace", ["trace.inbound-continued"]],
+    // Each delivery has its own trace, so a trace cached from an earlier one shows.
+    ["staleTrace", ["trace.inbound-continued"]],
     ["untracedPublish", ["trace.self-initiated-traceparent"]],
     ["undeclaredTool", ["policy.tools-declared"]],
     ["deleteAsWrite", ["policy.irreversible-declared"]],
@@ -299,7 +301,7 @@ describe("not applicable", () => {
   it("fails an id the suite does not have, and manifest.valid", async () => {
     const { results } = await run({ ...reasons, "token.vaild-accepted": "typo", "manifest.valid": "no" });
     expect(results.slice(-2)).toEqual([
-      { id: "token.vaild-accepted", ok: false, detail: "named not applicable, but the suite has no rule with this id" },
+      { id: "token.vaild-accepted", ok: false, detail: "named not applicable, but the suite has no rule or rule group with this name" },
       { id: "manifest.valid", ok: false, detail: "named not applicable, but manifest.valid always runs" },
     ]);
   });
@@ -307,6 +309,53 @@ describe("not applicable", () => {
   it("prints a listed rule as n/a with its reason", async () => {
     const { results } = await run({ ...reasons, "webhook.out-of-order-converges": "the desk keeps no order" }, { ordering: undefined });
     expect(formatResults(results)).toContain("n/a  webhook.out-of-order-converges: the desk keeps no order");
+  });
+});
+
+describe("rule groups", () => {
+  const groupReasons = {
+    TOKEN_RULES: "the desk takes no Admetos tokens",
+    AGENT_TOKEN_RULES: "the desk serves no agents",
+    "logout.backchannel-accepted": "the desk keeps no sessions",
+    "objects.events-name-their-record": "the desk publishes no records",
+  };
+  const run = (notApplicable: Record<string, string>, over: Partial<Parameters<typeof runConformance>[0]> = {}) => runConformance({ ...deskApp(), ...over, notApplicable });
+
+  it("name rules the suite has, each in one group", () => {
+    const all = Object.values(RULE_GROUPS).flat();
+    expect(all.filter((id) => !RULE_IDS.includes(id))).toEqual([]);
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it("stand for each of their rules, with one reason, each still listed", async () => {
+    const { ok, results } = await run(groupReasons);
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+    expect(ok).toBe(true);
+    expect(results.map((r) => r.id)).toEqual(RULE_IDS);
+    for (const id of RULE_GROUPS.TOKEN_RULES) expect(results.find((r) => r.id === id)).toEqual({ id, ok: true, notApplicable: "the desk takes no Admetos tokens" });
+    expect(formatResults(results)).toContain("n/a  token.agent-person-token-refused: the desk serves no agents");
+  });
+
+  it("give way to a rule listed by its own id", async () => {
+    const { results } = await run({ ...groupReasons, "token.unsigned-refused": "no tokens at all" });
+    expect(results.find((r) => r.id === "token.unsigned-refused")).toEqual({ id: "token.unsigned-refused", ok: true, notApplicable: "no tokens at all" });
+  });
+
+  it("fail each rule that would run", async () => {
+    const { results } = await run({ ...groupReasons, REACTION_RULES: "we publish nothing" });
+    const failed = results.filter((r) => !r.ok);
+    expect(failed.map((r) => r.id)).toEqual([...RULE_GROUPS.REACTION_RULES]);
+    expect(failed[0]?.detail).toBe("named not applicable through REACTION_RULES (we publish nothing), but every adapter it needs is supplied, so it would run: take it out of notApplicable");
+  });
+
+  it("fail each rule for an empty reason", async () => {
+    const { results } = await run({ ...groupReasons, AGENT_TOKEN_RULES: "" });
+    expect(results.filter((r) => !r.ok).map((r) => [r.id, r.detail])).toEqual(RULE_GROUPS.AGENT_TOKEN_RULES.map((id) => [id, "named not applicable through AGENT_TOKEN_RULES with no reason; say why it does not apply"]));
+  });
+
+  it("fail a rule the manifest promises", async () => {
+    const { results } = await run({ ...groupReasons, POLICY_RULES: "later" }, { mcpTools: undefined, spendingTools: undefined });
+    expect(results.find((r) => r.id === "policy.tools-declared")?.detail).toBe("named not applicable through POLICY_RULES (later), but the manifest declares mcp, so it applies");
   });
 });
 
@@ -386,5 +435,75 @@ describe("attribution", () => {
     const rule = async (app: Parameters<typeof runConformance>[0]) => (await runConformance(app)).results.find((r) => r.id === "trace.self-initiated-traceparent");
     expect((await rule({ ...desk, publish }))?.detail).toMatch(/continue a delivery's trace/);
     expect(await rule({ ...desk, publish, attribute: bySubject(["urn:admetos:desk:ticket:self-1"]) })).toEqual({ id: "trace.self-initiated-traceparent", ok: true });
+  });
+});
+
+describe("a trace per delivery", () => {
+  const failing = async (app: Parameters<typeof runConformance>[0]) => (await runConformance(app)).results.filter((r) => !r.ok);
+  const traceId = (tp: string | undefined) => tp?.split("-")[1];
+
+  it("gives each event its own trace, and a redelivery the event's", async () => {
+    const desk = deskApp();
+    const seen: [string, string | undefined][] = [];
+    const receiveWebhook = async (body: string, headers: Record<string, string>) => {
+      if (headers.traceparent) seen.push([(JSON.parse(body) as { id: string }).id, traceId(headers.traceparent)]);
+      return desk.receiveWebhook!(body, headers);
+    };
+    expect(await failing({ ...desk, receiveWebhook })).toEqual([]);
+    const byEvent = new Map<string, Set<string | undefined>>();
+    for (const [id, t] of seen) byEvent.set(id, (byEvent.get(id) ?? new Set()).add(t));
+    expect([...byEvent.values()].every((ts) => ts.size === 1)).toBe(true);
+    expect(new Set(seen.map(([, t]) => t)).size).toBe(byEvent.size);
+    expect(byEvent.size).toBeGreaterThan(3);
+    expect(seen.some(([, t]) => t === traceId(DELIVERY_TRACEPARENT))).toBe(false);
+  });
+
+  it("passes an outbox that drains earlier deliveries' rows first, on their own traces, with no flush and no attribute", async () => {
+    const desk = deskApp({}, { outbox: true });
+    expect(await failing(desk)).toEqual([]);
+    // Rows the redelivery and ordering rules queued went out during the reaction, before its own ticket, the last.
+    expect(desk.drained.length).toBeGreaterThan(2);
+    expect(desk.drained.at(-1)).toMatch(/ticket:inbound-\d+$/);
+  });
+
+  it("fails an outbox whose rows all carry the first delivery's trace", async () => {
+    const failed = await failing(deskApp({ staleTrace: true }, { outbox: true }));
+    expect(failed.map((r) => r.id)).toEqual(["trace.inbound-continued"]);
+    expect(failed[0]?.detail).toMatch(/an earlier delivery's trace/);
+  });
+
+  it("still fails the reaction's own flaws through an outbox", async () => {
+    expect((await failing(deskApp({ resetsHop: true }, { outbox: true }))).map((r) => r.id)).toEqual(["events.hop-not-lowered"]);
+  });
+
+  describe("token requests", () => {
+    const desk = deskApp();
+    const mint = (p: FakePlatform) => appToken({ issuer: p.issuer, clientId: "desk", clientSecret: "desk-secret", org: TEST_ORG.id, resource: EVENTS_AUDIENCE, fetch: tracedFetch(p.fetch) });
+    const rule = async (react: NonNullable<typeof desk.react>) => (await runConformance({ ...desk, react })).results.find((r) => r.id === "trace.inbound-continued");
+
+    it("count for the reaction on its trace", async () => {
+      expect(await rule(async (body, headers, p) => {
+        await desk.react!(body, headers, p);
+        await inTrace("desk", () => mint(p), headers.traceparent);
+      })).toEqual({ id: "trace.inbound-continued", ok: true });
+    });
+
+    it("do not count on an earlier delivery's trace", async () => {
+      let earlier: string | undefined;
+      const app = { ...desk, receiveWebhook: async (body: string, headers: Record<string, string>) => ((earlier ??= headers.traceparent), desk.receiveWebhook!(body, headers)) };
+      const react: NonNullable<typeof desk.react> = async (body, headers, p) => {
+        await inTrace("desk", () => mint(p), earlier);
+        await desk.react!(body, headers, p);
+      };
+      expect((await runConformance({ ...app, react })).results.find((r) => r.id === "trace.inbound-continued")).toEqual({ id: "trace.inbound-continued", ok: true });
+    });
+
+    it("count, and fail, on a trace no delivery started", async () => {
+      const r = await rule(async (body, headers, p) => {
+        await inTrace("desk", () => mint(p));
+        await desk.react!(body, headers, p);
+      });
+      expect(r?.detail).toMatch(/oauth2\/token carries 00-/);
+    });
   });
 });
