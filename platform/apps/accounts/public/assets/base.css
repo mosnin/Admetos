@@ -70,3 +70,29 @@
  */
 .ac main [data-figure] { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 .ac main form[data-apart] { margin-top: 1.5rem; }
+
+/*
+ * A refused field (aria-invalid, set when the page comes back with an error)
+ * shakes once as the page arrives, so the eye goes to it; the error message
+ * stays. Transitions.dev error-state-shake, CSS only, kit timings. Outside the
+ * fallback layer so it holds with the skin too. Reduced motion: no shake.
+ */
+.ac main input[aria-invalid="true"] {
+  --shake-distance: 6px;
+  --shake-overshoot: 4px;
+  --shake-dur-a: 80ms;
+  --shake-dur-b: 60ms;
+  --shake-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  animation: t-input-shake calc(var(--shake-dur-a) * 2 + var(--shake-dur-b) * 2) linear;
+}
+/* %-stops are cumulative leg durations (80, 80, 60, 60 = 280ms). */
+@keyframes t-input-shake {
+  0%      { transform: translateX(0);                                 animation-timing-function: var(--shake-ease); }
+  28.57%  { transform: translateX(var(--shake-distance));             animation-timing-function: var(--shake-ease); }
+  57.14%  { transform: translateX(calc(var(--shake-distance) * -1)); animation-timing-function: var(--shake-ease); }
+  78.57%  { transform: translateX(var(--shake-overshoot));            animation-timing-function: var(--shake-ease); }
+  100%    { transform: translateX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ac main input[aria-invalid="true"] { animation: none; }
+}
