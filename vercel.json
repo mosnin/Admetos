@@ -1,1 +1,9 @@
-{"framework":"vite","buildCommand":"npm run build","outputDirectory":"dist","installCommand":"npm ci","trailingSlash":true}
+{
+  "framework": null,
+  "installCommand": "true",
+  "buildCommand": "mkdir -p proxy-only && touch proxy-only/.keep",
+  "outputDirectory": "proxy-only",
+  "rewrites": [
+    { "source": "/:path*", "destination": "https://admetos-site-mosnins-projects.vercel.app/:path*" }
+  ]
+}
