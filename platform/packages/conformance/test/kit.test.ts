@@ -85,6 +85,14 @@ describe("known-bad products fail the rule they break", () => {
     ["countFromString", ["policy.declarations-match-tools"]],
     ["factWrongType", ["policy.declarations-match-tools"]],
     ["openWorldTrusted", ["policy.untrusted-output-declared"]],
+    ["longToolName", ["clients.tool-names"]],
+    ["topLevelOneOf", ["clients.tool-schemas"]],
+    ["unannotatedWrite", ["clients.tool-annotations"]],
+    ["noCors", ["clients.browser"]],
+    ["noChallenge", ["clients.claude", "clients.claude-code", "clients.chatgpt", "clients.browser", "clients.modern"]],
+    ["modernError", ["clients.modern"]],
+    // The browser profile asks for the newest version, so only it still connects.
+    ["newestOnly", ["clients.claude", "clients.claude-code", "clients.chatgpt", "clients.grok"]],
     // Without attribution an outbox's backlog is judged as part of the reaction.
     ["quietRefused", ["webhook.quiet-notice-idempotent"]],
     ["quietCounted", ["webhook.quiet-notice-idempotent"]],

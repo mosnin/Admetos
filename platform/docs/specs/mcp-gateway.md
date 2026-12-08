@@ -10,10 +10,13 @@ One MCP address per org: `https://mcp.admetos.org/<org slug>`. Every app install
 | `POST /<slug>/all` | The same, listing every federated tool as well, paginated (see Tools) |
 | `GET /<slug>` | 405 (no server-initiated stream in v1) |
 | `GET /.well-known/oauth-protected-resource/<slug>[/all]` | RFC 9728 metadata: `resource` = the address, `authorization_servers` = [Accounts' issuer], `scopes_supported` = `MCP_CLIENT_SCOPES`, `bearer_methods_supported` = `["header"]` |
+| `OPTIONS` any of the above | `204`, a CORS preflight answer for the asking origin (ADR 0058) |
 
 Without a bearer token the gateway answers `401` with `WWW-Authenticate: Bearer resource_metadata="https://mcp.admetos.org/.well-known/oauth-protected-resource/<slug>", scope="…"`. A token that fails verification gets `401` with `error="invalid_token"`; a valid token for another org gets `403`.
 
 Methods: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get `202`. Batches are refused (`-32600`), anything else is `-32601`. The gateway keeps no session.
+
+**Browsers and clients (ADR 0058).** A request with an `Origin` header that is not an http or https origin (`null`, a path, another scheme; `acceptableOrigin`) is refused with `403` before the token is read. Any web origin may call: every answer to one carries `Access-Control-Allow-Origin` with that origin, `Vary: Origin` and `Access-Control-Expose-Headers: www-authenticate, mcp-session-id, mcp-protocol-version`, and never `Access-Control-Allow-Credentials`, because a call is authorized by its bearer token alone and the gateway reads no cookie. `initialize` speaks `MCP_PROTOCOL_VERSIONS` (2025-11-25, 2025-06-18, 2025-03-26) and answers the version asked for when it is one of them. A request whose `MCP-Protocol-Version` header names any other version gets `400` with `-32600` and a message naming the versions and `initialize`: deliberately not the handshake-free revision's `-32022`, so a client of that revision falls back to `initialize`. Accounts answers CORS the same way (any web origin, no credentials) on its two discovery documents, `/.well-known/jwks.json`, `/oauth2/register`, `/oauth2/token` and `/oauth2/revoke`, and on nothing that reads a cookie. Which clients this has been checked against, and how: `CLIENT_PROFILES` in the conformance kit and `e2e/test/mcp-clients.test.ts`.
 
 ## Gateway tokens
 
@@ -64,7 +67,7 @@ Every installed product together offers hundreds of tools, more than any model c
 |---|---|
 | `admetos_search` `{query?, app?, limit?}` | Tools of every installed app ranked by the intent in `query` (words matched against name, title, description, argument names and app, with stemming and a few verb synonyms), up to `limit` (1 to 25, default 8): `{tools: [{name, app, title?, description, arguments, readOnly?}], matches, unavailable?}`. `arguments` lists argument names, `?` marking optional ones. `app` alone lists that app's tools; neither lists the installed apps. |
 | `admetos_describe` `{name}` | One tool's full definition (description, `inputSchema`, annotations) under its federated name. |
-| `admetos_call` `{name, arguments}` | Calls `<app>_<tool>` exactly as a direct `tools/call` does (same permitted-list check, exchange and app), and returns that tool's result. Refusals and an app's JSON-RPC errors come back as `isError` results. |
+| `admetos_call` `{name, arguments}` | Calls `<app>_<tool>` exactly as a direct `tools/call` does (same permitted-list check, exchange and app), and returns that tool's result. Refusals and an app's JSON-RPC errors come back as `isError` results. Annotated `destructiveHint: true` and `openWorldHint: true`: it can run any tool, so a client asks before it. |
 | `admetos_object` `{urn}` | The record's card from the shared graph: `{urn, app, kind, card, url, updated}`, `url` = `<issuer>/l/<urn>`. |
 | `admetos_related` `{urn, direction?, limit?, cursor?}` | The record's outgoing and incoming links, each `{rel, urn, card or is/title, url}`, with `next` cursors (`o.…`, `i.…`) that continue one direction. |
 | `admetos_approval` `{id}` | A call held for approval (see "Approvals"), followed by its handle: where it stands, and once it is approved, its one run and result. |
@@ -76,7 +79,7 @@ Results carry `structuredContent` and the same JSON as text. `initialize` return
 
 ## Federation
 
-For a listing (`tools/list` at `/<slug>/all`, `admetos_search`, `admetos_describe`) the gateway reads the catalog, then for each app exchanges the caller's token, initializes an MCP session at `mcp.url` with the exchanged token, and lists its tools (at most 10 pages). Tool names become `<app>_<tool>`; a tool whose name does not fit `[A-Za-z0-9_-]` is dropped. A tool that names required scopes in `_meta["com.admetos/scopes"]` is kept only if the downstream token carries all of them. Lists are cached 30 s per org, caller, app and scopes.
+For a listing (`tools/list` at `/<slug>/all`, `admetos_search`, `admetos_describe`) the gateway reads the catalog, then for each app exchanges the caller's token, initializes an MCP session at `mcp.url` with the exchanged token, and lists its tools (at most 10 pages). Tool names become `<app>_<tool>`; a tool whose name does not fit `[A-Za-z0-9_-]` is dropped. A federated name longer than 64 characters, or with any character outside that set, is left off `tools/list` at `/<slug>/all` (`CLIENT_TOOL_NAME`, logged as `mcp.tool_name_unlisted`), because Claude and ChatGPT refuse a whole list over one such name; `admetos_search` still finds it and `admetos_call` still runs it. A tool that names required scopes in `_meta["com.admetos/scopes"]` is kept only if the downstream token carries all of them. Lists are cached 30 s per org, caller, app and scopes.
 
 For a call (`tools/call` with `<app>_<tool>`, or `admetos_call`) the gateway splits the name at the first `_`, checks the tool is in the caller's permitted list, exchanges a fresh token and calls the app. An app's JSON-RPC error is passed through; an app that cannot be reached answers a tool result with `isError: true`. Results are never cached.
 
