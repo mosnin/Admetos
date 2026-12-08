@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AgentId, Slug } from "./ids.js";
+import { TeamIds } from "./teams.js";
 
 export const ADMETOS_ISSUER = "https://accounts.admetos.org";
 
@@ -52,6 +53,13 @@ export const OrgClaim = z.object({
   role: z.enum([...MemberRole.options, APP_ROLE, AGENT_ROLE]),
   /** A person's token: the version of their membership when it was minted (`MembershipVersion`). */
   membershipVersion: MembershipVersion.optional(),
+  /**
+   * A person's token: the teams they are in, in this workspace, when it was
+   * minted (ADR 0042). Part of the footing `membershipVersion` versions: a
+   * product applies it only when `membershipChangeApplies` lets it. Absent
+   * when they are in none, and on agent and machine tokens.
+   */
+  teams: TeamIds.optional(),
 });
 export type OrgClaim = z.infer<typeof OrgClaim>;
 

@@ -21,6 +21,7 @@ import { isManager } from "./members.js";
 import { findOrgClaim, isPersonal, listUserOrgs, type Db } from "./org.js";
 import type { BusPublisher } from "./outbox.js";
 import { error, esc, forbiddenPage, hidden, notice, page, when } from "./pages.js";
+import { emptyState, group, meter, row, rows, section, stateWord, view as consoleView, type Tone } from "./ui.js";
 
 const log = createLogger("accounts");
 
@@ -79,7 +80,19 @@ export function money(minor: number, currency: string): string {
 }
 
 /** A figure: tabular digits, kept on one line. */
-const figure = (text: string, note?: string) => `<span data-figure>${esc(text)}${note ? ` <small>${note}</small>` : ""}</span>`;
+const figure = (text: string, note?: string) => `<span class="ui-fig" data-figure>${esc(text)}${note ? ` <small>${note}</small>` : ""}</span>`;
+
+/** How a payment's state reads at a glance. */
+const STATUS_TONE: Record<PaymentStatus, Tone> = {
+  authorized: "neutral",
+  awaiting_approval: "warn",
+  approved: "neutral",
+  settled: "good",
+  declined: "bad",
+  expired: "neutral",
+  canceled: "neutral",
+  unconfirmed: "warn",
+};
 
 /**
  * One owner's cards: each card as a group of rows (the agents that may pay
@@ -123,7 +136,12 @@ export function cardsPage(
         .map((g) => {
           const l = g.limits;
           const line = [...where(g.orgId), `${money(l.perPayment, l.currency)} a payment`, ...(l.merchants.length ? [l.merchants.join(", ")] : []), `until ${l.expiresAt.slice(0, 10)}`];
-          return `<li><span>${esc(name(g.agentId))} <small>${esc(line.join(" · "))}</small></span> ${figure(money(g.periodUsed, l.currency), `of ${esc(money(l.periodLimit, l.currency))} a ${PERIOD_LABEL[l.period]}`)} <form method="post" action="${base}/revoke">${hidden("grant", g.id)}<button type="submit" data-destructive aria-label="Stop ${esc(name(g.agentId))} paying with ${label}">Stop</button></form></li>`;
+          return row({
+            title: name(g.agentId),
+            metaHtml: [esc(line.join(" · "))],
+            valueHtml: `${figure(money(g.periodUsed, l.currency), `of ${esc(money(l.periodLimit, l.currency))} a ${PERIOD_LABEL[l.period]}`)}${meter({ value: g.periodUsed, max: l.periodLimit, label: `${money(g.periodUsed, l.currency)} of ${money(l.periodLimit, l.currency)} a ${PERIOD_LABEL[l.period]}` })}`,
+            actionsHtml: `<form method="post" action="${base}/revoke">${hidden("grant", g.id)}<button type="submit" class="ui-btn rounded-control" data-destructive aria-label="Stop ${esc(name(g.agentId))} paying with ${label}">Stop</button></form>`,
+          });
         })
         .join("");
       const options = opts.agents.map((a) => `<option value="${esc(`${a.orgId}/${a.agentId}`)}">${esc(a.name)}${opts.orgNames ? ` (${esc(a.orgName)})` : ""}</option>`).join("");
@@ -141,11 +159,12 @@ export function cardsPage(
 <p><button type="submit">Allow</button></p>
 </form></details>`
         : "";
-      return `<section aria-labelledby="card-${id}">
-<h2 id="card-${id}">${label}${expiry}</h2>
-${grants ? `<ul aria-label="Agents that may pay with ${label}">${grants}</ul>` : ""}
-${grant}
-<form method="post" action="${base}/remove" data-apart>${hidden("card", card.id)}<p><button type="submit" data-destructive aria-label="Remove ${label}">Remove card</button></p></form>
+      // One card, one group: its agents as rows, the grant form folded until asked for, Remove set apart at the end.
+      return `<section class="ui-sec" aria-labelledby="card-${id}">
+<h2 class="ui-sec-h" id="card-${id}">${label}${expiry}</h2>
+${grants ? rows(grants, `Agents that may pay with ${cardName(card)}`) : emptyState("No agent may pay with it yet.")}
+<div class="ui-sec-foot">${grant}
+<form method="post" action="${base}/remove" data-apart>${hidden("card", card.id)}<p><button type="submit" class="ui-btn rounded-control" data-destructive aria-label="Remove ${label}">Remove card</button></p></form></div>
 </section>`;
     })
     .join("\n");
@@ -154,17 +173,21 @@ ${grant}
     .map((p) => {
       const card = cardOf.get(p.cardId);
       const line = [...where(p.orgId), p.merchant, ...(card ? [cardName(card)] : [])];
-      return `<li><span>${esc(name(p.agentId))} <small>${esc(line.join(" · "))} · ${when(new Date(p.createdAt))}</small></span> ${figure(money(p.amount, p.currency), STATUS[p.status])}</li>`;
+      return row({ title: name(p.agentId), metaHtml: [esc(line.join(" · ")), when(new Date(p.createdAt))], valueHtml: `${figure(money(p.amount, p.currency))} ${stateWord(STATUS[p.status], STATUS_TONE[p.status])}` });
     })
     .join("");
   return page(
     opts.title,
-    `<p><a href="${esc(opts.back.href)}">${esc(opts.back.label)}</a></p>
-<h1>${esc(opts.title)}</h1>
-${error(opts.error)}${notice(opts.notice)}
-<form method="post" action="${base}/add"><p><button type="submit">Add a card</button></p></form>
-${cards || "<p>No cards yet</p>"}
-${payments ? `<section aria-labelledby="payments">\n<h2 id="payments">Payments</h2>\n<ul aria-label="Payments">${payments}</ul>\n</section>` : ""}`,
+    consoleView({
+      title: opts.title,
+      back: opts.back,
+      actionHtml: `<form method="post" action="${base}/add"><button type="submit" class="ui-btn rounded-control" data-primary>Add a card</button></form>`,
+      bodyHtml:
+        error(opts.error) +
+        notice(opts.notice) +
+        (cards || emptyState("No cards yet")) +
+        (payments ? section("Payments", rows(payments, "Payments"), { id: "payments" }) : ""),
+    }),
     status,
     { layout: "console" },
   );

@@ -12,6 +12,7 @@ import {
   objectEventProblems,
   RETIRING_KID,
   REVOKED_AGENT,
+  HELD_AGENT,
   runConformance,
   TEST_AGENT,
   TOKEN_RULES,
@@ -416,7 +417,11 @@ describe("the end of a workspace's access", () => {
     ["anyAppRemoval", ["lifecycle.other-app-removal-ignored"], /^installation.removed for conformance-other and demo-legacy was applied as if it were demo's: the person's session and their person token and the agent's token stopped opening the app; the app's state changed; act only when data.appId is demo$/],
     ["prefixAppRemoval", ["lifecycle.other-app-removal-ignored"], /was applied as if it were demo's/],
     ["ignoresRevoke", ["lifecycle.agent-revoked-ends-access"], new RegExp(`^after agent.revoked, ${REVOKED_AGENT.id}'s token was still accepted`)],
-    ["revokesAll", ["lifecycle.agent-revoked-ends-access"], new RegExp(`${TEST_AGENT.id}'s token was refused; refuse the revoked agent alone$`)],
+    // Stopping the whole org also refuses the held agent, so the holds rule fails with it.
+    ["revokesAll", ["lifecycle.agent-revoked-ends-access", "registry.holds-honoured"], new RegExp(`${TEST_AGENT.id}'s token was refused; refuse the revoked agent alone$`)],
+    ["ignoresHolds", ["registry.holds-honoured"], new RegExp(`^after agent.held \\(pause\\) for urn:admetos:demo:agent:${HELD_AGENT.id}, ${HELD_AGENT.id}'s token was still accepted`)],
+    ["neverReleases", ["registry.holds-honoured"], /^after agent.released \(seq 2\) for a pause the hold put on/],
+    ["ignoresHoldSeq", ["registry.holds-honoured"], /delivered after the release with seq 2, paused agt_conformance_held again/],
     ["governLiftsAll", ["lifecycle.agent-revoked-ends-access"], /^Govern reporting agt_conformance_revoked active lifted Accounts' revocation; lift only a block Govern's own status change put on \(ADR 0020\)$/],
   ];
   it.each(cases)("%s fails exactly %j", async (flaw, rules, detail) => {

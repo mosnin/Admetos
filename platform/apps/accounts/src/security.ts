@@ -3,6 +3,7 @@ import { ACCOUNTS_EVENT_TYPES, accountsUrn, type MemberRole } from "@admetos/con
 import { AuditLog, type AuditInput } from "./audit.js";
 import { Limiter, type Limit, type Sql } from "./limits.js";
 import { EventOutbox, type OutboxOrg } from "./outbox.js";
+import { leaveAllTeams, teamsOfMember } from "./teams.js";
 
 /**
  * The security tables Accounts keeps beside Better Auth's (migration 0008):
@@ -80,6 +81,8 @@ export async function recordMemberGone(
   ip?: string | null,
 ): Promise<void> {
   const role = memberRoleOf(member.role);
+  // Their teams there end with the membership (ADR 0042); member.removed says so for every product.
+  await leaveAllTeams(security.db, org.id, member.userId);
   const membershipVersion = await bumpMembershipVersion(security.db, org.id, member.userId);
   await security.outbox.enqueue(org, ACCOUNTS_EVENT_TYPES.memberRemoved, accountsUrn("person", member.userId), {
     org: org.id,
@@ -114,6 +117,8 @@ export async function recordRoleChanged(
   const previous = memberRoleOf(previousRole);
   if (role === previous) return;
   const membershipVersion = await bumpMembershipVersion(security.db, org.id, member.userId);
+  // The whole footing at this version (ADR 0042): read after the version moved, so the newest event holds the newest teams.
+  const teams = await teamsOfMember(security.db, org.id, member.userId);
   await security.outbox.enqueue(org, ACCOUNTS_EVENT_TYPES.memberRoleChanged, accountsUrn("person", member.userId), {
     org: org.id,
     memberId: member.id,
@@ -122,6 +127,7 @@ export async function recordRoleChanged(
     previousRole: previous,
     by,
     membershipVersion,
+    teams,
   });
   await security.audit.record({
     action: "member.role_changed",

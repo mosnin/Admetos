@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ApprovalObligation, PolicyRequest, Sha256Ref, TraceId, type PolicyPrincipal } from "./policy.js";
+import { TeamIds, inTeam } from "./teams.js";
 
 /**
  * The approval waitpoint (ADR 0026). When the decision point answers
@@ -30,6 +31,8 @@ export const ApprovalVote = z.object({
     id: z.string().min(1).max(200),
     /** A person's org role (owner, admin, member); an agent's role at Govern. */
     role: z.string().min(1).max(64),
+    /** A person's teams when they voted, from their token (ADR 0042). Needed only where an obligation names a team. */
+    teams: TeamIds.optional(),
   }),
   decision: z.enum(["approve", "deny"]),
   at: z.string().datetime(),
@@ -92,7 +95,21 @@ function eligible(o: ApprovalObligation, v: ApprovalVote, requester: Set<string>
   const kinds = o.approvers.includes("agent") ? ["agent", "person"] : ["person"];
   if (!kinds.includes(v.principal.kind)) return false;
   if (o.role === "admin" && !(v.principal.kind === "person" && (v.principal.role === "admin" || v.principal.role === "owner"))) return false;
+  // A team's approval is its people's (ADR 0044): only a person the vote shows in the team counts, never an agent.
+  if (o.team && !(v.principal.kind === "person" && inTeam(v.principal.teams, o.team))) return false;
   return true;
+}
+
+/**
+ * Whether an obligation can still be met by the people who may answer it
+ * (ADR 0044): for a team, its members other than the requester and its
+ * chain must number at least `count`. Govern refuses to open an approval
+ * nobody can satisfy, and says why, instead of holding a call for 24 hours.
+ */
+export function obligationReachable(o: ApprovalObligation, teamMembers: readonly string[] | undefined, requester: Set<string>): boolean {
+  if (!o.team) return true;
+  if (!teamMembers) return false;
+  return new Set(teamMembers.filter((id) => !requester.has(id))).size >= o.count;
 }
 
 /** How much a vote can grant: a refusal least, then an agent's, a person's, an admin's. */

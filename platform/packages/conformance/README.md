@@ -64,7 +64,7 @@ Add `ordering: { events(key), state(subject) }` when your app handles a record's
 
 `notApplicable: { [ruleId]: reason }` names the rules that do not apply to your app and says why. Each leaves a result, `ok` with `notApplicable` set to the reason, printed by `formatResults` as `n/a  <id>: <reason>`. A listed rule fails when the reason is empty, when you supply every adapter it needs (so it would run), when your manifest promises it, or when the suite has no rule with that id.
 
-A key may also name a rule group, for a family of rules that do not apply for one reason: `notApplicable: { AGENT_TOKEN_RULES: "the manifest declares no auth.agents" }`. The groups are exported (`TOKEN_RULES`, `AGENT_TOKEN_RULES`, `SIGNATURE_RULES`, `LIFECYCLE_RULES`, `REACTION_RULES`, `POLICY_RULES`, all in `RULE_GROUPS`). A group stands for each of its rules with that reason: each still leaves its own `n/a` line, and each is checked as if listed alone, so a group with an empty reason, or with a rule that would run or that the manifest promises, fails that rule (`named not applicable through <GROUP> ...`). A rule also listed by its own id keeps its own reason.
+A key may also name a rule group, for a family of rules that do not apply for one reason: `notApplicable: { AGENT_TOKEN_RULES: "the manifest declares no auth.agents" }`. The groups are exported (`TOKEN_RULES`, `AGENT_TOKEN_RULES`, `SIGNATURE_RULES`, `LIFECYCLE_RULES`, `REGISTRY_RULES`, `REACTION_RULES`, `POLICY_RULES`, all in `RULE_GROUPS`). A group stands for each of its rules with that reason: each still leaves its own `n/a` line, and each is checked as if listed alone, so a group with an empty reason, or with a rule that would run or that the manifest promises, fails that rule (`named not applicable through <GROUP> ...`). A rule also listed by its own id keeps its own reason.
 
 `expandNotApplicable(map)` gives the suite's own reading of a `notApplicable` map as one reason per rule, in `RULE_IDS` order: groups expanded, a rule's own reason first. It throws on a key that names no rule or group, and on `manifest.valid`. Use it where your tests need the per-rule list (to assert on it, or to print it) rather than expanding the groups yourself; passing its result back as `notApplicable` means the same to the suite.
 
@@ -154,6 +154,7 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 | `lifecycle.member-removed-ends-access` | After `member.removed` the person has no role. |
 | `lifecycle.role-change-never-widens` | `member.role_changed` sets exactly the named role and never adds a member the app did not hold. |
 | `lifecycle.role-change-out-of-order` | A `member.role_changed` older than one already applied (its `membershipVersion`) does not stand: the app keeps the newest version per workspace and person (`membershipChangeApplies`). |
+| `lifecycle.team-footing-out-of-order` | For an app that subscribes to `member.teams_changed` and gives `teams` (ADR 0042): footings delivered late, twice and mixed with a newer `member.role_changed` end on the newest one's role and teams, replaced rather than merged; a footing for a person the app does not hold adds no member. |
 | `lifecycle.person-erased-replaces-names` | After `person.erased` the full name, the given and family names on their own and the email are gone from the snapshot, and the person's work records remain. The snapshot must show the name before. |
 | `lifecycle.cross-org-ignored` | A lifecycle payload whose `data.org` differs from the envelope's org changes nothing outside `bookkeeping`, ends no session and refuses no agent token. It covers every Accounts lifecycle event the manifest subscribes to. |
 | `lifecycle.org-end-declared` | An app that holds Admetos sessions or person tokens (every app that signs people in) subscribes to `organization.deleted` and `installation.removed`. |
@@ -162,6 +163,8 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 | `lifecycle.installation-removed-ends-access` | The same after `installation.removed` naming the app's own id. |
 | `lifecycle.other-app-removal-ignored` | `installation.removed` naming another app id, or one that starts with the app's own, changes nothing outside `bookkeeping` and leaves the workspace's access open. |
 | `lifecycle.agent-revoked-ends-access` | For an app that accepts agent tokens: after `agent.revoked` the agent's token is refused and `TEST_AGENT`'s accepted; with Govern's `agent.status_changed` subscribed, Govern reporting the agent `active` does not lift the revocation. |
+| `registry.holds-declared` | An app that subscribes to one of the agent registry's hold notices (`com.admetos.events.agent.held`, `.released`, ADR 0055) subscribes to both. |
+| `registry.holds-honoured` | For an app that hears holds and accepts agent tokens: after `agent.held` (pause) for the record `agentUrn(org, HELD_AGENT)` names, that agent's token is refused; after `agent.released` with a higher `seq` it is accepted again; a hold with a lower `seq` delivered after the release changes nothing. |
 | `events.idempotency-key-stable` | A reaction carries an idempotency key, the same one after a failed publish and a redelivered trigger, and is stored. |
 | `events.cause-carried` | A reaction names the trigger as `causationid` and keeps its `correlationid`. |
 | `events.hop-not-lowered` | A reaction's `hopcount` is above the trigger's. |
@@ -180,7 +183,7 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 
 ## Vendoring the kit
 
-An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them. A check that pins the vendored copy's export list must be updated when a release adds an export (0.3.2 adds `expandNotApplicable`, 0.3.3 `RETIRING_KID`, 0.3.4 `ENDING_ORGS`, `GOVERN_AGENT_STATUS_CHANGED`, `holdsAgents`, `holdsSessions`, `orgClaim` and `REVOKED_AGENT`, 0.4.0 `RUNTIME_WORDS` and `touchesRuntime`).
+An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them. A check that pins the vendored copy's export list must be updated when a release adds an export (0.3.2 adds `expandNotApplicable`, 0.3.3 `RETIRING_KID`, 0.3.4 `ENDING_ORGS`, `GOVERN_AGENT_STATUS_CHANGED`, `holdsAgents`, `holdsSessions`, `orgClaim` and `REVOKED_AGENT`, 0.4.0 `RUNTIME_WORDS` and `touchesRuntime`, 0.5.0 `CONFORMANCE_TEAMS`).
 
 ## The manifest alone
 
@@ -190,8 +193,14 @@ An app that cannot install the package vendors a build: the kit's `src/index.ts`
 
 0.5.0
 
+- Agent registry holds (ADR 0055), in the new `REGISTRY_RULES`. `registry.holds-declared` (manifest alone): a source that subscribes to one hold notice subscribes to both. `registry.holds-honoured`: a pause hold refuses the held agent's token, a newer release lets it in again, and an older notice changes nothing. Both apply only to a manifest that subscribes to the holds, so no passing app breaks.
+- New adapter: `agentUrn(org, agent)`, the URN of the app's own record for a Govern agent. New exports: `REGISTRY_RULES`, `HELD_AGENT` and `agentHoldNotice(urn, change, org?)`, which builds a notice as the events app publishes it.
+- The agent card in the contracts gains optional `health`, `lastActiveAt`, `platform`, `owner` and `spend` (integer micro-units for a `YYYY-MM` period); `objects.events-name-their-record` checks them when present.
 - `proposals.events-valid` (ADR 0048), with the adapter `proposalEvents`: required for a manifest that publishes `proposal.offered`, `proposal.accepted`, `proposal.dismissed`, `proposal.expired` or `proposal.rolled_back`; not applicable to one that publishes none, so no passing app breaks.
 - The contracts gain scorecards (ADR 0047) and change proposals (ADR 0048); nothing an app already sends is read differently.
+- Teams (ADR 0042): `lifecycle.team-footing-out-of-order`, run only for an app that subscribes to `com.admetos.accounts.member.teams_changed` and gives the new `teams` adapter. A footing carries the person's whole role and teams at its `membershipVersion`, so an app replaces what it holds under the version rule it already uses for roles. A product that does not take teams is unaffected.
+- New export: `CONFORMANCE_TEAMS`, the two team ids the check delivers.
+- Team approvals (ADR 0044) are decided by Govern and are not tested here.
 
 0.4.2
 

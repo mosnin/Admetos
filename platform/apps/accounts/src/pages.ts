@@ -1,7 +1,7 @@
 import { SCOPES, parseScopes } from "@admetos/contracts";
 import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
-import { AUTONOMY_PERIODS, type AutonomyReport } from "./autonomy.js";
+import { consentRow, emptyState, group, row, segmented, stateWord, view } from "./ui.js";
 import { brandLogo } from "./brand-logo.js";
 
 /**
@@ -25,10 +25,19 @@ export const ASSET_SOURCES = "style-src 'self'; font-src 'self'; img-src 'self'"
 
 const CSP = `default-src 'none'; ${ASSET_SOURCES}; base-uri 'none'; frame-ancestors 'none'`;
 
+/**
+ * The signed-in pages also run the squircle engine (/assets/squircles.js, STANDARD.md section 6): Chromium draws the
+ * corner natively, Safari and Firefox get it painted as an SVG through border-image, which is a data: image. With
+ * scripts off the corners stay the tier's plain round ones.
+ */
+export const CONSOLE_ASSET_SOURCES = "style-src 'self'; font-src 'self'; img-src 'self' data:";
+const CONSOLE_CSP = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
+const SQUIRCLES = `<script src="/assets/squircles.js" defer></script>`;
+
 /** `auth`: sign-in and every step around it. `console`: the signed-in pages. */
 export type Layout = "auth" | "console";
 
-const STYLES = `<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/skin/accounts.css">`;
+const STYLES = `<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/skin/accounts.css"><link rel="stylesheet" href="/assets/console.css">`;
 const ART = `<div class="ac-art" aria-hidden="true">${"<i></i>".repeat(18)}</div>`;
 const BRAND = `<a class="ac-brand" href="/"><img src="/brand-mark-96.png" width="28" height="28" alt="">Admetos</a>`;
 
@@ -44,8 +53,9 @@ function securityHeaders(csp = CSP) {
 
 export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout } = {}): Response {
   const layout = opts.layout ?? "auth";
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>${STYLES}${opts.head ?? ""}</head><body class="ac" data-layout="${layout}"><div class="ac-shell">${layout === "auth" ? ART : ""}<div class="ac-main"><header class="ac-top">${BRAND}</header><main>${body}</main></div></div></body></html>`;
-  return new Response(html, { status, headers: securityHeaders(opts.csp) });
+  const head = layout === "console" ? `${SQUIRCLES}${opts.head ?? ""}` : (opts.head ?? "");
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>${STYLES}${head}</head><body class="ac" data-layout="${layout}"><div class="ac-shell">${layout === "auth" ? ART : ""}<div class="ac-main"><header class="ac-top">${BRAND}</header><main>${body}</main></div></div></body></html>`;
+  return new Response(html, { status, headers: securityHeaders(opts.csp ?? (layout === "console" ? CONSOLE_CSP : CSP)) });
 }
 
 export function hidden(name: string, value: string | undefined): string {
@@ -76,10 +86,33 @@ function workspaceName(o: { name: string; personal?: boolean | undefined }): str
   return `${esc(o.name)}${o.personal ? " <small>Personal</small>" : ""}`;
 }
 
+/**
+ * What an app asks for, grouped by what it means for the person: about them,
+ * about the workspace, money, acting for them, and running the workspace. The
+ * weighty ones say so in a word; nothing is a tick list to skim past.
+ */
+const SCOPE_GROUPS: readonly { label: string; weight?: "money" | "acts" | "admin"; scopes: readonly string[] }[] = [
+  { label: "About you", scopes: ["openid", "profile", "email", "offline_access"] },
+  { label: "The workspace", scopes: ["org:read", "events:read", "events:subscribe", "context:read", "agents:read", "connections:read", "realtime:subscribe", "messaging:read"] },
+  { label: "Money", weight: "money", scopes: ["wallet:read", "wallet:charge", "cards:pay", "research:read", "research:run", "catalog:call"] },
+  { label: "Acting for you", weight: "acts", scopes: ["events:publish", "context:write", "agents:act", "connections:use", "messaging:send"] },
+  { label: "Running the workspace", weight: "admin", scopes: ["org:admin", "wallet:govern"] },
+];
+
 function scopeList(scope: string | null | undefined): string {
-  return `<ul>${parseScopes(scope ?? undefined)
-    .map((s) => `<li>${esc(SCOPES[s])}</li>`)
-    .join("")}</ul>`;
+  const asked = parseScopes(scope ?? undefined);
+  const placed = new Set(SCOPE_GROUPS.flatMap((g) => g.scopes));
+  const groups = [...SCOPE_GROUPS, { label: "Also", scopes: asked.filter((s) => !placed.has(s)) }]
+    .map((g) => ({ ...g, here: asked.filter((s) => g.scopes.includes(s)) }))
+    .filter((g) => g.here.length);
+  return `<div class="ui-sheet">${groups
+    .map(
+      (g) =>
+        `<section aria-label="${esc(g.label)}"><h3 class="ui-sec-h">${esc(g.label)}</h3><ul class="ui-rows rounded-surface" role="list">${g.here
+          .map((s) => consentRow({ title: SCOPES[s], ...("weight" in g && g.weight && s !== "wallet:read" ? { weight: g.weight } : {}) }))
+          .join("")}</ul></section>`,
+    )
+    .join("")}</div>`;
 }
 
 /** Where a sign-in carries on to: the OAuth request it came from, or a page on this site. */
@@ -407,6 +440,72 @@ function roleSelect(roles: readonly RoleName[], selected: RoleName, attrs = ` ar
 }
 
 /**
+ * Progressive enhancement for the members table: changing a role select
+ * submits its row's form, so the Save button can go. Without the script the
+ * button stays and the form works the same.
+ */
+export const MEMBERS_SCRIPT = `document.documentElement.classList.add("ac-js");
+for (const s of document.querySelectorAll("select[data-autosubmit]")) s.addEventListener("change", () => s.form && s.form.requestSubmit());
+`;
+
+/** "Today", "Yesterday", "4 days ago", "3 weeks ago", "5 months ago", or a date past a year. */
+export function daysAgo(date: Date, now: Date): string {
+  const iso = new Date(date).toISOString();
+  const days = Math.floor((now.getTime() - new Date(date).getTime()) / 86_400_000);
+  const words = days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 14 ? `${days} days ago` : days < 60 ? `${Math.floor(days / 7)} weeks ago` : days < 365 ? `${Math.floor(days / 30)} months ago` : iso.slice(0, 10);
+  return `<time datetime="${iso}">${words}</time>`;
+}
+
+/** Two letters for the avatar: initials of the name, else the address. */
+export function initials(name: string, email: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? `${[...words[0]!][0]}${[...words[words.length - 1]!][0]}` : [...(words[0] ?? email)].slice(0, 2).join("");
+  return letters.toUpperCase();
+}
+
+/**
+ * The members table (Ingot 03). Everyone sees who is in the workspace, their
+ * role and the teams they approve for (ADR 0044). Owners and admins also see
+ * two-step status and last activity, change a role in its row, and remove a
+ * person from the row's menu. Invitations sit under the members.
+ */
+function membersTable(o: {
+  base: string;
+  manager: boolean;
+  showTeams: boolean;
+  now: Date;
+  assignable: readonly RoleName[];
+  teamsOf: Map<string, string[]>;
+  members: { id: string; userId: string; name: string; email: string; role: RoleName; editable: boolean; twoFactor?: boolean; lastActive?: Date }[];
+  invitations: { id: string; email: string; role: RoleName }[];
+}): string {
+  const head = `<tr><th scope="col">Member</th><th scope="col">Role</th>${o.showTeams ? `<th scope="col">Approves for</th>` : ""}${o.manager ? `<th scope="col">Two-step</th><th scope="col">Active</th><th scope="col"><span class="ac-sr">Actions</span></th>` : ""}</tr>`;
+  const who = (name: string, email: string, sub?: string) =>
+    `<th scope="row"><span class="ac-person"><span class="ac-avatar" aria-hidden="true">${esc(initials(name, email))}</span><span>${esc(name || email)}${sub ? `<small>${sub}</small>` : name ? `<small>${esc(email)}</small>` : ""}</span></span></th>`;
+  const rows = o.members.map((m) => {
+    const role = m.editable
+      ? `<form method="post" action="${o.base}/members/role">${hidden("member", m.id)}${roleSelect(o.assignable, m.role, ` aria-label="Role of ${esc(m.email)}" data-autosubmit`)}<button type="submit" class="ac-nojs" aria-label="Save role of ${esc(m.email)}">Save</button></form>`
+      : `<span>${ROLE_LABEL[m.role]}</span>`;
+    const teams = o.teamsOf.get(m.userId) ?? [];
+    const approves = o.showTeams ? `<td data-label="Approves for">${teams.length ? `<span class="ac-chips">${teams.sort((a, b) => a.localeCompare(b)).map((t) => `<span class="ac-chip">${esc(t)}</span>`).join("")}</span>` : `<span aria-label="None">-</span>`}</td>` : "";
+    const facts = o.manager
+      ? `<td data-label="Two-step">${m.twoFactor ? stateWord("On", "good") : stateWord("Off", "bad")}</td><td data-label="Active">${m.lastActive ? daysAgo(m.lastActive, o.now) : `<span aria-label="Never">-</span>`}</td><td>${
+          m.editable
+            ? `<details class="ac-menu"><summary aria-label="More for ${esc(m.email)}">More</summary><form method="post" action="${o.base}/members/remove">${hidden("member", m.id)}<button type="submit" data-destructive aria-label="Remove ${esc(m.email)}">Remove from workspace</button></form></details>`
+            : ""
+        }</td>`
+      : "";
+    return `<tr>${who(m.name, m.email)}<td data-label="Role">${role}</td>${approves}${facts}</tr>`;
+  });
+  const invited = o.invitations.map((i) => {
+    const pad = `${o.showTeams ? `<td data-label="Approves for"></td>` : ""}${o.manager ? `<td data-label="Two-step"></td><td data-label="Active"></td>` : ""}`;
+    const cancel = o.manager ? `<td><form method="post" action="${o.base}/invitations/cancel">${hidden("invitation", i.id)}<button type="submit" aria-label="Cancel invitation to ${esc(i.email)}">Cancel</button></form></td>` : "";
+    return `<tr>${who("", i.email, "Invited")}<td data-label="Role"><span>${ROLE_LABEL[i.role]}</span></td>${pad}${cancel}</tr>`;
+  });
+  return `<table class="ac-members"><thead>${head}</thead><tbody>${[...rows, ...invited].join("")}</tbody></table>`;
+}
+
+/**
  * One org: its members and installed apps (everyone sees them), and for
  * owners and admins the invitations, app removal and name. Controls appear only where the viewer
  * is allowed to use them; the server checks again on every post. A personal workspace has no invitations.
@@ -418,40 +517,40 @@ export function orgPage(
     assignable: readonly RoleName[];
     /** Everyone but the last owner. */
     canLeave: boolean;
-    members: { id: string; userId: string; name: string; email: string; role: RoleName; editable: boolean }[];
+    /** `twoFactor` and `lastActive` are filled for owners and admins only; members never see them. */
+    members: { id: string; userId: string; name: string; email: string; role: RoleName; editable: boolean; twoFactor?: boolean; lastActive?: Date }[];
     invitations: { id: string; email: string; role: RoleName }[];
     /** `pending` is shown to owners and admins: tool declaration changes waiting for their approval (ADR 0026). */
     apps: { appId: string; name: string; pending?: { digest: string; changes: { tool: string; kind: string; from?: string; to?: string }[] } }[];
     /** Agents bound to the org; the section is left out until there is one. */
     agents: { name: string; revoked: boolean }[];
+    /** Teams (ADR 0042), by name. Never in a personal workspace; left out until there is one, unless the viewer may make one. */
+    teams?: { id: string; name: string; members: { userId: string; name: string }[] }[];
+    /** Owners and admins of a workspace that is not personal. */
+    canManageTeams?: boolean;
     /** Owners, of a workspace that is not personal. */
     canDelete?: boolean;
     /** Owners and admins of a workspace that is not personal, with the card vault connected (cards.ts). */
     cards?: boolean;
     /** The connections service is configured (ADR 0035). */
     connections?: boolean;
+    /** Billing's wallet read is connected (wallet.ts). */
+    wallet?: boolean;
     error?: string;
+    /** The clock "last active" is read against; tests pin it. */
+    now?: Date;
   },
   status = 200,
 ): Response {
   const base = `/orgs/${esc(opts.org.slug)}`;
   const agents = opts.agents.map((a) => `<li><span>${esc(a.name)}</span>${a.revoked ? " <span>Revoked</span>" : ""}</li>`).join("");
   const manager = opts.assignable.length > 0;
-  const members = opts.members
-    .map((m) => {
-      const who = `<span>${esc(m.name)} <small>${esc(m.email)}</small></span>`;
-      if (!m.editable) return `<li>${who} <span>${ROLE_LABEL[m.role]}</span></li>`;
-      return `<li>${who}
-<form method="post" action="${base}/members/role">${hidden("member", m.id)}${roleSelect(opts.assignable, m.role, ` aria-label="Role of ${esc(m.email)}"`)}<button type="submit" aria-label="Save role of ${esc(m.email)}">Save</button></form>
-<form method="post" action="${base}/members/remove">${hidden("member", m.id)}<button type="submit" aria-label="Remove ${esc(m.email)}">Remove</button></form></li>`;
-    })
-    .join("");
-  const invitations = opts.invitations
-    .map(
-      (i) =>
-        `<li><span>${esc(i.email)} <small>Invited</small></span> <span>${ROLE_LABEL[i.role]}</span> <form method="post" action="${base}/invitations/cancel">${hidden("invitation", i.id)}<button type="submit" aria-label="Cancel invitation to ${esc(i.email)}">Cancel</button></form></li>`,
-    )
-    .join("");
+  // The members table (Ingot 03): one row per person, the role changed in the row.
+  const teamsOf = new Map<string, string[]>();
+  for (const t of opts.teams ?? []) for (const m of t.members) teamsOf.set(m.userId, [...(teamsOf.get(m.userId) ?? []), t.name]);
+  const showTeams = (opts.teams ?? []).length > 0;
+  const now = opts.now ?? new Date();
+  const members = membersTable({ base, manager, showTeams, now, assignable: opts.assignable, teamsOf, members: opts.members, invitations: opts.invitations });
   const invite = `<form method="post" action="${base}/invite">
 <p><label for="invite-email">Invite by email</label><br><input id="invite-email" name="email" type="email" autocomplete="off" required></p>
 <p><label for="invite-role">Role</label><br>${roleSelect(opts.assignable, "member", ` id="invite-role"`)}</p>
@@ -477,6 +576,27 @@ export function orgPage(
 <p><button type="submit">Save</button></p>
 </form>`
     : "";
+  const teamList = (opts.teams ?? [])
+    .map((t) => {
+      const people = t.members.map((m) => (opts.canManageTeams ? `<li><span>${esc(m.name)}</span> <form method="post" action="${base}/teams/remove">${hidden("team", t.id)}${hidden("user", m.userId)}<button type="submit" aria-label="Remove ${esc(m.name)} from ${esc(t.name)}">Remove</button></form></li>` : `<li>${esc(m.name)}</li>`)).join("");
+      if (!opts.canManageTeams) return `<li><span>${esc(t.name)}</span>${people ? `<ul>${people}</ul>` : ""}</li>`;
+      const inTeam = new Set(t.members.map((m) => m.userId));
+      const candidates = opts.members.filter((m) => !inTeam.has(m.userId));
+      const add = candidates.length
+        ? `<form method="post" action="${base}/teams/add">${hidden("team", t.id)}<select name="user" aria-label="Add to ${esc(t.name)}">${candidates.map((m) => `<option value="${esc(m.userId)}">${esc(m.name || m.email)}</option>`).join("")}</select><button type="submit" aria-label="Add to ${esc(t.name)}">Add</button></form>`
+        : "";
+      return `<li><span>${esc(t.name)}</span> <form method="post" action="${base}/teams/delete">${hidden("team", t.id)}<button type="submit" aria-label="Delete team ${esc(t.name)}">Delete</button></form>${people ? `<ul>${people}</ul>` : ""}${add}</li>`;
+    })
+    .join("");
+  const newTeam = opts.canManageTeams
+    ? `<form method="post" action="${base}/teams/create">
+<p><label for="team-name">New team</label><br><input id="team-name" name="name" maxlength="80" autocomplete="off" required></p>
+<p><button type="submit">Create</button></p>
+</form>`
+    : "";
+  const teams = teamList || newTeam ? `<h2>Teams</h2>
+${teamList ? `<ul class="ac-teams">${teamList}</ul>` : ""}
+${newTeam}` : "";
   const remove = opts.canDelete
     ? `<form method="post" action="${base}/delete">
 <p><label for="delete-confirm">Type ${esc(opts.org.slug)} to delete this workspace</label><br><input id="delete-confirm" name="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" required></p>
@@ -487,11 +607,12 @@ export function orgPage(
     opts.org.name,
     `
 <h1>${esc(opts.org.name)}</h1>
-<p>${opts.org.personal ? "Personal workspace · " : ""}<a href="${base}/activity">Activity</a>${opts.connections ? ` · <a href="${base}/connections">Connections</a>` : ""}${manager ? ` · <a href="${base}/audit">Audit</a> · <a href="${base}/autonomy">Autonomy</a>` : ""}${opts.cards ? ` · <a href="${base}/cards">Cards</a>` : ""}</p>
+<p>${opts.org.personal ? "Personal workspace · " : ""}<a href="${base}/activity">Activity</a> · <a href="${base}/approvals">Approvals</a>${opts.connections ? ` · <a href="${base}/connections">Connections</a>` : ""}${manager ? ` · <a href="${base}/audit">Audit</a> · <a href="${base}/autonomy">Autonomy</a>${opts.wallet ? ` · <a href="${base}/wallet">Wallet</a>` : ""}` : ""}${opts.cards ? ` · <a href="${base}/cards">Cards</a>` : ""}</p>
 ${error(opts.error)}
 <h2>Members</h2>
-<ul>${members}${invitations}</ul>
+${members}
 ${manager && !opts.org.personal ? invite : ""}
+${teams}
 <h2>Apps</h2>
 ${apps ? `<ul>${apps}</ul>` : "<p>None</p>"}
 ${agents ? `<h2>Agents</h2>\n<ul>${agents}</ul>` : ""}
@@ -499,7 +620,7 @@ ${managed}
 ${remove}
 ${opts.canLeave ? `<form method="post" action="${base}/leave"><button type="submit">Leave</button></form>` : ""}`,
     status,
-    { layout: "console" },
+    manager ? { layout: "console", head: `<script src="/assets/members.js" defer></script>` } : { layout: "console" },
   );
 }
 
@@ -859,12 +980,13 @@ export function installPage(
   status = 200,
 ): Response {
   const app = hidden("app", opts.appId);
-  const orgChoice = `<fieldset><legend>Workspace</legend>${opts.orgs
+  // One card per workspace, the first chosen: the choice reads as a choice, and works without script.
+  const orgChoice = `<fieldset class="ui-sheet"><legend class="ui-sec-h">Workspace</legend><ul class="ui-choices rounded-surface" role="list">${opts.orgs
     .map(
       (o, i) =>
-        `<p><label><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}> ${workspaceName(o)}</label></p>`,
+        `<li><label class="ui-choice ui-consent rounded-control" data-control><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}><span class="ui-row-main"><span class="ui-row-title">${workspaceName(o)}</span></span></label></li>`,
     )
-    .join("")}</fieldset>`;
+    .join("")}</ul></fieldset>`;
   return page(
     "Install an app",
     `<h1>Install an app</h1>
@@ -936,7 +1058,7 @@ export function activityPage(opts: {
 }): Response {
   const base = `/orgs/${esc(opts.org.slug)}`;
   const live = opts.live ? ` data-live="${esc(opts.live.url)}"` : "";
-  const csp = `default-src 'none'; ${ASSET_SOURCES}; script-src 'self'; connect-src 'self'${opts.live ? ` ${opts.live.origin}` : ""}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+  const csp = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'self'; connect-src 'self'${opts.live ? ` ${opts.live.origin}` : ""}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
   return page(
     `${opts.org.name} activity`,
     `<p><a href="${base}">${esc(opts.org.name)}</a></p>
@@ -981,111 +1103,74 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "session.revoked": "Signed out elsewhere",
   "signing_key.rotated": "Signing key rotated",
   "signing_key.retired": "Signing key retired",
+  "team.created": "Team created",
+  "team.renamed": "Team renamed",
+  "team.deleted": "Team deleted",
+  "team.member_added": "Added to a team",
+  "team.member_removed": "Removed from a team",
 };
 
+/** What an audit entry is about, for the filter: the action's first word decides. */
+export const AUDIT_KINDS = [
+  { id: "sign-in", label: "Sign-in", prefixes: ["sign_in", "password", "two_factor", "session"] },
+  { id: "people", label: "People", prefixes: ["member", "organization", "team"] },
+  { id: "apps", label: "Apps", prefixes: ["installation", "consent", "operator", "token"] },
+  { id: "agents", label: "Agents", prefixes: ["agent"] },
+  { id: "keys", label: "Keys and data", prefixes: ["signing_key", "account"] },
+] as const;
+export type AuditKind = (typeof AUDIT_KINDS)[number]["id"];
+export const auditKind = (raw: string | undefined): AuditKind | undefined => AUDIT_KINDS.find((k) => k.id === raw)?.id;
+const kindOf = (action: string) => AUDIT_KINDS.find((k) => (k.prefixes as readonly string[]).includes(action.split(".")[0]!))?.id;
+
 /**
- * A workspace's audit log, newest first, for its owners and admins. People
- * are named when they are members; anything else by id. Addresses are kept in
- * the log but not shown.
+ * A workspace's audit log, newest first, for its owners and admins: grouped
+ * by day, filtered by what it is about. People are named when they are
+ * members; anything else by id. Addresses are kept in the log but not shown.
  */
-export function auditPage(opts: { org: { slug: string; name: string }; entries: readonly AuditEntry[]; names: ReadonlyMap<string, string>; next?: number }): Response {
-  const base = `/orgs/${esc(opts.org.slug)}`;
+export function auditPage(opts: { org: { slug: string; name: string }; entries: readonly AuditEntry[]; names: ReadonlyMap<string, string>; next?: number; kind?: AuditKind }): Response {
+  const base = `/orgs/${encodeURIComponent(opts.org.slug)}`;
   // People by name; someone no longer in the workspace has no name here. Internal ids are never shown.
   const who = (id: string | null) => (id ? esc(opts.names.get(id) ?? "Former member") : "");
   const internal = /^(mem|org|inv|usr|aud)_/;
   const by = (e: AuditEntry) => (e.actorType === "anonymous" ? "Unknown" : e.actorType === "operator" ? "Operator" : e.actorType === "system" ? "Admetos" : who(e.actorId));
-  const rows = opts.entries
-    .map((e) => {
-      const about =
-        e.userId && e.userId !== e.actorId ? ` ${who(e.userId)}` : e.target && e.target !== e.userId && !internal.test(e.target) ? ` <code>${esc(e.target)}</code>` : "";
-      return `<li><span>${esc(AUDIT_LABEL[e.action] ?? e.action)}${about} <small>${when(new Date(e.at))}</small></span> <span>${by(e)}</span></li>`;
-    })
+  const shown = opts.kind ? opts.entries.filter((e) => kindOf(e.action) === opts.kind) : opts.entries;
+  const days = new Map<string, AuditEntry[]>();
+  for (const e of shown) {
+    const d = new Date(e.at).toISOString().slice(0, 10);
+    days.set(d, [...(days.get(d) ?? []), e]);
+  }
+  const groups = [...days]
+    .map(([d, es]) =>
+      group({
+        label: d,
+        count: es.length,
+        rowsHtml: es
+          .map((e) => {
+            const about = e.userId && e.userId !== e.actorId ? who(e.userId) : e.target && e.target !== e.userId && !internal.test(e.target) ? `<code>${esc(e.target)}</code>` : "";
+            return row({
+              title: "",
+              titleHtml: `${esc(AUDIT_LABEL[e.action] ?? e.action)}${about ? ` ${about}` : ""}`,
+              metaHtml: [by(e), when(new Date(e.at))],
+              ...(e.outcome === "failure" ? { valueHtml: stateWord("Refused", "bad") } : {}),
+            });
+          })
+          .join(""),
+      }),
+    )
     .join("");
+  const filter = segmented(
+    [{ label: "All", href: `${base}/audit`, current: !opts.kind }, ...AUDIT_KINDS.map((k) => ({ label: k.label, href: `${base}/audit?kind=${k.id}`, current: opts.kind === k.id }))],
+    "Show",
+  );
+  const older = opts.next ? `<p class="ui-more"><a class="ui-btn rounded-control" href="${esc(base)}/audit?before=${opts.next}${opts.kind ? `&amp;kind=${opts.kind}` : ""}">Older</a></p>` : "";
   return page(
     `${opts.org.name} audit`,
-    `<p><a href="${base}">${esc(opts.org.name)}</a></p>
-<h1>Audit</h1>
-${rows ? `<ol aria-label="Audit log">${rows}</ol>` : "<p>Nothing yet</p>"}
-${opts.next ? `<p><a href="${base}/audit?before=${opts.next}">Older</a></p>` : ""}`,
-    200,
-    { layout: "console" },
-  );
-}
-
-// ---- autonomy: what agents asked of the gateway, and of people (autonomy.ts, specs/console.md "Autonomy")
-
-const count = (n: number) => n.toLocaleString("en-US");
-const percent = (share: number | null) => (share === null ? "No calls yet" : `${Math.round(share * 100)}%`);
-const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
-/** A UTC day, kept on one line. */
-const day = (d: string) => `<time datetime="${esc(d)}">${esc(d)}</time>`;
-
-/**
- * An org's Autonomy report, for its owners and admins. `report` undefined:
- * the gateway could not answer. `connected` false: no gateway meters are
- * bound to this console at all.
- */
-export function autonomyPage(opts: {
-  org: { slug: string; name: string };
-  days: number;
-  report?: AutonomyReport;
-  connected: boolean;
-  /** Agent names by agent id; an agent not bound to the org is shown as removed, with its id. */
-  names: ReadonlyMap<string, string>;
-}): Response {
-  const base = `/orgs/${esc(opts.org.slug)}`;
-  const periods = AUTONOMY_PERIODS.slice()
-    .sort((a, b) => a - b)
-    .map((d) => (d === opts.days ? `<span aria-current="page">${d} days</span>` : `<a href="${base}/autonomy?days=${d}">${d} days</a>`))
-    .join(" · ");
-  const r = opts.report;
-  let body: string;
-  if (!opts.connected) body = `<p>The gateway's meters are not connected to this console.</p>`;
-  else if (!r) body = `<p role="alert">The report is unavailable right now</p>`;
-  else if (r.calls === 0) body = `<p>No agent calls through the gateway in these ${r.days} days.</p>`;
-  else {
-    const a = r.approvals;
-    const answered = a.median
-      ? `${esc(a.median)} <small>${count(a.answered)} answered${a.lapsed ? `, ${count(a.lapsed)} lapsed` : ""}</small>`
-      : a.lapsed
-        ? `None answered <small>${count(a.lapsed)} lapsed</small>`
-        : "No approvals asked";
-    const agents = r.agents
-      .map((g) => {
-        // An agent no longer bound to the org has been removed: say so, and keep its id as the secondary line's first fact.
-        const bound = opts.names.get(g.agentId);
-        const parts = [plural(g.calls, "call"), plural(g.sends, "send"), plural(g.deletes, "delete")];
-        if (g.busiestDay) parts.push(`busiest day ${day(g.busiestDay.day)}, ${plural(g.busiestDay.records, "record")}`);
-        if (g.daysOverBudget) parts.push(`over a default budget on ${plural(g.daysOverBudget, "day")}`);
-        if (bound === undefined) parts.unshift(`<code>${esc(g.agentId)}</code>`);
-        return `<li><span>${bound === undefined ? "Removed agent" : esc(bound)} · <strong>${plural(g.records, "record")} touched</strong> <small>${parts.join(" · ")}</small></span></li>`;
-      })
-      .join("");
-    body = `<dl aria-label="Summary">
-<dt>Agent calls</dt><dd>${count(r.calls)} <small>${plural(r.changes, "change")}</small></dd>
-<dt>Decisions asked of people per 1,000 agent calls</dt><dd>${r.askedPer1000 === null ? "No calls yet" : count(r.askedPer1000)} <small>${plural(r.asked, "decision")} asked</small></dd>
-<dt>Calls that named their record</dt><dd>${percent(r.targetedShare)}</dd>
-<dt>Changes that can be undone</dt><dd>${r.changes ? percent(r.compensableShare) : "No changes yet"}</dd>
-<dt>Median time to answer an approval</dt><dd>${answered}</dd>
-<dt>Calls a default budget would have held</dt><dd>${count(r.shadowHolds)}</dd>
-</dl>
-<h2>Decisions</h2>
-<dl aria-label="Decisions">
-<dt>Allowed</dt><dd>${count(r.decisions.allowed)}</dd>
-<dt>Held for approval</dt><dd>${count(r.decisions.held)}</dd>
-<dt>Denied</dt><dd>${count(r.decisions.denied)}</dd>
-<dt>Refused, no decision could be had</dt><dd>${count(r.decisions.unavailable)}</dd>
-</dl>
-<h2>Agents</h2>
-${agents ? `<ul aria-label="Agents">${agents}</ul>` : "<p>None</p>"}
-<p><small>Default budgets per agent per day, counted and not enforced: ${plural(r.budget.records, "record")}, ${plural(r.budget.sends, "send")}, ${plural(r.budget.deletes, "delete")}.</small></p>`;
-  }
-  return page(
-    `${opts.org.name} autonomy`,
-    `<p><a href="${base}">${esc(opts.org.name)}</a></p>
-<h1>Autonomy</h1>
-<p>${periods}${r ? ` <small>${day(r.from)} to ${day(r.to)}, UTC</small>` : ""}</p>
-${body}`,
+    view({
+      title: "Audit",
+      back: { href: base, label: opts.org.name },
+      toolsHtml: filter,
+      bodyHtml: (groups || emptyState(opts.kind && opts.entries.length ? "Nothing of this kind on this page." : "Nothing yet")) + older,
+    }),
     200,
     { layout: "console" },
   );

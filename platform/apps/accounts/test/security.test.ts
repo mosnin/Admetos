@@ -256,7 +256,7 @@ describe("the audit log", () => {
     const page = await acme.owner.browser.fetch("/orgs/acme/audit");
     expect(page.status).toBe(200);
     const html = await page.text();
-    expect(html).toContain("<h1>Audit</h1>");
+    expect(html).toContain('<h1 class="ui-vt">Audit</h1>');
     expect(html).toContain("Workspace created");
     // The owner's page links to it; a member's does not, and a member is refused.
     expect(await (await acme.owner.browser.fetch("/orgs/acme")).text()).toContain('href="/orgs/acme/audit"');
@@ -269,7 +269,10 @@ describe("the audit log", () => {
     const memberRow = env.sqlite.prepare(`select "id" from "member" where "userId" = ? and "organizationId" = ?`).get(acme.member.id, acme.id) as { id: string };
     await acme.owner.browser.post("/orgs/acme/members/role", { member: memberRow.id, role: "admin" });
     const after = await (await acme.owner.browser.fetch("/orgs/acme/audit")).text();
-    expect(after).toContain("Role changed member <small>");
+    expect(after).toContain('<span class="ui-row-title">Role changed member</span>');
+    // Filtered to people, sign-ins drop out; filtered to sign-in, the role change does.
+    expect(await (await acme.owner.browser.fetch("/orgs/acme/audit?kind=people")).text()).toContain("Role changed member");
+    expect(await (await acme.owner.browser.fetch("/orgs/acme/audit?kind=sign-in")).text()).not.toContain("Role changed member");
     expect(after).not.toMatch(/(mem|org|usr)_[A-Za-z0-9]/);
     expect(html).not.toContain("unknown");
   });
@@ -357,7 +360,7 @@ describe("a member leaving a workspace", () => {
     await env.auth.security.outbox.drain(recorded.bus);
     const [event] = recorded.events();
     expect(event).toMatchObject({ type: ACCOUNTS_EVENT_TYPES.memberRoleChanged, subject: accountsUrn("person", acme.member.id) });
-    expect(event!.data).toEqual({ org: acme.id, memberId: memberRow.id, userId: acme.member.id, role: "admin", previousRole: "member", by: acme.owner.id, membershipVersion: 2 });
+    expect(event!.data).toEqual({ org: acme.id, memberId: memberRow.id, userId: acme.member.id, role: "admin", previousRole: "member", by: acme.owner.id, membershipVersion: 2, teams: [] });
   });
 
   it("retries a workspace's events when the bus refuses, and sends them later", async () => {

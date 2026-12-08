@@ -190,7 +190,7 @@ describe("invitations", () => {
     const acme = await org(env, "acme");
     const path = await invite(env, acme, "new@example.com", "admin");
     expect(env.mail.at(-1)!.subject).toBe("Join ACME on Admetos");
-    expect(await (await acme.owner.browser.fetch("/orgs/acme")).text()).toContain("new@example.com <small>Invited</small></span> <span>Admin</span>");
+    expect(await (await acme.owner.browser.fetch("/orgs/acme")).text()).toContain('new@example.com<small>Invited</small></span></span></th><td data-label="Role"><span>Admin</span>');
 
     // Signed out: sign in first, then come back.
     const stranger = new Browser(env);

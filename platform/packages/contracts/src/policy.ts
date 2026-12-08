@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TeamId, TeamIds } from "./teams.js";
 import { Slug } from "./ids.js";
 import { ObjectUrn } from "./objects.js";
 import { MemberRole, AGENT_ROLE } from "./tokens.js";
@@ -106,6 +107,8 @@ export const PolicyPrincipal = z.object({
   scopes: z.array(z.string().min(1).max(100)).max(100),
   /** The chain the token records: for a person through an MCP client, the client; for a delegated token, each `act` hop. */
   delegation: z.array(DelegationHop).max(10),
+  /** A person's teams in the org, from their token's `org.teams` (ADR 0042). Absent: none, or an agent. A policy reads `principal in Team::"<id>"` from it. */
+  teams: TeamIds.optional(),
 });
 export type PolicyPrincipal = z.infer<typeof PolicyPrincipal>;
 
@@ -269,6 +272,12 @@ export const ApprovalObligation = z.object({
   role: z.literal("admin").optional(),
   /** Agent approvers must hold different roles from each other. */
   distinctRoles: z.boolean(),
+  /**
+   * Only people in this team may approve (ADR 0044): `count` distinct members
+   * of it, the requester and its chain excluded. An agent never counts toward
+   * a team's approval. Absent: anyone `approvers` and `role` allow.
+   */
+  team: TeamId.optional(),
   excludeRequester: z.literal(true),
   argumentsHash: Sha256Ref,
 });
@@ -514,6 +523,61 @@ export type ToolCallTemplate = z.infer<typeof ToolCallTemplate>;
  */
 export const ToolCompensation = z.union([z.enum(["none", "manual"]), ToolCallTemplate]);
 export type ToolCompensation = z.infer<typeof ToolCompensation>;
+
+/** Where the gateway puts the compensating call it built for a call, on that call's result. Set only by the gateway. */
+export const COMPENSATION_META = "com.admetos/compensation";
+/** Where the gateway names the journal entry it wrote for a call (ADR 0032, decision 3): the id `admetos_undo` takes. Set only by the gateway. */
+export const JOURNAL_META = "com.admetos/journal";
+
+/** A compensating call with its arguments filled in from the original call. */
+export interface BuiltToolCall {
+  tool: string;
+  arguments: Record<string, unknown>;
+}
+
+/**
+ * Read one `CallPointer` against a call (RFC 6901): `/arguments/...` against
+ * its arguments, `/result/...` against its result, which for an MCP call is
+ * the result's `structuredContent`. Only own properties and array indexes are
+ * followed. Undefined when the pointer names nothing.
+ */
+export function readCallPointer(pointer: string, call: { arguments: Record<string, unknown>; result?: unknown }): unknown {
+  if (!CallPointer.safeParse(pointer).success) return undefined;
+  const [, root, ...rest] = pointer.split("/");
+  let at: unknown = root === "arguments" ? call.arguments : call.result;
+  for (const raw of rest) {
+    const key = raw.replace(/~1/g, "/").replace(/~0/g, "~");
+    if (Array.isArray(at)) {
+      if (!/^(0|[1-9][0-9]*)$/.test(key)) return undefined;
+      at = at[Number(key)];
+    } else if (at !== null && typeof at === "object" && Object.prototype.hasOwnProperty.call(at, key)) {
+      at = (at as Record<string, unknown>)[key];
+    } else {
+      return undefined;
+    }
+  }
+  return at;
+}
+
+/**
+ * Build the call that takes a call back (ADR 0032, decision 3): every
+ * argument of the inverse read through its pointer from the original call's
+ * arguments or result. If any pointer names nothing (the result had no such
+ * field, or the call failed), nothing is built and the pointer is named, so
+ * the step is reported as needing a person rather than run half-filled.
+ */
+export function buildCompensatingCall(
+  template: ToolCallTemplate,
+  call: { arguments: Record<string, unknown>; result?: unknown },
+): { ok: true; call: BuiltToolCall } | { ok: false; unresolved: string } {
+  const args: Record<string, unknown> = {};
+  for (const [name, pointer] of Object.entries(template.arguments)) {
+    const v = readCallPointer(pointer, call);
+    if (v === undefined || v === null) return { ok: false, unresolved: pointer };
+    args[name] = v;
+  }
+  return { ok: true, call: { tool: template.tool, arguments: args } };
+}
 
 /**
  * How one principal's call to a tool is taken back: by the inverse tool

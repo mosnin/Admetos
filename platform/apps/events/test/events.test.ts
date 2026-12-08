@@ -2976,3 +2976,102 @@ describe("app-wildcard filters in SQL", () => {
     expect(select("com.admetos.operate.*")).toEqual(["com.admetos.operate.claim.made", "com.admetos.operate.claims.graded", "com.admetos.operate.task.created"]);
   });
 });
+
+describe("the agent registry (ADR 0055)", () => {
+  const at = (s: number) => new Date(Date.UTC(2026, 11, 7, 12, 0, s)).toISOString();
+  const GOVERN = "urn:admetos:govern:agent:agt_helper0001";
+  const OPERATE = "urn:admetos:operate:agent:a1";
+  const PODIUM = "urn:admetos:podium:agent:p1";
+  const OWNER_SUB = "usr_owner0001";
+  const MEMBER = { ...ORG_A, role: "member" as const };
+
+  function agentEvent(app: string, urn: string, s: number, card: Record<string, unknown>, links?: unknown[]) {
+    return ev(app, ORG_A.id, { type: `com.admetos.${app}.agent.updated`, subject: urn, time: at(s), data: { object: { is: "agent", ...card }, ...(links ? { links } : {}) } as Record<string, unknown> });
+  }
+  async function publish(app: string, e: EventEnvelope) {
+    const r = await h.call("POST", "/v1/events", await token({ app, org: ORG_A, scope: "events:publish" }), { events: [e] });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+  }
+  const person = (org: OrgClaim = ORG_A, sub?: string) => token({ app: "accounts", org, scope: "events:read", ...(sub ? { sub } : {}) });
+  const registry = async (org: OrgClaim = ORG_A) => h.call("GET", "/v1/agents", await person(org));
+  const notices = () => h.raw.prepare("SELECT id, type, subject, envelope FROM events WHERE type LIKE 'com.admetos.events.agent.%' ORDER BY seq").all() as { id: string; type: string; subject: string; envelope: string }[];
+
+  async function seed() {
+    await publish("operate", agentEvent("operate", OPERATE, 1, { title: "Triage", status: "active", owner: { urn: accountsUrn("person", OWNER_SUB) }, spend: { period: "2027-01", micros: 1500, currency: "credits" } }, [{ rel: "same_as", urn: GOVERN }]));
+    await publish("stored", agentEvent("stored", "urn:admetos:stored:agent:s1", 2, { title: "Archivist", status: "paused" }));
+  }
+
+  it("lists every agent record once, grouped by identity, with spend added up", async () => {
+    await seed();
+    const r = await registry();
+    expect(r.status).toBe(200);
+    const agents = r.json.agents as { title: string; status: string; records: { urn: string }[]; spend: { micros: number }[]; governance: string }[];
+    expect(agents.map((a) => a.title)).toEqual(["Archivist", "Triage"]);
+    const triage = agents.find((a) => a.title === "Triage")!;
+    expect(triage.records.map((x) => x.urn)).toEqual([OPERATE]);
+    expect(triage.spend).toEqual([{ currency: "credits", micros: 1500 }]);
+    expect(r.json.truncated).toBe(false);
+    // Another workspace sees none of it.
+    expect((await registry(ORG_B)).json.agents).toEqual([]);
+  });
+
+  it("lets an org admin hold an agent, announces it once, and shows it in the registry", async () => {
+    await seed();
+    const body = { urn: OPERATE, kind: "pause", reason: "admin" };
+    const r = await h.call("POST", "/v1/agents/holds", await person(), body);
+    expect(r.status, JSON.stringify(r.json)).toBe(201);
+    expect(r.json).toMatchObject({ changed: true, hold: { urn: OPERATE, kind: "pause", seq: 1 } });
+    const again = await h.call("POST", "/v1/agents/holds", await person(), body);
+    expect(again.json).toMatchObject({ changed: false, hold: { seq: 1 } });
+    expect(notices().map((n) => [n.type, n.subject])).toEqual([["com.admetos.events.agent.held", OPERATE]]);
+    const triage = ((await registry()).json.agents as { title: string; status: string }[]).find((a) => a.title === "Triage")!;
+    expect(triage.status).toBe("paused");
+  });
+
+  it("lets the agent's owner hold it and refuses any other member", async () => {
+    await seed();
+    const body = { urn: OPERATE, kind: "pause", reason: "owner" };
+    expect((await h.call("POST", "/v1/agents/holds", await person(MEMBER), body)).status).toBe(403);
+    expect((await h.call("POST", "/v1/agents/holds", await person(MEMBER, OWNER_SUB), body)).status).toBe(201);
+    // An app or an agent never holds anything.
+    const app = await token({ app: "operate", org: { ...ORG_A, role: "app" }, scope: "events:read" });
+    expect((await h.call("POST", "/v1/agents/holds", app, body)).status).toBe(403);
+    // A record that is not there is not there.
+    expect((await h.call("POST", "/v1/agents/holds", await person(), { ...body, urn: PODIUM })).status).toBe(404);
+  });
+
+  it("releases a pause with a new seq, never a stop", async () => {
+    await seed();
+    await h.call("POST", "/v1/agents/holds", await person(), { urn: OPERATE, kind: "pause", reason: "admin" });
+    const rel = await h.call("DELETE", `/v1/agents/holds?urn=${OPERATE}`, await person());
+    expect(rel.status).toBe(204);
+    // Releasing again is a no-op that publishes nothing new.
+    expect((await h.call("DELETE", `/v1/agents/holds?urn=${OPERATE}`, await person())).status).toBe(204);
+    expect(notices().map((n) => n.type)).toEqual(["com.admetos.events.agent.held", "com.admetos.events.agent.released"]);
+    const released = JSON.parse(notices()[1]!.envelope) as { data: { seq: number } };
+    expect(released.data.seq).toBe(2);
+    const stop = await h.call("POST", "/v1/agents/holds", await person(), { urn: OPERATE, kind: "stop", reason: "incident" });
+    expect(stop.json).toMatchObject({ changed: true, hold: { kind: "stop", seq: 3 } });
+    expect((await h.call("DELETE", `/v1/agents/holds?urn=${OPERATE}`, await person())).status).toBe(409);
+    // A stop is final: a pause after it changes nothing.
+    expect((await h.call("POST", "/v1/agents/holds", await person(), { urn: OPERATE, kind: "pause", reason: "admin" })).json).toMatchObject({ changed: false, hold: { kind: "stop" } });
+  });
+
+  it("names the apps that honour holds by their subscription", async () => {
+    await seed();
+    await h.call("POST", "/v1/subscriptions", await token({ app: "operate", org: ORG_A, scope: "events:subscribe" }), { filter: "com.admetos.events.agent.*", endpoint: "https://hooks.example.com/holds" });
+    const triage = ((await registry()).json.agents as { title: string; governance: string }[]).find((a) => a.title === "Triage")!;
+    expect(triage.governance).toBe("honoured");
+  });
+
+  it("delivers the hold notice to a subscribed source", async () => {
+    await seed();
+    await h.call("POST", "/v1/subscriptions", await token({ app: "operate", org: ORG_A, scope: "events:subscribe" }), { filter: "com.admetos.events.agent.*", endpoint: "https://hooks.example.com/holds" });
+    await h.drain();
+    h.posts.length = 0;
+    await h.call("POST", "/v1/agents/holds", await person(), { urn: OPERATE, kind: "pause", reason: "admin" });
+    await h.drain();
+    expect(h.posts.map((p) => p.url)).toEqual(["https://hooks.example.com/holds"]);
+    expect(JSON.parse(h.posts[0]!.body)).toMatchObject({ type: "com.admetos.events.agent.held", subject: OPERATE, data: { hold: { kind: "pause", seq: 1 } } });
+  });
+});

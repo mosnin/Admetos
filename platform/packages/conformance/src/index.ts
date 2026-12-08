@@ -25,7 +25,7 @@ export { mockIssuer, orgClaim, RETIRING_KID, TEST_AGENT, TEST_ORG, type MockIssu
 export { FAKE_TOKEN_TTL_SECONDS, recordingBus, untracedRequests, type FakeSubscription, type IssuedToken, type RecordedRequest, type RecordingBus } from "./bus.js";
 export { DELIVERY_TRACEPARENT, ENVELOPE_TRACEPARENT, SIGNATURE_WINDOW_SECONDS } from "./check.js";
 export { byCausation, bySubject } from "./outbound.js";
-export { ENDING_ORGS, GOVERN_AGENT_STATUS_CHANGED, holdsAgents, holdsSessions, OTHER_ORG_ID, QUIET_SUBSCRIPTION, quietNotice, REVOKED_AGENT } from "./inbound.js";
+export { agentHoldNotice, CONFORMANCE_TEAMS, ENDING_ORGS, GOVERN_AGENT_STATUS_CHANGED, HELD_AGENT, holdsAgents, holdsSessions, OTHER_ORG_ID, QUIET_SUBSCRIPTION, quietNotice, REVOKED_AGENT } from "./inbound.js";
 export { RUNTIME_WORDS, touchesRuntime } from "./policy.js";
 export { checkConnectionsProvider, checkDeveloperEvent, fakeConnectionsProvider, fakeDirectConnector, type FakeConnectionsProvider, type FakeDirectConnector, type ProviderCheckResult, type ProviderUnderTest } from "./connections.js";
 export { checkMessagingProvider, fakeMessagingProvider, FAKE_LINES, FAKE_MESSAGING_SECRET, type FakeMessagingProvider, type FakeSend, type MessagingCheckResult, type MessagingProviderUnderTest } from "./messaging.js";
@@ -212,12 +212,26 @@ export interface AppUnderTest {
    */
   sessionLive?: (org: string, userId: string) => Promise<boolean>;
   /**
+   * The teams the app holds `userId` in, in `org` (ADR 0042): team ids, any
+   * order; null or empty when none. For an app that subscribes to
+   * `com.admetos.accounts.member.teams_changed`
+   * (`lifecycle.team-footing-out-of-order`).
+   */
+  teams?: (org: string, userId: string) => Promise<string[] | null>;
+  /**
    * Make the app hold this Govern agent in `org`, as its first call after
    * Govern provisioned it would. Leave it out when the app takes an agent on
    * its first valid token. The checks that refuse an agent (org end,
    * `agent.revoked`) call it before asking `acceptsAgentToken`.
    */
   seedAgent?: (org: string, agent: { id: string; name: string }) => Promise<void>;
+  /**
+   * The URN of the app's own record for this Govern agent in `org`, as its
+   * agent cards name it (ADR 0055). Runs `registry.holds-honoured`: the
+   * suite holds that record from the registry and expects the agent's token
+   * refused, then released and accepted again.
+   */
+  agentUrn?: (org: string, agent: { id: string; name: string }) => Promise<string>;
 
   // ---- acting on events -------------------------------------------------
 
@@ -607,6 +621,8 @@ export const LIFECYCLE_RULES = [
   "lifecycle.agent-revoked-ends-access",
 ] as const;
 /** Rules about what the app publishes in reaction to a delivery (`react`, `inboundEvent`). */
+/** Rules about the agent registry's holds (ADR 0055). */
+export const REGISTRY_RULES = ["registry.holds-declared", "registry.holds-honoured"] as const;
 export const REACTION_RULES = ["events.idempotency-key-stable", "events.cause-carried", "events.hop-not-lowered", "trace.outbound-traceparent", "trace.inbound-continued"] as const;
 /** Rules about the MCP tools the app lists against what its manifest declares (`mcpTools`, `spendingTools`). */
 export const POLICY_RULES = ["policy.tools-declared", "policy.irreversible-declared", "policy.spend-declared", "policy.environment-declared", "policy.declarations-match-tools", "policy.untrusted-output-declared"] as const;
@@ -616,7 +632,7 @@ export const POLICY_RULES = ["policy.tools-declared", "policy.irreversible-decla
  * place of its rules, with one reason for all of them: each rule still
  * leaves its own result, and is validated as if it were listed alone.
  */
-export const RULE_GROUPS = { TOKEN_RULES, AGENT_TOKEN_RULES, SIGNATURE_RULES, LIFECYCLE_RULES, REACTION_RULES, POLICY_RULES } as const;
+export const RULE_GROUPS = { TOKEN_RULES, AGENT_TOKEN_RULES, SIGNATURE_RULES, LIFECYCLE_RULES, REGISTRY_RULES, REACTION_RULES, POLICY_RULES } as const;
 export type RuleGroup = keyof typeof RULE_GROUPS;
 
 /** What `notApplicable` lists, read once: each rule with its reason (and the group it came through), and each key that names no rule it can hold. */

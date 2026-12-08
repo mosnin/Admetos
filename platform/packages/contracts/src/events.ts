@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ActorType, Slug } from "./ids.js";
 import { MembershipVersion } from "./tokens.js";
+import { TeamId, TeamIds, TeamName } from "./teams.js";
 
 /**
  * The Admetos event envelope: CloudEvents 1.0 (JSON format) plus a fixed set
@@ -331,7 +332,8 @@ export const ACCOUNTS_APP = "accounts";
  * so every installed product can end or narrow it on its side too. Actor is
  * always `system`/`accounts`; who did it travels in `data.by` as an id. Every
  * payload names its workspace in `data.org`. Payloads are ids and roles only:
- * never names or addresses. A product receives them like any other type: its
+ * never a person's name or address. The one name is a team's (`team.updated`,
+ * ADR 0042): an admin's label for a group, shown to every member. A product receives them like any other type: its
  * manifest declares the filter (`com.admetos.accounts.member.*`) in
  * `events.subscribes`, the workspace grants it at install, and the app
  * subscribes through `POST /v1/subscriptions`.
@@ -344,11 +346,17 @@ export const ACCOUNTS_EVENT_TYPES = {
   agentRevoked: "com.admetos.accounts.agent.revoked",
   personErased: "com.admetos.accounts.person.erased",
   signingKeyRetired: "com.admetos.accounts.signing_key.retired",
+  /** ADR 0042: the teams a person is in changed. Carries their whole footing (role and teams). */
+  memberTeamsChanged: "com.admetos.accounts.member.teams_changed",
+  /** ADR 0042: a team was made or renamed. The one Accounts payload that carries a name: the team's, never a person's. */
+  teamUpdated: "com.admetos.accounts.team.updated",
+  /** ADR 0042: a team was deleted. Its members' `member.teams_changed` come first. */
+  teamDeleted: "com.admetos.accounts.team.deleted",
 } as const;
 export type AccountsEventType = (typeof ACCOUNTS_EVENT_TYPES)[keyof typeof ACCOUNTS_EVENT_TYPES];
 
 /** The URN of an Accounts record, the `subject` of its events: `urn:admetos:accounts:<kind>:<id>`. */
-export function accountsUrn(kind: "person" | "organization" | "installation" | "agent" | "signing_key", id: string): string {
+export function accountsUrn(kind: "person" | "organization" | "installation" | "agent" | "signing_key" | "team", id: string): string {
   return `urn:admetos:${ACCOUNTS_APP}:${kind}:${id}`;
 }
 
@@ -366,7 +374,17 @@ export const MemberRemovedData = z.object({ org: Id, memberId: Id, userId: Id, r
  * order: apply one only if `membershipChangeApplies` says it is not older than
  * what was applied.
  */
-export const MemberRoleChangedData = z.object({ org: Id, memberId: Id, userId: Id, role: Role, previousRole: Role, by: Id, membershipVersion: MembershipVersion.optional() });
+export const MemberRoleChangedData = z.object({
+  org: Id,
+  memberId: Id,
+  userId: Id,
+  role: Role,
+  previousRole: Role,
+  by: Id,
+  membershipVersion: MembershipVersion.optional(),
+  /** ADR 0042: the teams they are in at this version, so the event is their whole footing. Absent from Accounts before teams. */
+  teams: TeamIds.optional(),
+});
 /** `organization.deleted`: subject is the workspace's URN. */
 export const OrganizationDeletedData = z.object({ org: Id, by: Id });
 /** `installation.removed`: subject is the installation's URN. */
@@ -389,6 +407,18 @@ export const PersonErasedData = z.object({ org: Id, userId: Id, by: Id, membersh
  * A verifier drops the kid (`forgetRetiredKey` in `@admetos/sdk/auth`).
  */
 export const SigningKeyRetiredData = z.object({ kid: Id });
+/**
+ * `member.teams_changed` (ADR 0042): subject is the person's URN. The person's
+ * whole footing in the workspace at `membershipVersion`: their role and every
+ * team they are in (empty when none). Replace what is held with it when
+ * `membershipChangeApplies`; never merge. Leaving the workspace empties it
+ * too, but `member.removed` says so and no `teams_changed` follows.
+ */
+export const MemberTeamsChangedData = z.object({ org: Id, userId: Id, role: Role, teams: TeamIds, by: Id, membershipVersion: MembershipVersion });
+/** `team.updated` (ADR 0042): subject is the team's URN. The team was made or renamed. Order by `subjectseq`. */
+export const TeamUpdatedData = z.object({ org: Id, teamId: TeamId, name: TeamName, by: Id });
+/** `team.deleted` (ADR 0042): subject is the team's URN. Each member's `member.teams_changed` without it was published first. */
+export const TeamDeletedData = z.object({ org: Id, teamId: TeamId, by: Id });
 export type MemberRemovedData = z.infer<typeof MemberRemovedData>;
 export type MemberRoleChangedData = z.infer<typeof MemberRoleChangedData>;
 export type OrganizationDeletedData = z.infer<typeof OrganizationDeletedData>;
@@ -396,6 +426,9 @@ export type InstallationRemovedData = z.infer<typeof InstallationRemovedData>;
 export type AgentRevokedData = z.infer<typeof AgentRevokedData>;
 export type PersonErasedData = z.infer<typeof PersonErasedData>;
 export type SigningKeyRetiredData = z.infer<typeof SigningKeyRetiredData>;
+export type MemberTeamsChangedData = z.infer<typeof MemberTeamsChangedData>;
+export type TeamUpdatedData = z.infer<typeof TeamUpdatedData>;
+export type TeamDeletedData = z.infer<typeof TeamDeletedData>;
 
 /** Each Accounts event type's payload schema, so a consumer validates `data` by `type`. */
 export const ACCOUNTS_EVENT_DATA = {
@@ -406,6 +439,9 @@ export const ACCOUNTS_EVENT_DATA = {
   [ACCOUNTS_EVENT_TYPES.agentRevoked]: AgentRevokedData,
   [ACCOUNTS_EVENT_TYPES.personErased]: PersonErasedData,
   [ACCOUNTS_EVENT_TYPES.signingKeyRetired]: SigningKeyRetiredData,
+  [ACCOUNTS_EVENT_TYPES.memberTeamsChanged]: MemberTeamsChangedData,
+  [ACCOUNTS_EVENT_TYPES.teamUpdated]: TeamUpdatedData,
+  [ACCOUNTS_EVENT_TYPES.teamDeleted]: TeamDeletedData,
 } as const satisfies Record<AccountsEventType, z.ZodTypeAny>;
 
 export const SlugSchema = Slug;
