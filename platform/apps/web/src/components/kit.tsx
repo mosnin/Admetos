@@ -242,8 +242,8 @@ export function RowMenu({ items, label }: { items: MenuItem[]; label: string }) 
 /** Pagination: the page you are on of how many, and two arrows. The strip never changes width. */
 export function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (n: number) => void }) {
   return (
-    <div className="flex items-center gap-2">
-      <span className="t-meta tabular text-faint">
+    <div className="flex shrink-0 items-center gap-2">
+      <span className="t-meta tabular whitespace-nowrap text-faint">
         Page {page} of {Math.max(1, pages)}
       </span>
       <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)} className="press hit pg rounded-lg">
@@ -355,7 +355,7 @@ export function TableFoot({ shown, total, note, page, pages, onPage }: { shown: 
     <div className="tfoot">
       <span className="t-meta tabular text-faint">
         {shown} of {total}
-        {note ? <> · {note}</> : null}
+        {note ? <span className="max-sm:hidden"> · {note}</span> : null}
       </span>
       <Pager page={page} pages={pages} onPage={onPage} />
     </div>

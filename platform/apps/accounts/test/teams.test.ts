@@ -209,13 +209,17 @@ describe("the members table (Ingot 03)", () => {
     const owner = await res.text();
     expect(owner).toContain('<table class="ac-members">');
     expect(owner).toContain('<th scope="col">Approves for</th>');
-    expect(owner).toContain('<span class="ac-chip">Design</span>');
+    expect(owner).toContain('<span class="ac-chip" title="Design">Design</span>');
     // Off is worded and tinted; on is a word too, never a dot.
     expect(owner).toContain('<td data-label="Two-step"><span class="ui-state" data-tone="good">On</span></td>');
     expect(owner).toContain('<span class="ui-state" data-tone="bad">Off</span>');
     expect(owner).toMatch(/<td data-label="Active"><time datetime="[^"]+">Today<\/time><\/td>/);
     expect(owner).toContain(`aria-label="Role of ${acme.member.email}" data-autosubmit`);
     expect(owner).toContain(`aria-label="Remove ${acme.member.email}"`);
+    // Every button in the row is the console's control, never a pill of its own.
+    expect(owner).toContain(`<button type="submit" class="ui-btn rounded-control ac-nojs" aria-label="Save role of ${acme.member.email}">Save</button>`);
+    expect(owner).toContain(`<button type="submit" class="ui-btn rounded-control" data-destructive aria-label="Remove ${acme.member.email}">`);
+    expect(owner).toContain('<summary class="ui-btn rounded-control"');
     // The one script it loads is this origin's, and only for those who can change roles.
     expect(res.headers.get("content-security-policy")).toContain("script-src 'self'");
     expect(owner).toContain('<script src="/assets/members.js" defer></script>');
@@ -225,7 +229,7 @@ describe("the members table (Ingot 03)", () => {
     const memberRes = await acme.member.browser.fetch("/orgs/acme");
     const member = await memberRes.text();
     expect(member).toContain('<table class="ac-members">');
-    expect(member).toContain('<span class="ac-chip">Design</span>');
+    expect(member).toContain('<span class="ac-chip" title="Design">Design</span>');
     expect(member).not.toContain("Two-step");
     expect(member).not.toContain('data-label="Active"');
     // Members get no role-change behaviour: not the role script, not its endpoint. The squircle engine (STANDARD.md

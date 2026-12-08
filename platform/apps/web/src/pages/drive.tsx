@@ -11,6 +11,7 @@ import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
 import { Avatar, EmptyLine, EmptyState, Sheet } from "../components/ui";
 import { useResource } from "../lib/data";
+import { Orb } from "../components/agent";
 import { appName, bytes, now, stamp } from "../lib/format";
 import { useShell } from "../shell";
 
@@ -64,7 +65,7 @@ export function DrivePage() {
             ) : undefined
           }
           title={folderName ?? "Drive"}
-          sub={r.status === "ready" ? driveSummary(r.data) : " "}
+          sub={r.status === "ready" && r.data.length ? driveSummary(r.data) : " "}
         />
         <Load r={r} rows={8}>
           {(items) =>
@@ -168,7 +169,7 @@ function Files({ items, inFolder, onFolder }: { items: DriveItem[]; inFolder: st
       ),
     },
     { key: "size", header: "Size", width: "10%", align: "end", hide: "md", cell: (d) => (d.kind === "folder" ? <span className="text-faint">Folder</span> : <span className="text-muted-foreground">{bytes(d.sizeBytes) || "Empty"}</span>) },
-    { key: "changed", header: "Changed", width: "12%", phone: "meta-end", cell: (d) => <span className="tabular text-muted-foreground">{stamp(d.updatedAt)}</span> },
+    { key: "changed", header: "Changed", width: "12%", phone: "meta-end", cell: (d) => <span className="tabular whitespace-nowrap text-muted-foreground">{stamp(d.updatedAt)}</span> },
     {
       key: "menu",
       header: <span className="sr-only">Actions</span>,
@@ -244,6 +245,8 @@ function Files({ items, inFolder, onFolder }: { items: DriveItem[]; inFolder: st
 }
 
 function Author({ d }: { d: DriveItem }) {
+  const agents = useResource("agents", (c) => c.agents());
+  const agent = d.by.kind === "agent" && agents.status === "ready" ? agents.data.find((a) => a.name === d.by.name) : undefined;
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-2">
       {d.by.kind === "user" ? (
@@ -254,6 +257,8 @@ function Author({ d }: { d: DriveItem }) {
             <Person size={12} />
           </span>
         )
+      ) : agent ? (
+        <Orb agent={agent} size={20} />
       ) : d.by.kind === "agent" ? (
         <span className="feed-bot rounded-full !size-5">
           <Bot size={12} />

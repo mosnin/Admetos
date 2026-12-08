@@ -5,7 +5,7 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Agent, Member, Team } from "../client/types";
-import { Orb } from "../components/agent";
+import { agentCounts, Orb } from "../components/agent";
 import { Agents, Clock, Mail, Person } from "../components/icons";
 import { Chip, type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
 import { LiveNumber } from "../components/live-number";
@@ -32,19 +32,27 @@ export function presence(m: Member): string {
   return m.lastSeenAt ? `Last seen ${relative(m.lastSeenAt)}` : "Never signed in";
 }
 
-/** The line under the title: how many people, how many around, what waits on someone. */
-export function membersSummary(members: Member[], teams: Team[]): string {
+/** Every count on the page, from one place. Invited people are counted apart from people who joined, and every
+ * team counts, an empty one too: it exists in Accounts and shows in the Teams list. */
+export function memberCounts(members: Member[], teams: Team[]) {
   const joined = members.filter((m) => !m.invited);
-  const here = joined.filter((m) => m.online).length;
-  const invited = members.length - joined.length;
-  const used = teams.filter((t) => members.some((m) => m.teams.includes(t.id))).length;
-  return [
-    `${joined.length} ${joined.length === 1 ? "person" : "people"}${used ? ` in ${used} ${used === 1 ? "team" : "teams"}` : ""}`,
-    `${here} here now`,
-    invited ? `${invited} ${invited === 1 ? "invitation" : "invitations"} waiting` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  return {
+    people: joined.length,
+    invited: members.length - joined.length,
+    here: joined.filter((m) => m.online).length,
+    teams: teams.length,
+    emptyTeams: teams.filter((t) => !members.some((m) => m.teams.includes(t.id))).length,
+  };
+}
+
+const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+/** People, and invited people apart from them: "12 people, 2 invited". */
+export const peopleLine = (c: ReturnType<typeof memberCounts>) => `${n(c.people, "person", "people")}${c.invited ? `, ${c.invited} invited` : ""}`;
+
+/** The line under the title: how many people, how many teams, how many around. */
+export function membersSummary(members: Member[], teams: Team[]): string {
+  const c = memberCounts(members, teams);
+  return [peopleLine(c), c.teams ? n(c.teams, "team", "teams") : null, `${c.here} here now`].filter(Boolean).join(" · ");
 }
 
 type Tab = "all" | "here" | "admins" | "invited";
@@ -59,6 +67,8 @@ const TAB_LABEL: Record<Tab, string> = { all: "All", here: "Here now", admins: "
 export function OrgPage() {
   const { viewer } = useShell();
   const r = useResource("members", (c) => c.members());
+  const a = useResource("agents", (c) => c.agents());
+  const counts = agentCounts(a.status === "ready" ? a.data : []);
   const manage = viewer ? accountsUrl(viewer.workspace, "members") : "#";
   const solo = viewer?.workspace.personal ?? false;
   const invite = (label: string) => (
@@ -75,8 +85,8 @@ export function OrgPage() {
           {({ members, teams }) =>
             !alone ? (
               <>
-                <Kpis members={members} />
-                <People members={members} teams={teams} manage={manage} />
+                <Kpis members={members} counts={counts} />
+                <People members={members} teams={teams} manage={manage} owns={(m) => counts.byOwner.get(m.id) ?? 0} />
                 <Teams members={members} teams={teams} manage={manage} />
               </>
             ) : (
@@ -91,14 +101,14 @@ export function OrgPage() {
 
 const WEEK = 7 * 86_400_000;
 
-function Kpis({ members }: { members: Member[] }) {
+function Kpis({ members, counts }: { members: Member[]; counts: ReturnType<typeof agentCounts> }) {
   const joined = members.filter((m) => !m.invited);
   const here = joined.filter((m) => m.online);
   const week = joined.filter((m) => m.online || (m.lastSeenAt && Date.parse(m.lastSeenAt) >= now() - WEEK));
   const invited = members.filter((m) => m.invited);
-  const agents = joined.reduce((n, m) => n + m.agents, 0);
-  const owners = joined.filter((m) => m.agents > 0);
-  const top = [...joined].sort((a, b) => b.agents - a.agents)[0];
+  const owns = (m: Member) => counts.byOwner.get(m.id) ?? 0;
+  const owners = joined.filter((m) => owns(m) > 0);
+  const top = [...owners].sort((a, b) => owns(b) - owns(a))[0];
   return (
     <div className="kpis">
       <StatTile
@@ -114,7 +124,7 @@ function Kpis({ members }: { members: Member[] }) {
         foot={here.length ? here.map((m) => m.name.split(" ")[0]).slice(0, 3).join(", ") + (here.length > 3 ? ` and ${here.length - 3} more` : "") : "No one right now"}
       />
       <StatTile icon={Clock} label="Around this week" value={<LiveNumber value={week.length} />} foot={joined.length - week.length ? `${joined.length - week.length} not seen in a week` : "Everyone"} />
-      <StatTile icon={Agents} label="Agents they own" value={<LiveNumber value={agents} />} foot={top && top.agents ? `${owners.length} people own agents, most ${top.name.split(" ")[0]} with ${top.agents}` : "No one owns an agent yet"} />
+      <StatTile icon={Agents} label="Agents they own" value={<LiveNumber value={counts.owned} />} foot={top ? `${owners.length} ${owners.length === 1 ? "person owns" : "people own"} them, most ${top.name.split(" ")[0]} with ${owns(top)}` : "No one owns an agent yet"} />
       <StatTile icon={Mail} label="Invitations waiting" tone={invited.length ? "attention" : undefined} value={<LiveNumber value={invited.length} />} foot={invited.length ? "Resend or cancel them in Accounts" : "Everyone invited has joined"} />
     </div>
   );
@@ -136,16 +146,18 @@ function Who({ m, onOpen }: { m: Member; onOpen: () => void }) {
 function TeamChips({ ids, names }: { ids: string[]; names: Map<string, string> }) {
   if (!ids.length) return <span className="text-faint">No team</span>;
   return (
-    <span className="inline-flex max-w-full min-w-0 items-center gap-1">
+    <span className="flex max-w-full min-w-0 items-center gap-1 overflow-hidden">
       {ids.slice(0, 2).map((id) => (
-        <Chip key={id}>{names.get(id) ?? "A removed team"}</Chip>
+        <span key={id} className="flex min-w-0 shrink">
+          <Chip>{names.get(id) ?? "A removed team"}</Chip>
+        </span>
       ))}
       {ids.length > 2 ? <span className="t-meta shrink-0 tabular text-faint">+{ids.length - 2}</span> : null}
     </span>
   );
 }
 
-function People({ members, teams, manage }: { members: Member[]; teams: Team[]; manage: string }) {
+function People({ members, teams, manage, owns }: { members: Member[]; teams: Team[]; manage: string; owns: (m: Member) => number }) {
   const [params, setParams] = useSearchParams();
   const [team, setTeam] = useState("any");
   const names = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
@@ -158,7 +170,7 @@ function People({ members, teams, manage }: { members: Member[]; teams: Team[]; 
     { key: "who", header: "Person", width: "32%", phone: "title", cell: (m) => <Who m={m} onOpen={() => show(m)} /> },
     { key: "teams", header: "Teams", width: "24%", hide: "md", cell: (m) => <TeamChips ids={m.teams} names={names} /> },
     { key: "role", header: "Role", width: "11%", phone: "end", cell: (m) => (m.role === "member" ? <span className="text-muted-foreground">Member</span> : <Chip tone="accent">{ROLE[m.role]}</Chip>) },
-    { key: "agents", header: "Agents", width: "9%", align: "end", hide: "lg", cell: (m) => <span className={`tabular ${m.agents ? "" : "text-faint"}`}>{m.agents}</span> },
+    { key: "agents", header: "Agents", width: "9%", align: "end", hide: "lg", cell: (m) => <span className={`tabular ${owns(m) ? "" : "text-faint"}`}>{owns(m)}</span> },
     { key: "seen", header: "Around", width: "18%", phone: "meta", cell: (m) => <span className={m.online ? "" : "text-muted-foreground"}>{presence(m)}</span> },
     {
       key: "menu",
@@ -178,7 +190,7 @@ function People({ members, teams, manage }: { members: Member[]; teams: Team[]; 
     },
   ];
   return (
-    <Section title="People" meta={`Showing ${l.shown.length} of ${l.rows.length}`} flush>
+    <Section title="People" meta={peopleLine(memberCounts(members, teams))} flush>
       <div className="tbar">
         <Tabs label="People by presence and role" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
         <div className="tbar-r">
@@ -244,7 +256,7 @@ function MemberSheet({ m, names, manage, onClose }: { m: Member | null; names: M
               ))}
             </ul>
           ) : (
-            <EmptyLine>{m.agents ? `${m.agents} ${m.agents === 1 ? "agent" : "agents"}, none you may see.` : "None yet."}</EmptyLine>
+            <EmptyLine>No agents you can see.</EmptyLine>
           )}
         </>
       ) : null}
@@ -252,10 +264,13 @@ function MemberSheet({ m, names, manage, onClose }: { m: Member | null; names: M
   );
 }
 
+/** "5 teams, 1 with no one yet". */
+const teamsLine = (c: ReturnType<typeof memberCounts>) => `${n(c.teams, "team", "teams")}${c.emptyTeams ? `, ${c.emptyTeams} with no one yet` : ""}`;
+
 function Teams({ members, teams, manage }: { members: Member[]; teams: Team[]; manage: string }) {
   if (!teams.length) return null;
   return (
-    <Section title="Teams" meta={`${teams.length} ${teams.length === 1 ? "team" : "teams"}`} flush>
+    <Section title="Teams" meta={teamsLine(memberCounts(members, teams))} flush>
       <ul className="list">
         {teams.map((t) => {
           const in_ = members.filter((m) => m.teams.includes(t.id));

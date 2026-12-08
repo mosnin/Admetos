@@ -6,6 +6,7 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import type { Viewer } from "./client/types";
+import { agentCounts } from "./components/agent";
 import { BrandLogo } from "./components/brand-logo";
 import { Agents, Billing, Chat, ChevronRight, ChevronUpDown, Connections, Drive, Governance, Home, type Icon, More, Org, PanelLeft, Search, Theme, Work } from "./components/icons";
 import { Menu } from "./components/kit";
@@ -50,7 +51,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const v = viewer.status === "ready" ? viewer.data : null;
   const asks = waiting.status === "ready" ? waiting.data.filter((a) => a.mayVote).length : 0;
   const working = agents.status === "ready" ? agents.data.filter((a) => a.state === "working").length : 0;
-  const agentCount = agents.status === "ready" ? agents.data.length : undefined;
+  const agentCount = agents.status === "ready" ? agentCounts(agents.data).total : undefined;
   // A solo account sees no org chrome (JOBS.md): Members appears only in a team workspace.
   const team = v ? !v.workspace.personal : false;
 
@@ -243,7 +244,7 @@ function TabBar({ onMore, asks }: { onMore: () => void; asks: number }) {
               <span className="relative">
                 <I size={20} variant={isActive ? "solid" : "outline"} />
                 {count ? (
-                  <span className="tbi-n tabular rounded-full" aria-label={`${count} waiting on you`}>
+                  <span className="tbi-n tabular" aria-label={`${count} waiting on you`}>
                     {count}
                   </span>
                 ) : null}
