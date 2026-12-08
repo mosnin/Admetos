@@ -60,6 +60,15 @@ The billing service (`billing.admetos.org`) verifies audience `urn:admetos:billi
 - From a refresh token (`resource=urn:admetos:billing` on the refresh grant, alone) or client credentials. Never from a code or device-code exchange.
 - The token carries only the consented (or granted) scopes in `BILLING_SCOPES`; the rotated refresh token keeps the app's own.
 
+## Research tokens
+The research service (`research.admetos.org`, ADR 0033) verifies audience `urn:admetos:research` (`RESEARCH_AUDIENCE`) for a product's backend, and its own app audience for calls the MCP gateway forwards. It follows the bus's rules with `RESEARCH_SCOPES` (`research:read`, `research:run`, `catalog:call`):
+
+- Accounts links an app's clients to the research resource when its manifest asks for a research scope (`needsResearchAudience`), and unlinks them when it stops. Otherwise `invalid_target`.
+- From a refresh token or client credentials, alone, carrying only the consented (or granted) research scopes.
+- A product's machine token may name the agent it acts for (`agentId` in the body); a person's token may not, and an agent token's own agent is always the one billed.
+
+Research is also a platform meter: its first-party client gets a billing token with `wallet:charge` alone in any workspace, installed or not (`PLATFORM_METERS`), and a bus token with `events:publish` alone as a platform publisher.
+
 ## Machine tokens
 An app's backend (crons, queue consumers, webhook handlers) acts with no user present through an installation (ADR 0010): an org owner or admin installed the app, granting its declared scopes less `openid`, `profile`, `email`, `offline_access` and `org:admin`.
 

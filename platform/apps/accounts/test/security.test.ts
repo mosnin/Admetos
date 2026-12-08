@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SqliteDialect } from "kysely";
 import { decodeJwt } from "jose";
-import { ACCOUNTS_EVENT_DATA, ACCOUNTS_EVENT_TYPES, AGENT_TOKEN_GRANT, BILLING_AUDIENCE, BILLING_SCOPES, EVENTS_AUDIENCE, accountsUrn, type EventEnvelope } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_DATA, ACCOUNTS_EVENT_TYPES, AGENT_TOKEN_GRANT, BILLING_AUDIENCE, BILLING_SCOPES, EVENTS_AUDIENCE, RESEARCH_AUDIENCE, accountsUrn, type EventEnvelope } from "@admetos/contracts";
 import { setAgentStatus } from "../src/agents.js";
 import { installFirstPartyApp } from "../src/clients.js";
-import { installationGrant } from "../src/installations.js";
+import { install, installationGrant } from "../src/installations.js";
 import { createApp } from "../src/app.js";
 import { createAuth } from "../src/auth.js";
 import { recordingMailer } from "../src/mailer.js";
@@ -491,6 +491,69 @@ describe("the billing audience", () => {
     const app = await register(env, manifest({ id: "plain" }));
     expect(app.billingAudience).toBeUndefined();
     const res = await tokenRequest(env, app, new URLSearchParams({ grant_type: "client_credentials", org: "acme", resource: BILLING_AUDIENCE }));
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("the research audience (ADR 0033)", () => {
+  const RESEARCHER = ["openid", "org:read", "research:read", "catalog:call"];
+
+  it("links an app that asks for a research scope and issues machine tokens with what its installation granted", async () => {
+    const env = await setup();
+    const acme = await org(env, "acme");
+    const app = await register(env, manifest({ id: "scalar", scopes: RESEARCHER }));
+    expect(app.researchAudience).toBe(RESEARCH_AUDIENCE);
+    const machine = (fields: Record<string, string>) => tokenRequest(env, app, new URLSearchParams({ grant_type: "client_credentials", org: "acme", resource: RESEARCH_AUDIENCE, ...fields }));
+    // Not installed: refused.
+    expect((await machine({})).status).toBe(400);
+    await install((await env.auth.$context).adapter, { orgId: acme.id, appId: app.appId, declared: ["org:read", "research:read", "catalog:call"], by: acme.owner.id });
+    const res = await machine({});
+    expect(res.status).toBe(200);
+    const claims = await (await verifier(env, RESEARCH_AUDIENCE)).verifyAccessToken(res.json.access_token as string);
+    expect(claims).toMatchObject({ aud: RESEARCH_AUDIENCE, app: "scalar", org: expect.objectContaining({ id: acme.id }) });
+    // org:read is not a research scope, so it never rides on a research token.
+    expect(claims.scope.split(" ").sort()).toEqual(["catalog:call", "research:read"]);
+    // A scope the manifest never asked for is not granted.
+    const narrowed = await machine({ scope: "research:run" });
+    expect(narrowed.status).toBe(400);
+  });
+
+  it("refuses the research audience to an app with no research scope", async () => {
+    const env = await setup();
+    await org(env, "acme");
+    const app = await register(env, manifest({ id: "plain" }));
+    expect(app.researchAudience).toBeUndefined();
+    const res = await tokenRequest(env, app, new URLSearchParams({ grant_type: "client_credentials", org: "acme", resource: RESEARCH_AUDIENCE }));
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("platform meters (ADR 0033)", () => {
+  it("gives first-party research a charge-only billing token in any workspace, without an installation, and nothing else that way", async () => {
+    const env = await setup();
+    const acme = await org(env, "acme");
+    const research = await register(env, manifest({ id: "research", firstParty: true, scopes: ["openid", "org:read", "events:publish", "wallet:charge"] }));
+    const machine = (fields: Record<string, string>) => tokenRequest(env, research, new URLSearchParams({ grant_type: "client_credentials", org: "acme", ...fields }));
+
+    const billing = await machine({ resource: BILLING_AUDIENCE });
+    expect(billing.status).toBe(200);
+    const claims = await (await verifier(env, BILLING_AUDIENCE)).verifyAccessToken(billing.json.access_token as string);
+    expect(claims).toMatchObject({ scope: "wallet:charge", app: "research", org: expect.objectContaining({ id: acme.id }) });
+
+    expect((await machine({ resource: BILLING_AUDIENCE, scope: "wallet:read" })).json.error).toBe("invalid_scope");
+    expect((await machine({ resource: BILLING_AUDIENCE, scope: "wallet:govern" })).json.error).toBe("invalid_scope");
+    expect((await machine({ resource: appAudience("research") })).json.error).toBe("invalid_target");
+    // It also publishes its own events, as a platform publisher.
+    const bus = await machine({ resource: EVENTS_AUDIENCE });
+    expect(bus.status).toBe(200);
+    expect(await installationGrant((await env.auth.$context).adapter, acme.id, "research")).toEqual({ scopes: ["events:publish"], subscribes: [] });
+  });
+
+  it("gives a third-party app with a wallet scope no billing token without an installation", async () => {
+    const env = await setup();
+    await org(env, "acme");
+    const notes = await register(env, manifest({ id: "notes", scopes: ["openid", "org:read", "wallet:charge"] }));
+    const res = await tokenRequest(env, notes, new URLSearchParams({ grant_type: "client_credentials", org: "acme", resource: BILLING_AUDIENCE }));
     expect(res.status).toBe(400);
   });
 });

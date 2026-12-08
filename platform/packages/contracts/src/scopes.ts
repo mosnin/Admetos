@@ -23,6 +23,9 @@ export const SCOPES = {
   "wallet:charge": "Charge the workspace wallet within its limits",
   "wallet:govern": "Set the workspace wallet's budgets and caps",
   "realtime:subscribe": "Receive live updates",
+  "research:read": "Search and read the web with citations, paid from the wallet",
+  "research:run": "Start deep research tasks, paid from the wallet",
+  "catalog:call": "Call read-only tools from the tool catalog, paid from the wallet",
   "messaging:read": "Read messages people send to it",
   "messaging:send": "Text people who chose it",
 } as const;
