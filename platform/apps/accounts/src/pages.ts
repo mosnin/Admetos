@@ -1,4 +1,5 @@
 import { SCOPES, parseScopes } from "@admetos/contracts";
+import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
 import { AUTONOMY_PERIODS, type AutonomyReport } from "./autonomy.js";
 
@@ -262,6 +263,8 @@ export function accountPage(
     sessions: { id: string; userAgent?: string | null; createdAt: Date; current: boolean }[];
     hasPassword: boolean;
     twoFactor: boolean;
+    /** The messaging service is configured: link to the Messaging page. */
+    messaging?: boolean;
     /** Workspaces the person is the only owner of, with others in them: deleting the account waits on these. */
     eraseBlockers?: readonly { slug: string; name: string }[];
     /** The error is about deleting the account: open that disclosure, not the new-workspace one. */
@@ -326,6 +329,7 @@ ${opts.cards ? `<h2><a href="/cards">Cards</a></h2>\n` : ""}<h2>Password</h2>
 ${password}
 <h2>Two-step verification</h2>
 ${twoFactor}
+${opts.messaging ? `<h2>Messaging</h2>\n<p><a href="/messaging">Text your agents</a></p>` : ""}
 <h2>Sessions</h2>
 <ul>${sessions}</ul>
 <h2>Your data</h2>
@@ -1254,6 +1258,77 @@ ${opts.nativeClientId ? `<dt>Native client id</dt><dd><code id="native-client-id
 </dl>
 ${opts.clientSecret ? notice("Shown once.") : ""}`,
     200,
+    { layout: "console" },
+  );
+}
+
+const CHANNEL_LABEL: Record<MessagingChannel, string> = { imessage: "iMessage", whatsapp: "WhatsApp", telegram: "Telegram", sms: "SMS", email: "Email" };
+
+/**
+ * Messaging (ADR 0037): the handles a person texts from, where their messages
+ * go in each workspace, and when nothing is sent. Every change is a form post;
+ * the page has no script.
+ */
+export function messagingPage(
+  opts: {
+    unavailable: boolean;
+    channels: readonly MessagingChannel[];
+    handles: readonly HandleView[];
+    workspaces: readonly { slug: string; name: string; personal: boolean; agents: readonly { id: string; name: string }[]; agent?: string; approvals: boolean; isDefault: boolean }[];
+    quietHours?: QuietHours;
+    error?: string;
+    notice?: string;
+  },
+  status = 200,
+): Response {
+  if (opts.unavailable) return page("Messaging", `<h1>Messaging</h1>${error(opts.error ?? "Messaging is unavailable right now")}<p><a href="/">Back</a></p>`, status, { layout: "console" });
+  const handle = (h: HandleView) => {
+    const name = `${CHANNEL_LABEL[h.channel]} ${h.address ? `<small>${esc(h.address)}</small>` : ""}`;
+    const remove = `<form method="post" action="/messaging/remove">${hidden("handle", h.id)}<button type="submit" aria-label="Remove ${esc(CHANNEL_LABEL[h.channel])} ${esc(h.address)}">Remove</button></form>`;
+    if (h.status === "pending") {
+      const send = h.verify ? `<p>From it, send <strong>${esc(h.verify.code)}</strong> to <strong>${esc(h.verify.to)}</strong></p>` : "";
+      return `<li><span>${name}</span>${send}
+<form method="post" action="/messaging/confirm">${hidden("handle", h.id)}<p><label for="code-${esc(h.id)}">Code you got back</label><br><input id="code-${esc(h.id)}" name="code" autocomplete="one-time-code" autocapitalize="characters" maxlength="9" required> <button type="submit">Link</button></p></form>${remove}</li>`;
+    }
+    const state = h.stopped ? "Stopped" : h.primary ? "Primary" : "";
+    const primary = h.primary || h.stopped ? "" : `<form method="post" action="/messaging/primary">${hidden("handle", h.id)}<button type="submit">Make primary</button></form>`;
+    const approvals = `<form method="post" action="/messaging/approvals">${hidden("handle", h.id)}${hidden("approvals", h.approvals ? "" : "on")}<button type="submit">${h.approvals ? "Stop approval requests" : "Allow approval requests"}</button></form>`;
+    return `<li><span>${name}</span> <span>${state}</span>${primary}${approvals}${remove}</li>`;
+  };
+  const handles = opts.handles.length ? `<ul>${opts.handles.map(handle).join("")}</ul>` : "";
+  const add = opts.channels.length
+    ? `<form method="post" action="/messaging/handles">
+<p><label for="channel">App</label><br><select id="channel" name="channel">${opts.channels.map((c) => `<option value="${c}">${CHANNEL_LABEL[c]}</option>`).join("")}</select></p>
+<p><label for="address">Number or address</label><br><input id="address" name="address" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254"></p>
+<p><button type="submit">Add</button></p>
+</form>`
+    : "";
+  const routed = opts.workspaces.filter((w) => w.agent).length;
+  const workspace = (w: (typeof opts.workspaces)[number]) => {
+    const select = `<select id="agent-${esc(w.slug)}" name="agent"><option value="">Nobody</option>${w.agents.map((a) => `<option value="${esc(a.id)}"${a.id === w.agent ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>`;
+    const state = routed > 1 && w.isDefault ? " <span>Default</span>" : "";
+    const makeDefault = routed > 1 && w.agent && !w.isDefault ? `<form method="post" action="/messaging/default">${hidden("org", w.slug)}<button type="submit">Make default</button></form>` : "";
+    return `<li><span><label for="agent-${esc(w.slug)}">${workspaceName(w)}</label></span>${state}<form method="post" action="/messaging/route">${hidden("org", w.slug)}${select} <label><input type="checkbox" name="approvals"${w.approvals ? " checked" : ""}> Approval requests</label> <button type="submit">Save</button></form>${makeDefault}</li>`;
+  };
+  const q = opts.quietHours;
+  const quiet = `<form method="post" action="/messaging/quiet">
+<p><label for="quiet-start">From</label> <input id="quiet-start" name="start" type="time" value="${esc(q?.start ?? "22:00")}" required> <label for="quiet-end">to</label> <input id="quiet-end" name="end" type="time" value="${esc(q?.end ?? "07:00")}" required></p>
+<p><label for="quiet-zone">Time zone</label><br><input id="quiet-zone" name="timeZone" value="${esc(q?.timeZone ?? "UTC")}" autocomplete="off" spellcheck="false" maxlength="64" required></p>
+<p><button type="submit">${q ? "Save" : "Turn on"}</button></p>
+</form>${q ? `<form method="post" action="/messaging/quiet">${hidden("off", "1")}<button type="submit">Turn off</button></form>` : ""}`;
+  return page(
+    "Messaging",
+    `<h1>Messaging</h1>
+${error(opts.error)}${notice(opts.notice)}
+<h2>Your numbers and accounts</h2>
+${handles}
+<details${opts.handles.length ? "" : " open"}><summary>Add one</summary>${add}</details>
+<h2>Where messages go</h2>
+<ul>${opts.workspaces.map(workspace).join("")}</ul>
+<h2>Quiet hours</h2>
+${quiet}
+<p><a href="/">Back</a></p>`,
+    status,
     { layout: "console" },
   );
 }

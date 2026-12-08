@@ -28,6 +28,10 @@
     },
     "transport": "streamable-http"
   },
+  "instructions": {
+    "length": 31,
+    "sha256": "6cdea71e23418d9821abc8550e542e4676f22b3f4dbbc1a2dc09c17e99bc8b66"
+  },
   "kind": "server-snapshot",
   "prompts": [],
   "resourceTemplates": [],

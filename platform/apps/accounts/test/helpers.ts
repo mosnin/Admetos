@@ -42,6 +42,7 @@ export async function setup(
     connections?: AppOptions["connections"];
     autonomy?: AppOptions["autonomy"];
     cards?: AppOptions["cards"];
+    messaging?: AppOptions["messaging"];
   } = {},
 ) {
   const sqlite = new Database(":memory:");

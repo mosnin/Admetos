@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CardOwner, CardsVaultService, EventEnvelope, VaultView } from "@admetos/contracts";
 import { bindAgent, setAgentStatus } from "../src/agents.js";
-import { readGrantForm, withCardVault } from "../src/cards.js";
+import { money, readGrantForm, withCardVault } from "../src/cards.js";
 import { location, org, person, setup, type Env } from "./helpers.js";
 
 const NOW = Date.parse("2026-12-08T12:00:00Z");
@@ -74,10 +74,13 @@ describe("a person's cards", () => {
     expect(v.calls.find((c) => c.method === "view")!.owner).toEqual(owner);
     expect(html).toContain("<h1>Cards</h1>");
     expect(html).toContain("VISA ·· 1234 <small>04/2031</small>");
-    expect(html).toContain("Ledger bot <small>ACME</small>");
-    expect(html).toContain("50.00 USD a payment, 200.00 USD a week, shop.example.com · 12.00 USD used");
-    expect(html).toContain("<h2>Payments</h2>");
-    expect(html).toContain("12.00 USD <small>Paid</small>");
+    expect(html).toContain("Ledger bot <small>ACME · $50.00 a payment · shop.example.com · until 2026-12-31</small>");
+    expect(html).toContain("<span data-figure>$12.00 <small>of $200.00 a week</small></span>");
+    expect(html).toMatch(/<button type="submit" data-destructive aria-label="Stop Ledger bot[^"]*">Stop<\/button>/);
+    expect(html).toContain('data-destructive aria-label="Remove VISA ·· 1234">Remove card</button>');
+    expect(html).toMatch(/<details>\s*<summary>/);
+    expect(html).toContain('<h2 id="payments">Payments</h2>');
+    expect(html).toContain("<span data-figure>$12.00 <small>Paid</small></span>");
     expect(html).toContain('<option value="' + `${acme.id}/agt_live_ledger001` + '">Ledger bot (ACME)</option>');
     // Nothing card-number shaped is ever asked for.
     expect(html).not.toMatch(/name="(number|cvc|cvv|pan|expiry)"/i);
@@ -180,6 +183,15 @@ describe("a workspace's cards", () => {
     const granted = v.calls.filter((c) => c.method === "grant");
     expect(granted).toHaveLength(1);
     expect(granted[0]!.owner).toEqual({ kind: "org", orgId: acme.id });
+  });
+});
+
+describe("amounts on the page", () => {
+  it("are money, from minor units, in the card's currency", () => {
+    expect(money(1_200, "USD")).toBe("$12.00");
+    expect(money(123_456, "USD")).toBe("$1,234.56");
+    expect(money(500, "JPY")).toBe("¥500");
+    expect(money(1_000, "EUR")).toBe("€10.00");
   });
 });
 
