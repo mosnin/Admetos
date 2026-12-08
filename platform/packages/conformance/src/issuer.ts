@@ -8,7 +8,21 @@ import { ADMETOS_ISSUER, AGENT_ROLE, agentSubject, type OrgClaim } from "@admeto
 export interface MockIssuer {
   issuer: string;
   jwks: JWTVerifyGetKey;
+  /** Both signing keys: `conformance`, which signs by default, and `retiringKid`. */
   publicJwks: { keys: JWK[] };
+  /**
+   * The kid of a second key the issuer publishes and signs with when asked
+   * (`accessToken({ kid })`). `token.retired-kid-refused` retires it with
+   * `signing_key.retired`; the default key stays in use.
+   */
+  retiringKid: string;
+  /**
+   * Answers `GET <issuer>/.well-known/jwks.json` with `publicJwks`, as
+   * Accounts does, and 404 for anything else. Hand it to `issuerKeys(issuer,
+   * { fetch })` (`@admetos/sdk/auth`) to verify with a key set that caches
+   * the JWKS and can `forget` a kid, as a product's does in production.
+   */
+  jwksFetch: typeof fetch;
   accessToken(opts: AccessTokenOptions): Promise<string>;
   logoutToken(opts: { audience: string; sid?: string; sub?: string }): Promise<string>;
   /** An agent token (ADR 0011) as Accounts mints one when Govern asks: `sub` = `agent:<id>`, `org.role` = `agent`. */
@@ -25,21 +39,37 @@ export interface AccessTokenOptions {
   expiresIn?: string | number;
   issuer?: string;
   typ?: string;
+  /** Which of the issuer's keys signs: `conformance` (the default) or `retiringKid`. */
+  kid?: string;
 }
 
 export const TEST_AGENT = { id: "agt_test0001", name: "Test Agent" };
+
+/** The kid of the mock issuer's second key, the one `token.retired-kid-refused` retires. */
+export const RETIRING_KID = "conformance-retiring";
 
 export const TEST_ORG: OrgClaim = { id: "org_test0001", slug: "test-org", name: "Test Org", role: "admin" };
 
 export async function mockIssuer(issuer = ADMETOS_ISSUER): Promise<MockIssuer> {
   const { privateKey, publicKey } = await generateKeyPair("ES256", { extractable: true });
+  const retiring = await generateKeyPair("ES256", { extractable: true });
   const jwk: JWK = { ...(await exportJWK(publicKey)), kid: "conformance", alg: "ES256", use: "sig" };
-  const publicJwks = { keys: [jwk] };
+  const retiringJwk: JWK = { ...(await exportJWK(retiring.publicKey)), kid: RETIRING_KID, alg: "ES256", use: "sig" };
+  const publicJwks = { keys: [jwk, retiringJwk] };
+  const jwksUrl = `${issuer}/.well-known/jwks.json`;
   return {
     issuer,
     publicJwks,
     jwks: createLocalJWKSet(publicJwks),
+    retiringKid: RETIRING_KID,
+    jwksFetch: async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url !== jwksUrl) return new Response("not found", { status: 404 });
+      return new Response(JSON.stringify(publicJwks), { headers: { "content-type": "application/jwk-set+json" } });
+    },
     async accessToken(o) {
+      const retire = o.kid === RETIRING_KID;
+      if (o.kid !== undefined && o.kid !== "conformance" && !retire) throw new Error(`the mock issuer has no key ${o.kid}`);
       const payload: Record<string, unknown> = {
         client_id: o.clientId ?? o.audience,
         scope: o.scope ?? "openid profile email",
@@ -47,14 +77,14 @@ export async function mockIssuer(issuer = ADMETOS_ISSUER): Promise<MockIssuer> {
       if (o.org !== null) payload.org = o.org ?? TEST_ORG;
       if (o.act) payload.act = o.act;
       return new SignJWT(payload)
-        .setProtectedHeader({ alg: "ES256", kid: "conformance", typ: o.typ ?? "at+jwt" })
+        .setProtectedHeader({ alg: "ES256", kid: retire ? RETIRING_KID : "conformance", typ: o.typ ?? "at+jwt" })
         .setIssuer(o.issuer ?? issuer)
         .setSubject(o.sub ?? "usr_test0001")
         .setAudience(o.audience)
         .setJti(crypto.randomUUID())
         .setIssuedAt()
         .setExpirationTime(o.expiresIn ?? "5m")
-        .sign(privateKey);
+        .sign(retire ? retiring.privateKey : privateKey);
     },
     async agentToken(o) {
       const agent = o.agent ?? TEST_AGENT;

@@ -26,7 +26,7 @@ import {
 import { consoleBusClaims } from "./activity.js";
 import { agentTokenGrant } from "./agents.js";
 import { tokenExchangeGrant } from "./mcp.js";
-import { deliverBackchannelLogout, recordSessionClient, type LogoutDelivery, defaultLogoutDelivery } from "./backchannel.js";
+import { deliverBackchannelLogout, deliverBackchannelLogouts, recordSessionClient, type LogoutDelivery, defaultLogoutDelivery } from "./backchannel.js";
 import { deviceAuthorizationPlugin } from "./device.js";
 import { CODE_ATTEMPTS, CODE_LENGTH, CODE_TTL_SECONDS, INVITATION_TTL_SECONDS, codeMail, type Mailer } from "./mailer.js";
 import { machineOrgClaim } from "./installations.js";
@@ -37,6 +37,7 @@ import { ACCOUNTS_EVENT_TYPES, accountsUrn } from "@admetos/contracts";
 import { GOOGLE_PROVIDER } from "./google.js";
 import { ID_TOKEN_TTL_SECONDS, JWKS_OPTIONS } from "./keys.js";
 import { EraseBlocked, eraseAccount } from "./rights.js";
+import { countQueries } from "./queries.js";
 import { createSecurity, memberRoleOf, recordMemberGone, recordRoleChanged, type Security } from "./security.js";
 
 export interface AuthEnv {
@@ -140,7 +141,9 @@ const SESSION_REVOKES = new Map<string, string>([
 
 export function createAuth(env: AuthEnv, deps: AuthDeps) {
   const deliver = deps.deliverLogout ?? defaultLogoutDelivery;
-  const security: Security = createSecurity(deps.dialect);
+  // Every statement, Better Auth's and ours, counts against the invocation's D1 queries (queries.ts).
+  const dialect = countQueries(deps.dialect);
+  const security: Security = createSecurity(dialect);
   // A role change's previous role, from the plugin's hook to the after hook that knows who changed it.
   const previousRoles = new Map<string, string>();
   // A deleted workspace, from the plugin's hook (which still sees it) to the after hook.
@@ -418,7 +421,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     baseURL: env.ISSUER,
     basePath: "/",
     secret: env.BETTER_AUTH_SECRET,
-    database: { dialect: deps.dialect, type: "sqlite" },
+    database: { dialect, type: "sqlite" },
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 10,
@@ -703,15 +706,16 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
   }
 
   /**
-   * Send the back-channel logout for a session ended outside a request to
+   * Send the back-channel logouts for sessions ended outside a request to
    * Better Auth (its delete hook only fires with one): retiring a signing key.
+   * A few queries for the whole set, whatever its size (backchannel.ts).
    */
-  async function endSession(session: { id: string; userId: string }): Promise<void> {
+  async function endSessions(sessions: { id: string; userId: string }[]): Promise<void> {
     const context = await auth.$context;
-    await deliverBackchannelLogout({ context } as unknown as GenericEndpointContext, jwtOptions, session, deliver);
+    await deliverBackchannelLogouts({ context } as unknown as GenericEndpointContext, jwtOptions, sessions, deliver);
   }
 
-  return Object.assign(auth, { security, endSession });
+  return Object.assign(auth, { security, endSessions });
 }
 
 export type Auth = ReturnType<typeof createAuth>;

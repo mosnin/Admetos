@@ -1284,7 +1284,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!outcome.retired) return seeOther("/operator/keys", []);
     // Announcing it and signing people out takes steps; they run after this answer, and the cron resumes them.
     afterResponse(c, "signing key retirement", () =>
-      driveRetirements(db, auth.security, { endSession: auth.endSession, ...(options.bus ? { bus: options.bus } : {}) }),
+      driveRetirements(db, auth.security, { endSessions: auth.endSessions, ...(options.bus ? { bus: options.bus } : {}) }),
     );
     return doneThen("/operator/keys", `Retired ${kid}. Signing out ${outcome.sessions} ${outcome.sessions === 1 ? "session" : "sessions"}`);
   });

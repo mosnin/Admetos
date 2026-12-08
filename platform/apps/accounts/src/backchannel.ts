@@ -1,6 +1,6 @@
 import type { GenericEndpointContext } from "better-auth";
 import { generateRandomString } from "better-auth/crypto";
-import { signJWT, type JwtOptions } from "better-auth/plugins";
+import { resolveSigningKey, signJWT, type JwtOptions } from "better-auth/plugins";
 import type { OAuthClaimExtensionInput } from "@better-auth/oauth-provider";
 import { dohResolver, guardedFetch, workersConnect, type PinnedFetch, type Resolver } from "@admetos/sdk/ssrf";
 import { clientAppMetadata } from "./apps.js";
@@ -72,42 +72,92 @@ export async function recordSessionClient(input: OAuthClaimExtensionInput): Prom
 }
 
 /** Sign and send a logout token to every client that had tokens in the ended session. */
-export async function deliverBackchannelLogout(
+export function deliverBackchannelLogout(
   ctx: GenericEndpointContext,
   jwtOptions: JwtOptions,
   session: { id: string; userId: string },
   deliver: LogoutDelivery,
 ): Promise<void> {
-  const db = ctx.context.adapter;
-  const where = [{ field: "sessionId", value: session.id }];
-  const rows = await db.findMany<SessionClientRow>({ model: "oauthSessionClient", where });
-  if (!rows.length) return;
-  await db.deleteMany({ model: "oauthSessionClient", where });
+  return deliverBackchannelLogouts(ctx, jwtOptions, [session], deliver);
+}
 
-  const clients = await db.findMany<{ clientId: string; disabled?: boolean | null; metadata?: unknown }>({
-    model: "oauthClient",
-    where: [{ field: "clientId", operator: "in", value: [...new Set(rows.map((r) => r.clientId))] }],
-  });
+/** Session-client rows read at once; more are read in further rounds. */
+const ROWS_PER_READ = 100;
+/** Ids in one `in (...)`: D1 binds at most 100 parameters a statement. */
+const IDS_PER_STATEMENT = 50;
+
+function inChunks<T>(items: readonly T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += IDS_PER_STATEMENT) out.push(items.slice(i, i + IDS_PER_STATEMENT));
+  return out;
+}
+
+/**
+ * The same for many ended sessions at once, in a few queries whatever their
+ * number (at most `IDS_PER_STATEMENT` sessions a call): read their clients,
+ * delete those rows, read the clients' logout URIs, look up the signing key
+ * once, then sign and send. A row is deleted before its logout goes out, so a
+ * call that dies part way never sends one twice: a logout is sent at most once.
+ */
+export async function deliverBackchannelLogouts(
+  ctx: GenericEndpointContext,
+  jwtOptions: JwtOptions,
+  sessions: readonly { id: string; userId: string }[],
+  deliver: LogoutDelivery,
+): Promise<void> {
+  if (!sessions.length) return;
+  if (sessions.length > IDS_PER_STATEMENT) {
+    for (const chunk of inChunks(sessions)) await deliverBackchannelLogouts(ctx, jwtOptions, chunk, deliver);
+    return;
+  }
+  const db = ctx.context.adapter;
+  const userOf = new Map(sessions.map((s) => [s.id, s.userId]));
+  const owed: SessionClientRow[] = [];
+  for (;;) {
+    const rows = await db.findMany<SessionClientRow>({
+      model: "oauthSessionClient",
+      where: [{ field: "sessionId", operator: "in", value: [...userOf.keys()] }],
+      limit: ROWS_PER_READ,
+    });
+    for (const ids of inChunks(rows.map((r) => r.id))) await db.deleteMany({ model: "oauthSessionClient", where: [{ field: "id", operator: "in", value: ids }] });
+    owed.push(...rows);
+    if (rows.length < ROWS_PER_READ) break;
+  }
+  if (!owed.length) return;
+
+  const uris = new Map<string, string>();
+  for (const ids of inChunks([...new Set(owed.map((r) => r.clientId))])) {
+    const clients = await db.findMany<{ clientId: string; disabled?: boolean | null; metadata?: unknown }>({
+      model: "oauthClient",
+      where: [{ field: "clientId", operator: "in", value: ids }],
+    });
+    for (const client of clients) {
+      const uri = clientAppMetadata(client.metadata)?.backchannelLogoutUri;
+      if (uri && !client.disabled) uris.set(client.clientId, uri);
+    }
+  }
+  const sends = owed.filter((r) => uris.has(r.clientId));
+  if (!sends.length) return;
+  const resolvedKey = (await resolveSigningKey(ctx, jwtOptions)) ?? undefined;
   const iat = Math.floor(Date.now() / 1000);
   await Promise.allSettled(
-    clients.map(async (client) => {
-      const uri = clientAppMetadata(client.metadata)?.backchannelLogoutUri;
-      if (!uri || client.disabled) return;
+    sends.map(async (row) => {
       const token = await signJWT(ctx, {
         options: jwtOptions,
         header: { typ: "logout+jwt" },
+        ...(resolvedKey ? { resolvedKey } : {}),
         payload: {
           iss: jwtOptions.jwt?.issuer,
-          aud: client.clientId,
-          sub: session.userId,
-          sid: session.id,
+          aud: row.clientId,
+          sub: userOf.get(row.sessionId) ?? row.userId,
+          sid: row.sessionId,
           iat,
           exp: iat + LOGOUT_TOKEN_TTL_SECONDS,
           jti: generateRandomString(32, "a-z", "A-Z", "0-9"),
           events: { [BACKCHANNEL_LOGOUT_EVENT]: {} },
         },
       });
-      await deliver(uri, token);
+      await deliver(uris.get(row.clientId)!, token);
     }),
   );
 }

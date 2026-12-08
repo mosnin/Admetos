@@ -2,7 +2,9 @@ import type { DBAdapter, GenericEndpointContext } from "better-auth";
 import { createJwk, type JwtOptions } from "better-auth/plugins/jwt";
 import { ACCOUNTS_EVENT_TYPES, accountsUrn } from "@admetos/contracts";
 import { sql } from "kysely";
+import { createLogger, errorFields } from "@admetos/sdk/trace";
 import type { BusPublisher, OutboxOrg } from "./outbox.js";
+import { queryMeter, withQueryMeter } from "./queries.js";
 import type { Security } from "./security.js";
 
 /**
@@ -116,16 +118,30 @@ export async function pruneRetiredKeys(db: Adapter, now = Date.now()): Promise<n
 /** At most this many ids in one `in (...)`: D1 binds at most 100 parameters a statement. */
 const ID_CHUNK = 50;
 
-function chunks<T>(items: readonly T[]): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += ID_CHUNK) out.push(items.slice(i, i + ID_CHUNK));
-  return out;
-}
+const log = createLogger("accounts");
 
 /** Longest reason kept in the audit row. */
 export const RETIRE_REASON_MAX = 200;
-/** Rows a retirement step touches: workspaces announced to, refresh tokens revoked, or sessions ended. */
-export const RETIRE_BATCH = 500;
+/** Rows one retirement step touches at most: workspaces announced to, refresh tokens revoked, or sessions ended. */
+export const RETIRE_STEP_ROWS = ID_CHUNK;
+/**
+ * D1 queries the invocation may have spent before a drive stops stepping
+ * (queries.ts). Counted from the start of the invocation, so the request or
+ * cron work before the drive counts too. Half of D1's 1,000: the other half is
+ * headroom for a step that costs more than expected and for what the
+ * invocation does after the drive (the cron's outbox drain and retention).
+ */
+export const RETIRE_QUERY_BUDGET = 500;
+/**
+ * Queries a step of revoked tokens or ended sessions may make, with the
+ * progress write after it and the lease's release. A drive starts another step
+ * only when this many are left in the budget. Ending 50 sessions makes about
+ * seven: read them, revoke their tokens, read and delete their apps' rows,
+ * read those apps, look up the signing key, delete the sessions.
+ */
+export const RETIRE_STEP_QUERIES = 12;
+/** Queries announcing to one more workspace makes: its outbox row, its bus token's signing key, marking it sent. */
+const ANNOUNCE_QUERIES_PER_ORG = 3;
 /** How long a drive holds a retirement before another may take it over (a crashed drive's lease runs out). */
 export const RETIRE_LEASE_MS = 60_000;
 /** How long one drive keeps stepping: inside the 30 seconds Workers give work after a response. */
@@ -166,7 +182,8 @@ function sessionWindow(job: Pick<RetirementRow, "windowFrom" | "windowTo">) {
  * `signing_key.retired`. The current key cannot be retired: rotate first.
  *
  * The rest is `driveRetirements`, after the response and from the cron, in
- * steps of `RETIRE_BATCH` that can stop anywhere and resume:
+ * steps of at most `RETIRE_STEP_ROWS` rows, bounded by D1 queries, that can
+ * stop anywhere and resume:
  * 1. announce: `signing_key.retired` (the kid only) to every workspace, so
  *    products using `forgetRetiredKey` refuse the kid without waiting for their
  *    cached JWKS to expire;
@@ -230,73 +247,100 @@ export async function retirementProgress(db: Pick<DBAdapter, "count">, security:
 }
 
 export interface DriveOptions {
-  /** Ends a session's apps' sign-ins: its back-channel logout (auth.ts `endSession`). */
-  endSession: (session: { id: string; userId: string }) => Promise<void>;
+  /** Ends sessions' apps' sign-ins: their back-channel logouts (auth.ts `endSessions`). */
+  endSessions: (sessions: { id: string; userId: string }[]) => Promise<void>;
   /** Where the announcement goes now; without it the cron's outbox drain sends it. */
   bus?: BusPublisher;
   /** When the drive starts, for its leases (tests move it). Default: now. */
   now?: number;
   /** Stop stepping after this long; the next drive resumes. */
   budgetMs?: number;
-  batch?: number;
+  /** Stop stepping once the invocation has made this many D1 queries (queries.ts); the next drive resumes. */
+  queryBudget?: number;
 }
 
 /**
  * Carry every unfinished retirement forward (see `retireSigningKey`). Each
  * retirement is taken with a lease by a conditional update, so two drives
  * never step the same one; a drive that dies keeps its lease until it runs
- * out, and the next drive after that resumes from what the tables say. Every
- * step is idempotent: an announcement has a fixed id per workspace (the outbox
- * and the bus ignore a second one), a revoked token is not revoked again, and
- * a session's back-channel logout is sent once, because its record of apps is
- * deleted before the logout goes out. Returns the kids finished.
+ * out, and the next drive after that resumes from what the tables say.
+ *
+ * A drive is bounded by D1 queries as well as time: it counts every statement
+ * the invocation has sent (queries.ts) and starts a step only while
+ * `RETIRE_STEP_QUERIES` more fit under `queryBudget`, then hands the lease
+ * back. Its first step always runs, whatever is left, so every drive moves
+ * the work on: a step costs a few queries, well inside the headroom between
+ * the budget and D1's limit. Where it got to is written after every step
+ * (the phase, and the last workspace announced to); revoked tokens and ended
+ * sessions are their own record, as they no longer match.
+ *
+ * Every step is idempotent: an announcement has a fixed id per workspace (the
+ * outbox and the bus ignore a second one), a revoked token is not revoked
+ * again, and a session's back-channel logout is sent at most once, because
+ * its record of apps is deleted before the logout goes out. A step that dies
+ * part way, at D1's limit or with its isolate, is resumed by a later drive
+ * without a second logout. Returns the kids finished.
  */
 export async function driveRetirements(db: RetireDb, security: Security, opts: DriveOptions): Promise<string[]> {
+  // Outside an invocation's meter (a test, Node) the drive counts on its own.
+  return queryMeter() ? drive(db, security, opts) : withQueryMeter(() => drive(db, security, opts));
+}
+
+async function drive(db: RetireDb, security: Security, opts: DriveOptions): Promise<string[]> {
+  const meter = queryMeter()!;
   const started = Date.now();
   const now = opts.now ?? started;
   /** The drive's clock: `now`, moving on as the drive runs. */
   const clock = () => now + (Date.now() - started);
   const until = started + (opts.budgetMs ?? RETIRE_DRIVE_MS);
-  const batch = opts.batch ?? RETIRE_BATCH;
+  const budget = opts.queryBudget ?? RETIRE_QUERY_BUDGET;
+  /** Whether another step may start: always the drive's first, then while time and queries are left. */
+  let stepped = false;
+  const mayStep = () => !stepped || (Date.now() < until && meter.used() + RETIRE_STEP_QUERIES <= budget);
   const { rows } = await sql<RetirementRow>`
     select "kid", "windowFrom", "windowTo", "sessions", "phase", "orgCursor", "finishedAt" from "signingKeyRetirement"
      where "finishedAt" is null order by "startedAt"`.execute(security.db);
   const finished: string[] = [];
   for (const job of rows) {
+    if (!mayStep()) break;
     const at = clock();
     const claimed = await sql`
       update "signingKeyRetirement" set "leaseUntil" = ${at + RETIRE_LEASE_MS}
        where "kid" = ${job.kid} and "finishedAt" is null and ("leaseUntil" is null or "leaseUntil" <= ${at})`.execute(security.db);
     if (Number(claimed.numAffectedRows ?? 0) !== 1) continue;
     let phase = job.phase;
-    while (phase !== "done" && Date.now() < until) {
-      phase = await step(db, security, job, phase, batch, opts);
+    while (phase !== "done" && mayStep()) {
+      // Room for this step: what the budget has left, less this step's progress write and the release after it.
+      phase = await step(db, security, job, phase, budget - meter.used() - 2, opts);
+      stepped = true;
       await sql`
         update "signingKeyRetirement" set "phase" = ${phase}, "orgCursor" = ${job.orgCursor}, "leaseUntil" = ${clock() + RETIRE_LEASE_MS},
                "finishedAt" = ${phase === "done" ? clock() : null}
          where "kid" = ${job.kid}`.execute(security.db);
     }
     if (phase === "done") finished.push(job.kid);
-    // Out of time: hand it back now rather than when the lease runs out.
+    // Out of time or queries: hand it back now rather than when the lease runs out.
     else await sql`update "signingKeyRetirement" set "leaseUntil" = null where "kid" = ${job.kid}`.execute(security.db);
   }
   return finished;
 }
 
-/** One step of at most `batch` rows; returns the phase to continue with. Updates `job.orgCursor`. */
-async function step(db: RetireDb, security: Security, job: RetirementRow, phase: Phase, batch: number, opts: DriveOptions): Promise<Phase> {
+/** One step of at most `RETIRE_STEP_ROWS` rows, sized to `room` queries where it can be; returns the phase to continue with. Updates `job.orgCursor`. */
+async function step(db: RetireDb, security: Security, job: RetirementRow, phase: Phase, room: number, opts: DriveOptions): Promise<Phase> {
   const now = new Date();
   if (phase === "announce") {
+    // Reading the workspaces and the outbox's due rows take two; each workspace takes ANNOUNCE_QUERIES_PER_ORG.
+    const take = Math.max(1, Math.min(RETIRE_STEP_ROWS, Math.floor((room - 2) / ANNOUNCE_QUERIES_PER_ORG)));
     const { rows: orgs } = await sql<OutboxOrg>`
-      select "id", "slug", "name" from "organization" where "id" > ${job.orgCursor ?? ""} order by "id" limit ${batch}`.execute(security.db);
+      select "id", "slug", "name" from "organization" where "id" > ${job.orgCursor ?? ""} order by "id" limit ${take}`.execute(security.db);
     for (const org of orgs) {
       await security.outbox.enqueue(org, ACCOUNTS_EVENT_TYPES.signingKeyRetired, accountsUrn("signing_key", job.kid), { kid: job.kid }, {
         id: `acc_retired_${job.kid}_${org.id}`,
       });
     }
     if (orgs.length) job.orgCursor = orgs[orgs.length - 1]!.id;
-    if (opts.bus) await security.outbox.drain(opts.bus, Date.now(), batch);
-    return orgs.length < batch ? "refresh" : "announce";
+    if (opts.bus && orgs.length) await security.outbox.drain(opts.bus, Date.now(), orgs.length);
+    return orgs.length < take ? "refresh" : "announce";
   }
   if (phase === "refresh") {
     // A refresh token's createdAt is its `iat`, in whole seconds, so the window starts at the second
@@ -308,17 +352,17 @@ async function step(db: RetireDb, security: Security, job: RetirementRow, phase:
         { field: "createdAt", operator: "lte", value: new Date(Number(job.windowTo)) },
         { field: "revoked", value: null },
       ],
-      limit: batch,
+      limit: RETIRE_STEP_ROWS,
     });
-    for (const ids of chunks(tokens.map((t) => t.id))) {
-      await db.updateMany({ model: "oauthRefreshToken", where: [{ field: "id", operator: "in", value: ids }], update: { revoked: now } });
+    if (tokens.length) {
+      await db.updateMany({ model: "oauthRefreshToken", where: [{ field: "id", operator: "in", value: tokens.map((t) => t.id) }], update: { revoked: now } });
     }
-    return tokens.length < batch ? "sessions" : "refresh";
+    return tokens.length < RETIRE_STEP_ROWS ? "sessions" : "refresh";
   }
-  const sessions = await db.findMany<{ id: string; userId: string }>({ model: "session", where: sessionWindow(job), limit: batch, sortBy: { field: "id", direction: "asc" } });
-  for (const chunk of chunks(sessions)) {
-    const ids = chunk.map((s) => s.id);
-    // Before the session row goes: deleting it clears the tokens' sessionId (on delete set null).
+  const sessions = await db.findMany<{ id: string; userId: string }>({ model: "session", where: sessionWindow(job), limit: RETIRE_STEP_ROWS, sortBy: { field: "id", direction: "asc" } });
+  if (sessions.length) {
+    const ids = sessions.map((s) => s.id);
+    // Before the session rows go: deleting one clears its tokens' sessionId (on delete set null).
     await db.updateMany({
       model: "oauthRefreshToken",
       where: [
@@ -327,10 +371,15 @@ async function step(db: RetireDb, security: Security, job: RetirementRow, phase:
       ],
       update: { revoked: now },
     });
-    await Promise.allSettled(chunk.map((s) => opts.endSession(s)));
+    try {
+      await opts.endSessions(sessions);
+    } catch (err) {
+      // Signing them out matters more than telling their apps: a logout not sent is not sent twice either.
+      log.warn("back-channel logouts failed", { kid: job.kid, sessions: ids.length, ...errorFields(err) });
+    }
     await db.deleteMany({ model: "session", where: [{ field: "id", operator: "in", value: ids }] });
   }
-  return sessions.length < batch ? "done" : "sessions";
+  return sessions.length < RETIRE_STEP_ROWS ? "done" : "sessions";
 }
 
 /** Delete finished retirements older than `RETIREMENT_KEPT_MS` (retention.ts); the audit log keeps the record. */

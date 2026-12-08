@@ -1,12 +1,12 @@
-import { EventEnvelope, EventObjectData, MCP_AUDIENCE, OBJECT_URN_PATTERN, objectUrl, parseUrn, type AppManifest } from "@admetos/contracts";
-import { appAudience, checkManifest, signWebhook } from "@admetos/sdk";
-import { mockIssuer, type MockIssuer } from "./issuer.js";
-import { installableScopes, secretFor, signatureEvent, type Check, type RunContext } from "./check.js";
+import { ACCOUNTS_EVENT_TYPES, EventEnvelope, EventObjectData, MCP_AUDIENCE, OBJECT_URN_PATTERN, accountsUrn, objectUrl, parseUrn, type AppManifest } from "@admetos/contracts";
+import { appAudience, checkManifest, createEvent, signWebhook } from "@admetos/sdk";
+import { mockIssuer, TEST_ORG, type MockIssuer } from "./issuer.js";
+import { deliver, installableScopes, is2xx, secretFor, signatureEvent, subscribesTo, type Check, type RunContext } from "./check.js";
 import { INBOUND_CHECKS } from "./inbound.js";
 import { OUTBOUND_CHECKS } from "./outbound.js";
 import { POLICY_CHECKS } from "./policy.js";
 
-export { mockIssuer, TEST_AGENT, TEST_ORG, type MockIssuer } from "./issuer.js";
+export { mockIssuer, RETIRING_KID, TEST_AGENT, TEST_ORG, type MockIssuer } from "./issuer.js";
 export { FAKE_TOKEN_TTL_SECONDS, recordingBus, untracedRequests, type FakeSubscription, type IssuedToken, type RecordedRequest, type RecordingBus } from "./bus.js";
 export { DELIVERY_TRACEPARENT, ENVELOPE_TRACEPARENT, SIGNATURE_WINDOW_SECONDS } from "./check.js";
 export { byCausation, bySubject } from "./outbound.js";
@@ -250,6 +250,8 @@ export interface CheckResult {
 
 type TokenAdapter = "acceptsToken" | "acceptsPersonToken" | "acceptsAgentToken";
 
+const RETIRED = ACCOUNTS_EVENT_TYPES.signingKeyRetired;
+
 /**
  * Token checks mint for the app's audience as Accounts does: `appAudience(id)`
  * (`urn:admetos:app:<id>`), never the bare manifest id.
@@ -332,6 +334,29 @@ const CHECKS: Check[] = [
     id: "token.agent-person-token-refused",
     needs: ["acceptsAgentToken"],
     run: expectToken(false, (i, a) => i.accessToken({ audience: a }), "acceptsAgentToken"),
+  },
+  {
+    // A key Accounts retired may be in the wrong hands. Its JWKS drops it at once, but a verifier's cached copy
+    // still has it, so a product subscribed to signing_key.retired must refuse the kid when the event arrives.
+    id: "token.retired-kid-refused",
+    needs: ["acceptsToken", "receiveWebhook", "webhookSecret"],
+    notFor: (m) => (subscribesTo(m, RETIRED) ? null : `the manifest does not subscribe to ${RETIRED}`),
+    async run(app, iss, appId) {
+      const kid = iss.retiringKid;
+      const audience = appAudience(appId);
+      if (!(await app.acceptsToken!(await iss.accessToken({ audience, kid })))) {
+        return `a valid token signed with ${kid}, a key the issuer publishes, was refused before signing_key.retired arrived, so its retirement cannot be checked: build the verifier on the issuer's JWKS (issuerKeys(iss.issuer, { fetch: iss.jwksFetch })), fresh for each run`;
+      }
+      const event = createEvent({ source: "adm://accounts", type: RETIRED, subject: accountsUrn("signing_key", kid), orgid: TEST_ORG.id, actortype: "system", actorid: "accounts", data: { kid } });
+      const status = await deliver(app, event);
+      if (!is2xx(status)) return `signing_key.retired got ${status}; the bus would retry it and then dead-letter it`;
+      const problems: string[] = [];
+      if (await app.acceptsToken!(await iss.accessToken({ audience, kid }))) {
+        problems.push(`a token signed with the retired ${kid} was still accepted, as a cached JWKS would have it; on signing_key.retired make the verifier forget the kid (forgetRetiredKey(event, verifier), @admetos/sdk/auth)`);
+      }
+      if (!(await app.acceptsToken!(await iss.accessToken({ audience })))) problems.push(`a token signed with the issuer's other key was refused after ${kid} was retired; refuse the retired kid alone`);
+      return problems.length ? problems.join("; ") : null;
+    },
   },
   {
     // The gateway's token is for the gateway alone; an app takes only the exchanged token for its own audience (ADR 0012).
@@ -447,7 +472,7 @@ const ALL_CHECKS: Check[] = [...CHECKS, ...INBOUND_CHECKS, ...OUTBOUND_CHECKS, .
 /** Every rule id the suite has, in the order a run reports them. */
 export const RULE_IDS: readonly string[] = ["manifest.valid", ...ALL_CHECKS.map((c) => c.id)];
 
-/** Rules about person tokens on the app's own calls (`acceptsToken`, `acceptsPersonToken`). */
+/** Rules about person tokens on the app's own calls (`acceptsToken`, `acceptsPersonToken`), a retired signing key's kid among them. */
 export const TOKEN_RULES = [
   "token.valid-accepted",
   "token.expired-refused",
@@ -458,6 +483,7 @@ export const TOKEN_RULES = [
   "token.unsigned-refused",
   "token.missing-scope-refused",
   "token.agent-refused-for-people",
+  "token.retired-kid-refused",
   "mcp.gateway-token-refused",
 ] as const;
 /** Rules about agent tokens (`acceptsAgentToken`), for apps that declare `auth.agents`. */

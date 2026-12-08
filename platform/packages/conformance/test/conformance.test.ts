@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { AppManifest } from "@admetos/contracts";
-import { admetosVerifier, appAudience, createEvent, link, objectEvent, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
-import { grantedScopes, mockIssuer, objectEventProblems, runConformance, type AppUnderTest } from "../src/index.js";
+import { ACCOUNTS_EVENT_TYPES, AppManifest } from "@admetos/contracts";
+import { admetosVerifier, appAudience, createEvent, forgetRetiredKey, issuerKeys, link, objectEvent, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
+import { expandNotApplicable, grantedScopes, mockIssuer, objectEventProblems, RETIRING_KID, runConformance, TOKEN_RULES, type AppUnderTest, type MockIssuer } from "../src/index.js";
 
 const manifest = {
   manifestVersion: 1,
@@ -217,5 +217,85 @@ describe("shared model", () => {
     const { ok, results } = await runConformance({ manifest: withObjects, objectEvents: async () => [task(), task({ object: { is: "document", title: "x" } })] });
     expect(ok).toBe(false);
     expect(results.find((r) => r.id === "objects.events-name-their-record")?.detail).toMatch(/^events\[1\]: data.object is document/);
+  });
+});
+
+describe("token.retired-kid-refused", () => {
+  const RETIRED = ACCOUNTS_EVENT_TYPES.signingKeyRetired;
+  const secret = "whsec_test";
+  const subscribed = { ...manifest, events: { subscribes: [...manifest.events.subscribes, { filter: RETIRED, endpoint: "https://demo.example/hooks" }] } };
+
+  /**
+   * An app that verifies offline with a key set over the issuer's JWKS, cached as in production, and hands
+   * `signing_key.retired` to `forgetRetiredKey`. `ignores`: acknowledges the event and does nothing.
+   * `refusesAll`: stops accepting any token. `localSet`: verifies with a fixed key set that cannot forget.
+   */
+  async function app(iss: MockIssuer, flaw?: "ignores" | "refusesAll" | "localSet"): Promise<AppUnderTest> {
+    const v = admetosVerifier({ issuer: iss.issuer, audience: appAudience("demo"), clientId: "demo", jwks: flaw === "localSet" ? iss.jwks : issuerKeys(iss.issuer, { fetch: iss.jwksFetch }) });
+    let closed = false;
+    return {
+      manifest: subscribed,
+      webhookSecret: secret,
+      acceptsToken: async (t) => !closed && (await v.verifyAccessToken(t).then(() => true, () => false)),
+      async receiveWebhook(body, h) {
+        if (!(await verifyWebhook(secret, body, h["admetos-signature"]).then(() => true, () => false))) return 401;
+        const event = JSON.parse(body) as { type: string; data?: unknown };
+        if (flaw === "refusesAll" && event.type === RETIRED) closed = true;
+        else if (flaw !== "ignores") forgetRetiredKey(event, v);
+        return 200;
+      },
+      receiveLogout: (t) => v.verifyLogoutToken(t).then(() => 204, () => 400),
+    };
+  }
+  const result = async (subject: AppUnderTest, iss: MockIssuer) => (await runConformance(subject, { issuer: iss })).results.find((r) => r.id === "token.retired-kid-refused");
+
+  it("passes an app whose handler makes its verifier refuse the retired kid, and only that kid", async () => {
+    const iss = await mockIssuer();
+    const { ok, results } = await runConformance(await app(iss), { issuer: iss });
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+    expect(ok).toBe(true);
+    expect(results.find((r) => r.id === "token.retired-kid-refused")).toEqual({ id: "token.retired-kid-refused", ok: true });
+    expect(TOKEN_RULES).toContain("token.retired-kid-refused");
+    // The issuer still publishes the retired key: only the app's handling refuses it.
+    expect(iss.publicJwks.keys.map((k) => k.kid)).toEqual(["conformance", RETIRING_KID]);
+  });
+
+  it("fails an app that acknowledges the event and keeps accepting the kid", async () => {
+    const iss = await mockIssuer();
+    const r = await result(await app(iss, "ignores"), iss);
+    expect(r?.ok).toBe(false);
+    expect(r?.detail).toContain(`a token signed with the retired ${RETIRING_KID} was still accepted`);
+  });
+
+  it("fails an app whose verifier cannot forget a kid, though its handler calls forgetRetiredKey", async () => {
+    const iss = await mockIssuer();
+    expect((await result(await app(iss, "localSet"), iss))?.detail).toContain("still accepted");
+  });
+
+  it("fails an app that refuses every token once a key is retired", async () => {
+    const iss = await mockIssuer();
+    const r = await result(await app(iss, "refusesAll"), iss);
+    expect(r?.ok).toBe(false);
+    expect(r?.detail).toBe(`a token signed with the issuer's other key was refused after ${RETIRING_KID} was retired; refuse the retired kid alone`);
+  });
+
+  it("says so when the verifier refused the kid before the event, as one reused across runs would", async () => {
+    const iss = await mockIssuer();
+    const subject = await app(iss);
+    expect((await result(subject, iss))?.ok).toBe(true);
+    expect((await result(subject, iss))?.detail).toMatch(/^a valid token signed with conformance-retiring, a key the issuer publishes, was refused before signing_key.retired arrived/);
+  });
+
+  it("does not apply to an app that does not subscribe to the event, or that takes no Admetos tokens", async () => {
+    const iss = await mockIssuer();
+    const notSubscribed = { ...(await app(iss)), manifest, notApplicable: {} };
+    expect(await result(notSubscribed, iss)).toEqual({ id: "token.retired-kid-refused", ok: true, notApplicable: `the manifest does not subscribe to ${RETIRED}` });
+    // Subscribed, but verifying no tokens offline: it fails unaccounted for, and is n/a through TOKEN_RULES with its reason.
+    const { acceptsToken: _, ...tokenless } = await app(iss);
+    expect(await result({ ...tokenless, notApplicable: {} }, iss)).toMatchObject({ ok: false, detail: expect.stringContaining("skipped: no acceptsToken adapter") });
+    expect(await result({ ...tokenless, notApplicable: { TOKEN_RULES: "verifies no Admetos tokens" } }, iss)).toEqual({ id: "token.retired-kid-refused", ok: true, notApplicable: "verifies no Admetos tokens" });
+    expect(expandNotApplicable({ TOKEN_RULES: "none" })["token.retired-kid-refused"]).toBe("none");
+    // An app that verifies tokens and subscribes cannot wave it off.
+    expect((await result({ ...(await app(iss)), notApplicable: { "token.retired-kid-refused": "no" } }, iss))?.ok).toBe(false);
   });
 });

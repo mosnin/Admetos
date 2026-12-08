@@ -3,7 +3,9 @@ import { createLocalJWKSet, decodeJwt, decodeProtectedHeader, jwtVerify, type JS
 import type { DBAdapter } from "better-auth";
 import type { EventEnvelope } from "@admetos/contracts";
 import type { RegisteredApp } from "../src/clients.js";
-import { KEY_RETENTION_SECONDS, RETIRE_BATCH, RETIRE_LEASE_MS, driveRetirements, retirementProgress } from "../src/keys.js";
+import { KEY_RETENTION_SECONDS, RETIRE_LEASE_MS, RETIRE_QUERY_BUDGET, RETIRE_STEP_QUERIES, RETIRE_STEP_ROWS, driveRetirements, retirementProgress } from "../src/keys.js";
+import { D1_QUERY_LIMIT, QUERY_LIMIT_MESSAGE, queryMeter, withQueryMeter } from "../src/queries.js";
+import { sql } from "kysely";
 import type { BusPublisher } from "../src/outbox.js";
 import { runRetention } from "../src/retention.js";
 import {
@@ -168,6 +170,18 @@ const retirements = (env: Env) =>
 
 const FULL = ["openid", "profile", "email", "offline_access"];
 
+/** `n` sessions for `userId`, alive now, each signed in to `app`, so each owes a back-channel logout. */
+async function seedSessions(env: Env, app: RegisteredApp, userId: string, n: number): Promise<void> {
+  const adapter = (await env.auth.$context).adapter;
+  for (let i = 0; i < n; i++) {
+    const session = await adapter.create<Record<string, unknown>, { id: string }>({
+      model: "session",
+      data: { token: `seeded-${i}`, userId, expiresAt: new Date(Date.now() + 3600_000), createdAt: new Date(), updatedAt: new Date() },
+    });
+    await adapter.create({ model: "oauthSessionClient", data: { sessionId: session.id, clientId: app.clientId, userId, createdAt: new Date() } });
+  }
+}
+
 describe("retiring a key immediately (/operator/keys/retire)", () => {
   it("drops the key from the JWKS at once and ends everything issued while it was current", async () => {
     const held: (() => Promise<void>)[] = [];
@@ -277,13 +291,7 @@ describe("retiring a key on a large deployment", () => {
 
     // 1,200 more sessions under the old key, each signed in to the app, so each owes a back-channel logout.
     const SEEDED = 1200;
-    for (let i = 0; i < SEEDED; i++) {
-      const session = await adapter.create<Record<string, unknown>, { id: string }>({
-        model: "session",
-        data: { token: `seeded-${i}`, userId, expiresAt: new Date(Date.now() + 3600_000), createdAt: new Date(), updatedAt: new Date() },
-      });
-      await adapter.create({ model: "oauthSessionClient", data: { sessionId: session.id, clientId: app.clientId, userId, createdAt: new Date() } });
-    }
+    await seedSessions(env, app, userId, SEEDED);
     const operator = await operatorBrowser(env);
     await rotate(env, operator);
     const window = () => (env.sqlite.prepare(`select count(*) as n from "session" where "token" like 'seeded-%'`).get() as { n: number }).n;
@@ -315,7 +323,7 @@ describe("retiring a key on a large deployment", () => {
       },
     });
     const startedAt = Date.now();
-    await expect(driveRetirements(crashing, env.auth.security, { endSession: env.auth.endSession, bus, now: startedAt })).rejects.toThrow("isolate gone");
+    await expect(driveRetirements(crashing, env.auth.security, { endSessions: env.auth.endSessions, bus, now: startedAt })).rejects.toThrow("isolate gone");
     // Two chunks of 50 are gone; the third chunk's logouts went out (only the operator's session owes none), its rows stayed.
     expect(await retirementProgress(adapter, env.auth.security)).toEqual([{ kid: oldKid, sessions: total, ended: 100, done: false }]);
     expect(env.deliveries.length).toBeGreaterThanOrEqual(149);
@@ -332,8 +340,8 @@ describe("retiring a key on a large deployment", () => {
     }
 
     // Another drive while the dead one's lease runs leaves it alone; once it has run out, one resumes and finishes.
-    expect(await driveRetirements(adapter, env.auth.security, { endSession: env.auth.endSession, bus, now: startedAt + RETIRE_LEASE_MS / 2 })).toEqual([]);
-    expect(await driveRetirements(adapter, env.auth.security, { endSession: env.auth.endSession, bus, now: leaseUntil })).toEqual([oldKid]);
+    expect(await driveRetirements(adapter, env.auth.security, { endSessions: env.auth.endSessions, bus, now: startedAt + RETIRE_LEASE_MS / 2 })).toEqual([]);
+    expect(await driveRetirements(adapter, env.auth.security, { endSessions: env.auth.endSessions, bus, now: leaseUntil })).toEqual([oldKid]);
     expect(window()).toBe(0);
     // The request's own drive, run late, finds nothing left to do.
     for (const work of held.splice(0)) await work();
@@ -343,9 +351,155 @@ describe("retiring a key on a large deployment", () => {
     expect(new Set(sids).size).toBe(sids.length);
     expect(new Set(sids)).toEqual(owed);
     expect(published.filter((e) => e.type === "com.admetos.accounts.signing_key.retired")).toHaveLength(orgs.length);
-    expect(RETIRE_BATCH).toBe(500);
+    expect(RETIRE_STEP_ROWS).toBe(50);
 
     const after = await operatorBrowser(env);
     expect(await (await after.fetch("/operator/keys")).text()).toContain(`Retired <code>${oldKid}</code>: ${total} of ${total} signed out`);
+  }, 60_000);
+});
+
+describe("retiring a key within D1's queries per invocation", () => {
+  it("finishes 1,200 sessions on a budget of seven queries, every drive moving on, through a drive that dies at the limit, one logout each", async () => {
+    const published: EventEnvelope[] = [];
+    const bus: BusPublisher = { publish: async (_org, events) => void published.push(...events) };
+    const env = await setup({ later: () => undefined, bus });
+    const app = await register(env, manifest());
+    const ada = await signIn(env, app, "ada@example.com", FULL);
+    const oldKid = kidOf(ada.id_token);
+    const adapter = (await env.auth.$context).adapter;
+    const security = env.auth.security;
+    const SEEDED = 1200;
+    await seedSessions(env, app, decodeJwt(ada.id_token).sub!, SEEDED);
+    const operator = await operatorBrowser(env);
+    await rotate(env, operator);
+    const owed = new Set(
+      (env.sqlite.prepare(`select distinct "sessionId" from "oauthSessionClient"`).all() as { sessionId: string }[]).map((r) => r.sessionId),
+    );
+    expect((await operator.post("/operator/keys/retire", { kid: oldKid, reason: "Key in a public paste" })).status).toBe(303);
+    const total = JSON.parse(retirements(env)[0]!.detail).sessions as number;
+    expect(total).toBeGreaterThan(SEEDED);
+
+    /** Where the retirement stands: its row, the sessions left, the refresh tokens not yet revoked. */
+    const where = () => ({
+      ...(env.sqlite.prepare(`select "phase", "orgCursor", "finishedAt" from "signingKeyRetirement"`).get() as object),
+      sessions: (env.sqlite.prepare(`select count(*) as n from "session"`).get() as { n: number }).n,
+      live: (env.sqlite.prepare(`select count(*) as n from "oauthRefreshToken" where "revoked" is null`).get() as { n: number }).n,
+    });
+    /** One invocation: it fails every query past D1's limit, and the drive stops at `queryBudget`. */
+    const invocation = (opts: { now?: number; endSessions?: (s: { id: string; userId: string }[]) => Promise<void>; spent?: number; queryBudget?: number } = {}) =>
+      withQueryMeter(
+        async () => {
+          // Queries the invocation made before the drive: the budget counts them too.
+          for (let i = 0; i < (opts.spent ?? 0); i++) await sql`select 1`.execute(security.db);
+          const finished = await driveRetirements(adapter, security, {
+            endSessions: opts.endSessions ?? env.auth.endSessions,
+            bus,
+            queryBudget: opts.queryBudget ?? 7,
+            ...(opts.now !== undefined ? { now: opts.now } : {}),
+          });
+          return { finished, used: queryMeter()!.used() };
+        },
+        { limit: D1_QUERY_LIMIT },
+      );
+
+    // On a budget of seven, each drive takes exactly one step, a few queries, and hands the lease back.
+    const drives: number[] = [];
+    const seededLeft = () => (env.sqlite.prepare(`select count(*) as n from "session" where "token" like 'seeded-%'`).get() as { n: number }).n;
+    while (seededLeft() > SEEDED - 150) {
+      const before = where();
+      const { finished, used } = await invocation();
+      expect(finished).toEqual([]);
+      expect(where()).not.toEqual(before);
+      expect(used).toBeLessThanOrEqual(7 + RETIRE_STEP_QUERIES);
+      drives.push(used);
+    }
+    expect(where()).toMatchObject({ phase: "sessions", finishedAt: null });
+    const announced = () => published.filter((e) => e.type === "com.admetos.accounts.signing_key.retired");
+    const orgs = (env.sqlite.prepare(`select "id" from "organization"`).all() as { id: string }[]).map((o) => o.id);
+    expect(announced().map((e) => e.orgid).sort()).toEqual([...orgs].sort());
+
+    // A drive reaches D1's limit right after its batch's logouts went out, before those sessions are deleted:
+    // every query after that fails, the drive with it, and it keeps its lease.
+    const sentBefore = env.deliveries.length;
+    const left = where().sessions;
+    const startedAt = Date.now();
+    await expect(
+      invocation({
+        now: startedAt,
+        endSessions: async (sessions) => {
+          await env.auth.endSessions(sessions);
+          for (;;) await sql`select 1`.execute(security.db);
+        },
+      }),
+    ).rejects.toThrow(QUERY_LIMIT_MESSAGE);
+    expect(env.deliveries.length).toBe(sentBefore + RETIRE_STEP_ROWS);
+    expect(where().sessions).toBe(left);
+    const { leaseUntil } = env.sqlite.prepare(`select "leaseUntil" from "signingKeyRetirement"`).get() as { leaseUntil: number };
+    expect(leaseUntil).toBeGreaterThan(startedAt);
+    expect((await invocation({ now: startedAt + 1000 })).finished).toEqual([]);
+    expect(where().sessions).toBe(left);
+
+    // Once the lease has run out the work goes on, and that batch's sessions end without a second logout.
+    let at: number | undefined = leaseUntil;
+    for (;;) {
+      const before = where();
+      const { finished, used } = await invocation(at !== undefined ? { now: at } : {});
+      at = undefined;
+      expect(where()).not.toEqual(before);
+      expect(used).toBeLessThanOrEqual(7 + RETIRE_STEP_QUERIES);
+      drives.push(used);
+      if (finished.length) {
+        expect(finished).toEqual([oldKid]);
+        break;
+      }
+      expect(drives.length).toBeLessThan(100);
+    }
+    expect(where()).toMatchObject({ phase: "done", sessions: 0 });
+    const sids = env.deliveries.map((d) => decodeJwt(d.token).sid as string);
+    expect(new Set(sids).size).toBe(sids.length);
+    expect(new Set(sids)).toEqual(owed);
+    expect(announced()).toHaveLength(orgs.length);
+    expect(await (await (await operatorBrowser(env)).fetch("/operator/keys")).text()).toContain(`Retired <code>${oldKid}</code>: ${total} of ${total} signed out`);
+  }, 60_000);
+
+  it("shares the budget with the rest of the invocation, and stops inside it", async () => {
+    const env = await setup({ later: () => undefined });
+    const app = await register(env, manifest());
+    const ada = await signIn(env, app, "ada@example.com", FULL);
+    const oldKid = kidOf(ada.id_token);
+    // More sessions than one budget can end.
+    await seedSessions(env, app, decodeJwt(ada.id_token).sub!, 4000);
+    const operator = await operatorBrowser(env);
+    await rotate(env, operator);
+    expect((await operator.post("/operator/keys/retire", { kid: oldKid, reason: "test" })).status).toBe(303);
+    const adapter = (await env.auth.$context).adapter;
+    const security = env.auth.security;
+    const row = () => env.sqlite.prepare(`select "phase", "orgCursor", "leaseUntil" from "signingKeyRetirement"`).get();
+    const left = () => (env.sqlite.prepare(`select count(*) as n from "session"`).get() as { n: number }).n;
+    const drive = (spent: number) =>
+      withQueryMeter(
+        async () => {
+          for (let i = 0; i < spent; i++) await sql`select 1`.execute(security.db);
+          expect(await driveRetirements(adapter, security, { endSessions: env.auth.endSessions })).toEqual([]);
+          return queryMeter()!.used();
+        },
+        { limit: D1_QUERY_LIMIT },
+      );
+
+    // A request that already made 495 queries: the drive still takes its one step, then hands the lease back.
+    const before = row();
+    const used = await drive(495);
+    expect(row()).not.toEqual(before);
+    expect(row()).toMatchObject({ leaseUntil: null });
+    expect(used).toBeLessThanOrEqual(RETIRE_QUERY_BUDGET + RETIRE_STEP_QUERIES);
+
+    // A fresh invocation goes as far as the budget allows, and leaves D1's other 500 queries to the rest of it.
+    const sessions = left();
+    const fresh = await drive(0);
+    expect(fresh).toBeGreaterThan(RETIRE_QUERY_BUDGET - RETIRE_STEP_QUERIES);
+    expect(fresh).toBeLessThanOrEqual(RETIRE_QUERY_BUDGET);
+    // Ending 50 sessions, each signed in to an app, takes well under a query a session.
+    expect(sessions - left()).toBeGreaterThan(2000);
+    expect(row()).toMatchObject({ phase: "sessions", leaseUntil: null });
   }, 60_000);
 });

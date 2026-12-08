@@ -13,6 +13,7 @@ import { installationGrant } from "./installations.js";
 import { driveRetirements } from "./keys.js";
 import { mailerFromEnv } from "./mailer.js";
 import { httpBusPublisher, type BusPublisher } from "./outbox.js";
+import { withQueryMeter } from "./queries.js";
 import { AUDIT_RETENTION_DAYS, AUDIT_RETENTION_MIN_DAYS, OUTBOX_RETENTION_DAYS, days, runRetention } from "./retention.js";
 
 const log = createLogger("accounts");
@@ -94,7 +95,7 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
 async function scheduled(env: Env): Promise<void> {
   const { auth, bus } = instanceFor(env);
   try {
-    const retired = await driveRetirements((await auth.$context).adapter, auth.security, { endSession: auth.endSession, ...(bus ? { bus } : {}) });
+    const retired = await driveRetirements((await auth.$context).adapter, auth.security, { endSessions: auth.endSessions, ...(bus ? { bus } : {}) });
     if (retired.length) log.info("signing key retirements finished", { kids: retired });
   } catch (err) {
     log.error("signing key retirement failed", errorFields(err));
@@ -119,7 +120,7 @@ async function scheduled(env: Env): Promise<void> {
  */
 export class InstallationDirectory extends WorkerEntrypoint<Env> {
   async grant(orgId: string, app: string): Promise<InstallationGrant | null> {
-    return installationGrant((await instanceFor(this.env).auth.$context).adapter, orgId, app);
+    return withQueryMeter(async () => installationGrant((await instanceFor(this.env).auth.$context).adapter, orgId, app));
   }
 }
 
@@ -128,12 +129,13 @@ const handle = withTrace("accounts", (request: Request, env: Env, ctx: Execution
 export default {
   // Each request is also a span when OTEL_EXPORTER_OTLP_ENDPOINT is set (ADR 0029); withTrace sends
   // the spans through ctx.waitUntil after the response.
+  // Each invocation counts its D1 queries from zero (queries.ts), work after the response included.
   fetch(request, env, ctx) {
     tracingFromEnv(env);
-    return handle(request, env, ctx);
+    return withQueryMeter(() => handle(request, env, ctx));
   },
   scheduled(_controller, env, ctx) {
     tracingFromEnv(env);
-    ctx.waitUntil(inTrace("accounts", () => scheduled(env), undefined, { name: "accounts.scheduled" }).finally(flushSpans));
+    ctx.waitUntil(withQueryMeter(() => inTrace("accounts", () => scheduled(env), undefined, { name: "accounts.scheduled" })).finally(flushSpans));
   },
 } satisfies ExportedHandler<Env>;

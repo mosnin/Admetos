@@ -67,6 +67,21 @@ A key may also name a rule group, for a family of rules that do not apply for on
 
 Supplying `notApplicable`, even `{}`, also turns on full accounting: every rule in `RULE_IDS` then leaves a result. A rule your manifest makes inapplicable (no `mcp`, no objects, no subscription to a lifecycle event) is `n/a` with the suite's own reason, and a rule skipped for a missing adapter fails unless you list it. Without `notApplicable` a run reports as before: skipped rules leave no line.
 
+### A retired signing key
+
+When an operator retires a signing key that may be stolen, Accounts drops it from the JWKS and publishes `com.admetos.accounts.signing_key.retired` (data: the kid) to every workspace. A verifier that cached the JWKS still holds the key, so a product that subscribes to the event must make its verifier refuse the kid when it arrives (`token.retired-kid-refused`). The mock issuer publishes a second key for this, `iss.retiringKid` (`RETIRING_KID`), and signs with it when asked (`iss.accessToken({ audience, kid: iss.retiringKid })`). The suite checks that a token from that key is accepted, delivers the event, then checks that a token from it is refused and one from the default key still accepted. The issuer keeps publishing the retired key throughout, as a cached set would.
+
+A verifier on `iss.jwks` cannot forget a kid. Build it on the issuer's JWKS with the SDK's key set, which caches as in production, and pass the event to `forgetRetiredKey`:
+
+```ts
+import { admetosVerifier, appAudience, forgetRetiredKey, issuerKeys } from "@admetos/sdk";
+const verifier = admetosVerifier({ issuer: iss.issuer, audience: appAudience(manifest.id), jwks: issuerKeys(iss.issuer, { fetch: iss.jwksFetch }) });
+// in the webhook handler, after the signature checks out:
+forgetRetiredKey(event, verifier);
+```
+
+Build a fresh verifier for each run: one that already forgot the kid refuses it before the event, and the rule says so. The rule does not apply when the manifest does not subscribe to the event (a wildcard such as `com.admetos.accounts.*` subscribes to it). A product that subscribes but verifies no Admetos tokens offline names it not applicable, alone or through `TOKEN_RULES`.
+
 ### Agent tokens on a shared endpoint
 
 `acceptsAgentToken` answers "did the app authenticate this caller as an agent", not "did the endpoint answer 2xx". Where one endpoint serves people and agents, a person token it accepts must still resolve false there, or `token.agent-person-token-refused` fails. An adapter over such an endpoint can resolve the principal it found instead: `"agent"` counts as accepted, `"person"` and `null` as refused.
@@ -114,6 +129,7 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 | `manifest.valid` | The manifest parses and has no registration problems. |
 | `token.*`, `mcp.gateway-token-refused` | Valid tokens, carrying the declared scopes, accepted; expired, unsigned, wrong audience or issuer, no org, ID tokens, the gateway's own token and agent tokens where agents are not declared are refused. |
 | `token.missing-scope-refused`, `token.agent-missing-scope-refused` | With `requiredScopes` (`requiredAgentScopes`): a token granting every declared scope except those is refused. |
+| `token.retired-kid-refused` | For a manifest subscribed to `signing_key.retired`: after the event, a token signed with the retired kid is refused though the issuer still publishes it, and one from the issuer's other key is accepted. |
 | `webhook.signed-accepted`, `webhook.unsigned-refused`, `webhook.tampered-refused`, `webhook.stale-refused` | Signature basics. |
 | `webhook.bad-signature-refused` | A wrong secret, a malformed header and a header without its timestamp are refused. |
 | `webhook.replay-outside-window-refused` | A delivery signed 10 minutes ago or 10 minutes ahead is refused (the window is 5 minutes). |
@@ -136,13 +152,18 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 
 ## Vendoring the kit
 
-An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them. A check that pins the vendored copy's export list must be updated when a release adds an export (0.3.2 adds `expandNotApplicable`).
+An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them. A check that pins the vendored copy's export list must be updated when a release adds an export (0.3.2 adds `expandNotApplicable`, 0.3.3 `RETIRING_KID`).
 
 ## The manifest alone
 
 `npx admetos-conformance admetos.app.json` (or an app origin) checks only the manifest, for a pipeline step before the tests run.
 
 ## Changes
+
+0.3.3
+
+- `token.retired-kid-refused`, in `TOKEN_RULES`: a product that subscribes to `com.admetos.accounts.signing_key.retired` must make its verifier refuse the retired kid when the event arrives, and keep accepting the issuer's other key. It does not apply without the subscription; a product that verifies no Admetos tokens offline names it not applicable.
+- The mock issuer publishes a second key, `retiringKid` (`RETIRING_KID`, exported), signs with it through `accessToken({ kid })`, and answers its JWKS URL through `jwksFetch`, for `issuerKeys(issuer, { fetch })`. Tokens signed by default are unchanged.
 
 0.3.2
 
