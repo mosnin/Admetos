@@ -64,7 +64,7 @@ Add `ordering: { events(key), state(subject) }` when your app handles a record's
 
 `notApplicable: { [ruleId]: reason }` names the rules that do not apply to your app and says why. Each leaves a result, `ok` with `notApplicable` set to the reason, printed by `formatResults` as `n/a  <id>: <reason>`. A listed rule fails when the reason is empty, when you supply every adapter it needs (so it would run), when your manifest promises it, or when the suite has no rule with that id.
 
-A key may also name a rule group, for a family of rules that do not apply for one reason: `notApplicable: { AGENT_TOKEN_RULES: "the manifest declares no auth.agents" }`. The groups are exported (`TOKEN_RULES`, `AGENT_TOKEN_RULES`, `SIGNATURE_RULES`, `LIFECYCLE_RULES`, `REGISTRY_RULES`, `REACTION_RULES`, `POLICY_RULES`, all in `RULE_GROUPS`). A group stands for each of its rules with that reason: each still leaves its own `n/a` line, and each is checked as if listed alone, so a group with an empty reason, or with a rule that would run or that the manifest promises, fails that rule (`named not applicable through <GROUP> ...`). A rule also listed by its own id keeps its own reason.
+A key may also name a rule group, for a family of rules that do not apply for one reason: `notApplicable: { AGENT_TOKEN_RULES: "the manifest declares no auth.agents" }`. The groups are exported (`TOKEN_RULES`, `AGENT_TOKEN_RULES`, `SIGNATURE_RULES`, `LIFECYCLE_RULES`, `REGISTRY_RULES`, `REACTION_RULES`, `POLICY_RULES`, `CLIENT_TOOL_RULES`, `CLIENT_PROFILE_RULES`, all in `RULE_GROUPS`). A group stands for each of its rules with that reason: each still leaves its own `n/a` line, and each is checked as if listed alone, so a group with an empty reason, or with a rule that would run or that the manifest promises, fails that rule (`named not applicable through <GROUP> ...`). A rule also listed by its own id keeps its own reason.
 
 `expandNotApplicable(map)` gives the suite's own reading of a `notApplicable` map as one reason per rule, in `RULE_IDS` order: groups expanded, a rule's own reason first. It throws on a key that names no rule or group, and on `manifest.valid`. Use it where your tests need the per-rule list (to assert on it, or to print it) rather than expanding the groups yourself; passing its result back as `notApplicable` means the same to the suite.
 
@@ -137,6 +137,29 @@ The suite then signs every delivery with the secret for its type and org, and th
 
 Each event the suite delivers has a trace of its own: the `traceparent` header is a span of the event's trace (its envelope's `traceparent`, or a trace derived from its id), a redelivery of the same event keeps it, and no two events share one. That tells a reaction from leftover work an earlier delivery started, without `attribute`: an event on another delivery's trace whose `causationid` names another event (a row an earlier delivery queued, drained now on its own trace) is not the reaction, and a token or subscription request on another delivery's trace does not count for it. So an outbox may drain earlier rows first, each under its own trace and minting its token there, with no flush before `react`. Everything else still counts: an event caused by the trigger is judged on whatever trace it carries, and a request with no trace, or on a trace no delivery started, fails `trace.inbound-continued`. In `publish`, every token and subscription request counts.
 
+### A product's own way to the bus: `checkDelivery`
+
+The bus retries and dead-letters what it sends to you. What you send to it is yours to keep (ADR 0060). `checkDelivery({ app, fresh })` drives your outbox through a fake platform that goes down, stays down, or refuses, and reads what reached the bus, what you list as dead letters, and what you logged. It is separate from `runConformance` because it needs a publisher on empty storage per scenario:
+
+```ts
+import { checkDelivery, formatResults } from "@admetos/conformance";
+const results = await checkDelivery({
+  app: "desk",
+  fresh: () => {
+    const desk = createDesk({ store: memoryStore() });
+    return {
+      change: (platform) => desk.closeTicket("t1", { bus: platform }), // the real write path
+      recover: (platform, now) => desk.cron.drainOutbox({ bus: platform, now }), // what a fresh process runs
+      deadLetters: () => desk.outbox.deadLetters(), // DeadLetter[]
+      redrive: (eventId, now) => desk.outbox.redrive(eventId, now),
+    };
+  },
+});
+console.log(formatResults(results));
+```
+
+In the crash scenario every call `change` makes to the platform throws, as if the process died there; whatever the write path kept only in memory is gone. An event survives only if the change wrote it to storage in its own transaction and `recover` finds it. The pure rules an outbox needs are exported from `@admetos/contracts` and re-exported here: `publishVerdict` (how to read the bus's answer), `claimDelivery`, `settleDelivery`, `redriveDelivery`, `retryDelayMs`, `DEFAULT_DELIVERY_POLICY` and the `DeadLetter` shape. Copy them into your product, or import them, and the rules pass by construction.
+
 ## Rules
 
 | id | what passes |
@@ -178,19 +201,48 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 | `policy.declarations-match-tools` | For a manifest whose tools read arguments (`environment`, `target`, `cardinality`, `facts`) or name another tool (`compensation`, `observe`): each argument is one the listed tool's input schema takes, a count is read from an array or an integer, a fact is read from an argument that can hold its type (a `count` or `amount` from an integer or number, any other from a string or an array), and an inverse or observing call's parameters are the named tool's own. |
 | `policy.compensation-round-trip` | With `roundTrip`, for a manifest that declares an inverse call (ADR 0032 decision 8): each such tool is called, its record read back with `observe` (which must show what the call wrote), taken back, and read again; the record must be restored in the fields the call wrote (a record that existed before reads as it did; one the call made is gone or no longer as the call left it). |
 | `policy.untrusted-output-declared` | For a manifest that declares any tool `output: "trusted"`: no tool the endpoint lists with `openWorldHint: true` is declared trusted. The gateway labels a caller after a tool that is not trusted answers it and holds its external, destructive, auth and secrets calls for a while (ADR 0040); a tool that reaches past the app returns content from outside the org. Needs `mcpTools`. |
-| `claims.events-valid` | With `claimEvents`, for a manifest that publishes `claim.made` or `claim.graded` (ADR 0030): one of each type declared, each a valid object event whose subject is the claim's URN, carrying the claim, a claim card, and a verdict the claimant, the chain it acted for and an agent of the claimant's own type did not give. A claim's `capability` is a tool `mcp.tools` declares. |
+| `clients.tool-names` | Every listed tool's federated name, `<app>_<tool>`, is letters, digits, `_` and `-`, at most 64 (`CLIENT_TOOL_NAME`). The gateway leaves any other name off `/<slug>/all`, because Claude and ChatGPT refuse the whole list over one bad name (ADR 0058). Needs `mcpTools`. |
+| `clients.tool-schemas` | Every listed tool's input schema is `type: "object"` with no top-level `oneOf`, `anyOf`, `allOf`, `not` or `enum`, which tool-calling APIs refuse. Needs `mcpTools`. |
+| `clients.tool-annotations` | Every listed tool says `readOnlyHint`, and one that writes says `destructiveHint`, so a client can tell which calls to ask about. Needs `mcpTools`. |
+| `clients.claude`, `clients.claude-code`, `clients.chatgpt`, `clients.grok`, `clients.browser`, `clients.modern` | With `mcpEndpoint`: each replays one client adding the endpoint as a remote connector (`CLIENT_PROFILES`, `checkMcpClient`). OAuth profiles need a 401 whose `WWW-Authenticate` names protected resource metadata for this exact URL, naming an authorization server (and, with `authorizationServer`, both discovery documents with S256 and registration). The browser profile needs a preflight that allows `authorization`, `content-type` and `mcp-protocol-version`, CORS on every answer, `WWW-Authenticate` exposed and no credentials. The modern profile needs a 400 that is not error `-32022` for a version the endpoint does not speak. Every profile then needs initialize to answer the version it asked for, `notifications/initialized` 2xx, `tools/list` names a client accepts and object schemas, and one read-only call (or `mcpEndpoint.call`) answered with content. |
+| `claims.events-valid` | With `claimEvents`, for a manifest that publishes `claim.made` or `claim.graded` (ADR 0030): one of each type declared, each a valid object event whose subject is the claim's URN, carrying the claim, a claim card, and a verdict the claimant, the chain it acted for and an agent of the claimant's own type did not give. A claim's `capability` is a tool `mcp.tools` declares. A person grader is an Admetos subject or the app's own member URN (ADR 0061). |
+| `claims.linked-person-graded-by-subject` | With `linkedPersonClaimEvents(subject)`, for a manifest that publishes `claim.graded` (ADR 0061): a person the app has linked to the Admetos subject `LINKED_SUBJECT` grades a claim, and every person grader on what it published is that subject, never the app's own id for them. |
 | `proposals.events-valid` | With `proposalEvents`, for a manifest that publishes `proposal.*` events (ADR 0048): one of each type declared, each a valid object event whose subject is the proposal's URN (a `proposal` declared `is: "work"`), carrying the proposal whole with the replay of this candidate against this version, in the state its verb names. An acceptance carries the version it made (parent the proposal's `from`), and a decider who could accept it: never the proposer unless a person, an agent only under a mandate and only for a change the replay shows purely stricter. |
+| `delivery.change-survives-crash` | With `checkDelivery`: a change whose publish dies with the process is still published by `recover` within three hours. |
+| `delivery.identity-stable` | Every attempt at one record's event carries the same envelope id and idempotency key. |
+| `delivery.backoff-respected` | After a failed attempt, `recover` at the same instant makes no new attempt. |
+| `delivery.attempts-bounded` | In a four day outage the attempts stop: none in the last day. |
+| `delivery.dead-letter-listed` | The event the outage stopped is listed by `deadLetters()` as a `DeadLetter` with its last error. |
+| `delivery.redrive-publishes` | `redrive(eventId)` and the schedule publish it once the bus is back; it is no longer listed as an open dead letter. |
+| `delivery.refusal-not-retried` | A 422 refusal is sent once and becomes a dead letter at once. |
+| `delivery.calls-have-deadlines`, `delivery.calls-traced`, `delivery.calls-logged` | Every call to Admetos passes `init.signal`, carries a valid `traceparent`, and has a log line naming its trace id. |
 | `objects.*`, `logout.backchannel-accepted` | Shared-model events and URLs, back-channel logout. |
 
 ## Vendoring the kit
 
-An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them. A check that pins the vendored copy's export list must be updated when a release adds an export (0.3.2 adds `expandNotApplicable`, 0.3.3 `RETIRING_KID`, 0.3.4 `ENDING_ORGS`, `GOVERN_AGENT_STATUS_CHANGED`, `holdsAgents`, `holdsSessions`, `orgClaim` and `REVOKED_AGENT`, 0.4.0 `RUNTIME_WORDS` and `touchesRuntime`, 0.5.0 `CONFORMANCE_TEAMS`).
+An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them. A check that pins the vendored copy's export list must be updated when a release adds an export (0.3.2 adds `expandNotApplicable`, 0.3.3 `RETIRING_KID`, 0.3.4 `ENDING_ORGS`, `GOVERN_AGENT_STATUS_CHANGED`, `holdsAgents`, `holdsSessions`, `orgClaim` and `REVOKED_AGENT`, 0.4.0 `RUNTIME_WORDS` and `touchesRuntime`, 0.5.0 `CONFORMANCE_TEAMS`, 0.7.0 `authorizationResponseProblems`, `checkMcpClient`, `CLIENT_PROFILES`, `CLIENT_TOOL_RULES`, `CLIENT_PROFILE_RULES`, `MODERN_PROTOCOL_VERSION` and `MODERN_UNSUPPORTED_VERSION_CODE`, 0.8.0 `checkDelivery`, `DELIVERY_RULES`, `BusMode` the delivery rules from `@admetos/contracts`, and `LINKED_SUBJECT`).
 
 ## The manifest alone
 
 `npx admetos-conformance admetos.app.json` (or an app origin) checks only the manifest, for a pipeline step before the tests run.
 
 ## Changes
+
+0.8.0
+
+- **May break a passing app.** One person, one grader (ADR 0061). `claims.events-valid` also fails a `claim.graded` whose person grader is neither an Admetos subject (`usr_...`) nor the publishing app's own `urn:admetos:<app>:member:<id>`: a bare local id, an email, another app's URN.
+- `claims.linked-person-graded-by-subject`, with the new adapter `linkedPersonClaimEvents(subject)`: a person linked to `LINKED_SUBJECT` grades as that subject. Skipped without the adapter; under full accounting an app whose claims no person grades names it not applicable.
+- `checkDelivery` and `DELIVERY_RULES` (ADR 0060): a product's outbox, crashed, kept down, refused and redriven against the fake platform. A separate entry point with its own adapters, so no passing app breaks.
+- `recordingBus` gains `setMode("ok" | "unavailable" | "refuse" | "down")`, and each `RecordedRequest` says whether the call passed a deadline (`deadline`).
+- Re-exports the delivery rules from `@admetos/contracts`: `publishVerdict`, `claimDelivery`, `settleDelivery`, `redriveDelivery`, `retryDelayMs`, `newDelivery`, `isDue`, `DEFAULT_DELIVERY_POLICY`, `DeadLetter`.
+
+0.7.0
+
+- **May break a passing app.** "Any AI connects once" (ADR 0058). `CLIENT_TOOL_RULES` (`clients.tool-names`, `clients.tool-schemas`, `clients.tool-annotations`) run wherever `mcpTools` is supplied: a federated name past 64 characters or with a dot, a schema that is not one plain object, or a tool with no `readOnlyHint` now fails.
+- `CLIENT_PROFILE_RULES`, one per client (Claude, Claude Code, ChatGPT, Grok, a browser client, a client of the handshake-free revision), with the new adapter `mcpEndpoint` (`url`, `fetch`, `token(profile)`, optional `call` and `authorizationServer`). Without it they are skipped; under full accounting an endpoint reached only through the gateway names `CLIENT_PROFILE_RULES` not applicable.
+- `checkMcpClient(profile, endpoint)` runs one profile outside the suite, for an endpoint test of its own. Each profile says in `source` how much of it was confirmed from the client's documentation.
+- ChatGPT has three profiles, as its documentation describes it: `chatgpt` signs in on the stable callback and, with `authorizationServer`, requires `authorization_response_iss_parameter_supported`; `chatgpt-callback` signs in on the per-connector callback a server without issuer identification gets; `chatgpt-cimd` names itself by a client ID metadata document and requires `client_id_metadata_document_supported`. Grok pastes the whole `Authorization` value (`pastedHeader`), so its `token(profile)` returns `Bearer <token>`.
+- `authorizationResponseProblems(profile, metadata, callback, issuer)` says what a client makes of the redirect it is sent back with: a client with `issuerIdentification` refuses a response without `iss`, or with another issuer's, once the server advertises it (RFC 9207).
 
 0.6.0
 

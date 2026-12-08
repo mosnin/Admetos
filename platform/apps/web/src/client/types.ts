@@ -62,6 +62,8 @@ export interface Agent {
   owner: { id: string; name: string } | null;
   /** Spend this billing period, micro-dollars. */
   spendMicros: number;
+  /** Its budget for the period, micro-dollars; null when only the workspace budget caps it. */
+  budgetMicros: number | null;
   callsToday: number;
   /** Decisions it asked of people in the last 30 days. */
   asked30d: number;
@@ -193,6 +195,8 @@ export interface Member {
   online: boolean;
   lastSeenAt: string | null;
   agents: number;
+  /** Invited and not joined yet: no presence, no last seen. */
+  invited?: boolean;
 }
 
 export interface Team {
@@ -207,9 +211,11 @@ export interface DriveItem {
   name: string;
   kind: "folder" | "document" | "image" | "data" | "code" | "other";
   sizeBytes: number | null;
+  /** The product whose space holds it (an app's attachments), or "drive" for the workspace's own files. */
   app: string;
   updatedAt: string;
-  by: { kind: "user" | "agent"; name: string };
+  /** Who added it. Drive keeps ids, not names: the name is known only for the viewer, otherwise null. */
+  by: { kind: "user" | "agent" | "app"; name: string | null };
 }
 
 export interface ChatMessage {
@@ -221,11 +227,37 @@ export interface ChatMessage {
   ui?: { type: "genui"; v: 1; program: string };
 }
 
+/** A piece of work an agent is doing or did, in any product: the record's shared card (ADR 0029 objects). */
+export interface LiveWork {
+  /** The record's URN; every row deep links through /l/<urn>. */
+  urn: ObjectUrn;
+  /** The product that holds the record (manifest app id). */
+  app: string;
+  /** The record's noun as the product declares it ("deal", "task", "call"). */
+  kind: string;
+  title: string;
+  /** The card's run state (objects.ts `run`), plus `waiting` when a held call blocks it. */
+  state: "queued" | "running" | "waiting" | "succeeded" | "failed" | "canceled";
+  agent: { id: string; name: string };
+  startedAt: string;
+  updatedAt: string;
+  /** Steps the run declared and how many are done, when it declared them. */
+  steps: { done: number; total: number } | null;
+  spendMicros: number;
+}
+
 export interface Home {
   waiting: Approval[];
-  live: Agent[];
+  /** Agents the viewer owns or may use, for the counts and the spend table. */
+  agents: Agent[];
+  /** Work across products, newest first. */
+  work: LiveWork[];
   /** Events since the viewer last opened Home. */
   changes: WorkItem[];
+  /** The billing period so far. */
+  spend: { periodStart: string; periodSpendMicros: number; lastPeriodSpendMicros: number; budgetMicros: number | null; balanceMicros: number };
+  /** Claims graded in the last 30 days, across the viewer's agents (ADR 0030). */
+  claims: Scorecard;
   /** First-run steps, each derived from platform state (never a stored checklist). */
   setup: { agents: boolean; connections: boolean; budget: boolean };
   /** Admin view only: what went wrong in the period. */

@@ -39,6 +39,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     setAgentPaused: (id, paused) => post(`/api/agents/${encodeURIComponent(id)}/${paused ? "pause" : "resume"}`, {}),
     approvals: pending("approvals"),
     decide: (handle, vote, key) => post(`/api/approvals/${encodeURIComponent(handle)}/votes`, { vote }, key),
+    records: pending("records"),
     connections: pending("connections"),
     cards: pending("cards"),
     mandates: pending("mandates"),
@@ -46,7 +47,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     policies: pending("policies"),
     audit: pending("audit"),
     members: pending("members"),
-    drive: pending("drive"),
+    drive: (folder) => get(`/api/drive${folder ? `?folder=${encodeURIComponent(folder)}` : ""}`),
     chat: pending("chat"),
     send: (agentId, text, key) => post(`/api/chat/${encodeURIComponent(agentId)}`, { text }, key),
   };

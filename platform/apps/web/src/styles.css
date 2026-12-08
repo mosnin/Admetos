@@ -2,6 +2,7 @@
 @import "./styles/squircle.css";
 @import "./styles/agent-orb.css";
 @import "./styles/shell.css";
+@import "./styles/app.css";
 
 /*
  * The Admetos app's tokens. Podium's design system is the ecosystem's shared one

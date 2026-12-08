@@ -366,6 +366,8 @@ ${password}
 <h2>Two-step verification</h2>
 ${twoFactor}
 ${opts.messaging ? `<h2>Messaging</h2>\n<p><a href="/messaging">Text your agents</a></p>` : ""}
+<h2>AI clients</h2>
+<p><a href="/mcp-keys">Access keys</a></p>
 <h2>Sessions</h2>
 <ul>${sessions}</ul>
 <h2>Your data</h2>
@@ -488,14 +490,14 @@ function membersTable(o: {
     `<th scope="row"><span class="ac-person"><span class="ac-avatar" aria-hidden="true">${esc(initials(name, email))}</span><span>${esc(name || email)}${sub ? `<small>${sub}</small>` : name ? `<small>${esc(email)}</small>` : ""}</span></span></th>`;
   const rows = o.members.map((m) => {
     const role = m.editable
-      ? `<form method="post" action="${o.base}/members/role">${hidden("member", m.id)}${roleSelect(o.assignable, m.role, ` aria-label="Role of ${esc(m.email)}" data-autosubmit`)}<button type="submit" class="ac-nojs" aria-label="Save role of ${esc(m.email)}">Save</button></form>`
+      ? `<form method="post" action="${o.base}/members/role">${hidden("member", m.id)}${roleSelect(o.assignable, m.role, ` aria-label="Role of ${esc(m.email)}" data-autosubmit`)}<button type="submit" class="ui-btn rounded-control ac-nojs" aria-label="Save role of ${esc(m.email)}">Save</button></form>`
       : `<span>${ROLE_LABEL[m.role]}</span>`;
     const teams = o.teamsOf.get(m.userId) ?? [];
-    const approves = o.showTeams ? `<td data-label="Approves for">${teams.length ? `<span class="ac-chips">${teams.sort((a, b) => a.localeCompare(b)).map((t) => `<span class="ac-chip">${esc(t)}</span>`).join("")}</span>` : `<span aria-label="None">-</span>`}</td>` : "";
+    const approves = o.showTeams ? `<td data-label="Approves for">${teams.length ? `<span class="ac-chips">${teams.sort((a, b) => a.localeCompare(b)).map((t) => `<span class="ac-chip" title="${esc(t)}">${esc(t)}</span>`).join("")}</span>` : `<span aria-label="None">-</span>`}</td>` : "";
     const facts = o.manager
       ? `<td data-label="Two-step">${m.twoFactor ? stateWord("On", "good") : stateWord("Off", "bad")}</td><td data-label="Active">${m.lastActive ? daysAgo(m.lastActive, o.now) : `<span aria-label="Never">-</span>`}</td><td>${
           m.editable
-            ? `<details class="ac-menu"><summary aria-label="More for ${esc(m.email)}">More</summary><form method="post" action="${o.base}/members/remove">${hidden("member", m.id)}<button type="submit" data-destructive aria-label="Remove ${esc(m.email)}">Remove from workspace</button></form></details>`
+            ? `<details class="ac-menu"><summary class="ui-btn rounded-control" aria-label="More for ${esc(m.email)}">More</summary><form method="post" action="${o.base}/members/remove">${hidden("member", m.id)}${button("Remove from workspace", `data-destructive aria-label="Remove ${esc(m.email)}"`)}</form></details>`
             : ""
         }</td>`
       : "";
@@ -503,7 +505,7 @@ function membersTable(o: {
   });
   const invited = o.invitations.map((i) => {
     const pad = `${o.showTeams ? `<td data-label="Approves for"></td>` : ""}${o.manager ? `<td data-label="Two-step"></td><td data-label="Active"></td>` : ""}`;
-    const cancel = o.manager ? `<td><form method="post" action="${o.base}/invitations/cancel">${hidden("invitation", i.id)}<button type="submit" aria-label="Cancel invitation to ${esc(i.email)}">Cancel</button></form></td>` : "";
+    const cancel = o.manager ? `<td><form method="post" action="${o.base}/invitations/cancel">${hidden("invitation", i.id)}${button("Cancel", `aria-label="Cancel invitation to ${esc(i.email)}"`)}</form></td>` : "";
     return `<tr>${who("", i.email, "Invited")}<td data-label="Role"><span>${ROLE_LABEL[i.role]}</span></td>${pad}${cancel}</tr>`;
   });
   return `<table class="ac-members"><thead>${head}</thead><tbody>${[...rows, ...invited].join("")}</tbody></table>`;
@@ -1159,6 +1161,10 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "installation.tools_changed": "App tools changed",
   "installation.tools_approved": "App tool changes approved",
   "token.exchanged": "Token issued through the gateway",
+  "mcp_key.created": "MCP access key created",
+  "mcp_key.used": "MCP access key used",
+  "mcp_key.refused": "MCP access key refused",
+  "mcp_key.revoked": "MCP access key revoked",
   "token.exchange_refused": "Gateway token refused",
   "agent.revoked": "Agent revoked",
   "agent.reactivated": "Agent reactivated",

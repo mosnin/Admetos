@@ -2,9 +2,57 @@
 // and its state as a word. Never a dot (owner's rule): the orb's state and the word carry it.
 import type { Agent, AgentState } from "../client/types";
 import { AgentOrb, type OrbSize } from "./agent-orb/AgentOrb";
+import { Clock, type Icon, Pause, Play, Stopped } from "./icons";
+import { Chip } from "./kit";
 
 export const STATE_WORD: Record<AgentState, string> = { working: "Working", idle: "Idle", paused: "Paused", offline: "Offline" };
+const STATE_LOOK: Record<AgentState, { icon: Icon; tone: "accent" | "warning" | "neutral" }> = {
+  working: { icon: Play, tone: "accent" },
+  idle: { icon: Clock, tone: "neutral" },
+  paused: { icon: Pause, tone: "warning" },
+  offline: { icon: Stopped, tone: "neutral" },
+};
 
 export function Orb({ agent, size = 24, label }: { agent: Pick<Agent, "id"> & { state?: AgentState }; size?: OrbSize; label?: string }) {
   return <AgentOrb seed={agent.id} size={size} state={agent.state ?? "idle"} label={label} />;
+}
+
+/** An agent's state as a word with a glyph on a tint, the same chip a run's state uses. */
+export function AgentStateChip({ state }: { state: AgentState }) {
+  const s = STATE_LOOK[state];
+  return (
+    <Chip tone={s.tone} icon={s.icon}>
+      {STATE_WORD[state]}
+    </Chip>
+  );
+}
+
+/** How a set of agents splits across states, as one bar of proportional segments. */
+export function StateBar({ agents }: { agents: Agent[] }) {
+  const order: AgentState[] = ["working", "idle", "paused", "offline"];
+  return (
+    <span className="stbar" role="img" aria-label={order.map((s) => `${agents.filter((a) => a.state === s).length} ${STATE_WORD[s].toLowerCase()}`).join(", ")}>
+      {order.map((s) => {
+        const n = agents.filter((a) => a.state === s).length;
+        return n ? <i key={s} data-state={s} style={{ flexGrow: n }} /> : null;
+      })}
+    </span>
+  );
+}
+
+/** Share of graded claims that were met, or null when nothing was graded. */
+export function metShare(a: Pick<Agent, "scorecard">): number | null {
+  const s = a.scorecard;
+  if (!s) return null;
+  const graded = s.met + s.missed + s.refuted;
+  return graded ? s.met / graded : null;
+}
+
+/** How many agents there are and who owns them. The sidebar count and every Members count come from here. */
+export function agentCounts(agents: Agent[]) {
+  const byOwner = new Map<string, number>();
+  for (const a of agents) if (a.owner) byOwner.set(a.owner.id, (byOwner.get(a.owner.id) ?? 0) + 1);
+  let owned = 0;
+  for (const k of byOwner.values()) owned += k;
+  return { total: agents.length, owned, byOwner };
 }

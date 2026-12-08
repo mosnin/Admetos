@@ -55,7 +55,7 @@ A claim (ADR 0030, types in `@admetos/contracts` `claims.ts`) is what an agent s
 
 A verdict has an `outcome`: `met`, `missed` (the work did not achieve what it said), `refuted` (the work was wrong) or `unevaluable` (the check could not run; counts as neither). It names its `grader` and shows what it saw, `observed` or `evidence`, unless unevaluable. `verdictProblems` refuses a verdict by the claimant, by anyone in the chain it acted for, by a grader the check does not name (a probe claim by its probe, an attestation by its attester or a person for an agent attester, a measure by the product's measurement or a person), or older than the claim.
 
-Events: `com.admetos.<app>.claim.made` (`data.claim`, and a card with state `open`) and `com.admetos.<app>.claim.graded` (`data.claim` and `data.verdict`, and a card whose outcome is the verdict's). The subject is the claim's URN; a link `about` the subject is usual. `claimEventProblems` checks one; the conformance rule `claims.events-valid` checks what a product publishes.
+Events: `com.admetos.<app>.claim.made` (`data.claim`, and a card with state `open`) and `com.admetos.<app>.claim.graded` (`data.claim` and `data.verdict`, and a card whose outcome is the verdict's). The subject is the claim's URN; a link `about` the subject is usual. `claimEventProblems` checks one; the conformance rule `claims.events-valid` checks what a product publishes. A person grader is named by their Admetos subject (`usr_...`) when the product has linked them, else by the product's own `urn:admetos:<app>:member:<id>` (`personGrader`, ADR 0061); `claims.linked-person-graded-by-subject` checks that a linked person grades as their subject.
 
 ## Opening a record
 

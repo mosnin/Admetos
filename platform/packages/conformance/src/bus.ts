@@ -53,6 +53,14 @@ export interface RecordingBus {
   /** Answer the next `n` publishes 503. */
   failNext(n: number): void;
   /**
+   * How the bus answers from now on (ADR 0060): `ok` as above; `unavailable`
+   * answers every publish 503; `refuse` answers every publish 422 `cycle`, a
+   * refusal no attempt changes; `down` makes every request, the token
+   * endpoint's included, throw as a network failure would. `failNext` still
+   * applies first.
+   */
+  setMode(mode: BusMode): void;
+  /**
    * What is wrong with the events sent since `since` (an index into `sent`)
    * as reactions to `trigger` (ADR 0024): each carries an idempotency key,
    * names the trigger as its cause, keeps its correlation id and does not
@@ -66,7 +74,12 @@ export interface RecordedRequest {
   method: string;
   headers: Record<string, string>;
   body: string;
+  /** Whether the call passed `init.signal`, the only way a fetch gets a deadline. A Request object's own signal is not counted: every Request has one. */
+  deadline: boolean;
 }
+
+/** How the fake bus answers (`RecordingBus.setMode`). */
+export type BusMode = "ok" | "unavailable" | "refuse" | "down";
 
 export interface IssuedToken {
   grantType: string;
@@ -112,6 +125,7 @@ export function recordingBus(opts: {
   const refusals: string[] = [];
   const keys = new Map<string, string>();
   let failing = 0;
+  let mode: BusMode = "ok";
   let attempts = 0;
   let created = 0;
 
@@ -129,10 +143,15 @@ export function recordingBus(opts: {
       refusals.push("body has no events array");
       return { status: 400, json: { error: "events required" } };
     }
-    if (failing > 0) {
-      failing--;
+    if (failing > 0 || mode === "unavailable") {
+      if (failing > 0) failing--;
       for (const event of batch) sent.push({ attempt, status: 503, event, request });
       return { status: 503, json: { error: "unavailable" } };
+    }
+    if (mode === "refuse") {
+      for (const event of batch) sent.push({ attempt, status: 422, event, request });
+      refusals.push("refused: cycle");
+      return { status: 422, json: { error: "causal cycle", code: "cycle" } };
     }
     const problems: string[] = [];
     const events: EventEnvelope[] = [];
@@ -240,7 +259,8 @@ export function recordingBus(opts: {
     const body = req.method === "GET" || req.method === "HEAD" ? "" : await req.text();
     const headers: Record<string, string> = {};
     req.headers.forEach((v, k) => (headers[k] = v));
-    const request = requests.push({ url: req.url, method: req.method, headers, body }) - 1;
+    const request = requests.push({ url: req.url, method: req.method, headers, body, deadline: init?.signal != null }) - 1;
+    if (mode === "down") throw new TypeError("fetch failed: the conformance bus is down");
     const url = new URL(req.url);
     if (req.method === "POST" && req.url === `${eventsUrl}/v1/events`) {
       const { status, json } = publish(body, request);
@@ -274,6 +294,9 @@ export function recordingBus(opts: {
     },
     failNext(n) {
       failing = n;
+    },
+    setMode(m) {
+      mode = m;
     },
     reactionProblems(trigger, since = 0, only) {
       const problems: string[] = [];
