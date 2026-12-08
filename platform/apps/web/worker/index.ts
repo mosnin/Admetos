@@ -6,10 +6,10 @@ import { DurableObject } from "cloudflare:workers";
 import { type Client, discover, exchangeCode, refresher, revoke, verifyIdToken, verifyLogoutToken } from "./oidc";
 import { cookie, open, randomToken, readCookie, seal, sealKey, sha256url } from "./seal";
 import { type SessionRecord, Vault, type VaultStorage } from "./vault";
-import { orgEventsChannel } from "@admetos/contracts";
+import { type DriveService, orgEventsChannel } from "@admetos/contracts";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { returnPath } from "./paths";
-import { toWallet, toWorkPage, viewerOf } from "./shapes";
+import { driveCallerOf, toDriveItems, toWallet, toWorkPage, viewerOf } from "./shapes";
 
 export interface Env {
   ASSETS: Fetcher;
@@ -19,6 +19,8 @@ export interface Env {
   CLIENT_ID: string;
   EVENTS_URL: string;
   BILLING_URL: string;
+  /** Drive's `DriveStore` entrypoint (ADR 0053), over RPC: no token leaves this Worker for it. Absent: Drive is pending. */
+  DRIVE?: DriveService;
   /** "ably" to hand the browser an SSE URL; anything else and the app polls every 15 seconds. */
   REALTIME_FEED: string;
   /** Secrets (wrangler secret put). */
@@ -166,7 +168,18 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (l instanceof Response) return l;
     return json(toWallet(w as Parameters<typeof toWallet>[0], l as Parameters<typeof toWallet>[1]));
   }
+  if (p === "/api/drive") return drive(env, record, url.searchParams.get("folder"));
   return json({ error: "pending", waitingOn: "ADR 0051" }, 501);
+}
+
+/** The workspace's files at one folder (root when none), read over Drive's service binding as this person. */
+async function drive(env: Env, record: SessionRecord, folder: string | null): Promise<Response> {
+  if (!env.DRIVE) return json({ error: "pending", waitingOn: "Drive service binding (ADR 0053)" }, 501);
+  const caller = driveCallerOf(record);
+  if (!caller) return json([]);
+  const r = await env.DRIVE.list(caller, { space: { kind: "workspace" }, folderId: folder || null });
+  if (!r.ok) return json({ error: r.code === "forbidden" ? "forbidden" : r.code === "not_found" ? "not_found" : "unavailable" }, r.code === "forbidden" ? 403 : r.code === "not_found" ? 404 : 503);
+  return json(toDriveItems(r.value, { id: record.sub, name: record.name }));
 }
 
 /** One platform read with the audience's token. Errors become the app's closed set, never upstream text. */

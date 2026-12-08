@@ -28,6 +28,13 @@ class_name = "SessionVault"
 tag = "v1"
 new_sqlite_classes = ["SessionVault"]
 
+# Admetos Drive (apps/drive, ADR 0053), over RPC from its named entrypoint: the Drive page reads the
+# workspace's files as the signed-in person. Without this binding /api/drive answers pending.
+[[services]]
+binding = "DRIVE"
+service = "admetos-drive"
+entrypoint = "DriveStore"
+
 # Secrets (set with `wrangler secret put`, never committed):
 #   CLIENT_SECRET  the confidential client's secret, from registering the app in Accounts
 #   SESSION_KEY    32 random bytes, base64: seals the session and sign-in cookies

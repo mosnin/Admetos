@@ -65,7 +65,8 @@ describe("screens", () => {
   it("a team admin sees what waits on them, who is working, and the team chrome", async () => {
     const home = text(await render("org", "/"));
     expect(home).toContain("Waiting on you");
-    expect(home).toContain("Working now");
+    expect(home).toContain("Needs you");
+    expect(home).toContain("Spend by agent");
     expect(home).toContain("Members");
     const org = text(await render("org", "/org"));
     expect(org).toContain("Invite");

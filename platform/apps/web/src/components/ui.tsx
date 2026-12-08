@@ -5,7 +5,8 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { ClientError } from "../client/port";
 import { initials } from "../lib/format";
-import { ChevronDown, Dismiss, type Icon, PanelLeft } from "./icons";
+import { useShell } from "../lib/shell-context";
+import { ChevronDown, Dismiss, type Icon } from "./icons";
 
 type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "ghost" | "danger"; size?: "sm" | "md" | "lg"; icon?: Icon };
 
@@ -33,11 +34,20 @@ export function IconButton({ icon: I, label, className = "", ...rest }: React.Bu
   );
 }
 
+/** The page names itself in the breadcrumb for as long as it is shown. */
+export function useCrumb(title: string | null) {
+  const { setCrumb } = useShell();
+  useEffect(() => {
+    setCrumb(title);
+    return () => setCrumb(null);
+  }, [title, setCrumb]);
+}
+
 /** The 52px view header: title, subtitle, actions at the right end. On a phone it opens the drawer. */
-export function ViewHeader({ title, sub, actions, onMenu }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; onMenu?: () => void }) {
+export function ViewHeader({ title, sub, actions }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; onMenu?: () => void }) {
+  useCrumb(typeof title === "string" ? title : null);
   return (
     <header className="vh">
-      {onMenu ? <IconButton icon={PanelLeft} label="Open navigation" onClick={onMenu} className="phone-only" /> : null}
       <h1 className="vt">{title}</h1>
       {sub ? <span className="vt-sub">{sub}</span> : null}
       <div className="ml-auto flex items-center gap-1.5">{actions}</div>

@@ -46,7 +46,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     policies: pending("policies"),
     audit: pending("audit"),
     members: pending("members"),
-    drive: pending("drive"),
+    drive: (folder) => get(`/api/drive${folder ? `?folder=${encodeURIComponent(folder)}` : ""}`),
     chat: pending("chat"),
     send: (agentId, text, key) => post(`/api/chat/${encodeURIComponent(agentId)}`, { text }, key),
   };

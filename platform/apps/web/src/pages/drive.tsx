@@ -42,8 +42,8 @@ export function DrivePage() {
                           title={d.name}
                           sub={
                             <span className="inline-flex items-center gap-1.5">
-                              {d.by.kind === "agent" ? <Bot size={12} /> : <Avatar name={d.by.name} size={14} />}
-                              {d.by.name}
+                              {d.by.kind === "user" && d.by.name ? <Avatar name={d.by.name} size={14} /> : <Bot size={12} />}
+                              {d.by.name ?? (d.by.kind === "agent" ? "An agent" : d.by.kind === "app" ? appName(d.app) : "A teammate")}
                             </span>
                           }
                           end={
