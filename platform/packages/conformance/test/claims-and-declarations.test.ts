@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Claim, claimEventType, Verdict } from "@admetos/contracts";
+import { ChangeProposal, Claim, claimEventType, proposalEventType, Verdict } from "@admetos/contracts";
 import { runConformance, touchesRuntime, type CheckResult } from "../src/index.js";
 import { deskApp } from "./fake-product.js";
 
@@ -134,5 +134,79 @@ describe("claims.events-valid", () => {
     expect(result(results, "claims.events-valid")?.detail).toBe("manifest publishes com.admetos.desk.claim.made, com.admetos.desk.claim.graded but no claimEvents adapter was supplied");
     const { results: n } = await runConformance({ manifest: { ...manifest, events: { publishes: [] } }, notApplicable: {} });
     expect(result(n, "claims.events-valid")).toMatchObject({ ok: true, notApplicable: "the manifest publishes no claim events" });
+  });
+});
+
+describe("proposals.events-valid", () => {
+  const H = (n: number) => `sha256:${n.toString(16).padStart(64, "0")}`;
+  const manifest = {
+    manifestVersion: 1,
+    id: "desk",
+    name: "Desk",
+    description: "Tickets.",
+    homepage: "https://desk.example",
+    publisher: { name: "Desk Co", url: "https://desk.example" },
+    auth: { redirectUris: ["https://desk.example/cb"], scopes: ["openid", "events:publish"] },
+    objects: [
+      { kind: "routing_rule", is: "document", url: "https://desk.example/r/{id}" },
+      { kind: "proposal", is: "work", url: "https://desk.example/proposals/{id}" },
+    ],
+    events: { publishes: [{ type: proposalEventType("desk", "offered") }, { type: proposalEventType("desk", "accepted") }] },
+  };
+  const at = "2026-12-08T12:00:00Z";
+  const proposal = ChangeProposal.parse({
+    version: 1,
+    id: "urn:admetos:desk:proposal:p1",
+    target: { kind: "routing", ref: "urn:admetos:desk:routing_rule:r1", from: H(1) },
+    to: H(2),
+    summary: ["Send refund tickets to the billing queue"],
+    reason: { kind: "requested" },
+    proposer: { kind: "system", id: "desk" },
+    replay: {
+      version: 1,
+      candidate: H(2),
+      current: H(1),
+      window: { from: "2026-11-08T00:00:00Z", to: at },
+      sampled: 4,
+      unreplayable: 0,
+      unchanged: 3,
+      changed: 1,
+      stricter: 0,
+      looser: 1,
+      graded: { stricterOnRefuted: 0, stricterOnMissed: 0, stricterOnMet: 0, looserOnRefuted: 0, looserOnMet: 1 },
+      at,
+    },
+    state: "offered",
+    createdAt: at,
+    expiresAt: "2026-12-15T12:00:00Z",
+  });
+  const envelope = { specversion: "1.0", source: "adm://desk", time: at, subject: proposal.id, orgid: "org_acme0001", actortype: "system", actorid: "desk" };
+  const offered = { ...envelope, id: "evt_proposal_offered", type: proposalEventType("desk", "offered"), data: { proposal, object: { is: "work", title: "Route refunds to billing", state: "open" } } };
+  const accepted = (decidedBy: Record<string, unknown>) => ({
+    ...envelope,
+    id: "evt_proposal_accepted",
+    type: proposalEventType("desk", "accepted"),
+    data: {
+      proposal: { ...proposal, state: "accepted", decidedAt: at, decidedBy },
+      version: { version: 1, target: { kind: "routing", ref: proposal.target.ref }, seq: 2, hash: H(2), parent: H(1), proposal: proposal.id, by: decidedBy, at },
+      object: { is: "work", title: "Route refunds to billing", state: "done" },
+    },
+  });
+
+  it("passes an offer and a person's acceptance", async () => {
+    const { results } = await runConformance({ manifest, proposalEvents: async () => [offered, accepted({ kind: "person", id: "usr_ada00001" })] });
+    expect(result(results, "proposals.events-valid")).toEqual({ id: "proposals.events-valid", ok: true });
+  });
+
+  it("fails a mandate accepting a change that loosens, and a missing type", async () => {
+    const { results } = await runConformance({ manifest, proposalEvents: async () => [accepted({ kind: "agent", id: "agt_rev00001", mandate: "mnd_00000000000000000000000000" })] });
+    expect(result(results, "proposals.events-valid")?.detail).toBe(
+      "events[0]: only a person accepts a change that loosens anything or could not be replayed in full; no event of com.admetos.desk.proposal.offered",
+    );
+  });
+
+  it("does not apply to a manifest that publishes no proposals", async () => {
+    const { results } = await runConformance({ manifest: { ...manifest, events: { publishes: [] } }, notApplicable: {} });
+    expect(result(results, "proposals.events-valid")).toMatchObject({ ok: true, notApplicable: "the manifest publishes no proposal events" });
   });
 });

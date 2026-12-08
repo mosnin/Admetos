@@ -42,7 +42,7 @@ import { TokenRequestError, admetosVerifier, verifyAgentToken } from "@admetos/s
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { memoryLimiter, tierFor, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { guardedFetch, workersConnect, type PinnedFetch, type Resolver } from "@admetos/sdk/ssrf";
-import { DownstreamError, RpcError, openSession } from "./downstream.js";
+import { DownstreamError, RpcError, openSession, type DownstreamSession } from "./downstream.js";
 import { rank, summary, type IndexedTool } from "./search.js";
 import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type GatewayLimits } from "./limits.js";
 import { PolicyUnavailable, argumentsHash, decisionCache, toolAction, type PolicyDecisionPoint } from "./policy.js";
@@ -106,7 +106,7 @@ export interface CatalogApp {
 /** Accounts, as the gateway uses it. Every call presents the caller's token to its issuer only. */
 export interface Accounts {
   catalog(callerToken: string, signal: AbortSignal): Promise<CatalogApp[]>;
-  exchange(callerToken: string, appId: string, signal: AbortSignal): Promise<{ access_token: string; scope: string }>;
+  exchange(callerToken: string, appId: string, signal: AbortSignal): Promise<{ access_token: string; scope: string; expires_in?: number }>;
   /** A read-only token for the caller's org's shared graph at the event bus. Refused when the caller lacks `events:read`. */
   graphToken(callerToken: string, signal: AbortSignal): Promise<{ access_token: string }>;
 }
@@ -180,6 +180,13 @@ export interface GatewayDeps {
   timeouts?: { accounts?: number; list?: number; call?: number; graph?: number; policy?: number; approvals?: number };
   /** How long a tool list is reused, per org, caller, app and scopes. Tool results are never cached. */
   listCacheMs?: number;
+  /**
+   * How long an open session with an app, and the downstream token it was
+   * opened with, is reused for the same caller token (ADR 0049). Never longer
+   * than the downstream token lives. 0 opens one per call. Defaults to
+   * `SESSION_CACHE_MS`.
+   */
+  sessionCacheMs?: number;
   now?: () => number;
   log?: (entry: Record<string, unknown>) => void;
   /**
@@ -201,6 +208,13 @@ export interface GatewayDeps {
    */
   meters?: AutonomyMeters;
 }
+
+/** How long a downstream session is reused by default (ADR 0049): the tool list's own window. */
+export const SESSION_CACHE_MS = 30_000;
+/** A downstream token is not reused in its last this many ms, so it never expires on the wire. */
+const SESSION_EXPIRY_MARGIN_MS = 30_000;
+/** Sessions held per isolate; the oldest goes first. */
+const MAX_SESSIONS = 1000;
 
 /** The JSON-RPC error code of a refusal for rate (implementation-defined server error range). */
 export const RATE_LIMITED = -32029;
@@ -250,6 +264,8 @@ export function createGateway(deps: GatewayDeps) {
   const heldTtlMs = (deps.heldCallTtlSeconds ?? HELD_CALL_TTL_SECONDS) * 1000;
   const listCacheMs = deps.listCacheMs ?? 30_000;
   const lists = new Map<string, { expires: number; tools: Tool[] }>();
+  const sessionCacheMs = deps.sessionCacheMs ?? SESSION_CACHE_MS;
+  const sessions = new Map<string, { expires: number; session: DownstreamSession; scope: string }>();
   const limiter = deps.limiter ?? memoryLimiter({ now });
   const decisions = decisionCache({ now });
   const taint = deps.taint ?? memoryTaintLabels({ now });
@@ -363,22 +379,68 @@ export function createGateway(deps: GatewayDeps) {
     const hit = lists.get(key);
     if (hit && hit.expires > now()) return hit.tools;
     const signal = AbortSignal.timeout(t.list);
-    const downstream = await deps.accounts.exchange(token, app.id, signal);
-    const session = await openSession(downstreamFetch, app.mcp, downstream.access_token, signal);
-    const held = new Set(downstream.scope.split(/\s+/).filter(Boolean));
-    const tools: Tool[] = [];
-    let cursor: string | undefined;
-    for (let page = 0; page < MAX_TOOL_PAGES; page++) {
-      const result = (await session.request("tools/list", cursor ? { cursor } : {})) as { tools?: unknown; nextCursor?: unknown } | undefined;
-      for (const tool of Array.isArray(result?.tools) ? result.tools : []) {
-        if (permitted(tool, held)) tools.push(tool);
+    const list = async (session: DownstreamSession, scope: string): Promise<Tool[]> => {
+      const held = new Set(scope.split(/\s+/).filter(Boolean));
+      const tools: Tool[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < MAX_TOOL_PAGES; page++) {
+        const result = (await session.request("tools/list", cursor ? { cursor } : {}, undefined, signal)) as { tools?: unknown; nextCursor?: unknown } | undefined;
+        for (const tool of Array.isArray(result?.tools) ? result.tools : []) {
+          if (permitted(tool, held)) tools.push(tool);
+        }
+        cursor = typeof result?.nextCursor === "string" && result.nextCursor ? result.nextCursor : undefined;
+        if (!cursor) break;
       }
-      cursor = typeof result?.nextCursor === "string" && result.nextCursor ? result.nextCursor : undefined;
-      if (!cursor) break;
+      return tools;
+    };
+    const opened = await downstreamSession(token, app, signal);
+    let tools: Tool[];
+    try {
+      tools = await list(opened.session, opened.scope);
+    } catch (err) {
+      // A reused session the app forgot: refused before anything ran, so listed again on a fresh one (ADR 0049).
+      if (!(opened.reused && err instanceof DownstreamError && (err.status === 404 || err.status === 401))) {
+        await forgetSession(token, app);
+        throw err;
+      }
+      const fresh = await downstreamSession(token, app, signal, true);
+      tools = await list(fresh.session, fresh.scope);
     }
     if (lists.size > 1000) lists.delete(lists.keys().next().value!);
     lists.set(key, { expires: now() + listCacheMs, tools });
     return tools;
+  }
+
+  /**
+   * An open session with `app` as this caller (ADR 0049): reused while its
+   * downstream token is good and for at most `sessionCacheMs`, keyed by a hash
+   * of the caller's own token, so it is never shared between callers, scopes
+   * or token lifetimes. `fresh` drops any held session first. `reused` says
+   * whether the session was already open, so a caller knows a refusal may be
+   * the app forgetting it.
+   */
+  async function downstreamSession(token: string, app: CatalogApp, signal: AbortSignal, fresh = false): Promise<{ session: DownstreamSession; scope: string; reused: boolean }> {
+    const key = sessionCacheMs > 0 ? `${await tokenDigest(token)}|${app.id}|${app.mcp}` : "";
+    if (key) {
+      const hit = sessions.get(key);
+      if (hit && !fresh && hit.expires > now()) return { session: hit.session, scope: hit.scope, reused: true };
+      sessions.delete(key);
+    }
+    const downstream = await deps.accounts.exchange(token, app.id, signal);
+    const session = await openSession(downstreamFetch, app.mcp, downstream.access_token, signal);
+    if (key) {
+      const lifetime = typeof downstream.expires_in === "number" && downstream.expires_in > 0 ? downstream.expires_in * 1000 - SESSION_EXPIRY_MARGIN_MS : sessionCacheMs;
+      const keep = Math.min(sessionCacheMs, lifetime);
+      if (keep > 0) {
+        if (sessions.size >= MAX_SESSIONS) sessions.delete(sessions.keys().next().value!);
+        sessions.set(key, { expires: now() + keep, session, scope: downstream.scope });
+      }
+    }
+    return { session, scope: downstream.scope, reused: false };
+  }
+
+  async function forgetSession(token: string, app: CatalogApp): Promise<void> {
+    if (sessionCacheMs > 0) sessions.delete(`${await tokenDigest(token)}|${app.id}|${app.mcp}`);
   }
 
   /** Every federated tool the caller may use, and the apps that could not be listed. */
@@ -461,20 +523,38 @@ export function createGateway(deps: GatewayDeps) {
    */
   async function forward(token: string, caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>, receipt?: { id: string }, idempotencyKey?: string): Promise<CallOutcome> {
     const signal = AbortSignal.timeout(t.call);
-    let session: Awaited<ReturnType<typeof openSession>>;
+    const open = async (fresh: boolean) => downstreamSession(token, app, signal, fresh);
+    let opened: Awaited<ReturnType<typeof open>>;
     try {
-      const downstream = await deps.accounts.exchange(token, app.id, signal);
-      session = await openSession(downstreamFetch, app.mcp, downstream.access_token, signal);
+      opened = await open(false);
     } catch (err) {
       if (err instanceof RpcError) return { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/call", reason: reason(err) });
       return unavailable(app, true);
     }
+    const send = (session: DownstreamSession) => session.request("tools/call", { name: tool, arguments: args, ...(idempotencyKey ? { _meta: { [IDEMPOTENCY_META]: idempotencyKey } } : {}) }, receiptHeaders(receipt), signal);
     try {
-      const result = await session.request("tools/call", { name: tool, arguments: args, ...(idempotencyKey ? { _meta: { [IDEMPOTENCY_META]: idempotencyKey } } : {}) }, receiptHeaders(receipt));
+      let result: unknown;
+      try {
+        result = await send(opened.session);
+      } catch (err) {
+        // A reused session the app no longer knows, or whose token it no longer takes, was refused before
+        // anything ran (a 404 or 401 is never `maybeDelivered`): open a fresh one and send it once more.
+        if (!(opened.reused && err instanceof DownstreamError && !err.maybeDelivered && (err.status === 404 || err.status === 401))) throw err;
+        try {
+          opened = await open(true);
+        } catch (reopen) {
+          if (reopen instanceof RpcError) return { error: { code: reopen.code, message: reopen.message, ...(reopen.data !== undefined ? { data: reopen.data } : {}) } };
+          log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/call", reason: reason(reopen) });
+          return unavailable(app, true);
+        }
+        result = await send(opened.session);
+      }
       return (await labelled(caller, app, tool)) ?? { result };
     } catch (err) {
       if (err instanceof RpcError) return (await labelled(caller, app, tool)) ?? { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
+      // A session that failed at the transport is not offered to the next call.
+      await forgetSession(token, app);
       const maybeDelivered = !(err instanceof DownstreamError) || err.maybeDelivered;
       // An undeclared tool counts as destructive, as everywhere else in the gateway.
       const effect = declaration(app, tool)?.effect ?? "destructive";
@@ -1386,4 +1466,10 @@ function randomHandle(): string {
 
 function notFound(): Response {
   return Response.json({ error: "not_found" }, { status: 404 });
+}
+
+/** The hex SHA-256 of a caller's token: the session cache's key, so the token itself is never kept as one (ADR 0049). */
+async function tokenDigest(token: string): Promise<string> {
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
