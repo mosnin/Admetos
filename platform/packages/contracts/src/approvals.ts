@@ -95,15 +95,45 @@ function eligible(o: ApprovalObligation, v: ApprovalVote, requester: Set<string>
   return true;
 }
 
+/** How much a vote can grant: a refusal least, then an agent's, a person's, an admin's. */
+function grants(v: ApprovalVote): number {
+  if (v.decision !== "approve") return 0;
+  if (v.principal.kind === "agent") return 1;
+  return v.principal.role === "admin" || v.principal.role === "owner" ? 3 : 2;
+}
+
+/** Whether `a` stands for its principal instead of `b`: the later vote; at the same moment, the one that grants less. */
+function supersedes(a: ApprovalVote, b: ApprovalVote): boolean {
+  const at = Date.parse(a.at) - Date.parse(b.at);
+  if (at !== 0) return at > 0;
+  const g = grants(a) - grants(b);
+  if (g !== 0) return g < 0;
+  return `${a.principal.kind}\u0000${a.principal.role}` < `${b.principal.kind}\u0000${b.principal.role}`;
+}
+
+/**
+ * One vote per principal: its latest, so neither the order Govern lists votes
+ * in nor a principal voting again in another role can change a verdict.
+ */
+export function latestVotes(votes: readonly ApprovalVote[]): ApprovalVote[] {
+  const by = new Map<string, ApprovalVote>();
+  for (const v of votes) {
+    const cur = by.get(v.principal.id);
+    if (!cur || supersedes(v, cur)) by.set(v.principal.id, v);
+  }
+  return [...by.values()];
+}
+
 /**
  * Whether the approving votes satisfy one obligation: `count` distinct
  * eligible principals, none of them the requester or in its chain, and with
- * `distinctRoles` no two agents in the same role.
+ * `distinctRoles` no two agents in the same role. Each principal counts by its
+ * latest vote (`latestVotes`), so the verdict does not depend on vote order.
  */
 export function obligationSatisfied(o: ApprovalObligation, votes: readonly ApprovalVote[], requester: Set<string>): boolean {
   const seen = new Set<string>();
   const agentRoles = new Set<string>();
-  for (const v of votes) {
+  for (const v of latestVotes(votes)) {
     if (v.decision !== "approve" || seen.has(v.principal.id) || !eligible(o, v, requester)) continue;
     if (o.distinctRoles && v.principal.kind === "agent") {
       if (agentRoles.has(v.principal.role)) continue;

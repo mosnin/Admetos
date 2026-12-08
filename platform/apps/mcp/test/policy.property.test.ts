@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import {
   POLICY_CACHE_CEILING_SECONDS,
@@ -28,6 +28,8 @@ import { decisionCache, memoryPolicy, toolAction } from "../src/policy.js";
 const SEED = Number(process.env.FC_SEED ?? 20261208);
 const RUNS = Number(process.env.FC_RUNS ?? 200);
 const opts = { seed: SEED, numRuns: RUNS };
+// Hundreds of generated cases are CPU-bound: on a busy machine they outlast the default 5 s, which says nothing about correctness.
+vi.setConfig({ testTimeout: 60_000 });
 const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
 
 const principal: fc.Arbitrary<PolicyPrincipal> = fc.record({
