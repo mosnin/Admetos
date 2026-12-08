@@ -19,6 +19,7 @@ import {
   type ToolSchema,
 } from "@admetos/contracts";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
+import { BODY_CAPS, TripTracker, addressBucket, memoryLimiter, rateLimitedResponse, type Limit, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { createLogger, errorFields, setSpanAttributes } from "@admetos/sdk/trace";
 import { Refused, applyLifecycle, connect, disconnect, executeTool, grant, link, manageState, refresh, setInstant, toolkitStatuses, ungrant, type Core, type Viewer } from "./service.js";
 import { handleRpc } from "./mcp.js";
@@ -41,12 +42,30 @@ export interface Deps {
   webhooks?: { github?: string; vercel?: string; cloudflareKey?: string };
   /** The service's public URL, for the Cloudflare webhook address a manager copies. */
   publicUrl?: string;
+  /** Rate limits (ADR 0062): a Durable Object in production; unset, each isolate counts alone (local runs and tests). */
+  limiter?: RateLimiter;
 }
 
 type Env = { Variables: { claims: AccessTokenClaims } };
 
 const MEMBER_ROLES = new Set(["owner", "admin", "member"]);
 const MAX_BODY_BYTES = 256 * 1024;
+
+/**
+ * Rate limits (ADR 0062). Authenticated callers count per principal and per org after their token verifies;
+ * failing tokens and webhook signatures count per address and only failures are ever refused, so a valid
+ * caller behind a shared address (an office, a carrier NAT, the gateway) is always served.
+ */
+export const LIMITS = {
+  /** `/v1/execute`, per product principal and per org, a minute. */
+  execute: { principal: 120, org: 600 },
+  /** `/mcp`, per agent or person and per org, a minute. */
+  mcp: { principal: 120, org: 600 },
+  /** Failing bearer tokens per address, a minute. */
+  credentialFailures: 60,
+  /** Failing webhook signatures per address, a minute. */
+  signatureFailures: 60,
+} as const;
 
 const ConnectBody = z.object({
   toolkit: z.string().min(1).max(64),
@@ -60,6 +79,46 @@ const ConnectBody = z.object({
 export function createApp(deps: Deps) {
   const app = new Hono<Env>();
   const { core } = deps;
+  const limiter = deps.limiter ?? memoryLimiter();
+  const trips = new TripTracker();
+  const address = (c: Context) => addressBucket(c.req.header("cf-connecting-ip") ?? "");
+
+  /** A refusal for rate: 429, Retry-After, `rate_limited`; one `ratelimit.tripped` line when a key keeps being refused. */
+  const refuse = (wait: number, cls: string, key: string, rpc?: { id: string | number | null }) => {
+    if (trips.refused(key, Date.now())) log.warn("ratelimit.tripped", { class: cls, surface: "connections" });
+    return rateLimitedResponse(wait, rpc ? { rpc } : {});
+  };
+
+  /**
+   * Count one failure under `cls` for the caller's address. Returns the refusal once the address is past
+   * its limit, or null to answer the failure as usual. Fails closed: a limiter that cannot answer refuses
+   * the failing request with 503 (a valid credential never reaches here).
+   */
+  const countFailure = async (c: Context, cls: "credential_failure" | "webhook", max: number, rpc?: { id: null }): Promise<Response | null> => {
+    const key = `connections:${cls}:address:${address(c)}`;
+    try {
+      const d = await limiter.take(`address:${address(c)}`, [{ key, max, windowSeconds: 60 }]);
+      return d.ok ? null : refuse(d.retryAfterSeconds, cls, key, rpc);
+    } catch (err) {
+      log.warn("connections.ratelimit_unavailable", { class: cls, ...errorFields(err) });
+      return c.json({ error: "temporarily_unavailable" }, 503, { "retry-after": "5", "cache-control": "no-store" });
+    }
+  };
+
+  /** Count one authenticated call per principal and per org. Fails open: a verified caller is never refused because a counter is slow. */
+  const takeCall = async (orgId: string, principal: string, tier: { principal: number; org: number }, cls: string): Promise<{ wait: number; key: string } | null> => {
+    const limits: Limit[] = [
+      { key: `connections:${cls}:principal:${orgId}:${principal}`.slice(0, 256), max: tier.principal, windowSeconds: 60 },
+      { key: `connections:${cls}:org:${orgId}`, max: tier.org, windowSeconds: 60 },
+    ];
+    try {
+      const d = await limiter.take(`org:${orgId}`, limits);
+      return d.ok ? null : { wait: d.retryAfterSeconds, key: d.key };
+    } catch (err) {
+      log.warn("connections.ratelimit_unavailable", { class: cls, ...errorFields(err) });
+      return null;
+    }
+  };
   app.use("*", async (c, next) => {
     await next();
     c.res = withSecurityHeaders(c.res);
@@ -79,7 +138,7 @@ export function createApp(deps: Deps) {
     try {
       claims = await deps.verify(token);
     } catch {
-      return c.json({ error: "unauthorized", message: "invalid token" }, 401);
+      return (await countFailure(c, "credential_failure", LIMITS.credentialFailures)) ?? c.json({ error: "unauthorized", message: "invalid token" }, 401);
     }
     // Agents reach connected tools through the gateway, where policy runs; never this API.
     if (isAgentToken(claims)) return c.json({ error: "forbidden", message: "agents call connected tools through the MCP gateway" }, 403);
@@ -209,7 +268,7 @@ export function createApp(deps: Deps) {
     log.info("webhook received", { provider, kind: n.kind, connections: targets.length, published: r.published, duplicate: r.duplicate });
     return c.body(null, 204);
   }
-  const unsigned = (c: Context) => c.json({ error: "unauthorized" }, 401);
+  const unsigned = async (c: Context) => (await countFailure(c, "webhook", LIMITS.signatureFailures)) ?? c.json({ error: "unauthorized" }, 401);
 
   app.post("/v1/webhooks/github", async (c) => {
     const secret = deps.webhooks?.github;
@@ -295,6 +354,9 @@ export function createApp(deps: Deps) {
   });
 
   app.post("/v1/execute", authed, requires("connections:use"), async (c) => {
+    const claims = c.get("claims");
+    const over = await takeCall(claims.org.id, `${claims.app ?? "none"}:${claims.sub}`, LIMITS.execute, "execute");
+    if (over) return refuse(over.wait, "execute", over.key);
     const b = await body(c, ExecuteRequest);
     const p = productPrincipal(c, b.actor);
     const r = await executeTool(core, { orgId: c.get("claims").org.id, app: p.id, principal: p, catalogOnly: false }, { tool: b.tool, arguments: b.arguments, ...(b.connection ? { connection: b.connection } : {}) });
@@ -306,6 +368,7 @@ export function createApp(deps: Deps) {
   app.post("/mcp", async (c) => {
     const token = bearer(c);
     if (!token) return c.json({ error: "unauthorized" }, 401, { "www-authenticate": 'Bearer realm="connections"' });
+    if (Number(c.req.header("content-length") ?? 0) > BODY_CAPS.api) return c.json({ error: "too_large" }, 413);
     let caller: { orgId: string; principal: ConnectionPrincipal; scopes: string[] };
     try {
       const claims = await deps.verifyAgent(token);
@@ -315,22 +378,31 @@ export function createApp(deps: Deps) {
       try {
         claims = await deps.verifyPerson(token);
       } catch {
-        return c.json({ error: "unauthorized" }, 401, { "www-authenticate": 'Bearer realm="connections", error="invalid_token"' });
+        return (await countFailure(c, "credential_failure", LIMITS.credentialFailures, { id: null })) ?? c.json({ error: "unauthorized" }, 401, { "www-authenticate": 'Bearer realm="connections", error="invalid_token"' });
       }
       if (!MEMBER_ROLES.has(claims.org.role)) return c.json({ error: "forbidden", message: "a person or an agent calls these tools" }, 403);
       caller = { orgId: claims.org.id, principal: { kind: "person", id: claims.sub }, scopes: claims.scope.split(/\s+/) };
     }
     setSpanAttributes({ "admetos.org": caller.orgId });
+    const text = await c.req.text();
+    if (new TextEncoder().encode(text).byteLength > BODY_CAPS.api) return c.json({ error: "too_large" }, 413);
     let msg: unknown;
     try {
-      msg = JSON.parse(await c.req.text());
+      msg = JSON.parse(text);
     } catch {
       return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, 400);
     }
     if (Array.isArray(msg)) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "batches are not supported" } }, 400);
+    const over = await takeCall(caller.orgId, `${caller.principal.kind}:${caller.principal.id}`, LIMITS.mcp, "mcp");
+    if (over) return refuse(over.wait, "mcp", over.key, { id: rpcId(msg) });
     const answer = await handleRpc(core, caller, msg);
     return answer ? c.json(answer) : c.body(null, 202);
   });
+  /** The id of a JSON-RPC request, for the refusal; null when it has none we can echo. */
+  const rpcId = (msg: unknown): string | number | null => {
+    const id = msg && typeof msg === "object" ? (msg as { id?: unknown }).id : undefined;
+    return typeof id === "string" || typeof id === "number" ? id : null;
+  };
   app.on(["GET", "DELETE"], "/mcp", (c) => c.body(null, 405, { allow: "POST" }));
 
   app.notFound((c) => c.json({ error: "not_found" }, 404));

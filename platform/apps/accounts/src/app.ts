@@ -25,6 +25,7 @@ import {
 } from "@admetos/contracts";
 import { createLogger } from "@admetos/sdk/trace";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
+import { BODY_CAPS, rateLimitedResponse, TripTracker } from "@admetos/sdk/ratelimit";
 import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
 import { checkManifest } from "@admetos/sdk/manifest";
 import { isPasswordCompromised } from "better-auth/plugins";
@@ -279,6 +280,19 @@ const DEVICE_LOOKUPS_MAX = 10;
 const DEVICE_WINDOW_SECONDS = 10 * 60;
 const INVITES_MAX = 20;
 const INVITES_WINDOW_SECONDS = 60 * 60;
+/** Failing grants per client and grant type a minute (ADR 0062): enough for a gateway whose many callers' tokens expire, low enough to bound a flood. */
+const GRANT_FAILURES_MAX = 120;
+const GRANT_FAILURES_WINDOW_SECONDS = 60;
+const grantTrips = new TripTracker();
+
+/** A grant refused for its credential: an unknown client, or a code, token or key that does not hold. */
+async function failedGrant(res: Response): Promise<boolean> {
+  if (res.status === 401) return true;
+  if (res.status !== 400) return false;
+  const body = (await res.clone().json().catch(() => null)) as { error?: unknown } | null;
+  return body?.error === "invalid_grant" || body?.error === "invalid_client";
+}
+
 const REGISTRATIONS_MAX = 20;
 const REGISTRATIONS_WINDOW_SECONDS = 60 * 60;
 /** Device authorizations started per network address: each one is a stored row and a code someone may be shown. */
@@ -1017,13 +1031,25 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   });
 
   // Token requests: the app's own audience by default, the event bus's from a refresh token (bus.ts).
+  // Failing grants are counted per client and grant type (ADR 0062), never per address: the gateway trades
+  // from a few addresses for everyone, and keying on its address would let one looping caller lock it out.
+  // Every grant runs and a valid one is always served; past the limit a failing one gets 429 instead.
   app.post("/oauth2/token", async (c) => {
     const req = c.req.raw;
-    if (!(req.headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded")) return auth.handler(req);
-    const params = new URLSearchParams(await req.clone().text());
-    const clientId = params.get("client_id") ?? basicClientId(req.headers.get("authorization"));
-    if (!clientId) return auth.handler(req);
-    return tokenGrant(auth, req, params, clientId, mcpOrigin);
+    if (Number(req.headers.get("content-length") ?? 0) > BODY_CAPS.oauth) {
+      return c.json({ error: "invalid_request", error_description: "request body is too large" }, 413, { "cache-control": "no-store" });
+    }
+    const form = (req.headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded");
+    const params = form ? new URLSearchParams(await req.clone().text()) : null;
+    const clientId = params?.get("client_id") ?? basicClientId(req.headers.get("authorization"));
+    const res = params && clientId ? await tokenGrant(auth, req, params, clientId, mcpOrigin) : await auth.handler(req);
+    if (!(await failedGrant(res))) return res;
+    const key = `grant-failure:client:${(params?.get("grant_type") ?? "unknown").slice(0, 128)}:${(clientId ?? "none").slice(0, 128)}`;
+    if (await allow(key, GRANT_FAILURES_MAX, GRANT_FAILURES_WINDOW_SECONDS)) return res;
+    if (grantTrips.refused(key, Date.now())) log.warn("ratelimit.tripped", { class: "credential_failure", surface: "oauth_token" });
+    const wait = await limits.retryAfter(key, GRANT_FAILURES_MAX, GRANT_FAILURES_WINDOW_SECONDS);
+    const cors = Object.fromEntries([...res.headers].filter(([name]) => name.startsWith("access-control-")));
+    return rateLimitedResponse(Math.max(1, wait), { headers: cors });
   });
 
   // ---- the MCP gateway (mcp.ts, ADR 0012)

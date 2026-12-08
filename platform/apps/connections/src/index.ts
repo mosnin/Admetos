@@ -1,6 +1,7 @@
 import { ADMETOS_ISSUER, CONNECTIONS_APP, CONNECTIONS_AUDIENCE } from "@admetos/contracts";
 import { admetosVerifier, appAudience, verifyAgentToken } from "@admetos/sdk/auth";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
+import { durableObjectLimiter, memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
 import { createApp } from "./app.js";
 import { composioProvider } from "./composio.js";
@@ -15,6 +16,8 @@ import { expirePending, pruneLifecycle, removeRevoked, type Core } from "./servi
 import { httpWallet } from "./wallet.js";
 
 const log = createLogger("connections");
+
+export { RateLimitCounter } from "@admetos/sdk/ratelimit";
 // Outbound calls carry the current trace on (ADR 0021).
 const outbound = tracedFetch((i, init) => fetch(i, init));
 
@@ -60,6 +63,17 @@ export interface Env extends TracingEnv {
   CLOUDFLARE_SCOPES?: string;
   /** Derives each Cloudflare connection's webhook secret. */
   CLOUDFLARE_WEBHOOK_KEY?: string;
+  /** Durable Object namespace of `RateLimitCounter` (ADR 0062). Unset (a bare local run): each isolate counts alone. */
+  RATE_LIMITER?: DurableObjectNamespace;
+}
+
+// One limiter per isolate, rebuilt only if the binding appears or goes.
+let limiting: { bound: boolean; limiter: RateLimiter } | undefined;
+function limiterFor(env: Env): RateLimiter {
+  if (!limiting || limiting.bound !== Boolean(env.RATE_LIMITER)) {
+    limiting = { bound: Boolean(env.RATE_LIMITER), limiter: env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER) : memoryLimiter() };
+  }
+  return limiting.limiter;
 }
 
 function authConfigs(raw: string | undefined): Record<string, string> {
@@ -151,6 +165,7 @@ const handle = withTrace("connections", async (request: Request, env: Env, ctx: 
     verifyAgent: (t) => verifyAgentToken(t, { issuer: v.issuer, audience: appAudience(CONNECTIONS_APP) }),
     manifest: connectionsManifest(env.PUBLIC_URL),
     publicUrl: env.PUBLIC_URL,
+    limiter: limiterFor(env),
     webhooks: {
       ...(env.GITHUB_APP_WEBHOOK_SECRET ? { github: env.GITHUB_APP_WEBHOOK_SECRET } : {}),
       ...(env.VERCEL_CLIENT_SECRET ? { vercel: env.VERCEL_CLIENT_SECRET } : {}),

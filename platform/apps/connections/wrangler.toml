@@ -24,6 +24,17 @@ database_name = "admetos-connections"
 database_id = "REPLACE_WITH_D1_ID"
 migrations_dir = "migrations"
 
+# Rate limits (ADR 0062): counters in a Durable Object per org (authenticated
+# calls) and per address (failing tokens and webhook signatures), so every
+# isolate shares them. Without the binding each isolate counts alone.
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimitCounter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimitCounter"]
+
 # Expire stale pending connections, retry provider removals and publish events every minute.
 [triggers]
 crons = ["* * * * *"]

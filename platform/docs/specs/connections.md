@@ -127,6 +127,10 @@ Accounts sends its lifecycle events to `POST /v1/lifecycle` from its outbox, alo
 
 Revoked connections are removed at the provider by the cron (`removeRevoked`), then deleted with their grants.
 
+## Rate limits (ADR 0062)
+
+`/v1/execute` counts 120 calls a minute per product principal and 600 per org; `/mcp` 120 per agent or person and 600 per org. A token that fails verification, and a webhook whose signature fails, count against the caller's address, 60 a minute; past that a failure is answered 429 instead of 401, and a valid token or signature is never refused for its address. Every refusal is the ADR 0062 shape (`/mcp` as JSON-RPC -32029 with the request's id). Counters live in the `RATE_LIMITER` Durable Object; without the binding each isolate counts alone. `/mcp` reads no body over 1 MiB; webhooks keep their 5 MiB cap, since a GitHub delivery can pass 1 MiB.
+
 ## Configuration (owner steps)
 
 | Name | Where | |
@@ -146,5 +150,6 @@ Revoked connections are removed at the provider by the cron (`removeRevoked`), t
 | `VERCEL_SIGNIN_CLIENT_SECRET` | connections, secret | Its client secret. Without both, Vercel is not offered. |
 | `CLOUDFLARE_CLIENT_ID`, `CLOUDFLARE_SCOPES` | connections, vars | The Cloudflare OAuth client and its scopes, space separated. |
 | `CLOUDFLARE_CLIENT_SECRET`, `CLOUDFLARE_WEBHOOK_KEY` | connections, secrets | The key derives each connection's alert secret. |
+| `RATE_LIMITER` | connections, Durable Object binding | `RateLimitCounter`, in `wrangler.toml`. Without it limits count per isolate. |
 
 Hosts: `backend.composio.dev`, `api.github.com`, `github.com`, `api.vercel.com`, `api.cloudflare.com` and `dash.cloudflare.com` (outbound, from the service only), and `connections.admetos.org`.

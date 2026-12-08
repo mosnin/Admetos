@@ -41,6 +41,18 @@ export class Limiter {
     return rows.length === 1;
   }
 
+  /** Whole seconds until `key` has room again under `max` in the window (at least 1); 0 when it has room now. */
+  async retryAfter(key: string, max: number, windowSeconds: number): Promise<number> {
+    const now = Date.now();
+    const since = now - windowSeconds * 1000;
+    const { rows } = await sql<{ at: number }>`
+      select "at" from "rateLimitHit" where "key" = ${key} and "at" > ${since}
+      order by "at" desc limit 1 offset ${max - 1}`.execute(this.db);
+    const at = rows[0]?.at;
+    if (at === undefined) return 0;
+    return Math.max(1, Math.ceil((Number(at) + windowSeconds * 1000 - now) / 1000));
+  }
+
   /** Whether any of `limits` is already full. Counts nothing. */
   async over(limits: readonly Limit[]): Promise<boolean> {
     const now = Date.now();

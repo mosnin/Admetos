@@ -1,6 +1,7 @@
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import { CONNECTIONS_APP, CONNECTIONS_AUDIENCE, type OrgClaim } from "@admetos/contracts";
 import { admetosVerifier, appAudience, verifyAgentToken } from "@admetos/sdk/auth";
+import { memoryLimiter } from "@admetos/sdk/ratelimit";
 import { fakeConnectionsProvider } from "@admetos/conformance";
 import { createApp } from "../src/app.js";
 import { connectionsManifest } from "../src/manifest.js";
@@ -85,6 +86,8 @@ export function harness(opts: { provider?: boolean; wallet?: boolean; balances?:
     verifyAgent: (t) => verifyAgentToken(t, { issuer: ISS, audience: appAudience(CONNECTIONS_APP), jwks }),
     manifest: connectionsManifest("https://connections.admetos.org"),
     publicUrl: "https://connections.admetos.org",
+    // On the test's clock, so a slow run cannot refill a bucket mid-test.
+    limiter: memoryLimiter({ now: () => state.clock }),
     ...(opts.webhooks ? { webhooks: opts.webhooks } : {}),
   });
 
