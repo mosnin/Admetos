@@ -48,8 +48,16 @@ export function initials(name: string): string {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("");
 }
 
+/** Outside services a tool can reach, by the namespace its name starts with (vercel.promote_deployment). */
+const VENDORS: Record<string, string> = { github: "GitHub", vercel: "Vercel", cloudflare: "Cloudflare", gmail: "Gmail", slack: "Slack", stripe: "Stripe", linear: "Linear", notion: "Notion" };
+/** The outside service a held call reaches, or null when the tool acts inside the product itself. */
+export const reachesOutTo = (tool: string): string | null => {
+  const ns = /^([a-z][a-z0-9-]*)\./.exec(tool)?.[1];
+  return ns && ns in VENDORS ? ns : null;
+};
+
 /** A product's app id as people read it. */
-const APPS: Record<string, string> = { scalar: "Scalar", operate: "Operate", podium: "Podium", govern: "Govern", marketer: "Marketer", connections: "Connections", billing: "Billing", drive: "Drive", accounts: "Accounts", pipes: "Pipes", stored: "stored.to", symbolic: "Symbolic", cadre: "Cadre" };
+const APPS: Record<string, string> = { scalar: "Scalar", operate: "Operate", podium: "Podium", govern: "Govern", marketer: "Marketer", connections: "Connections", billing: "Billing", drive: "Drive", accounts: "Accounts", pipes: "Pipes", stored: "stored.to", symbolic: "Symbolic", cadre: "Cadre", ...VENDORS };
 export const appName = (id: string) => APPS[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
 
 /** `task.completed` reads "completed a task". */

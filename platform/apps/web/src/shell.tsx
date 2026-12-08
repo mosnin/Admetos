@@ -163,7 +163,7 @@ function NavRow({ to, label, icon: I, count, attention }: Nav) {
           <I size={16} variant={isActive ? "solid" : "outline"} />
           <span className="ni-t">{label}</span>
           {count ? (
-            <span className="n tabular rounded-full" data-attention={attention ? "" : undefined} aria-label={attention ? `${count} waiting on you` : `${count}`}>
+            <span className="n tabular" data-attention={attention ? "" : undefined} aria-label={attention ? `${count} waiting on you` : `${count}`}>
               <LiveNumber value={count} />
             </span>
           ) : null}
