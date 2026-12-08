@@ -23,6 +23,7 @@ export * from "./federation.js";
 export * from "./residents.js";
 export * from "./scorecards.js";
 export * from "./proposals.js";
+export * from "./corrections.js";
 export * from "./drive.js";
 export * from "./cloud.js";
 export * from "./teams.js";
