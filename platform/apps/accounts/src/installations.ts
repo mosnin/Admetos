@@ -9,6 +9,7 @@ import {
   ToolPolicyDeclaration,
   effectiveTools,
   filterCovers,
+  isPlatformMeter,
   isPlatformPublisher,
   pendingToolChanges,
   toolChanges,
@@ -237,6 +238,15 @@ export async function installationGrant(db: Db, orgId: string, appId: string): P
   return grant.scopes.includes("events:publish") ? grant : { ...grant, scopes: [...grant.scopes, "events:publish"] };
 }
 
+/** What a platform meter holds at billing in every workspace without an installation (ADR 0033). */
+export const PLATFORM_METER_SCOPES = ["wallet:charge"] as const;
+
+/** Whether `appId` is a platform meter here: research when its registered client is first-party. */
+export async function isPlatformMeterApp(db: Db, appId: string): Promise<boolean> {
+  if (!isPlatformMeter(appId)) return false;
+  return (await findApp(db, appId))?.firstParty === true;
+}
+
 /** What a platform publisher holds in every workspace without an installation. */
 export const PLATFORM_PUBLISHER_SCOPES = ["events:publish"] as const;
 
@@ -349,6 +359,10 @@ export async function machineOrgClaim(db: Db, body: unknown, client: { metadata?
   const installation = org ? await activeInstallation(db, org.id, appId) : undefined;
   // A platform publisher (billing) needs no installation to publish its own events (bus.ts machineGrant narrows it to the bus).
   if (org && !installation && scopes.length && scopes.every((s) => (PLATFORM_PUBLISHER_SCOPES as readonly string[]).includes(s)) && (await isPlatformPublisherApp(db, appId))) {
+    return OrgClaim.parse({ id: org.id, slug: org.slug, name: org.name, role: APP_ROLE });
+  }
+  // A platform meter (research) needs none to charge the wallet (bus.ts machineGrant narrows it to billing).
+  if (org && !installation && scopes.length && scopes.every((s) => (PLATFORM_METER_SCOPES as readonly string[]).includes(s)) && (await isPlatformMeterApp(db, appId))) {
     return OrgClaim.parse({ id: org.id, slug: org.slug, name: org.name, role: APP_ROLE });
   }
   if (!org || !installation) throw tokenError("invalid_grant", "the app is not installed in that organization");
