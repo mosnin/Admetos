@@ -14,6 +14,7 @@ const NEW_RULES = [
   "webhook.out-of-order-converges",
   "lifecycle.member-removed-ends-access",
   "lifecycle.role-change-never-widens",
+  "lifecycle.role-change-out-of-order",
   "lifecycle.person-erased-replaces-names",
   "lifecycle.cross-org-ignored",
   "lifecycle.org-end-declared",
@@ -57,6 +58,7 @@ describe("known-bad products fail the rule they break", () => {
     ["arrivalOrder", ["webhook.out-of-order-converges"]],
     ["keepsRemoved", ["lifecycle.member-removed-ends-access"]],
     ["roleChangeAdds", ["lifecycle.role-change-never-widens"]],
+    ["membershipArrivalOrder", ["lifecycle.role-change-out-of-order"]],
     ["eraseDeletesWork", ["lifecycle.person-erased-replaces-names"]],
     ["eraseKeepsName", ["lifecycle.person-erased-replaces-names"]],
     // The full name is gone, so only a search for each part finds what is left.
@@ -415,6 +417,7 @@ describe("a secret per subscription", () => {
       "lifecycle.other-app-removal-ignored",
       "lifecycle.person-erased-replaces-names",
       "lifecycle.role-change-never-widens",
+      "lifecycle.role-change-out-of-order",
       // The quiet notice comes under its own subscription, so it is signed with that one's secret.
       "webhook.quiet-notice-idempotent",
     ]);

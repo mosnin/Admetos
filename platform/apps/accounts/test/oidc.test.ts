@@ -86,6 +86,8 @@ describe("authorization code + PKCE", () => {
     expect(AccessTokenClaims.parse(claims)).toEqual(claims);
     expect(claims.org).toMatchObject({ slug: "acme", name: "acme", role: "owner" });
     expect(claims.org.id).toMatch(/^org_/);
+    // Creating the workspace made the owner's membership, version 1.
+    expect(claims.org.membershipVersion).toBe(1);
     expect(claims.sub).toMatch(/^usr_/);
     expect(claims.client_id).toBe(app.clientId);
     expect(claims.sid).toBeTruthy();
