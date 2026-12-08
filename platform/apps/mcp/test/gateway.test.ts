@@ -70,7 +70,7 @@ type Mode = "ok" | "down" | "500" | "slow" | "sse" | "redirect" | "metadata" | C
 type CallFault = "call-hang" | "call-500" | "call-400" | "call-garbled";
 
 /** A fake MCP server for one app: verifies the downstream token is for it, then serves tools. */
-function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode, gate: { call?: Promise<void> } = {}) {
+function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode, gate: { call?: Promise<void>; forgetSession?: boolean } = {}) {
   return async (req: Request): Promise<Response> => {
     const m = mode();
     if (m === "down") throw new TypeError("connection refused");
@@ -94,6 +94,11 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
       if (m === "call-500") return new Response("boom", { status: 500 });
       if (m === "call-400") return new Response("bad session", { status: 400 });
       if (m === "call-garbled") return new Response("<html>gateway error</html>", { headers: { "content-type": "application/json" } });
+      // The app restarted and no longer knows the session (Streamable HTTP answers 404).
+      if (gate.forgetSession) {
+        gate.forgetSession = false;
+        return new Response("unknown session", { status: 404 });
+      }
       // A test can hold the tool mid-call to interleave other followers with it.
       await gate.call;
       const name = msg.params?.name;
@@ -131,7 +136,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
   const exchanges: { appId: string; subject: string }[] = [];
   const graphTokens: string[] = [];
   const graphState = { down: false };
-  const appGate: { call?: Promise<void> } = {};
+  const appGate: { call?: Promise<void>; forgetSession?: boolean } = {};
 
   const apps: Record<string, (req: Request) => Promise<Response>> = {
     "operate.test": fakeApp(
@@ -1441,5 +1446,57 @@ describe("untrusted output labels the caller (ADR 0040)", () => {
     expect(taintKey(p)).toBe(taintKey({ ...p }));
     expect(taintKey(p)).not.toBe(taintKey({ ...p, delegation: [{ kind: "person", id: "usr_1" }] }));
     expect(taintKey(p)).not.toBe(taintKey({ ...p, org: { id: "org_b" } }));
+  });
+});
+
+describe("hot path (ADR 0049)", () => {
+  /** Network requests one warm call makes, by where they went. */
+  async function perCall(token: string, name: string, args: Record<string, unknown>) {
+    const before = w.seen.length;
+    const r = await w.tool(token, name, args);
+    const sent = w.seen.slice(before);
+    return { r, accounts: sent.filter((s) => s.host === "accounts.admetos.org").length, app: sent.filter((s) => s.host === "operate.test").length };
+  }
+
+  it("forwards a warm call in two requests: the catalog and the call", async () => {
+    const token = await personToken();
+    await w.tool(token, "operate_create_task", { n: 0 });
+    const counts = [];
+    for (let i = 1; i <= 10; i++) {
+      const c = await perCall(token, "operate_create_task", { n: i });
+      expect(c.r.content[0]!.text).toContain(`"n":${i}`);
+      counts.push(c.accounts + c.app);
+    }
+    expect(counts.every((n) => n === 2)).toBe(true);
+    expect(w.exchanges.filter((e) => e.appId === "operate")).toHaveLength(1);
+  });
+
+  it("never reuses a session across callers", async () => {
+    const ada = await personToken();
+    const agent = await agentToken();
+    await w.tool(ada, "operate_create_task", {});
+    const r = await w.tool(agent, "operate_create_task", {});
+    expect(r.content[0]!.text).toContain(":agent:");
+    expect(new Set(w.exchanges.filter((e) => e.appId === "operate").map((e) => e.subject)).size).toBe(2);
+  });
+
+  it("drops a session the app no longer knows and opens a fresh one, once", async () => {
+    const token = await personToken();
+    await w.tool(token, "operate_create_task", {});
+    w.appGate.forgetSession = true;
+    const once = w.seen.length;
+    // The app forgets the session: a 404 is a refusal, so the call is retried on a new session.
+    const r = await w.tool(token, "operate_create_task", { again: true });
+    expect(r.content[0]!.text).toContain('"again":true');
+    const sent = w.seen.slice(once).filter((s) => s.host === "operate.test").map((s) => JSON.parse(s.body || "{}").method as string);
+    expect(sent).toEqual(["tools/call", "initialize", "notifications/initialized", "tools/call"]);
+  });
+
+  it("expires a session with its downstream token", async () => {
+    const token = await personToken();
+    await w.tool(token, "operate_create_task", {});
+    w.advance(5 * 60 * 1000);
+    await w.tool(token, "operate_create_task", {});
+    expect(w.exchanges.filter((e) => e.appId === "operate").length).toBeGreaterThanOrEqual(2);
   });
 });

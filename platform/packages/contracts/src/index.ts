@@ -19,3 +19,7 @@ export * from "./messaging.js";
 export * from "./outcomes.js";
 export * from "./mandates.js";
 export * from "./quiet.js";
+export * from "./scorecards.js";
+export * from "./proposals.js";
+export * from "./drive.js";
+export * from "./cloud.js";
