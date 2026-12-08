@@ -1,0 +1,157 @@
+import { MCP_ACCESS_KEY_MAX_DAYS, MCP_ACCESS_KEY_SCOPES, SCOPES, mcpAddress } from "@admetos/contracts";
+import { ACCESS_KEY_NAME_MAX, ACCESS_KEY_PRESETS, ACCESS_KEY_SPEND_SCOPES, keyState, type AccessKey } from "./access-keys.js";
+import { esc, hidden, page } from "./pages.js";
+import { at, button, callout, emptyState, input, panel, row, rows, select, stateWord, view } from "./ui.js";
+
+/**
+ * The person's MCP access keys (ADR 0059): the key just minted, shown once;
+ * every key, live or not, with revoke and delete; and the form for a new one.
+ */
+
+export interface KeyWorkspace {
+  id: string;
+  slug: string;
+  name: string;
+  personal: boolean;
+}
+
+const EXPIRY_DAYS = [7, 30, 60, MCP_ACCESS_KEY_MAX_DAYS] as const;
+const DEFAULT_DAYS = 30;
+
+function workspaceLabel(w: KeyWorkspace | undefined): string {
+  if (!w) return "A workspace you left";
+  return w.personal ? "Personal" : w.name;
+}
+
+function keyRow(k: AccessKey, workspaces: Map<string, KeyWorkspace>, now: number): string {
+  const state = keyState(k, now);
+  const live = state === "live";
+  const action = live
+    ? `<form method="post" action="/mcp-keys/revoke">${hidden("key", k.id)}${button("Revoke", `data-destructive aria-label="Revoke ${esc(k.name)}"`)}</form>`
+    : `<form method="post" action="/mcp-keys/delete">${hidden("key", k.id)}${button("Delete", `aria-label="Delete ${esc(k.name)}"`)}</form>`;
+  return row({
+    title: k.name,
+    metaHtml: [
+      esc(workspaceLabel(workspaces.get(k.organizationId))),
+      `<code>…${esc(k.hint)}</code>`,
+      `${k.scopes.length} ${k.scopes.length === 1 ? "permission" : "permissions"}`,
+      live ? `Expires ${at(k.expiresAt)}` : "",
+      k.lastUsedAt ? `Used ${at(k.lastUsedAt)}` : "Never used",
+    ],
+    valueHtml: stateWord(live ? "Live" : state === "expired" ? "Expired" : "Revoked", live ? "good" : "neutral"),
+    actionsHtml: action,
+  });
+}
+
+export function accessKeysPage(
+  opts: {
+    keys: AccessKey[];
+    workspaces: KeyWorkspace[];
+    /** The key just minted, shown this once, and where it reaches. */
+    minted?: { key: string; name: string; slug: string };
+    error?: string;
+    now?: number;
+  },
+  status = 200,
+): Response {
+  const now = opts.now ?? Date.now();
+  const byId = new Map(opts.workspaces.map((w) => [w.id, w]));
+  const live = opts.keys.filter((k) => keyState(k, now) === "live").length;
+
+  const minted = opts.minted
+    ? panel({
+        id: "new-key",
+        label: opts.minted.name,
+        bodyHtml: `${callout("Copy this key now. It is not shown again.", "warn")}
+<div class="ui-pad">${copyField("minted-key", "Key", opts.minted.key)}
+${copyField("minted-url", "Server URL", mcpAddress(opts.minted.slug))}</div>`,
+      })
+    : "";
+
+  const list = panel({
+    id: "keys",
+    label: "Keys",
+    ...(opts.keys.length ? { note: String(opts.keys.length) } : {}),
+    bodyHtml: opts.keys.length ? rows(opts.keys.map((k) => keyRow(k, byId, now)).join(""), "Access keys") : emptyState("No keys yet."),
+  });
+
+  const workspaceOptions = opts.workspaces.map((w, i) => `<option value="${esc(w.slug)}"${i === 0 ? " selected" : ""}>${esc(workspaceLabel(w))}</option>`).join("");
+  const expiryOptions = EXPIRY_DAYS.map((d) => `<option value="${d}"${d === DEFAULT_DAYS ? " selected" : ""}>${d} days</option>`).join("");
+  const preset = (value: string, title: string, meta: string, checked = false) =>
+    `<li><label class="ui-choice ui-consent rounded-control" data-control for="preset-${value}"><input type="radio" id="preset-${value}" name="preset" value="${value}"${checked ? " checked" : ""}><span class="ui-row-main"><span class="ui-row-title">${esc(title)}</span><span class="ui-row-meta">${esc(meta)}</span></span></label></li>`;
+  const presets = [
+    preset("read", "Read", `${ACCESS_KEY_PRESETS.read.length} permissions. Nothing that writes or spends.`, true),
+    preset("readwrite", "Read and write", "Also writes context and files, publishes events and sends texts."),
+    preset("custom", "Custom", "Choose each permission."),
+  ].join("");
+  const scopes = MCP_ACCESS_KEY_SCOPES.map((s) => {
+    const id = `scope-${s.replace(/[^a-z]/g, "-")}`;
+    const spends = ACCESS_KEY_SPEND_SCOPES.includes(s);
+    const checked = (ACCESS_KEY_PRESETS.read as readonly string[]).includes(s) ? " checked" : "";
+    const word = spends ? ` ${stateWord("Spends money", "warn")}` : "";
+    return `<li><label class="ui-choice ui-consent rounded-control" data-control for="${id}"><input type="checkbox" id="${id}" name="scope" value="${esc(s)}"${checked}><span class="ui-row-main"><span class="ui-row-title">${esc(SCOPES[s])}${word}</span><span class="ui-row-meta"><code>${esc(s)}</code></span></span></label></li>`;
+  }).join("");
+  const form = panel({
+    id: "create",
+    label: "New key",
+    bodyHtml: `<form method="post" action="/mcp-keys" aria-label="New access key">
+<div class="ui-pad ui-form-row">${input({ id: "key-name", label: "Name", attrs: `name="name" maxlength="${ACCESS_KEY_NAME_MAX}" required autocomplete="off" placeholder="Grok"` })}
+${select({ id: "key-org", label: "Workspace", attrs: `name="org" required`, optionsHtml: workspaceOptions })}
+${select({ id: "key-days", label: "Expires after", attrs: `name="days"`, optionsHtml: expiryOptions })}</div>
+<fieldset class="ui-sec"><legend class="ui-sec-h">Permissions</legend><ul class="ui-choices" data-cols data-presets role="list">${presets}</ul></fieldset>
+<fieldset class="ui-sec ui-custom" id="custom-scopes" aria-label="Each permission"><ul class="ui-choices" data-cols role="list">${scopes}</ul></fieldset>
+<div class="ui-foot">${button("Create key", "data-primary")}</div>
+</form>`,
+  });
+
+  return page(
+    "Access keys",
+    view({
+      title: "Access keys",
+      answer: live ? `${live} live` : "For AI clients that take a pasted key",
+      back: { href: "/", label: "Your account" },
+      stack: true,
+      bodyHtml: `${opts.error ? callout(esc(opts.error), "bad") : ""}${minted}${list}${form}`,
+    }),
+    status,
+    { layout: "console", head: `<script src="/assets/access-keys.js" defer></script>` },
+  );
+}
+
+/** A read-only value with a Copy button; the button appears only once the script can copy. */
+function copyField(id: string, label: string, value: string): string {
+  return `<div class="ui-copy">${input({ id, label, attrs: `value="${esc(value)}" readonly spellcheck="false" autocomplete="off"` })}<button type="button" class="ui-btn rounded-control" data-copy="${id}" aria-label="Copy ${esc(label.toLowerCase())}" hidden>Copy</button><span class="ac-sr" role="status" data-copied="${id}"></span></div>`;
+}
+
+/**
+ * The page's one script (served at /assets/access-keys.js under
+ * `script-src 'self'`): Copy buttons that say "Copied" for two seconds.
+ * Without it the fields are still read-only and selectable.
+ */
+export const ACCESS_KEYS_SCRIPT = `(() => {
+  for (const b of document.querySelectorAll("button[data-copy]")) {
+    const field = document.getElementById(b.dataset.copy);
+    if (!field) continue;
+    b.hidden = false;
+    let timer;
+    b.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(field.value);
+      } catch {
+        field.select();
+        document.execCommand("copy");
+      }
+      b.textContent = "Copied";
+      b.dataset.copied = "";
+      const status = document.querySelector('[data-copied="' + b.dataset.copy + '"]');
+      if (status) status.textContent = "Copied";
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        b.textContent = "Copy";
+        delete b.dataset.copied;
+        if (status) status.textContent = "";
+      }, 2000);
+    });
+  }
+})();
+`;

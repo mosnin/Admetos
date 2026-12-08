@@ -3,7 +3,7 @@ import { appToken, createEvent, eventsClient, verifyWebhook } from "@admetos/sdk
 import { matchesFilter } from "@admetos/contracts";
 import { deliveryKey, deriveEvent, memoryDedupeStore, processOnce } from "@admetos/sdk/safety";
 import { inTrace, tracedFetch } from "@admetos/sdk/trace";
-import { recordingBus, TEST_ORG, type AppUnderTest, type FakePlatform, type MemberRole } from "../src/index.js";
+import { MODERN_UNSUPPORTED_VERSION_CODE, recordingBus, TEST_ORG, type AppUnderTest, type FakePlatform, type McpEndpoint, type MemberRole } from "../src/index.js";
 
 /**
  * A small product built the way the kit asks, for the kit's own tests: it
@@ -81,6 +81,20 @@ export interface Flaws {
   factWrongType?: boolean;
   /** Declares its web search, which it annotates openWorldHint, as returning trusted output. */
   openWorldTrusted?: boolean;
+  /** Lists a read tool whose federated name is longer than Claude and ChatGPT take (ADR 0058). */
+  longToolName?: boolean;
+  /** Gives its reopen tool a top-level oneOf, which tool-calling APIs refuse. */
+  topLevelOneOf?: boolean;
+  /** Lists its close tool with no annotations, so no client can tell it writes. */
+  unannotatedWrite?: boolean;
+  /** Its MCP endpoint answers browsers with no CORS headers. */
+  noCors?: boolean;
+  /** Its MCP endpoint's 401 names no protected resource metadata. */
+  noChallenge?: boolean;
+  /** Its MCP endpoint answers an unknown protocol version with the modern revision's own error, so a modern client never falls back. */
+  modernError?: boolean;
+  /** Its MCP endpoint only speaks the newest protocol version, which older clients do not ask for. */
+  newestOnly?: boolean;
   /** With a secret per subscription: verifies every delivery with the first secret it was given. */
   oneSecret?: boolean;
   /** Republishes, alongside its reaction, a ticket left in its outbox by earlier work, still carrying that work's trace. */
@@ -92,6 +106,60 @@ export interface Flaws {
 }
 
 export const SECRET = "whsec_conformance_desk";
+
+/** A tool name that fits MCP but, as `<app>_<tool>`, is past the 64 characters Claude and ChatGPT take. */
+const LONG_TOOL = "list_tickets_by_every_label_status_assignee_and_priority_xyz";
+
+/** The desk's MCP token, as the desk's own sign-in would hand it to a client. */
+export const DESK_MCP_TOKEN = "desk-mcp-token";
+const DESK_MCP = "https://desk.example/mcp";
+const DESK_PRM = "https://desk.example/.well-known/oauth-protected-resource/mcp";
+const DESK_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
+
+/**
+ * The desk's MCP endpoint as people connect to it (ADR 0058): the smallest
+ * one every client profile passes. Bearer-only, CORS for any web origin
+ * without credentials, a 401 that names its resource metadata, a 400 a
+ * modern client falls back from, and JSON answers.
+ */
+export function deskMcpEndpoint(flaws: Flaws, tools: () => Promise<unknown>): McpEndpoint {
+  const corsHeaders = (origin: string | null): Record<string, string> =>
+    origin && !flaws.noCors ? { "access-control-allow-origin": origin, "access-control-expose-headers": "www-authenticate, mcp-session-id", vary: "Origin" } : {};
+  const json = (body: unknown, status: number, origin: string | null, extra: Record<string, string> = {}) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...corsHeaders(origin), ...extra } });
+  return {
+    url: DESK_MCP,
+    token: async (profile) => (profile.pastedHeader === "authorization" ? `Bearer ${DESK_MCP_TOKEN}` : DESK_MCP_TOKEN),
+    async fetch(req) {
+      const origin = req.headers.get("origin");
+      if (req.url === DESK_PRM) return json({ resource: DESK_MCP, authorization_servers: ["https://accounts.admetos.org"], bearer_methods_supported: ["header"] }, 200, origin);
+      if (req.url !== DESK_MCP) return json({ error: "not_found" }, 404, origin);
+      if (req.method === "OPTIONS") {
+        const allow = flaws.noCors ? {} : { ...corsHeaders(origin), "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": "authorization, content-type, mcp-protocol-version, mcp-session-id" };
+        return new Response(null, { status: 204, headers: allow });
+      }
+      if (req.headers.get("authorization") !== `Bearer ${DESK_MCP_TOKEN}`) {
+        const challenge = flaws.noChallenge ? "Bearer" : `Bearer resource_metadata="${DESK_PRM}"`;
+        return json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "sign in" } }, 401, origin, { "www-authenticate": challenge });
+      }
+      const versions = flaws.newestOnly ? DESK_VERSIONS.slice(0, 1) : DESK_VERSIONS;
+      const asked = req.headers.get("mcp-protocol-version");
+      if (asked && !versions.includes(asked)) {
+        return json({ jsonrpc: "2.0", id: null, error: { code: flaws.modernError ? MODERN_UNSUPPORTED_VERSION_CODE : -32600, message: "unsupported version" } }, 400, origin);
+      }
+      const msg = (await req.json()) as { id?: number; method: string; params?: { protocolVersion?: string; name?: string } };
+      if (msg.id === undefined) return new Response(null, { status: 202, headers: corsHeaders(origin) });
+      const ok = (result: unknown) => json({ jsonrpc: "2.0", id: msg.id, result }, 200, origin);
+      if (msg.method === "initialize") {
+        const v = msg.params?.protocolVersion;
+        return ok({ protocolVersion: v && versions.includes(v) ? v : versions[0], capabilities: { tools: {} }, serverInfo: { name: "desk", version: "1" } });
+      }
+      if (msg.method === "tools/list") return ok(await tools());
+      if (msg.method === "tools/call") return ok({ content: [{ type: "text", text: `ran ${msg.params?.name}` }] });
+      return json({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "method not found" } }, 200, origin);
+    },
+  };
+}
 
 export function deskManifest(flaws: Flaws = {}) {
   return {
@@ -134,6 +202,7 @@ export function deskManifest(flaws: Flaws = {}) {
         flaws.deleteAsWrite ? { name: "delete_ticket", effect: "write" } : { name: "delete_ticket", effect: "destructive" },
         flaws.spendAsWrite ? { name: "buy_credits", effect: "write" } : { name: "buy_credits", effect: "external", areas: ["billing"] },
         flaws.openWorldAsRead ? { name: "search_web", effect: "read" } : { name: "search_web", effect: "external", ...(flaws.openWorldTrusted ? { output: "trusted" as const } : {}) },
+        ...(flaws.longToolName ? [{ name: LONG_TOOL, effect: "read" as const, output: "trusted" as const }] : []),
       ],
     },
   };
@@ -432,6 +501,31 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
     });
   }
 
+  const deskTools = async () => ({
+    tools: [
+      { name: "list_tickets", annotations: { readOnlyHint: true }, inputSchema: { type: "object", properties: { ticket: { type: "string" } } } },
+      {
+        name: "close_ticket",
+        ...(flaws.unannotatedWrite ? {} : { annotations: { readOnlyHint: false, destructiveHint: false } }),
+        inputSchema: { type: "object", properties: { ticket: { type: "string" }, reason: { type: "string", enum: ["done", "duplicate"] } } },
+      },
+      {
+        name: "reopen_ticket",
+        annotations: { readOnlyHint: false, destructiveHint: false },
+        inputSchema: { type: "object", properties: { ticket: { type: "string" } }, ...(flaws.topLevelOneOf ? { oneOf: [{ required: ["ticket"] }] } : {}) },
+      },
+      {
+        name: "migrate_tickets",
+        annotations: { readOnlyHint: false, destructiveHint: false },
+        inputSchema: { type: "object", properties: { env: { type: "string" }, tickets: { type: "array", items: { type: "string" } }, label: { type: "string" } } },
+      },
+      { name: "delete_ticket", annotations: { readOnlyHint: false, destructiveHint: true }, inputSchema: { type: "object", properties: { ticket: { type: "string" } } } },
+      { name: "buy_credits", annotations: { readOnlyHint: false, destructiveHint: false }, inputSchema: { type: "object", properties: { credits: { type: "integer" } } } },
+      { name: "search_web", annotations: { readOnlyHint: true, openWorldHint: true }, inputSchema: { type: "object", properties: { query: { type: "string" } } } },
+      ...(flaws.undeclaredTool ? [{ name: "export_everything", annotations: { readOnlyHint: true }, inputSchema: { type: "object" } }] : []),
+      ...(flaws.longToolName ? [{ name: LONG_TOOL, annotations: { readOnlyHint: true }, inputSchema: { type: "object" } }] : []),
+    ],
+  });
   return {
     manifest: deskManifest(flaws),
     drained,
@@ -478,21 +572,8 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
     },
     sessionLive: async (org, userId) => sessions.has(`${org}:${userId}`) && !ended.has(org),
     teams: async (org, userId) => members.get(org)?.get(userId)?.teams ?? null,
-    mcpTools: async () => ({
-      tools: [
-        { name: "list_tickets", annotations: { readOnlyHint: true }, inputSchema: { type: "object", properties: { ticket: { type: "string" } } } },
-        { name: "close_ticket", inputSchema: { type: "object", properties: { ticket: { type: "string" }, reason: { type: "string", enum: ["done", "duplicate"] } } } },
-        { name: "reopen_ticket", inputSchema: { type: "object", properties: { ticket: { type: "string" } } } },
-        {
-          name: "migrate_tickets",
-          inputSchema: { type: "object", properties: { env: { type: "string" }, tickets: { type: "array", items: { type: "string" } }, label: { type: "string" } } },
-        },
-        { name: "delete_ticket", annotations: { destructiveHint: true } },
-        { name: "buy_credits" },
-        { name: "search_web", annotations: { readOnlyHint: true, openWorldHint: true } },
-        ...(flaws.undeclaredTool ? [{ name: "export_everything" }] : []),
-      ],
-    }),
+    mcpTools: deskTools,
+    mcpEndpoint: deskMcpEndpoint(flaws, deskTools),
     spendingTools: ["buy_credits"],
     roundTrip: {
       async arguments(tool) {

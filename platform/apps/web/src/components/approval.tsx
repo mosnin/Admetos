@@ -5,8 +5,11 @@ import { useState } from "react";
 import type { Approval } from "../client/types";
 import { ClientError } from "../client/port";
 import { intentKey, useClient, useOnline } from "../lib/data";
-import { appName, money, relative } from "../lib/format";
+import { appName, left, money, now, reachesOutTo, relative, short } from "../lib/format";
 import { Orb } from "./agent";
+import { BrandLogo } from "./brand-logo";
+import { Hourglass } from "./icons";
+import { Chip } from "./kit";
 import { Button, Pill, Row, Sheet } from "./ui";
 
 const EFFECT_WORD: Record<Approval["effect"], string> = { read: "Reads", write: "Changes records", destructive: "Cannot be undone", external: "Reaches people outside" };
@@ -61,6 +64,79 @@ export function ApprovalRow({ a, onDone, onOpen }: { a: Approval; onDone: (a: Ap
         )
       }
     />
+  );
+}
+
+export const EFFECT_CHIP: Record<Approval["effect"], { word: string; tone: "neutral" | "warning" | "danger" }> = {
+  read: { word: "Reads only", tone: "neutral" },
+  write: { word: "Changes records", tone: "neutral" },
+  destructive: { word: "Destructive", tone: "danger" },
+  external: { word: "Reaches outside", tone: "warning" },
+};
+
+/** The held call as a card in the "needs you" strip: who, what, reach, cost, time left, and the vote. */
+export function ApprovalCard({ a, onDone, onOpen }: { a: Approval; onDone: (a: Approval) => void; onOpen: () => void }) {
+  const { vote, busy, error, online } = useVote(onDone);
+  const soon = Date.parse(a.expiresAt) - now() < 60 * 60_000;
+  const effect = EFFECT_CHIP[a.effect];
+  const target = reachesOutTo(a.tool);
+  return (
+    <article className="ac rounded-xl" aria-label={a.summary}>
+      <header className="ac-h">
+        <Orb agent={{ id: a.agent.id, state: "working" }} size={24} />
+        <span className="min-w-0 flex-1">
+          <span className="cell-t">{a.agent.name}</span>
+          <span className="cell-s">
+            Asked {short(a.requestedAt) === "now" ? "just now" : `${short(a.requestedAt)} ago`}
+          </span>
+        </span>
+        <Chip tone={soon ? "warning" : "neutral"} icon={Hourglass}>
+          {left(a.expiresAt)}
+        </Chip>
+      </header>
+      <button type="button" className="ac-s" onClick={onOpen}>
+        {a.summary}
+      </button>
+      <div className="ac-f">
+        {target ? (
+          <span className="ac-app">
+            <BrandLogo brand={target} size={16} />
+            {appName(target)}
+            <span className="text-faint">via {appName(a.app)}</span>
+          </span>
+        ) : (
+          <span className="ac-app">
+            <BrandLogo brand={a.app} size={16} />
+            {appName(a.app)}
+          </span>
+        )}
+        <Chip tone={effect.tone}>{effect.word}</Chip>
+        {a.reach !== null ? <Chip>{`${a.reach} ${a.reach === 1 ? "record" : "records"}`}</Chip> : null}
+        {a.costMicros ? <Chip>{`Up to ${money(a.costMicros)}`}</Chip> : null}
+        <Chip>{a.undoable ? "Undoable" : "No undo"}</Chip>
+      </div>
+      <footer className="ac-v">
+        {error ? (
+          <span role="alert" className="mr-auto min-w-0 truncate text-[0.75rem] text-destructive">
+            {error}
+          </span>
+        ) : (
+          <span className="t-meta mr-auto tabular text-faint">{a.votesNeeded > 1 ? `${a.votesNeeded} votes needed` : "Your vote decides"}</span>
+        )}
+        {a.mayVote ? (
+          <>
+            <Button size="sm" variant="ghost" disabled={!online || busy !== null} onClick={() => vote(a, "deny")}>
+              Deny
+            </Button>
+            <Button size="sm" variant="primary" disabled={!online || busy !== null} onClick={() => vote(a, "approve")}>
+              Approve
+            </Button>
+          </>
+        ) : (
+          <Pill>{a.votesNeeded > 0 ? `${a.votesNeeded} more needed` : "Decided"}</Pill>
+        )}
+      </footer>
+    </article>
   );
 }
 

@@ -27,6 +27,9 @@ import {
   isAgentToken,
   MCP_CLIENT_SCOPES,
   MCP_SCOPES,
+  MCP_ACCESS_KEY_PREFIX,
+  MCP_ACCESS_KEY_SCOPES,
+  isMcpAccessKey,
   PERSON_SCOPES,
   federatedToolName,
   splitFederatedToolName,
@@ -361,6 +364,13 @@ describe("app manifest", () => {
 });
 
 describe("MCP gateway", () => {
+  it("recognises an MCP access key by its exact shape, and keys hold no person scope", () => {
+    const key = `${MCP_ACCESS_KEY_PREFIX}${"a1B2".repeat(10)}`;
+    expect(isMcpAccessKey(key)).toBe(true);
+    for (const bad of [key.slice(0, -1), `${key}x`, `amk_${"!".repeat(40)}`, `amx_${"a".repeat(40)}`, "eyJhbGciOi.x.y"]) expect(isMcpAccessKey(bad), bad).toBe(false);
+    for (const s of PERSON_SCOPES) expect(MCP_ACCESS_KEY_SCOPES).not.toContain(s);
+  });
+
   it("names federated tools <app>_<tool> and splits them back at the first underscore", () => {
     expect(federatedToolName("operate", "create_task")).toBe("operate_create_task");
     expect(splitFederatedToolName("operate_create_task")).toEqual({ appId: "operate", tool: "create_task" });

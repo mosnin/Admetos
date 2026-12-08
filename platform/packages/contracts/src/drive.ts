@@ -193,24 +193,66 @@ export type DriveShare = z.infer<typeof DriveShare>;
  * outside the workspace (a link, another workspace), so `share_file` is
  * `external` and the floor holds an agent's call. There is no tool that
  * deletes forever: only a person empties the trash.
+ *
+ * Every inverse is checked first through `get_file` (ADR 0032 decision 5),
+ * on the one field the call left that its inverse would undo: a created
+ * file's version (an edit since makes trashing it someone else's loss), a
+ * created folder's live contents (trashing it would take their files with
+ * it), the trashed flag, and a share's role. Only the share answers its role,
+ * so a share someone ended since reads as changed and is left alone.
  */
 export const DRIVE_TOOLS: readonly ToolPolicyDeclaration[] = [
   { name: "list_files", effect: "read", output: "untrusted" },
   { name: "search_files", effect: "read", output: "untrusted" },
   { name: "read_file", effect: "read", output: "untrusted", target: { argument: "file" } },
-  { name: "create_folder", effect: "write", cardinality: { records: 1 }, compensation: { tool: "trash_file", arguments: { file: "/result/urn" } } },
-  { name: "create_file", effect: "write", cardinality: { records: 1 }, compensation: { tool: "trash_file", arguments: { file: "/result/urn" } } },
-  { name: "update_file", effect: "write", target: { argument: "file" }, cardinality: { records: 1 }, compensation: { tool: "restore_version", arguments: { file: "/arguments/file", version: "/result/previousVersion" } } },
+  { name: "get_file", effect: "read", output: "untrusted", target: { argument: "file" } },
+  {
+    name: "create_folder",
+    effect: "write",
+    cardinality: { records: 1 },
+    compensation: { tool: "trash_file", arguments: { file: "/result/urn" } },
+    observe: { tool: "get_file", arguments: { file: "/result/urn" }, fields: { "/result/items": "/result/items" } },
+  },
+  {
+    name: "create_file",
+    effect: "write",
+    cardinality: { records: 1 },
+    compensation: { tool: "trash_file", arguments: { file: "/result/urn" } },
+    observe: { tool: "get_file", arguments: { file: "/result/urn" }, fields: { "/result/versionId": "/result/versionId" } },
+  },
+  {
+    name: "update_file",
+    effect: "write",
+    target: { argument: "file" },
+    cardinality: { records: 1 },
+    compensation: { tool: "restore_version", arguments: { file: "/arguments/file", version: "/result/previousVersion" } },
+    observe: { tool: "get_file", arguments: { file: "/arguments/file" }, fields: { "/result/versionId": "/result/versionId" } },
+  },
   { name: "restore_version", effect: "write", target: { argument: "file" }, cardinality: { records: 1 }, compensation: "manual" },
   { name: "move_file", effect: "write", target: { argument: "file" }, cardinality: { records: 1 }, compensation: "manual" },
-  { name: "trash_file", effect: "write", target: { argument: "file" }, cardinality: { records: 1 }, compensation: { tool: "restore_file", arguments: { file: "/arguments/file" } } },
-  { name: "restore_file", effect: "write", target: { argument: "file" }, cardinality: { records: 1 }, compensation: { tool: "trash_file", arguments: { file: "/arguments/file" } } },
+  {
+    name: "trash_file",
+    effect: "write",
+    target: { argument: "file" },
+    cardinality: { records: 1 },
+    compensation: { tool: "restore_file", arguments: { file: "/arguments/file" } },
+    observe: { tool: "get_file", arguments: { file: "/arguments/file" }, fields: { "/result/trashed": "/result/trashed" } },
+  },
+  {
+    name: "restore_file",
+    effect: "write",
+    target: { argument: "file" },
+    cardinality: { records: 1 },
+    compensation: { tool: "trash_file", arguments: { file: "/arguments/file" } },
+    observe: { tool: "get_file", arguments: { file: "/arguments/file" }, fields: { "/result/trashed": "/result/trashed" } },
+  },
   {
     name: "share_file",
     effect: "external",
     target: { argument: "file" },
     cardinality: { records: 1, recipients: 1 },
     compensation: { tool: "unshare_file", arguments: { share: "/result/shareId" } },
+    observe: { tool: "get_file", arguments: { file: "/arguments/file", share: "/result/shareId" }, fields: { "/result/share/role": "/arguments/role" } },
   },
   { name: "unshare_file", effect: "write", cardinality: { records: 1 }, compensation: "manual" },
 ];

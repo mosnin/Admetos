@@ -362,6 +362,9 @@ importers:
         specifier: ^6.3.0
         version: 6.3.0
     devDependencies:
+      '@admetos/conformance':
+        specifier: workspace:*
+        version: link:../packages/conformance
       '@admetos/mcp-check':
         specifier: workspace:*
         version: link:../packages/mcp-check

@@ -20,6 +20,10 @@ Every product in the ecosystem that serves MCP runs the same check, built on [MC
 
 The manifest side is not repeated here. The conformance kit already holds a product's tools against its manifest (`policy.tools-declared`, `policy.declarations-match-tools`, `policy.irreversible-declared`); a product that has a manifest runs those rules too, against the same `tools/list`. Together: a tool added without a declaration fails the kit, and a tool added or changed without updating the snapshot fails this check.
 
+## The clients people connect with
+
+The conformance kit replays what each major client does when a person adds an endpoint as a remote connector (ADR 0058): Claude, Claude Code, ChatGPT (on its stable callback, on its per-connector callback, and naming itself by a client ID metadata document), Grok (a pasted `Authorization` value: `token(profile)` returns `Bearer <token>` for it), a browser client and a client of the handshake-free revision, one rule each (`clients.claude` and the rest, `CLIENT_PROFILE_RULES`), with the adapter `mcpEndpoint`. A product whose endpoint people connect to directly supplies it; one reached only through the gateway names `CLIENT_PROFILE_RULES` not applicable. `checkMcpClient(profile, endpoint)` runs one profile in a test of its own. The gateway's own matrix, against the real Accounts and gateway with registration, PKCE and the consent page in the loop, is `platform/e2e/test/mcp-clients.test.ts`; there Grok uses an MCP access key minted on the console (ADR 0059).
+
 ## Adding it to a product
 
 1. Vendor the harness, from an Admetos checkout: `node platform/packages/mcp-check/vendor.mjs <repo>/tests/support/mcp-check.ts`. It imports only `@mcpjam/sdk` and needs no Node types, so it typechecks in Worker, Next and Node projects alike. `--check` compares a copy with its source.

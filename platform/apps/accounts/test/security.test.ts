@@ -12,6 +12,7 @@ import type { BusPublisher, OutboxOrg } from "../src/outbox.js";
 import { GUESSES_PER_ACCOUNT, GUESSES_PER_IP } from "../src/security.js";
 import {
   Browser,
+  cheapPasswordHasher,
   ISSUER,
   appAudience,
   consent,
@@ -79,7 +80,7 @@ function secondIsolate(env: Env) {
 
 describe("password guessing", () => {
   it("counts wrong current passwords on the account page against the same limit, and has no JSON way around it", async () => {
-    const env = await setup();
+    const env = await setup({ passwordHasher: cheapPasswordHasher });
     const ada = await person(env, "ada@example.com");
     for (let i = 0; i < GUESSES_PER_ACCOUNT; i++) {
       const res = await postFrom(ada.browser, "198.51.100.9", "/password", { currentPassword: `wrong guess ${i}`, password: "a brand new passphrase" });
@@ -101,7 +102,7 @@ describe("password guessing", () => {
   });
 
   it("counts a wrong password when turning on two-step verification", async () => {
-    const env = await setup();
+    const env = await setup({ passwordHasher: cheapPasswordHasher });
     const ada = await person(env, "ada@example.com");
     for (let i = 0; i < GUESSES_PER_ACCOUNT; i++) {
       expect((await postFrom(ada.browser, "198.51.100.9", "/two-step/setup", { password: `wrong guess ${i}` })).status).toBe(400);
@@ -110,7 +111,7 @@ describe("password guessing", () => {
   });
 
   it("locks an account after ten wrong passwords, across isolates, with the same page as an address without an account", async () => {
-    const env = await setup();
+    const env = await setup({ passwordHasher: cheapPasswordHasher });
     const ada = await person(env, "ada@example.com");
     const attacker = new Browser(env);
     for (let i = 0; i < GUESSES_PER_ACCOUNT; i++) {
@@ -144,7 +145,7 @@ describe("password guessing", () => {
   });
 
   it("limits one network address across many accounts, and lifts after fifteen minutes", async () => {
-    const env = await setup();
+    const env = await setup({ passwordHasher: cheapPasswordHasher });
     const tick = useClock();
     const ada = await person(env, "ada@example.com");
     const attacker = new Browser(env);
@@ -160,11 +161,10 @@ describe("password guessing", () => {
     expect(auditRows(env, `"action" = 'sign_in' and "userId" = ?`, ada.id).map((r) => r.detail)).toEqual(
       expect.arrayContaining([JSON.stringify({ method: "password" })]),
     );
-    // Fifty real password checks: slower than the default 5s on a shared CI runner.
-  }, 30_000);
+  });
 
   it("closes Better Auth's JSON password sign-in, which would skip the limits", async () => {
-    const env = await setup();
+    const env = await setup({ passwordHasher: cheapPasswordHasher });
     await person(env, "ada@example.com");
     const res = await env.app.request(`${ISSUER}/sign-in/email`, {
       method: "POST",

@@ -52,6 +52,7 @@ Limits:
 | `list_files` | read, untrusted | `folder?`, `space?` (`workspace` or `shared`) |
 | `search_files` | read, untrusted | `query` |
 | `read_file` | read, untrusted | `file`, `maxBytes?`: text files only |
+| `get_file` | read, untrusted | `file` (a file or folder), `share?`. Its details, trashed or not, and never its content: `kind`, `name`, `trashed`; a file's `versionId`; a folder's `items` (live files and folders directly in it); with `share`, that share's `role`, grantee kind and end, for an editor. What the gateway reads back before undoing a call (ADR 0032) |
 | `create_folder` | write | `name`, `parent?` |
 | `create_file` | write | `name`, `folder?`, `mediaType?`, `text` or `base64`, `idempotencyKey` |
 | `update_file` | write | `file`, `text` or `base64`, `idempotencyKey`. Answers `previousVersion` |
@@ -60,6 +61,8 @@ Limits:
 | `trash_file` / `restore_file` | write | `file` |
 | `share_file` | external | `file`, `granteeKind`, `granteeId?`, `role`, `expiresInDays?`. Answers `shareId`, and `linkUrl` for a link |
 | `unshare_file` | write | `share` |
+
+Every write with an inverse declares `observe` through `get_file`, on the one field its inverse would undo: `create_file` and `update_file` the file's `versionId` (an edit since refuses the undo), `create_folder` its `items` (answered `0` when made, so a folder someone has filled is not trashed), `trash_file` and `restore_file` the `trashed` flag (`restore_file` answers `trashed: false`), and `share_file` the share's `role` (a share someone ended reads as changed).
 
 ## The Admetos app
 

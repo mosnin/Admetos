@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { SignJWT, createLocalJWKSet, decodeJwt, exportJWK, generateKeyPair, jwtVerify } from "jose";
 import {
+  CLIENT_TOOL_NAME,
+  MCP_PROTOCOL_VERSIONS,
   ACCESS_TOKEN_TYPE,
   COMPENSATION_META,
   AGENT_ROLE,
@@ -15,6 +17,8 @@ import {
   RECEIPT_ID_HEADER,
   PendingApproval,
   TOKEN_EXCHANGE_GRANT,
+  MCP_ACCESS_KEY_CLIENT,
+  MCP_ACCESS_KEY_GRANT,
   agentSubject,
   type OrgClaim,
   type ToolPolicyDeclaration,
@@ -55,6 +59,7 @@ function sign(claims: Record<string, unknown>, aud: string, sub: string, ttl = "
 
 const personToken = (org: OrgClaim = ACME, scope = "openid offline_access org:read context:read context:write") =>
   sign({ client_id: "cl_claude", scope, org }, MCP_AUDIENCE, "usr_ada00001");
+const LIVE_KEY = `amk_${"k".repeat(40)}`;
 const AGENT = { id: "agt_live_bot00001", name: "Ledger bot" };
 const agentToken = (aud = MCP_AUDIENCE) =>
   sign({ client_id: "cl_govern", app: "govern", scope: "org:read context:read", org: { ...ACME, role: AGENT_ROLE }, agent: AGENT }, aud, agentSubject(AGENT.id));
@@ -141,6 +146,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
   ];
   const exchanges: { appId: string; subject: string }[] = [];
   const graphTokens: string[] = [];
+  const keyTrades: string[] = [];
   const graphState = { down: false };
   const appGate: { call?: Promise<void>; forgetSession?: boolean } = {};
 
@@ -152,6 +158,9 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
         { name: "charge_wallet", inputSchema: { type: "object" }, _meta: { [MCP_TOOL_SCOPES_META]: ["wallet:charge"] } },
         { name: "fail", inputSchema: { type: "object" } },
         { name: "bad name!", inputSchema: { type: "object" } },
+        // ADR 0058: legal for MCP, refused by Claude's and OpenAI's tool-name limits.
+        { name: "dotted.name", inputSchema: { type: "object" } },
+        { name: "n".repeat(60), inputSchema: { type: "object" } },
         // For the taint label (ADR 0040).
         { name: "read_inbox", inputSchema: { type: "object" } },
         { name: "read_settings", inputSchema: { type: "object" } },
@@ -184,6 +193,12 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
     if (url.pathname === "/oauth2/token") {
       if (req.headers.get("authorization") !== `Basic ${btoa(`${GATEWAY.id}:${GATEWAY.secret}`)}`) return Response.json({ error: "invalid_client" }, { status: 401 });
       const form = new URLSearchParams(await req.text());
+      // A person's MCP access key (ADR 0059): one live key, traded for a gateway token on every request.
+      if (form.get("grant_type") === MCP_ACCESS_KEY_GRANT) {
+        keyTrades.push(form.get("access_key")!);
+        if (form.get("access_key") !== LIVE_KEY) return Response.json({ error: "invalid_grant", error_description: "the key was revoked" }, { status: 400 });
+        return Response.json({ access_token: await sign({ client_id: MCP_ACCESS_KEY_CLIENT, key: "mak_1", scope: "org:read context:read", org: ACME }, MCP_AUDIENCE, "usr_ada00001"), token_type: "Bearer", expires_in: 300 });
+      }
       if (form.get("grant_type") !== TOKEN_EXCHANGE_GRANT || form.get("subject_token_type") !== ACCESS_TOKEN_TYPE) return Response.json({ error: "invalid_request" }, { status: 400 });
       const subject = await verifyGatewayToken(form.get("subject_token") ?? "").catch(() => undefined);
       if (!subject) return Response.json({ error: "invalid_grant" }, { status: 400 });
@@ -311,7 +326,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
     return autonomyReport(d1MeterStore(meterDb.db), ACME.id, 1, { now: clock });
   }
 
-  return { gateway, rpc, tool, seen, logs, dns, connected, modes, appGate, exchanges, graphTokens, graphState, policy, catalog, waitpoints, approvals, taint, net, meters, meterDb, report, decisions, advance: (ms: number) => (clock += ms) };
+  return { gateway, rpc, tool, seen, logs, dns, connected, modes, appGate, exchanges, graphTokens, keyTrades, graphState, policy, catalog, waitpoints, approvals, taint, net, meters, meterDb, report, decisions, advance: (ms: number) => (clock += ms) };
 }
 
 let w: ReturnType<typeof world>;
@@ -390,6 +405,100 @@ describe("sign-in", () => {
     expect(json.result).toMatchObject({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "admetos" } });
     const get = await w.gateway.fetch(new Request(`${ORIGIN}/acme`, { headers: { authorization: `Bearer ${await personToken()}` } }));
     expect(get.status).toBe(405);
+  });
+});
+
+describe("MCP access keys (ADR 0059)", () => {
+  it("trade a pasted key at Accounts on every request, and send only the traded token on", async () => {
+    const first = await w.rpc(LIVE_KEY, "tools/list", {}, "acme/all");
+    expect(first.res.status).toBe(200);
+    expect(toolNames(first.json)).toContain("operate_create_task");
+    await w.rpc(LIVE_KEY, "tools/list", {}, "acme");
+    expect(w.keyTrades).toEqual([LIVE_KEY, LIVE_KEY]);
+    // The key reaches Accounts' token endpoint and nothing else: not the catalog, not an app.
+    const carried = w.seen.filter((s) => JSON.stringify(s).includes(LIVE_KEY));
+    expect(carried.map((s) => `${s.host}${s.path}`)).toEqual(["accounts.admetos.org/oauth2/token", "accounts.admetos.org/oauth2/token"]);
+  });
+
+  it("refuse a key Accounts refuses, as any bad token", async () => {
+    const { res } = await w.rpc(`amk_${"r".repeat(40)}`, "tools/list", {}, "acme");
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toContain("invalid_token");
+  });
+
+  it("are recognised only by their exact shape", async () => {
+    const { res } = await w.rpc(`amk_short`, "tools/list", {}, "acme");
+    expect(res.status).toBe(401);
+    expect(w.keyTrades).toEqual([]);
+  });
+});
+
+describe("any AI connects once (ADR 0058)", () => {
+  const post = (headers: Record<string, string>, body: unknown = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } }) =>
+    w.gateway.fetch(new Request(`${ORIGIN}/acme`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers }, body: JSON.stringify(body) }));
+
+  it("answers a browser preflight without a token, never allowing credentials", async () => {
+    const res = await w.gateway.fetch(new Request(`${ORIGIN}/acme`, { method: "OPTIONS", headers: { origin: "http://localhost:6274", "access-control-request-method": "POST", "access-control-request-headers": "authorization, content-type, mcp-protocol-version" } }));
+    expect(res.status).toBe(204);
+    expect(res.headers.get("access-control-allow-origin")).toBe("http://localhost:6274");
+    expect(res.headers.get("access-control-allow-methods")).toContain("POST");
+    for (const h of ["authorization", "content-type", "mcp-protocol-version"]) expect(res.headers.get("access-control-allow-headers")).toContain(h);
+    expect(res.headers.get("access-control-allow-credentials")).toBeNull();
+    expect(res.headers.get("vary")).toContain("Origin");
+    const meta = await w.gateway.fetch(new Request(`${ORIGIN}/.well-known/oauth-protected-resource/acme`, { headers: { origin: "https://claude.ai" } }));
+    expect(meta.headers.get("access-control-allow-origin")).toBe("https://claude.ai");
+  });
+
+  it("lets a browser read the challenge and the answer", async () => {
+    const challenge = await post({ origin: "https://chatgpt.com" });
+    expect(challenge.status).toBe(401);
+    expect(challenge.headers.get("access-control-expose-headers")).toContain("www-authenticate");
+    const ok = await post({ origin: "https://chatgpt.com", authorization: `Bearer ${await personToken()}` });
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("access-control-allow-origin")).toBe("https://chatgpt.com");
+  });
+
+  it("refuses an invalid Origin with 403, before any token is read", async () => {
+    for (const origin of ["null", "not a url", "file:///etc/passwd", "https://claude.ai/path"]) {
+      const res = await post({ origin, authorization: `Bearer ${await personToken()}` });
+      expect(res.status, origin).toBe(403);
+    }
+    expect(downstreamRequests()).toEqual([]);
+  });
+
+  it("answers no Origin (a server-side client) exactly as before", async () => {
+    const res = await post({ authorization: `Bearer ${await personToken()}` });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  it("answers an unknown protocol version with 400 that is not a modern error, so the client falls back to initialize", async () => {
+    const token = await personToken();
+    const res = await post({ authorization: `Bearer ${token}`, "mcp-protocol-version": "2026-07-28" }, { jsonrpc: "2.0", id: 1, method: "server/discover", params: {} });
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: { code: number; message: string } };
+    expect(body.error.code).toBe(-32600);
+    expect(body.error.code).not.toBe(-32022);
+    for (const version of MCP_PROTOCOL_VERSIONS) {
+      const again = await post({ authorization: `Bearer ${token}`, "mcp-protocol-version": version }, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+      expect(again.status, version).toBe(200);
+    }
+    const init = await post({ authorization: `Bearer ${token}` });
+    expect(((await init.json()) as { result: { protocolVersion: string } }).result.protocolVersion).toBe("2025-06-18");
+  });
+
+  it("lists only tool names every major client accepts", async () => {
+    const { json } = await w.rpc(await personToken(), "tools/list");
+    const names = ((json.result?.tools ?? []) as { name: string }[]).map((t) => t.name);
+    for (const name of names) expect(name).toMatch(CLIENT_TOOL_NAME);
+    expect(names.some((n) => n.includes("dotted") || n.includes("nnnn"))).toBe(false);
+    expect(w.logs.some((l) => l.event === "mcp.tool_name_unlisted")).toBe(true);
+  });
+
+  it("marks admetos_call as able to destroy, so clients ask first", async () => {
+    const { json } = await w.rpc(await personToken(), "tools/list", {}, "acme");
+    const call = ((json.result?.tools ?? []) as { name: string; annotations?: Record<string, unknown> }[]).find((t) => t.name === "admetos_call");
+    expect(call?.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true, openWorldHint: true });
   });
 });
 
