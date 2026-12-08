@@ -111,6 +111,8 @@ import {
 import { resolveUrn } from "./resolve.js";
 import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier, exportAccount, type EraseBlocker } from "./rights.js";
 import { guessLimits, type GuessKind } from "./security.js";
+import { AccessKeyRefused, deleteAccessKey, listAccessKeys, mintAccessKey, revokeAccessKey } from "./access-keys.js";
+import { accessKeysPage } from "./access-keys-page.js";
 import { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, renameTeam } from "./teams.js";
 import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
@@ -1054,7 +1056,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const db = (await auth.$context).adapter;
     try {
       const jwks = createLocalJWKSet((await auth.api.getJwks()) as unknown as JSONWebKeySet);
-      const subject = await resolveSubject(db, await verifyGatewayToken(bearer, jwks, issuer));
+      const subject = await resolveSubject(db, await verifyGatewayToken(bearer, jwks, issuer), auth.accessKeyCheck);
       const { id, slug, name } = subject.org;
       return c.json({ org: { id, slug, name }, apps: await mcpCatalog(db, subject) }, 200, { "cache-control": "no-store" });
     } catch (err) {
@@ -1558,6 +1560,64 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (ended.status >= 400) return renderAccount(c, errorMessage(ended.json), 400);
     return seeOther("/", []);
   });
+
+  // ---- MCP access keys (access-keys.ts, ADR 0059): for AI clients that take only a pasted key
+
+  async function renderAccessKeys(user: { id: string }, extra: { minted?: { key: string; name: string; slug: string }; error?: string } = {}, status = 200) {
+    const db = (await auth.$context).adapter;
+    const workspaces = [];
+    for (const o of await listUserOrgs(db, user.id)) {
+      if (await findOrgClaim(db, o.id, user.id)) workspaces.push({ id: o.id, slug: o.slug, name: o.name, personal: o.personal });
+    }
+    return accessKeysPage({ keys: await listAccessKeys(auth.security.db, user.id), workspaces, ...extra }, status);
+  }
+
+  app.get("/mcp-keys", async (c) => {
+    const user = await verifiedUser(c, "/mcp-keys");
+    if (user instanceof Response) return user;
+    return renderAccessKeys(user);
+  });
+
+  // The key is in this response's body only: never in a URL, a redirect or a log.
+  app.post("/mcp-keys", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await verifiedUser(c, "/mcp-keys");
+    if (user instanceof Response) return user;
+    const body = await c.req.parseBody({ all: true });
+    const one = (k: string) => (typeof body[k] === "string" ? (body[k] as string) : "");
+    const scopes = ([] as unknown[]).concat(body.scope ?? []).filter((s): s is string => typeof s === "string");
+    const db = (await auth.$context).adapter;
+    const org = (await listUserOrgs(db, user.id)).find((o) => o.slug === one("org"));
+    try {
+      if (!org) throw new AccessKeyRefused("You are not a member of that workspace.");
+      const { key, record } = await mintAccessKey(auth.security.db, db, auth.security.audit, {
+        userId: user.id,
+        organizationId: org.id,
+        name: one("name"),
+        scopes,
+        days: Number(one("days")),
+        ip: ipOf(c),
+      });
+      return renderAccessKeys(user, { minted: { key, name: record.name, slug: org.slug } });
+    } catch (err) {
+      if (err instanceof AccessKeyRefused) return renderAccessKeys(user, { error: err.message }, 400);
+      throw err;
+    }
+  });
+
+  for (const [path, act] of [
+    ["/mcp-keys/revoke", revokeAccessKey],
+    ["/mcp-keys/delete", deleteAccessKey],
+  ] as const) {
+    app.post(path, async (c) => {
+      if (!sameOrigin(c)) return c.text("forbidden", 403);
+      const user = await verifiedUser(c, "/mcp-keys");
+      if (user instanceof Response) return user;
+      const id = (await form(c)).key ?? "";
+      if (!(await act(auth.security.db, auth.security.audit, user.id, id, ipOf(c)))) return renderAccessKeys(user, { error: "That key is not yours, or is already gone." }, 404);
+      return seeOther("/mcp-keys", []);
+    });
+  }
 
   // ---- your data (rights.ts, ADR 0020): download it, or delete the account
 

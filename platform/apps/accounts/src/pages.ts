@@ -364,6 +364,8 @@ ${password}
 <h2>Two-step verification</h2>
 ${twoFactor}
 ${opts.messaging ? `<h2>Messaging</h2>\n<p><a href="/messaging">Text your agents</a></p>` : ""}
+<h2>AI clients</h2>
+<p><a href="/mcp-keys">Access keys</a></p>
 <h2>Sessions</h2>
 <ul>${sessions}</ul>
 <h2>Your data</h2>
@@ -1157,6 +1159,10 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "installation.tools_changed": "App tools changed",
   "installation.tools_approved": "App tool changes approved",
   "token.exchanged": "Token issued through the gateway",
+  "mcp_key.created": "MCP access key created",
+  "mcp_key.used": "MCP access key used",
+  "mcp_key.refused": "MCP access key refused",
+  "mcp_key.revoked": "MCP access key revoked",
   "token.exchange_refused": "Gateway token refused",
   "agent.revoked": "Agent revoked",
   "agent.reactivated": "Agent reactivated",

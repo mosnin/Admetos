@@ -129,7 +129,7 @@ export function deskMcpEndpoint(flaws: Flaws, tools: () => Promise<unknown>): Mc
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...corsHeaders(origin), ...extra } });
   return {
     url: DESK_MCP,
-    token: async () => DESK_MCP_TOKEN,
+    token: async (profile) => (profile.pastedHeader === "authorization" ? `Bearer ${DESK_MCP_TOKEN}` : DESK_MCP_TOKEN),
     async fetch(req) {
       const origin = req.headers.get("origin");
       if (req.url === DESK_PRM) return json({ resource: DESK_MCP, authorization_servers: ["https://accounts.admetos.org"], bearer_methods_supported: ["header"] }, 200, origin);

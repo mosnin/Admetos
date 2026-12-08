@@ -3,8 +3,8 @@ import { EVENTS_AUDIENCE, EventEnvelope, parseUrn } from "@admetos/contracts";
 import { appToken, createEvent, TokenRequestError } from "@admetos/sdk";
 import { deriveEvent } from "@admetos/sdk/safety";
 import { inTrace, tracedFetch } from "@admetos/sdk/trace";
-import { byCausation, bySubject, DELIVERY_TRACEPARENT, expandNotApplicable, FAKE_TOKEN_TTL_SECONDS, formatResults, recordingBus, RULE_GROUPS, RULE_IDS, runConformance, TEST_ORG, untracedRequests, type FakePlatform } from "../src/index.js";
-import { deskApp, deskWithSubscriptions, type Flaws } from "./fake-product.js";
+import { authorizationResponseProblems, byCausation, checkMcpClient, CLIENT_PROFILES, bySubject, DELIVERY_TRACEPARENT, expandNotApplicable, FAKE_TOKEN_TTL_SECONDS, formatResults, recordingBus, RULE_GROUPS, RULE_IDS, runConformance, TEST_ORG, untracedRequests, type FakePlatform } from "../src/index.js";
+import { deskApp, deskMcpEndpoint, deskWithSubscriptions, type Flaws } from "./fake-product.js";
 
 const NEW_RULES = [
   "webhook.bad-signature-refused",
@@ -89,10 +89,10 @@ describe("known-bad products fail the rule they break", () => {
     ["topLevelOneOf", ["clients.tool-schemas"]],
     ["unannotatedWrite", ["clients.tool-annotations"]],
     ["noCors", ["clients.browser"]],
-    ["noChallenge", ["clients.claude", "clients.claude-code", "clients.chatgpt", "clients.browser", "clients.modern"]],
+    ["noChallenge", ["clients.claude", "clients.claude-code", "clients.chatgpt", "clients.chatgpt-callback", "clients.chatgpt-cimd", "clients.browser", "clients.modern"]],
     ["modernError", ["clients.modern"]],
     // The browser profile asks for the newest version, so only it still connects.
-    ["newestOnly", ["clients.claude", "clients.claude-code", "clients.chatgpt", "clients.grok"]],
+    ["newestOnly", ["clients.claude", "clients.claude-code", "clients.chatgpt", "clients.chatgpt-callback", "clients.chatgpt-cimd", "clients.grok"]],
     // Without attribution an outbox's backlog is judged as part of the reaction.
     ["quietRefused", ["webhook.quiet-notice-idempotent"]],
     ["quietCounted", ["webhook.quiet-notice-idempotent"]],
@@ -649,5 +649,50 @@ describe("a trace per delivery", () => {
       });
       expect(r?.detail).toMatch(/oauth2\/token carries 00-/);
     });
+  });
+});
+
+describe("client sign-in rules (ADR 0058)", () => {
+  const ISSUER = "https://accounts.admetos.org";
+  const meta = { authorization_response_iss_parameter_supported: true };
+
+  it("ChatGPT takes the stable callback only with a matching iss", () => {
+    const ok = `${CLIENT_PROFILES.chatgpt.redirectUri}?code=c1&state=s&iss=${encodeURIComponent(ISSUER)}`;
+    expect(authorizationResponseProblems(CLIENT_PROFILES.chatgpt, meta, ok, ISSUER)).toEqual([]);
+    expect(authorizationResponseProblems(CLIENT_PROFILES.chatgpt, meta, `${CLIENT_PROFILES.chatgpt.redirectUri}?code=c1&state=s`, ISSUER)).toEqual([
+      "the authorization response carries no iss although the server advertises it",
+    ]);
+    expect(authorizationResponseProblems(CLIENT_PROFILES.chatgpt, meta, `${CLIENT_PROFILES.chatgpt.redirectUri}?code=c1&iss=https%3A%2F%2Fevil.example`, ISSUER)).toEqual([
+      `the authorization response names issuer https://evil.example, not ${ISSUER}`,
+    ]);
+    expect(authorizationResponseProblems(CLIENT_PROFILES.chatgpt, {}, ok, ISSUER)).toEqual(["the authorization server does not advertise issuer identification"]);
+  });
+
+  it("ChatGPT's per-connector callback needs no issuer identification", () => {
+    const cb = `${CLIENT_PROFILES["chatgpt-callback"].redirectUri}?code=c1&state=s`;
+    expect(authorizationResponseProblems(CLIENT_PROFILES["chatgpt-callback"], {}, cb, ISSUER)).toEqual([]);
+  });
+
+  it("an authorization server is read as each client reads it", async () => {
+    const asMeta = (extra: Record<string, unknown>) => ({
+      issuer: ISSUER,
+      code_challenge_methods_supported: ["S256"],
+      registration_endpoint: `${ISSUER}/oauth2/register`,
+      ...extra,
+    });
+    const endpoint = (metadata: Record<string, unknown>) => {
+      const desk = deskMcpEndpoint({}, async () => ({ tools: [{ name: "list_tickets", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } }] }));
+      return {
+        ...desk,
+        authorizationServer: true,
+        fetch: async (req: Request) => (req.url.startsWith(`${ISSUER}/.well-known/`) ? Response.json(metadata) : desk.fetch(req)),
+      };
+    };
+    const full = endpoint(asMeta({ authorization_response_iss_parameter_supported: true, client_id_metadata_document_supported: true }));
+    for (const id of ["chatgpt", "chatgpt-cimd", "chatgpt-callback", "claude"] as const) expect(await checkMcpClient(CLIENT_PROFILES[id], full), id).toEqual([]);
+    const bare = endpoint(asMeta({}));
+    expect((await checkMcpClient(CLIENT_PROFILES.chatgpt, bare)).join("\n")).toMatch(/authorization_response_iss_parameter_supported/);
+    expect((await checkMcpClient(CLIENT_PROFILES["chatgpt-cimd"], bare)).join("\n")).toMatch(/client_id_metadata_document_supported/);
+    expect(await checkMcpClient(CLIENT_PROFILES["chatgpt-callback"], bare)).toEqual([]);
   });
 });

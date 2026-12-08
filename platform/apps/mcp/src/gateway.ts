@@ -4,6 +4,7 @@ import {
   MCP_CORS_EXPOSED_HEADERS,
   MCP_CORS_REQUEST_HEADERS,
   MCP_PROTOCOL_VERSIONS,
+  isMcpAccessKey,
   acceptableOrigin,
   ApprovalHandle,
   COMPENSATION_META,
@@ -130,6 +131,11 @@ export interface Accounts {
   exchange(callerToken: string, appId: string, signal: AbortSignal): Promise<{ access_token: string; scope: string; expires_in?: number }>;
   /** A read-only token for the caller's org's shared graph at the event bus. Refused when the caller lacks `events:read`. */
   graphToken(callerToken: string, signal: AbortSignal): Promise<{ access_token: string }>;
+  /**
+   * A gateway token for a person's MCP access key (ADR 0059), asked on every
+   * request that presents one. Without it, keys are refused.
+   */
+  accessKeyToken?(key: string, signal: AbortSignal): Promise<{ access_token: string }>;
 }
 
 /** A card from the shared graph (`GET /v1/objects/:urn`). */
@@ -1591,14 +1597,29 @@ export function createGateway(deps: GatewayDeps) {
     }
   }
 
+  /**
+   * The bearer as a caller and the gateway token that stands for it. An MCP
+   * access key is traded at Accounts first (ADR 0059), so from here on only
+   * the short-lived gateway token is used and the key goes nowhere else.
+   */
+  async function authenticate(bearer: string): Promise<{ caller: Caller; token: string }> {
+    let token = bearer;
+    if (isMcpAccessKey(bearer)) {
+      if (!deps.accounts.accessKeyToken) throw new Error("access keys are not accepted");
+      token = (await deps.accounts.accessKeyToken(bearer, AbortSignal.timeout(t.accounts))).access_token;
+    }
+    return { caller: await deps.verify(token), token };
+  }
+
   async function handleMcp(req: Request, slug: string, mode: Mode): Promise<Response> {
     const path = mode === "all" ? `${slug}/${ALL_SEGMENT}` : slug;
     if (req.method !== "POST") return unauthenticated(req, () => new Response(null, { status: 405, headers: { allow: "POST" } }));
-    const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
-    if (!bearer) return unauthenticated(req, () => challenge(path, 401));
+    const presented = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
+    if (!presented) return unauthenticated(req, () => challenge(path, 401));
     let caller: Caller;
+    let bearer: string;
     try {
-      caller = await deps.verify(bearer);
+      ({ caller, token: bearer } = await authenticate(presented));
     } catch {
       return unauthenticated(req, () => challenge(path, 401, "invalid_token", "the token is not valid here"));
     }
@@ -1645,11 +1666,12 @@ export function createGateway(deps: GatewayDeps) {
   /** `GET /<slug>/approvals/<handle>`: where a held call stands, for the principal that asked. Never runs it. */
   async function handleApproval(req: Request, slug: string, handle: string): Promise<Response> {
     if (req.method !== "GET") return unauthenticated(req, () => new Response(null, { status: 405, headers: { allow: "GET" } }));
-    const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
-    if (!bearer) return unauthenticated(req, () => challenge(slug, 401));
+    const presented = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
+    if (!presented) return unauthenticated(req, () => challenge(slug, 401));
     let caller: Caller;
+    let bearer: string;
     try {
-      caller = await deps.verify(bearer);
+      ({ caller, token: bearer } = await authenticate(presented));
     } catch {
       return unauthenticated(req, () => challenge(slug, 401, "invalid_token", "the token is not valid here"));
     }

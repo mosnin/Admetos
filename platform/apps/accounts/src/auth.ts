@@ -21,12 +21,15 @@ import {
   SPECIALISTS_SCOPE,
   Slug,
   TOKEN_EXCHANGE_GRANT,
+  MCP_ACCESS_KEY_GRANT,
   type Scope,
 } from "@admetos/contracts";
 import { consoleBusClaims } from "./activity.js";
 import { messagingLifecycleClaims, messagingManageClaims } from "./messaging.js";
 import { agentTokenGrant } from "./agents.js";
 import { tokenExchangeGrant } from "./mcp.js";
+import { accessKeyCheck, accessKeyGrant } from "./access-keys.js";
+import { clientMetadataDiscovery, defaultClientMetadataFetcher, type ClientMetadataFetcher } from "./cimd.js";
 import { deliverBackchannelLogout, deliverBackchannelLogouts, recordSessionClient, type LogoutDelivery, defaultLogoutDelivery } from "./backchannel.js";
 import { deviceAuthorizationPlugin } from "./device.js";
 import { CODE_ATTEMPTS, CODE_LENGTH, CODE_TTL_SECONDS, INVITATION_TTL_SECONDS, codeMail, type Mailer } from "./mailer.js";
@@ -94,6 +97,8 @@ export interface AuthDeps {
     hash: (password: string) => Promise<string>;
     verify: (data: { hash: string; password: string }) => Promise<boolean>;
   };
+  /** How client ID metadata documents are fetched (cimd.ts). The Worker's fetch over DNS-over-HTTPS unless set; tests pass a fake. */
+  clientMetadataFetcher?: ClientMetadataFetcher;
 }
 
 export const ALL_SCOPES = Object.keys(SCOPES) as Scope[];
@@ -157,6 +162,9 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
   // Every statement, Better Auth's and ours, counts against the invocation's D1 queries (queries.ts).
   const dialect = countQueries(deps.dialect);
   const security: Security = createSecurity(dialect);
+  // The provider's options, read back by its own client discovery when it registers a client (cimd.ts).
+  let providerOptions!: Parameters<typeof oauthProvider>[0];
+  const keyCheck = accessKeyCheck(security.db, async () => (await auth.$context).adapter as unknown as Db);
   // A role change's previous role, from the plugin's hook to the after hook that knows who changed it.
   const previousRoles = new Map<string, string>();
   // A deleted workspace, from the plugin's hook (which still sees it) to the after hook.
@@ -615,7 +623,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         twoFactorCookieMaxAge: TWO_FACTOR_STEP_SECONDS,
       }),
       haveIBeenPwned({ enabled: deps.breachedPasswordCheck !== false, paths: PASSWORD_PATHS, customPasswordCompromisedMessage: BREACHED_PASSWORD }),
-      oauthProvider({
+      oauthProvider((providerOptions = {
         // Plus the service scopes no manifest can request (they are not in SCOPES): the gateway's at the
         // decision point (ADR 0026) and the agent layer's at Govern (ADR 0027).
         scopes: [...ALL_SCOPES, POLICY_SCOPE, SPECIALISTS_SCOPE],
@@ -670,6 +678,8 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           },
         },
         extensions: [
+          // MCP clients that name themselves by a metadata document's URL (cimd.ts, ADR 0058).
+          { clientDiscovery: clientMetadataDiscovery(security.db, deps.clientMetadataFetcher ?? defaultClientMetadataFetcher(), () => providerOptions) },
           {
             // Agent tokens: Govern asks, Accounts signs (agents.ts, ADR 0011).
             grants: {
@@ -679,7 +689,9 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
                 const membershipVersion = await currentMembershipVersion(security.db, orgId, userId);
                 const teams = await teamsOfMember(security.db, orgId, userId);
                 return { ...(membershipVersion === undefined ? {} : { membershipVersion }), teams };
-              }),
+              }, keyCheck),
+              // ...and trades a person's MCP access key for a gateway token (access-keys.ts, ADR 0059).
+              [MCP_ACCESS_KEY_GRANT]: accessKeyGrant(jwtOptions, security.db, security.audit),
             },
             claims: {
               accessToken: async (input) => {
@@ -708,7 +720,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         advertisedMetadata: {
           claims_supported: ["sub", "iss", "aud", "exp", "iat", "sid", "scope", "azp", "nonce", "email", "email_verified", "name", "picture", "org", "app", "agent"],
         },
-      }),
+      })),
       deviceAuthorizationPlugin(),
     ],
   });
@@ -799,7 +811,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     await deliverBackchannelLogouts({ context } as unknown as GenericEndpointContext, jwtOptions, sessions, deliver);
   }
 
-  return Object.assign(auth, { security, endSessions });
+  return Object.assign(auth, { security, endSessions, accessKeyCheck: keyCheck });
 }
 
 export type Auth = ReturnType<typeof createAuth>;
