@@ -654,7 +654,8 @@ describe("policy before every call (ADR 0025)", () => {
     expect(req).toEqual({
       version: 1,
       principal: { kind: "person", id: "usr_ada00001", org: { id: ACME.id, slug: "acme" }, role: "owner", scopes: ["context:read", "context:write", "offline_access", "openid", "org:read"], delegation: [{ kind: "client", id: "cl_claude" }] },
-      action: { app: "operate", tool: "create_task", effect: "write", irreversible: false, areas: [], declared: true, argumentsHash: await hashOf(args) },
+      // A write that declares no records changes one (ADR 0031 decision 2).
+      action: { app: "operate", tool: "create_task", effect: "write", irreversible: false, areas: [], declared: true, argumentsHash: await hashOf(args), cardinality: { records: 1 } },
       context: { traceId: "4bf92f3577b34da6a3ce929d0e0e4736", at: new Date(1_800_000_000_000).toISOString() },
     });
     expect(w.logs.find((l) => l.event === "mcp.policy_decision")).toMatchObject({ decision: "allow", app: "operate", tool: "create_task", reasons: ["policy.allowed"] });

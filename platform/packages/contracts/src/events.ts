@@ -199,11 +199,30 @@ export const ActivityItem = z.object({
 });
 export type ActivityItem = z.infer<typeof ActivityItem>;
 
-/** Subscription filter: exact type, or a prefix ending in `.*`. */
-export const TypeFilter = z.string().regex(/^com\.admetos\.([a-z0-9_.-]+|\*)(\.\*)?$/);
+/**
+ * Subscription filter: an exact type, a prefix ending in `.*`, or an app
+ * wildcard, `com.admetos.*.<entity>.<verb>` or `com.admetos.*.<entity>.*`:
+ * that entity's events from every app (every app's `claim.graded`, say). A
+ * type always has five segments, so the `*` stands for exactly one app.
+ */
+export const TypeFilter = z.string().regex(/^com\.admetos\.(([a-z0-9_.-]+|\*)(\.\*)?|\*\.[a-z][a-z0-9_]*\.([a-z][a-z0-9_]*|\*))$/);
+
+const APP_WILDCARD = /^com\.admetos\.\*\.([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*|\*)$/;
+const TYPE_PARTS = /^com\.admetos\.([a-z][a-z0-9-]*)\.([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)$/;
+
+/** The entity and verb (`*` for any) of an app-wildcard filter, or null when the filter is not one. */
+export function parseAppWildcard(filter: string): { entity: string; verb: string } | null {
+  const m = APP_WILDCARD.exec(filter);
+  return m ? { entity: m[1]!, verb: m[2]! } : null;
+}
 
 export function matchesFilter(filter: string, type: string): boolean {
   if (filter === "com.admetos.*") return true;
+  const wild = parseAppWildcard(filter);
+  if (wild) {
+    const t = TYPE_PARTS.exec(type);
+    return !!t && t[2] === wild.entity && (wild.verb === "*" || t[3] === wild.verb);
+  }
   if (filter.endsWith(".*")) return type.startsWith(filter.slice(0, -1));
   return filter === type;
 }
@@ -212,10 +231,24 @@ export function matchesFilter(filter: string, type: string): boolean {
  * Whether every type `inner` can match, `outer` matches too: the test for "is
  * this filter inside what was declared or granted". `com.admetos.*` covers
  * everything; `com.admetos.operate.*` covers `com.admetos.operate.task.*` and
- * `com.admetos.operate.task.created`; an exact type covers only itself.
+ * `com.admetos.operate.task.created`; an exact type covers only itself. An
+ * app wildcard covers the same entity's types (or that verb's) in any app,
+ * and is covered only by `com.admetos.*` or a wildcard at least as wide: no
+ * one app's prefix covers it.
  */
 export function filterCovers(outer: string, inner: string): boolean {
   if (outer === "com.admetos.*") return true;
+  const wild = parseAppWildcard(outer);
+  if (wild) {
+    const w = parseAppWildcard(inner);
+    if (w) return w.entity === wild.entity && (wild.verb === "*" || w.verb === wild.verb);
+    if (inner.endsWith(".*")) {
+      const p = /^com\.admetos\.[a-z][a-z0-9-]*\.([a-z][a-z0-9_]*)\.\*$/.exec(inner);
+      return !!p && p[1] === wild.entity && wild.verb === "*";
+    }
+    return matchesFilter(outer, inner);
+  }
+  if (parseAppWildcard(inner)) return false;
   if (outer.endsWith(".*")) return inner.startsWith(outer.slice(0, -1));
   return outer === inner;
 }

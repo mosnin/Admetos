@@ -151,6 +151,15 @@ export const POLICY_CHECKS: Check[] = [
           const types = typesOf(props[argument]);
           if (field.startsWith("cardinality.") && types && !types.some((t) => t === "array" || t === "integer")) problems.push(`${d.name}.${field}: ${argument} is ${types.join(" or ")}, not an array or an integer`);
         }
+        // The gateway sends a fact only when the argument holds a value of its type (ADR 0031 decision 2): a fact
+        // read from an argument that can never hold one is a fact that never reaches policy.
+        for (const f of d.facts ?? []) {
+          const types = typesOf(props[f.argument]);
+          if (!types || !Object.hasOwn(props, f.argument)) continue;
+          const numeric = f.type === "count" || f.type === "amount";
+          const fits = numeric ? types.includes("integer") || types.includes("number") : types.includes("string") || types.includes("array");
+          if (!fits) problems.push(`${d.name}.facts.${f.name}: ${f.argument} is ${types.join(" or ")}, not ${numeric ? "an integer" : "a string or an array of them"}`);
+        }
         for (const [field, t] of [["compensation", d.compensation], ["observe", d.observe]] as const) {
           if (!t || typeof t !== "object") continue;
           const other = listed.get(t.tool);
