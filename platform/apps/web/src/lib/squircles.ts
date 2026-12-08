@@ -109,7 +109,7 @@ function squircle(x: number, y: number, w: number, h: number, radii: Four, smoot
     cornerSmoothing: smoothing,
   });
   // figma-squircle writes absolute M and L commands and relative curves, so moving the path moves those two.
-  return d.replace(/([ML])\s*(-?[\d.]+(?:e-?\d+)?)\s+(-?[\d.]+(?:e-?\d+)?)/g, (_, c, a, b) => `${c}${n(+a + x)} ${n(+b + y)}`);
+  return d.replace(/([ML])\s*(-?[\d.]+(?:e-?\d+)?)\s+(-?[\d.]+(?:e-?\d+)?)/g, (_: string, c: string, a: string, b: string) => `${c}${n(+a + x)} ${n(+b + y)}`);
 }
 
 /** Grows (or shrinks) a squircle by `by` on every side; rounded corners grow with it, square ones stay square. */
