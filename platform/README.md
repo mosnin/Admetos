@@ -7,12 +7,14 @@ The shared layer under independent products: one account, one event backbone, on
 | `packages/contracts` | Zod schemas and types every service and app shares: token claims, scopes, event envelope, realtime channels, app manifest |
 | `packages/sdk` | `@admetos/sdk`: OIDC relying-party helpers, event creation and publishing, webhook signing, realtime port with Ably and memory adapters, manifest checks, event safety helpers (`@admetos/sdk/safety`, ADR 0024) |
 | `packages/conformance` | Mock issuer and the offline suite an app passes before listing |
+| `packages/mcp-check` | The MCP server check every product runs, on MCPJam (`docs/testing/mcp.md`) |
 | `apps/accounts` | Admetos Accounts: OAuth 2.1 / OIDC provider on Cloudflare Workers + D1 |
 | `apps/events` | Event bus on Workers + D1 + Queues: append-only log, signed webhooks, realtime notify, hop limits and cycle refusal, idempotency keys, per-subject order, pull consumers, backpressure (ADR 0024) |
 | `apps/billing` | One wallet per workspace on Workers + D1: append-only ledger, holds, budgets, metering API, x402 and card top-ups, reconciliation, operator resolutions and reversals, rate limits (ADR 0017, 0022, 0023, `docs/specs/billing.md`) |
 | `e2e` | The demo end to end, offline: real Accounts, bus and MCP gateway in one process (`docs/demo.md`) |
 | `docs/adr` | Decisions 0001-0007 |
 | `docs/specs` | Token, event, manifest and realtime specs |
+| `docs/testing/mcp.md` | Testing MCP servers: the check, the snapshot, the inspector, optional evals |
 | `docs/demo.md` | The demo script, beat by beat, with what is built and what is missing |
 | `schemas` | JSON Schemas generated from contracts (`pnpm --filter @admetos/contracts schemas`) |
 
