@@ -15,6 +15,7 @@ const NEW_RULES = [
   "lifecycle.member-removed-ends-access",
   "lifecycle.role-change-never-widens",
   "lifecycle.role-change-out-of-order",
+  "lifecycle.team-footing-out-of-order",
   "lifecycle.person-erased-replaces-names",
   "lifecycle.cross-org-ignored",
   "lifecycle.org-end-declared",
@@ -58,7 +59,8 @@ describe("known-bad products fail the rule they break", () => {
     ["arrivalOrder", ["webhook.out-of-order-converges"]],
     ["keepsRemoved", ["lifecycle.member-removed-ends-access"]],
     ["roleChangeAdds", ["lifecycle.role-change-never-widens"]],
-    ["membershipArrivalOrder", ["lifecycle.role-change-out-of-order"]],
+    ["membershipArrivalOrder", ["lifecycle.role-change-out-of-order", "lifecycle.team-footing-out-of-order"]],
+    ["mergesTeams", ["lifecycle.team-footing-out-of-order"]],
     ["eraseDeletesWork", ["lifecycle.person-erased-replaces-names"]],
     ["eraseKeepsName", ["lifecycle.person-erased-replaces-names"]],
     // The full name is gone, so only a search for each part finds what is left.
@@ -78,7 +80,8 @@ describe("known-bad products fail the rule they break", () => {
     ["openWorldAsRead", ["policy.irreversible-declared"]],
     ["undeclaredEnvironment", ["policy.environment-declared"]],
     ["factOnMissingArgument", ["policy.declarations-match-tools"]],
-    ["inverseWrongParameter", ["policy.declarations-match-tools"]],
+    ["inverseWrongParameter", ["policy.declarations-match-tools", "policy.compensation-round-trip"]],
+    ["inverseRestoresNothing", ["policy.compensation-round-trip"]],
     ["countFromString", ["policy.declarations-match-tools"]],
     ["factWrongType", ["policy.declarations-match-tools"]],
     ["openWorldTrusted", ["policy.untrusted-output-declared"]],
@@ -418,6 +421,7 @@ describe("a secret per subscription", () => {
       "lifecycle.person-erased-replaces-names",
       "lifecycle.role-change-never-widens",
       "lifecycle.role-change-out-of-order",
+      "lifecycle.team-footing-out-of-order",
       // The quiet notice comes under its own subscription, so it is signed with that one's secret.
       "webhook.quiet-notice-idempotent",
     ]);

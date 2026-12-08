@@ -12,6 +12,7 @@ import type { BusPublisher, OutboxOrg } from "../src/outbox.js";
 import { GUESSES_PER_ACCOUNT, GUESSES_PER_IP } from "../src/security.js";
 import {
   Browser,
+  cheapPasswordHasher,
   ISSUER,
   appAudience,
   consent,
@@ -79,7 +80,7 @@ function secondIsolate(env: Env) {
 
 describe("password guessing", () => {
   it("counts wrong current passwords on the account page against the same limit, and has no JSON way around it", async () => {
-    const env = await setup();
+    const env = await setup({ passwordHasher: cheapPasswordHasher });
     const ada = await person(env, "ada@example.com");
     for (let i = 0; i < GUESSES_PER_ACCOUNT; i++) {
       const res = await postFrom(ada.browser, "198.51.100.9", "/password", { currentPassword: `wrong guess ${i}`, password: "a brand new passphrase" });
@@ -101,7 +102,7 @@ describe("password guessing", () => {
   });
 
   it("counts a wrong password when turning on two-step verification", async () => {
-    const env = await setup();
+    const env = await setup({ passwordHasher: cheapPasswordHasher });
     const ada = await person(env, "ada@example.com");
     for (let i = 0; i < GUESSES_PER_ACCOUNT; i++) {
       expect((await postFrom(ada.browser, "198.51.100.9", "/two-step/setup", { password: `wrong guess ${i}` })).status).toBe(400);
@@ -110,7 +111,7 @@ describe("password guessing", () => {
   });
 
   it("locks an account after ten wrong passwords, across isolates, with the same page as an address without an account", async () => {
-    const env = await setup();
+    const env = await setup({ passwordHasher: cheapPasswordHasher });
     const ada = await person(env, "ada@example.com");
     const attacker = new Browser(env);
     for (let i = 0; i < GUESSES_PER_ACCOUNT; i++) {
@@ -144,7 +145,7 @@ describe("password guessing", () => {
   });
 
   it("limits one network address across many accounts, and lifts after fifteen minutes", async () => {
-    const env = await setup();
+    const env = await setup({ passwordHasher: cheapPasswordHasher });
     const tick = useClock();
     const ada = await person(env, "ada@example.com");
     const attacker = new Browser(env);
@@ -160,11 +161,10 @@ describe("password guessing", () => {
     expect(auditRows(env, `"action" = 'sign_in' and "userId" = ?`, ada.id).map((r) => r.detail)).toEqual(
       expect.arrayContaining([JSON.stringify({ method: "password" })]),
     );
-    // Fifty real password checks: slower than the default 5s on a shared CI runner.
-  }, 30_000);
+  });
 
   it("closes Better Auth's JSON password sign-in, which would skip the limits", async () => {
-    const env = await setup();
+    const env = await setup({ passwordHasher: cheapPasswordHasher });
     await person(env, "ada@example.com");
     const res = await env.app.request(`${ISSUER}/sign-in/email`, {
       method: "POST",
@@ -256,7 +256,7 @@ describe("the audit log", () => {
     const page = await acme.owner.browser.fetch("/orgs/acme/audit");
     expect(page.status).toBe(200);
     const html = await page.text();
-    expect(html).toContain("<h1>Audit</h1>");
+    expect(html).toContain('<h1 class="ui-vt">Audit</h1>');
     expect(html).toContain("Workspace created");
     // The owner's page links to it; a member's does not, and a member is refused.
     expect(await (await acme.owner.browser.fetch("/orgs/acme")).text()).toContain('href="/orgs/acme/audit"');
@@ -269,7 +269,10 @@ describe("the audit log", () => {
     const memberRow = env.sqlite.prepare(`select "id" from "member" where "userId" = ? and "organizationId" = ?`).get(acme.member.id, acme.id) as { id: string };
     await acme.owner.browser.post("/orgs/acme/members/role", { member: memberRow.id, role: "admin" });
     const after = await (await acme.owner.browser.fetch("/orgs/acme/audit")).text();
-    expect(after).toContain("Role changed member <small>");
+    expect(after).toContain('<span class="ui-row-title">Role changed member</span>');
+    // Filtered to people, sign-ins drop out; filtered to sign-in, the role change does.
+    expect(await (await acme.owner.browser.fetch("/orgs/acme/audit?kind=people")).text()).toContain("Role changed member");
+    expect(await (await acme.owner.browser.fetch("/orgs/acme/audit?kind=sign-in")).text()).not.toContain("Role changed member");
     expect(after).not.toMatch(/(mem|org|usr)_[A-Za-z0-9]/);
     expect(html).not.toContain("unknown");
   });
@@ -357,7 +360,7 @@ describe("a member leaving a workspace", () => {
     await env.auth.security.outbox.drain(recorded.bus);
     const [event] = recorded.events();
     expect(event).toMatchObject({ type: ACCOUNTS_EVENT_TYPES.memberRoleChanged, subject: accountsUrn("person", acme.member.id) });
-    expect(event!.data).toEqual({ org: acme.id, memberId: memberRow.id, userId: acme.member.id, role: "admin", previousRole: "member", by: acme.owner.id, membershipVersion: 2 });
+    expect(event!.data).toEqual({ org: acme.id, memberId: memberRow.id, userId: acme.member.id, role: "admin", previousRole: "member", by: acme.owner.id, membershipVersion: 2, teams: [] });
   });
 
   it("retries a workspace's events when the bus refuses, and sends them later", async () => {

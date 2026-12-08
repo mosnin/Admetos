@@ -95,6 +95,14 @@
         }
       },
       {
+        "name": "get_file",
+        "effect": "read",
+        "output": "untrusted",
+        "target": {
+          "argument": "file"
+        }
+      },
+      {
         "name": "create_folder",
         "effect": "write",
         "cardinality": {
@@ -104,6 +112,15 @@
           "tool": "trash_file",
           "arguments": {
             "file": "/result/urn"
+          }
+        },
+        "observe": {
+          "tool": "get_file",
+          "arguments": {
+            "file": "/result/urn"
+          },
+          "fields": {
+            "/result/items": "/result/items"
           }
         }
       },
@@ -117,6 +134,15 @@
           "tool": "trash_file",
           "arguments": {
             "file": "/result/urn"
+          }
+        },
+        "observe": {
+          "tool": "get_file",
+          "arguments": {
+            "file": "/result/urn"
+          },
+          "fields": {
+            "/result/versionId": "/result/versionId"
           }
         }
       },
@@ -134,6 +160,15 @@
           "arguments": {
             "file": "/arguments/file",
             "version": "/result/previousVersion"
+          }
+        },
+        "observe": {
+          "tool": "get_file",
+          "arguments": {
+            "file": "/arguments/file"
+          },
+          "fields": {
+            "/result/versionId": "/result/versionId"
           }
         }
       },
@@ -173,6 +208,15 @@
           "arguments": {
             "file": "/arguments/file"
           }
+        },
+        "observe": {
+          "tool": "get_file",
+          "arguments": {
+            "file": "/arguments/file"
+          },
+          "fields": {
+            "/result/trashed": "/result/trashed"
+          }
         }
       },
       {
@@ -188,6 +232,15 @@
           "tool": "trash_file",
           "arguments": {
             "file": "/arguments/file"
+          }
+        },
+        "observe": {
+          "tool": "get_file",
+          "arguments": {
+            "file": "/arguments/file"
+          },
+          "fields": {
+            "/result/trashed": "/result/trashed"
           }
         }
       },
@@ -205,6 +258,16 @@
           "tool": "unshare_file",
           "arguments": {
             "share": "/result/shareId"
+          }
+        },
+        "observe": {
+          "tool": "get_file",
+          "arguments": {
+            "file": "/arguments/file",
+            "share": "/result/shareId"
+          },
+          "fields": {
+            "/result/share/role": "/arguments/role"
           }
         }
       },

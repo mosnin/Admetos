@@ -55,6 +55,13 @@ class_name = "HeldCallStore"
 name = "TAINT"
 class_name = "TaintLabelStore"
 
+# The action journal (ADR 0032): one object per call that says how it is taken
+# back, holding the built inverse for admetos_undo; its alarm deletes it 30
+# days after the call.
+[[durable_objects.bindings]]
+name = "JOURNAL"
+class_name = "JournalEntryStore"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RateLimitCounter"]
@@ -66,6 +73,10 @@ new_sqlite_classes = ["HeldCallStore"]
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["TaintLabelStore"]
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["JournalEntryStore"]
 
 # The autonomy meters (src/autonomy.ts, specs/mcp-gateway.md "Autonomy meters"):
 # agents' calls, the decisions they got and what they reached, per org per day.

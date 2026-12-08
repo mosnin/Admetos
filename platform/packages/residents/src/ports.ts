@@ -1,0 +1,214 @@
+import type { ModelRoute, PauseReason, ResidentSpec, ResidentState, TurnOutcome } from "@admetos/contracts";
+import type { EventEnvelope } from "@admetos/contracts";
+
+/**
+ * The resident runtime's ports (ADR 0054). The host (`host.ts`) is written
+ * against these alone, so the same logic runs in a Durable Object
+ * (`durable.ts`), in memory for tests (`memory.ts`), or on any other runtime
+ * that can keep a record per resident with compare-and-set and wake it at a
+ * time. Nothing in here names a vendor.
+ */
+
+export type WakeKind = "event" | "schedule" | "mention" | "quiet" | "summons";
+
+/** A wake waiting for a turn. `key` is its dedupe key; the input is ids, a type and a card, never a payload. */
+export interface PendingWake {
+  key: string;
+  kind: WakeKind;
+  at: number;
+  /** The thread it happened in, when it did: what the floor is asked about. */
+  thread?: string;
+  /** What the model is told, already reduced to the shared model's fields. */
+  input: { type?: string; subject?: string; object?: unknown; links?: unknown; actor?: string };
+  traceparent?: string;
+}
+
+export interface ResidentRecord {
+  id: string;
+  org: string;
+  spec: ResidentSpec;
+  /** SHA-256 of the canonical spec: the version a turn ran against. */
+  specHash: string;
+  state: ResidentState;
+  pauseReason?: PauseReason;
+  /** The fence: bumped on every move off `active`. A turn stamped with an older epoch sends nothing more. */
+  epoch: number;
+  /** Compare-and-set version of this record. */
+  version: number;
+  createdAt: number;
+  updatedAt: number;
+  /** The person who created it. */
+  createdBy: string;
+  /** Govern's id for its principal (`agt_...`), once provisioned on first activation. */
+  governAgentId?: string;
+  /** What it chose to remember between turns, through the host's `remember` tool. Bounded. */
+  memory: string;
+  /** Budget day (UTC `YYYY-MM-DD`) and what it used of it. */
+  day: string;
+  turnsToday: number;
+  microsToday: number;
+  /** Spend for the card (`YYYY-MM`). */
+  month: string;
+  microsMonth: number;
+  /** Outcomes of the last turns, newest last: health is read from these. */
+  recent: TurnOutcome[];
+  /** Starts of recent turns, for the runaway guard. */
+  recentStarts: number[];
+  lastActiveAt?: number;
+  /** The newest hold notice applied (ADR 0055), by its seq. */
+  holdSeq: number;
+  /** Wakes waiting for a turn, oldest first. Bounded: past it the oldest is dropped. */
+  pending: PendingWake[];
+  /** Dedupe keys of recent wakes, newest last. Bounded. */
+  seen: string[];
+  /** The turn in flight, if any. One at a time, per resident. */
+  running?: { turn: string; startedAt: number };
+  /** The next schedule fire the host asked to be woken at. */
+  nextAlarm?: number;
+}
+
+export type EffectState = "sending" | "done" | "failed" | "indeterminate" | "proposed";
+
+/** One tool call, keyed by `effectKey(resident, turn, n)`. Written before it is sent, settled after. */
+export interface EffectEntry {
+  key: string;
+  resident: string;
+  turn: string;
+  n: number;
+  tool: string;
+  state: EffectState;
+  /** What came back, truncated. Never the arguments. */
+  result?: string;
+  at: number;
+}
+
+export interface TurnRecord {
+  id: string;
+  resident: string;
+  org: string;
+  wake: WakeKind;
+  wakeKey: string;
+  epoch: number;
+  specHash: string;
+  state: "running" | TurnOutcome;
+  steps: number;
+  toolCalls: number;
+  micros: number;
+  startedAt: number;
+  endedAt?: number;
+  holdId?: string;
+  traceId: string;
+  /** Why it ended other than `completed`, in a sentence. */
+  note?: string;
+}
+
+/** Durable state. `put` is compare-and-set on `version`; `casEffect` on the entry's state. */
+export interface ResidentStore {
+  get(id: string): Promise<ResidentRecord | null>;
+  /** Write `r` if the stored version is `expected` (null: not stored yet). Returns false when someone else wrote first. */
+  put(r: ResidentRecord, expected: number | null): Promise<boolean>;
+  list(org: string): Promise<ResidentRecord[]>;
+  getTurn(id: string): Promise<TurnRecord | null>;
+  putTurn(t: TurnRecord): Promise<void>;
+  turns(resident: string, limit: number): Promise<TurnRecord[]>;
+  getEffect(key: string): Promise<EffectEntry | null>;
+  /** Write `next` if the stored entry's state is `from` (null: absent). */
+  casEffect(next: EffectEntry, from: EffectState | null): Promise<boolean>;
+  effects(turn: string): Promise<EffectEntry[]>;
+}
+
+export interface ToolSpec {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  /** From the gateway's annotations; anything not marked read-only is a write. */
+  readOnly: boolean;
+}
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export type ModelMessage =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content: string; toolCalls?: ToolCall[] }
+  | { role: "tool"; toolCallId: string; content: string };
+
+export interface ModelReply {
+  text: string;
+  toolCalls: ToolCall[];
+  usage: { inputTokens: number; outputTokens: number };
+}
+
+/** A model behind any provider. The route names a credential; the adapter resolves it, the host never sees it. */
+export interface ModelPort {
+  complete(req: { org: string; route: ModelRoute; messages: ModelMessage[]; tools: ToolSpec[]; signal: AbortSignal }): Promise<ModelReply>;
+}
+
+export type GatewayOutcome =
+  | { kind: "ok"; content: string; isError: boolean }
+  /** It may have run: never repeated, resolved by reading the app (ADR 0038). */
+  | { kind: "indeterminate" }
+  /** It did not run. */
+  | { kind: "refused"; message: string };
+
+/** The org's MCP gateway: the only way a resident reaches an app. Govern, mandates, approvals and taint all apply there. */
+export interface GatewayPort {
+  listTools(token: string, signal: AbortSignal): Promise<ToolSpec[]>;
+  call(token: string, call: { name: string; arguments: Record<string, unknown>; idempotencyKey: string }, signal: AbortSignal): Promise<GatewayOutcome>;
+}
+
+/** Govern: provisions the resident's principal (ADR 0027 A1) and mints its short-lived agent token (A2). */
+export interface PrincipalPort {
+  provision(org: string, key: string, name: string): Promise<{ agentId: string }>;
+  token(org: string, agentId: string): Promise<string>;
+}
+
+/** The wallet (billing app): a hold per turn, captured per model call, released at the end. */
+export interface WalletPort {
+  hold(req: { org: string; idempotencyKey: string; micros: number; agentId?: string }): Promise<{ id: string } | { refused: string }>;
+  capture(req: { org: string; holdId: string; idempotencyKey: string; micros: number }): Promise<void>;
+  release(req: { org: string; holdId: string }): Promise<void>;
+}
+
+/** The bus. Envelopes carry ids derived from the record, so a retried publish is one event. */
+export interface BusPort {
+  publish(org: string, events: EventEnvelope[]): Promise<void>;
+}
+
+export type FloorAnswer = { granted: true; until: number } | { granted: false; reason: "human_speaking" | "held" | "chain" };
+
+/** Turn-taking in a thread people and agents share. One agent at a time; a person always wins. */
+export interface FloorPort {
+  request(thread: string, who: string, now: number): Promise<FloorAnswer>;
+  release(thread: string, who: string): Promise<void>;
+  /** A person said something in the thread: agents yield and the chain resets. */
+  human(thread: string, now: number): Promise<void>;
+}
+
+/** Wake the host for `resident` at `at` (null: no alarm). A Durable Object's alarm, or a timer in tests. */
+export interface AlarmPort {
+  set(resident: string, at: number | null): Promise<void>;
+}
+
+/** What a model costs, in micro-dollars per million tokens. A model with no price is not called on the Admetos route. */
+export type ModelPrices = Record<string, { input: number; output: number }>;
+
+export interface HostDeps {
+  store: ResidentStore;
+  model: ModelPort;
+  gateway: GatewayPort;
+  principals: PrincipalPort;
+  wallet: WalletPort;
+  bus: BusPort;
+  floor: FloorPort;
+  alarms: AlarmPort;
+  prices: ModelPrices;
+  clock: () => number;
+  /** Per outbound call. Defaults to 30s. */
+  deadlineMs?: number;
+  /** New ids (`res_`, `trn_`). Deterministic in tests. */
+  newId?: (prefix: "res" | "trn") => string;
+}

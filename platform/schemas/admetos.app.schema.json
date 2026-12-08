@@ -107,7 +107,9 @@
               "connections:use",
               "research:read",
               "research:run",
-              "catalog:call"
+              "catalog:call",
+              "messaging:read",
+              "messaging:send"
             ]
           }
         },
@@ -162,7 +164,9 @@
                   "connections:use",
                   "research:read",
                   "research:run",
-                  "catalog:call"
+                  "catalog:call",
+                  "messaging:read",
+                  "messaging:send"
                 ]
               }
             }
@@ -502,6 +506,23 @@
                       "maxLength": 200,
                       "pattern": "^\\/(arguments|result)(\\/([^~/]|~[01])*)*$"
                     }
+                  },
+                  "fields": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^\\/result(\\/([^~/]|~[01])*)*$"
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "^\\/(arguments|result)(\\/([^~/]|~[01])*)*$"
+                    }
+                  },
+                  "precondition": {
+                    "type": "string",
+                    "const": "etag"
                   }
                 },
                 "required": [

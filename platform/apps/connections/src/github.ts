@@ -1,6 +1,6 @@
 import type { DirectConnector, DirectExecuteInput, LinkStepResult, ProviderExecution } from "@admetos/contracts";
 import { rs256Signer } from "./crypto.js";
-import { DirectUnavailable, directFetch, jsonOf, outcome, refPath, seg } from "./direct-http.js";
+import { DirectUnavailable, directFetch, etagOf, ifMatch, jsonOf, outcome, refPath, seg } from "./direct-http.js";
 
 /**
  * The GitHub App connector (ADR 0045): the only file that knows GitHub's
@@ -61,6 +61,8 @@ export function githubSpec(tool: string, a: Record<string, unknown>): Spec | und
       return { method: "GET", path: `${r}/pulls`, query: { state: s(a.state) }, permissions: { pull_requests: "read" } };
     case "github_create_branch":
       return { method: "POST", path: `${r}/git/refs`, body: { ref: `refs/heads/${a.branch}`, sha: a.sha }, permissions: { contents: "write" } };
+    case "github_get_branch":
+      return { method: "GET", path: `${r}/branches/${refPath(a.branch)}`, permissions: { contents: "read" } };
     case "github_delete_branch":
       return { method: "DELETE", path: `${r}/git/refs/heads/${refPath(a.branch)}`, permissions: { contents: "write" } };
     case "github_create_pull_request":
@@ -70,6 +72,8 @@ export function githubSpec(tool: string, a: Record<string, unknown>): Spec | und
         body: { title: a.title, head: a.head, base: a.base, ...(a.body !== undefined ? { body: a.body } : {}), ...(a.draft !== undefined ? { draft: a.draft } : {}) },
         permissions: { pull_requests: "write" },
       };
+    case "github_get_pull_request":
+      return { method: "GET", path: `${r}/pulls/${seg(a.pull_number)}`, permissions: { pull_requests: "read" } };
     case "github_close_pull_request":
       return { method: "PATCH", path: `${r}/pulls/${seg(a.pull_number)}`, body: { state: "closed" }, permissions: { pull_requests: "write" } };
     case "github_merge_pull_request":
@@ -185,11 +189,11 @@ export function githubConnector(opts: GithubOptions): DirectConnector {
         for (const [k, v] of Object.entries(spec.query ?? {})) if (v !== undefined) url.searchParams.set(k, v);
         const res = await directFetch(doFetch, url.toString(), {
           method: spec.method,
-          headers: { ...headers, authorization: `Bearer ${minted.token}`, ...(spec.body ? { "content-type": "application/json" } : {}) },
+          headers: { ...headers, authorization: `Bearer ${minted.token}`, ...(spec.body ? { "content-type": "application/json" } : {}), ...ifMatch(spec.method, input.ifMatch) },
           ...(spec.body ? { body: JSON.stringify(spec.body) } : {}),
           signal,
         });
-        return outcome(res, await jsonOf(res), rateLimited(res));
+        return { ...outcome(res, await jsonOf(res), rateLimited(res)), ...etagOf(spec.method, res) };
       } catch (err) {
         if (err instanceof DirectUnavailable) return { ok: false, error: "provider_unavailable" };
         throw err;

@@ -31,7 +31,9 @@ import { BREACHED_PASSWORD, TWO_FACTOR_COOKIE, breachedPasswordCheckOn, isOperat
 import { GOOGLE_STEP_SECONDS, GoogleRefused, codeChallenge, googleAuthorizeUrl, googleIdentity, timingSafeEqual, type GoogleConfig, type GoogleRefusal } from "./google.js";
 import { appAudience } from "./apps.js";
 import { AGENT_STATUS, listOrgAgents, setAgentStatus } from "./agents.js";
-import { autonomyPeriod, readAutonomy, type AutonomySource } from "./autonomy.js";
+import { approvalsPage, autonomyPage, consoleNotice, decisionPage, type DecisionNames } from "./approvals-pages.js";
+import { autonomyPeriod, readAutonomy, readDecision, readDecisions, type AutonomySource } from "./autonomy.js";
+import { readWallet, walletPage, type WalletSource } from "./wallet.js";
 import { tokenGrant } from "./bus.js";
 import { registerCardRoutes } from "./cards.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
@@ -48,6 +50,7 @@ import {
   isRole,
   leaveRefusal,
   listMembers,
+  memberFacts,
   listSessions,
   NOT_MANAGER,
   OWNER_ONLY,
@@ -67,8 +70,8 @@ import {
   connectionPage,
   connectionsPage,
   type ConnectionRow,
+  auditKind,
   auditPage,
-  autonomyPage,
   backupCodesPage,
   checkEmailPage,
   codePage,
@@ -94,6 +97,7 @@ import {
   operatorDonePage,
   operatorReviewPage,
   orgPage,
+  MEMBERS_SCRIPT,
   passwordPage,
   resetDonePage,
   resetLinkGonePage,
@@ -106,6 +110,7 @@ import {
 import { resolveUrn } from "./resolve.js";
 import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier, exportAccount, type EraseBlocker } from "./rights.js";
 import { guessLimits, type GuessKind } from "./security.js";
+import { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, renameTeam } from "./teams.js";
 import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
 import type { BusPublisher } from "./outbox.js";
@@ -225,6 +230,8 @@ export interface AppOptions {
   activity?: ActivityOptions;
   /** The gateway's meters, for the Autonomy report (autonomy.ts). Absent: the page says they are not connected. */
   autonomy?: AutonomySource;
+  /** Billing's wallet read, for the Wallet page (wallet.ts). Absent: the page says billing is not connected. */
+  wallet?: WalletSource;
   /** The card vault (apps/cards, ADR 0036), over its service binding. Absent: no Cards pages or links. */
   cards?: CardsVaultService;
   /** Who may use `/operator/*`: the same list that may manage OAuth clients (auth.ts). Absent: nobody. */
@@ -1642,10 +1649,16 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   async function renderOrg(v: Viewer, error?: string, status = 200) {
     const org = { slug: v.org.slug, name: v.org.name, personal: isPersonal(v.org.metadata) };
     const manager = isManager(v.role);
-    const members = (await listMembers(v.db, v.org.id)).map((m) => ({
-      ...m,
-      editable: manager && (m.role !== "owner" || v.role === "owner"),
-    }));
+    // Two-step status and last activity are for owners and admins only (Ingot 03 members table).
+    const facts = manager ? await memberFacts(auth.security.db, v.org.id) : undefined;
+    const members = (await listMembers(v.db, v.org.id)).map((m) => {
+      const f = facts?.get(m.userId);
+      return {
+        ...m,
+        editable: manager && (m.role !== "owner" || v.role === "owner"),
+        ...(f ? { twoFactor: f.twoFactor, ...(f.lastActive ? { lastActive: f.lastActive } : {}) } : {}),
+      };
+    });
     const invitations = manager
       ? (await pendingInvitations(v.db, v.org.id)).map((i) => ({ id: i.id, email: i.email, role: isRole(i.role) ? i.role : "member" }))
       : [];
@@ -1663,6 +1676,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     }
     const owners = members.filter((m) => m.role === "owner").length;
     const agents = await listOrgAgents(v.db, v.org.id);
+    // Teams (ADR 0042): never in a personal workspace; members see the teams, owners and admins change them.
+    const names = new Map(members.map((m) => [m.userId, m.name || m.email]));
+    const teams = org.personal
+      ? []
+      : (await listTeams(auth.security.db, v.org.id)).map((t) => ({ id: t.id, name: t.name, members: t.members.map((id) => ({ userId: id, name: names.get(id) ?? "" })) }));
     return orgPage(
       {
         org,
@@ -1672,9 +1690,12 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         invitations,
         apps,
         agents,
+        teams,
+        canManageTeams: manager && !org.personal,
         canDelete: v.role === "owner" && !org.personal,
         cards: Boolean(options.cards) && manager && !org.personal,
         connections: Boolean(options.connections),
+        wallet: Boolean(options.wallet),
         ...(error ? { error } : {}),
       },
       status,
@@ -1906,6 +1927,12 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const rows = options.activity ? await activityRowsFor(v, await consoleBusToken(v)) : undefined;
     return rows ? activityFragment(rows) : c.text("activity unavailable", 503);
   });
+
+  app.get("/assets/members.js", () =>
+    new Response(MEMBERS_SCRIPT, {
+      headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" },
+    }),
+  );
 
   app.get("/assets/activity.js", () =>
     new Response(ACTIVITY_SCRIPT, {
@@ -2226,7 +2253,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     });
     const names = new Map((await listMembers(v.db, v.org.id)).map((m) => [m.userId, m.name || m.email]));
     names.set(v.user.id, v.user.name || v.user.email);
-    return auditPage({ org: v.org, entries: page.entries, names, ...(page.next ? { next: page.next } : {}) });
+    const kind = auditKind(c.req.query("kind"));
+    return auditPage({ org: v.org, entries: page.entries, names, ...(page.next ? { next: page.next } : {}), ...(kind ? { kind } : {}) });
   });
 
   // What agents asked of the gateway, and of people (autonomy.ts, specs/console.md "Autonomy"): owners and admins only.
@@ -2237,8 +2265,80 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const days = autonomyPeriod(c.req.query("days"));
     const report = options.autonomy ? await readAutonomy(options.autonomy, v.org.id, days) : undefined;
     const names = new Map((await listOrgAgents(v.db, v.org.id)).map((a) => [a.agentId, a.name]));
-    return autonomyPage({ org: v.org, days, connected: Boolean(options.autonomy), names, ...(report ? { report } : {}) });
+    const decisions = options.autonomy ? await readDecisions(options.autonomy, v.org.id, { limit: 50 }) : undefined;
+    const decisionNames = decisions && "rows" in decisions && decisions.rows.length ? await decisionNamesFor(v) : undefined;
+    return autonomyPage({
+      org: v.org,
+      days,
+      connected: Boolean(options.autonomy),
+      names,
+      ...(report ? { report } : {}),
+      ...(decisions && !("notLogged" in decisions) ? { decisions } : {}),
+      ...(decisionNames ? { decisionNames } : {}),
+    });
   });
+
+  /** Names for the agents, people and apps a decision log row names by id. */
+  async function decisionNamesFor(v: Viewer): Promise<DecisionNames> {
+    const apps = new Map<string, string>();
+    for (const i of await listInstallations(v.db, v.org.id)) apps.set(i.appId, (await findApp(v.db, i.appId))?.name ?? i.appId);
+    return {
+      agents: new Map((await listOrgAgents(v.db, v.org.id)).map((a) => [a.agentId, a.name])),
+      people: new Map((await listMembers(v.db, v.org.id)).map((m) => [m.userId, m.name || m.email])),
+      apps,
+    };
+  }
+
+  // One decision, explained (component 33): owners and admins, like the Autonomy page it opens from.
+  app.get("/orgs/:org/autonomy/decisions/:id", async (c) => {
+    const v = await orgViewer(c, `/autonomy/decisions/${encodeURIComponent(c.req.param("id"))}`);
+    if (v instanceof Response) return v;
+    if (!isManager(v.role)) return forbiddenPage(NOT_MANAGER);
+    const found = options.autonomy ? await readDecision(options.autonomy, v.org.id, c.req.param("id")) : undefined;
+    const back = { href: `/orgs/${encodeURIComponent(v.org.slug)}/autonomy`, label: "Autonomy" };
+    if (found === "unavailable") return consoleNotice({ title: "Decision", line: "The decision log is unavailable right now.", status: 503, back });
+    if (!found) return consoleNotice({ title: "Decision", line: "No such decision in this workspace.", status: 404, back });
+    return decisionPage({ org: v.org, detail: found, names: await decisionNamesFor(v), now: Date.now() });
+  });
+
+  // The workspace wallet (wallet.ts, specs/console.md "Wallet"): owners and admins, read from billing.
+  app.get("/orgs/:org/wallet", async (c) => {
+    const v = await orgViewer(c, "/wallet");
+    if (v instanceof Response) return v;
+    if (!isManager(v.role)) return forbiddenPage(NOT_MANAGER);
+    const overview = options.wallet ? await readWallet(options.wallet, v.org.id) : undefined;
+    const names = await decisionNamesFor(v);
+    return walletPage({ org: v.org, connected: Boolean(options.wallet), names, ...(overview ? { overview } : {}) });
+  });
+
+  // Held calls waiting on a person (ADR 0026): every member, since any of them may be asked. Answers are given in Govern.
+  const approvals = async (c: Context, handle?: string) => {
+    const v = await orgViewer(c, handle ? `/approvals/${encodeURIComponent(handle)}` : "/approvals");
+    if (v instanceof Response) return v;
+    const source = options.autonomy;
+    const now = Date.now();
+    const [queue, ended, selected, report] = source
+      ? await Promise.all([
+          readDecisions(source, v.org.id, { waiting: true, limit: 100 }),
+          readDecisions(source, v.org.id, { limit: 100 }),
+          handle ? readDecision(source, v.org.id, handle) : Promise.resolve(undefined),
+          isManager(v.role) ? readAutonomy(source, v.org.id, 30) : Promise.resolve(undefined),
+        ])
+      : [{ notLogged: true } as const, { notLogged: true } as const, undefined, undefined];
+    const recent = "rows" in ended ? ended.rows.filter((d) => d.decision === "require_approval" && d.handle && d.status && d.status !== "held").slice(0, 20) : [];
+    return approvalsPage({
+      org: v.org,
+      connected: Boolean(source),
+      queue,
+      recent,
+      ...(handle ? { selected: selected ?? "missing" } : {}),
+      ...(report ? { report } : {}),
+      names: await decisionNamesFor(v),
+      now,
+    });
+  };
+  app.get("/orgs/:org/approvals", (c) => approvals(c));
+  app.get("/orgs/:org/approvals/:handle", (c) => approvals(c, c.req.param("handle")));
 
   // Cards (cards.ts, ADR 0036): a person's own, and a workspace's for its owners and admins.
   if (options.cards) {
@@ -2279,6 +2379,47 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const inv = await findInvitation(v.db, f.invitation ?? "");
     if (!inv || inv.organizationId !== v.org.id) return NOT_MEMBER;
     return refused(v, await callAuth(c, "/organization/cancel-invitation", { invitationId: inv.id }));
+  });
+
+  // ---- teams (ADR 0042, teams.ts): owners and admins, never in a personal workspace
+
+  function teamOrg(v: Viewer) {
+    return { id: v.org.id, slug: v.org.slug, name: v.org.name, personal: isPersonal(v.org.metadata) };
+  }
+
+  orgPost("teams/create", async (c, v, f) => {
+    if (!isManager(v.role)) return NOT_MANAGER;
+    const made = await createTeam(auth.security, teamOrg(v), f.name ?? "", v.user.id, ipOf(c));
+    publishSoon(c);
+    return "refusal" in made ? renderOrg(v, made.refusal, 400) : undefined;
+  });
+
+  orgPost("teams/rename", async (c, v, f) => {
+    if (!isManager(v.role)) return NOT_MANAGER;
+    const refusal = await renameTeam(auth.security, teamOrg(v), f.team ?? "", f.name ?? "", v.user.id, ipOf(c));
+    publishSoon(c);
+    return refusal ? renderOrg(v, refusal, 400) : undefined;
+  });
+
+  orgPost("teams/delete", async (c, v, f) => {
+    if (!isManager(v.role)) return NOT_MANAGER;
+    const refusal = await deleteTeam(auth.security, teamOrg(v), f.team ?? "", v.user.id, ipOf(c));
+    publishSoon(c);
+    return refusal ? renderOrg(v, refusal, 400) : undefined;
+  });
+
+  orgPost("teams/add", async (c, v, f) => {
+    if (!isManager(v.role)) return NOT_MANAGER;
+    const refusal = await addTeamMember(auth.security, teamOrg(v), f.team ?? "", f.user ?? "", v.user.id, ipOf(c));
+    publishSoon(c);
+    return refusal ? renderOrg(v, refusal, 400) : undefined;
+  });
+
+  orgPost("teams/remove", async (c, v, f) => {
+    if (!isManager(v.role)) return NOT_MANAGER;
+    const refusal = await removeTeamMember(auth.security, teamOrg(v), f.team ?? "", f.user ?? "", v.user.id, ipOf(c));
+    publishSoon(c);
+    return refusal ? renderOrg(v, refusal, 400) : undefined;
   });
 
   orgPost("rename", async (c, v, f) => {

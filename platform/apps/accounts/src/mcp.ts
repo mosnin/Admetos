@@ -216,8 +216,12 @@ export const GATEWAY_GRAPH_SCOPE = "events:read";
  * person a person access token. `exp` is the subject's or 5 minutes, whichever
  * is first; no `sid`, refresh token or ID token.
  */
-/** Reads a membership's current version (`currentMembershipVersion`), so an exchanged person token carries it as every other person token does. */
-export type MembershipVersionOf = (orgId: string, userId: string) => Promise<number | undefined>;
+/**
+ * Reads a membership's footing as it stands now: its version (`currentMembershipVersion`) and,
+ * read after it, the person's teams (ADR 0042), so an exchanged person token carries them as every
+ * other person token does.
+ */
+export type MembershipVersionOf = (orgId: string, userId: string) => Promise<{ membershipVersion?: number; teams?: string[] }>;
 
 export function tokenExchangeGrant(
   jwtOptions: JwtOptions,
@@ -470,8 +474,9 @@ async function auditExchange(
   });
 }
 
-/** The person's org claim with the membership's version as it stands now, which is what an app compares with the newest change it applied. */
+/** The person's org claim with the membership's version and teams as they stand now, which is what an app compares with the newest change it applied. */
 async function stampVersion(org: OrgClaim, userId: string, membershipVersionOf?: MembershipVersionOf): Promise<OrgClaim> {
-  const membershipVersion = membershipVersionOf ? await membershipVersionOf(org.id, userId) : undefined;
-  return membershipVersion === undefined ? org : { ...org, membershipVersion };
+  const { teams: _teams, membershipVersion: _version, ...rest } = org;
+  const footing = membershipVersionOf ? await membershipVersionOf(org.id, userId) : {};
+  return { ...rest, ...(footing.membershipVersion === undefined ? {} : { membershipVersion: footing.membershipVersion }), ...(footing.teams?.length ? { teams: footing.teams } : {}) };
 }

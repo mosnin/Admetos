@@ -136,13 +136,13 @@ describe("agent tokens", () => {
   it("lists an org's agents on its console page, to every member, and nowhere else", async () => {
     const { env, govern, acme } = await world();
     const page = async (who: typeof acme.owner) => (await (await who.browser.fetch("/orgs/acme")).text());
-    expect(await page(acme.owner)).not.toContain("<h2>Agents</h2>");
+    expect(await page(acme.owner)).not.toContain('id="agents-h"');
 
     expect((await agentGrant(env, govern, {})).status).toBe(200);
-    expect(await page(acme.member)).toContain(`<h2>Agents</h2>\n<ul><li><span>${AGENT.name}</span></li></ul>`);
+    expect(await page(acme.member)).toContain(`id="agents-h">Agents</h2><div class="ui-card rounded-surface"><ul class="ui-rows" role="list"><li class="ui-row"><span class="ui-row-main"><span class="ui-row-title">${AGENT.name}</span></span></li></ul>`);
 
     await setAgentStatus((await env.auth.$context).adapter, AGENT.id, "revoked");
-    expect(await page(acme.owner)).toContain(`<li><span>${AGENT.name}</span> <span>Revoked</span></li>`);
+    expect(await page(acme.owner)).toContain(`<span class="ui-row-title">${AGENT.name}</span></span><span class="ui-row-val"><span class="ui-state" data-tone="bad">Revoked</span></span>`);
 
     const other = await org(env, "globex");
     expect(await (await other.owner.browser.fetch("/orgs/globex")).text()).not.toContain(AGENT.name);

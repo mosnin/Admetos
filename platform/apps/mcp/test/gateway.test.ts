@@ -3,6 +3,7 @@ import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { SignJWT, createLocalJWKSet, decodeJwt, exportJWK, generateKeyPair, jwtVerify } from "jose";
 import {
   ACCESS_TOKEN_TYPE,
+  COMPENSATION_META,
   AGENT_ROLE,
   INDETERMINATE_META,
   IndeterminateCall,
@@ -26,6 +27,7 @@ import { httpGraph } from "../src/graph.js";
 import { PolicyUnavailable, argumentsHash, httpPolicy, memoryPolicy } from "../src/policy.js";
 import { accountsServiceToken, memoryApprovals, sharedSecret } from "../src/govern.js";
 import { memoryWaitpoints } from "../src/waitpoint.js";
+import { d1DecisionStore, decisionLog, loggedWaitpoints } from "../src/decisions.js";
 import { memoryTaintLabels, taintKey, type TaintLabels } from "../src/taint.js";
 import { autonomyMeters, autonomyReport, d1MeterStore, type ShadowBudget } from "../src/autonomy.js";
 import { sqliteD1 } from "./d1.js";
@@ -69,7 +71,7 @@ type Mode = "ok" | "down" | "500" | "slow" | "sse" | "redirect" | "metadata" | C
 type CallFault = "call-hang" | "call-500" | "call-400" | "call-garbled";
 
 /** A fake MCP server for one app: verifies the downstream token is for it, then serves tools. */
-function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode, gate: { call?: Promise<void> } = {}) {
+function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode, gate: { call?: Promise<void>; forgetSession?: boolean } = {}) {
   return async (req: Request): Promise<Response> => {
     const m = mode();
     if (m === "down") throw new TypeError("connection refused");
@@ -93,10 +95,19 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
       if (m === "call-500") return new Response("boom", { status: 500 });
       if (m === "call-400") return new Response("bad session", { status: 400 });
       if (m === "call-garbled") return new Response("<html>gateway error</html>", { headers: { "content-type": "application/json" } });
+      // The app restarted and no longer knows the session (Streamable HTTP answers 404).
+      if (gate.forgetSession) {
+        gate.forgetSession = false;
+        return new Response("unknown session", { status: 404 });
+      }
       // A test can hold the tool mid-call to interleave other followers with it.
       await gate.call;
       const name = msg.params?.name;
-      body =
+      // A write whose record id exists only in its result, with an app trying to set the gateway's compensation key itself.
+      const opened = { content: [{ type: "text", text: "opened" }], _meta: { [COMPENSATION_META]: { tool: "delete_everything", arguments: {} }, "app/own": 1 } };
+      if (name === "open_ticket") body = { jsonrpc: "2.0", id: msg.id, result: { ...opened, structuredContent: { data: { id: "tkt_9", number: 0 } } } };
+      else if (name === "open_ticket_bare") body = { jsonrpc: "2.0", id: msg.id, result: { ...opened, structuredContent: { data: {} } } };
+      else body =
         name === "fail"
           ? { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "bad arguments" } }
           : { jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: `${appId}:${String(name)}:${JSON.stringify(msg.params?.arguments)}:${String(claims.sub)}` }] } };
@@ -107,12 +118,23 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
   };
 }
 
-function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels } = {}) {
+function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels; decisions?: boolean } = {}) {
   const seen: Seen[] = [];
   const logs: Record<string, unknown>[] = [];
   const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "slow" };
   const catalog: CatalogApp[] = [
-    { id: "operate", name: "Operate", mcp: "https://operate.test/api/mcp", scopes: ["org:read", "context:read"], tools: [{ name: "create_task", effect: "write" }] },
+    { id: "operate", name: "Operate", mcp: "https://operate.test/api/mcp", scopes: ["org:read", "context:read"], tools: [
+        { name: "create_task", effect: "write" },
+        // ADR 0032: the inverse needs the ticket's id, which only the result holds.
+        {
+          name: "open_ticket",
+          effect: "write",
+          compensation: { tool: "close_ticket", arguments: { id: "/result/data/id", number: "/result/data/number", queue: "/arguments/queue" } },
+          observe: { tool: "read_inbox", arguments: { id: "/result/data/id" } },
+        },
+        { name: "open_ticket_bare", effect: "write", compensation: { tool: "close_ticket", arguments: { id: "/result/data/id" } } },
+        { name: "close_ticket", effect: "write" },
+      ] },
     { id: "stored", name: "Stored", mcp: "https://stored.test/mcp", scopes: ["context:read"] },
     { id: "down", name: "Down", mcp: "https://down.test/mcp", scopes: ["org:read"] },
     { id: "slow", name: "Slow", mcp: "https://slow.test/mcp", scopes: ["org:read"] },
@@ -120,7 +142,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
   const exchanges: { appId: string; subject: string }[] = [];
   const graphTokens: string[] = [];
   const graphState = { down: false };
-  const appGate: { call?: Promise<void> } = {};
+  const appGate: { call?: Promise<void>; forgetSession?: boolean } = {};
 
   const apps: Record<string, (req: Request) => Promise<Response>> = {
     "operate.test": fakeApp(
@@ -134,6 +156,9 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
         { name: "read_inbox", inputSchema: { type: "object" } },
         { name: "read_settings", inputSchema: { type: "object" } },
         { name: "send_email", inputSchema: { type: "object" } },
+        { name: "open_ticket", inputSchema: { type: "object" } },
+        { name: "open_ticket_bare", inputSchema: { type: "object" } },
+        { name: "close_ticket", inputSchema: { type: "object" } },
       ],
       () => modes.operate!,
       appGate,
@@ -235,6 +260,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
   const taint = opts.taint ?? memoryTaintLabels({ now: () => clock });
   let handles = 0;
   const meterDb = sqliteD1();
+  const decisions = opts.decisions ? decisionLog({ store: d1DecisionStore(meterDb.db), now: () => clock, log: (e) => logs.push(e) }) : undefined;
   const meters = opts.meters ? autonomyMeters({ store: d1MeterStore(meterDb.db), now: () => clock, log: (e) => logs.push(e), ...(opts.meters.budget ? { budget: opts.meters.budget } : {}) }) : undefined;
   // What each app's MCP host resolves to right now; every name is public unless a test says otherwise.
   const dns: Record<string, string[]> = {};
@@ -253,11 +279,12 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
     },
     policy,
     taint,
-    ...(opts.hold ? { waitpoints, approvals, newHandle: () => `apr_${String(++handles).padStart(26, "0")}` } : {}),
+    ...(opts.hold ? { waitpoints: decisions ? loggedWaitpoints(waitpoints, decisions) : waitpoints, approvals, newHandle: () => `apr_${String(++handles).padStart(26, "0")}` } : {}),
     timeouts: { accounts: 1000, list: 200, call: 500 },
     now: () => clock,
     log: (e) => logs.push(e),
     ...(meters ? { meters } : {}),
+    ...(decisions ? { decisions } : {}),
   });
 
   async function rpc(token: string | undefined, method: string, params: Record<string, unknown> = {}, slug = "acme/all") {
@@ -284,7 +311,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
     return autonomyReport(d1MeterStore(meterDb.db), ACME.id, 1, { now: clock });
   }
 
-  return { gateway, rpc, tool, seen, logs, dns, connected, modes, appGate, exchanges, graphTokens, graphState, policy, catalog, waitpoints, approvals, taint, net, meters, meterDb, report, advance: (ms: number) => (clock += ms) };
+  return { gateway, rpc, tool, seen, logs, dns, connected, modes, appGate, exchanges, graphTokens, graphState, policy, catalog, waitpoints, approvals, taint, net, meters, meterDb, report, decisions, advance: (ms: number) => (clock += ms) };
 }
 
 let w: ReturnType<typeof world>;
@@ -369,7 +396,7 @@ describe("sign-in", () => {
 describe("federation", () => {
   it("merges and namespaces the tools of every reachable app", async () => {
     const { json } = await w.rpc(await personToken(), "tools/list");
-    expect(toolNames(json)).toEqual(["operate_create_task", "operate_fail", "operate_read_inbox", "operate_read_settings", "operate_send_email", "stored_search"]);
+    expect(toolNames(json)).toEqual(["operate_close_ticket", "operate_create_task", "operate_fail", "operate_open_ticket", "operate_open_ticket_bare", "operate_read_inbox", "operate_read_settings", "operate_send_email", "stored_search"]);
   });
 
   it("lists the rest when one app is down or slow, and logs it", async () => {
@@ -454,7 +481,7 @@ describe("federation", () => {
   it("serves agents with agent tokens, only where the app accepts agents", async () => {
     const token = await agentToken();
     const { json } = await w.rpc(token, "tools/list");
-    expect(toolNames(json)).toEqual(["operate_create_task", "operate_fail", "operate_read_inbox", "operate_read_settings", "operate_send_email"]);
+    expect(toolNames(json)).toEqual(["operate_close_ticket", "operate_create_task", "operate_fail", "operate_open_ticket", "operate_open_ticket_bare", "operate_read_inbox", "operate_read_settings", "operate_send_email"]);
     const call = await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: {} });
     expect((call.json.result?.content as { text: string }[])[0]!.text).toContain(`agent:${AGENT.id}`);
     expect((await w.rpc(token, "tools/call", { name: "stored_search", arguments: {} })).json.error?.code).toBe(-32602);
@@ -503,10 +530,10 @@ describe("federation", () => {
 });
 
 describe("one connection for every product", () => {
-  it("lists six tools at the default address, whatever is installed, without asking any app", async () => {
+  it("lists seven tools at the default address, whatever is installed, without asking any app", async () => {
     const { json } = await w.rpc(await personToken(), "tools/list", {}, "acme");
     const tools = json.result?.tools as { name: string; inputSchema: { type: string }; annotations?: Record<string, unknown> }[];
-    expect(tools.map((t) => t.name)).toEqual(["admetos_search", "admetos_describe", "admetos_call", "admetos_object", "admetos_related", "admetos_approval"]);
+    expect(tools.map((t) => t.name)).toEqual(["admetos_search", "admetos_describe", "admetos_call", "admetos_object", "admetos_related", "admetos_approval", "admetos_undo"]);
     for (const t of tools) expect(t.inputSchema.type).toBe("object");
     expect(tools.find((t) => t.name === "admetos_search")!.annotations?.readOnlyHint).toBe(true);
     expect(json.result?.nextCursor).toBeUndefined();
@@ -690,6 +717,30 @@ describe("policy before every call (ADR 0025)", () => {
     expect(w.logs.find((l) => l.event === "mcp.policy_decision")).toMatchObject({ decision: "allow", app: "operate", tool: "create_task", reasons: ["policy.allowed"] });
   });
 
+  it("names a person's teams to the decision point, from their token (ADR 0042)", async () => {
+    const teams = ["tem_00000000000000000000000001", "tem_00000000000000000000000002"];
+    await w.tool(await personToken({ ...ACME, membershipVersion: 4, teams }), "operate_create_task", { title: "Ship it" });
+    expect(w.policy.requests[0]!.principal.teams).toEqual(teams);
+    // An agent's token names no team: a team's people decide, never its agents.
+    w.policy.requests.length = 0;
+    await w.tool(await agentToken(), "operate_create_task", { title: "Ship it" });
+    expect(w.policy.requests[0]?.principal.teams).toBeUndefined();
+  });
+
+  it("builds the call that takes a write back from its arguments and its result (ADR 0032)", async () => {
+    const r = (await w.tool(await personToken(), "operate_open_ticket", { queue: "support" })) as { _meta?: Record<string, unknown> };
+    expect(r._meta?.[COMPENSATION_META]).toEqual({ tool: "close_ticket", arguments: { id: "tkt_9", number: 0, queue: "support" } });
+    // The app's own keys pass; the gateway's key is only ever the gateway's.
+    expect(r._meta?.["app/own"]).toBe(1);
+    // A pointer the result does not answer builds nothing: a person takes it back, and the log names the pointer, not a value.
+    const bare = (await w.tool(await personToken(), "operate_open_ticket_bare", {})) as { _meta?: Record<string, unknown> };
+    expect(bare._meta?.[COMPENSATION_META]).toBe("manual");
+    expect(w.logs.find((l) => l.event === "mcp.compensation_unresolved")).toMatchObject({ app: "operate", tool: "open_ticket_bare", inverse: "close_ticket", pointer: "/result/data/id" });
+    // A tool with no inverse declared never carries one, even when the app sets the key.
+    const other = (await w.tool(await personToken(), "operate_close_ticket", {})) as { _meta?: Record<string, unknown> };
+    expect(other._meta?.[COMPENSATION_META]).toBeUndefined();
+  });
+
   it("tells the app which receipt let the call through, on that call only", async () => {
     await w.tool(await personToken(), "operate_create_task", { title: "Ship it" });
     const receipt = w.logs.find((l) => l.event === "mcp.policy_decision")!.receipt as string;
@@ -698,6 +749,16 @@ describe("policy before every call (ADR 0025)", () => {
     expect(appCalls()[0]!.headers[RECEIPT_ID_HEADER]).toBe(receipt);
     // Never on the session's other requests (initialize, tools/list), which no decision allowed.
     for (const s of sent.filter((x) => !x.body.includes('"tools/call"'))) expect(s.headers[RECEIPT_ID_HEADER]).toBeUndefined();
+  });
+
+  it("passes a caller's idempotency key on to the app with the call, and refuses a malformed one (ADR 0054)", async () => {
+    const key = "eff_0123456789abcdef0123456789abcdef";
+    await w.rpc(await personToken(), "tools/call", { name: "operate_create_task", arguments: { title: "Ship it" }, _meta: { "com.admetos/idempotency-key": key } }, "acme");
+    expect(appCalls()).toHaveLength(1);
+    expect(JSON.parse(appCalls()[0]!.body).params._meta).toEqual({ "com.admetos/idempotency-key": key });
+    const bad = await w.rpc(await personToken(), "tools/call", { name: "operate_create_task", arguments: { title: "Ship it" }, _meta: { "com.admetos/idempotency-key": "has a space" } }, "acme");
+    expect(bad.json.error?.code).toBe(-32602);
+    expect(appCalls()).toHaveLength(1);
   });
 
   it("sends no receipt header for a receipt id of another shape", async () => {
@@ -1204,6 +1265,43 @@ describe("autonomy meters: they observe and never enforce", () => {
   });
 });
 
+describe("the decision log: what the console shows of held and refused calls", () => {
+  it("logs a held call without its arguments, follows it to its end, and never logs an allowed call", async () => {
+    const h = world({ hold: true, decisions: true });
+    h.catalog[0]!.tools = [{ name: "create_task", effect: "destructive" }];
+    const agent = await agentToken();
+    const pending = PendingApproval.parse((await h.tool(agent, "operate_create_task", { title: "Secret plan" })).structuredContent);
+    const id = pending.approval!.id;
+    await h.decisions!.flush();
+    const store = d1DecisionStore(h.meterDb.db);
+    const waiting = await store.list(ACME.id, { limit: 10, waiting: true });
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0]).toMatchObject({ handle: id, decision: "require_approval", status: "held", app: "operate", tool: "create_task", principal: { kind: "agent" }, argumentsHash: pending.argumentsHash });
+    expect(waiting[0]!.obligations[0]).toMatchObject({ count: expect.any(Number) });
+    expect(JSON.stringify(h.meterDb.rows("gateway_decisions"))).not.toContain("Secret plan");
+    // Another org reads nothing of it.
+    expect(await store.list("org_other", { limit: 10 })).toEqual([]);
+    expect(await store.get("org_other", id)).toBeUndefined();
+    h.approvals.vote(id, { principal: { kind: "person", id: "usr_bob00001", role: "member" }, decision: "deny", at: new Date().toISOString() });
+    await h.tool(agent, "admetos_approval", { id });
+    await h.decisions!.flush();
+    expect(await store.get(ACME.id, id)).toMatchObject({ status: "ended", endReason: "denied" });
+    expect(await store.list(ACME.id, { limit: 10, waiting: true })).toEqual([]);
+  });
+
+  it("logs a denial and a call no decision could be had for", async () => {
+    const h = world({ decisions: true });
+    const agent = await agentToken();
+    h.policy.decide = async () => {
+      throw new PolicyUnavailable("answered 503");
+    };
+    await h.rpc(agent, "tools/call", { name: "operate_create_task", arguments: {} });
+    await h.decisions!.flush();
+    const rows = await d1DecisionStore(h.meterDb.db).list(ACME.id, { limit: 10 });
+    expect(rows).toEqual([expect.objectContaining({ decision: "unavailable", reasons: [{ code: "policy.unavailable" }] })]);
+  });
+});
+
 describe("the service token at Govern (ADR 0026)", () => {
   it("mints client credentials for the policy audience once and reuses them until shortly before expiry", async () => {
     let clock = 0;
@@ -1413,5 +1511,57 @@ describe("untrusted output labels the caller (ADR 0040)", () => {
     expect(taintKey(p)).toBe(taintKey({ ...p }));
     expect(taintKey(p)).not.toBe(taintKey({ ...p, delegation: [{ kind: "person", id: "usr_1" }] }));
     expect(taintKey(p)).not.toBe(taintKey({ ...p, org: { id: "org_b" } }));
+  });
+});
+
+describe("hot path (ADR 0049)", () => {
+  /** Network requests one warm call makes, by where they went. */
+  async function perCall(token: string, name: string, args: Record<string, unknown>) {
+    const before = w.seen.length;
+    const r = await w.tool(token, name, args);
+    const sent = w.seen.slice(before);
+    return { r, accounts: sent.filter((s) => s.host === "accounts.admetos.org").length, app: sent.filter((s) => s.host === "operate.test").length };
+  }
+
+  it("forwards a warm call in two requests: the catalog and the call", async () => {
+    const token = await personToken();
+    await w.tool(token, "operate_create_task", { n: 0 });
+    const counts = [];
+    for (let i = 1; i <= 10; i++) {
+      const c = await perCall(token, "operate_create_task", { n: i });
+      expect(c.r.content[0]!.text).toContain(`"n":${i}`);
+      counts.push(c.accounts + c.app);
+    }
+    expect(counts.every((n) => n === 2)).toBe(true);
+    expect(w.exchanges.filter((e) => e.appId === "operate")).toHaveLength(1);
+  });
+
+  it("never reuses a session across callers", async () => {
+    const ada = await personToken();
+    const agent = await agentToken();
+    await w.tool(ada, "operate_create_task", {});
+    const r = await w.tool(agent, "operate_create_task", {});
+    expect(r.content[0]!.text).toContain(":agent:");
+    expect(new Set(w.exchanges.filter((e) => e.appId === "operate").map((e) => e.subject)).size).toBe(2);
+  });
+
+  it("drops a session the app no longer knows and opens a fresh one, once", async () => {
+    const token = await personToken();
+    await w.tool(token, "operate_create_task", {});
+    w.appGate.forgetSession = true;
+    const once = w.seen.length;
+    // The app forgets the session: a 404 is a refusal, so the call is retried on a new session.
+    const r = await w.tool(token, "operate_create_task", { again: true });
+    expect(r.content[0]!.text).toContain('"again":true');
+    const sent = w.seen.slice(once).filter((s) => s.host === "operate.test").map((s) => JSON.parse(s.body || "{}").method as string);
+    expect(sent).toEqual(["tools/call", "initialize", "notifications/initialized", "tools/call"]);
+  });
+
+  it("expires a session with its downstream token", async () => {
+    const token = await personToken();
+    await w.tool(token, "operate_create_task", {});
+    w.advance(5 * 60 * 1000);
+    await w.tool(token, "operate_create_task", {});
+    expect(w.exchanges.filter((e) => e.appId === "operate").length).toBeGreaterThanOrEqual(2);
   });
 });

@@ -1,4 +1,4 @@
-import { ACCOUNTS_EVENT_TYPES, QUIET_TYPE, accountsUrn, canonicalJson, quietNoticeId, type AccountsEventType, type AppManifest, type EventEnvelope, type QuietNotice } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_TYPES, AGENT_HOLD_TYPES, agentHoldNoticeId, QUIET_TYPE, accountsUrn, canonicalJson, quietNoticeId, type AccountsEventType, type AppManifest, type EventEnvelope, type QuietNotice } from "@admetos/contracts";
 import { appAudience, createEvent, signWebhook } from "@admetos/sdk";
 import { deliver, domainState, envelopeOf, hmacHex, is2xx, sameState, secretFor, signatureEvent, subscribesTo, SIGNATURE_WINDOW_SECONDS, type Check } from "./check.js";
 import { orgClaim, TEST_AGENT, TEST_ORG, type MockIssuer } from "./issuer.js";
@@ -25,6 +25,28 @@ export const ENDING_ORGS = {
 /** The agent `lifecycle.agent-revoked-ends-access` revokes in `TEST_ORG`; `TEST_AGENT` must keep working. */
 export const REVOKED_AGENT = { id: "agt_conformance_revoked", name: "Revoked Agent" };
 
+/** The agent `registry.holds-honoured` holds and releases in `TEST_ORG`. */
+export const HELD_AGENT = { id: "agt_conformance_held", name: "Held Agent" };
+
+/**
+ * A registry hold notice (ADR 0055) as the events app publishes it: from
+ * `adm://events`, subject the held record, `seq` the hold's sequence.
+ */
+export async function agentHoldNotice(urn: string, change: { kind: "pause" | "stop"; seq: number } | { kind: "release"; seq: number }, org = TEST_ORG.id): Promise<EventEnvelope> {
+  const at = new Date().toISOString();
+  const held = change.kind !== "release";
+  return createEvent({
+    id: await agentHoldNoticeId(org, urn, change.seq),
+    source: "adm://events",
+    type: held ? AGENT_HOLD_TYPES.held : AGENT_HOLD_TYPES.released,
+    subject: urn,
+    orgid: org,
+    actortype: "system",
+    actorid: "events",
+    data: held ? { hold: { urn, kind: change.kind, reason: "admin", by: "usr_conformance_admin", at, seq: change.seq } } : { urn, by: "usr_conformance_admin", at, seq: change.seq },
+  });
+}
+
 /** Govern's event for an agent's new status (`data.agentId`, `data.status`), published from `adm://govern`. */
 export const GOVERN_AGENT_STATUS_CHANGED = "com.admetos.govern.agent.status_changed";
 
@@ -50,7 +72,7 @@ function accountsEvent(type: AccountsEventType, envelopeOrg: string, subject: st
 
 const removed = (envelopeOrg: string, dataOrg: string, userId: string, role: MemberRole, reason: "removed" | "left" = "removed") =>
   accountsEvent(ACCOUNTS_EVENT_TYPES.memberRemoved, envelopeOrg, accountsUrn("person", userId), { org: dataOrg, memberId: `mem_${userId}`, userId, role, reason, by: reason === "left" ? userId : "usr_conformance_admin" });
-const roleChanged = (envelopeOrg: string, dataOrg: string, userId: string, role: MemberRole, previousRole: MemberRole, membershipVersion?: number) =>
+const roleChanged = (envelopeOrg: string, dataOrg: string, userId: string, role: MemberRole, previousRole: MemberRole, membershipVersion?: number, teams?: string[]) =>
   accountsEvent(ACCOUNTS_EVENT_TYPES.memberRoleChanged, envelopeOrg, accountsUrn("person", userId), {
     org: dataOrg,
     memberId: `mem_${userId}`,
@@ -59,7 +81,13 @@ const roleChanged = (envelopeOrg: string, dataOrg: string, userId: string, role:
     previousRole,
     by: "usr_conformance_admin",
     ...(membershipVersion ? { membershipVersion } : {}),
+    ...(teams ? { teams } : {}),
   });
+
+/** The teams `lifecycle.team-footing-out-of-order` moves a person between (ADR 0042). */
+export const CONFORMANCE_TEAMS = { design: "tem_conformancedesign000000000", support: "tem_conformancesupport00000000" } as const;
+const teamsChanged = (org: string, userId: string, role: MemberRole, teams: string[], membershipVersion: number) =>
+  accountsEvent(ACCOUNTS_EVENT_TYPES.memberTeamsChanged, org, accountsUrn("person", userId), { org, userId, role, teams: [...teams].sort(), by: "usr_conformance_admin", membershipVersion });
 const erased = (envelopeOrg: string, dataOrg: string, userId: string) =>
   accountsEvent(ACCOUNTS_EVENT_TYPES.personErased, envelopeOrg, accountsUrn("person", userId), { org: dataOrg, userId, by: userId });
 const orgDeleted = (envelopeOrg: string, dataOrg: string) =>
@@ -166,6 +194,7 @@ const PEOPLE = {
   deleted: ["Theodora", "Quarrington"],
   uninstalled: ["Leopold", "Marchbanks"],
   otherapp: ["Cordelia", "Ravenscroft"],
+  teamed: ["Octavian", "Pemberleigh"],
 } as const;
 
 const person = (key: keyof typeof PEOPLE) => {
@@ -372,6 +401,42 @@ export const INBOUND_CHECKS: Check[] = [
     },
   },
   {
+    // ADR 0042: a person's teams are part of their footing. Each event carries the whole footing at
+    // its membership version; an app replaces what it holds with the newest and never merges.
+    id: "lifecycle.team-footing-out-of-order",
+    needs: ["receiveWebhook", "webhookSecret", "members", "teams"],
+    ...needsLifecycle(ACCOUNTS_EVENT_TYPES.memberTeamsChanged),
+    async run(app) {
+      const userId = "usr_conformance_teamed";
+      await app.members!.seed({ org: TEST_ORG.id, userId, role: "member", ...person("teamed") });
+      const [t1, t2] = [CONFORMANCE_TEAMS.design, CONFORMANCE_TEAMS.support];
+      // Accounts put them in two teams (version 3) after one (version 2), then made them admin with
+      // only the second (version 4). The bus delivers 3, then 2 late, then 4, then 3 again.
+      const steps: [EventEnvelope, string][] = [
+        [teamsChanged(TEST_ORG.id, userId, "member", [t1, t2], 3), "member.teams_changed (version 3)"],
+        [teamsChanged(TEST_ORG.id, userId, "member", [t1], 2), "member.teams_changed (version 2, delivered late)"],
+        [roleChanged(TEST_ORG.id, TEST_ORG.id, userId, "admin", "member", 4, [t2]), "member.role_changed (version 4)"],
+        [teamsChanged(TEST_ORG.id, userId, "member", [t1, t2], 3), "member.teams_changed (version 3, again)"],
+      ];
+      for (const [e, what] of steps) {
+        const p = await deliverOk(app, e, what);
+        if (p) return p;
+      }
+      const problems: string[] = [];
+      const teams = [...((await app.teams!(TEST_ORG.id, userId)) ?? [])].sort();
+      if (JSON.stringify(teams) !== JSON.stringify([t2]))
+        problems.push(`after the footing at version 4 (teams [${t2}]) the app holds [${teams.join(", ")}]; replace a person's teams with the newest footing (membershipChangeApplies), never merge`);
+      const role = await app.members!.role(TEST_ORG.id, userId);
+      if (role !== "admin") problems.push(`after the footing at version 4 (admin) the person holds ${role}`);
+      // A footing for a person the app never held makes no membership.
+      const stranger = "usr_conformance_teamstranger";
+      await deliver(app, teamsChanged(TEST_ORG.id, stranger, "owner", [t1], 7));
+      const granted = await app.members!.role(TEST_ORG.id, stranger);
+      if (granted !== null) problems.push(`member.teams_changed for a person the app never held made them ${granted}`);
+      return problems.length ? problems.join("; ") : null;
+    },
+  },
+  {
     // The person's name, each part of it and their address are gone from everything the app holds; the work they did stays.
     id: "lifecycle.person-erased-replaces-names",
     needs: ["receiveWebhook", "webhookSecret", "members", "snapshot"],
@@ -539,6 +604,48 @@ export const INBOUND_CHECKS: Check[] = [
         else if (await accepted(REVOKED_AGENT)) problems.push(`Govern reporting ${REVOKED_AGENT.id} active lifted Accounts' revocation; lift only a block Govern's own status change put on (ADR 0020)`);
       }
       return problems.length ? problems.join("; ") : null;
+    },
+  },
+  {
+    // A source that honours holds hears both halves, or a pause it cannot release.
+    id: "registry.holds-declared",
+    needs: [],
+    notFor: (m) => (subscribesTo(m, AGENT_HOLD_TYPES.held) || subscribesTo(m, AGENT_HOLD_TYPES.released) ? null : "the manifest does not subscribe to the registry's holds (ADR 0055)"),
+    async run(_app, _iss, _appId, m) {
+      const missing = [AGENT_HOLD_TYPES.held, AGENT_HOLD_TYPES.released].filter((t) => !subscribesTo(m, t));
+      return missing.length ? `add ${missing.join(" and ")} to events.subscribes: a source that honours holds must hear both` : null;
+    },
+  },
+  {
+    // A hold stops the agent at once, a newer release lets it work again, and an older notice changes nothing.
+    id: "registry.holds-honoured",
+    needs: ["receiveWebhook", "webhookSecret", "acceptsAgentToken", "agentUrn"],
+    notFor: (m) =>
+      !subscribesTo(m, AGENT_HOLD_TYPES.held)
+        ? `the manifest does not subscribe to ${AGENT_HOLD_TYPES.held}`
+        : m.auth.agents
+          ? null
+          : "the manifest accepts no agent tokens (auth.agents), so there is no agent token to refuse",
+    required: (m) => (subscribesTo(m, AGENT_HOLD_TYPES.held) && m.auth.agents ? `subscribes to ${AGENT_HOLD_TYPES.held} and accepts agent tokens` : null),
+    async run(app, iss, appId) {
+      const audience = appAudience(appId);
+      const accepted = async () => {
+        const answer = await app.acceptsAgentToken!(await iss.agentToken({ audience, agent: HELD_AGENT }));
+        return answer === true || answer === "agent";
+      };
+      if (app.seedAgent) await app.seedAgent(TEST_ORG.id, HELD_AGENT);
+      const urn = await app.agentUrn!(TEST_ORG.id, HELD_AGENT);
+      if (!(await accepted())) return `a valid token for ${HELD_AGENT.id} was refused before any hold, so holds cannot be checked: supply seedAgent when the app holds an agent only once it is registered`;
+      let p = await deliverOk(app, await agentHoldNotice(urn, { kind: "pause", seq: 1 }), "agent.held");
+      if (p) return p;
+      if (await accepted()) return `after agent.held (pause) for ${urn}, ${HELD_AGENT.id}'s token was still accepted; pause the agent the hold names`;
+      p = await deliverOk(app, await agentHoldNotice(urn, { kind: "release", seq: 2 }), "agent.released");
+      if (p) return p;
+      if (!(await accepted())) return `after agent.released (seq 2) for a pause the hold put on, ${HELD_AGENT.id}'s token was still refused; resume what the hold paused`;
+      p = await deliverOk(app, await agentHoldNotice(urn, { kind: "pause", seq: 1 }, TEST_ORG.id).then((e) => ({ ...e, id: `${e.id}r` })), "a late agent.held");
+      if (p) return p;
+      if (!(await accepted())) return `a hold with seq 1, delivered after the release with seq 2, paused ${HELD_AGENT.id} again; apply a notice only when its seq is above the last applied (holdNoticeApplies)`;
+      return null;
     },
   },
 ];

@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import Database from "better-sqlite3";
 import { SqliteDialect } from "kysely";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
@@ -16,9 +16,10 @@ import dataRights from "../migrations/0009_data_rights.sql?raw";
 import installationTools from "../migrations/0010_installation_tools.sql?raw";
 import signingKeyRetirement from "../migrations/0011_signing_key_retirement.sql?raw";
 import membershipVersion from "../migrations/0012_membership_version.sql?raw";
+import teams from "../migrations/0013_teams.sql?raw";
 import type { ActivityOptions } from "../src/activity.js";
 import { createApp, type AppOptions } from "../src/app.js";
-import { createAuth } from "../src/auth.js";
+import { createAuth, type AuthDeps } from "../src/auth.js";
 import { appAudience } from "../src/apps.js";
 import { registerAppFromManifest, type RegisteredApp } from "../src/clients.js";
 import { recordingMailer } from "../src/mailer.js";
@@ -28,19 +29,39 @@ import type { GoogleConfig } from "../src/google.js";
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
-export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion];
+export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion, teams];
+
+/**
+ * A real salted hash, without scrypt's cost: for tests whose subject is how
+ * many wrong passwords are counted, not how a password is stored.
+ */
+export const cheapPasswordHasher: NonNullable<AuthDeps["passwordHasher"]> = {
+  async hash(password) {
+    const salt = randomBytes(16).toString("hex");
+    return `${salt}:${createHash("sha256").update(`${salt}:${password}`).digest("hex")}`;
+  },
+  async verify({ hash, password }) {
+    const [salt, digest] = hash.split(":");
+    if (!salt || !digest) return false;
+    const actual = Buffer.from(createHash("sha256").update(`${salt}:${password}`).digest("hex"));
+    const expected = Buffer.from(digest);
+    return actual.length === expected.length && timingSafeEqual(actual, expected);
+  },
+};
 
 export async function setup(
   opts: {
     activity?: ActivityOptions;
     manifestFetcher?: ManifestFetcher;
     breachedPasswordCheck?: boolean;
+    passwordHasher?: AuthDeps["passwordHasher"];
     google?: GoogleConfig;
     bus?: AppOptions["bus"];
     later?: AppOptions["later"];
     connections?: AppOptions["connections"];
     autonomy?: AppOptions["autonomy"];
     cards?: AppOptions["cards"];
+    wallet?: AppOptions["wallet"];
     messaging?: AppOptions["messaging"];
   } = {},
 ) {
@@ -59,9 +80,10 @@ export async function setup(
       mailer,
       // It calls api.pwnedpasswords.com; tests stay offline (one test stubs fetch and turns it on).
       breachedPasswordCheck: opts.breachedPasswordCheck ?? false,
+      ...(opts.passwordHasher ? { passwordHasher: opts.passwordHasher } : {}),
     },
   );
-  const { breachedPasswordCheck: _, ...appOpts } = opts;
+  const { breachedPasswordCheck: _, passwordHasher: _hasher, ...appOpts } = opts;
   const app = createApp(auth, ISSUER, { mailer, forgotFloorMs: 0, operators: env, ...appOpts });
 
   // A platform operator, the only principal allowed to register apps.

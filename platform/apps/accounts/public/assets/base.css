@@ -72,6 +72,56 @@
 .ac main form[data-apart] { margin-top: 1.5rem; }
 
 /*
+ * The members table (Ingot 03). The skin draws lists, not tables, so these
+ * rules sit outside the fallback layer and hold with the skin too. Colours
+ * come from the skin's tokens when it is deployed and from the fallback's
+ * own values otherwise; no hex reaches the table.
+ */
+.ac main table.ac-members { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid color-mix(in oklab, currentColor 14%, transparent); border-radius: .875rem; font-size: .875rem; }
+.ac main .ac-members th, .ac main .ac-members td { padding: .625rem .75rem; text-align: left; vertical-align: middle; font-weight: 400; }
+.ac main .ac-members thead th { font-size: .75rem; color: color-mix(in oklab, currentColor 60%, transparent); border-bottom: 1px solid color-mix(in oklab, currentColor 14%, transparent); }
+.ac main .ac-members tbody tr + tr > * { border-top: 1px solid color-mix(in oklab, currentColor 8%, transparent); }
+.ac main .ac-members form { margin: 0; display: flex; gap: .5rem; align-items: center; }
+.ac main .ac-members select { width: auto; min-height: 2rem; padding: .25rem .5rem; border-radius: .5rem; }
+.ac-person { display: flex; align-items: center; gap: .625rem; min-width: 0; }
+.ac-person > span:last-child { min-width: 0; overflow-wrap: break-word; font-weight: 500; }
+.ac-person small { display: block; font-weight: 400; overflow-wrap: anywhere; }
+/* A name is never squeezed to a letter a line: the person cell keeps room for one. */
+.ac main .ac-members th[scope="row"] { min-width: 11rem; }
+.ac main .ac-members thead th { white-space: nowrap; }
+.ac-avatar { flex: none; display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; font-size: .75rem; font-weight: 600; background: color-mix(in oklab, currentColor 10%, transparent); }
+.ac-chips { display: flex; flex-wrap: wrap; gap: .25rem; }
+.ac-chip { padding: .125rem .5rem; border-radius: 999px; font-size: .75rem; white-space: nowrap; background: color-mix(in oklab, currentColor 8%, transparent); }
+.ac-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Teams: a team's people and its add form go under its name, so a row never runs off a phone. */
+.ac main ul.ac-teams > li { flex-wrap: wrap; }
+.ac main ul.ac-teams > li > ul, .ac main ul.ac-teams > li > form:last-child { flex-basis: 100%; }
+.ac main ul.ac-teams > li > form:last-child { display: flex; gap: .5rem; }
+.ac main ul.ac-teams > li > form:last-child select { flex: 1; width: auto; min-width: 0; }
+/* With the script, a role select saves on change and its button goes. */
+.ac-js .ac-nojs { display: none; }
+.ac-menu { position: relative; }
+.ac-menu > summary { list-style: none; cursor: pointer; padding: .25rem .625rem; border-radius: 999px; font-size: .8125rem; }
+.ac-menu > summary::-webkit-details-marker { display: none; }
+.ac-menu > summary:hover { background: color-mix(in oklab, currentColor 8%, transparent); }
+.ac-menu[open] > form { position: absolute; right: 0; z-index: 1; margin-top: .25rem; padding: .375rem; border-radius: .75rem; background: var(--color-background, Canvas); box-shadow: 0 8px 24px color-mix(in oklab, CanvasText 18%, transparent); }
+.ac-menu[open] > form button { white-space: nowrap; }
+.ac main .ac-members td:last-child { text-align: right; }
+/* A phone: each person is a card, the cells stacked under their name with their labels. */
+@media (max-width: 40rem) {
+  .ac main table.ac-members, .ac main .ac-members tbody, .ac main .ac-members tr, .ac main .ac-members th, .ac main .ac-members td { display: block; }
+  .ac main .ac-members thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ac main .ac-members tr { position: relative; padding: .5rem 0; }
+  .ac main .ac-members tbody tr + tr > * { border-top: 0; }
+  .ac main .ac-members tbody tr + tr { border-top: 1px solid color-mix(in oklab, currentColor 8%, transparent); }
+  .ac main .ac-members td { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .25rem .75rem .25rem 3.375rem; }
+  .ac main .ac-members td[data-label]::before { content: attr(data-label); font-size: .75rem; color: color-mix(in oklab, currentColor 60%, transparent); }
+  .ac main .ac-members td:empty { display: none; }
+  .ac main .ac-members td:last-child:not([data-label]) { position: absolute; top: .625rem; right: 0; padding: 0 .5rem; }
+  .ac main .ac-members th[scope="row"] { padding-right: 5rem; min-width: 0; }
+}
+
+/*
  * The connections table (ADR 0045, Ingot credentials table and health line).
  * The skin has no table, chip or meter treatment, so these sit outside the
  * fallback layer and hold with it too. Every colour is mixed from the text
@@ -79,7 +129,9 @@
  * fallback's light one. Health is a word or a chip, never a dot.
  */
 .ac .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.ac main .table-wrap { margin: 1rem 0 2rem; border-radius: .75rem; box-shadow: inset 0 0 0 1px color-mix(in oklab, currentColor 14%, transparent); overflow: hidden; corner-shape: squircle; }
+.ac main .table-wrap { margin: 1rem 0 2rem; border-radius: .75rem; box-shadow: inset 0 0 0 1px color-mix(in oklab, currentColor 14%, transparent); overflow: hidden; }
+/* The Figma 0.6 corner at .75rem, as the engine draws it (STANDARD 6). */
+@supports (corner-shape: superellipse(1.614)) { .ac main .table-wrap { border-radius: calc(.75rem * 1.419); corner-shape: superellipse(1.614); } }
 .ac main table.creds { width: 100%; border-collapse: collapse; font-size: .875rem; }
 .ac main table.creds th, .ac main table.creds td { padding: .75rem; text-align: left; vertical-align: middle; font-weight: 400; }
 .ac main table.creds thead th { font-size: .75rem; color: color-mix(in oklab, currentColor 62%, transparent); white-space: nowrap; }

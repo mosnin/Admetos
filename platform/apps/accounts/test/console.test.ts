@@ -162,7 +162,7 @@ describe("the account page", () => {
     const created = await acme.member.browser.post("/orgs", { name: "Globex", slug: "globex" });
     expect(location(created)).toBe(`${ISSUER}/orgs/globex`);
     const console = await (await acme.member.browser.fetch("/orgs/globex")).text();
-    expect(console).toContain("<h1>Globex</h1>");
+    expect(console).toContain('<h1 class="ui-vt">Globex</h1>');
     expect(console).toContain("Owner");
     expect((await acme.member.browser.post("/orgs", { name: "Bad", slug: "Not A Slug" })).status).toBe(400);
   });
@@ -172,7 +172,7 @@ describe("the account page", () => {
     const acme = await acmeWithAdmin(env);
     expect((await acme.member.browser.post("/orgs/acme/rename", { name: "Nope" })).status).toBe(403);
     expect((await acme.admin.browser.post("/orgs/acme/rename", { name: "Acme Corp" })).status).toBe(303);
-    expect(await (await acme.member.browser.fetch("/orgs/acme")).text()).toContain("<h1>Acme Corp</h1>");
+    expect(await (await acme.member.browser.fetch("/orgs/acme")).text()).toContain('<h1 class="ui-vt">Acme Corp</h1>');
   });
 });
 
@@ -190,7 +190,7 @@ describe("invitations", () => {
     const acme = await org(env, "acme");
     const path = await invite(env, acme, "new@example.com", "admin");
     expect(env.mail.at(-1)!.subject).toBe("Join ACME on Admetos");
-    expect(await (await acme.owner.browser.fetch("/orgs/acme")).text()).toContain("new@example.com <small>Invited</small></span> <span>Admin</span>");
+    expect(await (await acme.owner.browser.fetch("/orgs/acme")).text()).toContain('new@example.com<small>Invited</small></span></span></th><td data-label="Role"><span>Admin</span>');
 
     // Signed out: sign in first, then come back.
     const stranger = new Browser(env);
@@ -280,7 +280,7 @@ describe("org boundaries", () => {
     const id = new URL(lastLink(env, "new@example.com", "invitation")).pathname.split("/").pop()!;
     expect((await globex.owner.browser.post("/orgs/globex/invitations/cancel", { invitation: id })).status).toBe(404);
     expect((env.sqlite.prepare(`select "status" from "invitation"`).get() as { status: string }).status).toBe("pending");
-    expect((await (await acme.owner.browser.fetch("/orgs/acme")).text())).toContain("<h1>ACME</h1>");
+    expect((await (await acme.owner.browser.fetch("/orgs/acme")).text())).toContain('<h1 class="ui-vt">ACME</h1>');
   });
 
   it("refuses every console post from another origin", async () => {
@@ -375,9 +375,9 @@ describe("apps and leaving", () => {
     const acme = await org(env, "acme");
     expect((await acme.owner.browser.post("/install", { app: "notes", organizationId: acme.id })).status).toBe(303);
     const memberView = await (await acme.member.browser.fetch("/orgs/acme")).text();
-    expect(memberView).toContain("<li><span>Notes</span></li>");
+    expect(memberView).toContain('<li class="ui-row"><span class="ui-row-main"><span class="ui-row-title">Notes</span></span></li>');
     expect(memberView).not.toContain("/apps/remove");
-    expect(memberView).not.toContain("<h2>Settings</h2>");
+    expect(memberView).not.toContain('id="settings-h"');
     expect((await acme.member.browser.post("/orgs/acme/apps/remove", { app: "notes" })).status).toBe(403);
     expect(await (await acme.owner.browser.fetch("/orgs/acme")).text()).toContain("/apps/remove");
   });

@@ -1,0 +1,224 @@
+import { IDEMPOTENCY_META, INDETERMINATE_META, PENDING_APPROVAL_META, type EventEnvelope } from "@admetos/contracts";
+import { tracedFetch } from "@admetos/sdk/trace";
+import type { BusPort, GatewayOutcome, GatewayPort, ModelMessage, ModelPort, ModelReply, PrincipalPort, ToolSpec, WalletPort } from "./ports.js";
+
+/**
+ * Adapters from the resident ports to real services (ADR 0054). Every one
+ * takes its `fetch`, sets a deadline (the caller's signal), carries the
+ * current trace (`tracedFetch`), refuses redirects, and never logs or returns
+ * a credential.
+ */
+
+type Fetch = typeof fetch;
+
+/**
+ * A model through an OpenAI-compatible chat completions endpoint. With
+ * Cloudflare AI Gateway that is `<gateway>/compat/chat/completions`, models
+ * named `<provider>/<model>`; the gateway holds the provider keys (BYOK in its
+ * secrets store), so the host sends only the gateway's own token and the
+ * alias of the key to use. Any other compatible endpoint (a provider's own,
+ * a self-hosted router) is the same adapter with a different `url`.
+ */
+export interface ChatModelOptions {
+  url: string;
+  /** Sent as `cf-aig-authorization` for AI Gateway, or `authorization` elsewhere. Never a provider key on the BYOK route. */
+  gatewayToken: () => Promise<string>;
+  /** `cf-aig` for AI Gateway (default), `bearer` for a plain OpenAI-compatible endpoint. */
+  auth?: "cf-aig" | "bearer";
+  /** The stored-key alias for Admetos-paid calls. */
+  admetosAlias: string;
+  /** The stored-key alias for an org's own key, from the credential the resident names. Keeps orgs apart: one org can never name another's key. */
+  byokAlias?: (org: string, credential: string) => string;
+  fetch?: Fetch;
+}
+
+export const defaultByokAlias = (org: string, credential: string) => `${org}--${credential}`.replace(/[^A-Za-z0-9_-]/g, "-").slice(0, 128);
+
+export function chatModel(o: ChatModelOptions): ModelPort {
+  const f = tracedFetch(o.fetch ?? fetch);
+  return {
+    async complete({ org, route, messages, tools, signal }): Promise<ModelReply> {
+      const token = await o.gatewayToken();
+      const alias = route.via === "byok" ? (o.byokAlias ?? defaultByokAlias)(org, route.credential!) : o.admetosAlias;
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      if ((o.auth ?? "cf-aig") === "cf-aig") {
+        headers["cf-aig-authorization"] = `Bearer ${token}`;
+        headers["cf-aig-byok-alias"] = alias;
+      } else {
+        headers.authorization = `Bearer ${token}`;
+      }
+      const res = await f(o.url, {
+        method: "POST",
+        headers,
+        redirect: "manual",
+        signal,
+        body: JSON.stringify({
+          model: route.model,
+          messages: messages.map(toWire),
+          ...(tools.length ? { tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema } })) } : {}),
+        }),
+      });
+      if (!res.ok) throw new Error(`model answered ${res.status}`);
+      const body = (await res.json()) as {
+        choices?: { message?: { content?: string | null; tool_calls?: { id: string; function: { name: string; arguments: string } }[] } }[];
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      };
+      const msg = body.choices?.[0]?.message ?? {};
+      return {
+        text: msg.content ?? "",
+        toolCalls: (msg.tool_calls ?? []).map((c) => ({ id: c.id, name: c.function.name, arguments: parseArgs(c.function.arguments) })),
+        usage: { inputTokens: body.usage?.prompt_tokens ?? 0, outputTokens: body.usage?.completion_tokens ?? 0 },
+      };
+    },
+  };
+}
+
+function parseArgs(s: string): Record<string, unknown> {
+  try {
+    const v = JSON.parse(s) as unknown;
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function toWire(m: ModelMessage): Record<string, unknown> {
+  if (m.role === "tool") return { role: "tool", tool_call_id: m.toolCallId, content: m.content };
+  if (m.role === "assistant" && m.toolCalls?.length) {
+    return { role: "assistant", content: m.content || null, tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.arguments) } })) };
+  }
+  return { role: m.role, content: m.content };
+}
+
+/**
+ * The org's MCP gateway over Streamable HTTP, as the resident's principal.
+ * A call carries its idempotency key in `params._meta` (`IDEMPOTENCY_META`).
+ * Anything that may have run and gave no usable answer is `indeterminate`;
+ * only a clear refusal is `refused`.
+ */
+export function mcpGateway(o: { url: string; fetch?: Fetch }): GatewayPort {
+  const f = tracedFetch(o.fetch ?? fetch);
+  async function rpc(token: string, method: string, params: Record<string, unknown>, signal: AbortSignal, id: number) {
+    const res = await f(o.url, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+      redirect: "manual",
+      signal,
+    });
+    return res;
+  }
+  const init = { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "admetos-residents", version: "1" } };
+  return {
+    async listTools(token, signal): Promise<ToolSpec[]> {
+      await rpc(token, "initialize", init, signal, 1);
+      const res = await rpc(token, "tools/list", {}, signal, 2);
+      if (!res.ok) throw new Error(`tools/list answered ${res.status}`);
+      const body = (await res.json()) as { result?: { tools?: { name: string; description?: string; inputSchema?: Record<string, unknown>; annotations?: { readOnlyHint?: boolean } }[] } };
+      return (body.result?.tools ?? []).map((t) => ({ name: t.name, description: t.description ?? "", inputSchema: t.inputSchema ?? { type: "object" }, readOnly: t.annotations?.readOnlyHint === true }));
+    },
+    async call(token, call, signal): Promise<GatewayOutcome> {
+      try {
+        await rpc(token, "initialize", init, signal, 1);
+      } catch (err) {
+        // Nothing was asked of an app yet.
+        return { kind: "refused", message: `gateway unreachable: ${err instanceof Error ? err.message : String(err)}` };
+      }
+      let res: Response;
+      try {
+        res = await rpc(token, "tools/call", { name: call.name, arguments: call.arguments, _meta: { [IDEMPOTENCY_META]: call.idempotencyKey } }, signal, 2);
+      } catch {
+        return { kind: "indeterminate" };
+      }
+      if (res.status >= 500 || res.status === 408) return { kind: "indeterminate" };
+      if (!res.ok) return { kind: "refused", message: `gateway answered ${res.status}` };
+      let body: { result?: { content?: { type: string; text?: string }[]; isError?: boolean; _meta?: Record<string, unknown> }; error?: { message: string } };
+      try {
+        body = (await res.json()) as typeof body;
+      } catch {
+        return { kind: "indeterminate" };
+      }
+      if (body.error) return { kind: "refused", message: body.error.message };
+      const meta = body.result?._meta ?? {};
+      if (meta[INDETERMINATE_META]) return { kind: "indeterminate" };
+      const text = (body.result?.content ?? []).map((c) => c.text ?? "").join("\n");
+      // Held for approval: not run yet, and the gateway will tell the resident how it ends. Reported as an answer, not a failure.
+      if (meta[PENDING_APPROVAL_META]) return { kind: "ok", content: text, isError: false };
+      return { kind: "ok", content: text, isError: body.result?.isError === true };
+    },
+  };
+}
+
+/** The wallet (billing app). Tokens carry `wallet:charge` for the agent layer's app; the key makes every write once. */
+export function billingWallet(o: { url: string; token: (org: string) => Promise<string>; fetch?: Fetch; deadlineMs?: number }): WalletPort {
+  const f = tracedFetch(o.fetch ?? fetch);
+  const post = async (org: string, path: string, body: unknown) =>
+    f(`${o.url}${path}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${await o.token(org)}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+      redirect: "manual",
+      signal: AbortSignal.timeout(o.deadlineMs ?? 10_000),
+    });
+  return {
+    async hold({ org, idempotencyKey, micros, agentId }) {
+      const res = await post(org, "/v1/holds", { idempotencyKey, micros, meter: "resident.turn", ...(agentId ? { agentId } : {}) });
+      if (res.status === 402 || res.status === 409 || res.status === 403) return { refused: `wallet answered ${res.status}` };
+      if (!res.ok) throw new Error(`wallet answered ${res.status}`);
+      const body = (await res.json()) as { hold: { id: string } };
+      return { id: body.hold.id };
+    },
+    async capture({ org, holdId, idempotencyKey, micros }) {
+      const res = await post(org, `/v1/holds/${encodeURIComponent(holdId)}/capture`, { idempotencyKey, micros, meter: "resident.model" });
+      if (!res.ok) throw new Error(`wallet answered ${res.status}`);
+    },
+    async release({ org, holdId }) {
+      const res = await post(org, `/v1/holds/${encodeURIComponent(holdId)}/release`, {});
+      if (!res.ok && res.status !== 409) throw new Error(`wallet answered ${res.status}`);
+    },
+  };
+}
+
+/** The bus: `POST /v1/events` with the agent layer's publish token. */
+export function eventsBus(o: { url: string; token: (org: string) => Promise<string>; fetch?: Fetch; deadlineMs?: number }): BusPort {
+  const f = tracedFetch(o.fetch ?? fetch);
+  return {
+    async publish(org: string, events: EventEnvelope[]) {
+      const res = await f(`${o.url}/v1/events`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${await o.token(org)}`, "content-type": "application/json" },
+        body: JSON.stringify({ events }),
+        redirect: "manual",
+        signal: AbortSignal.timeout(o.deadlineMs ?? 10_000),
+      });
+      if (!res.ok) throw new Error(`bus answered ${res.status}`);
+    },
+  };
+}
+
+/** Govern's provisioning (ADR 0027 A1) and agent tokens (A2). */
+export function governPrincipals(o: { url: string; token: (org: string) => Promise<string>; fetch?: Fetch; deadlineMs?: number }): PrincipalPort {
+  const f = tracedFetch(o.fetch ?? fetch);
+  const post = async (org: string, path: string, body: unknown) =>
+    f(`${o.url}${path}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${await o.token(org)}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+      redirect: "manual",
+      signal: AbortSignal.timeout(o.deadlineMs ?? 10_000),
+    });
+  return {
+    async provision(org, key, name) {
+      const res = await post(org, "/api/v2/specialists", { org, key, name });
+      if (!res.ok) throw new Error(`govern answered ${res.status}`);
+      const body = (await res.json()) as { agentId: string };
+      return { agentId: body.agentId };
+    },
+    async token(org, agentId) {
+      const res = await post(org, "/api/v2/specialists/token", { org, agentId });
+      if (!res.ok) throw new Error(`govern answered ${res.status}`);
+      // Accounts' token answer, passed on unchanged by Govern: a gateway token of at most five minutes.
+      return ((await res.json()) as { access_token: string }).access_token;
+    },
+  };
+}

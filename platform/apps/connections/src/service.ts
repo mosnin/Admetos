@@ -1,6 +1,7 @@
 import {
   DIRECT_TOKEN_LIFETIME,
   isDirectToolkit,
+  providerRunnable,
   type TokenLifetime,
   CONNECTIONS_CATALOG,
   CONNECTIONS_EVENT_TYPES,
@@ -97,7 +98,7 @@ function principalOf(p: ConnectionPrincipal): { kind: "person" | "agent" | "app"
 }
 
 /** Run one tool for a principal and leave exactly one receipt, whatever happened. */
-export async function executeTool(core: Core, ctx: CallContext, req: { tool: string; arguments: Record<string, unknown>; connection?: string }): Promise<ExecuteResult> {
+export async function executeTool(core: Core, ctx: CallContext, req: { tool: string; arguments: Record<string, unknown>; connection?: string; ifMatch?: string }): Promise<ExecuteResult> {
   const { db } = core;
   const traceId = currentTrace()?.traceId;
   const receiptId = newId("rcp");
@@ -113,7 +114,7 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
   let holdId: string | undefined;
   let creditsMicros: number | undefined;
 
-  const finish = async (result: { ok: true; data: unknown } | { ok: false; code: ExecuteErrorCode; message: string }): Promise<ExecuteResult> => {
+  const finish = async (result: { ok: true; data: unknown; etag?: string } | { ok: false; code: ExecuteErrorCode; message: string }): Promise<ExecuteResult> => {
     const now = core.now();
     const outcome = result.ok ? "ok" : result.code;
     const event: PendingEvent = {
@@ -161,7 +162,7 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
     log.info("tool called", { receipt: receiptId, orgId: ctx.orgId, app: ctx.app, tool: name, source: source ?? null, outcome });
     return {
       ok: result.ok,
-      ...(result.ok ? { data: result.data } : { error: { code: result.code, message: result.message } }),
+      ...(result.ok ? { data: result.data, ...(result.etag ? { etag: result.etag } : {}) } : { error: { code: result.code, message: result.message } }),
       receipt: receiptId,
       ...(source ? { source } : {}),
       ...(connectionId ? { connection: connectionId } : {}),
@@ -180,7 +181,9 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
           ? fail("payment_required", "the provider refused the charge")
           : code === "provider_unavailable"
             ? fail("provider_unavailable", "the provider did not answer; try again")
-            : fail("provider_error", "the tool failed");
+            : code === "precondition_failed"
+              ? fail("precondition_failed", "the record changed since it was read; nothing ran")
+              : fail("provider_error", "the tool failed");
 
   if (!toolkit || (ctx.catalogOnly && !declared)) return fail("unknown_tool", `no tool ${name} in the catalog`);
   const slug = providerToolSlug(name);
@@ -189,14 +192,22 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
     // Nothing could run it: no provider, and no direct connector for this toolkit.
     if (!core.provider && !connectorFor(core.direct, toolkit.slug)) return fail("provider_unavailable", "no provider is configured");
     let chosen: Connection | undefined;
+    // A direct toolkit's tool runs on a direct connection whenever the caller has one; only the tools the
+    // provider ran before may still run on a connection it made (ADR 0045, decision 11).
+    const directOnly = isDirectToolkit(toolkit.slug) && !providerRunnable(toolkit.slug, name);
+    const needsDirect = () => fail("not_connected", `${name} needs ${toolkit.name} connected directly; connect ${toolkit.name} again`);
     if (req.connection) {
       const c = await getConnection(db, ctx.orgId, req.connection);
       if (!c || c.toolkit !== toolkit.slug) return fail("not_connected", "no such connection for this toolkit");
       if (!mayUse(c, ctx.principal)) return fail("not_permitted", "this connection is not granted to the caller");
+      if (directOnly && !isDirectConnection(c)) return needsDirect();
       chosen = c;
     } else {
-      chosen = usable(await listConnections(db, ctx.orgId, toolkit.slug), ctx.principal)[0];
-      if (!chosen) return fail("not_connected", `${toolkit.name} is not connected for the caller`);
+      const candidates = usable(await listConnections(db, ctx.orgId, toolkit.slug), ctx.principal);
+      // Stable: within direct and within provider connections, the usual order (own, then the org's, then granted).
+      const ordered = isDirectToolkit(toolkit.slug) ? [...candidates.filter(isDirectConnection), ...candidates.filter((c) => !isDirectConnection(c))] : candidates;
+      chosen = directOnly ? ordered.find(isDirectConnection) : ordered[0];
+      if (!chosen) return candidates.length > 0 ? needsDirect() : fail("not_connected", `${toolkit.name} is not connected for the caller`);
     }
     source = "connection";
     connectionId = chosen.id;
@@ -213,11 +224,12 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
         log.error("a direct credential could not be opened", { connection: chosen.id, ...errorFields(err) });
         return fail("provider_unavailable", "the connection's credential is not readable");
       }
-      const r = await connector.execute({ tool: name, arguments: req.arguments, link });
+      // A conditional write (ADR 0032): only a direct connector can send the tag, so only it is given one.
+      const r = await connector.execute({ tool: name, arguments: req.arguments, link, ...(req.ifMatch ? { ifMatch: req.ifMatch } : {}) });
       if (r.credential) {
         await storeRenewed(db, core.direct, chosen, r.credential, core.now()).catch((err) => log.warn("storing a renewed credential failed", { connection: chosen.id, ...errorFields(err) }));
       }
-      return r.ok ? finish({ ok: true, data: r.data ?? null }) : providerError(r.error ?? "provider_error");
+      return r.ok ? finish({ ok: true, data: r.data ?? null, ...(r.etag ? { etag: r.etag } : {}) }) : providerError(r.error ?? "provider_error");
     }
     if (!core.provider) return fail("provider_unavailable", "no provider is configured");
     const r = await core.provider.execute({ tool: slug, arguments: req.arguments, userId: chosen.providerUserId, account: { kind: "connected", id: chosen.providerAccountId } });

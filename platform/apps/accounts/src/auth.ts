@@ -40,6 +40,7 @@ import { GOOGLE_PROVIDER } from "./google.js";
 import { ID_TOKEN_TTL_SECONDS, JWKS_OPTIONS } from "./keys.js";
 import { EraseBlocked, eraseAccount } from "./rights.js";
 import { countQueries } from "./queries.js";
+import { deleteOrgTeams, teamsOfMember } from "./teams.js";
 import { bumpMembershipVersion, createSecurity, currentMembershipVersion, memberRoleOf, recordMemberGone, recordRoleChanged, type Security } from "./security.js";
 
 export interface AuthEnv {
@@ -83,6 +84,16 @@ export interface AuthDeps {
    * the password is refused, never accepted unchecked.
    */
   breachedPasswordCheck?: boolean;
+  /**
+   * How passwords are hashed and checked. Better Auth's scrypt unless set.
+   * Only tests set it: the guessing limits take dozens of wrong passwords to
+   * reach, each a full scrypt evaluation (one for an unknown address too), so
+   * those tests count with a cheap hash instead of racing a CPU-bound one.
+   */
+  passwordHasher?: {
+    hash: (password: string) => Promise<string>;
+    verify: (data: { hash: string; password: string }) => Promise<boolean>;
+  };
 }
 
 export const ALL_SCOPES = Object.keys(SCOPES) as Scope[];
@@ -177,7 +188,9 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     if (!org) throw new APIError("BAD_REQUEST", { error: "invalid_grant", error_description: "not a member of the organization" });
     // The membership's version, so a product can tell this token from one minted before a later change.
     const membershipVersion = await currentMembershipVersion(security.db, org.id, input.user.id);
-    return { org: membershipVersion === undefined ? org : { ...org, membershipVersion } };
+    // Their teams, read after the version (ADR 0042): never older than the version they are stamped with.
+    const teams = await teamsOfMember(security.db, org.id, input.user.id);
+    return { org: { ...org, ...(membershipVersion === undefined ? {} : { membershipVersion }), ...(teams.length ? { teams } : {}) } };
   }
 
   // A consent about to be revoked, from the before hook (which still sees it) to the after hook.
@@ -482,6 +495,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 10,
+      ...(deps.passwordHasher ? { password: deps.passwordHasher } : {}),
       // People sign up with an emailed code (emailOTP below); a password is something they add later.
       // A reset is by emailed code too (emailOTP's /email-otp/reset-password); there is no reset link.
       // Ending every session fires back-channel logout through the session hook.
@@ -661,7 +675,11 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
             grants: {
               [AGENT_TOKEN_GRANT]: agentTokenGrant(jwtOptions),
               // The MCP gateway trades a gateway token for one app's (mcp.ts, ADR 0012).
-              [TOKEN_EXCHANGE_GRANT]: tokenExchangeGrant(jwtOptions, localJwks, security.audit, (orgId, userId) => currentMembershipVersion(security.db, orgId, userId)),
+              [TOKEN_EXCHANGE_GRANT]: tokenExchangeGrant(jwtOptions, localJwks, security.audit, async (orgId, userId) => {
+                const membershipVersion = await currentMembershipVersion(security.db, orgId, userId);
+                const teams = await teamsOfMember(security.db, orgId, userId);
+                return { ...(membershipVersion === undefined ? {} : { membershipVersion }), teams };
+              }),
             },
             claims: {
               accessToken: async (input) => {
@@ -715,6 +733,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     await db.deleteMany({ model: "oauthConsent", where: [{ field: "referenceId", value: orgId }] });
     await db.deleteMany({ model: "appInstallation", where: [{ field: "organizationId", value: orgId }] });
     await db.deleteMany({ model: "agentPrincipal", where: [{ field: "organizationId", value: orgId }] });
+    await deleteOrgTeams(security.db, orgId);
     const sessions = await db.findMany<{ token: string; userId: string }>({ model: "session", where: [{ field: "activeOrganizationId", value: orgId }] });
     const internal = (await auth.$context).internalAdapter;
     for (const s of sessions) if (s.userId !== owner) await internal.deleteSession(s.token);

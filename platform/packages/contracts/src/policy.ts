@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TeamId, TeamIds } from "./teams.js";
 import { Slug } from "./ids.js";
 import { ObjectUrn } from "./objects.js";
 import { MemberRole, AGENT_ROLE } from "./tokens.js";
@@ -53,6 +54,12 @@ export const FLOOR_RULES = {
    * secrets call needs a person's approval unless a mandate covers it (ADR 0040).
    */
   untrustedInput: "taint.untrusted_input",
+  /**
+   * Taking back a call someone else made (ADR 0032, amended 2026-12-08): only
+   * a person who is an org owner or admin, or who owns the agent, and only an
+   * agent's call. Anyone else is refused.
+   */
+  undoForAnother: "floor.undo_for_another",
 } as const;
 
 /**
@@ -64,6 +71,7 @@ export const POLICY_REASON_CODES = [
   FLOOR_RULES.irreversibleTwoAgents,
   FLOOR_RULES.sensitiveHumanApproval,
   FLOOR_RULES.untrustedInput,
+  FLOOR_RULES.undoForAnother,
   /** A mandate covered the call and its budget was used (ADR 0040); the message names the mandate. */
   "mandate.applied",
   /** The request named a mandate that does not cover this call; the message names the limit that failed (ADR 0031 decision 7). */
@@ -106,6 +114,8 @@ export const PolicyPrincipal = z.object({
   scopes: z.array(z.string().min(1).max(100)).max(100),
   /** The chain the token records: for a person through an MCP client, the client; for a delegated token, each `act` hop. */
   delegation: z.array(DelegationHop).max(10),
+  /** A person's teams in the org, from their token's `org.teams` (ADR 0042). Absent: none, or an agent. A policy reads `principal in Team::"<id>"` from it. */
+  teams: TeamIds.optional(),
 });
 export type PolicyPrincipal = z.infer<typeof PolicyPrincipal>;
 
@@ -234,6 +244,18 @@ export const PolicyContext = z.object({
   mandate: MandateId.optional(),
   /** The principal chain's taint label, when it has one (ADR 0040). */
   taint: TaintLabel.optional(),
+  /**
+   * This call takes back a journaled call (ADR 0032): the journal entry and
+   * the principal that made it. Set by the gateway on every inverse
+   * `admetos_undo` runs. When that principal is not this request's, the
+   * floor's `undoForAnother` decides who may.
+   */
+  compensates: z
+    .object({
+      call: z.string().regex(/^jrn_[0-9a-z]{26}$/),
+      principal: z.object({ kind: z.enum(["person", "agent"]), id: z.string().min(1).max(200) }),
+    })
+    .optional(),
 });
 export type PolicyContext = z.infer<typeof PolicyContext>;
 
@@ -269,6 +291,12 @@ export const ApprovalObligation = z.object({
   role: z.literal("admin").optional(),
   /** Agent approvers must hold different roles from each other. */
   distinctRoles: z.boolean(),
+  /**
+   * Only people in this team may approve (ADR 0044): `count` distinct members
+   * of it, the requester and its chain excluded. An agent never counts toward
+   * a team's approval. Absent: anyone `approvers` and `role` allow.
+   */
+  team: TeamId.optional(),
   excludeRequester: z.literal(true),
   argumentsHash: Sha256Ref,
 });
@@ -330,6 +358,8 @@ export interface FloorSituation {
   tainted?: boolean;
   /** A mandate covers this call and its budget was consumed (ADR 0031 decisions 5 and 6). */
   mandate?: boolean;
+  /** The principal owns the agent whose call this takes back (`context.compensates`), as the agent authority records it. */
+  ownsAgent?: boolean;
 }
 
 /** Areas no mandate ever covers (ADR 0031 decision 6), and that the taint rule holds whatever the effect. */
@@ -351,8 +381,14 @@ export interface FloorOutcome {
  * tested against, and what the gateway's in-memory adapter runs in tests.
  * Deny beats approval; every approval the floor asks for is listed.
  */
-export function floorRules(req: Pick<PolicyRequest, "principal" | "action">, situation: FloorSituation = {}): FloorOutcome {
+export function floorRules(req: Pick<PolicyRequest, "principal" | "action"> & { context?: { compensates?: PolicyContext["compensates"] } & Record<string, unknown> }, situation: FloorSituation = {}): FloorOutcome {
   const { principal, action } = req;
+  // Someone else's call is taken back only by an owner or admin, or the agent's owner, and only an agent's.
+  const of = req.context?.compensates?.principal;
+  if (of && !(of.kind === principal.kind && of.id === principal.id)) {
+    const may = principal.kind === "person" && of.kind === "agent" && (principal.role === "owner" || principal.role === "admin" || situation.ownsAgent === true);
+    if (!may) return { decision: "deny", reasons: [{ code: FLOOR_RULES.undoForAnother }], obligations: [] };
+  }
   // A mandate never covers a credential tool (ADR 0031 decision 6), whatever the caller claims.
   const mandate = situation.mandate === true && !action.areas.some((a) => (CREDENTIAL_AREAS as readonly string[]).includes(a));
   const agent = agentDriven(principal);
@@ -512,8 +548,167 @@ export type ToolCallTemplate = z.infer<typeof ToolCallTemplate>;
  * for a principal the app does not serve the inverse tool to, the step is
  * `manual`. See `compensationFor`.
  */
+/**
+ * How a call's record is read back (ADR 0032 decision 5): a `read` tool of
+ * the same app, called with arguments from the call, and which fields of its
+ * result the call wrote. `fields` maps a pointer into the observing tool's
+ * result (`/result/...`) to a pointer into the original call (what it wrote
+ * there). Absent, the call wrote its own arguments: each argument is compared
+ * with the same name at the top of the observed result, when it is there.
+ */
+export const ObservedPointer = z
+  .string()
+  .max(512)
+  .regex(/^\/result(\/([^~/]|~[01])*)*$/, "a JSON pointer under /result");
+export const ToolObserve = ToolCallTemplate.extend({
+  fields: z
+    .record(ObservedPointer, CallPointer)
+    .refine((f) => Object.keys(f).length >= 1 && Object.keys(f).length <= 20, "1 to 20 fields")
+    .optional(),
+  /**
+   * `etag`: the app answers the observing read with the record's version tag
+   * (`ETAG_META` on its result) and honours it on the inverse
+   * (`IF_MATCH_META` on the call): when the record has moved since the read,
+   * it runs nothing and answers `precondition_failed`. That closes the gap
+   * between the check and the inverse. Declare it only for an app that
+   * really does both: one that ignores the tag leaves the gap as it was.
+   */
+  precondition: z.literal("etag").optional(),
+});
+export type ToolObserve = z.infer<typeof ToolObserve>;
+
+/** One field a call wrote: where the observing tool's result shows it, its value as the call left it, and whether a record without it has changed. */
+export interface WrittenField {
+  at: string;
+  value: unknown;
+  required: boolean;
+}
+
+/**
+ * What a call left behind, field by field, for the check before it is taken
+ * back (ADR 0032 decision 5): the declared `fields` read from the call (a
+ * pointer the call does not answer was not written and is left out), or
+ * else each of its arguments. Only these are ever compared; everything else
+ * about the record may change without making the call's inverse unsafe.
+ */
+/**
+ * The first declared field the call's own answer should have given and did
+ * not, or undefined. A field taken from an argument the caller left out was
+ * not written and is skipped; one taken from the result must be there, or the
+ * check would quietly compare less than the declaration says, so the gateway
+ * treats the call as `unresolved` instead.
+ */
+export function missingWrittenField(observe: ToolObserve, call: { arguments: Record<string, unknown>; result?: unknown }): string | undefined {
+  for (const from of Object.values(observe.fields ?? {})) {
+    if (from.startsWith("/result") && readCallPointer(from, call) === undefined) return from;
+  }
+  return undefined;
+}
+
+export function writtenFields(observe: ToolObserve, call: { arguments: Record<string, unknown>; result?: unknown }): WrittenField[] {
+  if (observe.fields) {
+    const out: WrittenField[] = [];
+    for (const [at, from] of Object.entries(observe.fields)) {
+      const value = readCallPointer(from, call);
+      if (value !== undefined) out.push({ at, value, required: true });
+    }
+    return out;
+  }
+  return Object.entries(call.arguments)
+    .filter(([, v]) => v !== undefined)
+    .map(([k, value]) => ({ at: `/result/${k.replace(/~/g, "~0").replace(/\//g, "~1")}`, value, required: false }));
+}
+
+/** A field's value in an observing tool's result (its `structuredContent`), or undefined. */
+export function observedValue(at: string, observed: unknown): unknown {
+  return readCallPointer(at, { arguments: {}, result: observed });
+}
+
+/**
+ * The fields of `written` the observed record no longer holds as the call
+ * left them, as pointers: empty when the record is untouched in every field
+ * the call wrote. `same` compares one field (canonical JSON, or hashes of it).
+ */
+export function changedFields<T extends { at: string; required: boolean }>(written: readonly T[], observed: unknown, same: (field: T, now: unknown) => boolean): string[] {
+  const changed: string[] = [];
+  for (const f of written) {
+    const now = observedValue(f.at, observed);
+    if (now === undefined) {
+      if (f.required) changed.push(f.at);
+      continue;
+    }
+    if (!same(f, now)) changed.push(f.at);
+  }
+  return changed;
+}
+
 export const ToolCompensation = z.union([z.enum(["none", "manual"]), ToolCallTemplate]);
 export type ToolCompensation = z.infer<typeof ToolCompensation>;
+
+/** Where an app names the version tag of the record a read answered (an HTTP entity tag, strong only), on that read's result (ADR 0032). */
+export const ETAG_META = "com.admetos/etag";
+/** Where the gateway asks an app to run a call only if the record still has this version tag, on the call (ADR 0032). The app answers `precondition_failed` and runs nothing when it does not. */
+export const IF_MATCH_META = "com.admetos/if-match";
+
+/** A strong HTTP entity tag (RFC 9110 section 8.8.3), short enough to carry. A weak tag never matches `If-Match`, so it is never sent. */
+export function strongEtag(value: unknown): string | undefined {
+  return typeof value === "string" && value.length <= 256 && /^"[\x21\x23-\x7e]*"$/.test(value) ? value : undefined;
+}
+
+/** Where the gateway puts the compensating call it built for a call, on that call's result. Set only by the gateway. */
+export const COMPENSATION_META = "com.admetos/compensation";
+/** Where the gateway names the journal entry it wrote for a call (ADR 0032, decision 3): the id `admetos_undo` takes. Set only by the gateway. */
+export const JOURNAL_META = "com.admetos/journal";
+
+/** A compensating call with its arguments filled in from the original call. */
+export interface BuiltToolCall {
+  tool: string;
+  arguments: Record<string, unknown>;
+}
+
+/**
+ * Read one `CallPointer` against a call (RFC 6901): `/arguments/...` against
+ * its arguments, `/result/...` against its result, which for an MCP call is
+ * the result's `structuredContent`. Only own properties and array indexes are
+ * followed. Undefined when the pointer names nothing.
+ */
+export function readCallPointer(pointer: string, call: { arguments: Record<string, unknown>; result?: unknown }): unknown {
+  if (!CallPointer.safeParse(pointer).success) return undefined;
+  const [, root, ...rest] = pointer.split("/");
+  let at: unknown = root === "arguments" ? call.arguments : call.result;
+  for (const raw of rest) {
+    const key = raw.replace(/~1/g, "/").replace(/~0/g, "~");
+    if (Array.isArray(at)) {
+      if (!/^(0|[1-9][0-9]*)$/.test(key)) return undefined;
+      at = at[Number(key)];
+    } else if (at !== null && typeof at === "object" && Object.prototype.hasOwnProperty.call(at, key)) {
+      at = (at as Record<string, unknown>)[key];
+    } else {
+      return undefined;
+    }
+  }
+  return at;
+}
+
+/**
+ * Build the call that takes a call back (ADR 0032, decision 3): every
+ * argument of the inverse read through its pointer from the original call's
+ * arguments or result. If any pointer names nothing (the result had no such
+ * field, or the call failed), nothing is built and the pointer is named, so
+ * the step is reported as needing a person rather than run half-filled.
+ */
+export function buildCompensatingCall(
+  template: ToolCallTemplate,
+  call: { arguments: Record<string, unknown>; result?: unknown },
+): { ok: true; call: BuiltToolCall } | { ok: false; unresolved: string } {
+  const args: Record<string, unknown> = {};
+  for (const [name, pointer] of Object.entries(template.arguments)) {
+    const v = readCallPointer(pointer, call);
+    if (v === undefined || v === null) return { ok: false, unresolved: pointer };
+    args[name] = v;
+  }
+  return { ok: true, call: { tool: template.tool, arguments: args } };
+}
 
 /**
  * How one principal's call to a tool is taken back: by the inverse tool
@@ -562,8 +757,8 @@ export type ToolOutput = z.infer<typeof ToolOutput>;
  * optional. The gateway sends a call's `facts` and `cardinality` in the
  * policy request (ADR 0031 decision 2, `callFacts`, `callCardinality`), and
  * labels the caller after any tool whose `output` is not `trusted` answers
- * (ADR 0040, `toolOutput`); `compensation` and `observe` are read by nothing
- * at the gateway yet. Leaving any of them out
+ * (ADR 0040, `toolOutput`); `compensation` and `observe` are read when a call
+ * is journaled and taken back (ADR 0032). Leaving any of them out
  * changes nothing about how a call is checked (ADR 0025: what is not
  * declared is checked strictly).
  */
@@ -587,8 +782,8 @@ export const ToolPolicyDeclaration = z.object({
   facts: z.array(ToolFact).max(MAX_TOOL_FACTS).optional(),
   /** How a call is taken back. Only on a tool that changes something. */
   compensation: ToolCompensation.optional(),
-  /** A `read` tool of the same app that shows the record's current state, called with arguments from the call. */
-  observe: ToolCallTemplate.optional(),
+  /** A `read` tool of the same app that shows the record's current state, called with arguments from the call, and the fields the call wrote. */
+  observe: ToolObserve.optional(),
   output: ToolOutput.optional(),
 });
 export type ToolPolicyDeclaration = z.infer<typeof ToolPolicyDeclaration>;
@@ -609,6 +804,10 @@ export function declaredArguments(d: ToolPolicyDeclaration): { field: string; ar
       const m = /^\/arguments\/([^/]+)/.exec(pointer);
       if (m) out.push({ field: `${field}.arguments.${param}`, argument: m[1]!.replace(/~1/g, "/").replace(/~0/g, "~") });
     }
+  }
+  for (const [at, pointer] of Object.entries(d.observe?.fields ?? {})) {
+    const m = /^\/arguments\/([^/]+)/.exec(pointer);
+    if (m) out.push({ field: `observe.fields.${at}`, argument: m[1]!.replace(/~1/g, "/").replace(/~0/g, "~") });
   }
   return out;
 }
