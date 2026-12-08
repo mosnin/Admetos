@@ -37,7 +37,7 @@ Scopes `events:publish`, `events:subscribe`, `events:read` or `realtime:subscrib
 
 `mcp` (optional), `{ "url": "https://…" }`, is the app's Streamable HTTP MCP endpoint. In every org that installs the app its tools appear at the org's one MCP address, named `<app id>_<tool>`, and the endpoint receives a token with the app's own audience, never the gateway's (`specs/mcp-gateway.md`, ADR 0012). It needs a scope an installation can grant.
 
-`mcp.tools` (optional, default none), `[{ "name", "effect", "irreversible"?, "areas"?, "environment"?, "target"? }]`, says what each tool does, for the policy check before every call (ADR 0025; `specs/mcp-gateway.md`, "Policy"). `effect` is `read`, `write`, `destructive` or `external`; `destructive` and `external` are always irreversible, and `irreversible: true` marks a write that cannot be undone. `areas` is any of `auth`, `billing`, `secrets`. `environment` is `production`, `staging` or `development`, or `{ "argument": "<name>" }` to read it from that argument (missing or unknown counts as `production`). `target` is `{ "argument": "<name>" }`, an argument holding a URN of this app. Each tool once. The gateway trusts only this declaration, never the caller; a tool left out is treated as destructive and irreversible, so an agent's call to it waits for two approvals. An installation pins the declarations the org granted (ADR 0026): after a re-registration the gateway uses, per tool, the stricter of the pin and the new declaration, and a tool added since install is undeclared until an org owner or admin approves the new declarations on the org's apps page. Making a tool stricter takes effect at once; making it looser, or adding one, waits for that approval. Every change is in the org's audit log (`installation.tools_changed`, `installation.tools_approved`).
+`mcp.tools` (optional, default none), `[{ "name", "effect", "irreversible"?, "areas"?, "environment"?, "target"?, "cardinality"?, "facts"?, "compensation"?, "observe"?, "output"? }]`, says what each tool does, for the policy check before every call (ADR 0025; `specs/mcp-gateway.md`, "Policy"). `effect` is `read`, `write`, `destructive` or `external`; `destructive` and `external` are always irreversible, and `irreversible: true` marks a write that cannot be undone. `areas` is any of `auth`, `billing`, `secrets`. `environment` is `production`, `staging` or `development`, or `{ "argument": "<name>" }` to read it from that argument (missing or unknown counts as `production`). `target` is `{ "argument": "<name>" }`, an argument holding a URN of this app. Each tool once. The gateway trusts only this declaration, never the caller; a tool left out is treated as destructive and irreversible, so an agent's call to it waits for two approvals. An installation pins the declarations the org granted (ADR 0026): after a re-registration the gateway uses, per tool, the stricter of the pin and the new declaration, and a tool added since install is undeclared until an org owner or admin approves the new declarations on the org's apps page. Making a tool stricter takes effect at once; making it looser, or adding one, waits for that approval. Every change is in the org's audit log (`installation.tools_changed`, `installation.tools_approved`).
 
 ```json
 "mcp": {
@@ -51,11 +51,32 @@ Scopes `events:publish`, `events:subscribe`, `events:read` or `realtime:subscrib
 }
 ```
 
+A tool may also say how far a call reaches, what policy may read of it, and how it is taken back. Each field is optional and read by nothing at the gateway yet; leaving one out changes nothing about how a call is checked (what is not declared is checked strictly, ADR 0025).
+
+- `cardinality`, `{ "records"?, "recipients"? }`: how many records a call changes and how many recipients it reaches. Each is a number (1 to 100,000) or `{ "argument": "<name>", "max"? }`, read from an array's length or an integer. Not on a read; `recipients` only on an `external` tool; never read from the `target` argument.
+- `facts`, at most 8 of `{ "name", "argument", "type", "values"? }`: an argument value the policy point may read, named in camelCase. `type` is `urn`, `id`, `domain`, `count`, `amount` or `enum`; `values` lists an `enum`'s values and comes only with it. Never free text. Declared facts go to the policy point and the org's own audit and receipts, never to another app (ADR 0031).
+- `compensation`: how a call is taken back (ADR 0032). `"none"`, `"manual"` (a person must), or `{ "tool", "arguments" }`: a `write` or `destructive` tool in the same `mcp.tools`, each of its parameters mapped to a JSON pointer into the original call (`/arguments/...` or `/result/...`). Absent means not said, which counts as `none`. Not on a read.
+- `observe`, `{ "tool", "arguments" }`: a `read` tool in the same `mcp.tools` that shows the record's current state, its parameters mapped the same way.
+- `output`: `trusted`, or `untrusted` when the result can carry content from outside the workspace's people and agents (an email body, a web page, a form answer). Absent counts as `untrusted`.
+
+```json
+{
+  "name": "send_email", "effect": "external", "target": { "argument": "contact" },
+  "cardinality": { "recipients": { "argument": "to", "max": 50 } },
+  "facts": [{ "name": "recipientDomain", "argument": "to", "type": "domain" }],
+  "compensation": "none", "output": "trusted"
+}
+```
+
+Pinning holds these too (ADR 0026): a fact added or changed, a changed cardinality or observing call, a compensation swapped for another call, or an output made `trusted` waits for an org admin; dropping a fact or a compensation, or making output `untrusted`, does not. Until approved, the gateway reads only what the pin and the new declaration agree on.
+
+A tool whose name says it acts on a deployed runtime (deploy, rollback, migration, infrastructure, cluster, production, staging) declares `environment`: conformance fails one that does not (`policy.environment-declared`), so the production rule is never asleep for it.
+
 The manifest declares; an installation grants (ADR 0010). An org owner or admin installs the app at `/install?app=<id>`, which grants its declared scopes less those only a person holds (`openid`, `profile`, `email`, `offline_access`, `org:admin`); from then on the app's backend can get a machine token for that org with client credentials (`specs/tokens.md`, "Machine tokens"). Scopes added to the manifest later are not granted until the app is installed again. Admins see and remove installed apps on the org page, `/orgs/<slug>`.
 
 Every other URL in a manifest is https, with no exception for localhost: redirects, logout, event endpoints, MCP and the homepage. A local build signs in through `auth.native`.
 
-Validation beyond the schema (`manifestProblems`): the id is not one of the platform's (`RESERVED_APP_IDS`: `accounts`, `admetos`, `console`, `edge`, `events`, `mcp`; `mcp` is allowed only as the gateway's own first-party client); published types sit in the app's namespace; publishing needs `events:publish`; subscribing needs `events:subscribe`; the back-channel logout host matches a redirect host.
+Validation beyond the schema (`manifestProblems`): the id is not one of the platform's (`RESERVED_APP_IDS`: `accounts`, `admetos`, `console`, `edge`, `events`, `mcp`; `mcp` is allowed only as the gateway's own first-party client); published types sit in the app's namespace; publishing needs `events:publish`; subscribing needs `events:subscribe`; the back-channel logout host matches a redirect host; tool declarations hold together (an inverse or observing tool is declared with the right effect, a fact named once, no cardinality or compensation on a read); the noun `claim` is the kind `claim` and only it, and publishing `claim.made` or `claim.graded` needs it declared (ADR 0030).
 
 Check locally: `admetos-conformance admetos.app.json`.
 

@@ -294,6 +294,178 @@
                 "required": [
                   "argument"
                 ]
+              },
+              "cardinality": {
+                "type": "object",
+                "properties": {
+                  "records": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100000
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "argument": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "max": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100000
+                          }
+                        },
+                        "required": [
+                          "argument"
+                        ]
+                      }
+                    ]
+                  },
+                  "recipients": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100000
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "argument": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "max": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100000
+                          }
+                        },
+                        "required": [
+                          "argument"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              },
+              "facts": {
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[a-z][A-Za-z0-9]{0,39}$"
+                    },
+                    "argument": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "urn",
+                        "id",
+                        "domain",
+                        "count",
+                        "amount",
+                        "enum"
+                      ]
+                    },
+                    "values": {
+                      "minItems": 1,
+                      "maxItems": 50,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9._~-]{1,64}$"
+                      }
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "argument",
+                    "type"
+                  ]
+                }
+              },
+              "compensation": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "manual"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "tool": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "maxLength": 200,
+                          "pattern": "^\\/(arguments|result)(\\/([^~/]|~[01])*)*$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "tool",
+                      "arguments"
+                    ]
+                  }
+                ]
+              },
+              "observe": {
+                "type": "object",
+                "properties": {
+                  "tool": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+                  },
+                  "arguments": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "^\\/(arguments|result)(\\/([^~/]|~[01])*)*$"
+                    }
+                  }
+                },
+                "required": [
+                  "tool",
+                  "arguments"
+                ]
+              },
+              "output": {
+                "type": "string",
+                "enum": [
+                  "trusted",
+                  "untrusted"
+                ]
               }
             },
             "required": [
@@ -330,7 +502,8 @@
               "message",
               "meeting",
               "run",
-              "file"
+              "file",
+              "claim"
             ]
           },
           "url": {

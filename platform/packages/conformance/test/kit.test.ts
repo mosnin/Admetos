@@ -28,6 +28,8 @@ const NEW_RULES = [
   "policy.tools-declared",
   "policy.irreversible-declared",
   "policy.spend-declared",
+  "policy.environment-declared",
+  "policy.declarations-match-tools",
 ];
 
 const failed = async (flaws: Flaws) => (await runConformance(deskApp(flaws))).results.filter((r) => !r.ok).map((r) => r.id);
@@ -70,6 +72,10 @@ describe("known-bad products fail the rule they break", () => {
     ["deleteAsWrite", ["policy.irreversible-declared"]],
     ["spendAsWrite", ["policy.spend-declared"]],
     ["openWorldAsRead", ["policy.irreversible-declared"]],
+    ["undeclaredEnvironment", ["policy.environment-declared"]],
+    ["factOnMissingArgument", ["policy.declarations-match-tools"]],
+    ["inverseWrongParameter", ["policy.declarations-match-tools"]],
+    ["countFromString", ["policy.declarations-match-tools"]],
     // Without attribution an outbox's backlog is judged as part of the reaction.
     ["outboxBacklog", ["events.idempotency-key-stable", "events.cause-carried", "events.hop-not-lowered", "trace.inbound-continued"]],
   ];

@@ -45,6 +45,7 @@ describe("Admetos conformance", () => {
         publish: (platform) => app.cron.publishPending({ fetch: platform.fetch, eventsUrl: platform.eventsUrl, issuer: platform.issuer }),
         mcpTools: () => app.mcp.listTools(),
         spendingTools: ["buy_credits"],
+        claimEvents: async () => [app.fixtures.claimMade(), app.fixtures.claimGraded()], // with claim events published
         // Every rule either runs or says here why it does not apply.
         notApplicable: { "token.agent-valid-accepted": "the manifest declares no auth.agents" },
       },
@@ -168,17 +169,27 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 | `policy.tools-declared` | Every tool the MCP endpoint lists is declared in `mcp.tools`. |
 | `policy.irreversible-declared` | No destructive or external tool says `irreversible: false`; a tool annotated `destructiveHint` is declared destructive, external or irreversible; a tool annotated `openWorldHint: true` is not declared `read` (it reaches past the app, so it is `external`, ADR 0025). |
 | `policy.spend-declared` | Each tool in `spendingTools` is declared `external` with the `billing` area. |
+| `policy.environment-declared` | A tool that changes something and whose name says it acts on a deployed runtime (a word of `RUNTIME_WORDS`: deploy, rollback, migration, infra, cluster, production, staging and their forms) declares `environment`, fixed or read from an argument. ADR 0025's production rule reads it; a tool that declares none leaves the rule asleep. Reads the manifest alone. |
+| `policy.declarations-match-tools` | For a manifest whose tools read arguments (`environment`, `target`, `cardinality`, `facts`) or name another tool (`compensation`, `observe`): each argument is one the listed tool's input schema takes, a count is read from an array or an integer, and an inverse or observing call's parameters are the named tool's own. |
+| `claims.events-valid` | With `claimEvents`, for a manifest that publishes `claim.made` or `claim.graded` (ADR 0030): one of each type declared, each a valid object event whose subject is the claim's URN, carrying the claim, a claim card, and a verdict the claimant and the chain it acted for did not give. |
 | `objects.*`, `logout.backchannel-accepted` | Shared-model events and URLs, back-channel logout. |
 
 ## Vendoring the kit
 
-An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them. A check that pins the vendored copy's export list must be updated when a release adds an export (0.3.2 adds `expandNotApplicable`, 0.3.3 `RETIRING_KID`, 0.3.4 `ENDING_ORGS`, `GOVERN_AGENT_STATUS_CHANGED`, `holdsAgents`, `holdsSessions`, `orgClaim` and `REVOKED_AGENT`).
+An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them. A check that pins the vendored copy's export list must be updated when a release adds an export (0.3.2 adds `expandNotApplicable`, 0.3.3 `RETIRING_KID`, 0.3.4 `ENDING_ORGS`, `GOVERN_AGENT_STATUS_CHANGED`, `holdsAgents`, `holdsSessions`, `orgClaim` and `REVOKED_AGENT`, 0.4.0 `RUNTIME_WORDS` and `touchesRuntime`).
 
 ## The manifest alone
 
 `npx admetos-conformance admetos.app.json` (or an app origin) checks only the manifest, for a pipeline step before the tests run.
 
 ## Changes
+
+0.4.0
+
+- **May break a passing app.** `policy.environment-declared`, in `POLICY_RULES`: a tool that is not a read and whose name has a word of `RUNTIME_WORDS` (deploy, rollback, migrate, migration, infra, cluster, production, prod, staging and their plurals) must declare `environment`. It reads the manifest alone, so it runs without adapters wherever the manifest declares `mcp`. The list is narrow on purpose: `release` and `provision` mean other things in products that pass. A tool that only ever acts on a twin or a sandbox declares `development` or `staging`.
+- Manifests may declare more about a tool (ADR 0030, 0031, 0032): `cardinality`, `facts`, `compensation`, `observe` and `output`. All optional; a declaration without them is checked as before. `manifest.valid` holds them together (an inverse or observing tool is in `mcp.tools` with the right effect, facts are named once, no call shape on a read, recipients only on an external tool). `policy.declarations-match-tools`, in `POLICY_RULES`, holds them against the tools the endpoint lists; it applies only to a manifest whose declarations read arguments or name another tool, and needs `mcpTools`.
+- Claims (ADR 0030): `claim` is a shared-model kind. `claims.events-valid` checks the claim events a manifest publishes, through the new adapter `claimEvents`; it does not apply to a manifest that publishes none.
+- New exports: `RUNTIME_WORDS`, `touchesRuntime`.
 
 0.3.4
 

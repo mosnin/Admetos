@@ -282,14 +282,115 @@ export function canonicalJson(value: unknown): string {
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
 }
 
+/** A tool's name inside its app, as `tools/list` gives it. */
+export const ToolName = z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/);
+/** The name of one of a tool's top-level arguments (a property of its input schema). */
+export const ToolArgument = z.string().min(1).max(64);
+
+/**
+ * The types a declared fact may have, closed so that a fact is never free
+ * text: a record's URN, an app's opaque identifier (a template, a segment),
+ * a domain name, a count, an amount (credits or minor units), or one of a
+ * listed set of values.
+ */
+export const FACT_TYPES = ["urn", "id", "domain", "count", "amount", "enum"] as const;
+export const FactType = z.enum(FACT_TYPES);
+export type FactType = z.infer<typeof FactType>;
+/** Most facts one tool may declare. */
+export const MAX_TOOL_FACTS = 8;
+
+/**
+ * A named argument value the policy point may read for a call (frontier F1,
+ * ADR 0031): `recipientDomain` from the argument `to`, typed `domain`.
+ * Declared facts go to the decision point (Govern) and into the org's own
+ * receipts and audit, and nowhere else: never to another app. A value an app
+ * would not show its workspace's policy is not declared.
+ */
+export const ToolFact = z
+  .object({
+    name: z.string().regex(/^[a-z][A-Za-z0-9]{0,39}$/),
+    argument: ToolArgument,
+    type: FactType,
+    /** The values an `enum` fact may take; only with `enum`. */
+    values: z
+      .array(z.string().regex(/^[A-Za-z0-9._~-]{1,64}$/))
+      .min(1)
+      .max(50)
+      .optional(),
+  })
+  .refine((f) => (f.type === "enum") === (f.values !== undefined), "values come with type enum, and only with it");
+export type ToolFact = z.infer<typeof ToolFact>;
+
+/** Most records or recipients one call may be declared to touch. */
+export const MAX_DECLARED_CARDINALITY = 100_000;
+/**
+ * How many a call touches: a fixed number, or read from an argument (the
+ * length of an array, or the value of an integer), at most `max` when given.
+ */
+export const CardinalitySource = z.union([
+  z.number().int().min(1).max(MAX_DECLARED_CARDINALITY),
+  z.object({ argument: ToolArgument, max: z.number().int().min(1).max(MAX_DECLARED_CARDINALITY).optional() }),
+]);
+export type CardinalitySource = z.infer<typeof CardinalitySource>;
+/**
+ * How many records a call changes and how many recipients it reaches
+ * (frontier F5). Absent: one record per call, and recipients unknown.
+ */
+export const ToolCardinality = z
+  .object({ records: CardinalitySource.optional(), recipients: CardinalitySource.optional() })
+  .refine((c) => c.records !== undefined || c.recipients !== undefined, "name records, recipients or both");
+export type ToolCardinality = z.infer<typeof ToolCardinality>;
+
+/**
+ * A JSON pointer (RFC 6901) into the original call: `/arguments/...` or
+ * `/result/...`, such as `/result/id` or `/arguments/taskId`.
+ */
+export const CallPointer = z
+  .string()
+  .max(200)
+  .regex(/^\/(arguments|result)(\/([^~/]|~[01])*)*$/, "a JSON pointer under /arguments or /result");
+
+/**
+ * Another tool of the same app, called with arguments built from the
+ * original call: each of its parameters maps to a pointer into that call.
+ */
+export const ToolCallTemplate = z.object({
+  tool: ToolName,
+  arguments: z.record(ToolArgument, CallPointer).refine((a) => Object.keys(a).length <= 20, "at most 20 arguments"),
+});
+export type ToolCallTemplate = z.infer<typeof ToolCallTemplate>;
+
+/**
+ * How a call is taken back (ADR 0032): an inverse tool of the same app with
+ * its arguments mapped from the call, `none` (it cannot be), or `manual` (a
+ * person must). Absent: not said, which counts as `none`.
+ */
+export const ToolCompensation = z.union([z.enum(["none", "manual"]), ToolCallTemplate]);
+export type ToolCompensation = z.infer<typeof ToolCompensation>;
+
+/**
+ * Whether a tool's output may carry content from outside the workspace's
+ * people and agents (an email body, a web page, a form answer, an inbound
+ * text): `untrusted`, or `trusted`. Absent: not said, which a reader treats
+ * no better than `untrusted` (frontier F9).
+ */
+export const TOOL_OUTPUTS = ["trusted", "untrusted"] as const;
+export const ToolOutput = z.enum(TOOL_OUTPUTS);
+export type ToolOutput = z.infer<typeof ToolOutput>;
+
 /**
  * The policy facts an app declares for one of its MCP tools, in its manifest
  * (`mcp.tools`). Reviewed when an admin installs the app; the gateway reads
  * them from the installed manifest through Accounts' catalog, never from the
  * caller or from the app's runtime `tools/list`.
+ *
+ * `facts`, `cardinality`, `compensation`, `observe` and `output` are optional
+ * and read by nothing at the gateway yet; leaving them out changes nothing
+ * about how a call is checked (ADR 0025: what is not declared is checked
+ * strictly).
  */
 export const ToolPolicyDeclaration = z.object({
-  name: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+  name: ToolName,
   effect: PolicyEffect,
   /** Mark a write that cannot be taken back (a merge to a protected branch, say). Destructive and external are always irreversible. */
   irreversible: z.boolean().optional(),
@@ -301,9 +402,74 @@ export const ToolPolicyDeclaration = z.object({
    */
   environment: z.union([PolicyEnvironment, z.object({ argument: z.string().min(1).max(64) })]).optional(),
   /** The argument holding the URN of the record the tool acts on. */
-  target: z.object({ argument: z.string().min(1).max(64) }).optional(),
+  target: z.object({ argument: ToolArgument }).optional(),
+  /** How many records and recipients a call touches. Only on a tool that changes something. */
+  cardinality: ToolCardinality.optional(),
+  /** Argument values the policy point may read, each named and typed. */
+  facts: z.array(ToolFact).max(MAX_TOOL_FACTS).optional(),
+  /** How a call is taken back. Only on a tool that changes something. */
+  compensation: ToolCompensation.optional(),
+  /** A `read` tool of the same app that shows the record's current state, called with arguments from the call. */
+  observe: ToolCallTemplate.optional(),
+  output: ToolOutput.optional(),
 });
 export type ToolPolicyDeclaration = z.infer<typeof ToolPolicyDeclaration>;
+
+/** Argument names a declaration reads, with the field that reads each: what conformance holds against the tool's input schema. */
+export function declaredArguments(d: ToolPolicyDeclaration): { field: string; argument: string }[] {
+  const out: { field: string; argument: string }[] = [];
+  if (d.environment && typeof d.environment === "object") out.push({ field: "environment", argument: d.environment.argument });
+  if (d.target) out.push({ field: "target", argument: d.target.argument });
+  for (const k of ["records", "recipients"] as const) {
+    const c = d.cardinality?.[k];
+    if (c !== undefined && typeof c === "object") out.push({ field: `cardinality.${k}`, argument: c.argument });
+  }
+  for (const f of d.facts ?? []) out.push({ field: `facts.${f.name}`, argument: f.argument });
+  for (const [field, t] of [["compensation", d.compensation], ["observe", d.observe]] as const) {
+    if (!t || typeof t !== "object") continue;
+    for (const [param, pointer] of Object.entries(t.arguments)) {
+      const m = /^\/arguments\/([^/]+)/.exec(pointer);
+      if (m) out.push({ field: `${field}.arguments.${param}`, argument: m[1]!.replace(/~1/g, "/").replace(/~0/g, "~") });
+    }
+  }
+  return out;
+}
+
+/**
+ * What is wrong with the tools' declarations taken together, beyond each
+ * one's own shape: facts named twice, call shapes on a read, recipients on a
+ * tool that sends nothing out, and inverse or observing tools that are not
+ * in the same manifest or have the wrong effect.
+ */
+export function toolDeclarationProblems(tools: readonly ToolPolicyDeclaration[]): string[] {
+  const problems: string[] = [];
+  const byName = new Map(tools.map((t) => [t.name, t]));
+  for (const d of tools) {
+    const at = `mcp.tools.${d.name}`;
+    const names = (d.facts ?? []).map((f) => f.name);
+    if (new Set(names).size !== names.length) problems.push(`${at}.facts: each name once`);
+    if (d.effect === "read") {
+      for (const field of ["cardinality", "compensation"] as const) if (d[field] !== undefined) problems.push(`${at}.${field}: a read changes nothing`);
+    }
+    if (d.cardinality?.recipients !== undefined && d.effect !== "external") problems.push(`${at}.cardinality.recipients: only a tool whose effect is external reaches recipients`);
+    for (const k of ["records", "recipients"] as const) {
+      const c = d.cardinality?.[k];
+      if (c !== undefined && typeof c === "object" && c.argument === d.target?.argument) problems.push(`${at}.cardinality.${k}: reads the target argument, which holds one record`);
+    }
+    if (d.compensation && typeof d.compensation === "object") {
+      const inverse = byName.get(d.compensation.tool);
+      if (!inverse) problems.push(`${at}.compensation: ${d.compensation.tool} is not in mcp.tools`);
+      else if (inverse.effect === "read") problems.push(`${at}.compensation: ${d.compensation.tool} is a read and changes nothing back`);
+      else if (inverse.effect === "external") problems.push(`${at}.compensation: ${d.compensation.tool} is external; taking a call back must stay inside the app`);
+    }
+    if (d.observe) {
+      const reader = byName.get(d.observe.tool);
+      if (!reader) problems.push(`${at}.observe: ${d.observe.tool} is not in mcp.tools`);
+      else if (reader.effect !== "read") problems.push(`${at}.observe: ${d.observe.tool} is ${reader.effect}, not read`);
+    }
+  }
+  return problems;
+}
 
 /** The pending result the gateway answers when a call needs approval. Nothing ran. */
 export const PENDING_APPROVAL_META = "com.admetos/pending";
@@ -342,12 +508,23 @@ function sameJson(a: unknown, b: unknown): boolean {
   return canonicalJson(a ?? null) === canonicalJson(b ?? null);
 }
 
+/** The facts of `next` that `pinned` also declares, exactly: a fact only reaches policy once an admin approved it. */
+function pinnedFacts(pinned: ToolPolicyDeclaration, next: ToolPolicyDeclaration | undefined): ToolFact[] {
+  return (pinned.facts ?? []).filter((f) => (next?.facts ?? []).some((n) => sameJson(f, n)));
+}
+
+/** A tool's output as it counts: not said is untrusted. */
+const outputOf = (d: ToolPolicyDeclaration | undefined): ToolOutput => d?.output ?? "untrusted";
+
 /**
  * Whether `next` checks every call to the tool at least as strictly as
  * `pinned`: the effect ranks no lower (and never moves sideways between
  * destructive and external), irreversible is not dropped, no sensitive area is
  * dropped, the environment is the same or fixed to production, and the target
- * argument is unchanged.
+ * argument is unchanged. Of the shapes policy may later read: no fact is
+ * added or changed (a fact is data leaving the gateway), the cardinality and
+ * observing tool are unchanged, a compensation is only dropped or made
+ * `none`/`manual`, and a trusted output only becomes untrusted.
  */
 export function declarationTightens(pinned: ToolPolicyDeclaration, next: ToolPolicyDeclaration): boolean {
   if (EFFECT_RANK[next.effect] < EFFECT_RANK[pinned.effect]) return false;
@@ -355,6 +532,10 @@ export function declarationTightens(pinned: ToolPolicyDeclaration, next: ToolPol
   if (declaredIrreversible(pinned) && !declaredIrreversible(next)) return false;
   if (!(pinned.areas ?? []).every((a) => (next.areas ?? []).includes(a))) return false;
   if (!sameJson(pinned.environment, next.environment) && next.environment !== "production") return false;
+  if (pinnedFacts(next, pinned).length !== (next.facts ?? []).length) return false;
+  if (!sameJson(pinned.cardinality, next.cardinality) || !sameJson(pinned.observe, next.observe)) return false;
+  if (typeof next.compensation === "object" && !sameJson(pinned.compensation, next.compensation)) return false;
+  if (outputOf(next) === "trusted" && outputOf(pinned) !== "trusted") return false;
   return sameJson(pinned.target, next.target);
 }
 
@@ -379,6 +560,10 @@ export function effectiveDeclaration(pinned: ToolPolicyDeclaration, current: Too
   const areas = [...new Set([...(pinned.areas ?? []), ...(next.areas ?? [])])].sort();
   const environment = sameJson(pinned.environment, next.environment) || next.environment !== "production" ? pinned.environment : "production";
   const irreversible = declaredIrreversible(pinned) || declaredIrreversible(next);
+  // The shapes policy may later read hold only where the pin and the app agree; anything else reads as not said.
+  const facts = pinnedFacts(pinned, current);
+  const agreed = (k: "cardinality" | "compensation" | "observe") => (current && pinned[k] !== undefined && sameJson(pinned[k], current[k]) ? { [k]: pinned[k] } : {});
+  const trusted = outputOf(pinned) === "trusted" && outputOf(current) === "trusted";
   return {
     name: pinned.name,
     effect,
@@ -386,6 +571,11 @@ export function effectiveDeclaration(pinned: ToolPolicyDeclaration, current: Too
     ...(areas.length ? { areas } : {}),
     ...(environment ? { environment } : {}),
     ...(pinned.target ? { target: pinned.target } : {}),
+    ...(effect === "read" ? {} : agreed("cardinality")),
+    ...(facts.length ? { facts } : {}),
+    ...(effect === "read" ? {} : agreed("compensation")),
+    ...agreed("observe"),
+    ...(trusted ? { output: "trusted" as const } : pinned.output || current?.output ? { output: "untrusted" as const } : {}),
   };
 }
 
