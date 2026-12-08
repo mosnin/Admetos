@@ -77,8 +77,8 @@ describe("the Autonomy report", () => {
     // An agent the org no longer has is a removed agent, its id first on the secondary line.
     expect(html).toContain('<span class="ui-row-title">Removed agent</span><span class="ui-row-meta"><code>agt_live_outreach1</code> · 3,900 calls · 1,180 sends · 0 deletes · busiest day <time datetime="2026-11-30">2026-11-30</time>, 90 records</span>');
     expect(html).toContain("counted and not enforced: 500 records, 200 sends, 50 deletes.");
-    expect(html).toContain('<span aria-current="page">30 days</span>');
-    expect(html).toContain('<a href="/orgs/acme/autonomy?days=7">7 days</a>');
+    expect(html).toContain('<span class="rounded-control" aria-current="page">30 days</span>');
+    expect(html).toContain('<a class="rounded-control" href="/orgs/acme/autonomy?days=7">7 days</a>');
     // The org page links to it for managers only; a member and an outsider are refused and the gateway is not asked.
     expect(await (await acme.owner.browser.fetch("/orgs/acme")).text()).toContain('href="/orgs/acme/autonomy"');
     expect(await (await acme.member.browser.fetch("/orgs/acme")).text()).not.toContain("/autonomy");
