@@ -1,83 +1,313 @@
 // Screen: an agent's owner asks "are my agents up, and are they doing well?". Primary: add an agent.
-// Behind a disclosure: paused and offline agents fold; runs, mandates and spend are one level down.
-// Adapted from yoji (Apache-2.0): grouped list with sticky group headers and the row anatomy.
-import { useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import type { Agent, AgentState } from "../client/types";
-import { Orb, STATE_WORD } from "../components/agent";
-import { Add, ArrowRight, Chat, ChevronLeft, Pause, Play } from "../components/icons";
+// The roster is one table (state tabs with counts, search, where it runs, whose it is); each agent opens its
+// own page: what it is doing, what it did, what it may do and what it can use.
+import { useMemo, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router";
+import type { Agent, AgentRun, AgentState, LiveWork } from "../client/types";
+import { AgentStateChip, metShare, Orb, StateBar, STATE_WORD } from "../components/agent";
+import { BrandLogo } from "../components/brand-logo";
+import { Agents, ArrowRight, Chat, ChevronLeft, Gauge, Governance, Pause, Play, Wallet } from "../components/icons";
+import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, Sparkbars, StatTile, StatusChip, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { Button, EmptyLine, EmptyState, Figure, Group, IconButton, Pill, Row, Sheet, ViewHeader } from "../components/ui";
+import { Avatar, EmptyLine, EmptyState, Row, Sheet } from "../components/ui";
 import { useClient, useOnline, useResource } from "../lib/data";
-import { appName, dollars, money, relative, short } from "../lib/format";
+import { appName, money, relative, stamp } from "../lib/format";
 import { useShell } from "../shell";
 
-const ORDER: AgentState[] = ["working", "idle", "paused", "offline"];
+type Tab = "all" | AgentState;
+const TABS: Record<Tab, (a: Agent) => boolean> = {
+  all: () => true,
+  working: (a) => a.state === "working",
+  idle: (a) => a.state === "idle",
+  paused: (a) => a.state === "paused",
+  offline: (a) => a.state === "offline",
+};
+type Home = "any" | Agent["home"]["kind"];
+const HOMES: { value: Home; label: string }[] = [
+  { value: "any", label: "Anywhere" },
+  { value: "govern", label: "Made in Govern" },
+  { value: "product", label: "Run by a product" },
+  { value: "federated", label: "Other platforms" },
+];
 
-/** Share of graded claims that were met, or null when nothing was graded. */
-export function metShare(a: Agent): number | null {
-  const s = a.scorecard;
-  if (!s) return null;
-  const graded = s.met + s.missed + s.refuted;
-  return graded ? s.met / graded : null;
+const overBudget = (a: Agent) => a.budgetMicros !== null && a.spendMicros > a.budgetMicros;
+const lastSeen = (a: Agent) => (a.state === "working" ? "Active now" : a.lastActiveAt ? `Active ${relative(a.lastActiveAt)}` : "Never active");
+
+/** The line under the title: how many, how many working, what they cost, and what is wrong. */
+export function agentsSummary(list: Agent[]): string {
+  if (!list.length) return "No agents yet";
+  const by = (s: AgentState) => list.filter((a) => a.state === s).length;
+  const spent = list.reduce((n, a) => n + a.spendMicros, 0);
+  const over = list.filter(overBudget).length;
+  return [
+    `${list.length} ${list.length === 1 ? "agent" : "agents"}`,
+    by("working") ? `${by("working")} working` : null,
+    by("paused") ? `${by("paused")} paused` : null,
+    `${money(spent)} spent this month`,
+    over ? `${over} over budget` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export function AgentsPage() {
-  const { openNav } = useShell();
+  const { viewer } = useShell();
+  const client = useClient();
   const agents = useResource("agents", (c) => c.agents());
   const [params, setParams] = useSearchParams();
+  const [error, setError] = useState<string | null>(null);
   const adding = params.has("add");
-  const sub = agents.status === "ready" ? `${agents.data.length} ${agents.data.length === 1 ? "agent" : "agents"}${agents.data.some((a) => a.state === "working") ? `, ${agents.data.filter((a) => a.state === "working").length} working` : ""}` : undefined;
+  const solo = viewer?.workspace.personal ?? true;
+  const add = () => setParams({ add: "1" });
+  const pause = async (a: Agent) => {
+    if (agents.status !== "ready") return;
+    setError(null);
+    try {
+      const next = await client.setAgentPaused(a.id, a.state !== "paused");
+      agents.set(agents.data.map((x) => (x.id === next.id ? next : x)));
+    } catch {
+      setError(`${a.name} did not ${a.state === "paused" ? "resume" : "pause"}. Try again.`);
+    }
+  };
   return (
-    <>
-      <ViewHeader title="Agents" sub={sub} onMenu={openNav} actions={<Button variant="primary" size="sm" icon={Add} onClick={() => setParams({ add: "1" })}>Add agent</Button>} />
-      <div className="panel-scroll">
-        <Load r={agents} rows={6}>
+    <div className="panel-scroll">
+      <div className="page">
+        <PageHead
+          title="Agents"
+          sub={agents.status === "ready" ? agentsSummary(agents.data) : " "}
+          actions={
+            <button type="button" className="btn btn-primary press rounded-full" onClick={add}>
+              Add agent
+            </button>
+          }
+        />
+        {error ? (
+          <p role="alert" className="t-meta text-destructive">
+            {error}
+          </p>
+        ) : null}
+        <Load r={agents} rows={8}>
           {(list) =>
             list.length ? (
-              <div className="tl">
-                {ORDER.map((state) => {
-                  const rows = list.filter((a) => a.state === state);
-                  if (!rows.length) return null;
-                  return (
-                    <Group key={state} title={STATE_WORD[state]} count={<LiveNumber value={rows.length} />} defaultOpen={state !== "offline"}>
-                      {rows.map((a) => (
-                        <AgentRow key={a.id} a={a} />
-                      ))}
-                    </Group>
-                  );
-                })}
-              </div>
+              <>
+                <RosterKpis list={list} />
+                <Roster list={list} solo={solo} onPause={pause} />
+              </>
             ) : (
-              <EmptyState title="No agents yet" line="Agents you own or may use show up here, wherever they run." action={<Button variant="primary" icon={Add} onClick={() => setParams({ add: "1" })}>Add agent</Button>} />
+              <EmptyState
+                title="No agents yet"
+                line="Agents you own or may use show up here, wherever they run."
+                action={
+                  <button type="button" className="btn btn-primary press rounded-full" onClick={add}>
+                    Add agent
+                  </button>
+                }
+              />
             )
           }
         </Load>
       </div>
       <AddAgentSheet open={adding} onClose={() => setParams({}, { replace: true })} />
-    </>
+    </div>
   );
 }
 
-function AgentRow({ a }: { a: Agent }) {
-  const met = metShare(a);
+function RosterKpis({ list }: { list: Agent[] }) {
+  const by = (s: AgentState) => list.filter((a) => a.state === s).length;
+  const spent = list.reduce((n, a) => n + a.spendMicros, 0);
+  const budgeted = list.filter((a) => a.budgetMicros !== null);
+  const cap = budgeted.reduce((n, a) => n + (a.budgetMicros ?? 0), 0);
+  const over = list.filter(overBudget);
+  const graded = list.map((a) => a.scorecard).filter((c): c is NonNullable<Agent["scorecard"]> => c !== null);
+  const met = graded.reduce((n, c) => n + c.met, 0);
+  const all = graded.reduce((n, c) => n + c.met + c.missed + c.refuted, 0);
+  const weeks = Math.max(0, ...graded.map((c) => c.trend.length));
+  const trend = Array.from({ length: weeks }, (_, i) => {
+    const xs = graded.map((c) => c.trend[i]).filter((x): x is number => x !== null && x !== undefined);
+    return xs.length ? xs.reduce((n, x) => n + x, 0) / xs.length : null;
+  });
+  const asked = list.reduce((n, a) => n + a.asked30d, 0);
+  const askers = [...list].filter((a) => a.asked30d).sort((a, b) => b.asked30d - a.asked30d);
   return (
-    <Row
-      href={`/agents/${a.id}`}
-      lead={<Orb agent={a} />}
-      title={a.name}
-      sub={a.state === "working" ? <span className="t-shimmer">{a.doing}</span> : (a.doing ?? `Last active ${relative(a.lastActiveAt)}`)}
-      end={
-        <>
-          <span className="max-md:hidden">
-            <Pill>{a.home.label}</Pill>
+    <div className="kpis">
+      <StatTile
+        icon={Agents}
+        label="Working now"
+        value={
+          <>
+            <LiveNumber value={by("working")} />
+            <span className="st-of"> of {list.length}</span>
+          </>
+        }
+        meter={<StateBar agents={list} />}
+        foot={[by("idle") && `${by("idle")} idle`, by("paused") && `${by("paused")} paused`, by("offline") && `${by("offline")} offline`].filter(Boolean).join(", ") || "All of them"}
+      />
+      <StatTile
+        icon={Wallet}
+        label="Spent this month"
+        tone={over.length ? "danger" : undefined}
+        value={<LiveNumber value={spent / 1_000_000} format={{ style: "currency", currency: "USD" }} />}
+        meter={cap ? <TickMeter value={budgeted.reduce((n, a) => n + a.spendMicros, 0)} max={cap} label="Spend against agent budgets" tone="ink" /> : null}
+        foot={over.length ? `${over.map((a) => a.name).join(", ")} over budget` : cap ? `${budgeted.length} with their own budget, ${money(cap, { cents: false })} in all` : "No agent has its own budget"}
+      />
+      <StatTile
+        icon={Gauge}
+        label="Claims met, 30 days"
+        value={all ? <LiveNumber value={met / all} format={{ style: "percent" }} /> : "None yet"}
+        meter={trend.length ? <Sparkbars values={trend} label="Share of claims met, by week" /> : null}
+        foot={all ? `${met} of ${all} graded claims` : "Nothing graded yet"}
+      />
+      <StatTile
+        icon={Governance}
+        label="Asked people, 30 days"
+        value={<LiveNumber value={asked} />}
+        foot={askers.length ? `Most from ${askers[0]!.name}` : "No agent asked anyone"}
+      />
+    </div>
+  );
+}
+
+function Roster({ list, solo, onPause }: { list: Agent[]; solo: boolean; onPause: (a: Agent) => void }) {
+  const [home, setHome] = useState<Home>("any");
+  const [owner, setOwner] = useState<string>("anyone");
+  const owners = useMemo(() => [...new Map(list.flatMap((a) => (a.owner ? [[a.owner.id, a.owner.name] as const] : []))).entries()], [list]);
+  const narrowed = useMemo(() => list.filter((a) => (home === "any" || a.home.kind === home) && (owner === "anyone" || a.owner?.id === owner)), [list, home, owner]);
+  const l = useListing(narrowed, { tabs: TABS, initial: "all" as Tab, text: (a) => `${a.name} ${a.home.label} ${a.owner?.name ?? ""} ${a.doing ?? ""}`, size: 10 });
+  const columns: Column<Agent>[] = [
+    {
+      key: "agent",
+      header: "Agent",
+      width: solo ? "40%" : "32%",
+      phone: "title",
+      cell: (a) => (
+        <Link to={`/agents/${a.id}`} className="cell-link">
+          <Orb agent={a} size={32} />
+          <span className="min-w-0">
+            <span className="cell-t">{a.name}</span>
+            <span className="cell-s">{a.state === "working" ? <span className="t-shimmer">{a.doing}</span> : (a.doing ?? lastSeen(a))}</span>
           </span>
-          {met !== null ? <span className="t-meta tabular w-16 text-right text-muted-foreground max-sm:hidden">{Math.round(met * 100)}% met</span> : null}
-          <span className="tabular w-16 text-right text-[0.8125rem]">{money(a.spendMicros)}</span>
-        </>
-      }
-    />
+        </Link>
+      ),
+    },
+    {
+      key: "home",
+      header: "Runs in",
+      width: "14%",
+      hide: "md",
+      cell: (a) => (
+        <span className="inline-flex max-w-full min-w-0 items-center gap-2">
+          <BrandLogo brand={a.home.app} size={20} />
+          <span className="truncate">{a.home.label}</span>
+        </span>
+      ),
+    },
+    { key: "state", header: "Status", width: "12%", phone: "meta-end", cell: (a) => <AgentStateChip state={a.state} /> },
+    { key: "seen", header: "Last active", width: "12%", hide: "md", phone: "meta", cell: (a) => <span className="truncate text-muted-foreground">{lastSeen(a)}</span> },
+    ...(solo
+      ? []
+      : [
+          {
+            key: "owner",
+            header: "Owner",
+            width: "12%",
+            hide: "lg",
+            cell: (a: Agent) =>
+              a.owner ? (
+                <span className="inline-flex max-w-full min-w-0 items-center gap-2">
+                  <Avatar name={a.owner.name} size={20} />
+                  <span className="truncate">{a.owner.name}</span>
+                </span>
+              ) : (
+                <span className="text-faint">No one</span>
+              ),
+          } satisfies Column<Agent>,
+        ]),
+    {
+      key: "claims",
+      header: "Claims met",
+      width: "11%",
+      hide: "lg",
+      cell: (a) => {
+        const met = metShare(a);
+        return met === null ? (
+          <span className="text-faint">None graded</span>
+        ) : (
+          <span className="inline-flex items-center gap-2">
+            <Sparkbars values={a.scorecard!.trend} label={`${a.name}: share of claims met, by week`} />
+            <span className="tabular">{Math.round(met * 100)}%</span>
+          </span>
+        );
+      },
+    },
+    {
+      key: "spend",
+      header: "Spend",
+      width: "11%",
+      align: "end",
+      phone: "end",
+      cell: (a) => (
+        <span className="inline-flex flex-col items-end">
+          <span className={`font-[560] ${overBudget(a) ? "text-destructive" : ""}`}>{money(a.spendMicros)}</span>
+          {a.budgetMicros !== null ? <span className="t-meta text-faint">of {money(a.budgetMicros, { cents: false })}</span> : null}
+        </span>
+      ),
+    },
+    {
+      key: "menu",
+      header: <span className="sr-only">Actions</span>,
+      width: "44px",
+      phone: "menu",
+      cell: (a) => (
+        <RowMenu
+          label={`Actions for ${a.name}`}
+          items={[
+            { label: "Open", href: `/agents/${a.id}` },
+            { label: "Chat", href: `/chat/${a.id}` },
+            ...(a.state === "offline" ? [] : [{ label: a.state === "paused" ? "Resume" : "Pause", onSelect: () => onPause(a) }]),
+            { label: "Copy agent id", onSelect: () => void navigator.clipboard?.writeText(a.id) },
+          ]}
+        />
+      ),
+    },
+  ];
+  const tabLabel = (t: Tab) => (t === "all" ? "All" : STATE_WORD[t]);
+  const filtered = home !== "any" || owner !== "anyone";
+  return (
+    <Section title="Roster" meta={`Busiest first · showing ${l.shown.length} of ${l.rows.length}`} flush>
+      <div className="tbar">
+        <Tabs label="Agents by state" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: tabLabel(t), count: l.count(t) }))} />
+        <div className="tbar-r">
+          <SearchField label="Search agents" value={l.q} onChange={l.setQ} className="w-56 max-md:w-full" />
+          <FilterMenu
+            label="Where it runs"
+            value={home}
+            options={HOMES}
+            onChange={(v) => {
+              setHome(v);
+              l.reset();
+            }}
+          />
+          {solo ? null : (
+            <FilterMenu
+              label="Owner"
+              value={owner}
+              options={[{ value: "anyone", label: "Any owner" }, ...owners.map(([id, name]) => ({ value: id, label: name }))]}
+              onChange={(v) => {
+                setOwner(v);
+                l.reset();
+              }}
+            />
+          )}
+        </div>
+      </div>
+      {l.shown.length ? (
+        <DataTable label="Agents" columns={columns} rows={l.shown} rowKey={(a) => a.id} rowState={(a) => a.state} lead={42} />
+      ) : (
+        <EmptyLine>{l.q ? `No agent matches “${l.q}”.` : filtered ? "No agent here with these filters." : `No ${tabLabel(l.tab).toLowerCase()} agents.`}</EmptyLine>
+      )}
+      <TableFoot shown={l.shown.length} total={l.rows.length} note={`${narrowed.filter((a) => a.mode === "always_on").length} always on`} page={l.page} pages={l.pages} onPage={l.setPage} />
+    </Section>
   );
 }
 
@@ -92,7 +322,7 @@ function AddAgentSheet({ open, onClose }: { open: boolean; onClose: () => void }
     <Sheet open={open} onClose={onClose} title="Add an agent">
       <div className="py-2">
         {ways.map((w) => (
-          <Row key={w.title} href={w.href} title={w.title} sub={w.sub} end={w.href ? <ArrowRight size={16} className="text-faint" /> : <Pill>Coming</Pill>} />
+          <Row key={w.title} href={w.href} title={w.title} sub={w.sub} end={w.href ? <ArrowRight size={16} className="text-faint" /> : <span className="t-meta text-faint">Coming</span>} />
         ))}
       </div>
     </Sheet>
@@ -100,12 +330,27 @@ function AddAgentSheet({ open, onClose }: { open: boolean; onClose: () => void }
 }
 
 // Screen: an agent's owner asks "is this agent up, what did it do, what may it do?". Primary: pause or resume.
+
+const RUN_STATE: Record<AgentRun["outcome"], LiveWork["state"]> = { running: "running", held: "waiting", succeeded: "succeeded", failed: "failed" };
+type RunTab = "all" | "running" | "waiting" | "done" | "failed";
+const RUN_TABS: Record<RunTab, (r: AgentRun) => boolean> = {
+  all: () => true,
+  running: (r) => r.outcome === "running",
+  waiting: (r) => r.outcome === "held",
+  done: (r) => r.outcome === "succeeded",
+  failed: (r) => r.outcome === "failed",
+};
+const RUN_TAB_LABEL: Record<RunTab, string> = { all: "All", running: "Running", waiting: "Waiting", done: "Done", failed: "Failed" };
+const took = (r: AgentRun) => {
+  if (!r.endedAt) return null;
+  const min = Math.max(1, Math.round((Date.parse(r.endedAt) - Date.parse(r.startedAt)) / 60_000));
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
+};
+
 export function AgentPage() {
   const { id = "" } = useParams();
-  const { openNav } = useShell();
   const client = useClient();
   const online = useOnline();
-  const navigate = useNavigate();
   const r = useResource(`agent:${id}`, (c) => c.agent(id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -124,90 +369,223 @@ export function AgentPage() {
     }
   };
   return (
-    <>
-      <ViewHeader
-        onMenu={openNav}
-        title={
-          <span className="flex items-center gap-2">
-            <IconButton icon={ChevronLeft} label="Agents" onClick={() => navigate("/agents")} className="-ml-2 max-sm:hidden" />
-            {a ? <Orb agent={a} size={20} /> : null}
-            {a?.name ?? "Agent"}
-          </span>
-        }
-        sub={a ? `${STATE_WORD[a.state]}, ${a.home.label}` : undefined}
-        actions={
-          a ? (
-            <>
-              <Link to={`/chat/${a.id}`} className="press hit grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-[var(--section)]" aria-label={`Chat with ${a.name}`} title={`Chat with ${a.name}`}>
-                <Chat size={16} />
-              </Link>
-              <Button size="sm" variant={a.state === "paused" ? "primary" : "secondary"} icon={a.state === "paused" ? Play : Pause} disabled={busy || !online} onClick={toggle}>
-                {a.state === "paused" ? "Resume" : "Pause"}
-              </Button>
-            </>
-          ) : null
-        }
-      />
-      <div className="panel-scroll">
-        <Load r={r}>
-          {({ agent, runs, mandates, connections }) => {
-            const met = metShare(agent);
-            return (
+    <div className="panel-scroll">
+      <div className="page">
+        <PageHead
+          crumb={a?.name ?? "Agent"}
+          back={
+            <Link to="/agents">
+              <ChevronLeft size={14} />
+              Agents
+            </Link>
+          }
+          title={
+            <span className="flex min-w-0 items-center gap-3">
+              {a ? <Orb agent={a} size={32} /> : null}
+              <span className="min-w-0 truncate">{a?.name ?? "Agent"}</span>
+            </span>
+          }
+          sub={a ? [STATE_WORD[a.state], `runs in ${a.home.label}`, a.mode === "always_on" ? "always on" : "runs when asked", a.owner ? `owned by ${a.owner.name}` : null].filter(Boolean).join(" · ") : " "}
+          actions={
+            a ? (
               <>
-                {error ? <p role="alert" className="border-b border-border px-6 py-2 text-[0.8125rem] text-destructive">{error}</p> : null}
-                {agent.doing ? <p className="px-6 pt-5 text-[0.9375rem]">{agent.state === "working" ? <span className="t-shimmer">{agent.doing}</span> : agent.doing}</p> : null}
-                <div className="grid grid-cols-2 border-b border-border md:grid-cols-4">
-                  <Figure label="Spent this period">
-                    <LiveNumber value={dollars(agent.spendMicros)} format={{ style: "currency", currency: "USD" }} />
-                  </Figure>
-                  <Figure label="Calls today">
-                    <LiveNumber value={agent.callsToday} />
-                  </Figure>
-                  <Figure label="Asked people, 30 days">
-                    <LiveNumber value={agent.asked30d} />
-                  </Figure>
-                  <Figure label="Claims met" hint={agent.scorecard ? `${agent.scorecard.met} of ${agent.scorecard.met + agent.scorecard.missed + agent.scorecard.refuted} graded` : "Nothing graded yet"}>
-                    {met !== null ? <LiveNumber value={met} format={{ style: "percent" }} /> : <span className="text-faint">None</span>}
-                  </Figure>
-                </div>
-                <div className="tl">
-                  <Group title="Runs" count={runs.length}>
-                    {runs.length ? (
-                      runs.map((run) => (
-                        <Row
-                          key={run.id}
-                          title={run.title}
-                          sub={`${appName(run.app)}, started ${relative(run.startedAt)}`}
-                          end={
-                            <>
-                              <Pill tone={run.outcome === "failed" ? "danger" : run.outcome === "held" ? "warning" : run.outcome === "succeeded" ? "success" : undefined}>
-                                {run.outcome === "running" ? "Running" : run.outcome === "held" ? "Waiting on you" : run.outcome === "failed" ? "Failed" : "Done"}
-                              </Pill>
-                              <span className="t-meta tabular w-8 text-right text-faint">{short(run.startedAt)}</span>
-                            </>
-                          }
-                        />
-                      ))
-                    ) : (
-                      <EmptyLine>No runs yet.</EmptyLine>
-                    )}
-                  </Group>
-                  <Group title="May do" count={mandates.length}>
-                    {mandates.length ? (
-                      mandates.map((m) => <Row key={m.id} href={`/governance/mandates?mandate=${m.id}`} title={m.tools.join(", ")} sub={`${m.limits}, until ${new Date(m.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`} end={<span className="t-meta tabular text-faint">{Math.round(m.usedShare * 100)}% used</span>} />)
-                    ) : (
-                      <EmptyLine>No standing mandates. Each change it makes asks first.</EmptyLine>
-                    )}
-                  </Group>
-                  <Group title="Can use" count={connections.length}>
-                    {connections.length ? connections.map((c) => <Row key={c.id} href="/connections" title={c.label} sub={c.account ?? undefined} />) : <EmptyLine>No connections granted.</EmptyLine>}
-                  </Group>
-                </div>
+                <Link to={`/chat/${a.id}`} className="btn btn-secondary press rounded-full">
+                  <Chat size={16} />
+                  Chat
+                </Link>
+                {a.state === "offline" ? null : (
+                  <button type="button" className={`btn ${a.state === "paused" ? "btn-primary" : "btn-secondary"} press rounded-full`} disabled={busy || !online} onClick={toggle}>
+                    {a.state === "paused" ? <Play size={16} /> : <Pause size={16} />}
+                    {a.state === "paused" ? "Resume" : "Pause"}
+                  </button>
+                )}
               </>
-            );
-          }}
+            ) : null
+          }
+        />
+        {error ? (
+          <p role="alert" className="t-meta text-destructive">
+            {error}
+          </p>
+        ) : null}
+        <Load r={r} rows={8}>
+          {({ agent, runs, mandates, connections }) => (
+            <>
+              {agent.doing ? (
+                <Section title={agent.state === "working" ? "Doing now" : "Last did"} meta={lastSeen(agent)}>
+                  <p className="text-[0.9375rem]">{agent.state === "working" ? <span className="t-shimmer">{agent.doing}</span> : agent.doing}</p>
+                  {agent.focus ? (
+                    <a href={`/l/${agent.focus}`} className="t-meta mt-1 inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
+                      Open the record
+                      <ArrowRight size={12} />
+                    </a>
+                  ) : null}
+                </Section>
+              ) : null}
+              <AgentKpis agent={agent} />
+              <Runs runs={runs} agent={agent} />
+              <div className="two">
+                <Section title="May do" meta={mandates.length ? `${mandates.length} standing ${mandates.length === 1 ? "mandate" : "mandates"}` : "Asks before each change"} flush>
+                  {mandates.length ? (
+                    <ul className="list">
+                      {mandates.map((m) => (
+                        <li key={m.id}>
+                          <Link to={`/governance/mandates?mandate=${m.id}`} className="list-r rounded-lg">
+                            <span className="min-w-0 flex-1">
+                              <span className="cell-t">{m.tools.join(", ")}</span>
+                              <span className="cell-s">
+                                {m.limits} · until {new Date(m.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                                {m.status === "revoked" ? " · revoked" : ""}
+                              </span>
+                            </span>
+                            <TickMeter value={m.usedShare} max={1} ticks={12} label={`${Math.round(m.usedShare * 100)}% used`} tone={m.usedShare > 0.9 ? "warning" : "ink"} />
+                            <span className="t-meta tabular w-14 text-right text-muted-foreground">{Math.round(m.usedShare * 100)}% used</span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <EmptyLine>No standing mandates. Each change it makes asks first.</EmptyLine>
+                  )}
+                </Section>
+                <Section title="Can use" meta={connections.length ? `${connections.length} ${connections.length === 1 ? "connection" : "connections"}` : "Nothing granted"} flush>
+                  {connections.length ? (
+                    <ul className="list">
+                      {connections.map((c) => (
+                        <li key={c.id}>
+                          <Link to={`/connections?connection=${c.id}`} className="list-r rounded-lg">
+                            <BrandLogo brand={c.toolkit} size={28} />
+                            <span className="min-w-0 flex-1">
+                              <span className="cell-t">{c.label}</span>
+                              <span className="cell-s">{c.account ?? (c.owner === "me" ? "Yours" : "The workspace's")}</span>
+                            </span>
+                            {c.status === "active" ? null : <span className="t-meta text-destructive">{c.status === "failed" ? "Not answering" : c.status === "pending" ? "Not finished" : "Revoked"}</span>}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <EmptyLine>No connections granted to {agent.name}.</EmptyLine>
+                  )}
+                </Section>
+              </div>
+            </>
+          )}
         </Load>
       </div>
-    </>
+    </div>
+  );
+}
+
+function AgentKpis({ agent }: { agent: Agent }) {
+  const met = metShare(agent);
+  const card = agent.scorecard;
+  const over = overBudget(agent);
+  return (
+    <div className="kpis">
+      <StatTile
+        icon={Wallet}
+        label="Spent this month"
+        tone={over ? "danger" : undefined}
+        value={
+          <>
+            <LiveNumber value={agent.spendMicros / 1_000_000} format={{ style: "currency", currency: "USD" }} />
+            {agent.budgetMicros !== null ? <span className="st-of"> of {money(agent.budgetMicros, { cents: false })}</span> : null}
+          </>
+        }
+        meter={agent.budgetMicros !== null ? <TickMeter value={agent.spendMicros} max={agent.budgetMicros} label="Spend against its budget" tone="ink" /> : null}
+        foot={agent.budgetMicros === null ? "Only the workspace budget caps it" : over ? `${money(agent.spendMicros - agent.budgetMicros)} over its budget` : `${money(agent.budgetMicros - agent.spendMicros)} left`}
+      />
+      <StatTile icon={Agents} label="Calls today" value={<LiveNumber value={agent.callsToday} />} foot={agent.state === "offline" ? lastSeen(agent) : agent.mode === "always_on" ? "Always on" : "Runs when asked"} />
+      <StatTile icon={Governance} label="Asked people, 30 days" value={<LiveNumber value={agent.asked30d} />} foot={agent.mandates ? `${agent.mandates} standing ${agent.mandates === 1 ? "mandate" : "mandates"}` : "Asks before each change"} />
+      <StatTile
+        icon={Gauge}
+        label="Claims met"
+        value={met !== null ? <LiveNumber value={met} format={{ style: "percent" }} /> : "None yet"}
+        meter={card ? <Sparkbars values={card.trend} label="Share of claims met, by week" /> : null}
+        foot={card ? `${card.met} met, ${card.missed} missed, ${card.refuted} refuted` : "Nothing graded yet"}
+      />
+    </div>
+  );
+}
+
+function Runs({ runs, agent }: { runs: AgentRun[]; agent: Agent }) {
+  const [open, setOpen] = useState<AgentRun | null>(null);
+  const l = useListing(runs, { tabs: RUN_TABS, initial: "all" as RunTab, text: (r) => `${r.title} ${appName(r.app)}`, size: 8 });
+  const columns: Column<AgentRun>[] = [
+    {
+      key: "run",
+      header: "Run",
+      width: "46%",
+      phone: "title",
+      cell: (r) => (
+        <button type="button" className="cell-link w-full text-left" onClick={() => setOpen(r)}>
+          <BrandLogo brand={r.app} size={28} />
+          <span className="min-w-0">
+            <span className="cell-t">{r.title}</span>
+            <span className="cell-s">{appName(r.app)}</span>
+          </span>
+        </button>
+      ),
+    },
+    { key: "state", header: "Status", width: "18%", phone: "meta-end", cell: (r) => <StatusChip state={RUN_STATE[r.outcome]} /> },
+    { key: "started", header: "Started", width: "16%", phone: "meta", cell: (r) => <span className="tabular text-muted-foreground">{stamp(r.startedAt)}</span> },
+    { key: "took", header: "Took", width: "14%", hide: "md", cell: (r) => <span className="tabular text-muted-foreground">{took(r) ?? "Still going"}</span> },
+    {
+      key: "menu",
+      header: <span className="sr-only">Actions</span>,
+      width: "44px",
+      phone: "menu",
+      cell: (r) => (
+        <RowMenu
+          label={`Actions for ${r.title}`}
+          items={[
+            { label: "Details", onSelect: () => setOpen(r) },
+            ...(r.traceId ? [{ label: "Copy trace id", onSelect: () => void navigator.clipboard?.writeText(r.traceId!) }] : []),
+          ]}
+        />
+      ),
+    },
+  ];
+  return (
+    <Section title="Runs" meta={runs.length ? `Newest first · showing ${l.shown.length} of ${l.rows.length}` : "None yet"} flush>
+      {runs.length ? (
+        <>
+          <div className="tbar">
+            <Tabs label="Runs by state" value={l.tab} onChange={l.setTab} options={(Object.keys(RUN_TABS) as RunTab[]).map((t) => ({ value: t, label: RUN_TAB_LABEL[t], count: l.count(t) }))} />
+            <div className="tbar-r">
+              <SearchField label="Search runs" value={l.q} onChange={l.setQ} className="w-56 max-md:w-full" />
+            </div>
+          </div>
+          {l.shown.length ? <DataTable label={`Runs by ${agent.name}`} columns={columns} rows={l.shown} rowKey={(r) => r.id} /> : <EmptyLine>{l.q ? `No run matches “${l.q}”.` : `No ${RUN_TAB_LABEL[l.tab].toLowerCase()} runs.`}</EmptyLine>}
+          <TableFoot shown={l.shown.length} total={l.rows.length} page={l.page} pages={l.pages} onPage={l.setPage} />
+        </>
+      ) : (
+        <EmptyLine>{agent.name} has not run yet. Its runs show up here as they start.</EmptyLine>
+      )}
+      <Sheet open={open !== null} onClose={() => setOpen(null)} title="Run">
+        {open ? (
+          <>
+            <p className="sheet-lead">{open.title}</p>
+            <Facts
+              rows={[
+                ["Status", <StatusChip key="s" state={RUN_STATE[open.outcome]} />],
+                [
+                  "Product",
+                  <span key="p" className="inline-flex items-center gap-2">
+                    <BrandLogo brand={open.app} size={20} />
+                    {appName(open.app)}
+                  </span>,
+                ],
+                ["Started", stamp(open.startedAt)],
+                ["Ended", open.endedAt ? stamp(open.endedAt) : "Still going"],
+                ["Took", took(open) ?? "Still going"],
+                ["Trace", open.traceId ? <code key="t" className="t-meta text-muted-foreground">{open.traceId}</code> : <span key="t" className="text-faint">None recorded</span>],
+              ]}
+            />
+          </>
+        ) : null}
+      </Sheet>
+    </Section>
   );
 }
