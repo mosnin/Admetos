@@ -33,6 +33,8 @@ Schema: `@admetos/contracts` `AppManifest`; JSON Schema at `schemas/admetos.app.
 
 Scopes `events:publish`, `events:subscribe`, `events:read` or `realtime:subscribe` also link the app's clients (web and native) to the event bus's resource, `urn:admetos:events`, so a refresh token can be exchanged for a bus token (`specs/tokens.md`, "Event bus tokens"). Re-registering without them unlinks the clients, and the bus audience is refused from then on.
 
+Scopes `connections:read` or `connections:use` link the clients to the connections service's resource, `urn:admetos:connections`, the same way (`specs/tokens.md`, "Connections tokens"; `specs/connections.md`). They let the app use the workspace's connected apps as far as each connection's grants allow; the connect flow itself stays in Accounts.
+
 `objects` (optional), `[{ "kind", "is", "url", "description"? }]`, puts the app's nouns in the shared model: each record kind it owns, the universal kind it is, and an https URL template with exactly one `{id}`, on the homepage host or a redirect URI host, where a person opens one. Declared kinds can be linked to by URN and opened through Accounts' resolver (`/l/<urn>`). See `specs/shared-model.md` and ADR 0015.
 
 `mcp` (optional), `{ "url": "https://…" }`, is the app's Streamable HTTP MCP endpoint. In every org that installs the app its tools appear at the org's one MCP address, named `<app id>_<tool>`, and the endpoint receives a token with the app's own audience, never the gateway's (`specs/mcp-gateway.md`, ADR 0012). It needs a scope an installation can grant.
@@ -76,7 +78,7 @@ The manifest declares; an installation grants (ADR 0010). An org owner or admin 
 
 Every other URL in a manifest is https, with no exception for localhost: redirects, logout, event endpoints, MCP and the homepage. A local build signs in through `auth.native`.
 
-Validation beyond the schema (`manifestProblems`): the id is not one of the platform's (`RESERVED_APP_IDS`: `accounts`, `admetos`, `console`, `edge`, `events`, `mcp`; `mcp` is allowed only as the gateway's own first-party client); published types sit in the app's namespace; publishing needs `events:publish`; subscribing needs `events:subscribe`; the back-channel logout host matches a redirect host; tool declarations hold together (an inverse or observing tool is declared with the right effect, a fact named once, no cardinality or compensation on a read); the noun `claim` is the kind `claim` and only it, and publishing `claim.made` or `claim.graded` needs it declared (ADR 0030).
+Validation beyond the schema (`manifestProblems`): the id is not one of the platform's (`RESERVED_APP_IDS`: `accounts`, `admetos`, `agents`, `billing`, `connections`, `console`, `edge`, `events`, `mcp`; `mcp`, `billing`, `agents` and `connections` are allowed only as the platform's own first-party clients); published types sit in the app's namespace; publishing needs `events:publish`; subscribing needs `events:subscribe`; the back-channel logout host matches a redirect host; tool declarations hold together (an inverse or observing tool is declared with the right effect, a fact named once, no cardinality or compensation on a read); the noun `claim` is the kind `claim` and only it, and publishing `claim.made` or `claim.graded` needs it declared (ADR 0030).
 
 Check locally: `admetos-conformance admetos.app.json`.
 

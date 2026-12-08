@@ -16,7 +16,7 @@ import {
 } from "@admetos/contracts";
 import { appAudience } from "./apps.js";
 import { storedTokenHash, type Auth } from "./auth.js";
-import { SHARED_AUDIENCES, appForClient, sharedAudienceScopes } from "./clients.js";
+import { SHARED_AUDIENCES, appForClient, sharedAudienceName, sharedAudienceScopes } from "./clients.js";
 import { PLATFORM_PUBLISHER_SCOPES, activeInstallation, findOrg, isPlatformPublisherApp, list } from "./installations.js";
 import { gatewayResource, isMcpClient } from "./mcp.js";
 
@@ -53,7 +53,9 @@ import { gatewayResource, isMcpClient } from "./mcp.js";
  * The billing service's audience (`BILLING_AUDIENCE`) follows the same rules
  * as the bus's, with `BILLING_SCOPES` in place of `EVENTS_SCOPES`: alone, from
  * a refresh token or client credentials, and only for a client linked to it
- * (a manifest that requests a wallet scope, clients.ts).
+ * (a manifest that requests a wallet scope, clients.ts). The connections
+ * audience (`CONNECTIONS_AUDIENCE`, ADR 0035) is the third, with
+ * `CONNECTIONS_SCOPES`, for a manifest that requests a connections scope.
  */
 export async function tokenGrant(auth: Auth, req: Request, params: URLSearchParams, clientId: string, mcpOrigin = MCP_ORIGIN): Promise<Response> {
   if (params.get("grant_type") === "client_credentials") return machineGrant(auth, req, params, clientId);
@@ -67,7 +69,7 @@ export async function tokenGrant(auth: Auth, req: Request, params: URLSearchPara
   if (resources.includes(AGENTS_AUDIENCE)) return agentsAudience(auth, req, params, clientId, resources);
   const shared = SHARED_AUDIENCES.find((a) => resources.includes(a));
   if (shared) {
-    const name = shared === EVENTS_AUDIENCE ? "events" : "billing";
+    const name = sharedAudienceName(shared);
     if (resources.length !== 1) return tokenError("invalid_target", `request the ${name} audience on its own`);
     if (params.get("grant_type") !== "refresh_token") return tokenError("invalid_target", `the ${name} audience is issued for a refresh token`);
     return sharedRefresh(auth, req, params, clientId, shared);
@@ -206,7 +208,7 @@ async function agentsGatewayRefresh(auth: Auth, req: Request, params: URLSearchP
 
 async function sharedRefresh(auth: Auth, req: Request, params: URLSearchParams, clientId: string, audience: string): Promise<Response> {
   const db = (await auth.$context).adapter;
-  const name = audience === EVENTS_AUDIENCE ? "events" : "billing";
+  const name = sharedAudienceName(audience);
   const link = await db.findOne({
     model: "oauthClientResource",
     where: [
@@ -303,7 +305,7 @@ async function machineGrant(auth: Auth, req: Request, params: URLSearchParams, c
   }
   const shared = SHARED_AUDIENCES.find((a) => a === resources[0]);
   if (resources.length > 1 || (resources.length === 1 && resources[0] !== own && !shared)) {
-    return tokenError("invalid_target", "request the app's own audience, the events audience or the billing audience, alone");
+    return tokenError("invalid_target", "request the app's own audience, the events, billing or connections audience, alone");
   }
   // Without a resource the provider would issue an opaque token, which skips the installation check.
   params.set("resource", shared ?? own);

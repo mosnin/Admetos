@@ -3,7 +3,21 @@ import { APIError } from "better-auth/api";
 import { constantTimeEqual, generateRandomString, makeSignature } from "better-auth/crypto";
 import { z } from "zod";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
-import { ACCOUNTS_EVENT_TYPES, MCP_AUDIENCE, MCP_ORIGIN, MemberRole, accountsUrn, toolsDigest, type ToolPolicyDeclaration } from "@admetos/contracts";
+import {
+  ACCOUNTS_EVENT_TYPES,
+  CONNECTIONS_CATALOG,
+  MCP_AUDIENCE,
+  MCP_ORIGIN,
+  MemberRole,
+  accountsUrn,
+  catalogToolkit,
+  grantAllowed,
+  granteeKey,
+  parseGranteeKey,
+  toolsDigest,
+  type Grantee,
+  type ToolPolicyDeclaration,
+} from "@admetos/contracts";
 import { createLogger } from "@admetos/sdk/trace";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
@@ -44,6 +58,9 @@ import {
   andList,
   activityFragment,
   activityPage,
+  connectionPage,
+  connectionsPage,
+  type ConnectionRow,
   auditPage,
   backupCodesPage,
   checkEmailPage,
@@ -84,6 +101,7 @@ import { guessLimits, type GuessKind } from "./security.js";
 import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
 import type { BusPublisher } from "./outbox.js";
+import { ConnectionsRefused, connectionsManager, returnTarget, type ConnectionView, type ConnectionsOptions } from "./connections.js";
 
 interface AuthCall {
   status: number;
@@ -194,6 +212,8 @@ export interface AppOptions {
   bus?: BusPublisher;
   /** Sign in with Google (google.ts, ADR 0018). Absent: no button, and its routes answer 404. */
   google?: GoogleConfig;
+  /** The connections service (connections.ts, ADR 0035). Absent: no Connections page, and its routes answer 404. */
+  connections?: ConnectionsOptions;
   /**
    * Runs work after the response (a signing key's retirement, keys.ts). Default: Workers'
    * waitUntil, or at once on its own without an execution context. Tests pass one that holds it.
@@ -1626,6 +1646,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         apps,
         agents,
         canDelete: v.role === "owner" && !org.personal,
+        connections: Boolean(options.connections),
         ...(error ? { error } : {}),
       },
       status,
@@ -1713,6 +1734,180 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" },
     }),
   );
+
+  // ---- connections: apps connected once for the account (connections.ts, ADR 0035)
+
+  /** The service's manage API as the viewer: a token signed here, naming them and their role. */
+  async function connectionsFor(v: Viewer) {
+    const { token } = await auth.api.connectionsToken({
+      body: { org: { id: v.org.id, slug: v.org.slug, name: v.org.name }, person: { id: v.user.id, role: v.role } },
+    });
+    return connectionsManager(options.connections!, token);
+  }
+
+  const CONNECTIONS_REFUSED: Record<string, string> = {
+    forbidden: "You can't change that",
+    not_found: "That connection is gone",
+    invalid_grant: "A personal connection can be used only by apps and agents",
+    unknown_toolkit: "That app can't be connected",
+    provider_unavailable: "Connecting is unavailable right now",
+  };
+
+  /**
+   * The connections the viewer may see, in words, or undefined when the service cannot be read.
+   * Every name comes from here (people, installed apps, the org's agents); ids never show.
+   */
+  async function connectionRows(v: Viewer): Promise<{ instantEnabled: boolean; rows: ConnectionRow[] } | undefined> {
+    let state;
+    try {
+      state = await (await connectionsFor(v)).state();
+    } catch (err) {
+      log.warn("connections unavailable", { orgId: v.org.id, error: err instanceof Error ? err.message : "failed" });
+      return undefined;
+    }
+    const db = v.db;
+    const admin = isManager(v.role);
+    const members = await listMembers(db, v.org.id);
+    const people = new Map(members.map((m) => [m.userId, m.name || m.email]));
+    const apps = new Map<string, string>();
+    for (const i of await listInstallations(db, v.org.id)) apps.set(i.appId, (await findApp(db, i.appId))?.name ?? i.appId);
+    const agents = new Map(
+      (await db.findMany<{ agentId: string; name: string; status: string }>({ model: "agentPrincipal", where: [{ field: "organizationId", value: v.org.id }] }))
+        .filter((a) => a.status === AGENT_STATUS.active)
+        .map((a) => [a.agentId, a.name]),
+    );
+    const label = (g: Grantee) =>
+      g.kind === "members" ? "Everyone in the workspace" : g.kind === "person" ? (people.get(g.id) ?? "Former member") : g.kind === "app" ? (apps.get(g.id) ?? g.id) : (agents.get(g.id) ?? "Removed agent");
+    const candidates: Grantee[] = [
+      { kind: "members" },
+      ...members.filter((m) => m.userId !== v.user.id).map((m) => ({ kind: "person" as const, id: m.userId })),
+      ...[...apps.keys()].map((id) => ({ kind: "app" as const, id })),
+      ...[...agents.keys()].map((id) => ({ kind: "agent" as const, id })),
+    ];
+    const rows = state.connections
+      .filter((x: ConnectionView) => x.status !== "revoked")
+      .map((x: ConnectionView): ConnectionRow => {
+        const mine = x.owner.kind === "person" && x.owner.id === v.user.id;
+        const taken = new Set(x.grants.map(granteeKey));
+        return {
+          id: x.id,
+          name: catalogToolkit(x.toolkit)?.name ?? x.toolkit,
+          owner: x.owner.kind === "org" ? "Workspace" : mine ? "You" : (people.get(x.owner.id) ?? "Former member"),
+          status: x.status,
+          manageable: admin || mine,
+          grants: x.grants.map((g) => ({ key: granteeKey(g), label: label(g) })),
+          options: candidates.filter((g) => grantAllowed(x.owner, g) && !taken.has(granteeKey(g))).map((g) => ({ key: granteeKey(g), label: label(g) })),
+        };
+      });
+    return { instantEnabled: state.instantEnabled, rows };
+  }
+
+  /** Where "Back to" goes: an installed app's registered host, or nowhere (connections.ts `returnTarget`). */
+  async function backFor(v: Viewer, returnTo: string | undefined) {
+    return returnTarget(v.db, (await listInstallations(v.db, v.org.id)).map((i) => i.appId), returnTo);
+  }
+
+  async function renderConnections(v: Viewer, opts: { returnTo?: string; toolkit?: string; error?: string; status?: number } = {}) {
+    const { error, status = 200 } = opts;
+    const back = await backFor(v, opts.returnTo);
+    const toolkits = CONNECTIONS_CATALOG.filter((k) => k.kind === "connect").map((k) => ({ slug: k.slug, name: k.name }));
+    const admin = isManager(v.role);
+    const base = { org: { slug: v.org.slug, name: v.org.name }, admin, toolkits, ...(back ? { back } : {}), ...(opts.toolkit ? { selected: opts.toolkit } : {}), ...(error ? { error } : {}) };
+    const read = await connectionRows(v);
+    if (!read) return connectionsPage({ ...base, unavailable: true, connections: [] }, status);
+    const instant = admin ? { enabled: read.instantEnabled, names: CONNECTIONS_CATALOG.filter((k) => k.kind === "instant").map((k) => k.name) } : undefined;
+    return connectionsPage({ ...base, unavailable: false, connections: read.rows, ...(instant ? { instant } : {}) }, status);
+  }
+
+  /** One connection's page, or the list (with the error) when it is gone or cannot be read. */
+  async function renderConnection(v: Viewer, id: string, opts: { returnTo?: string; error?: string; status?: number } = {}) {
+    const read = await connectionRows(v);
+    const row = read?.rows.find((r) => r.id === id);
+    if (!row) return renderConnections(v, { ...(opts.returnTo ? { returnTo: opts.returnTo } : {}), ...(read ? { error: opts.error ?? CONNECTIONS_REFUSED.not_found, status: 404 } : {}) });
+    const back = await backFor(v, opts.returnTo);
+    return connectionPage({ org: { slug: v.org.slug, name: v.org.name }, connection: row, ...(back ? { back } : {}), ...(opts.error ? { error: opts.error } : {}) }, opts.status ?? 200);
+  }
+
+  const connectionsPath = (v: Viewer, id?: string, returnTo?: string) => {
+    const to = new URL(`/orgs/${encodeURIComponent(v.org.slug)}/connections${id ? `/${encodeURIComponent(id)}` : ""}`, origin);
+    if (returnTo) to.searchParams.set("return_to", returnTo);
+    return to.pathname + to.search;
+  };
+
+  app.get("/orgs/:org/connections", async (c) => {
+    if (!options.connections) return c.notFound();
+    const v = await orgViewer(c, "/connections");
+    if (v instanceof Response) return v;
+    const returnTo = c.req.query("return_to");
+    const toolkit = c.req.query("toolkit");
+    return renderConnections(v, { ...(returnTo ? { returnTo } : {}), ...(toolkit ? { toolkit } : {}) });
+  });
+
+  /** Back from the provider's consent screen: the page reads the connection's state again. */
+  app.get("/orgs/:org/connections/return", async (c) => {
+    if (!options.connections) return c.notFound();
+    const v = await orgViewer(c, "/connections");
+    if (v instanceof Response) return v;
+    return seeOther(connectionsPath(v, undefined, c.req.query("return_to")), []);
+  });
+
+  app.get("/orgs/:org/connections/:id{con_[0-9a-z]{26}}", async (c) => {
+    if (!options.connections) return c.notFound();
+    const v = await orgViewer(c, "/connections");
+    if (v instanceof Response) return v;
+    const returnTo = c.req.query("return_to");
+    return renderConnection(v, c.req.param("id"), returnTo ? { returnTo } : {});
+  });
+
+  /**
+   * A change on a connections page: same origin, a member, then `act`. It lands on the list, or on
+   * the connection's own page for a change to who uses it. Errors re-render that page.
+   */
+  function connectionsPost(path: string, onConnection: boolean, act: (v: Viewer, f: Record<string, string>) => Promise<Response | undefined>) {
+    app.post(`/orgs/:org/connections/${path}`, async (c) => {
+      if (!options.connections) return c.notFound();
+      if (!sameOrigin(c)) return c.text("forbidden", 403);
+      const v = await orgViewer(c, "/connections");
+      if (v instanceof Response) return v;
+      const f = await form(c);
+      const id = onConnection ? f.connection : undefined;
+      try {
+        return (await act(v, f)) ?? seeOther(connectionsPath(v, id, f.return_to), []);
+      } catch (err) {
+        if (!(err instanceof ConnectionsRefused)) throw err;
+        const opts = { ...(f.return_to ? { returnTo: f.return_to } : {}), error: CONNECTIONS_REFUSED[err.code] ?? "That didn't work. Try again.", status: err.status >= 500 ? 503 : err.status === 404 ? 404 : 400 };
+        return id ? renderConnection(v, id, opts) : renderConnections(v, opts);
+      }
+    });
+  }
+
+  connectionsPost("connect", false, async (v, f) => {
+    const owner = f.owner === "org" ? "org" : "person";
+    const callback = new URL(`/orgs/${encodeURIComponent(v.org.slug)}/connections/return`, origin);
+    if (f.return_to) callback.searchParams.set("return_to", f.return_to);
+    const r = await (await connectionsFor(v)).connect({ toolkit: f.toolkit ?? "", owner, callbackUrl: callback.toString() });
+    return seeOther(r.redirectUrl, []);
+  });
+  connectionsPost("disconnect", false, async (v, f) => {
+    await (await connectionsFor(v)).disconnect(f.connection ?? "");
+    return undefined;
+  });
+  connectionsPost("grant", true, async (v, f) => {
+    const g = parseGranteeKey(f.grantee ?? "");
+    if (!g) throw new ConnectionsRefused(400, "invalid_grant");
+    await (await connectionsFor(v)).grant(f.connection ?? "", g);
+    return undefined;
+  });
+  connectionsPost("ungrant", true, async (v, f) => {
+    const g = parseGranteeKey(f.grantee ?? "");
+    if (!g) throw new ConnectionsRefused(400, "invalid_grant");
+    await (await connectionsFor(v)).ungrant(f.connection ?? "", g);
+    return undefined;
+  });
+  connectionsPost("instant", false, async (v, f) => {
+    await (await connectionsFor(v)).setInstant(f.enabled === "true");
+    return undefined;
+  });
 
   // Apps used to have their own page; they are a section of the org page now.
   app.get("/orgs/:org/apps", (c) => c.redirect(`/orgs/${encodeURIComponent(c.req.param("org"))}`, 301));

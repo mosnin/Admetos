@@ -11,11 +11,14 @@ import {
   AppManifest,
   BILLING_AUDIENCE,
   BILLING_SCOPES,
+  CONNECTIONS_AUDIENCE,
+  CONNECTIONS_SCOPES,
   MCP_AUDIENCE,
   MCP_GATEWAY_APP,
   POLICY_AUDIENCE,
   POLICY_SCOPE,
   needsBillingAudience,
+  needsConnectionsAudience,
   TOKEN_EXCHANGE_GRANT,
   EVENTS_AUDIENCE,
   EVENTS_SCOPES,
@@ -49,6 +52,8 @@ export interface RegisteredApp {
   eventsAudience?: string;
   /** `BILLING_AUDIENCE` when the manifest requests a wallet scope: the clients may then ask for a billing token. */
   billingAudience?: string;
+  /** `CONNECTIONS_AUDIENCE` when the manifest requests a connections scope (ADR 0035). */
+  connectionsAudience?: string;
   created: boolean;
   /** An existing app's web client got a new secret; the old one no longer authenticates. */
   rotated?: boolean;
@@ -148,12 +153,14 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   if (bus) await ensureEventsResource(auth, db, headers);
   const billing = needsBillingAudience(scopes);
   if (billing) await ensureSharedResource(auth, db, headers, BILLING_AUDIENCE, "Admetos Billing", BILLING_SCOPES);
+  const connections = needsConnectionsAudience(scopes);
+  if (connections) await ensureSharedResource(auth, db, headers, CONNECTIONS_AUDIENCE, "Admetos Connections", CONNECTIONS_SCOPES);
   if (mcpGateway) await ensureSharedResource(auth, db, headers, POLICY_AUDIENCE, "Admetos policy decision point", [POLICY_SCOPE]);
   if (agentLayer) {
     await ensureSharedResource(auth, db, headers, AGENTS_AUDIENCE, "Admetos agents", AGENTS_SCOPES, AGENTS_TOKEN_TTL_SECONDS);
     await ensureSharedResource(auth, db, headers, SPECIALISTS_AUDIENCE, "Admetos specialists at Govern", [SPECIALISTS_SCOPE]);
   }
-  const resources = [audience, ...(bus ? [EVENTS_AUDIENCE] : []), ...(billing ? [BILLING_AUDIENCE] : [])];
+  const resources = [audience, ...(bus ? [EVENTS_AUDIENCE] : []), ...(billing ? [BILLING_AUDIENCE] : []), ...(connections ? [CONNECTIONS_AUDIENCE] : [])];
 
   const fields = {
     client_name: manifest.name,
@@ -223,6 +230,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     scopes,
     ...(bus ? { eventsAudience: EVENTS_AUDIENCE } : {}),
     ...(billing ? { billingAudience: BILLING_AUDIENCE } : {}),
+    ...(connections ? { connectionsAudience: CONNECTIONS_AUDIENCE } : {}),
     created: web.created,
     ...(rotated ? { rotated: true } : {}),
     ...(native ? { native } : {}),
@@ -313,11 +321,16 @@ async function upsertClient(
 }
 
 /** Platform audiences every app may be linked to, each requested alone (bus.ts). */
-export const SHARED_AUDIENCES = [EVENTS_AUDIENCE, BILLING_AUDIENCE] as const;
+export const SHARED_AUDIENCES = [EVENTS_AUDIENCE, BILLING_AUDIENCE, CONNECTIONS_AUDIENCE] as const;
 
 /** The scopes a token at a shared audience may carry. */
 export function sharedAudienceScopes(audience: string): readonly string[] {
-  return audience === BILLING_AUDIENCE ? BILLING_SCOPES : EVENTS_SCOPES;
+  return audience === BILLING_AUDIENCE ? BILLING_SCOPES : audience === CONNECTIONS_AUDIENCE ? CONNECTIONS_SCOPES : EVENTS_SCOPES;
+}
+
+/** A shared audience's name in a refusal. */
+export function sharedAudienceName(audience: string): string {
+  return audience === EVENTS_AUDIENCE ? "events" : audience === BILLING_AUDIENCE ? "billing" : "connections";
 }
 
 async function ensureEventsResource(auth: Auth, db: Awaited<Auth["$context"]>["adapter"], headers: Headers): Promise<void> {

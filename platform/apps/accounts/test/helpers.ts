@@ -37,6 +37,7 @@ export async function setup(
     google?: GoogleConfig;
     bus?: AppOptions["bus"];
     later?: AppOptions["later"];
+    connections?: AppOptions["connections"];
   } = {},
 ) {
   const sqlite = new Database(":memory:");
