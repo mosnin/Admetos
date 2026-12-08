@@ -574,7 +574,7 @@ ${
 ${rows ? `<ul>${rows}</ul>` : "<p>None</p>"}
 ${instant}`
 }
-${backLink(opts.back)}`,
+${opts.back ? `<section>${backLink(opts.back)}</section>` : ""}`,
     status,
     { layout: "console" },
   );
@@ -606,18 +606,20 @@ export function connectionPage(
 <p><button type="submit">Allow</button></p>
 </form>`
       : "";
-  const disconnect = c.manageable ? `<form method="post" action="${base}/disconnect">${self}${back}<button type="submit">Disconnect</button></form>` : "";
+  // Destructive, so it stands apart at the end of the page, away from the links back.
+  const disconnect = c.manageable
+    ? `<section><form method="post" action="${base}/disconnect">${self}${back}<button type="submit" data-destructive>Disconnect</button></form></section>`
+    : "";
   return page(
     `${c.name} connection`,
-    `<p><a href="${base}${esc(backQuery(opts.back))}">Connections</a></p>
+    `<p><a href="${base}${esc(backQuery(opts.back))}">Connections</a>${opts.back ? ` · <a href="${esc(opts.back.url)}">Back to ${esc(opts.back.name)}</a>` : ""}</p>
 <h1>${esc(c.name)}</h1>
 <p>${esc(connectionLine(c))}</p>
 ${error(opts.error)}
 <h2>Used by</h2>
 ${users ? `<ul>${users}</ul>` : `<p>${c.owner === "Workspace" ? "No one yet" : `Only ${c.owner === "You" ? "you" : esc(c.owner)}`}</p>`}
 ${allow}
-${disconnect}
-${backLink(opts.back)}`,
+${disconnect}`,
     status,
     { layout: "console" },
   );
