@@ -228,7 +228,8 @@ export interface AppUnderTest {
    * leaves a result, `ok` with `notApplicable` set to the reason. A listed
    * rule fails when its reason is empty, when the app supplies every adapter
    * it needs (so it would run), when the manifest promises it, or when no
-   * rule or group has that name.
+   * rule or group has that name. `expandNotApplicable` returns the same
+   * reading as one reason per rule.
    *
    * Supplying it, even `{}`, also turns on full accounting: every rule of
    * the suite (`RULE_IDS`) then leaves a result. A rule the manifest makes
@@ -485,17 +486,36 @@ export const POLICY_RULES = ["policy.tools-declared", "policy.irreversible-decla
 export const RULE_GROUPS = { TOKEN_RULES, AGENT_TOKEN_RULES, SIGNATURE_RULES, LIFECYCLE_RULES, REACTION_RULES, POLICY_RULES } as const;
 export type RuleGroup = keyof typeof RULE_GROUPS;
 
-/** `notApplicable` with each group key expanded to its rules. A rule listed by its own id keeps its own reason. */
-function expandNotApplicable(listed: Record<string, string>): Map<string, { reason: string; via?: string }> {
-  const out = new Map<string, { reason: string; via?: string }>();
+/** What `notApplicable` lists, read once: each rule with its reason (and the group it came through), and each key that names no rule it can hold. */
+function readNotApplicable(listed: Record<string, string>): { rules: Map<string, { reason: string; via?: RuleGroup }>; refused: { key: string; detail: string }[] } {
+  const rules = new Map<string, { reason: string; via?: RuleGroup }>();
+  const refused: { key: string; detail: string }[] = [];
   for (const [key, reason] of Object.entries(listed)) {
-    if (!Object.hasOwn(RULE_GROUPS, key)) out.set(key, { reason });
+    if (Object.hasOwn(RULE_GROUPS, key)) continue;
+    if (key === "manifest.valid") refused.push({ key, detail: "named not applicable, but manifest.valid always runs" });
+    else if (!RULE_IDS.includes(key)) refused.push({ key, detail: "named not applicable, but the suite has no rule or rule group with this name" });
+    else rules.set(key, { reason });
   }
+  // A rule listed by its own id keeps its own reason.
   for (const [key, reason] of Object.entries(listed)) {
     if (!Object.hasOwn(RULE_GROUPS, key)) continue;
-    for (const id of RULE_GROUPS[key as RuleGroup]) if (!out.has(id)) out.set(id, { reason, via: key });
+    for (const id of RULE_GROUPS[key as RuleGroup]) if (!rules.has(id)) rules.set(id, { reason, via: key as RuleGroup });
   }
-  return out;
+  return { rules, refused };
+}
+
+/**
+ * `notApplicable` as one reason per rule, in suite order: each rule group
+ * expanded to its rules, a rule listed by its own id keeping its own reason.
+ * The suite reads `notApplicable` the same way. Throws on a key that names
+ * no rule or group, and on `manifest.valid`, which always runs. Reasons are
+ * not judged here: an empty one, or a rule that would run, fails in
+ * `runConformance`. Passing the result back as `notApplicable` means the same.
+ */
+export function expandNotApplicable(listed: Record<string, string>): Record<string, string> {
+  const { rules, refused } = readNotApplicable(listed);
+  if (refused.length) throw new Error(`notApplicable: ${refused.map((r) => `${r.key}: ${r.detail}`).join("; ")}`);
+  return Object.fromEntries(RULE_IDS.filter((id) => rules.has(id)).map((id) => [id, rules.get(id)!.reason]));
 }
 
 export async function runConformance(app: AppUnderTest, opts: { issuer?: MockIssuer } = {}): Promise<{ ok: boolean; results: CheckResult[] }> {
@@ -519,7 +539,7 @@ export async function runConformance(app: AppUnderTest, opts: { issuer?: MockIss
   };
   /** With `notApplicable` supplied, every rule is accounted for. */
   const accounting = app.notApplicable !== undefined;
-  const listed = expandNotApplicable(app.notApplicable ?? {});
+  const { rules: listed, refused } = readNotApplicable(app.notApplicable ?? {});
   for (const check of ALL_CHECKS) {
     const missing = check.needs.filter((k) => subject[k] === undefined);
     const promised = check.required?.(manifest.manifest) ?? null;
@@ -550,11 +570,7 @@ export async function runConformance(app: AppUnderTest, opts: { issuer?: MockIss
       results.push({ id: check.id, ok: false, detail: err instanceof Error ? err.message : String(err) });
     }
   }
-  for (const [id, entry] of listed) {
-    if (entry.via) continue;
-    if (id === "manifest.valid") results.push({ id, ok: false, detail: "named not applicable, but manifest.valid always runs" });
-    else if (!ALL_CHECKS.some((c) => c.id === id)) results.push({ id, ok: false, detail: "named not applicable, but the suite has no rule or rule group with this name" });
-  }
+  for (const { key, detail } of refused) results.push({ id: key, ok: false, detail });
   return { ok: results.every((r) => r.ok), results };
 }
 

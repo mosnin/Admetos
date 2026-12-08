@@ -3,7 +3,7 @@ import { EVENTS_AUDIENCE, EventEnvelope, parseUrn } from "@admetos/contracts";
 import { appToken, createEvent, TokenRequestError } from "@admetos/sdk";
 import { deriveEvent } from "@admetos/sdk/safety";
 import { inTrace, tracedFetch } from "@admetos/sdk/trace";
-import { byCausation, bySubject, DELIVERY_TRACEPARENT, FAKE_TOKEN_TTL_SECONDS, formatResults, recordingBus, RULE_GROUPS, RULE_IDS, runConformance, TEST_ORG, untracedRequests, type FakePlatform } from "../src/index.js";
+import { byCausation, bySubject, DELIVERY_TRACEPARENT, expandNotApplicable, FAKE_TOKEN_TTL_SECONDS, formatResults, recordingBus, RULE_GROUPS, RULE_IDS, runConformance, TEST_ORG, untracedRequests, type FakePlatform } from "../src/index.js";
 import { deskApp, deskWithSubscriptions, type Flaws } from "./fake-product.js";
 
 const NEW_RULES = [
@@ -353,6 +353,29 @@ describe("rule groups", () => {
     expect(results.filter((r) => !r.ok).map((r) => [r.id, r.detail])).toEqual(RULE_GROUPS.AGENT_TOKEN_RULES.map((id) => [id, "named not applicable through AGENT_TOKEN_RULES with no reason; say why it does not apply"]));
   });
 
+  describe("expandNotApplicable", () => {
+    it("gives one reason per rule, in suite order, a rule's own reason first", () => {
+      const out = expandNotApplicable({ "objects.events-name-their-record": "no records", AGENT_TOKEN_RULES: "no agents", "token.agent-person-token-refused": "its own" });
+      expect(Object.keys(out)).toEqual(RULE_IDS.filter((id) => id in out));
+      expect(Object.keys(out).sort()).toEqual([...RULE_GROUPS.AGENT_TOKEN_RULES, "objects.events-name-their-record"].sort());
+      expect(out["token.agent-person-token-refused"]).toBe("its own");
+      expect(RULE_GROUPS.AGENT_TOKEN_RULES.filter((id) => id !== "token.agent-person-token-refused").every((id) => out[id] === "no agents")).toBe(true);
+    });
+
+    it("rejects a key that names no rule or group, and manifest.valid", () => {
+      expect(() => expandNotApplicable({ TOKEN_RULES: "none", "token.vaild-accepted": "typo", TOKEN_RULE: "typo" })).toThrow(
+        "notApplicable: token.vaild-accepted: named not applicable, but the suite has no rule or rule group with this name; TOKEN_RULE: named not applicable, but the suite has no rule or rule group with this name",
+      );
+      expect(() => expandNotApplicable({ "manifest.valid": "no" })).toThrow("manifest.valid always runs");
+    });
+
+    it("means the same to the suite as what it expanded", async () => {
+      const grouped = await run(groupReasons);
+      const expanded = await run(expandNotApplicable(groupReasons));
+      expect(expanded.results).toEqual(grouped.results);
+    });
+  });
+
   it("fail a rule the manifest promises", async () => {
     const { results } = await run({ ...groupReasons, POLICY_RULES: "later" }, { mcpTools: undefined, spendingTools: undefined });
     expect(results.find((r) => r.id === "policy.tools-declared")?.detail).toBe("named not applicable through POLICY_RULES (later), but the manifest declares mcp, so it applies");
@@ -435,6 +458,67 @@ describe("attribution", () => {
     const rule = async (app: Parameters<typeof runConformance>[0]) => (await runConformance(app)).results.find((r) => r.id === "trace.self-initiated-traceparent");
     expect((await rule({ ...desk, publish }))?.detail).toMatch(/continue a delivery's trace/);
     expect(await rule({ ...desk, publish, attribute: bySubject(["urn:admetos:desk:ticket:self-1"]) })).toEqual({ id: "trace.self-initiated-traceparent", ok: true });
+  });
+});
+
+describe("an outbox that drains with one token, minted on the oldest due row's trace", () => {
+  const run = (app: Parameters<typeof runConformance>[0]) => runConformance(app);
+  const failing = async (app: Parameters<typeof runConformance>[0]) => (await run(app)).results.filter((r) => !r.ok);
+  const tokenTraces = async (desk: ReturnType<typeof deskApp>) => {
+    const traces: (string | undefined)[] = [];
+    const react: NonNullable<typeof desk.react> = (body, headers, p) =>
+      desk.react!(body, headers, {
+        ...p,
+        fetch: (input, init) => {
+          if (String(input).endsWith("/oauth2/token")) traces.push(new Headers(init?.headers).get("traceparent")?.split("-")[1]);
+          return p.fetch(input, init);
+        },
+      });
+    const failed = await failing({ ...desk, react, attribute: byCausation });
+    return { failed, traces };
+  };
+
+  it("leaves the token out when the oldest row is a person's, on a trace no delivery started", async () => {
+    const desk = deskApp({}, { outbox: "reactions", oneToken: true, personRow: "first" });
+    const { failed, traces } = await tokenTraces(desk);
+    expect(failed).toEqual([]);
+    expect(desk.drained[0]).toBe("urn:admetos:desk:ticket:person-1");
+    // Every token went out on the person's trace, which attribution left out with the person's row.
+    expect(new Set(traces).size).toBe(1);
+  });
+
+  it("counts the token when the oldest row is the reaction's, on the delivery's trace", async () => {
+    const desk = deskApp({}, { outbox: "reactions", oneToken: true, personRow: "last" });
+    const { failed, traces } = await tokenTraces(desk);
+    expect(failed).toEqual([]);
+    expect(desk.drained.at(-1)).toBe("urn:admetos:desk:ticket:person-1");
+    expect(desk.drained[0]).toMatch(/ticket:inbound-\d+$/);
+    expect(traces.length).toBeGreaterThan(0);
+  });
+
+  it("still fails the reaction's own flaws, whichever row is oldest", async () => {
+    for (const personRow of ["first", "last"] as const) {
+      const desk = deskApp({ resetsHop: true }, { outbox: "reactions", oneToken: true, personRow });
+      expect((await failing({ ...desk, attribute: byCausation })).map((r) => r.id)).toEqual(["events.hop-not-lowered"]);
+    }
+  });
+
+  it("still fails a token on a trace nothing it sent carries", async () => {
+    const desk = deskApp({}, { outbox: "reactions", oneToken: true, personRow: "first" });
+    const react: NonNullable<typeof desk.react> = async (body, headers, p) => {
+      await inTrace("desk", () => appToken({ issuer: p.issuer, clientId: "desk", clientSecret: "desk-secret", org: TEST_ORG.id, resource: EVENTS_AUDIENCE, fetch: tracedFetch(p.fetch) }));
+      await desk.react!(body, headers, p);
+    };
+    const failed = await failing({ ...desk, react, attribute: byCausation });
+    expect(failed.map((r) => r.id)).toEqual(["trace.inbound-continued"]);
+    expect(failed[0]?.detail).toMatch(/oauth2\/token carries 00-/);
+  });
+
+  it("still counts a token on a trace a counted event also carries", async () => {
+    // Attribution that keeps the person's row too: its trace is the reaction's work now, and so is its token.
+    const desk = deskApp({}, { outbox: "reactions", oneToken: true, personRow: "first" });
+    const keepAll = (await failing({ ...desk, attribute: () => true })).find((r) => r.id === "trace.inbound-continued");
+    expect(keepAll?.detail).toMatch(/oauth2\/token carries 00-/);
   });
 });
 

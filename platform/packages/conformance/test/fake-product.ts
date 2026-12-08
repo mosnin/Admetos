@@ -129,13 +129,25 @@ export interface DeskOptions {
    * to react, queues a ticket on its own trace, and react drains the queue
    * oldest first, each row under its own trace with a token minted there.
    * Rows queued by earlier deliveries go out before the reaction's.
+   * `reactions`: only reactions queue rows, so the reaction's is the oldest.
    */
-  outbox?: boolean;
+  outbox?: boolean | "reactions";
   /**
    * Verify each delivery with the secret of the subscription its type falls
    * under, as handed out by `/v1/subscriptions`, instead of one secret.
    */
   secrets?: Map<string, string>;
+  /**
+   * Drain the outbox with one bus token, minted on the trace of the oldest
+   * due row, then publish each row under its own trace.
+   */
+  oneToken?: boolean;
+  /**
+   * The outbox also holds a ticket a person opened through MCP, on a trace of
+   * its own and caused by no event: `first`, queued before any delivery, so
+   * it is the oldest due row; `last`, queued right after the reaction's row.
+   */
+  personRow?: "first" | "last";
 }
 
 export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest & { manifest: ReturnType<typeof deskManifest>; drained: string[] } {
@@ -151,6 +163,9 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
   const outbox: EventEnvelope[] = [];
   /** The subjects the outbox published, in order. */
   const drained: string[] = [];
+  /** A ticket a person opened through MCP: a trace of its own, no cause. */
+  const personTicket = () => inTrace("desk", () => createEvent({ source: "adm://desk", type: "com.admetos.desk.ticket.opened", subject: "urn:admetos:desk:ticket:person-1", orgid: TEST_ORG.id, actortype: "user", actorid: "usr_desk01" }));
+  if (opts.personRow === "first") outbox.push(personTicket());
   /** The first delivery's traceparent, for the staleTrace flaw. */
   let firstTrace: string | undefined;
   const membersOf = (org: string) => members.get(org) ?? members.set(org, new Map()).get(org)!;
@@ -216,7 +231,7 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
     const e = await verify(body, headers);
     if (typeof e === "number") return e;
     firstTrace ??= headers.traceparent;
-    if (opts.outbox) await inTrace("desk", () => processOnce(reacted, deliveryKey(e), async () => queue(e)), headers.traceparent);
+    if (opts.outbox === true) await inTrace("desk", () => processOnce(reacted, deliveryKey(e), async () => queue(e)), headers.traceparent);
     if (flaws.ledgerless) {
       apply(e);
       return 200;
@@ -259,6 +274,7 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
 
   /** Publish the outbox oldest first, each row under its own trace, minting the bus token there; stop at the first failure. */
   async function drain(platform: FakePlatform): Promise<void> {
+    if (opts.oneToken) return drainWithOneToken(platform);
     while (outbox.length) {
       const row = outbox[0]!;
       await inTrace(
@@ -275,6 +291,21 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
     }
   }
 
+  /** One token for the whole drain, minted on the oldest due row's trace, whoever queued that row. */
+  async function drainWithOneToken(platform: FakePlatform): Promise<void> {
+    if (!outbox.length) return;
+    const f = tracedFetch(platform.fetch);
+    const mint = () => appToken({ issuer: platform.issuer, clientId: "desk", clientSecret: "desk-secret", org: TEST_ORG.id, resource: EVENTS_AUDIENCE, fetch: f });
+    const { access_token } = await inTrace("desk", mint, outbox[0]!.traceparent);
+    const bus = eventsClient({ baseUrl: platform.eventsUrl, token: access_token, fetch: f });
+    while (outbox.length) {
+      const row = outbox[0]!;
+      await inTrace("desk", () => bus.publish(row), row.traceparent);
+      outbox.shift();
+      drained.push(row.subject!);
+    }
+  }
+
   async function react(body: string, headers: Record<string, string>, platform: FakePlatform): Promise<void> {
     const trigger = await verify(body, headers);
     if (typeof trigger === "number") throw new Error(`refused ${trigger}`);
@@ -282,6 +313,7 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
     const trace = flaws.newTrace ? undefined : flaws.staleTrace ? firstTrace : headers.traceparent;
     if (opts.outbox) {
       await inTrace("desk", () => processOnce(reacted, deliveryKey(trigger), async () => queue(trigger)), trace);
+      if (opts.personRow === "last" && !drained.includes("urn:admetos:desk:ticket:person-1") && !outbox.some((r) => r.subject === "urn:admetos:desk:ticket:person-1")) outbox.push(personTicket());
       return drain(platform);
     }
     const run = () =>

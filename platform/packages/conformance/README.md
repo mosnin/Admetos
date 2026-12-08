@@ -63,6 +63,8 @@ Add `ordering: { events(key), state(subject) }` when your app handles a record's
 
 A key may also name a rule group, for a family of rules that do not apply for one reason: `notApplicable: { AGENT_TOKEN_RULES: "the manifest declares no auth.agents" }`. The groups are exported (`TOKEN_RULES`, `AGENT_TOKEN_RULES`, `SIGNATURE_RULES`, `LIFECYCLE_RULES`, `REACTION_RULES`, `POLICY_RULES`, all in `RULE_GROUPS`). A group stands for each of its rules with that reason: each still leaves its own `n/a` line, and each is checked as if listed alone, so a group with an empty reason, or with a rule that would run or that the manifest promises, fails that rule (`named not applicable through <GROUP> ...`). A rule also listed by its own id keeps its own reason.
 
+`expandNotApplicable(map)` gives the suite's own reading of a `notApplicable` map as one reason per rule, in `RULE_IDS` order: groups expanded, a rule's own reason first. It throws on a key that names no rule or group, and on `manifest.valid`. Use it where your tests need the per-rule list (to assert on it, or to print it) rather than expanding the groups yourself; passing its result back as `notApplicable` means the same to the suite.
+
 Supplying `notApplicable`, even `{}`, also turns on full accounting: every rule in `RULE_IDS` then leaves a result. A rule your manifest makes inapplicable (no `mcp`, no objects, no subscription to a lifecycle event) is `n/a` with the suite's own reason, and a rule skipped for a missing adapter fails unless you list it. Without `notApplicable` a run reports as before: skipped rules leave no line.
 
 ### Agent tokens on a shared endpoint
@@ -101,7 +103,7 @@ The suite then signs every delivery with the secret for its type and org, and th
 
 ### Outboxes: what counts as the reaction
 
-`react` and `publish` may publish through an outbox the adapter drains itself, retries included, so long as the work under test reaches `platform.fetch` before they resolve. By default every event sent in their window counts as the work, less what an earlier delivery left (below). When a drain also sends rows left by other work, name the work's events with `attribute(event, trigger)`: `byCausation` keeps a reaction's events by `causationid` (for `publish`, all of them), `bySubject(urns)` or `bySubject((trigger) => urns)` by the records they are about. The reaction and trace rules then ignore the other events, and every publish request that carried only those; token and subscription requests still count. An attribution that names none of a reaction's events fails every reaction rule.
+`react` and `publish` may publish through an outbox the adapter drains itself, retries included, so long as the work under test reaches `platform.fetch` before they resolve. By default every event sent in their window counts as the work, less what an earlier delivery left (below). When a drain also sends rows left by other work, name the work's events with `attribute(event, trigger)`: `byCausation` keeps a reaction's events by `causationid` (for `publish`, all of them), `bySubject(urns)` or `bySubject((trigger) => urns)` by the records they are about. The reaction and trace rules then ignore the other events, and every publish request that carried only those. Token and subscription requests count for `publish`; for a reaction, one is left out when its trace is one only the ignored events carry (on their envelopes or on the publish requests that sent them). So a drain that mints one token on the trace of its oldest due row, and that row is another's work (a person's create, on a trace no delivery started), does not fail the reaction for it, whichever row happens to be oldest. A request on a trace that a counted event also carries, or on the trigger's trace, still counts. An attribution that names none of a reaction's events fails every reaction rule.
 
 Each event the suite delivers has a trace of its own: the `traceparent` header is a span of the event's trace (its envelope's `traceparent`, or a trace derived from its id), a redelivery of the same event keeps it, and no two events share one. That tells a reaction from leftover work an earlier delivery started, without `attribute`: an event on another delivery's trace whose `causationid` names another event (a row an earlier delivery queued, drained now on its own trace) is not the reaction, and a token or subscription request on another delivery's trace does not count for it. So an outbox may drain earlier rows first, each under its own trace and minting its token there, with no flush before `react`. Everything else still counts: an event caused by the trigger is judged on whatever trace it carries, and a request with no trace, or on a trace no delivery started, fails `trace.inbound-continued`. In `publish`, every token and subscription request counts.
 
@@ -134,13 +136,18 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 
 ## Vendoring the kit
 
-An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them.
+An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them. A check that pins the vendored copy's export list must be updated when a release adds an export (0.3.2 adds `expandNotApplicable`).
 
 ## The manifest alone
 
 `npx admetos-conformance admetos.app.json` (or an app origin) checks only the manifest, for a pipeline step before the tests run.
 
 ## Changes
+
+0.3.2
+
+- With `attribute`, a reaction also leaves out a token or subscription request on a trace that only events the attribution excluded carry. A drain minting one token on the trace of its oldest due row failed `trace.inbound-continued` when that row was a person's create rather than the reaction's: the result depended on row order. A request on the trigger's trace, on a trace a counted event carries, or on a trace nothing sent carries, is judged as before; `publish` is unchanged.
+- `expandNotApplicable(map)`: the suite's reading of `notApplicable`, one reason per rule, groups expanded, unknown keys and `manifest.valid` rejected. `runConformance` reads `notApplicable` through the same code; its results are unchanged.
 
 0.3.1
 

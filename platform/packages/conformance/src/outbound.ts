@@ -54,7 +54,11 @@ const traceOf = (traceparent: string | undefined) => parseTraceparent(traceparen
  * when it carried an event that does. Any other request (a token, a
  * subscription) counts for a publish; for a reaction, unless it carries
  * another delivery's trace (one with no trace, or a trace no delivery
- * started, still counts).
+ * started, still counts). For a reaction with `attribute`, it also does not
+ * count when it carries a trace only work the attribution left out carries:
+ * an outbox that mints one token for a drain, on the trace of its oldest
+ * row, mints it for that row, whoever queued it. A trace anything counted
+ * also carries, the trigger's included, is never left out this way.
  */
 function windowOf(bus: RecordingBus, attribute: Attribution | undefined, trigger: EventEnvelope | undefined): Window {
   const own = traceOf(trigger?.traceparent);
@@ -69,14 +73,39 @@ function windowOf(bus: RecordingBus, attribute: Attribution | undefined, trigger
     return !e.success || keep(e.data);
   };
   const sent = bus.sent.filter((s) => mine(s.event));
+  const stored = bus.stored.filter(keep);
   const kept = new Set(sent.map((s) => s.request));
   const publishes = new Set(bus.sent.map((s) => s.request));
+  const leftOut = attribute && trigger ? excludedTraces(bus, sent, stored, own) : new Set<string>();
   return {
     sent,
-    stored: bus.stored.filter(keep),
-    requests: bus.requests.filter((q, i) => (publishes.has(i) ? kept.has(i) : !(trigger && earlier(q.headers.traceparent)))),
+    stored,
+    requests: bus.requests.filter((q, i) => {
+      if (publishes.has(i)) return kept.has(i);
+      const t = traceOf(q.headers.traceparent);
+      return !(trigger && earlier(q.headers.traceparent)) && !(t !== undefined && leftOut.has(t));
+    }),
     ignored: bus.sent.length - sent.length,
   };
+}
+
+/** The traces only events the attribution left out carry: on their envelopes or the publish requests that sent them. */
+function excludedTraces(bus: RecordingBus, sent: RecordingBus["sent"], stored: EventEnvelope[], own: string | undefined): Set<string> {
+  const envelopeTrace = (event: unknown) => {
+    const tp = (event as { traceparent?: unknown } | null)?.traceparent;
+    return traceOf(typeof tp === "string" ? tp : undefined);
+  };
+  const tracesOf = (s: RecordingBus["sent"][number]) => [envelopeTrace(s.event), traceOf(bus.requests[s.request]?.headers.traceparent)];
+  const counted = new Set([own, ...sent.flatMap(tracesOf), ...stored.map((e) => traceOf(e.traceparent))]);
+  const keptSent = new Set(sent);
+  const keptStored = new Set(stored);
+  const out = new Set<string>();
+  const add = (t: string | undefined) => {
+    if (t !== undefined && !counted.has(t)) out.add(t);
+  };
+  for (const s of bus.sent) if (!keptSent.has(s)) tracesOf(s).forEach(add);
+  for (const e of bus.stored) if (!keptStored.has(e)) add(traceOf(e.traceparent));
+  return out;
 }
 
 interface Reaction {
