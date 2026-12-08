@@ -33,6 +33,8 @@ const CSP = `default-src 'none'; ${ASSET_SOURCES}; base-uri 'none'; frame-ancest
 export const CONSOLE_ASSET_SOURCES = "style-src 'self'; font-src 'self'; img-src 'self' data:";
 const CONSOLE_CSP = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
 const SQUIRCLES = `<script src="/assets/squircles.js" defer></script>`;
+/** Loaded only on pages that draw a tab row (ui.ts `tabs`). */
+const TABS_SCRIPT = `<script src="/assets/tabs.js" defer></script>`;
 
 /** `auth`: sign-in and every step around it. `console`: the signed-in pages. */
 export type Layout = "auth" | "console";
@@ -53,7 +55,7 @@ function securityHeaders(csp = CSP) {
 
 export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout } = {}): Response {
   const layout = opts.layout ?? "auth";
-  const head = layout === "console" ? `${SQUIRCLES}${opts.head ?? ""}` : (opts.head ?? "");
+  const head = layout === "console" ? `${SQUIRCLES}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}` : (opts.head ?? "");
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>${STYLES}${head}</head><body class="ac" data-layout="${layout}"><div class="ac-shell">${layout === "auth" ? ART : ""}<div class="ac-main"><header class="ac-top">${BRAND}</header><main>${body}</main></div></div></body></html>`;
   return new Response(html, { status, headers: securityHeaders(opts.csp ?? (layout === "console" ? CONSOLE_CSP : CSP)) });
 }

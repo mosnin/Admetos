@@ -174,6 +174,17 @@ describe("the account page", () => {
     expect((await acme.admin.browser.post("/orgs/acme/rename", { name: "Acme Corp" })).status).toBe(303);
     expect(await (await acme.member.browser.fetch("/orgs/acme")).text()).toContain('<h1 class="ui-vt">Acme Corp</h1>');
   });
+
+  it("opens a workspace on its tab row, with the page it is on marked and the row's script loaded", async () => {
+    const env = await setup();
+    const acme = await acmeWithAdmin(env);
+    const html = await (await acme.member.browser.fetch("/orgs/acme")).text();
+    expect(html).toContain('<nav class="ui-tabs" aria-label="Workspace"><a class="ui-tab" href="/orgs/acme" aria-current="page">Overview</a>');
+    expect(html).toContain('<script src="/assets/tabs.js" defer></script>');
+    expect(html).not.toMatch(/ui-tabs[^>]*>[^<]*·/);
+    // A page with no tab row does not load it.
+    expect(await (await acme.member.browser.fetch("/")).text()).not.toContain("/assets/tabs.js");
+  });
 });
 
 describe("invitations", () => {

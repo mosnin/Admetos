@@ -228,12 +228,12 @@ describe("the members table (Ingot 03)", () => {
     expect(member).toContain('<span class="ac-chip">Design</span>');
     expect(member).not.toContain("Two-step");
     expect(member).not.toContain('data-label="Active"');
-    // Members get no role-change behaviour: not the role script, not its endpoint. The squircle engine (STANDARD.md
-    // section 6) is the one script their page loads, and only from this origin.
+    // Members get no role-change behaviour: not the role script, not its endpoint. Their page loads only the squircle
+    // engine (STANDARD.md section 6) and the tab row's script, both from this origin.
     expect(member).not.toContain("/members/role");
     expect(member).not.toContain("/assets/members.js");
     expect(member).not.toContain("data-autosubmit");
-    expect(member.match(/<script\b[^>]*>/g)).toEqual(['<script src="/assets/squircles.js" defer>']);
+    expect(member.match(/<script\b[^>]*>/g)).toEqual(['<script src="/assets/squircles.js" defer>', '<script src="/assets/tabs.js" defer>']);
     expect(member).not.toMatch(/<script\b[^>]*>[^<]/);
     const memberCsp = memberRes.headers.get("content-security-policy") ?? "";
     expect(memberCsp).toContain("script-src 'self';");
