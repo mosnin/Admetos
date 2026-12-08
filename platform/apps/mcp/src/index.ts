@@ -12,6 +12,7 @@ import { httpPolicy } from "./policy.js";
 import { accountsServiceToken, httpApprovals, sharedSecret, type ServiceCredential } from "./govern.js";
 import { durableObjectWaitpoints } from "./waitpoint.js";
 import { durableObjectJournal } from "./journal.js";
+import { httpCallEvents } from "./bus.js";
 import { durableObjectTaintLabels, memoryTaintLabels } from "./taint.js";
 import { DECISION_PAGE_MAX, d1DecisionStore, decisionLog, loggedWaitpoints, type DecisionLog, type DecisionRecord } from "./decisions.js";
 import type { ApprovalState } from "@admetos/contracts";
@@ -38,7 +39,11 @@ export interface Env extends TracingEnv {
   MCP_CLIENT_ID: string;
   /** Secret binding, never a var. */
   MCP_CLIENT_SECRET: string;
-  /** The event bus, for the shared graph (`admetos_object`, `admetos_related`). Unset: those tools say the graph is unavailable. */
+  /**
+   * The event bus, for the shared graph (`admetos_object`, `admetos_related`)
+   * and the gateway's own `call.compensated` (ADR 0032). Unset: those tools
+   * say the graph is unavailable, and undo publishes nothing.
+   */
   EVENTS_URL?: string;
   /** Durable Object namespace of `RateLimitCounter`. Unset (a bare local run): each isolate counts alone. */
   RATE_LIMITER?: DurableObjectNamespace;
@@ -125,6 +130,10 @@ function gatewayFor(env: Env) {
           ? { approvals: httpApprovals({ url: env.POLICY_URL, credential, fetch: outbound }), waitpoints: logged ? loggedWaitpoints(durableObjectWaitpoints(env.HELD_CALLS), logged) : durableObjectWaitpoints(env.HELD_CALLS) }
           : {}),
         ...(env.JOURNAL ? { journal: durableObjectJournal(env.JOURNAL) } : {}),
+        // The gateway's own call.compensated (ADR 0032), as a platform publisher on its first-party client.
+        ...(env.JOURNAL && env.EVENTS_URL
+          ? { events: httpCallEvents({ issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, eventsUrl: env.EVENTS_URL, fetch: outbound }) }
+          : {}),
         limiter: env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER) : memoryLimiter(),
         limits: limitsFor(env.RATE_LIMITS),
         taint: env.TAINT ? durableObjectTaintLabels(env.TAINT) : memoryTaintLabels(),

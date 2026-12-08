@@ -280,6 +280,18 @@ export interface AppUnderTest {
   mcpTools?: () => Promise<unknown>;
   /** Names of tools that spend money (pay, buy, top up). Each must be declared external, with the billing area. */
   spendingTools?: string[];
+  /**
+   * Call the app's own MCP tools in a sandbox, for
+   * `policy.compensation-round-trip` (ADR 0032 decision 8). `arguments(tool)`
+   * gives arguments for a real call of a tool that declares an inverse (a
+   * new record each time it is asked); `call(tool, args)` runs one
+   * `tools/call` as a principal the app serves both the tool and its inverse
+   * to, and resolves the result (`{ isError?, structuredContent? }`).
+   */
+  roundTrip?: {
+    arguments(tool: string): Promise<Record<string, unknown> | undefined>;
+    call(tool: string, args: Record<string, unknown>): Promise<unknown>;
+  };
 
   // ---- accounting --------------------------------------------------------
 
@@ -624,7 +636,15 @@ export const LIFECYCLE_RULES = [
 export const REGISTRY_RULES = ["registry.holds-declared", "registry.holds-honoured"] as const;
 export const REACTION_RULES = ["events.idempotency-key-stable", "events.cause-carried", "events.hop-not-lowered", "trace.outbound-traceparent", "trace.inbound-continued"] as const;
 /** Rules about the MCP tools the app lists against what its manifest declares (`mcpTools`, `spendingTools`). */
-export const POLICY_RULES = ["policy.tools-declared", "policy.irreversible-declared", "policy.spend-declared", "policy.environment-declared", "policy.declarations-match-tools", "policy.untrusted-output-declared"] as const;
+export const POLICY_RULES = [
+  "policy.tools-declared",
+  "policy.irreversible-declared",
+  "policy.spend-declared",
+  "policy.environment-declared",
+  "policy.declarations-match-tools",
+  "policy.untrusted-output-declared",
+  "policy.compensation-round-trip",
+] as const;
 
 /**
  * The named rule groups. A group's name is a key `notApplicable` takes in

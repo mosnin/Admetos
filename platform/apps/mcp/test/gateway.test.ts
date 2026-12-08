@@ -126,7 +126,12 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
     { id: "operate", name: "Operate", mcp: "https://operate.test/api/mcp", scopes: ["org:read", "context:read"], tools: [
         { name: "create_task", effect: "write" },
         // ADR 0032: the inverse needs the ticket's id, which only the result holds.
-        { name: "open_ticket", effect: "write", compensation: { tool: "close_ticket", arguments: { id: "/result/data/id", number: "/result/data/number", queue: "/arguments/queue" } } },
+        {
+          name: "open_ticket",
+          effect: "write",
+          compensation: { tool: "close_ticket", arguments: { id: "/result/data/id", number: "/result/data/number", queue: "/arguments/queue" } },
+          observe: { tool: "read_inbox", arguments: { id: "/result/data/id" } },
+        },
         { name: "open_ticket_bare", effect: "write", compensation: { tool: "close_ticket", arguments: { id: "/result/data/id" } } },
         { name: "close_ticket", effect: "write" },
       ] },
