@@ -1,0 +1,4 @@
+# Jiggicons drawings are licensed to the key holder: rebuilt by scripts/sync-jiggicons.mjs, never committed.
+/src/components/jiggicons/
+/dist/
+/.wrangler/

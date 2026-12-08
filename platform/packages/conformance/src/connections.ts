@@ -1,5 +1,10 @@
 import {
   CONNECTIONS_CATALOG,
+  DEVELOPER_EVENT_TYPES,
+  developerEventData,
+  type DirectConnector,
+  type DirectExecuteInput,
+  type DirectToolkit,
   providerToolSlug,
   toolkitOf,
   type ConnectionStatus,
@@ -213,4 +218,73 @@ export async function checkConnectionsProvider(subject: ProviderUnderTest): Prom
     });
   }
   return results;
+}
+
+// ---- developer platforms (ADR 0045, 0046) -----------------------------------------------
+
+/** Keys a developer event's data must never carry, at any depth: free text and people. */
+const FORBIDDEN_KEYS = ["message", "author", "committer", "email", "name", "title", "body", "text", "login", "pusher", "sender", "token", "secret"];
+
+/**
+ * What a normalized provider event must hold to (ADR 0046): its type is one
+ * the contracts name, its data passes the type's strict schema, carries the
+ * connection's URN, and nothing of it is free text or a person. Problems as
+ * text; empty when it conforms.
+ */
+export function checkDeveloperEvent(type: string, data: unknown): string[] {
+  const problems: string[] = [];
+  if (!(Object.values(DEVELOPER_EVENT_TYPES) as string[]).includes(type)) return [`${type}: not a developer event type`];
+  if (!developerEventData(type, data)) problems.push(`${type}: data does not hold to its schema`);
+  const walk = (v: unknown, at: string) => {
+    if (!v || typeof v !== "object") return;
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      if (FORBIDDEN_KEYS.includes(k.toLowerCase())) problems.push(`${at}${k}: free text or a person never goes on the bus`);
+      walk(x, `${at}${k}.`);
+    }
+  };
+  walk(data, "data.");
+  const urn = (data as { connection?: unknown } | null)?.connection;
+  if (typeof urn !== "string" || !urn.startsWith("urn:admetos:connections:connection:")) problems.push(`${type}: data.connection names no connection`);
+  return problems;
+}
+
+export interface FakeDirectConnector extends DirectConnector {
+  /** Every call to `execute`, in order, with the link it ran on. */
+  readonly calls: DirectExecuteInput[];
+  /** External ids removed at the fake platform. */
+  readonly removed: string[];
+  /** Installations the fake platform says the person may use (GitHub's proof step). */
+  owned: Set<string>;
+}
+
+/**
+ * A deterministic direct connector for products and tests to build against:
+ * two-step linking like GitHub's (a candidate, then proof), a credential
+ * like Vercel's, and closed errors. No network.
+ */
+export function fakeDirectConnector(toolkit: DirectToolkit = "github"): FakeDirectConnector {
+  const calls: DirectExecuteInput[] = [];
+  const removed: string[] = [];
+  const fake: FakeDirectConnector = {
+    toolkit,
+    calls,
+    removed,
+    owned: new Set(["1001"]),
+    begin: ({ state }) => `https://fake.example/${toolkit}/install?state=${encodeURIComponent(state)}`,
+    async complete({ params, state, candidate }) {
+      if (params.error) return { kind: "refused", reason: "denied" };
+      if (params.installation_id && !params.code) return { kind: "continue", url: `https://fake.example/${toolkit}/authorize?state=${encodeURIComponent(state)}`, candidate: params.installation_id };
+      if (!params.code || !candidate) return { kind: "refused", reason: "invalid_request" };
+      if (!fake.owned.has(candidate)) return { kind: "refused", reason: "mismatch" };
+      return { kind: "linked", externalId: candidate, label: `fake ${candidate}`, ...(toolkit === "github" ? {} : { credential: { token: `fake-token-${candidate}` } }) };
+    },
+    async execute(input) {
+      calls.push(input);
+      return { ok: true, data: { tool: input.tool } };
+    },
+    async remove(link) {
+      removed.push(link.externalId);
+    },
+  };
+  return fake;
 }

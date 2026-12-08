@@ -20,10 +20,11 @@ export interface PendingEvent {
   actor: { type: ActorType; id: string };
 }
 
-export function eventStatement(db: D1Database, e: PendingEvent, now: number): D1PreparedStatement {
+/** `id`: a fixed event id (a provider delivery's), so writing the same event twice keeps one row. */
+export function eventStatement(db: D1Database, e: PendingEvent, now: number, id?: string): D1PreparedStatement {
   return db
-    .prepare("INSERT INTO outbox (id, org_id, type, subject, data, actor_type, actor_id, traceparent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(newId("evt"), e.orgId, e.type, e.subject, JSON.stringify(e.data), e.actor.type, e.actor.id, outboundTraceparent() ?? null, now);
+    .prepare("INSERT INTO outbox (id, org_id, type, subject, data, actor_type, actor_id, traceparent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING")
+    .bind(id ?? newId("evt"), e.orgId, e.type, e.subject, JSON.stringify(e.data), e.actor.type, e.actor.id, outboundTraceparent() ?? null, now);
 }
 
 interface Row {

@@ -1,4 +1,7 @@
 import {
+  DIRECT_TOKEN_LIFETIME,
+  isDirectToolkit,
+  type TokenLifetime,
   CONNECTIONS_CATALOG,
   CONNECTIONS_EVENT_TYPES,
   canonicalJson,
@@ -39,6 +42,8 @@ import {
 } from "./store.js";
 import { eventStatement, type PendingEvent } from "./outbox.js";
 import type { Wallet } from "./wallet.js";
+import { connectorFor, isDirectConnection, linkDirect, linkOf, startDirect, storeRenewed, type DirectDeps, type LinkAnswer } from "./direct.js";
+import { argumentsMatch } from "./schema.js";
 
 const log = createLogger("connections");
 
@@ -48,6 +53,8 @@ export interface Core {
   provider: ConnectionsProvider | null;
   /** Null when billing is not configured: Instant answers `wallet_unavailable`. */
   wallet: Wallet | null;
+  /** First-party connectors for the developer platforms (ADR 0045); absent or empty, those toolkits use the provider. */
+  direct?: DirectDeps;
   now(): number;
 }
 
@@ -176,10 +183,11 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
             : fail("provider_error", "the tool failed");
 
   if (!toolkit || (ctx.catalogOnly && !declared)) return fail("unknown_tool", `no tool ${name} in the catalog`);
-  if (!core.provider) return fail("provider_unavailable", "no provider is configured");
   const slug = providerToolSlug(name);
 
   if (toolkit.kind === "connect") {
+    // Nothing could run it: no provider, and no direct connector for this toolkit.
+    if (!core.provider && !connectorFor(core.direct, toolkit.slug)) return fail("provider_unavailable", "no provider is configured");
     let chosen: Connection | undefined;
     if (req.connection) {
       const c = await getConnection(db, ctx.orgId, req.connection);
@@ -192,10 +200,31 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
     }
     source = "connection";
     connectionId = chosen.id;
+    if (isDirectConnection(chosen)) {
+      // A direct connection runs only declared tools, with arguments its own schema allows (ADR 0045).
+      const connector = connectorFor(core.direct, chosen.toolkit);
+      if (!connector || !core.direct) return fail("provider_unavailable", `${toolkit.name} is not configured`);
+      if (!declared?.tool.inputSchema) return fail("unknown_tool", `no tool ${name} in the catalog`);
+      if (!argumentsMatch(declared.tool.inputSchema, req.arguments)) return fail("invalid_arguments", "the arguments do not match the tool's schema");
+      let link;
+      try {
+        link = await linkOf(core.direct, chosen);
+      } catch (err) {
+        log.error("a direct credential could not be opened", { connection: chosen.id, ...errorFields(err) });
+        return fail("provider_unavailable", "the connection's credential is not readable");
+      }
+      const r = await connector.execute({ tool: name, arguments: req.arguments, link });
+      if (r.credential) {
+        await storeRenewed(db, core.direct, chosen, r.credential, core.now()).catch((err) => log.warn("storing a renewed credential failed", { connection: chosen.id, ...errorFields(err) }));
+      }
+      return r.ok ? finish({ ok: true, data: r.data ?? null }) : providerError(r.error ?? "provider_error");
+    }
+    if (!core.provider) return fail("provider_unavailable", "no provider is configured");
     const r = await core.provider.execute({ tool: slug, arguments: req.arguments, userId: chosen.providerUserId, account: { kind: "connected", id: chosen.providerAccountId } });
     return r.ok ? finish({ ok: true, data: r.data ?? null }) : providerError(r.error ?? "provider_error");
   }
 
+  if (!core.provider) return fail("provider_unavailable", "no provider is configured");
   // Instant: only declared tools, which carry the trusted bound a hold needs.
   const bound = declared?.tool.maxCredits;
   if (!bound) return fail("unknown_tool", `no Instant tool ${name} in the catalog`);
@@ -244,10 +273,38 @@ export interface ConnectionView {
   status: Connection["status"];
   grants: Grantee[];
   createdAt: number;
+  /** Direct connections: what was connected (a GitHub account, a Cloudflare account), and that it runs without the provider. */
+  label?: string;
+  direct?: boolean;
+  /** What an agent's call through it carries (contracts `TokenLifetime`). */
+  token: TokenLifetime;
+  /** The last call through it, when there has been one. */
+  lastUsedAt?: number;
 }
 
-function view(c: Connection): ConnectionView {
-  return { id: c.id, toolkit: c.toolkit, owner: c.owner, status: c.status, grants: [...c.grants], createdAt: c.createdAt };
+function view(c: Connection, lastUsedAt?: number): ConnectionView {
+  const direct = isDirectConnection(c);
+  return {
+    id: c.id,
+    toolkit: c.toolkit,
+    owner: c.owner,
+    status: c.status,
+    grants: [...c.grants],
+    createdAt: c.createdAt,
+    ...(c.label ? { label: c.label } : {}),
+    ...(direct ? { direct: true } : {}),
+    token: direct && isDirectToolkit(c.toolkit) ? DIRECT_TOKEN_LIFETIME[c.toolkit] : "provider",
+    ...(lastUsedAt !== undefined ? { lastUsedAt } : {}),
+  };
+}
+
+/** When each of an org's connections last carried a call. */
+async function lastUses(db: D1Database, orgId: string): Promise<Map<string, number>> {
+  const { results } = await db
+    .prepare("SELECT connection_id AS id, MAX(created_at) AS at FROM calls WHERE org_id = ? AND connection_id IS NOT NULL GROUP BY connection_id")
+    .bind(orgId)
+    .all<{ id: string; at: number }>();
+  return new Map(results.map((r) => [r.id, r.at]));
 }
 
 /** A person manages their own connections; an admin also manages the org's and may revoke anyone's. */
@@ -259,7 +316,8 @@ function manages(c: Connection, v: Viewer): boolean {
 async function refreshPending(core: Core, connections: Connection[]): Promise<void> {
   if (!core.provider) return;
   const now = core.now();
-  for (const c of connections.filter((x) => x.status === "pending").slice(0, 5)) {
+  // A direct connection settles when its person comes back, never by polling.
+  for (const c of connections.filter((x) => x.status === "pending" && !isDirectConnection(x)).slice(0, 5)) {
     try {
       const a = await core.provider.account(c.providerAccountId);
       const status = !a ? "failed" : a.status;
@@ -282,15 +340,28 @@ export async function manageState(core: Core, orgId: string, v: Viewer): Promise
   const all = await listConnections(core.db, orgId);
   const visible = all.filter((c) => c.owner.kind === "org" || manages(c, v));
   await refreshPending(core, visible);
-  return { instantEnabled: await instantEnabled(core.db, orgId), connections: visible.filter((c) => c.status !== "failed" || manages(c, v)).map(view) };
+  const used = await lastUses(core.db, orgId);
+  return { instantEnabled: await instantEnabled(core.db, orgId), connections: visible.filter((c) => c.status !== "failed" || manages(c, v)).map((c) => view(c, used.get(c.id))) };
 }
 
-export async function connect(core: Core, orgId: string, v: Viewer, req: { toolkit: string; owner: "person" | "org"; callbackUrl: string }): Promise<{ connection: ConnectionView; redirectUrl: string }> {
+export async function connect(
+  core: Core,
+  orgId: string,
+  v: Viewer,
+  req: { toolkit: string; owner: "person" | "org"; callbackUrl: string },
+): Promise<{ connection: ConnectionView; redirectUrl: string; state?: string }> {
   const toolkit = catalogToolkit(req.toolkit);
   if (!toolkit || toolkit.kind !== "connect") throw new Refused(400, "unknown_toolkit", "no such toolkit to connect");
   if (req.owner === "org" && !v.admin) throw new Refused(403, "forbidden", "only an owner or admin connects for the workspace");
-  if (!core.provider) throw new Refused(503, "provider_unavailable", "no provider is configured");
   const owner: ConnectionOwner = req.owner === "org" ? { kind: "org" } : { kind: "person", id: v.id };
+  const connector = toolkit.via === "direct" ? connectorFor(core.direct, toolkit.slug) : undefined;
+  if (connector) {
+    // The callback is Accounts' link route for this toolkit, registered with the platform (ADR 0045).
+    if (new URL(req.callbackUrl).pathname !== `/connections/link/${toolkit.slug}`) throw new Refused(400, "invalid_request", "a direct toolkit returns to its link route");
+    const started = await startDirect(core.db, connector, { orgId, owner, createdBy: v.id, redirectUri: req.callbackUrl }, core.now());
+    return { connection: view((await getConnection(core.db, orgId, started.connectionId))!), redirectUrl: started.redirectUrl, state: started.state };
+  }
+  if (!core.provider) throw new Refused(503, "provider_unavailable", "no provider is configured");
   const userId = providerUserId(orgId, owner);
   let link;
   try {
@@ -304,6 +375,12 @@ export async function connect(core: Core, orgId: string, v: Viewer, req: { toolk
   await insertConnection(core.db, { id, orgId, owner, toolkit: toolkit.slug, provider: core.provider.name, providerAccountId: link.accountId, providerUserId: userId, createdBy: v.id }, now);
   const c = (await getConnection(core.db, orgId, id))!;
   return { connection: view(c), redirectUrl: link.redirectUrl };
+}
+
+/** One return from a platform, for the person who started the link (ADR 0045). */
+export async function link(core: Core, orgId: string, v: Viewer, id: string, req: { state: string; params: Record<string, string>; redirectUri: string }): Promise<LinkAnswer> {
+  if (!core.direct) throw new Refused(404, "not_found", "no such connection");
+  return linkDirect(core.db, core.direct, { orgId, viewerId: v.id, connectionId: id, ...req }, core.now());
 }
 
 export async function refresh(core: Core, orgId: string, v: Viewer, id: string): Promise<ConnectionView> {
@@ -409,14 +486,25 @@ export async function applyLifecycle(core: Core, orgId: string, delivery: Lifecy
  * A provider that does not answer is retried by the next run.
  */
 export async function removeRevoked(core: Core, orgId?: string, limit = 50): Promise<number> {
-  if (!core.provider) return 0;
+  const cols = "id, org_id, toolkit, provider, provider_account_id";
   const { results } = orgId
-    ? await core.db.prepare("SELECT id, provider_account_id FROM connections WHERE status = 'revoked' AND removed_at IS NULL AND org_id = ? LIMIT ?").bind(orgId, limit).all<{ id: string; provider_account_id: string }>()
-    : await core.db.prepare("SELECT id, provider_account_id FROM connections WHERE status = 'revoked' AND removed_at IS NULL LIMIT ?").bind(limit).all<{ id: string; provider_account_id: string }>();
+    ? await core.db.prepare(`SELECT ${cols} FROM connections WHERE status = 'revoked' AND removed_at IS NULL AND org_id = ? LIMIT ?`).bind(orgId, limit).all<{ id: string; org_id: string; toolkit: string; provider: string; provider_account_id: string }>()
+    : await core.db.prepare(`SELECT ${cols} FROM connections WHERE status = 'revoked' AND removed_at IS NULL LIMIT ?`).bind(limit).all<{ id: string; org_id: string; toolkit: string; provider: string; provider_account_id: string }>();
   let removed = 0;
   for (const r of results) {
     try {
-      await core.provider.remove(r.provider_account_id);
+      if (isDirectConnection(r)) {
+        // Never linked: nothing exists at the platform. Otherwise the connector uninstalls or revokes it.
+        if (!r.provider_account_id.startsWith("pending:")) {
+          const connector = connectorFor(core.direct, r.toolkit);
+          const c = await getConnection(core.db, r.org_id, r.id);
+          if (!connector || !core.direct || !c) continue;
+          await connector.remove(await linkOf(core.direct, c));
+        }
+      } else {
+        if (!core.provider) continue;
+        await core.provider.remove(r.provider_account_id);
+      }
       await core.db.batch([core.db.prepare("DELETE FROM grants WHERE connection_id = ?").bind(r.id), core.db.prepare("DELETE FROM connections WHERE id = ?").bind(r.id)]);
       removed++;
     } catch (err) {

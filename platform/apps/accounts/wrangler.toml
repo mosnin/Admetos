@@ -66,3 +66,11 @@ entrypoint = "AutonomyReports"
 binding = "CARDS"
 service = "admetos-cards"
 entrypoint = "CardVault"
+
+# Drive (apps/drive, ADR 0053), over RPC from its named entrypoint: Accounts'
+# lifecycle events handed to it as they are published. Without this binding
+# Drive learns of them from the bus only.
+[[services]]
+binding = "DRIVE"
+service = "admetos-drive"
+entrypoint = "DriveStore"

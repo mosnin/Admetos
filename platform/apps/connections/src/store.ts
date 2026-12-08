@@ -18,6 +18,10 @@ export interface Connection extends UsableConnection {
   createdBy: string | null;
   createdAt: number;
   updatedAt: number;
+  /** Direct connectors (ADR 0045): where webhooks come from, what the person sees, and the sealed credential. */
+  externalScope: string | null;
+  label: string | null;
+  sealedCredential: string | null;
 }
 
 interface Row {
@@ -33,9 +37,13 @@ interface Row {
   created_by: string | null;
   created_at: number;
   updated_at: number;
+  external_scope: string | null;
+  label: string | null;
+  sealed_credential: string | null;
 }
 
-const COLUMNS = "id, org_id, owner_kind, owner_id, toolkit, provider, provider_account_id, provider_user_id, status, created_by, created_at, updated_at";
+const INSERT_COLUMNS = "id, org_id, owner_kind, owner_id, toolkit, provider, provider_account_id, provider_user_id, status, created_by, created_at, updated_at";
+const COLUMNS = `${INSERT_COLUMNS}, external_scope, label, sealed_credential`;
 
 /** Ids: a prefix and 26 lowercase base32 characters from the CSPRNG. */
 export function newId(prefix: "con" | "rcp" | "evt"): string {
@@ -76,6 +84,9 @@ async function withGrants(db: D1Database, rows: Row[]): Promise<Connection[]> {
     createdBy: r.created_by,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+    externalScope: r.external_scope,
+    label: r.label,
+    sealedCredential: r.sealed_credential,
   }));
 }
 
@@ -85,7 +96,7 @@ export async function insertConnection(
   now: number,
 ): Promise<void> {
   await db
-    .prepare(`INSERT INTO connections (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`)
+    .prepare(`INSERT INTO connections (${INSERT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`)
     .bind(c.id, c.orgId, c.owner.kind, c.owner.kind === "person" ? c.owner.id : null, c.toolkit, c.provider, c.providerAccountId, c.providerUserId, c.createdBy, now, now)
     .run();
 }

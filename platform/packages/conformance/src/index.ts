@@ -8,6 +8,8 @@ import {
   claimEventProblems,
   objectUrl,
   parseClaimEventType,
+  parseProposalEventType,
+  proposalEventProblems,
   parseUrn,
   type AppManifest,
 } from "@admetos/contracts";
@@ -24,7 +26,7 @@ export { DELIVERY_TRACEPARENT, ENVELOPE_TRACEPARENT, SIGNATURE_WINDOW_SECONDS } 
 export { byCausation, bySubject } from "./outbound.js";
 export { CONFORMANCE_TEAMS, ENDING_ORGS, GOVERN_AGENT_STATUS_CHANGED, holdsAgents, holdsSessions, OTHER_ORG_ID, QUIET_SUBSCRIPTION, quietNotice, REVOKED_AGENT } from "./inbound.js";
 export { RUNTIME_WORDS, touchesRuntime } from "./policy.js";
-export { checkConnectionsProvider, fakeConnectionsProvider, type FakeConnectionsProvider, type ProviderCheckResult, type ProviderUnderTest } from "./connections.js";
+export { checkConnectionsProvider, checkDeveloperEvent, fakeConnectionsProvider, fakeDirectConnector, type FakeConnectionsProvider, type FakeDirectConnector, type ProviderCheckResult, type ProviderUnderTest } from "./connections.js";
 export { checkMessagingProvider, fakeMessagingProvider, FAKE_LINES, FAKE_MESSAGING_SECRET, type FakeMessagingProvider, type FakeSend, type MessagingCheckResult, type MessagingProviderUnderTest } from "./messaging.js";
 
 export type MemberRole = "owner" | "admin" | "member";
@@ -130,6 +132,13 @@ export interface AppUnderTest {
    * verdict by someone other than the agent that made it.
    */
   claimEvents?: () => Promise<unknown[]>;
+  /**
+   * For an app that publishes change proposals (ADR 0048): one event of each
+   * `proposal.*` type it declares, as it would send them. Each must name the
+   * proposal by URN, carry it whole with the replay it was offered on, and an
+   * acceptance must carry the version it made and a decider who could make it.
+   */
+  proposalEvents?: () => Promise<unknown[]>;
 
   // ---- receiving events (ADR 0024, specs/events.md) ----------------------
 
@@ -502,6 +511,21 @@ const CHECKS: Check[] = [
     },
   },
   {
+    id: "proposals.events-valid",
+    needs: ["proposalEvents"],
+    notFor: (m) => (publishedProposalTypes(m).length ? null : "the manifest publishes no proposal events"),
+    required: (m) => (publishedProposalTypes(m).length ? `publishes ${publishedProposalTypes(m).join(", ")}` : null),
+    async run(app, _iss, _appId, m) {
+      const events = await app.proposalEvents!();
+      if (!events.length) return "proposalEvents returned no events";
+      const problems = events.flatMap((e, i) => [...objectEventProblems(m, e), ...proposalEventProblems(e)].map((p) => `events[${i}]: ${p}`));
+      const seen = new Set(events.map((e) => (e as { type?: unknown } | null)?.type));
+      const unseen = publishedProposalTypes(m).filter((t) => !seen.has(t));
+      if (unseen.length) problems.push(`no event of ${unseen.join(", ")}`);
+      return problems.length ? problems.join("; ") : null;
+    },
+  },
+  {
     id: "logout.backchannel-accepted",
     needs: ["receiveLogout"],
     required: (m) => (m.auth.backchannelLogoutUri ? "declares backchannelLogoutUri" : null),
@@ -513,6 +537,7 @@ const CHECKS: Check[] = [
 ];
 
 /** The claim event types a manifest publishes (`com.admetos.<id>.claim.made`, `.claim.graded`). */
+const publishedProposalTypes = (m: AppManifest) => m.events.publishes.map((p) => p.type).filter((t) => parseProposalEventType(t)?.app === m.id);
 const publishedClaimTypes = (m: AppManifest) => m.events.publishes.map((p) => p.type).filter((t) => parseClaimEventType(t)?.app === m.id);
 
 /**

@@ -31,14 +31,21 @@ export class DownstreamError extends Error {
   constructor(
     message: string,
     readonly maybeDelivered = false,
+    /** The HTTP status the app answered with, when it answered. */
+    readonly status?: number,
   ) {
     super(message);
   }
 }
 
 export interface DownstreamSession {
-  /** `headers` go on this one request only, after the session's own, which they never replace. */
-  request(method: string, params: Record<string, unknown>, headers?: Record<string, string>): Promise<unknown>;
+  /**
+   * `headers` go on this one request only, after the session's own, which they
+   * never replace. `signal` is this request's deadline; without it the one the
+   * session was opened with applies. A reused session (ADR 0049) always passes
+   * the deadline of the call it serves.
+   */
+  request(method: string, params: Record<string, unknown>, headers?: Record<string, string>, signal?: AbortSignal): Promise<unknown>;
 }
 
 export async function openSession(doFetch: (url: string, init: RequestInit) => Promise<Response>, url: string, token: string, signal: AbortSignal): Promise<DownstreamSession> {
@@ -49,21 +56,21 @@ export async function openSession(doFetch: (url: string, init: RequestInit) => P
     accept: "application/json, text/event-stream",
   };
 
-  async function post(message: Record<string, unknown>, extra?: Record<string, string>): Promise<Response> {
+  async function post(message: Record<string, unknown>, extra?: Record<string, string>, deadline: AbortSignal = signal): Promise<Response> {
     let res: Response;
     try {
-      res = await doFetch(url, { method: "POST", headers: { ...extra, ...headers }, body: JSON.stringify(message), redirect: "manual", signal });
+      res = await doFetch(url, { method: "POST", headers: { ...extra, ...headers }, body: JSON.stringify(message), redirect: "manual", signal: deadline });
     } catch (err) {
-      throw new DownstreamError(signal.aborted ? "timed out" : `unreachable: ${err instanceof Error ? err.message : String(err)}`, true);
+      throw new DownstreamError(deadline.aborted ? "timed out" : `unreachable: ${err instanceof Error ? err.message : String(err)}`, true);
     }
     if (res.status >= 300 && res.status < 400) throw new DownstreamError(`redirected (${res.status}); not followed`);
     return res;
   }
 
-  async function request(method: string, params: Record<string, unknown>, extra?: Record<string, string>): Promise<unknown> {
+  async function request(method: string, params: Record<string, unknown>, extra?: Record<string, string>, deadline?: AbortSignal): Promise<unknown> {
     const msgId = ++id;
-    const res = await post({ jsonrpc: "2.0", id: msgId, method, params }, extra);
-    if (!res.ok) throw new DownstreamError(`${method} answered ${res.status}`, res.status >= 500 || res.status === 408);
+    const res = await post({ jsonrpc: "2.0", id: msgId, method, params }, extra, deadline);
+    if (!res.ok) throw new DownstreamError(`${method} answered ${res.status}`, res.status >= 500 || res.status === 408, res.status);
     // A stateful server names the session on the initialize response; every later request carries it.
     const session = method === "initialize" ? res.headers.get("mcp-session-id") : null;
     if (session) headers["mcp-session-id"] = session;
