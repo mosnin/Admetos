@@ -6,7 +6,7 @@ apply them, do not re-derive them. Per-product mappings and exceptions: [MAPPING
 [icons.md](icons.md). Motion pieces: the Admetos motion kit (`MOTION-POLICY.md`, `transitions/ROLLOUT.md`).
 
 **Precedence.** A product's own written rule wins where it is stricter (Operate's canvas model, Cadre's
-monochrome, Podium's guarded effects, Symbolic's no-dot rule). Record it in MAPPING.md as an exception. A
+monochrome, Podium's guarded effects, the no-dot rule below). Record it in MAPPING.md as an exception. A
 looser product rule is a violation, not an exception. Purchased marketing templates (Cloudlight, Alfred,
 Wireframe, OriginKit) keep their structure and art: this standard governs app UI only.
 
@@ -68,7 +68,7 @@ Run this list on every screen you touch, in order. Each item removes; none resty
    card in a card. One surface, one outline.
 5. Decorative icons. An icon stays only if deleting it loses information or an affordance.
 6. Dividers where space would do. Add room first; a hairline only where two things would run together.
-7. Badges, pills and dots that restate a word already in the row.
+7. Badges and pills that restate a word already in the row.
 8. Duplicate empty-state teaching: one line and one action, or nothing if the surface fills itself.
 9. Controls for rare actions sitting at the top level. Move them into the row's menu or a "More" menu.
 10. Persistent filters, toggles and view switchers that one default would answer.
@@ -77,6 +77,21 @@ Run this list on every screen you touch, in order. Each item removes; none resty
 
 Only then add what the screen's question needs. Removing is reported in the change ("removed X: it
 repeated Y"), so the reviewer can check nothing useful went with it.
+
+### No dots (owner rule, every product)
+
+The **only** acceptable dot shows whether a **human** is online, plus when they were last online. Nothing
+else is a dot, and nothing pings or pulses:
+
+- Agent and service status, "connected", "live", recording, unread (bells, tabs, sidebar rows), typing
+  indicators, notice and banner bullets, list bullets drawn as circles, traffic-light chrome, decorative
+  dot fields and carousel pagers all go.
+- Replace each with the honest equivalent, or with nothing, and prefer nothing: a word ("Live",
+  "Paused"), a count (a NumberFlow count where the product already uses it), or the agent orb for agents.
+- A legend swatch is a square, not a dot. A switch thumb, a radio's selected mark and a loading
+  skeleton are controls and placeholders, not dots.
+- Make it mechanical: each product's guard test or architecture lint carries a `no-dots` check with a
+  documented allow-list that names only its human-presence primitive.
 
 ## 3. Layout and spacing
 
@@ -134,18 +149,26 @@ Names only; each product maps its palette in MAPPING.md. Light and dark are both
 
 Every rounded element has continuous (squircle) corners. The engine, not the author, sets the radius.
 
-- **Engine.** `squircle.css` (knobs and native `corner-shape: squircle`), `squircles.ts` (measures each
-  rounded element with a ResizeObserver), `<SquircleRoot />` mounted once in the root. Source:
-  overkill-setup `templates/squircle/`. Products vendor it into their lib, unchanged except the cap mode.
+- **Engine.** `squircle.css` (knobs, native `corner-shape: squircle`, the paint path), `squircles.ts`
+  (measures each rounded element with a ResizeObserver and draws it), `<SquircleRoot />` mounted once in
+  the root. Source: overkill-setup `templates/squircle/`. Products vendor it into their lib, unchanged
+  except the cap mode. One path generator: `figma-squircle`, corner smoothing 0.6.
+- **Every browser draws the squircle, Safari included.** Plain rounded corners are a defect, in any
+  browser. Chromium draws it natively with `corner-shape`. Safari (iOS and macOS) and Firefox take the
+  paint path: the engine draws the element's own background, border, box-shadows and focus outline as
+  one SVG on the squircle and applies it through `border-image` (outset for the shadow), so the box,
+  layout, hit area and text selection do not change, and hover, focus, theme and colour transitions are
+  redrawn live. Media (img, video, canvas, iframe) is clipped with `clip-path`. Check the paint path in
+  Chromium with `<html data-squircle-force="paint">`.
 - **Radius rule.** `radius = min(0.22 x shorter side, tier ceiling, --squircle-max)`. Authors keep writing
   the tier class; the class names the ceiling, the engine computes the corner.
 - **Tiers** (ceilings): `radius-control` 8px (rows, small controls, icon tiles, menu items),
   `radius-surface` 14px (cards, panels, inputs, menus, list groups), `radius-sheet` 20px (dialogs,
-  popovers, sheets, banners), `radius-pill` full (pills, dots, switches, round avatars). A product may set
+  popovers, sheets, banners), `radius-pill` full (pills, switches, round avatars). A product may set
   smaller ceilings (Scalar 4/8); it may not add tiers.
-- **Circles stay circles**: `rounded-full` or `data-shape="circle"`. **Clip mode** (`data-squircle="clip"`)
-  for media and image tiles in browsers without `corner-shape`; it cuts outer shadows, so elevation goes
-  on a parent and focus rings are inset.
+- **Circles stay circles**: `rounded-full` or `data-shape="circle"`. **Clip mode** (`data-squircle="clip"`,
+  automatic for media) clips to the squircle where `corner-shape` is missing; it cuts outer shadows, so
+  elevation goes on a parent and focus rings are inset.
 - **Nested corners** come out smaller on their own (the inner element is smaller). Never hand-tune them.
 - No raw `border-radius` in CSS or style props outside the engine. Charts, canvas and SVG art are exempt.
 - **Native**: SwiftUI `.rect(cornerRadius: r, style: .continuous)`; Expo `borderRadius` with
@@ -194,8 +217,7 @@ remove it. App navigation never animates.
 
 - Touch targets 44x44 on coarse pointers; at least 32 on fine pointers, with the hit area overhanging
   the visible control rather than growing the row.
-- Every icon-only control has an accessible name; dots that mean something have `role="img"` and a
-  label. Focus is a visible 2px `accent` ring, never removed, inset on clipped elements.
+- Every icon-only control has an accessible name. Focus is a visible 2px `accent` ring, never removed, inset on clipped elements.
 - Keyboard: menus close on Escape and outside click and return focus; a tab strip is one tab stop.
 - Text zoom to 200% does not clip or overlap. Respect `prefers-reduced-motion`,
   `prefers-reduced-transparency`, `prefers-contrast` and the OS colour scheme until the person picks.

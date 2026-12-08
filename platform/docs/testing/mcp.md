@@ -11,7 +11,7 @@ Every product in the ecosystem that serves MCP runs the same check, built on [MC
 | `initialize` | The handshake completes and the server declares `tools`. |
 | `tools/list` | At least one tool, every page, no name twice. |
 | `read-tool.<name>` | Every read tool is called once with its fixture and answers without a protocol error or `isError`. A read is a tool the manifest declares `effect: "read"` (`readToolsFromManifest`), or else one annotated `readOnlyHint`. A read with required arguments and no fixture fails. |
-| `surface.snapshot` | The tool surface equals the committed snapshot: MCPJam's stable snapshot (names, descriptions, input and output schemas, resources, prompts, capabilities) plus each tool's annotations. |
+| `surface.snapshot` | The tool surface equals the committed snapshot: MCPJam's stable snapshot (names, descriptions, input and output schemas, resources, prompts, capabilities) plus each tool's annotations, plus a SHA-256 and the length of the server's `instructions` (never the text), so a change to the instructions fails the check. |
 | `auth.missing-token-401` | A request with no token gets 401 with a `Bearer` challenge. |
 | `auth.invalid-token-401` | A token that is not one gets 401. |
 | `auth.forbidden-403` | A valid token the server must refuse gets 403: one without the scope the request needs, or, where the server's line is the org (the gateway), another org's. |
