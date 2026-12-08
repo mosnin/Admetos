@@ -11,6 +11,7 @@ import {
   MCP_AUDIENCE,
   MCP_TOOL_SCOPES_META,
   PENDING_APPROVAL_META,
+  RECEIPT_ID_HEADER,
   PendingApproval,
   TOKEN_EXCHANGE_GRANT,
   agentSubject,
@@ -25,6 +26,7 @@ import { httpGraph } from "../src/graph.js";
 import { PolicyUnavailable, argumentsHash, httpPolicy, memoryPolicy } from "../src/policy.js";
 import { accountsServiceToken, memoryApprovals, sharedSecret } from "../src/govern.js";
 import { memoryWaitpoints } from "../src/waitpoint.js";
+import { memoryTaintLabels, taintKey, type TaintLabels } from "../src/taint.js";
 import { autonomyMeters, autonomyReport, d1MeterStore, type ShadowBudget } from "../src/autonomy.js";
 import { sqliteD1 } from "./d1.js";
 
@@ -105,7 +107,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
   };
 }
 
-function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget } } = {}) {
+function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels } = {}) {
   const seen: Seen[] = [];
   const logs: Record<string, unknown>[] = [];
   const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "slow" };
@@ -128,6 +130,10 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget } } = {}
         { name: "charge_wallet", inputSchema: { type: "object" }, _meta: { [MCP_TOOL_SCOPES_META]: ["wallet:charge"] } },
         { name: "fail", inputSchema: { type: "object" } },
         { name: "bad name!", inputSchema: { type: "object" } },
+        // For the taint label (ADR 0040).
+        { name: "read_inbox", inputSchema: { type: "object" } },
+        { name: "read_settings", inputSchema: { type: "object" } },
+        { name: "send_email", inputSchema: { type: "object" } },
       ],
       () => modes.operate!,
       appGate,
@@ -226,6 +232,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget } } = {}
   const policy = memoryPolicy({ now: () => clock });
   const waitpoints = memoryWaitpoints();
   const approvals = memoryApprovals({ now: () => clock });
+  const taint = opts.taint ?? memoryTaintLabels({ now: () => clock });
   let handles = 0;
   const meterDb = sqliteD1();
   const meters = opts.meters ? autonomyMeters({ store: d1MeterStore(meterDb.db), now: () => clock, log: (e) => logs.push(e), ...(opts.meters.budget ? { budget: opts.meters.budget } : {}) }) : undefined;
@@ -245,6 +252,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget } } = {}
       return net(url.toString(), init);
     },
     policy,
+    taint,
     ...(opts.hold ? { waitpoints, approvals, newHandle: () => `apr_${String(++handles).padStart(26, "0")}` } : {}),
     timeouts: { accounts: 1000, list: 200, call: 500 },
     now: () => clock,
@@ -276,7 +284,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget } } = {}
     return autonomyReport(d1MeterStore(meterDb.db), ACME.id, 1, { now: clock });
   }
 
-  return { gateway, rpc, tool, seen, logs, dns, connected, modes, appGate, exchanges, graphTokens, graphState, policy, catalog, waitpoints, approvals, net, meters, meterDb, report, advance: (ms: number) => (clock += ms) };
+  return { gateway, rpc, tool, seen, logs, dns, connected, modes, appGate, exchanges, graphTokens, graphState, policy, catalog, waitpoints, approvals, taint, net, meters, meterDb, report, advance: (ms: number) => (clock += ms) };
 }
 
 let w: ReturnType<typeof world>;
@@ -361,7 +369,7 @@ describe("sign-in", () => {
 describe("federation", () => {
   it("merges and namespaces the tools of every reachable app", async () => {
     const { json } = await w.rpc(await personToken(), "tools/list");
-    expect(toolNames(json)).toEqual(["operate_create_task", "operate_fail", "stored_search"]);
+    expect(toolNames(json)).toEqual(["operate_create_task", "operate_fail", "operate_read_inbox", "operate_read_settings", "operate_send_email", "stored_search"]);
   });
 
   it("lists the rest when one app is down or slow, and logs it", async () => {
@@ -446,7 +454,7 @@ describe("federation", () => {
   it("serves agents with agent tokens, only where the app accepts agents", async () => {
     const token = await agentToken();
     const { json } = await w.rpc(token, "tools/list");
-    expect(toolNames(json)).toEqual(["operate_create_task", "operate_fail"]);
+    expect(toolNames(json)).toEqual(["operate_create_task", "operate_fail", "operate_read_inbox", "operate_read_settings", "operate_send_email"]);
     const call = await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: {} });
     expect((call.json.result?.content as { text: string }[])[0]!.text).toContain(`agent:${AGENT.id}`);
     expect((await w.rpc(token, "tools/call", { name: "stored_search", arguments: {} })).json.error?.code).toBe(-32602);
@@ -682,6 +690,24 @@ describe("policy before every call (ADR 0025)", () => {
     expect(w.logs.find((l) => l.event === "mcp.policy_decision")).toMatchObject({ decision: "allow", app: "operate", tool: "create_task", reasons: ["policy.allowed"] });
   });
 
+  it("tells the app which receipt let the call through, on that call only", async () => {
+    await w.tool(await personToken(), "operate_create_task", { title: "Ship it" });
+    const receipt = w.logs.find((l) => l.event === "mcp.policy_decision")!.receipt as string;
+    expect(receipt).toMatch(/^pdr_/);
+    const sent = downstreamRequests().filter((s) => s.host === "operate.test");
+    expect(appCalls()[0]!.headers[RECEIPT_ID_HEADER]).toBe(receipt);
+    // Never on the session's other requests (initialize, tools/list), which no decision allowed.
+    for (const s of sent.filter((x) => !x.body.includes('"tools/call"'))) expect(s.headers[RECEIPT_ID_HEADER]).toBeUndefined();
+  });
+
+  it("sends no receipt header for a receipt id of another shape", async () => {
+    const allow = memoryPolicy().decide;
+    w.policy.decide = async (req, signal) => ({ ...(await allow(req, signal)), receipt: { id: "has a space\r\nx-injected: 1", at: new Date(0).toISOString() } });
+    await w.tool(await personToken(), "operate_create_task", { title: "Ship it" });
+    expect(appCalls()).toHaveLength(1);
+    expect(appCalls()[0]!.headers[RECEIPT_ID_HEADER]).toBeUndefined();
+  });
+
   it("refuses a denied call with a JSON-RPC error naming the reason, and never reaches the app", async () => {
     w.policy.decide = memoryPolicy({ rule: () => ({ decision: "deny", reasons: [{ code: "policy.denied", policy: "No task churn" }] }) }).decide;
     const token = await personToken();
@@ -771,6 +797,8 @@ describe("policy before every call (ADR 0025)", () => {
 
   it("reuses an allow for the identical call briefly, a deny more briefly, and never an approval", async () => {
     const token = await personToken();
+    // Trusted output: a taint label would change the request, and with it the cache key (ADR 0040).
+    w.catalog[0]!.tools = [{ name: "create_task", effect: "write", output: "trusted" }];
     await w.tool(token, "operate_create_task", { a: 1 });
     await w.tool(token, "operate_create_task", { a: 1 });
     expect(w.policy.requests).toHaveLength(1);
@@ -870,6 +898,9 @@ describe("the approval waitpoint (ADR 0026)", () => {
     const [a, b] = await Promise.all([follow(agent, id), follow(agent, id)]);
     expect(appCalls()).toHaveLength(1);
     expect(JSON.parse(appCalls()[0]!.body).params).toEqual({ name: "create_task", arguments: { title: "Drop the old board" } });
+    // The receipt that let it run is a re-check's (each poll re-checks), never the one that held it.
+    const rechecks = h.logs.filter((l) => l.event === "mcp.policy_decision" && l.recheck).map((l) => l.receipt);
+    expect(rechecks).toContain(appCalls()[0]!.headers[RECEIPT_ID_HEADER]);
     const ran = [a, b].find((x) => x.content[0]!.text.startsWith("operate:create_task"))!;
     expect(ran.content[0]!.text).toContain('{"title":"Drop the old board"}');
     // Asked again: the same result, and the tool is not called again.
@@ -1290,5 +1321,97 @@ describe("a call that left and got no answer (ADR 0038)", () => {
       expect(appCalls()).toHaveLength(1);
       expect((r as { _meta?: Record<string, unknown> })._meta).toEqual({ [INDETERMINATE_META]: true });
     });
+  });
+});
+
+describe("untrusted output labels the caller (ADR 0040)", () => {
+  const appCalls = () => downstreamRequests().filter((s) => s.body.includes('"tools/call"'));
+  const tools = (send: Partial<ToolPolicyDeclaration> = {}): ToolPolicyDeclaration[] => [
+    { name: "read_inbox", effect: "read" },
+    { name: "read_settings", effect: "read", output: "trusted" },
+    { name: "send_email", effect: "external", ...send },
+    { name: "create_task", effect: "write" },
+  ];
+
+  it("labels a chain after a tool not declared trusted answers, and puts the label in every later request", async () => {
+    w.catalog[0]!.tools = tools();
+    const token = await agentToken();
+    await w.tool(token, "operate_read_settings", {});
+    expect(w.policy.requests.at(-1)!.context.taint).toBeUndefined();
+    await w.tool(token, "operate_read_settings", {});
+    expect(w.policy.requests.at(-1)!.context.taint).toBeUndefined();
+    await w.tool(token, "operate_read_inbox", {});
+    await w.tool(token, "operate_create_task", { title: "x" });
+    expect(w.policy.requests.at(-1)!.context.taint).toEqual({ since: new Date(1_800_000_000_000).toISOString(), app: "operate", tool: "read_inbox" });
+    // A write is not held by the label; an external call is, for a person.
+    const r = await w.tool(token, "operate_send_email", { to: "a@example.com" });
+    expect(r.structuredContent).toMatchObject({ status: "pending_approval", reasons: expect.arrayContaining([{ code: "taint.untrusted_input" }]) });
+    expect(appCalls().filter((c) => c.body.includes("send_email"))).toHaveLength(0);
+  });
+
+  it("cannot be shed: arguments, _meta and a new session change nothing, and the label outlasts the default window only as data", async () => {
+    w.catalog[0]!.tools = tools();
+    const token = await agentToken();
+    await w.tool(token, "operate_read_inbox", {});
+    const { json } = await w.rpc(token, "tools/call", { name: "operate_send_email", arguments: { taint: null }, _meta: { "com.admetos/taint": null } }, "acme");
+    expect((json.result as { structuredContent: { reasons: { code: string }[] } }).structuredContent.reasons).toContainEqual({ code: "taint.untrusted_input" });
+    // Another token for the same agent is the same chain.
+    const again = await w.tool(await agentToken(), "operate_send_email", {});
+    expect(again.structuredContent).toMatchObject({ status: "pending_approval" });
+    // Past the default window the decision point no longer counts it.
+    w.advance(900_001);
+    const later = await w.tool(token, "operate_send_email", { n: 2 });
+    expect(later.structuredContent).toMatchObject({ reasons: [{ code: "floor.irreversible_two_agents" }] });
+  });
+
+  it("labels only the chain that read it", async () => {
+    w.catalog[0]!.tools = tools();
+    await w.tool(await personToken(), "operate_read_inbox", {});
+    await w.tool(await agentToken(), "operate_create_task", {});
+    expect(w.policy.requests.at(-1)!.context.taint).toBeUndefined();
+  });
+
+  it("passes on a named mandate, refuses a malformed one, and a covering mandate lifts the hold", async () => {
+    w.catalog[0]!.tools = tools();
+    const covering = memoryPolicy({ mandate: (r) => r.context.mandate === `mnd_${"a".repeat(26)}` });
+    w.policy.decide = covering.decide;
+    const token = await agentToken();
+    await w.tool(token, "operate_read_inbox", {});
+    const bad = await w.rpc(token, "tools/call", { name: "operate_send_email", arguments: {}, _meta: { "com.admetos/mandate": "anything" } }, "acme");
+    expect(bad.json.error).toMatchObject({ code: -32602 });
+    const r = await w.tool(token, "admetos_call", { name: "operate_send_email", arguments: { to: "a@example.com" }, mandate: `mnd_${"a".repeat(26)}` });
+    expect(r.isError).toBeUndefined();
+    expect(covering.requests.at(-1)!.context).toMatchObject({ mandate: `mnd_${"a".repeat(26)}`, taint: { app: "operate", tool: "read_inbox" } });
+    const other = await w.tool(token, "admetos_call", { name: "operate_send_email", arguments: { to: "a@example.com" }, mandate: `mnd_${"b".repeat(26)}` });
+    expect(other.structuredContent).toMatchObject({ status: "pending_approval" });
+  });
+
+  it("fails closed: an unreadable store refuses the call, an unwritable one withholds the answer", async () => {
+    const store = memoryTaintLabels();
+    const broken = { get: store.get, mark: store.mark };
+    w = world({ taint: broken });
+    w.catalog[0]!.tools = tools();
+    const token = await personToken();
+    broken.mark = async () => {
+      throw new Error("down");
+    };
+    const r = await w.tool(token, "operate_read_inbox", {});
+    expect(r).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("its answer was withheld") }] });
+    expect(JSON.stringify(r)).not.toContain("operate:read_inbox");
+    expect(w.logs.some((l) => l.event === "mcp.taint_unrecorded")).toBe(true);
+    // Trusted output needs no label, so it still arrives.
+    expect((await w.tool(token, "operate_read_settings", {})).content[0]!.text).toContain("operate:read_settings");
+    broken.get = async () => {
+      throw new Error("down");
+    };
+    const { json } = await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: {} }, "acme");
+    expect(json.error).toMatchObject({ code: POLICY_UNAVAILABLE });
+  });
+
+  it("keys a label on the principal chain, not a session", () => {
+    const p = { org: { id: "org_a" }, kind: "agent", id: "agt_1", delegation: [] };
+    expect(taintKey(p)).toBe(taintKey({ ...p }));
+    expect(taintKey(p)).not.toBe(taintKey({ ...p, delegation: [{ kind: "person", id: "usr_1" }] }));
+    expect(taintKey(p)).not.toBe(taintKey({ ...p, org: { id: "org_b" } }));
   });
 });

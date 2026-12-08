@@ -37,7 +37,8 @@ export class DownstreamError extends Error {
 }
 
 export interface DownstreamSession {
-  request(method: string, params: Record<string, unknown>): Promise<unknown>;
+  /** `headers` go on this one request only, after the session's own, which they never replace. */
+  request(method: string, params: Record<string, unknown>, headers?: Record<string, string>): Promise<unknown>;
 }
 
 export async function openSession(doFetch: (url: string, init: RequestInit) => Promise<Response>, url: string, token: string, signal: AbortSignal): Promise<DownstreamSession> {
@@ -48,10 +49,10 @@ export async function openSession(doFetch: (url: string, init: RequestInit) => P
     accept: "application/json, text/event-stream",
   };
 
-  async function post(message: Record<string, unknown>): Promise<Response> {
+  async function post(message: Record<string, unknown>, extra?: Record<string, string>): Promise<Response> {
     let res: Response;
     try {
-      res = await doFetch(url, { method: "POST", headers, body: JSON.stringify(message), redirect: "manual", signal });
+      res = await doFetch(url, { method: "POST", headers: { ...extra, ...headers }, body: JSON.stringify(message), redirect: "manual", signal });
     } catch (err) {
       throw new DownstreamError(signal.aborted ? "timed out" : `unreachable: ${err instanceof Error ? err.message : String(err)}`, true);
     }
@@ -59,9 +60,9 @@ export async function openSession(doFetch: (url: string, init: RequestInit) => P
     return res;
   }
 
-  async function request(method: string, params: Record<string, unknown>): Promise<unknown> {
+  async function request(method: string, params: Record<string, unknown>, extra?: Record<string, string>): Promise<unknown> {
     const msgId = ++id;
-    const res = await post({ jsonrpc: "2.0", id: msgId, method, params });
+    const res = await post({ jsonrpc: "2.0", id: msgId, method, params }, extra);
     if (!res.ok) throw new DownstreamError(`${method} answered ${res.status}`, res.status >= 500 || res.status === 408);
     // A stateful server names the session on the initialize response; every later request carries it.
     const session = method === "initialize" ? res.headers.get("mcp-session-id") : null;

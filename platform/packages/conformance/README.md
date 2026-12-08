@@ -173,6 +173,7 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 | `policy.spend-declared` | Each tool in `spendingTools` is declared `external` with the `billing` area. |
 | `policy.environment-declared` | A tool that changes something and whose name says it acts on a deployed runtime (a word of `RUNTIME_WORDS`: deploy, rollback, migration, infra, cluster, production, staging and their forms) declares `environment`, fixed or read from an argument. ADR 0025's production rule reads it; a tool that declares none leaves the rule asleep. Reads the manifest alone. |
 | `policy.declarations-match-tools` | For a manifest whose tools read arguments (`environment`, `target`, `cardinality`, `facts`) or name another tool (`compensation`, `observe`): each argument is one the listed tool's input schema takes, a count is read from an array or an integer, a fact is read from an argument that can hold its type (a `count` or `amount` from an integer or number, any other from a string or an array), and an inverse or observing call's parameters are the named tool's own. |
+| `policy.untrusted-output-declared` | For a manifest that declares any tool `output: "trusted"`: no tool the endpoint lists with `openWorldHint: true` is declared trusted. The gateway labels a caller after a tool that is not trusted answers it and holds its external, destructive, auth and secrets calls for a while (ADR 0040); a tool that reaches past the app returns content from outside the org. Needs `mcpTools`. |
 | `claims.events-valid` | With `claimEvents`, for a manifest that publishes `claim.made` or `claim.graded` (ADR 0030): one of each type declared, each a valid object event whose subject is the claim's URN, carrying the claim, a claim card, and a verdict the claimant, the chain it acted for and an agent of the claimant's own type did not give. A claim's `capability` is a tool `mcp.tools` declares. |
 | `objects.*`, `logout.backchannel-accepted` | Shared-model events and URLs, back-channel logout. |
 
@@ -185,6 +186,11 @@ An app that cannot install the package vendors a build: the kit's `src/index.ts`
 `npx admetos-conformance admetos.app.json` (or an app origin) checks only the manifest, for a pipeline step before the tests run.
 
 ## Changes
+
+0.4.2
+
+- **May break a passing app.** `policy.untrusted-output-declared`, in `POLICY_RULES`: a tool the app annotates `openWorldHint: true` must not be declared `output: "trusted"`. It applies only to a manifest that declares some tool trusted, and needs `mcpTools`. Since ADR 0040 the gateway reads `output`: a trusted tool's answer does not label the caller, so declaring an open-world tool trusted would let content from outside the org steer an agent's next external call unchecked.
+- Mandates (ADR 0031, first slice in ADR 0040) and replayable decisions (ADR 0041) live in Govern and are not tested here: an app neither grants nor consumes a mandate, and replay re-runs Govern's own records.
 
 0.4.1
 
