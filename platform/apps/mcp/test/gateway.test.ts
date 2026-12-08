@@ -12,6 +12,7 @@ import {
   TOKEN_EXCHANGE_GRANT,
   agentSubject,
   type OrgClaim,
+  type ToolPolicyDeclaration,
 } from "@admetos/contracts";
 import { runWithTrace } from "@admetos/sdk/trace";
 import { appAudience } from "@admetos/sdk/auth";
@@ -21,6 +22,8 @@ import { httpGraph } from "../src/graph.js";
 import { PolicyUnavailable, argumentsHash, httpPolicy, memoryPolicy } from "../src/policy.js";
 import { accountsServiceToken, memoryApprovals, sharedSecret } from "../src/govern.js";
 import { memoryWaitpoints } from "../src/waitpoint.js";
+import { autonomyMeters, autonomyReport, d1MeterStore, type ShadowBudget } from "../src/autonomy.js";
+import { sqliteD1 } from "./d1.js";
 
 const ISSUER = "https://accounts.admetos.org";
 const ORIGIN = "https://mcp.admetos.org";
@@ -91,7 +94,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
   };
 }
 
-function world(opts: { hold?: boolean } = {}) {
+function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget } } = {}) {
   const seen: Seen[] = [];
   const logs: Record<string, unknown>[] = [];
   const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "slow" };
@@ -211,6 +214,8 @@ function world(opts: { hold?: boolean } = {}) {
   const waitpoints = memoryWaitpoints();
   const approvals = memoryApprovals({ now: () => clock });
   let handles = 0;
+  const meterDb = sqliteD1();
+  const meters = opts.meters ? autonomyMeters({ store: d1MeterStore(meterDb.db), now: () => clock, log: (e) => logs.push(e), ...(opts.meters.budget ? { budget: opts.meters.budget } : {}) }) : undefined;
   // What each app's MCP host resolves to right now; every name is public unless a test says otherwise.
   const dns: Record<string, string[]> = {};
   const connected: { host: string; address: string }[] = [];
@@ -231,6 +236,7 @@ function world(opts: { hold?: boolean } = {}) {
     timeouts: { accounts: 1000, list: 200, call: 500 },
     now: () => clock,
     log: (e) => logs.push(e),
+    ...(meters ? { meters } : {}),
   });
 
   async function rpc(token: string | undefined, method: string, params: Record<string, unknown> = {}, slug = "acme/all") {
@@ -251,7 +257,13 @@ function world(opts: { hold?: boolean } = {}) {
     return json.result as { isError?: boolean; content: { type: string; text: string }[]; structuredContent?: Record<string, unknown> };
   }
 
-  return { gateway, rpc, tool, seen, logs, dns, connected, modes, exchanges, graphTokens, graphState, policy, catalog, waitpoints, approvals, net, advance: (ms: number) => (clock += ms) };
+  /** Flush the meters and read this org's report for today. */
+  async function report() {
+    await meters!.flush();
+    return autonomyReport(d1MeterStore(meterDb.db), ACME.id, 1, { now: clock });
+  }
+
+  return { gateway, rpc, tool, seen, logs, dns, connected, modes, exchanges, graphTokens, graphState, policy, catalog, waitpoints, approvals, net, meters, meterDb, report, advance: (ms: number) => (clock += ms) };
 }
 
 let w: ReturnType<typeof world>;
@@ -955,6 +967,94 @@ describe("the approval waitpoint (ADR 0026)", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ id, status: "approved", tool: "operate_create_task" });
     expect(appCalls()).toHaveLength(0);
+  });
+});
+
+describe("autonomy meters: they observe and never enforce", () => {
+  const TARGET = "urn:admetos:operate:task:t1";
+  const operateCalls = (h: ReturnType<typeof world>) => h.seen.filter((s) => s.host === "operate.test" && s.body.includes('"tools/call"'));
+
+  it("counts an agent's calls in memory, with nothing written on the call's path, and leaves people's calls out", async () => {
+    const h = world({ meters: {} });
+    h.catalog[0]!.tools = [{ name: "create_task", effect: "write", target: { argument: "task" } }];
+    const agent = await agentToken();
+    for (const task of [TARGET, TARGET, "urn:admetos:podium:call:c1"]) {
+      const r = await h.tool(agent, "operate_create_task", { task });
+      expect(r.content[0]!.text).toContain("operate:create_task");
+    }
+    await h.tool(await personToken(), "operate_create_task", { task: TARGET });
+    expect(operateCalls(h)).toHaveLength(4);
+    expect(h.meterDb.state.batches).toBe(0);
+    expect(h.meters!.due()).toBe(false);
+    const r = await h.report();
+    expect(r).toMatchObject({ calls: 3, changes: 3, decisions: { allowed: 3, denied: 0, held: 0, unavailable: 0 }, asked: 0, askedPer1000: 0, compensableShare: 0 });
+    // Two of three named a record of this app; the third named another app's record, which is not a target here.
+    expect(r.targetedShare).toBeCloseTo(2 / 3);
+    expect(r.agents).toEqual([expect.objectContaining({ agentId: AGENT.id, calls: 3, records: 3, sends: 0, deletes: 0 })]);
+  });
+
+  it("logs a call past a default budget as shadow, and runs it anyway", async () => {
+    const h = world({ meters: { budget: { records: 1, sends: 1, deletes: 1 } } });
+    const agent = await agentToken();
+    await h.tool(agent, "operate_create_task", { title: "one" });
+    await h.tool(agent, "operate_create_task", { title: "two" });
+    expect(operateCalls(h)).toHaveLength(2);
+    expect(h.logs.filter((l) => l.event === "mcp.budget_shadow")).toEqual([expect.objectContaining({ agent: AGENT.id, tool: "create_task", budgets: ["records"], enforced: false })]);
+    expect(await h.report()).toMatchObject({ shadowHolds: 1, decisions: { allowed: 2 }, agents: [{ records: 2, shadowHolds: 1 }] });
+  });
+
+  it("counts a refusal for want of a decision", async () => {
+    const h = world({ meters: {} });
+    h.policy.decide = async () => {
+      throw new PolicyUnavailable("answered 503");
+    };
+    await h.rpc(await agentToken(), "tools/call", { name: "operate_create_task", arguments: {} });
+    expect(await h.report()).toMatchObject({ calls: 1, decisions: { unavailable: 1 }, agents: [{ calls: 1, records: 0 }] });
+  });
+
+  it("counts the decisions a held call asks of people, how long they took, and what the call reached once it ran", async () => {
+    const h = world({ hold: true, meters: {} });
+    h.catalog[0]!.tools = [{ name: "create_task", effect: "destructive", compensation: "manual" } as ToolPolicyDeclaration];
+    const agent = await agentToken();
+    const pending = PendingApproval.parse((await h.tool(agent, "operate_create_task", { title: "Drop the board" })).structuredContent);
+    const id = pending.approval!.id;
+    // Held: two approvals asked, nothing reached yet.
+    let r = await h.report();
+    expect(r).toMatchObject({ calls: 1, asked: 2, askedPer1000: 2000, decisions: { held: 1 }, approvals: { answered: 0, median: null }, agents: [{ deletes: 0 }] });
+    h.advance(4 * 60_000);
+    const vote = (pid: string) => ({ principal: { kind: "person" as const, id: pid, role: "member" }, decision: "approve" as const, at: new Date(1_800_000_000_000 + 4 * 60_000).toISOString() });
+    h.approvals.vote(id, vote("usr_bob00001"));
+    h.approvals.vote(id, vote("usr_cat00001"));
+    await Promise.all([h.tool(agent, "admetos_approval", { id }), h.tool(agent, "admetos_approval", { id })]);
+    await h.tool(agent, "admetos_approval", { id });
+    expect(operateCalls(h)).toHaveLength(1);
+    // Answered once, in four minutes, however often it was followed; the delete counted once it ran.
+    r = await h.report();
+    expect(r.approvals).toMatchObject({ answered: 1, lapsed: 0, median: "1 to 10 minutes", meanSeconds: 240 });
+    expect(r.agents).toEqual([expect.objectContaining({ calls: 1, records: 1, deletes: 1 })]);
+    expect(r.compensableShare).toBe(0);
+  });
+
+  it("counts a denied approval as answered and one nobody answered as lapsed", async () => {
+    const h = world({ hold: true, meters: {} });
+    h.catalog[0]!.tools = [{ name: "create_task", effect: "destructive" }];
+    const agent = await agentToken();
+    const held = async () => PendingApproval.parse((await h.tool(agent, "operate_create_task", { title: `t${Math.random()}` })).structuredContent).approval!.id;
+    const denied = await held();
+    const lapsed = await held();
+    h.advance(30_000);
+    h.approvals.vote(denied, { principal: { kind: "person", id: "usr_bob00001", role: "member" }, decision: "deny", at: new Date(1_800_000_000_000 + 30_000).toISOString() });
+    await h.tool(agent, "admetos_approval", { id: denied });
+    await h.tool(agent, "admetos_approval", { id: denied });
+    h.advance(86_400_000);
+    await h.tool(agent, "admetos_approval", { id: lapsed });
+    await h.tool(agent, "admetos_approval", { id: lapsed });
+    expect(operateCalls(h)).toHaveLength(0);
+    await h.meters!.flush();
+    // Two days: the denial was answered on the first, the lapse is counted on the second.
+    const r = await autonomyReport(d1MeterStore(h.meterDb.db), ACME.id, 2, { now: 1_800_000_000_000 + 86_430_000 });
+    expect(r.approvals).toMatchObject({ answered: 1, lapsed: 1, median: "under a minute" });
+    expect(r.agents[0]).toMatchObject({ deletes: 0 });
   });
 });
 

@@ -8,6 +8,7 @@ The signed-in pages of Accounts (`apps/accounts`): the account and the orgs it b
 - `/two-step/setup`, `/two-step/confirm`: the key and setup link, then the backup codes, shown once (`specs/sign-in.md`, "Two-step verification").
 - `/orgs/<slug>`: the org's members, installed apps and agents, to everyone in it, and Leave for everyone but the last owner. Owners and admins also see pending invitations, the invite form (not in a personal workspace), app removal and the name (rename). Owners of a workspace that is not personal also see "Delete workspace", which asks them to type its handle. Anyone else gets 403, whether or not the org exists. Agents are the ones Govern has bound to the org (`agentPrincipal`, ADR 0011), by name, revoked ones marked; the section is left out until there is one. The list is read-only: agents are added, suspended and deleted in Govern.
 - `/orgs/<slug>/audit`: the workspace's security audit log, owners and admins only (below). Linked from `/orgs/<slug>` for them.
+- `/orgs/<slug>/autonomy`: what the org's agents asked of the gateway and of people, owners and admins only (below, "Autonomy"). Linked from `/orgs/<slug>` for them.
 - `/orgs/<slug>/activity`: the org's newest 50 events, newest first, live. Same membership check as `/orgs/<slug>` (403 whether or not the org exists; signed out goes to `/login` and back). Linked from `/orgs/<slug>`. Details below.
 - `/operator/apps`: register or update an app from its manifest. Operators only (below).
 - `/operator/agents`: the kill switch for one agent id: Revoke or Reactivate. Operators only (below).
@@ -56,6 +57,16 @@ An append-only record of security-relevant actions, in Accounts' D1 database (`a
 | `signing_key.retired` (with the operator's reason and how many sessions are to end) | retiring a key at once, `/operator/keys/retire` (ADR 0028) |
 
 `/orgs/<slug>/audit` shows the workspace's rows, newest first, 100 a page with "Older": what happened, to whom (a member by name, anything else by id), when, and who did it. A personal workspace's page also shows its owner's account rows (sign-ins, password and two-step changes). IPs are kept but not shown. Members get 403; anyone else gets what `/orgs/<slug>` gives them.
+
+## Autonomy
+The gateway's autonomy meters for one workspace (`specs/mcp-gateway.md`, "Autonomy meters"; `apps/accounts/src/autonomy.ts`), over the last 30 days, or 7 or 90 (`?days=`; anything else is 30), UTC days, today included. Owners and admins only; members get 403, anyone else what `/orgs/<slug>` gives them.
+
+- Summary: agent calls (and how many were changes); decisions asked of people per 1,000 agent calls; the share of calls that named their record; the share of changes that can be undone; the median time to answer an approval, as its bucket, with how many were answered and lapsed; calls a default budget would have held.
+- Decisions: allowed, held for approval, denied, refused for want of a decision.
+- Agents: busiest first (records touched), each with calls, sends, deletes, its busiest day and the days it passed a default budget. An agent bound to the workspace (`agentPrincipal`) by name, any other by its id.
+- The default budgets, stated as counted and not enforced.
+
+Accounts asks the gateway's `AutonomyReports` entrypoint over a service binding (`GATEWAY_METERS`, RPC; it has no URL), for the viewer's workspace only, and keeps an answer only if it parses as that workspace's report. Without the binding the page says the meters are not connected; when the gateway cannot answer, "The report is unavailable right now". With no agent calls in the period it says so instead of showing zeros.
 
 ## Your data (ADR 0020)
 Code: `apps/accounts/src/rights.ts`; routes in `app.ts`.

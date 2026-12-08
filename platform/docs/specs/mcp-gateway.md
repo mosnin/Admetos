@@ -148,6 +148,30 @@ Until it runs, `admetos_approval` answers `structuredContent` `{id, status, tool
 
 The three events carry ADR 0024 lineage: `correlationid` the requested event's id, `causationid` the event that led to each, `hopcount` 0, 1, 2, `idempotencykey`, and the call's trace in `traceparent`. Gateway log lines: `mcp.call_held`, `mcp.held_call_ran`, `mcp.held_call_ended`, and `mcp.hold_unavailable`, `mcp.waitpoint_unavailable`, `mcp.approvals_unavailable` for failures, each with the org, handle or receipt and trace id; never arguments.
 
+## Autonomy meters
+
+What agents ask of the gateway and what that asks of people, counted per org per UTC day (`apps/mcp/src/autonomy.ts`; frontier F5's baseline). The meters only observe: no count is read on a call's path, nothing they count holds or refuses a call, and a gateway without them (`METERS` unset) behaves the same.
+
+Only calls by agents are counted. For each federated call put to the policy decision point:
+
+| counted | how |
+|---|---|
+| calls, changes | every agent call; changes are those whose declared effect is not `read` (an undeclared tool is `destructive`) |
+| named their record | the tool declares `target` and the argument held a URN of this app (the `target` the policy request carries) |
+| can be undone | a change whose tool declares `compensation` as an inverse tool (ADR 0032); `manual`, `none` and nothing are not |
+| decisions | `allow`, `deny`, `require_approval` (held), and refused for want of a decision |
+| decisions asked of people | on a held call whose approval was opened at Govern: the sum of its approval obligations' `count` where people may approve |
+| answered, answer time | once per held call, when it leaves `held`: approved (counted by the poll that claims the run) or denied, timed from the hold to Govern's `decidedAt`, in five buckets: under a minute, 1 to 10 minutes, 10 minutes to an hour, 1 to 24 hours, over a day |
+| lapsed | a held call that expired before it ran |
+
+Per agent per day: calls, and for changes that go through (allowed, or held and then run) the records touched (the declared `cardinality.records`: a number, or an argument's array length or integer value, at most its `max` and 100,000; else one per call), sends (an external call's `cardinality.recipients`, else one) and deletes (destructive calls). A declaration this build cannot read counts one, never zero.
+
+**Shadow budgets.** Default per-agent, per-day budgets of 500 records, 200 sends and 50 deletes (`DEFAULT_SHADOW_BUDGET`, frontier F5's starting values). A call that would pass one is logged as `mcp.budget_shadow` `{org, agent, app, tool, budgets, used, call, limit, enforced: false}`, counted as a shadow hold for the org and the agent, and runs as it would have anyway. The total an isolate checks against is the fleet's as of its last flush plus its own since, so it can lag by one flush.
+
+**Storage.** D1 (`METERS`, database `admetos-mcp`, `apps/mcp/migrations/`): `autonomy_daily` per org and day, `autonomy_agent_daily` per org, day and agent, every column a count. Counts accumulate in memory per isolate; after a response, when 10 s have passed since the last flush (or 500 calls are waiting, at most once a second), one D1 batch upserts the deltas: one row per org and day and one per agent and day touched, at most 100 rows a flush, the rest in the next. A failed flush keeps its deltas for the next one and logs `mcp.meters_unavailable`; past 10,000 keys waiting, new keys are dropped and `mcp.meters_dropped` says how many. An isolate evicted before it flushes loses at most that window, so the numbers are a floor. Rows older than 400 days are deleted 200 at a time, at most once an hour per isolate.
+
+**Reading.** The console's Autonomy report (`specs/console.md`, "Autonomy") asks over a service binding to the gateway's named entrypoint `AutonomyReports` (`report(orgId, days)`, 1 to 90 days, today included), which has no URL; Accounts decides who may see which org's report. Nothing else reads the database.
+
 ## Registering the gateway
 
 The gateway is an app with id `mcp`, first party, whose web client gets the token-exchange grant on registration. An operator registers it at `/operator/apps` like any app; `mcp` is a reserved id, and this first-party client is the only one that may hold it:

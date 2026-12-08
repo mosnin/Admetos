@@ -39,6 +39,7 @@ import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type Gat
 import { PolicyUnavailable, argumentsHash, decisionCache, toolAction, type PolicyDecisionPoint } from "./policy.js";
 import type { ApprovalAuthority } from "./govern.js";
 import type { HeldCall, Waitpoints } from "./waitpoint.js";
+import { callFacts, type AutonomyMeters, type MeteredCall } from "./autonomy.js";
 import { currentTrace, setSpanAttributes, startTrace } from "@admetos/sdk/trace";
 
 /**
@@ -175,6 +176,12 @@ export interface GatewayDeps {
   limiter?: RateLimiter;
   /** The caps, with per-org overrides. Defaults to `DEFAULT_GATEWAY_LIMITS`. */
   limits?: GatewayLimits;
+  /**
+   * The autonomy meters (autonomy.ts): agents' calls, the decisions they get,
+   * and what they reach, counted in memory and flushed in batches. They only
+   * observe. Without them nothing is counted.
+   */
+  meters?: AutonomyMeters;
 }
 
 /** The JSON-RPC error code of a refusal for rate (implementation-defined server error range). */
@@ -437,7 +444,7 @@ export function createGateway(deps: GatewayDeps) {
         scopes: caller.scope.split(/\s+/).filter(Boolean).sort(),
         delegation: caller.delegation ?? [],
       },
-      action: await toolAction(app.id, tool, app.tools?.find((d) => d.name === tool), args),
+      action: await toolAction(app.id, tool, declaration(app, tool), args),
       context: { traceId, at: new Date(now()).toISOString(), ...(approval ? { approval } : {}) },
     };
   }
@@ -462,6 +469,9 @@ export function createGateway(deps: GatewayDeps) {
     const traceId = request.context.traceId;
     const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
     const base = { org: caller.org.id, app: app.id, tool, principal: caller.kind, ...(agentId ? { agent: agentId } : {}) };
+    // Only agents' calls are metered: the report is about what agents do and what that asks of people.
+    const metered: MeteredCall | undefined =
+      agentId && deps.meters ? { org: caller.org.id, agent: agentId, app: app.id, tool, facts: callFacts(request.action, declaration(app, tool), args) } : undefined;
     let decision: PolicyDecision | undefined = decisions.get(request);
     const cached = Boolean(decision);
     if (!decision) {
@@ -474,6 +484,7 @@ export function createGateway(deps: GatewayDeps) {
         ]);
       } catch (err) {
         log({ event: "mcp.policy_unavailable", ...base, failed: "closed", reason: err instanceof PolicyUnavailable ? err.message : reason(err) });
+        if (metered) deps.meters!.decided(metered, "unavailable");
         return {
           error: { code: POLICY_UNAVAILABLE, message: "Refused: the policy check could not be made. Nothing was run; try again shortly.", data: { reasons: [{ code: "policy.unavailable" }], traceId } },
         };
@@ -481,9 +492,13 @@ export function createGateway(deps: GatewayDeps) {
       decisions.set(request, decision);
     }
     log({ event: "mcp.policy_decision", ...base, decision: decision.decision, reasons: decision.reasons.map((r) => r.code), receipt: decision.receipt.id, cached });
-    if (decision.decision === "allow") return undefined;
+    if (decision.decision === "allow") {
+      if (metered) deps.meters!.decided(metered, "allow");
+      return undefined;
+    }
     const codes = decision.reasons.map((r) => r.code).join(", ");
     if (decision.decision === "deny") {
+      if (metered) deps.meters!.decided(metered, "deny");
       return {
         error: {
           code: POLICY_DENIED,
@@ -494,6 +509,8 @@ export function createGateway(deps: GatewayDeps) {
     }
     // Needs approval: hold the exact call behind a handle while Govern collects the approvals (ADR 0026).
     const held = await hold(caller, app, tool, args, request, decision);
+    // People are asked only when the approval was opened; a call that could not be held asks nobody.
+    if (metered) deps.meters!.decided(metered, "require_approval", "approval" in held && held.approval ? askedOfPeople(decision) : 0);
     if ("refused" in held) return held.refused;
     const pending: PendingApproval = {
       status: "pending_approval",
@@ -609,7 +626,11 @@ export function createGateway(deps: GatewayDeps) {
       await report(held, { outcome: "failed", reason: "interrupted" });
     }
     if (held.status !== "held") return heldView(held);
-    if (now() >= Date.parse(held.expiresAt)) return heldView(await end(held, "expired"));
+    const agentHeld = held.principal.kind === "agent" ? held.principal.id : undefined;
+    if (now() >= Date.parse(held.expiresAt)) {
+      if (agentHeld) deps.meters?.lapsed(held.orgId);
+      return heldView(await end(held, "expired"));
+    }
 
     let state: ApprovalState | null;
     try {
@@ -621,7 +642,11 @@ export function createGateway(deps: GatewayDeps) {
     if (!state) return heldView(await end(held, "unknown"));
     if (state.argumentsHash !== held.argumentsHash) return heldView(await end(held, "mismatch"));
     if (state.status === "pending") return heldView(held, "pending", undefined, state);
-    if (state.status !== "approved") return heldView(await end(held, state.status === "denied" ? "denied" : state.status === "expired" ? "expired" : "ended"));
+    if (state.status !== "approved") {
+      if (agentHeld && state.status === "denied") deps.meters?.answered(held.orgId, answerSeconds(held, state, now()));
+      if (agentHeld && state.status === "expired") deps.meters?.lapsed(held.orgId);
+      return heldView(await end(held, state.status === "denied" ? "denied" : state.status === "expired" ? "expired" : "ended"));
+    }
     if (!run) return heldView(held, "approved", "Approved. Call admetos_approval with this id to run it.", state);
 
     // Approved. Re-check against the installation as it is now and the stored arguments, never the cache.
@@ -644,6 +669,11 @@ export function createGateway(deps: GatewayDeps) {
     // Exactly once: only the caller that moves it from held to running sends it.
     const claimed = await deps.waitpoints.claim(handle, now());
     if (!claimed) return heldView((await deps.waitpoints.get(handle)) ?? held);
+    // Metered once, by the caller that claimed it: the approval was answered and the call now reaches what it reaches.
+    if (agentHeld && deps.meters) {
+      deps.meters.answered(held.orgId, answerSeconds(held, state, now()));
+      deps.meters.ran({ org: held.orgId, agent: agentHeld, app: app.id, tool: held.tool, facts: callFacts(request.action, declaration(app, held.tool), stored) });
+    }
     let outcome: CallOutcome;
     const signal = AbortSignal.timeout(t.call);
     let session: Awaited<ReturnType<typeof openSession>>;
@@ -1074,6 +1104,22 @@ export const CORE_TOOLS = [
   },
 ] as const satisfies readonly Tool[];
 const CORE_NAMES = new Set<string>(CORE_TOOLS.map((c) => c.name));
+
+/** What the installed manifest declares about one tool, if anything. */
+function declaration(app: CatalogApp, tool: string): ToolPolicyDeclaration | undefined {
+  return app.tools?.find((d) => d.name === tool);
+}
+
+/** Decisions a held call asks of people: the approvals its obligations need, where a person may give them. */
+function askedOfPeople(decision: PolicyDecision): number {
+  return decision.obligations.reduce((n, o) => n + (o.type === "approval" && o.approvers.includes("person") ? o.count : 0), 0);
+}
+
+/** Seconds from holding a call to its approval being decided (Govern's time, else the last vote, else now). */
+function answerSeconds(held: HeldCall, state: ApprovalState, nowMs: number): number {
+  const decided = Date.parse(state.decidedAt ?? state.votes.at(-1)?.at ?? "") || nowMs;
+  return Math.max(0, (decided - Date.parse(held.createdAt)) / 1000);
+}
 
 function ok(data: Record<string, unknown>): ToolResult {
   return { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data };
