@@ -210,3 +210,29 @@ describe("proposals.events-valid", () => {
     expect(result(results, "proposals.events-valid")).toMatchObject({ ok: true, notApplicable: "the manifest publishes no proposal events" });
   });
 });
+
+describe("policy.compensation-round-trip (ADR 0032 decision 8)", () => {
+  it("passes an inverse that restores the record, in the fields the call wrote", async () => {
+    const { results } = await runConformance(deskApp());
+    expect(result(results, "policy.compensation-round-trip")).toEqual({ id: "policy.compensation-round-trip", ok: true });
+  });
+
+  it("fails an inverse that leaves what the call wrote behind", async () => {
+    const { results } = await runConformance(deskApp({ inverseRestoresNothing: true }));
+    expect(result(results, "policy.compensation-round-trip")?.detail).toBe("close_ticket: reopen_ticket did not restore /result/reason");
+  });
+
+  it("fails an inverse with nothing to read the record back", async () => {
+    const app = deskApp();
+    const tools = app.manifest.mcp!.tools!.map((d) => (d.name === "close_ticket" ? { ...d, observe: undefined } : d));
+    const { results } = await runConformance({ ...app, manifest: { ...app.manifest, mcp: { ...app.manifest.mcp!, tools } } });
+    expect(result(results, "policy.compensation-round-trip")?.detail).toBe("close_ticket: declares an inverse but no observe, so nothing shows it restores the record");
+  });
+
+  it("does not apply when no tool declares an inverse call", async () => {
+    const app = deskApp();
+    const tools = app.manifest.mcp!.tools!.filter((d) => d.name !== "close_ticket");
+    const { results } = await runConformance({ ...app, manifest: { ...app.manifest, mcp: { ...app.manifest.mcp!, tools } }, notApplicable: {} });
+    expect(result(results, "policy.compensation-round-trip")).toMatchObject({ ok: true, notApplicable: "no tool in mcp.tools declares an inverse call" });
+  });
+});

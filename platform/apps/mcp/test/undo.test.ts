@@ -10,6 +10,8 @@ import {
   PendingApproval,
   TOKEN_EXCHANGE_GRANT,
   agentSubject,
+  CallCompensatedData,
+  MCP_EVENT_TYPES,
   connectionsToolDeclarations,
   type OrgClaim,
   type PolicyRequest,
@@ -21,6 +23,7 @@ import { memoryPolicy } from "../src/policy.js";
 import { memoryApprovals } from "../src/govern.js";
 import { memoryWaitpoints } from "../src/waitpoint.js";
 import { memoryJournal } from "../src/journal.js";
+import { memoryCallEvents } from "../src/bus.js";
 
 /**
  * ADR 0032 end to end through the gateway: an agent opens a GitHub pull
@@ -41,20 +44,21 @@ const jwks = createLocalJWKSet({ keys: [{ ...(await exportJWK(keys.publicKey)), 
 const sign = (claims: Record<string, unknown>, aud: string, sub: string) =>
   new SignJWT({ jti: crypto.randomUUID(), ...claims }).setProtectedHeader({ alg: "ES256", kid: "k1", typ: "at+jwt" }).setIssuer(ISSUER).setAudience(aud).setSubject(sub).setIssuedAt().setExpirationTime("5m").sign(keys.privateKey);
 const agentToken = (agent = AGENT) => sign({ client_id: "cl_govern", app: "govern", scope: "org:read context:read", org: { ...ACME, role: AGENT_ROLE }, agent }, MCP_AUDIENCE, agentSubject(agent.id));
-const personToken = () => sign({ client_id: "cl_claude", scope: "openid org:read context:read context:write", org: ACME }, MCP_AUDIENCE, "usr_ada00001");
+const personToken = (role: OrgClaim["role"] = "owner", sub = "usr_ada00001") => sign({ client_id: "cl_claude", scope: "openid org:read context:read context:write", org: { ...ACME, role } }, MCP_AUDIENCE, sub);
 
-const GITHUB_TOOLS = ["github_create_pull_request", "github_close_pull_request", "github_create_an_issue"];
+const GITHUB_TOOLS = ["github_create_pull_request", "github_get_pull_request", "github_close_pull_request", "github_create_an_issue"];
 const PR = { owner: "acme-inc", repo: "site", title: "Fix the build", head: "feature", base: "main" };
 
-function world() {
-  const catalog: CatalogApp[] = [
-    { id: "connections", name: "Connections", mcp: "https://connections.test/mcp", scopes: ["connections:use"], tools: connectionsToolDeclarations().filter((d) => GITHUB_TOOLS.includes(d.name)) },
-  ];
+function world(opts: { noObserve?: boolean } = {}) {
+  const declared = connectionsToolDeclarations()
+    .filter((d) => GITHUB_TOOLS.includes(d.name))
+    .map((d) => (opts.noObserve ? { ...d, observe: undefined } : d));
+  const catalog: CatalogApp[] = [{ id: "connections", name: "Connections", mcp: "https://connections.test/mcp", scopes: ["connections:use"], tools: declared }];
   // GitHub, behind the connections service: its MCP answers in the service's shape, `{data, receipt}`.
-  const pulls = new Map<number, { state: "open" | "closed"; title: string }>();
+  const pulls = new Map<number, { state: "open" | "closed"; title: string; head: string; base: string; comments: number }>();
   const calls: { name: string; args: Record<string, unknown>; sub: string; idempotencyKey?: unknown }[] = [];
   let receipts = 0;
-  const served = { close: true };
+  const served = { close: true, closeFails: false };
   async function connections(req: Request): Promise<Response> {
     const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";
     const claims = await jwtVerify(bearer, jwks, { issuer: ISSUER, audience: appAudience("connections") }).then((r) => r.payload, () => undefined);
@@ -69,14 +73,22 @@ function world() {
     calls.push({ name, args, sub: String(claims.sub), idempotencyKey: msg.params?._meta?.[IDEMPOTENCY_META] });
     const answer = (ok: boolean, body: Record<string, unknown>) =>
       reply({ content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: { ...body, receipt: `rcp_${++receipts}` }, isError: !ok });
+    const shown = (number: number) => {
+      const pr = pulls.get(number)!;
+      return { number, title: pr.title, body: null, state: pr.state, head: { ref: pr.head }, base: { ref: pr.base }, comments: pr.comments, html_url: `https://github.com/acme-inc/site/pull/${number}` };
+    };
     if (name === "github_create_pull_request") {
       const number = 16 + pulls.size + 1;
-      pulls.set(number, { state: "open", title: String(args.title) });
-      return answer(true, { data: { number, html_url: `https://github.com/acme-inc/site/pull/${number}` } });
+      pulls.set(number, { state: "open", title: String(args.title), head: String(args.head), base: String(args.base), comments: 0 });
+      return answer(true, { data: shown(number) });
+    }
+    if (name === "github_get_pull_request") {
+      if (!pulls.has(Number(args.pull_number))) return answer(false, { error: { code: "provider_error", message: "the tool failed" } });
+      return answer(true, { data: shown(Number(args.pull_number)) });
     }
     if (name === "github_close_pull_request") {
       const pr = pulls.get(Number(args.pull_number));
-      if (!pr) return answer(false, { error: { code: "provider_error", message: "the tool failed" } });
+      if (!pr || served.closeFails) return answer(false, { error: { code: "provider_error", message: "the tool failed" } });
       pr.state = "closed";
       return answer(true, { data: { number: args.pull_number, state: "closed" } });
     }
@@ -115,11 +127,15 @@ function world() {
   const logs: Record<string, unknown>[] = [];
   // The org's policy: by default allow; a test can deny or ask for approval on the inverse only.
   const rule: { inverse?: "deny" | "require_approval" } = {};
+  // Who owns which agent, as Govern's registry would say.
+  const owners = new Map<string, string>();
   const policy = memoryPolicy({
     now: () => clock,
+    owns: (req) => owners.get(req.context.compensates?.principal.id ?? "") === req.principal.id,
     rule: (req: PolicyRequest) => (req.action.tool === "github_close_pull_request" && rule.inverse ? { decision: rule.inverse, reasons: [{ code: rule.inverse === "deny" ? "policy.denied" : "policy.requires_approval", policy: "Undo needs a look" }] } : undefined),
   });
   const journal = memoryJournal();
+  const events = memoryCallEvents();
   const waitpoints = memoryWaitpoints();
   const approvals = memoryApprovals({ now: () => clock });
   let handles = 0;
@@ -133,6 +149,7 @@ function world() {
     connect: (url, init) => net(url.toString(), init),
     policy,
     journal,
+    events,
     waitpoints,
     approvals,
     newHandle: () => `apr_${String(++handles).padStart(26, "0")}`,
@@ -154,7 +171,7 @@ function world() {
     return ((await res.json()) as { result: { isError?: boolean; content: { text: string }[]; structuredContent?: Record<string, unknown>; _meta?: Record<string, unknown> } }).result;
   }
 
-  return { tool, pulls, calls, journal, approvals, policy, rule, served, logs, advance: (ms: number) => (clock += ms) };
+  return { tool, pulls, calls, journal, events, owners, approvals, policy, rule, served, logs, advance: (ms: number) => (clock += ms) };
 }
 
 let w: ReturnType<typeof world>;
@@ -173,7 +190,7 @@ describe("taking a call back (ADR 0032)", () => {
   it("journals a pull request with its inverse built from GitHub's answer, and undo closes it, once", async () => {
     const agent = await agentToken();
     const { r, journal } = await openPullRequest(agent);
-    expect(w.pulls.get(17)).toEqual({ state: "open", title: "Fix the build" });
+    expect(w.pulls.get(17)).toMatchObject({ state: "open", title: "Fix the build" });
     expect(r._meta?.[COMPENSATION_META]).toEqual({ tool: "github_close_pull_request", arguments: { owner: "acme-inc", repo: "site", pull_number: 17 } });
     expect(journal).toMatch(/^jrn_[0-9a-z]{26}$/);
     expect(w.journal.entries.get(journal)).toMatchObject({
@@ -183,7 +200,13 @@ describe("taking a call back (ADR 0032)", () => {
       tool: "github_create_pull_request",
       status: "recorded",
       compensation: { call: { tool: "github_close_pull_request", arguments: { owner: "acme-inc", repo: "site", pull_number: 17 } } },
+      // The fields the call wrote, as hashes: never the values.
+      observe: { call: { tool: "github_get_pull_request", arguments: { owner: "acme-inc", repo: "site", pull_number: 17 } } },
     });
+    const fields = w.journal.entries.get(journal)!.observe!.fields;
+    expect(fields.map((f) => f.at)).toEqual(["/result/data/title", "/result/data/head/ref", "/result/data/base/ref", "/result/data/state"]);
+    expect(fields.every((f) => /^sha256:[0-9a-f]{64}$/.test(f.hash))).toBe(true);
+    expect(JSON.stringify(w.journal.entries.get(journal))).not.toContain("Fix the build");
 
     const undone = await w.tool(agent, "admetos_undo", { call: journal });
     expect(undone.isError).toBeUndefined();
@@ -192,7 +215,9 @@ describe("taking a call back (ADR 0032)", () => {
     // It ran as the agent that opened it, through the decision point, with the journal id as its idempotency key.
     const close = w.calls.filter((c) => c.name === "github_close_pull_request");
     expect(close).toEqual([{ name: "github_close_pull_request", args: { owner: "acme-inc", repo: "site", pull_number: 17 }, sub: agentSubject(AGENT.id), idempotencyKey: journal }]);
-    expect(w.policy.requests.map((q) => q.action.tool)).toEqual(["github_create_pull_request", "github_close_pull_request"]);
+    // The record was read back first, then the inverse asked for as taking back this call.
+    expect(w.policy.requests.map((q) => q.action.tool)).toEqual(["github_create_pull_request", "github_get_pull_request", "github_close_pull_request"]);
+    expect(w.policy.requests[2]!.context.compensates).toEqual({ call: journal, principal: { kind: "agent", id: AGENT.id } });
     expect(w.journal.entries.get(journal)).toMatchObject({ status: "compensated", compensationReceiptId: expect.stringMatching(/^pdr_/) });
 
     // Asking again says what happened and runs nothing.
@@ -201,14 +226,17 @@ describe("taking a call back (ADR 0032)", () => {
     expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toHaveLength(1);
   });
 
-  it("runs the inverse only as whoever made the call: anyone else is told there is no such call", async () => {
+  it("tells another agent there is no such call, and refuses a member who neither runs the org nor owns the agent", async () => {
     const { journal } = await openPullRequest();
-    for (const token of [await agentToken(OTHER), await personToken()]) {
-      const r = await w.tool(token, "admetos_undo", { call: journal });
-      expect(r).toMatchObject({ isError: true, content: [{ text: `No journaled call is named ${journal}.` }] });
-    }
+    const r = await w.tool(await agentToken(OTHER), "admetos_undo", { call: journal });
+    expect(r).toMatchObject({ isError: true, content: [{ text: `No journaled call is named ${journal}.` }] });
     expect((await w.tool(await agentToken(), "admetos_undo", { call: "jrn_nope" })).isError).toBe(true);
+
+    const member = await w.tool(await personToken("member", "usr_bob00001"), "admetos_undo", { call: journal });
+    expect(member).toMatchObject({ isError: true });
+    expect(member.content[0]!.text).toMatch(/Refused by policy \(floor\.undo_for_another\)/);
     expect(w.pulls.get(17)!.state).toBe("open");
+    expect(w.journal.entries.get(journal)!.status).toBe("recorded");
   });
 
   it("refuses a call a person must take back, with the reason, and runs nothing", async () => {
@@ -268,11 +296,123 @@ describe("taking a call back (ADR 0032)", () => {
   it("records a failed inverse once and never tries it again", async () => {
     const agent = await agentToken();
     const { journal } = await openPullRequest(agent);
-    w.pulls.delete(17);
+    w.served.closeFails = true;
     const failed = await w.tool(agent, "admetos_undo", { call: journal });
     expect(failed).toMatchObject({ isError: true, structuredContent: { status: "failed", reason: "app_refused" } });
     await w.tool(agent, "admetos_undo", { call: journal });
     expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toHaveLength(1);
+  });
+});
+
+describe("reading the record back first (ADR 0032 decision 5)", () => {
+  it("refuses with changed_since when a field the call wrote was edited since, and runs nothing", async () => {
+    const agent = await agentToken();
+    const { journal } = await openPullRequest(agent);
+    w.pulls.get(17)!.title = "Fix the build, properly";
+    const r = await w.tool(agent, "admetos_undo", { call: journal });
+    expect(r).toMatchObject({ isError: true, structuredContent: { call: journal, status: "changed_since", fields: ["/result/data/title"] } });
+    expect(r.content[0]!.text).toMatch(/changed after the call/);
+    // Pointers only: the new title is not repeated.
+    expect(JSON.stringify(r)).not.toContain("properly");
+    expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toEqual([]);
+    expect(w.journal.entries.get(journal)!.status).toBe("recorded");
+    expect(w.events.published).toEqual([]);
+
+    // Closed or merged by someone else is a change too.
+    w.pulls.get(17)!.title = "Fix the build";
+    w.pulls.get(17)!.state = "closed";
+    expect((await w.tool(agent, "admetos_undo", { call: journal })).structuredContent).toMatchObject({ status: "changed_since", fields: ["/result/data/state"] });
+    // A record the app no longer shows has changed.
+    w.pulls.delete(17);
+    expect((await w.tool(agent, "admetos_undo", { call: journal })).structuredContent).toMatchObject({ status: "changed_since", fields: ["/result"] });
+    expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toEqual([]);
+  });
+
+  it("takes back a record that is untouched in the fields the call wrote, whatever else changed", async () => {
+    const agent = await agentToken();
+    const { journal } = await openPullRequest(agent);
+    w.pulls.get(17)!.comments = 5;
+    expect((await w.tool(agent, "admetos_undo", { call: journal })).structuredContent).toMatchObject({ status: "compensated" });
+    expect(w.pulls.get(17)!.state).toBe("closed");
+  });
+
+  it("leaves a call whose record cannot be read back to a person", async () => {
+    w = world({ noObserve: true });
+    const agent = await agentToken();
+    const { r, journal } = await openPullRequest(agent);
+    expect(r._meta?.[COMPENSATION_META]).toBe("manual");
+    expect(await w.tool(agent, "admetos_undo", { call: journal })).toMatchObject({ isError: true, structuredContent: { status: "cannot_be_taken_back", manual: "unchecked" } });
+    expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toEqual([]);
+  });
+
+  it("checks again before following a held inverse", async () => {
+    const agent = await agentToken();
+    const { journal } = await openPullRequest(agent);
+    w.rule.inverse = "require_approval";
+    const approval = PendingApproval.parse((await w.tool(agent, "admetos_undo", { call: journal })).structuredContent).approval!.id;
+    w.approvals.vote(approval, { principal: { kind: "person", id: "usr_admin0001", role: "admin" }, decision: "approve", at: new Date(1_800_000_000_000).toISOString() });
+    w.pulls.get(17)!.head = "other";
+    expect((await w.tool(agent, "admetos_undo", { call: journal })).structuredContent).toMatchObject({ status: "changed_since", fields: ["/result/data/head/ref"] });
+    expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toEqual([]);
+  });
+});
+
+describe("an owner or admin cleaning up after an agent (ADR 0032, amended)", () => {
+  it("lets an admin take back an agent's call, running the inverse as the admin, and says so on the bus", async () => {
+    const { journal } = await openPullRequest();
+    const admin = await personToken("admin", "usr_admin0001");
+    const r = await w.tool(admin, "admetos_undo", { call: journal });
+    expect(r.structuredContent).toMatchObject({ call: journal, status: "compensated", by: { kind: "person", id: "usr_admin0001" } });
+    expect(w.pulls.get(17)!.state).toBe("closed");
+    // As the admin, never as the agent: the admin's own reach, put to policy as taking back the agent's call.
+    expect(w.calls.filter((c) => c.name === "github_close_pull_request").map((c) => c.sub)).toEqual(["usr_admin0001"]);
+    const asked = w.policy.requests.find((q) => q.action.tool === "github_close_pull_request")!;
+    expect(asked.principal).toMatchObject({ kind: "person", id: "usr_admin0001", role: "admin" });
+    expect(asked.context.compensates).toEqual({ call: journal, principal: { kind: "agent", id: AGENT.id } });
+    expect(w.journal.entries.get(journal)).toMatchObject({ status: "compensated", undoneBy: { kind: "person", id: "usr_admin0001" } });
+    expect(w.logs.find((l) => l.event === "mcp.call_compensated")).toMatchObject({ by: "usr_admin0001", of: AGENT.id, outcome: "compensated" });
+
+    // call.compensated: ids only, about the call, once.
+    expect(w.events.published).toHaveLength(1);
+    const e = w.events.published[0]!;
+    expect(e).toMatchObject({ type: MCP_EVENT_TYPES.callCompensated, source: "adm://mcp", subject: `urn:admetos:mcp:call:${journal}`, orgid: ACME.id, actortype: "system", actorid: "mcp", idempotencykey: journal });
+    expect(CallCompensatedData.parse(e.data)).toEqual({
+      org: ACME.id,
+      call: journal,
+      app: "connections",
+      tool: "github_create_pull_request",
+      inverse: "github_close_pull_request",
+      outcome: "compensated",
+      of: { kind: "agent", id: AGENT.id },
+      by: { kind: "person", id: "usr_admin0001" },
+      receipt: expect.stringMatching(/^pdr_/),
+    });
+    expect(w.journal.entries.get(journal)!.eventPending).toBeUndefined();
+
+    // The agent asking afterwards sees it taken back, and nothing runs twice.
+    expect((await w.tool(await agentToken(), "admetos_undo", { call: journal })).structuredContent).toMatchObject({ status: "compensated" });
+    expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toHaveLength(1);
+    expect(w.events.published).toHaveLength(1);
+  });
+
+  it("lets the agent's owner do it without being an admin", async () => {
+    const { journal } = await openPullRequest();
+    w.owners.set(AGENT.id, "usr_bob00001");
+    const r = await w.tool(await personToken("member", "usr_bob00001"), "admetos_undo", { call: journal });
+    expect(r.structuredContent).toMatchObject({ status: "compensated", by: { kind: "person", id: "usr_bob00001" } });
+  });
+
+  it("keeps the event pending when the bus is down, and sends the same event on the next ask", async () => {
+    const agent = await agentToken();
+    const { journal } = await openPullRequest(agent);
+    w.events.failNext = 1;
+    expect((await w.tool(agent, "admetos_undo", { call: journal })).structuredContent).toMatchObject({ status: "compensated" });
+    expect(w.events.published).toEqual([]);
+    expect(w.journal.entries.get(journal)!.eventPending).toBe(true);
+    expect(w.logs.some((l) => l.event === "mcp.event_unpublished")).toBe(true);
+    await w.tool(agent, "admetos_undo", { call: journal });
+    expect(w.events.published.map((e) => e.id)).toEqual([`cmp_${journal.slice(4)}`]);
+    expect(w.journal.entries.get(journal)!.eventPending).toBeUndefined();
   });
 });
 

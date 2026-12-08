@@ -3,6 +3,15 @@ import {
   ApprovalHandle,
   COMPENSATION_META,
   JOURNAL_META,
+  MCP_EVENT_TYPES,
+  MCP_GATEWAY_APP,
+  CallCompensatedData,
+  EventEnvelope,
+  changedFields,
+  journalUrn,
+  observedValue,
+  writtenFields,
+  type PolicyContext,
   compensationFor,
   type BuiltToolCall,
   buildCompensatingCall,
@@ -53,6 +62,7 @@ import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type Gat
 import { PolicyUnavailable, argumentsHash, decisionCache, toolAction, type PolicyDecisionPoint } from "./policy.js";
 import type { ApprovalAuthority } from "./govern.js";
 import type { HeldCall, Waitpoints } from "./waitpoint.js";
+import type { CallEvents } from "./bus.js";
 import { JOURNAL_ID, JOURNAL_RETENTION_DAYS, MAX_JOURNAL_CALL_BYTES, type Journal, type JournalEntry, type ManualReason } from "./journal.js";
 import { callFacts, type AutonomyMeters, type MeteredCall } from "./autonomy.js";
 import type { DecisionLog } from "./decisions.js";
@@ -185,6 +195,11 @@ export interface GatewayDeps {
    * nothing is journaled and undo answers that it is unavailable.
    */
   journal?: Journal;
+  /**
+   * The bus, for the gateway's own `call.compensated` (ADR 0032 decision 7).
+   * Without it nothing is published; the journal still records each undo.
+   */
+  events?: CallEvents;
   /** A new `apr_` handle. Defaults to 130 random bits. */
   newHandle?: () => string;
   /** How long a held call waits for approval. Defaults to `HELD_CALL_TTL_SECONDS` (24 hours). */
@@ -549,6 +564,8 @@ export function createGateway(deps: GatewayDeps) {
     receipt?: { id: string },
     idempotencyKey?: string,
     served?: (tool: string) => boolean,
+    /** A read the gateway makes for itself (undo's observe): never journaled, and its answer never reaches the caller, so it labels no one. */
+    quiet = false,
   ): Promise<CallOutcome> {
     const signal = AbortSignal.timeout(t.call);
     const open = async (fresh: boolean) => downstreamSession(token, app, signal, fresh);
@@ -578,9 +595,11 @@ export function createGateway(deps: GatewayDeps) {
         }
         result = await send(opened.session);
       }
+      if (quiet) return { result };
       result = await compensated(caller, app, tool, args, result, served ?? (await servedTo(caller, token, app)), receipt?.id);
       return (await labelled(caller, app, tool)) ?? { result };
     } catch (err) {
+      if (err instanceof RpcError && quiet) return { error: { code: err.code, message: err.message } };
       if (err instanceof RpcError) return (await labelled(caller, app, tool)) ?? { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
       // A session that failed at the transport is not offered to the next call.
       await forgetSession(token, app);
@@ -636,11 +655,29 @@ export function createGateway(deps: GatewayDeps) {
           compensation = { manual: "unresolved", pointer: built.unresolved };
           // The pointer, never a value: the inverse's arguments stay with the caller.
           log({ event: "mcp.compensation_unresolved", org: caller.org.id, app: app.id, tool, inverse: template.tool, pointer: built.unresolved });
-        } else if (new TextEncoder().encode(JSON.stringify(built.call)).length > MAX_JOURNAL_CALL_BYTES) compensation = { manual: "too_large" };
-        else compensation = { call: built.call };
+        } else compensation = { call: built.call };
+      }
+      // How the record is read back before the inverse runs (ADR 0032 decision 5): built now, while the result exists.
+      let observe: JournalEntry["observe"];
+      // No way to read the record back means no way to see whether someone changed it since: a person takes it back.
+      if ("call" in compensation && !d.observe) compensation = { manual: "unchecked" };
+      if ("call" in compensation && d.observe) {
+        const call = { arguments: args, result: r.structuredContent };
+        const reader = buildCompensatingCall(d.observe, call);
+        if (!reader.ok) {
+          compensation = { manual: "unresolved", pointer: reader.unresolved };
+          log({ event: "mcp.compensation_unresolved", org: caller.org.id, app: app.id, tool, observe: d.observe.tool, pointer: reader.unresolved });
+        } else {
+          const fields = await Promise.all(writtenFields(d.observe, call).map(async (f) => ({ at: f.at, hash: await argumentsHash(f.value), required: f.required })));
+          observe = { call: reader.call, fields };
+        }
+      }
+      if ("call" in compensation && new TextEncoder().encode(JSON.stringify({ call: compensation.call, observe })).length > MAX_JOURNAL_CALL_BYTES) {
+        compensation = { manual: "too_large" };
+        observe = undefined;
       }
       meta[COMPENSATION_META] = "call" in compensation ? compensation.call : "manual";
-      const entry = await journaled(caller, app, tool, compensation, receiptId);
+      const entry = await journaled(caller, app, tool, compensation, receiptId, observe);
       if (entry) meta[JOURNAL_META] = entry;
     }
     const rest = { ...(result as Record<string, unknown>) };
@@ -649,7 +686,7 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   /** Write one journal entry; its id, or undefined when there is no journal or it could not be written (the call stands). */
-  async function journaled(caller: Caller, app: CatalogApp, tool: string, compensation: JournalEntry["compensation"], receiptId?: string): Promise<string | undefined> {
+  async function journaled(caller: Caller, app: CatalogApp, tool: string, compensation: JournalEntry["compensation"], receiptId?: string, observe?: JournalEntry["observe"]): Promise<string | undefined> {
     if (!deps.journal) return undefined;
     const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
     const at = now();
@@ -664,6 +701,7 @@ export function createGateway(deps: GatewayDeps) {
       at: new Date(at).toISOString(),
       expiresAt: new Date(at + JOURNAL_RETENTION_DAYS * 86_400_000).toISOString(),
       compensation,
+      ...(observe ? { observe } : {}),
       status: "recorded",
     };
     try {
@@ -728,7 +766,13 @@ export function createGateway(deps: GatewayDeps) {
    * anything else is the answer to give instead, and the call is not made.
    * The facts come from the verified token and the installed manifest only.
    */
-  async function policyRequest(caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>, extra: { approval?: string; mandate?: string } = {}): Promise<PolicyRequest> {
+  async function policyRequest(
+    caller: Caller,
+    app: CatalogApp,
+    tool: string,
+    args: Record<string, unknown>,
+    extra: { approval?: string; mandate?: string; compensates?: PolicyContext["compensates"] } = {},
+  ): Promise<PolicyRequest> {
     const traceId = currentTrace()?.traceId ?? startTrace().traceId;
     const principal = policyPrincipal(caller);
     // The label is the gateway's own record (ADR 0040); a store that cannot answer fails the check closed.
@@ -743,6 +787,7 @@ export function createGateway(deps: GatewayDeps) {
         ...(extra.approval ? { approval: extra.approval } : {}),
         ...(extra.mandate ? { mandate: extra.mandate } : {}),
         ...(label ? { taint: label } : {}),
+        ...(extra.compensates ? { compensates: extra.compensates } : {}),
       },
     };
   }
@@ -769,12 +814,13 @@ export function createGateway(deps: GatewayDeps) {
     args: Record<string, unknown>,
     served: (tool: string) => boolean,
     mandate?: string,
+    compensates?: PolicyContext["compensates"],
   ): Promise<CallOutcome | { allowed: { id: string } }> {
     const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
     const base = { org: caller.org.id, app: app.id, tool, principal: caller.kind, ...(agentId ? { agent: agentId } : {}) };
     let request: PolicyRequest;
     try {
-      request = await policyRequest(caller, app, tool, args, mandate ? { mandate } : {});
+      request = await policyRequest(caller, app, tool, args, { ...(mandate ? { mandate } : {}), ...(compensates ? { compensates } : {}) });
     } catch (err) {
       log({ event: "mcp.policy_unavailable", ...base, failed: "closed", reason: `taint label unreadable: ${reason(err)}` });
       const traceId = currentTrace()?.traceId ?? startTrace().traceId;
@@ -979,7 +1025,9 @@ export function createGateway(deps: GatewayDeps) {
     if (!app) return heldView(await refuse(held, "app_unavailable"));
     let request: PolicyRequest;
     try {
-      request = await policyRequest(caller, app, held.tool, stored, { approval: handle });
+      // An inverse held on an undo is re-checked as taking back the same call.
+      const compensates = held.request.context.compensates;
+      request = await policyRequest(caller, app, held.tool, stored, { approval: handle, ...(compensates ? { compensates } : {}) });
     } catch (err) {
       log({ event: "mcp.policy_unavailable", ...base, failed: "closed", reason: `taint label unreadable: ${reason(err)}` });
       return heldView(held, "approved", "The policy check could not be made; nothing was run. Try again shortly.", state);
@@ -1122,12 +1170,18 @@ export function createGateway(deps: GatewayDeps) {
   // ---- taking a call back (ADR 0032) --------------------------------------
 
   /**
-   * Take one journaled call back by running its inverse, as the caller that
-   * made it and as no one else. The inverse goes through the decision point
-   * like any call: allowed, it runs once (the entry is claimed); held for
-   * approval, the entry remembers the approval and a later undo follows it;
-   * denied, nothing changes. A call a person must take back is refused with
-   * the reason. Asking again returns what happened the first time.
+   * Take one journaled call back by running its inverse. The caller that made
+   * the call may; so may a person who is an org owner or admin, or the
+   * agent's owner, for an agent's call (the floor's `undoForAnother`, decided
+   * at the decision point with `context.compensates`). The inverse runs as
+   * whoever asks, through the decision point like any call: allowed, it runs
+   * once (the entry is claimed); held for approval, the entry remembers the
+   * approval and a later undo follows it; denied, nothing changes. A call a
+   * person must take back is refused with the reason. Before the inverse
+   * runs, the record is read back and compared with what the call left, in
+   * the fields it wrote; a record edited since is refused as `changed_since`
+   * and nothing runs (ADR 0032 decision 5). Asking again returns what
+   * happened the first time.
    */
   async function undo(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
     const id = typeof args.call === "string" && JOURNAL_ID.test(args.call) ? args.call : undefined;
@@ -1141,39 +1195,59 @@ export function createGateway(deps: GatewayDeps) {
       log({ event: "mcp.journal_unavailable", org: caller.org.id, entry: id, op: "get", reason: reason(err) });
       return fail("The journal is unavailable right now. Nothing was run; try again shortly.");
     }
-    // Someone else's entry reads exactly like one that does not exist: the inverse runs only as whoever made the call.
-    if (!entry || entry.orgId !== caller.org.id || entry.principal.sub !== caller.sub) return fail(`No journaled call is named ${id}.`);
+    // Someone else's call reads exactly like one that does not exist, unless a person asks about an agent's call:
+    // then the decision point says whether they may take it back (owner, admin, the agent's owner).
+    const own = entry !== undefined && entry.principal.sub === caller.sub;
+    if (!entry || entry.orgId !== caller.org.id || (!own && !(caller.kind === "person" && entry.principal.kind === "agent"))) return fail(`No journaled call is named ${id}.`);
+    await republish(entry);
     if ("manual" in entry.compensation) return undoView(entry, MANUAL_REASONS[entry.compensation.manual]);
     const inverse = entry.compensation.call;
-    const base = { org: entry.orgId, app: entry.app, tool: entry.tool, inverse: inverse.tool, entry: id, principal: caller.kind };
+    const by = principalOf(caller);
+    const of = { kind: entry.principal.kind, id: entry.principal.id };
+    const compensates: NonNullable<PolicyContext["compensates"]> = { call: id, principal: of };
+    const base = { org: entry.orgId, app: entry.app, tool: entry.tool, inverse: inverse.tool, entry: id, principal: caller.kind, by: by.id, of: of.id };
     setSpanAttributes({ "admetos.app": entry.app });
 
     if (entry.status === "compensating") {
       const since = entry.compensatingSince ?? 0;
       if (now() - since <= t.call + 5000) return undoView(entry);
       // It never reported back and may have reached the app, so it is never run again.
-      entry = (await journal.finish(id, since, { status: "failed", reason: "interrupted" })).entry ?? entry;
+      const gaveUp = await journal.finish(id, since, { status: "failed", reason: "interrupted", eventPending: true });
+      entry = gaveUp.entry ?? entry;
+      if (gaveUp.finished) await announce(entry);
     }
     if (entry.status === "compensated" || entry.status === "failed") return undoView(entry);
     if (now() >= Date.parse(entry.expiresAt)) return undoView(entry, "This call is past the journal's 30 days and cannot be taken back here.");
     const app = (await catalog(token)).find((a) => a.id === entry!.app);
     if (!app) return undoView(entry, `${entry.app} is not reachable on this connection; nothing was run.`);
+    const served = await servedTo(caller, token, app);
 
-    // Held for approval on an earlier undo: follow that approval, which runs the inverse once when it is given.
+    // Held for approval on an earlier undo: check the record, then follow that approval, which runs the inverse once when it is given.
     if (entry.status === "held" && entry.approval) {
+      const conflict = await changedSince(caller, token, app, entry, served, base);
+      if (conflict) return conflict;
       const followed = await followApproval(caller, token, { id: entry.approval }, true);
       const held = await deps.waitpoints?.get(entry.approval).catch(() => undefined);
       if (!held || held.status === "held" || held.status === "running") return followed;
       const claimed = await journal.claim(id, now());
       if (!claimed) return undoView((await journal.get(id)) ?? entry);
-      const done = await journal.finish(id, claimed.compensatingSince!, held.status === "ran" ? { status: "compensated" } : { status: "failed", reason: held.status === "failed" ? (held.reason ?? "failed") : `approval_${held.reason ?? "ended"}` });
+      const heldBy = held.principal.kind === "agent" ? held.principal.id : held.principal.sub;
+      const done = await journal.finish(
+        id,
+        claimed.compensatingSince!,
+        held.status === "ran"
+          ? { status: "compensated", undoneBy: { kind: held.principal.kind, id: heldBy }, eventPending: true }
+          : { status: "failed", reason: held.status === "failed" ? (held.reason ?? "failed") : `approval_${held.reason ?? "ended"}`, undoneBy: { kind: held.principal.kind, id: heldBy }, eventPending: true },
+      );
       log({ event: "mcp.call_compensated", ...base, outcome: done.entry?.status, approval: entry.approval });
+      if (done.finished && done.entry) await announce(done.entry);
       return undoView(done.entry ?? entry);
     }
 
-    const served = await servedTo(caller, token, app);
     if (!served(inverse.tool)) return undoView(entry, MANUAL_REASONS.not_served);
-    const gate = await checkPolicy(caller, app, inverse.tool, inverse.arguments, served);
+    const conflict = await changedSince(caller, token, app, entry, served, base);
+    if (conflict) return conflict;
+    const gate = await checkPolicy(caller, app, inverse.tool, inverse.arguments, served, undefined, compensates);
     if (!("allowed" in gate)) {
       const pending = (gate.result as { structuredContent?: { approval?: { id?: unknown } } } | undefined)?.structuredContent?.approval?.id;
       if (typeof pending === "string") {
@@ -1181,6 +1255,7 @@ export function createGateway(deps: GatewayDeps) {
         log({ event: "mcp.compensation_held", ...base, approval: pending, recorded: Boolean(holding) });
         return gate.result as ToolResult;
       }
+      if (gate.error) log({ event: "mcp.compensation_refused", ...base, code: gate.error.code });
       return gate.error ? fail(gate.error.message) : (gate.result as ToolResult);
     }
     const claimed = await journal.claim(id, now());
@@ -1201,11 +1276,107 @@ export function createGateway(deps: GatewayDeps) {
           : result?.isError === true && !(result && RAN_WITHHELD.has(result))
             ? { status: "failed" as const, reason: "app_refused" }
             : { status: "compensated" as const };
-    const done = await journal.finish(id, since, { ...end, compensationReceiptId: gate.allowed.id });
+    const done = await journal.finish(id, since, { ...end, compensationReceiptId: gate.allowed.id, undoneBy: by, eventPending: true });
     log({ event: "mcp.call_compensated", ...base, outcome: end.status, ...(end.reason ? { reason: end.reason } : {}), receipt: gate.allowed.id });
+    if (done.finished && done.entry) await announce(done.entry);
     const view = undoView(done.entry ?? { ...entry, ...end });
     // The inverse's own answer, when it ran and can be shown.
     return result && end.status === "compensated" && !RAN_WITHHELD.has(result) ? { ...view, content: [...view.content, ...result.content] } : view;
+  }
+
+  /** The principal as the journal and the bus name it: an agent by its `agt_` id, a person by their user id. */
+  function principalOf(caller: Caller): { kind: "person" | "agent"; id: string } {
+    return { kind: caller.kind, id: (caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null) ?? caller.sub };
+  }
+
+  /**
+   * Read the record back and compare it with what the call left, in the
+   * fields the call wrote (ADR 0032 decision 5). Undefined: unchanged, or the
+   * tool declares no `observe`, so go on. Anything else is the answer, and
+   * nothing runs. The read is the asker's, put to the decision point like
+   * any read, and never shown to them, so it labels no one (ADR 0040). A
+   * record the app no longer shows, or shows with an error, has changed.
+   */
+  async function changedSince(caller: Caller, token: string, app: CatalogApp, entry: JournalEntry, served: (tool: string) => boolean, base: Record<string, unknown>): Promise<ToolResult | undefined> {
+    const observe = entry.observe;
+    // Entries journaled before the check existed: never taken back unchecked.
+    if (!observe) return undoView(entry, MANUAL_REASONS.unchecked);
+    const tryAgain = (why: string) => undoView(entry, `${why} Nothing was run; try again shortly.`);
+    if (!served(observe.call.tool)) return undoView(entry, `The record cannot be checked before taking the call back: ${observe.call.tool} is not one the app lets you call. Nothing was run.`);
+    let request: PolicyRequest;
+    try {
+      request = await policyRequest(caller, app, observe.call.tool, observe.call.arguments);
+    } catch {
+      return tryAgain("The policy check could not be made.");
+    }
+    const decision = await decideNow(request);
+    if (!decision) return tryAgain("The policy check could not be made.");
+    if (decision.decision !== "allow") return undoView(entry, `Reading the record back first was not allowed (${decision.reasons.map((r) => r.code).join(", ")}). Nothing was run.`);
+    const outcome = await forward(token, caller, app, observe.call.tool, observe.call.arguments, decision.receipt, undefined, served, true);
+    const read = outcome.result as ToolResult | undefined;
+    if (read && UNAVAILABLE.has(read)) return tryAgain(`${app.name} could not be reached to check the record.`);
+    let changed: string[];
+    if (outcome.error || read?.isError === true) changed = ["/result"];
+    else {
+      const record = (read as { structuredContent?: unknown } | undefined)?.structuredContent;
+      const hashes = new Map(observe.fields.map((f) => [f.at, f.hash]));
+      const current = new Map<string, string>();
+      for (const f of observe.fields) {
+        const value = observedValue(f.at, record);
+        if (value !== undefined) current.set(f.at, await argumentsHash(value));
+      }
+      changed = changedFields(observe.fields, record, (f) => current.get(f.at) === hashes.get(f.at));
+    }
+    if (!changed.length) return undefined;
+    log({ event: "mcp.compensation_conflict", ...base, observe: observe.call.tool, fields: changed });
+    // Pointers only: what changed is the app's to show, not the gateway's to repeat.
+    const view = undoView(entry, "The record changed after the call, so taking the call back could undo someone else's work. Nothing was run.");
+    return { ...view, structuredContent: { ...(view.structuredContent as Record<string, unknown>), status: "changed_since", fields: changed } };
+  }
+
+  /** Publish an entry's `call.compensated` once its inverse has run; a failure stays pending and is retried on the next undo of it. */
+  async function announce(entry: JournalEntry): Promise<void> {
+    if (!deps.events || !entry.eventPending || !("call" in entry.compensation) || (entry.status !== "compensated" && entry.status !== "failed")) return;
+    const data = CallCompensatedData.parse({
+      org: entry.orgId,
+      call: entry.id,
+      app: entry.app,
+      tool: entry.tool,
+      inverse: entry.compensation.call.tool,
+      outcome: entry.status,
+      ...(entry.status === "failed" && entry.reason ? { reason: entry.reason.toLowerCase().replace(/[^a-z_:0-9-]/g, "_").slice(0, 64) } : {}),
+      of: { kind: entry.principal.kind, id: entry.principal.id },
+      by: entry.undoneBy ?? { kind: entry.principal.kind, id: entry.principal.id },
+      ...(entry.compensationReceiptId ? { receipt: entry.compensationReceiptId } : {}),
+    });
+    const traceId = currentTrace()?.traceId ?? entry.traceId;
+    const event = EventEnvelope.parse({
+      specversion: "1.0",
+      // Derived from the entry, so a retry is the same event and the bus keeps one.
+      id: `cmp_${entry.id.slice(4)}`,
+      idempotencykey: entry.id,
+      source: `adm://${MCP_GATEWAY_APP}`,
+      type: MCP_EVENT_TYPES.callCompensated,
+      time: new Date(now()).toISOString(),
+      subject: journalUrn(entry.id),
+      datacontenttype: "application/json",
+      data,
+      orgid: entry.orgId,
+      actortype: "system",
+      actorid: MCP_GATEWAY_APP,
+      traceparent: `00-${traceId}-${spanHex()}-01`,
+    });
+    try {
+      await deps.events.publish(entry.orgId, event);
+      await deps.journal!.published(entry.id);
+      log({ event: "mcp.event_published", org: entry.orgId, type: event.type, entry: entry.id });
+    } catch (err) {
+      log({ event: "mcp.event_unpublished", org: entry.orgId, type: event.type, entry: entry.id, reason: reason(err) });
+    }
+  }
+
+  async function republish(entry: JournalEntry): Promise<void> {
+    if (entry.eventPending) await announce(entry);
   }
 
   function undoView(entry: JournalEntry, note?: string): ToolResult {
@@ -1219,6 +1390,7 @@ export function createGateway(deps: GatewayDeps) {
       ...(manual ? { manual: manual.manual, ...(manual.pointer ? { pointer: manual.pointer } : {}) } : {}),
       ...(entry.approval ? { approval: entry.approval } : {}),
       ...(entry.reason ? { reason: entry.reason } : {}),
+      ...(entry.undoneBy ? { by: entry.undoneBy } : {}),
       traceId: entry.traceId,
       at: entry.at,
       ...(note ? { note } : {}),
@@ -1596,7 +1768,7 @@ export const CORE_TOOLS = [
     name: "admetos_undo",
     title: "Take a call back",
     description:
-      "Take back a call you made, by the journal id its result named under com.admetos/journal (jrn_...). Runs the call that reverses it, as you, through the same policy and approval as any call, once; asking again says what happened. A call a person must take back is refused with the reason.",
+      "Take back a call, by the journal id its result named under com.admetos/journal (jrn_...): one you made, or, for an org owner or admin or the agent's owner, an agent's. Reads the record first and refuses if it changed after the call; otherwise runs the call that reverses it, as you, through the same policy and approval as any call, once. Asking again says what happened. A call a person must take back is refused with the reason.",
     inputSchema: {
       type: "object",
       properties: { call: { type: "string", description: "The call's journal id, jrn_..." } },
@@ -1611,12 +1783,15 @@ export const CORE_TOOLS = [
 const MANUAL_REASONS: Record<ManualReason, string> = {
   declared_manual: "The app says a person must take this call back. Nothing was run.",
   not_served: "The tool that takes this call back is not one the app lets you call, so a person must take it back. Nothing was run.",
-  unresolved: "The call's result did not name what is needed to take it back, so a person must. Nothing was run.",
+  unresolved: "The call's result did not name what is needed to take it back or to check the record first, so a person must. Nothing was run.",
   too_large: "The call that would take this back was too large to keep, so a person must take it back. Nothing was run.",
+  unchecked: "The app does not say how to read the record back, so nobody can check it was not changed since; a person must take it back. Nothing was run.",
 };
 
 /** Results that say nothing reached the app, and results of a run whose answer was withheld (ADR 0040). Identity only. */
 const NOTHING_RAN = new WeakSet<object>();
+/** Results that say the app could not be reached, as opposed to an answer from it. */
+const UNAVAILABLE = new WeakSet<object>();
 const RAN_WITHHELD = new WeakSet<object>();
 const CORE_NAMES = new Set<string>(CORE_TOOLS.map((c) => c.name));
 
@@ -1665,7 +1840,16 @@ function decodeOffset(cursor: unknown): number | null {
 function unavailable(app: CatalogApp, nothingRan = false): { result: ToolResult } {
   const result: ToolResult = { isError: true, content: [{ type: "text", text: `${app.name} is unavailable right now.${nothingRan ? " Nothing was run." : ""}` }] };
   if (nothingRan) NOTHING_RAN.add(result);
+  UNAVAILABLE.add(result);
   return { result };
+}
+
+/** A fresh W3C span id: 16 hex digits, not all zero. */
+function spanHex(): string {
+  for (;;) {
+    const id = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (/[^0]/.test(id)) return id;
+  }
 }
 
 /** A call that left and got no usable answer: it may have run, so it must not simply be repeated (ADR 0038). */

@@ -1,4 +1,15 @@
-import { declaredArguments, isIrreversibleEffect, type AppManifest, type ToolPolicyDeclaration } from "@admetos/contracts";
+import {
+  buildCompensatingCall,
+  canonicalJson,
+  changedFields,
+  declaredArguments,
+  isIrreversibleEffect,
+  observedValue,
+  writtenFields,
+  type AppManifest,
+  type ToolCallTemplate,
+  type ToolPolicyDeclaration,
+} from "@admetos/contracts";
 import type { Check } from "./check.js";
 import type { AppUnderTest } from "./index.js";
 
@@ -189,4 +200,79 @@ export const POLICY_CHECKS: Check[] = [
       return trusted.length ? `annotated openWorldHint but declared output: trusted: ${trusted.join(", ")}; content from outside the org is untrusted (ADR 0040)` : null;
     },
   },
+  {
+    // A declared inverse must restore the record (ADR 0032 decision 8): call, observe, take back, observe. A record
+    // that existed before the call must read as it did before, in the fields the call wrote; a record the call made
+    // must be gone, or no longer as the call left it. The observing tool must show what the call wrote, or the
+    // gateway's check before an undo (decision 5) compares nothing true.
+    id: "policy.compensation-round-trip",
+    needs: ["roundTrip"],
+    notFor: (m) => noMcp(m) ?? (compensable(m).length ? null : "no tool in mcp.tools declares an inverse call"),
+    async run(app, _iss, _appId, m) {
+      const problems: string[] = [];
+      const rt = app.roundTrip!;
+      for (const d of compensable(m)) {
+        const inverse = d.compensation as ToolCallTemplate;
+        if (!d.observe) {
+          problems.push(`${d.name}: declares an inverse but no observe, so nothing shows it restores the record`);
+          continue;
+        }
+        const args = await rt.arguments(d.name);
+        if (!args) {
+          problems.push(`${d.name}: roundTrip.arguments gave no arguments`);
+          continue;
+        }
+        const read = async (template: ToolCallTemplate, call: { arguments: Record<string, unknown>; result?: unknown }) => {
+          const built = buildCompensatingCall(template, call);
+          return built.ok ? resultOf(await rt.call(built.call.tool, built.call.arguments)) : undefined;
+        };
+        // A record that exists before the call can be read before it: its observe needs nothing from the result.
+        const before = buildCompensatingCall(d.observe, { arguments: args }).ok ? await read(d.observe, { arguments: args }) : undefined;
+        const made = resultOf(await rt.call(d.name, args));
+        if (made.isError) {
+          problems.push(`${d.name}: the call failed, so there is nothing to take back`);
+          continue;
+        }
+        const call = { arguments: args, result: made.structuredContent };
+        const after = await read(d.observe, call);
+        if (!after || after.isError) {
+          problems.push(`${d.name}: ${d.observe.tool} could not read the record the call wrote`);
+          continue;
+        }
+        const written = writtenFields(d.observe, call);
+        const shown = changedFields(written, after.structuredContent, (f, now) => canonicalJson(f.value) === canonicalJson(now));
+        if (shown.length) problems.push(`${d.name}: ${d.observe.tool} does not show what the call wrote at ${shown.join(", ")}`);
+        const back = buildCompensatingCall(inverse, call);
+        if (!back.ok) {
+          problems.push(`${d.name}: the inverse's ${back.unresolved} names nothing in the call`);
+          continue;
+        }
+        const undone = resultOf(await rt.call(back.call.tool, back.call.arguments));
+        if (undone.isError) {
+          problems.push(`${d.name}: ${back.call.tool} failed on the record the call wrote`);
+          continue;
+        }
+        const final = await read(d.observe, call);
+        if (before && !before.isError) {
+          const differs = written.filter((f) => canonicalJson(observedValue(f.at, before.structuredContent) ?? null) !== canonicalJson(observedValue(f.at, final?.structuredContent) ?? null)).map((f) => f.at);
+          if (!final || final.isError) problems.push(`${d.name}: after ${back.call.tool} the record that existed before the call cannot be read`);
+          else if (differs.length) problems.push(`${d.name}: ${back.call.tool} did not restore ${differs.join(", ")}`);
+        } else if (final && !final.isError && changedFields(written, final.structuredContent, (f, now) => canonicalJson(f.value) === canonicalJson(now)).length === 0) {
+          problems.push(`${d.name}: after ${back.call.tool} the record still reads as the call left it`);
+        }
+      }
+      return problems.length ? problems.join("; ") : null;
+    },
+  },
 ];
+
+/** Declarations whose inverse is a call: what the round trip proves. */
+function compensable(m: AppManifest): ToolPolicyDeclaration[] {
+  return (m.mcp?.tools ?? []).filter((d) => d.effect !== "read" && typeof d.compensation === "object");
+}
+
+/** A `tools/call` result as the round trip reads it. */
+function resultOf(raw: unknown): { isError: boolean; structuredContent?: unknown } {
+  const r = raw && typeof raw === "object" ? (raw as { isError?: unknown; structuredContent?: unknown }) : {};
+  return { isError: r.isError === true, structuredContent: r.structuredContent };
+}

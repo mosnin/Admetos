@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AgentId, Slug, UserId } from "./ids.js";
 import type { Scope } from "./scopes.js";
 import { ACCOUNTS_EVENT_TYPES, type AccountsEventType } from "./events.js";
-import type { PolicyEffect, PolicyEnvironment, SensitiveArea, ToolCompensation, ToolOutput, ToolPolicyDeclaration } from "./policy.js";
+import type { PolicyEffect, PolicyEnvironment, SensitiveArea, ToolCompensation, ToolObserve, ToolOutput, ToolPolicyDeclaration } from "./policy.js";
 import { DEVELOPER_TOOLKITS } from "./devplatforms.js";
 
 /**
@@ -141,6 +141,8 @@ export interface CatalogTool {
   irreversible?: boolean;
   output: ToolOutput;
   compensation?: ToolCompensation;
+  /** How the record a call wrote is read back before it is taken back (ADR 0032 decision 5). */
+  observe?: ToolObserve;
   /** Instant only: the most a call may cost, in credits (1 credit = $0.001). The wallet holds this much before the call. */
   maxCredits?: number;
   /** Direct toolkits: the input schema is ours, so the declaration can read its arguments (ADR 0045). */
@@ -304,6 +306,7 @@ export function connectionsToolDeclarations(): ToolPolicyDeclaration[] {
       ...(t.areas?.length ? { areas: [...t.areas] } : {}),
       ...(t.environment !== undefined ? { environment: t.environment } : {}),
       ...(t.compensation !== undefined ? { compensation: t.compensation } : {}),
+      ...(t.observe !== undefined ? { observe: t.observe } : {}),
       output: t.output,
     })),
   );

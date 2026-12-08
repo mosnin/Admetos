@@ -15,6 +15,16 @@ import {
   effectiveDeclaration,
   manifestProblems,
   toolDeclarationProblems,
+  CallCompensatedData,
+  FLOOR_RULES,
+  MCP_EVENT_TYPES,
+  POLICY_VERSION,
+  PolicyRequest,
+  changedFields,
+  floorRules,
+  isPlatformPublisher,
+  journalUrn,
+  writtenFields,
 } from "../src/index.js";
 
 /** Scalar's send, with every new field: what an outbound email declares. */
@@ -284,5 +294,97 @@ describe("compensation pointers into a call's result (ADR 0032)", () => {
     expect(buildCompensatingCall({ tool: "close", arguments: { repo: "/arguments/repo", number: "/result/data/none" } }, call)).toEqual({ ok: false, unresolved: "/result/data/none" });
     // A failed call has no result: anything pointing into it is unresolved.
     expect(buildCompensatingCall({ tool: "close", arguments: { number: "/result/data/number" } }, { arguments: {} })).toEqual({ ok: false, unresolved: "/result/data/number" });
+  });
+});
+
+describe("what a call left behind (ADR 0032 decision 5)", () => {
+  const call = { arguments: { owner: "acme", repo: "site", title: "Fix", head: "fix", body: undefined }, result: { data: { number: 17, title: "Fix" } } };
+  const declared = { tool: "get_pr", arguments: { number: "/result/data/number" }, fields: { "/result/data/title": "/result/data/title", "/result/data/head/ref": "/arguments/head", "/result/data/body": "/arguments/body" } };
+  const same = (f: { value: unknown }, now: unknown) => JSON.stringify(f.value) === JSON.stringify(now);
+
+  it("reads the declared fields from the call, leaving out what it did not write", () => {
+    expect(writtenFields(declared, call)).toEqual([
+      { at: "/result/data/title", value: "Fix", required: true },
+      { at: "/result/data/head/ref", value: "fix", required: true },
+    ]);
+  });
+
+  it("compares only those fields: other changes leave it untouched", () => {
+    const written = writtenFields(declared, call);
+    expect(changedFields(written, { data: { title: "Fix", head: { ref: "fix" }, state: "open", comments: 4 } }, same)).toEqual([]);
+    expect(changedFields(written, { data: { title: "Fix it properly", head: { ref: "fix" } } }, same)).toEqual(["/result/data/title"]);
+    // A declared field the record no longer shows has changed.
+    expect(changedFields(written, { data: { title: "Fix" } }, same)).toEqual(["/result/data/head/ref"]);
+  });
+
+  it("without fields, compares each argument by name where the record shows it", () => {
+    const written = writtenFields({ tool: "get_task", arguments: { id: "/result/id" } }, { arguments: { title: "a", "x/y": 1 }, result: { id: "t1" } });
+    expect(written).toEqual([
+      { at: "/result/title", value: "a", required: false },
+      { at: "/result/x~1y", value: 1, required: false },
+    ]);
+    expect(changedFields(written, { id: "t1", title: "a" }, same)).toEqual([]);
+    expect(changedFields(written, { id: "t1", title: "b", "x/y": 1 }, same)).toEqual(["/result/title"]);
+  });
+
+  it("refuses a field pointer outside the observed result", () => {
+    const bad = ToolPolicyDeclaration.safeParse({ name: "create_task", effect: "write", observe: { tool: "get_task", arguments: { id: "/result/id" }, fields: { "/arguments/title": "/arguments/title" } } });
+    expect(bad.success).toBe(false);
+    const ok = ToolPolicyDeclaration.parse({ name: "create_task", effect: "write", observe: { tool: "get_task", arguments: { id: "/result/id" }, fields: { "/result/title": "/arguments/title" } } });
+    expect(declaredArguments(ok)).toContainEqual({ field: "observe.fields./result/title", argument: "title" });
+  });
+});
+
+describe("taking back someone else's call (ADR 0032, amended)", () => {
+  const request = (principal: { kind: "person" | "agent"; id: string; role: "owner" | "admin" | "member" | "agent" }, of: { kind: "person" | "agent"; id: string }) =>
+    PolicyRequest.parse({
+      version: POLICY_VERSION,
+      principal: { ...principal, org: { id: "org_1", slug: "acme" }, scopes: [], delegation: [] },
+      action: { app: "connections", tool: "github_close_pull_request", effect: "write", irreversible: false, areas: [], declared: true, argumentsHash: `sha256:${"a".repeat(64)}` },
+      context: { traceId: "1".repeat(32), at: "2026-12-08T00:00:00.000Z", compensates: { call: `jrn_${"a".repeat(26)}`, principal: of } },
+    });
+  const agent = { kind: "agent" as const, id: "agt_rogue" };
+
+  it("lets the caller take back their own call", () => {
+    expect(floorRules(request({ ...agent, role: "agent" }, agent)).decision).toBe("allow");
+  });
+
+  it("lets an owner or admin, or the agent's owner, take back an agent's call", () => {
+    expect(floorRules(request({ kind: "person", id: "usr_admin", role: "admin" }, agent)).decision).toBe("allow");
+    expect(floorRules(request({ kind: "person", id: "usr_owner", role: "owner" }, agent)).decision).toBe("allow");
+    expect(floorRules(request({ kind: "person", id: "usr_m", role: "member" }, agent), { ownsAgent: true }).decision).toBe("allow");
+  });
+
+  it("refuses anyone else, and a person's call to anyone but that person", () => {
+    const refused = (d: ReturnType<typeof floorRules>) => d.decision === "deny" && d.reasons[0]?.code === FLOOR_RULES.undoForAnother;
+    expect(refused(floorRules(request({ kind: "person", id: "usr_m", role: "member" }, agent)))).toBe(true);
+    expect(refused(floorRules(request({ kind: "agent", id: "agt_other", role: "agent" }, agent), { ownsAgent: true }))).toBe(true);
+    expect(refused(floorRules(request({ kind: "person", id: "usr_admin", role: "admin" }, { kind: "person", id: "usr_x" })))).toBe(true);
+  });
+});
+
+describe("call.compensated (ADR 0032 decision 7)", () => {
+  const data = {
+    org: "org_1",
+    call: `jrn_${"b".repeat(26)}`,
+    app: "connections",
+    tool: "github_create_pull_request",
+    inverse: "github_close_pull_request",
+    outcome: "compensated",
+    of: { kind: "agent", id: "agt_rogue" },
+    by: { kind: "person", id: "usr_admin" },
+    receipt: "pdr_1",
+  };
+
+  it("is published by the gateway as a platform publisher, about the call", () => {
+    expect(MCP_EVENT_TYPES.callCompensated).toBe("com.admetos.mcp.call.compensated");
+    expect(isPlatformPublisher("mcp")).toBe(true);
+    expect(journalUrn(data.call)).toBe(`urn:admetos:mcp:call:${data.call}`);
+  });
+
+  it("carries ids and nothing else", () => {
+    expect(CallCompensatedData.parse(data)).toEqual(data);
+    expect(CallCompensatedData.safeParse({ ...data, arguments: { title: "x" } }).success).toBe(false);
+    expect(CallCompensatedData.safeParse({ ...data, reason: "The record was edited" }).success).toBe(false);
   });
 });
