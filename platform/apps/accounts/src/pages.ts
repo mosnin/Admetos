@@ -423,6 +423,8 @@ export function orgPage(
     agents: { name: string; revoked: boolean }[];
     /** Owners, of a workspace that is not personal. */
     canDelete?: boolean;
+    /** The connections service is configured (ADR 0035). */
+    connections?: boolean;
     error?: string;
   },
   status = 200,
@@ -480,7 +482,7 @@ export function orgPage(
     opts.org.name,
     `
 <h1>${esc(opts.org.name)}</h1>
-<p>${opts.org.personal ? "Personal workspace · " : ""}<a href="${base}/activity">Activity</a>${manager ? ` · <a href="${base}/audit">Audit</a> · <a href="${base}/autonomy">Autonomy</a>` : ""}</p>
+<p>${opts.org.personal ? "Personal workspace · " : ""}<a href="${base}/activity">Activity</a>${opts.connections ? ` · <a href="${base}/connections">Connections</a>` : ""}${manager ? ` · <a href="${base}/audit">Audit</a> · <a href="${base}/autonomy">Autonomy</a>` : ""}</p>
 ${error(opts.error)}
 <h2>Members</h2>
 <ul>${members}${invitations}</ul>
@@ -491,6 +493,135 @@ ${agents ? `<h2>Agents</h2>\n<ul>${agents}</ul>` : ""}
 ${managed}
 ${remove}
 ${opts.canLeave ? `<form method="post" action="${base}/leave"><button type="submit">Leave</button></form>` : ""}`,
+    status,
+    { layout: "console" },
+  );
+}
+
+/** One connection, already in words. */
+export interface ConnectionRow {
+  id: string;
+  name: string;
+  /** "Workspace", "You", or the member's name. */
+  owner: string;
+  status: "pending" | "active" | "failed" | "revoked";
+  /** The viewer may disconnect it and change who uses it. */
+  manageable: boolean;
+  grants: { key: string; label: string }[];
+  /** Who it may still be granted to. */
+  options: { key: string; label: string }[];
+}
+
+const CONNECTION_STATUS: Record<ConnectionRow["status"], string> = { pending: "Waiting", active: "", failed: "Failed", revoked: "Removed" };
+
+function connectionLine(c: ConnectionRow): string {
+  return [c.owner, CONNECTION_STATUS[c.status]].filter(Boolean).join(" · ");
+}
+
+/** `?return_to=` for links that keep the way back to a product. */
+function backQuery(back: { url: string } | undefined): string {
+  return back ? `?return_to=${encodeURIComponent(back.url)}` : "";
+}
+
+function backLink(back: { url: string; name: string } | undefined): string {
+  return back ? `<p><a href="${esc(back.url)}">Back to ${esc(back.name)}</a></p>` : "";
+}
+
+/**
+ * The account's connections (ADR 0035): connect an app once, and see who
+ * uses each. Products link here with `toolkit` and `return_to`.
+ */
+export function connectionsPage(
+  opts: {
+    org: { slug: string; name: string };
+    admin: boolean;
+    unavailable: boolean;
+    toolkits: { slug: string; name: string }[];
+    selected?: string;
+    connections: ConnectionRow[];
+    /** Owners and admins: the workspace's paid tools. */
+    instant?: { enabled: boolean; names: string[] };
+    back?: { url: string; name: string };
+    error?: string;
+  },
+  status = 200,
+): Response {
+  const base = `/orgs/${esc(opts.org.slug)}/connections`;
+  const back = hidden("return_to", opts.back?.url);
+  const rows = opts.connections
+    .map((c) => {
+      const users = c.grants.map((g) => g.label).join(", ");
+      return `<li><span><a href="${base}/${esc(c.id)}${esc(backQuery(opts.back))}">${esc(c.name)}</a> <small>${esc(connectionLine(c))}${users ? ` · ${esc(users)}` : ""}</small></span></li>`;
+    })
+    .join("");
+  const connect = `<form method="post" action="${base}/connect">${back}
+<p><label for="toolkit">App</label><br><select id="toolkit" name="toolkit">${opts.toolkits
+    .map((t) => `<option value="${esc(t.slug)}"${t.slug === opts.selected ? " selected" : ""}>${esc(t.name)}</option>`)
+    .join("")}</select></p>
+${opts.admin ? `<p><label for="owner">For</label><br><select id="owner" name="owner"><option value="person">Just me</option><option value="org">The workspace</option></select></p>` : hidden("owner", "person")}
+<p><button type="submit">Connect</button></p>
+</form>`;
+  const instant = opts.instant
+    ? `<h2>Instant tools</h2>
+<ul><li><span>${esc(opts.instant.names.join(", "))} <small>Paid per call from the workspace wallet</small></span><form method="post" action="${base}/instant">${hidden("enabled", opts.instant.enabled ? "false" : "true")}${back}<button type="submit">${opts.instant.enabled ? "Turn off" : "Turn on"}</button></form></li></ul>`
+    : "";
+  return page(
+    `${opts.org.name} connections`,
+    `<p><a href="/orgs/${esc(opts.org.slug)}">${esc(opts.org.name)}</a></p>
+<h1>Connections</h1>
+${error(opts.error)}
+${
+  opts.unavailable
+    ? `<p role="alert">Connections are unavailable right now</p>`
+    : `${connect}
+<h2>Connected</h2>
+${rows ? `<ul>${rows}</ul>` : "<p>None</p>"}
+${instant}`
+}
+${backLink(opts.back)}`,
+    status,
+    { layout: "console" },
+  );
+}
+
+/** One connection: who uses it, and for its owner or an admin, the controls. */
+export function connectionPage(
+  opts: { org: { slug: string; name: string }; connection: ConnectionRow; back?: { url: string; name: string }; error?: string },
+  status = 200,
+): Response {
+  const c = opts.connection;
+  const base = `/orgs/${esc(opts.org.slug)}/connections`;
+  const back = hidden("return_to", opts.back?.url);
+  const self = hidden("connection", c.id);
+  const users = c.grants
+    .map(
+      (g) =>
+        `<li><span>${esc(g.label)}</span>${
+          c.manageable
+            ? `<form method="post" action="${base}/ungrant">${self}${hidden("grantee", g.key)}${back}<button type="submit" aria-label="Remove ${esc(g.label)}">Remove</button></form>`
+            : ""
+        }</li>`,
+    )
+    .join("");
+  const allow =
+    c.manageable && c.options.length && c.status !== "failed"
+      ? `<form method="post" action="${base}/grant">${self}${back}
+<p><label for="grantee">Add</label><br><select id="grantee" name="grantee">${c.options.map((o) => `<option value="${esc(o.key)}">${esc(o.label)}</option>`).join("")}</select></p>
+<p><button type="submit">Allow</button></p>
+</form>`
+      : "";
+  const disconnect = c.manageable ? `<form method="post" action="${base}/disconnect">${self}${back}<button type="submit">Disconnect</button></form>` : "";
+  return page(
+    `${c.name} connection`,
+    `<p><a href="${base}${esc(backQuery(opts.back))}">Connections</a></p>
+<h1>${esc(c.name)}</h1>
+<p>${esc(connectionLine(c))}</p>
+${error(opts.error)}
+<h2>Used by</h2>
+${users ? `<ul>${users}</ul>` : `<p>${c.owner === "Workspace" ? "No one yet" : `Only ${c.owner === "You" ? "you" : esc(c.owner)}`}</p>`}
+${allow}
+${disconnect}
+${backLink(opts.back)}`,
     status,
     { layout: "console" },
   );

@@ -60,6 +60,15 @@ The billing service (`billing.admetos.org`) verifies audience `urn:admetos:billi
 - From a refresh token (`resource=urn:admetos:billing` on the refresh grant, alone) or client credentials. Never from a code or device-code exchange.
 - The token carries only the consented (or granted) scopes in `BILLING_SCOPES`; the rotated refresh token keeps the app's own.
 
+## Connections tokens
+The connections service (`connections.admetos.org`, specs/connections.md, ADR 0035) verifies audience `urn:admetos:connections` (`CONNECTIONS_AUDIENCE`). It follows the billing rules with `CONNECTIONS_SCOPES` (`connections:read`, `connections:use`):
+
+- Accounts links an app's clients to the connections resource when its manifest asks for a connections scope (`needsConnectionsAudience`), and unlinks them when it stops. Otherwise `invalid_target`.
+- From a refresh token (`resource=urn:admetos:connections` on the refresh grant, alone) or client credentials. Never from a code or device-code exchange.
+- The token carries only the consented (or granted) scopes in `CONNECTIONS_SCOPES`.
+- Agent tokens are refused by the service's product API; agents reach connected tools through the gateway, as `connections_<tool>`, with tokens at the connections app's own audience.
+- Accounts also signs two tokens for itself at this audience, server-only and never issued to a client: `connections:manage` for the connect screen (the person at it as `sub`, their role in `org.role`) and `connections:lifecycle` for its outbox. Neither scope is in `SCOPES`, so no app can request one.
+
 ## Research tokens
 The research service (`research.admetos.org`, ADR 0033) verifies audience `urn:admetos:research` (`RESEARCH_AUDIENCE`) for a product's backend, and its own app audience for calls the MCP gateway forwards. It follows the bus's rules with `RESEARCH_SCOPES` (`research:read`, `research:run`, `catalog:call`):
 
@@ -86,8 +95,8 @@ grant_type=client_credentials&org=<org id or slug>[&resource=urn:admetos:app:<id
 
 - Confidential (web) clients only; a native client is `unauthorized_client`. The client is authenticated before anything about installations is checked: a wrong secret is `invalid_client` whether or not the org installed the app.
 - `org` names the org by id or slug (as `org_hint`). Missing: `invalid_request`. No active installation of the client's app there (none, removed, unknown org): `invalid_grant`.
-- `resource` is the app's own audience (the default), `urn:admetos:events` or `urn:admetos:billing`, alone; anything else `invalid_target`. The bus and billing audiences also need the client linked to them (a bus or wallet scope in the manifest).
-- Scopes: requested ∩ granted, and ∩ `EVENTS_SCOPES` for the bus or ∩ `BILLING_SCOPES` for billing; without `scope`, everything granted (that the audience allows). Nothing left: `invalid_scope`. Scopes the manifest declares after the install are not granted until an admin installs again.
+- `resource` is the app's own audience (the default), `urn:admetos:events`, `urn:admetos:billing` or `urn:admetos:connections`, alone; anything else `invalid_target`. The shared audiences also need the client linked to them (a bus, wallet or connections scope in the manifest).
+- Scopes: requested ∩ granted, and ∩ `EVENTS_SCOPES` for the bus, ∩ `BILLING_SCOPES` for billing or ∩ `CONNECTIONS_SCOPES` for connections; without `scope`, everything granted (that the audience allows). Nothing left: `invalid_scope`. Scopes the manifest declares after the install are not granted until an admin installs again.
 - The token: ES256 `at+jwt`, `sub` = the client id (RFC 9068 2.2, no resource owner), `client_id`, `app`, `org` `{ id, slug, name, role: "app" }`, `scope`; no `sid`, no `act`. No refresh token, no ID token. Lifetime 5 minutes.
 - Removing the installation refuses the next request at once; a token already issued lives until it expires. Mint one per job (SDK `appToken`).
 - A resource server tells a machine token by `org.role === "app"` (equivalently `sub === client_id`). It speaks for the app in that org, never for a person.

@@ -1,4 +1,4 @@
-import type { PolicyAction, PolicyDecision, ToolPolicyDeclaration } from "@admetos/contracts";
+import { compensationFor, type PolicyAction, type PolicyDecision, type ToolPolicyDeclaration } from "@admetos/contracts";
 
 /**
  * The gateway's autonomy meters (specs/mcp-gateway.md, "Autonomy meters";
@@ -77,7 +77,12 @@ export interface CallFacts {
   effect: PolicyAction["effect"];
   /** The call named its record: the tool declares a target and the argument held a URN of this app. */
   targeted: boolean;
-  /** The tool declares an inverse tool that takes the call back (ADR 0032). `manual` and `none` are not. */
+  /**
+   * The tool declares an inverse tool that takes the call back (ADR 0032),
+   * and the app serves it to the principal that made the call: the inverse
+   * runs as that principal only, so one it is not served is `manual`
+   * (`compensationFor`). `manual` and `none` are not compensable either.
+   */
   compensable: boolean;
   /** Records the call changes: its declared cardinality, else one; none for a read. */
   records: number;
@@ -91,7 +96,7 @@ export interface CallFacts {
  * leaves them out, or carries a shape this build does not know, counts one
  * record (or one recipient) per call and is not compensable.
  */
-export function callFacts(action: PolicyAction, declared: ToolPolicyDeclaration | undefined, args: Record<string, unknown>): CallFacts {
+export function callFacts(action: PolicyAction, declared: ToolPolicyDeclaration | undefined, args: Record<string, unknown>, served: (tool: string) => boolean): CallFacts {
   const extra = (declared ?? {}) as { cardinality?: unknown; compensation?: unknown };
   const cardinality = extra.cardinality && typeof extra.cardinality === "object" ? (extra.cardinality as { records?: unknown; recipients?: unknown }) : {};
   const changes = action.effect !== "read";
@@ -99,7 +104,12 @@ export function callFacts(action: PolicyAction, declared: ToolPolicyDeclaration 
   return {
     effect: action.effect,
     targeted: action.target !== undefined,
-    compensable: changes && typeof compensation === "object" && compensation !== null && typeof (compensation as { tool?: unknown }).tool === "string",
+    compensable:
+      changes &&
+      typeof compensation === "object" &&
+      compensation !== null &&
+      typeof (compensation as { tool?: unknown }).tool === "string" &&
+      compensationFor({ effect: action.effect, compensation: compensation as ToolPolicyDeclaration["compensation"] }, served) === "inverse",
     records: changes ? countOf(cardinality.records, args) : 0,
     recipients: action.effect === "external" ? countOf(cardinality.recipients, args) : 0,
   };

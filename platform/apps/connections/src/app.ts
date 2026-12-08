@@ -1,0 +1,240 @@
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+import {
+  ACCOUNTS_APP,
+  APP_ROLE,
+  CONNECTIONS_LIFECYCLE_SCOPE,
+  CONNECTIONS_MANAGE_SCOPE,
+  ConnectionActor,
+  ConnectionId,
+  ExecuteRequest,
+  LifecycleDelivery,
+  catalogToolkit,
+  hasScope,
+  isAgentToken,
+  parseGranteeKey,
+  type AccessTokenClaims,
+  type AgentTokenClaims,
+  type ConnectionPrincipal,
+  type ToolSchema,
+} from "@admetos/contracts";
+import { withSecurityHeaders } from "@admetos/sdk/headers";
+import { createLogger, errorFields, setSpanAttributes } from "@admetos/sdk/trace";
+import { Refused, applyLifecycle, connect, disconnect, executeTool, grant, manageState, refresh, setInstant, toolkitStatuses, ungrant, type Core, type Viewer } from "./service.js";
+import { handleRpc } from "./mcp.js";
+
+const log = createLogger("connections");
+
+export interface Deps {
+  core: Core;
+  /** Verifies a token at `CONNECTIONS_AUDIENCE`: a product's (machine or person) or Accounts' own. Throws if invalid. */
+  verify(token: string): Promise<AccessTokenClaims>;
+  /** Verifies a person's token at this app's own audience, as the gateway's exchange issues it. */
+  verifyPerson(token: string): Promise<AccessTokenClaims>;
+  /** Verifies an agent token at this app's own audience (ADR 0011). */
+  verifyAgent(token: string): Promise<AgentTokenClaims>;
+  manifest: Record<string, unknown>;
+}
+
+type Env = { Variables: { claims: AccessTokenClaims } };
+
+const MEMBER_ROLES = new Set(["owner", "admin", "member"]);
+const MAX_BODY_BYTES = 256 * 1024;
+
+const ConnectBody = z.object({
+  toolkit: z.string().min(1).max(64),
+  owner: z.enum(["person", "org"]),
+  callbackUrl: z
+    .string()
+    .url()
+    .refine((u) => new URL(u).protocol === "https:", "must be https"),
+});
+
+export function createApp(deps: Deps) {
+  const app = new Hono<Env>();
+  const { core } = deps;
+  app.use("*", async (c, next) => {
+    await next();
+    c.res = withSecurityHeaders(c.res);
+  });
+  app.onError((err, c) => {
+    if (err instanceof Refused) return c.json({ error: err.code, message: err.message }, err.status);
+    log.error("request failed", { path: new URL(c.req.url).pathname, ...errorFields(err) });
+    return c.json({ error: "internal", message: "something went wrong" }, 500);
+  });
+
+  const bearer = (c: Context) => /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
+
+  const authed = async (c: Context<Env>, next: () => Promise<void>) => {
+    const token = bearer(c);
+    if (!token) return c.json({ error: "unauthorized", message: "missing bearer token" }, 401);
+    let claims: AccessTokenClaims;
+    try {
+      claims = await deps.verify(token);
+    } catch {
+      return c.json({ error: "unauthorized", message: "invalid token" }, 401);
+    }
+    // Agents reach connected tools through the gateway, where policy runs; never this API.
+    if (isAgentToken(claims)) return c.json({ error: "forbidden", message: "agents call connected tools through the MCP gateway" }, 403);
+    c.set("claims", claims);
+    setSpanAttributes({ "admetos.org": claims.org.id, ...(claims.app ? { "admetos.app": claims.app } : {}) });
+    await next();
+  };
+
+  /** Accounts' own server-only token: `app` = accounts, with the internal scope. Products cannot hold either. */
+  const fromAccounts = (scope: string) => async (c: Context<Env>, next: () => Promise<void>) => {
+    const claims = c.get("claims");
+    if (claims.app !== ACCOUNTS_APP || !hasScope(claims.scope, scope as never)) return c.json({ error: "forbidden", message: "only Accounts manages connections" }, 403);
+    await next();
+  };
+
+  const viewer = (c: Context<Env>): Viewer => {
+    const claims = c.get("claims");
+    if (!MEMBER_ROLES.has(claims.org.role)) throw new Refused(403, "forbidden", "a person manages connections");
+    return { id: claims.sub, admin: claims.org.role === "owner" || claims.org.role === "admin" };
+  };
+
+  async function body<T extends z.ZodTypeAny>(c: Context, schema: T): Promise<z.infer<T>> {
+    const text = await c.req.text();
+    if (text.length > MAX_BODY_BYTES) throw new Refused(400, "invalid_request", "body too large");
+    let raw: unknown;
+    try {
+      raw = text ? JSON.parse(text) : {};
+    } catch {
+      throw new Refused(400, "invalid_request", "body is not JSON");
+    }
+    const parsed = schema.safeParse(raw);
+    if (!parsed.success) throw new Refused(400, "invalid_request", parsed.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; "));
+    return parsed.data;
+  }
+
+  const connectionParam = (c: Context) => {
+    const id = ConnectionId.safeParse(c.req.param("id"));
+    if (!id.success) throw new Refused(404, "not_found", "no such connection");
+    return id.data;
+  };
+  const granteeParam = (c: Context) => {
+    const g = parseGranteeKey(decodeURIComponent(c.req.param("grantee") ?? ""));
+    if (!g) throw new Refused(400, "invalid_grant", "grantee is members, person:<id>, agent:<id> or app:<id>");
+    return g;
+  };
+
+  app.get("/health", (c) => c.json({ ok: true }));
+  app.get("/.well-known/admetos-app.json", (c) => c.json(deps.manifest));
+
+  // ---- managing (Accounts only) ------------------------------------------------
+
+  const manage = fromAccounts(CONNECTIONS_MANAGE_SCOPE);
+  app.get("/v1/manage/state", authed, manage, async (c) => c.json(await manageState(core, c.get("claims").org.id, viewer(c))));
+  app.post("/v1/manage/connections", authed, manage, async (c) => {
+    const b = await body(c, ConnectBody);
+    return c.json(await connect(core, c.get("claims").org.id, viewer(c), b), 201);
+  });
+  app.post("/v1/manage/connections/:id/refresh", authed, manage, async (c) => c.json({ connection: await refresh(core, c.get("claims").org.id, viewer(c), connectionParam(c)) }));
+  app.delete("/v1/manage/connections/:id", authed, manage, async (c) => {
+    await disconnect(core, c.get("claims").org.id, viewer(c), connectionParam(c));
+    return c.body(null, 204);
+  });
+  app.put("/v1/manage/connections/:id/grants/:grantee", authed, manage, async (c) => c.json({ connection: await grant(core, c.get("claims").org.id, viewer(c), connectionParam(c), granteeParam(c)) }));
+  app.delete("/v1/manage/connections/:id/grants/:grantee", authed, manage, async (c) => c.json({ connection: await ungrant(core, c.get("claims").org.id, viewer(c), connectionParam(c), granteeParam(c)) }));
+  app.put("/v1/manage/instant", authed, manage, async (c) => {
+    const b = await body(c, z.object({ enabled: z.boolean() }));
+    await setInstant(core, c.get("claims").org.id, viewer(c), b.enabled);
+    return c.json({ instantEnabled: b.enabled });
+  });
+
+  // ---- lifecycle (Accounts' outbox) ----------------------------------------------
+
+  app.post("/v1/lifecycle", authed, fromAccounts(CONNECTIONS_LIFECYCLE_SCOPE), async (c) => {
+    const b = await body(c, LifecycleDelivery);
+    return c.json({ applied: await applyLifecycle(core, c.get("claims").org.id, b) });
+  });
+
+  // ---- products -------------------------------------------------------------------
+
+  /** A product's principal: the token's app, acting for the person whose token it is, or for the actor it names. */
+  const productPrincipal = (c: Context<Env>, actor?: ConnectionActor): ConnectionPrincipal => {
+    const claims = c.get("claims");
+    if (!claims.app || claims.app === ACCOUNTS_APP) throw new Refused(403, "forbidden", "a product token is required");
+    if (claims.org.role === APP_ROLE) return { kind: "app", id: claims.app, ...(actor ? { actor } : {}) };
+    return { kind: "app", id: claims.app, actor: { kind: "person", id: claims.sub } };
+  };
+  const requires = (scope: "connections:read" | "connections:use") => async (c: Context<Env>, next: () => Promise<void>) => {
+    if (!hasScope(c.get("claims").scope, scope)) return c.json({ error: "forbidden", message: `missing scope ${scope}` }, 403);
+    await next();
+  };
+  const actorQuery = (c: Context) => {
+    const raw = c.req.query("actor");
+    if (!raw) return undefined;
+    const i = raw.indexOf(":");
+    const parsed = ConnectionActor.safeParse({ kind: raw.slice(0, i), id: raw.slice(i + 1) });
+    if (!parsed.success) throw new Refused(400, "invalid_request", "actor is person:<id> or agent:<id>");
+    return parsed.data;
+  };
+
+  app.get("/v1/toolkits", authed, requires("connections:read"), async (c) => {
+    const p = productPrincipal(c, actorQuery(c));
+    return c.json({ toolkits: await toolkitStatuses(core, c.get("claims").org.id, p) });
+  });
+
+  app.get("/v1/tools", authed, requires("connections:read"), async (c) => {
+    const p = productPrincipal(c, actorQuery(c));
+    const asked = (c.req.query("toolkits") ?? "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20);
+    const usable = new Set((await toolkitStatuses(core, c.get("claims").org.id, p)).filter((t) => t.usable).map((t) => t.slug));
+    if (!core.provider) throw new Refused(503, "provider_unavailable", "no provider is configured");
+    const tools: ToolSchema[] = [];
+    for (const slug of asked) {
+      const k = catalogToolkit(slug);
+      if (!k || !usable.has(slug)) continue;
+      const listed = await core.provider.listTools(slug).catch(() => {
+        throw new Refused(503, "provider_unavailable", "the provider did not answer");
+      });
+      // An Instant toolkit offers only its catalog tools: those carry the bound a wallet hold needs.
+      const names = new Set(k.tools.map((t) => t.name.toUpperCase()));
+      tools.push(...(k.kind === "instant" ? listed.filter((t) => names.has(t.slug)) : listed));
+    }
+    return c.json({ tools });
+  });
+
+  app.post("/v1/execute", authed, requires("connections:use"), async (c) => {
+    const b = await body(c, ExecuteRequest);
+    const p = productPrincipal(c, b.actor);
+    const r = await executeTool(core, { orgId: c.get("claims").org.id, app: p.id, principal: p, catalogOnly: false }, { tool: b.tool, arguments: b.arguments, ...(b.connection ? { connection: b.connection } : {}) });
+    return c.json(r);
+  });
+
+  // ---- MCP (the gateway) ------------------------------------------------------------
+
+  app.post("/mcp", async (c) => {
+    const token = bearer(c);
+    if (!token) return c.json({ error: "unauthorized" }, 401, { "www-authenticate": 'Bearer realm="connections"' });
+    let caller: { orgId: string; principal: ConnectionPrincipal; scopes: string[] };
+    try {
+      const claims = await deps.verifyAgent(token);
+      caller = { orgId: claims.org.id, principal: { kind: "agent", id: claims.agent.id }, scopes: claims.scope.split(/\s+/) };
+    } catch {
+      let claims: AccessTokenClaims;
+      try {
+        claims = await deps.verifyPerson(token);
+      } catch {
+        return c.json({ error: "unauthorized" }, 401, { "www-authenticate": 'Bearer realm="connections", error="invalid_token"' });
+      }
+      if (!MEMBER_ROLES.has(claims.org.role)) return c.json({ error: "forbidden", message: "a person or an agent calls these tools" }, 403);
+      caller = { orgId: claims.org.id, principal: { kind: "person", id: claims.sub }, scopes: claims.scope.split(/\s+/) };
+    }
+    setSpanAttributes({ "admetos.org": caller.orgId });
+    let msg: unknown;
+    try {
+      msg = JSON.parse(await c.req.text());
+    } catch {
+      return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, 400);
+    }
+    if (Array.isArray(msg)) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "batches are not supported" } }, 400);
+    const answer = await handleRpc(core, caller, msg);
+    return answer ? c.json(answer) : c.body(null, 202);
+  });
+  app.on(["GET", "DELETE"], "/mcp", (c) => c.body(null, 405, { allow: "POST" }));
+
+  app.notFound((c) => c.json({ error: "not_found" }, 404));
+  return app;
+}

@@ -6,6 +6,7 @@ import { QUIET_TYPE, QuietWatch } from "./quiet.js";
 import { MCP_GATEWAY_APP } from "./mcp.js";
 import { BILLING_APP } from "./billing.js";
 import { AGENT_LAYER_APP } from "./agents.js";
+import { CONNECTIONS_APP } from "./connections.js";
 import { MESSAGING_APP } from "./messaging.js";
 import { RESEARCH_APP } from "./research.js";
 import { ObjectDeclaration } from "./objects.js";
@@ -128,16 +129,17 @@ export const MANIFEST_WELL_KNOWN_PATH = "/.well-known/admetos-app.json";
  * adds its id here, and to `FIRST_PARTY_SERVICE_IDS` too when it registers a
  * first-party client of its own.
  */
-export const RESERVED_APP_IDS = ["accounts", "admetos", "agents", "billing", "console", "edge", "events", "mcp", "messaging", "research"] as const;
+export const RESERVED_APP_IDS = ["accounts", "admetos", "agents", "billing", "console", "edge", "events", "mcp", "research", "connections", "messaging"] as const;
 
 /**
  * Reserved ids that a first-party manifest may still register, because the
  * service holds a client of its own: the gateway (`MCP_GATEWAY_APP`), billing
  * (`BILLING_APP`), the agent layer (`AGENT_LAYER_APP`, ADR 0027), research
- * (`RESEARCH_APP`, ADR 0033) and messaging (`MESSAGING_APP`, ADR 0037). Every
- * one of them is also in `RESERVED_APP_IDS`.
+ * (`RESEARCH_APP`, ADR 0033), connections (`CONNECTIONS_APP`, ADR 0035) and
+ * messaging (`MESSAGING_APP`, ADR 0037). Every one of them is also in
+ * `RESERVED_APP_IDS`.
  */
-export const FIRST_PARTY_SERVICE_IDS: readonly (typeof RESERVED_APP_IDS)[number][] = [MCP_GATEWAY_APP, BILLING_APP, AGENT_LAYER_APP, RESEARCH_APP, MESSAGING_APP] as const;
+export const FIRST_PARTY_SERVICE_IDS: readonly (typeof RESERVED_APP_IDS)[number][] = [MCP_GATEWAY_APP, BILLING_APP, AGENT_LAYER_APP, RESEARCH_APP, CONNECTIONS_APP, MESSAGING_APP] as const;
 
 export function isReservedAppId(id: string, firstParty: boolean): boolean {
   if (firstParty && (FIRST_PARTY_SERVICE_IDS as readonly string[]).includes(id)) return false;
