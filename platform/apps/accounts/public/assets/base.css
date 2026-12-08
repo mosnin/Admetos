@@ -97,7 +97,7 @@
 .ac main ul.ac-teams > li { flex-wrap: wrap; }
 .ac main ul.ac-teams > li > ul, .ac main ul.ac-teams > li > form:last-child { flex-basis: 100%; }
 .ac main ul.ac-teams > li > form:last-child { display: flex; gap: .5rem; }
-.ac main ul.ac-teams > li > form:last-child select { flex: 1; width: auto; }
+.ac main ul.ac-teams > li > form:last-child select { flex: 1; width: auto; min-width: 0; }
 /* With the script, a role select saves on change and its button goes. */
 .ac-js .ac-nojs { display: none; }
 .ac-menu { position: relative; }
