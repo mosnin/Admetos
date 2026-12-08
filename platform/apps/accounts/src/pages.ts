@@ -439,8 +439,9 @@ function roleSelect(roles: readonly RoleName[], selected: RoleName, attrs = ` ar
     .join("")}</select>`;
 }
 
-/** The org page's CSP when it carries the role select's one same-origin script (members.js). */
-const MEMBERS_CSP = `default-src 'none'; ${ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
+/** The org page's CSP when it also carries the role select's same-origin script (members.js): the console's, so the
+ * squircle paint path's data: image still loads. */
+const MEMBERS_CSP = CONSOLE_CSP;
 
 /**
  * Progressive enhancement for the members table: changing a role select
