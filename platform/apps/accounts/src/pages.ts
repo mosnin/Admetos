@@ -829,7 +829,10 @@ ${error(opts.error)}${notice(opts.done)}
 }
 
 /** The issuer's published signing keys, newest first, and the actions that change them (keys.ts). */
-export function operatorKeysPage(keys: readonly { kid: string; createdAt: Date; retiresAt?: Date }[], opts: { done?: string } = {}): Response {
+export function operatorKeysPage(
+  keys: readonly { kid: string; createdAt: Date; retiresAt?: Date }[],
+  opts: { done?: string; retirements?: readonly { kid: string; sessions: number; ended: number; done: boolean }[] } = {},
+): Response {
   const rows = keys
     .map((k) => {
       const state = k.retiresAt ? `, published until ${when(k.retiresAt)}` : ", current";
@@ -837,11 +840,16 @@ export function operatorKeysPage(keys: readonly { kid: string; createdAt: Date; 
       return `<li><span><code>${esc(k.kid)}</code> <small>added ${when(k.createdAt)}${state}</small></span>${retire}</li>`;
     })
     .join("");
+  // A retirement signs people out in steps after the request; a reload shows how far it has got.
+  const retiring = (opts.retirements ?? [])
+    .map((r) => `<p>${r.done ? "Retired" : "Retiring"} <code>${esc(r.kid)}</code>: ${r.ended} of ${r.sessions} signed out</p>`)
+    .join("");
   return page(
     "Signing keys",
     `
 <h1>Signing keys</h1>
 ${notice(opts.done)}
+${retiring}
 <ul>${rows}</ul>
 <form method="post" action="/operator/keys">
 <p><button type="submit">Rotate</button></p>

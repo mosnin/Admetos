@@ -48,9 +48,18 @@ export const OUTBOX_RETENTION_MS = 7 * 24 * 3600 * 1000;
 export class EventOutbox {
   constructor(private readonly db: Sql) {}
 
-  /** Record one event about `org`. `subject` is the record's URN. */
-  async enqueue(org: OutboxOrg, type: AccountsEventType, subject: string, data: Record<string, unknown>): Promise<string> {
-    const id = `acc_${generateRandomString(24, "a-z", "A-Z", "0-9")}`;
+  /**
+   * Record one event about `org`. `subject` is the record's URN. A step that
+   * may run twice passes a fixed `id`: the second enqueue is ignored.
+   */
+  async enqueue(
+    org: OutboxOrg,
+    type: AccountsEventType,
+    subject: string,
+    data: Record<string, unknown>,
+    opts: { id?: string } = {},
+  ): Promise<string> {
+    const id = opts.id ?? `acc_${generateRandomString(24, "a-z", "A-Z", "0-9")}`;
     const now = Date.now();
     const traceparent = outboundTraceparent();
     const envelope = EventEnvelope.parse({
@@ -69,7 +78,8 @@ export class EventOutbox {
     });
     await sql`
       insert into "eventOutbox" ("id", "organizationId", "orgSlug", "orgName", "envelope", "createdAt", "attempts", "nextAttemptAt")
-      values (${id}, ${org.id}, ${org.slug}, ${org.name}, ${JSON.stringify(envelope)}, ${now}, 0, ${now})`.execute(this.db);
+      values (${id}, ${org.id}, ${org.slug}, ${org.name}, ${JSON.stringify(envelope)}, ${now}, 0, ${now})
+      on conflict ("id") do nothing`.execute(this.db);
     return id;
   }
 

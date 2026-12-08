@@ -10,6 +10,7 @@ import { createApp } from "./app.js";
 import { createAuth, type Auth } from "./auth.js";
 import { googleFromEnv } from "./google.js";
 import { installationGrant } from "./installations.js";
+import { driveRetirements } from "./keys.js";
 import { mailerFromEnv } from "./mailer.js";
 import { httpBusPublisher, type BusPublisher } from "./outbox.js";
 import { AUDIT_RETENTION_DAYS, AUDIT_RETENTION_MIN_DAYS, OUTBOX_RETENTION_DAYS, days, runRetention } from "./retention.js";
@@ -86,9 +87,18 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
   return cached;
 }
 
-/** The cron: send what the outbox still holds, then delete what is past its retention (retention.ts). */
+/**
+ * The cron: carry on any signing-key retirement a request left unfinished (keys.ts), send what the
+ * outbox still holds, then delete what is past its retention (retention.ts).
+ */
 async function scheduled(env: Env): Promise<void> {
   const { auth, bus } = instanceFor(env);
+  try {
+    const retired = await driveRetirements((await auth.$context).adapter, auth.security, { endSession: auth.endSession, ...(bus ? { bus } : {}) });
+    if (retired.length) log.info("signing key retirements finished", { kids: retired });
+  } catch (err) {
+    log.error("signing key retirement failed", errorFields(err));
+  }
   try {
     const sent = bus ? await auth.security.outbox.drain(bus) : 0;
     const pruned = await runRetention((await auth.$context).adapter, auth.security, {

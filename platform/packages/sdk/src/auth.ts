@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { jwtVerify, type JWTVerifyGetKey } from "jose";
 import {
   ACCESS_TOKEN_TYPE,
   ADMETOS_ISSUER,
@@ -13,8 +13,10 @@ import {
   isAgentToken,
   type Scope,
 } from "@admetos/contracts";
+import { sharedIssuerKeys } from "./jwks.js";
 
 export { EVENTS_AUDIENCE };
+export { forgetRetiredKey, issuerKeys, JWKS_CACHE_MAX_AGE_MS, JWKS_COOLDOWN_MS, type IssuerKeys } from "./jwks.js";
 
 /**
  * Relying-party helpers for "Sign in with Admetos". Standard OIDC: any app
@@ -38,7 +40,11 @@ export interface AdmetosAuthOptions {
    * `audience` exactly as given.
    */
   clientId?: string;
-  /** Injected key set, for tests and offline verification. */
+  /**
+   * Injected key set, for tests and offline verification. Without one the
+   * verifier uses the issuer's JWKS, cached for two minutes and shared with
+   * every other verifier for the same issuer, which `forgetRetiredKey` reaches.
+   */
   jwks?: JWTVerifyGetKey;
 }
 
@@ -53,11 +59,18 @@ function accessAudience(audience: string | string[]): string | string[] {
 
 export function admetosVerifier(opts: AdmetosAuthOptions) {
   const issuer = opts.issuer ?? ADMETOS_ISSUER;
-  const jwks = opts.jwks ?? createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`));
+  const jwks = opts.jwks ?? sharedIssuerKeys(issuer);
   const audience = accessAudience(opts.audience);
   const logoutAudience = opts.clientId ?? opts.audience;
 
   return {
+    /**
+     * Refuse a retired signing key's kid at once (`forgetRetiredKey(event, verifier)`
+     * does this for `signing_key.retired`). A no-op for an injected key set without `forget`.
+     */
+    forget(kid: string): void {
+      if ("forget" in jwks && typeof jwks.forget === "function") (jwks as { forget(kid: string): void }).forget(kid);
+    },
     /**
      * Verify an access token offline against the issuer's JWKS: a person's
      * token or an app's machine token. Agent tokens are refused here; a route
@@ -112,7 +125,7 @@ export async function verifyAgentToken(
   },
 ): Promise<AgentTokenClaims> {
   const issuer = opts.issuer ?? ADMETOS_ISSUER;
-  const jwks = opts.jwks ?? createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`));
+  const jwks = opts.jwks ?? sharedIssuerKeys(issuer);
   const { payload, protectedHeader } = await jwtVerify(token, jwks, {
     issuer,
     audience: accessAudience(opts.audience),

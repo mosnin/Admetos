@@ -1,6 +1,6 @@
 import type { DBAdapter } from "better-auth";
 import { sql } from "kysely";
-import { pruneRetiredKeys } from "./keys.js";
+import { pruneRetiredKeys, pruneRetirements } from "./keys.js";
 import type { Security } from "./security.js";
 
 /**
@@ -18,6 +18,7 @@ import type { Security } from "./security.js";
  * | audit rows | `auditRetentionDays` (default 400, never under 365: a trigger refuses younger) |
  * | a workspace nobody is in (its only member erased their account, rights.ts) | its events are sent, or a week has passed |
  * | a rotated-out signing key (keys.ts) | `KEY_RETENTION_SECONDS` after its rotation; the JWKS already leaves it out by then |
+ * | a finished signing-key retirement (keys.ts) | 30 days after it finished; the audit row stays |
  */
 
 export const RETENTION_BATCH = 500;
@@ -44,6 +45,7 @@ export interface RetentionResult {
   audit: number;
   workspaces: number;
   signingKeys: number;
+  retirements: number;
 }
 
 /** A configured number of days, or the default when it is unset or not a positive number. */
@@ -87,7 +89,8 @@ export async function runRetention(db: Adapter, security: Security, opts: Retent
 
   const workspaces = await deleteOrphanWorkspaces(db, security, now, batch);
   const signingKeys = await pruneRetiredKeys(db, now);
-  return { verifications, sessions: sessionIds.length, rateLimits, outbox, audit, workspaces, signingKeys };
+  const retirements = await pruneRetirements(security, now);
+  return { verifications, sessions: sessionIds.length, rateLimits, outbox, audit, workspaces, signingKeys, retirements };
 }
 
 /**

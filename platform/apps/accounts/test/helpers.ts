@@ -14,8 +14,9 @@ import installationSubscribes from "../migrations/0007_installation_subscribes.s
 import security from "../migrations/0008_security.sql?raw";
 import dataRights from "../migrations/0009_data_rights.sql?raw";
 import installationTools from "../migrations/0010_installation_tools.sql?raw";
+import signingKeyRetirement from "../migrations/0011_signing_key_retirement.sql?raw";
 import type { ActivityOptions } from "../src/activity.js";
-import { createApp } from "../src/app.js";
+import { createApp, type AppOptions } from "../src/app.js";
 import { createAuth } from "../src/auth.js";
 import { appAudience } from "../src/apps.js";
 import { registerAppFromManifest, type RegisteredApp } from "../src/clients.js";
@@ -26,9 +27,18 @@ import type { GoogleConfig } from "../src/google.js";
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
-export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools];
+export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement];
 
-export async function setup(opts: { activity?: ActivityOptions; manifestFetcher?: ManifestFetcher; breachedPasswordCheck?: boolean; google?: GoogleConfig } = {}) {
+export async function setup(
+  opts: {
+    activity?: ActivityOptions;
+    manifestFetcher?: ManifestFetcher;
+    breachedPasswordCheck?: boolean;
+    google?: GoogleConfig;
+    bus?: AppOptions["bus"];
+    later?: AppOptions["later"];
+  } = {},
+) {
   const sqlite = new Database(":memory:");
   for (const sql of MIGRATIONS) sqlite.exec(sql);
   const deliveries: { uri: string; token: string }[] = [];

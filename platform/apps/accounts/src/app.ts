@@ -81,7 +81,7 @@ import {
 import { resolveUrn } from "./resolve.js";
 import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier, exportAccount, type EraseBlocker } from "./rights.js";
 import { guessLimits, type GuessKind } from "./security.js";
-import { listSigningKeys, retireSigningKey, rotateSigningKey } from "./keys.js";
+import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
 import type { BusPublisher } from "./outbox.js";
 
@@ -194,6 +194,11 @@ export interface AppOptions {
   bus?: BusPublisher;
   /** Sign in with Google (google.ts, ADR 0018). Absent: no button, and its routes answer 404. */
   google?: GoogleConfig;
+  /**
+   * Runs work after the response (a signing key's retirement, keys.ts). Default: Workers'
+   * waitUntil, or at once on its own without an execution context. Tests pass one that holds it.
+   */
+  later?: (work: () => Promise<void>) => void;
 }
 
 const RESEND_WINDOW_SECONDS = 60;
@@ -282,6 +287,22 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       c.executionCtx.waitUntil(sending);
     } catch {
       // No execution context (tests, Node): the send runs on its own.
+    }
+  }
+
+  /** Run `work` after the response (`options.later`); a failure is logged, and the cron resumes what it left. */
+  function afterResponse(c: Context, what: string, work: () => Promise<unknown>): void {
+    const task = () =>
+      work().then(
+        () => undefined,
+        (err: unknown) => log.warn(`${what} failed`, { error: err instanceof Error ? err.message : String(err) }),
+      );
+    if (options.later) return options.later(task);
+    try {
+      c.executionCtx.waitUntil(task());
+    } catch {
+      // No execution context (tests, Node): it runs on its own.
+      void task();
     }
   }
 
@@ -1224,8 +1245,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   app.get("/operator/keys", async (c) => {
     const user = await operator(c, "/operator/keys");
     if (user instanceof Response) return user;
-    const keys = await listSigningKeys((await auth.$context).adapter);
-    return withDone(c, (done) => operatorKeysPage(keys, done ? { done } : {}));
+    const db = (await auth.$context).adapter;
+    const [keys, retirements] = await Promise.all([listSigningKeys(db), retirementProgress(db, auth.security)]);
+    return withDone(c, (done) => operatorKeysPage(keys, { retirements, ...(done ? { done } : {}) }));
   });
 
   app.post("/operator/keys", async (c) => {
@@ -1258,9 +1280,13 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!(await retirable(kid))) return seeOther("/operator/keys", []);
     if (!reason) return operatorRetireKeyPage({ kid, error: "Enter a reason" }, 400);
     const db = (await auth.$context).adapter;
-    const outcome = await retireSigningKey(db, auth.security, { kid, by: user.id, reason }, auth.endSession);
+    const outcome = await retireSigningKey(db, auth.security, { kid, by: user.id, reason });
     if (!outcome.retired) return seeOther("/operator/keys", []);
-    return doneThen("/operator/keys", `Retired ${kid}. ${outcome.sessions} ${outcome.sessions === 1 ? "session" : "sessions"} ended`);
+    // Announcing it and signing people out takes steps; they run after this answer, and the cron resumes them.
+    afterResponse(c, "signing key retirement", () =>
+      driveRetirements(db, auth.security, { endSession: auth.endSession, ...(options.bus ? { bus: options.bus } : {}) }),
+    );
+    return doneThen("/operator/keys", `Retired ${kid}. Signing out ${outcome.sessions} ${outcome.sessions === 1 ? "session" : "sessions"}`);
   });
 
   // ---- console: your account, your orgs and the people and apps in them (members.ts)

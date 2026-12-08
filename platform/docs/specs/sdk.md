@@ -39,6 +39,7 @@ const logout = await admetos.verifyLogoutToken(logoutToken);
 
 - `audience` is the app's access-token audience, `appAudience(<manifest id>)` = `urn:admetos:app:<id>`, which is what Accounts puts in `aud`. A bare manifest id (`"operate"`) is read as `appAudience("operate")`, the same in `verifyAgentToken`; any other value (`EVENTS_AUDIENCE`, a URL) is used as given.
 - `clientId` is the app's OAuth client id. Back-channel logout tokens are addressed to it (`aud` = client id, OIDC), not to the audience, so `verifyLogoutToken` checks `clientId`, or `audience` as given when there is none.
+- Keys come from the issuer's JWKS through `issuerKeys`: one set per issuer shared by every verifier built without `jwks`, refetched when older than 2 minutes, and at once (at most every 30 seconds) for an unknown kid. When an operator retires a key that may be stolen, Accounts publishes `com.admetos.accounts.signing_key.retired`; pass it to `forgetRetiredKey(event, ...verifiers)` and the kid is refused from then on. A verifier built with your own `issuerKeys` set takes `verifier.forget(kid)` the same way.
 
 `packages/sdk/README.md` covers sign-in, bus tokens and publishing events; `sign-in.md`, `tokens.md` and `events.md` are the contracts behind them.
 

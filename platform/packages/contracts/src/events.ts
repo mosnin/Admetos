@@ -285,11 +285,12 @@ export const ACCOUNTS_EVENT_TYPES = {
   installationRemoved: "com.admetos.accounts.installation.removed",
   agentRevoked: "com.admetos.accounts.agent.revoked",
   personErased: "com.admetos.accounts.person.erased",
+  signingKeyRetired: "com.admetos.accounts.signing_key.retired",
 } as const;
 export type AccountsEventType = (typeof ACCOUNTS_EVENT_TYPES)[keyof typeof ACCOUNTS_EVENT_TYPES];
 
 /** The URN of an Accounts record, the `subject` of its events: `urn:admetos:accounts:<kind>:<id>`. */
-export function accountsUrn(kind: "person" | "organization" | "installation" | "agent", id: string): string {
+export function accountsUrn(kind: "person" | "organization" | "installation" | "agent" | "signing_key", id: string): string {
   return `urn:admetos:${ACCOUNTS_APP}:${kind}:${id}`;
 }
 
@@ -318,12 +319,21 @@ export const AgentRevokedData = z.object({ org: Id, agentId: Id, by: Id });
  * id is never reused. `by` is the person themselves.
  */
 export const PersonErasedData = z.object({ org: Id, userId: Id, by: Id });
+/**
+ * `signing_key.retired`: subject is the key's URN (`accountsUrn("signing_key", kid)`).
+ * An operator retired a signing key at once because it may be stolen (ADR
+ * 0028): Accounts no longer publishes it, and anything it signed must be
+ * refused now, not when a cached JWKS expires. Published in every workspace.
+ * A verifier drops the kid (`forgetRetiredKey` in `@admetos/sdk/auth`).
+ */
+export const SigningKeyRetiredData = z.object({ kid: Id });
 export type MemberRemovedData = z.infer<typeof MemberRemovedData>;
 export type MemberRoleChangedData = z.infer<typeof MemberRoleChangedData>;
 export type OrganizationDeletedData = z.infer<typeof OrganizationDeletedData>;
 export type InstallationRemovedData = z.infer<typeof InstallationRemovedData>;
 export type AgentRevokedData = z.infer<typeof AgentRevokedData>;
 export type PersonErasedData = z.infer<typeof PersonErasedData>;
+export type SigningKeyRetiredData = z.infer<typeof SigningKeyRetiredData>;
 
 /** Each Accounts event type's payload schema, so a consumer validates `data` by `type`. */
 export const ACCOUNTS_EVENT_DATA = {
@@ -333,6 +343,7 @@ export const ACCOUNTS_EVENT_DATA = {
   [ACCOUNTS_EVENT_TYPES.installationRemoved]: InstallationRemovedData,
   [ACCOUNTS_EVENT_TYPES.agentRevoked]: AgentRevokedData,
   [ACCOUNTS_EVENT_TYPES.personErased]: PersonErasedData,
+  [ACCOUNTS_EVENT_TYPES.signingKeyRetired]: SigningKeyRetiredData,
 } as const satisfies Record<AccountsEventType, z.ZodTypeAny>;
 
 export const SlugSchema = Slug;
