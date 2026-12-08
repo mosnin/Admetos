@@ -1,6 +1,6 @@
 # 0031 Mandates: approve an envelope once, not every call inside it
 
-Status: proposed (2026-12-08); decision 2 accepted (2026-12-08). Depends on ADR 0030 only for the record shown at grant time. Decision 2 amends ADR 0025 decision 2: the gateway sends each call's declared `facts` and its `cardinality` in `action` (`callFacts`, `callCardinality` in `@admetos/contracts`). The rest (the mandate itself, decisions 1 and 3 to 9) waits for acceptance. Amended by ADR 0040, which accepts decisions 1, 3, 5 and 6 for a first slice (no calendar window, no credits, grants through the admin API) and closes the gaps it lists.
+Status: proposed (2026-12-08); decision 2 accepted (2026-12-08). Depends on ADR 0030 only for the record shown at grant time. Decision 2 amends ADR 0025 decision 2: the gateway sends each call's declared `facts` and its `cardinality` in `action` (`callFacts`, `callCardinality` in `@admetos/contracts`). The rest (the mandate itself, decisions 1 and 3 to 9) waits for acceptance. Amended by ADR 0040, which accepts decisions 1, 3, 5, 6, 8 and 9 and a narrowed decision 4 (granting on a held call; no agent request) for a first slice (no calendar window, no credits) and closes the gaps it lists.
 
 ## Context
 

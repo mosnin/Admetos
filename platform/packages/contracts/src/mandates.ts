@@ -140,7 +140,7 @@ export function mandateProblems(
   return out;
 }
 
-/** What an admin sends to grant a mandate (slice 1, ADR 0040: no calendar window, no credits, no waitpoint request). */
+/** What an admin sends to grant a mandate (slice 1, ADR 0040: no calendar window, no credits). A grant on a held call takes the agent and app from the call. */
 export const MandateGrant = z.object({
   grantee: z.object({ agent: AgentId }),
   app: Slug,
