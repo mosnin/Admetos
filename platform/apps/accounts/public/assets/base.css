@@ -88,7 +88,8 @@
 .ac main table.creds small { display: block; color: color-mix(in oklab, currentColor 62%, transparent); }
 .ac main table.creds td[data-label="Last used"] { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ac main .cred { display: flex; align-items: center; gap: .625rem; min-width: 0; }
-.ac main .cred > span { min-width: 0; overflow-wrap: anywhere; }
+.ac main .cred > span { min-width: 0; overflow-wrap: break-word; }
+.ac main table.creds tbody > tr > :first-child { min-width: 8rem; }
 .ac main .brand-logo { flex: none; width: 1rem; height: 1rem; }
 .ac main h1.cred .brand-logo { width: 1.5rem; height: 1.5rem; }
 .ac main .chip { display: inline-block; padding: .125rem .5rem; border-radius: 999px; font-size: .75rem; line-height: 1.25rem; white-space: nowrap; color: var(--chip, currentColor); background: color-mix(in oklab, var(--chip, currentColor) 12%, transparent); }
