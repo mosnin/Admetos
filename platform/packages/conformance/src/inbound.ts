@@ -1,4 +1,4 @@
-import { ACCOUNTS_EVENT_TYPES, accountsUrn, canonicalJson, type AccountsEventType, type AppManifest, type EventEnvelope } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_TYPES, QUIET_TYPE, accountsUrn, canonicalJson, quietNoticeId, type AccountsEventType, type AppManifest, type EventEnvelope, type QuietNotice } from "@admetos/contracts";
 import { appAudience, createEvent, signWebhook } from "@admetos/sdk";
 import { deliver, domainState, envelopeOf, hmacHex, is2xx, sameState, secretFor, signatureEvent, subscribesTo, SIGNATURE_WINDOW_SECONDS, type Check } from "./check.js";
 import { orgClaim, TEST_AGENT, TEST_ORG, type MockIssuer } from "./issuer.js";
@@ -27,6 +27,22 @@ export const REVOKED_AGENT = { id: "agt_conformance_revoked", name: "Revoked Age
 
 /** Govern's event for an agent's new status (`data.agentId`, `data.status`), published from `adm://govern`. */
 export const GOVERN_AGENT_STATUS_CHANGED = "com.admetos.govern.agent.status_changed";
+
+/** The subscription the quiet notice names: the kit cannot know the bus's id for the app's watch, so it names one of its own. */
+export const QUIET_SUBSCRIPTION = "sub_conformance_quiet";
+
+/** A quiet notice (ADR 0039) for the manifest's first watch, as the bus publishes it: from `adm://events`, about one window, with no payload. */
+export function quietNotice(m: AppManifest, at = Date.now()): EventEnvelope {
+  const watch = m.events.subscribes.find((s) => s.quiet)!.quiet!;
+  const from = at - watch.after_seconds * 1000;
+  const data: QuietNotice = {
+    subscriptionId: QUIET_SUBSCRIPTION,
+    app: m.id,
+    window: { from: new Date(from).toISOString(), to: new Date(at).toISOString(), afterSeconds: watch.after_seconds },
+    match: watch.match,
+  };
+  return createEvent({ id: quietNoticeId(QUIET_SUBSCRIPTION, from), source: "adm://events", type: QUIET_TYPE, subject: QUIET_SUBSCRIPTION, orgid: TEST_ORG.id, actortype: "system", actorid: "events", data });
+}
 
 function accountsEvent(type: AccountsEventType, envelopeOrg: string, subject: string, data: Record<string, unknown>): EventEnvelope {
   return createEvent({ source: "adm://accounts", type, subject, orgid: envelopeOrg, actortype: "system", actorid: "accounts", data });
@@ -229,6 +245,25 @@ export const INBOUND_CHECKS: Check[] = [
       return app.undoInbound
         ? `redelivery of (${e.orgid}, ${e.id}) applied the event again over the change undoInbound made; record each (org, event id) and skip a repeat`
         : `redelivery of (${e.orgid}, ${e.id}) changed the app's state`;
+    },
+  },
+  {
+    // A quiet watch (ADR 0039) ends in a notice the app must take like any delivery: acknowledged, and the same
+    // notice again (the bus delivers at least once) changes nothing. A watch with no subscription to the notice is
+    // a watch nobody hears.
+    id: "webhook.quiet-notice-idempotent",
+    needs: ["receiveWebhook", "webhookSecret"],
+    notFor: (m) => (m.events.subscribes.some((s) => s.quiet) ? null : "the manifest declares no quiet watch"),
+    async run(app, _iss, _appId, m) {
+      if (!subscribesTo(m, QUIET_TYPE)) return `the manifest declares a quiet watch but no subscription receives ${QUIET_TYPE}, so its notice reaches nobody`;
+      const notice = quietNotice(m);
+      const first = await deliver(app, notice);
+      if (!is2xx(first)) return `a quiet notice got ${first}; the bus would retry it and then dead-letter it`;
+      const after = app.snapshot ? await domainState(app) : undefined;
+      const again = await deliver(app, notice, { at: now() - 30 });
+      if (!is2xx(again)) return `the same quiet notice again got ${again}; acknowledge a duplicate so the bus stops retrying it`;
+      if (app.snapshot && !sameState(after, await domainState(app))) return `the same quiet notice (${notice.orgid}, ${notice.id}) again changed the app's state; record each (org, event id) and skip a repeat`;
+      return null;
     },
   },
   {

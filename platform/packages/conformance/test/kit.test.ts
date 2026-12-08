@@ -10,6 +10,7 @@ const NEW_RULES = [
   "webhook.bad-signature-refused",
   "webhook.replay-outside-window-refused",
   "webhook.redelivery-idempotent",
+  "webhook.quiet-notice-idempotent",
   "webhook.out-of-order-converges",
   "lifecycle.member-removed-ends-access",
   "lifecycle.role-change-never-widens",
@@ -80,6 +81,8 @@ describe("known-bad products fail the rule they break", () => {
     ["factWrongType", ["policy.declarations-match-tools"]],
     ["openWorldTrusted", ["policy.untrusted-output-declared"]],
     // Without attribution an outbox's backlog is judged as part of the reaction.
+    ["quietRefused", ["webhook.quiet-notice-idempotent"]],
+    ["quietCounted", ["webhook.quiet-notice-idempotent"]],
     ["outboxBacklog", ["events.idempotency-key-stable", "events.cause-carried", "events.hop-not-lowered", "trace.inbound-continued"]],
   ];
   it.each(cases)("%s fails exactly %j", async (flaw, rules) => {
@@ -412,6 +415,8 @@ describe("a secret per subscription", () => {
       "lifecycle.other-app-removal-ignored",
       "lifecycle.person-erased-replaces-names",
       "lifecycle.role-change-never-widens",
+      // The quiet notice comes under its own subscription, so it is signed with that one's secret.
+      "webhook.quiet-notice-idempotent",
     ]);
   });
 

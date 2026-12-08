@@ -1,0 +1,29 @@
+name = "admetos-connections"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ISSUER = "https://accounts.admetos.org"
+PUBLIC_URL = "https://connections.admetos.org"
+# BILLING_URL = "https://billing.admetos.org"   # Instant holds; unset: Instant refuses with wallet_unavailable
+# EVENTS_URL = "https://events.admetos.org"     # unset: events wait in the outbox
+# COMPOSIO_BASE_URL defaults to https://backend.composio.dev/api/v3.1
+
+# Secrets (set with `wrangler secret put`, never in this file):
+#   COMPOSIO_API_KEY        the provider key; only this service holds it. Unset: the
+#                           fake-free refusal, every call answers provider_unavailable
+#   COMPOSIO_AUTH_CONFIGS   JSON, toolkit slug to auth config id: '{"gmail":"ac_...","slack":"ac_..."}'
+#   CONNECTIONS_CLIENT_ID   connections' own first-party client: wallet holds and bus events
+#   CONNECTIONS_CLIENT_SECRET
+#   OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS  optional (ADR 0029)
+
+[[d1_databases]]
+binding = "DB"
+database_name = "admetos-connections"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "migrations"
+
+# Expire stale pending connections, retry provider removals and publish events every minute.
+[triggers]
+crons = ["* * * * *"]

@@ -310,6 +310,9 @@ describe("app manifest", () => {
     // The agent layer (ADR 0027) holds the agents audience, so only its first-party manifest may use the id.
     expect(as("agents")).toEqual([]);
     expect(as("agents", false)).toEqual(["id: agents is reserved for the platform"]);
+    // Connections (ADR 0035) holds the connections audience and the provider key.
+    expect(as("connections")).toEqual([]);
+    expect(as("connections", false)).toEqual(["id: connections is reserved for the platform"]);
     // Research (ADR 0033) is a platform service with its own first-party client.
     expect(as("research")).toEqual([]);
     expect(as("research", false)).toEqual(["id: research is reserved for the platform"]);
