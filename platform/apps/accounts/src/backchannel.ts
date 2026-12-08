@@ -2,7 +2,7 @@ import type { GenericEndpointContext } from "better-auth";
 import { generateRandomString } from "better-auth/crypto";
 import { signJWT, type JwtOptions } from "better-auth/plugins";
 import type { OAuthClaimExtensionInput } from "@better-auth/oauth-provider";
-import { checkResolvedEndpoint, checkWebhookEndpoint, dohResolver, type Resolver } from "@admetos/sdk/ssrf";
+import { dohResolver, guardedFetch, workersConnect, type PinnedFetch, type Resolver } from "@admetos/sdk/ssrf";
 import { clientAppMetadata } from "./apps.js";
 
 /**
@@ -23,41 +23,31 @@ export type LogoutDelivery = (uri: string, logoutToken: string) => Promise<void>
 /**
  * Delivery that only ever reaches a public address. The URI is the app's own
  * (from its manifest), but it is fetched by Accounts on its own network, so it
- * is checked as the bus checks a webhook endpoint (ADR 0028): https, no
- * credentials, a public name or address, and every address the name resolves
- * to public, at every delivery, so a name that later rebinds is caught. No
- * redirects are followed. A refused URI is skipped silently: logout is
- * best-effort, and the session has ended here either way.
+ * goes through the platform's one guard (`guardedFetch`, ADR 0028): https, no
+ * credentials, every address the name resolves to public at every delivery,
+ * a connection to the address checked, and no redirects. A refused URI is
+ * skipped silently: logout is best-effort, and the session has ended here
+ * either way. The spec says not to retransmit.
  */
-export function guardedLogoutDelivery(resolve: Resolver, post: LogoutDelivery = postLogoutToken): LogoutDelivery {
+export function guardedLogoutDelivery(resolve: Resolver, connect: PinnedFetch): LogoutDelivery {
+  const post = guardedFetch(resolve, connect);
   return async (uri, logoutToken) => {
     try {
-      const fixed = checkWebhookEndpoint(uri);
-      if (!fixed.ok) return;
-      if (!(await checkResolvedEndpoint(fixed.url, resolve)).ok) return;
-      await post(fixed.url.toString(), logoutToken);
+      const res = await post(uri, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ logout_token: logoutToken }),
+        signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
+      });
+      await res.body?.cancel().catch(() => undefined);
     } catch {
-      // Never let one app's endpoint break ending a session.
+      // Refused, unreachable or timed out: an RP that missed it sees the session expire.
     }
   };
 }
 
-const postLogoutToken: LogoutDelivery = async (uri, logoutToken) => {
-  try {
-    await fetch(uri, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ logout_token: logoutToken }),
-      signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
-      redirect: "manual",
-    });
-  } catch {
-    // The spec says not to retransmit; an RP that missed it sees the session expire.
-  }
-};
-
 const workerFetch: typeof fetch = (input, init) => fetch(input, init);
-export const defaultLogoutDelivery: LogoutDelivery = guardedLogoutDelivery(dohResolver(workerFetch));
+export const defaultLogoutDelivery: LogoutDelivery = guardedLogoutDelivery(dohResolver(workerFetch), workersConnect(workerFetch));
 
 interface SessionClientRow {
   id: string;

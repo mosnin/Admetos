@@ -54,6 +54,66 @@ export async function checkResolvedEndpoint(url: URL, resolve: Resolver): Promis
   return { ok: true };
 }
 
+/** A refusal by `guardedFetch`: the URL, an address it resolves to, or a redirect it answered with. */
+export class EndpointRefused extends Error {}
+
+/**
+ * The transport `guardedFetch` connects through: fetch `url`, connecting to
+ * `address` (the one just checked) rather than resolving the name again.
+ * Where the runtime can pin (Node, with a custom lookup), it must; Workers'
+ * fetch cannot, and `workersConnect` says so (ADR 0028).
+ */
+export type PinnedFetch = (url: URL, init: RequestInit, address: string) => Promise<Response>;
+
+/**
+ * Workers' fetch, which resolves the name itself and offers no way to pin a
+ * connection to an address over TLS (`cf.resolveOverride` takes only names
+ * in the same zone). The window between `guardedFetch`'s lookup and this one
+ * reaches only what Workers' egress reaches, which is never a private,
+ * loopback, link-local or metadata address of Admetos's own network.
+ */
+export function workersConnect(fetcher: typeof fetch): PinnedFetch {
+  return (url, init) => fetcher(url.toString(), init);
+}
+
+/**
+ * Fetch a URL someone else named, every time as if for the first time: the
+ * static check, then every address the name resolves to now (refusing if any
+ * is not public), then a connection to the address checked, with redirects
+ * never followed (a 3xx is refused, since following it would skip the check
+ * and carry credentials elsewhere). Throws `EndpointRefused` on any refusal.
+ */
+export function guardedFetch(resolve: Resolver, connect: PinnedFetch): (url: string, init?: RequestInit) => Promise<Response> {
+  return async (raw, init = {}) => {
+    const fixed = checkWebhookEndpoint(raw);
+    if (!fixed.ok) throw new EndpointRefused(fixed.reason);
+    const address = await publicAddress(fixed.url, resolve);
+    const res = await connect(fixed.url, { ...init, redirect: "manual" }, address);
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new EndpointRefused(`redirected (${res.status}); not followed`);
+    }
+    return res;
+  };
+}
+
+/** The address to connect to: the literal itself, or the first of the name's addresses once all are public. */
+async function publicAddress(url: URL, resolve: Resolver): Promise<string> {
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (host.startsWith("[")) return host.slice(1, -1);
+  if (parseIPv4(host)) return host;
+  let addresses: string[];
+  try {
+    addresses = await resolve(host);
+  } catch (err) {
+    throw new EndpointRefused(`dns lookup failed for ${host}: ${err instanceof Error ? err.message : "error"}`.slice(0, 500));
+  }
+  if (!addresses.length) throw new EndpointRefused(`endpoint host ${host} does not resolve`);
+  const bad = addresses.find(isPrivateAddress);
+  if (bad) throw new EndpointRefused(`endpoint host ${host} resolves to non-public address ${bad}`);
+  return addresses[0]!;
+}
+
 /** DNS-over-HTTPS (JSON API) resolver for Workers, which have no DNS API. */
 export function dohResolver(fetcher: typeof fetch, endpoint = "https://cloudflare-dns.com/dns-query"): Resolver {
   const query = async (name: string, type: "A" | "AAAA"): Promise<string[]> => {

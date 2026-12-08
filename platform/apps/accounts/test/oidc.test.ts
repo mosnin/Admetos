@@ -383,7 +383,12 @@ describe("back-channel logout", () => {
     const posted: string[] = [];
     const deliver = guardedLogoutDelivery(
       async (host) => ({ "notes.example.com": ["93.184.216.34"], "rebound.example.com": ["10.1.2.3"], "meta.example.com": ["169.254.169.254"] })[host] ?? [],
-      async (uri) => void posted.push(uri),
+      async (url, init, address) => {
+        expect(init.redirect).toBe("manual");
+        posted.push(url.toString());
+        expect(address).toBe("93.184.216.34");
+        return new Response(null, { status: 200 });
+      },
     );
     for (const uri of [
       "https://notes.example.com/logout",

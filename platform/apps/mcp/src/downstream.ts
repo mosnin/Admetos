@@ -27,7 +27,7 @@ export interface DownstreamSession {
   request(method: string, params: Record<string, unknown>): Promise<unknown>;
 }
 
-export async function openSession(doFetch: typeof fetch, url: string, token: string, signal: AbortSignal): Promise<DownstreamSession> {
+export async function openSession(doFetch: (url: string, init: RequestInit) => Promise<Response>, url: string, token: string, signal: AbortSignal): Promise<DownstreamSession> {
   let id = 0;
   const headers: Record<string, string> = {
     authorization: `Bearer ${token}`,

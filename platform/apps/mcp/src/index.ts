@@ -1,3 +1,4 @@
+import { dohResolver } from "@admetos/sdk/ssrf";
 import { MCP_ORIGIN } from "@admetos/contracts";
 import { httpAccounts } from "./accounts.js";
 import { createGateway, gatewayTokenVerifier } from "./gateway.js";
@@ -78,6 +79,7 @@ function gatewayFor(env: Env) {
         accounts: httpAccounts({ issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, fetch: outbound }),
         ...(env.EVENTS_URL ? { graph: httpGraph({ eventsUrl: env.EVENTS_URL, fetch: outbound }) } : {}),
         fetch: outbound,
+        resolve: dohResolver(outbound),
         ...(env.POLICY_URL ? { policy: httpPolicy({ url: env.POLICY_URL, credential, fetch: outbound }) } : {}),
         ...(env.POLICY_URL && env.HELD_CALLS
           ? { approvals: httpApprovals({ url: env.POLICY_URL, credential, fetch: outbound }), waitpoints: durableObjectWaitpoints(env.HELD_CALLS) }

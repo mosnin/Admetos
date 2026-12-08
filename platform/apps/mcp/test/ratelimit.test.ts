@@ -49,6 +49,9 @@ function world(opts: { limits?: GatewayLimits; limiter?: RateLimiter } = {}) {
     fetch: async () => {
       throw new Error("no network");
     },
+    resolve: async () => {
+      throw new Error("no network");
+    },
     now: () => clock,
     limiter: opts.limiter ?? memoryLimiter({ now: () => clock }),
     limits: opts.limits ?? SMALL,

@@ -32,6 +32,7 @@ import {
 import { TokenRequestError, admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { memoryLimiter, tierFor, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
+import { guardedFetch, workersConnect, type PinnedFetch, type Resolver } from "@admetos/sdk/ssrf";
 import { DownstreamError, RpcError, openSession } from "./downstream.js";
 import { rank, summary, type IndexedTool } from "./search.js";
 import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type GatewayLimits } from "./limits.js";
@@ -138,6 +139,15 @@ export interface GatewayDeps {
   /** For the apps' MCP endpoints. */
   fetch: typeof fetch;
   /**
+   * Every address an app's MCP host resolves to, asked again on every call
+   * (ADR 0028): a host that resolves to a private, loopback, link-local or
+   * metadata address at call time is refused, whatever it resolved to when
+   * the app was registered. The Worker uses DNS over HTTPS.
+   */
+  resolve: Resolver;
+  /** Connects to the address just checked. Defaults to `workersConnect(fetch)`, which cannot pin (ADR 0028). */
+  connect?: PinnedFetch;
+  /**
    * The policy decision point every federated call is put to before it is
    * forwarded (ADR 0025). Without one, every call is refused.
    */
@@ -218,6 +228,8 @@ export function createGateway(deps: GatewayDeps) {
   const limiter = deps.limiter ?? memoryLimiter({ now });
   const decisions = decisionCache({ now });
   const limits = deps.limits ?? DEFAULT_GATEWAY_LIMITS;
+  // The one way the gateway reaches an app: checked, resolved and refused-if-private on every call, never redirected.
+  const downstreamFetch = guardedFetch(deps.resolve, deps.connect ?? workersConnect(deps.fetch));
 
   function tooMany(id: unknown, retryAfterSeconds: number): Response {
     return Response.json(
@@ -326,7 +338,7 @@ export function createGateway(deps: GatewayDeps) {
     if (hit && hit.expires > now()) return hit.tools;
     const signal = AbortSignal.timeout(t.list);
     const downstream = await deps.accounts.exchange(token, app.id, signal);
-    const session = await openSession(deps.fetch, app.mcp, downstream.access_token, signal);
+    const session = await openSession(downstreamFetch, app.mcp, downstream.access_token, signal);
     const held = new Set(downstream.scope.split(/\s+/).filter(Boolean));
     const tools: Tool[] = [];
     let cursor: string | undefined;
@@ -396,7 +408,7 @@ export function createGateway(deps: GatewayDeps) {
     const signal = AbortSignal.timeout(t.call);
     try {
       const downstream = await deps.accounts.exchange(token, app.id, signal);
-      const session = await openSession(deps.fetch, app.mcp, downstream.access_token, signal);
+      const session = await openSession(downstreamFetch, app.mcp, downstream.access_token, signal);
       return { result: await session.request("tools/call", { name: tool, arguments: args }) };
     } catch (err) {
       if (err instanceof RpcError) return { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
@@ -635,7 +647,7 @@ export function createGateway(deps: GatewayDeps) {
     let session: Awaited<ReturnType<typeof openSession>>;
     try {
       const downstream = await deps.accounts.exchange(token, app.id, signal);
-      session = await openSession(deps.fetch, app.mcp, downstream.access_token, signal);
+      session = await openSession(downstreamFetch, app.mcp, downstream.access_token, signal);
     } catch (err) {
       // Nothing reached the tool: it may be tried again on the next poll.
       await deps.waitpoints.release(handle);

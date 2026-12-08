@@ -25,6 +25,8 @@ import { memoryWaitpoints } from "../src/waitpoint.js";
 const ISSUER = "https://accounts.admetos.org";
 const ORIGIN = "https://mcp.admetos.org";
 const GATEWAY = { id: "cl_gateway", secret: "gateway-secret-not-real" };
+/** A public address every fake app's name resolves to, unless a test rebinds it. */
+const PUBLIC_ADDRESS = "93.184.216.34";
 const ACME: OrgClaim = { id: "org_acme0001", slug: "acme", name: "Acme", role: "owner" };
 
 const keys = await generateKeyPair("ES256");
@@ -54,7 +56,7 @@ interface Seen {
   body: string;
 }
 
-type Mode = "ok" | "down" | "500" | "slow" | "sse" | "redirect";
+type Mode = "ok" | "down" | "500" | "slow" | "sse" | "redirect" | "metadata";
 
 /** A fake MCP server for one app: verifies the downstream token is for it, then serves tools. */
 function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode) {
@@ -63,6 +65,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
     if (m === "down") throw new TypeError("connection refused");
     if (m === "500") return new Response("boom", { status: 500 });
     if (m === "redirect") return new Response(null, { status: 307, headers: { location: "https://elsewhere.test/mcp" } });
+    if (m === "metadata") return new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest/meta-data/" } });
     if (m === "slow") return new Promise<Response>((_, reject) => req.signal.addEventListener("abort", () => reject(req.signal.reason)));
     const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
     const claims = await jwtVerify(bearer ?? "", jwks, { issuer: ISSUER, audience: appAudience(appId) }).then(
@@ -208,6 +211,9 @@ function world(opts: { hold?: boolean } = {}) {
   const waitpoints = memoryWaitpoints();
   const approvals = memoryApprovals({ now: () => clock });
   let handles = 0;
+  // What each app's MCP host resolves to right now; every name is public unless a test says otherwise.
+  const dns: Record<string, string[]> = {};
+  const connected: { host: string; address: string }[] = [];
   const gateway = createGateway({
     origin: ORIGIN,
     issuer: ISSUER,
@@ -215,6 +221,11 @@ function world(opts: { hold?: boolean } = {}) {
     accounts: httpAccounts({ issuer: ISSUER, clientId: GATEWAY.id, clientSecret: GATEWAY.secret, fetch: net }),
     graph: httpGraph({ eventsUrl: "https://events.test", fetch: net }),
     fetch: net,
+    resolve: async (host) => dns[host] ?? [PUBLIC_ADDRESS],
+    connect: (url, init, address) => {
+      connected.push({ host: url.host, address });
+      return net(url.toString(), init);
+    },
     policy,
     ...(opts.hold ? { waitpoints, approvals, newHandle: () => `apr_${String(++handles).padStart(26, "0")}` } : {}),
     timeouts: { accounts: 1000, list: 200, call: 500 },
@@ -240,7 +251,7 @@ function world(opts: { hold?: boolean } = {}) {
     return json.result as { isError?: boolean; content: { type: string; text: string }[]; structuredContent?: Record<string, unknown> };
   }
 
-  return { gateway, rpc, tool, seen, logs, modes, exchanges, graphTokens, graphState, policy, catalog, waitpoints, approvals, net, advance: (ms: number) => (clock += ms) };
+  return { gateway, rpc, tool, seen, logs, dns, connected, modes, exchanges, graphTokens, graphState, policy, catalog, waitpoints, approvals, net, advance: (ms: number) => (clock += ms) };
 }
 
 let w: ReturnType<typeof world>;
@@ -340,6 +351,37 @@ describe("federation", () => {
     const again = await w.rpc(await personToken(), "tools/list");
     expect(toolNames(again.json)).toEqual(["stored_search"]);
     expect(w.seen.some((s) => s.host === "elsewhere.test")).toBe(false);
+  });
+
+  it("checks an app's host again on every call, and refuses it once it resolves to a private address", async () => {
+    const token = await personToken();
+    const first = await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: { n: 1 } });
+    expect(JSON.stringify(first.json.result)).toContain("operate:create_task");
+    // Connected to the address that was checked.
+    expect(w.connected.filter((c) => c.host === "operate.test").every((c) => c.address === PUBLIC_ADDRESS)).toBe(true);
+    const callsBefore = downstreamRequests().filter((s) => s.host === "operate.test").length;
+
+    // Public when the app was registered and on the first call; now the name rebinds.
+    for (const rebound of [["10.0.0.5"], ["127.0.0.1"], ["169.254.169.254"], ["fd00:ec2::254"], [PUBLIC_ADDRESS, "192.168.1.1"]]) {
+      w.dns["operate.test"] = rebound;
+      const again = await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: { n: 2 } });
+      expect(JSON.stringify(again.json), rebound.join()).not.toContain("operate:create_task");
+    }
+    expect(downstreamRequests().filter((s) => s.host === "operate.test")).toHaveLength(callsBefore);
+    // And it lists without that app, rather than reaching it.
+    w.advance(60_000);
+    const listed = await w.rpc(token, "tools/list");
+    expect(toolNames(listed.json)).toEqual(["stored_search"]);
+    expect(downstreamRequests().filter((s) => s.host === "operate.test")).toHaveLength(callsBefore);
+  });
+
+  it("never follows a redirect to a private address", async () => {
+    const token = await personToken();
+    w.modes.operate = "metadata";
+    const res = await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: {} });
+    expect(JSON.stringify(res.json)).not.toContain("operate:create_task");
+    expect(w.seen.some((s) => s.host === "169.254.169.254")).toBe(false);
+    expect(w.connected.every((c) => c.host !== "169.254.169.254")).toBe(true);
   });
 
   it("filters tools by the scopes of the downstream token", async () => {
@@ -567,6 +609,7 @@ describe("paging a large workspace", () => {
         },
       },
       fetch: async (input, init) => fakeApp("big", many, () => "ok")(new Request(input as string, init)),
+      resolve: async () => [PUBLIC_ADDRESS],
     });
     const token = await personToken();
     const seen: string[] = [];
@@ -691,6 +734,7 @@ describe("policy before every call (ADR 0025)", () => {
         },
       },
       fetch: async (input, init) => fakeApp("big", [{ name: "go", inputSchema: { type: "object" } }], () => "ok")(new Request(input as string, init)),
+      resolve: async () => [PUBLIC_ADDRESS],
       log: () => undefined,
     });
     const res = await bare.fetch(
