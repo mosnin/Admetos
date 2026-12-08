@@ -1060,13 +1060,11 @@ button.list-r:hover {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 280px;
   gap: 32px;
-  align-items: start;
   flex: 1;
 }
 .chat-col {
   display: flex;
   flex-direction: column;
-  min-height: 100%;
   max-width: 760px;
   width: 100%;
 }
@@ -1086,6 +1084,7 @@ button.list-r:hover {
 .chat-aside {
   position: sticky;
   top: 16px;
+  align-self: start;
 }
 @media (max-width: 1023px) {
   .chat-grid {
