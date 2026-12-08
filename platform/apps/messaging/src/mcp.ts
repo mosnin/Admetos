@@ -3,7 +3,7 @@ import { Refused, inbox, send, type Core } from "./service.js";
 
 /**
  * The service's MCP endpoint (Streamable HTTP, JSON answers), which the org's
- * gateway federates as `messaging_<tool>` (ADR 0012, 0036). Only an agent
+ * gateway federates as `messaging_<tool>` (ADR 0012, 0037). Only an agent
  * gets tools: a person texts from their phone, not through their own AI
  * client. Policy is the gateway's (ADR 0025): every call that reaches here
  * was allowed there; consent, opt-out, limits and quiet hours are applied

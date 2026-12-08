@@ -132,7 +132,7 @@ export const RESERVED_APP_IDS = ["accounts", "admetos", "agents", "billing", "co
  * Reserved ids that a first-party manifest may still register, because the
  * service holds a client of its own: the gateway (`MCP_GATEWAY_APP`), billing
  * (`BILLING_APP`), the agent layer (`AGENT_LAYER_APP`, ADR 0027), research
- * (`RESEARCH_APP`, ADR 0033) and messaging (`MESSAGING_APP`, ADR 0036). Every
+ * (`RESEARCH_APP`, ADR 0033) and messaging (`MESSAGING_APP`, ADR 0037). Every
  * one of them is also in `RESERVED_APP_IDS`.
  */
 export const FIRST_PARTY_SERVICE_IDS: readonly (typeof RESERVED_APP_IDS)[number][] = [MCP_GATEWAY_APP, BILLING_APP, AGENT_LAYER_APP, RESEARCH_APP, MESSAGING_APP] as const;

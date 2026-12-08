@@ -1,7 +1,7 @@
 import { CHANNELS, type InboundMessage, type MessagingChannel, type MessagingProvider } from "@admetos/contracts";
 
 /**
- * The messaging provider port (ADR 0036), offline: a deterministic fake for
+ * The messaging provider port (ADR 0037), offline: a deterministic fake for
  * tests and demos, and the checks any adapter passes before the service
  * trusts it with a person's handles. Nothing here reaches a network.
  */

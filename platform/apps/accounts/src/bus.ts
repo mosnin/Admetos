@@ -6,6 +6,7 @@ import {
   BILLING_AUDIENCE,
   EVENTS_AUDIENCE,
   MCP_AUDIENCE,
+  MESSAGING_AUDIENCE,
   MCP_GATEWAY_APP,
   MCP_ORIGIN,
   POLICY_AUDIENCE,
@@ -68,7 +69,7 @@ export async function tokenGrant(auth: Auth, req: Request, params: URLSearchPara
   if (resources.includes(AGENTS_AUDIENCE)) return agentsAudience(auth, req, params, clientId, resources);
   const shared = SHARED_AUDIENCES.find((a) => resources.includes(a));
   if (shared) {
-    const name = shared === EVENTS_AUDIENCE ? "events" : shared === BILLING_AUDIENCE ? "billing" : "research";
+    const name = shared === EVENTS_AUDIENCE ? "events" : shared === BILLING_AUDIENCE ? "billing" : shared === MESSAGING_AUDIENCE ? "messaging" : "research";
     if (resources.length !== 1) return tokenError("invalid_target", `request the ${name} audience on its own`);
     if (params.get("grant_type") !== "refresh_token") return tokenError("invalid_target", `the ${name} audience is issued for a refresh token`);
     return sharedRefresh(auth, req, params, clientId, shared);
@@ -305,7 +306,7 @@ async function machineGrant(auth: Auth, req: Request, params: URLSearchParams, c
   }
   const shared = SHARED_AUDIENCES.find((a) => a === resources[0]);
   if (resources.length > 1 || (resources.length === 1 && resources[0] !== own && !shared)) {
-    return tokenError("invalid_target", "request the app's own audience, the events, billing or research audience, alone");
+    return tokenError("invalid_target", "request the app's own audience, the events, billing, research or messaging audience, alone");
   }
   // Without a resource the provider would issue an opaque token, which skips the installation check.
   params.set("resource", shared ?? own);

@@ -5,6 +5,7 @@ The signed-in pages of Accounts (`apps/accounts`): the account and the orgs it b
 ## Pages
 - `/`: name (the heading), email; Workspaces: each org with your role ("Personal" for your own), your personal workspace first, then "Create a workspace" (name and handle; the handle is the token's `org.slug` and does not change); Password: "Set password" or "Change password" (`specs/sign-in.md`); Two-step verification: On or Off, with Turn on or Turn off; your unexpired sessions, named by browser and system ("Chrome on Mac", the full user agent as the row's title). Any session but the current one can be ended; the current one signs out. Your data: "Download your data", and "Delete account" (below).
 - `/account/export`, `/account/delete`, `/account/delete/confirm`: download your data and delete your account (below, "Your data").
+- `/messaging`: your numbers and accounts for messaging your agents, where messages go in each workspace, and quiet hours (below, "Messaging"). Linked from `/` when `MESSAGING_URL` is set; 404 otherwise.
 - `/two-step/setup`, `/two-step/confirm`: the key and setup link, then the backup codes, shown once (`specs/sign-in.md`, "Two-step verification").
 - `/orgs/<slug>`: the org's members, installed apps and agents, to everyone in it, and Leave for everyone but the last owner. Owners and admins also see pending invitations, the invite form (not in a personal workspace), app removal and the name (rename). Owners of a workspace that is not personal also see "Delete workspace", which asks them to type its handle. Anyone else gets 403, whether or not the org exists. Agents are the ones Govern has bound to the org (`agentPrincipal`, ADR 0011), by name, revoked ones marked; the section is left out until there is one. The list is read-only: agents are added, suspended and deleted in Govern.
 - `/orgs/<slug>/audit`: the workspace's security audit log, owners and admins only (below). Linked from `/orgs/<slug>` for them.
@@ -67,6 +68,15 @@ The gateway's autonomy meters for one workspace (`specs/mcp-gateway.md`, "Autono
 - The default budgets, stated as counted and not enforced.
 
 Accounts asks the gateway's `AutonomyReports` entrypoint over a service binding (`GATEWAY_METERS`, RPC; it has no URL), for the viewer's workspace only, and keeps an answer only if it parses as that workspace's report. Without the binding the page says the meters are not connected; when the gateway cannot answer, "The report is unavailable right now". With no agent calls in the period it says so instead of showing zeros.
+
+## Messaging
+A person's handles for texting their agents (ADR 0037, `specs/messaging.md`; `apps/accounts/src/messaging.ts`). One page for the account, because handles are the person's in every workspace.
+
+- Your numbers and accounts: each handle by app and masked address. A pending one shows the code to send from it and where to send it, and a field for the code that comes back ("Link"). A verified one says Primary or Stopped, and offers Make primary, Allow or Stop approval requests, and Remove. "Add one" takes the app and the number or address.
+- Where messages go: every workspace you are a member of, personal first, with its active agents to choose from ("Nobody" clears it) and "Approval requests". With more than one routed, one is the Default and the others offer Make default. Only an active agent of that workspace can be chosen; the service is called with a token for that workspace.
+- Quiet hours: from, to and a time zone; Turn off when set.
+
+Accounts reads and changes all of it through the messaging service with its own server-only token (`messaging:manage`); the browser never holds one. The service's refusals are shown in the page's own words. When it cannot be read the page says "Messaging is unavailable right now" (503). Every post goes through the rule below.
 
 ## Your data (ADR 0020)
 Code: `apps/accounts/src/rights.ts`; routes in `app.ts`.

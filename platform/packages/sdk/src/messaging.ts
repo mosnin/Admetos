@@ -3,7 +3,7 @@ import { appToken } from "./auth.js";
 import { outboundTraceparent } from "./trace.js";
 
 /**
- * A product's client for account messaging (ADR 0036): text a person who
+ * A product's client for account messaging (ADR 0037): text a person who
  * chose the product in this workspace, and read what they sent it. Agents do
  * not use this: they call `messaging_send` and `messaging_inbox` through the
  * workspace's MCP gateway, where policy runs.

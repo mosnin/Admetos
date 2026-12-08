@@ -1,4 +1,4 @@
--- Account-level messaging (ADR 0036). Handles belong to a person across every
+-- Account-level messaging (ADR 0037). Handles belong to a person across every
 -- workspace; routes, grants and prompts belong to a person in one workspace.
 -- Times are epoch milliseconds. Codes and nonces are stored as SHA-256 hex.
 

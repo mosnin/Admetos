@@ -3,7 +3,7 @@ import { APIError } from "better-auth/api";
 import { constantTimeEqual, generateRandomString, makeSignature } from "better-auth/crypto";
 import { z } from "zod";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
-import { ACCOUNTS_EVENT_TYPES, MCP_AUDIENCE, MCP_ORIGIN, MemberRole, accountsUrn, toolsDigest, type ToolPolicyDeclaration } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_TYPES, MCP_AUDIENCE, MCP_ORIGIN, MemberRole, MessagingChannel, QuietHours, accountsUrn, toolsDigest, type ToolPolicyDeclaration } from "@admetos/contracts";
 import { createLogger } from "@admetos/sdk/trace";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
@@ -63,6 +63,7 @@ import {
   inviteRefusedPage,
   linkNotFoundPage,
   loginPage as loginPageView,
+  messagingPage,
   namePage,
   operatorAgentsPage,
   operatorKeysPage,
@@ -86,6 +87,7 @@ import { guessLimits, type GuessKind } from "./security.js";
 import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
 import type { BusPublisher } from "./outbox.js";
+import { MessagingRefused, messagingManager, type MessagingOptions } from "./messaging.js";
 
 interface AuthCall {
   status: number;
@@ -198,6 +200,8 @@ export interface AppOptions {
   bus?: BusPublisher;
   /** Sign in with Google (google.ts, ADR 0018). Absent: no button, and its routes answer 404. */
   google?: GoogleConfig;
+  /** The messaging service (messaging.ts, ADR 0037). Absent: no Messaging page, and its routes answer 404. */
+  messaging?: MessagingOptions;
   /**
    * Runs work after the response (a signing key's retirement, keys.ts). Default: Workers'
    * waitUntil, or at once on its own without an execution context. Tests pass one that holds it.
@@ -1333,6 +1337,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         sessions,
         hasPassword: Boolean(await passwordHash(session.user.id)),
         twoFactor: Boolean(session.user.twoFactorEnabled),
+        messaging: Boolean(options.messaging),
         eraseBlockers: await eraseBlockers(db, session.user.id),
         ...(about === "erase" ? { eraseError: true } : {}),
         ...(error ? { error } : {}),
@@ -1653,6 +1658,156 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   async function refused(v: Viewer, call: AuthCall) {
     return call.status >= 400 ? renderOrg(v, errorMessage(call.json), 400) : undefined;
   }
+
+  // ---- messaging: text your agents from your own phone (messaging.ts, ADR 0037)
+
+  const MESSAGING_REFUSED: Record<string, string> = {
+    invalid_address: "That address doesn't work for that app",
+    already_linked: "That's already linked",
+    too_many_handles: "Remove one first",
+    channel_unavailable: "That app isn't available yet",
+    not_ready: "Send the first code, then enter the one you get back",
+    code_expired: "That code expired. Remove it and start again.",
+    too_many_attempts: "Too many tries. Remove it and start again.",
+    wrong_code: "That code isn't right",
+    handle_taken: "That's linked to another account",
+    not_verified: "Finish linking it first",
+    invalid_time_zone: "That time zone isn't known",
+    not_routed: "Choose an agent there first",
+    not_found: "That's gone",
+    provider_unavailable: "Messaging is unavailable right now",
+  };
+
+  /** The person's workspaces they are a member of, personal first. */
+  async function messagingOrgs(userId: string) {
+    const db = (await auth.$context).adapter;
+    const out: { id: string; slug: string; name: string; personal: boolean; role: MemberRole }[] = [];
+    for (const o of await listUserOrgs(db, userId)) {
+      const claim = await findOrgClaim(db, o.id, userId);
+      if (claim && isMemberRole(claim.role)) out.push({ id: o.id, slug: o.slug, name: o.name, personal: o.personal, role: claim.role });
+    }
+    return out;
+  }
+
+  /** The service's manage API as the person, in one of their workspaces (handles are the person's in all of them). */
+  async function messagingAs(user: { id: string }, org: { id: string; slug: string; name: string; role: MemberRole }) {
+    const { token } = await auth.api.messagingToken({ body: { org: { id: org.id, slug: org.slug, name: org.name }, person: { id: user.id, role: org.role } } });
+    return messagingManager(options.messaging!, token);
+  }
+
+  async function renderMessaging(user: { id: string }, opts: { error?: string; notice?: string; status?: number } = {}) {
+    const orgs = await messagingOrgs(user.id);
+    const db = (await auth.$context).adapter;
+    let state;
+    try {
+      state = orgs[0] ? await (await messagingAs(user, orgs[0])).state() : undefined;
+    } catch (err) {
+      log.warn("messaging unavailable", { error: err instanceof Error ? err.message : "failed" });
+    }
+    if (!state) return messagingPage({ unavailable: true, channels: [], handles: [], workspaces: [], ...(opts.error ? { error: opts.error } : {}) }, opts.status ?? 503);
+    const routes = new Map(state.routes.map((r) => [r.org, r]));
+    const workspaces = [];
+    for (const o of orgs) {
+      const agents = (await listOrgAgents(db, o.id)).filter((a) => !a.revoked).map((a) => ({ id: a.agentId, name: a.name }));
+      const r = routes.get(o.id);
+      workspaces.push({
+        slug: o.slug,
+        name: o.name,
+        personal: o.personal,
+        agents,
+        ...(r?.destination.startsWith("agent:") ? { agent: r.destination.slice(6) } : {}),
+        approvals: r?.approvals ?? false,
+        isDefault: state.defaultOrg === o.id,
+      });
+    }
+    return messagingPage(
+      {
+        unavailable: false,
+        channels: state.channels,
+        handles: state.handles,
+        workspaces,
+        ...(state.quietHours ? { quietHours: state.quietHours } : {}),
+        ...(opts.error ? { error: opts.error } : {}),
+        ...(opts.notice ? { notice: opts.notice } : {}),
+      },
+      opts.status ?? 200,
+    );
+  }
+
+  /** One change on the Messaging page: posted from this origin, by a signed-in person, then the page again. */
+  function messagingPost(path: string, act: (ctx: { user: { id: string }; f: Record<string, string>; orgs: Awaited<ReturnType<typeof messagingOrgs>> }) => Promise<string | void>) {
+    app.post(path, async (c) => {
+      if (!options.messaging) return c.notFound();
+      if (!sameOrigin(c)) return c.text("forbidden", 403);
+      const user = await verifiedUser(c, "/messaging");
+      if (user instanceof Response) return user;
+      const f = await form(c);
+      const orgs = await messagingOrgs(user.id);
+      if (!orgs.length) return renderMessaging(user, { error: NOT_MEMBER, status: 403 });
+      try {
+        const done = await act({ user, f, orgs });
+        return done ? renderMessaging(user, { notice: done }) : seeOther("/messaging", []);
+      } catch (err) {
+        if (err instanceof MessagingRefused) return renderMessaging(user, { error: MESSAGING_REFUSED[err.code] ?? MESSAGING_REFUSED.provider_unavailable, status: err.status >= 500 ? 503 : 400 });
+        throw err;
+      }
+    });
+  }
+
+  app.get("/messaging", async (c) => {
+    if (!options.messaging) return c.notFound();
+    const user = await verifiedUser(c, "/messaging");
+    if (user instanceof Response) return user;
+    return renderMessaging(user);
+  });
+
+  const handleId = (f: Record<string, string>) => {
+    if (!/^hdl_[0-9a-z]{26}$/.test(f.handle ?? "")) throw new MessagingRefused(404, "not_found");
+    return f.handle!;
+  };
+  const workspace = (orgs: Awaited<ReturnType<typeof messagingOrgs>>, slug: string | undefined) => {
+    const o = orgs.find((x) => x.slug === slug);
+    if (!o) throw new MessagingRefused(404, "not_found");
+    return o;
+  };
+
+  messagingPost("/messaging/handles", async ({ user, f, orgs }) => {
+    const channel = MessagingChannel.safeParse(f.channel);
+    if (!channel.success) throw new MessagingRefused(400, "channel_unavailable");
+    await (await messagingAs(user, orgs[0]!)).add({ channel: channel.data, ...(f.address?.trim() ? { address: f.address.trim() } : {}) });
+  });
+  messagingPost("/messaging/confirm", async ({ user, f, orgs }) => {
+    await (await messagingAs(user, orgs[0]!)).confirm(handleId(f), f.code ?? "");
+    return "Linked";
+  });
+  messagingPost("/messaging/remove", async ({ user, f, orgs }) => {
+    await (await messagingAs(user, orgs[0]!)).remove(handleId(f));
+  });
+  messagingPost("/messaging/primary", async ({ user, f, orgs }) => {
+    await (await messagingAs(user, orgs[0]!)).update(handleId(f), { primary: true });
+  });
+  messagingPost("/messaging/approvals", async ({ user, f, orgs }) => {
+    await (await messagingAs(user, orgs[0]!)).update(handleId(f), { approvals: f.approvals === "on" });
+  });
+  messagingPost("/messaging/quiet", async ({ user, f, orgs }) => {
+    const m = await messagingAs(user, orgs[0]!);
+    if (f.off === "1") return void (await m.quietHours(null));
+    const q = QuietHours.safeParse({ start: f.start, end: f.end, timeZone: (f.timeZone ?? "").trim() });
+    if (!q.success) throw new MessagingRefused(400, "invalid_time_zone");
+    await m.quietHours(q.data);
+  });
+  messagingPost("/messaging/route", async ({ user, f, orgs }) => {
+    const o = workspace(orgs, f.org);
+    const m = await messagingAs(user, o);
+    if (!f.agent) return void (await m.route(null, false));
+    // Only an active agent of that workspace; the id never comes from anywhere else.
+    const agent = (await listOrgAgents((await auth.$context).adapter, o.id)).find((a) => a.agentId === f.agent && !a.revoked);
+    if (!agent) throw new MessagingRefused(404, "not_found");
+    await m.route({ kind: "agent", id: agent.agentId }, f.approvals === "on");
+  });
+  messagingPost("/messaging/default", async ({ user, f, orgs }) => {
+    await (await messagingAs(user, workspace(orgs, f.org))).makeDefault();
+  });
 
   app.get("/orgs/:org", async (c) => {
     const v = await orgViewer(c);

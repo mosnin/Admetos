@@ -5,7 +5,7 @@ import type { ToolPolicyDeclaration } from "./policy.js";
 import type { Scope } from "./scopes.js";
 
 /**
- * Account-level messaging (ADR 0036). A person links the handles they own
+ * Account-level messaging (ADR 0037). A person links the handles they own
  * (an iMessage address, a phone number for SMS or WhatsApp, a Telegram
  * account, an email address) to their Admetos account once, proves each one,
  * and chooses, per workspace, which agent or product their messages go to.

@@ -13,6 +13,7 @@ import { googleFromEnv } from "./google.js";
 import { installationGrant, removedInstallationGrant } from "./installations.js";
 import { driveRetirements } from "./keys.js";
 import { mailerFromEnv } from "./mailer.js";
+import { withMessagingLifecycle } from "./messaging.js";
 import { httpBusPublisher, type BusPublisher } from "./outbox.js";
 import { withQueryMeter } from "./queries.js";
 import { AUDIT_RETENTION_DAYS, AUDIT_RETENTION_MIN_DAYS, OUTBOX_RETENTION_DAYS, days, runRetention } from "./retention.js";
@@ -40,6 +41,8 @@ export interface Env extends TracingEnv {
   AUDIT_RETENTION_DAYS?: string;
   /** Days a sent platform event stays in the outbox (retention.ts). Default 7. */
   OUTBOX_RETENTION_DAYS?: string;
+  /** The messaging service's origin (ADR 0037); with it the console has a Messaging page and lifecycle events reach the service. */
+  MESSAGING_URL?: string;
   /**
    * Service binding to the gateway's `AutonomyReports` entrypoint (RPC; apps/mcp),
    * for the console's Autonomy report. Unset: the page says the meters are not connected.
@@ -53,12 +56,21 @@ function activityFor(env: Env): ActivityOptions | undefined {
   return { eventsUrl: env.EVENTS_URL, ...(env.REALTIME_FEED === "ably" ? { feed: ablyBrowserFeed() } : {}) };
 }
 
-/** Accounts' platform events go to the bus with a token Accounts signs itself (outbox.ts). Without EVENTS_URL they wait. */
+/**
+ * Accounts' platform events go to the bus with a token Accounts signs itself (outbox.ts), and the
+ * lifecycle ones to the messaging service too (messaging.ts). Without EVENTS_URL they wait.
+ */
 function busFor(env: Env, auth: Auth): BusPublisher | undefined {
   if (!env.EVENTS_URL) return undefined;
-  return httpBusPublisher({
+  const bus = httpBusPublisher({
     eventsUrl: env.EVENTS_URL,
     token: async (org) => (await auth.api.platformBusToken({ body: { org } })).token,
+    fetch: tracedFetch(fetch),
+  });
+  if (!env.MESSAGING_URL) return bus;
+  return withMessagingLifecycle(bus, {
+    url: env.MESSAGING_URL,
+    token: async (org) => (await auth.api.messagingLifecycleToken({ body: { org } })).token,
     fetch: tracedFetch(fetch),
   });
 }
@@ -89,6 +101,7 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
         ...(env.GATEWAY_METERS ? { autonomy: env.GATEWAY_METERS } : {}),
         ...(bus ? { bus } : {}),
         ...(google ? { google: { ...google, fetch: tracedFetch(fetch) } } : {}),
+        ...(env.MESSAGING_URL ? { messaging: { url: env.MESSAGING_URL, fetch: tracedFetch(fetch) } } : {}),
       }),
     };
   }
