@@ -1,4 +1,4 @@
-import { ACCOUNTS_EVENT_TYPES, QUIET_TYPE, accountsUrn, canonicalJson, quietNoticeId, type AccountsEventType, type AppManifest, type EventEnvelope, type QuietNotice } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_TYPES, AGENT_HOLD_TYPES, agentHoldNoticeId, QUIET_TYPE, accountsUrn, canonicalJson, quietNoticeId, type AccountsEventType, type AppManifest, type EventEnvelope, type QuietNotice } from "@admetos/contracts";
 import { appAudience, createEvent, signWebhook } from "@admetos/sdk";
 import { deliver, domainState, envelopeOf, hmacHex, is2xx, sameState, secretFor, signatureEvent, subscribesTo, SIGNATURE_WINDOW_SECONDS, type Check } from "./check.js";
 import { orgClaim, TEST_AGENT, TEST_ORG, type MockIssuer } from "./issuer.js";
@@ -24,6 +24,28 @@ export const ENDING_ORGS = {
 
 /** The agent `lifecycle.agent-revoked-ends-access` revokes in `TEST_ORG`; `TEST_AGENT` must keep working. */
 export const REVOKED_AGENT = { id: "agt_conformance_revoked", name: "Revoked Agent" };
+
+/** The agent `registry.holds-honoured` holds and releases in `TEST_ORG`. */
+export const HELD_AGENT = { id: "agt_conformance_held", name: "Held Agent" };
+
+/**
+ * A registry hold notice (ADR 0055) as the events app publishes it: from
+ * `adm://events`, subject the held record, `seq` the hold's sequence.
+ */
+export async function agentHoldNotice(urn: string, change: { kind: "pause" | "stop"; seq: number } | { kind: "release"; seq: number }, org = TEST_ORG.id): Promise<EventEnvelope> {
+  const at = new Date().toISOString();
+  const held = change.kind !== "release";
+  return createEvent({
+    id: await agentHoldNoticeId(org, urn, change.seq),
+    source: "adm://events",
+    type: held ? AGENT_HOLD_TYPES.held : AGENT_HOLD_TYPES.released,
+    subject: urn,
+    orgid: org,
+    actortype: "system",
+    actorid: "events",
+    data: held ? { hold: { urn, kind: change.kind, reason: "admin", by: "usr_conformance_admin", at, seq: change.seq } } : { urn, by: "usr_conformance_admin", at, seq: change.seq },
+  });
+}
 
 /** Govern's event for an agent's new status (`data.agentId`, `data.status`), published from `adm://govern`. */
 export const GOVERN_AGENT_STATUS_CHANGED = "com.admetos.govern.agent.status_changed";
@@ -539,6 +561,48 @@ export const INBOUND_CHECKS: Check[] = [
         else if (await accepted(REVOKED_AGENT)) problems.push(`Govern reporting ${REVOKED_AGENT.id} active lifted Accounts' revocation; lift only a block Govern's own status change put on (ADR 0020)`);
       }
       return problems.length ? problems.join("; ") : null;
+    },
+  },
+  {
+    // A source that honours holds hears both halves, or a pause it cannot release.
+    id: "registry.holds-declared",
+    needs: [],
+    notFor: (m) => (subscribesTo(m, AGENT_HOLD_TYPES.held) || subscribesTo(m, AGENT_HOLD_TYPES.released) ? null : "the manifest does not subscribe to the registry's holds (ADR 0055)"),
+    async run(_app, _iss, _appId, m) {
+      const missing = [AGENT_HOLD_TYPES.held, AGENT_HOLD_TYPES.released].filter((t) => !subscribesTo(m, t));
+      return missing.length ? `add ${missing.join(" and ")} to events.subscribes: a source that honours holds must hear both` : null;
+    },
+  },
+  {
+    // A hold stops the agent at once, a newer release lets it work again, and an older notice changes nothing.
+    id: "registry.holds-honoured",
+    needs: ["receiveWebhook", "webhookSecret", "acceptsAgentToken", "agentUrn"],
+    notFor: (m) =>
+      !subscribesTo(m, AGENT_HOLD_TYPES.held)
+        ? `the manifest does not subscribe to ${AGENT_HOLD_TYPES.held}`
+        : m.auth.agents
+          ? null
+          : "the manifest accepts no agent tokens (auth.agents), so there is no agent token to refuse",
+    required: (m) => (subscribesTo(m, AGENT_HOLD_TYPES.held) && m.auth.agents ? `subscribes to ${AGENT_HOLD_TYPES.held} and accepts agent tokens` : null),
+    async run(app, iss, appId) {
+      const audience = appAudience(appId);
+      const accepted = async () => {
+        const answer = await app.acceptsAgentToken!(await iss.agentToken({ audience, agent: HELD_AGENT }));
+        return answer === true || answer === "agent";
+      };
+      if (app.seedAgent) await app.seedAgent(TEST_ORG.id, HELD_AGENT);
+      const urn = await app.agentUrn!(TEST_ORG.id, HELD_AGENT);
+      if (!(await accepted())) return `a valid token for ${HELD_AGENT.id} was refused before any hold, so holds cannot be checked: supply seedAgent when the app holds an agent only once it is registered`;
+      let p = await deliverOk(app, await agentHoldNotice(urn, { kind: "pause", seq: 1 }), "agent.held");
+      if (p) return p;
+      if (await accepted()) return `after agent.held (pause) for ${urn}, ${HELD_AGENT.id}'s token was still accepted; pause the agent the hold names`;
+      p = await deliverOk(app, await agentHoldNotice(urn, { kind: "release", seq: 2 }), "agent.released");
+      if (p) return p;
+      if (!(await accepted())) return `after agent.released (seq 2) for a pause the hold put on, ${HELD_AGENT.id}'s token was still refused; resume what the hold paused`;
+      p = await deliverOk(app, await agentHoldNotice(urn, { kind: "pause", seq: 1 }, TEST_ORG.id).then((e) => ({ ...e, id: `${e.id}r` })), "a late agent.held");
+      if (p) return p;
+      if (!(await accepted())) return `a hold with seq 1, delivered after the release with seq 2, paused ${HELD_AGENT.id} again; apply a notice only when its seq is above the last applied (holdNoticeApplies)`;
+      return null;
     },
   },
 ];
