@@ -656,6 +656,11 @@ describe("client sign-in rules (ADR 0058)", () => {
   const ISSUER = "https://accounts.admetos.org";
   const meta = { authorization_response_iss_parameter_supported: true };
 
+  it("name every profile's rule in CLIENT_PROFILE_RULES, so one reason covers them all", () => {
+    expect([...RULE_GROUPS.CLIENT_PROFILE_RULES].sort()).toEqual(Object.keys(CLIENT_PROFILES).map((id) => `clients.${id}`).sort());
+    expect(Object.keys(expandNotApplicable({ CLIENT_PROFILE_RULES: "reached through the gateway" })).sort()).toEqual(RULE_IDS.filter((id) => /^clients\.(?!tool-)/.test(id)).sort());
+  });
+
   it("ChatGPT takes the stable callback only with a matching iss", () => {
     const ok = `${CLIENT_PROFILES.chatgpt.redirectUri}?code=c1&state=s&iss=${encodeURIComponent(ISSUER)}`;
     expect(authorizationResponseProblems(CLIENT_PROFILES.chatgpt, meta, ok, ISSUER)).toEqual([]);
