@@ -32,19 +32,27 @@ export function presence(m: Member): string {
   return m.lastSeenAt ? `Last seen ${relative(m.lastSeenAt)}` : "Never signed in";
 }
 
-/** The line under the title: how many people, how many around, what waits on someone. */
-export function membersSummary(members: Member[], teams: Team[]): string {
+/** Every count on the page, from one place. Invited people are counted apart from people who joined, and every
+ * team counts, an empty one too: it exists in Accounts and shows in the Teams list. */
+export function memberCounts(members: Member[], teams: Team[]) {
   const joined = members.filter((m) => !m.invited);
-  const here = joined.filter((m) => m.online).length;
-  const invited = members.length - joined.length;
-  const used = teams.filter((t) => members.some((m) => m.teams.includes(t.id))).length;
-  return [
-    `${joined.length} ${joined.length === 1 ? "person" : "people"}${used ? ` in ${used} ${used === 1 ? "team" : "teams"}` : ""}`,
-    `${here} here now`,
-    invited ? `${invited} ${invited === 1 ? "invitation" : "invitations"} waiting` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  return {
+    people: joined.length,
+    invited: members.length - joined.length,
+    here: joined.filter((m) => m.online).length,
+    teams: teams.length,
+    emptyTeams: teams.filter((t) => !members.some((m) => m.teams.includes(t.id))).length,
+  };
+}
+
+const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+/** People, and invited people apart from them: "12 people, 2 invited". */
+export const peopleLine = (c: ReturnType<typeof memberCounts>) => `${n(c.people, "person", "people")}${c.invited ? `, ${c.invited} invited` : ""}`;
+
+/** The line under the title: how many people, how many teams, how many around. */
+export function membersSummary(members: Member[], teams: Team[]): string {
+  const c = memberCounts(members, teams);
+  return [peopleLine(c), c.teams ? n(c.teams, "team", "teams") : null, `${c.here} here now`].filter(Boolean).join(" · ");
 }
 
 type Tab = "all" | "here" | "admins" | "invited";
@@ -180,7 +188,7 @@ function People({ members, teams, manage }: { members: Member[]; teams: Team[]; 
     },
   ];
   return (
-    <Section title="People" meta={`Showing ${l.shown.length} of ${l.rows.length}`} flush>
+    <Section title="People" meta={peopleLine(memberCounts(members, teams))} flush>
       <div className="tbar">
         <Tabs label="People by presence and role" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
         <div className="tbar-r">
@@ -254,10 +262,13 @@ function MemberSheet({ m, names, manage, onClose }: { m: Member | null; names: M
   );
 }
 
+/** "5 teams, 1 with no one yet". */
+const teamsLine = (c: ReturnType<typeof memberCounts>) => `${n(c.teams, "team", "teams")}${c.emptyTeams ? `, ${c.emptyTeams} with no one yet` : ""}`;
+
 function Teams({ members, teams, manage }: { members: Member[]; teams: Team[]; manage: string }) {
   if (!teams.length) return null;
   return (
-    <Section title="Teams" meta={`${teams.length} ${teams.length === 1 ? "team" : "teams"}`} flush>
+    <Section title="Teams" meta={teamsLine(memberCounts(members, teams))} flush>
       <ul className="list">
         {teams.map((t) => {
           const in_ = members.filter((m) => m.teams.includes(t.id));

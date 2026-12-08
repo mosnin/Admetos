@@ -8,7 +8,7 @@ import type { Agent, Approval, ChatMessage } from "../client/types";
 import { AgentStateChip, Orb, STATE_WORD } from "../components/agent";
 import { ApprovalRow } from "../components/approval";
 import { Agents, ArrowUp, Chat as ChatIcon, ChevronLeft, Hourglass, Play } from "../components/icons";
-import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, Tabs, useListing } from "../components/kit";
+import { Chip, type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, Tabs, useListing } from "../components/kit";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
 import { Button, EmptyLine, EmptyState } from "../components/ui";
@@ -275,7 +275,7 @@ function About({ a }: { a: Agent }) {
           ["Runs in", a.home.label],
           ["Runs", a.mode === "always_on" ? "Always on" : "When asked"],
           ["Owner", a.owner?.name ?? "No one"],
-          ["Spent", a.budgetMicros ? `${money(a.spendMicros)} of ${money(a.budgetMicros)}` : money(a.spendMicros)],
+          ["Spent", <Spent key="m" a={a} />],
           ["Mandates", String(a.mandates)],
           ["Asked you", `${a.asked30d} in 30 days`],
           ["Last active", a.lastActiveAt ? relative(a.lastActiveAt) : "Never"],
@@ -312,5 +312,19 @@ function ApprovalCard({ handle }: { handle: string }) {
     <div className="w-full max-w-[520px] overflow-hidden rounded-xl bg-card shadow-hairline">
       <ApprovalRow a={a} onDone={setDone} onOpen={() => navigate(`/governance?approval=${encodeURIComponent(a.handle)}`)} />
     </div>
+  );
+}
+
+/** Spend against the budget; an overspend is marked the way Billing marks a budget that is used up. */
+function Spent({ a }: { a: Agent }) {
+  if (!a.budgetMicros) return <>{money(a.spendMicros)}</>;
+  const over = a.spendMicros >= a.budgetMicros;
+  return (
+    <span className="flex flex-col items-start gap-1">
+      <span className={over ? "text-destructive" : undefined}>
+        {money(a.spendMicros)} of {money(a.budgetMicros)}
+      </span>
+      {over ? <Chip tone="danger">Used up</Chip> : null}
+    </span>
   );
 }
