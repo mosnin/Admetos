@@ -27,7 +27,7 @@ import { AlreadyPaying, ProviderRefused, SlowDown, type AuthorizationState, type
 import { canonicalJson, constantTimeEqual, newId, randomText, sha256Hex } from "./util.js";
 
 /**
- * The card vault (ADR 0033): cards as references, grants that let one agent
+ * The card vault (ADR 0036): cards as references, grants that let one agent
  * pay with one card within limits, and the payments agents ask for. Every
  * change writes its bus event and audit row in the same batch, guarded on the
  * change itself, so a change that did not happen leaves neither and one that
@@ -902,7 +902,7 @@ export async function applyProviderEvent(v: Vault, e: ProviderEvent): Promise<bo
 const AccountsEnvelope = z.object({ id: z.string().min(1).max(200), source: z.literal("adm://accounts"), type: z.string(), orgid: z.string().min(1), data: z.unknown() });
 
 /**
- * One of Accounts' lifecycle events (ADR 0033): grants end at once, and what
+ * One of Accounts' lifecycle events (ADR 0036): grants end at once, and what
  * the event takes away (a member's cards in that workspace, a workspace's
  * cards, a person's cards everywhere) leaves the vault. Returns false for an
  * event already applied, or one the vault does not act on.

@@ -13,7 +13,7 @@ import {
 import { constantTimeEqual, hmacSha256Hex } from "./util.js";
 
 /**
- * The AgentCard Vault adapter (ADR 0033). The only file that knows AgentCard's
+ * The AgentCard Vault adapter (ADR 0036). The only file that knows AgentCard's
  * API: its token endpoint, hosted vault sessions, display data for vaulted
  * cards, checkout authorizations and signed webhooks. It uses the Vault
  * product only: a card is added on AgentCard's own page and paid with by the

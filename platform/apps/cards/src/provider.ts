@@ -1,5 +1,5 @@
 /**
- * The card provider port (ADR 0033). The vault knows cards only through it:
+ * The card provider port (ADR 0036). The vault knows cards only through it:
  * a hosted page where the card holder adds a card, display data back, an
  * authorization that pays with a stored card, and signed webhooks. No method
  * takes or returns a card number, a security code or a full expiry.

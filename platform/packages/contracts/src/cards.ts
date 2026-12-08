@@ -3,7 +3,7 @@ import { AgentId } from "./ids.js";
 import type { ToolPolicyDeclaration } from "./policy.js";
 
 /**
- * The card vault (ADR 0033, specs/cards.md).
+ * The card vault (ADR 0036, specs/cards.md).
  *
  * A person keeps their own payment cards at their Admetos account, and a
  * workspace keeps the cards it pays with. Admetos never holds a card number,
@@ -325,7 +325,7 @@ export type VaultResult<T> = { ok: true; value: T } | { ok: false; code: string;
  * `by` is the person's user id. Nothing here takes or returns card data.
  */
 export interface CardsVaultService {
-  view(owner: CardOwner, orgIds?: readonly string[]): Promise<VaultView>;
+  view(owner: CardOwner): Promise<VaultView>;
   /** The provider's hosted page where the person adds a card. */
   startEnrollment(owner: CardOwner, orgId: string, by: string): Promise<VaultResult<{ url: string }>>;
   renameCard(owner: CardOwner, cardId: string, nickname: string | null, orgId: string, by: string): Promise<VaultResult<null>>;

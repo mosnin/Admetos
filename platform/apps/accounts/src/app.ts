@@ -3,7 +3,7 @@ import { APIError } from "better-auth/api";
 import { constantTimeEqual, generateRandomString, makeSignature } from "better-auth/crypto";
 import { z } from "zod";
 import { createLocalJWKSet, type JSONWebKeySet } from "jose";
-import { ACCOUNTS_EVENT_TYPES, MCP_AUDIENCE, MCP_ORIGIN, MemberRole, accountsUrn, toolsDigest, type ToolPolicyDeclaration } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_TYPES, MCP_AUDIENCE, MCP_ORIGIN, MemberRole, accountsUrn, toolsDigest, type CardsVaultService, type ToolPolicyDeclaration } from "@admetos/contracts";
 import { createLogger } from "@admetos/sdk/trace";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
@@ -15,6 +15,7 @@ import { appAudience } from "./apps.js";
 import { AGENT_STATUS, listOrgAgents, setAgentStatus } from "./agents.js";
 import { autonomyPeriod, readAutonomy, type AutonomySource } from "./autonomy.js";
 import { tokenGrant } from "./bus.js";
+import { registerCardRoutes } from "./cards.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
 import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedTools, listInstallations, machineScopes, uninstall } from "./installations.js";
@@ -190,6 +191,8 @@ export interface AppOptions {
   activity?: ActivityOptions;
   /** The gateway's meters, for the Autonomy report (autonomy.ts). Absent: the page says they are not connected. */
   autonomy?: AutonomySource;
+  /** The card vault (apps/cards, ADR 0036), over its service binding. Absent: no Cards pages or links. */
+  cards?: CardsVaultService;
   /** Who may use `/operator/*`: the same list that may manage OAuth clients (auth.ts). Absent: nobody. */
   operators?: Pick<AuthEnv, "OPERATOR_USER_IDS">;
   /** How `/operator/apps` fetches a manifest. Defaults to the global fetch and DNS over HTTPS. */
@@ -1334,6 +1337,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         hasPassword: Boolean(await passwordHash(session.user.id)),
         twoFactor: Boolean(session.user.twoFactorEnabled),
         eraseBlockers: await eraseBlockers(db, session.user.id),
+        cards: Boolean(options.cards),
         ...(about === "erase" ? { eraseError: true } : {}),
         ...(error ? { error } : {}),
       },
@@ -1630,6 +1634,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         apps,
         agents,
         canDelete: v.role === "owner" && !org.personal,
+        cards: Boolean(options.cards) && manager && !org.personal,
         ...(error ? { error } : {}),
       },
       status,
@@ -1808,6 +1813,19 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const names = new Map((await listOrgAgents(v.db, v.org.id)).map((a) => [a.agentId, a.name]));
     return autonomyPage({ org: v.org, days, connected: Boolean(options.autonomy), names, ...(report ? { report } : {}) });
   });
+
+  // Cards (cards.ts, ADR 0036): a person's own, and a workspace's for its owners and admins.
+  if (options.cards) {
+    registerCardRoutes(app, {
+      vault: options.cards,
+      db: async () => (await auth.$context).adapter,
+      verifiedUser,
+      orgViewer,
+      sameOrigin,
+      form,
+      seeOther: (url) => seeOther(url, []),
+    });
+  }
 
   orgPost("invite", async (c, v, f) => {
     const role = f.role ?? "member";

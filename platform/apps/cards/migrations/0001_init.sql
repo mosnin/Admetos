@@ -1,4 +1,4 @@
--- The card vault (ADR 0033). Forward-only; the tests apply every file from empty.
+-- The card vault (ADR 0036). Forward-only; the tests apply every file from empty.
 --
 -- No table has a column for a card number, a security code or a full expiry,
 -- and no table ever will: cards are added on the provider's hosted page and

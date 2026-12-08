@@ -121,7 +121,7 @@ export const MANIFEST_WELL_KNOWN_PATH = "/.well-known/admetos-app.json";
  * tool prefix at the gateway, so none of these may belong to an app. The
  * exceptions are platform services that hold a first-party client of their
  * own: the gateway (`MCP_GATEWAY_APP`), billing (`BILLING_APP`), the card
- * vault (`CARDS_APP`, ADR 0033) and the agent layer (`AGENT_LAYER_APP`, ADR 0027).
+ * vault (`CARDS_APP`, ADR 0036) and the agent layer (`AGENT_LAYER_APP`, ADR 0027).
  */
 export const RESERVED_APP_IDS = ["accounts", "admetos", "agents", "billing", "cards", "console", "edge", "events", "mcp"] as const;
 

@@ -120,7 +120,7 @@ describe("Admetos conformance", () => {
     );
     const failed = results.filter((r) => !r.ok);
     // Accounts hands the vault its lifecycle events over the service binding, ahead of the bus
-    // (ADR 0033), so the manifest names no bus subscription for them. The kit's declaration rules
+    // (ADR 0036), so the manifest names no bus subscription for them. The kit's declaration rules
     // look for one; the vault's reaction to each event is tested in vault.test.ts.
     expect(failed.map((r) => r.id).sort()).toEqual(["lifecycle.agent-revoked-declared", "lifecycle.org-end-declared"]);
     const ran = results.filter((r) => r.ok && !r.notApplicable).map((r) => r.id);

@@ -3,7 +3,7 @@ import { AlreadyPaying, ProviderRefused, WebhookSignatureError, type AuthorizeIn
 
 /**
  * A card provider that runs offline and decides nothing on its own (ADR
- * 0033): the tests, and a local run with `CARDS_ALLOW_FAKE=1`, play the card
+ * 0036): the tests, and a local run with `CARDS_ALLOW_FAKE=1`, play the card
  * holder through it. It speaks AgentCard's shapes (sessions, authorizations,
  * signed events) through the same readers the real adapter uses, so the
  * mapping is tested without a network. It holds no card numbers: a card is

@@ -5,7 +5,7 @@ Products install these instead of copying the Sign in with Admetos client by han
 | Package | What it is |
 |---|---|
 | `@admetos/contracts` | The shared types and zod schemas: ids, scopes, tokens, events, the app manifest, the shared model. |
-| `@admetos/sdk` | Sign in with Admetos and token verification (`/auth`), events (`/events`), webhooks (`/webhooks`), realtime (`/realtime`), manifests (`/manifest`), shared objects (`/objects`), the outbound URL guard (`/ssrf`), structured logs with a trace id (`/trace`), spans exported over OTLP (`/spans`), the security headers every Worker answers with (`/headers`), rate limits behind one port (`/ratelimit`). Depends on contracts. |
+| `@admetos/sdk` | Sign in with Admetos and token verification (`/auth`), events (`/events`), webhooks (`/webhooks`), realtime (`/realtime`), manifests (`/manifest`), shared objects (`/objects`), the outbound URL guard (`/ssrf`), structured logs with a trace id (`/trace`), spans exported over OTLP (`/spans`), the security headers every Worker answers with (`/headers`), rate limits behind one port (`/ratelimit`), the agent's half of a card payment (`/cards`: `sendCheckout`, `readCheckout`, `waitForCheckout`; `specs/cards.md`). Depends on contracts. |
 | `@admetos/conformance` | The mock issuer, the offline suite an app passes before listing (`runConformance`), and the `admetos-conformance` CLI. |
 
 All three are ESM with TypeScript types, need Node 20 or later, and are released together at one version.

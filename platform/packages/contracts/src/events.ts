@@ -265,7 +265,7 @@ export const AGENT_TOKEN_HEADER = "admetos-agent-token";
  * installed (specs/events.md, "Platform publishers"). Accounts answers the
  * bus's installation question for them with `events:publish` alone, in every
  * org, and nothing to receive. Accounts signs its own token; billing and the
- * card vault (ADR 0033) use client credentials on their first-party clients.
+ * card vault (ADR 0036) use client credentials on their first-party clients.
  */
 export const PLATFORM_PUBLISHERS = ["accounts", "billing", "cards"] as const;
 export type PlatformPublisher = (typeof PLATFORM_PUBLISHERS)[number];
