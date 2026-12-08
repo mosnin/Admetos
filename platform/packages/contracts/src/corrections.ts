@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CLAIM_VERSION, Claim, ClaimCapability, ClaimGradedData, ClaimMadeData, Verdict, parseClaimEventType } from "./claims.js";
+import { CLAIM_VERSION, Claim, ClaimCapability, ClaimGradedData, ClaimMadeData, Verdict, parseClaimEventType, personGraderProblems } from "./claims.js";
 import { AgentId } from "./ids.js";
 import { ObjectUrn, Ref, parseUrn } from "./objects.js";
 import { TraceId } from "./policy.js";
@@ -56,7 +56,7 @@ export const Correction = z.object({
   /** When the agent did the work, and when the person corrected it (the first time: see `correctionClaimId`). */
   workAt: isoTime,
   at: isoTime,
-  /** The person: their Admetos subject when the app knows it, else the app's own URN for them. Never a name or an address. */
+  /** The person (`personGrader`, ADR 0061): their Admetos subject when the app holds a link to one, else the app's own member URN for them. Never a name or an address. */
   by: z.string().min(1).max(200),
   /** The record that holds the correction, when there is one (the override, the restoring change). */
   evidence: Ref.optional(),
@@ -96,6 +96,7 @@ export function correctionProblems(app: string, c: Correction): string[] {
   if (w?.app !== app) problems.push(`the work ${c.work} is not ${app}'s`);
   if (!correctionClaimId(c.kind, c.work)) problems.push("the work's URN is too long to name a correction");
   if (c.capability && c.capability.app !== app) problems.push("the capability is a tool of another app");
+  problems.push(...personGraderProblems(app, c.by));
   const workAt = Date.parse(c.workAt);
   const at = Date.parse(c.at);
   if (at < workAt) problems.push("the correction is older than the work");

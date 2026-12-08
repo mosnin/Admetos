@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ChangeProposal, Claim, claimEventType, proposalEventType, Verdict } from "@admetos/contracts";
-import { runConformance, touchesRuntime, type CheckResult } from "../src/index.js";
+import { LINKED_SUBJECT, runConformance, touchesRuntime, type CheckResult } from "../src/index.js";
 import { deskApp } from "./fake-product.js";
 
 const result = (results: CheckResult[], id: string) => results.find((r) => r.id === id);
@@ -129,6 +129,23 @@ describe("claims.events-valid", () => {
     expect(result(r.results, "claims.events-valid")?.detail).toBe("events[1]: the grader is an agent in the claimant's own role (autonomous)");
   });
 
+  it("fails a person grader that is neither an Admetos subject nor the app's own member URN (ADR 0061)", async () => {
+    const attest = Claim.parse({ ...claim, check: { kind: "attest", attester: { kind: "person", role: "reviewer" } } });
+    const by = (id: string) => {
+      const e = graded({ kind: "person", id });
+      return { ...e, data: { ...e.data, claim: attest } };
+    };
+    const withMade = (id: string) => [{ ...made, data: { ...made.data, claim: attest } }, by(id)];
+    for (const id of ["usr_lin00001", "urn:admetos:desk:member:m1"]) {
+      const { results } = await runConformance({ manifest, claimEvents: async () => withMade(id) });
+      expect(result(results, "claims.events-valid"), id).toEqual({ id: "claims.events-valid", ok: true });
+    }
+    const { results } = await runConformance({ manifest, claimEvents: async () => withMade("urn:admetos:pipes:member:m1") });
+    expect(result(results, "claims.events-valid")?.detail).toBe(
+      "events[1]: the person grader urn:admetos:pipes:member:m1 is neither an Admetos subject (usr_...) nor desk's own member URN (urn:admetos:desk:member:<id>)",
+    );
+  });
+
   it("is required by a manifest that publishes claims, and not applicable otherwise", async () => {
     const { results } = await runConformance({ manifest });
     expect(result(results, "claims.events-valid")?.detail).toBe("manifest publishes com.admetos.desk.claim.made, com.admetos.desk.claim.graded but no claimEvents adapter was supplied");
@@ -234,5 +251,50 @@ describe("policy.compensation-round-trip (ADR 0032 decision 8)", () => {
     const tools = app.manifest.mcp!.tools!.filter((d) => d.name !== "close_ticket");
     const { results } = await runConformance({ ...app, manifest: { ...app.manifest, mcp: { ...app.manifest.mcp!, tools } }, notApplicable: {} });
     expect(result(results, "policy.compensation-round-trip")).toMatchObject({ ok: true, notApplicable: "no tool in mcp.tools declares an inverse call" });
+  });
+});
+
+describe("claims.linked-person-graded-by-subject (ADR 0061)", () => {
+  const manifest = {
+    manifestVersion: 1,
+    id: "desk",
+    name: "Desk",
+    description: "Tickets.",
+    homepage: "https://desk.example",
+    publisher: { name: "Desk Co", url: "https://desk.example" },
+    auth: { redirectUris: ["https://desk.example/cb"], scopes: ["openid", "events:publish"] },
+    objects: [
+      { kind: "ticket", is: "work", url: "https://desk.example/t/{id}" },
+      { kind: "claim", is: "claim", url: "https://desk.example/claims/{id}" },
+    ],
+    events: { publishes: [{ type: claimEventType("desk", "graded") }] },
+  };
+  /** The desk's correction, graded by whoever `link` says the person is. */
+  const desk = (link: (subject: string) => string) => async (subject: string) => [
+    {
+      type: claimEventType("desk", "graded"),
+      data: { verdict: { grader: { kind: "person", id: link(subject) } } },
+    },
+  ];
+  const rule = async (adapter?: (subject: string) => Promise<unknown[]>) =>
+    result((await runConformance({ manifest, ...(adapter ? { linkedPersonClaimEvents: adapter } : {}) })).results, "claims.linked-person-graded-by-subject");
+
+  it("passes an app that grades a linked person as their Admetos subject", async () => {
+    expect(await rule(desk((s) => s))).toEqual({ id: "claims.linked-person-graded-by-subject", ok: true });
+  });
+
+  it("fails an app that grades a linked person by its own id", async () => {
+    expect((await rule(desk(() => "urn:admetos:desk:member:u1")))?.detail).toBe(
+      `a person linked to ${LINKED_SUBJECT} graded as urn:admetos:desk:member:u1; name a linked person by their Admetos subject`,
+    );
+  });
+
+  it("fails an adapter that shows no person grading", async () => {
+    expect((await rule(async () => []))?.detail).toBe("linkedPersonClaimEvents returned no claim.graded event a person graded");
+  });
+
+  it("does not apply to an app that grades no claims", async () => {
+    const { results } = await runConformance({ manifest: { ...manifest, events: { publishes: [] } }, notApplicable: {} });
+    expect(result(results, "claims.linked-person-graded-by-subject")).toMatchObject({ ok: true, notApplicable: "the manifest publishes no claim.graded events" });
   });
 });

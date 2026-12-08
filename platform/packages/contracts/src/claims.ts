@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AgentId, Slug } from "./ids.js";
+import { AgentId, Slug, UserId } from "./ids.js";
 import { EventEnvelope } from "./events.js";
 import { EventObjectData, MAX_LINKS, ObjectUrn, Ref, VerdictOutcome, parseUrn } from "./objects.js";
 import { DelegationHop, ToolName, TraceId, type PolicyAction, type PolicyDecisionKind, type PolicyPrincipal } from "./policy.js";
@@ -197,6 +197,46 @@ export function claimEventType(app: string, verb: ClaimEventVerb): string {
 export function parseClaimEventType(type: string): { app: string; verb: ClaimEventVerb } | null {
   const m = /^com\.admetos\.([a-z][a-z0-9-]*)\.claim\.(made|graded)$/.exec(type);
   return m ? { app: m[1]!, verb: m[2] as ClaimEventVerb } : null;
+}
+
+/**
+ * Who a person grader is (ADR 0061): one human is one grader in every
+ * product, so Admetos can join their verdicts. A product that has linked the
+ * person to Admetos (signed in with Admetos, or account linking) names them
+ * by their Admetos subject (`usr_...`), read from its own stored link, never
+ * from what a client sent. A product that has not names them by its own URN
+ * for the person, `urn:admetos:<app>:member:<local id>`: product-local, and
+ * saying so, since the app in the URN is the only one that can resolve it.
+ */
+export const MEMBER_NOUN = "member";
+
+/** A product's own URN for a person it has not linked to Admetos, or null when the local id cannot be one. */
+export function memberUrn(app: string, localId: string): string | null {
+  const urn = `urn:admetos:${app}:${MEMBER_NOUN}:${localId}`;
+  return ObjectUrn.safeParse(urn).success && urn.length <= 200 ? urn : null;
+}
+
+/** The person grader's id: the Admetos subject when the product holds a link to one, else its own member URN. */
+export function personGrader(app: string, localId: string, subject?: string | null): string | null {
+  return subject && UserId.safeParse(subject).success ? subject : memberUrn(app, localId);
+}
+
+/** Why `id` may not name a person grader in a claim `app` publishes, or nothing. */
+export function personGraderProblems(app: string, id: string): string[] {
+  if (UserId.safeParse(id).success) return [];
+  const u = parseUrn(id);
+  if (u?.kind === MEMBER_NOUN && u.app === app) return [];
+  return [`the person grader ${id} is neither an Admetos subject (usr_...) nor ${app}'s own member URN (urn:admetos:${app}:${MEMBER_NOUN}:<id>)`];
+}
+
+/** `personGraderProblems` for a raw `claim.graded` event; nothing for any other event, or one that does not parse. */
+export function personGradersInClaimEvent(raw: unknown): string[] {
+  const e = raw as { type?: unknown; data?: unknown } | null;
+  const kind = typeof e?.type === "string" ? parseClaimEventType(e.type) : null;
+  if (kind?.verb !== "graded") return [];
+  const data = ClaimGradedData.safeParse(e!.data);
+  if (!data.success || data.data.verdict.grader.kind !== "person") return [];
+  return personGraderProblems(kind.app, data.data.verdict.grader.id);
 }
 
 /** `claim.made`: the claim, and its card (`is: "claim"`, state `open`) linked `about` its subject. */

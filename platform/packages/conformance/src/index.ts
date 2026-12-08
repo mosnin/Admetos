@@ -7,6 +7,7 @@ import {
   accountsUrn,
   claimEventProblems,
   correctionsInClaimEvent,
+  personGradersInClaimEvent,
   objectUrl,
   parseClaimEventType,
   parseProposalEventType,
@@ -135,6 +136,15 @@ export interface AppUnderTest {
    * verdict by someone other than the agent that made it.
    */
   claimEvents?: () => Promise<unknown[]>;
+  /**
+   * For an app whose claims a person grades (ADR 0061): link a person to the
+   * Admetos subject `subject` the way the app links one (Sign in with
+   * Admetos, or its account linking, recorded in its own identity store),
+   * have that person grade a claim as they would in the app (correct an
+   * agent's work), and return the claim events it published. Every person
+   * grader must be `subject`, so one human is one grader in every product.
+   */
+  linkedPersonClaimEvents?: (subject: string) => Promise<unknown[]>;
   /**
    * For an app that publishes change proposals (ADR 0048): one event of each
    * `proposal.*` type it declares, as it would send them. Each must name the
@@ -537,11 +547,28 @@ const CHECKS: Check[] = [
         const c = (e as { data?: { claim?: { capability?: { tool?: unknown } } } } | null)?.data?.claim?.capability;
         return typeof c?.tool === "string" && !tools.has(c.tool) ? [`the claim's capability ${c.tool} is not a tool mcp.tools declares`] : [];
       };
-      const problems = events.flatMap((e, i) => [...objectEventProblems(m, e), ...claimEventProblems(e), ...correctionsInClaimEvent(e), ...undeclared(e)].map((p) => `events[${i}]: ${p}`));
+      const problems = events.flatMap((e, i) => [...objectEventProblems(m, e), ...claimEventProblems(e), ...correctionsInClaimEvent(e), ...personGradersInClaimEvent(e), ...undeclared(e)].map((p) => `events[${i}]: ${p}`));
       const seen = new Set(events.map((e) => (e as { type?: unknown } | null)?.type));
       const unseen = publishedClaimTypes(m).filter((t) => !seen.has(t));
       if (unseen.length) problems.push(`no event of ${unseen.join(", ")}`);
       return problems.length ? problems.join("; ") : null;
+    },
+  },
+  {
+    // A person the app has linked to Admetos grades as their Admetos subject, never as a product-local id (ADR 0061).
+    id: "claims.linked-person-graded-by-subject",
+    needs: ["linkedPersonClaimEvents"],
+    notFor: (m) => (publishedClaimTypes(m).some((t) => parseClaimEventType(t)?.verb === "graded") ? null : "the manifest publishes no claim.graded events"),
+    async run(app) {
+      const events = await app.linkedPersonClaimEvents!(LINKED_SUBJECT);
+      const graders = events.flatMap((e) => {
+        const d = (e as { type?: unknown; data?: { verdict?: { grader?: { kind?: unknown; id?: unknown } } } } | null) ?? {};
+        const g = d.data?.verdict?.grader;
+        return typeof d.type === "string" && parseClaimEventType(d.type)?.verb === "graded" && g?.kind === "person" ? [String(g.id)] : [];
+      });
+      if (!graders.length) return "linkedPersonClaimEvents returned no claim.graded event a person graded";
+      const wrong = graders.filter((id) => id !== LINKED_SUBJECT);
+      return wrong.length ? `a person linked to ${LINKED_SUBJECT} graded as ${[...new Set(wrong)].join(", ")}; name a linked person by their Admetos subject` : null;
     },
   },
   {
@@ -569,6 +596,9 @@ const CHECKS: Check[] = [
     },
   },
 ];
+
+/** The Admetos subject `claims.linked-person-graded-by-subject` asks the app to link a person to. */
+export const LINKED_SUBJECT = "usr_conformance0061";
 
 /** The claim event types a manifest publishes (`com.admetos.<id>.claim.made`, `.claim.graded`). */
 const publishedProposalTypes = (m: AppManifest) => m.events.publishes.map((p) => p.type).filter((t) => parseProposalEventType(t)?.app === m.id);
