@@ -1,4 +1,4 @@
-import { ACCOUNTS_EVENT_DATA, ACCOUNTS_EVENT_TYPES, type AccountsEventType } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_DATA, ACCOUNTS_EVENT_TYPES, AGENT_HOLD_TYPES, type AccountsEventType } from "@admetos/contracts";
 import { verifyWebhook } from "@admetos/sdk";
 import { decodeJwt } from "jose";
 import { GOVERN_AGENT_STATUS_CHANGED, type AppUnderTest, type MemberRole } from "../src/index.js";
@@ -26,6 +26,12 @@ export interface EndingFlaws {
   anyAppRemoval?: boolean;
   /** Ends the workspace when the removed app's id starts with its own. */
   prefixAppRemoval?: boolean;
+  /** Ignores the registry's hold notices. */
+  ignoresHolds?: boolean;
+  /** Applies a hold notice whatever its seq. */
+  ignoresHoldSeq?: boolean;
+  /** Never resumes on a release. */
+  neverReleases?: boolean;
   /** Ignores agent.revoked. */
   ignoresRevoke?: boolean;
   /** Stops every agent of the workspace on agent.revoked. */
@@ -49,7 +55,7 @@ export function withEnding(app: AppUnderTest, opts: EndingOptions = {}): AppUnde
   const types = [
     ACCOUNTS_EVENT_TYPES.organizationDeleted,
     ACCOUNTS_EVENT_TYPES.installationRemoved,
-    ...(manifest.auth.agents ? [ACCOUNTS_EVENT_TYPES.agentRevoked, GOVERN_AGENT_STATUS_CHANGED] : []),
+    ...(manifest.auth.agents ? [ACCOUNTS_EVENT_TYPES.agentRevoked, GOVERN_AGENT_STATUS_CHANGED, AGENT_HOLD_TYPES.held, AGENT_HOLD_TYPES.released] : []),
   ].filter((t) => !opts.omit?.includes(t));
   const endpoint = `${manifest.homepage.replace(/\/$/, "")}/hooks`;
   const secret = typeof app.webhookSecret === "string" ? app.webhookSecret : "whsec_test";
@@ -59,6 +65,9 @@ export function withEnding(app: AppUnderTest, opts: EndingOptions = {}): AppUnde
   const ended = new Set<string>();
   const blocks = new Map<string, Block>();
   const stoppedOrgs = new Set<string>();
+  const holdSeq = new Map<string, number>();
+  const held = new Set<string>();
+  const urnPrefix = `urn:admetos:${appId}:agent:`;
 
   const endOrg = (org: string) => {
     ended.add(org);
@@ -68,6 +77,18 @@ export function withEnding(app: AppUnderTest, opts: EndingOptions = {}): AppUnde
   function apply(e: { type: string; source: string; orgid?: string; data?: Record<string, unknown> }): void {
     if (!types.includes(e.type)) return;
     const data = e.data ?? {};
+    if (e.type === AGENT_HOLD_TYPES.held || e.type === AGENT_HOLD_TYPES.released) {
+      const subject = (e as { subject?: string }).subject ?? "";
+      if (flaws.ignoresHolds || e.source !== "adm://events" || !subject.startsWith(urnPrefix)) return;
+      const body = (e.type === AGENT_HOLD_TYPES.held ? data.hold : data) as { urn?: string; seq?: number } | undefined;
+      if (body?.urn !== subject || typeof body.seq !== "number") return;
+      if (!flaws.ignoresHoldSeq && body.seq <= (holdSeq.get(subject) ?? 0)) return;
+      holdSeq.set(subject, body.seq);
+      const agentId = subject.slice(urnPrefix.length);
+      if (e.type === AGENT_HOLD_TYPES.held) held.add(agentId);
+      else if (!flaws.neverReleases) held.delete(agentId);
+      return;
+    }
     if (e.type === GOVERN_AGENT_STATUS_CHANGED) {
       if (e.source !== "adm://govern" || typeof data.agentId !== "string") return;
       if (data.status !== "active") {
@@ -105,7 +126,7 @@ export function withEnding(app: AppUnderTest, opts: EndingOptions = {}): AppUnde
     const c = claims(t);
     const org = c.org?.id ?? "";
     if (ended.has(org) && !flaws.keepsAgentTokens) return false;
-    return !stoppedOrgs.has(org) && !blocks.has(c.agent?.id ?? "");
+    return !stoppedOrgs.has(org) && !blocks.has(c.agent?.id ?? "") && !held.has(c.agent?.id ?? "");
   };
   const guard = (accepts?: (t: string) => Promise<boolean>) => accepts && (async (t: string) => (await accepts(t)) && personOpen(t));
 
@@ -135,6 +156,7 @@ export function withEnding(app: AppUnderTest, opts: EndingOptions = {}): AppUnde
       role: async (org, userId) => members.get(`${org}:${userId}`) ?? null,
       workRecords: async (org) => [...members.keys()].filter((k) => k.startsWith(`${org}:`)).length,
     },
+    agentUrn: manifest.auth.agents ? async (_org, agent) => `${urnPrefix}${agent.id}` : undefined,
     sessionLive: async (org, userId) => sessions.has(`${org}:${userId}`) && (flaws.keepsSessions || !ended.has(org)),
     snapshot: async () => ({
       members: Object.fromEntries(members),
@@ -142,6 +164,7 @@ export function withEnding(app: AppUnderTest, opts: EndingOptions = {}): AppUnde
       ended: [...ended].sort(),
       blocks: Object.fromEntries(blocks),
       stoppedOrgs: [...stoppedOrgs].sort(),
+      held: [...held].sort(),
     }),
   };
 }

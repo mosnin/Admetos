@@ -1,0 +1,52 @@
+name = "admetos-drive"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Production. Preview and dev below are separate Workers with their own
+# database and bucket (ADR 0052): nothing a preview writes can reach production.
+[vars]
+ISSUER = "https://accounts.admetos.org"
+PUBLIC_URL = "https://drive.admetos.org"
+
+# Secrets (set with `wrangler secret put`, never in this file):
+#   DRIVE_URL_SECRET     32+ random bytes, base64: signs the short-lived content URLs. Without it Drive answers 503.
+#   DRIVE_CLIENT_ID      Drive's own first-party client: events:publish and wallet:charge (storage, ADR 0053)
+#   DRIVE_CLIENT_SECRET
+#   EVENTS_URL           e.g. https://events.admetos.org
+#   BILLING_URL          e.g. https://billing.admetos.org
+#   DRIVE_EMBEDDING_MODEL  optional: with the VECTORS and AI bindings, semantic search is on
+#   DRIVE_ALLOW_MEMORY   "1" only in local development (.dev.vars): bytes in memory, no bucket
+#   OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS  optional tracing (ADR 0029)
+
+[[d1_databases]]
+binding = "DB"
+database_name = "admetos-drive"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "migrations"
+
+# The bytes. One bucket per environment; object keys are o/<org>/<file>/<version>.
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "admetos-drive"
+
+# Rate limits (ADR 0023): counters in a Durable Object, shared by every isolate.
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimitCounter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimitCounter"]
+
+# Abort stale uploads, empty the trash, bill finished days, publish events.
+[triggers]
+crons = ["*/5 * * * *"]
+
+[env.preview]
+name = "admetos-drive-preview"
+vars = { ISSUER = "https://accounts.preview.admetos.org", PUBLIC_URL = "https://drive.preview.admetos.org" }
+d1_databases = [{ binding = "DB", database_name = "admetos-drive-preview", database_id = "REPLACE_WITH_D1_ID", migrations_dir = "migrations" }]
+r2_buckets = [{ binding = "FILES", bucket_name = "admetos-drive-preview" }]
+durable_objects.bindings = [{ name = "RATE_LIMITER", class_name = "RateLimitCounter" }]
+triggers = { crons = ["*/5 * * * *"] }

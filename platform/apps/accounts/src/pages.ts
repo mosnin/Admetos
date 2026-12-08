@@ -2,6 +2,7 @@ import { SCOPES, parseScopes } from "@admetos/contracts";
 import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
 import { consentRow, emptyState, group, row, segmented, stateWord, view } from "./ui.js";
+import { brandLogo } from "./brand-logo.js";
 
 /**
  * Server-rendered pages: semantic HTML in one frame, styled only by same-origin
@@ -540,10 +541,17 @@ ${opts.canLeave ? `<form method="post" action="${base}/leave"><button type="subm
 /** One connection, already in words. */
 export interface ConnectionRow {
   id: string;
+  /** The toolkit's slug, for its brand mark. */
+  toolkit: string;
   name: string;
+  /** What was connected, when the platform names it (a GitHub account, a Vercel team). */
+  account?: string;
   /** "Workspace", "You", or the member's name. */
   owner: string;
   status: "pending" | "active" | "failed" | "revoked";
+  /** What an agent's call through it carries (contracts `TokenLifetime`). */
+  token: "per_call" | "renewing" | "long_lived" | "provider";
+  lastUsedAt?: number;
   /** The viewer may disconnect it and change who uses it. */
   manageable: boolean;
   grants: { key: string; label: string }[];
@@ -551,10 +559,22 @@ export interface ConnectionRow {
   options: { key: string; label: string }[];
 }
 
-const CONNECTION_STATUS: Record<ConnectionRow["status"], string> = { pending: "Waiting", active: "", failed: "Failed", revoked: "Removed" };
+const CONNECTION_STATUS: Record<ConnectionRow["status"], string> = { pending: "Waiting", active: "Active", failed: "Failed", revoked: "Removed" };
+const STATUS_TONE: Record<ConnectionRow["status"], string> = { pending: "warn", active: "ok", failed: "bad", revoked: "muted" };
+const TOKEN_WORDS: Record<ConnectionRow["token"], string> = { per_call: "New each call", renewing: "Renews hourly", long_lived: "Long-lived", provider: "Held by provider" };
+
+const shortLived = (c: ConnectionRow) => c.token === "per_call" || c.token === "renewing";
 
 function connectionLine(c: ConnectionRow): string {
-  return [c.owner, CONNECTION_STATUS[c.status]].filter(Boolean).join(" · ");
+  return [c.owner, c.status === "active" ? "" : CONNECTION_STATUS[c.status]].filter(Boolean).join(" · ");
+}
+
+/** How long ago, in the words a table cell has room for, with the exact time for a screen reader and a hover. */
+export function ago(at: number, now: number): string {
+  const s = Math.max(0, Math.round((now - at) / 1000));
+  const words = s < 60 ? "Just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`;
+  const iso = new Date(at).toISOString();
+  return `<time datetime="${iso}" title="${iso.slice(0, 16).replace("T", " ")} UTC">${words}</time>`;
 }
 
 /** `?return_to=` for links that keep the way back to a product. */
@@ -567,8 +587,31 @@ function backLink(back: { url: string; name: string } | undefined): string {
 }
 
 /**
- * The account's connections (ADR 0035): connect an app once, and see who
- * uses each. Products link here with `toolkit` and `return_to`.
+ * The health line (Ingot 61): how much of the access agents hold through this
+ * account is short-lived, against the target, with the long-lived ones one
+ * link away. Only connections that work count; a meter, never a knob.
+ */
+const SHORT_LIVED_TARGET = 0.9;
+
+function connectionHealth(rows: ConnectionRow[], base: string, filtered: boolean): string {
+  const live = rows.filter((c) => c.status === "active" && c.token !== "provider");
+  if (!live.length) return "";
+  const short = live.filter(shortLived).length;
+  const long = live.length - short;
+  const met = short / live.length >= SHORT_LIVED_TARGET;
+  const link = filtered
+    ? ` · <a href="${base}">Show all</a>`
+    : long
+      ? ` · <a href="${base}?lifetime=long">Show the long-lived ${long === 1 ? "one" : long}</a>`
+      : "";
+  return `<p class="health"><span data-figure>${short} of ${live.length}</span> connections give agents short-lived tokens · target ${Math.round(SHORT_LIVED_TARGET * 100)}%${link}<br>
+<meter min="0" max="${live.length}" value="${short}" low="${Math.ceil(live.length * SHORT_LIVED_TARGET) - 0.5}" optimum="${live.length}" aria-label="Short-lived connections${met ? ", target met" : ", below target"}">${short} of ${live.length}</meter></p>`;
+}
+
+/**
+ * The account's connections (ADR 0035, 0045): connect an app once, and see
+ * who uses each, what it hands agents, and when it was last used. Products
+ * link here with `toolkit` and `return_to`.
  */
 export function connectionsPage(
   opts: {
@@ -578,22 +621,41 @@ export function connectionsPage(
     toolkits: { slug: string; name: string }[];
     selected?: string;
     connections: ConnectionRow[];
+    /** Only the long-lived ones (the health line's link). */
+    longLivedOnly?: boolean;
     /** Owners and admins: the workspace's paid tools. */
     instant?: { enabled: boolean; names: string[] };
     back?: { url: string; name: string };
     error?: string;
+    now?: number;
   },
   status = 200,
 ): Response {
   const base = `/orgs/${esc(opts.org.slug)}/connections`;
   const back = hidden("return_to", opts.back?.url);
-  const rows = opts.connections
+  const now = opts.now ?? Date.now();
+  const shown = opts.longLivedOnly ? opts.connections.filter((c) => c.status === "active" && c.token === "long_lived") : opts.connections;
+  const rows = shown
     .map((c) => {
       const users = c.grants.map((g) => g.label).join(", ");
-      return `<li><span><a href="${base}/${esc(c.id)}${esc(backQuery(opts.back))}">${esc(c.name)}</a> <small>${esc(connectionLine(c))}${users ? ` · ${esc(users)}` : ""}</small></span></li>`;
+      return `<tr>
+<th scope="row"><span class="cred">${brandLogo(c.toolkit)}<span><a href="${base}/${esc(c.id)}${esc(backQuery(opts.back))}">${esc(c.name)}</a>${c.account ? `<small>${esc(c.account)}</small>` : ""}</span></span></th>
+<td data-label="Owner">${esc(c.owner)}</td>
+<td data-label="Used by">${users ? esc(users) : `<small>${c.owner === "Workspace" ? "No one yet" : "Only the owner"}</small>`}</td>
+<td data-label="Token">${c.token === "long_lived" ? `<span class="chip" data-tone="warn">${TOKEN_WORDS[c.token]}</span>` : esc(TOKEN_WORDS[c.token])}</td>
+<td data-label="Last used">${c.lastUsedAt !== undefined ? ago(c.lastUsedAt, now) : "<small>Never</small>"}</td>
+<td data-label="Status"><span class="chip" data-tone="${STATUS_TONE[c.status]}">${CONNECTION_STATUS[c.status]}</span></td>
+</tr>`;
     })
     .join("");
-  const connect = `<form method="post" action="${base}/connect">${back}
+  const table = rows
+    ? `<div class="table-wrap"><table class="creds">
+<caption class="visually-hidden">${opts.longLivedOnly ? "Long-lived connections" : "Connections"}</caption>
+<thead><tr><th scope="col">Connection</th><th scope="col">Owner</th><th scope="col">Used by</th><th scope="col">Token</th><th scope="col">Last used</th><th scope="col">Status</th></tr></thead>
+<tbody>${rows}</tbody>
+</table></div>`
+    : `<p>${opts.longLivedOnly ? "None are long-lived" : "Nothing connected yet"}</p>`;
+  const connect = `<form method="post" action="${base}/connect" class="connect">${back}
 <p><label for="toolkit">App</label><br><select id="toolkit" name="toolkit">${opts.toolkits
     .map((t) => `<option value="${esc(t.slug)}"${t.slug === opts.selected ? " selected" : ""}>${esc(t.name)}</option>`)
     .join("")}</select></p>
@@ -612,9 +674,10 @@ ${error(opts.error)}
 ${
   opts.unavailable
     ? `<p role="alert">Connections are unavailable right now</p>`
-    : `${connect}
-<h2>Connected</h2>
-${rows ? `<ul>${rows}</ul>` : "<p>None</p>"}
+    : `${connectionHealth(opts.connections, base, Boolean(opts.longLivedOnly))}
+${table}
+<h2>Connect an app</h2>
+${connect}
 ${instant}`
 }
 ${opts.back ? `<section>${backLink(opts.back)}</section>` : ""}`,
@@ -625,10 +688,19 @@ ${opts.back ? `<section>${backLink(opts.back)}</section>` : ""}`,
 
 /** One connection: who uses it, and for its owner or an admin, the controls. */
 export function connectionPage(
-  opts: { org: { slug: string; name: string }; connection: ConnectionRow; back?: { url: string; name: string }; error?: string },
+  opts: {
+    org: { slug: string; name: string };
+    connection: ConnectionRow;
+    back?: { url: string; name: string };
+    error?: string;
+    /** Admins, a workspace Cloudflare connection: where its alerts are sent (ADR 0046). */
+    webhook?: { url: string; secret: string };
+    now?: number;
+  },
   status = 200,
 ): Response {
   const c = opts.connection;
+  const now = opts.now ?? Date.now();
   const base = `/orgs/${esc(opts.org.slug)}/connections`;
   const back = hidden("return_to", opts.back?.url);
   const self = hidden("connection", c.id);
@@ -656,12 +728,26 @@ export function connectionPage(
   return page(
     `${c.name} connection`,
     `<p><a href="${base}${esc(backQuery(opts.back))}">Connections</a>${opts.back ? ` · <a href="${esc(opts.back.url)}">Back to ${esc(opts.back.name)}</a>` : ""}</p>
-<h1>${esc(c.name)}</h1>
-<p>${esc(connectionLine(c))}</p>
+<h1 class="cred">${brandLogo(c.toolkit)}<span>${esc(c.name)}</span></h1>
+<p>${esc([c.account, connectionLine(c)].filter(Boolean).join(" · "))}</p>
 ${error(opts.error)}
+<dl>
+<dt>Token</dt><dd>${esc(TOKEN_WORDS[c.token])}</dd>
+<dt>Last used</dt><dd>${c.lastUsedAt !== undefined ? ago(c.lastUsedAt, now) : "Never"}</dd>
+</dl>
 <h2>Used by</h2>
 ${users ? `<ul>${users}</ul>` : `<p>${c.owner === "Workspace" ? "No one yet" : `Only ${c.owner === "You" ? "you" : esc(c.owner)}`}</p>`}
 ${allow}
+${
+  opts.webhook
+    ? `<h2>Alerts</h2>
+<p>In Cloudflare, add a webhook notification destination with this address and secret, then pick it in the notifications you want here.</p>
+<dl>
+<dt>Address</dt><dd><code class="trace">${esc(opts.webhook.url)}</code></dd>
+<dt>Secret</dt><dd><code class="trace">${esc(opts.webhook.secret)}</code></dd>
+</dl>`
+    : ""
+}
 ${disconnect}`,
     status,
     { layout: "console" },

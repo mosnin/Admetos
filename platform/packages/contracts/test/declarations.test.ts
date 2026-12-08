@@ -5,8 +5,10 @@ import {
   ToolPolicyDeclaration,
   RECEIPT_ID_HEADER,
   ReceiptId,
+  buildCompensatingCall,
   callCardinality,
   callFacts,
+  readCallPointer,
   compensationFor,
   declarationTightens,
   declaredArguments,
@@ -256,5 +258,31 @@ describe("who takes a call back", () => {
     expect(RECEIPT_ID_HEADER).toBe("admetos-receipt-id");
     expect(ReceiptId.safeParse("pdr_01JX3K9V2M").success).toBe(true);
     for (const bad of ["", "has space", "a\nb", "x".repeat(101), "<script>"]) expect(ReceiptId.safeParse(bad).success).toBe(false);
+  });
+});
+
+describe("compensation pointers into a call's result (ADR 0032)", () => {
+  const call = { arguments: { repo: "site", "a/b": "slash", "t~x": "tilde" }, result: { data: { number: 42, items: [{ id: "first" }, { id: "second" }], none: null } } };
+
+  it("reads arguments and results, with RFC 6901 escapes and array indexes", () => {
+    expect(readCallPointer("/arguments/repo", call)).toBe("site");
+    expect(readCallPointer("/arguments/a~1b", call)).toBe("slash");
+    expect(readCallPointer("/arguments/t~0x", call)).toBe("tilde");
+    expect(readCallPointer("/result/data/number", call)).toBe(42);
+    expect(readCallPointer("/result/data/items/1/id", call)).toBe("second");
+    expect(readCallPointer("/result/data/items/01/id", call)).toBeUndefined();
+    expect(readCallPointer("/result/data/items/-/id", call)).toBeUndefined();
+    expect(readCallPointer("/result/data/missing", call)).toBeUndefined();
+    // Only own properties: a pointer cannot reach through the prototype.
+    expect(readCallPointer("/result/data/constructor", call)).toBeUndefined();
+    expect(readCallPointer("/result/data/__proto__", call)).toBeUndefined();
+    expect(readCallPointer("/elsewhere/x", call)).toBeUndefined();
+  });
+
+  it("builds the inverse whole or not at all", () => {
+    expect(buildCompensatingCall({ tool: "close", arguments: { repo: "/arguments/repo", number: "/result/data/number" } }, call)).toEqual({ ok: true, call: { tool: "close", arguments: { repo: "site", number: 42 } } });
+    expect(buildCompensatingCall({ tool: "close", arguments: { repo: "/arguments/repo", number: "/result/data/none" } }, call)).toEqual({ ok: false, unresolved: "/result/data/none" });
+    // A failed call has no result: anything pointing into it is unresolved.
+    expect(buildCompensatingCall({ tool: "close", arguments: { number: "/result/data/number" } }, { arguments: {} })).toEqual({ ok: false, unresolved: "/result/data/number" });
   });
 });

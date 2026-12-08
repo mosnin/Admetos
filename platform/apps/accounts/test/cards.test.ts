@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { CardOwner, CardsVaultService, EventEnvelope, VaultView } from "@admetos/contracts";
+import { DRIVE_CONSUMED_EVENTS, type CardOwner, type CardsVaultService, type EventEnvelope, type VaultView } from "@admetos/contracts";
 import { bindAgent, setAgentStatus } from "../src/agents.js";
-import { money, readGrantForm, withCardVault } from "../src/cards.js";
+import { handOver, money, readGrantForm, withCardVault } from "../src/cards.js";
 import { location, org, person, setup, type Env } from "./helpers.js";
 
 const NOW = Date.parse("2026-12-08T12:00:00Z");
@@ -232,5 +232,13 @@ describe("lifecycle events reach the vault", () => {
     const bus = { publish: async () => undefined };
     expect(withCardVault(bus, undefined)).toBe(bus);
     expect(withCardVault(undefined, undefined)).toBeUndefined();
+  });
+
+  it("hands Drive its consumed types after the card vault, through the same path", async () => {
+    const v = vault();
+    const drive: string[] = [];
+    const p = handOver(withCardVault(undefined, v.service), { accountsEvent: async (e: unknown) => void drive.push((e as EventEnvelope).type) }, DRIVE_CONSUMED_EVENTS, "Drive")!;
+    await p.publish(ORG, [envelope("com.admetos.accounts.member.removed"), envelope("com.admetos.accounts.member.role_changed"), envelope("com.admetos.accounts.organization.deleted")]);
+    expect(drive).toEqual(["com.admetos.accounts.member.removed", "com.admetos.accounts.organization.deleted"]);
   });
 });

@@ -8,6 +8,8 @@ import {
   claimEventProblems,
   objectUrl,
   parseClaimEventType,
+  parseProposalEventType,
+  proposalEventProblems,
   parseUrn,
   type AppManifest,
 } from "@admetos/contracts";
@@ -22,9 +24,9 @@ export { mockIssuer, orgClaim, RETIRING_KID, TEST_AGENT, TEST_ORG, type MockIssu
 export { FAKE_TOKEN_TTL_SECONDS, recordingBus, untracedRequests, type FakeSubscription, type IssuedToken, type RecordedRequest, type RecordingBus } from "./bus.js";
 export { DELIVERY_TRACEPARENT, ENVELOPE_TRACEPARENT, SIGNATURE_WINDOW_SECONDS } from "./check.js";
 export { byCausation, bySubject } from "./outbound.js";
-export { ENDING_ORGS, GOVERN_AGENT_STATUS_CHANGED, holdsAgents, holdsSessions, OTHER_ORG_ID, QUIET_SUBSCRIPTION, quietNotice, REVOKED_AGENT } from "./inbound.js";
+export { agentHoldNotice, ENDING_ORGS, GOVERN_AGENT_STATUS_CHANGED, HELD_AGENT, holdsAgents, holdsSessions, OTHER_ORG_ID, QUIET_SUBSCRIPTION, quietNotice, REVOKED_AGENT } from "./inbound.js";
 export { RUNTIME_WORDS, touchesRuntime } from "./policy.js";
-export { checkConnectionsProvider, fakeConnectionsProvider, type FakeConnectionsProvider, type ProviderCheckResult, type ProviderUnderTest } from "./connections.js";
+export { checkConnectionsProvider, checkDeveloperEvent, fakeConnectionsProvider, fakeDirectConnector, type FakeConnectionsProvider, type FakeDirectConnector, type ProviderCheckResult, type ProviderUnderTest } from "./connections.js";
 export { checkMessagingProvider, fakeMessagingProvider, FAKE_LINES, FAKE_MESSAGING_SECRET, type FakeMessagingProvider, type FakeSend, type MessagingCheckResult, type MessagingProviderUnderTest } from "./messaging.js";
 
 export type MemberRole = "owner" | "admin" | "member";
@@ -130,6 +132,13 @@ export interface AppUnderTest {
    * verdict by someone other than the agent that made it.
    */
   claimEvents?: () => Promise<unknown[]>;
+  /**
+   * For an app that publishes change proposals (ADR 0048): one event of each
+   * `proposal.*` type it declares, as it would send them. Each must name the
+   * proposal by URN, carry it whole with the replay it was offered on, and an
+   * acceptance must carry the version it made and a decider who could make it.
+   */
+  proposalEvents?: () => Promise<unknown[]>;
 
   // ---- receiving events (ADR 0024, specs/events.md) ----------------------
 
@@ -208,6 +217,13 @@ export interface AppUnderTest {
    * `agent.revoked`) call it before asking `acceptsAgentToken`.
    */
   seedAgent?: (org: string, agent: { id: string; name: string }) => Promise<void>;
+  /**
+   * The URN of the app's own record for this Govern agent in `org`, as its
+   * agent cards name it (ADR 0055). Runs `registry.holds-honoured`: the
+   * suite holds that record from the registry and expects the agent's token
+   * refused, then released and accepted again.
+   */
+  agentUrn?: (org: string, agent: { id: string; name: string }) => Promise<string>;
 
   // ---- acting on events -------------------------------------------------
 
@@ -495,6 +511,21 @@ const CHECKS: Check[] = [
     },
   },
   {
+    id: "proposals.events-valid",
+    needs: ["proposalEvents"],
+    notFor: (m) => (publishedProposalTypes(m).length ? null : "the manifest publishes no proposal events"),
+    required: (m) => (publishedProposalTypes(m).length ? `publishes ${publishedProposalTypes(m).join(", ")}` : null),
+    async run(app, _iss, _appId, m) {
+      const events = await app.proposalEvents!();
+      if (!events.length) return "proposalEvents returned no events";
+      const problems = events.flatMap((e, i) => [...objectEventProblems(m, e), ...proposalEventProblems(e)].map((p) => `events[${i}]: ${p}`));
+      const seen = new Set(events.map((e) => (e as { type?: unknown } | null)?.type));
+      const unseen = publishedProposalTypes(m).filter((t) => !seen.has(t));
+      if (unseen.length) problems.push(`no event of ${unseen.join(", ")}`);
+      return problems.length ? problems.join("; ") : null;
+    },
+  },
+  {
     id: "logout.backchannel-accepted",
     needs: ["receiveLogout"],
     required: (m) => (m.auth.backchannelLogoutUri ? "declares backchannelLogoutUri" : null),
@@ -506,6 +537,7 @@ const CHECKS: Check[] = [
 ];
 
 /** The claim event types a manifest publishes (`com.admetos.<id>.claim.made`, `.claim.graded`). */
+const publishedProposalTypes = (m: AppManifest) => m.events.publishes.map((p) => p.type).filter((t) => parseProposalEventType(t)?.app === m.id);
 const publishedClaimTypes = (m: AppManifest) => m.events.publishes.map((p) => p.type).filter((t) => parseClaimEventType(t)?.app === m.id);
 
 /**
@@ -581,6 +613,8 @@ export const LIFECYCLE_RULES = [
   "lifecycle.agent-revoked-ends-access",
 ] as const;
 /** Rules about what the app publishes in reaction to a delivery (`react`, `inboundEvent`). */
+/** Rules about the agent registry's holds (ADR 0055). */
+export const REGISTRY_RULES = ["registry.holds-declared", "registry.holds-honoured"] as const;
 export const REACTION_RULES = ["events.idempotency-key-stable", "events.cause-carried", "events.hop-not-lowered", "trace.outbound-traceparent", "trace.inbound-continued"] as const;
 /** Rules about the MCP tools the app lists against what its manifest declares (`mcpTools`, `spendingTools`). */
 export const POLICY_RULES = ["policy.tools-declared", "policy.irreversible-declared", "policy.spend-declared", "policy.environment-declared", "policy.declarations-match-tools", "policy.untrusted-output-declared"] as const;
@@ -590,7 +624,7 @@ export const POLICY_RULES = ["policy.tools-declared", "policy.irreversible-decla
  * place of its rules, with one reason for all of them: each rule still
  * leaves its own result, and is validated as if it were listed alone.
  */
-export const RULE_GROUPS = { TOKEN_RULES, AGENT_TOKEN_RULES, SIGNATURE_RULES, LIFECYCLE_RULES, REACTION_RULES, POLICY_RULES } as const;
+export const RULE_GROUPS = { TOKEN_RULES, AGENT_TOKEN_RULES, SIGNATURE_RULES, LIFECYCLE_RULES, REGISTRY_RULES, REACTION_RULES, POLICY_RULES } as const;
 export type RuleGroup = keyof typeof RULE_GROUPS;
 
 /** What `notApplicable` lists, read once: each rule with its reason (and the group it came through), and each key that names no rule it can hold. */

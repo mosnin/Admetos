@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { D1Dialect } from "kysely-d1";
-import type { CardsVaultService, InstallationGrant, RemovedInstallationGrant } from "@admetos/contracts";
+import { DRIVE_CONSUMED_EVENTS, type CardsVaultService, type DriveService, type InstallationGrant, type RemovedInstallationGrant } from "@admetos/contracts";
 import type { Hono } from "hono";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
@@ -10,7 +10,7 @@ import type { AutonomySource } from "./autonomy.js";
 import type { WalletSource } from "./wallet.js";
 import { createApp } from "./app.js";
 import { createAuth, type Auth } from "./auth.js";
-import { withCardVault } from "./cards.js";
+import { handOver, withCardVault } from "./cards.js";
 import { googleFromEnv } from "./google.js";
 import { installationGrant, removedInstallationGrant } from "./installations.js";
 import { driveRetirements } from "./keys.js";
@@ -60,6 +60,11 @@ export interface Env extends TracingEnv {
   CARDS?: CardsVaultService;
   /** Service binding to billing's `WalletConsole` entrypoint (RPC; apps/billing): the Wallet page. Unset: it says billing is not connected. */
   WALLET?: WalletSource;
+  /**
+   * Service binding to Drive's `DriveStore` entrypoint (RPC; apps/drive, ADR 0053): Accounts'
+   * lifecycle events handed to it as they are published, so a departed member's shares end at once.
+   */
+  DRIVE?: Pick<DriveService, "accountsEvent">;
 }
 
 /** The only place that names the realtime vendor the browser talks to. */
@@ -107,8 +112,8 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
     const mailer = mailerFromEnv(env);
     const activity = activityFor(env);
     const auth = createAuth(env, { dialect: new D1Dialect({ database: env.DB }), mailer });
-    // Lifecycle events also go straight to the card vault, so a grant ends without waiting on the bus.
-    const bus = withCardVault(busFor(env, auth), env.CARDS);
+    // Lifecycle events also go straight to the card vault and Drive, so a grant ends without waiting on the bus.
+    const bus = handOver(withCardVault(busFor(env, auth), env.CARDS), env.DRIVE, DRIVE_CONSUMED_EVENTS, "Drive");
     const google = googleFromEnv(env);
     cached = {
       db: env.DB,

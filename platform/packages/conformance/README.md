@@ -64,7 +64,7 @@ Add `ordering: { events(key), state(subject) }` when your app handles a record's
 
 `notApplicable: { [ruleId]: reason }` names the rules that do not apply to your app and says why. Each leaves a result, `ok` with `notApplicable` set to the reason, printed by `formatResults` as `n/a  <id>: <reason>`. A listed rule fails when the reason is empty, when you supply every adapter it needs (so it would run), when your manifest promises it, or when the suite has no rule with that id.
 
-A key may also name a rule group, for a family of rules that do not apply for one reason: `notApplicable: { AGENT_TOKEN_RULES: "the manifest declares no auth.agents" }`. The groups are exported (`TOKEN_RULES`, `AGENT_TOKEN_RULES`, `SIGNATURE_RULES`, `LIFECYCLE_RULES`, `REACTION_RULES`, `POLICY_RULES`, all in `RULE_GROUPS`). A group stands for each of its rules with that reason: each still leaves its own `n/a` line, and each is checked as if listed alone, so a group with an empty reason, or with a rule that would run or that the manifest promises, fails that rule (`named not applicable through <GROUP> ...`). A rule also listed by its own id keeps its own reason.
+A key may also name a rule group, for a family of rules that do not apply for one reason: `notApplicable: { AGENT_TOKEN_RULES: "the manifest declares no auth.agents" }`. The groups are exported (`TOKEN_RULES`, `AGENT_TOKEN_RULES`, `SIGNATURE_RULES`, `LIFECYCLE_RULES`, `REGISTRY_RULES`, `REACTION_RULES`, `POLICY_RULES`, all in `RULE_GROUPS`). A group stands for each of its rules with that reason: each still leaves its own `n/a` line, and each is checked as if listed alone, so a group with an empty reason, or with a rule that would run or that the manifest promises, fails that rule (`named not applicable through <GROUP> ...`). A rule also listed by its own id keeps its own reason.
 
 `expandNotApplicable(map)` gives the suite's own reading of a `notApplicable` map as one reason per rule, in `RULE_IDS` order: groups expanded, a rule's own reason first. It throws on a key that names no rule or group, and on `manifest.valid`. Use it where your tests need the per-rule list (to assert on it, or to print it) rather than expanding the groups yourself; passing its result back as `notApplicable` means the same to the suite.
 
@@ -162,6 +162,8 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 | `lifecycle.installation-removed-ends-access` | The same after `installation.removed` naming the app's own id. |
 | `lifecycle.other-app-removal-ignored` | `installation.removed` naming another app id, or one that starts with the app's own, changes nothing outside `bookkeeping` and leaves the workspace's access open. |
 | `lifecycle.agent-revoked-ends-access` | For an app that accepts agent tokens: after `agent.revoked` the agent's token is refused and `TEST_AGENT`'s accepted; with Govern's `agent.status_changed` subscribed, Govern reporting the agent `active` does not lift the revocation. |
+| `registry.holds-declared` | An app that subscribes to one of the agent registry's hold notices (`com.admetos.events.agent.held`, `.released`, ADR 0055) subscribes to both. |
+| `registry.holds-honoured` | For an app that hears holds and accepts agent tokens: after `agent.held` (pause) for the record `agentUrn(org, HELD_AGENT)` names, that agent's token is refused; after `agent.released` with a higher `seq` it is accepted again; a hold with a lower `seq` delivered after the release changes nothing. |
 | `events.idempotency-key-stable` | A reaction carries an idempotency key, the same one after a failed publish and a redelivered trigger, and is stored. |
 | `events.cause-carried` | A reaction names the trigger as `causationid` and keeps its `correlationid`. |
 | `events.hop-not-lowered` | A reaction's `hopcount` is above the trigger's. |
@@ -175,6 +177,7 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 | `policy.declarations-match-tools` | For a manifest whose tools read arguments (`environment`, `target`, `cardinality`, `facts`) or name another tool (`compensation`, `observe`): each argument is one the listed tool's input schema takes, a count is read from an array or an integer, a fact is read from an argument that can hold its type (a `count` or `amount` from an integer or number, any other from a string or an array), and an inverse or observing call's parameters are the named tool's own. |
 | `policy.untrusted-output-declared` | For a manifest that declares any tool `output: "trusted"`: no tool the endpoint lists with `openWorldHint: true` is declared trusted. The gateway labels a caller after a tool that is not trusted answers it and holds its external, destructive, auth and secrets calls for a while (ADR 0040); a tool that reaches past the app returns content from outside the org. Needs `mcpTools`. |
 | `claims.events-valid` | With `claimEvents`, for a manifest that publishes `claim.made` or `claim.graded` (ADR 0030): one of each type declared, each a valid object event whose subject is the claim's URN, carrying the claim, a claim card, and a verdict the claimant, the chain it acted for and an agent of the claimant's own type did not give. A claim's `capability` is a tool `mcp.tools` declares. |
+| `proposals.events-valid` | With `proposalEvents`, for a manifest that publishes `proposal.*` events (ADR 0048): one of each type declared, each a valid object event whose subject is the proposal's URN (a `proposal` declared `is: "work"`), carrying the proposal whole with the replay of this candidate against this version, in the state its verb names. An acceptance carries the version it made (parent the proposal's `from`), and a decider who could accept it: never the proposer unless a person, an agent only under a mandate and only for a change the replay shows purely stricter. |
 | `objects.*`, `logout.backchannel-accepted` | Shared-model events and URLs, back-channel logout. |
 
 ## Vendoring the kit
@@ -186,6 +189,14 @@ An app that cannot install the package vendors a build: the kit's `src/index.ts`
 `npx admetos-conformance admetos.app.json` (or an app origin) checks only the manifest, for a pipeline step before the tests run.
 
 ## Changes
+
+0.5.0
+
+- Agent registry holds (ADR 0055), in the new `REGISTRY_RULES`. `registry.holds-declared` (manifest alone): a source that subscribes to one hold notice subscribes to both. `registry.holds-honoured`: a pause hold refuses the held agent's token, a newer release lets it in again, and an older notice changes nothing. Both apply only to a manifest that subscribes to the holds, so no passing app breaks.
+- New adapter: `agentUrn(org, agent)`, the URN of the app's own record for a Govern agent. New exports: `REGISTRY_RULES`, `HELD_AGENT` and `agentHoldNotice(urn, change, org?)`, which builds a notice as the events app publishes it.
+- The agent card in the contracts gains optional `health`, `lastActiveAt`, `platform`, `owner` and `spend` (integer micro-units for a `YYYY-MM` period); `objects.events-name-their-record` checks them when present.
+- `proposals.events-valid` (ADR 0048), with the adapter `proposalEvents`: required for a manifest that publishes `proposal.offered`, `proposal.accepted`, `proposal.dismissed`, `proposal.expired` or `proposal.rolled_back`; not applicable to one that publishes none, so no passing app breaks.
+- The contracts gain scorecards (ADR 0047) and change proposals (ADR 0048); nothing an app already sends is read differently.
 
 0.4.2
 
