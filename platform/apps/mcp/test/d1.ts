@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import autonomy from "../migrations/0001_autonomy.sql?raw";
+import decisions from "../migrations/0002_decisions.sql?raw";
 
 /**
  * Enough of D1 for the meters, over Node's SQLite with the real migrations:
@@ -10,6 +11,7 @@ import autonomy from "../migrations/0001_autonomy.sql?raw";
 export function sqliteD1() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(autonomy);
+  sqlite.exec(decisions);
   const state = { down: false, batches: 0, statements: 0 };
   const run = (sql: string, values: unknown[]) => ({ results: sqlite.prepare(sql).all(...values), success: true, meta: {} });
   const prepare = (sql: string) => {
@@ -18,6 +20,18 @@ export function sqliteD1() {
       values,
       bind: (...more: unknown[]) => statement([...values, ...more]),
       all: async () => {
+        if (state.down) throw new Error("D1 is unreachable");
+        state.batches++;
+        state.statements++;
+        return run(sql, values);
+      },
+      first: async () => {
+        if (state.down) throw new Error("D1 is unreachable");
+        state.batches++;
+        state.statements++;
+        return run(sql, values).results[0] ?? null;
+      },
+      run: async () => {
         if (state.down) throw new Error("D1 is unreachable");
         state.batches++;
         state.statements++;

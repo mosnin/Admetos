@@ -48,6 +48,7 @@ import { PolicyUnavailable, argumentsHash, decisionCache, toolAction, type Polic
 import type { ApprovalAuthority } from "./govern.js";
 import type { HeldCall, Waitpoints } from "./waitpoint.js";
 import { callFacts, type AutonomyMeters, type MeteredCall } from "./autonomy.js";
+import type { DecisionLog } from "./decisions.js";
 import { currentTrace, setSpanAttributes, startTrace } from "@admetos/sdk/trace";
 import { memoryTaintLabels, taintKey, type TaintLabels } from "./taint.js";
 
@@ -196,6 +197,12 @@ export interface GatewayDeps {
    * observe. Without them nothing is counted.
    */
   meters?: AutonomyMeters;
+  /**
+   * The decision log (decisions.ts): every call the decision point did not
+   * simply allow, for the console's approvals and decision detail. Observes
+   * only; without it nothing is logged.
+   */
+  decisions?: DecisionLog;
 }
 
 /** The JSON-RPC error code of a refusal for rate (implementation-defined server error range). */
@@ -588,6 +595,7 @@ export function createGateway(deps: GatewayDeps) {
       } catch (err) {
         log({ event: "mcp.policy_unavailable", ...base, failed: "closed", reason: err instanceof PolicyUnavailable ? err.message : reason(err) });
         if (metered) deps.meters!.decided(metered, "unavailable");
+        deps.decisions?.decided({ orgId: caller.org.id, principal: { kind: caller.kind, id: agentId ?? caller.sub }, action: request.action, decision: undefined, traceId });
         return {
           error: { code: POLICY_UNAVAILABLE, message: "Refused: the policy check could not be made. Nothing was run; try again shortly.", data: { reasons: [{ code: "policy.unavailable" }], traceId } },
         };
@@ -600,8 +608,10 @@ export function createGateway(deps: GatewayDeps) {
       return { allowed: decision.receipt };
     }
     const codes = decision.reasons.map((r) => r.code).join(", ");
+    const logged = { orgId: caller.org.id, principal: { kind: caller.kind, id: agentId ?? caller.sub }, action: request.action, decision, traceId: decision.traceId };
     if (decision.decision === "deny") {
       if (metered) deps.meters!.decided(metered, "deny");
+      deps.decisions?.decided(logged);
       return {
         error: {
           code: POLICY_DENIED,
@@ -614,6 +624,7 @@ export function createGateway(deps: GatewayDeps) {
     const held = await hold(caller, app, tool, args, request, decision);
     // People are asked only when the approval was opened; a call that could not be held asks nobody.
     if (metered) deps.meters!.decided(metered, "require_approval", "approval" in held && held.approval ? askedOfPeople(decision) : 0);
+    deps.decisions?.decided({ ...logged, ...("approval" in held && held.approval ? { held: { handle: held.approval.id, expiresAt: held.approval.expiresAt } } : {}) });
     if ("refused" in held) return held.refused;
     const pending: PendingApproval = {
       status: "pending_approval",
