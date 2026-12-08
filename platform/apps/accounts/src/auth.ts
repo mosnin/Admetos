@@ -33,6 +33,7 @@ import { machineOrgClaim } from "./installations.js";
 import { revokeOrgAccess } from "./members.js";
 import { activeOrgId, createPersonalSpace, findOrgClaim, isPersonal, soleOrgId, type Db } from "./org.js";
 import { platformBusClaims } from "./outbox.js";
+import { connectionsLifecycleClaims, connectionsManageClaims } from "./connections.js";
 import { ACCOUNTS_EVENT_TYPES, accountsUrn } from "@admetos/contracts";
 import { GOOGLE_PROVIDER } from "./google.js";
 import { ID_TOKEN_TTL_SECONDS, JWKS_OPTIONS } from "./keys.js";
@@ -371,6 +372,32 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         { method: "POST", body: z.object({ org: z.object({ id: z.string().min(1), slug: Slug, name: z.string().min(1) }) }) },
         async (ctx) => {
           const payload = consoleBusClaims(env.ISSUER, ctx.body.org, generateRandomString(32, "a-z", "A-Z", "0-9"));
+          return ctx.json({ token: await signJWT(ctx, { options: jwtOptions, header: { typ: "at+jwt" }, payload }) });
+        },
+      ),
+      /**
+       * The connect screen's token for the connections service (connections.ts,
+       * ADR 0035): the person at the screen and their role, with the internal
+       * manage scope. Server-only; the caller has already checked the membership.
+       */
+      connectionsToken: createAuthEndpoint.serverOnly(
+        {
+          method: "POST",
+          body: z.object({
+            org: z.object({ id: z.string().min(1), slug: Slug, name: z.string().min(1) }),
+            person: z.object({ id: z.string().min(1), role: z.enum(["owner", "admin", "member"]) }),
+          }),
+        },
+        async (ctx) => {
+          const payload = connectionsManageClaims(env.ISSUER, ctx.body.org, ctx.body.person, generateRandomString(32, "a-z", "A-Z", "0-9"));
+          return ctx.json({ token: await signJWT(ctx, { options: jwtOptions, header: { typ: "at+jwt" }, payload }) });
+        },
+      ),
+      /** Accounts' token for delivering lifecycle events to the connections service. Server-only. */
+      connectionsLifecycleToken: createAuthEndpoint.serverOnly(
+        { method: "POST", body: z.object({ org: z.object({ id: z.string().min(1), slug: z.string().min(1), name: z.string().min(1) }) }) },
+        async (ctx) => {
+          const payload = connectionsLifecycleClaims(env.ISSUER, ctx.body.org, generateRandomString(32, "a-z", "A-Z", "0-9"));
           return ctx.json({ token: await signJWT(ctx, { options: jwtOptions, header: { typ: "at+jwt" }, payload }) });
         },
       ),

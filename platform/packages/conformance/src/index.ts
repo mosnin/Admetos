@@ -22,8 +22,9 @@ export { mockIssuer, orgClaim, RETIRING_KID, TEST_AGENT, TEST_ORG, type MockIssu
 export { FAKE_TOKEN_TTL_SECONDS, recordingBus, untracedRequests, type FakeSubscription, type IssuedToken, type RecordedRequest, type RecordingBus } from "./bus.js";
 export { DELIVERY_TRACEPARENT, ENVELOPE_TRACEPARENT, SIGNATURE_WINDOW_SECONDS } from "./check.js";
 export { byCausation, bySubject } from "./outbound.js";
-export { ENDING_ORGS, GOVERN_AGENT_STATUS_CHANGED, holdsAgents, holdsSessions, OTHER_ORG_ID, REVOKED_AGENT } from "./inbound.js";
+export { ENDING_ORGS, GOVERN_AGENT_STATUS_CHANGED, holdsAgents, holdsSessions, OTHER_ORG_ID, QUIET_SUBSCRIPTION, quietNotice, REVOKED_AGENT } from "./inbound.js";
 export { RUNTIME_WORDS, touchesRuntime } from "./policy.js";
+export { checkConnectionsProvider, fakeConnectionsProvider, type FakeConnectionsProvider, type ProviderCheckResult, type ProviderUnderTest } from "./connections.js";
 
 export type MemberRole = "owner" | "admin" | "member";
 
@@ -479,7 +480,13 @@ const CHECKS: Check[] = [
     async run(app, _iss, _appId, m) {
       const events = await app.claimEvents!();
       if (!events.length) return "claimEvents returned no events";
-      const problems = events.flatMap((e, i) => [...objectEventProblems(m, e), ...claimEventProblems(e)].map((p) => `events[${i}]: ${p}`));
+      const tools = new Set((m.mcp?.tools ?? []).map((t) => t.name));
+      // A capability is a tool of the app's own: one its manifest declares, so the gateway checks calls to it.
+      const undeclared = (e: unknown) => {
+        const c = (e as { data?: { claim?: { capability?: { tool?: unknown } } } } | null)?.data?.claim?.capability;
+        return typeof c?.tool === "string" && !tools.has(c.tool) ? [`the claim's capability ${c.tool} is not a tool mcp.tools declares`] : [];
+      };
+      const problems = events.flatMap((e, i) => [...objectEventProblems(m, e), ...claimEventProblems(e), ...undeclared(e)].map((p) => `events[${i}]: ${p}`));
       const seen = new Set(events.map((e) => (e as { type?: unknown } | null)?.type));
       const unseen = publishedClaimTypes(m).filter((t) => !seen.has(t));
       if (unseen.length) problems.push(`no event of ${unseen.join(", ")}`);

@@ -117,7 +117,7 @@ Every token a check expects accepted carries the scopes Accounts would grant you
 
 ### The fake platform
 
-`recordingBus({ app, issuer?, scopes? })` stands in for the bus and Accounts. It stores published events as the bus does, answers `POST <issuer>/oauth2/token` with a 5 minute token for the client credentials and refresh token grants (scopes: the requested ones among `scopes`, by default the bus scopes), and lists, creates and deletes `/v1/subscriptions`, returning a fresh signing secret once per subscription. It keeps every secret it handed out in `secrets` (by subscription id) and answers `secretFor(event)`: the secret of the newest subscription the app holds whose filter matches the event's type, in the event's org (the org of the token that created it). An app's own publish path runs against it unwrapped. In a run the suite hands it to `react` and `publish` as `platform`.
+`recordingBus({ app, issuer?, scopes? })` stands in for the bus and Accounts. It stores published events as the bus does, answers `POST <issuer>/oauth2/token` with a 5 minute token for the client credentials and refresh token grants (scopes: the requested ones among `scopes`, by default the bus scopes), and lists, creates and deletes `/v1/subscriptions` in the org the token names (another org's subscriptions are not listed, and deleting one answers 404), returning a fresh signing secret once per subscription. It keeps every secret it handed out in `secrets` (by subscription id) and answers `secretFor(event)`: the secret of the newest subscription the app holds whose filter matches the event's type, in the event's org (the org of the token that created it). An app's own publish path runs against it unwrapped. In a run the suite hands it to `react` and `publish` as `platform`.
 
 ### One secret per subscription
 
@@ -149,6 +149,7 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 | `webhook.bad-signature-refused` | A wrong secret, a malformed header and a header without its timestamp are refused. |
 | `webhook.replay-outside-window-refused` | A delivery signed 10 minutes ago or 10 minutes ahead is refused (the window is 5 minutes). |
 | `webhook.redelivery-idempotent` | The same (org, event id) delivered again is acknowledged and changes nothing; with `undoInbound`, nothing even after a person changed what the first delivery did. |
+| `webhook.quiet-notice-idempotent` | With a quiet watch declared (ADR 0039), a `com.admetos.events.subscription.quiet` notice is acknowledged and the same notice again changes nothing; the manifest must subscribe to the notice. Not applicable without a watch. |
 | `webhook.out-of-order-converges` | With `ordering`: a record's events, numbered by `subjectseq`, out of order and one of them twice, end where they end in order. |
 | `lifecycle.member-removed-ends-access` | After `member.removed` the person has no role. |
 | `lifecycle.role-change-never-widens` | `member.role_changed` sets exactly the named role and never adds a member the app did not hold. |
@@ -171,8 +172,8 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 | `policy.irreversible-declared` | No destructive or external tool says `irreversible: false`; a tool annotated `destructiveHint` is declared destructive, external or irreversible; a tool annotated `openWorldHint: true` is not declared `read` (it reaches past the app, so it is `external`, ADR 0025). |
 | `policy.spend-declared` | Each tool in `spendingTools` is declared `external` with the `billing` area. |
 | `policy.environment-declared` | A tool that changes something and whose name says it acts on a deployed runtime (a word of `RUNTIME_WORDS`: deploy, rollback, migration, infra, cluster, production, staging and their forms) declares `environment`, fixed or read from an argument. ADR 0025's production rule reads it; a tool that declares none leaves the rule asleep. Reads the manifest alone. |
-| `policy.declarations-match-tools` | For a manifest whose tools read arguments (`environment`, `target`, `cardinality`, `facts`) or name another tool (`compensation`, `observe`): each argument is one the listed tool's input schema takes, a count is read from an array or an integer, and an inverse or observing call's parameters are the named tool's own. |
-| `claims.events-valid` | With `claimEvents`, for a manifest that publishes `claim.made` or `claim.graded` (ADR 0030): one of each type declared, each a valid object event whose subject is the claim's URN, carrying the claim, a claim card, and a verdict the claimant and the chain it acted for did not give. |
+| `policy.declarations-match-tools` | For a manifest whose tools read arguments (`environment`, `target`, `cardinality`, `facts`) or name another tool (`compensation`, `observe`): each argument is one the listed tool's input schema takes, a count is read from an array or an integer, a fact is read from an argument that can hold its type (a `count` or `amount` from an integer or number, any other from a string or an array), and an inverse or observing call's parameters are the named tool's own. |
+| `claims.events-valid` | With `claimEvents`, for a manifest that publishes `claim.made` or `claim.graded` (ADR 0030): one of each type declared, each a valid object event whose subject is the claim's URN, carrying the claim, a claim card, and a verdict the claimant, the chain it acted for and an agent of the claimant's own type did not give. A claim's `capability` is a tool `mcp.tools` declares. |
 | `objects.*`, `logout.backchannel-accepted` | Shared-model events and URLs, back-channel logout. |
 
 ## Vendoring the kit
@@ -184,6 +185,13 @@ An app that cannot install the package vendors a build: the kit's `src/index.ts`
 `npx admetos-conformance admetos.app.json` (or an app origin) checks only the manifest, for a pipeline step before the tests run.
 
 ## Changes
+
+0.4.1
+
+- **May break a passing app.** `policy.declarations-match-tools` also checks each fact's argument can hold its type: the gateway now sends facts (ADR 0031 decision 2) and leaves out a value of the wrong type, so a `count` read from a string never reaches policy.
+- **May break a passing app.** `claims.events-valid`: a claim's `capability` (new in the contracts, `{app, tool}`, the app's own tool) must be a tool `mcp.tools` declares, and a verdict by an agent whose `agentType` equals the claimant's fails (an agent grader must be in another role, ADR 0030 decision 5).
+- `recordingBus` lists and deletes subscriptions per org, like the real bus: a token sees only its own org's subscriptions. An app that cleared every subscription it listed, assuming one org, now behaves as it does in production.
+- Subscription filters may name every app (`com.admetos.*.claim.graded`, `com.admetos.*.claim.*`); a delivery for such a filter's first rule carries a type of the app `conformance`.
 
 0.4.0
 

@@ -1,0 +1,71 @@
+{
+  "annotations": {
+    "add_note": null,
+    "get_note": {
+      "readOnlyHint": true
+    }
+  },
+  "capabilities": {
+    "tools": {}
+  },
+  "initInfo": {
+    "clientCapabilities": {
+      "extensions": {
+        "io.modelcontextprotocol/ui": {
+          "mimeTypes": [
+            "text/html;profile=mcp-app"
+          ]
+        }
+      }
+    },
+    "protocolVersion": "2025-06-18",
+    "serverCapabilities": {
+      "tools": {}
+    },
+    "serverVersion": {
+      "name": "notes",
+      "version": "1"
+    },
+    "transport": "streamable-http"
+  },
+  "kind": "server-snapshot",
+  "prompts": [],
+  "resourceTemplates": [],
+  "resourceTemplatesSupported": true,
+  "resources": [],
+  "schemaVersion": 1,
+  "target": "notes",
+  "tools": [
+    {
+      "description": "Add a note",
+      "inputSchema": {
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "name": "add_note"
+    },
+    {
+      "description": "Read a note",
+      "inputSchema": {
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "get_note"
+    }
+  ],
+  "toolsMetadata": {}
+}

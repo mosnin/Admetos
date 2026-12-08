@@ -1,4 +1,4 @@
-import { ADMETOS_ISSUER, EventEnvelope, appFromSource, appFromType, matchesFilter } from "@admetos/contracts";
+import { ADMETOS_ISSUER, EventEnvelope, QuietWatch, appFromSource, appFromType, matchesFilter } from "@admetos/contracts";
 import { appAudience } from "@admetos/sdk";
 import { parseTraceparent } from "./check.js";
 
@@ -19,7 +19,8 @@ import { parseTraceparent } from "./check.js";
  * does not verify, so an app's real publish path, which mints a machine token
  * first, runs as is. Without `issuer` any origin's `/oauth2/token` answers.
  * `/v1/subscriptions` lists, creates (returning the signing secret once) and
- * deletes subscriptions, as the bus's API does. Each subscription gets its own
+ * deletes subscriptions in the org the bearer token names, as the bus's API
+ * does. Each subscription gets its own
  * secret, kept in `secrets`; `secretFor(event)` answers the one a delivery of
  * that event goes out under, for `AppUnderTest.webhookSecret`.
  *
@@ -81,6 +82,8 @@ export interface FakeSubscription {
   filter: string;
   endpoint: string;
   createdAt: number;
+  /** The quiet watch it declared (ADR 0039), as the bus stores it. */
+  quiet?: QuietWatch;
   /** The org of the token that created it; null when the token named none. */
   org: string | null;
 }
@@ -194,26 +197,35 @@ export function recordingBus(opts: {
     };
   };
 
-  /** `/v1/subscriptions` as the bus answers it, without grants: list, create, delete. */
+  /**
+   * `/v1/subscriptions` as the bus answers it, without grants: list, create,
+   * delete, each in the org the token names, as the real bus scopes them. A
+   * token sees and deletes only its own org's subscriptions; another org's
+   * answer 404 as if they did not exist.
+   */
   const subscriptionsApi = (method: string, id: string | undefined, body: string, headers: Record<string, string>): { status: number; json?: unknown } => {
+    const org = bearerOrg(headers.authorization);
+    const mine = subscriptions.filter((s) => s.org === org);
     if (id === undefined && method === "GET")
-      return { status: 200, json: { subscriptions: subscriptions.map((s) => ({ id: s.id, filter: s.filter, endpoint: s.endpoint, createdAt: s.createdAt, status: "active", disabledAt: null, disabledReason: null })) } };
+      return { status: 200, json: { subscriptions: mine.map((s) => ({ id: s.id, filter: s.filter, endpoint: s.endpoint, createdAt: s.createdAt, ...(s.quiet ? { quiet: s.quiet } : {}), status: "active", disabledAt: null, disabledReason: null })) } };
     if (id === undefined && method === "POST") {
-      let input: { filter?: unknown; endpoint?: unknown };
+      let input: { filter?: unknown; endpoint?: unknown; quiet?: unknown };
       try {
         input = JSON.parse(body);
       } catch {
         return { status: 400, json: { error: "body must be {filter, endpoint}" } };
       }
       if (typeof input.filter !== "string" || !input.filter || typeof input.endpoint !== "string" || !/^https:\/\//.test(input.endpoint)) return { status: 400, json: { error: "body must be {filter, endpoint}" } };
-      const sub = { id: `sub_conformance${++created}`, filter: input.filter, endpoint: input.endpoint, createdAt: Date.now() };
+      const quiet = input.quiet === undefined ? undefined : QuietWatch.safeParse(input.quiet);
+      if (quiet && !quiet.success) return { status: 400, json: { error: "quiet must be {after_seconds, match?}", issues: quiet.error.issues } };
+      const sub = { id: `sub_conformance${++created}`, filter: input.filter, endpoint: input.endpoint, createdAt: Date.now(), ...(quiet ? { quiet: quiet.data } : {}) };
       const secret = `whsec_conformance_${crypto.randomUUID().replaceAll("-", "")}`;
-      subscriptions.push({ ...sub, org: bearerOrg(headers.authorization) });
+      subscriptions.push({ ...sub, org });
       secrets[sub.id] = secret;
       return { status: 201, json: { ...sub, secret } };
     }
     if (id !== undefined && method === "DELETE") {
-      const i = subscriptions.findIndex((s) => s.id === id);
+      const i = subscriptions.findIndex((s) => s.id === id && s.org === org);
       if (i === -1) return { status: 404, json: { error: "not found" } };
       subscriptions.splice(i, 1);
       return { status: 204 };

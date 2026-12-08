@@ -26,7 +26,8 @@
     "./headers": "./src/headers.ts",
     "./ratelimit": "./src/ratelimit.ts",
     "./safety": "./src/safety.ts",
-    "./spans": "./src/spans.ts"
+    "./spans": "./src/spans.ts",
+    "./connections": "./src/connections.ts"
   },
   "files": [
     "dist",
@@ -87,6 +88,10 @@
       "./spans": {
         "types": "./dist/spans.d.ts",
         "default": "./dist/spans.js"
+      },
+      "./connections": {
+        "types": "./dist/connections.d.ts",
+        "default": "./dist/connections.js"
       }
     }
   },

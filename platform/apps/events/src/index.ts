@@ -13,9 +13,12 @@ import { durableObjectLimiter, memoryLimiter, type LimitPolicy, type RateLimiter
 import { DEFAULT_BUS_LIMITS, busLimits, inflightLimitFor, parseHopLimits, parseInflightLimits, type BusLimitClass } from "./limits.js";
 import { tickBackpressure } from "./backpressure.js";
 import { pruneReceipts } from "./receipts.js";
+import { durableObjectQuietTimers, type QuietTimers } from "./quiet.js";
 
 // The rate limit counters (ADR 0023): one Durable Object per org.
 export { RateLimitCounter } from "@admetos/sdk/ratelimit";
+// The quiet watch timers (ADR 0039): one Durable Object per subscription that declares `quiet`.
+export { QuietTimer } from "./quiet.js";
 
 const log = createLogger("events");
 
@@ -46,6 +49,12 @@ export interface Env extends TracingEnv {
   HOP_LIMITS?: string;
   /** Per-org webhook deliveries in flight per subscription (ADR 0024 amendment), JSON: `{"<org id>": 25}`; 1 to 100, default 10. */
   INFLIGHT_LIMITS?: string;
+  /** Durable Object namespace of `QuietTimer`. Unset: a subscription declaring `quiet` is refused with 503. */
+  QUIET_TIMERS?: DurableObjectNamespace;
+}
+
+function quietTimersFor(env: Env): QuietTimers | undefined {
+  return env.QUIET_TIMERS ? durableObjectQuietTimers(env.QUIET_TIMERS) : undefined;
 }
 
 /** The dead-letter queue's name, as wrangler.toml binds it. */
@@ -150,6 +159,7 @@ const handle = withTrace("events", (request: Request, env: Env, ctx: ExecutionCo
     limits,
     hopLimits: hopLimitsFor(env),
     inflightLimits: inflightLimitsFor(env),
+    quietTimers: quietTimersFor(env),
   });
   return app.fetch(request, env, ctx);
 });
@@ -193,6 +203,7 @@ async function consumeBatch(batch: MessageBatch<QueueMessage>, env: Env): Promis
     secretKey: () => secretKeyFor(env),
     installations: env.ACCOUNTS ?? unconfiguredDirectory,
     inflightLimits: inflightLimitsFor(env),
+    quietTimers: quietTimersFor(env),
   });
 }
 

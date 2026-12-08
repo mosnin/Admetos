@@ -32,4 +32,4 @@ Two addresses, one token: `/<slug>` lists six tools that work with every product
 | `METERS` | D1 | The autonomy meters, database `admetos-mcp` (`migrations/`; `wrangler d1 migrations apply admetos-mcp`). Unset: nothing is counted and the console's Autonomy report says the meters are not connected |
 | `POLICY_SECRET` | secret | Development only: a fixed credential at Govern (at least 32 characters) in place of the service token, which the gateway otherwise mints with `MCP_CLIENT_ID` and `MCP_CLIENT_SECRET`. Govern refuses it in production |
 
-`pnpm test` runs offline against a fake Accounts and fake apps.
+`pnpm test` runs offline against a fake Accounts and fake apps. `pnpm mcp:check` runs MCPJam's checks against the gateway in process and compares its tools with `test/mcp-surface*.json` (`docs/testing/mcp.md`); the OAuth flow with the real Accounts is `e2e/test/mcp-oauth.test.ts`. To look by hand: `pnpm dev`, then `npx @mcpjam/inspector@latest` against `http://localhost:8787/<slug>`.
