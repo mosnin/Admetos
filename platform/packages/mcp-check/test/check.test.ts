@@ -70,7 +70,8 @@ describe("runMcpCheck", () => {
     expect(report.failures.join("\n")).toMatch(/^surface\.snapshot: the tool surface changed: instructions changed \(sha256 or length\)/m);
     const none = await runMcpCheck(options(server({ instructions: null })));
     expect(none.failures.join("\n")).toMatch(/instructions changed/);
-    const { readFile } = await import("node:fs/promises");
+    const NODE_FS = "node:fs/promises";
+    const { readFile } = (await import(/* @vite-ignore */ NODE_FS)) as { readFile(p: string, e: "utf8"): Promise<string> };
     const saved = JSON.parse(await readFile(SNAPSHOT, "utf8")) as { instructions: { sha256: string; length: number } };
     expect(saved.instructions).toEqual({ sha256: expect.stringMatching(/^[0-9a-f]{64}$/), length: "Read a note before you add one.".length });
     expect(JSON.stringify(saved)).not.toContain("before you add");
