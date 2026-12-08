@@ -84,6 +84,7 @@ export async function reconcileStale(db: D1Database, facilitator: Facilitator | 
         }
       },
       outboundTraceparent(),
+      { name: "billing.reconcile", attributes: { "admetos.org": row.org_id } },
     );
     counts[decision]++;
   }

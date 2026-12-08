@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CSP, SECURITY_HEADERS } from "@admetos/sdk/headers";
+import { installRecorder, tracingFromEnv, tracingStats } from "@admetos/sdk/spans";
 import { parseTraceparent } from "@admetos/sdk/trace";
 import edge from "../src/index.js";
 import { addBaselineHeaders, PROXY_REFERRER_POLICY } from "../src/router.js";
@@ -35,6 +36,7 @@ beforeEach(() => {
     vi.spyOn(console, level).mockImplementation((line: string) => void lines.push(JSON.parse(line)));
 });
 afterEach(() => {
+  installRecorder(undefined);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -200,5 +202,86 @@ describe("responses edge writes itself", () => {
     const res = await edge.fetch(new Request("https://operate.to/"), { ROUTES: "{" });
     expect(res.status).toBe(500);
     full(res);
+  });
+});
+
+/** A fake OTLP/HTTP collector, as in the SDK's span tests: every export request and the spans in it. */
+function collector() {
+  const requests: { url: string; body: string }[] = [];
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    requests.push({ url: String(input), body: String(init?.body) });
+    return new Response("{}");
+  }) as typeof fetch;
+  type OtlpSpan = { traceId: string; spanId: string; parentSpanId?: string; name: string; kind: number; attributes: { key: string; value: Record<string, unknown> }[] };
+  const spans = () =>
+    requests.flatMap((r) => (JSON.parse(r.body) as { resourceSpans: { scopeSpans: { spans: OtlpSpan[] }[] }[] }).resourceSpans.flatMap((rs) => rs.scopeSpans.flatMap((ss) => ss.spans)));
+  const attr = (span: OtlpSpan, key: string) => {
+    const v = span.attributes.find((a) => a.key === key)?.value;
+    return v ? Object.values(v)[0] : undefined;
+  };
+  return { fetch: fetcher, requests, spans, attr };
+}
+
+/** A Workers-like execution context that keeps what it is asked to wait for. */
+function context() {
+  const waits: Promise<unknown>[] = [];
+  return { waitUntil: (p: Promise<unknown>) => void waits.push(p), passThroughOnException() {}, props: {}, waits } as unknown as ExecutionContext & { waits: Promise<unknown>[] };
+}
+
+const COLLECTED = "https://collector.example";
+
+describe("spans at edge", () => {
+  it("head-samples a new root at OTEL_TRACES_SAMPLER_ARG: an unsampled root stays unsampled upstream and records nothing", async () => {
+    const c = collector();
+    const traced = { ...env, OTEL_EXPORTER_OTLP_ENDPOINT: COLLECTED, OTEL_TRACES_SAMPLER_ARG: "0" };
+    tracingFromEnv(traced, { fetch: c.fetch });
+    const ctx = context();
+    const res = await edge.fetch(new Request("https://operate.to/dashboard"), traced, ctx);
+    expect(parseTraceparent(res.headers.get("traceparent"))!.sampled).toBe(false);
+    expect(parseTraceparent(sent().headers.get("traceparent"))!.sampled).toBe(false);
+    await Promise.all(ctx.waits);
+    expect(c.requests).toHaveLength(0);
+    expect(tracingStats()).toMatchObject({ queued: 0, exported: 0 });
+  });
+
+  it("decides new roots from OTEL_TRACES_SAMPLER_ARG even when edge exports nothing", async () => {
+    const res = await edge.fetch(new Request("https://operate.to/dashboard"), { ...env, OTEL_TRACES_SAMPLER_ARG: "0" });
+    expect(parseTraceparent(res.headers.get("traceparent"))!.sampled).toBe(false);
+    expect(parseTraceparent(sent().headers.get("traceparent"))!.sampled).toBe(false);
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a client's sampled flag over the rate, and records its server span and the upstream call", async () => {
+    const c = collector();
+    const traced = { ...env, OTEL_EXPORTER_OTLP_ENDPOINT: COLLECTED, OTEL_TRACES_SAMPLER_ARG: "0" };
+    tracingFromEnv(traced, { fetch: c.fetch });
+    const ctx = context();
+    const res = await edge.fetch(new Request("https://operate.to/sign-in?code=secret123", { headers: { traceparent: INCOMING } }), traced, ctx);
+    const own = parseTraceparent(res.headers.get("traceparent"))!;
+    const up = parseTraceparent(sent().headers.get("traceparent"))!;
+    expect(own.sampled).toBe(true);
+    expect(up.sampled).toBe(true);
+    expect(ctx.waits).toHaveLength(1);
+    await Promise.all(ctx.waits);
+    expect(c.requests.map((r) => r.url)).toEqual(["https://collector.example/v1/traces"]);
+    const [client, server] = c.spans();
+    expect(server).toMatchObject({ traceId: own.traceId, spanId: own.parentId, parentSpanId: "00f067aa0ba902b7", name: "GET", kind: 2 });
+    expect(c.attr(server!, "url.path")).toBe("/sign-in");
+    expect(client).toMatchObject({ traceId: own.traceId, spanId: up.parentId, parentSpanId: own.parentId, name: "GET", kind: 3 });
+    expect(c.attr(client!, "server.address")).toBe("operate-app.example.net");
+    expect(c.attr(client!, "url.path")).toBeUndefined();
+    expect(c.requests[0]!.body).not.toContain("secret123");
+  });
+
+  it("makes no network call but the upstream one when tracing is off", async () => {
+    const ctx = context();
+    const res = await edge.fetch(new Request("https://operate.to/dashboard", { headers: { traceparent: INCOMING } }), env, ctx);
+    expect(res.status).toBe(200);
+    expect(upstream.mock.calls.map(([url]) => String(url))).toEqual(["https://operate-app.example.net/dashboard"]);
+    expect(ctx.waits).toHaveLength(0);
+    expect(tracingStats()).toBeUndefined();
+    // Off, a new root stays sampled, as before tracing existed.
+    await edge.fetch(new Request("https://operate.to/dashboard"), env, ctx);
+    expect(parseTraceparent(sent().headers.get("traceparent"))!.sampled).toBe(true);
   });
 });

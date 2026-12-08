@@ -8,6 +8,7 @@ import {
   EventEnvelope,
   MAX_INLINE_DATA_BYTES,
   TypeFilter,
+  WEBHOOK_SECRET_PREFIX,
   assertPublisherOwnsEvent,
   channelOrg,
   stableHash,
@@ -526,7 +527,7 @@ export function createApp(deps: Deps) {
       return c.json({ error: "webhook secrets are not configured" }, 503);
     }
     const id = `sub_${randomToken(16)}`;
-    const secret = `whsec_${randomToken(32)}`;
+    const secret = `${WEBHOOK_SECRET_PREFIX}${randomToken(32)}`;
     const sealed = await sealSecret(key, secret, secretAad(id, claims.org.id));
     const createdAt = clock();
     await db

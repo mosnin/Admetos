@@ -8,3 +8,12 @@ compatibility_flags = ["nodejs_compat"]
 # ROUTES maps each host to its static site origin and, for an apex, its app.
 [vars]
 ROUTES = '{"hosts":{}}'
+
+# Tracing (ADR 0029). Secrets (set with `wrangler secret put`, never in this file):
+#   OTEL_EXPORTER_OTLP_ENDPOINT  optional; an OTLP/HTTP collector's base URL (https),
+#                        spans go to <it>/v1/traces as JSON. Unset: no spans are
+#                        recorded or sent.
+#   OTEL_EXPORTER_OTLP_HEADERS   optional; the collector's auth, `name=value,...`
+# Var (optional): OTEL_TRACES_SAMPLER_ARG, the share of new traces sampled, 0 to 1 (default 1).
+# Edge starts most traces, so this rate is the platform's: it applies here even
+# without an endpoint, and every service behind edge keeps the flag it sends.

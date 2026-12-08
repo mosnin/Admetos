@@ -20,6 +20,11 @@ OPERATOR_USER_IDS = ""
 #   BILLING_CLIENT_ID      billing's own client, to publish com.admetos.billing.* events
 #   BILLING_CLIENT_SECRET
 #   EVENTS_URL             e.g. https://events.admetos.org
+#   OTEL_EXPORTER_OTLP_ENDPOINT  optional; an OTLP/HTTP collector's base URL (https),
+#                        spans go to <it>/v1/traces as JSON (ADR 0029). Unset:
+#                        no spans are recorded or sent.
+#   OTEL_EXPORTER_OTLP_HEADERS   optional; the collector's auth, `name=value,...`
+# Var (optional): OTEL_TRACES_SAMPLER_ARG, the share of new traces sampled, 0 to 1 (default 1).
 
 [[d1_databases]]
 binding = "DB"

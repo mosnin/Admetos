@@ -99,7 +99,7 @@ interface Recording {
   status: SpanStatus;
 }
 
-const storage = new AsyncLocalStorage<{ trace: Trace; service: string; span?: Recording }>();
+const storage = new AsyncLocalStorage<{ trace: Trace; service: string; span?: Recording; logFields?: Fields }>();
 
 /** Run `fn` with `trace` as the current trace. */
 export function runWithTrace<R>(service: string, trace: Trace, fn: () => R): R {
@@ -138,6 +138,16 @@ export function outboundTraceparent(): string | undefined {
 export function setSpanAttributes(attrs: SpanAttributes): void {
   const span = storage.getStore()?.span;
   if (span) Object.assign(span.attributes, attrs);
+}
+
+/**
+ * Add fields to the one line `withTrace` logs for the request in progress
+ * (e.g. which upstream answered). The same rule as every log field: never a
+ * secret, a token, a code or an email. Does nothing outside `withTrace`.
+ */
+export function setLogFields(fields: Fields): void {
+  const extra = storage.getStore()?.logFields;
+  if (extra) Object.assign(extra, fields);
 }
 
 /** Mark the span being recorded as failed or fine. Does nothing outside a recorded span. */
@@ -258,8 +268,9 @@ export function createLogger(service: string): Logger {
 /**
  * Wrap a fetch handler: continue or start the trace, run the handler inside
  * it, answer with `traceparent` (this service's span) and log one line per
- * request (method, path, status, duration). The query string is not logged:
- * it can carry codes and tokens.
+ * request (method, path, status, duration, and whatever the handler added
+ * with `setLogFields`). The query string is not logged: it can carry codes
+ * and tokens.
  */
 export function withTrace<A extends unknown[]>(
   service: string,
@@ -270,7 +281,8 @@ export function withTrace<A extends unknown[]>(
     const trace = startTrace(request.headers.get("traceparent"));
     const recording = trace.sampled && activeRecorder() !== undefined;
     const span: Recording | undefined = recording ? { attributes: {}, status: "unset" } : undefined;
-    return storage.run({ trace, service, ...(span ? { span } : {}) }, async () => {
+    const logFields: Fields = {};
+    return storage.run({ trace, service, logFields, ...(span ? { span } : {}) }, async () => {
       const started = Date.now();
       const path = new URL(request.url).pathname;
       const method = methodOf(request.method);
@@ -296,12 +308,14 @@ export function withTrace<A extends unknown[]>(
       try {
         res = await handler(request, ...rest);
       } catch (err) {
-        log.error("request failed", { method: request.method, path, ms: Date.now() - started, ...errorFields(err) });
+        log.error("request failed", { ...logFields, method: request.method, path, ms: Date.now() - started, ...errorFields(err) });
         end(undefined, err);
         throw err;
       }
-      log.info("request", { method: request.method, path, status: res.status, ms: Date.now() - started });
+      log.info("request", { ...logFields, method: request.method, path, status: res.status, ms: Date.now() - started });
       end(res.status);
+      // A protocol upgrade (101) hands over a socket: its response cannot be copied, and its headers are already the peer's.
+      if (res.status === 101) return res;
       try {
         res.headers.set("traceparent", formatTraceparent(trace));
         return res;

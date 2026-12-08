@@ -10,15 +10,18 @@
  * Workers), and never throws into the caller.
  *
  * What a span may say is closed: only the attributes in `SPAN_ATTRIBUTES`
- * are kept, string values that look like an email, a JWT or a bearer
- * credential are replaced, and `url.path` loses its query, its fragment and
- * any segment that looks like a credential. Never a token, an email, a name or
- * payload text.
+ * are kept, string values that look like an email, a JWT, a bearer
+ * credential or a credential (`CREDENTIAL_PREFIXES` in `@admetos/contracts`)
+ * are replaced, and `url.path` loses its query, its fragment and any segment
+ * that looks like a credential. Never a token, an email, a name or payload
+ * text.
  *
  * This module has no `node:async_hooks` import, so a runtime without
  * AsyncLocalStorage (Convex, a browser) can still open and end spans by hand
  * with `openSpan`.
  */
+
+import { hasCredentialPrefix } from "@admetos/contracts";
 
 export type SpanKind = "internal" | "server" | "client" | "producer" | "consumer";
 export type SpanStatus = "unset" | "ok" | "error";
@@ -107,17 +110,20 @@ const ALLOWED = new Set<string>(SPAN_ATTRIBUTES);
 const EMAIL = /[^\s@/]+@[^\s@/]+\.[^\s@/]+/;
 const JWT = /eyJ[\w-]{4,}\.[\w-]{4,}/;
 const CREDENTIAL = /\b(bearer|basic)\s+\S/i;
-const SECRET_PREFIX = /^(sk|whsec|rt|at|cua|pat|ghp|gho|xox[a-z])[_-]/i;
 
-/** Replace a value that looks like an email, a JWT or a credential; cap the rest at 256 characters. */
+/**
+ * Replace a value that looks like an email, a JWT, a `Bearer`/`Basic`
+ * credential or starts with a credential prefix (`CREDENTIAL_PREFIXES` in
+ * `@admetos/contracts`); cap the rest at 256 characters.
+ */
 export function redactValue(value: string): string {
-  if (EMAIL.test(value) || JWT.test(value) || CREDENTIAL.test(value) || SECRET_PREFIX.test(value)) return "[redacted]";
+  if (EMAIL.test(value) || JWT.test(value) || CREDENTIAL.test(value) || hasCredentialPrefix(value)) return "[redacted]";
   return value.length > MAX_STRING ? value.slice(0, MAX_STRING) : value;
 }
 
 /**
  * A path fit to record: no query string or fragment, and any segment that
- * looks like a credential (an email, a JWT, a known secret prefix, or longer
+ * looks like a credential (an email, a JWT, a credential prefix, or longer
  * than 64 characters) replaced with `:redacted`.
  */
 export function redactPath(path: string): string {
@@ -131,7 +137,7 @@ export function redactPath(path: string): string {
       } catch {
         // keep it as sent
       }
-      return s.length > 64 || EMAIL.test(s) || JWT.test(s) || SECRET_PREFIX.test(s) || s.includes("@") ? ":redacted" : seg;
+      return s.length > 64 || EMAIL.test(s) || JWT.test(s) || hasCredentialPrefix(s) || s.includes("@") ? ":redacted" : seg;
     })
     .join("/");
   return out.length > MAX_STRING ? out.slice(0, MAX_STRING) : out;
@@ -165,8 +171,10 @@ function spanName(name: string): string {
 /**
  * Whether a new root trace is recorded at `rate`. Decided from the trace id
  * (its last 52 bits), so every service that sees the id decides the same way.
+ * The default rate is the installed recorder's, else the one `tracingFromEnv`
+ * read from `OTEL_TRACES_SAMPLER_ARG` without an endpoint, else 1.
  */
-export function sampleRoot(traceId: string, rate = activeRecorder()?.sampleRate ?? 1): boolean {
+export function sampleRoot(traceId: string, rate = activeRecorder()?.sampleRate ?? slot().sampleRate ?? 1): boolean {
   if (!(rate > 0)) return false;
   if (rate >= 1) return true;
   const low = parseInt(traceId.slice(-13), 16);
@@ -318,7 +326,7 @@ export function spanRecorder(opts: TracingOptions): SpanRecorder {
 
 /** Shared by every copy of the SDK in one bundle, like the trace module's registration. */
 const RECORDER = Symbol.for("@admetos/sdk/spans.recorder");
-type Slot = { recorder?: SpanRecorder; key?: string };
+type Slot = { recorder?: SpanRecorder; key?: string; sampleRate?: number };
 function slot(): Slot {
   const g = globalThis as Record<symbol, unknown>;
   return ((g[RECORDER] as Slot | undefined) ??= {});
@@ -329,6 +337,7 @@ export function installRecorder(recorder: SpanRecorder | undefined): void {
   const s = slot();
   s.recorder = recorder;
   s.key = undefined;
+  s.sampleRate = undefined;
 }
 
 /** The installed recorder, or undefined when tracing is off. */
@@ -358,7 +367,7 @@ export interface TracingEnv {
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?: string;
   /** `name=value` pairs, comma separated, values percent-encoded (the OpenTelemetry format). */
   OTEL_EXPORTER_OTLP_HEADERS?: string;
-  /** Share of new root traces recorded, 0 to 1. Default 1. */
+  /** Share of new root traces sampled, 0 to 1. Default 1. Applies with or without an endpoint. */
   OTEL_TRACES_SAMPLER_ARG?: string;
 }
 
@@ -398,23 +407,32 @@ export function tracesEndpoint(env: TracingEnv): string | undefined {
   return url.toString();
 }
 
+/** `OTEL_TRACES_SAMPLER_ARG` as a rate from 0 to 1, or undefined when it is unset or not a number. */
+export function samplerArg(env: TracingEnv): number | undefined {
+  const raw = env.OTEL_TRACES_SAMPLER_ARG?.trim();
+  if (!raw) return undefined;
+  const rate = Number(raw);
+  return Number.isFinite(rate) ? Math.min(1, Math.max(0, rate)) : undefined;
+}
+
 /**
  * Install a recorder from `env`, once per configuration (the call is cheap to
  * repeat on every request), or turn tracing off when `env` names no endpoint.
- * Returns the installed recorder.
+ * Returns the installed recorder. `OTEL_TRACES_SAMPLER_ARG` decides new root
+ * traces either way: a service that starts traces but exports nothing (the
+ * edge router) still sets the rate for every service behind it.
  */
 export function tracingFromEnv(env: TracingEnv, opts: Pick<TracingOptions, "fetch" | "maxQueue" | "maxBatch" | "timeoutMs"> = {}): SpanRecorder | undefined {
   const s = slot();
   const key = [env.OTEL_EXPORTER_OTLP_ENDPOINT, env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, env.OTEL_EXPORTER_OTLP_HEADERS, env.OTEL_TRACES_SAMPLER_ARG].join("\n");
-  if (s.key === key && (s.recorder || !key.trim())) return s.recorder;
+  if (s.key === key) return s.recorder;
   const endpoint = tracesEndpoint(env);
   if (!endpoint && key.trim() && (env.OTEL_EXPORTER_OTLP_ENDPOINT || env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT)) {
     warn("OTEL_EXPORTER_OTLP_ENDPOINT is not an https URL; tracing is off", {});
   }
-  const rate = env.OTEL_TRACES_SAMPLER_ARG === undefined || env.OTEL_TRACES_SAMPLER_ARG.trim() === "" ? 1 : Number(env.OTEL_TRACES_SAMPLER_ARG);
-  s.recorder = endpoint
-    ? spanRecorder({ ...opts, endpoint, headers: parseOtlpHeaders(env.OTEL_EXPORTER_OTLP_HEADERS), sampleRate: Number.isFinite(rate) ? rate : 1 })
-    : undefined;
+  const rate = samplerArg(env);
+  s.recorder = endpoint ? spanRecorder({ ...opts, endpoint, headers: parseOtlpHeaders(env.OTEL_EXPORTER_OTLP_HEADERS), sampleRate: rate ?? 1 }) : undefined;
+  s.sampleRate = rate;
   s.key = key;
   return s.recorder;
 }

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CREDENTIAL_PREFIXES } from "@admetos/contracts";
 import {
   activeRecorder,
   flushSpans,
@@ -7,6 +8,7 @@ import {
   otlpJson,
   parseOtlpHeaders,
   redactPath,
+  redactValue,
   sampleRoot,
   sanitizeAttributes,
   spanRecorder,
@@ -15,7 +17,7 @@ import {
   tracingStats,
   type FinishedSpan,
 } from "../src/spans.js";
-import { inTrace, parseTraceparent, setSpanAttributes, startTrace, tracedFetch, withTrace } from "../src/trace.js";
+import { inTrace, parseTraceparent, setLogFields, setSpanAttributes, startTrace, tracedFetch, withTrace } from "../src/trace.js";
 
 const COLLECTOR = "https://collector.example/v1/traces";
 const SAMPLED = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
@@ -140,6 +142,12 @@ describe("spans", () => {
     installRecorder(undefined);
     // Off: every new root stays sampled, as before tracing existed.
     expect(startTrace().sampled).toBe(true);
+    // A rate with no endpoint still decides new roots, so a service that only starts traces sets it for the rest.
+    expect(tracingFromEnv({ OTEL_TRACES_SAMPLER_ARG: "0" })).toBeUndefined();
+    expect(startTrace().sampled).toBe(false);
+    expect(startTrace(SAMPLED).sampled).toBe(true);
+    expect(tracingFromEnv({})).toBeUndefined();
+    expect(startTrace().sampled).toBe(true);
 
     const low = "4bf92f3577b34da6a3c0000000000000";
     const high = "4bf92f3577b34da6a3cfffffffffffff";
@@ -179,6 +187,37 @@ describe("spans", () => {
 
     expect(redactPath("/v1/subscriptions/sub_0123456789?x=1")).toBe("/v1/subscriptions/sub_0123456789");
     expect(sanitizeAttributes({ "http.response.status_code": Number.NaN, "admetos.delivery.attempt": 2, "url.path": "/a?b" })).toEqual({ "admetos.delivery.attempt": 2, "url.path": "/a" });
+  });
+
+  it("redacts every credential prefix, as a value and as a path segment, and keeps ids that grant nothing", () => {
+    expect(CREDENTIAL_PREFIXES.length).toBeGreaterThan(0);
+    for (const prefix of CREDENTIAL_PREFIXES) {
+      const secret = `${prefix}0123456789abcdef`;
+      expect(redactValue(secret), prefix).toBe("[redacted]");
+      expect(redactValue(secret.toUpperCase()), prefix).toBe("[redacted]");
+      expect(redactPath(`/in/${secret}/x`), prefix).toBe("/in/:redacted/x");
+      expect(sanitizeAttributes({ "admetos.event.id": secret }), prefix).toEqual({ "admetos.event.id": "[redacted]" });
+    }
+    // An API key in the documented shape, and the bus's own webhook secret.
+    expect(redactValue(`adm_live_org_${"a".repeat(32)}`)).toBe("[redacted]");
+    expect(redactPath(`/hooks/whsec_${"0".repeat(64)}`)).toBe("/hooks/:redacted");
+    for (const id of ["apr_7k2mq9xa", "agt_0123456789abcdef", "org_aaaaaaaa", "usr_tester01", "sub_0123456789", "evt_0123456789"]) {
+      expect(redactValue(id), id).toBe(id);
+      expect(redactPath(`/v1/x/${id}`), id).toBe(`/v1/x/${id}`);
+    }
+  });
+
+  it("adds a handler's fields to withTrace's one log line", async () => {
+    const lines: Record<string, unknown>[] = [];
+    vi.spyOn(console, "log").mockImplementation((l: string) => void lines.push(JSON.parse(l) as Record<string, unknown>));
+    const handler = withTrace("edge", async () => {
+      setLogFields({ upstream: "operate-app.example.net", host: "operate.to" });
+      return new Response("ok");
+    });
+    await handler(new Request("https://operate.to/x?code=1"));
+    expect(lines).toEqual([expect.objectContaining({ msg: "request", method: "GET", path: "/x", status: 200, upstream: "operate-app.example.net", host: "operate.to" })]);
+    // Outside a request it does nothing.
+    expect(() => setLogFields({ a: 1 })).not.toThrow();
   });
 
   it("holds a bounded queue: the oldest span goes first, and is counted and reported", async () => {

@@ -28,7 +28,7 @@ import { listSettlements } from "./reconcile.js";
 import { reverseEntry } from "./reversals.js";
 import { resolveSettlement } from "./resolutions.js";
 import { DEFAULT_BILLING_LIMITS, type BillingLimitClass, type BillingLimits } from "./limits.js";
-import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { createLogger, errorFields, setSpanAttributes } from "@admetos/sdk/trace";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { addressBucket, memoryLimiter, tierFor, type Limit, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
 
@@ -180,6 +180,7 @@ export function createApp(deps: Deps) {
     // Defense in depth: the verifier refuses agent tokens; products meter on an agent's behalf and name it.
     if (isAgentToken(claims)) return c.json({ error: "forbidden", message: "agent tokens do not call billing; the product meters for its agent" }, 403);
     c.set("claims", claims);
+    setSpanAttributes({ "admetos.org": claims.org.id, ...(claims.app ? { "admetos.app": claims.app } : {}) });
     await next();
   };
 

@@ -8,6 +8,7 @@ import { pruneIntents } from "./topups.js";
 import { sweepExpired } from "./wallet.js";
 import { configIssue, facilitatorFor, type X402Config } from "./x402.js";
 import { DEFAULT_BILLING_LIMITS, billingLimits, type BillingLimits } from "./limits.js";
+import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
 import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
 import { durableObjectLimiter, memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
 
@@ -24,7 +25,7 @@ const outbound = tracedFetch((i, init) => fetch(i, init));
  * secrets it takes no cards and never calls Stripe; without billing's own
  * client credentials and the bus URL, ledger events wait in the outbox.
  */
-export interface Env {
+export interface Env extends TracingEnv {
   DB: D1Database;
   ISSUER: string;
   /** Public origin of this service; x402 intents are resources under it. */
@@ -106,44 +107,56 @@ function limitingFor(env: Env) {
   return limiting;
 }
 
+const handle = withTrace("billing", (request: Request, env: Env, ctx: ExecutionContext) => {
+  const x402 = x402ConfigFrom(env);
+  const issue = configIssue(x402);
+  if (x402 && issue) log.warn("x402 disabled", { issue });
+  const { limiter, limits } = limitingFor(env);
+  const app = createApp({
+    db: env.DB,
+    verify: (token) => verifierFor(env).verifyAccessToken(token),
+    x402,
+    facilitator: facilitatorFor(x402, outbound),
+    card: cardFor(env),
+    importApps: list(env.BILLING_IMPORT_APPS),
+    operators: list(env.OPERATOR_USER_IDS),
+    limiter,
+    limits,
+  });
+  return app.fetch(request, env, ctx);
+});
+
+/** Releases expired holds, reconciles stuck x402 settlements, prunes unpaid intents and publishes ledger events. */
+function scheduled(env: Env): Promise<void> {
+  return inTrace("billing", async () => {
+    const now = Date.now();
+    const released = await sweepExpired(env.DB, now);
+    if (released) log.info("released expired holds", { holds: released });
+    try {
+      const decided = await reconcileStale(env.DB, facilitatorFor(x402ConfigFrom(env), outbound), now);
+      if (Object.values(decided).some(Boolean)) log.info("reconciled x402 settlements", decided);
+    } catch (err) {
+      log.error("x402 reconciliation run failed", errorFields(err));
+    }
+    await pruneIntents(env.DB, now);
+    const bus = busFor(env);
+    if (bus) {
+      const sent = await drainOutbox(env.DB, bus, now);
+      if (sent) log.info("published events", { events: sent });
+      await pruneOutbox(env.DB, now);
+    }
+  }, undefined, { name: "billing.scheduled" });
+}
+
 export default {
-  fetch: withTrace("billing", (request: Request, env: Env, ctx: ExecutionContext) => {
-    const x402 = x402ConfigFrom(env);
-    const issue = configIssue(x402);
-    if (x402 && issue) log.warn("x402 disabled", { issue });
-    const { limiter, limits } = limitingFor(env);
-    const app = createApp({
-      db: env.DB,
-      verify: (token) => verifierFor(env).verifyAccessToken(token),
-      x402,
-      facilitator: facilitatorFor(x402, outbound),
-      card: cardFor(env),
-      importApps: list(env.BILLING_IMPORT_APPS),
-      operators: list(env.OPERATOR_USER_IDS),
-      limiter,
-      limits,
-    });
-    return app.fetch(request, env, ctx);
-  }),
-  /** Releases expired holds, reconciles stuck x402 settlements, prunes unpaid intents and publishes ledger events. */
+  // Each request is also a span when OTEL_EXPORTER_OTLP_ENDPOINT is set (ADR 0029); withTrace sends
+  // the spans through ctx.waitUntil after the response.
+  fetch(request, env, ctx) {
+    tracingFromEnv(env);
+    return handle(request, env, ctx);
+  },
   scheduled(_controller, env) {
-    return inTrace("billing", async () => {
-      const now = Date.now();
-      const released = await sweepExpired(env.DB, now);
-      if (released) log.info("released expired holds", { holds: released });
-      try {
-        const decided = await reconcileStale(env.DB, facilitatorFor(x402ConfigFrom(env), outbound), now);
-        if (Object.values(decided).some(Boolean)) log.info("reconciled x402 settlements", decided);
-      } catch (err) {
-        log.error("x402 reconciliation run failed", errorFields(err));
-      }
-      await pruneIntents(env.DB, now);
-      const bus = busFor(env);
-      if (bus) {
-        const sent = await drainOutbox(env.DB, bus, now);
-        if (sent) log.info("published events", { events: sent });
-        await pruneOutbox(env.DB, now);
-      }
-    });
+    tracingFromEnv(env);
+    return scheduled(env).finally(flushSpans);
   },
 } satisfies ExportedHandler<Env>;

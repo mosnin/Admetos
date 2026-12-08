@@ -19,4 +19,6 @@
   .ac time { white-space: nowrap; }
   /* One click selects a whole trace id, ready to copy. The skin sets no user-select, so this holds with it too. */
   .ac code.trace { user-select: all; }
+  /* A long id or URN wraps inside its row rather than widening the page on a phone. */
+  .ac main code { overflow-wrap: anywhere; }
 }

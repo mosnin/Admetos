@@ -1,14 +1,17 @@
 import { withSecurityHeaders } from "@admetos/sdk/headers";
-import { childTrace, createLogger, errorFields, formatTraceparent, runWithTrace, startTrace, type Trace } from "@admetos/sdk/trace";
+import { tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
+import { childTrace, createLogger, currentTrace, errorFields, formatTraceparent, setLogFields, tracedFetch, withTrace, type Trace } from "@admetos/sdk/trace";
 import { addBaselineHeaders, decide, forwardHeaders, parseConfig, type RouterConfig } from "./router.js";
 
-export interface Env {
+export interface Env extends TracingEnv {
   /** JSON: {"hosts":{"operate.to":{"site":"https://...","app":"https://..."}, "docs.operate.to":{"site":"https://..."}}} */
   ROUTES: string;
 }
 
 const SERVICE = "edge";
 const log = createLogger(SERVICE);
+// The call upstream: a client span when the request is recorded (method, the origin's host, status; never its path).
+const upstreamFetch = tracedFetch((input, init) => fetch(input, init));
 
 let cached: { raw: string; config: RouterConfig } | null = null;
 const config = (env: Env) => {
@@ -35,7 +38,7 @@ async function proxy(request: Request, target: string, publicUrl: URL, trace: Tr
     traceparent: formatTraceparent(childTrace(trace)),
     continued: trace.parentId !== undefined,
   });
-  const response = await fetch(url, {
+  const response = await upstreamFetch(url, {
     method: request.method,
     headers,
     body: request.method === "GET" || request.method === "HEAD" ? undefined : request.body,
@@ -90,35 +93,26 @@ async function route(request: Request, env: Env, trace: Trace): Promise<Answer> 
   }
 }
 
-/** Answer with edge's own span, so a client can find the trace it started or was given. Every response here has mutable headers but a 101. */
-function withTraceparent(response: Response, trace: Trace): Response {
-  if (response.status !== 101) response.headers.set("traceparent", formatTraceparent(trace));
+/**
+ * Tracing begins here. A valid `traceparent` from the client is continued
+ * with its sampled flag (the SDK's parser decides; a malformed one is ignored
+ * and a new trace starts), a new trace is sampled at `OTEL_TRACES_SAMPLER_ARG`
+ * so the services behind edge record the share the operator chose, each
+ * upstream call is a child span, and the response carries edge's own span so
+ * a client can find the trace. One line is logged per request: method, host,
+ * path (never the query string), upstream, status, duration and the trace.
+ */
+const handle = withTrace(SERVICE, async (request: Request, env: Env, _ctx?: ExecutionContext) => {
+  const { response, upstream } = await route(request, env, currentTrace()!);
+  setLogFields({ host: new URL(request.url).hostname.toLowerCase(), upstream });
   return response;
-}
+});
 
 export default {
-  /**
-   * Tracing begins here. A valid `traceparent` from the client is continued
-   * (the SDK's parser decides; a malformed one is ignored and a new trace
-   * starts), each upstream call is a child span, and one line is logged per
-   * request: method, host, path (never the query string), upstream, status,
-   * duration and the trace.
-   */
-  fetch(request: Request, env: Env): Promise<Response> {
-    const trace = startTrace(request.headers.get("traceparent"));
-    return runWithTrace(SERVICE, trace, async () => {
-      const started = Date.now();
-      const url = new URL(request.url);
-      const { response, upstream } = await route(request, env, trace);
-      log.info("request", {
-        method: request.method,
-        host: url.hostname.toLowerCase(),
-        path: url.pathname,
-        upstream,
-        status: response.status,
-        ms: Date.now() - started,
-      });
-      return withTraceparent(response, trace);
-    });
+  // Each request is also a span when OTEL_EXPORTER_OTLP_ENDPOINT is set (ADR 0029); withTrace sends
+  // the spans through ctx.waitUntil after the response.
+  fetch(request: Request, env: Env, ctx?: ExecutionContext) {
+    tracingFromEnv(env);
+    return handle(request, env, ctx);
   },
-};
+} satisfies ExportedHandler<Env>;

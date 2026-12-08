@@ -90,6 +90,51 @@ export type LogoutTokenClaims = z.infer<typeof LogoutTokenClaims>;
 /** Unified API key format: adm_<kind>_<random>. Only a SHA-256 hash is stored. */
 export const API_KEY_PATTERN = /^adm_(live|test)_(org|agent|app)_[A-Za-z0-9]{32,64}$/;
 
+/** What the bus's webhook signing secrets start with (`whsec_<64 hex>`), shown once at subscription. */
+export const WEBHOOK_SECRET_PREFIX = "whsec_";
+
+/**
+ * Every prefix that marks a value as a credential, so anything that records
+ * values (span attributes, paths) can refuse them by shape. One list: a
+ * credential Admetos or a product mints with a new prefix goes here. Ids are
+ * never here (`usr_`, `org_`, `agt_`, `apr_`, `sub_`): they name things and
+ * grant nothing.
+ */
+export const CREDENTIAL_PREFIXES = [
+  // Minted by Admetos.
+  "adm_", // API keys (API_KEY_PATTERN)
+  WEBHOOK_SECRET_PREFIX, // the bus's webhook signing secrets (Stripe's use it too)
+  "ds_", // the agent layer's dock session handles (ADR 0027)
+  "dc_", // the agent layer's one-time dock codes (ADR 0027)
+  "rt_", // refresh tokens, where a server prefixes them (the conformance kit's bus does)
+  "at_", // opaque access tokens, likewise
+  // Minted by products on Admetos.
+  "cua_", // Operate's agent API keys
+  // Held by Admetos services and products for vendors they call.
+  "sk_", // Stripe secret keys
+  "rk_", // Stripe restricted keys
+  "sk-", // OpenAI and Anthropic API keys
+  "pat_",
+  "github_pat_",
+  "ghp_",
+  "gho_",
+  "ghs_",
+  "ghu_",
+  "ghr_",
+  "xoxa-", // Slack tokens
+  "xoxb-",
+  "xoxe-",
+  "xoxp-",
+  "xoxr-",
+  "xoxs-",
+] as const;
+
+/** Whether `value` starts with a known credential prefix (`CREDENTIAL_PREFIXES`), in any letter case. */
+export function hasCredentialPrefix(value: string): boolean {
+  const v = value.trimStart().toLowerCase();
+  return CREDENTIAL_PREFIXES.some((p) => v.startsWith(p));
+}
+
 /**
  * Agent tokens (ADR 0011, specs/tokens.md "Agent tokens"). Accounts mints one
  * when Govern, the one agent authority, asks for an agent it vouches for, in
