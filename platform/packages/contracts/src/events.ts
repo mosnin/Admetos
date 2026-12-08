@@ -297,10 +297,11 @@ export const AGENT_TOKEN_HEADER = "admetos-agent-token";
  * Platform services that publish in their own namespace without being
  * installed (specs/events.md, "Platform publishers"). Accounts answers the
  * bus's installation question for them with `events:publish` alone, in every
- * org, and nothing to receive. Accounts signs its own token; billing uses
- * client credentials on its first-party client.
+ * org, and nothing to receive. Accounts signs its own token; billing,
+ * research and connections use client credentials on their first-party
+ * clients.
  */
-export const PLATFORM_PUBLISHERS = ["accounts", "billing", "research"] as const;
+export const PLATFORM_PUBLISHERS = ["accounts", "billing", "research", "connections"] as const;
 export type PlatformPublisher = (typeof PLATFORM_PUBLISHERS)[number];
 
 export function isPlatformPublisher(app: string): app is PlatformPublisher {
