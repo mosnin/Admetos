@@ -569,7 +569,7 @@ export function createGateway(deps: GatewayDeps) {
     try {
       await deps.approvals.open({ handle, request, obligations, receipt: decision.receipt, expiresAt }, AbortSignal.timeout(t.approvals));
     } catch (err) {
-      await deps.waitpoints.finish(handle, { status: "ended", reason: "unavailable" }).catch(() => undefined);
+      await deps.waitpoints.finish(handle, { status: "held" }, { status: "ended", reason: "unavailable" }).catch(() => undefined);
       return unavailableNow(`govern: ${reason(err)}`);
     }
     log({ event: "mcp.call_held", ...base, receipt: decision.receipt.id, approvals: obligations.map((o) => o.count), expiresAt });
@@ -605,8 +605,10 @@ export function createGateway(deps: GatewayDeps) {
     if (held.status === "running") {
       if (now() - (held.runningSince ?? 0) <= t.call + 5000) return heldView(held, "running");
       // The run never reported back. It may or may not have reached the app, so it is never tried again.
-      held = (await deps.waitpoints.finish(handle, { status: "failed", reason: "interrupted" })) ?? held;
-      await report(held, { outcome: "failed", reason: "interrupted" });
+      // Only the run this follower saw: if it finished or was reclaimed meanwhile, that one reports.
+      const gaveUp = await deps.waitpoints.finish(handle, { status: "running", runningSince: held.runningSince }, { status: "failed", reason: "interrupted" });
+      held = gaveUp.call ?? held;
+      if (gaveUp.finished) await report(held, { outcome: "failed", reason: "interrupted" });
     }
     if (held.status !== "held") return heldView(held);
     if (now() >= Date.parse(held.expiresAt)) return heldView(await end(held, "expired"));
@@ -668,7 +670,7 @@ export function createGateway(deps: GatewayDeps) {
     const failed = Boolean(outcome.error) || (result as { isError?: unknown }).isError === true;
     const kept = new TextEncoder().encode(JSON.stringify(result)).length <= MAX_HELD_RESULT_BYTES;
     const resultHash = await argumentsHash(result);
-    const done = await deps.waitpoints.finish(handle, {
+    const done = await deps.waitpoints.finish(handle, { status: "running", runningSince: claimed.runningSince }, {
       status: failed ? "failed" : "ran",
       ...(failed && outcome.error?.message === "interrupted" ? { reason: "interrupted" } : {}),
       ...(kept ? { result } : {}),
@@ -676,20 +678,31 @@ export function createGateway(deps: GatewayDeps) {
       resultHash,
     });
     log({ event: "mcp.held_call_ran", ...base, outcome: failed ? "failed" : "executed", receipt: receipt.id });
-    await report(done ?? held, { outcome: failed ? "failed" : "executed", resultHash, receipt });
-    return heldView(done ?? held);
+    if (!done.finished) {
+      // Another follower gave up on this run as interrupted first, and Govern heard that: one outcome per call.
+      log({ event: "mcp.held_call_late", ...base, outcome: failed ? "failed" : "executed", recorded: done.call?.status ?? "missing", resultHash });
+      return result as ToolResult;
+    }
+    await report(done.call ?? held, { outcome: failed ? "failed" : "executed", resultHash, receipt });
+    return heldView(done.call ?? held);
+  }
+
+  /** End a call that is still held. A follower that lost the race (it was claimed, ran or ended meanwhile) changes nothing. */
+  async function endHeld(held: HeldCall, why: string): Promise<{ call: HeldCall; ended: boolean }> {
+    const r = await deps.waitpoints!.finish(held.handle, { status: "held" }, { status: "ended", reason: why });
+    if (r.finished) log({ event: "mcp.held_call_ended", org: held.orgId, handle: held.handle, reason: why, traceId: held.traceId });
+    return { call: r.call ?? held, ended: r.finished };
   }
 
   async function end(held: HeldCall, why: string): Promise<HeldCall> {
-    log({ event: "mcp.held_call_ended", org: held.orgId, handle: held.handle, reason: why, traceId: held.traceId });
-    return (await deps.waitpoints!.finish(held.handle, { status: "ended", reason: why })) ?? held;
+    return (await endHeld(held, why)).call;
   }
 
-  /** Approved, then not run because the re-check would not allow it. Govern is told. */
+  /** Approved, then not run because the re-check would not allow it. Govern is told, unless another follower got there first. */
   async function refuse(held: HeldCall, why: string, receipt?: { id: string; at: string }): Promise<HeldCall> {
-    const ended = await end(held, why);
-    await report(ended, { outcome: "refused", reason: why, ...(receipt ? { receipt } : {}) });
-    return ended;
+    const r = await endHeld(held, why);
+    if (r.ended) await report(r.call, { outcome: "refused", reason: why, ...(receipt ? { receipt } : {}) });
+    return r.call;
   }
 
   async function report(held: HeldCall, outcome: { outcome: "executed" | "failed" | "refused"; reason?: string; resultHash?: string; receipt?: { id: string; at: string } }): Promise<void> {

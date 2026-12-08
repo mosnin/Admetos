@@ -59,7 +59,7 @@ interface Seen {
 type Mode = "ok" | "down" | "500" | "slow" | "sse" | "redirect" | "metadata";
 
 /** A fake MCP server for one app: verifies the downstream token is for it, then serves tools. */
-function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode) {
+function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode, gate: { call?: Promise<void> } = {}) {
   return async (req: Request): Promise<Response> => {
     const m = mode();
     if (m === "down") throw new TypeError("connection refused");
@@ -79,6 +79,8 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
     if (msg.method === "initialize") body = { jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: appId, version: "1" } } };
     else if (msg.method === "tools/list") body = { jsonrpc: "2.0", id: msg.id, result: { tools } };
     else if (msg.method === "tools/call") {
+      // A test can hold the tool mid-call to interleave other followers with it.
+      await gate.call;
       const name = msg.params?.name;
       body =
         name === "fail"
@@ -104,6 +106,7 @@ function world(opts: { hold?: boolean } = {}) {
   const exchanges: { appId: string; subject: string }[] = [];
   const graphTokens: string[] = [];
   const graphState = { down: false };
+  const appGate: { call?: Promise<void> } = {};
 
   const apps: Record<string, (req: Request) => Promise<Response>> = {
     "operate.test": fakeApp(
@@ -115,6 +118,7 @@ function world(opts: { hold?: boolean } = {}) {
         { name: "bad name!", inputSchema: { type: "object" } },
       ],
       () => modes.operate!,
+      appGate,
     ),
     "stored.test": fakeApp("stored", [{ name: "search", inputSchema: { type: "object" } }], () => modes.stored!),
     "down.test": fakeApp("down", [], () => modes.down!),
@@ -251,7 +255,7 @@ function world(opts: { hold?: boolean } = {}) {
     return json.result as { isError?: boolean; content: { type: string; text: string }[]; structuredContent?: Record<string, unknown> };
   }
 
-  return { gateway, rpc, tool, seen, logs, dns, connected, modes, exchanges, graphTokens, graphState, policy, catalog, waitpoints, approvals, net, advance: (ms: number) => (clock += ms) };
+  return { gateway, rpc, tool, seen, logs, dns, connected, modes, appGate, exchanges, graphTokens, graphState, policy, catalog, waitpoints, approvals, net, advance: (ms: number) => (clock += ms) };
 }
 
 let w: ReturnType<typeof world>;
@@ -895,6 +899,102 @@ describe("the approval waitpoint (ADR 0026)", () => {
       ["refused", "policy_denied"],
       ["refused", "policy_changed"],
     ]);
+  });
+
+  /** Let pending promises run until the condition holds. */
+  async function until(cond: () => boolean) {
+    for (let i = 0; i < 1000 && !cond(); i++) await new Promise((r) => setTimeout(r, 0));
+    expect(cond()).toBe(true);
+  }
+
+  /** Hold the app mid tools/call until the returned function is called. */
+  function holdApp(): () => void {
+    let open!: () => void;
+    h.appGate.call = new Promise<void>((r) => (open = r));
+    return () => {
+      h.appGate.call = undefined;
+      open();
+    };
+  }
+
+  // specs/tla/HeldCall.tla: a refusal read "held", then another follower claimed and ran the call.
+  for (const refuseWhile of ["running", "ran"] as const) {
+    it(`a follower's refusal never ends a call another follower ${refuseWhile === "running" ? "is running" : "already ran"}, and Govern hears one outcome`, async () => {
+      const { agent, id } = await heldCall();
+      h.approvals.vote(id, person("usr_bob00001"));
+      h.approvals.vote(id, person("usr_cat00001"));
+      // The first re-check (f2) waits, then denies; the second (f1) is allowed.
+      const allow = h.policy.decide;
+      const deny = memoryPolicy({ rule: () => ({ decision: "deny", reasons: [{ code: "policy.denied" }] }) }).decide;
+      let go!: () => void;
+      const released = new Promise<void>((r) => (go = r));
+      let rechecks = 0;
+      h.policy.decide = async (req, signal) => {
+        if (req.context.approval !== id) return allow(req, signal);
+        if (++rechecks === 1) {
+          await released;
+          return deny(req, signal);
+        }
+        return allow(req, signal);
+      };
+      const f2 = follow(agent, id);
+      await until(() => rechecks === 1);
+      const openApp = holdApp();
+      const f1 = follow(agent, id);
+      await until(() => h.waitpoints.calls.get(id)!.status === "running" && appCalls().length === 1);
+      if (refuseWhile === "ran") {
+        openApp();
+        expect((await f1).content[0]!.text).toContain("operate:create_task");
+      }
+      go();
+      const refused = await f2;
+      if (refuseWhile === "running") {
+        expect(refused.structuredContent).toMatchObject({ status: "running" });
+        openApp();
+        expect((await f1).content[0]!.text).toContain("operate:create_task");
+      } else {
+        expect(refused.content[0]!.text).toContain("operate:create_task");
+      }
+      expect(appCalls()).toHaveLength(1);
+      expect(h.waitpoints.calls.get(id)).toMatchObject({ status: "ran" });
+      expect(h.approvals.reports.map((r) => r.outcome.outcome)).toEqual(["executed"]);
+      expect(h.logs.map((l) => l.event)).not.toContain("mcp.held_call_ended");
+    });
+  }
+
+  it("a run another follower gave up on as interrupted reports nothing more when it ends", async () => {
+    const { agent, id } = await heldCall();
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_cat00001"));
+    const openApp = holdApp();
+    const f1 = follow(agent, id);
+    await until(() => appCalls().length === 1);
+    // Past the call timeout: the next follower ends it as interrupted.
+    h.advance(10_000);
+    expect((await follow(agent, id)).structuredContent).toMatchObject({ status: "failed" });
+    openApp();
+    // The owner still gets what the tool answered; the record and Govern keep the one outcome.
+    expect((await f1).content[0]!.text).toContain("operate:create_task");
+    expect(h.waitpoints.calls.get(id)).toMatchObject({ status: "failed", reason: "interrupted" });
+    expect(h.approvals.reports.map((r) => [r.outcome.outcome, r.outcome.reason])).toEqual([["failed", "interrupted"]]);
+    expect(h.logs.map((l) => l.event)).toContain("mcp.held_call_late");
+  });
+
+  it("the waitpoint ends a call only from the state its caller read", async () => {
+    const wp = memoryWaitpoints();
+    const { id } = await heldCall();
+    const stored = structuredClone(h.waitpoints.calls.get(id)!);
+    const call = { id };
+    expect(await wp.put(stored)).toBe(true);
+    const claimed = (await wp.claim(call.id, Date.parse(stored.createdAt) + 1))!;
+    // A refusal that read "held" loses to the claim.
+    expect(await wp.finish(call.id, { status: "held" }, { status: "ended", reason: "policy_denied" })).toMatchObject({ finished: false, call: { status: "running" } });
+    // Giving up on a different run (an earlier runningSince) changes nothing either.
+    expect((await wp.finish(call.id, { status: "running", runningSince: claimed.runningSince! - 1 }, { status: "failed", reason: "interrupted" })).finished).toBe(false);
+    expect(await wp.finish(call.id, { status: "running", runningSince: claimed.runningSince }, { status: "ran" })).toMatchObject({ finished: true, call: { status: "ran" } });
+    // Ended is ended: a second finish of any kind is refused.
+    expect((await wp.finish(call.id, { status: "running", runningSince: claimed.runningSince }, { status: "failed" })).finished).toBe(false);
+    expect(wp.calls.get(call.id)!.status).toBe("ran");
   });
 
   it("never runs arguments that no longer hash to what was approved", async () => {

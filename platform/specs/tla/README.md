@@ -98,27 +98,33 @@ Configs:
 | Config | FINISH_CAS | TIMING | Expect |
 |---|---|---|---|
 | `HeldCall.cfg` | TRUE | FALSE | pass, every invariant, with crashes and no timing assumption |
-| `HeldCall_today_safety.cfg` | FALSE, as in the code | FALSE | pass, the safety invariants |
-| `HeldCall_today.cfg` | FALSE | TRUE | violate `EndedMeansNotRun` |
+| `HeldCall_today.cfg` | TRUE, as in the code | TRUE | pass, every invariant |
+| `HeldCall_today_safety.cfg` | TRUE, as in the code | FALSE | pass, every invariant |
+| `HeldCall_without_cas.cfg` | FALSE, the code before the fix | TRUE | violate `EndedMeansNotRun` |
 
-**The refusal race (today).** The counterexample runs like this:
+**The refusal race (fixed).** Before the fix, TLC found this sequence:
 
 1. f1 claims the call and is sending it.
 2. f2 polls the same handle, its policy re-check refuses, and `refuse` calls
    `finish(handle, ended)`.
-3. `finish` moves a held *or running* call, so the running call is recorded as
-   ended.
-4. f1's tools/call executes anyway, and `report` sends Govern both `refused` and
-   `executed`.
+3. `finish` moved a held *or running* call, so the running call was recorded
+   as ended.
+4. f1's tools/call executed anyway, and `report` sent Govern both `refused`
+   and `executed`.
 
-Operate's merge then ranks `executed` above `refused`, so the task converges.
-The gateway's own record still says ended for a call that ran, and Govern holds
-two outcomes. At-most-once execution is unaffected. The fix, which
-`FINISH_CAS = TRUE` models and verifies:
-
-- `finish` takes the status its caller read (`held` for a refusal or a lapse,
-  `running` for a run's own finish) and changes nothing otherwise;
-- `report` runs only when this caller's `finish` changed the record.
+Now `finish(handle, from, end)` changes the record only while it is still in
+the state its caller read. A refusal or a lapse ends from `held`. A run's own
+finish, and a follower giving up on a run as `interrupted`, end from that
+`running` and its `runningSince`. A caller whose finish did not apply reports
+nothing. A run's owner that finishes after another follower gave up on it
+still returns the tool's answer to its caller, and logs
+`mcp.held_call_late`. The `runningSince` comparison also covers a case the
+model folds into one step: a follower that read one run must not end a later
+one, after a release and a fresh claim.
+`apps/mcp/test/gateway.test.ts` races two followers both ways (refusal while
+the run is in flight, and after it ran) and checks the give-up path.
+`HeldCall_without_cas.cfg` keeps the old semantics as an expected
+counterexample, so the model provably tells the two apart.
 
 ## MemberLifecycle: Accounts lifecycle in a consumer
 
