@@ -21,6 +21,8 @@ Methods: `initialize`, `ping`, `tools/list`, `tools/call`. Notifications get `20
 
 **People.** The MCP client registers at `POST /oauth2/register` (RFC 7591, advertised as `registration_endpoint`). Accounts keeps only `client_name` (default "MCP client", at most 100 characters) and `redirect_uris` (1 to 10) and forces the rest: public client (`token_endpoint_auth_method: none`), `authorization_code` and `refresh_token` grants, linked to `MCP_AUDIENCE` alone, scopes `MCP_CLIENT_SCOPES`, never first party. At most 20 registrations an hour per IP. The client then runs the code flow with PKCE S256 and `resource=https://mcp.admetos.org/<slug>`: Accounts maps the resource to `MCP_AUDIENCE` and the slug to `org_hint`. The consent page names the client and the host it returns to. A refresh keeps the gateway audience; an MCP client can ask for no other.
 
+**The agent layer, as a person.** A specialist a person summoned reads as that person with a gateway token refreshed from the person's dock session: `client_id` and `app` `agents`, scope `context:read` alone (ADR 0027, decision 7; `specs/tokens.md`, "Agent layer tokens"). In place of the MCP client and consent checks, the catalog and exchange require the token's Accounts session to exist and the dock session's refresh token to be unrevoked and bound to the gateway.
+
 **Agents.** Govern uses the agent grant (`specs/tokens.md`, "Agent tokens") with `resource=urn:admetos:mcp`. Every ADR 0011 check applies. Scopes: the union, over the org's installed apps, of each app's `auth.agents.scopes` ∩ its installation, narrowed by `scope`; nothing left is `invalid_scope`.
 
 ## Catalog
@@ -43,7 +45,7 @@ grant_type=urn:ietf:params:oauth:grant-type:token-exchange
 | `invalid_client` | wrong secret |
 | `unauthorized_client` | any client but the first-party `mcp` web client |
 | `invalid_request` | no subject token, another subject token type, an `actor_token`, or a `requested_token_type` other than an access token |
-| `invalid_grant` | subject token invalid, expired, not `MCP_AUDIENCE`, or its person is no longer a verified member (its agent no longer active, bound to the org, or Govern no longer installed with `agents:act`) |
+| `invalid_grant` | subject token invalid, expired, not `MCP_AUDIENCE`, or its person is no longer a verified member (its agent no longer active, bound to the org, or Govern no longer installed with `agents:act`; from the agent layer, its dock session ended or carries more than `context:read`) |
 | `invalid_target` | `resource` neither one app audience nor `urn:admetos:events`, the app not installed in the org, or (agents) the app declares no `auth.agents` |
 | `invalid_scope` | `scope` asks for more than is left, or nothing is left |
 

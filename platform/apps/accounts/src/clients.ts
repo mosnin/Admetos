@@ -11,6 +11,7 @@ import {
   AppManifest,
   BILLING_AUDIENCE,
   BILLING_SCOPES,
+  MCP_AUDIENCE,
   MCP_GATEWAY_APP,
   POLICY_AUDIENCE,
   POLICY_SCOPE,
@@ -172,8 +173,9 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   // credentials, within the scopes an installation can grant; each token still
   // needs an active installation in the org it names (bus.ts, installations.ts).
   // The gateway asks the policy decision point with a service token of its own (ADR 0026): its web client is linked to that audience.
-  // The agent layer's web client is linked to the agents audience and to Govern's specialists audience (ADR 0027); its native client to neither.
-  const webResources = [...resources, ...(mcpGateway ? [POLICY_AUDIENCE] : []), ...(agentLayer ? [AGENTS_AUDIENCE, SPECIALISTS_AUDIENCE] : [])];
+  // The agent layer's web client is linked to the agents audience, to Govern's specialists audience and to the
+  // gateway's, where it reads as the person who summoned a specialist (ADR 0027, bus.ts agentsGatewayRefresh); its native client to none.
+  const webResources = [...resources, ...(mcpGateway ? [POLICY_AUDIENCE] : []), ...(agentLayer ? [AGENTS_AUDIENCE, SPECIALISTS_AUDIENCE, MCP_AUDIENCE] : [])];
   const web = await upsertClient(auth, db, headers, manifest.id, webResources, "web", {
     ...fields,
     grant_types: [

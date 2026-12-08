@@ -13,6 +13,10 @@
  *   with an ordinary person access token whose audience is
  *   `AGENTS_AUDIENCE`. Accounts links that audience only to the agent
  *   layer's first-party clients and issues it for at most 5 minutes.
+ * - A4: a specialist summoned by a person reads a product as that person. The
+ *   agent layer refreshes that person's dock session for the MCP gateway
+ *   (`MCP_AUDIENCE`), narrowed to `AGENTS_GATEWAY_SCOPE`; the gateway's
+ *   exchange then applies the person's own access at the product.
  */
 
 /** The agent layer's manifest id. Reserved unless the manifest is first party. */
@@ -26,6 +30,14 @@ export const AGENTS_SCOPES = ["org:read"] as const;
 
 /** A person's token at the agent layer lives at most this long (seconds). */
 export const AGENTS_TOKEN_TTL_SECONDS = 300;
+
+/**
+ * A4: the one scope the agent layer may carry at the MCP gateway (`MCP_AUDIENCE`)
+ * for the person who summoned a specialist. It comes from that person's own
+ * dock session, by the refresh grant alone, so a specialist reads a product as
+ * that person and never wider: no write, no other person, no other org.
+ */
+export const AGENTS_GATEWAY_SCOPE = "context:read";
 
 /**
  * The service token the agent layer presents at Govern to provision a

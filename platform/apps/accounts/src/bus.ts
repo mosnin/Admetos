@@ -2,6 +2,7 @@ import {
   AGENT_LAYER_APP,
   AGENT_TOKEN_GRANT,
   AGENTS_AUDIENCE,
+  AGENTS_GATEWAY_SCOPE,
   EVENTS_AUDIENCE,
   MCP_AUDIENCE,
   MCP_GATEWAY_APP,
@@ -62,6 +63,7 @@ export async function tokenGrant(auth: Auth, req: Request, params: URLSearchPara
   const resources = params.getAll("resource").map((r) => (gatewayResource(r, mcpOrigin) ? MCP_AUDIENCE : r));
   params.delete("resource");
   for (const r of resources) params.append("resource", r);
+  if (resources.includes(MCP_AUDIENCE) && (await isAgentLayerClient(auth, clientId))) return agentsGatewayRefresh(auth, req, params, clientId, resources);
   if (resources.includes(AGENTS_AUDIENCE)) return agentsAudience(auth, req, params, clientId, resources);
   const shared = SHARED_AUDIENCES.find((a) => resources.includes(a));
   if (shared) {
@@ -104,7 +106,102 @@ async function agentsAudience(auth: Auth, req: Request, params: URLSearchParams,
   if (grant !== "authorization_code" && grant !== "refresh_token") return tokenError("invalid_target", "the agents audience is issued for a person's sign-in or refresh token");
   const app = await appForClient(auth, clientId);
   if (!app || app.metadata.appId !== AGENT_LAYER_APP || !app.metadata.firstParty) return tokenError("invalid_target", "only the agent layer asks for the agents audience");
-  return forward(auth, req, params);
+  const db = (await auth.$context).adapter;
+  // The provider stores the narrowed scopes (`AGENTS_SCOPES`) on the refresh token it issues. The dock
+  // session also keeps `AGENTS_GATEWAY_SCOPE` when the person granted it, for A4 (agentsGatewayRefresh).
+  let keep: string[] = [];
+  if (grant === "authorization_code") {
+    const code = params.get("code");
+    const verification = code ? await (await auth.$context).internalAdapter.findVerificationValue(await storedTokenHash(code)) : null;
+    if (codeScopes(verification?.value).includes(AGENTS_GATEWAY_SCOPE)) keep = [AGENTS_GATEWAY_SCOPE];
+  } else {
+    const presented = params.get("refresh_token");
+    const row = presented ? await db.findOne<RefreshRow>({ model: "oauthRefreshToken", where: [{ field: "token", value: await storedTokenHash(presented) }] }) : null;
+    if (row && row.clientId === clientId && !row.revoked) keep = list(row.scopes);
+  }
+  const res = await forward(auth, req, params);
+  if (res.status !== 200 || !keep.length) return res;
+  const body = (await res.clone().json()) as { refresh_token?: unknown };
+  if (typeof body.refresh_token === "string") {
+    const where = [{ field: "token", value: await storedTokenHash(body.refresh_token) }];
+    const issued = await db.findOne<RefreshRow>({ model: "oauthRefreshToken", where });
+    const scopes = [...new Set([...list(issued?.scopes), ...keep])];
+    if (issued && scopes.length !== list(issued.scopes).length) await db.update({ model: "oauthRefreshToken", where, update: { scopes } });
+  }
+  return res;
+}
+
+/** The scopes an authorization code was granted for, from the provider's stored request. */
+function codeScopes(value: string | undefined): string[] {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value) as { query?: { scope?: unknown } };
+    return typeof parsed.query?.scope === "string" ? parsed.query.scope.split(" ").filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The agent layer's first-party client: the dock's (ADR 0027). */
+async function isAgentLayerClient(auth: Auth, clientId: string): Promise<boolean> {
+  const app = await appForClient(auth, clientId);
+  return Boolean(app && app.metadata.appId === AGENT_LAYER_APP && app.metadata.firstParty);
+}
+
+/**
+ * The gateway's audience for the agent layer (ADR 0027, A4): a specialist a
+ * person summoned reads a product as that person. The agent layer's own client
+ * refreshes that person's dock session for `MCP_AUDIENCE`, requested alone,
+ * from the refresh grant only, with `AGENTS_GATEWAY_SCOPE` and nothing wider.
+ * Everything else is refused: a code, client credentials, another audience
+ * beside it, another scope, or a dock session that never consented to the
+ * scope. Other clients never reach here; the provider refuses the audience to
+ * any client not linked to it, and only MCP clients and the agent layer are.
+ *
+ * The token comes from the dock session's own refresh token, so `sub`, `org`
+ * and `sid` are that session's, by the same claim hooks as every person token.
+ * Whatever ends the dock session ends this too: its revocation, the person
+ * leaving the org (`revokeOrgAccess`), erasure, and a retired signing key all
+ * revoke the refresh token, and the gateway re-checks a live one at every
+ * exchange (mcp.ts `resolveSubject`). As for the bus, the rotated refresh
+ * token gets back the scopes the narrowed one replaced.
+ */
+async function agentsGatewayRefresh(auth: Auth, req: Request, params: URLSearchParams, clientId: string, resources: string[]): Promise<Response> {
+  if (resources.length !== 1) return tokenError("invalid_target", "request the gateway audience on its own");
+  if (params.get("grant_type") !== "refresh_token") return tokenError("invalid_target", "the agent layer gets the gateway audience from a dock session's refresh token");
+  const asked = params.has("scope") ? (params.get("scope") ?? "").split(" ").filter(Boolean) : [AGENTS_GATEWAY_SCOPE];
+  if (asked.length !== 1 || asked[0] !== AGENTS_GATEWAY_SCOPE) return tokenError("invalid_scope", `the agent layer carries ${AGENTS_GATEWAY_SCOPE} alone at the gateway`);
+
+  const db = (await auth.$context).adapter;
+  const presented = params.get("refresh_token");
+  const row = presented
+    ? await db.findOne<RefreshRow>({ model: "oauthRefreshToken", where: [{ field: "token", value: await storedTokenHash(presented) }] })
+    : null;
+  if (!row || row.clientId !== clientId || row.revoked) {
+    // Let the provider answer: unknown, foreign, or replayed (which revokes the family).
+    params.delete("resource");
+    params.delete("scope");
+    return forward(auth, req, params);
+  }
+  const consented = list(row.scopes);
+  if (!consented.includes(AGENTS_GATEWAY_SCOPE)) return tokenError("invalid_scope", `this dock session was not granted ${AGENTS_GATEWAY_SCOPE}`);
+  params.set("scope", AGENTS_GATEWAY_SCOPE);
+
+  const bound = list(row.resources);
+  if (!bound.includes(MCP_AUDIENCE)) {
+    await db.update({ model: "oauthRefreshToken", where: [{ field: "id", value: row.id }], update: { resources: [...bound, MCP_AUDIENCE] } });
+  }
+  const res = await forward(auth, req, params);
+  if (res.status !== 200) return res;
+  const body = (await res.clone().json()) as { refresh_token?: unknown };
+  if (typeof body.refresh_token === "string") {
+    await db.update({
+      model: "oauthRefreshToken",
+      where: [{ field: "token", value: await storedTokenHash(body.refresh_token) }],
+      update: { scopes: consented },
+    });
+  }
+  return res;
 }
 
 async function sharedRefresh(auth: Auth, req: Request, params: URLSearchParams, clientId: string, audience: string): Promise<Response> {

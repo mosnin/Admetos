@@ -6,6 +6,8 @@ import { jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
 import {
   ACCESS_TOKEN_TYPE,
   AGENT_AUTHORITY_APP,
+  AGENT_LAYER_APP,
+  AGENTS_GATEWAY_SCOPE,
   APP_ROLE,
   EVENTS_AUDIENCE,
   AGENT_ROLE,
@@ -23,7 +25,7 @@ import {
 } from "@admetos/contracts";
 import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS, type AgentPrincipal } from "./agents.js";
 import { appAudience, clientAppMetadata } from "./apps.js";
-import { activeInstallation, findApp, installedTools, listInstallations } from "./installations.js";
+import { activeInstallation, findApp, installedTools, list, listInstallations } from "./installations.js";
 import { findOrgClaim, type Db } from "./org.js";
 import type { AuditLog } from "./audit.js";
 
@@ -109,6 +111,13 @@ export async function resolveSubject(db: Db, payload: JWTPayload): Promise<Subje
   if (!user || !user.emailVerified) throw new Refused("invalid_grant", "unknown user or unverified email address");
   const org = await findOrgClaim(db, claimed.data.id, user.id);
   if (!org) throw new Refused("invalid_grant", "not a member of the organization");
+  // The agent layer, reading as the person who summoned a specialist (ADR 0027, A4): its dock session must still be live.
+  if (await isAgentLayerClient(db, clientId)) {
+    if (scopes.length !== 1 || scopes[0] !== AGENTS_GATEWAY_SCOPE) throw new Refused("invalid_grant", `the agent layer carries ${AGENTS_GATEWAY_SCOPE} alone`);
+    const sid = typeof payload.sid === "string" ? payload.sid : undefined;
+    if (!(await liveDockSession(db, clientId, user.id, org.id, sid))) throw new Refused("invalid_grant", "the dock session has ended");
+    return { kind: "person", userId: user.id, org, scopes, clientId, exp };
+  }
   // The MCP client the person signed in through: still registered and enabled,
   // and still holding their consent for this org (consent is per user, client and org).
   if (!(await isMcpClient(db, clientId))) throw new Refused("invalid_grant", "the client is unknown or disabled");
@@ -365,6 +374,40 @@ export async function isMcpClient(db: Db, clientId: string): Promise<boolean> {
       ],
     }),
   );
+}
+
+/** The agent layer's first-party client, enabled (ADR 0027). */
+async function isAgentLayerClient(db: Db, clientId: string): Promise<boolean> {
+  const client = await db.findOne<{ metadata?: unknown; disabled?: boolean | null }>({ model: "oauthClient", where: [{ field: "clientId", value: clientId }] });
+  const app = client && !client.disabled ? clientAppMetadata(client.metadata) : undefined;
+  return Boolean(app && app.appId === AGENT_LAYER_APP && app.firstParty);
+}
+
+/**
+ * A dock session the gateway token can stand on: the Accounts session the
+ * token names (`sid`) still exists, and the agent layer's refresh token for
+ * this person in this org, of that session, is not revoked and is bound to the
+ * gateway's audience (bus.ts agentsGatewayRefresh). Signing out, revoking the
+ * dock session, removal from the org, erasure and a retired signing key each
+ * end the session or revoke the refresh token, so a gateway token already
+ * issued stops at its next exchange, not when it expires.
+ */
+async function liveDockSession(db: Db, clientId: string, userId: string, orgId: string, sid: string | undefined): Promise<boolean> {
+  if (!sid) return false;
+  const session = await db.findOne<{ userId: string; expiresAt: Date | string }>({ model: "session", where: [{ field: "id", value: sid }] });
+  const now = Date.now();
+  if (!session || session.userId !== userId || new Date(session.expiresAt).getTime() <= now) return false;
+  const rows = await db.findMany<{ revoked?: Date | null; resources?: unknown; sessionId?: string | null; expiresAt?: Date | string | null }>({
+    model: "oauthRefreshToken",
+    where: [
+      { field: "clientId", value: clientId },
+      { field: "userId", value: userId },
+      { field: "referenceId", value: orgId },
+      { field: "sessionId", value: sid },
+      { field: "revoked", value: null },
+    ],
+  });
+  return rows.some((r) => !r.revoked && (!r.expiresAt || new Date(r.expiresAt).getTime() > now) && list(r.resources).includes(MCP_AUDIENCE));
 }
 
 const MAX_REDIRECTS = 10;

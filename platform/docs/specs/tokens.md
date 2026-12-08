@@ -96,7 +96,7 @@ grant_type=client_credentials&resource=urn:admetos:policy&scope=policy:decide
 
 ## Agent layer tokens
 
-The agent layer (manifest `agents`, first party only) runs an always-on specialist per product per org (ADR 0027). It uses three tokens, all of types above.
+The agent layer (manifest `agents`, first party only) runs an always-on specialist per product per org (ADR 0027). It uses four tokens, all of types above.
 
 **Specialists service token.** At Govern, to provision a specialist and to ask for its agent token, from the agent layer's first-party web client and no other:
 
@@ -110,7 +110,17 @@ grant_type=client_credentials&resource=urn:admetos:specialists&scope=specialists
 
 **A specialist's agent token.** The agent token below, asked for by Govern with the agent grant and `resource=urn:admetos:mcp`, for the org's gateway. The agent layer caches it until 30 s before expiry and drops it when the agent stops.
 
-**A person's token at the agent layer.** A person access token with `aud` `urn:admetos:agents` (plus the userinfo URL with `openid`), from the code flow on the agent layer's client with `resource=urn:admetos:agents` at authorize and at the code or refresh exchange. `scope` `org:read` only, `org` the org chosen at sign-in, `app` `agents`, at most 5 minutes. Accounts refuses the audience (`invalid_target`) to every other client, from client credentials, and beside another resource. The agent layer verifies issuer, `typ`, the audience, `app` `agents`, a person `sub`, an `org` with role owner, admin or member, and `exp - iat` at most 300 s, and serves that org only.
+**A person's token at the agent layer.** A person access token with `aud` `urn:admetos:agents` (plus the userinfo URL with `openid`), from the code flow on the agent layer's client with `resource=urn:admetos:agents` at authorize and at the code or refresh exchange. `scope` `org:read` only, `org` the org chosen at sign-in, `app` `agents`, at most 5 minutes. Accounts refuses the audience (`invalid_target`) to every other client, from client credentials, and beside another resource. The agent layer verifies issuer, `typ`, the audience, `app` `agents`, a person `sub`, an `org` with role owner, admin or member, and `exp - iat` at most 300 s, and serves that org only. The dock also asks for `context:read` at sign-in; it is kept on the dock session's refresh token, never on this token.
+
+**A person's gateway token from the dock session (A4).** When a person summons a specialist, its reads go through the gateway as that person. The agent layer's first-party web client refreshes that person's dock session:
+
+```
+grant_type=refresh_token&refresh_token=<the dock session's>&resource=urn:admetos:mcp&scope=context:read
+```
+
+- A person access token: `aud` `urn:admetos:mcp`, `sub` the person, `org` the session's org, `sid` the session, `client_id` and `app` `agents`, `scope` `context:read` alone (`AGENTS_GATEWAY_SCOPE`). No ID token; the dock session's refresh token keeps its scopes and is not rotated (it carries no `offline_access`).
+- From the agent layer's client: a code exchange or client credentials for the audience, or another resource beside it, is `invalid_target`; another scope, or a dock session not granted `context:read`, is `invalid_scope`. Every other first-party client is refused (`invalid_target`: not linked).
+- At the gateway's catalog and exchange it stands while the Accounts session `sid` exists and the agent layer's refresh token for that person, org and session is unrevoked and bound to `urn:admetos:mcp`. Signing out, revoking the dock session, removal from the org, erasure and a retired signing key each end it at the next exchange.
 
 ## Agent tokens
 An agent Govern registered acts in its own name across apps with one short-lived token that any app verifies offline against this issuer's JWKS (ADR 0011). Govern does not sign: it asks, as its confidential web client, and Accounts signs.
