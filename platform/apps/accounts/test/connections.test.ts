@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
 import { ACCOUNTS_EVENT_TYPES, CONNECTIONS_APP, CONNECTIONS_AUDIENCE, mayUse, type EventEnvelope } from "@admetos/contracts";
 import { admetosVerifier, appAudience } from "@admetos/sdk/auth";
-import { fakeConnectionsProvider } from "../../../packages/conformance/src/connections.js";
+import { fakeConnectionsProvider, fakeDirectConnector } from "../../../packages/conformance/src/connections.js";
+import { aesSealer } from "../../connections/src/crypto.js";
+import type { DirectDeps } from "../../connections/src/direct.js";
 import { createApp as createConnectionsApp } from "../../connections/src/app.js";
 import { connectionsManifest } from "../../connections/src/manifest.js";
 import { listConnections } from "../../connections/src/store.js";
 import { testD1 } from "../../connections/test/d1.js";
-import { withConnectionsLifecycle } from "../src/connections.js";
+import { linkCookie, linkParams, readLinkCookie, withConnectionsLifecycle } from "../src/connections.js";
 import { install } from "../src/installations.js";
 import type { BusPublisher } from "../src/outbox.js";
 import { ISSUER, manifest, org, register, setup, type Env } from "./helpers.js";
@@ -19,11 +21,13 @@ const CONNECTIONS_URL = "https://connections.test";
  * fake provider: the screen's tokens are checked by the service's own
  * verifier with Accounts' JWKS, as in production.
  */
-async function world(opts: { configured?: boolean } = {}) {
+async function world(opts: { configured?: boolean; direct?: boolean } = {}) {
   const ref: { env?: Env; down?: boolean } = {};
   const provider = fakeConnectionsProvider();
   const { d1 } = testD1();
-  const core = { db: d1, provider, wallet: null, now: Date.now };
+  const fakes = { github: fakeDirectConnector("github"), vercel: fakeDirectConnector("vercel"), cloudflare: fakeDirectConnector("cloudflare") };
+  const direct: DirectDeps | undefined = opts.direct ? { connectors: fakes, sealer: await aesSealer(btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))) } : undefined;
+  const core = { db: d1, provider, wallet: null, now: Date.now, ...(direct ? { direct } : {}) };
   let service: ReturnType<typeof createConnectionsApp> | undefined;
   const requests: { method: string; path: string; token: string }[] = [];
   const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -40,6 +44,8 @@ async function world(opts: { configured?: boolean } = {}) {
         verifyPerson: (t) => p.verifyAccessToken(t),
         verifyAgent: () => Promise.reject(new Error("no agents here")),
         manifest: connectionsManifest(CONNECTIONS_URL),
+        publicUrl: CONNECTIONS_URL,
+        webhooks: { cloudflareKey: "a-test-only-webhook-key-of-enough-length" },
       });
     }
     const token = /^Bearer (\S+)$/.exec(new Headers(init?.headers).get("authorization") ?? "")?.[1] ?? "";
@@ -49,7 +55,7 @@ async function world(opts: { configured?: boolean } = {}) {
   const env = await setup(opts.configured === false ? {} : { connections: { url: CONNECTIONS_URL, fetch } });
   ref.env = env;
   const acme = await org(env, "acme");
-  return { env, acme, provider, core, requests, fetch, ref };
+  return { env, acme, provider, core, requests, fetch, ref, fakes };
 }
 
 const html = async (res: Response | Promise<Response>) => (await res).text();
@@ -70,7 +76,7 @@ describe("the connections page", () => {
     // A member connects for themselves only, and never sees the workspace's paid tools.
     expect(body).toContain(`<input type="hidden" name="owner" value="person">`);
     expect(body).not.toContain("Instant tools");
-    expect(body).toContain("<p>None</p>");
+    expect(body).toContain("<p>Nothing connected yet</p>");
   });
 
   it("calls the service as Accounts, for the person at the screen, with the internal scope", async () => {
@@ -97,14 +103,14 @@ describe("the connections page", () => {
     expect(back.status).toBe(303);
     expect(back.headers.get("location")).toBe("/orgs/acme/connections");
     const page = await html(acme.member.browser.fetch("/orgs/acme/connections"));
-    expect(page).toMatch(/>Gmail<\/a> <small>You<\/small>/);
+    expect(page).toMatch(/>Gmail<\/a><\/span><\/span><\/th>\n<td data-label="Owner">You<\/td>/);
     const [c] = await listConnections(core.db, acme.id);
     expect(c).toMatchObject({ status: "active", owner: { kind: "person", id: acme.member.id } });
     // An admin sees a member's own connection by the member's name, and may disconnect it (never use it).
     const admin = await html(acme.owner.browser.fetch("/orgs/acme/connections"));
-    expect(admin).toMatch(/>Gmail<\/a> <small>member<\/small>/);
+    expect(admin).toMatch(/>Gmail<\/a><\/span><\/span><\/th>\n<td data-label="Owner">member<\/td>/);
     const detail = await html(acme.owner.browser.fetch(`/orgs/acme/connections/${c!.id}`));
-    expect(detail).toContain("<h1>Gmail</h1>");
+    expect(detail).toContain(`<h1 class="cred"><span>Gmail</span></h1>`);
     expect(detail).toContain("<p>Only member</p>");
     expect(detail).toContain(`<button type="submit" data-destructive>Disconnect</button>`);
     expect(mayUse(c!, { kind: "person", id: acme.owner.id })).toBe(false);
@@ -126,7 +132,7 @@ describe("the connections page", () => {
     provider.complete([...provider.accounts.keys()][0]!);
 
     const list = await html(owner.fetch("/orgs/acme/connections"));
-    expect(list).toMatch(/>Slack<\/a> <small>Workspace<\/small>/);
+    expect(list).toMatch(/>Slack<\/a><\/span><\/span><\/th>\n<td data-label="Owner">Workspace<\/td>/);
     const id = /href="\/orgs\/acme\/connections\/(con_[0-9a-z]{26})"/.exec(list)![1]!;
     let shown = await html(owner.fetch(`/orgs/acme/connections/${id}`));
     expect(shown).toContain("<p>No one yet</p>");
@@ -139,7 +145,7 @@ describe("the connections page", () => {
     }
     shown = await html(owner.fetch(`/orgs/acme/connections/${id}`));
     expect(shown).toContain(`aria-label="Remove Scout"`);
-    expect(await html(owner.fetch("/orgs/acme/connections"))).toContain("<small>Workspace · Everyone in the workspace, Notes, Scout</small>");
+    expect(await html(owner.fetch("/orgs/acme/connections"))).toContain(`<td data-label="Used by">Everyone in the workspace, Notes, Scout</td>`);
     // Names, never ids.
     expect(shown.replace(/value="[^"]*"/g, "")).not.toContain("agt_0123456789abcdef");
 
@@ -150,7 +156,7 @@ describe("the connections page", () => {
 
     // A member sees the workspace's connection but cannot change it.
     const member = await html(acme.member.browser.fetch(`/orgs/acme/connections/${id}`));
-    expect(member).toContain("<h1>Slack</h1>");
+    expect(member).toContain(`<h1 class="cred"><span>Slack</span></h1>`);
     expect(member).not.toContain("<form");
     const refused = await acme.member.browser.post("/orgs/acme/connections/ungrant", { connection: id, grantee: "members" });
     expect(refused.status).toBe(400);
@@ -224,6 +230,108 @@ describe("the connections page", () => {
     const page = await html(acme.member.browser.fetch("/orgs/acme/connections"));
     expect(page).toContain("Connections are unavailable right now");
     expect(page).not.toContain("<form");
+  });
+});
+
+describe("connecting a developer platform (ADR 0045)", () => {
+  /** Install, authorize, come back: the two returns GitHub makes, through the one link route. */
+  async function linkGithub(browser: Awaited<ReturnType<typeof world>>["acme"]["owner"]["browser"], installation: string) {
+    const step = await browser.fetch(`/connections/link/github?installation_id=${installation}&setup_action=install`);
+    expect(step.status).toBe(303);
+    const authorize = new URL(step.headers.get("location")!);
+    expect(authorize.href).toMatch(/^https:\/\/fake\.example\/github\/authorize/);
+    return browser.fetch(`/connections/link/github?code=a-code&state=${encodeURIComponent(authorize.searchParams.get("state")!)}`);
+  }
+
+  it("links GitHub for the person who started it, with the state only their browser holds", async () => {
+    const { acme, core } = await world({ direct: true });
+    const start = await acme.owner.browser.post("/orgs/acme/connections/connect", { toolkit: "github", owner: "org" });
+    expect(start.status).toBe(303);
+    expect(start.headers.get("location")).toMatch(/^https:\/\/fake\.example\/github\/install\?state=/);
+    const cookie = start.headers.getSetCookie().find((c) => c.startsWith("__Host-adm_link="))!;
+    expect(cookie).toMatch(/^__Host-adm_link=acme\.con_[0-9a-z]{26}\.[A-Za-z0-9_-]{16,}\.; Path=\/; Max-Age=900; HttpOnly; Secure; SameSite=Lax$/);
+
+    // A browser that did not start it gets nowhere, and learns nothing.
+    const stranger = await acme.member.browser.fetch("/connections/link/github?installation_id=1001");
+    expect(stranger.headers.get("location")).toBe("/");
+
+    const done = await linkGithub(acme.owner.browser, "1001");
+    expect(done.status).toBe(303);
+    const [c] = await listConnections(core.db, acme.id);
+    expect(done.headers.get("location")).toBe(`/orgs/acme/connections/${c!.id}`);
+    expect(done.headers.getSetCookie()).toContain("__Host-adm_link=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
+    expect(c).toMatchObject({ status: "active", provider: "github", providerAccountId: "github:1001", label: "fake 1001" });
+
+    const page = await html(acme.owner.browser.fetch("/orgs/acme/connections"));
+    expect(page).toMatch(/<svg class="brand-logo"[^>]*aria-hidden="true"[^>]*><path fill="currentColor" d="M12 \.297/);
+    expect(page).toContain(">GitHub</a><small>fake 1001</small>");
+    expect(page).toContain(`<td data-label="Token">New each call</td>`);
+    expect(page).toContain(`<td data-label="Last used"><small>Never</small></td>`);
+    expect(page).toContain(`<span class="chip" data-tone="ok">Active</span>`);
+    expect(page).toContain("1 of 1</span> connections give agents short-lived tokens");
+  });
+
+  it("refuses an installation the person cannot use, and says so on the page", async () => {
+    const { acme, core } = await world({ direct: true });
+    await acme.owner.browser.post("/orgs/acme/connections/connect", { toolkit: "github", owner: "org" });
+    const refused = await linkGithub(acme.owner.browser, "2002");
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("That installation isn&#39;t yours to connect");
+    expect(refused.headers.getSetCookie()).toContain("__Host-adm_link=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax");
+    expect((await listConnections(core.db, acme.id)).map((c) => c.status)).toEqual(["failed"]);
+  });
+
+  it("counts long-lived tokens against the target, one link from the list of them", async () => {
+    const { acme } = await world({ direct: true });
+    const owner = acme.owner.browser;
+    await owner.post("/orgs/acme/connections/connect", { toolkit: "github", owner: "org" });
+    await linkGithub(owner, "1001");
+    await owner.post("/orgs/acme/connections/connect", { toolkit: "vercel", owner: "org" });
+    const step = await owner.fetch("/connections/link/vercel?installation_id=1001");
+    const state = new URL(step.headers.get("location")!).searchParams.get("state")!;
+    expect((await owner.fetch(`/connections/link/vercel?code=a-code&state=${encodeURIComponent(state)}`)).status).toBe(303);
+
+    const page = await html(owner.fetch("/orgs/acme/connections"));
+    expect(page).toContain("1 of 2</span> connections give agents short-lived tokens · target 90%");
+    expect(page).toContain(`<a href="/orgs/acme/connections?lifetime=long">Show the long-lived one</a>`);
+    expect(page).toMatch(/<meter min="0" max="2" value="1"[^>]*aria-label="Short-lived connections, below target">/);
+    expect(page).toContain(`<span class="chip" data-tone="warn">Long-lived</span>`);
+    const long = await html(owner.fetch("/orgs/acme/connections?lifetime=long"));
+    expect(long).toContain(">Vercel</a>");
+    expect(long).not.toContain(">GitHub</a>");
+    expect(long).toContain(`<a href="/orgs/acme/connections">Show all</a>`);
+  });
+
+  it("shows a workspace Cloudflare connection's alert address and secret to admins only", async () => {
+    const { acme } = await world({ direct: true });
+    const owner = acme.owner.browser;
+    await owner.post("/orgs/acme/connections/connect", { toolkit: "cloudflare", owner: "org" });
+    const step = await owner.fetch("/connections/link/cloudflare?installation_id=1001");
+    const state = new URL(step.headers.get("location")!).searchParams.get("state")!;
+    const done = await owner.fetch(`/connections/link/cloudflare?code=a-code&state=${encodeURIComponent(state)}`);
+    const path = done.headers.get("location")!;
+    const id = path.split("/").pop()!;
+    const admin = await html(owner.fetch(path));
+    expect(admin).toContain(`<code class="trace">${CONNECTIONS_URL}/v1/webhooks/cloudflare/${id}</code>`);
+    expect(admin).toMatch(/<code class="trace">adm_whk_[0-9a-f]{64}<\/code>/);
+    const member = await html(acme.member.browser.fetch(path));
+    expect(member).not.toContain("adm_whk_");
+    expect(member).toContain("<dt>Token</dt><dd>Renews hourly</dd>");
+  });
+});
+
+describe("the link cookie and parameters", () => {
+  it("round-trips, refuses anything malformed, and forwards only what a platform sends", () => {
+    const id = "con_0123456789abcdefghijklmnop";
+    const set = linkCookie({ org: "acme", connection: id, state: "s".repeat(43), returnTo: "https://podium.example.com/x?y=1" });
+    const header = set.split(";")[0]!;
+    expect(readLinkCookie(`a=b; ${header}`)).toEqual({ org: "acme", connection: id, state: "s".repeat(43), returnTo: "https://podium.example.com/x?y=1" });
+    expect(readLinkCookie(header.split(".").slice(0, 2).join("."))).toBeUndefined();
+    for (const bad of ["__Host-adm_link=ACME.con_x.s.", `__Host-adm_link=acme.${id}.s<script>.`, `__Host-adm_link=acme.${id}.s.%E0%A4%A`, undefined]) {
+      const r = readLinkCookie(bad);
+      expect(r === undefined || r.returnTo === undefined).toBe(true);
+    }
+    expect(linkParams({ code: "c", state: "s", installation_id: "1", redirect_uri: "https://evil.example", token: "t" })).toEqual({ code: "c", state: "s", installation_id: "1" });
   });
 });
 

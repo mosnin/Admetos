@@ -95,6 +95,24 @@ Published as the platform publisher `connections` through an outbox, ids only (n
 
 Each carries the W3C `traceparent` of the request that caused it.
 
+### Developer platform events (ADR 0046)
+
+Webhooks from GitHub, Vercel and Cloudflare arrive at `POST /v1/webhooks/github`, `/v1/webhooks/vercel` and `/v1/webhooks/cloudflare/<connection>`, are verified, and are published once per org-owned active connection they belong to. Data holds ids, refs and hosts, never people or free text (`DEVELOPER_EVENT_DATA` in the contracts; `checkDeveloperEvent` in the conformance kit).
+
+| Type | Subject |
+|---|---|
+| `com.admetos.connections.github.push` | `urn:admetos:connections:github_repository:<id>` |
+| `com.admetos.connections.github_pull_request.changed` | the repository |
+| `com.admetos.connections.github_workflow_run.completed` | the repository |
+| `com.admetos.connections.vercel_deployment.{created,ready,error,canceled,promoted}` | `urn:admetos:connections:vercel_deployment:<dpl id>` |
+| `com.admetos.connections.cloudflare_alert.{fired,resolved}` | `urn:admetos:connections:cloudflare_alert:<correlation id>` |
+
+An uninstall at the platform revokes the connection (`connection.disconnected`, reason `provider_uninstalled`).
+
+## Developer platforms (ADR 0045)
+
+GitHub, Vercel and Cloudflare connect directly, not through the provider, when their connector is configured: a GitHub App (an installation token minted per call, narrowed to one repository), a Vercel integration (a sealed per-installation token) and Cloudflare OAuth with PKCE (sealed tokens renewed before expiry). Accounts' link route `/connections/link/<toolkit>` carries each return to the service with the state its `__Host-adm_link` cookie holds. Tools have JSON Schemas the service enforces, and deploy-shaped tools declare their environment, so the floor's production deny and two-approval rule apply. Unconfigured, the toolkit falls back to the provider.
+
 ## Lifecycle
 
 Accounts sends its lifecycle events to `POST /v1/lifecycle` from its outbox, alongside the bus, with a token it signs (`connectionsLifecycleToken`, scope `connections:lifecycle`). Each event is applied once (deduplicated by id).
@@ -119,5 +137,12 @@ Revoked connections are removed at the provider by the cron (`removeRevoked`), t
 | `CONNECTIONS_CLIENT_ID`, `CONNECTIONS_CLIENT_SECRET` | connections, secrets | The service's own client, for billing holds and the bus. |
 | `BILLING_URL`, `EVENTS_URL` | connections, vars | Without them Instant answers `wallet_unavailable` and events wait in the outbox. |
 | `CONNECTIONS_URL` | accounts, var | With it the console shows Connections and lifecycle events reach the service. |
+| `CONNECTIONS_SEAL_KEY` | connections, secret | 32 bytes, base64. Seals Vercel and Cloudflare credentials. |
+| `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID` | connections, vars | The GitHub App (ADR 0045 owner steps). |
+| `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_WEBHOOK_SECRET` | connections, secrets | |
+| `VERCEL_INTEGRATION_INSTALL_URL`, `VERCEL_CLIENT_ID` | connections, vars | The Vercel integration. |
+| `VERCEL_CLIENT_SECRET` | connections, secret | Also verifies Vercel's webhooks. |
+| `CLOUDFLARE_CLIENT_ID`, `CLOUDFLARE_SCOPES` | connections, vars | The Cloudflare OAuth client and its scopes, space separated. |
+| `CLOUDFLARE_CLIENT_SECRET`, `CLOUDFLARE_WEBHOOK_KEY` | connections, secrets | The key derives each connection's alert secret. |
 
-Hosts: `backend.composio.dev` (outbound, from the service only) and `connections.admetos.org`.
+Hosts: `backend.composio.dev`, `api.github.com`, `github.com`, `api.vercel.com`, `api.cloudflare.com` and `dash.cloudflare.com` (outbound, from the service only), and `connections.admetos.org`.

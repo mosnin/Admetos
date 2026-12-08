@@ -1,0 +1,15 @@
+{
+  "$schema": "https://admetos.org/schemas/admetos.app.schema.json",
+  "manifestVersion": 1,
+  "id": "admetos",
+  "name": "Admetos",
+  "description": "Your agents, your work across every Admetos product, and what agents may do and spend, in one place.",
+  "homepage": "https://app.admetos.org",
+  "publisher": { "name": "Admetos", "url": "https://admetos.org", "firstParty": true },
+  "auth": {
+    "redirectUris": ["https://app.admetos.org/auth/callback"],
+    "postLogoutRedirectUris": ["https://app.admetos.org"],
+    "backchannelLogoutUri": "https://app.admetos.org/auth/backchannel-logout",
+    "scopes": ["openid", "profile", "email", "offline_access", "events:read", "realtime:subscribe", "wallet:read", "connections:read"]
+  }
+}

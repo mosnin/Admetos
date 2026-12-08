@@ -24,7 +24,8 @@ export { DELIVERY_TRACEPARENT, ENVELOPE_TRACEPARENT, SIGNATURE_WINDOW_SECONDS } 
 export { byCausation, bySubject } from "./outbound.js";
 export { agentHoldNotice, ENDING_ORGS, GOVERN_AGENT_STATUS_CHANGED, HELD_AGENT, holdsAgents, holdsSessions, OTHER_ORG_ID, QUIET_SUBSCRIPTION, quietNotice, REVOKED_AGENT } from "./inbound.js";
 export { RUNTIME_WORDS, touchesRuntime } from "./policy.js";
-export { checkConnectionsProvider, fakeConnectionsProvider, type FakeConnectionsProvider, type ProviderCheckResult, type ProviderUnderTest } from "./connections.js";
+export { checkConnectionsProvider, checkDeveloperEvent, fakeConnectionsProvider, fakeDirectConnector, type FakeConnectionsProvider, type FakeDirectConnector, type ProviderCheckResult, type ProviderUnderTest } from "./connections.js";
+export { checkMessagingProvider, fakeMessagingProvider, FAKE_LINES, FAKE_MESSAGING_SECRET, type FakeMessagingProvider, type FakeSend, type MessagingCheckResult, type MessagingProviderUnderTest } from "./messaging.js";
 
 export type MemberRole = "owner" | "admin" | "member";
 

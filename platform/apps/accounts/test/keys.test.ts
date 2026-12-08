@@ -420,6 +420,16 @@ describe("retiring a key within D1's queries per invocation", () => {
 
     // A drive reaches D1's limit right after its batch's logouts went out, before those sessions are deleted:
     // every query after that fails, the drive with it, and it keeps its lease.
+    // The next step's batch: the first RETIRE_STEP_ROWS sessions in the window, by id. Session ids are
+    // random, so where the sessions without an app sign-in (the operator's) fall changes from run to run;
+    // a logout is owed for exactly the batch's sessions that have one.
+    const { windowFrom, windowTo } = env.sqlite.prepare(`select "windowFrom", "windowTo" from "signingKeyRetirement"`).get() as { windowFrom: number; windowTo: number };
+    const stamp = (v: string | number) => (typeof v === "number" ? v : Date.parse(v));
+    const batch = (env.sqlite.prepare(`select "id", "createdAt", "expiresAt" from "session" order by "id"`).all() as { id: string; createdAt: string | number; expiresAt: string | number }[])
+      .filter((s) => stamp(s.createdAt) <= Number(windowTo) && stamp(s.expiresAt) >= Number(windowFrom))
+      .slice(0, RETIRE_STEP_ROWS);
+    expect(batch).toHaveLength(RETIRE_STEP_ROWS);
+    const owedNow = batch.filter((s) => owed.has(s.id)).map((s) => s.id);
     const sentBefore = env.deliveries.length;
     const left = where().sessions;
     const startedAt = Date.now();
@@ -432,7 +442,7 @@ describe("retiring a key within D1's queries per invocation", () => {
         },
       }),
     ).rejects.toThrow(QUERY_LIMIT_MESSAGE);
-    expect(env.deliveries.length).toBe(sentBefore + RETIRE_STEP_ROWS);
+    expect(env.deliveries.slice(sentBefore).map((d) => decodeJwt(d.token).sid as string).sort()).toEqual(owedNow.sort());
     expect(where().sessions).toBe(left);
     const { leaseUntil } = env.sqlite.prepare(`select "leaseUntil" from "signingKeyRetirement"`).get() as { leaseUntil: number };
     expect(leaseUntil).toBeGreaterThan(startedAt);
@@ -476,11 +486,13 @@ describe("retiring a key within D1's queries per invocation", () => {
     const security = env.auth.security;
     const row = () => env.sqlite.prepare(`select "phase", "orgCursor", "leaseUntil" from "signingKeyRetirement"`).get();
     const left = () => (env.sqlite.prepare(`select count(*) as n from "session"`).get() as { n: number }).n;
+    // Only the query budget is under test: a drive also stops after RETIRE_DRIVE_MS of wall-clock time,
+    // which a loaded machine can reach first, so that clock is set out of the way.
     const drive = (spent: number) =>
       withQueryMeter(
         async () => {
           for (let i = 0; i < spent; i++) await sql`select 1`.execute(security.db);
-          expect(await driveRetirements(adapter, security, { endSessions: env.auth.endSessions })).toEqual([]);
+          expect(await driveRetirements(adapter, security, { endSessions: env.auth.endSessions, budgetMs: 10 * 60_000 })).toEqual([]);
           return queryMeter()!.used();
         },
         { limit: D1_QUERY_LIMIT },

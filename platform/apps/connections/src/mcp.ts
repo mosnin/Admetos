@@ -9,6 +9,7 @@ import {
 } from "@admetos/contracts";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 import { executeTool, type Core } from "./service.js";
+import { connectorFor } from "./direct.js";
 import { instantEnabled, listConnections } from "./store.js";
 
 const log = createLogger("connections");
@@ -69,9 +70,10 @@ export async function listTools(core: Core, caller: McpCaller): Promise<Json[]> 
   for (const k of CONNECTIONS_CATALOG) {
     const usable = k.kind === "instant" ? instant : connections.some((c) => c.toolkit === k.slug && mayUse(c, caller.principal));
     if (!usable) continue;
-    const provided = await schemasFor(core, k.slug);
+    const direct = k.via === "direct" && !!connectorFor(core.direct, k.slug);
+    const provided = direct ? new Map<string, ToolSchema>() : await schemasFor(core, k.slug);
     for (const t of k.tools) {
-      const schema = provided.get(providerToolSlug(t.name))?.inputSchema ?? { type: "object" };
+      const schema = (direct ? t.inputSchema : undefined) ?? provided.get(providerToolSlug(t.name))?.inputSchema ?? { type: "object" };
       out.push({
         name: t.name,
         title: `${k.name}: ${t.description.replace(/\.$/, "")}`,

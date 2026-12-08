@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { formatMcpCheck, readToolsFromManifest, runMcpCheck, type McpCheckOptions } from "../src/index.js";
 
 /** A small MCP server as a fetch handler: one read that needs an argument, one write, scopes on the write. */
-function server(opts: { auth?: boolean; schemaField?: string; readFails?: boolean } = {}) {
+function server(opts: { auth?: boolean; schemaField?: string; readFails?: boolean; instructions?: string | null } = {}) {
   const tools = [
     {
       name: "get_note",
@@ -25,7 +25,7 @@ function server(opts: { auth?: boolean; schemaField?: string; readFails?: boolea
     const ok = (result: unknown) => Response.json({ jsonrpc: "2.0", id: msg.id, result });
     switch (msg.method) {
       case "initialize":
-        return ok({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "notes", version: "1" } });
+        return ok({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "notes", version: "1" }, ...(opts.instructions === null ? {} : { instructions: opts.instructions ?? "Read a note before you add one." }) });
       case "ping":
         return ok({});
       case "tools/list":
@@ -63,6 +63,18 @@ describe("runMcpCheck", () => {
   it("fails when the tool surface changes and the snapshot was not updated", async () => {
     const report = await runMcpCheck(options(server({ schemaField: "format" })));
     expect(report.failures.join("\n")).toMatch(/^surface\.snapshot: the tool surface changed: tools get_note modified \(inputSchema\)/m);
+  });
+
+  it("fails when the server's instructions change, and keeps only a digest of them", async () => {
+    const report = await runMcpCheck(options(server({ instructions: "Add notes freely." })));
+    expect(report.failures.join("\n")).toMatch(/^surface\.snapshot: the tool surface changed: instructions changed \(sha256 or length\)/m);
+    const none = await runMcpCheck(options(server({ instructions: null })));
+    expect(none.failures.join("\n")).toMatch(/instructions changed/);
+    const NODE_FS = "node:fs/promises";
+    const { readFile } = (await import(/* @vite-ignore */ NODE_FS)) as { readFile(p: string, e: "utf8"): Promise<string> };
+    const saved = JSON.parse(await readFile(SNAPSHOT, "utf8")) as { instructions: { sha256: string; length: number } };
+    expect(saved.instructions).toEqual({ sha256: expect.stringMatching(/^[0-9a-f]{64}$/), length: "Read a note before you add one.".length });
+    expect(JSON.stringify(saved)).not.toContain("before you add");
   });
 
   it("fails a read tool with required arguments and no fixture, and a read that answers isError", async () => {

@@ -6,6 +6,7 @@ import { createApp } from "../src/app.js";
 import { connectionsManifest } from "../src/manifest.js";
 import { forgetSchemas } from "../src/mcp.js";
 import type { Core } from "../src/service.js";
+import type { DirectDeps } from "../src/direct.js";
 import { memoryWallet } from "../src/wallet.js";
 import { testD1 } from "./d1.js";
 
@@ -68,13 +69,13 @@ export function agentToken(opts: { agent?: string; orgId?: string; aud?: string 
   return sign({ client_id: "cl_govern", app: "govern", scope: "connections:read connections:use", org: org(opts.orgId ?? ORG_A, "agent"), agent: { id, name: "Scout" } }, `agent:${id}`, opts.aud ?? appAudience(CONNECTIONS_APP));
 }
 
-export function harness(opts: { provider?: boolean; wallet?: boolean; balances?: Record<string, number> } = {}) {
+export function harness(opts: { provider?: boolean; wallet?: boolean; balances?: Record<string, number>; direct?: DirectDeps; webhooks?: { github?: string; vercel?: string; cloudflareKey?: string } } = {}) {
   forgetSchemas();
   const { d1, raw } = testD1();
   const provider = fakeConnectionsProvider();
   const wallet = memoryWallet(opts.balances ?? { [ORG_A]: 1_000 });
   const state = { clock: Date.UTC(2026, 11, 8, 12, 0, 0) };
-  const core: Core = { db: d1, provider: opts.provider === false ? null : provider, wallet: opts.wallet === false ? null : wallet, now: () => state.clock };
+  const core: Core = { db: d1, provider: opts.provider === false ? null : provider, wallet: opts.wallet === false ? null : wallet, ...(opts.direct ? { direct: opts.direct } : {}), now: () => state.clock };
   const service = admetosVerifier({ issuer: ISS, audience: CONNECTIONS_AUDIENCE, jwks });
   const person = admetosVerifier({ issuer: ISS, audience: appAudience(CONNECTIONS_APP), jwks });
   const app = createApp({
@@ -83,13 +84,15 @@ export function harness(opts: { provider?: boolean; wallet?: boolean; balances?:
     verifyPerson: (t) => person.verifyAccessToken(t),
     verifyAgent: (t) => verifyAgentToken(t, { issuer: ISS, audience: appAudience(CONNECTIONS_APP), jwks }),
     manifest: connectionsManifest("https://connections.admetos.org"),
+    publicUrl: "https://connections.admetos.org",
+    ...(opts.webhooks ? { webhooks: opts.webhooks } : {}),
   });
 
-  async function call(method: string, path: string, token: string | Promise<string> | null, body?: unknown) {
-    const headers: Record<string, string> = {};
+  async function call(method: string, path: string, token: string | Promise<string> | null, body?: unknown, extra: Record<string, string> = {}) {
+    const headers: Record<string, string> = { ...extra };
     if (token) headers.authorization = `Bearer ${await token}`;
     if (body !== undefined) headers["content-type"] = "application/json";
-    const res = await app.request(path, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+    const res = await app.request(path, { method, headers, ...(body !== undefined ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}) });
     const text = await res.text();
     let json: any = null;
     try {

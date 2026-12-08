@@ -29,7 +29,8 @@
     "./spans": "./src/spans.ts",
     "./cards": "./src/cards.ts",
     "./connections": "./src/connections.ts",
-    "./agents": "./src/agents.ts"
+    "./agents": "./src/agents.ts",
+    "./messaging": "./src/messaging.ts"
   },
   "files": [
     "dist",
@@ -102,6 +103,10 @@
       "./agents": {
         "types": "./dist/agents.d.ts",
         "default": "./dist/agents.js"
+      },
+      "./messaging": {
+        "types": "./dist/messaging.d.ts",
+        "default": "./dist/messaging.js"
       }
     }
   },
