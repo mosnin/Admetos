@@ -66,3 +66,11 @@ entrypoint = "AutonomyReports"
 binding = "CARDS"
 service = "admetos-cards"
 entrypoint = "CardVault"
+
+# The workspace wallet page (src/wallet.ts): billing's read of one org's wallet,
+# over RPC from its named entrypoint. Without this binding the page says billing
+# is not connected.
+[[services]]
+binding = "WALLET"
+service = "admetos-billing"
+entrypoint = "WalletConsole"

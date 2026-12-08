@@ -72,15 +72,15 @@ describe("a person's cards", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(v.calls.find((c) => c.method === "view")!.owner).toEqual(owner);
-    expect(html).toContain("<h1>Cards</h1>");
+    expect(html).toContain('<h1 class="ui-vt">Cards</h1>');
     expect(html).toContain("VISA ·· 1234 <small>04/2031</small>");
-    expect(html).toContain("Ledger bot <small>ACME · $50.00 a payment · shop.example.com · until 2026-12-31</small>");
-    expect(html).toContain("<span data-figure>$12.00 <small>of $200.00 a week</small></span>");
-    expect(html).toMatch(/<button type="submit" data-destructive aria-label="Stop Ledger bot[^"]*">Stop<\/button>/);
-    expect(html).toContain('data-destructive aria-label="Remove VISA ·· 1234">Remove card</button>');
+    expect(html).toContain('<span class="ui-row-title">Ledger bot</span><span class="ui-row-meta">ACME · $50.00 a payment · shop.example.com · until 2026-12-31</span>');
+    expect(html).toContain('<span class="ui-fig" data-figure>$12.00 <small>of $200.00 a week</small></span><span class="ui-meter" role="img" aria-label="$12.00 of $200.00 a week"');
+    expect(html).toMatch(/<button type="submit" class="ui-btn" data-destructive aria-label="Stop Ledger bot[^"]*">Stop<\/button>/);
+    expect(html).toContain('class="ui-btn" data-destructive aria-label="Remove VISA ·· 1234">Remove card</button>');
     expect(html).toMatch(/<details>\s*<summary>/);
-    expect(html).toContain('<h2 id="payments">Payments</h2>');
-    expect(html).toContain("<span data-figure>$12.00 <small>Paid</small></span>");
+    expect(html).toContain('<h2 class="ui-sec-h" id="payments-h">Payments</h2>');
+    expect(html).toContain('<span class="ui-fig" data-figure>$12.00</span> <span class="ui-state" data-tone="good">Paid</span>');
     expect(html).toContain('<option value="' + `${acme.id}/agt_live_ledger001` + '">Ledger bot (ACME)</option>');
     // Nothing card-number shaped is ever asked for.
     expect(html).not.toMatch(/name="(number|cvc|cvv|pan|expiry)"/i);
@@ -161,7 +161,7 @@ describe("a workspace's cards", () => {
     expect(await (await acme.member.browser.fetch("/orgs/acme")).text()).not.toContain("/orgs/acme/cards");
     const res = await acme.owner.browser.fetch("/orgs/acme/cards");
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("<h1>ACME cards</h1>");
+    expect(await res.text()).toContain('<h1 class="ui-vt">ACME cards</h1>');
     expect(v.calls.find((c) => c.method === "view")!.owner).toEqual({ kind: "org", orgId: acme.id });
     expect((await acme.member.browser.fetch("/orgs/acme/cards")).status).toBe(403);
     expect((await acme.member.browser.post("/orgs/acme/cards/add", {})).status).toBe(403);

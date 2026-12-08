@@ -7,6 +7,7 @@ import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans"
 import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
 import type { ActivityOptions } from "./activity.js";
 import type { AutonomySource } from "./autonomy.js";
+import type { WalletSource } from "./wallet.js";
 import { createApp } from "./app.js";
 import { createAuth, type Auth } from "./auth.js";
 import { withCardVault } from "./cards.js";
@@ -57,6 +58,8 @@ export interface Env extends TracingEnv {
    * the Cards pages, and Accounts' lifecycle events handed to it directly. Unset: no Cards pages.
    */
   CARDS?: CardsVaultService;
+  /** Service binding to billing's `WalletConsole` entrypoint (RPC; apps/billing): the Wallet page. Unset: it says billing is not connected. */
+  WALLET?: WalletSource;
 }
 
 /** The only place that names the realtime vendor the browser talks to. */
@@ -118,6 +121,7 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
         ...(activity ? { activity: { ...activity, fetch: tracedFetch(fetch) } } : {}),
         ...(env.GATEWAY_METERS ? { autonomy: env.GATEWAY_METERS } : {}),
         ...(env.CARDS ? { cards: env.CARDS } : {}),
+        ...(env.WALLET ? { wallet: env.WALLET } : {}),
         ...(bus ? { bus } : {}),
         ...(google ? { google: { ...google, fetch: tracedFetch(fetch) } } : {}),
         ...(env.CONNECTIONS_URL ? { connections: { url: env.CONNECTIONS_URL, fetch: tracedFetch(fetch) } } : {}),
