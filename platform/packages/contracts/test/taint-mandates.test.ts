@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import {
   FLOOR_RULES,
+  MANDATE_EVENT_TYPES,
   MANDATE_LIMITS,
+  MandateEventData,
   Mandate,
   MandateGrant,
   NO_USE,
@@ -142,5 +144,28 @@ describe("mandates (ADR 0031, slice 1 in ADR 0040)", () => {
     expect(mandateProblems(mandate, req(), { ...ok, used: { ...NO_USE, recipients: 8 } })).toEqual(["budget.recipients"]);
     expect(mandateProblems(mandate, req({ cardinality: undefined }), ok)).toEqual(["cardinality_unknown"]);
     for (const l of ["revoked", "expired", "budget.calls"]) expect(MANDATE_LIMITS).toContain(l);
+  });
+});
+
+describe("mandate events (ADR 0031 decision 8)", () => {
+  const data = {
+    mandateId: `mnd_${"c".repeat(26)}`,
+    agentId: "agt_builder01",
+    app: "scalar",
+    tools: ["send_email"],
+    budget: { calls: 50 },
+    used: { calls: 50, records: 0, recipients: 0, credits: 0 },
+    expiresAt: "2026-12-15T10:00:00.000Z",
+  };
+  it("names three types under govern, about the mandate's URN", () => {
+    expect(Object.values(MANDATE_EVENT_TYPES)).toEqual(["com.admetos.govern.mandate.granted", "com.admetos.govern.mandate.revoked", "com.admetos.govern.mandate.exhausted"]);
+    expect(mandateUrn(data.mandateId as never)).toBe(`urn:admetos:govern:mandate:${data.mandateId}`);
+  });
+  it("carries ids and numbers, and refuses constraints, purpose or the granter", () => {
+    expect(MandateEventData.safeParse({ ...data, limits: ["calls"] }).success).toBe(true);
+    expect(MandateEventData.safeParse({ ...data, reason: "version_changed" }).success).toBe(true);
+    for (const leak of [{ constraints: "x" }, { purpose: "Acme renewals" }, { grantedBy: "usr_1" }]) {
+      expect(MandateEventData.safeParse({ ...data, ...leak }).success).toBe(false);
+    }
   });
 });
