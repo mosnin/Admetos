@@ -228,6 +228,8 @@ describe("a person through the gateway", () => {
     const claims = await v.verifyAccessToken(res.json.access_token as string, ["context:read"]);
     expect(claims).toMatchObject({ sub: w.acme.owner.id, aud: appAudience("operate"), client_id: clientId, scope: "context:read", org: { slug: "acme", role: "owner" } });
     expect(claims.sid).toBeUndefined();
+    // The membership's version as it stands at the exchange, like every other person token.
+    expect(claims.org.membershipVersion).toBe(1);
     expect(claims.exp - claims.iat).toBeLessThanOrEqual(EXCHANGED_TOKEN_TTL_SECONDS);
     // The subject token's own expiry bounds it.
     expect(claims.exp).toBeLessThanOrEqual(decodeJwt(token).exp!);

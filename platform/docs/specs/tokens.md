@@ -21,7 +21,7 @@ Moving to another workspace (the product word for org, ADR 0015) in the same ses
 Lifetimes: access 15 min, refresh rotates on use and refuses reuse, authorization code 5 min single use.
 
 ## ID token (signed ES256)
-Standard OIDC claims plus `org`. A person's `org` also carries `membershipVersion`, the version of their membership in that workspace when the token was minted, so a product can tell a token from before a role change or removal it already applied (`membershipChangeApplies`, `specs/events.md`). `nonce` echoes the authorization request's `nonce` exactly; relying parties that require it (Better Auth 1.7 does by default) can rely on it. With the `email` scope the ID token carries `email` and `email_verified` (always `true`, see below), so a relying party that reads only the ID token can link accounts by verified email. Userinfo carries the same.
+Standard OIDC claims plus `org`. A person's `org` also carries `membershipVersion`, the version of their membership in that workspace when the token was minted (for a token the gateway exchanged, at the exchange), so a product can tell a token from before a role change or removal it already applied (`membershipChangeApplies`, `specs/events.md`). `nonce` echoes the authorization request's `nonce` exactly; relying parties that require it (Better Auth 1.7 does by default) can rely on it. With the `email` scope the ID token carries `email` and `email_verified` (always `true`, see below), so a relying party that reads only the ID token can link accounts by verified email. Userinfo carries the same.
 
 ## Verified email
 No token of any kind is issued for an unverified address. A signed-in but unverified user is stopped at `/verify` ("Confirm your email", a code by email) before org selection or consent (`prompt=none` answers `interaction_required`), and the token endpoint refuses `invalid_grant` if the address is not verified at issuance, refresh included. Products link existing accounts by verified email, so `email_verified` is never `false` in a token. Details: `specs/sign-in.md`.
@@ -77,6 +77,13 @@ The research service (`research.admetos.org`, ADR 0033) verifies audience `urn:a
 - A product's machine token may name the agent it acts for (`agentId` in the body); a person's token may not, and an agent token's own agent is always the one billed.
 
 Research is also a platform meter: its first-party client gets a billing token with `wallet:charge` alone in any workspace, installed or not (`PLATFORM_METERS`), and a bus token with `events:publish` alone as a platform publisher.
+
+## Messaging tokens
+The messaging service (`messaging.admetos.org`, ADR 0037) verifies audience `urn:admetos:messaging` (`MESSAGING_AUDIENCE`) for a product's backend and for Accounts, and its own app audience for calls the MCP gateway forwards. It follows the bus's rules with `MESSAGING_SCOPES` (`messaging:read`, `messaging:send`):
+
+- Accounts links an app's clients to the messaging resource when its manifest asks for a messaging scope (`needsMessagingAudience`), and unlinks them when it stops. Otherwise `invalid_target`.
+- From a refresh token or client credentials, alone, carrying only the consented (or granted) messaging scopes. The service accepts only machine tokens (org role `app`) on its product routes.
+- Accounts signs its own tokens for the Messaging page (`messaging:manage`, the person and a workspace they belong to) and for lifecycle delivery (`messaging:lifecycle`), server-only, five minutes; no client can be granted either scope.
 
 ## Machine tokens
 An app's backend (crons, queue consumers, webhook handlers) acts with no user present through an installation (ADR 0010): an org owner or admin installed the app, granting its declared scopes less `openid`, `profile`, `email`, `offline_access` and `org:admin`.

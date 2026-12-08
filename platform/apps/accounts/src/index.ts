@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { D1Dialect } from "kysely-d1";
-import type { InstallationGrant, RemovedInstallationGrant } from "@admetos/contracts";
+import type { CardsVaultService, InstallationGrant, RemovedInstallationGrant } from "@admetos/contracts";
 import type { Hono } from "hono";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
@@ -9,11 +9,13 @@ import type { ActivityOptions } from "./activity.js";
 import type { AutonomySource } from "./autonomy.js";
 import { createApp } from "./app.js";
 import { createAuth, type Auth } from "./auth.js";
+import { withCardVault } from "./cards.js";
 import { googleFromEnv } from "./google.js";
 import { installationGrant, removedInstallationGrant } from "./installations.js";
 import { driveRetirements } from "./keys.js";
 import { mailerFromEnv } from "./mailer.js";
 import { withConnectionsLifecycle } from "./connections.js";
+import { withMessagingLifecycle } from "./messaging.js";
 import { httpBusPublisher, type BusPublisher } from "./outbox.js";
 import { withQueryMeter } from "./queries.js";
 import { AUDIT_RETENTION_DAYS, AUDIT_RETENTION_MIN_DAYS, OUTBOX_RETENTION_DAYS, days, runRetention } from "./retention.js";
@@ -43,11 +45,18 @@ export interface Env extends TracingEnv {
   CONNECTIONS_URL?: string;
   /** Days a sent platform event stays in the outbox (retention.ts). Default 7. */
   OUTBOX_RETENTION_DAYS?: string;
+  /** The messaging service's origin (ADR 0037); with it the console has a Messaging page and lifecycle events reach the service. */
+  MESSAGING_URL?: string;
   /**
    * Service binding to the gateway's `AutonomyReports` entrypoint (RPC; apps/mcp),
    * for the console's Autonomy report. Unset: the page says the meters are not connected.
    */
   GATEWAY_METERS?: AutonomySource;
+  /**
+   * Service binding to the card vault's `CardVault` entrypoint (RPC; apps/cards, ADR 0036):
+   * the Cards pages, and Accounts' lifecycle events handed to it directly. Unset: no Cards pages.
+   */
+  CARDS?: CardsVaultService;
 }
 
 /** The only place that names the realtime vendor the browser talks to. */
@@ -58,7 +67,8 @@ function activityFor(env: Env): ActivityOptions | undefined {
 
 /**
  * Accounts' platform events go to the bus with a token Accounts signs itself (outbox.ts), and the
- * lifecycle ones to the connections service too (connections.ts). Without EVENTS_URL they wait.
+ * lifecycle ones to the connections and messaging services too (connections.ts, messaging.ts).
+ * Without EVENTS_URL they wait.
  */
 function busFor(env: Env, auth: Auth): BusPublisher | undefined {
   if (!env.EVENTS_URL) return undefined;
@@ -67,10 +77,17 @@ function busFor(env: Env, auth: Auth): BusPublisher | undefined {
     token: async (org) => (await auth.api.platformBusToken({ body: { org } })).token,
     fetch: tracedFetch(fetch),
   });
-  if (!env.CONNECTIONS_URL) return bus;
-  return withConnectionsLifecycle(bus, {
-    url: env.CONNECTIONS_URL,
-    token: async (org) => (await auth.api.connectionsLifecycleToken({ body: { org } })).token,
+  const connections = env.CONNECTIONS_URL
+    ? withConnectionsLifecycle(bus, {
+        url: env.CONNECTIONS_URL,
+        token: async (org) => (await auth.api.connectionsLifecycleToken({ body: { org } })).token,
+        fetch: tracedFetch(fetch),
+      })
+    : bus;
+  if (!env.MESSAGING_URL) return connections;
+  return withMessagingLifecycle(connections, {
+    url: env.MESSAGING_URL,
+    token: async (org) => (await auth.api.messagingLifecycleToken({ body: { org } })).token,
     fetch: tracedFetch(fetch),
   });
 }
@@ -87,7 +104,8 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
     const mailer = mailerFromEnv(env);
     const activity = activityFor(env);
     const auth = createAuth(env, { dialect: new D1Dialect({ database: env.DB }), mailer });
-    const bus = busFor(env, auth);
+    // Lifecycle events also go straight to the card vault, so a grant ends without waiting on the bus.
+    const bus = withCardVault(busFor(env, auth), env.CARDS);
     const google = googleFromEnv(env);
     cached = {
       db: env.DB,
@@ -99,9 +117,11 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
         ...(env.MCP_ORIGIN ? { mcpOrigin: env.MCP_ORIGIN } : {}),
         ...(activity ? { activity: { ...activity, fetch: tracedFetch(fetch) } } : {}),
         ...(env.GATEWAY_METERS ? { autonomy: env.GATEWAY_METERS } : {}),
+        ...(env.CARDS ? { cards: env.CARDS } : {}),
         ...(bus ? { bus } : {}),
         ...(google ? { google: { ...google, fetch: tracedFetch(fetch) } } : {}),
         ...(env.CONNECTIONS_URL ? { connections: { url: env.CONNECTIONS_URL, fetch: tracedFetch(fetch) } } : {}),
+        ...(env.MESSAGING_URL ? { messaging: { url: env.MESSAGING_URL, fetch: tracedFetch(fetch) } } : {}),
       }),
     };
   }

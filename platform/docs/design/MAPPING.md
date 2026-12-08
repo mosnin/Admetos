@@ -38,11 +38,13 @@ product has them, its art palettes.
   only toast. Shader banners and stickers are allowed on named art surfaces only. Steps (one question per
   screen) already match section 1.
 - **Applied in the pilot.** Squircle engine with tier ceilings (8/14/20) mounted at the root; the
-  consistency guard now also requires the engine. Declutter on the shell, Home, a channel and Meetings
-  (see the pilot commit for what was removed).
-- **Remaining.** DESIGN.md's old "Space, radius, elevation" paragraph listed 10/12/20 to 24px radii that
-  contradicted the 8/14/20 rule (fixed in the pilot). `faint` (about 2.4:1) must stay decoration-only.
-  Hit targets are 32px on desktop: coarse-pointer overhang to 44 is not done everywhere.
+  consistency guard now also requires the engine (podium `be7ca39`). Declutter on the shell, Home, a
+  channel and People (podium `5751835`): Home's Get started card and empty-group explainers, the
+  sidebar People count, the agent platform byline and the People intro sentence are gone.
+- **Remaining.** `faint` (about 2.4:1) must stay decoration-only.
+  Hit targets are 32px on desktop: coarse-pointer overhang to 44 is not done everywhere. Shell icon
+  buttons carry both `rounded-full` and `rounded-lg`, so the engine skips them; pick one. Home for a new
+  workspace is now just the greeting: watch it with real first-run users.
 
 ### Pipes
 - **Exceptions.** Inherits Podium's. Its own: the "shift" dither shader on art surfaces, the phone

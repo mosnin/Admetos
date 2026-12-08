@@ -22,6 +22,9 @@ import {
   needsResearchAudience,
   RESEARCH_AUDIENCE,
   RESEARCH_SCOPES,
+  needsMessagingAudience,
+  MESSAGING_AUDIENCE,
+  MESSAGING_SCOPES,
   TOKEN_EXCHANGE_GRANT,
   EVENTS_AUDIENCE,
   EVENTS_SCOPES,
@@ -59,6 +62,8 @@ export interface RegisteredApp {
   connectionsAudience?: string;
   /** `RESEARCH_AUDIENCE` when the manifest requests a research scope: the clients may then ask for a research token (ADR 0033). */
   researchAudience?: string;
+  /** `MESSAGING_AUDIENCE` when the manifest requests a messaging scope: the clients may then ask for a messaging token (ADR 0037). */
+  messagingAudience?: string;
   created: boolean;
   /** An existing app's web client got a new secret; the old one no longer authenticates. */
   rotated?: boolean;
@@ -162,12 +167,14 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   if (connections) await ensureSharedResource(auth, db, headers, CONNECTIONS_AUDIENCE, "Admetos Connections", CONNECTIONS_SCOPES);
   const research = needsResearchAudience(scopes);
   if (research) await ensureSharedResource(auth, db, headers, RESEARCH_AUDIENCE, "Admetos Research", RESEARCH_SCOPES);
+  const messaging = needsMessagingAudience(scopes);
+  if (messaging) await ensureSharedResource(auth, db, headers, MESSAGING_AUDIENCE, "Admetos Messaging", MESSAGING_SCOPES);
   if (mcpGateway) await ensureSharedResource(auth, db, headers, POLICY_AUDIENCE, "Admetos policy decision point", [POLICY_SCOPE]);
   if (agentLayer) {
     await ensureSharedResource(auth, db, headers, AGENTS_AUDIENCE, "Admetos agents", AGENTS_SCOPES, AGENTS_TOKEN_TTL_SECONDS);
     await ensureSharedResource(auth, db, headers, SPECIALISTS_AUDIENCE, "Admetos specialists at Govern", [SPECIALISTS_SCOPE]);
   }
-  const resources = [audience, ...(bus ? [EVENTS_AUDIENCE] : []), ...(billing ? [BILLING_AUDIENCE] : []), ...(research ? [RESEARCH_AUDIENCE] : []), ...(connections ? [CONNECTIONS_AUDIENCE] : [])];
+  const resources = [audience, ...(bus ? [EVENTS_AUDIENCE] : []), ...(billing ? [BILLING_AUDIENCE] : []), ...(research ? [RESEARCH_AUDIENCE] : []), ...(connections ? [CONNECTIONS_AUDIENCE] : []), ...(messaging ? [MESSAGING_AUDIENCE] : [])];
 
   const fields = {
     client_name: manifest.name,
@@ -239,6 +246,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     ...(billing ? { billingAudience: BILLING_AUDIENCE } : {}),
     ...(connections ? { connectionsAudience: CONNECTIONS_AUDIENCE } : {}),
     ...(research ? { researchAudience: RESEARCH_AUDIENCE } : {}),
+    ...(messaging ? { messagingAudience: MESSAGING_AUDIENCE } : {}),
     created: web.created,
     ...(rotated ? { rotated: true } : {}),
     ...(native ? { native } : {}),
@@ -313,7 +321,7 @@ async function upsertClient(
     for (const identifier of resources) {
       if (!linked.has(identifier)) await auth.api.adminLinkClientResource({ headers, params: { identifier, client_id: clientId } });
     }
-    // Only the bus, billing and research links are managed here; links an operator added by hand stay.
+    // Only the bus, billing, research and messaging links are managed here; links an operator added by hand stay.
     for (const identifier of SHARED_AUDIENCES) {
       if (linked.has(identifier) && !resources.includes(identifier)) {
         await auth.api.adminUnlinkClientResource({ headers, params: { identifier, client_id: clientId } });
@@ -329,13 +337,14 @@ async function upsertClient(
 }
 
 /** Platform audiences every app may be linked to, each requested alone (bus.ts). */
-export const SHARED_AUDIENCES = [EVENTS_AUDIENCE, BILLING_AUDIENCE, RESEARCH_AUDIENCE, CONNECTIONS_AUDIENCE] as const;
+export const SHARED_AUDIENCES = [EVENTS_AUDIENCE, BILLING_AUDIENCE, RESEARCH_AUDIENCE, CONNECTIONS_AUDIENCE, MESSAGING_AUDIENCE] as const;
 
 /** The scopes a token at a shared audience may carry. */
 export function sharedAudienceScopes(audience: string): readonly string[] {
   if (audience === BILLING_AUDIENCE) return BILLING_SCOPES;
   if (audience === RESEARCH_AUDIENCE) return RESEARCH_SCOPES;
   if (audience === CONNECTIONS_AUDIENCE) return CONNECTIONS_SCOPES;
+  if (audience === MESSAGING_AUDIENCE) return MESSAGING_SCOPES;
   return EVENTS_SCOPES;
 }
 
@@ -344,6 +353,7 @@ export function sharedAudienceName(audience: string): string {
   if (audience === BILLING_AUDIENCE) return "billing";
   if (audience === RESEARCH_AUDIENCE) return "research";
   if (audience === CONNECTIONS_AUDIENCE) return "connections";
+  if (audience === MESSAGING_AUDIENCE) return "messaging";
   return "events";
 }
 

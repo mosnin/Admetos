@@ -24,6 +24,7 @@ import {
   type Scope,
 } from "@admetos/contracts";
 import { consoleBusClaims } from "./activity.js";
+import { messagingLifecycleClaims, messagingManageClaims } from "./messaging.js";
 import { agentTokenGrant } from "./agents.js";
 import { tokenExchangeGrant } from "./mcp.js";
 import { deliverBackchannelLogout, deliverBackchannelLogouts, recordSessionClient, type LogoutDelivery, defaultLogoutDelivery } from "./backchannel.js";
@@ -376,6 +377,33 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         },
       ),
       /**
+       * The Messaging page's token for the messaging service (messaging.ts,
+       * ADR 0037): the person at the page in one workspace they belong to,
+       * with the internal manage scope. Server-only; the caller has already
+       * checked the membership.
+       */
+      messagingToken: createAuthEndpoint.serverOnly(
+        {
+          method: "POST",
+          body: z.object({
+            org: z.object({ id: z.string().min(1), slug: Slug, name: z.string().min(1) }),
+            person: z.object({ id: z.string().min(1), role: z.enum(["owner", "admin", "member"]) }),
+          }),
+        },
+        async (ctx) => {
+          const payload = messagingManageClaims(env.ISSUER, ctx.body.org, ctx.body.person, generateRandomString(32, "a-z", "A-Z", "0-9"));
+          return ctx.json({ token: await signJWT(ctx, { options: jwtOptions, header: { typ: "at+jwt" }, payload }) });
+        },
+      ),
+      /** Accounts' token for delivering lifecycle events to the messaging service. Server-only. */
+      messagingLifecycleToken: createAuthEndpoint.serverOnly(
+        { method: "POST", body: z.object({ org: z.object({ id: z.string().min(1), slug: z.string().min(1), name: z.string().min(1) }) }) },
+        async (ctx) => {
+          const payload = messagingLifecycleClaims(env.ISSUER, ctx.body.org, generateRandomString(32, "a-z", "A-Z", "0-9"));
+          return ctx.json({ token: await signJWT(ctx, { options: jwtOptions, header: { typ: "at+jwt" }, payload }) });
+        },
+      ),
+      /**
        * The connect screen's token for the connections service (connections.ts,
        * ADR 0035): the person at the screen and their role, with the internal
        * manage scope. Server-only; the caller has already checked the membership.
@@ -633,7 +661,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
             grants: {
               [AGENT_TOKEN_GRANT]: agentTokenGrant(jwtOptions),
               // The MCP gateway trades a gateway token for one app's (mcp.ts, ADR 0012).
-              [TOKEN_EXCHANGE_GRANT]: tokenExchangeGrant(jwtOptions, localJwks, security.audit),
+              [TOKEN_EXCHANGE_GRANT]: tokenExchangeGrant(jwtOptions, localJwks, security.audit, (orgId, userId) => currentMembershipVersion(security.db, orgId, userId)),
             },
             claims: {
               accessToken: async (input) => {

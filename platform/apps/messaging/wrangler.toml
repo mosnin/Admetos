@@ -1,0 +1,35 @@
+name = "admetos-messaging"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ISSUER = "https://accounts.admetos.org"
+ACCOUNTS_URL = "https://accounts.admetos.org"
+PUBLIC_URL = "https://messaging.admetos.org"
+# EVENTS_URL = "https://events.admetos.org"   # unset: events wait in the outbox and no approval prompts go out
+# PHOTON_IMESSAGE = "true"                     # the Photon project has shared iMessage lines
+# PHOTON_BASE_URL defaults to https://api.photon.codes
+
+# Secrets (set with `wrangler secret put`, never in this file):
+#   PHOTON_API_KEY          a Photon project key with project:write and platforms:write.
+#                           Unset (or either below unset): nothing links or sends,
+#                           every such call answers provider_unavailable
+#   PHOTON_PROJECT_ID       pho_prj_...
+#   PHOTON_WEBHOOK_SECRET   whsec_..., the signing secret of the webhook destination
+#                           <PUBLIC_URL>/v1/inbound subscribed to message.received
+#   PHOTON_LINES            JSON, channel to the project's line for it:
+#                           '{"sms":{"user":"pho_usr_...","address":"+1..."},"telegram":{"user":"pho_usr_...","address":"https://t.me/..."}}'
+#   MESSAGING_CLIENT_ID     the service's own first-party client: bus events and Govern's approval events
+#   MESSAGING_CLIENT_SECRET
+#   OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS  optional (ADR 0029)
+
+[[d1_databases]]
+binding = "DB"
+database_name = "admetos-messaging"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "migrations"
+
+# Send what quiet hours held, prompt for held calls, expire proofs and publish events every minute.
+[triggers]
+crons = ["* * * * *"]
