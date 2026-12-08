@@ -6,10 +6,14 @@ import {
   ObjectCard,
   UNIVERSAL_KINDS,
   Verdict,
+  capabilityKey,
   claimEventProblems,
   claimEventType,
+  inAnotherRole,
+  isClaimableWork,
   manifestProblems,
   parseClaimEventType,
+  unclaimedShare,
   verdictProblems,
 } from "../src/index.js";
 
@@ -185,5 +189,57 @@ describe("claims in the manifest", () => {
     expect(manifestProblems(other)).toEqual(["objects.bet: the noun claim is a claim, and only it"]);
     const wrong = AppManifest.parse({ ...base, objects: [{ ...claimKind, is: "document" }] });
     expect(manifestProblems(wrong)).toEqual(["objects.claim: the noun claim is a claim, and only it"]);
+  });
+});
+
+describe("the capability a claim is about", () => {
+  it("is a tool of the app that owns the claim", () => {
+    const withTool = Claim.parse({ ...claim, capability: { app: "operate", tool: "complete_task" } });
+    expect(capabilityKey(withTool.capability!)).toBe("operate_complete_task");
+    expect(Claim.safeParse({ ...claim, capability: { app: "scalar", tool: "send_email" } }).success).toBe(false);
+    expect(Claim.safeParse({ ...claim, capability: { app: "operate", tool: "two words" } }).success).toBe(false);
+  });
+});
+
+describe("an agent in another role", () => {
+  const attested = Claim.parse({ ...claim, claimant: { ...claim.claimant, agentType: "autonomous" }, check: { kind: "attest", attester: { kind: "agent", role: "reviewer" } } });
+  const byAgent = (agentType?: string, id = "agt_reviewer1") => verdict({ grader: { kind: "agent", id, ...(agentType ? { agentType } : {}) }, observed: true });
+
+  it("is a distinct agent whose known type differs from the claimant's", () => {
+    expect(inAnotherRole({ id: "agt_a", agentType: "autonomous" }, { id: "agt_b", agentType: "copilot" })).toBe(true);
+    expect(inAnotherRole({ id: "agt_a", agentType: "autonomous" }, { id: "agt_b", agentType: "autonomous" })).toBe(false);
+    expect(inAnotherRole({ id: "agt_a", agentType: "autonomous" }, { id: "agt_a", agentType: "copilot" })).toBe(false);
+    expect(inAnotherRole({ id: "agt_a" }, { id: "agt_b", agentType: "copilot" })).toBeNull();
+  });
+
+  it("may grade an attestation; an agent of the claimant's own type may not", () => {
+    expect(verdictProblems(attested, byAgent("workflow"))).toEqual([]);
+    expect(verdictProblems(attested, byAgent("autonomous"))).toEqual(["the grader is an agent in the claimant's own role (autonomous)"]);
+    // Not said on the event: the reader with the registry (Govern) decides.
+    expect(verdictProblems(attested, byAgent())).toEqual([]);
+  });
+
+  it("is a type only an agent grader carries", () => {
+    expect(Verdict.safeParse({ ...verdict(), grader: { kind: "person", id: "usr_x", agentType: "copilot" } }).success).toBe(false);
+  });
+});
+
+describe("agent work, for the unclaimed share", () => {
+  const work = (kind: "agent" | "person", effect: "read" | "write" | "external", decision: "allow" | "deny" | "require_approval") => isClaimableWork({ principal: { kind }, action: { effect }, decision });
+
+  it("is an allowed decision for an agent that does more than read", () => {
+    expect(work("agent", "write", "allow")).toBe(true);
+    expect(work("agent", "external", "allow")).toBe(true);
+    expect(work("agent", "read", "allow")).toBe(false);
+    expect(work("agent", "write", "deny")).toBe(false);
+    expect(work("agent", "write", "require_approval")).toBe(false);
+    expect(work("person", "write", "allow")).toBe(false);
+  });
+
+  it("is unclaimed when no claim names its receipt", () => {
+    expect(unclaimedShare(0, 0)).toBeNull();
+    expect(unclaimedShare(4, 1)).toBe(0.75);
+    expect(unclaimedShare(3, 5)).toBe(0);
+    expect(unclaimedShare(3, 1)).toBe(0.667);
   });
 });

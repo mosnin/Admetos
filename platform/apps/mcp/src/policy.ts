@@ -5,6 +5,8 @@ import {
   PolicyDecision,
   PolicyEnvironment,
   UNDECLARED_TOOL,
+  callCardinality,
+  callFacts,
   canonicalJson,
   floorRules,
   isIrreversibleEffect,
@@ -124,6 +126,8 @@ export async function toolAction(app: string, tool: string, declared: ToolPolicy
   const env = declared?.environment;
   const environment = typeof env === "string" ? env : env ? (PolicyEnvironment.safeParse(args[env.argument]).data ?? "production") : undefined;
   const target = declared?.target ? ObjectUrn.safeParse(args[declared.target.argument]).data : undefined;
+  const facts = callFacts(declared, args);
+  const cardinality = callCardinality(declared, args);
   return {
     app,
     tool,
@@ -134,6 +138,8 @@ export async function toolAction(app: string, tool: string, declared: ToolPolicy
     ...(environment ? { environment } : {}),
     declared: Boolean(declared),
     argumentsHash: await argumentsHash(args),
+    ...(facts ? { facts } : {}),
+    ...(cardinality ? { cardinality } : {}),
   };
 }
 

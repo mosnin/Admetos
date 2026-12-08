@@ -1,6 +1,6 @@
 # 0031 Mandates: approve an envelope once, not every call inside it
 
-Status: proposed (2026-12-08). Depends on ADR 0030 only for the record shown at grant time. Would amend ADR 0025 decision 2. The declaration half of decision 2 (`facts` in `ToolPolicyDeclaration`) is in the contracts already and read by nothing; the rest waits for acceptance.
+Status: proposed (2026-12-08); decision 2 accepted (2026-12-08). Depends on ADR 0030 only for the record shown at grant time. Decision 2 amends ADR 0025 decision 2: the gateway sends each call's declared `facts` and its `cardinality` in `action` (`callFacts`, `callCardinality` in `@admetos/contracts`). The rest (the mandate itself, decisions 1 and 3 to 9) waits for acceptance.
 
 ## Context
 

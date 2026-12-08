@@ -76,6 +76,7 @@ describe("known-bad products fail the rule they break", () => {
     ["factOnMissingArgument", ["policy.declarations-match-tools"]],
     ["inverseWrongParameter", ["policy.declarations-match-tools"]],
     ["countFromString", ["policy.declarations-match-tools"]],
+    ["factWrongType", ["policy.declarations-match-tools"]],
     // Without attribution an outbox's backlog is judged as part of the reaction.
     ["outboxBacklog", ["events.idempotency-key-stable", "events.cause-carried", "events.hop-not-lowered", "trace.inbound-continued"]],
   ];
@@ -431,10 +432,29 @@ describe("a secret per subscription", () => {
     expect(bus.secretFor({ type: "com.admetos.operate.task.created", orgid: "org_bbbbbbbb" })).toBe(elsewhere.secret);
     expect(bus.secretFor({ type: "com.admetos.accounts.member.removed", orgid: "org_bbbbbbbb" })).toBeUndefined();
     // The listing never carries a secret, and a deleted subscription signs nothing.
-    expect(JSON.stringify(await (await bus.fetch(`${bus.eventsUrl}/v1/subscriptions`)).json())).not.toContain("whsec_");
-    await bus.fetch(`${bus.eventsUrl}/v1/subscriptions/${tasks.id}`, { method: "DELETE" });
+    const as = async (org: string) => ({ authorization: `Bearer ${await token(org)}` });
+    expect(JSON.stringify(await (await bus.fetch(`${bus.eventsUrl}/v1/subscriptions`, { headers: await as("org_aaaaaaaa") })).json())).not.toContain("whsec_");
+    await bus.fetch(`${bus.eventsUrl}/v1/subscriptions/${tasks.id}`, { method: "DELETE", headers: await as("org_aaaaaaaa") });
     expect(bus.secretFor({ type: "com.admetos.operate.task.created", orgid: "org_aaaaaaaa" })).toBeUndefined();
     expect(bus.secrets[tasks.id]).toBe(tasks.secret);
+  });
+
+  it("recordingBus lists and deletes subscriptions in the token's org only, as the bus does", async () => {
+    const bus = recordingBus({ app: "desk", issuer: "https://accounts.example" });
+    const as = async (org: string) => ({ authorization: `Bearer ${(await appToken({ issuer: "https://accounts.example", clientId: "desk", clientSecret: "s", org, fetch: bus.fetch })).access_token}` });
+    const sub = async (org: string, path = "", init: RequestInit = {}) => bus.fetch(`${bus.eventsUrl}/v1/subscriptions${path}`, { ...init, headers: await as(org) });
+    const a = (await (await sub("org_aaaaaaaa", "", { method: "POST", body: JSON.stringify({ filter: "com.admetos.*.claim.*", endpoint: "https://desk.example/hooks" }) })).json()) as { id: string };
+    const b = (await (await sub("org_bbbbbbbb", "", { method: "POST", body: JSON.stringify({ filter: "com.admetos.*.claim.*", endpoint: "https://desk.example/hooks" }) })).json()) as { id: string };
+    const ids = async (org: string) => ((await (await sub(org)).json()) as { subscriptions: { id: string }[] }).subscriptions.map((x) => x.id);
+    expect(await ids("org_aaaaaaaa")).toEqual([a.id]);
+    expect(await ids("org_bbbbbbbb")).toEqual([b.id]);
+    expect((await sub("org_aaaaaaaa", `/${b.id}`, { method: "DELETE" })).status).toBe(404);
+    expect(await ids("org_bbbbbbbb")).toEqual([b.id]);
+    expect((await sub("org_bbbbbbbb", `/${b.id}`, { method: "DELETE" })).status).toBe(204);
+    expect(bus.subscriptions.map((x) => x.id)).toEqual([a.id]);
+    // An app wildcard reaches every app's claims in its own org.
+    expect(bus.secretFor({ type: "com.admetos.symbolic.claim.graded", orgid: "org_aaaaaaaa" })).toBeDefined();
+    expect(bus.secretFor({ type: "com.admetos.symbolic.claim.graded", orgid: "org_bbbbbbbb" })).toBeUndefined();
   });
 });
 

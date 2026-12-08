@@ -112,7 +112,8 @@ export function signatureEvent(app: AppUnderTest, m: AppManifest): EventEnvelope
 /** A type a subscription filter matches: the type itself, or one inside a wildcard. */
 export function concreteType(filter: string): string {
   if (EVENT_TYPE_PATTERN.test(filter)) return filter;
-  const parts = filter.replace(/\.\*$/, "").split(".");
+  // An app wildcard (`com.admetos.*.<entity>.<verb>`): the `*` is one app's place.
+  const parts = filter.replace(/\.\*$/, "").split(".").map((p, i) => (i === 2 && p === "*" ? "conformance" : p));
   const fill = ["com", "admetos", "conformance", "conformance", "conformance_probe"];
   const type = [...parts, ...fill.slice(parts.length)].join(".");
   return EVENT_TYPE_PATTERN.test(type) ? type : "com.admetos.conformance.task.created";

@@ -2769,3 +2769,21 @@ describe("event safety, the deferred slice (ADR 0024 amendment)", () => {
     });
   });
 });
+
+describe("app-wildcard filters in SQL", () => {
+  it("select one entity's events from every app, and nothing else", async () => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const { filterSql } = await import("../src/consumers.js");
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE TABLE events (type TEXT)");
+    const types = ["com.admetos.operate.claim.made", "com.admetos.symbolic.claim.graded", "com.admetos.newapp.claim.graded", "com.admetos.operate.claims.graded", "com.admetos.operate.task.created"];
+    for (const t of types) db.prepare("INSERT INTO events (type) VALUES (?)").run(t);
+    const select = (filter: string) => {
+      const f = filterSql([filter]);
+      return (db.prepare(`SELECT type FROM events WHERE 1 = 1${f.sql} ORDER BY type`).all(...f.params) as { type: string }[]).map((r) => r.type);
+    };
+    expect(select("com.admetos.*.claim.graded")).toEqual(["com.admetos.newapp.claim.graded", "com.admetos.symbolic.claim.graded"]);
+    expect(select("com.admetos.*.claim.*")).toEqual(["com.admetos.newapp.claim.graded", "com.admetos.operate.claim.made", "com.admetos.symbolic.claim.graded"]);
+    expect(select("com.admetos.operate.*")).toEqual(["com.admetos.operate.claim.made", "com.admetos.operate.claims.graded", "com.admetos.operate.task.created"]);
+  });
+});

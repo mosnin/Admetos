@@ -807,7 +807,7 @@ export function autonomyPage(opts: {
   days: number;
   report?: AutonomyReport;
   connected: boolean;
-  /** Agent names by agent id; an agent not bound to the org is shown by id. */
+  /** Agent names by agent id; an agent not bound to the org is shown as removed, with its id. */
   names: ReadonlyMap<string, string>;
 }): Response {
   const base = `/orgs/${esc(opts.org.slug)}`;
@@ -829,11 +829,13 @@ export function autonomyPage(opts: {
         : "No approvals asked";
     const agents = r.agents
       .map((g) => {
-        const name = esc(opts.names.get(g.agentId) ?? g.agentId);
+        // An agent no longer bound to the org has been removed: say so, and keep its id as the secondary line's first fact.
+        const bound = opts.names.get(g.agentId);
         const parts = [plural(g.calls, "call"), plural(g.sends, "send"), plural(g.deletes, "delete")];
         if (g.busiestDay) parts.push(`busiest day ${day(g.busiestDay.day)}, ${plural(g.busiestDay.records, "record")}`);
         if (g.daysOverBudget) parts.push(`over a default budget on ${plural(g.daysOverBudget, "day")}`);
-        return `<li><span>${name} <small>${parts.join(" · ")}</small></span> <span>${plural(g.records, "record")} touched</span></li>`;
+        if (bound === undefined) parts.unshift(`<code>${esc(g.agentId)}</code>`);
+        return `<li><span>${bound === undefined ? "Removed agent" : esc(bound)} · <strong>${plural(g.records, "record")} touched</strong> <small>${parts.join(" · ")}</small></span></li>`;
       })
       .join("");
     body = `<dl aria-label="Summary">

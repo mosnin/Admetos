@@ -4,6 +4,9 @@ import { SignJWT, createLocalJWKSet, decodeJwt, exportJWK, generateKeyPair, jwtV
 import {
   ACCESS_TOKEN_TYPE,
   AGENT_ROLE,
+  INDETERMINATE_META,
+  IndeterminateCall,
+  isIndeterminate,
   EVENTS_AUDIENCE,
   MCP_AUDIENCE,
   MCP_TOOL_SCOPES_META,
@@ -59,7 +62,9 @@ interface Seen {
   body: string;
 }
 
-type Mode = "ok" | "down" | "500" | "slow" | "sse" | "redirect" | "metadata";
+type Mode = "ok" | "down" | "500" | "slow" | "sse" | "redirect" | "metadata" | CallFault;
+/** Faults on `tools/call` only, after the session opened: the call has left the gateway (ADR 0038). */
+type CallFault = "call-hang" | "call-500" | "call-400" | "call-garbled";
 
 /** A fake MCP server for one app: verifies the downstream token is for it, then serves tools. */
 function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode, gate: { call?: Promise<void> } = {}) {
@@ -82,6 +87,10 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
     if (msg.method === "initialize") body = { jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: appId, version: "1" } } };
     else if (msg.method === "tools/list") body = { jsonrpc: "2.0", id: msg.id, result: { tools } };
     else if (msg.method === "tools/call") {
+      if (m === "call-hang") return new Promise<Response>((_, reject) => req.signal.addEventListener("abort", () => reject(req.signal.reason)));
+      if (m === "call-500") return new Response("boom", { status: 500 });
+      if (m === "call-400") return new Response("bad session", { status: 400 });
+      if (m === "call-garbled") return new Response("<html>gateway error</html>", { headers: { "content-type": "application/json" } });
       // A test can hold the tool mid-call to interleave other followers with it.
       await gate.call;
       const name = msg.params?.name;
@@ -666,7 +675,8 @@ describe("policy before every call (ADR 0025)", () => {
     expect(req).toEqual({
       version: 1,
       principal: { kind: "person", id: "usr_ada00001", org: { id: ACME.id, slug: "acme" }, role: "owner", scopes: ["context:read", "context:write", "offline_access", "openid", "org:read"], delegation: [{ kind: "client", id: "cl_claude" }] },
-      action: { app: "operate", tool: "create_task", effect: "write", irreversible: false, areas: [], declared: true, argumentsHash: await hashOf(args) },
+      // A write that declares no records changes one (ADR 0031 decision 2).
+      action: { app: "operate", tool: "create_task", effect: "write", irreversible: false, areas: [], declared: true, argumentsHash: await hashOf(args), cardinality: { records: 1 } },
       context: { traceId: "4bf92f3577b34da6a3ce929d0e0e4736", at: new Date(1_800_000_000_000).toISOString() },
     });
     expect(w.logs.find((l) => l.event === "mcp.policy_decision")).toMatchObject({ decision: "allow", app: "operate", tool: "create_task", reasons: ["policy.allowed"] });
@@ -1189,5 +1199,96 @@ describe("the service token at Govern (ADR 0026)", () => {
     expect(await credential.bearer(signal)).toBe("svc_2");
     const refused = accountsServiceToken({ issuer: ISSUER, clientId: "x", clientSecret: "y", fetch: async () => Response.json({ error: "invalid_target" }, { status: 400 }) });
     await expect(refused.bearer(signal)).rejects.toThrow("invalid_target");
+  });
+});
+
+describe("a call that left and got no answer (ADR 0038)", () => {
+  const calls = (host: string) => w.seen.filter((s) => s.host === host && s.body.includes('"tools/call"'));
+
+  it("says a write may have run, instead of that the app is unavailable", async () => {
+    const token = await personToken();
+    for (const fault of ["call-hang", "call-500", "call-garbled"] as const) {
+      w.modes.operate = fault;
+      const before = calls("operate.test").length;
+      const r = await w.tool(token, "operate_create_task", { title: fault });
+      expect(calls("operate.test")).toHaveLength(before + 1);
+      expect(r.isError).toBe(true);
+      expect(isIndeterminate(r)).toBe(true);
+      const data = IndeterminateCall.parse(r.structuredContent);
+      expect(data).toMatchObject({ status: "indeterminate", tool: "operate_create_task", effect: "write", argumentsHash: await argumentsHash({ title: fault }) });
+      expect(r.content[0]!.text).toBe("Operate did not answer create_task, and it may have run. Do not call it again until a read shows whether it took effect.");
+      expect(w.logs.at(-1)).toMatchObject({ event: "mcp.call_indeterminate", app: "operate", tool: "create_task", effect: "write", traceId: data.traceId });
+    }
+  });
+
+  it("counts an undeclared tool as destructive", async () => {
+    const token = await personToken();
+    w.modes.stored = "call-500";
+    const r = await w.tool(token, "stored_search", {});
+    expect(r.structuredContent).toMatchObject({ status: "indeterminate", effect: "destructive" });
+  });
+
+  it("says nothing was run when the call never left or the app turned it away", async () => {
+    const token = await personToken();
+    for (const fault of ["500", "call-400"] as const) {
+      w.modes.operate = fault;
+      const r = await w.tool(token, "operate_create_task", {});
+      expect(r).toEqual({ isError: true, content: [{ type: "text", text: "Operate is unavailable right now. Nothing was run." }] });
+      expect((r as { _meta?: unknown })._meta).toBeUndefined();
+    }
+    expect(w.logs.some((l) => l.event === "mcp.call_indeterminate")).toBe(false);
+  });
+
+  it("leaves a read as unavailable: asking again changes nothing", async () => {
+    const token = await personToken();
+    w.catalog[0]!.tools = [{ name: "create_task", effect: "read" }];
+    w.modes.operate = "call-hang";
+    const r = await w.tool(token, "operate_create_task", {});
+    expect(r).toEqual({ isError: true, content: [{ type: "text", text: "Operate is unavailable right now." }] });
+  });
+
+  describe("held calls", () => {
+    let h: ReturnType<typeof world>;
+    beforeEach(() => {
+      h = world({ hold: true });
+      h.catalog[0]!.tools = [{ name: "create_task", effect: "destructive" }];
+    });
+    const person = (id: string) => ({ principal: { kind: "person" as const, id, role: "member" }, decision: "approve" as const, at: new Date(1_800_000_000_000).toISOString() });
+    const appCalls = () => h.seen.filter((s) => s.host === "operate.test" && s.body.includes('"tools/call"'));
+
+    async function approved() {
+      const agent = await agentToken();
+      const id = PendingApproval.parse((await h.tool(agent, "operate_create_task", { title: "Drop the old board" })).structuredContent).approval!.id;
+      h.approvals.vote(id, person("usr_bob00001"));
+      h.approvals.vote(id, person("usr_cat00001"));
+      return { agent, id, follow: () => h.tool(agent, "admetos_approval", { id }) };
+    }
+
+    it("a call the app turned away stays approved and runs on the next poll, once", async () => {
+      const { id, follow } = await approved();
+      h.modes.operate = "call-400";
+      const first = await follow();
+      expect(first.content[0]!.text).toContain("nothing was run");
+      expect(h.waitpoints.calls.get(id)).toMatchObject({ status: "held" });
+      expect(h.approvals.reports).toEqual([]);
+      h.modes.operate = "ok";
+      expect((await follow()).content[0]!.text).toContain("operate:create_task");
+      expect(appCalls()).toHaveLength(2);
+      expect(h.approvals.reports.map((r) => r.outcome.outcome)).toEqual(["executed"]);
+    });
+
+    it("a call that left and got no answer is never run again, and its follower is told it may have run", async () => {
+      const { id, follow } = await approved();
+      h.modes.operate = "call-500";
+      const r = await follow();
+      expect(isIndeterminate(r)).toBe(true);
+      expect(r.structuredContent).toMatchObject({ status: "indeterminate", tool: "operate_create_task", effect: "destructive", argumentsHash: h.waitpoints.calls.get(id)!.argumentsHash });
+      expect(h.waitpoints.calls.get(id)).toMatchObject({ status: "failed", reason: "interrupted" });
+      expect(h.approvals.reports.map((x) => [x.outcome.outcome, x.outcome.reason])).toEqual([["failed", "interrupted"]]);
+      h.modes.operate = "ok";
+      expect(await follow()).toEqual(r);
+      expect(appCalls()).toHaveLength(1);
+      expect((r as { _meta?: Record<string, unknown> })._meta).toEqual({ [INDETERMINATE_META]: true });
+    });
   });
 });

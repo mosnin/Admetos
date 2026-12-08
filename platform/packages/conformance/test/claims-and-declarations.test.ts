@@ -42,6 +42,11 @@ describe("policy.declarations-match-tools", () => {
     );
   });
 
+  it("names a fact read from an argument that can never hold its type", async () => {
+    const { results } = await runConformance(deskApp({ factWrongType: true }));
+    expect(result(results, "policy.declarations-match-tools")?.detail).toBe("migrate_tickets.facts.batch: tickets is array, not an integer");
+  });
+
   it("is required once a declaration reads arguments, and not applicable before", async () => {
     const app = deskApp();
     const { results } = await runConformance({ manifest: app.manifest });
@@ -108,6 +113,20 @@ describe("claims.events-valid", () => {
     expect(result(results, "claims.events-valid")?.detail).toBe(
       "events[0]: the claimant grades its own claim; events[0]: a probe claim is graded by its probe desk.still-closed; no event of com.admetos.desk.claim.made",
     );
+  });
+
+  it("fails a capability the manifest does not declare, and an agent grader of the claimant's own type", async () => {
+    const declared = { ...manifest, mcp: { url: "https://desk.example/mcp", tools: [{ name: "close_ticket", effect: "write" }] } };
+    const about = (tool: string) => ({ ...made, data: { ...made.data, claim: { ...claim, capability: { app: "desk", tool } } } });
+    const ok = await runConformance({ manifest: declared, claimEvents: async () => [about("close_ticket"), graded({ kind: "probe", id: "desk.still-closed", version: "1" })], notApplicable: { "policy.tools-declared": "x" } });
+    expect(result(ok.results, "claims.events-valid")).toEqual({ id: "claims.events-valid", ok: true });
+    const bad = await runConformance({ manifest: declared, claimEvents: async () => [about("delete_everything"), graded({ kind: "probe", id: "desk.still-closed", version: "1" })], notApplicable: { "policy.tools-declared": "x" } });
+    expect(result(bad.results, "claims.events-valid")?.detail).toBe("events[0]: the claim's capability delete_everything is not a tool mcp.tools declares");
+    const attested = { ...claim, claimant: { ...claim.claimant, agentType: "autonomous" }, check: { kind: "attest", attester: { kind: "agent", role: "reviewer" } } };
+    const sameRole = { ...graded({ kind: "agent", id: "agt_review001", agentType: "autonomous" }) };
+    sameRole.data = { ...sameRole.data, claim: Claim.parse(attested) };
+    const r = await runConformance({ manifest, claimEvents: async () => [{ ...made, data: { ...made.data, claim: Claim.parse(attested) } }, sameRole] });
+    expect(result(r.results, "claims.events-valid")?.detail).toBe("events[1]: the grader is an agent in the claimant's own role (autonomous)");
   });
 
   it("is required by a manifest that publishes claims, and not applicable otherwise", async () => {

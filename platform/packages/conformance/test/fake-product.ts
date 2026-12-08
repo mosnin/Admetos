@@ -71,6 +71,8 @@ export interface Flaws {
   inverseWrongParameter?: boolean;
   /** Counts the tickets a migration touches from a string argument. */
   countFromString?: boolean;
+  /** Declares a count fact read from an array argument. */
+  factWrongType?: boolean;
   /** With a secret per subscription: verifies every delivery with the first secret it was given. */
   oneSecret?: boolean;
   /** Republishes, alongside its reaction, a ticket left in its outbox by earlier work, still carrying that work's trace. */
@@ -113,6 +115,7 @@ export function deskManifest(flaws: Flaws = {}) {
           effect: "write",
           ...(flaws.undeclaredEnvironment ? {} : { environment: { argument: "env" } }),
           cardinality: { records: { argument: flaws.countFromString ? "label" : "tickets", max: 500 } },
+          ...(flaws.factWrongType ? { facts: [{ name: "batch", argument: "tickets", type: "count" as const }] } : {}),
         },
         flaws.deleteAsWrite ? { name: "delete_ticket", effect: "write" } : { name: "delete_ticket", effect: "destructive" },
         flaws.spendAsWrite ? { name: "buy_credits", effect: "write" } : { name: "buy_credits", effect: "external", areas: ["billing"] },

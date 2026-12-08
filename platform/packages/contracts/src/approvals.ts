@@ -72,7 +72,7 @@ export type ApprovalState = z.infer<typeof ApprovalState>;
 /** The gateway reports what became of an approved call. Never the arguments or the result, only a hash of the result. */
 export const ApprovalOutcome = z.object({
   outcome: z.enum(["executed", "failed", "refused"]),
-  /** For `refused`: why the re-check would not run it. */
+  /** For `refused`: why the re-check would not run it. For `failed`: `interrupted` when the call left and no usable answer came, so it may have run (ADR 0038). */
   reason: z.string().max(64).optional(),
   resultHash: Sha256Ref.optional(),
   /** The decision point's receipt for the re-check at run time. */
