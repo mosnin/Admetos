@@ -148,7 +148,7 @@ async function world(opts: { installations?: string[]; cfExpiresIn?: number; pkc
     clock += ms;
     h.state.clock += ms;
   };
-  return { h, fake, tick };
+  return { h, fake, tick, direct };
 }
 
 const linkRoute = (toolkit: string) => `https://accounts.admetos.org/connections/link/${toolkit}`;
@@ -263,6 +263,39 @@ describe("GitHub, as a GitHub App (ADR 0045)", () => {
       expect(r.json.result.structuredContent.error.code).toBe("invalid_arguments");
     }
     expect(fake.seen.length).toBe(before);
+  });
+
+  it("runs GitHub's tools on the App once there is one, and never sends the App's own tools to the provider (ADR 0045)", async () => {
+    const { h, fake, direct } = await world();
+    const admin = manageToken({ user: ADMIN, role: "admin" });
+    // A connection made through the provider before the App was registered.
+    const github = direct.connectors.github;
+    delete direct.connectors.github;
+    const old = await h.connected("github", "org");
+    direct.connectors.github = github;
+    await h.call("PUT", `/v1/manage/connections/${old}/grants/agent:${AGENT}`, admin);
+    const issues = { owner: "acme-inc", repo: "site" };
+    const pr = { owner: "acme-inc", repo: "site", title: "Fix the build", head: "feature", base: "main" };
+
+    // Only the provider connection: the tools it ran before still run there, the App's own are refused up front.
+    expect((await h.rpc(agentToken(), "tools/call", { name: "github_list_repository_issues", arguments: issues })).json.result.isError).toBe(false);
+    expect(h.provider.calls.map((c) => c.tool)).toEqual(["GITHUB_LIST_REPOSITORY_ISSUES"]);
+    const refused = await h.rpc(agentToken(), "tools/call", { name: "github_create_pull_request", arguments: pr });
+    expect(refused.json.result.structuredContent.error).toMatchObject({ code: "not_connected" });
+    expect(refused.json.result.structuredContent.error.message).toMatch(/connected directly/);
+    expect(h.provider.calls).toHaveLength(1);
+
+    // Connected through the App too: every call goes there, the old tools included, and the provider is not asked again.
+    const { id } = await linkGithub(h, "org");
+    await h.call("PUT", `/v1/manage/connections/${id}/grants/agent:${AGENT}`, admin);
+    const listed = await h.rpc(agentToken(), "tools/call", { name: "github_list_repository_issues", arguments: issues });
+    expect(listed.json.result.structuredContent).toMatchObject({ data: [{ number: 1 }] });
+    const opened = await h.rpc(agentToken(), "tools/call", { name: "github_create_pull_request", arguments: pr });
+    expect(opened.json.result.structuredContent).toMatchObject({ data: { number: 17 } });
+    expect(h.raw.prepare("SELECT connection_id FROM calls ORDER BY created_at DESC, rowid DESC LIMIT 2").all()).toEqual([{ connection_id: id }, { connection_id: id }]);
+    expect(h.provider.calls).toHaveLength(1);
+    expect(fake.seen.filter((s) => s.url.pathname === "/repos/acme-inc/site/pulls")).toHaveLength(1);
+
   });
 
   it("uninstalls at GitHub when disconnected", async () => {

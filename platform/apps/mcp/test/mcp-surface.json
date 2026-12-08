@@ -38,6 +38,13 @@
       "openWorldHint": false,
       "readOnlyHint": true,
       "title": "Find a tool"
+    },
+    "admetos_undo": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Take a call back"
     }
   },
   "capabilities": {
@@ -69,8 +76,8 @@
     "transport": "streamable-http"
   },
   "instructions": {
-    "length": 524,
-    "sha256": "a85e09db49c6314471c952fb5f6e9a2f692bc356a06ee92d9861ca086d3d5192"
+    "length": 622,
+    "sha256": "5e3dde35ee1a1a680e08076b80772d1e39b7309744d69109d02d5851e196a243"
   },
   "kind": "server-snapshot",
   "prompts": [],
@@ -216,6 +223,23 @@
         "type": "object"
       },
       "name": "admetos_search"
+    },
+    {
+      "description": "Take back a call you made, by the journal id its result named under com.admetos/journal (jrn_...). Runs the call that reverses it, as you, through the same policy and approval as any call, once; asking again says what happened. A call a person must take back is refused with the reason.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "call": {
+            "description": "The call's journal id, jrn_...",
+            "type": "string"
+          }
+        },
+        "required": [
+          "call"
+        ],
+        "type": "object"
+      },
+      "name": "admetos_undo"
     }
   ],
   "toolsMetadata": {}

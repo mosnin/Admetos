@@ -1,6 +1,7 @@
 import {
   DIRECT_TOKEN_LIFETIME,
   isDirectToolkit,
+  providerRunnable,
   type TokenLifetime,
   CONNECTIONS_CATALOG,
   CONNECTIONS_EVENT_TYPES,
@@ -189,14 +190,22 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
     // Nothing could run it: no provider, and no direct connector for this toolkit.
     if (!core.provider && !connectorFor(core.direct, toolkit.slug)) return fail("provider_unavailable", "no provider is configured");
     let chosen: Connection | undefined;
+    // A direct toolkit's tool runs on a direct connection whenever the caller has one; only the tools the
+    // provider ran before may still run on a connection it made (ADR 0045, decision 11).
+    const directOnly = isDirectToolkit(toolkit.slug) && !providerRunnable(toolkit.slug, name);
+    const needsDirect = () => fail("not_connected", `${name} needs ${toolkit.name} connected directly; connect ${toolkit.name} again`);
     if (req.connection) {
       const c = await getConnection(db, ctx.orgId, req.connection);
       if (!c || c.toolkit !== toolkit.slug) return fail("not_connected", "no such connection for this toolkit");
       if (!mayUse(c, ctx.principal)) return fail("not_permitted", "this connection is not granted to the caller");
+      if (directOnly && !isDirectConnection(c)) return needsDirect();
       chosen = c;
     } else {
-      chosen = usable(await listConnections(db, ctx.orgId, toolkit.slug), ctx.principal)[0];
-      if (!chosen) return fail("not_connected", `${toolkit.name} is not connected for the caller`);
+      const candidates = usable(await listConnections(db, ctx.orgId, toolkit.slug), ctx.principal);
+      // Stable: within direct and within provider connections, the usual order (own, then the org's, then granted).
+      const ordered = isDirectToolkit(toolkit.slug) ? [...candidates.filter(isDirectConnection), ...candidates.filter((c) => !isDirectConnection(c))] : candidates;
+      chosen = directOnly ? ordered.find(isDirectConnection) : ordered[0];
+      if (!chosen) return candidates.length > 0 ? needsDirect() : fail("not_connected", `${toolkit.name} is not connected for the caller`);
     }
     source = "connection";
     connectionId = chosen.id;

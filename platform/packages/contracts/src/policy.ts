@@ -526,6 +526,8 @@ export type ToolCompensation = z.infer<typeof ToolCompensation>;
 
 /** Where the gateway puts the compensating call it built for a call, on that call's result. Set only by the gateway. */
 export const COMPENSATION_META = "com.admetos/compensation";
+/** Where the gateway names the journal entry it wrote for a call (ADR 0032, decision 3): the id `admetos_undo` takes. Set only by the gateway. */
+export const JOURNAL_META = "com.admetos/journal";
 
 /** A compensating call with its arguments filled in from the original call. */
 export interface BuiltToolCall {
