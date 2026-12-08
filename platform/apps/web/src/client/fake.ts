@@ -305,25 +305,48 @@ function connectionsFor(scenario: Scenario): Connection[] {
 
 function walletFor(scenario: Scenario): Wallet {
   if (scenario === "new") return { balanceMicros: 0, periodSpendMicros: 0, periodStart: ago(60 * 24 * 7), byAgent: [], budgets: [], ledger: [] };
+  const agents = agentsFor(scenario);
+  const byAgent = agents.filter((a) => a.spendMicros > 0).map((a) => ({ agent: { id: a.id, name: a.name }, spendMicros: a.spendMicros }));
+  const spent = byAgent.reduce((n, a) => n + a.spendMicros, 0);
+  const budgets: Wallet["budgets"] = [
+    { id: "bdg_all", scope: "Every agent", limitMicros: usd(scenario === "org" ? 250 : 100), usedMicros: spent, period: "month" },
+    ...agents.filter((a) => a.budgetMicros !== null).map((a) => ({ id: `bdg_${a.id}`, scope: a.name, limitMicros: a.budgetMicros!, usedMicros: a.spendMicros, period: "month" as const })),
+    { id: "bdg_day", scope: "Web search, every agent", limitMicros: usd(5), usedMicros: usd(4.2), period: "day" },
+  ];
+  if (scenario === "org") budgets.push({ id: "bdg_pilot", scope: "The Q4 outreach pilot", limitMicros: usd(500), usedMicros: usd(512.4), period: "total" });
+  const memos: [agent: string, what: string, dollars: number][] = [
+    ["Scout", "web search", 0.12],
+    ["Atlas", "model calls reviewing pull request 412", 1.86],
+    ["Tide", "nightly data sync, 12 steps", 0.95],
+    ["Ledger", "invoice lookups", 0.22],
+    ["Scout", "sending 30 enrichment requests", 0.66],
+    ["Harbor", "transcribing the weekly planning call", 0.61],
+    ["Inbox triage for support@northwind.dev", "sorting 44 support emails", 0.38],
+    ["Quarterly revenue reconciliation and close assistant", "matching 1,240 Stripe payouts", 4.8],
+    ["Mercer", "indexing 214 memories", 0.21],
+  ];
+  const names = new Set(agents.map((a) => a.name));
+  const ledger: Wallet["ledger"] = [];
+  let n = 0;
+  for (let day = 0; day < 9; day++)
+    for (const [agent, what, d] of memos) {
+      if (!names.has(agent)) continue;
+      ledger.push({ id: `led_${++n}`, at: ago(day * 60 * 24 + n * 7), kind: "charge", amountMicros: -usd(d), memo: `${agent}: ${what}` });
+    }
+  ledger.push(
+    { id: "led_t1", at: ago(60 * 26), kind: "topup", amountMicros: usd(scenario === "org" ? 250 : 50), memo: "Added from the card ending 4242" },
+    { id: "led_r1", at: ago(60 * 30), kind: "refund", amountMicros: usd(0.3), memo: "Relay: payment reversed by the vendor" },
+    { id: "led_t2", at: ago(60 * 24 * 6), kind: "topup", amountMicros: usd(100), memo: "Added from the card ending 0005" },
+    { id: "led_r2", at: ago(60 * 24 * 4), kind: "refund", amountMicros: usd(1.12), memo: "Atlas: model call failed and was not billed" },
+  );
+  ledger.sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
   return {
     balanceMicros: usd(scenario === "org" ? 412.55 : 81.64),
-    periodSpendMicros: usd(scenario === "org" ? 32.26 : 22.36),
-    periodStart: ago(60 * 24 * 7),
-    byAgent: [
-      { agent: { id: "agt_01scout", name: "Scout" }, spendMicros: usd(18.4) },
-      ...(scenario === "org" ? [{ agent: { id: "agt_04harbor", name: "Harbor" }, spendMicros: usd(9.9) }] : []),
-      { agent: { id: "agt_02ledger", name: "Ledger" }, spendMicros: usd(3.12) },
-      { agent: { id: "agt_03relay", name: "Relay" }, spendMicros: usd(0.84) },
-    ],
-    budgets: [
-      { id: "bdg_1", scope: "Scout", limitMicros: usd(25), usedMicros: usd(18.4), period: "month" },
-      { id: "bdg_2", scope: "Every agent", limitMicros: usd(100), usedMicros: usd(22.36), period: "month" },
-    ],
-    ledger: [
-      { id: "led_1", at: ago(12), kind: "charge", amountMicros: -usd(0.12), memo: "Scout: web search" },
-      { id: "led_2", at: ago(60 * 26), kind: "topup", amountMicros: usd(50), memo: "Card ending 4242" },
-      { id: "led_3", at: ago(60 * 30), kind: "refund", amountMicros: usd(0.3), memo: "Relay: payment reversed" },
-    ],
+    periodSpendMicros: spent,
+    periodStart: ago(60 * 24 * 7 + 60 * 15),
+    byAgent,
+    budgets,
+    ledger,
   };
 }
 
@@ -514,6 +537,20 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
           : [
               { id: "card_1", brand: "Visa", last4: "4242", expires: "08/29", grants: [{ agent: { id: "agt_01scout", name: "Scout" }, perPaymentMicros: usd(20), perPeriodMicros: usd(100), usedMicros: usd(36), period: "month" }] },
               { id: "card_2", brand: "Mastercard", last4: "0005", expires: "02/28", grants: [] },
+              ...(scenario === "org"
+                ? [
+                    {
+                      id: "card_3",
+                      brand: "American Express",
+                      last4: "1009",
+                      expires: "01/27",
+                      grants: [
+                        { agent: { id: "agt_09close", name: "Quarterly revenue reconciliation and close assistant" }, perPaymentMicros: usd(50), perPeriodMicros: usd(2000), usedMicros: usd(1964.2), period: "month" as const },
+                        { agent: { id: "agt_03relay", name: "Relay" }, perPaymentMicros: usd(50), perPeriodMicros: usd(200), usedMicros: usd(0), period: "week" as const },
+                      ],
+                    },
+                  ]
+                : []),
             ],
       ),
     wallet: () => wait(() => walletFor(scenario)),

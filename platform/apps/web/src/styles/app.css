@@ -1017,3 +1017,16 @@ button.list-r:hover {
     justify-content: center;
   }
 }
+
+/* A payment card in a list: its last four digits on a quiet tile, never the network's artwork. */
+.card-chip {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 28px;
+  font-size: 0.6875rem;
+  font-weight: 560;
+  color: hsl(var(--muted-foreground));
+  background: hsl(var(--muted));
+}

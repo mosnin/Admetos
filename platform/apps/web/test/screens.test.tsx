@@ -88,6 +88,7 @@ describe("screens", () => {
     ["/governance/rules", "Rules"],
     ["/governance/audit", "Recent"],
     ["/billing", "By agent"],
+    ["/billing", "Ledger"],
     ["/drive", "Drive"],
     ["/nowhere", "Nothing here"],
   ])("%s renders", async (path, expected) => {
