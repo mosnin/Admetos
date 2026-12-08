@@ -1,4 +1,18 @@
-import { AGENT_TOKEN_GRANT, EVENTS_AUDIENCE, MCP_AUDIENCE, MCP_GATEWAY_APP, MCP_ORIGIN, POLICY_AUDIENCE, POLICY_SCOPE, TOKEN_EXCHANGE_GRANT, parseScopes } from "@admetos/contracts";
+import {
+  AGENT_LAYER_APP,
+  AGENT_TOKEN_GRANT,
+  AGENTS_AUDIENCE,
+  EVENTS_AUDIENCE,
+  MCP_AUDIENCE,
+  MCP_GATEWAY_APP,
+  MCP_ORIGIN,
+  POLICY_AUDIENCE,
+  POLICY_SCOPE,
+  SPECIALISTS_AUDIENCE,
+  SPECIALISTS_SCOPE,
+  TOKEN_EXCHANGE_GRANT,
+  parseScopes,
+} from "@admetos/contracts";
 import { appAudience } from "./apps.js";
 import { storedTokenHash, type Auth } from "./auth.js";
 import { SHARED_AUDIENCES, appForClient, sharedAudienceScopes } from "./clients.js";
@@ -48,6 +62,7 @@ export async function tokenGrant(auth: Auth, req: Request, params: URLSearchPara
   const resources = params.getAll("resource").map((r) => (gatewayResource(r, mcpOrigin) ? MCP_AUDIENCE : r));
   params.delete("resource");
   for (const r of resources) params.append("resource", r);
+  if (resources.includes(AGENTS_AUDIENCE)) return agentsAudience(auth, req, params, clientId, resources);
   const shared = SHARED_AUDIENCES.find((a) => resources.includes(a));
   if (shared) {
     const name = shared === EVENTS_AUDIENCE ? "events" : "billing";
@@ -67,6 +82,29 @@ export async function tokenGrant(auth: Auth, req: Request, params: URLSearchPara
     return forward(auth, req, params);
   }
   return auth.handler(req);
+}
+
+/**
+ * A person's token at the agent layer (ADR 0027, A3): `AGENTS_AUDIENCE`,
+ * requested alone, by the agent layer's own first-party web client, from a
+ * code exchange or a refresh token. It is an ordinary person access token
+ * (one org, `sub` the person, `sid`), narrowed to `AGENTS_SCOPES` and to the
+ * audience's own lifetime (`AGENTS_TOKEN_TTL_SECONDS`). The provider already
+ * refuses a client the audience is not linked to; the app check here is the
+ * same rule said twice, so a hand-made link changes nothing.
+ *
+ * Never from client credentials (machineGrant refuses any audience but the
+ * app's own, the bus's, billing's and the two service audiences), the device
+ * grant, the agent grant or a token exchange: a token here always names a
+ * person who signed in.
+ */
+async function agentsAudience(auth: Auth, req: Request, params: URLSearchParams, clientId: string, resources: string[]): Promise<Response> {
+  if (resources.length !== 1) return tokenError("invalid_target", "request the agents audience on its own");
+  const grant = params.get("grant_type");
+  if (grant !== "authorization_code" && grant !== "refresh_token") return tokenError("invalid_target", "the agents audience is issued for a person's sign-in or refresh token");
+  const app = await appForClient(auth, clientId);
+  if (!app || app.metadata.appId !== AGENT_LAYER_APP || !app.metadata.firstParty) return tokenError("invalid_target", "only the agent layer asks for the agents audience");
+  return forward(auth, req, params);
 }
 
 async function sharedRefresh(auth: Auth, req: Request, params: URLSearchParams, clientId: string, audience: string): Promise<Response> {
@@ -154,6 +192,15 @@ async function machineGrant(auth: Auth, req: Request, params: URLSearchParams, c
     if (app.metadata.appId !== MCP_GATEWAY_APP || !app.metadata.firstParty) return tokenError("invalid_target", "only the MCP gateway asks the policy decision point");
     if (params.has("scope") && params.get("scope") !== POLICY_SCOPE) return tokenError("invalid_scope", `the policy audience carries ${POLICY_SCOPE} alone`);
     params.set("scope", POLICY_SCOPE);
+    params.delete("org");
+    return forward(auth, req, params);
+  }
+  // The agent layer's service token at Govern (ADR 0027, A1 and A2): its first-party client only, one scope, no org.
+  if (resources.includes(SPECIALISTS_AUDIENCE)) {
+    if (resources.length !== 1) return tokenError("invalid_target", "request the specialists audience on its own");
+    if (app.metadata.appId !== AGENT_LAYER_APP || !app.metadata.firstParty) return tokenError("invalid_target", "only the agent layer manages specialists");
+    if (params.has("scope") && params.get("scope") !== SPECIALISTS_SCOPE) return tokenError("invalid_scope", `the specialists audience carries ${SPECIALISTS_SCOPE} alone`);
+    params.set("scope", SPECIALISTS_SCOPE);
     params.delete("org");
     return forward(auth, req, params);
   }

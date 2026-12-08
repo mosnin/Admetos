@@ -10,7 +10,19 @@ import { z } from "zod";
 import { oauthProvider, type OAuthClaimExtensionInput } from "@better-auth/oauth-provider";
 import type { Dialect } from "kysely";
 import { createLocalJWKSet, type JSONWebKeySet, type JWTVerifyGetKey } from "jose";
-import { AGENT_TOKEN_GRANT, MCP_AUDIENCE, MCP_CLIENT_SCOPES, MCP_GATEWAY_APP, POLICY_SCOPE, SCOPES, Slug, TOKEN_EXCHANGE_GRANT, type Scope } from "@admetos/contracts";
+import {
+  AGENT_LAYER_APP,
+  AGENT_TOKEN_GRANT,
+  MCP_AUDIENCE,
+  MCP_CLIENT_SCOPES,
+  MCP_GATEWAY_APP,
+  POLICY_SCOPE,
+  SCOPES,
+  SPECIALISTS_SCOPE,
+  Slug,
+  TOKEN_EXCHANGE_GRANT,
+  type Scope,
+} from "@admetos/contracts";
 import { consoleBusClaims } from "./activity.js";
 import { agentTokenGrant } from "./agents.js";
 import { tokenExchangeGrant } from "./mcp.js";
@@ -446,8 +458,9 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
       }),
       haveIBeenPwned({ enabled: deps.breachedPasswordCheck !== false, paths: PASSWORD_PATHS, customPasswordCompromisedMessage: BREACHED_PASSWORD }),
       oauthProvider({
-        // Plus the gateway's service scope at the decision point (ADR 0026), which no manifest can request (it is not in SCOPES).
-        scopes: [...ALL_SCOPES, POLICY_SCOPE],
+        // Plus the service scopes no manifest can request (they are not in SCOPES): the gateway's at the
+        // decision point (ADR 0026) and the agent layer's at Govern (ADR 0027).
+        scopes: [...ALL_SCOPES, POLICY_SCOPE, SPECIALISTS_SCOPE],
         requireOpenId: true,
         loginPage: PAGES.login,
         consentPage: PAGES.consent,
@@ -514,6 +527,8 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
                 if (input.grantType === "client_credentials") {
                   // The gateway's service token at the policy decision point names no org (bus.ts machineGrant, ADR 0026).
                   if (app === MCP_GATEWAY_APP && input.scopes.length === 1 && input.scopes[0] === POLICY_SCOPE) return { app };
+                  // So does the agent layer's at Govern (bus.ts machineGrant, ADR 0027).
+                  if (app === AGENT_LAYER_APP && input.scopes.length === 1 && input.scopes[0] === SPECIALISTS_SCOPE) return { app };
                   const org = await machineOrgClaim(input.ctx.context.adapter, input.ctx.body, input.client, input.scopes);
                   return { org, app };
                 }

@@ -1,5 +1,11 @@
 import {
   AGENT_AUTHORITY_APP,
+  AGENT_LAYER_APP,
+  AGENTS_AUDIENCE,
+  AGENTS_SCOPES,
+  AGENTS_TOKEN_TTL_SECONDS,
+  SPECIALISTS_AUDIENCE,
+  SPECIALISTS_SCOPE,
   AGENT_TOKEN_GRANT,
   AppManifest,
   BILLING_AUDIENCE,
@@ -117,6 +123,8 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   const agentAuthority = manifest.id === AGENT_AUTHORITY_APP && manifest.publisher.firstParty;
   // The MCP gateway, first-party, is the one client that may exchange a gateway token for an app's (mcp.ts, ADR 0012).
   const mcpGateway = manifest.id === MCP_GATEWAY_APP && manifest.publisher.firstParty;
+  // The agent layer, first-party (ADR 0027): the one client linked to the agents audience (A3) and to the specialists service audience (A1, A2).
+  const agentLayer = manifest.id === AGENT_LAYER_APP && manifest.publisher.firstParty;
   const db = (await auth.$context).adapter;
   // What the app declared before this registration, to tell each installation what moved.
   const previousTools = (await findApp(db, manifest.id))?.mcpTools ?? [];
@@ -130,6 +138,10 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   const billing = needsBillingAudience(scopes);
   if (billing) await ensureSharedResource(auth, db, headers, BILLING_AUDIENCE, "Admetos Billing", BILLING_SCOPES);
   if (mcpGateway) await ensureSharedResource(auth, db, headers, POLICY_AUDIENCE, "Admetos policy decision point", [POLICY_SCOPE]);
+  if (agentLayer) {
+    await ensureSharedResource(auth, db, headers, AGENTS_AUDIENCE, "Admetos agents", AGENTS_SCOPES, AGENTS_TOKEN_TTL_SECONDS);
+    await ensureSharedResource(auth, db, headers, SPECIALISTS_AUDIENCE, "Admetos specialists at Govern", [SPECIALISTS_SCOPE]);
+  }
   const resources = [audience, ...(bus ? [EVENTS_AUDIENCE] : []), ...(billing ? [BILLING_AUDIENCE] : [])];
 
   const fields = {
@@ -150,7 +162,9 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   // credentials, within the scopes an installation can grant; each token still
   // needs an active installation in the org it names (bus.ts, installations.ts).
   // The gateway asks the policy decision point with a service token of its own (ADR 0026): its web client is linked to that audience.
-  const web = await upsertClient(auth, db, headers, manifest.id, mcpGateway ? [...resources, POLICY_AUDIENCE] : resources, "web", {
+  // The agent layer's web client is linked to the agents audience and to Govern's specialists audience (ADR 0027); its native client to neither.
+  const webResources = [...resources, ...(mcpGateway ? [POLICY_AUDIENCE] : []), ...(agentLayer ? [AGENTS_AUDIENCE, SPECIALISTS_AUDIENCE] : [])];
+  const web = await upsertClient(auth, db, headers, manifest.id, webResources, "web", {
     ...fields,
     grant_types: [
       ...fields.grant_types,
@@ -158,7 +172,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
       ...(agentAuthority ? [AGENT_TOKEN_GRANT] : []),
       ...(mcpGateway ? [TOKEN_EXCHANGE_GRANT] : []),
     ],
-    client_credentials_scopes: [...machineScopes(scopes), ...(mcpGateway ? [POLICY_SCOPE] : [])],
+    client_credentials_scopes: [...machineScopes(scopes), ...(mcpGateway ? [POLICY_SCOPE] : []), ...(agentLayer ? [SPECIALISTS_SCOPE] : [])],
     token_endpoint_auth_method: "client_secret_basic",
   });
 
@@ -310,16 +324,19 @@ async function ensureSharedResource(
   identifier: string,
   name: string,
   scopes: readonly string[],
+  /** A shorter access-token lifetime for this audience (seconds); unset inherits the provider's. */
+  accessTokenTtl?: number,
 ): Promise<void> {
   const allowedScopes = [...scopes];
-  const row = await db.findOne<{ allowedScopes?: unknown }>({ model: "oauthResource", where: [{ field: "identifier", value: identifier }] });
+  const row = await db.findOne<{ allowedScopes?: unknown; accessTokenTtl?: number | null }>({ model: "oauthResource", where: [{ field: "identifier", value: identifier }] });
   if (!row) {
-    await auth.api.adminCreateOAuthResource({ headers, body: { identifier, name, allowedScopes } });
+    await auth.api.adminCreateOAuthResource({ headers, body: { identifier, name, allowedScopes, ...(accessTokenTtl ? { accessTokenTtl } : {}) } });
     return;
   }
   const current = Array.isArray(row.allowedScopes) ? row.allowedScopes : typeof row.allowedScopes === "string" ? safeJsonArray(row.allowedScopes) : [];
-  if (current.length !== allowedScopes.length || !allowedScopes.every((s) => current.includes(s))) {
-    await auth.api.adminUpdateOAuthResource({ headers, params: { identifier }, body: { allowedScopes } });
+  const ttlDrift = accessTokenTtl !== undefined && row.accessTokenTtl !== accessTokenTtl;
+  if (current.length !== allowedScopes.length || !allowedScopes.every((s) => current.includes(s)) || ttlDrift) {
+    await auth.api.adminUpdateOAuthResource({ headers, params: { identifier }, body: { allowedScopes, ...(accessTokenTtl !== undefined ? { accessTokenTtl } : {}) } });
   }
 }
 

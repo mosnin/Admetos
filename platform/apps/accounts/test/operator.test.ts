@@ -110,8 +110,8 @@ describe("checking a manifest", () => {
   it("refuses the platform's own ids, on the page and in the registration itself", async () => {
     const env = await setup();
     const browser = await operatorBrowser(env);
-    // The gateway and billing are first-party services registered as apps; their ids are tested below and in the contracts.
-    for (const id of RESERVED_APP_IDS.filter((r) => r !== "mcp" && r !== "billing")) {
+    // The gateway, billing and the agent layer are first-party services registered as apps; their ids are tested below and in the contracts.
+    for (const id of RESERVED_APP_IDS.filter((r) => r !== "mcp" && r !== "billing" && r !== "agents")) {
       const res = await browser.post("/operator/apps/review", { manifest: JSON.stringify(manifest({ id, firstParty: true })) });
       expect(res.status, id).toBe(400);
       expect(await res.text()).toContain(`id: ${id} is reserved for the platform`);
@@ -122,6 +122,10 @@ describe("checking a manifest", () => {
     expect(clientRows(env)).toHaveLength(0);
     await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
     expect(clientRows(env)).toHaveLength(1);
+    // The agent layer's likewise (ADR 0027).
+    await expect(register(env, manifest({ id: "agents" }))).rejects.toBeInstanceOf(ManifestRejected);
+    await register(env, manifest({ id: "agents", firstParty: true, scopes: ["openid"] }));
+    expect(clientRows(env)).toHaveLength(2);
   });
 
   it("shows what will be registered", async () => {

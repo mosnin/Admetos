@@ -94,6 +94,24 @@ grant_type=client_credentials&resource=urn:admetos:policy&scope=policy:decide
 - `policy:decide` is not a manifest scope: no app can declare it, and Accounts links `urn:admetos:policy` only to the client of the manifest `mcp` published first party.
 - Govern accepts exactly that: issuer, audience `urn:admetos:policy`, scope `policy:decide` alone, `app` `mcp`, no `org`, `exp - iat` at most 300 s.
 
+## Agent layer tokens
+
+The agent layer (manifest `agents`, first party only) runs an always-on specialist per product per org (ADR 0027). It uses three tokens, all of types above.
+
+**Specialists service token.** At Govern, to provision a specialist and to ask for its agent token, from the agent layer's first-party web client and no other:
+
+```
+grant_type=client_credentials&resource=urn:admetos:specialists&scope=specialists:manage
+```
+
+- Shaped as the policy service token: `app` `agents`, `scope` `specialists:manage`, no `org` (an `org` parameter is dropped), no `sid`, no `act`; 5 minutes. `specialists:manage` is not a manifest scope, and Accounts links `urn:admetos:specialists` only to the client of the manifest `agents` published first party. Another resource beside it is `invalid_target`; another scope is `invalid_scope`.
+- Govern accepts exactly that: issuer, audience `urn:admetos:specialists`, scope `specialists:manage` alone, `app` `agents`, no `org`, `exp - iat` at most 300 s.
+- `POST /api/v2/specialists` `{org, key, name}` returns `{agentId, status, created}`, idempotent by (org, key); 422 `org_not_bound`, 410 `removed`. `POST /api/v2/specialists/token` `{org, agentId}` returns an agent token for `urn:admetos:mcp` (below) only for a specialist provisioned there for that org and `active` now; 404 `not_provisioned`, 410 `removed`, 403 `agent_inactive`.
+
+**A specialist's agent token.** The agent token below, asked for by Govern with the agent grant and `resource=urn:admetos:mcp`, for the org's gateway. The agent layer caches it until 30 s before expiry and drops it when the agent stops.
+
+**A person's token at the agent layer.** A person access token with `aud` `urn:admetos:agents` (plus the userinfo URL with `openid`), from the code flow on the agent layer's client with `resource=urn:admetos:agents` at authorize and at the code or refresh exchange. `scope` `org:read` only, `org` the org chosen at sign-in, `app` `agents`, at most 5 minutes. Accounts refuses the audience (`invalid_target`) to every other client, from client credentials, and beside another resource. The agent layer verifies issuer, `typ`, the audience, `app` `agents`, a person `sub`, an `org` with role owner, admin or member, and `exp - iat` at most 300 s, and serves that org only.
+
 ## Agent tokens
 An agent Govern registered acts in its own name across apps with one short-lived token that any app verifies offline against this issuer's JWKS (ADR 0011). Govern does not sign: it asks, as its confidential web client, and Accounts signs.
 

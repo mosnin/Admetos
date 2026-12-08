@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createLocalJWKSet, decodeProtectedHeader, jwtVerify, type JSONWebKeySet } from "jose";
-import { AccessTokenClaims, IdTokenClaims, POLICY_SCOPE, SCOPES } from "@admetos/contracts";
+import { AccessTokenClaims, IdTokenClaims, POLICY_SCOPE, SCOPES, SPECIALISTS_SCOPE } from "@admetos/contracts";
 import { ALL_SCOPES } from "../src/auth.js";
 import { ManifestRejected, registerAppFromManifest } from "../src/clients.js";
 import {
@@ -53,7 +53,7 @@ describe("discovery", () => {
     expect(doc.authorization_endpoint).toBe(`${ISSUER}/oauth2/authorize`);
     expect(doc.token_endpoint).toBe(`${ISSUER}/oauth2/token`);
     expect(doc.jwks_uri).toBe(`${ISSUER}/.well-known/jwks.json`);
-    expect([...(doc.scopes_supported as string[])].sort()).toEqual([...ALL_SCOPES, POLICY_SCOPE].sort());
+    expect([...(doc.scopes_supported as string[])].sort()).toEqual([...ALL_SCOPES, POLICY_SCOPE, SPECIALISTS_SCOPE].sort());
     expect(doc.code_challenge_methods_supported).toEqual(["S256"]);
     expect(doc.backchannel_logout_supported).toBe(true);
     expect(doc.backchannel_logout_session_supported).toBe(true);
