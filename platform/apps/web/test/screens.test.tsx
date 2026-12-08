@@ -19,8 +19,10 @@ async function seedFor(scenario: Scenario): Promise<Map<string, unknown>> {
     ["approvals:waiting", await c.approvals("waiting")],
     ["approvals:decided", await c.approvals("decided")],
     ["work:everything", await c.work("everything")],
+    ["records", await c.records()],
     ["connections", await c.connections()],
     ["drive", await c.drive()],
+    ["drive:fld_reports", await c.drive("fld_reports")],
     ["wallet", await c.wallet()],
     ["cards", await c.cards()],
     ["mandates", await c.mandates()],
@@ -71,21 +73,48 @@ describe("screens", () => {
     const org = text(await render("org", "/org"));
     expect(org).toContain("Invite");
     expect(org).toMatch(/Here now|Last seen/);
+    expect(org).toContain("Invitations waiting");
+    expect(org).toContain("Customer success and support operations");
+  });
+
+  it("a solo account's members page is one invitation and no org chrome", async () => {
+    const solo = text(await render("solo", "/org"));
+    expect(solo).toContain("Invite people");
+    expect(solo).not.toContain("Here now");
+    expect(solo).not.toContain("Teams");
   });
 
   it.each([
     ["/agents", "Working"],
     ["/agents/agt_01scout", "Claims met"],
+    ["/agents/agt_01scout", "Runs"],
+    ["/work", "All work"],
+    ["/work", "Activity"],
+    ["/connections", "Every connection"],
+    ["/governance", "Held calls"],
     ["/chat/agt_01scout", "Which leads from the trade show"],
     ["/governance", "Waiting"],
     ["/governance/mandates", "Standing"],
     ["/governance/rules", "Rules"],
     ["/governance/audit", "Recent"],
     ["/billing", "By agent"],
+    ["/billing", "Ledger"],
     ["/drive", "Drive"],
+    ["/drive", "Every file"],
+    ["/drive?folder=fld_reports", "November close"],
+    ["/org?member=usr_eli", "Agents they own"],
+    ["/chat", "Conversations"],
+    ["/chat/agt_09close", "This ask has closed"],
     ["/nowhere", "Nothing here"],
   ])("%s renders", async (path, expected) => {
     expect(text(await render("org", path))).toContain(expected);
+  });
+
+  it("a solo account's roster has no owner column or owner filter", async () => {
+    const solo = text(await render("solo", "/agents"));
+    expect(solo).toContain("Roster");
+    expect(solo).not.toContain("Any owner");
+    expect(text(await render("org", "/agents"))).toContain("Any owner");
   });
 
   it("draws an agent's ask in chat as the approval it names, loaded by id", async () => {

@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { Approval } from "../client/types";
 import { ClientError } from "../client/port";
 import { intentKey, useClient, useOnline } from "../lib/data";
-import { appName, left, money, now, relative, short } from "../lib/format";
+import { appName, left, money, now, reachesOutTo, relative, short } from "../lib/format";
 import { Orb } from "./agent";
 import { BrandLogo } from "./brand-logo";
 import { Hourglass } from "./icons";
@@ -67,7 +67,7 @@ export function ApprovalRow({ a, onDone, onOpen }: { a: Approval; onDone: (a: Ap
   );
 }
 
-const EFFECT_CHIP: Record<Approval["effect"], { word: string; tone: "neutral" | "warning" | "danger" }> = {
+export const EFFECT_CHIP: Record<Approval["effect"], { word: string; tone: "neutral" | "warning" | "danger" }> = {
   read: { word: "Reads only", tone: "neutral" },
   write: { word: "Changes records", tone: "neutral" },
   destructive: { word: "Destructive", tone: "danger" },
@@ -79,6 +79,7 @@ export function ApprovalCard({ a, onDone, onOpen }: { a: Approval; onDone: (a: A
   const { vote, busy, error, online } = useVote(onDone);
   const soon = Date.parse(a.expiresAt) - now() < 60 * 60_000;
   const effect = EFFECT_CHIP[a.effect];
+  const target = reachesOutTo(a.tool);
   return (
     <article className="ac rounded-xl" aria-label={a.summary}>
       <header className="ac-h">
@@ -97,10 +98,18 @@ export function ApprovalCard({ a, onDone, onOpen }: { a: Approval; onDone: (a: A
         {a.summary}
       </button>
       <div className="ac-f">
-        <span className="ac-app">
-          <BrandLogo brand={a.app} size={16} />
-          {appName(a.app)}
-        </span>
+        {target ? (
+          <span className="ac-app">
+            <BrandLogo brand={target} size={16} />
+            {appName(target)}
+            <span className="text-faint">via {appName(a.app)}</span>
+          </span>
+        ) : (
+          <span className="ac-app">
+            <BrandLogo brand={a.app} size={16} />
+            {appName(a.app)}
+          </span>
+        )}
         <Chip tone={effect.tone}>{effect.word}</Chip>
         {a.reach !== null ? <Chip>{`${a.reach} ${a.reach === 1 ? "record" : "records"}`}</Chip> : null}
         {a.costMicros ? <Chip>{`Up to ${money(a.costMicros)}`}</Chip> : null}

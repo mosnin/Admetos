@@ -131,17 +131,10 @@
   font-weight: 450;
   color: hsl(var(--faint));
 }
-/* A count that needs the person: the one accent fill that carries text. Never a dot. */
+/* Every nav count is the same quiet number. One that needs the person keeps the shape and gains weight and
+   the accent ink: never a fill, never a dot. */
 .ni .n[data-attention] {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  margin-right: -4px;
-  display: grid;
-  place-items: center;
-  background: hsl(var(--accent));
-  color: hsl(var(--accent-foreground));
-  font-size: 0.6875rem;
+  color: hsl(var(--accent));
   font-weight: 650;
 }
 .side-foot {

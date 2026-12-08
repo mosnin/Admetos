@@ -5,7 +5,7 @@
 // tabs, filters, chips, inline meters, row menus and pagination), rebuilt in Admetos tokens.
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { LiveWork } from "../client/types";
-import { ChevronLeft, ChevronRight, CheckCircle, Clock, ErrorCircle, Hourglass, type Icon, More, Play, Search, Stopped } from "./icons";
+import { ChevronDown, ChevronLeft, ChevronRight, CheckCircle, Clock, ErrorCircle, Hourglass, type Icon, More, Play, Search, Stopped } from "./icons";
 import { LiveNumber } from "./live-number";
 import { useCrumb } from "./ui";
 
@@ -29,11 +29,12 @@ export function Section({ title, meta, actions, children, flush, className = "",
 }
 
 /** The page's own header inside the card: title, one line under it, the actions at the right end. */
-export function PageHead({ title, sub, actions }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode }) {
-  useCrumb(typeof title === "string" ? title : null);
+export function PageHead({ title, sub, actions, crumb, back }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; crumb?: string; back?: ReactNode }) {
+  useCrumb(crumb ?? (typeof title === "string" ? title : null));
   return (
     <div className="ph">
       <div className="min-w-0">
+        {back ? <div className="ph-back">{back}</div> : null}
         <h1 className="ph-t">{title}</h1>
         {sub ? <p className="ph-s">{sub}</p> : null}
       </div>
@@ -252,5 +253,125 @@ export function Pager({ page, pages, onPage }: { page: number; pages: number; on
         <ChevronRight size={16} />
       </button>
     </div>
+  );
+}
+
+/** One column of a DataTable. Widths sit on the header; `hide` drops it below a width, `phone` places it in
+ *  the two-line phone row (title and end on the first line, meta and meta-end on the second). */
+export interface Column<T> {
+  key: string;
+  header: ReactNode;
+  cell: (row: T) => ReactNode;
+  width?: string;
+  align?: "end";
+  hide?: "lg" | "md";
+  phone?: "title" | "end" | "meta" | "meta-end" | "menu" | "hide";
+  strong?: boolean;
+}
+
+/** The one table: fixed layout, quiet header, 52px rows, and a phone layout that turns rows into two lines. */
+export function DataTable<T>({ columns, rows, rowKey, label, rowState, lead }: { columns: Column<T>[]; rows: T[]; rowKey: (row: T) => string; label: string; rowState?: (row: T) => string | undefined; lead?: number }) {
+  return (
+    <table className="dt" aria-label={label} style={lead === undefined ? undefined : ({ "--dt-lead": `${lead}px` } as React.CSSProperties)}>
+      <thead>
+        <tr>
+          {columns.map((c) => (
+            <th key={c.key} scope="col" style={c.width ? { width: c.width } : undefined} className={c.align === "end" ? "num" : undefined} data-hide={c.hide} data-phone={c.phone}>
+              {c.header}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={rowKey(row)} data-state={rowState?.(row)}>
+            {columns.map((c) => (
+              <td key={c.key} className={`${c.align === "end" ? "num tabular" : ""}${c.strong ? " strong" : ""}`} data-hide={c.hide} data-phone={c.phone ?? "hide"}>
+                {c.cell(row)}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** A listing's state: tabs with counts, a search over each row's text, and pages. Filters that are not tabs
+ *  (a date range, an owner) narrow `items` before they get here, so the counts always agree with the rows. */
+export function useListing<T, K extends string>(items: T[], opts: { tabs: Record<K, (x: T) => boolean>; initial: K; text: (x: T) => string; size?: number }) {
+  const size = opts.size ?? 10;
+  const [tab, setTabRaw] = useState<K>(opts.initial);
+  const [q, setQRaw] = useState("");
+  const [page, setPage] = useState(1);
+  const { text, tabs } = opts;
+  const needle = q.trim().toLowerCase();
+  const matched = needle ? items.filter((x) => text(x).toLowerCase().includes(needle)) : items;
+  const rows = matched.filter(tabs[tab]);
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  const at = Math.min(page, pages);
+  return {
+    tab,
+    setTab: (t: K) => {
+      setTabRaw(t);
+      setPage(1);
+    },
+    q,
+    setQ: (v: string) => {
+      setQRaw(v);
+      setPage(1);
+    },
+    count: (t: K) => matched.filter(tabs[t]).length,
+    rows,
+    shown: rows.slice((at - 1) * size, at * size),
+    page: at,
+    pages,
+    setPage,
+    reset: () => setPage(1),
+  };
+}
+
+/** A filter that is a choice: the button says what is chosen, the menu offers the rest. */
+export function FilterMenu<T extends string | number>({ label, value, options, onChange, icon: I }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; icon?: Icon }) {
+  const chosen = options.find((o) => o.value === value) ?? options[0]!;
+  return (
+    <Menu
+      label={label}
+      items={options.map((o) => ({ label: o.label, checked: o.value === value, onSelect: () => onChange(o.value) }))}
+      trigger={({ open, toggle, ref }) => (
+        <button ref={ref} type="button" className="btn btn-secondary press rounded-lg" aria-haspopup="menu" aria-expanded={open} aria-label={`${label}: ${chosen.label}`} onClick={toggle}>
+          {I ? <I size={16} className="text-faint" /> : null}
+          <span className="truncate">{chosen.label}</span>
+          <ChevronDown size={14} className="text-faint" />
+        </button>
+      )}
+    />
+  );
+}
+
+/** The listing's footer: what is shown of how many, one more fact, and the pager. */
+export function TableFoot({ shown, total, note, page, pages, onPage }: { shown: number; total: number; note?: ReactNode; page: number; pages: number; onPage: (n: number) => void }) {
+  return (
+    <div className="tfoot">
+      <span className="t-meta tabular text-faint">
+        {shown} of {total}
+        {note ? <> · {note}</> : null}
+      </span>
+      <Pager page={page} pages={pages} onPage={onPage} />
+    </div>
+  );
+}
+
+/** A record's facts in a detail view: a label column and a value column, one row each. */
+export function Facts({ rows }: { rows: [label: string, value: ReactNode][] }) {
+  return (
+    <dl className="facts">
+      {rows.map(([k, v]) => (
+        <div key={k} className="facts-r">
+          <dt>{k}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

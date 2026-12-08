@@ -4,19 +4,20 @@
 // Anatomy from the owner's reference dashboard: a header with one line of state, a KPI row, an "up next"
 // strip (here: what needs you), a dense table with tabs, search, a date filter, chips, inline meters,
 // row menus and pagination, then two side-by-side sections.
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import type { Agent, Approval, Home as HomeData, LiveWork, WorkItem } from "../client/types";
-import { Orb, STATE_WORD } from "../components/agent";
+import type { Agent, Approval, Home as HomeData, WorkItem } from "../client/types";
+import { Orb, StateBar } from "../components/agent";
 import { ApprovalCard, ApprovalSheet } from "../components/approval";
-import { BrandLogo } from "../components/brand-logo";
-import { Agents, ArrowRight, Billing, Bot, Calendar, CheckCircle, ChevronDown, Connections, Governance, TrendDown, TrendUp, Wallet, Warning } from "../components/icons";
-import { Chip, Menu, Pager, PageHead, RowMenu, SearchField, Section, Sparkbars, StatTile, StatusChip, TickMeter, Tabs } from "../components/kit";
+import { FeedRow } from "../components/feed";
+import { WorkTable } from "../components/work-table";
+import { Agents, ArrowRight, Billing, CheckCircle, Connections, Governance, TrendDown, TrendUp, Wallet, Warning } from "../components/icons";
+import { Chip, PageHead, Section, Sparkbars, StatTile, TickMeter } from "../components/kit";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { Avatar, Button, EmptyLine } from "../components/ui";
+import { EmptyLine } from "../components/ui";
 import { useResource } from "../lib/data";
-import { appName, money, now, sentence, short, stamp } from "../lib/format";
+import { money, short } from "../lib/format";
 import { accountsUrl } from "../lib/links";
 import { useShell } from "../shell";
 
@@ -166,18 +167,6 @@ function Kpis({ h }: { h: HomeData }) {
 }
 
 /** Every agent as a slice of one bar, by state; the legend swatches are squares (no dots). */
-function StateBar({ agents }: { agents: Agent[] }) {
-  const order: Agent["state"][] = ["working", "idle", "paused", "offline"];
-  return (
-    <span className="stbar" role="img" aria-label={order.map((s) => `${agents.filter((a) => a.state === s).length} ${STATE_WORD[s].toLowerCase()}`).join(", ")}>
-      {order.map((s) => {
-        const n = agents.filter((a) => a.state === s).length;
-        return n ? <i key={s} data-state={s} style={{ flexGrow: n }} /> : null;
-      })}
-    </span>
-  );
-}
-
 /** What waits on the viewer: held calls as cards (up to three), exceptions as rows under them. */
 function NeedsYou({ h, onOpen, onDone }: { h: HomeData; onOpen: (a: Approval) => void; onDone: (a: Approval) => void }) {
   const waiting = [...h.waiting].sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt));
@@ -222,181 +211,6 @@ function NeedsYou({ h, onOpen, onDone }: { h: HomeData; onOpen: (a: Approval) =>
         </ul>
       ) : null}
     </Section>
-  );
-}
-
-type Tab = "all" | "running" | "waiting" | "done" | "failed";
-const IN_TAB: Record<Tab, (w: LiveWork) => boolean> = {
-  all: () => true,
-  running: (w) => w.state === "running" || w.state === "queued",
-  waiting: (w) => w.state === "waiting",
-  done: (w) => w.state === "succeeded",
-  failed: (w) => w.state === "failed" || w.state === "canceled",
-};
-const RANGES = [
-  { days: 1, label: "Today" },
-  { days: 7, label: "Last 7 days" },
-  { days: 30, label: "Last 30 days" },
-  { days: 0, label: "All time" },
-] as const;
-const PAGE = 8;
-
-/** Work across products, one table: tabs with counts, search, a date range, and pages of eight. */
-export function WorkTable({ work }: { work: LiveWork[] }) {
-  const [tab, setTab] = useState<Tab>("all");
-  const [q, setQ] = useState("");
-  const [days, setDays] = useState<number>(7);
-  const [page, setPage] = useState(1);
-  const inRange = useMemo(() => work.filter((w) => !days || Date.parse(w.updatedAt) >= now() - days * 86_400_000), [work, days]);
-  const matched = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return needle ? inRange.filter((w) => `${w.title} ${w.agent.name} ${appName(w.app)} ${w.kind}`.toLowerCase().includes(needle)) : inRange;
-  }, [inRange, q]);
-  const rows = matched.filter(IN_TAB[tab]);
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
-  const at = Math.min(page, pages);
-  const shown = rows.slice((at - 1) * PAGE, at * PAGE);
-  const count = (t: Tab) => matched.filter(IN_TAB[t]).length;
-  const range = RANGES.find((r) => r.days === days)!;
-  const done = inRange.filter((w) => w.state === "succeeded").length;
-  const reset = () => setPage(1);
-
-  return (
-    <Section title="Work across products" meta={`Newest first · showing ${shown.length} of ${rows.length}`} flush>
-      <div className="tbar">
-        <Tabs
-          label="Work by state"
-          value={tab}
-          onChange={(t) => {
-            setTab(t);
-            reset();
-          }}
-          options={[
-            { value: "all", label: "All", count: count("all") },
-            { value: "running", label: "Running", count: count("running") },
-            { value: "waiting", label: "Waiting", count: count("waiting") },
-            { value: "done", label: "Done", count: count("done") },
-            { value: "failed", label: "Failed", count: count("failed") },
-          ]}
-        />
-        <div className="tbar-r">
-          <SearchField
-            label="Search work"
-            value={q}
-            onChange={(v) => {
-              setQ(v);
-              reset();
-            }}
-            className="w-56 max-md:w-full"
-          />
-          <Menu
-            label="Date range"
-            items={RANGES.map((r) => ({
-              label: r.label,
-              checked: r.days === days,
-              onSelect: () => {
-                setDays(r.days);
-                reset();
-              },
-            }))}
-            trigger={({ open, toggle, ref }) => (
-              <button ref={ref} type="button" className="btn btn-secondary press rounded-lg" aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
-                <Calendar size={16} className="text-faint" />
-                {range.label}
-                <ChevronDown size={14} className="text-faint" />
-              </button>
-            )}
-          />
-        </div>
-      </div>
-      {shown.length ? (
-        <table className="dt">
-          <thead>
-            <tr>
-              <th scope="col">Work</th>
-              <th scope="col">Agent</th>
-              <th scope="col">Status</th>
-              <th scope="col">Started</th>
-              <th scope="col">Progress</th>
-              <th scope="col" className="num">
-                Spend
-              </th>
-              <th scope="col">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((w) => (
-              <WorkRowT key={`${w.urn}:${w.startedAt}`} w={w} />
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <EmptyLine>{q ? `Nothing matches “${q}” in ${range.label.toLowerCase()}.` : work.length ? `Nothing ${tab === "all" ? "" : `${tab} `}in ${range.label.toLowerCase()}.` : "Work your agents do in any product shows up here as it happens."}</EmptyLine>
-      )}
-      <div className="tfoot">
-        <span className="t-meta tabular text-faint">
-          {shown.length} of {rows.length} · {done} done in {range.label.toLowerCase()}
-        </span>
-        <Pager page={at} pages={pages} onPage={setPage} />
-      </div>
-    </Section>
-  );
-}
-
-function WorkRowT({ w }: { w: LiveWork }) {
-  const href = `/l/${w.urn}`;
-  return (
-    <tr data-state={w.state}>
-      <td className="c-work">
-        <a href={href} className="cell-link">
-          <BrandLogo brand={w.app} size={28} />
-          <span className="min-w-0">
-            <span className="cell-t">{w.title}</span>
-            <span className="cell-s">
-              {appName(w.app)} · {w.kind.replace(/_/g, " ")}
-            </span>
-          </span>
-        </a>
-      </td>
-      <td className="c-agent">
-        <Link to={`/agents/${w.agent.id}`} className="inline-flex max-w-full min-w-0 items-center gap-2 hover:underline">
-          <Orb agent={{ id: w.agent.id, state: w.state === "running" ? "working" : "idle" }} size={20} />
-          <span className="truncate">{w.agent.name}</span>
-        </Link>
-      </td>
-      <td className="c-status">
-        <StatusChip state={w.state} />
-      </td>
-      <td className="c-when">
-        <span className="when rounded-lg tabular">
-          <Calendar size={12} />
-          {stamp(w.startedAt)}
-        </span>
-      </td>
-      <td className="c-prog">
-        {w.steps ? (
-          <span className="inline-flex items-center gap-2">
-            <TickMeter value={w.steps.done} max={w.steps.total} ticks={14} label={`${w.steps.done} of ${w.steps.total} steps`} tone={w.state === "failed" ? "danger" : w.state === "succeeded" ? "success" : "accent"} />
-            <span className="t-meta tabular text-muted-foreground">
-              {w.steps.done}/{w.steps.total}
-            </span>
-          </span>
-        ) : null}
-      </td>
-      <td className="c-spend num tabular">{w.spendMicros ? money(w.spendMicros) : <span className="text-faint">$0.00</span>}</td>
-      <td className="c-menu">
-        <RowMenu
-          label={`Actions for ${w.title}`}
-          items={[
-            { label: `Open in ${appName(w.app)}`, href },
-            { label: `Open ${w.agent.name}`, href: `/agents/${w.agent.id}` },
-            { label: "Copy link", onSelect: () => void navigator.clipboard?.writeText(`${location.origin}${href}`) },
-          ]}
-        />
-      </td>
-    </tr>
   );
 }
 
@@ -449,8 +263,6 @@ function SpendByAgent({ agents, budgetMicros }: { agents: Agent[]; budgetMicros:
 
 /** What changed since the viewer was last here, newest first. */
 function Activity({ changes, agents }: { changes: WorkItem[]; agents: Agent[] }) {
-  // Activity names its actor but carries no id (events spec): an agent is found by name among the viewer's
-  // agents so its orb is its real one; one that cannot be found gets the bot glyph, never a guessed orb.
   const byName = new Map(agents.map((a) => [a.name, a]));
   return (
     <Section
@@ -465,24 +277,9 @@ function Activity({ changes, agents }: { changes: WorkItem[]; agents: Agent[] })
     >
       {changes.length ? (
         <ol className="feed">
-          {changes.map((w) => {
-            const who = w.actor.name ?? (w.actor.kind === "system" ? appName(w.app) : "Someone");
-            return (
-              <li key={w.id} className="feed-r">
-                {w.actor.kind === "user" ? <Avatar name={who} size={24} /> : w.actor.kind === "agent" ? byName.get(who) ? <Orb agent={byName.get(who)!} size={24} /> : <span className="feed-bot rounded-full"><Bot size={14} /></span> : <BrandLogo brand={w.app} size={24} />}
-                <span className="min-w-0 flex-1">
-                  <span className="feed-t">
-                    <b>{who}</b> {sentence(w.type)}
-                    {w.title ? <> {w.title}</> : null}
-                  </span>
-                  <span className="cell-s">
-                    {appName(w.app)} · {short(w.time) === "now" ? "just now" : `${short(w.time)} ago`}
-                  </span>
-                </span>
-                <BrandLogo brand={w.app} size={18} className="max-sm:hidden" />
-              </li>
-            );
-          })}
+          {changes.map((w) => (
+            <FeedRow key={w.id} w={w} byName={byName} />
+          ))}
         </ol>
       ) : (
         <EmptyLine>Nothing changed across your products.</EmptyLine>

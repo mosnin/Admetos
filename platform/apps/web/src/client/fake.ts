@@ -3,7 +3,7 @@
 // tests and screenshots never drift. It keeps state in memory, so a vote, a pause or a revoke changes
 // what the next read returns, the way the real service would.
 import { type AdmetosClient, ClientError, type Page, type WorkFilter } from "./port";
-import type { Agent, AgentRun, Home, LiveWork, Approval, Card, ChatMessage, Connection, DriveItem, Mandate, Member, Policy, Team, Viewer, Wallet, WorkItem } from "./types";
+import type { Agent, AgentRun, AuditEntry, Home, LiveWork, Approval, Card, ChatMessage, Connection, DriveItem, Mandate, Member, Policy, Team, Viewer, Wallet, WorkItem } from "./types";
 
 export type Scenario = "new" | "solo" | "org";
 
@@ -210,6 +210,29 @@ function approvalsFor(scenario: Scenario): Approval[] {
         mayVote: true,
       },
     );
+  type D = [handle: string, status: Approval["status"], agent: string, app: string, tool: string, summary: string, effect: Approval["effect"], reach: number | null, cost: number | null, undoable: boolean, askedMin: number];
+  const decided: D[] = [
+    ["apr_01jq8w9a0", "executed", "agt_06atlas", "symbolic", "vercel.promote_deployment", "Deploy northwind/web to production after all 209 checks passed", "external", 1, null, true, 60 * 24 * 2],
+    ["apr_01jq8w9a1", "denied", "agt_03relay", "billing", "cards.pay_invoice", "Pay $120 to a new hosting vendor with the operations card", "external", 1, 120, false, 60 * 26],
+    ["apr_01jq8w9a2", "expired", "agt_01scout", "scalar", "gmail.send_email", "Send the November newsletter to 1,980 contacts on the main list", "external", 1980, 2.4, false, 60 * 24 * 6],
+    ["apr_01jq8w9a3", "executed", "agt_02ledger", "operate", "archive_tasks", "Archive 12 tasks closed more than 90 days ago", "write", 12, null, true, 60 * 24 * 3],
+    ["apr_01jq8w9a4", "failed", "agt_07tide", "pipes", "drop_tables", "Drop the staging tables before the nightly data sync", "destructive", 4, null, false, 60 * 24 * 2 + 30],
+    ["apr_01jq8w9a5", "approved", "agt_01scout", "scalar", "update_deals", "Move 18 deals to the new pricing", "write", 18, null, true, 60 * 24 * 9],
+    ["apr_01jq8w9a6", "executed", "agt_06atlas", "symbolic", "github.merge_pull_request", "Merge pull request 409 into main in northwind/web", "destructive", 1, null, false, 60 * 11],
+  ];
+  if (scenario === "org")
+    decided.push(
+      ["apr_01jq8w9a7", "refused", "agt_13sable", "govern", "vendors.add_payees", "Add 3 new payees to the vendor list", "external", 3, null, true, 60 * 50],
+      ["apr_01jq8w9a8", "executed", "agt_09close", "billing", "stripe.refund_charge", "Refund $48.00 to a customer charged twice for the November invoice", "external", 1, 48, false, 60 * 24 * 4],
+      ["apr_01jq8w9a9", "denied", "agt_08triage", "operate", "gmail.send_email", "Reply to 31 support emails with the holiday hours template", "external", 31, null, false, 60 * 24],
+      ["apr_01jq8w9b0", "executed", "agt_04harbor", "podium", "slack.post_message", "Post the planning call notes to #product in Slack", "external", 1, null, true, 60 * 24 * 7],
+    );
+  const names = new Map(ROSTER.map((r) => [r[0], r[1]]));
+  const mine = new Set(agentsFor(scenario).map((a) => a.id));
+  for (const [handle, status, agent, app, tool, summary, effect, reach, cost, undoable, askedMin] of decided) {
+    if (!mine.has(agent)) continue;
+    list.push({ handle, status, agent: { id: agent, name: names.get(agent)! }, app, tool, summary, effect, reach, costMicros: cost === null ? null : usd(cost), undoable, requestedAt: ago(askedMin), expiresAt: ago(askedMin - 60 * 24), votesNeeded: 0, mayVote: false });
+  }
   return list;
 }
 
@@ -249,31 +272,81 @@ function connectionsFor(scenario: Scenario): Connection[] {
     { id: "con_02gmail", provider: "composio", toolkit: "gmail", label: "Gmail", account: ME.email, owner: "me", status: "active", grants: [{ kind: "agent", id: "agt_01scout", name: "Scout" }, { kind: "app", id: "scalar", name: "Scalar" }], connectedAt: ago(60 * 24 * 9) },
     { id: "con_03vercel", provider: "vercel", toolkit: "vercel", label: "Vercel", account: "ada-okafor", owner: "me", status: "failed", grants: [], connectedAt: ago(60 * 24 * 2) },
   ];
-  if (scenario === "org") list.push({ id: "con_04cf", provider: "cloudflare", toolkit: "cloudflare", label: "Cloudflare", account: "northwind.dev", owner: "workspace", status: "active", grants: [{ kind: "members", id: "members", name: "Everyone in Northwind" }], connectedAt: ago(60 * 24 * 20) });
+  list[0]!.grants.push({ kind: "agent", id: "agt_06atlas", name: "Atlas" });
+  list.push(
+    { id: "con_05linear", provider: "composio", toolkit: "linear", label: "Linear", account: null, owner: "me", status: "pending", grants: [], connectedAt: ago(9) },
+    { id: "con_06notion", provider: "composio", toolkit: "notion", label: "Notion", account: "Ada's notes", owner: "me", status: "revoked", grants: [{ kind: "agent", id: "agt_02ledger", name: "Ledger" }], connectedAt: ago(60 * 24 * 40) },
+  );
+  if (scenario === "org")
+    list.push(
+      { id: "con_04cf", provider: "cloudflare", toolkit: "cloudflare", label: "Cloudflare", account: "northwind.dev", owner: "workspace", status: "active", grants: [{ kind: "members", id: "members", name: "Everyone in Northwind" }], connectedAt: ago(60 * 24 * 20) },
+      {
+        id: "con_07slack",
+        provider: "composio",
+        toolkit: "slack",
+        label: "Slack",
+        account: "northwind-engineering-and-operations.slack.com",
+        owner: "workspace",
+        status: "active",
+        grants: [
+          { kind: "agent", id: "agt_04harbor", name: "Harbor" },
+          { kind: "agent", id: "agt_08triage", name: "Inbox triage for support@northwind.dev" },
+          { kind: "agent", id: "agt_11beacon", name: "Beacon" },
+          { kind: "person", id: "usr_cleo", name: "Cleo Park" },
+          { kind: "app", id: "podium", name: "Podium" },
+        ],
+        connectedAt: ago(60 * 24 * 61),
+      },
+      { id: "con_08stripe", provider: "composio", toolkit: "stripe", label: "Stripe", account: "acct_1NorthwindLiveMode", owner: "workspace", status: "active", grants: [{ kind: "agent", id: "agt_09close", name: "Quarterly revenue reconciliation and close assistant" }], connectedAt: ago(60 * 24 * 14) },
+      { id: "con_09gmail", provider: "composio", toolkit: "gmail", label: "Gmail", account: "support@northwind.dev", owner: "workspace", status: "active", grants: [{ kind: "agent", id: "agt_08triage", name: "Inbox triage for support@northwind.dev" }], connectedAt: ago(60 * 24 * 30) },
+    );
   return list;
 }
 
 function walletFor(scenario: Scenario): Wallet {
   if (scenario === "new") return { balanceMicros: 0, periodSpendMicros: 0, periodStart: ago(60 * 24 * 7), byAgent: [], budgets: [], ledger: [] };
+  const agents = agentsFor(scenario);
+  const byAgent = agents.filter((a) => a.spendMicros > 0).map((a) => ({ agent: { id: a.id, name: a.name }, spendMicros: a.spendMicros }));
+  const spent = byAgent.reduce((n, a) => n + a.spendMicros, 0);
+  const budgets: Wallet["budgets"] = [
+    { id: "bdg_all", scope: "Every agent", limitMicros: usd(scenario === "org" ? 250 : 100), usedMicros: spent, period: "month" },
+    ...agents.filter((a) => a.budgetMicros !== null).map((a) => ({ id: `bdg_${a.id}`, scope: a.name, limitMicros: a.budgetMicros!, usedMicros: a.spendMicros, period: "month" as const })),
+    { id: "bdg_day", scope: "Web search, every agent", limitMicros: usd(5), usedMicros: usd(4.2), period: "day" },
+  ];
+  if (scenario === "org") budgets.push({ id: "bdg_pilot", scope: "The Q4 outreach pilot", limitMicros: usd(500), usedMicros: usd(512.4), period: "total" });
+  const memos: [agent: string, what: string, dollars: number][] = [
+    ["Scout", "web search", 0.12],
+    ["Atlas", "model calls reviewing pull request 412", 1.86],
+    ["Tide", "nightly data sync, 12 steps", 0.95],
+    ["Ledger", "invoice lookups", 0.22],
+    ["Scout", "sending 30 enrichment requests", 0.66],
+    ["Harbor", "transcribing the weekly planning call", 0.61],
+    ["Inbox triage for support@northwind.dev", "sorting 44 support emails", 0.38],
+    ["Quarterly revenue reconciliation and close assistant", "matching 1,240 Stripe payouts", 4.8],
+    ["Mercer", "indexing 214 memories", 0.21],
+  ];
+  const names = new Set(agents.map((a) => a.name));
+  const ledger: Wallet["ledger"] = [];
+  let n = 0;
+  for (let day = 0; day < 9; day++)
+    for (const [agent, what, d] of memos) {
+      if (!names.has(agent)) continue;
+      ledger.push({ id: `led_${++n}`, at: ago(day * 60 * 24 + n * 7), kind: "charge", amountMicros: -usd(d), memo: `${agent}: ${what}` });
+    }
+  ledger.push(
+    { id: "led_t1", at: ago(60 * 26), kind: "topup", amountMicros: usd(scenario === "org" ? 250 : 50), memo: "Added from the card ending 4242" },
+    { id: "led_r1", at: ago(60 * 30), kind: "refund", amountMicros: usd(0.3), memo: "Relay: payment reversed by the vendor" },
+    { id: "led_t2", at: ago(60 * 24 * 6), kind: "topup", amountMicros: usd(100), memo: "Added from the card ending 0005" },
+    { id: "led_r2", at: ago(60 * 24 * 4), kind: "refund", amountMicros: usd(1.12), memo: "Atlas: model call failed and was not billed" },
+  );
+  ledger.sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
   return {
     balanceMicros: usd(scenario === "org" ? 412.55 : 81.64),
-    periodSpendMicros: usd(scenario === "org" ? 32.26 : 22.36),
-    periodStart: ago(60 * 24 * 7),
-    byAgent: [
-      { agent: { id: "agt_01scout", name: "Scout" }, spendMicros: usd(18.4) },
-      ...(scenario === "org" ? [{ agent: { id: "agt_04harbor", name: "Harbor" }, spendMicros: usd(9.9) }] : []),
-      { agent: { id: "agt_02ledger", name: "Ledger" }, spendMicros: usd(3.12) },
-      { agent: { id: "agt_03relay", name: "Relay" }, spendMicros: usd(0.84) },
-    ],
-    budgets: [
-      { id: "bdg_1", scope: "Scout", limitMicros: usd(25), usedMicros: usd(18.4), period: "month" },
-      { id: "bdg_2", scope: "Every agent", limitMicros: usd(100), usedMicros: usd(22.36), period: "month" },
-    ],
-    ledger: [
-      { id: "led_1", at: ago(12), kind: "charge", amountMicros: -usd(0.12), memo: "Scout: web search" },
-      { id: "led_2", at: ago(60 * 26), kind: "topup", amountMicros: usd(50), memo: "Card ending 4242" },
-      { id: "led_3", at: ago(60 * 30), kind: "refund", amountMicros: usd(0.3), memo: "Relay: payment reversed" },
-    ],
+    periodSpendMicros: spent,
+    periodStart: ago(60 * 24 * 7 + 60 * 15),
+    byAgent,
+    budgets,
+    ledger,
   };
 }
 
@@ -281,6 +354,11 @@ const MANDATES: Mandate[] = [
   { id: "mdt_01", agent: { id: "agt_01scout", name: "Scout" }, tools: ["scalar.update_deal", "gmail.send_email"], limits: "200 calls, 50 recipients", usedShare: 0.62, expiresAt: ahead(60 * 24 * 12), status: "granted", grantedBy: "Ada Okafor" },
   { id: "mdt_02", agent: { id: "agt_01scout", name: "Scout" }, tools: ["exa.search"], limits: "$5 a day", usedShare: 0.18, expiresAt: ahead(60 * 24 * 3), status: "granted", grantedBy: "Ada Okafor" },
   { id: "mdt_03", agent: { id: "agt_02ledger", name: "Ledger" }, tools: ["operate.archive_tasks", "operate.update_task"], limits: "100 records", usedShare: 0.09, expiresAt: ahead(60 * 24 * 27), status: "granted", grantedBy: "Ada Okafor" },
+  { id: "mdt_04", agent: { id: "agt_06atlas", name: "Atlas" }, tools: ["github.create_review_comment", "github.request_changes", "vercel.list_deployments", "vercel.get_deployment_logs"], limits: "500 calls a day", usedShare: 0.97, expiresAt: ahead(60 * 20), status: "granted", grantedBy: "Ada Okafor" },
+  { id: "mdt_05", agent: { id: "agt_07tide", name: "Tide" }, tools: ["pipes.run_loop"], limits: "12 runs a day", usedShare: 0.5, expiresAt: ahead(60 * 24 * 60), status: "granted", grantedBy: "Ada Okafor" },
+  { id: "mdt_06", agent: { id: "agt_03relay", name: "Relay" }, tools: ["cards.pay_invoice"], limits: "$50 a payment, $200 a month", usedShare: 0.6, expiresAt: ahead(60 * 24 * 9), status: "revoked", grantedBy: "Ada Okafor" },
+  { id: "mdt_07", agent: { id: "agt_08triage", name: "Inbox triage for support@northwind.dev" }, tools: ["operate.create_task", "operate.update_task", "gmail.label_email"], limits: "1,000 records a day", usedShare: 0.31, expiresAt: ahead(60 * 24 * 21), status: "granted", grantedBy: "Cleo Park" },
+  { id: "mdt_08", agent: { id: "agt_04harbor", name: "Harbor" }, tools: ["slack.post_message"], limits: "20 posts a day, #product only", usedShare: 0.1, expiresAt: ahead(60 * 24 * 30), status: "granted", grantedBy: "Ben Ito" },
 ];
 
 const POLICIES: Policy[] = [
@@ -288,27 +366,114 @@ const POLICIES: Policy[] = [
   { id: "pol_2", name: "Deleting records", reading: "Deletes that cannot be undone wait for a person; undoable ones run.", decision: "hold", updatedAt: ago(60 * 24 * 11) },
   { id: "pol_3", name: "Reading", reading: "Agents may read anything their mandate names.", decision: "allow", updatedAt: ago(60 * 24 * 30) },
   { id: "pol_4", name: "Payments over $50", reading: "No agent may pay more than $50 at once, with any card.", decision: "deny", updatedAt: ago(60 * 24 * 2) },
+  { id: "pol_5", name: "Production deploys", reading: "Promoting a deployment to production waits for one person, and for two outside working hours.", decision: "hold", updatedAt: ago(60 * 24 * 6) },
+  { id: "pol_6", name: "Merging into main", reading: "Merging a pull request into a protected branch waits for two people from the Platform team.", decision: "hold", updatedAt: ago(60 * 24 * 6) },
+  { id: "pol_7", name: "Searching the web", reading: "Agents may search the web and read public pages within their daily budget.", decision: "allow", updatedAt: ago(60 * 24 * 40) },
+  { id: "pol_8", name: "Changing who has access", reading: "No agent may add people, change roles, or grant itself or another agent a connection.", decision: "deny", updatedAt: ago(60 * 24 * 90) },
 ];
 
 const MEMBERS: Member[] = [
-  { id: ME.id, name: ME.name, email: ME.email, role: "admin", teams: ["Platform"], online: true, lastSeenAt: ago(0), agents: 3 },
-  { id: "usr_ben", name: "Ben Ito", email: "ben@example.com", role: "owner", teams: ["Platform", "Ops"], online: true, lastSeenAt: ago(1), agents: 1 },
-  { id: "usr_cleo", name: "Cleo Park", email: "cleo@example.com", role: "member", teams: ["Growth"], online: false, lastSeenAt: ago(60 * 3), agents: 1 },
+  { id: ME.id, name: ME.name, email: ME.email, role: "admin", teams: ["tm_platform"], online: true, lastSeenAt: ago(0), agents: 3 },
+  { id: "usr_ben", name: "Ben Ito", email: "ben@example.com", role: "owner", teams: ["tm_platform", "tm_ops"], online: true, lastSeenAt: ago(1), agents: 1 },
+  { id: "usr_cleo", name: "Cleo Park", email: "cleo@example.com", role: "member", teams: ["tm_growth"], online: false, lastSeenAt: ago(60 * 3), agents: 1 },
   { id: "usr_dev", name: "Dev Raman", email: "dev@example.com", role: "member", teams: [], online: false, lastSeenAt: ago(60 * 24 * 2), agents: 0 },
+  { id: "usr_eli", name: "Eliana Montgomery-Vasquez de la Fuente", email: "eliana.montgomery-vasquez.delafuente@customer-success.example.com", role: "member", teams: ["tm_cs", "tm_growth", "tm_ops", "tm_platform"], online: true, lastSeenAt: ago(0), agents: 4 },
+  { id: "usr_fay", name: "Fay Okafor", email: "fay@example.com", role: "admin", teams: ["tm_ops"], online: false, lastSeenAt: ago(25), agents: 2 },
+  { id: "usr_gus", name: "Gus", email: "g@example.com", role: "member", teams: ["tm_growth"], online: false, lastSeenAt: ago(60 * 24 * 41), agents: 0 },
+  { id: "usr_hana", name: "Hana Sato", email: "hana@example.com", role: "member", teams: ["tm_cs"], online: false, lastSeenAt: null, agents: 0, invited: true },
+  { id: "usr_ivo", name: "ivo.petrov@partner-agency.example.org", email: "ivo.petrov@partner-agency.example.org", role: "member", teams: [], online: false, lastSeenAt: null, agents: 0, invited: true },
+  { id: "usr_jun", name: "Jun Wei", email: "jun@example.com", role: "member", teams: ["tm_platform"], online: true, lastSeenAt: ago(0), agents: 1 },
+  { id: "usr_kai", name: "Kai Lindqvist", email: "kai@example.com", role: "member", teams: ["tm_cs"], online: false, lastSeenAt: ago(60 * 9), agents: 0 },
+  { id: "usr_lea", name: "Léa Dubois", email: "lea@example.com", role: "member", teams: ["tm_growth"], online: false, lastSeenAt: ago(60 * 24 * 6), agents: 1 },
+  { id: "usr_mo", name: "Mohammed Al-Rashid", email: "mo@example.com", role: "member", teams: ["tm_ops"], online: false, lastSeenAt: ago(60 * 30), agents: 0 },
+  { id: "usr_nia", name: "Nia Brooks", email: "nia@example.com", role: "member", teams: ["tm_platform"], online: false, lastSeenAt: ago(60 * 5), agents: 2 },
 ];
 const TEAMS: Team[] = [
-  { id: "tm_platform", name: "Platform", members: 2 },
-  { id: "tm_growth", name: "Growth", members: 1 },
-  { id: "tm_ops", name: "Ops", members: 1 },
+  { id: "tm_platform", name: "Platform", members: 5 },
+  { id: "tm_growth", name: "Growth", members: 4 },
+  { id: "tm_ops", name: "Ops", members: 4 },
+  { id: "tm_cs", name: "Customer success and support operations", members: 3 },
+  { id: "tm_design", name: "Design", members: 0 },
 ];
 
-const DRIVE: DriveItem[] = [
-  { id: "drv_1", urn: "urn:admetos:drive:folder:fld_reports", name: "Reports", kind: "folder", sizeBytes: null, app: "drive", updatedAt: ago(20), by: { kind: "agent", name: "Ledger" } },
-  { id: "drv_2", urn: "urn:admetos:drive:file:fl_q4", name: "Q4 investor update.md", kind: "document", sizeBytes: 18_402, app: "operate", updatedAt: ago(60 * 30), by: { kind: "user", name: ME.name } },
-  { id: "drv_3", urn: "urn:admetos:drive:file:fl_leads", name: "Trade show leads.csv", kind: "data", sizeBytes: 241_900, app: "scalar", updatedAt: ago(60 * 5), by: { kind: "agent", name: "Scout" } },
-  { id: "drv_4", urn: "urn:admetos:drive:file:fl_notes", name: "Weekly planning notes.md", kind: "document", sizeBytes: 6_120, app: "podium", updatedAt: ago(60 * 24 * 7), by: { kind: "agent", name: "Harbor" } },
-  { id: "drv_5", urn: "urn:admetos:drive:file:fl_logo", name: "Brand mark.png", kind: "image", sizeBytes: 88_311, app: "drive", updatedAt: ago(60 * 24 * 14), by: { kind: "user", name: ME.name } },
+type F = [id: string, name: string, kind: DriveItem["kind"], size: number | null, app: string, min: number, by: DriveItem["by"]["kind"], who: string | null, folder?: string];
+const me = ME.name;
+/** Drive: every kind, every product, long names, unknown authors, two folders with files inside. */
+const DRIVE_ROWS: F[] = [
+  ["fld_reports", "Reports", "folder", null, "drive", 20, "agent", "Ledger"],
+  ["fld_calls", "Call notes and transcripts from customer and planning calls", "folder", null, "podium", 60 * 3, "agent", "Harbor"],
+  ["fl_q4", "Q4 investor update.md", "document", 18_402, "operate", 60 * 30, "user", me],
+  ["fl_leads", "Trade show leads.csv", "data", 241_900, "scalar", 60 * 5, "agent", "Scout"],
+  ["fl_notes", "Weekly planning notes.md", "document", 6_120, "podium", 60 * 24 * 7, "agent", "Harbor"],
+  ["fl_logo", "Brand mark.png", "image", 88_311, "drive", 60 * 24 * 14, "user", me],
+  ["fl_pr412", "Review of pull request 412, move checkout to the new payments API.md", "document", 31_200, "symbolic", 9, "agent", "Atlas"],
+  ["fl_sync", "nightly-sync-2026-12-08.log", "other", 4_812_330, "pipes", 1, "agent", "Tide"],
+  ["fl_payouts", "Stripe payouts matched to invoices, November 2026, final.xlsx", "data", 1_204_118, "billing", 60 * 3, "agent", "Quarterly revenue reconciliation and close assistant"],
+  ["fl_survey", "Onboarding survey summary.md", "document", 9_877, "tellme", 2, "agent", "Juniper"],
+  ["fl_release", "December release notes.md", "document", 12_004, "everest", 60 * 9, "agent", "Beacon"],
+  ["fl_hero", "january-sale-hero-variant-b.png", "image", 2_318_442, "marketer", 60 * 24 * 6, "agent", "Quill"],
+  ["fl_mig", "0042_rename_billing_tables.sql", "code", 2_840, "symbolic", 60 * 11, "agent", "Atlas"],
+  ["fl_memo", "Acme memories, merged.json", "data", 77_310, "stored", 60 * 24 * 4, "agent", "Mercer"],
+  ["fl_contract", "Acme master services agreement, signed.pdf", "document", 512_400, "drive", 60 * 24 * 12, "user", null],
+  ["fl_triage", "support-triage-rules.yaml", "code", 1_904, "operate", 60 * 24 * 3, "agent", "Inbox triage for support@northwind.dev"],
+  ["fl_board", "Board prep deck.key", "other", 24_400_000, "drive", 60 * 24 * 8, "user", "Ben Ito"],
+  ["fl_vendors", "Vendor list review.csv", "data", 18_220, "govern", 60 * 50, "agent", "Sable"],
+  ["fl_empty", "Untitled.md", "document", 0, "drive", 60 * 24 * 2, "app", null],
+  ["fl_r1", "November close.md", "document", 14_002, "billing", 60 * 24 * 5, "agent", "Ledger", "fld_reports"],
+  ["fl_r2", "October close.md", "document", 13_118, "billing", 60 * 24 * 35, "agent", "Ledger", "fld_reports"],
+  ["fl_r3", "Card spend by agent, Q4.csv", "data", 7_700, "billing", 60 * 24 * 2, "agent", "Ledger", "fld_reports"],
+  ["fl_c1", "Customer call with Acme, transcript.txt", "document", 88_100, "podium", 60 * 26, "agent", "Harbor", "fld_calls"],
+  ["fl_c2", "Weekly planning call, recording.mp4", "other", 412_000_000, "podium", 60 * 3, "agent", "Harbor", "fld_calls"],
 ];
+const ORG_ONLY = new Set(["Ben Ito", "Harbor", "Quarterly revenue reconciliation and close assistant", "Inbox triage for support@northwind.dev", "Sable", "Beacon", "Quill", "Mercer", "Juniper"]);
+function driveFor(scenario: Scenario, folder?: string): DriveItem[] {
+  if (scenario === "new") return [];
+  return DRIVE_ROWS.filter(([, , , , , , , who, f]) => (f ?? null) === (folder ?? null) && (scenario === "org" || !who || !ORG_ONLY.has(who))).map(([id, name, kind, sizeBytes, app, min, by, who]) => ({
+    id,
+    urn: `urn:admetos:drive:${kind === "folder" ? "folder" : "file"}:${id}` as DriveItem["urn"],
+    name,
+    kind,
+    sizeBytes,
+    app,
+    updatedAt: ago(min),
+    by: { kind: by, name: who },
+  }));
+}
+
+type A = [min: number, action: string, kind: AuditEntry["actor"]["kind"], name: string | null, target: string | null, ok: boolean, trace: string | null];
+/** The audit trail: sign-ins, grants, held and refused calls, connections, budget changes, many pages of it. */
+function auditFor(scenario: Scenario): AuditEntry[] {
+  const base: A[] = [
+    [3, "call.held", "agent", "Harbor", "apr_01jq8x2m4n6p8r0t2v4x6z8b0e", true, "7d1e3b9a2c4f4e8d9a0b1c2d3e4f5a6b"],
+    [6, "call.held", "agent", "Scout", "apr_01jq8x2m4n6p8r0t2v4x6z8b0c", true, "0af7651916cd43dd8448eb211c80319c"],
+    [18, "call.held", "agent", "Atlas", "apr_01jq8x2m4n6p8r0t2v4x6z8b0f", true, "a1b2c3d4e5f60718293a4b5c6d7e8f90"],
+    [33, "connection.connected", "user", ME.name, "con_01github", true, null],
+    [41, "call.held", "agent", "Ledger", "apr_01jq8x2m4n6p8r0t2v4x6z8b0d", true, null],
+    [60 * 2, "budget.changed", "user", "Ben Ito", "bdg_close_dec", true, null],
+    [60 * 3 - 20, "call.held", "agent", "Quarterly revenue reconciliation and close assistant", "apr_01jq8x2m4n6p8r0t2v4x6z8b0g", true, null],
+    [60 * 3, "budget.exceeded", "system", null, "agt_09close", false, null],
+    [60 * 11, "call.executed", "agent", "Atlas", "apr_01jq8w9a6", true, "9f8e7d6c5b4a39281706f5e4d3c2b1a0"],
+    [60 * 26, "call.denied", "agent", "Relay", "pay_118", false, "5c2a9d3e81f04b7a9e1d6c4b3a2f1e0d"],
+    [60 * 26 - 1, "agent.paused", "system", null, "agt_03relay", true, null],
+    [60 * 27, "sign_in", "user", ME.name, null, true, null],
+    [60 * 48, "mandate.granted", "user", ME.name, "mdt_02", true, null],
+    [60 * 50, "call.refused", "operator", "Govern", "apr_01jq8w9a7", false, null],
+    [60 * 50 - 2, "agent.paused", "user", "Ben Ito", "agt_13sable", true, null],
+    [60 * 24 * 2, "connection.failed", "system", null, "con_04vercel", false, null],
+    [60 * 24 * 2 + 30, "call.failed", "agent", "Tide", "apr_01jq8w9a4", false, "c0ffee00c0ffee00c0ffee00c0ffee00"],
+    [60 * 24 * 3, "mandate.revoked", "user", ME.name, "mdt_06", true, null],
+    [60 * 24 * 4, "member.invited", "user", "Ben Ito", "dev@example.com", true, null],
+    [60 * 24 * 4 + 5, "sign_in", "anonymous", null, null, false, null],
+  ];
+  const out: A[] = [...base];
+  for (let i = 0; i < 40; i++) out.push([60 * 24 * 5 + i * 97, i % 3 ? "call.allowed" : "sign_in", i % 3 ? "agent" : "user", i % 3 ? ["Scout", "Atlas", "Ledger", "Tide"][i % 4]! : ME.name, i % 3 ? `run_${900 - i}` : null, true, null]);
+  const people = new Set(scenario === "org" ? ["Ben Ito", "Cleo Park", "Dev Raman", ME.name] : [ME.name]);
+  const mine = new Set(agentsFor(scenario).map((a) => a.name));
+  return out
+    .filter(([, , kind, name]) => (kind === "user" ? people.has(name!) : kind === "agent" ? mine.has(name!) : true))
+    .sort((x, y) => x[0] - y[0])
+    .map(([min, action, kind, name, target, ok, trace], i) => ({ seq: 1100 - i, at: ago(min), action, actor: { kind, name }, target, ok, traceId: trace }));
+}
 
 const RUNS: AgentRun[] = [
   { id: "run_5", title: "Reply to new leads", startedAt: ago(4), endedAt: null, outcome: "running", app: "scalar", traceId: "4bf92f3577b34da6a3ce929d0e0e4736" },
@@ -320,7 +485,8 @@ const RUNS: AgentRun[] = [
 export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: number; fail?: boolean } = {}): AdmetosClient {
   let agents = agentsFor(scenario);
   let approvals = approvalsFor(scenario);
-  let mandates = scenario === "new" ? [] : MANDATES.map((m) => ({ ...m }));
+  const roster = new Set(agentsFor(scenario).map((a) => a.id));
+  let mandates = scenario === "new" ? [] : MANDATES.filter((m) => roster.has(m.agent.id)).map((m) => ({ ...m }));
   const chats = new Map<string, ChatMessage[]>();
   const wait = <T>(value: () => T): Promise<T> =>
     new Promise((resolve, reject) => {
@@ -410,6 +576,7 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
       }),
     work: (filter: WorkFilter, cursor) =>
       wait(() => page(filter === "everything" ? work : filter === "agents" ? work.filter((w) => w.actor.kind === "agent") : work.filter((w) => w.actor.name === ME.name), cursor)),
+    records: () => wait(() => workTableFor(scenario)),
     connections: () => wait(() => connectionsFor(scenario)),
     cards: () =>
       wait((): Card[] =>
@@ -418,6 +585,20 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
           : [
               { id: "card_1", brand: "Visa", last4: "4242", expires: "08/29", grants: [{ agent: { id: "agt_01scout", name: "Scout" }, perPaymentMicros: usd(20), perPeriodMicros: usd(100), usedMicros: usd(36), period: "month" }] },
               { id: "card_2", brand: "Mastercard", last4: "0005", expires: "02/28", grants: [] },
+              ...(scenario === "org"
+                ? [
+                    {
+                      id: "card_3",
+                      brand: "American Express",
+                      last4: "1009",
+                      expires: "01/27",
+                      grants: [
+                        { agent: { id: "agt_09close", name: "Quarterly revenue reconciliation and close assistant" }, perPaymentMicros: usd(50), perPeriodMicros: usd(2000), usedMicros: usd(1964.2), period: "month" as const },
+                        { agent: { id: "agt_03relay", name: "Relay" }, perPaymentMicros: usd(50), perPeriodMicros: usd(200), usedMicros: usd(0), period: "week" as const },
+                      ],
+                    },
+                  ]
+                : []),
             ],
       ),
     wallet: () => wait(() => walletFor(scenario)),
@@ -430,31 +611,46 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
         return m;
       }),
     policies: () => wait(() => (scenario === "new" ? POLICIES.slice(1, 3) : POLICIES)),
-    audit: (cursor) =>
-      wait(() =>
-        page(
-          [
-            { seq: 1042, at: ago(6), action: "call.held", actor: { kind: "agent" as const, name: "Scout" }, target: "apr_01jq8x2m4n6p8r0t2v4x6z8b0c", ok: true, traceId: "0af7651916cd43dd8448eb211c80319c" },
-            { seq: 1041, at: ago(33), action: "connection.connected", actor: { kind: "user" as const, name: ME.name }, target: "con_01github", ok: true, traceId: null },
-            { seq: 1040, at: ago(60 * 26), action: "call.denied", actor: { kind: "agent" as const, name: "Relay" }, target: "pay_118", ok: false, traceId: "5c2a9d3e81f04b7a9e1d6c4b3a2f1e0d" },
-            { seq: 1039, at: ago(60 * 27), action: "sign_in", actor: { kind: "user" as const, name: ME.name }, target: null, ok: true, traceId: null },
-            { seq: 1038, at: ago(60 * 48), action: "mandate.granted", actor: { kind: "user" as const, name: ME.name }, target: "mdt_02", ok: true, traceId: null },
-          ].slice(0, scenario === "new" ? 1 : 5),
-          cursor,
-        ),
-      ),
+    audit: (cursor) => wait(() => page(scenario === "new" ? auditFor(scenario).slice(-1) : auditFor(scenario), cursor, 25)),
     members: () => wait(() => (scenario === "org" ? { members: MEMBERS, teams: TEAMS } : { members: [{ ...MEMBERS[0]!, role: "owner" as const, teams: [] }], teams: [] })),
-    drive: () => wait(() => (scenario === "new" ? [] : scenario === "solo" ? DRIVE.filter((d) => d.app !== "podium") : DRIVE)),
-    chat: (agentId) => wait(() => chats.get(agentId) ?? (agentId === "agt_01scout" && scenario !== "new" ? seedChat() : [])),
+    drive: (folder) => wait(() => driveFor(scenario, folder)),
+    chat: (agentId) => wait(() => chats.get(agentId) ?? seedFor(agentId, scenario)),
     send: (agentId, text) =>
       wait(() => {
-        const before = chats.get(agentId) ?? (agentId === "agt_01scout" ? seedChat() : []);
+        const before = chats.get(agentId) ?? seedFor(agentId, scenario);
         const n = before.length;
         const next = [...before, { id: `m${n}`, from: "person" as const, text, at: new Date(FAKE_NOW).toISOString() }, { id: `m${n + 1}`, from: "agent" as const, text: "On it. I will post what I find here.", at: new Date(FAKE_NOW).toISOString() }];
         chats.set(agentId, next);
         return next;
       }),
   };
+}
+
+function seedFor(agentId: string, scenario: Scenario): ChatMessage[] {
+  if (scenario === "new") return [];
+  if (agentId === "agt_01scout") return seedChat();
+  if (agentId === "agt_09close" && scenario === "org") return longChat();
+  return [];
+}
+
+/** Worst case: a long thread, a long unbroken string, a decided ask, and an ask this app cannot draw. */
+function longChat(): ChatMessage[] {
+  const t: [ChatMessage["from"], string, number, ChatMessage["ui"]?][] = [
+    ["person", "Can you reconcile the November Stripe payouts against open invoices before Friday?", 60 * 26],
+    ["agent", "Yes. I will match each payout to its invoices by amount, date and customer, and list anything I cannot match.", 60 * 26 - 1],
+    ["agent", "Done with the first pass. 1,204 of 1,240 payouts match exactly. 31 match within a cent of rounding. 5 do not match anything.", 60 * 4],
+    ["person", "What are the five?", 60 * 3 + 30],
+    [
+      "agent",
+      "Two are refunds booked against the wrong month, one is a duplicate payout Stripe already reversed, and two belong to a customer whose invoices are in another workspace. Details are in the export: https://drive.example.com/northwind/billing/reconciliation/2026-11/unmatched-payouts-with-candidate-invoices-and-notes.csv",
+      60 * 3 + 20,
+    ],
+    ["person", "Book the refunds in October and leave the other workspace alone.", 60 * 3 + 5],
+    ["agent", "I can move the two refunds, but closing November needs a person: it locks the month for everyone.", 60 * 3, { type: "genui", v: 1, program: 'root = Card([a])\na = Approval("apr_01jq8x2m4n6p8r0t2v4x6z8b0g")' }],
+    ["agent", "Earlier I also asked to export the ledger to the accountant's portal. That ask has since closed.", 60 * 2, { type: "genui", v: 1, program: 'root = Card([a])\na = Approval("apr_missing_or_closed")' }],
+    ["agent", "Supercalifragilisticexpialidocious_reconciliation_identifier_without_any_spaces_0123456789", 30],
+  ];
+  return t.map(([from, text, min, ui], i) => ({ id: `lc${i}`, from, text, at: ago(min), ...(ui ? { ui } : {}) }));
 }
 
 function seedChat(): ChatMessage[] {

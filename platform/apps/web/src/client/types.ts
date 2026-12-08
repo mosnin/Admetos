@@ -195,6 +195,8 @@ export interface Member {
   online: boolean;
   lastSeenAt: string | null;
   agents: number;
+  /** Invited and not joined yet: no presence, no last seen. */
+  invited?: boolean;
 }
 
 export interface Team {
