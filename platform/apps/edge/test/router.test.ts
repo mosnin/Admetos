@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decide, forwardHeaders, parseConfig } from "../src/router.js";
+import { CLIENT_ADDRESS_HEADERS, decide, forwardHeaders, parseConfig } from "../src/router.js";
 
 const config = parseConfig(
   JSON.stringify({
@@ -42,5 +42,19 @@ describe("apex router", () => {
     expect(h.get("forwarded")).toBeNull();
     expect(h.get("x-forwarded-for")).toBe("9.9.9.9");
     expect(h.get("cookie")).toBe("a=1");
+  });
+
+  it("drops every client address header the client sent, keeping only Cloudflare's", () => {
+    const spoofed = Object.fromEntries(CLIENT_ADDRESS_HEADERS.map((n) => [n, "10.0.0.1"]));
+    const h = forwardHeaders(new Headers(spoofed), "operate.to", "9.9.9.9");
+    for (const name of CLIENT_ADDRESS_HEADERS) expect(h.get(name) === null || h.get(name) === "9.9.9.9").toBe(true);
+    expect(h.get("x-forwarded-for")).toBe("9.9.9.9");
+    expect(h.get("x-real-ip")).toBe("9.9.9.9");
+    expect(h.get("cf-connecting-ip")).toBe("9.9.9.9");
+    expect(h.get("true-client-ip")).toBeNull();
+    expect(h.get("x-client-ip")).toBeNull();
+    // Without Cloudflare's address, the origin is told none rather than the client's.
+    const none = forwardHeaders(new Headers(spoofed), "operate.to", null);
+    for (const name of CLIENT_ADDRESS_HEADERS) expect(none.get(name)).toBeNull();
   });
 });

@@ -96,14 +96,45 @@ export interface UpstreamTrace {
   continued: boolean;
 }
 
-/** Headers the origin may trust. Anything the client sent under these names is replaced. */
+/**
+ * Every header a framework or library reads a client address from. A client
+ * can send any of them; only edge's own value may reach the origin, or a
+ * product that reads one edge did not set would rate limit and audit an
+ * address the client chose.
+ */
+export const CLIENT_ADDRESS_HEADERS = [
+  "x-forwarded-for",
+  "x-real-ip",
+  "forwarded",
+  "cf-connecting-ip",
+  "cf-connecting-ipv6",
+  "true-client-ip",
+  "x-client-ip",
+  "x-cluster-client-ip",
+  "client-ip",
+  "fastly-client-ip",
+  "x-original-forwarded-for",
+  "forwarded-for",
+  "x-forwarded",
+] as const;
+
+/**
+ * Headers the origin may trust. Anything the client sent under these names is
+ * replaced. The client's address is Cloudflare's `cf-connecting-ip` on the
+ * request edge received (Cloudflare sets it; a client cannot), sent on as
+ * `x-forwarded-for`, `x-real-ip` and `cf-connecting-ip`, and nothing else.
+ */
 export function forwardHeaders(incoming: Headers, publicHost: string, clientIp: string | null, trace?: UpstreamTrace): Headers {
   const headers = new Headers(incoming);
-  for (const name of ["x-forwarded-host", "x-forwarded-proto", "x-forwarded-for", "forwarded", "x-real-ip"]) headers.delete(name);
+  for (const name of ["x-forwarded-host", "x-forwarded-proto", ...CLIENT_ADDRESS_HEADERS]) headers.delete(name);
   headers.delete("host");
   headers.set("x-forwarded-host", publicHost);
   headers.set("x-forwarded-proto", "https");
-  if (clientIp) headers.set("x-forwarded-for", clientIp);
+  if (clientIp) {
+    headers.set("x-forwarded-for", clientIp);
+    headers.set("x-real-ip", clientIp);
+    headers.set("cf-connecting-ip", clientIp);
+  }
   if (trace) {
     headers.set("traceparent", trace.traceparent);
     if (!trace.continued) headers.delete("tracestate");
