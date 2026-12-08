@@ -45,13 +45,56 @@ export function view(o: {
   wide?: boolean;
   /** Extra data attributes for the view (html-safe name=value pairs). */
   attrs?: string;
+  /** The body is a stack of panels (each its own card) rather than one card. */
+  stack?: boolean;
 }): string {
   const back = o.back ? `<a class="ui-crumb" href="${esc(o.back.href)}">${esc(o.back.label)}</a>` : "";
   return `<div class="ui-view"${o.wide ? " data-wide" : ""}${o.attrs ? ` ${o.attrs}` : ""}>
 <header class="ui-vh"><div class="ui-vh-text">${back}<h1 class="ui-vt">${esc(o.title)}</h1>${o.answer ? `<p class="ui-vs">${esc(o.answer)}</p>` : ""}</div>${o.actionHtml ? `<div class="ui-vh-act">${o.actionHtml}</div>` : ""}</header>
 ${o.toolsHtml ? `<div class="ui-tools">${o.toolsHtml}</div>` : ""}
-<div class="ui-card rounded-surface">${o.bodyHtml}</div>
+${o.stack ? `<div class="ui-stack">${o.bodyHtml}</div>` : `<div class="ui-card rounded-surface">${o.bodyHtml}</div>`}
 </div>`;
+}
+
+/** A place's own navigation: its pages as tabs, the current one marked. Scrolls sideways on a phone. */
+export function tabs(items: readonly { label: string; href: string; current?: boolean }[], label: string): string {
+  return `<nav class="ui-tabs" aria-label="${esc(label)}">${items
+    .map((i) => `<a class="ui-tab" href="${esc(i.href)}"${i.current ? ' aria-current="page"' : ""}>${esc(i.label)}</a>`)
+    .join("")}</nav>`;
+}
+
+/**
+ * A titled card in a stack: the label above, the content inside, and an
+ * optional footer band for the form that adds to it. `bare` leaves the
+ * content without the card when it brings its own (a table).
+ */
+export function panel(o: { id: string; label: string; note?: string; bodyHtml: string; footHtml?: string; bare?: boolean }): string {
+  const id = esc(o.id);
+  const head = `<h2 class="ui-panel-h" id="${id}-h">${esc(o.label)}${o.note ? ` <span class="ui-count">${esc(o.note)}</span>` : ""}</h2>`;
+  const foot = o.footHtml ? `<div class="ui-foot">${o.footHtml}</div>` : "";
+  return `<section class="ui-panel" id="${id}" aria-labelledby="${id}-h">${head}${o.bare ? `${o.bodyHtml}${foot}` : `<div class="ui-card rounded-surface">${o.bodyHtml}${foot}</div>`}</section>`;
+}
+
+/** A text field: its label, then the input. `attrs` carries name, type, required and the rest (html-safe). */
+export function input(o: { id: string; label: string; attrs: string; hideLabel?: boolean }): string {
+  return `<span class="ui-field"><label class="ui-label${o.hideLabel ? " ac-sr" : ""}" for="${esc(o.id)}">${esc(o.label)}</label><input class="ui-input rounded-control" id="${esc(o.id)}" ${o.attrs}></span>`;
+}
+
+/** A select, drawn like the console's fields; the native control keeps its keyboard and its phone picker. */
+export function select(o: { attrs: string; optionsHtml: string; id?: string; label?: string; hideLabel?: boolean }): string {
+  const label = o.label && o.id ? `<label class="ui-label${o.hideLabel ? " ac-sr" : ""}" for="${esc(o.id)}">${esc(o.label)}</label>` : "";
+  const control = `<span class="ui-select-wrap"><select class="ui-select rounded-control"${o.id ? ` id="${esc(o.id)}"` : ""} ${o.attrs}>${o.optionsHtml}</select></span>`;
+  return label ? `<span class="ui-field">${label}${control}</span>` : control;
+}
+
+/** A form laid out as one row: fields grow, the button stays its size and wraps under on a phone. */
+export function formRow(o: { action: string; hiddenHtml?: string; fieldsHtml: string; buttonHtml: string; label?: string }): string {
+  return `<form class="ui-form-row" method="post" action="${esc(o.action)}"${o.label ? ` aria-label="${esc(o.label)}"` : ""}>${o.hiddenHtml ?? ""}${o.fieldsHtml}${o.buttonHtml}</form>`;
+}
+
+/** A form button in the console's shape. `attrs` adds aria-label, data-primary or data-destructive (html-safe). */
+export function button(label: string, attrs = ""): string {
+  return `<button type="submit" class="ui-btn rounded-control"${attrs ? ` ${attrs}` : ""}>${esc(label)}</button>`;
 }
 
 /** A section of the card: a label over its content, no box of its own. */

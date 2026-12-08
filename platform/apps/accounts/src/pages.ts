@@ -1,7 +1,7 @@
 import { SCOPES, parseScopes } from "@admetos/contracts";
 import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
-import { consentRow, emptyState, group, row, segmented, stateWord, view } from "./ui.js";
+import { button, consentRow, emptyState, formRow, group, input, panel, row, rows, segmented, select, stateWord, tabs, view } from "./ui.js";
 import { brandLogo } from "./brand-logo.js";
 
 /**
@@ -433,10 +433,12 @@ export function backupCodesPage(codes: readonly string[]): Response {
   );
 }
 
+function roleOptions(roles: readonly RoleName[], selected: RoleName): string {
+  return roles.map((r) => `<option value="${r}"${r === selected ? " selected" : ""}>${ROLE_LABEL[r]}</option>`).join("");
+}
+
 function roleSelect(roles: readonly RoleName[], selected: RoleName, attrs = ` aria-label="Role"`): string {
-  return `<select name="role"${attrs}>${roles
-    .map((r) => `<option value="${r}"${r === selected ? " selected" : ""}>${ROLE_LABEL[r]}</option>`)
-    .join("")}</select>`;
+  return select({ attrs: `name="role"${attrs}`, optionsHtml: roleOptions(roles, selected) });
 }
 
 /**
@@ -543,7 +545,6 @@ export function orgPage(
   status = 200,
 ): Response {
   const base = `/orgs/${esc(opts.org.slug)}`;
-  const agents = opts.agents.map((a) => `<li><span>${esc(a.name)}</span>${a.revoked ? " <span>Revoked</span>" : ""}</li>`).join("");
   const manager = opts.assignable.length > 0;
   // The members table (Ingot 03): one row per person, the role changed in the row.
   const teamsOf = new Map<string, string[]>();
@@ -551,76 +552,137 @@ export function orgPage(
   const showTeams = (opts.teams ?? []).length > 0;
   const now = opts.now ?? new Date();
   const members = membersTable({ base, manager, showTeams, now, assignable: opts.assignable, teamsOf, members: opts.members, invitations: opts.invitations });
-  const invite = `<form method="post" action="${base}/invite">
-<p><label for="invite-email">Invite by email</label><br><input id="invite-email" name="email" type="email" autocomplete="off" required></p>
-<p><label for="invite-role">Role</label><br>${roleSelect(opts.assignable, "member", ` id="invite-role"`)}</p>
-<p><button type="submit">Invite</button></p>
-</form>`;
+  const invite = formRow({
+    action: `${base}/invite`,
+    label: "Invite",
+    fieldsHtml: `${input({ id: "invite-email", label: "Invite by email", attrs: `name="email" type="email" autocomplete="off" placeholder="name@company.com" required` })}${select({ id: "invite-role", label: "Role", attrs: `name="role"`, optionsHtml: roleOptions(opts.assignable, "member") })}`,
+    buttonHtml: button("Invite", "data-primary"),
+  });
   const toolChanges = (a: (typeof opts.apps)[number]) =>
     a.pending?.changes.length
-      ? `<ul>${a.pending.changes
-          .map((t) => `<li><code>${esc(t.tool)}</code> ${t.kind === "added" ? `new, ${esc(t.to ?? "")}` : `${esc(t.from ?? "")} to ${esc(t.to ?? "")}`}</li>`)
-          .join("")}</ul><form method="post" action="${base}/apps/approve-tools">${hidden("app", a.appId)}${hidden("digest", a.pending.digest)}<button type="submit" aria-label="Approve tool changes of ${esc(a.name)}">Approve changes</button></form>`
-      : "";
+      ? a.pending.changes.map((t) => `<code>${esc(t.tool)}</code> ${t.kind === "added" ? `new, ${esc(t.to ?? "")}` : `${esc(t.from ?? "")} to ${esc(t.to ?? "")}`}`)
+      : [];
   const apps = opts.apps
-    .map((a) =>
-      manager
-        ? `<li><span>${esc(a.name)}</span> <form method="post" action="${base}/apps/remove">${hidden("app", a.appId)}<button type="submit" aria-label="Remove ${esc(a.name)}">Remove</button></form>${toolChanges(a)}</li>`
-        : `<li><span>${esc(a.name)}</span></li>`,
-    )
+    .map((a) => {
+      const changes = manager ? toolChanges(a) : [];
+      const approve =
+        manager && a.pending?.changes.length
+          ? `<form method="post" action="${base}/apps/approve-tools">${hidden("app", a.appId)}${hidden("digest", a.pending.digest)}${button("Approve changes", `data-primary aria-label="Approve tool changes of ${esc(a.name)}"`)}</form>`
+          : "";
+      const removeApp = manager ? `<form method="post" action="${base}/apps/remove">${hidden("app", a.appId)}${button("Remove", `data-destructive aria-label="Remove ${esc(a.name)}"`)}</form>` : "";
+      return row({
+        title: a.name,
+        ...(changes.length ? { metaHtml: [`Tool changes waiting: ${changes.join(", ")}`] } : {}),
+        ...(approve || removeApp ? { actionsHtml: `${approve}${removeApp}` } : {}),
+      });
+    })
     .join("");
-  const managed = manager
-    ? `<h2>Settings</h2>
-<form method="post" action="${base}/rename">
-<p><label for="org-name">Name</label><br><input id="org-name" name="name" value="${esc(opts.org.name)}" required></p>
-<p><button type="submit">Save</button></p>
-</form>`
-    : "";
-  const teamList = (opts.teams ?? [])
+  const agents = opts.agents.map((a) => row({ title: a.name, ...(a.revoked ? { valueHtml: stateWord("Revoked", "bad") } : {}) })).join("");
+  const teamGroups = (opts.teams ?? [])
     .map((t) => {
-      const people = t.members.map((m) => (opts.canManageTeams ? `<li><span>${esc(m.name)}</span> <form method="post" action="${base}/teams/remove">${hidden("team", t.id)}${hidden("user", m.userId)}<button type="submit" aria-label="Remove ${esc(m.name)} from ${esc(t.name)}">Remove</button></form></li>` : `<li>${esc(m.name)}</li>`)).join("");
-      if (!opts.canManageTeams) return `<li><span>${esc(t.name)}</span>${people ? `<ul>${people}</ul>` : ""}</li>`;
+      const people = t.members
+        .map((m) =>
+          row({
+            title: m.name,
+            ...(opts.canManageTeams
+              ? { actionsHtml: `<form method="post" action="${base}/teams/remove">${hidden("team", t.id)}${hidden("user", m.userId)}${button("Remove", `aria-label="Remove ${esc(m.name)} from ${esc(t.name)}"`)}</form>` }
+              : {}),
+          }),
+        )
+        .join("");
+      const empty = people ? "" : `<li class="ui-row"><span class="ui-row-main"><span class="ui-row-meta">No one yet</span></span></li>`;
+      if (!opts.canManageTeams) return group({ label: t.name, count: t.members.length, rowsHtml: people || empty });
       const inTeam = new Set(t.members.map((m) => m.userId));
       const candidates = opts.members.filter((m) => !inTeam.has(m.userId));
       const add = candidates.length
-        ? `<form method="post" action="${base}/teams/add">${hidden("team", t.id)}<select name="user" aria-label="Add to ${esc(t.name)}">${candidates.map((m) => `<option value="${esc(m.userId)}">${esc(m.name || m.email)}</option>`).join("")}</select><button type="submit" aria-label="Add to ${esc(t.name)}">Add</button></form>`
+        ? formRow({
+            action: `${base}/teams/add`,
+            hiddenHtml: hidden("team", t.id),
+            fieldsHtml: select({ attrs: `name="user" aria-label="Add to ${esc(t.name)}"`, optionsHtml: candidates.map((m) => `<option value="${esc(m.userId)}">${esc(m.name || m.email)}</option>`).join("") }),
+            buttonHtml: button("Add", `aria-label="Add to ${esc(t.name)}"`),
+          })
         : "";
-      return `<li><span>${esc(t.name)}</span> <form method="post" action="${base}/teams/delete">${hidden("team", t.id)}<button type="submit" aria-label="Delete team ${esc(t.name)}">Delete</button></form>${people ? `<ul>${people}</ul>` : ""}${add}</li>`;
+      const del = `<form method="post" action="${base}/teams/delete">${hidden("team", t.id)}${button("Delete team", `data-destructive aria-label="Delete team ${esc(t.name)}"`)}</form>`;
+      const tools = `<li class="ui-row ui-row-form"><span class="ui-row-main">${add}</span><span class="ui-row-act">${del}</span></li>`;
+      return group({ label: t.name, count: t.members.length, rowsHtml: `${people || empty}${tools}` });
     })
     .join("");
   const newTeam = opts.canManageTeams
-    ? `<form method="post" action="${base}/teams/create">
-<p><label for="team-name">New team</label><br><input id="team-name" name="name" maxlength="80" autocomplete="off" required></p>
-<p><button type="submit">Create</button></p>
-</form>`
+    ? formRow({
+        action: `${base}/teams/create`,
+        label: "New team",
+        fieldsHtml: input({ id: "team-name", label: "New team", attrs: `name="name" maxlength="80" autocomplete="off" placeholder="Design, Finance approvals" required` }),
+        buttonHtml: button("Create"),
+      })
     : "";
-  const teams = teamList || newTeam ? `<h2>Teams</h2>
-${teamList ? `<ul class="ac-teams">${teamList}</ul>` : ""}
-${newTeam}` : "";
+  const teams =
+    teamGroups || newTeam
+      ? panel({ id: "teams", label: "Teams", ...(teamGroups ? { note: String(opts.teams?.length ?? 0) } : {}), bodyHtml: teamGroups, ...(newTeam ? { footHtml: newTeam } : {}) })
+      : "";
+  const settings = manager
+    ? panel({
+        id: "settings",
+        label: "Settings",
+        bodyHtml: "",
+        footHtml: formRow({ action: `${base}/rename`, fieldsHtml: input({ id: "org-name", label: "Name", attrs: `name="name" value="${esc(opts.org.name)}" required` }), buttonHtml: button("Save") }),
+      })
+    : "";
+  const leave = opts.canLeave
+    ? row({
+        title: "Leave this workspace",
+        metaHtml: ["You lose access to its apps and agents"],
+        actionsHtml: `<form method="post" action="${base}/leave">${button("Leave", "data-destructive")}</form>`,
+      })
+    : "";
   const remove = opts.canDelete
-    ? `<form method="post" action="${base}/delete">
-<p><label for="delete-confirm">Type ${esc(opts.org.slug)} to delete this workspace</label><br><input id="delete-confirm" name="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" required></p>
-<p><button type="submit">Delete workspace</button></p>
-</form>`
+    ? `<li class="ui-row ui-row-form"><span class="ui-row-main">${formRow({
+        action: `${base}/delete`,
+        fieldsHtml: input({ id: "delete-confirm", label: `Type ${opts.org.slug} to delete this workspace`, attrs: `name="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" required` }),
+        buttonHtml: button("Delete workspace", "data-destructive"),
+      })}</span></li>`
     : "";
+  const exit = leave || remove ? panel({ id: "leave", label: remove ? "Leave or delete" : "Leave", bodyHtml: rows(`${leave}${remove}`) }) : "";
+  const nav = workspaceNav(base, { current: "overview", manager, connections: opts.connections, wallet: opts.wallet, cards: opts.cards });
+  const body = [
+    error(opts.error),
+    panel({ id: "members", label: "Members", note: String(opts.members.length), bodyHtml: members, bare: true, ...(manager && !opts.org.personal ? { footHtml: invite } : {}) }),
+    teams,
+    panel({ id: "apps", label: "Apps", bodyHtml: apps ? rows(apps) : emptyState("No apps installed") }),
+    agents ? panel({ id: "agents", label: "Agents", bodyHtml: rows(agents) }) : "",
+    settings,
+    exit,
+  ]
+    .filter(Boolean)
+    .join("\n");
   return page(
     opts.org.name,
-    `
-<h1>${esc(opts.org.name)}</h1>
-<p>${opts.org.personal ? "Personal workspace · " : ""}<a href="${base}/activity">Activity</a> · <a href="${base}/approvals">Approvals</a>${opts.connections ? ` · <a href="${base}/connections">Connections</a>` : ""}${manager ? ` · <a href="${base}/audit">Audit</a> · <a href="${base}/autonomy">Autonomy</a>${opts.wallet ? ` · <a href="${base}/wallet">Wallet</a>` : ""}` : ""}${opts.cards ? ` · <a href="${base}/cards">Cards</a>` : ""}</p>
-${error(opts.error)}
-<h2>Members</h2>
-${members}
-${manager && !opts.org.personal ? invite : ""}
-${teams}
-<h2>Apps</h2>
-${apps ? `<ul>${apps}</ul>` : "<p>None</p>"}
-${agents ? `<h2>Agents</h2>\n<ul>${agents}</ul>` : ""}
-${managed}
-${remove}
-${opts.canLeave ? `<form method="post" action="${base}/leave"><button type="submit">Leave</button></form>` : ""}`,
+    view({ title: opts.org.name, ...(opts.org.personal ? { answer: "Personal workspace" } : {}), toolsHtml: nav, bodyHtml: body, stack: true }),
     status,
     manager ? { layout: "console", head: `<script src="/assets/members.js" defer></script>` } : { layout: "console" },
+  );
+}
+
+/**
+ * A workspace's pages, as one row of tabs. Owners and admins also see the
+ * pages only they may open; the rest appear when their service is connected.
+ */
+export function workspaceNav(
+  base: string,
+  o: { current: "overview" | "activity" | "approvals" | "connections" | "audit" | "autonomy" | "wallet" | "cards"; manager: boolean; connections?: boolean; wallet?: boolean; cards?: boolean },
+): string {
+  const items: { key: typeof o.current; label: string; href: string; show: boolean }[] = [
+    { key: "overview", label: "Overview", href: base, show: true },
+    { key: "activity", label: "Activity", href: `${base}/activity`, show: true },
+    { key: "approvals", label: "Approvals", href: `${base}/approvals`, show: true },
+    { key: "connections", label: "Connections", href: `${base}/connections`, show: Boolean(o.connections) },
+    { key: "audit", label: "Audit", href: `${base}/audit`, show: o.manager },
+    { key: "autonomy", label: "Autonomy", href: `${base}/autonomy`, show: o.manager },
+    { key: "wallet", label: "Wallet", href: `${base}/wallet`, show: o.manager && Boolean(o.wallet) },
+    { key: "cards", label: "Cards", href: `${base}/cards`, show: Boolean(o.cards) },
+  ];
+  return tabs(
+    items.filter((i) => i.show).map((i) => ({ label: i.label, href: i.href, current: i.key === o.current })),
+    "Workspace",
   );
 }
 

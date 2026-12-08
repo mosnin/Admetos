@@ -47,7 +47,7 @@ describe("teams in a workspace (ADR 0042)", () => {
 
     // The member sees the team and its people; they cannot change it.
     const page = await (await acme.member.browser.fetch("/orgs/acme")).text();
-    expect(page).toContain("<h2>Teams</h2>");
+    expect(page).toContain('id="teams-h">Teams');
     expect(page).toContain("Design");
     expect(page).not.toContain("/teams/create");
     expect((await acme.member.browser.post("/orgs/acme/teams/create", { name: "Mine" })).status).toBe(403);
