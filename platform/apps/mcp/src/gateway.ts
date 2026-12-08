@@ -509,6 +509,8 @@ export function createGateway(deps: GatewayDeps) {
       role: caller.org.role === "app" ? "member" : caller.org.role,
       scopes: caller.scope.split(/\s+/).filter(Boolean).sort(),
       delegation: caller.delegation ?? [],
+      // A person's teams, from their verified token (ADR 0042), so a policy can name a team; never an agent's.
+      ...(caller.kind === "person" && caller.org.teams?.length ? { teams: caller.org.teams } : {}),
     };
   }
 

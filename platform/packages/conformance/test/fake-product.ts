@@ -31,6 +31,8 @@ export interface Flaws {
   roleChangeAdds?: boolean;
   /** Applies membership changes in arrival order, whatever their membershipVersion. */
   membershipArrivalOrder?: boolean;
+  /** Adds a footing's teams to those held instead of replacing them (ADR 0042). */
+  mergesTeams?: boolean;
   /** Erasure deletes the person's work. */
   eraseDeletesWork?: boolean;
   /** Erasure leaves the person's name on their work. */
@@ -145,6 +147,8 @@ interface Member {
   givenName: string;
   familyName: string;
   email: string;
+  /** Team ids from the newest footing (ADR 0042). */
+  teams?: string[];
 }
 interface Work {
   title: string;
@@ -264,10 +268,14 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
       held.delete(d.userId!);
       sessions.delete(`${org}:${d.userId}`);
     }
-    if (e.type === ACCOUNTS_EVENT_TYPES.memberRoleChanged) {
+    if (e.type === ACCOUNTS_EVENT_TYPES.memberRoleChanged || e.type === ACCOUNTS_EVENT_TYPES.memberTeamsChanged) {
       const m = held.get(d.userId!);
-      if (m) m.role = d.role!;
-      else if (flaws.roleChangeAdds) held.set(d.userId!, { role: d.role!, givenName: "", familyName: "", email: "" });
+      if (m) {
+        m.role = d.role!;
+        // The footing is whole (ADR 0042): replace the teams; a role change from before teams carries none and leaves them.
+        const teams = (d as { teams?: string[] }).teams;
+        if (teams) m.teams = flaws.mergesTeams ? [...new Set([...(m.teams ?? []), ...teams])] : [...teams];
+      } else if (flaws.roleChangeAdds && e.type === ACCOUNTS_EVENT_TYPES.memberRoleChanged) held.set(d.userId!, { role: d.role!, givenName: "", familyName: "", email: "" });
     }
     if (e.type === ACCOUNTS_EVENT_TYPES.personErased) {
       held.delete(d.userId!);
@@ -465,6 +473,7 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
       workRecords: async (org) => work.get(org)?.length ?? 0,
     },
     sessionLive: async (org, userId) => sessions.has(`${org}:${userId}`) && !ended.has(org),
+    teams: async (org, userId) => members.get(org)?.get(userId)?.teams ?? null,
     mcpTools: async () => ({
       tools: [
         { name: "list_tickets", annotations: { readOnlyHint: true }, inputSchema: { type: "object", properties: { ticket: { type: "string" } } } },

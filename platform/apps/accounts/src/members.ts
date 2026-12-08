@@ -1,5 +1,7 @@
 import type { DBAdapter } from "better-auth";
 import { MemberRole } from "@admetos/contracts";
+import { sql } from "kysely";
+import type { Sql } from "./limits.js";
 import { strongestRole, type Db } from "./org.js";
 
 /**
@@ -142,4 +144,34 @@ export async function listSessions(db: Db, userId: string): Promise<SessionRow[]
   const rows = await db.findMany<SessionRow>({ model: "session", where: [{ field: "userId", value: userId }] });
   const now = new Date();
   return rows.filter((s) => new Date(s.expiresAt) > now).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
+/** What owners and admins see about each member on the members table (Ingot 03): never shown to members. */
+export interface MemberFacts {
+  twoFactor: boolean;
+  /** The last time any of their sessions was used, if they have one left. */
+  lastActive?: Date;
+}
+
+function asDate(value: unknown): Date | undefined {
+  if (value === null || value === undefined) return undefined;
+  const d = new Date(typeof value === "string" && /^\d+$/.test(value) ? Number(value) : (value as string | number));
+  return Number.isNaN(d.getTime()) ? undefined : d;
+}
+
+/** Two-step status and last activity of the org's members, by user id, in two reads. */
+export async function memberFacts(db: Sql, orgId: string): Promise<Map<string, MemberFacts>> {
+  const { rows } = await sql<{ userId: string; twoFactorEnabled: unknown }>`
+    select m."userId" as "userId", u."twoFactorEnabled" as "twoFactorEnabled"
+    from "member" m join "user" u on u."id" = m."userId" where m."organizationId" = ${orgId}`.execute(db);
+  const { rows: seen } = await sql<{ userId: string; at: unknown }>`
+    select s."userId" as "userId", max(s."updatedAt") as "at" from "session" s
+    where s."userId" in (select "userId" from "member" where "organizationId" = ${orgId}) group by s."userId"`.execute(db);
+  const last = new Map(seen.map((r) => [r.userId, asDate(r.at)]));
+  const facts = new Map<string, MemberFacts>();
+  for (const r of rows) {
+    const at = last.get(r.userId);
+    facts.set(r.userId, { twoFactor: r.twoFactorEnabled === true || r.twoFactorEnabled === 1 || r.twoFactorEnabled === "1" || r.twoFactorEnabled === "true", ...(at ? { lastActive: at } : {}) });
+  }
+  return facts;
 }

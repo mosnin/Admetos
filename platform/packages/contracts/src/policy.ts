@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TeamId, TeamIds } from "./teams.js";
 import { Slug } from "./ids.js";
 import { ObjectUrn } from "./objects.js";
 import { MemberRole, AGENT_ROLE } from "./tokens.js";
@@ -106,6 +107,8 @@ export const PolicyPrincipal = z.object({
   scopes: z.array(z.string().min(1).max(100)).max(100),
   /** The chain the token records: for a person through an MCP client, the client; for a delegated token, each `act` hop. */
   delegation: z.array(DelegationHop).max(10),
+  /** A person's teams in the org, from their token's `org.teams` (ADR 0042). Absent: none, or an agent. A policy reads `principal in Team::"<id>"` from it. */
+  teams: TeamIds.optional(),
 });
 export type PolicyPrincipal = z.infer<typeof PolicyPrincipal>;
 
@@ -269,6 +272,12 @@ export const ApprovalObligation = z.object({
   role: z.literal("admin").optional(),
   /** Agent approvers must hold different roles from each other. */
   distinctRoles: z.boolean(),
+  /**
+   * Only people in this team may approve (ADR 0044): `count` distinct members
+   * of it, the requester and its chain excluded. An agent never counts toward
+   * a team's approval. Absent: anyone `approvers` and `role` allow.
+   */
+  team: TeamId.optional(),
   excludeRequester: z.literal(true),
   argumentsHash: Sha256Ref,
 });

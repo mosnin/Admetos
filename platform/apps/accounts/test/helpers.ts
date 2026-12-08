@@ -16,6 +16,7 @@ import dataRights from "../migrations/0009_data_rights.sql?raw";
 import installationTools from "../migrations/0010_installation_tools.sql?raw";
 import signingKeyRetirement from "../migrations/0011_signing_key_retirement.sql?raw";
 import membershipVersion from "../migrations/0012_membership_version.sql?raw";
+import teams from "../migrations/0013_teams.sql?raw";
 import type { ActivityOptions } from "../src/activity.js";
 import { createApp, type AppOptions } from "../src/app.js";
 import { createAuth } from "../src/auth.js";
@@ -28,7 +29,7 @@ import type { GoogleConfig } from "../src/google.js";
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
-export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion];
+export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion, teams];
 
 export async function setup(
   opts: {

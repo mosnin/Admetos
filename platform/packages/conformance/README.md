@@ -154,6 +154,7 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 | `lifecycle.member-removed-ends-access` | After `member.removed` the person has no role. |
 | `lifecycle.role-change-never-widens` | `member.role_changed` sets exactly the named role and never adds a member the app did not hold. |
 | `lifecycle.role-change-out-of-order` | A `member.role_changed` older than one already applied (its `membershipVersion`) does not stand: the app keeps the newest version per workspace and person (`membershipChangeApplies`). |
+| `lifecycle.team-footing-out-of-order` | For an app that subscribes to `member.teams_changed` and gives `teams` (ADR 0042): footings delivered late, twice and mixed with a newer `member.role_changed` end on the newest one's role and teams, replaced rather than merged; a footing for a person the app does not hold adds no member. |
 | `lifecycle.person-erased-replaces-names` | After `person.erased` the full name, the given and family names on their own and the email are gone from the snapshot, and the person's work records remain. The snapshot must show the name before. |
 | `lifecycle.cross-org-ignored` | A lifecycle payload whose `data.org` differs from the envelope's org changes nothing outside `bookkeeping`, ends no session and refuses no agent token. It covers every Accounts lifecycle event the manifest subscribes to. |
 | `lifecycle.org-end-declared` | An app that holds Admetos sessions or person tokens (every app that signs people in) subscribes to `organization.deleted` and `installation.removed`. |
@@ -179,13 +180,19 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 
 ## Vendoring the kit
 
-An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them. A check that pins the vendored copy's export list must be updated when a release adds an export (0.3.2 adds `expandNotApplicable`, 0.3.3 `RETIRING_KID`, 0.3.4 `ENDING_ORGS`, `GOVERN_AGENT_STATUS_CHANGED`, `holdsAgents`, `holdsSessions`, `orgClaim` and `REVOKED_AGENT`, 0.4.0 `RUNTIME_WORDS` and `touchesRuntime`).
+An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them. A check that pins the vendored copy's export list must be updated when a release adds an export (0.3.2 adds `expandNotApplicable`, 0.3.3 `RETIRING_KID`, 0.3.4 `ENDING_ORGS`, `GOVERN_AGENT_STATUS_CHANGED`, `holdsAgents`, `holdsSessions`, `orgClaim` and `REVOKED_AGENT`, 0.4.0 `RUNTIME_WORDS` and `touchesRuntime`, 0.5.0 `CONFORMANCE_TEAMS`).
 
 ## The manifest alone
 
 `npx admetos-conformance admetos.app.json` (or an app origin) checks only the manifest, for a pipeline step before the tests run.
 
 ## Changes
+
+0.5.0
+
+- Teams (ADR 0042): `lifecycle.team-footing-out-of-order`, run only for an app that subscribes to `com.admetos.accounts.member.teams_changed` and gives the new `teams` adapter. A footing carries the person's whole role and teams at its `membershipVersion`, so an app replaces what it holds under the version rule it already uses for roles. A product that does not take teams is unaffected.
+- New export: `CONFORMANCE_TEAMS`, the two team ids the check delivers.
+- Team approvals (ADR 0044) are decided by Govern and are not tested here.
 
 0.4.2
 

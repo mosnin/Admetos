@@ -401,6 +401,75 @@ function roleSelect(roles: readonly RoleName[], selected: RoleName, attrs = ` ar
     .join("")}</select>`;
 }
 
+/** The org page's CSP when it carries the role select's one same-origin script (members.js). */
+const MEMBERS_CSP = `default-src 'none'; ${ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
+
+/**
+ * Progressive enhancement for the members table: changing a role select
+ * submits its row's form, so the Save button can go. Without the script the
+ * button stays and the form works the same.
+ */
+export const MEMBERS_SCRIPT = `document.documentElement.classList.add("ac-js");
+for (const s of document.querySelectorAll("select[data-autosubmit]")) s.addEventListener("change", () => s.form && s.form.requestSubmit());
+`;
+
+/** "Today", "Yesterday", "4 days ago", "3 weeks ago", "5 months ago", or a date past a year. */
+export function ago(date: Date, now: Date): string {
+  const iso = new Date(date).toISOString();
+  const days = Math.floor((now.getTime() - new Date(date).getTime()) / 86_400_000);
+  const words = days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 14 ? `${days} days ago` : days < 60 ? `${Math.floor(days / 7)} weeks ago` : days < 365 ? `${Math.floor(days / 30)} months ago` : iso.slice(0, 10);
+  return `<time datetime="${iso}">${words}</time>`;
+}
+
+/** Two letters for the avatar: initials of the name, else the address. */
+export function initials(name: string, email: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? `${[...words[0]!][0]}${[...words[words.length - 1]!][0]}` : [...(words[0] ?? email)].slice(0, 2).join("");
+  return letters.toUpperCase();
+}
+
+/**
+ * The members table (Ingot 03). Everyone sees who is in the workspace, their
+ * role and the teams they approve for (ADR 0044). Owners and admins also see
+ * two-step status and last activity, change a role in its row, and remove a
+ * person from the row's menu. Invitations sit under the members.
+ */
+function membersTable(o: {
+  base: string;
+  manager: boolean;
+  showTeams: boolean;
+  now: Date;
+  assignable: readonly RoleName[];
+  teamsOf: Map<string, string[]>;
+  members: { id: string; userId: string; name: string; email: string; role: RoleName; editable: boolean; twoFactor?: boolean; lastActive?: Date }[];
+  invitations: { id: string; email: string; role: RoleName }[];
+}): string {
+  const head = `<tr><th scope="col">Member</th><th scope="col">Role</th>${o.showTeams ? `<th scope="col">Approves for</th>` : ""}${o.manager ? `<th scope="col">Two-step</th><th scope="col">Active</th><th scope="col"><span class="ac-sr">Actions</span></th>` : ""}</tr>`;
+  const who = (name: string, email: string, sub?: string) =>
+    `<th scope="row"><span class="ac-person"><span class="ac-avatar" aria-hidden="true">${esc(initials(name, email))}</span><span>${esc(name || email)}<small>${sub ?? esc(email)}</small></span></span></th>`;
+  const rows = o.members.map((m) => {
+    const role = m.editable
+      ? `<form method="post" action="${o.base}/members/role">${hidden("member", m.id)}${roleSelect(o.assignable, m.role, ` aria-label="Role of ${esc(m.email)}" data-autosubmit`)}<button type="submit" class="ac-nojs" aria-label="Save role of ${esc(m.email)}">Save</button></form>`
+      : `<span>${ROLE_LABEL[m.role]}</span>`;
+    const teams = o.teamsOf.get(m.userId) ?? [];
+    const approves = o.showTeams ? `<td data-label="Approves for">${teams.length ? `<span class="ac-chips">${teams.sort((a, b) => a.localeCompare(b)).map((t) => `<span class="ac-chip">${esc(t)}</span>`).join("")}</span>` : `<span aria-label="None">-</span>`}</td>` : "";
+    const facts = o.manager
+      ? `<td data-label="Two-step">${m.twoFactor ? "On" : `<span class="ac-off">Off</span>`}</td><td data-label="Active">${m.lastActive ? ago(m.lastActive, o.now) : `<span aria-label="Never">-</span>`}</td><td>${
+          m.editable
+            ? `<details class="ac-menu"><summary aria-label="More for ${esc(m.email)}">More</summary><form method="post" action="${o.base}/members/remove">${hidden("member", m.id)}<button type="submit" data-destructive aria-label="Remove ${esc(m.email)}">Remove from workspace</button></form></details>`
+            : ""
+        }</td>`
+      : "";
+    return `<tr>${who(m.name, m.email)}<td data-label="Role">${role}</td>${approves}${facts}</tr>`;
+  });
+  const invited = o.invitations.map((i) => {
+    const pad = `${o.showTeams ? `<td data-label="Approves for"></td>` : ""}${o.manager ? `<td data-label="Two-step"></td><td data-label="Active"></td>` : ""}`;
+    const cancel = o.manager ? `<td><form method="post" action="${o.base}/invitations/cancel">${hidden("invitation", i.id)}<button type="submit" aria-label="Cancel invitation to ${esc(i.email)}">Cancel</button></form></td>` : "";
+    return `<tr>${who("", i.email, "Invited")}<td data-label="Role"><span>${ROLE_LABEL[i.role]}</span></td>${pad}${cancel}</tr>`;
+  });
+  return `<table class="ac-members"><thead>${head}</thead><tbody>${[...rows, ...invited].join("")}</tbody></table>`;
+}
+
 /**
  * One org: its members and installed apps (everyone sees them), and for
  * owners and admins the invitations, app removal and name. Controls appear only where the viewer
@@ -413,12 +482,17 @@ export function orgPage(
     assignable: readonly RoleName[];
     /** Everyone but the last owner. */
     canLeave: boolean;
-    members: { id: string; userId: string; name: string; email: string; role: RoleName; editable: boolean }[];
+    /** `twoFactor` and `lastActive` are filled for owners and admins only; members never see them. */
+    members: { id: string; userId: string; name: string; email: string; role: RoleName; editable: boolean; twoFactor?: boolean; lastActive?: Date }[];
     invitations: { id: string; email: string; role: RoleName }[];
     /** `pending` is shown to owners and admins: tool declaration changes waiting for their approval (ADR 0026). */
     apps: { appId: string; name: string; pending?: { digest: string; changes: { tool: string; kind: string; from?: string; to?: string }[] } }[];
     /** Agents bound to the org; the section is left out until there is one. */
     agents: { name: string; revoked: boolean }[];
+    /** Teams (ADR 0042), by name. Never in a personal workspace; left out until there is one, unless the viewer may make one. */
+    teams?: { id: string; name: string; members: { userId: string; name: string }[] }[];
+    /** Owners and admins of a workspace that is not personal. */
+    canManageTeams?: boolean;
     /** Owners, of a workspace that is not personal. */
     canDelete?: boolean;
     /** Owners and admins of a workspace that is not personal, with the card vault connected (cards.ts). */
@@ -426,27 +500,20 @@ export function orgPage(
     /** The connections service is configured (ADR 0035). */
     connections?: boolean;
     error?: string;
+    /** The clock "last active" is read against; tests pin it. */
+    now?: Date;
   },
   status = 200,
 ): Response {
   const base = `/orgs/${esc(opts.org.slug)}`;
   const agents = opts.agents.map((a) => `<li><span>${esc(a.name)}</span>${a.revoked ? " <span>Revoked</span>" : ""}</li>`).join("");
   const manager = opts.assignable.length > 0;
-  const members = opts.members
-    .map((m) => {
-      const who = `<span>${esc(m.name)} <small>${esc(m.email)}</small></span>`;
-      if (!m.editable) return `<li>${who} <span>${ROLE_LABEL[m.role]}</span></li>`;
-      return `<li>${who}
-<form method="post" action="${base}/members/role">${hidden("member", m.id)}${roleSelect(opts.assignable, m.role, ` aria-label="Role of ${esc(m.email)}"`)}<button type="submit" aria-label="Save role of ${esc(m.email)}">Save</button></form>
-<form method="post" action="${base}/members/remove">${hidden("member", m.id)}<button type="submit" aria-label="Remove ${esc(m.email)}">Remove</button></form></li>`;
-    })
-    .join("");
-  const invitations = opts.invitations
-    .map(
-      (i) =>
-        `<li><span>${esc(i.email)} <small>Invited</small></span> <span>${ROLE_LABEL[i.role]}</span> <form method="post" action="${base}/invitations/cancel">${hidden("invitation", i.id)}<button type="submit" aria-label="Cancel invitation to ${esc(i.email)}">Cancel</button></form></li>`,
-    )
-    .join("");
+  // The members table (Ingot 03): one row per person, the role changed in the row.
+  const teamsOf = new Map<string, string[]>();
+  for (const t of opts.teams ?? []) for (const m of t.members) teamsOf.set(m.userId, [...(teamsOf.get(m.userId) ?? []), t.name]);
+  const showTeams = (opts.teams ?? []).length > 0;
+  const now = opts.now ?? new Date();
+  const members = membersTable({ base, manager, showTeams, now, assignable: opts.assignable, teamsOf, members: opts.members, invitations: opts.invitations });
   const invite = `<form method="post" action="${base}/invite">
 <p><label for="invite-email">Invite by email</label><br><input id="invite-email" name="email" type="email" autocomplete="off" required></p>
 <p><label for="invite-role">Role</label><br>${roleSelect(opts.assignable, "member", ` id="invite-role"`)}</p>
@@ -472,6 +539,27 @@ export function orgPage(
 <p><button type="submit">Save</button></p>
 </form>`
     : "";
+  const teamList = (opts.teams ?? [])
+    .map((t) => {
+      const people = t.members.map((m) => (opts.canManageTeams ? `<li><span>${esc(m.name)}</span> <form method="post" action="${base}/teams/remove">${hidden("team", t.id)}${hidden("user", m.userId)}<button type="submit" aria-label="Remove ${esc(m.name)} from ${esc(t.name)}">Remove</button></form></li>` : `<li>${esc(m.name)}</li>`)).join("");
+      if (!opts.canManageTeams) return `<li><span>${esc(t.name)}</span>${people ? `<ul>${people}</ul>` : ""}</li>`;
+      const inTeam = new Set(t.members.map((m) => m.userId));
+      const candidates = opts.members.filter((m) => !inTeam.has(m.userId));
+      const add = candidates.length
+        ? `<form method="post" action="${base}/teams/add">${hidden("team", t.id)}<select name="user" aria-label="Add to ${esc(t.name)}">${candidates.map((m) => `<option value="${esc(m.userId)}">${esc(m.name || m.email)}</option>`).join("")}</select><button type="submit" aria-label="Add to ${esc(t.name)}">Add</button></form>`
+        : "";
+      return `<li><span>${esc(t.name)}</span> <form method="post" action="${base}/teams/delete">${hidden("team", t.id)}<button type="submit" aria-label="Delete team ${esc(t.name)}">Delete</button></form>${people ? `<ul>${people}</ul>` : ""}${add}</li>`;
+    })
+    .join("");
+  const newTeam = opts.canManageTeams
+    ? `<form method="post" action="${base}/teams/create">
+<p><label for="team-name">New team</label><br><input id="team-name" name="name" maxlength="80" autocomplete="off" required></p>
+<p><button type="submit">Create</button></p>
+</form>`
+    : "";
+  const teams = teamList || newTeam ? `<h2>Teams</h2>
+${teamList ? `<ul>${teamList}</ul>` : ""}
+${newTeam}` : "";
   const remove = opts.canDelete
     ? `<form method="post" action="${base}/delete">
 <p><label for="delete-confirm">Type ${esc(opts.org.slug)} to delete this workspace</label><br><input id="delete-confirm" name="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" required></p>
@@ -485,8 +573,9 @@ export function orgPage(
 <p>${opts.org.personal ? "Personal workspace · " : ""}<a href="${base}/activity">Activity</a>${opts.connections ? ` · <a href="${base}/connections">Connections</a>` : ""}${manager ? ` · <a href="${base}/audit">Audit</a> · <a href="${base}/autonomy">Autonomy</a>` : ""}${opts.cards ? ` · <a href="${base}/cards">Cards</a>` : ""}</p>
 ${error(opts.error)}
 <h2>Members</h2>
-<ul>${members}${invitations}</ul>
+${members}
 ${manager && !opts.org.personal ? invite : ""}
+${teams}
 <h2>Apps</h2>
 ${apps ? `<ul>${apps}</ul>` : "<p>None</p>"}
 ${agents ? `<h2>Agents</h2>\n<ul>${agents}</ul>` : ""}
@@ -494,7 +583,7 @@ ${managed}
 ${remove}
 ${opts.canLeave ? `<form method="post" action="${base}/leave"><button type="submit">Leave</button></form>` : ""}`,
     status,
-    { layout: "console" },
+    manager ? { layout: "console", csp: MEMBERS_CSP, head: `<script src="/assets/members.js" defer></script>` } : { layout: "console" },
   );
 }
 
@@ -891,6 +980,11 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "session.revoked": "Signed out elsewhere",
   "signing_key.rotated": "Signing key rotated",
   "signing_key.retired": "Signing key retired",
+  "team.created": "Team created",
+  "team.renamed": "Team renamed",
+  "team.deleted": "Team deleted",
+  "team.member_added": "Added to a team",
+  "team.member_removed": "Removed from a team",
 };
 
 /**

@@ -50,7 +50,7 @@ function accountsEvent(type: AccountsEventType, envelopeOrg: string, subject: st
 
 const removed = (envelopeOrg: string, dataOrg: string, userId: string, role: MemberRole, reason: "removed" | "left" = "removed") =>
   accountsEvent(ACCOUNTS_EVENT_TYPES.memberRemoved, envelopeOrg, accountsUrn("person", userId), { org: dataOrg, memberId: `mem_${userId}`, userId, role, reason, by: reason === "left" ? userId : "usr_conformance_admin" });
-const roleChanged = (envelopeOrg: string, dataOrg: string, userId: string, role: MemberRole, previousRole: MemberRole, membershipVersion?: number) =>
+const roleChanged = (envelopeOrg: string, dataOrg: string, userId: string, role: MemberRole, previousRole: MemberRole, membershipVersion?: number, teams?: string[]) =>
   accountsEvent(ACCOUNTS_EVENT_TYPES.memberRoleChanged, envelopeOrg, accountsUrn("person", userId), {
     org: dataOrg,
     memberId: `mem_${userId}`,
@@ -59,7 +59,13 @@ const roleChanged = (envelopeOrg: string, dataOrg: string, userId: string, role:
     previousRole,
     by: "usr_conformance_admin",
     ...(membershipVersion ? { membershipVersion } : {}),
+    ...(teams ? { teams } : {}),
   });
+
+/** The teams `lifecycle.team-footing-out-of-order` moves a person between (ADR 0042). */
+export const CONFORMANCE_TEAMS = { design: "tem_conformancedesign000000000", support: "tem_conformancesupport00000000" } as const;
+const teamsChanged = (org: string, userId: string, role: MemberRole, teams: string[], membershipVersion: number) =>
+  accountsEvent(ACCOUNTS_EVENT_TYPES.memberTeamsChanged, org, accountsUrn("person", userId), { org, userId, role, teams: [...teams].sort(), by: "usr_conformance_admin", membershipVersion });
 const erased = (envelopeOrg: string, dataOrg: string, userId: string) =>
   accountsEvent(ACCOUNTS_EVENT_TYPES.personErased, envelopeOrg, accountsUrn("person", userId), { org: dataOrg, userId, by: userId });
 const orgDeleted = (envelopeOrg: string, dataOrg: string) =>
@@ -166,6 +172,7 @@ const PEOPLE = {
   deleted: ["Theodora", "Quarrington"],
   uninstalled: ["Leopold", "Marchbanks"],
   otherapp: ["Cordelia", "Ravenscroft"],
+  teamed: ["Octavian", "Pemberleigh"],
 } as const;
 
 const person = (key: keyof typeof PEOPLE) => {
@@ -369,6 +376,42 @@ export const INBOUND_CHECKS: Check[] = [
       return role === "member"
         ? null
         : `after a role change to member (membershipVersion 3) and a late one to admin (membershipVersion 2) the person holds ${role}; keep the newest membershipVersion applied per workspace and person (membershipChangeApplies in @admetos/contracts) and refuse older changes`;
+    },
+  },
+  {
+    // ADR 0042: a person's teams are part of their footing. Each event carries the whole footing at
+    // its membership version; an app replaces what it holds with the newest and never merges.
+    id: "lifecycle.team-footing-out-of-order",
+    needs: ["receiveWebhook", "webhookSecret", "members", "teams"],
+    ...needsLifecycle(ACCOUNTS_EVENT_TYPES.memberTeamsChanged),
+    async run(app) {
+      const userId = "usr_conformance_teamed";
+      await app.members!.seed({ org: TEST_ORG.id, userId, role: "member", ...person("teamed") });
+      const [t1, t2] = [CONFORMANCE_TEAMS.design, CONFORMANCE_TEAMS.support];
+      // Accounts put them in two teams (version 3) after one (version 2), then made them admin with
+      // only the second (version 4). The bus delivers 3, then 2 late, then 4, then 3 again.
+      const steps: [EventEnvelope, string][] = [
+        [teamsChanged(TEST_ORG.id, userId, "member", [t1, t2], 3), "member.teams_changed (version 3)"],
+        [teamsChanged(TEST_ORG.id, userId, "member", [t1], 2), "member.teams_changed (version 2, delivered late)"],
+        [roleChanged(TEST_ORG.id, TEST_ORG.id, userId, "admin", "member", 4, [t2]), "member.role_changed (version 4)"],
+        [teamsChanged(TEST_ORG.id, userId, "member", [t1, t2], 3), "member.teams_changed (version 3, again)"],
+      ];
+      for (const [e, what] of steps) {
+        const p = await deliverOk(app, e, what);
+        if (p) return p;
+      }
+      const problems: string[] = [];
+      const teams = [...((await app.teams!(TEST_ORG.id, userId)) ?? [])].sort();
+      if (JSON.stringify(teams) !== JSON.stringify([t2]))
+        problems.push(`after the footing at version 4 (teams [${t2}]) the app holds [${teams.join(", ")}]; replace a person's teams with the newest footing (membershipChangeApplies), never merge`);
+      const role = await app.members!.role(TEST_ORG.id, userId);
+      if (role !== "admin") problems.push(`after the footing at version 4 (admin) the person holds ${role}`);
+      // A footing for a person the app never held makes no membership.
+      const stranger = "usr_conformance_teamstranger";
+      await deliver(app, teamsChanged(TEST_ORG.id, stranger, "owner", [t1], 7));
+      const granted = await app.members!.role(TEST_ORG.id, stranger);
+      if (granted !== null) problems.push(`member.teams_changed for a person the app never held made them ${granted}`);
+      return problems.length ? problems.join("; ") : null;
     },
   },
   {

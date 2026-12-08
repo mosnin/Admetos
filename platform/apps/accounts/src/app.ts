@@ -45,6 +45,7 @@ import {
   isRole,
   leaveRefusal,
   listMembers,
+  memberFacts,
   listSessions,
   NOT_MANAGER,
   OWNER_ONLY,
@@ -90,6 +91,7 @@ import {
   operatorDonePage,
   operatorReviewPage,
   orgPage,
+  MEMBERS_SCRIPT,
   passwordPage,
   resetDonePage,
   resetLinkGonePage,
@@ -102,6 +104,7 @@ import {
 import { resolveUrn } from "./resolve.js";
 import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier, exportAccount, type EraseBlocker } from "./rights.js";
 import { guessLimits, type GuessKind } from "./security.js";
+import { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, renameTeam } from "./teams.js";
 import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
 import type { BusPublisher } from "./outbox.js";
@@ -1624,10 +1627,16 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   async function renderOrg(v: Viewer, error?: string, status = 200) {
     const org = { slug: v.org.slug, name: v.org.name, personal: isPersonal(v.org.metadata) };
     const manager = isManager(v.role);
-    const members = (await listMembers(v.db, v.org.id)).map((m) => ({
-      ...m,
-      editable: manager && (m.role !== "owner" || v.role === "owner"),
-    }));
+    // Two-step status and last activity are for owners and admins only (Ingot 03 members table).
+    const facts = manager ? await memberFacts(auth.security.db, v.org.id) : undefined;
+    const members = (await listMembers(v.db, v.org.id)).map((m) => {
+      const f = facts?.get(m.userId);
+      return {
+        ...m,
+        editable: manager && (m.role !== "owner" || v.role === "owner"),
+        ...(f ? { twoFactor: f.twoFactor, ...(f.lastActive ? { lastActive: f.lastActive } : {}) } : {}),
+      };
+    });
     const invitations = manager
       ? (await pendingInvitations(v.db, v.org.id)).map((i) => ({ id: i.id, email: i.email, role: isRole(i.role) ? i.role : "member" }))
       : [];
@@ -1645,6 +1654,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     }
     const owners = members.filter((m) => m.role === "owner").length;
     const agents = await listOrgAgents(v.db, v.org.id);
+    // Teams (ADR 0042): never in a personal workspace; members see the teams, owners and admins change them.
+    const names = new Map(members.map((m) => [m.userId, m.name || m.email]));
+    const teams = org.personal
+      ? []
+      : (await listTeams(auth.security.db, v.org.id)).map((t) => ({ id: t.id, name: t.name, members: t.members.map((id) => ({ userId: id, name: names.get(id) ?? "" })) }));
     return orgPage(
       {
         org,
@@ -1654,6 +1668,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         invitations,
         apps,
         agents,
+        teams,
+        canManageTeams: manager && !org.personal,
         canDelete: v.role === "owner" && !org.personal,
         cards: Boolean(options.cards) && manager && !org.personal,
         connections: Boolean(options.connections),
@@ -1738,6 +1754,12 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const rows = options.activity ? await activityRowsFor(v, await consoleBusToken(v)) : undefined;
     return rows ? activityFragment(rows) : c.text("activity unavailable", 503);
   });
+
+  app.get("/assets/members.js", () =>
+    new Response(MEMBERS_SCRIPT, {
+      headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" },
+    }),
+  );
 
   app.get("/assets/activity.js", () =>
     new Response(ACTIVITY_SCRIPT, {
@@ -2049,6 +2071,47 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const inv = await findInvitation(v.db, f.invitation ?? "");
     if (!inv || inv.organizationId !== v.org.id) return NOT_MEMBER;
     return refused(v, await callAuth(c, "/organization/cancel-invitation", { invitationId: inv.id }));
+  });
+
+  // ---- teams (ADR 0042, teams.ts): owners and admins, never in a personal workspace
+
+  function teamOrg(v: Viewer) {
+    return { id: v.org.id, slug: v.org.slug, name: v.org.name, personal: isPersonal(v.org.metadata) };
+  }
+
+  orgPost("teams/create", async (c, v, f) => {
+    if (!isManager(v.role)) return NOT_MANAGER;
+    const made = await createTeam(auth.security, teamOrg(v), f.name ?? "", v.user.id, ipOf(c));
+    publishSoon(c);
+    return "refusal" in made ? renderOrg(v, made.refusal, 400) : undefined;
+  });
+
+  orgPost("teams/rename", async (c, v, f) => {
+    if (!isManager(v.role)) return NOT_MANAGER;
+    const refusal = await renameTeam(auth.security, teamOrg(v), f.team ?? "", f.name ?? "", v.user.id, ipOf(c));
+    publishSoon(c);
+    return refusal ? renderOrg(v, refusal, 400) : undefined;
+  });
+
+  orgPost("teams/delete", async (c, v, f) => {
+    if (!isManager(v.role)) return NOT_MANAGER;
+    const refusal = await deleteTeam(auth.security, teamOrg(v), f.team ?? "", v.user.id, ipOf(c));
+    publishSoon(c);
+    return refusal ? renderOrg(v, refusal, 400) : undefined;
+  });
+
+  orgPost("teams/add", async (c, v, f) => {
+    if (!isManager(v.role)) return NOT_MANAGER;
+    const refusal = await addTeamMember(auth.security, teamOrg(v), f.team ?? "", f.user ?? "", v.user.id, ipOf(c));
+    publishSoon(c);
+    return refusal ? renderOrg(v, refusal, 400) : undefined;
+  });
+
+  orgPost("teams/remove", async (c, v, f) => {
+    if (!isManager(v.role)) return NOT_MANAGER;
+    const refusal = await removeTeamMember(auth.security, teamOrg(v), f.team ?? "", f.user ?? "", v.user.id, ipOf(c));
+    publishSoon(c);
+    return refusal ? renderOrg(v, refusal, 400) : undefined;
   });
 
   orgPost("rename", async (c, v, f) => {

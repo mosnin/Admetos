@@ -357,7 +357,7 @@ describe("a member leaving a workspace", () => {
     await env.auth.security.outbox.drain(recorded.bus);
     const [event] = recorded.events();
     expect(event).toMatchObject({ type: ACCOUNTS_EVENT_TYPES.memberRoleChanged, subject: accountsUrn("person", acme.member.id) });
-    expect(event!.data).toEqual({ org: acme.id, memberId: memberRow.id, userId: acme.member.id, role: "admin", previousRole: "member", by: acme.owner.id, membershipVersion: 2 });
+    expect(event!.data).toEqual({ org: acme.id, memberId: memberRow.id, userId: acme.member.id, role: "admin", previousRole: "member", by: acme.owner.id, membershipVersion: 2, teams: [] });
   });
 
   it("retries a workspace's events when the bus refuses, and sends them later", async () => {

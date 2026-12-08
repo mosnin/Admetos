@@ -690,6 +690,16 @@ describe("policy before every call (ADR 0025)", () => {
     expect(w.logs.find((l) => l.event === "mcp.policy_decision")).toMatchObject({ decision: "allow", app: "operate", tool: "create_task", reasons: ["policy.allowed"] });
   });
 
+  it("names a person's teams to the decision point, from their token (ADR 0042)", async () => {
+    const teams = ["tem_00000000000000000000000001", "tem_00000000000000000000000002"];
+    await w.tool(await personToken({ ...ACME, membershipVersion: 4, teams }), "operate_create_task", { title: "Ship it" });
+    expect(w.policy.requests[0]!.principal.teams).toEqual(teams);
+    // An agent's token names no team: a team's people decide, never its agents.
+    w.policy.requests.length = 0;
+    await w.tool(await agentToken(), "operate_create_task", { title: "Ship it" });
+    expect(w.policy.requests[0]?.principal.teams).toBeUndefined();
+  });
+
   it("tells the app which receipt let the call through, on that call only", async () => {
     await w.tool(await personToken(), "operate_create_task", { title: "Ship it" });
     const receipt = w.logs.find((l) => l.event === "mcp.policy_decision")!.receipt as string;
