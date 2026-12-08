@@ -28,6 +28,9 @@ const MONOGRAM: Record<string, { fill: string; ink: string; glyph: string }> = {
   anthropic: { fill: "#D97757", ink: "#1F1F1E", glyph: "A" },
   gmail: { fill: "#EA4335", ink: "#ffffff", glyph: "M" },
   slack: { fill: "#4A154B", ink: "#ffffff", glyph: "#" },
+  linear: { fill: "#5E6AD2", ink: "#ffffff", glyph: "L" },
+  notion: { fill: "#191919", ink: "#ffffff", glyph: "N" },
+  stripe: { fill: "#635BFF", ink: "#ffffff", glyph: "S" },
   composio: { fill: "#111111", ink: "#ffffff", glyph: "C" },
 };
 

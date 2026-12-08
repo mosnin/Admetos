@@ -1,22 +1,26 @@
 // Screen: a person asks "what can my agents reach, and is it working?". Primary: connect a tool.
 // Connecting and managing happen on Accounts (ADR 0035 decision 7: the secret-collecting flow is the
-// issuer's), so every action here is a link there; this screen is the overview.
-// Adapted from yoji (Apache-2.0): grouped list, one group per owner.
+// issuer's), so every change here is a link there; this screen is the overview, one table and a sheet.
+import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { Connection } from "../client/types";
-import { Add, Connections as Plug } from "../components/icons";
+import { Orb } from "../components/agent";
+import { BrandLogo } from "../components/brand-logo";
+import { Agents, CheckCircle, Clock, Connections as Plug, ErrorCircle, Stopped, Warning } from "../components/icons";
+import { Chip, type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
+import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { EmptyState, Group, Pill, Row, ViewHeader } from "../components/ui";
+import { Avatar, EmptyLine, EmptyState, Sheet } from "../components/ui";
 import { useResource } from "../lib/data";
-import { relative } from "../lib/format";
+import { appName, relative, stamp } from "../lib/format";
 import { accountsUrl } from "../lib/links";
 import { useShell } from "../shell";
 
-const STATUS: Record<Connection["status"], { word: string; tone?: "danger" | "warning" | "success" }> = {
-  active: { word: "Working" },
-  pending: { word: "Finishing", tone: "warning" },
-  failed: { word: "Needs a look", tone: "danger" },
-  revoked: { word: "Revoked" },
+const STATUS: Record<Connection["status"], { word: string; tone: "success" | "warning" | "danger" | "neutral"; icon: typeof CheckCircle }> = {
+  active: { word: "Working", tone: "success", icon: CheckCircle },
+  pending: { word: "Not finished", tone: "warning", icon: Clock },
+  failed: { word: "Needs a look", tone: "danger", icon: ErrorCircle },
+  revoked: { word: "Revoked", tone: "neutral", icon: Stopped },
 };
 
 export function grantLine(c: Connection): string {
@@ -26,56 +30,225 @@ export function grantLine(c: Connection): string {
   return names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" and ");
 }
 
+/** The line under the title: how many, what is broken, how many agents reach through them. */
+export function connectionsSummary(list: Connection[]): string {
+  if (!list.length) return "Nothing connected yet";
+  const n = (s: Connection["status"]) => list.filter((c) => c.status === s).length;
+  const agents = new Set(list.filter((c) => c.status === "active").flatMap((c) => c.grants.filter((g) => g.kind === "agent").map((g) => g.id))).size;
+  return [
+    `${list.length} ${list.length === 1 ? "connection" : "connections"}`,
+    n("failed") ? `${n("failed")} ${n("failed") === 1 ? "needs" : "need"} a look` : null,
+    n("pending") ? `${n("pending")} not finished` : null,
+    `${agents} ${agents === 1 ? "agent reaches" : "agents reach"} through them`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+type Tab = "all" | "working" | "attention" | "revoked";
+const TABS: Record<Tab, (c: Connection) => boolean> = {
+  all: () => true,
+  working: (c) => c.status === "active",
+  attention: (c) => c.status === "failed" || c.status === "pending",
+  revoked: (c) => c.status === "revoked",
+};
+const TAB_LABEL: Record<Tab, string> = { all: "All", working: "Working", attention: "Needs a look", revoked: "Revoked" };
+
 export function ConnectionsPage() {
-  const { openNav, viewer } = useShell();
+  const { viewer } = useShell();
   const r = useResource("connections", (c) => c.connections());
-  const [params] = useSearchParams();
-  const focus = params.get("connection");
   const manage = viewer ? accountsUrl(viewer.workspace, "connections") : undefined;
   const connect = (
-    <a href={manage} className="press hit inline-flex h-7 items-center gap-1.5 rounded-full bg-primary px-2.5 text-[0.78125rem] font-medium text-primary-foreground">
-      <Add size={16} />
-      Connect
+    <a href={manage} className="btn btn-primary press rounded-full">
+      Connect a tool
     </a>
   );
   return (
-    <>
-      <ViewHeader title="Connections" sub="Tools your agents may use" onMenu={openNav} actions={connect} />
-      <div className="panel-scroll">
-        <Load r={r} rows={4}>
+    <div className="panel-scroll">
+      <div className="page">
+        <PageHead title="Connections" sub={r.status === "ready" ? connectionsSummary(r.data) : " "} actions={connect} />
+        <Load r={r} rows={6}>
           {(list) =>
             list.length ? (
-              <div className="tl">
-                {(["workspace", "me"] as const).map((owner) => {
-                  const rows = list.filter((c) => c.owner === owner);
-                  if (!rows.length || (owner === "workspace" && viewer?.workspace.personal)) return null;
-                  return (
-                    <Group key={owner} title={owner === "me" ? "Yours" : "The workspace's"} count={rows.length}>
-                      {rows.map((c) => (
-                        <Row
-                          key={c.id}
-                          href={manage}
-                          lead={<Plug size={16} className={c.id === focus ? "text-primary" : "text-muted-foreground"} />}
-                          title={
-                            <>
-                              {c.label}
-                              {c.account ? <span className="text-muted-foreground"> {c.account}</span> : null}
-                            </>
-                          }
-                          sub={`${grantLine(c)}, connected ${relative(c.connectedAt)}`}
-                          end={<Pill tone={STATUS[c.status].tone}>{STATUS[c.status].word}</Pill>}
-                        />
-                      ))}
-                    </Group>
-                  );
-                })}
-              </div>
+              <>
+                <Kpis list={list} />
+                <Table list={list} solo={viewer?.workspace.personal ?? true} manage={manage ?? "#"} />
+              </>
             ) : (
               <EmptyState title="Nothing connected yet" line="Connect GitHub, Vercel, Cloudflare, Gmail and more. You choose which agents may use each one." action={connect} />
             )
           }
         </Load>
       </div>
-    </>
+    </div>
+  );
+}
+
+function Kpis({ list }: { list: Connection[] }) {
+  const working = list.filter((c) => c.status === "active");
+  const attention = list.filter((c) => c.status === "failed" || c.status === "pending");
+  const agentIds = new Set(working.flatMap((c) => c.grants.filter((g) => g.kind === "agent").map((g) => g.id)));
+  const everyone = working.filter((c) => c.grants.some((g) => g.kind === "members")).length;
+  const idle = working.filter((c) => !c.grants.length);
+  return (
+    <div className="kpis">
+      <StatTile
+        icon={Plug}
+        label="Working"
+        value={
+          <>
+            <LiveNumber value={working.length} />
+            <span className="st-of"> of {list.length}</span>
+          </>
+        }
+        meter={<TickMeter value={working.length} max={list.length} label={`${working.length} of ${list.length} working`} tone="success" />}
+        foot={list.length - working.length ? `${list.length - working.length} not working` : "All of them"}
+      />
+      <StatTile icon={Warning} label="Needs a look" tone={attention.length ? "danger" : undefined} value={<LiveNumber value={attention.length} />} foot={attention.length ? attention.map((c) => `${c.label} ${STATUS[c.status].word.toLowerCase()}`).join(", ") : "Nothing is broken"} />
+      <StatTile icon={Agents} label="Agents with access" value={<LiveNumber value={agentIds.size} />} foot={everyone ? `${everyone} open to everyone in the workspace` : "Each one granted by name"} />
+      <StatTile icon={Clock} label="Not used by anyone" value={<LiveNumber value={idle.length} />} foot={idle.length ? `${idle.map((c) => c.label).join(", ")}: grant it or remove it` : "Every working connection is granted"} />
+    </div>
+  );
+}
+
+function Grantees({ c }: { c: Connection }) {
+  const agents = c.grants.filter((g) => g.kind === "agent");
+  return (
+    <span className="inline-flex max-w-full min-w-0 items-center gap-2">
+      {agents.length ? (
+        <span className="orbs shrink-0" aria-hidden>
+          {agents.slice(0, 3).map((g) => (
+            <Orb key={g.id} agent={{ id: g.id }} size={20} />
+          ))}
+        </span>
+      ) : null}
+      <span className={`truncate ${c.grants.length ? "" : "text-faint"}`}>{grantLine(c)}</span>
+    </span>
+  );
+}
+
+function Table({ list, solo, manage }: { list: Connection[]; solo: boolean; manage: string }) {
+  const [params, setParams] = useSearchParams();
+  const [owner, setOwner] = useState<"any" | Connection["owner"]>("any");
+  const narrowed = useMemo(() => list.filter((c) => owner === "any" || c.owner === owner), [list, owner]);
+  const l = useListing(narrowed, { tabs: TABS, initial: "all" as Tab, text: (c) => `${c.label} ${c.account ?? ""} ${c.toolkit} ${c.grants.map((g) => g.name).join(" ")}`, size: 10 });
+  const focus = params.get("connection");
+  const open = focus ? (list.find((c) => c.id === focus) ?? null) : null;
+  const show = (c: Connection) => setParams({ connection: c.id });
+  const columns: Column<Connection>[] = [
+    {
+      key: "tool",
+      header: "Connection",
+      width: solo ? "34%" : "28%",
+      phone: "title",
+      cell: (c) => (
+        <button type="button" className="cell-link w-full text-left" onClick={() => show(c)}>
+          <BrandLogo brand={c.toolkit} size={28} />
+          <span className="min-w-0">
+            <span className="cell-t">{c.label}</span>
+            <span className="cell-s">{c.account ?? "No account yet"}</span>
+          </span>
+        </button>
+      ),
+    },
+    { key: "who", header: "Who may use it", width: "28%", phone: "meta", cell: (c) => <Grantees c={c} /> },
+    ...(solo ? [] : [{ key: "owner", header: "Owner", width: "12%", hide: "lg", cell: (c: Connection) => <span className="text-muted-foreground">{c.owner === "me" ? "You" : "Workspace"}</span> } satisfies Column<Connection>]),
+    { key: "status", header: "Status", width: "14%", phone: "meta-end", cell: (c) => <Chip tone={STATUS[c.status].tone} icon={STATUS[c.status].icon}>{STATUS[c.status].word}</Chip> },
+    { key: "since", header: "Connected", width: "12%", hide: "md", cell: (c) => <span className="tabular text-muted-foreground">{relative(c.connectedAt)}</span> },
+    {
+      key: "menu",
+      header: <span className="sr-only">Actions</span>,
+      width: "44px",
+      phone: "menu",
+      cell: (c) => (
+        <RowMenu
+          label={`Actions for ${c.label}`}
+          items={[
+            { label: "Details", onSelect: () => show(c) },
+            { label: c.status === "failed" ? "Reconnect in Accounts" : c.status === "pending" ? "Finish in Accounts" : "Manage in Accounts", href: manage },
+            { label: "Copy connection id", onSelect: () => void navigator.clipboard?.writeText(c.id) },
+          ]}
+        />
+      ),
+    },
+  ];
+  return (
+    <Section title="Every connection" meta={`Showing ${l.shown.length} of ${l.rows.length}`} flush>
+      <div className="tbar">
+        <Tabs label="Connections by state" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
+        <div className="tbar-r">
+          <SearchField label="Search connections" value={l.q} onChange={l.setQ} className="w-56 max-md:w-full" />
+          {solo ? null : (
+            <FilterMenu
+              label="Owner"
+              value={owner}
+              options={[
+                { value: "any", label: "Any owner" },
+                { value: "me", label: "Yours" },
+                { value: "workspace", label: "The workspace's" },
+              ]}
+              onChange={(v) => {
+                setOwner(v);
+                l.reset();
+              }}
+            />
+          )}
+        </div>
+      </div>
+      {l.shown.length ? <DataTable label="Connections" columns={columns} rows={l.shown} rowKey={(c) => c.id} rowState={(c) => c.status} /> : <EmptyLine>{l.q ? `No connection matches “${l.q}”.` : `No connection is ${TAB_LABEL[l.tab].toLowerCase()}.`}</EmptyLine>}
+      <TableFoot shown={l.shown.length} total={l.rows.length} note="Secrets stay in Accounts; agents never see them" page={l.page} pages={l.pages} onPage={l.setPage} />
+      <Sheet
+        open={open !== null}
+        onClose={() => setParams({}, { replace: true })}
+        title={open ? `${open.label}${open.account ? `, ${open.account}` : ""}` : "Connection"}
+        footer={
+          open ? (
+            <a href={manage} className="btn btn-primary press rounded-full">
+              {open.status === "failed" ? "Reconnect in Accounts" : open.status === "pending" ? "Finish in Accounts" : "Manage in Accounts"}
+            </a>
+          ) : null
+        }
+      >
+        {open ? (
+          <>
+            <Facts
+              rows={[
+                ["Status", <Chip key="s" tone={STATUS[open.status].tone} icon={STATUS[open.status].icon}>{STATUS[open.status].word}</Chip>],
+                [
+                  "Tool",
+                  <span key="t" className="inline-flex items-center gap-2">
+                    <BrandLogo brand={open.toolkit} size={20} />
+                    {open.label}
+                    {open.provider === "composio" ? <span className="text-faint">through Composio</span> : null}
+                  </span>,
+                ],
+                ["Account", open.account ?? "Not chosen yet"],
+                ["Owner", open.owner === "me" ? "You" : "The workspace"],
+                ["Connected", stamp(open.connectedAt)],
+                ["Id", <code key="i" className="t-meta text-muted-foreground">{open.id}</code>],
+              ]}
+            />
+            <div className="surf-h">
+              <h3 className="surf-t">Who may use it</h3>
+            </div>
+            {open.grants.length ? (
+              <ul className="list">
+                {open.grants.map((g) => (
+                  <li key={`${g.kind}:${g.id}`} className="list-r">
+                    {g.kind === "agent" ? <Orb agent={{ id: g.id }} size={24} /> : g.kind === "person" ? <Avatar name={g.name} size={24} /> : g.kind === "app" ? <BrandLogo brand={g.id} size={24} /> : <Avatar name={g.name} size={24} />}
+                    <span className="min-w-0 flex-1">
+                      <span className="cell-t">{g.name}</span>
+                      <span className="cell-s">{g.kind === "agent" ? "Agent" : g.kind === "person" ? "Person" : g.kind === "app" ? `Product: ${appName(g.id)}` : "Every member"}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyLine>No one may use it yet. Grant it to an agent in Accounts.</EmptyLine>
+            )}
+          </>
+        ) : null}
+      </Sheet>
+    </Section>
   );
 }

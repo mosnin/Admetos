@@ -80,6 +80,8 @@ describe("screens", () => {
     ["/agents/agt_01scout", "Runs"],
     ["/work", "All work"],
     ["/work", "Activity"],
+    ["/connections", "Every connection"],
+    ["/governance", "Held calls"],
     ["/chat/agt_01scout", "Which leads from the trade show"],
     ["/governance", "Waiting"],
     ["/governance/mandates", "Standing"],

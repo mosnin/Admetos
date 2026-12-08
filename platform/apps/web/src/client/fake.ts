@@ -272,7 +272,34 @@ function connectionsFor(scenario: Scenario): Connection[] {
     { id: "con_02gmail", provider: "composio", toolkit: "gmail", label: "Gmail", account: ME.email, owner: "me", status: "active", grants: [{ kind: "agent", id: "agt_01scout", name: "Scout" }, { kind: "app", id: "scalar", name: "Scalar" }], connectedAt: ago(60 * 24 * 9) },
     { id: "con_03vercel", provider: "vercel", toolkit: "vercel", label: "Vercel", account: "ada-okafor", owner: "me", status: "failed", grants: [], connectedAt: ago(60 * 24 * 2) },
   ];
-  if (scenario === "org") list.push({ id: "con_04cf", provider: "cloudflare", toolkit: "cloudflare", label: "Cloudflare", account: "northwind.dev", owner: "workspace", status: "active", grants: [{ kind: "members", id: "members", name: "Everyone in Northwind" }], connectedAt: ago(60 * 24 * 20) });
+  list[0]!.grants.push({ kind: "agent", id: "agt_06atlas", name: "Atlas" });
+  list.push(
+    { id: "con_05linear", provider: "composio", toolkit: "linear", label: "Linear", account: null, owner: "me", status: "pending", grants: [], connectedAt: ago(9) },
+    { id: "con_06notion", provider: "composio", toolkit: "notion", label: "Notion", account: "Ada's notes", owner: "me", status: "revoked", grants: [{ kind: "agent", id: "agt_02ledger", name: "Ledger" }], connectedAt: ago(60 * 24 * 40) },
+  );
+  if (scenario === "org")
+    list.push(
+      { id: "con_04cf", provider: "cloudflare", toolkit: "cloudflare", label: "Cloudflare", account: "northwind.dev", owner: "workspace", status: "active", grants: [{ kind: "members", id: "members", name: "Everyone in Northwind" }], connectedAt: ago(60 * 24 * 20) },
+      {
+        id: "con_07slack",
+        provider: "composio",
+        toolkit: "slack",
+        label: "Slack",
+        account: "northwind-engineering-and-operations.slack.com",
+        owner: "workspace",
+        status: "active",
+        grants: [
+          { kind: "agent", id: "agt_04harbor", name: "Harbor" },
+          { kind: "agent", id: "agt_08triage", name: "Inbox triage for support@northwind.dev" },
+          { kind: "agent", id: "agt_11beacon", name: "Beacon" },
+          { kind: "person", id: "usr_cleo", name: "Cleo Park" },
+          { kind: "app", id: "podium", name: "Podium" },
+        ],
+        connectedAt: ago(60 * 24 * 61),
+      },
+      { id: "con_08stripe", provider: "composio", toolkit: "stripe", label: "Stripe", account: "acct_1NorthwindLiveMode", owner: "workspace", status: "active", grants: [{ kind: "agent", id: "agt_09close", name: "Quarterly revenue reconciliation and close assistant" }], connectedAt: ago(60 * 24 * 14) },
+      { id: "con_09gmail", provider: "composio", toolkit: "gmail", label: "Gmail", account: "support@northwind.dev", owner: "workspace", status: "active", grants: [{ kind: "agent", id: "agt_08triage", name: "Inbox triage for support@northwind.dev" }], connectedAt: ago(60 * 24 * 30) },
+    );
   return list;
 }
 
