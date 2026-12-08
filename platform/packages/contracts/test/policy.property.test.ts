@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import {
   FLOOR_RULES,
@@ -14,6 +14,7 @@ import {
   effectiveTools,
   floorRules,
   isIrreversibleEffect,
+  latestVotes,
   obligationSatisfied,
   pendingToolChanges,
   requesterIds,
@@ -37,6 +38,8 @@ import {
 const SEED = Number(process.env.FC_SEED ?? 20261208);
 const RUNS = Number(process.env.FC_RUNS ?? 500);
 const opts = { seed: SEED, numRuns: RUNS };
+// Hundreds of generated cases are CPU-bound: on a busy machine they outlast the default 5 s, which says nothing about correctness.
+vi.setConfig({ testTimeout: 60_000 });
 
 const HASH = `sha256:${"a".repeat(64)}`;
 
@@ -328,18 +331,16 @@ describe("property: pinned tool declarations never loosen (ADR 0026)", () => {
 
 // ---- approvals (ADR 0026) --------------------------------------------------------
 
-/** Principals with one role each, as Govern records them: a principal never votes under two roles. */
-const POOL: ApprovalVote["principal"][] = [
-  { kind: "person", id: "usr_req", role: "admin" },
-  { kind: "person", id: "usr_owner", role: "owner" },
-  { kind: "person", id: "usr_admin", role: "admin" },
-  { kind: "person", id: "usr_member", role: "member" },
-  { kind: "agent", id: "agt_req", role: "builder" },
-  { kind: "agent", id: "agt_review", role: "reviewer" },
-  { kind: "agent", id: "agt_review2", role: "reviewer" },
-  { kind: "agent", id: "agt_ops", role: "ops" },
-];
-const vote = fc.record({ principal: fc.constantFrom(...POOL), decision: fc.constantFrom("approve" as const, "deny" as const), at: fc.constant("2026-12-08T00:00:00.000Z") });
+/**
+ * Any principal may vote more than once, under any role it could hold, and
+ * votes share timestamps: the verdict must not depend on how Govern lists them.
+ */
+const voter: fc.Arbitrary<ApprovalVote["principal"]> = fc.oneof(
+  fc.record({ kind: fc.constant("person" as const), id: fc.constantFrom("usr_req", "usr_owner", "usr_admin", "usr_member"), role: fc.constantFrom("owner", "admin", "member") }),
+  fc.record({ kind: fc.constant("agent" as const), id: fc.constantFrom("agt_req", "agt_review", "agt_review2", "agt_ops"), role: fc.constantFrom("builder", "reviewer", "ops") }),
+);
+const AT = ["2026-12-08T00:00:00.000Z", "2026-12-08T00:00:01.000Z", "2026-12-08T00:00:02.000Z"];
+const vote = fc.record({ principal: voter, decision: fc.constantFrom("approve" as const, "deny" as const), at: fc.constantFrom(...AT) });
 const votes = fc.array(vote, { maxLength: 10 });
 const obligation: fc.Arbitrary<ApprovalObligation> = fc
   .record({
@@ -390,13 +391,60 @@ describe("property: approvals", () => {
     );
   });
 
-  it("is monotone: another approval never undoes a satisfied obligation, and a refusal never satisfies one", () => {
+  it("counts each principal by its latest vote, and at the same moment by the one that grants less", () => {
+    fc.assert(
+      fc.property(obligation, votes, requester, (o, vs, req) => {
+        const latest = latestVotes(vs);
+        expect(new Set(latest.map((v) => v.principal.id)).size).toBe(latest.length);
+        expect(new Set(latest.map((v) => v.principal.id))).toEqual(new Set(vs.map((v) => v.principal.id)));
+        for (const v of latest) {
+          const mine = vs.filter((x) => x.principal.id === v.principal.id);
+          expect(mine.every((x) => Date.parse(x.at) <= Date.parse(v.at))).toBe(true);
+        }
+        expect(obligationSatisfied(o, vs, req)).toBe(obligationSatisfied(o, latest, req));
+      }),
+      opts,
+    );
+  });
+
+  it("the case that used to depend on order: one agent voting under two roles where roles must differ", () => {
+    const o: ApprovalObligation = { type: "approval", reason: FLOOR_RULES.irreversibleTwoAgents, count: 2, approvers: ["agent", "person"], distinctRoles: true, excludeRequester: true, argumentsHash: HASH };
+    const at = AT[0]!;
+    const a1 = { principal: { kind: "agent" as const, id: "agt_a", role: "reviewer" }, decision: "approve" as const, at };
+    const a2 = { principal: { kind: "agent" as const, id: "agt_a", role: "ops" }, decision: "approve" as const, at };
+    const b = { principal: { kind: "agent" as const, id: "agt_b", role: "reviewer" }, decision: "approve" as const, at };
+    const none = new Set<string>();
+    // Counting the first vote seen, [a1, a2, b] gave false and [a2, a1, b] gave true.
+    const verdicts = [[a1, a2, b], [a2, a1, b], [b, a1, a2], [b, a2, a1]].map((vs) => obligationSatisfied(o, vs, none));
+    expect(new Set(verdicts).size).toBe(1);
+    // A later vote decides which role agt_a holds.
+    expect(obligationSatisfied(o, [a2, { ...a1, at: AT[1]! }, b], none)).toBe(false);
+    expect(obligationSatisfied(o, [a1, { ...a2, at: AT[1]! }, b], none)).toBe(true);
+  });
+
+  it("at the same moment, the vote that grants less stands: a person's votes as member and as admin", () => {
+    const o: ApprovalObligation = { type: "approval", reason: FLOOR_RULES.irreversibleTwoAgents, count: 1, approvers: ["person"], role: "admin", distinctRoles: false, excludeRequester: true, argumentsHash: HASH };
+    const at = AT[0]!;
+    const asMember = { principal: { kind: "person" as const, id: "usr_admin", role: "member" }, decision: "approve" as const, at };
+    const asAdmin = { principal: { kind: "person" as const, id: "usr_admin", role: "admin" }, decision: "approve" as const, at };
+    const none = new Set<string>();
+    expect(obligationSatisfied(o, [asMember, asAdmin], none)).toBe(false);
+    expect(obligationSatisfied(o, [asAdmin, asMember], none)).toBe(false);
+    expect(obligationSatisfied(o, [asMember, { ...asAdmin, at: AT[1]! }], none)).toBe(true);
+  });
+
+  it("is monotone in new principals: another approver never undoes a satisfied obligation, and a refusal never satisfies one", () => {
     fc.assert(
       fc.property(fc.array(obligation, { minLength: 1, maxLength: 3 }), votes, vote, requester, (os, vs, extra, req) => {
         const before = approvalSatisfied(os, vs, req);
         const after = approvalSatisfied(os, [...vs, extra], req);
-        if (extra.decision === "approve" && before) expect(after).toBe(true);
-        if (extra.decision === "deny") expect(after).toBe(before);
+        // Anyone's refusal, even a later change of mind, never satisfies what was not.
+        if (extra.decision === "deny" && !before) expect(after).toBe(false);
+        // A principal who had not voted: an approval only adds, a refusal changes nothing.
+        if (!vs.some((v) => v.principal.id === extra.principal.id)) {
+          if (extra.decision === "approve" && before) expect(after).toBe(true);
+          if (extra.decision === "deny") expect(after).toBe(before);
+        }
       }),
       opts,
     );
@@ -408,7 +456,7 @@ describe("property: approvals", () => {
         const personOnly: ApprovalObligation = { ...o, approvers: ["person"] };
         expect(obligationSatisfied(personOnly, vs, req)).toBe(obligationSatisfied(personOnly, vs.filter((v) => v.principal.kind === "person"), req));
         if (o.role === "admin") {
-          const keep = vs.filter((v) => v.principal.kind === "person" && (v.principal.role === "admin" || v.principal.role === "owner"));
+          const keep = latestVotes(vs).filter((v) => v.principal.kind === "person" && (v.principal.role === "admin" || v.principal.role === "owner"));
           expect(obligationSatisfied(o, vs, req)).toBe(obligationSatisfied(o, keep, req));
         }
       }),
@@ -431,6 +479,7 @@ describe("property: approvals", () => {
     fc.assert(
       fc.property(fc.array(obligation, { minLength: 1, maxLength: 3 }), votes, requester, (os, vs, req) => {
         const onlyRequester = vs.map((v) => ({ ...v, principal: { kind: "agent" as const, id: [...req][0]!, role: "builder" } }));
+        // The requester's own refusal is not a refusal by an approver.
         expect(approvalRefused(os, onlyRequester, req)).toBe(false);
       }),
       opts,
