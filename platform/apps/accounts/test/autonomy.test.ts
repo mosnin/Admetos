@@ -62,20 +62,23 @@ describe("the Autonomy report", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(g.asked).toEqual([{ orgId: acme.id, days: 30 }]);
-    expect(html).toContain("<h1>Autonomy</h1>");
-    expect(html).toContain("<dt>Agent calls</dt><dd>12,480 <small>3,120 changes</small></dd>");
-    expect(html).toContain("<dt>Decisions asked of people per 1,000 agent calls</dt><dd>49.7 <small>620 decisions asked</small></dd>");
-    expect(html).toContain("<dt>Calls that named their record</dt><dd>31%</dd>");
-    expect(html).toContain("<dt>Changes that can be undone</dt><dd>12%</dd>");
-    expect(html).toContain("<dt>Median time to answer an approval</dt><dd>10 minutes to an hour <small>288 answered, 22 lapsed</small></dd>");
-    expect(html).toContain("<dt>Calls a default budget would have held</dt><dd>14</dd>");
-    // Name, then what it touched, then the rest on one secondary line.
-    expect(html).toContain('<li><span>Ledger bot · <strong>2,410 records touched</strong> <small>8,200 calls · 0 sends · 3 deletes · busiest day <time datetime="2026-12-02">2026-12-02</time>, 640 records · over a default budget on 2 days</small></span></li>');
+    expect(html).toContain('<h1 class="ui-vt">Autonomy</h1>');
+    // The figures answer the page first, each a label over its value and a quieter note.
+    expect(html).toContain("<dt>Agent calls</dt><dd><span class=\"ui-kpi-v\">12,480</span><small>3,120 changes</small></dd>");
+    expect(html).toContain("<dt>Asked of people per 1,000 calls</dt><dd><span class=\"ui-kpi-v\">49.7</span><small>620 decisions asked</small></dd>");
+    expect(html).toContain("<dt>Named their record</dt><dd><span class=\"ui-kpi-v\">31%</span></dd>");
+    expect(html).toContain("<dt>Can be undone</dt><dd><span class=\"ui-kpi-v\">12%</span></dd>");
+    expect(html).toContain("<dt>Median answer</dt><dd><span class=\"ui-kpi-v\">10 minutes to an hour</span><small>288 answered, 22 lapsed</small></dd>");
+    expect(html).toContain('<div class="ui-kpi" data-tone="warn"><dt>A default budget would have held</dt><dd><span class="ui-kpi-v">14</span></dd></div>');
+    // The decisions as one share bar whose legend says every count.
+    expect(html).toContain('aria-label="Allowed 12,100, held 310, denied 64, refused without a decision 6"');
+    // Name, then the rest on one secondary line, then what it touched on the right.
+    expect(html).toContain('<span class="ui-row-title">Ledger bot</span><span class="ui-row-meta">8,200 calls · 0 sends · 3 deletes · busiest day <time datetime="2026-12-02">2026-12-02</time>, 640 records · over a default budget on 2 days</span></span><span class="ui-row-val"><span class="ui-fig">2,410 records touched</span></span>');
     // An agent the org no longer has is a removed agent, its id first on the secondary line.
-    expect(html).toContain('<li><span>Removed agent · <strong>610 records touched</strong> <small><code>agt_live_outreach1</code> · 3,900 calls · 1,180 sends · 0 deletes · busiest day <time datetime="2026-11-30">2026-11-30</time>, 90 records</small></span></li>');
+    expect(html).toContain('<span class="ui-row-title">Removed agent</span><span class="ui-row-meta"><code>agt_live_outreach1</code> · 3,900 calls · 1,180 sends · 0 deletes · busiest day <time datetime="2026-11-30">2026-11-30</time>, 90 records</span>');
     expect(html).toContain("counted and not enforced: 500 records, 200 sends, 50 deletes.");
-    expect(html).toContain('<span aria-current="page">30 days</span>');
-    expect(html).toContain('<a href="/orgs/acme/autonomy?days=7">7 days</a>');
+    expect(html).toContain('<span class="rounded-control" aria-current="page">30 days</span>');
+    expect(html).toContain('<a class="rounded-control" href="/orgs/acme/autonomy?days=7">7 days</a>');
     // The org page links to it for managers only; a member and an outsider are refused and the gateway is not asked.
     expect(await (await acme.owner.browser.fetch("/orgs/acme")).text()).toContain('href="/orgs/acme/autonomy"');
     expect(await (await acme.member.browser.fetch("/orgs/acme")).text()).not.toContain("/autonomy");
@@ -104,11 +107,11 @@ describe("the Autonomy report", () => {
     const acme2 = await org(down, "acme");
     const res = await acme2.owner.browser.fetch("/orgs/acme/autonomy");
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain('<p role="alert">The report is unavailable right now</p>');
+    expect(await res.text()).toContain('role="alert"><p>The report is unavailable right now</p>');
 
     const none = await setup();
     const acme3 = await org(none, "acme");
-    expect(await (await acme3.owner.browser.fetch("/orgs/acme/autonomy")).text()).toContain("The gateway's meters are not connected to this console.");
+    expect(await (await acme3.owner.browser.fetch("/orgs/acme/autonomy")).text()).toContain("meters are not connected to this console.");
   });
 
   it("treats an answer that is not this org's report as unavailable", async () => {

@@ -7,6 +7,7 @@ import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans"
 import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
 import type { ActivityOptions } from "./activity.js";
 import type { AutonomySource } from "./autonomy.js";
+import type { WalletSource } from "./wallet.js";
 import { createApp } from "./app.js";
 import { createAuth, type Auth } from "./auth.js";
 import { handOver, withCardVault } from "./cards.js";
@@ -57,6 +58,8 @@ export interface Env extends TracingEnv {
    * the Cards pages, and Accounts' lifecycle events handed to it directly. Unset: no Cards pages.
    */
   CARDS?: CardsVaultService;
+  /** Service binding to billing's `WalletConsole` entrypoint (RPC; apps/billing): the Wallet page. Unset: it says billing is not connected. */
+  WALLET?: WalletSource;
   /**
    * Service binding to Drive's `DriveStore` entrypoint (RPC; apps/drive, ADR 0053): Accounts'
    * lifecycle events handed to it as they are published, so a departed member's shares end at once.
@@ -123,6 +126,7 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
         ...(activity ? { activity: { ...activity, fetch: tracedFetch(fetch) } } : {}),
         ...(env.GATEWAY_METERS ? { autonomy: env.GATEWAY_METERS } : {}),
         ...(env.CARDS ? { cards: env.CARDS } : {}),
+        ...(env.WALLET ? { wallet: env.WALLET } : {}),
         ...(bus ? { bus } : {}),
         ...(google ? { google: { ...google, fetch: tracedFetch(fetch) } } : {}),
         ...(env.CONNECTIONS_URL ? { connections: { url: env.CONNECTIONS_URL, fetch: tracedFetch(fetch) } } : {}),

@@ -27,6 +27,7 @@ import { httpGraph } from "../src/graph.js";
 import { PolicyUnavailable, argumentsHash, httpPolicy, memoryPolicy } from "../src/policy.js";
 import { accountsServiceToken, memoryApprovals, sharedSecret } from "../src/govern.js";
 import { memoryWaitpoints } from "../src/waitpoint.js";
+import { d1DecisionStore, decisionLog, loggedWaitpoints } from "../src/decisions.js";
 import { memoryTaintLabels, taintKey, type TaintLabels } from "../src/taint.js";
 import { autonomyMeters, autonomyReport, d1MeterStore, type ShadowBudget } from "../src/autonomy.js";
 import { sqliteD1 } from "./d1.js";
@@ -117,7 +118,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
   };
 }
 
-function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels } = {}) {
+function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels; decisions?: boolean } = {}) {
   const seen: Seen[] = [];
   const logs: Record<string, unknown>[] = [];
   const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "slow" };
@@ -254,6 +255,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
   const taint = opts.taint ?? memoryTaintLabels({ now: () => clock });
   let handles = 0;
   const meterDb = sqliteD1();
+  const decisions = opts.decisions ? decisionLog({ store: d1DecisionStore(meterDb.db), now: () => clock, log: (e) => logs.push(e) }) : undefined;
   const meters = opts.meters ? autonomyMeters({ store: d1MeterStore(meterDb.db), now: () => clock, log: (e) => logs.push(e), ...(opts.meters.budget ? { budget: opts.meters.budget } : {}) }) : undefined;
   // What each app's MCP host resolves to right now; every name is public unless a test says otherwise.
   const dns: Record<string, string[]> = {};
@@ -272,11 +274,12 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
     },
     policy,
     taint,
-    ...(opts.hold ? { waitpoints, approvals, newHandle: () => `apr_${String(++handles).padStart(26, "0")}` } : {}),
+    ...(opts.hold ? { waitpoints: decisions ? loggedWaitpoints(waitpoints, decisions) : waitpoints, approvals, newHandle: () => `apr_${String(++handles).padStart(26, "0")}` } : {}),
     timeouts: { accounts: 1000, list: 200, call: 500 },
     now: () => clock,
     log: (e) => logs.push(e),
     ...(meters ? { meters } : {}),
+    ...(decisions ? { decisions } : {}),
   });
 
   async function rpc(token: string | undefined, method: string, params: Record<string, unknown> = {}, slug = "acme/all") {
@@ -303,7 +306,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
     return autonomyReport(d1MeterStore(meterDb.db), ACME.id, 1, { now: clock });
   }
 
-  return { gateway, rpc, tool, seen, logs, dns, connected, modes, appGate, exchanges, graphTokens, graphState, policy, catalog, waitpoints, approvals, taint, net, meters, meterDb, report, advance: (ms: number) => (clock += ms) };
+  return { gateway, rpc, tool, seen, logs, dns, connected, modes, appGate, exchanges, graphTokens, graphState, policy, catalog, waitpoints, approvals, taint, net, meters, meterDb, report, decisions, advance: (ms: number) => (clock += ms) };
 }
 
 let w: ReturnType<typeof world>;
@@ -1254,6 +1257,43 @@ describe("autonomy meters: they observe and never enforce", () => {
     const r = await autonomyReport(d1MeterStore(h.meterDb.db), ACME.id, 2, { now: 1_800_000_000_000 + 86_430_000 });
     expect(r.approvals).toMatchObject({ answered: 1, lapsed: 1, median: "under a minute" });
     expect(r.agents[0]).toMatchObject({ deletes: 0 });
+  });
+});
+
+describe("the decision log: what the console shows of held and refused calls", () => {
+  it("logs a held call without its arguments, follows it to its end, and never logs an allowed call", async () => {
+    const h = world({ hold: true, decisions: true });
+    h.catalog[0]!.tools = [{ name: "create_task", effect: "destructive" }];
+    const agent = await agentToken();
+    const pending = PendingApproval.parse((await h.tool(agent, "operate_create_task", { title: "Secret plan" })).structuredContent);
+    const id = pending.approval!.id;
+    await h.decisions!.flush();
+    const store = d1DecisionStore(h.meterDb.db);
+    const waiting = await store.list(ACME.id, { limit: 10, waiting: true });
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0]).toMatchObject({ handle: id, decision: "require_approval", status: "held", app: "operate", tool: "create_task", principal: { kind: "agent" }, argumentsHash: pending.argumentsHash });
+    expect(waiting[0]!.obligations[0]).toMatchObject({ count: expect.any(Number) });
+    expect(JSON.stringify(h.meterDb.rows("gateway_decisions"))).not.toContain("Secret plan");
+    // Another org reads nothing of it.
+    expect(await store.list("org_other", { limit: 10 })).toEqual([]);
+    expect(await store.get("org_other", id)).toBeUndefined();
+    h.approvals.vote(id, { principal: { kind: "person", id: "usr_bob00001", role: "member" }, decision: "deny", at: new Date().toISOString() });
+    await h.tool(agent, "admetos_approval", { id });
+    await h.decisions!.flush();
+    expect(await store.get(ACME.id, id)).toMatchObject({ status: "ended", endReason: "denied" });
+    expect(await store.list(ACME.id, { limit: 10, waiting: true })).toEqual([]);
+  });
+
+  it("logs a denial and a call no decision could be had for", async () => {
+    const h = world({ decisions: true });
+    const agent = await agentToken();
+    h.policy.decide = async () => {
+      throw new PolicyUnavailable("answered 503");
+    };
+    await h.rpc(agent, "tools/call", { name: "operate_create_task", arguments: {} });
+    await h.decisions!.flush();
+    const rows = await d1DecisionStore(h.meterDb.db).list(ACME.id, { limit: 10 });
+    expect(rows).toEqual([expect.objectContaining({ decision: "unavailable", reasons: [{ code: "policy.unavailable" }] })]);
   });
 });
 

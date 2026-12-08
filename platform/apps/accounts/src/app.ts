@@ -31,7 +31,9 @@ import { BREACHED_PASSWORD, TWO_FACTOR_COOKIE, breachedPasswordCheckOn, isOperat
 import { GOOGLE_STEP_SECONDS, GoogleRefused, codeChallenge, googleAuthorizeUrl, googleIdentity, timingSafeEqual, type GoogleConfig, type GoogleRefusal } from "./google.js";
 import { appAudience } from "./apps.js";
 import { AGENT_STATUS, listOrgAgents, setAgentStatus } from "./agents.js";
-import { autonomyPeriod, readAutonomy, type AutonomySource } from "./autonomy.js";
+import { approvalsPage, autonomyPage, consoleNotice, decisionPage, type DecisionNames } from "./approvals-pages.js";
+import { autonomyPeriod, readAutonomy, readDecision, readDecisions, type AutonomySource } from "./autonomy.js";
+import { readWallet, walletPage, type WalletSource } from "./wallet.js";
 import { tokenGrant } from "./bus.js";
 import { registerCardRoutes } from "./cards.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
@@ -68,8 +70,8 @@ import {
   connectionPage,
   connectionsPage,
   type ConnectionRow,
+  auditKind,
   auditPage,
-  autonomyPage,
   backupCodesPage,
   checkEmailPage,
   codePage,
@@ -228,6 +230,8 @@ export interface AppOptions {
   activity?: ActivityOptions;
   /** The gateway's meters, for the Autonomy report (autonomy.ts). Absent: the page says they are not connected. */
   autonomy?: AutonomySource;
+  /** Billing's wallet read, for the Wallet page (wallet.ts). Absent: the page says billing is not connected. */
+  wallet?: WalletSource;
   /** The card vault (apps/cards, ADR 0036), over its service binding. Absent: no Cards pages or links. */
   cards?: CardsVaultService;
   /** Who may use `/operator/*`: the same list that may manage OAuth clients (auth.ts). Absent: nobody. */
@@ -1691,6 +1695,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         canDelete: v.role === "owner" && !org.personal,
         cards: Boolean(options.cards) && manager && !org.personal,
         connections: Boolean(options.connections),
+        wallet: Boolean(options.wallet),
         ...(error ? { error } : {}),
       },
       status,
@@ -2248,7 +2253,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     });
     const names = new Map((await listMembers(v.db, v.org.id)).map((m) => [m.userId, m.name || m.email]));
     names.set(v.user.id, v.user.name || v.user.email);
-    return auditPage({ org: v.org, entries: page.entries, names, ...(page.next ? { next: page.next } : {}) });
+    const kind = auditKind(c.req.query("kind"));
+    return auditPage({ org: v.org, entries: page.entries, names, ...(page.next ? { next: page.next } : {}), ...(kind ? { kind } : {}) });
   });
 
   // What agents asked of the gateway, and of people (autonomy.ts, specs/console.md "Autonomy"): owners and admins only.
@@ -2259,8 +2265,80 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const days = autonomyPeriod(c.req.query("days"));
     const report = options.autonomy ? await readAutonomy(options.autonomy, v.org.id, days) : undefined;
     const names = new Map((await listOrgAgents(v.db, v.org.id)).map((a) => [a.agentId, a.name]));
-    return autonomyPage({ org: v.org, days, connected: Boolean(options.autonomy), names, ...(report ? { report } : {}) });
+    const decisions = options.autonomy ? await readDecisions(options.autonomy, v.org.id, { limit: 50 }) : undefined;
+    const decisionNames = decisions && "rows" in decisions && decisions.rows.length ? await decisionNamesFor(v) : undefined;
+    return autonomyPage({
+      org: v.org,
+      days,
+      connected: Boolean(options.autonomy),
+      names,
+      ...(report ? { report } : {}),
+      ...(decisions && !("notLogged" in decisions) ? { decisions } : {}),
+      ...(decisionNames ? { decisionNames } : {}),
+    });
   });
+
+  /** Names for the agents, people and apps a decision log row names by id. */
+  async function decisionNamesFor(v: Viewer): Promise<DecisionNames> {
+    const apps = new Map<string, string>();
+    for (const i of await listInstallations(v.db, v.org.id)) apps.set(i.appId, (await findApp(v.db, i.appId))?.name ?? i.appId);
+    return {
+      agents: new Map((await listOrgAgents(v.db, v.org.id)).map((a) => [a.agentId, a.name])),
+      people: new Map((await listMembers(v.db, v.org.id)).map((m) => [m.userId, m.name || m.email])),
+      apps,
+    };
+  }
+
+  // One decision, explained (component 33): owners and admins, like the Autonomy page it opens from.
+  app.get("/orgs/:org/autonomy/decisions/:id", async (c) => {
+    const v = await orgViewer(c, `/autonomy/decisions/${encodeURIComponent(c.req.param("id"))}`);
+    if (v instanceof Response) return v;
+    if (!isManager(v.role)) return forbiddenPage(NOT_MANAGER);
+    const found = options.autonomy ? await readDecision(options.autonomy, v.org.id, c.req.param("id")) : undefined;
+    const back = { href: `/orgs/${encodeURIComponent(v.org.slug)}/autonomy`, label: "Autonomy" };
+    if (found === "unavailable") return consoleNotice({ title: "Decision", line: "The decision log is unavailable right now.", status: 503, back });
+    if (!found) return consoleNotice({ title: "Decision", line: "No such decision in this workspace.", status: 404, back });
+    return decisionPage({ org: v.org, detail: found, names: await decisionNamesFor(v), now: Date.now() });
+  });
+
+  // The workspace wallet (wallet.ts, specs/console.md "Wallet"): owners and admins, read from billing.
+  app.get("/orgs/:org/wallet", async (c) => {
+    const v = await orgViewer(c, "/wallet");
+    if (v instanceof Response) return v;
+    if (!isManager(v.role)) return forbiddenPage(NOT_MANAGER);
+    const overview = options.wallet ? await readWallet(options.wallet, v.org.id) : undefined;
+    const names = await decisionNamesFor(v);
+    return walletPage({ org: v.org, connected: Boolean(options.wallet), names, ...(overview ? { overview } : {}) });
+  });
+
+  // Held calls waiting on a person (ADR 0026): every member, since any of them may be asked. Answers are given in Govern.
+  const approvals = async (c: Context, handle?: string) => {
+    const v = await orgViewer(c, handle ? `/approvals/${encodeURIComponent(handle)}` : "/approvals");
+    if (v instanceof Response) return v;
+    const source = options.autonomy;
+    const now = Date.now();
+    const [queue, ended, selected, report] = source
+      ? await Promise.all([
+          readDecisions(source, v.org.id, { waiting: true, limit: 100 }),
+          readDecisions(source, v.org.id, { limit: 100 }),
+          handle ? readDecision(source, v.org.id, handle) : Promise.resolve(undefined),
+          isManager(v.role) ? readAutonomy(source, v.org.id, 30) : Promise.resolve(undefined),
+        ])
+      : [{ notLogged: true } as const, { notLogged: true } as const, undefined, undefined];
+    const recent = "rows" in ended ? ended.rows.filter((d) => d.decision === "require_approval" && d.handle && d.status && d.status !== "held").slice(0, 20) : [];
+    return approvalsPage({
+      org: v.org,
+      connected: Boolean(source),
+      queue,
+      recent,
+      ...(handle ? { selected: selected ?? "missing" } : {}),
+      ...(report ? { report } : {}),
+      names: await decisionNamesFor(v),
+      now,
+    });
+  };
+  app.get("/orgs/:org/approvals", (c) => approvals(c));
+  app.get("/orgs/:org/approvals/:handle", (c) => approvals(c, c.req.param("handle")));
 
   // Cards (cards.ts, ADR 0036): a person's own, and a workspace's for its owners and admins.
   if (options.cards) {
