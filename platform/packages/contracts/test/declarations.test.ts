@@ -3,8 +3,11 @@ import {
   AppManifest,
   PolicyAction,
   ToolPolicyDeclaration,
+  RECEIPT_ID_HEADER,
+  ReceiptId,
   callCardinality,
   callFacts,
+  compensationFor,
   declarationTightens,
   declaredArguments,
   effectiveDeclaration,
@@ -222,5 +225,36 @@ describe("a call's facts and cardinality (ADR 0031 decision 2)", () => {
     expect(PolicyAction.safeParse({ ...action, facts: [{ name: "recipientDomain", type: "domain", value: "not a domain" }] }).success).toBe(false);
     expect(PolicyAction.safeParse({ ...action, facts: [{ name: "Not a name", type: "id", value: "x" }] }).success).toBe(false);
     expect(PolicyAction.safeParse({ ...action, facts: [{ name: "a", type: "id", value: "x" }, { name: "a", type: "id", value: "y" }] }).success).toBe(false);
+  });
+});
+
+describe("who takes a call back", () => {
+  // Operate serves create_task to agents and to people, but delete_task to agents only.
+  const create = ToolPolicyDeclaration.parse({
+    name: "create_task",
+    effect: "write",
+    compensation: { tool: "delete_task", arguments: { taskId: "/result" } },
+  });
+  const agent = new Set(["create_task", "delete_task"]);
+  const person = new Set(["create_task"]);
+
+  it("runs the inverse only as a principal the app serves it to, and leaves it to a person otherwise", () => {
+    expect(compensationFor(create, (t) => agent.has(t))).toBe("inverse");
+    expect(compensationFor(create, (t) => person.has(t))).toBe("manual");
+  });
+
+  it("keeps what the declaration says when there is no inverse to serve", () => {
+    const served = () => true;
+    expect(compensationFor({ effect: "write", compensation: "manual" }, served)).toBe("manual");
+    expect(compensationFor({ effect: "destructive", compensation: "none" }, served)).toBe("none");
+    expect(compensationFor({ effect: "write" }, served)).toBe("none");
+    expect(compensationFor(undefined, served)).toBe("none");
+    expect(compensationFor({ effect: "read", compensation: create.compensation }, served)).toBe("none");
+  });
+
+  it("names the receipt header, with a shape and nothing more", () => {
+    expect(RECEIPT_ID_HEADER).toBe("admetos-receipt-id");
+    expect(ReceiptId.safeParse("pdr_01JX3K9V2M").success).toBe(true);
+    for (const bad of ["", "has space", "a\nb", "x".repeat(101), "<script>"]) expect(ReceiptId.safeParse(bad).success).toBe(false);
   });
 });

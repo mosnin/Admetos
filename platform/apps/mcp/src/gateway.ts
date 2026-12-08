@@ -34,6 +34,8 @@ import {
   type PolicyDecision,
   type PolicyRequest,
   type ToolPolicyDeclaration,
+  RECEIPT_ID_HEADER,
+  ReceiptId,
 } from "@admetos/contracts";
 import { TokenRequestError, admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
@@ -427,9 +429,19 @@ export function createGateway(deps: GatewayDeps) {
       mandate = parsed.data;
     }
     // Nothing is forwarded until the decision point allows it (ADR 0025).
-    const gate = await checkPolicy(caller, app, split.tool, args, mandate);
-    if (gate) return gate;
-    return forward(token, caller, app, split.tool, args);
+    const served = new Set(tools.map((tool) => tool.name));
+    const gate = await checkPolicy(caller, app, split.tool, args, (name) => served.has(name), mandate);
+    if ("allowed" in gate) return forward(token, caller, app, split.tool, args, gate.allowed);
+    return gate;
+  }
+
+  /**
+   * The receipt header on a call the decision point let through (ADR 0025,
+   * `RECEIPT_ID_HEADER`): a reference the app may record, never a credential.
+   * A receipt id of any other shape is not sent.
+   */
+  function receiptHeaders(receipt: { id: string } | undefined): Record<string, string> | undefined {
+    return receipt && ReceiptId.safeParse(receipt.id).success ? { [RECEIPT_ID_HEADER]: receipt.id } : undefined;
   }
 
   /**
@@ -438,7 +450,7 @@ export function createGateway(deps: GatewayDeps) {
    * may have run, so the caller is told not to repeat it rather than that the
    * app is unavailable.
    */
-  async function forward(token: string, caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>): Promise<CallOutcome> {
+  async function forward(token: string, caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>, receipt?: { id: string }): Promise<CallOutcome> {
     const signal = AbortSignal.timeout(t.call);
     let session: Awaited<ReturnType<typeof openSession>>;
     try {
@@ -450,7 +462,7 @@ export function createGateway(deps: GatewayDeps) {
       return unavailable(app, true);
     }
     try {
-      const result = await session.request("tools/call", { name: tool, arguments: args });
+      const result = await session.request("tools/call", { name: tool, arguments: args }, receiptHeaders(receipt));
       return (await labelled(caller, app, tool)) ?? { result };
     } catch (err) {
       if (err instanceof RpcError) return (await labelled(caller, app, tool)) ?? { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
@@ -539,7 +551,14 @@ export function createGateway(deps: GatewayDeps) {
     }
   }
 
-  async function checkPolicy(caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>, mandate?: string): Promise<CallOutcome | undefined> {
+  async function checkPolicy(
+    caller: Caller,
+    app: CatalogApp,
+    tool: string,
+    args: Record<string, unknown>,
+    served: (tool: string) => boolean,
+    mandate?: string,
+  ): Promise<CallOutcome | { allowed: { id: string } }> {
     const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
     const base = { org: caller.org.id, app: app.id, tool, principal: caller.kind, ...(agentId ? { agent: agentId } : {}) };
     let request: PolicyRequest;
@@ -555,7 +574,7 @@ export function createGateway(deps: GatewayDeps) {
     const traceId = request.context.traceId;
     // Only agents' calls are metered: the report is about what agents do and what that asks of people.
     const metered: MeteredCall | undefined =
-      agentId && deps.meters ? { org: caller.org.id, agent: agentId, app: app.id, tool, facts: callFacts(request.action, declaration(app, tool), args) } : undefined;
+      agentId && deps.meters ? { org: caller.org.id, agent: agentId, app: app.id, tool, facts: callFacts(request.action, declaration(app, tool), args, served) } : undefined;
     let decision: PolicyDecision | undefined = decisions.get(request);
     const cached = Boolean(decision);
     if (!decision) {
@@ -578,7 +597,7 @@ export function createGateway(deps: GatewayDeps) {
     log({ event: "mcp.policy_decision", ...base, decision: decision.decision, reasons: decision.reasons.map((r) => r.code), receipt: decision.receipt.id, cached });
     if (decision.decision === "allow") {
       if (metered) deps.meters!.decided(metered, "allow");
-      return undefined;
+      return { allowed: decision.receipt };
     }
     const codes = decision.reasons.map((r) => r.code).join(", ");
     if (decision.decision === "deny") {
@@ -761,13 +780,23 @@ export function createGateway(deps: GatewayDeps) {
       if (!covered) return heldView(await refuse(held, "policy_changed", receipt));
     }
 
+    // Read before the claim, so the run's window is never spent on it. The inverse runs as this caller
+    // only (`compensationFor`); a list that cannot be read now counts as serving nothing, so the step is manual.
+    const served =
+      agentHeld && deps.meters
+        ? await appTools(caller, token, app).then(
+            (tools) => new Set(tools.map((tool) => tool.name)),
+            () => new Set<string>(),
+          )
+        : new Set<string>();
+
     // Exactly once: only the caller that moves it from held to running sends it.
     const claimed = await deps.waitpoints.claim(handle, now());
     if (!claimed) return heldView((await deps.waitpoints.get(handle)) ?? held);
     // Metered once, by the caller that claimed it: the approval was answered and the call now reaches what it reaches.
     if (agentHeld && deps.meters) {
       deps.meters.answered(held.orgId, answerSeconds(held, state, now()));
-      deps.meters.ran({ org: held.orgId, agent: agentHeld, app: app.id, tool: held.tool, facts: callFacts(request.action, declaration(app, held.tool), stored) });
+      deps.meters.ran({ org: held.orgId, agent: agentHeld, app: app.id, tool: held.tool, facts: callFacts(request.action, declaration(app, held.tool), stored, (name) => served.has(name)) });
     }
     let outcome: CallOutcome;
     let interrupted = false;
@@ -785,7 +814,7 @@ export function createGateway(deps: GatewayDeps) {
       return heldView(held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
     }
     try {
-      outcome = { result: await session.request("tools/call", { name: held.tool, arguments: stored }) };
+      outcome = { result: await session.request("tools/call", { name: held.tool, arguments: stored }, receiptHeaders(receipt)) };
       withheld = await labelled(caller, app, held.tool);
     } catch (err) {
       if (err instanceof DownstreamError && !err.maybeDelivered) {

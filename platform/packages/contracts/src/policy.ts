@@ -504,9 +504,43 @@ export type ToolCallTemplate = z.infer<typeof ToolCallTemplate>;
  * How a call is taken back (ADR 0032): an inverse tool of the same app with
  * its arguments mapped from the call, `none` (it cannot be), or `manual` (a
  * person must). Absent: not said, which counts as `none`.
+ *
+ * The inverse runs as the principal that made the call and as no one else
+ * (ADR 0032, amended 2026-12-08). One declaration covers every principal an
+ * app serves the tool to, and an app may serve the inverse to some of them
+ * only (an agent can delete a task, a person through their assistant cannot):
+ * for a principal the app does not serve the inverse tool to, the step is
+ * `manual`. See `compensationFor`.
  */
 export const ToolCompensation = z.union([z.enum(["none", "manual"]), ToolCallTemplate]);
 export type ToolCompensation = z.infer<typeof ToolCompensation>;
+
+/**
+ * How one principal's call to a tool is taken back: by the inverse tool
+ * (`inverse`), by a person (`manual`), or not at all (`none`). `served` says
+ * whether the app serves a tool to the principal that made the call (what
+ * its `tools/list` answers that principal). An inverse the principal is not
+ * served is `manual`: it is never run as anyone else, and a person must take
+ * the call back. Not declared is `none`.
+ */
+export function compensationFor(d: Pick<ToolPolicyDeclaration, "effect" | "compensation"> | undefined, served: (tool: string) => boolean): "inverse" | "manual" | "none" {
+  const c = d?.compensation;
+  if (!d || d.effect === "read" || c === undefined || c === "none") return "none";
+  if (c === "manual") return "manual";
+  return served(c.tool) ? "inverse" : "manual";
+}
+
+/**
+ * The header the gateway sets on a `tools/call` it lets through to an app:
+ * the policy receipt id of the decision that allowed it (ADR 0025), so the
+ * app can name the receipt on what it records about the call, a claim's
+ * `receiptId` above all (ADR 0030). It is a reference for the record, never
+ * a credential: an app checks its shape and never authorizes anything on
+ * it. Absent on a call the gateway did not decide (a direct call to the app).
+ */
+export const RECEIPT_ID_HEADER = "admetos-receipt-id";
+/** A receipt id as the header carries it. */
+export const ReceiptId = z.string().regex(/^[A-Za-z0-9._~:-]{1,100}$/);
 
 /**
  * Whether a tool's output may carry content from outside the workspace's

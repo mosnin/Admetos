@@ -11,6 +11,7 @@ import {
   MCP_AUDIENCE,
   MCP_TOOL_SCOPES_META,
   PENDING_APPROVAL_META,
+  RECEIPT_ID_HEADER,
   PendingApproval,
   TOKEN_EXCHANGE_GRANT,
   agentSubject,
@@ -689,6 +690,24 @@ describe("policy before every call (ADR 0025)", () => {
     expect(w.logs.find((l) => l.event === "mcp.policy_decision")).toMatchObject({ decision: "allow", app: "operate", tool: "create_task", reasons: ["policy.allowed"] });
   });
 
+  it("tells the app which receipt let the call through, on that call only", async () => {
+    await w.tool(await personToken(), "operate_create_task", { title: "Ship it" });
+    const receipt = w.logs.find((l) => l.event === "mcp.policy_decision")!.receipt as string;
+    expect(receipt).toMatch(/^pdr_/);
+    const sent = downstreamRequests().filter((s) => s.host === "operate.test");
+    expect(appCalls()[0]!.headers[RECEIPT_ID_HEADER]).toBe(receipt);
+    // Never on the session's other requests (initialize, tools/list), which no decision allowed.
+    for (const s of sent.filter((x) => !x.body.includes('"tools/call"'))) expect(s.headers[RECEIPT_ID_HEADER]).toBeUndefined();
+  });
+
+  it("sends no receipt header for a receipt id of another shape", async () => {
+    const allow = memoryPolicy().decide;
+    w.policy.decide = async (req, signal) => ({ ...(await allow(req, signal)), receipt: { id: "has a space\r\nx-injected: 1", at: new Date(0).toISOString() } });
+    await w.tool(await personToken(), "operate_create_task", { title: "Ship it" });
+    expect(appCalls()).toHaveLength(1);
+    expect(appCalls()[0]!.headers[RECEIPT_ID_HEADER]).toBeUndefined();
+  });
+
   it("refuses a denied call with a JSON-RPC error naming the reason, and never reaches the app", async () => {
     w.policy.decide = memoryPolicy({ rule: () => ({ decision: "deny", reasons: [{ code: "policy.denied", policy: "No task churn" }] }) }).decide;
     const token = await personToken();
@@ -879,6 +898,9 @@ describe("the approval waitpoint (ADR 0026)", () => {
     const [a, b] = await Promise.all([follow(agent, id), follow(agent, id)]);
     expect(appCalls()).toHaveLength(1);
     expect(JSON.parse(appCalls()[0]!.body).params).toEqual({ name: "create_task", arguments: { title: "Drop the old board" } });
+    // The receipt that let it run is a re-check's (each poll re-checks), never the one that held it.
+    const rechecks = h.logs.filter((l) => l.event === "mcp.policy_decision" && l.recheck).map((l) => l.receipt);
+    expect(rechecks).toContain(appCalls()[0]!.headers[RECEIPT_ID_HEADER]);
     const ran = [a, b].find((x) => x.content[0]!.text.startsWith("operate:create_task"))!;
     expect(ran.content[0]!.text).toContain('{"title":"Drop the old board"}');
     // Asked again: the same result, and the tool is not called again.
