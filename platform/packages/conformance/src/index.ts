@@ -6,11 +6,11 @@ import { INBOUND_CHECKS } from "./inbound.js";
 import { OUTBOUND_CHECKS } from "./outbound.js";
 import { POLICY_CHECKS } from "./policy.js";
 
-export { mockIssuer, RETIRING_KID, TEST_AGENT, TEST_ORG, type MockIssuer } from "./issuer.js";
+export { mockIssuer, orgClaim, RETIRING_KID, TEST_AGENT, TEST_ORG, type MockIssuer } from "./issuer.js";
 export { FAKE_TOKEN_TTL_SECONDS, recordingBus, untracedRequests, type FakeSubscription, type IssuedToken, type RecordedRequest, type RecordingBus } from "./bus.js";
 export { DELIVERY_TRACEPARENT, ENVELOPE_TRACEPARENT, SIGNATURE_WINDOW_SECONDS } from "./check.js";
 export { byCausation, bySubject } from "./outbound.js";
-export { OTHER_ORG_ID } from "./inbound.js";
+export { ENDING_ORGS, GOVERN_AGENT_STATUS_CHANGED, holdsAgents, holdsSessions, OTHER_ORG_ID, REVOKED_AGENT } from "./inbound.js";
 
 export type MemberRole = "owner" | "admin" | "member";
 
@@ -167,6 +167,25 @@ export interface AppUnderTest {
     role(org: string, userId: string): Promise<MemberRole | null>;
     workRecords(org: string): Promise<number>;
   };
+  /**
+   * Whether the person `members.seed` signed in to `org` still has a live
+   * session there: their next request would be let in. The org-end checks
+   * seed a member in a workspace of their own (`ENDING_ORGS`), so `seed`
+   * must honour `member.org`, and then ask this after `organization.deleted`
+   * and `installation.removed`. When `acceptsToken` is supplied they also
+   * mint a person token for that person and workspace (and an agent token
+   * there, with `acceptsAgentToken`, for an app that declares
+   * `auth.agents`); each must open the app before the event and be refused
+   * after it.
+   */
+  sessionLive?: (org: string, userId: string) => Promise<boolean>;
+  /**
+   * Make the app hold this Govern agent in `org`, as its first call after
+   * Govern provisioned it would. Leave it out when the app takes an agent on
+   * its first valid token. The checks that refuse an agent (org end,
+   * `agent.revoked`) call it before asking `acceptsAgentToken`.
+   */
+  seedAgent?: (org: string, agent: { id: string; name: string }) => Promise<void>;
 
   // ---- acting on events -------------------------------------------------
 
@@ -497,8 +516,23 @@ export const SIGNATURE_RULES = [
   "webhook.bad-signature-refused",
   "webhook.replay-outside-window-refused",
 ] as const;
-/** Rules about the Accounts lifecycle events (`members`). */
-export const LIFECYCLE_RULES = ["lifecycle.member-removed-ends-access", "lifecycle.role-change-never-widens", "lifecycle.person-erased-replaces-names", "lifecycle.cross-org-ignored"] as const;
+/**
+ * Rules about the Accounts lifecycle events (`members`, `sessionLive`):
+ * which ones the manifest must subscribe to for what it holds, and that each
+ * one ends or narrows what it should and nothing else.
+ */
+export const LIFECYCLE_RULES = [
+  "lifecycle.member-removed-ends-access",
+  "lifecycle.role-change-never-widens",
+  "lifecycle.person-erased-replaces-names",
+  "lifecycle.cross-org-ignored",
+  "lifecycle.org-end-declared",
+  "lifecycle.agent-revoked-declared",
+  "lifecycle.organization-deleted-ends-access",
+  "lifecycle.installation-removed-ends-access",
+  "lifecycle.other-app-removal-ignored",
+  "lifecycle.agent-revoked-ends-access",
+] as const;
 /** Rules about what the app publishes in reaction to a delivery (`react`, `inboundEvent`). */
 export const REACTION_RULES = ["events.idempotency-key-stable", "events.cause-carried", "events.hop-not-lowered", "trace.outbound-traceparent", "trace.inbound-continued"] as const;
 /** Rules about the MCP tools the app lists against what its manifest declares (`mcpTools`, `spendingTools`). */

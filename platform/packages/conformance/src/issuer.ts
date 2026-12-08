@@ -25,8 +25,11 @@ export interface MockIssuer {
   jwksFetch: typeof fetch;
   accessToken(opts: AccessTokenOptions): Promise<string>;
   logoutToken(opts: { audience: string; sid?: string; sub?: string }): Promise<string>;
-  /** An agent token (ADR 0011) as Accounts mints one when Govern asks: `sub` = `agent:<id>`, `org.role` = `agent`. */
-  agentToken(opts: { audience: string; scope?: string; agent?: { id: string; name: string }; expiresIn?: string | number }): Promise<string>;
+  /**
+   * An agent token (ADR 0011) as Accounts mints one when Govern asks: `sub` = `agent:<id>`, `org.role` = `agent`.
+   * `org` is the workspace, as `TEST_ORG` with that id (default `TEST_ORG`).
+   */
+  agentToken(opts: { audience: string; scope?: string; agent?: { id: string; name: string }; org?: string; expiresIn?: string | number }): Promise<string>;
 }
 
 export interface AccessTokenOptions {
@@ -49,6 +52,11 @@ export const TEST_AGENT = { id: "agt_test0001", name: "Test Agent" };
 export const RETIRING_KID = "conformance-retiring";
 
 export const TEST_ORG: OrgClaim = { id: "org_test0001", slug: "test-org", name: "Test Org", role: "admin" };
+
+/** The org claim for another workspace the checks name: `TEST_ORG`'s shape, its own id and handle. */
+export function orgClaim(id: string, role: OrgClaim["role"]): OrgClaim {
+  return { id, slug: id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""), name: "Conformance Workspace", role };
+}
 
 export async function mockIssuer(issuer = ADMETOS_ISSUER): Promise<MockIssuer> {
   const { privateKey, publicKey } = await generateKeyPair("ES256", { extractable: true });
@@ -88,7 +96,8 @@ export async function mockIssuer(issuer = ADMETOS_ISSUER): Promise<MockIssuer> {
     },
     async agentToken(o) {
       const agent = o.agent ?? TEST_AGENT;
-      return new SignJWT({ client_id: "govern", app: "govern", scope: o.scope ?? "org:read", org: { ...TEST_ORG, role: AGENT_ROLE }, agent })
+      const org = o.org === undefined || o.org === TEST_ORG.id ? { ...TEST_ORG, role: AGENT_ROLE } : orgClaim(o.org, AGENT_ROLE);
+      return new SignJWT({ client_id: "govern", app: "govern", scope: o.scope ?? "org:read", org, agent })
         .setProtectedHeader({ alg: "ES256", kid: "conformance", typ: "at+jwt" })
         .setIssuer(issuer)
         .setSubject(agentSubject(agent.id))

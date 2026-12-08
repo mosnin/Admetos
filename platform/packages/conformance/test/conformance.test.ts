@@ -1,7 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { ACCOUNTS_EVENT_TYPES, AppManifest } from "@admetos/contracts";
 import { admetosVerifier, appAudience, createEvent, forgetRetiredKey, issuerKeys, link, objectEvent, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
-import { expandNotApplicable, grantedScopes, mockIssuer, objectEventProblems, RETIRING_KID, runConformance, TOKEN_RULES, type AppUnderTest, type MockIssuer } from "../src/index.js";
+import {
+  ENDING_ORGS,
+  expandNotApplicable,
+  grantedScopes,
+  holdsAgents,
+  holdsSessions,
+  LIFECYCLE_RULES,
+  mockIssuer,
+  objectEventProblems,
+  RETIRING_KID,
+  REVOKED_AGENT,
+  runConformance,
+  TEST_AGENT,
+  TOKEN_RULES,
+  type AppUnderTest,
+  type MockIssuer,
+} from "../src/index.js";
+import { withEnding, type EndingFlaws, type EndingOptions } from "./ending-access.js";
 
 const manifest = {
   manifestVersion: 1,
@@ -20,19 +37,20 @@ describe("conformance", () => {
     const v = admetosVerifier({ audience: appAudience("demo"), clientId: "demo", jwks: iss.jwks });
     const secret = "whsec_test";
     const { ok, results } = await runConformance(
-      {
+      withEnding({
         manifest,
         webhookSecret: secret,
         acceptsToken: (t) => v.verifyAccessToken(t).then(() => true, () => false),
         receiveWebhook: (body, h) => verifyWebhook(secret, body, h["admetos-signature"]).then(() => 200, () => 401),
         receiveLogout: (t) => v.verifyLogoutToken(t).then(() => 204, () => 400),
-      },
+      }),
       { issuer: iss },
     );
     expect(results.filter((r) => !r.ok)).toEqual([]);
     expect(ok).toBe(true);
-    expect(results.length).toBe(16);
+    expect(results.length).toBe(21);
     expect(results.map((r) => r.id)).toContain("token.agent-refused-for-people");
+    expect(results.map((r) => r.id)).toEqual(expect.arrayContaining(["lifecycle.org-end-declared", "lifecycle.organization-deleted-ends-access", "lifecycle.installation-removed-ends-access", "lifecycle.other-app-removal-ignored"]));
   });
 
   it("fails an app without agents that lets an agent token through", async () => {
@@ -49,13 +67,13 @@ describe("conformance", () => {
     const v = admetosVerifier({ audience: appAudience("demo"), clientId: "demo", jwks: iss.jwks });
     const agents = { ...manifest, auth: { ...manifest.auth, scopes: ["openid", "org:read", "events:subscribe"], agents: { scopes: ["org:read"] } } };
     const { results } = await runConformance(
-      {
+      withEnding({
         manifest: agents,
         acceptsToken: (t) => v.verifyAccessToken(t).then(() => true, () => false),
         acceptsPersonToken: (t) => v.verifyAccessToken(t).then(() => true, () => false),
         acceptsAgentToken: (t) => verifyAgentToken(t, { audience: appAudience("demo"), jwks: iss.jwks }).then(() => true, () => false),
         receiveLogout: (t) => v.verifyLogoutToken(t).then(() => 204, () => 400),
-      },
+      }),
       { issuer: iss },
     );
     expect(results.filter((r) => !r.ok)).toEqual([]);
@@ -73,7 +91,7 @@ describe("conformance", () => {
     };
     const run = (acceptsAgentToken: (t: string) => Promise<boolean | "agent" | "person" | null>) =>
       runConformance(
-        { manifest: agents, acceptsToken: async (t) => (await principal(t)) !== null, acceptsPersonToken: async (t) => (await principal(t)) === "person", acceptsAgentToken, receiveLogout: (t) => v.verifyLogoutToken(t).then(() => 204, () => 400) },
+        withEnding({ manifest: agents, acceptsToken: async (t) => (await principal(t)) !== null, acceptsPersonToken: async (t) => (await principal(t)) === "person", acceptsAgentToken, receiveLogout: (t) => v.verifyLogoutToken(t).then(() => 204, () => 400) }),
         { issuer: iss },
       );
     const { results } = await run(principal);
@@ -124,7 +142,7 @@ describe("scopes", () => {
     const needs = enforce ? (["context:read"] as const) : [];
     const accepts = (p: Promise<unknown>) => p.then(() => true, () => false);
     const { results } = await runConformance(
-      {
+      withEnding({
         manifest: scoped,
         acceptsToken: (t) => accepts(v.verifyAccessToken(t, [...needs])),
         acceptsPersonToken: (t) => accepts(v.verifyAccessToken(t, [...needs])),
@@ -133,7 +151,7 @@ describe("scopes", () => {
         requiredScopes: ["context:read"],
         requiredAgentScopes: ["context:read"],
         ...over,
-      },
+      }),
       { issuer: iss },
     );
     return results;
@@ -189,10 +207,10 @@ describe("shared model", () => {
     });
 
   it("passes declared objects and events that name their record", async () => {
-    const { ok, results } = await runConformance({ manifest: withObjects, objectEvents: async () => [task()] });
+    const { ok, results } = await runConformance(withEnding({ manifest: withObjects, objectEvents: async () => [task()] }));
     expect(results.filter((r) => !r.ok)).toEqual([]);
     expect(ok).toBe(true);
-    expect(results.map((r) => r.id)).toEqual(["manifest.valid", "objects.urls-on-app-hosts", "objects.events-name-their-record"]);
+    expect(results.map((r) => r.id).filter((id) => id.startsWith("objects."))).toEqual(["objects.urls-on-app-hosts", "objects.events-name-their-record"]);
   });
 
   it("fails objects on another host as a manifest problem", async () => {
@@ -233,7 +251,7 @@ describe("token.retired-kid-refused", () => {
   async function app(iss: MockIssuer, flaw?: "ignores" | "refusesAll" | "localSet"): Promise<AppUnderTest> {
     const v = admetosVerifier({ issuer: iss.issuer, audience: appAudience("demo"), clientId: "demo", jwks: flaw === "localSet" ? iss.jwks : issuerKeys(iss.issuer, { fetch: iss.jwksFetch }) });
     let closed = false;
-    return {
+    return withEnding({
       manifest: subscribed,
       webhookSecret: secret,
       acceptsToken: async (t) => !closed && (await v.verifyAccessToken(t).then(() => true, () => false)),
@@ -245,7 +263,7 @@ describe("token.retired-kid-refused", () => {
         return 200;
       },
       receiveLogout: (t) => v.verifyLogoutToken(t).then(() => 204, () => 400),
-    };
+    });
   }
   const result = async (subject: AppUnderTest, iss: MockIssuer) => (await runConformance(subject, { issuer: iss })).results.find((r) => r.id === "token.retired-kid-refused");
 
@@ -297,5 +315,143 @@ describe("token.retired-kid-refused", () => {
     expect(expandNotApplicable({ TOKEN_RULES: "none" })["token.retired-kid-refused"]).toBe("none");
     // An app that verifies tokens and subscribes cannot wave it off.
     expect((await result({ ...(await app(iss)), notApplicable: { "token.retired-kid-refused": "no" } }, iss))?.ok).toBe(false);
+  });
+});
+
+describe("the end of a workspace's access", () => {
+  const ORG_DELETED = ACCOUNTS_EVENT_TYPES.organizationDeleted;
+  const REMOVED = ACCOUNTS_EVENT_TYPES.installationRemoved;
+  const REVOKED = ACCOUNTS_EVENT_TYPES.agentRevoked;
+  const agents = { ...manifest, auth: { ...manifest.auth, scopes: ["openid", "org:read", "events:subscribe"], agents: { scopes: ["org:read"] } } };
+  const secret = "whsec_test";
+
+  /** An app that holds sessions, person tokens and agent tokens, verified by the SDK, and ends them as withEnding does. */
+  async function keep(opts: EndingOptions = {}, m: object = agents, over: Partial<AppUnderTest> = {}) {
+    const iss = await mockIssuer();
+    const v = admetosVerifier({ audience: appAudience("demo"), clientId: "demo", jwks: iss.jwks });
+    const app = withEnding(
+      {
+        manifest: m,
+        webhookSecret: secret,
+        acceptsToken: (t) => v.verifyAccessToken(t).then(() => true, () => false),
+        acceptsAgentToken: (t) => verifyAgentToken(t, { audience: appAudience("demo"), jwks: iss.jwks }).then(() => true, () => false),
+        receiveWebhook: (body, h) => verifyWebhook(secret, body, h["admetos-signature"]).then(() => 200, () => 401),
+        receiveLogout: (t) => v.verifyLogoutToken(t).then(() => 204, () => 400),
+      },
+      opts,
+    );
+    return runConformance({ ...app, ...over }, { issuer: iss });
+  }
+  const lifecycle = <R extends { id: string }>(results: R[]) => results.filter((r) => (LIFECYCLE_RULES as readonly string[]).includes(r.id));
+  const failed = (results: { id: string; ok: boolean }[]) => results.filter((r) => !r.ok).map((r) => r.id).sort();
+  const find = (results: { id: string }[], id: string) => results.find((r) => r.id === id) as { id: string; ok: boolean; detail?: string; notApplicable?: string } | undefined;
+
+  it("passes an app that ends sessions, person tokens and agent tokens, and runs every org-end rule", async () => {
+    const { ok, results } = await keep();
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+    expect(ok).toBe(true);
+    expect(lifecycle(results).map((r) => r.id)).toEqual([
+      "lifecycle.cross-org-ignored",
+      "lifecycle.org-end-declared",
+      "lifecycle.agent-revoked-declared",
+      "lifecycle.organization-deleted-ends-access",
+      "lifecycle.installation-removed-ends-access",
+      "lifecycle.other-app-removal-ignored",
+      "lifecycle.agent-revoked-ends-access",
+    ]);
+  });
+
+  it.each([
+    [ORG_DELETED, ["lifecycle.org-end-declared"]],
+    [REMOVED, ["lifecycle.org-end-declared"]],
+    [REVOKED, ["lifecycle.agent-revoked-declared"]],
+  ])("fails an app that holds sessions and agents but does not subscribe to %s", async (type, rules) => {
+    const { results } = await keep({ omit: [type] });
+    expect(failed(results)).toEqual(rules);
+    expect(find(results, rules[0]!)?.detail).toContain(type);
+  });
+
+  it("says what in the manifest makes each event required", async () => {
+    const { results } = await keep({ omit: [ORG_DELETED, REMOVED, REVOKED] });
+    expect(find(results, "lifecycle.org-end-declared")?.detail).toBe(
+      `the app signs people in with Admetos, so its sessions and tokens in a workspace must end with the workspace or its installation: add ${ORG_DELETED} and ${REMOVED} to events.subscribes and end that workspace's access on each`,
+    );
+    expect(find(results, "lifecycle.agent-revoked-declared")?.detail).toBe(`the app accepts agent tokens (auth.agents): add ${REVOKED} to events.subscribes and refuse the agent on it`);
+  });
+
+  it("takes an object that is an agent as holding agents, and an MCP endpoint alone as not", () => {
+    const parsed = (m: object) => AppManifest.parse(m);
+    expect(holdsAgents(parsed(agents))).toBe("accepts agent tokens (auth.agents)");
+    expect(holdsAgents(parsed({ ...manifest, objects: [{ kind: "bot", is: "agent", url: "https://demo.example/b/{id}" }] }))).toBe("holds agents (objects bot)");
+    expect(holdsAgents(parsed({ ...manifest, mcp: { url: "https://demo.example/mcp" } }))).toBeNull();
+    expect(holdsSessions(parsed(manifest))).toBe("signs people in with Admetos");
+    // The schema requires sign-in today; without it, an MCP endpoint still takes person tokens.
+    expect(holdsSessions({ ...parsed(manifest), auth: { ...parsed(manifest).auth, redirectUris: [] }, mcp: { url: "https://demo.example/mcp", tools: [] } })).toBe("takes person tokens on its MCP endpoint");
+    expect(holdsSessions({ ...parsed(manifest), auth: { ...parsed(manifest).auth, redirectUris: [] } })).toBeNull();
+  });
+
+  it("does not ask for agent.revoked from an app that holds no agents, and says why", async () => {
+    const { results } = await keep({}, manifest, { acceptsAgentToken: undefined, notApplicable: {} });
+    expect(lifecycle(results).filter((r) => !r.ok)).toEqual([]);
+    expect(find(results, "lifecycle.agent-revoked-declared")).toEqual({ id: "lifecycle.agent-revoked-declared", ok: true, notApplicable: "the manifest declares no agents: no auth.agents and no object that is an agent" });
+    expect(find(results, "lifecycle.agent-revoked-ends-access")).toEqual({ id: "lifecycle.agent-revoked-ends-access", ok: true, notApplicable: `the manifest does not subscribe to ${REVOKED}` });
+  });
+
+  it("asks an app whose agents are objects to declare agent.revoked, and has no token of theirs to refuse", async () => {
+    const withAgentObjects = { ...manifest, objects: [{ kind: "bot", is: "agent", url: "https://demo.example/b/{id}" }] };
+    const subscribed = { ...withAgentObjects, events: { subscribes: [...manifest.events.subscribes, { filter: REVOKED, endpoint: "https://demo.example/hooks" }] } };
+    const missing = await keep({}, withAgentObjects, { acceptsAgentToken: undefined });
+    expect(find(missing.results, "lifecycle.agent-revoked-declared")?.detail).toBe(`the app holds agents (objects bot): add ${REVOKED} to events.subscribes and refuse the agent on it`);
+    const { results } = await keep({}, subscribed, { acceptsAgentToken: undefined, notApplicable: {} });
+    expect(find(results, "lifecycle.agent-revoked-declared")).toEqual({ id: "lifecycle.agent-revoked-declared", ok: true });
+    expect(find(results, "lifecycle.agent-revoked-ends-access")?.notApplicable).toBe("the manifest accepts no agent tokens (auth.agents), so there is no agent token to refuse");
+  });
+
+  const cases: [keyof EndingFlaws, string[], RegExp][] = [
+    ["ignoresOrgDeleted", ["lifecycle.organization-deleted-ends-access"], /^after organization.deleted, the person's session and their person token and the agent's token in org_conformance_deleted still opened the app/],
+    ["ignoresRemoval", ["lifecycle.installation-removed-ends-access"], /^after installation.removed for demo, the person's session and their person token and the agent's token/],
+    ["keepsSessions", ["lifecycle.installation-removed-ends-access", "lifecycle.organization-deleted-ends-access"], /^after .*, the person's session in org_conformance_\w+ still opened the app/],
+    ["keepsPersonTokens", ["lifecycle.installation-removed-ends-access", "lifecycle.organization-deleted-ends-access"], /, their person token in org_conformance_\w+ still opened the app/],
+    ["keepsAgentTokens", ["lifecycle.installation-removed-ends-access", "lifecycle.organization-deleted-ends-access"], /, the agent's token in org_conformance_\w+ still opened the app/],
+    ["anyAppRemoval", ["lifecycle.other-app-removal-ignored"], /^installation.removed for conformance-other and demo-legacy was applied as if it were demo's: the person's session and their person token and the agent's token stopped opening the app; the app's state changed; act only when data.appId is demo$/],
+    ["prefixAppRemoval", ["lifecycle.other-app-removal-ignored"], /was applied as if it were demo's/],
+    ["ignoresRevoke", ["lifecycle.agent-revoked-ends-access"], new RegExp(`^after agent.revoked, ${REVOKED_AGENT.id}'s token was still accepted`)],
+    ["revokesAll", ["lifecycle.agent-revoked-ends-access"], new RegExp(`${TEST_AGENT.id}'s token was refused; refuse the revoked agent alone$`)],
+    ["governLiftsAll", ["lifecycle.agent-revoked-ends-access"], /^Govern reporting agt_conformance_revoked active lifted Accounts' revocation; lift only a block Govern's own status change put on \(ADR 0020\)$/],
+  ];
+  it.each(cases)("%s fails exactly %j", async (flaw, rules, detail) => {
+    const { results } = await keep({ flaws: { [flaw]: true } });
+    expect(failed(results)).toEqual([...rules].sort());
+    expect(find(results, rules[0]!)?.detail).toMatch(detail);
+  });
+
+  it("checks the Govern reactivation only for an app that hears Govern", async () => {
+    const { results } = await keep({ flaws: { governLiftsAll: true }, omit: ["com.admetos.govern.agent.status_changed"] });
+    expect(find(results, "lifecycle.agent-revoked-ends-access")).toEqual({ id: "lifecycle.agent-revoked-ends-access", ok: true });
+  });
+
+  it("ends the workspaces it seeds, not the test org", async () => {
+    expect(Object.values(ENDING_ORGS)).toEqual(["org_conformance_deleted", "org_conformance_uninstalled", "org_conformance_otherapp"]);
+    // The agent rules run after: TEST_ORG's own agent token still opens the app.
+    const { results } = await keep();
+    expect(find(results, "token.agent-valid-accepted")?.ok).toBe(true);
+  });
+
+  it("says why it cannot check an end when the seeded person was never let in", async () => {
+    const { results } = await keep({}, agents, { sessionLive: async () => false });
+    expect(find(results, "lifecycle.organization-deleted-ends-access")?.detail).toBe(
+      "before organization.deleted arrived, the person's session in org_conformance_deleted did not open the app, so its end cannot be checked: members.seed must sign the person in to the workspace it names, as sign-in does, and sessionLive must see that session",
+    );
+  });
+
+  it("fails an app that subscribes but supplies no session adapter, naming it", async () => {
+    const { results } = await keep({}, agents, { sessionLive: undefined });
+    expect(find(results, "lifecycle.organization-deleted-ends-access")?.detail).toBe(`manifest subscribes to ${ORG_DELETED} but no sessionLive adapter was supplied`);
+    expect(find(results, "lifecycle.installation-removed-ends-access")?.detail).toBe(`manifest subscribes to ${REMOVED} but no sessionLive adapter was supplied`);
+  });
+
+  it("refuses an org-end rule waved off as not applicable", async () => {
+    const { results } = await keep({}, agents, { notApplicable: { "lifecycle.org-end-declared": "we keep no sessions" } });
+    expect(find(results, "lifecycle.org-end-declared")?.detail).toBe("named not applicable (we keep no sessions), but every adapter it needs is supplied, so it would run: take it out of notApplicable");
   });
 });

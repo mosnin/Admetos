@@ -8,7 +8,8 @@ import { recordingBus, TEST_ORG, type AppUnderTest, type FakePlatform, type Memb
 /**
  * A small product built the way the kit asks, for the kit's own tests: it
  * mirrors Operate tasks as tickets, keeps members (names split as sign-in
- * leaves them), records every signed delivery in a receipt ledger, reacts to
+ * leaves them) and their sessions, ends a workspace's sessions when it or the
+ * desk's installation in it ends, records every signed delivery in a receipt ledger, reacts to
  * a task by opening a ticket on the bus, publishes and subscribes on its own,
  * and lists four MCP tools. Each flaw breaks exactly one rule, so a test can
  * say which rule must fail.
@@ -153,6 +154,10 @@ export interface DeskOptions {
 export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest & { manifest: ReturnType<typeof deskManifest>; drained: string[] } {
   const tickets = new Map<string, Ticket>();
   const members = new Map<string, Map<string, Member>>();
+  /** Live sessions, `<org>:<userId>`: sign-in starts one, the end of the person's access or of the workspace's ends it. */
+  const sessions = new Set<string>();
+  /** Workspaces whose access ended: deleted, or the desk removed from them. */
+  const ended = new Set<string>();
   const work = new Map<string, Work[]>();
   const log: string[] = [];
   /** Receipts: every signed delivery's (org, event id), acted on or not. Bookkeeping, not state. */
@@ -197,11 +202,23 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
     const schema = ACCOUNTS_EVENT_DATA[e.type as AccountsEventType];
     const data = schema?.safeParse(e.data);
     if (!data?.success) return;
-    const d = data.data as { org: string; userId?: string; role?: MemberRole };
+    const d = data.data as { org: string; userId?: string; role?: MemberRole; appId?: string };
     if (!flaws.trustsDataOrg && d.org !== e.orgid) return;
     const org = flaws.trustsDataOrg ? d.org : e.orgid;
     const held = membersOf(org);
-    if (e.type === ACCOUNTS_EVENT_TYPES.memberRemoved && !flaws.keepsRemoved) held.delete(d.userId!);
+    const endOrg = () => {
+      ended.add(org);
+      for (const s of [...sessions]) if (s.startsWith(`${org}:`)) sessions.delete(s);
+    };
+    if (e.type === ACCOUNTS_EVENT_TYPES.organizationDeleted) {
+      endOrg();
+      held.clear();
+    }
+    if (e.type === ACCOUNTS_EVENT_TYPES.installationRemoved && d.appId === "desk") endOrg();
+    if (e.type === ACCOUNTS_EVENT_TYPES.memberRemoved && !flaws.keepsRemoved) {
+      held.delete(d.userId!);
+      sessions.delete(`${org}:${d.userId}`);
+    }
     if (e.type === ACCOUNTS_EVENT_TYPES.memberRoleChanged) {
       const m = held.get(d.userId!);
       if (m) m.role = d.role!;
@@ -209,6 +226,7 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
     }
     if (e.type === ACCOUNTS_EVENT_TYPES.personErased) {
       held.delete(d.userId!);
+      sessions.delete(`${org}:${d.userId}`);
       const records = work.get(org) ?? [];
       if (flaws.eraseDeletesWork) work.set(org, records.filter((w) => w.authorId !== d.userId));
       else if (!flaws.eraseKeepsName)
@@ -361,6 +379,8 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
       tickets: Object.fromEntries(tickets),
       members: Object.fromEntries([...members].map(([o, m]) => [o, Object.fromEntries(m)])),
       work: Object.fromEntries(work),
+      sessions: [...sessions].sort(),
+      ended: [...ended].sort(),
       log: [...log],
       received: [...received].sort(),
     }),
@@ -380,6 +400,8 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
     },
     members: {
       async seed(m) {
+        // Signing in to a workspace the desk was removed from, or that was deleted, lets nobody in.
+        if (!ended.has(m.org)) sessions.add(`${m.org}:${m.userId}`);
         membersOf(m.org).set(m.userId, { role: m.role, givenName: m.givenName, familyName: m.familyName, email: m.email });
         const records = work.get(m.org) ?? [];
         records.push({ title: "Onboarding checklist", authorId: m.userId, author: { givenName: m.givenName, familyName: m.familyName } });
@@ -388,6 +410,7 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
       role: async (org, userId) => members.get(org)?.get(userId)?.role ?? null,
       workRecords: async (org) => work.get(org)?.length ?? 0,
     },
+    sessionLive: async (org, userId) => sessions.has(`${org}:${userId}`) && !ended.has(org),
     mcpTools: async () => ({
       tools: [
         { name: "list_tickets", annotations: { readOnlyHint: true } },

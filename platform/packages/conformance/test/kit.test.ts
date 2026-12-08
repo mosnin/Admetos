@@ -15,6 +15,10 @@ const NEW_RULES = [
   "lifecycle.role-change-never-widens",
   "lifecycle.person-erased-replaces-names",
   "lifecycle.cross-org-ignored",
+  "lifecycle.org-end-declared",
+  "lifecycle.organization-deleted-ends-access",
+  "lifecycle.installation-removed-ends-access",
+  "lifecycle.other-app-removal-ignored",
   "events.idempotency-key-stable",
   "events.cause-carried",
   "events.hop-not-lowered",
@@ -79,7 +83,8 @@ describe("bookkeeping", () => {
 
   it("a receipt ledger the app does not name as bookkeeping counts as state", async () => {
     const app = deskApp();
-    expect((await runConformance({ ...app, bookkeeping: undefined })).results.filter((r) => !r.ok).map((r) => r.id)).toEqual(["lifecycle.cross-org-ignored"]);
+    // The two rules that compare state across deliveries the app must ignore.
+    expect((await runConformance({ ...app, bookkeeping: undefined })).results.filter((r) => !r.ok).map((r) => r.id)).toEqual(["lifecycle.cross-org-ignored", "lifecycle.other-app-removal-ignored"]);
     expect((await rule({ ...app, bookkeeping: undefined }, "lifecycle.cross-org-ignored"))?.detail).toMatch(/the app's state changed$/);
   });
 
@@ -391,7 +396,14 @@ describe("a secret per subscription", () => {
 
   it("fails an app that verifies every delivery with one of its secrets", async () => {
     const failed = (await runConformance(await deskWithSubscriptions({ oneSecret: true }))).results.filter((r) => !r.ok).map((r) => r.id);
-    expect(failed.sort()).toEqual(["lifecycle.member-removed-ends-access", "lifecycle.person-erased-replaces-names", "lifecycle.role-change-never-widens"]);
+    expect(failed.sort()).toEqual([
+      "lifecycle.installation-removed-ends-access",
+      "lifecycle.member-removed-ends-access",
+      "lifecycle.organization-deleted-ends-access",
+      "lifecycle.other-app-removal-ignored",
+      "lifecycle.person-erased-replaces-names",
+      "lifecycle.role-change-never-widens",
+    ]);
   });
 
   it("says when the app has no subscription for a delivery", async () => {

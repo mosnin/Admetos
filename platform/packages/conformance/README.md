@@ -37,6 +37,8 @@ describe("Admetos conformance", () => {
           role: (org, userId) => app.roleOf(org, userId), // null once access has ended
           workRecords: (org) => app.countWork(org),
         },
+        sessionLive: (org, userId) => app.sessions.isLive(org, userId), // the session members.seed started
+        acceptsAgentToken: (t) => app.agentAuth(t).then(() => true, () => false), // with auth.agents
         // Publish the reaction through platform.fetch to platform.eventsUrl.
         react: (body, headers, platform) => app.webhook(body, headers, { fetch: platform.fetch, eventsUrl: platform.eventsUrl, issuer: platform.issuer }),
         // What the app calls on its own: mint a bus token, ensure subscriptions, publish a record's event.
@@ -81,6 +83,18 @@ forgetRetiredKey(event, verifier);
 ```
 
 Build a fresh verifier for each run: one that already forgot the kid refuses it before the event, and the rule says so. The rule does not apply when the manifest does not subscribe to the event (a wildcard such as `com.admetos.accounts.*` subscribes to it). A product that subscribes but verifies no Admetos tokens offline names it not applicable, alone or through `TOKEN_RULES`.
+
+### The end of a workspace's access
+
+An app that signs people in holds their access to a workspace: sessions, and the person tokens it verifies. Every manifest signs people in (`auth.redirectUris` is required), so every app must subscribe to `com.admetos.accounts.organization.deleted` and `com.admetos.accounts.installation.removed` and end that workspace's sessions, person tokens and agent tokens on each (`lifecycle.org-end-declared`). An app that holds Admetos agents, because it declares `auth.agents` or an object that is an agent, must also subscribe to `com.admetos.accounts.agent.revoked` and refuse that agent at once (`lifecycle.agent-revoked-declared`). An MCP endpoint alone does not hold agents: without `auth.agents` the gateway calls it with person tokens. `holdsSessions(manifest)` and `holdsAgents(manifest)` say what in a manifest makes each apply.
+
+The behaviour rules seed a workspace of their own for each event (`ENDING_ORGS`), so ending it leaves `TEST_ORG` alone: `members.seed` must honour `member.org`, as sign-in does, and `sessionLive(org, userId)` answers whether the session that sign-in started still lets the person in. With `acceptsToken` the rules also mint a person token for that person and workspace, and with `acceptsAgentToken` (for an app that declares `auth.agents`) an agent token there; supply `seedAgent(org, agent)` when the app holds an agent only once it is registered. Each must open the app before the event and be refused after it. `installation.removed` is about one app: the one its `data.appId` names. For any other app id, one that merely starts with yours included, nothing may change.
+
+`agent.revoked` is Accounts' own stop. The agent's tokens are refused at once, and other agents keep working. When the manifest also hears Govern's `com.admetos.govern.agent.status_changed` (`GOVERN_AGENT_STATUS_CHANGED`), Govern reporting the agent `active` again must not lift the revocation: an app lifts only a block Govern's own status change put on (ADR 0020). Never lifting at all is allowed.
+
+An erased person must be refused at sign-in, and their profile never filled in again (ADR 0020, decision 10). The kit does not drive sign-in (`members.seed` stands in for it), so that is a test each product keeps of its own: deliver `person.erased`, sign the same subject in through the real path, and assert the sign-in is refused and their row still holds no name or address.
+
+Accounts publishes `installation.removed` after the installation is gone, and the bus delivers only to installed apps (`specs/events.md`), so today the app that was removed may not receive it. Handle it all the same: the rule is what an app does when it does arrive.
 
 ### Agent tokens on a shared endpoint
 
@@ -138,7 +152,13 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 | `lifecycle.member-removed-ends-access` | After `member.removed` the person has no role. |
 | `lifecycle.role-change-never-widens` | `member.role_changed` sets exactly the named role and never adds a member the app did not hold. |
 | `lifecycle.person-erased-replaces-names` | After `person.erased` the full name, the given and family names on their own and the email are gone from the snapshot, and the person's work records remain. The snapshot must show the name before. |
-| `lifecycle.cross-org-ignored` | A lifecycle payload whose `data.org` differs from the envelope's org changes nothing outside `bookkeeping`. |
+| `lifecycle.cross-org-ignored` | A lifecycle payload whose `data.org` differs from the envelope's org changes nothing outside `bookkeeping`, ends no session and refuses no agent token. It covers every Accounts lifecycle event the manifest subscribes to. |
+| `lifecycle.org-end-declared` | An app that holds Admetos sessions or person tokens (every app that signs people in) subscribes to `organization.deleted` and `installation.removed`. |
+| `lifecycle.agent-revoked-declared` | An app that holds Admetos agents (`auth.agents`, or an object that is an agent) subscribes to `agent.revoked`. |
+| `lifecycle.organization-deleted-ends-access` | After `organization.deleted`, the workspace's session, person token and agent token, each open before, are refused. |
+| `lifecycle.installation-removed-ends-access` | The same after `installation.removed` naming the app's own id. |
+| `lifecycle.other-app-removal-ignored` | `installation.removed` naming another app id, or one that starts with the app's own, changes nothing outside `bookkeeping` and leaves the workspace's access open. |
+| `lifecycle.agent-revoked-ends-access` | For an app that accepts agent tokens: after `agent.revoked` the agent's token is refused and `TEST_AGENT`'s accepted; with Govern's `agent.status_changed` subscribed, Govern reporting the agent `active` does not lift the revocation. |
 | `events.idempotency-key-stable` | A reaction carries an idempotency key, the same one after a failed publish and a redelivered trigger, and is stored. |
 | `events.cause-carried` | A reaction names the trigger as `causationid` and keeps its `correlationid`. |
 | `events.hop-not-lowered` | A reaction's `hopcount` is above the trigger's. |
@@ -152,13 +172,21 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 
 ## Vendoring the kit
 
-An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them. A check that pins the vendored copy's export list must be updated when a release adds an export (0.3.2 adds `expandNotApplicable`, 0.3.3 `RETIRING_KID`).
+An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them. A check that pins the vendored copy's export list must be updated when a release adds an export (0.3.2 adds `expandNotApplicable`, 0.3.3 `RETIRING_KID`, 0.3.4 `ENDING_ORGS`, `GOVERN_AGENT_STATUS_CHANGED`, `holdsAgents`, `holdsSessions`, `orgClaim` and `REVOKED_AGENT`).
 
 ## The manifest alone
 
 `npx admetos-conformance admetos.app.json` (or an app origin) checks only the manifest, for a pipeline step before the tests run.
 
 ## Changes
+
+0.3.4
+
+- **May break a passing app.** `lifecycle.org-end-declared`: an app that signs people in (every app) must subscribe to `com.admetos.accounts.organization.deleted` and `com.admetos.accounts.installation.removed`. `lifecycle.agent-revoked-declared`: an app that declares `auth.agents`, or an object that is an agent, must also subscribe to `com.admetos.accounts.agent.revoked`. Both read the manifest alone; a manifest that omitted these events used to pass.
+- Behaviour, for the events a manifest subscribes to: `lifecycle.organization-deleted-ends-access` and `lifecycle.installation-removed-ends-access` end a seeded workspace's session, person token and agent token; `lifecycle.other-app-removal-ignored` checks that another app's removal changes nothing; `lifecycle.agent-revoked-ends-access` refuses the revoked agent alone and, for an app that hears Govern, checks that Govern reporting it `active` does not lift the revocation. All are in `LIFECYCLE_RULES`.
+- New adapters: `sessionLive(org, userId)` (required with either org-end subscription) and `seedAgent(org, agent)` (optional). `members.seed` must honour `member.org`: the org-end rules seed workspaces of their own (`ENDING_ORGS`).
+- `lifecycle.cross-org-ignored` also delivers mismatched `organization.deleted`, `installation.removed` and `agent.revoked`, and checks that the seeded person's session and an agent's token survive them.
+- The mock issuer's `agentToken({ org })` mints for another workspace; `orgClaim(id, role)` builds its claim.
 
 0.3.3
 
