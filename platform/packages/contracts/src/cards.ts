@@ -234,7 +234,12 @@ export const CARD_TOOLS: readonly ToolPolicyDeclaration[] = [
       { name: "grant", argument: "grantId", type: "id" },
     ],
     compensation: { tool: "cancel_payment", arguments: { paymentId: "/result/paymentId" } },
-    observe: { tool: "get_payment", arguments: { paymentId: "/result/paymentId" } },
+    // The payment as it was asked for: a cancel is checked against the merchant too, which get_payment names `merchant`.
+    observe: {
+      tool: "get_payment",
+      arguments: { paymentId: "/result/paymentId" },
+      fields: { "/result/grantId": "/arguments/grantId", "/result/merchant": "/arguments/merchantDomain", "/result/amount": "/arguments/amount", "/result/currency": "/arguments/currency" },
+    },
   },
   // Stops a payment before the card is used. It can only keep money from moving, so it touches no sensitive area.
   { name: "cancel_payment", effect: "write", compensation: "none" },

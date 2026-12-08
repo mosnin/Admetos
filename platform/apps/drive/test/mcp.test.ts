@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { DRIVE_AUDIENCE, DRIVE_TOOLS, DRIVE_WRITE_SCOPE, driveUrn } from "@admetos/contracts";
+import { DRIVE_AUDIENCE, DRIVE_TOOLS, DRIVE_WRITE_SCOPE, buildCompensatingCall, changedFields, driveUrn, missingWrittenField, writtenFields } from "@admetos/contracts";
 import { checkManifest } from "@admetos/sdk/manifest";
 import { runConformance, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
 import { getFile, writeFile } from "../src/drive.js";
@@ -71,6 +71,93 @@ describe("the MCP endpoint", () => {
   it("refuses an installed app's token: apps use the HTTP API", async () => {
     const h = await http(world());
     expect((await h.mcp(await h.appToken(), "tools/list")).status).toBe(403);
+  });
+});
+
+describe("the check before undo (ADR 0032 decision 5)", () => {
+  const declared = (name: string) => DRIVE_TOOLS.find((t) => t.name === name)!;
+  const same = (f: { value: unknown }, now: unknown) => JSON.stringify(f.value) === JSON.stringify(now);
+
+  /** What the gateway would find on reading the record back now: the fields the call left that have moved, from the real answers. */
+  async function check(h: Awaited<ReturnType<typeof http>>, token: string, name: string, args: Record<string, unknown>, result: Record<string, unknown>): Promise<string[]> {
+    const observe = declared(name).observe!;
+    const call = { arguments: args, result };
+    expect(missingWrittenField(observe, call), name).toBeUndefined();
+    const reader = buildCompensatingCall(observe, call);
+    if (!reader.ok) throw new Error(`unresolved ${reader.unresolved}`);
+    const read = await h.tool(token, reader.call.tool, reader.call.arguments);
+    if (read.isError) return ["/result"];
+    return changedFields(writtenFields(observe, call), read.structuredContent, same);
+  }
+
+  it("declares a check through get_file, a read, for every write with an inverse", () => {
+    const withInverse = DRIVE_TOOLS.filter((t) => typeof t.compensation === "object");
+    expect(withInverse.map((t) => t.name)).toEqual(["create_folder", "create_file", "update_file", "trash_file", "restore_file", "share_file"]);
+    for (const t of withInverse) {
+      expect(t.observe?.tool, t.name).toBe("get_file");
+      expect(Object.keys(t.observe!.fields ?? {}).length, t.name).toBeGreaterThan(0);
+    }
+    expect(declared("get_file")).toMatchObject({ effect: "read", output: "untrusted" });
+  });
+
+  it("finds a created file's version and an update's, and sees when someone edited since", async () => {
+    const h = await http(world());
+    const token = await h.agentToken();
+    const ada = await h.personToken(ADA);
+    const args = { name: "plan.md", text: "v1", idempotencyKey: "plan-00001" };
+    const made = (await h.tool(token, "create_file", args)).structuredContent;
+    expect(await check(h, token, "create_file", args, made)).toEqual([]);
+    const upd = { file: made.urn, text: "v2", idempotencyKey: "plan-00002" };
+    const updated = (await h.tool(ada, "update_file", upd)).structuredContent;
+    // Trashing the file now would take Ada's edit with it.
+    expect(await check(h, token, "create_file", args, made)).toEqual(["/result/versionId"]);
+    expect(await check(h, ada, "update_file", upd, updated)).toEqual([]);
+    await h.tool(token, "update_file", { file: made.urn, text: "v3", idempotencyKey: "plan-00003" });
+    expect(await check(h, ada, "update_file", upd, updated)).toEqual(["/result/versionId"]);
+  });
+
+  it("reads a trashed file back, and sees it restored by someone else", async () => {
+    const h = await http(world());
+    const token = await h.agentToken();
+    const made = (await h.tool(token, "create_file", { name: "old.txt", text: "x", idempotencyKey: "old-000001" })).structuredContent;
+    const at = { file: made.urn };
+    const trashed = (await h.tool(token, "trash_file", at)).structuredContent;
+    expect(await check(h, token, "trash_file", at, trashed)).toEqual([]);
+    const restored = (await h.tool(await h.personToken(ADA), "restore_file", at)).structuredContent;
+    expect(await check(h, token, "trash_file", at, trashed)).toEqual(["/result/trashed"]);
+    expect(await check(h, token, "restore_file", at, restored)).toEqual([]);
+  });
+
+  it("sees a created folder that someone has put a file in", async () => {
+    const h = await http(world());
+    const token = await h.agentToken();
+    const args = { name: "Reports" };
+    const made = (await h.tool(token, "create_folder", args)).structuredContent;
+    expect(await check(h, token, "create_folder", args, made)).toEqual([]);
+    await h.tool(await h.personToken(ADA), "create_file", { name: "q3.txt", folder: made.urn, text: "q3", idempotencyKey: "q3-0000001" });
+    expect(await check(h, token, "create_folder", args, made)).toEqual(["/result/items"]);
+  });
+
+  it("finds a share by its id, and not once it ended", async () => {
+    const h = await http(world());
+    const token = await h.agentToken();
+    const made = (await h.tool(token, "create_file", { name: "brief.md", text: "b", idempotencyKey: "brief-0001" })).structuredContent;
+    const args = { file: made.urn, granteeKind: "person", granteeId: BOB, role: "viewer" };
+    const shared = (await h.tool(token, "share_file", args)).structuredContent;
+    expect(await check(h, token, "share_file", args, shared)).toEqual([]);
+    await h.tool(await h.personToken(ADA), "unshare_file", { share: shared.shareId });
+    expect(await check(h, token, "share_file", args, shared)).toEqual(["/result/share/role"]);
+  });
+
+  it("answers no content, and nothing of another workspace's file", async () => {
+    const w = world();
+    const h = await http(w);
+    const token = await h.agentToken();
+    const made = (await h.tool(token, "create_file", { name: "s.txt", text: "secret", idempotencyKey: "sec-000001" })).structuredContent;
+    const got = (await h.tool(token, "get_file", { file: made.urn })).structuredContent;
+    expect(got).toMatchObject({ urn: made.urn, kind: "file", versionId: made.versionId, trashed: false });
+    expect(JSON.stringify(got)).not.toContain("secret");
+    expect(await h.tool(await h.agentToken(OTHER_AGENT, "org_other001"), "get_file", { file: made.urn })).toMatchObject({ isError: true, structuredContent: { error: "not_found" } });
   });
 });
 

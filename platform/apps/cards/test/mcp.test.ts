@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CARD_TOOLS, CARDS_AUDIENCE, CARDS_PAY_SCOPE } from "@admetos/contracts";
+import { CARD_TOOLS, CARDS_AUDIENCE, CARDS_PAY_SCOPE, buildCompensatingCall, changedFields, missingWrittenField, writtenFields } from "@admetos/contracts";
 import { checkManifest } from "@admetos/sdk/manifest";
 import { runConformance, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
 import { ADA, AGENT, checkout, ORG, OTHER_AGENT, PAUSED, world } from "./harness.js";
@@ -38,6 +38,25 @@ describe("the MCP endpoint", () => {
     expect(paid.structuredContent).toMatchObject({ status: "authorized", checkoutUrl: `https://cards.test/v1/payments/${paymentId}/checkout` });
     expect((await w.tool(token, "get_payment", { paymentId })).structuredContent).toMatchObject({ paymentId, status: "authorized" });
     expect((await w.tool(token, "cancel_payment", { paymentId })).structuredContent).toMatchObject({ status: "canceled" });
+  });
+
+  it("reads the payment back before a cancel, on what pay asked for, merchant included (ADR 0032 decision 5)", async () => {
+    const w = await world();
+    const grantId = await w.grant(await w.addCard());
+    const token = await w.agentToken();
+    const pay = CARD_TOOLS.find((t) => t.name === "pay")!;
+    const args = { grantId, merchantDomain: "shop.example", amount: 900, currency: "USD", description: "A cable", idempotencyKey: "order-0001" };
+    const call = { arguments: args, result: (await w.tool(token, "pay", args)).structuredContent };
+    expect(missingWrittenField(pay.observe!, call)).toBeUndefined();
+    const reader = buildCompensatingCall(pay.observe!, call);
+    if (!reader.ok) throw new Error(reader.unresolved);
+    const read = (await w.tool(token, reader.call.tool, reader.call.arguments)).structuredContent;
+    const written = writtenFields(pay.observe!, call);
+    expect(written.map((f) => f.at)).toEqual(["/result/grantId", "/result/merchant", "/result/amount", "/result/currency"]);
+    const same = (f: { value: unknown }, now: unknown) => JSON.stringify(f.value) === JSON.stringify(now);
+    expect(changedFields(written, read, same)).toEqual([]);
+    // Its status moves on its own (approval, checkout), so it is not compared; a different merchant is.
+    expect(changedFields(written, { ...read, status: "awaiting_approval", merchant: "other.example" }, same)).toEqual(["/result/merchant"]);
   });
 
   it("answers a refusal as a tool error, not a transport error", async () => {
