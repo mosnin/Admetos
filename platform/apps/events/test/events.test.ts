@@ -1813,7 +1813,7 @@ describe("rate limits", () => {
     const tok = await token({ app: "operate", org: ORG_A, scope: "events:publish" });
     for (let i = 0; i < 2; i++) expect((await raw(r, "POST", "/v1/events", tok, { events: [ev("operate", ORG_A.id)] })).status).toBe(200);
     const refused = await raw(r, "POST", "/v1/events", tok, { events: [ev("operate", ORG_A.id)] });
-    expect(refused).toEqual({ status: 429, retryAfter: "30", json: { error: "rate limited", retryAfter: 30 } });
+    expect(refused).toEqual({ status: 429, retryAfter: "30", json: { error: "rate_limited", retryAfter: 30 } });
     // Nothing of the refused request was stored or queued.
     expect(r.sent).toHaveLength(2);
     r.state.clock += 30_000;

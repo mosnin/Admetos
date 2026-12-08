@@ -226,10 +226,23 @@ An app that cannot install the package vendors a build: the kit's `src/index.ts`
 
 `npx admetos-conformance admetos.app.json` (or an app origin) checks only the manifest, for a pipeline step before the tests run.
 
+### A refusal for too many requests: `rateLimitedResponseProblems`
+
+Every 429 an app sends has one shape (ADR 0062): `Retry-After` in whole seconds and at least 1, never cacheable, and a JSON body naming `rate_limited` with the same wait in `retryAfter`. A JSON-RPC refusal carries error code `-32029` with `retryAfter` in `data`. Drive your limiter until it refuses and hand the response over; an empty list is a pass:
+
+```ts
+import { rateLimitedResponseProblems } from "@admetos/conformance";
+expect(await rateLimitedResponseProblems(refused)).toEqual([]);
+```
+
+It needs no adapter and no network, so it runs offline in any product's tests. `@admetos/sdk/ratelimit` exports `rateLimitedResponse` and `TripTracker`, which pass it by construction.
+
+
 ## Changes
 
 0.8.0
 
+- `rateLimitedResponseProblems(response)` (ADR 0062): the shape of a 429. A separate check with no adapter, so no passing app breaks.
 - **May break a passing app.** One person, one grader (ADR 0061). `claims.events-valid` also fails a `claim.graded` whose person grader is neither an Admetos subject (`usr_...`) nor the publishing app's own `urn:admetos:<app>:member:<id>`: a bare local id, an email, another app's URN.
 - `claims.linked-person-graded-by-subject`, with the new adapter `linkedPersonClaimEvents(subject)`: a person linked to `LINKED_SUBJECT` grades as that subject. Skipped without the adapter; under full accounting an app whose claims no person grades names it not applicable.
 - `checkDelivery` and `DELIVERY_RULES` (ADR 0060): a product's outbox, crashed, kept down, refused and redriven against the fake platform. A separate entry point with its own adapters, so no passing app breaks.

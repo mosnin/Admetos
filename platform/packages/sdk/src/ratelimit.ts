@@ -261,3 +261,80 @@ export function parseOrgOverrides<C extends string>(raw: string | undefined, cla
   }
   return out;
 }
+
+// ---- the refusal every product answers (ADR 0062) ----------------------------
+
+/** The stable code of a refused request, in every product's body: `{error: "rate_limited", retryAfter}`. */
+export const RATE_LIMITED = "rate_limited";
+
+/** The JSON-RPC error code of a refused MCP request (ADR 0023 decision 8), in the implementation-defined server range. */
+export const RATE_LIMITED_RPC_CODE = -32029;
+
+/**
+ * The largest request body each route class reads, in bytes (ADR 0062). A
+ * route reads at most this many bytes whatever Content-Length says, and
+ * answers 413 past it. Uploads have their own, explicit caps.
+ */
+export const BODY_CAPS = {
+  /** OAuth registration, token, revocation and device routes: a few form fields or a small JSON object. */
+  oauth: 16 * 1024,
+  /** JSON APIs and MCP requests. */
+  api: 1024 * 1024,
+  /** Signed webhooks from a provider or the bus. */
+  webhook: 1024 * 1024,
+} as const;
+
+/** Whole seconds to wait, at least 1, for a wait in milliseconds. */
+export function retryAfterFromMs(waitMs: number): number {
+  return Math.max(1, Math.ceil((Number.isFinite(waitMs) ? waitMs : 1000) / 1000));
+}
+
+/**
+ * The 429 a product answers when a limit refuses a request (ADR 0062):
+ * `Retry-After` in whole seconds and the same wait in the body. A JSON-RPC
+ * request (`rpc`) gets a JSON-RPC error with code -32029 and the wait in
+ * `data`; anything else gets `{error: "rate_limited", retryAfter}`.
+ */
+export function rateLimitedResponse(
+  retryAfterSeconds: number,
+  opts: { rpc?: { id: string | number | null }; headers?: Record<string, string> } = {},
+): Response {
+  const wait = Math.max(1, Math.ceil(retryAfterSeconds));
+  const headers = { "content-type": "application/json", "cache-control": "no-store", "retry-after": String(wait), ...opts.headers };
+  const body = opts.rpc
+    ? { jsonrpc: "2.0", id: opts.rpc.id, error: { code: RATE_LIMITED_RPC_CODE, message: "Too many requests", data: { error: RATE_LIMITED, retryAfter: wait } } }
+    : { error: RATE_LIMITED, retryAfter: wait };
+  return new Response(JSON.stringify(body), { status: 429, headers });
+}
+
+/**
+ * Which refusals to audit (ADR 0062): a key refused `threshold` times within
+ * `windowMs` is "tripped", reported once, then again at most once a window
+ * while it keeps being refused. Memory only, per process: it decides when to
+ * write an audit line, never whether a request is served, so a second
+ * instance writing its own line is harmless.
+ */
+export class TripTracker {
+  private readonly seen = new Map<string, { count: number; since: number; reportedAt?: number }>();
+
+  constructor(
+    private readonly threshold = 3,
+    private readonly windowMs = 10 * 60_000,
+    private readonly maxKeys = 10_000,
+  ) {}
+
+  /** Note one refusal of `key`; true when this refusal should write the audit event. */
+  refused(key: string, now: number): boolean {
+    let s = this.seen.get(key);
+    if (!s || now - s.since > this.windowMs) {
+      if (!s && this.seen.size >= this.maxKeys) this.seen.delete(this.seen.keys().next().value!);
+      s = { count: 0, since: now, ...(s?.reportedAt !== undefined ? { reportedAt: s.reportedAt } : {}) };
+      this.seen.set(key, s);
+    }
+    s.count += 1;
+    if (s.count < this.threshold) return false;
+    if (s.reportedAt !== undefined && now - s.reportedAt < this.windowMs) return false;
+    s.reportedAt = now;
+    return true;
+  }
+}

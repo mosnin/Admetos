@@ -1,6 +1,6 @@
 # 0023 Rate limits at the gateway and the bus
 
-Status: accepted (2026-12-07); updated (2026-12-07): billing is limited too. See "Update" below.
+Status: accepted (2026-12-07); updated (2026-12-07): billing is limited too. See "Update" below. The refusal is extended to every product, and the bus's code renamed `rate_limited`, by ADR 0062.
 
 ## Context
 

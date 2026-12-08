@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RateLimitCounter, TokenBuckets, addressBucket, durableObjectLimiter, memoryLimiter, parseOrgOverrides, tierFor, type CounterNamespace, type LimitPolicy } from "../src/ratelimit.js";
+import { BODY_CAPS, RATE_LIMITED, RATE_LIMITED_RPC_CODE, RateLimitCounter, TokenBuckets, TripTracker, rateLimitedResponse, retryAfterFromMs, addressBucket, durableObjectLimiter, memoryLimiter, parseOrgOverrides, tierFor, type CounterNamespace, type LimitPolicy } from "../src/ratelimit.js";
 
 const T0 = 1_800_000_000_000;
 
@@ -130,5 +130,40 @@ describe("addressBucket", () => {
     expect(addressBucket("2001:db8:1:2::1")).toBe("2001:db8:1:2::/64");
     expect(addressBucket("2001:0DB8:0001:0002:abcd::9")).toBe("2001:db8:1:2::/64");
     expect(addressBucket("2001:db8::")).toBe("2001:db8:0:0::/64");
+  });
+});
+
+describe("the refusal contract (ADR 0062)", () => {
+  it("answers 429 with Retry-After and the same wait in the body", async () => {
+    const res = rateLimitedResponse(12.2);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("13");
+    expect(await res.json()).toEqual({ error: RATE_LIMITED, retryAfter: 13 });
+  });
+
+  it("answers a JSON-RPC request with code -32029 and its id", async () => {
+    const res = rateLimitedResponse(0, { rpc: { id: 7 } });
+    expect(res.headers.get("retry-after")).toBe("1");
+    expect(await res.json()).toEqual({ jsonrpc: "2.0", id: 7, error: { code: RATE_LIMITED_RPC_CODE, message: "Too many requests", data: { error: "rate_limited", retryAfter: 1 } } });
+  });
+
+  it("rounds a wait up to whole seconds, at least one", () => {
+    expect(retryAfterFromMs(1)).toBe(1);
+    expect(retryAfterFromMs(1001)).toBe(2);
+    expect(retryAfterFromMs(Number.NaN)).toBe(1);
+  });
+
+  it("reports a key once it is refused three times in a window, then at most once a window", () => {
+    const t = new TripTracker(3, 60_000);
+    expect([t.refused("k", 0), t.refused("k", 1), t.refused("k", 2)]).toEqual([false, false, true]);
+    expect(t.refused("k", 3)).toBe(false);
+    expect(t.refused("other", 3)).toBe(false);
+    // A new window counts again, and reports once the threshold is reached.
+    expect([t.refused("k", 70_000), t.refused("k", 70_001), t.refused("k", 70_002)]).toEqual([false, false, true]);
+  });
+
+  it("caps request bodies by route class", () => {
+    expect(BODY_CAPS.oauth).toBeLessThan(BODY_CAPS.api);
+    expect(BODY_CAPS.webhook).toBe(1024 * 1024);
   });
 });

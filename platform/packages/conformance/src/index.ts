@@ -29,6 +29,7 @@ export { DELIVERY_TRACEPARENT, ENVELOPE_TRACEPARENT, SIGNATURE_WINDOW_SECONDS } 
 export { byCausation, bySubject } from "./outbound.js";
 export { agentHoldNotice, CONFORMANCE_TEAMS, ENDING_ORGS, GOVERN_AGENT_STATUS_CHANGED, HELD_AGENT, holdsAgents, holdsSessions, OTHER_ORG_ID, QUIET_SUBSCRIPTION, quietNotice, REVOKED_AGENT } from "./inbound.js";
 export { RUNTIME_WORDS, touchesRuntime } from "./policy.js";
+export { rateLimitedResponseProblems } from "./ratelimit.js";
 export { authorizationResponseProblems, checkMcpClient, CLIENT_PROFILES, MODERN_PROTOCOL_VERSION, MODERN_UNSUPPORTED_VERSION_CODE, type ClientProfileId, type McpClientProfile, type McpEndpoint } from "./clients.js";
 export { checkConnectionsProvider, checkDeveloperEvent, fakeConnectionsProvider, fakeDirectConnector, type FakeConnectionsProvider, type FakeDirectConnector, type ProviderCheckResult, type ProviderUnderTest } from "./connections.js";
 export { checkMessagingProvider, fakeMessagingProvider, FAKE_LINES, FAKE_MESSAGING_SECRET, type FakeMessagingProvider, type FakeSend, type MessagingCheckResult, type MessagingProviderUnderTest } from "./messaging.js";

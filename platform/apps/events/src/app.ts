@@ -184,7 +184,7 @@ export function createApp(deps: Deps) {
     log.warn("rate limited", { event: "events.rate_limited", class: cls, limit: d.key === appKey ? "app" : "org", org: org.id, app, retryAfter: d.retryAfterSeconds });
     c.header("retry-after", String(d.retryAfterSeconds));
     c.header("cache-control", "no-store");
-    return c.json({ error: "rate limited", retryAfter: d.retryAfterSeconds }, 429);
+    return c.json({ error: "rate_limited", retryAfter: d.retryAfterSeconds }, 429);
   };
   const publishing = throttle("publish");
   const managing = throttle("manage");
