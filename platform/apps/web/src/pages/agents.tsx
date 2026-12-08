@@ -33,6 +33,13 @@ const HOMES: { value: Home; label: string }[] = [
 
 const overBudget = (a: Agent) => a.budgetMicros !== null && a.spendMicros > a.budgetMicros;
 const lastSeen = (a: Agent) => (a.state === "working" ? "Active now" : a.lastActiveAt ? `Active ${relative(a.lastActiveAt)}` : "Never active");
+/** Under a "Last active" header the word repeats; a phone row has no header, so it keeps it. */
+const seenCell = (a: Agent) => (
+  <span className="block truncate text-muted-foreground">
+    <span className="sm:hidden">{lastSeen(a)}</span>
+    <span className="max-sm:hidden">{a.state === "working" ? "Now" : a.lastActiveAt ? relative(a.lastActiveAt) : "Never"}</span>
+  </span>
+);
 
 /** The line under the title: how many, how many working, what they cost, and what is wrong. */
 export function agentsSummary(list: Agent[]): string {
@@ -75,11 +82,13 @@ export function AgentsPage() {
       <div className="page">
         <PageHead
           title="Agents"
-          sub={agents.status === "ready" ? agentsSummary(agents.data) : " "}
+          sub={agents.status === "ready" && agents.data.length ? agentsSummary(agents.data) : " "}
           actions={
-            <button type="button" className="btn btn-primary press rounded-full" onClick={add}>
-              Add agent
-            </button>
+            agents.status === "ready" && !agents.data.length ? null : (
+              <button type="button" className="btn btn-primary press rounded-full" onClick={add}>
+                Add agent
+              </button>
+            )
           }
         />
         {error ? (
@@ -203,7 +212,7 @@ function Roster({ list, solo, onPause }: { list: Agent[]; solo: boolean; onPause
       ),
     },
     { key: "state", header: "Status", width: "12%", phone: "meta-end", cell: (a) => <AgentStateChip state={a.state} /> },
-    { key: "seen", header: "Last active", width: "12%", hide: "md", phone: "meta", cell: (a) => <span className="truncate text-muted-foreground">{lastSeen(a)}</span> },
+    { key: "seen", header: "Last active", width: "12%", hide: "md", phone: "meta", cell: seenCell },
     ...(solo
       ? []
       : [

@@ -372,7 +372,7 @@ const POLICIES: Policy[] = [
   { id: "pol_8", name: "Changing who has access", reading: "No agent may add people, change roles, or grant itself or another agent a connection.", decision: "deny", updatedAt: ago(60 * 24 * 90) },
 ];
 
-const MEMBERS: Member[] = [
+const MEMBER_ROWS: Member[] = [
   { id: ME.id, name: ME.name, email: ME.email, role: "admin", teams: ["tm_platform"], online: true, lastSeenAt: ago(0), agents: 3 },
   { id: "usr_ben", name: "Ben Ito", email: "ben@example.com", role: "owner", teams: ["tm_platform", "tm_ops"], online: true, lastSeenAt: ago(1), agents: 1 },
   { id: "usr_cleo", name: "Cleo Park", email: "cleo@example.com", role: "member", teams: ["tm_growth"], online: false, lastSeenAt: ago(60 * 3), agents: 1 },
@@ -388,6 +388,8 @@ const MEMBERS: Member[] = [
   { id: "usr_mo", name: "Mohammed Al-Rashid", email: "mo@example.com", role: "member", teams: ["tm_ops"], online: false, lastSeenAt: ago(60 * 30), agents: 0 },
   { id: "usr_nia", name: "Nia Brooks", email: "nia@example.com", role: "member", teams: ["tm_platform"], online: false, lastSeenAt: ago(60 * 5), agents: 2 },
 ];
+/** A person's agent count is what the roster says they own, so the fixtures never disagree with themselves. */
+const MEMBERS: Member[] = MEMBER_ROWS.map((m) => ({ ...m, agents: ROSTER.filter((r) => PEOPLE[r[8]].id === m.id).length }));
 const TEAMS: Team[] = [
   { id: "tm_platform", name: "Platform", members: 5 },
   { id: "tm_growth", name: "Growth", members: 4 },

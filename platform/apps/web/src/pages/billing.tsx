@@ -21,6 +21,9 @@ const since = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month
 const per = (b: Budget) => (b.period === "total" ? "in total" : `a ${b.period}`);
 
 /** The line under the title: what is left, what went out, and any limit that is used up. */
+/** A wallet nobody has used: the empty state speaks, the header stays quiet. */
+const unused = (w: Wallet) => !w.ledger.length && !w.budgets.length && !w.balanceMicros;
+
 export function billingSummary(w: Wallet): string {
   const out = w.budgets.filter((b) => b.usedMicros >= b.limitMicros);
   return [`${money(w.balanceMicros)} left`, `${money(w.periodSpendMicros)} spent since ${since(w.periodStart)}`, out.length ? `${out.length} ${out.length === 1 ? "budget is" : "budgets are"} used up` : null].filter(Boolean).join(" · ");
@@ -37,16 +40,18 @@ export function BillingPage() {
       <div className="page">
         <PageHead
           title="Billing"
-          sub={wallet.status === "ready" ? billingSummary(wallet.data) : " "}
+          sub={wallet.status === "ready" && !unused(wallet.data) ? billingSummary(wallet.data) : " "}
           actions={
-            <a href={consoleHref} className="btn btn-primary press rounded-full">
-              Add funds
-            </a>
+            wallet.status === "ready" && unused(wallet.data) ? null : (
+              <a href={consoleHref} className="btn btn-primary press rounded-full">
+                Add funds
+              </a>
+            )
           }
         />
         <Load r={wallet} rows={8}>
           {(w) =>
-            !w.ledger.length && !w.budgets.length && !w.balanceMicros ? (
+            unused(w) ? (
               <EmptyState
                 title="Nothing spent yet"
                 line="Add funds and set a budget. Agents pay from the balance and can never pass a limit you set."
@@ -96,7 +101,18 @@ function Kpis({ w, cards }: { w: Wallet; cards: Card[] | null }) {
         meter={<Sparkbars values={daily.map((d) => d / top)} label={`Spend per day: ${daily.map((d) => money(d)).join(", ")}`} />}
         foot={`${money(perDay)} a day on average`}
       />
-      <StatTile icon={Gauge} label="Budgets" tone={out.length ? "danger" : undefined} value={<LiveNumber value={w.budgets.length} />} foot={out.length ? `${out.map((b) => b.scope).join(", ")} used up` : near.length ? `${near.length} past 80%` : w.budgets.length ? "All within limits" : "None set"} />
+      <StatTile
+        icon={Gauge}
+        label="Budgets used up"
+        tone={out.length ? "danger" : undefined}
+        value={
+          <>
+            <LiveNumber value={out.length} />
+            {w.budgets.length ? <span className="st-of"> of {w.budgets.length}</span> : null}
+          </>
+        }
+        foot={out.length ? out.map((b) => b.scope).join(", ") : near.length ? `${near.length} past 80%` : w.budgets.length ? "All within limits" : "None set"}
+      />
       <StatTile icon={CardIcon} label="Cards" value={cards ? <LiveNumber value={cards.length} /> : "None"} foot={cards ? (payers ? `${payers} ${payers === 1 ? "agent" : "agents"} may pay with one` : "No agent may pay with a card") : "Managed in Accounts"} />
     </div>
   );
@@ -200,7 +216,7 @@ function Cards({ r, href }: { r: ReturnType<typeof useResource<Card[]>>; href: s
                   {c.grants.length ? null : <span className="t-meta text-faint">No agent may pay with it</span>}
                 </div>
                 {c.grants.map((g) => (
-                  <div key={g.agent.id} className="list-r pl-14">
+                  <div key={g.agent.id} className="list-r" data-sub="">
                     <Orb agent={{ id: g.agent.id }} size={20} />
                     <span className="min-w-0 flex-1">
                       <span className="cell-t">{g.agent.name}</span>

@@ -66,7 +66,7 @@ export function ConnectionsPage() {
   return (
     <div className="panel-scroll">
       <div className="page">
-        <PageHead title="Connections" sub={r.status === "ready" ? connectionsSummary(r.data) : " "} actions={connect} />
+        <PageHead title="Connections" sub={r.status === "ready" && r.data.length ? connectionsSummary(r.data) : " "} actions={r.status === "ready" && !r.data.length ? null : connect} />
         <Load r={r} rows={6}>
           {(list) =>
             list.length ? (
