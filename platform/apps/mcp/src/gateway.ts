@@ -1,6 +1,8 @@
 import { decodeJwt, type JWTVerifyGetKey } from "jose";
 import {
   ApprovalHandle,
+  COMPENSATION_META,
+  buildCompensatingCall,
   HELD_CALL_TTL_SECONDS,
   MANDATE_META,
   MandateId,
@@ -462,7 +464,7 @@ export function createGateway(deps: GatewayDeps) {
       return unavailable(app, true);
     }
     try {
-      const result = await session.request("tools/call", { name: tool, arguments: args }, receiptHeaders(receipt));
+      const result = compensated(caller.org.id, app, tool, args, await session.request("tools/call", { name: tool, arguments: args }, receiptHeaders(receipt)));
       return (await labelled(caller, app, tool)) ?? { result };
     } catch (err) {
       if (err instanceof RpcError) return (await labelled(caller, app, tool)) ?? { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
@@ -478,6 +480,31 @@ export function createGateway(deps: GatewayDeps) {
       log({ event: "mcp.call_indeterminate", org: caller.org.id, app: app.id, tool, effect, principal: caller.kind, argumentsHash: hash, traceId, reason: reason(err) });
       return { result: indeterminate(app, tool, effect, hash, traceId) };
     }
+  }
+
+  /**
+   * After an app answers a call whose tool declares an inverse (ADR 0032):
+   * the compensating call, built from this call's arguments and result (its
+   * `structuredContent`), rides on the result under `COMPENSATION_META`, so
+   * what takes the call back is fixed when the call is made, while the result
+   * still exists. A pointer that names nothing gives `"manual"`: a person must
+   * take it back. The key is the gateway's alone; an app's own is removed.
+   */
+  function compensated(org: string, app: CatalogApp, tool: string, args: Record<string, unknown>, result: unknown): unknown {
+    if (!result || typeof result !== "object" || Array.isArray(result)) return result;
+    const r = result as { isError?: unknown; structuredContent?: unknown; _meta?: unknown };
+    const meta = r._meta && typeof r._meta === "object" && !Array.isArray(r._meta) ? { ...(r._meta as Record<string, unknown>) } : {};
+    delete meta[COMPENSATION_META];
+    const template = declaration(app, tool)?.compensation;
+    if (r.isError !== true && template && typeof template === "object") {
+      const built = buildCompensatingCall(template, { arguments: args, result: r.structuredContent });
+      meta[COMPENSATION_META] = built.ok ? built.call : "manual";
+      // The pointer, never a value: the inverse's arguments stay with the caller.
+      if (!built.ok) log({ event: "mcp.compensation_unresolved", org, app: app.id, tool, inverse: template.tool, pointer: built.unresolved });
+    }
+    const rest = { ...(result as Record<string, unknown>) };
+    delete rest._meta;
+    return Object.keys(meta).length > 0 ? { ...rest, _meta: meta } : rest;
   }
 
   /**
@@ -814,7 +841,7 @@ export function createGateway(deps: GatewayDeps) {
       return heldView(held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
     }
     try {
-      outcome = { result: await session.request("tools/call", { name: held.tool, arguments: stored }, receiptHeaders(receipt)) };
+      outcome = { result: compensated(held.orgId, app, held.tool, stored, await session.request("tools/call", { name: held.tool, arguments: stored }, receiptHeaders(receipt))) };
       withheld = await labelled(caller, app, held.tool);
     } catch (err) {
       if (err instanceof DownstreamError && !err.maybeDelivered) {

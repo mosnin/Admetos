@@ -51,6 +51,9 @@ export interface Env extends TracingEnv {
   VERCEL_CLIENT_ID?: string;
   /** Also what Vercel signs webhooks with. */
   VERCEL_CLIENT_SECRET?: string;
+  /** The Sign in with Vercel app that proves the installer (ADR 0045). Without it Vercel is not offered. */
+  VERCEL_SIGNIN_CLIENT_ID?: string;
+  VERCEL_SIGNIN_CLIENT_SECRET?: string;
   CLOUDFLARE_CLIENT_ID?: string;
   CLOUDFLARE_CLIENT_SECRET?: string;
   /** Space-separated Cloudflare OAuth scopes. */
@@ -96,8 +99,14 @@ async function directFor(env: Env): Promise<DirectDeps> {
   if (env.GITHUB_APP_SLUG && env.GITHUB_APP_CLIENT_ID && env.GITHUB_APP_CLIENT_SECRET && env.GITHUB_APP_PRIVATE_KEY) {
     connectors.github = githubConnector({ appSlug: env.GITHUB_APP_SLUG, clientId: env.GITHUB_APP_CLIENT_ID, clientSecret: env.GITHUB_APP_CLIENT_SECRET, privateKey: env.GITHUB_APP_PRIVATE_KEY, fetch: outbound });
   }
-  if (seal && env.VERCEL_INTEGRATION_INSTALL_URL && env.VERCEL_CLIENT_ID && env.VERCEL_CLIENT_SECRET) {
-    connectors.vercel = vercelConnector({ installUrl: env.VERCEL_INTEGRATION_INSTALL_URL, clientId: env.VERCEL_CLIENT_ID, clientSecret: env.VERCEL_CLIENT_SECRET, fetch: outbound });
+  if (seal && env.VERCEL_INTEGRATION_INSTALL_URL && env.VERCEL_CLIENT_ID && env.VERCEL_CLIENT_SECRET && env.VERCEL_SIGNIN_CLIENT_ID && env.VERCEL_SIGNIN_CLIENT_SECRET) {
+    connectors.vercel = vercelConnector({
+      installUrl: env.VERCEL_INTEGRATION_INSTALL_URL,
+      clientId: env.VERCEL_CLIENT_ID,
+      clientSecret: env.VERCEL_CLIENT_SECRET,
+      signIn: { clientId: env.VERCEL_SIGNIN_CLIENT_ID, clientSecret: env.VERCEL_SIGNIN_CLIENT_SECRET },
+      fetch: outbound,
+    });
   }
   if (seal && env.CLOUDFLARE_CLIENT_ID && env.CLOUDFLARE_CLIENT_SECRET && env.CLOUDFLARE_SCOPES) {
     connectors.cloudflare = cloudflareConnector({ clientId: env.CLOUDFLARE_CLIENT_ID, clientSecret: env.CLOUDFLARE_CLIENT_SECRET, scopes: env.CLOUDFLARE_SCOPES.split(/\s+/).filter(Boolean), fetch: outbound });
