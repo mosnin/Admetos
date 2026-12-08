@@ -84,6 +84,16 @@ export interface AuthDeps {
    * the password is refused, never accepted unchecked.
    */
   breachedPasswordCheck?: boolean;
+  /**
+   * How passwords are hashed and checked. Better Auth's scrypt unless set.
+   * Only tests set it: the guessing limits take dozens of wrong passwords to
+   * reach, each a full scrypt evaluation (one for an unknown address too), so
+   * those tests count with a cheap hash instead of racing a CPU-bound one.
+   */
+  passwordHasher?: {
+    hash: (password: string) => Promise<string>;
+    verify: (data: { hash: string; password: string }) => Promise<boolean>;
+  };
 }
 
 export const ALL_SCOPES = Object.keys(SCOPES) as Scope[];
@@ -485,6 +495,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 10,
+      ...(deps.passwordHasher ? { password: deps.passwordHasher } : {}),
       // People sign up with an emailed code (emailOTP below); a password is something they add later.
       // A reset is by emailed code too (emailOTP's /email-otp/reset-password); there is no reset link.
       // Ending every session fires back-channel logout through the session hook.
