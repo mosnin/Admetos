@@ -264,14 +264,26 @@ export const AGENT_TOKEN_HEADER = "admetos-agent-token";
  * Platform services that publish in their own namespace without being
  * installed (specs/events.md, "Platform publishers"). Accounts answers the
  * bus's installation question for them with `events:publish` alone, in every
- * org, and nothing to receive. Accounts signs its own token; billing and the
- * card vault (ADR 0036) use client credentials on their first-party clients.
+ * org, and nothing to receive. Accounts signs its own token; billing, research and
+ * the card vault (ADR 0036) use client credentials on their first-party clients.
  */
-export const PLATFORM_PUBLISHERS = ["accounts", "billing", "cards"] as const;
+export const PLATFORM_PUBLISHERS = ["accounts", "billing", "research", "cards"] as const;
 export type PlatformPublisher = (typeof PLATFORM_PUBLISHERS)[number];
 
 export function isPlatformPublisher(app: string): app is PlatformPublisher {
   return (PLATFORM_PUBLISHERS as readonly string[]).includes(app);
+}
+
+/**
+ * Platform services that charge the workspace wallet without being installed
+ * (ADR 0033): research bills its lookups in every org with `wallet:charge`
+ * alone, on its first-party client, under its own app id.
+ */
+export const PLATFORM_METERS = ["research"] as const;
+export type PlatformMeter = (typeof PLATFORM_METERS)[number];
+
+export function isPlatformMeter(app: string): app is PlatformMeter {
+  return (PLATFORM_METERS as readonly string[]).includes(app);
 }
 
 /** Accounts' manifest id and event namespace (`com.admetos.accounts.*`, source `adm://accounts`). */

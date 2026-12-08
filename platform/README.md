@@ -11,6 +11,7 @@ The shared layer under independent products: one account, one event backbone, on
 | `apps/events` | Event bus on Workers + D1 + Queues: append-only log, signed webhooks, realtime notify, hop limits and cycle refusal, idempotency keys, per-subject order, pull consumers, backpressure (ADR 0024) |
 | `apps/billing` | One wallet per workspace on Workers + D1: append-only ledger, holds, budgets, metering API, x402 and card top-ups, reconciliation, operator resolutions and reversals, rate limits (ADR 0017, 0022, 0023, `docs/specs/billing.md`) |
 | `apps/cards` | The card vault on Workers + D1: references to cards people and workspaces keep at the provider (never a card number), grants that let one agent pay with one card within limits, the `pay` tool behind the gateway, lifecycle cut-offs (ADR 0036, `docs/specs/cards.md`) |
+| `apps/research` | Web research with citations (Parallel) and read-only tools from the tool catalog (treg.to) for every agent, behind provider-neutral ports, metered through the wallet with receipts, completion events and rate limits (ADR 0033, `docs/specs/research.md`) |
 | `e2e` | The demo end to end, offline: real Accounts, bus and MCP gateway in one process (`docs/demo.md`) |
 | `docs/adr` | Decisions 0001-0007 |
 | `docs/specs` | Token, event, manifest and realtime specs |

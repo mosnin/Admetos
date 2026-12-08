@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RESERVED_APP_IDS } from "@admetos/contracts";
+import { FIRST_PARTY_SERVICE_IDS, RESERVED_APP_IDS } from "@admetos/contracts";
 import { ManifestRejected } from "../src/clients.js";
 import type { ManifestFetcher } from "../src/operator.js";
 import { Browser, ISSUER, location, manifest, operatorBrowser, person, register, registerThroughPage, setup, textById, type Env } from "./helpers.js";
@@ -110,8 +110,8 @@ describe("checking a manifest", () => {
   it("refuses the platform's own ids, on the page and in the registration itself", async () => {
     const env = await setup();
     const browser = await operatorBrowser(env);
-    // The gateway, billing and the agent layer are first-party services registered as apps; their ids are tested below and in the contracts.
-    for (const id of RESERVED_APP_IDS.filter((r) => r !== "mcp" && r !== "billing" && r !== "agents")) {
+    // Platform services that hold a first-party client (FIRST_PARTY_SERVICE_IDS) are tested below and in the contracts.
+    for (const id of RESERVED_APP_IDS.filter((r) => !(FIRST_PARTY_SERVICE_IDS as readonly string[]).includes(r))) {
       const res = await browser.post("/operator/apps/review", { manifest: JSON.stringify(manifest({ id, firstParty: true })) });
       expect(res.status, id).toBe(400);
       expect(await res.text()).toContain(`id: ${id} is reserved for the platform`);
@@ -126,6 +126,10 @@ describe("checking a manifest", () => {
     await expect(register(env, manifest({ id: "agents" }))).rejects.toBeInstanceOf(ManifestRejected);
     await register(env, manifest({ id: "agents", firstParty: true, scopes: ["openid"] }));
     expect(clientRows(env)).toHaveLength(2);
+    // And research's (ADR 0033).
+    await expect(register(env, manifest({ id: "research" }))).rejects.toBeInstanceOf(ManifestRejected);
+    await register(env, manifest({ id: "research", firstParty: true, scopes: ["openid"] }));
+    expect(clientRows(env)).toHaveLength(3);
   });
 
   it("shows what will be registered", async () => {

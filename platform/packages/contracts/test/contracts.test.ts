@@ -10,6 +10,7 @@ import {
   assertPublisherOwnsEvent,
   manifestProblems,
   RESERVED_APP_IDS,
+  FIRST_PARTY_SERVICE_IDS,
   matchesFilter,
   filterCovers,
   needsEventsAudience,
@@ -277,7 +278,7 @@ describe("app manifest", () => {
   it("reserves the platform's service ids, except the gateway's own first-party client", () => {
     const as = (id: string, firstParty = true) => manifestProblems(AppManifest.parse({ ...manifest, id, events: {}, publisher: { ...manifest.publisher, firstParty } }));
     for (const id of RESERVED_APP_IDS) {
-      if (id === "mcp" || id === "billing" || id === "cards" || id === "agents") continue;
+      if ((FIRST_PARTY_SERVICE_IDS as readonly string[]).includes(id)) continue;
       expect(as(id), id).toEqual([`id: ${id} is reserved for the platform`]);
     }
     expect(as("mcp")).toEqual([]);
@@ -290,6 +291,15 @@ describe("app manifest", () => {
     // The agent layer (ADR 0027) holds the agents audience, so only its first-party manifest may use the id.
     expect(as("agents")).toEqual([]);
     expect(as("agents", false)).toEqual(["id: agents is reserved for the platform"]);
+    // Research (ADR 0033) is a platform service with its own first-party client.
+    expect(as("research")).toEqual([]);
+    expect(as("research", false)).toEqual(["id: research is reserved for the platform"]);
+    // Every first-party service id is reserved for anyone else.
+    for (const id of FIRST_PARTY_SERVICE_IDS) {
+      expect(RESERVED_APP_IDS, id).toContain(id);
+      expect(as(id), id).toEqual([]);
+      expect(as(id, false), id).toEqual([`id: ${id} is reserved for the platform`]);
+    }
   });
   it("requires openid and https", () => {
     expect(AppManifest.safeParse({ ...manifest, auth: { ...manifest.auth, scopes: ["email"] } }).success).toBe(false);

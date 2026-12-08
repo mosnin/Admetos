@@ -2,6 +2,9 @@ import { decodeJwt, type JWTVerifyGetKey } from "jose";
 import {
   ApprovalHandle,
   HELD_CALL_TTL_SECONDS,
+  INDETERMINATE_META,
+  type IndeterminateCall,
+  type PolicyEffect,
   MAX_HELD_ARGUMENTS_BYTES,
   MAX_HELD_RESULT_BYTES,
   approvalSatisfied,
@@ -401,7 +404,7 @@ export function createGateway(deps: GatewayDeps) {
       tools = await appTools(caller, token, app);
     } catch (err) {
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/list", reason: reason(err) });
-      return unavailable(app);
+      return unavailable(app, true);
     }
     if (!tools.some((tool) => tool.name === split.tool)) return unknown;
     const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? (params.arguments as Record<string, unknown>) : {};
@@ -411,17 +414,38 @@ export function createGateway(deps: GatewayDeps) {
     return forward(token, caller, app, split.tool, args);
   }
 
-  /** Send one call to the app that owns it, as the caller. */
+  /**
+   * Send one call to the app that owns it, as the caller. A call that left and
+   * got no usable answer is indeterminate unless it was a read (ADR 0038): it
+   * may have run, so the caller is told not to repeat it rather than that the
+   * app is unavailable.
+   */
   async function forward(token: string, caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>): Promise<CallOutcome> {
     const signal = AbortSignal.timeout(t.call);
+    let session: Awaited<ReturnType<typeof openSession>>;
     try {
       const downstream = await deps.accounts.exchange(token, app.id, signal);
-      const session = await openSession(downstreamFetch, app.mcp, downstream.access_token, signal);
-      return { result: await session.request("tools/call", { name: tool, arguments: args }) };
+      session = await openSession(downstreamFetch, app.mcp, downstream.access_token, signal);
     } catch (err) {
       if (err instanceof RpcError) return { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/call", reason: reason(err) });
-      return unavailable(app);
+      return unavailable(app, true);
+    }
+    try {
+      return { result: await session.request("tools/call", { name: tool, arguments: args }) };
+    } catch (err) {
+      if (err instanceof RpcError) return { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
+      const maybeDelivered = !(err instanceof DownstreamError) || err.maybeDelivered;
+      // An undeclared tool counts as destructive, as everywhere else in the gateway.
+      const effect = declaration(app, tool)?.effect ?? "destructive";
+      if (!maybeDelivered || effect === "read") {
+        log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/call", reason: reason(err) });
+        return unavailable(app, !maybeDelivered);
+      }
+      const traceId = currentTrace()?.traceId ?? startTrace().traceId;
+      const hash = await argumentsHash(args);
+      log({ event: "mcp.call_indeterminate", org: caller.org.id, app: app.id, tool, effect, principal: caller.kind, argumentsHash: hash, traceId, reason: reason(err) });
+      return { result: indeterminate(app, tool, effect, hash, traceId) };
     }
   }
 
@@ -680,6 +704,7 @@ export function createGateway(deps: GatewayDeps) {
       deps.meters.ran({ org: held.orgId, agent: agentHeld, app: app.id, tool: held.tool, facts: callFacts(request.action, declaration(app, held.tool), stored) });
     }
     let outcome: CallOutcome;
+    let interrupted = false;
     const signal = AbortSignal.timeout(t.call);
     let session: Awaited<ReturnType<typeof openSession>>;
     try {
@@ -694,18 +719,30 @@ export function createGateway(deps: GatewayDeps) {
     try {
       outcome = { result: await session.request("tools/call", { name: held.tool, arguments: stored }) };
     } catch (err) {
+      if (err instanceof DownstreamError && !err.maybeDelivered) {
+        // The app turned the call away before acting on it: as if it never left, so the next poll may try again.
+        await deps.waitpoints.release(handle);
+        log({ event: "mcp.app_unavailable", org: held.orgId, app: app.id, op: "tools/call", handle, reason: reason(err) });
+        return heldView(held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
+      }
+      interrupted = !(err instanceof RpcError);
       outcome =
         err instanceof RpcError
           ? { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } }
           : { error: { code: -32603, message: "interrupted" } };
     }
-    const result = outcome.result ?? { isError: true, content: [{ type: "text", text: outcome.error?.message ?? "failed" }] };
+    const heldEffect = declaration(app, held.tool)?.effect ?? "destructive";
+    const result =
+      outcome.result ??
+      (interrupted && heldEffect !== "read"
+        ? indeterminate(app, held.tool, heldEffect, held.argumentsHash, held.traceId)
+        : { isError: true, content: [{ type: "text", text: outcome.error?.message ?? "failed" }] });
     const failed = Boolean(outcome.error) || (result as { isError?: unknown }).isError === true;
     const kept = new TextEncoder().encode(JSON.stringify(result)).length <= MAX_HELD_RESULT_BYTES;
     const resultHash = await argumentsHash(result);
     const done = await deps.waitpoints.finish(handle, { status: "running", runningSince: claimed.runningSince }, {
       status: failed ? "failed" : "ran",
-      ...(failed && outcome.error?.message === "interrupted" ? { reason: "interrupted" } : {}),
+      ...(interrupted ? { reason: "interrupted" } : {}),
       ...(kept ? { result } : {}),
       resultKept: kept,
       resultHash,
@@ -716,7 +753,7 @@ export function createGateway(deps: GatewayDeps) {
       log({ event: "mcp.held_call_late", ...base, outcome: failed ? "failed" : "executed", recorded: done.call?.status ?? "missing", resultHash });
       return result as ToolResult;
     }
-    await report(done.call ?? held, { outcome: failed ? "failed" : "executed", resultHash, receipt });
+    await report(done.call ?? held, { outcome: failed ? "failed" : "executed", ...(interrupted ? { reason: "interrupted" } : {}), resultHash, receipt });
     return heldView(done.call ?? held);
   }
 
@@ -1023,7 +1060,7 @@ export function createGateway(deps: GatewayDeps) {
 
 type Mode = "core" | "all";
 type CallOutcome = { result?: unknown; error?: { code: number; message: string; data?: unknown } };
-type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
+type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean; _meta?: Record<string, unknown> };
 
 /** The second path segment of the address that lists every federated tool. */
 export const ALL_SEGMENT = "all";
@@ -1163,8 +1200,19 @@ function decodeOffset(cursor: unknown): number | null {
   }
 }
 
-function unavailable(app: CatalogApp): { result: ToolResult } {
-  return { result: { isError: true, content: [{ type: "text", text: `${app.name} is unavailable right now.` }] } };
+function unavailable(app: CatalogApp, nothingRan = false): { result: ToolResult } {
+  return { result: { isError: true, content: [{ type: "text", text: `${app.name} is unavailable right now.${nothingRan ? " Nothing was run." : ""}` }] } };
+}
+
+/** A call that left and got no usable answer: it may have run, so it must not simply be repeated (ADR 0038). */
+function indeterminate(app: CatalogApp, tool: string, effect: Exclude<PolicyEffect, "read">, hash: string, traceId: string): ToolResult {
+  const data: IndeterminateCall = { status: "indeterminate", tool: federatedToolName(app.id, tool), effect, argumentsHash: hash, traceId };
+  return {
+    isError: true,
+    content: [{ type: "text", text: `${app.name} did not answer ${tool}, and it may have run. Do not call it again until a read shows whether it took effect.` }],
+    structuredContent: data,
+    _meta: { [INDETERMINATE_META]: true },
+  };
 }
 
 function permitted(tool: unknown, held: Set<string>): tool is Tool {

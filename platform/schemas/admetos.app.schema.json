@@ -99,7 +99,10 @@
               "wallet:charge",
               "wallet:govern",
               "cards:pay",
-              "realtime:subscribe"
+              "realtime:subscribe",
+              "research:read",
+              "research:run",
+              "catalog:call"
             ]
           }
         },
@@ -146,7 +149,10 @@
                   "wallet:charge",
                   "wallet:govern",
                   "cards:pay",
-                  "realtime:subscribe"
+                  "realtime:subscribe",
+                  "research:read",
+                  "research:run",
+                  "catalog:call"
                 ]
               }
             }

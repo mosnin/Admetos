@@ -3,6 +3,7 @@ import {
   AGENT_TOKEN_GRANT,
   AGENTS_AUDIENCE,
   AGENTS_GATEWAY_SCOPE,
+  BILLING_AUDIENCE,
   EVENTS_AUDIENCE,
   MCP_AUDIENCE,
   MCP_GATEWAY_APP,
@@ -17,7 +18,7 @@ import {
 import { appAudience } from "./apps.js";
 import { storedTokenHash, type Auth } from "./auth.js";
 import { SHARED_AUDIENCES, appForClient, sharedAudienceScopes } from "./clients.js";
-import { PLATFORM_PUBLISHER_SCOPES, activeInstallation, findOrg, isPlatformPublisherApp, list } from "./installations.js";
+import { PLATFORM_METER_SCOPES, PLATFORM_PUBLISHER_SCOPES, activeInstallation, findOrg, isPlatformMeterApp, isPlatformPublisherApp, list } from "./installations.js";
 import { gatewayResource, isMcpClient } from "./mcp.js";
 
 /**
@@ -67,7 +68,7 @@ export async function tokenGrant(auth: Auth, req: Request, params: URLSearchPara
   if (resources.includes(AGENTS_AUDIENCE)) return agentsAudience(auth, req, params, clientId, resources);
   const shared = SHARED_AUDIENCES.find((a) => resources.includes(a));
   if (shared) {
-    const name = shared === EVENTS_AUDIENCE ? "events" : "billing";
+    const name = shared === EVENTS_AUDIENCE ? "events" : shared === BILLING_AUDIENCE ? "billing" : "research";
     if (resources.length !== 1) return tokenError("invalid_target", `request the ${name} audience on its own`);
     if (params.get("grant_type") !== "refresh_token") return tokenError("invalid_target", `the ${name} audience is issued for a refresh token`);
     return sharedRefresh(auth, req, params, clientId, shared);
@@ -272,7 +273,8 @@ async function sharedRefresh(auth: Auth, req: Request, params: URLSearchParams, 
  *
  * A platform publisher (first-party billing, specs/events.md "Platform
  * publishers") gets a bus token with `events:publish` in any workspace without
- * an installation, and nothing else that way.
+ * an installation, and nothing else that way. A platform meter (first-party
+ * research, ADR 0033) gets a billing token with `wallet:charge` the same way.
  */
 async function machineGrant(auth: Auth, req: Request, params: URLSearchParams, clientId: string): Promise<Response> {
   const db = (await auth.$context).adapter;
@@ -303,7 +305,7 @@ async function machineGrant(auth: Auth, req: Request, params: URLSearchParams, c
   }
   const shared = SHARED_AUDIENCES.find((a) => a === resources[0]);
   if (resources.length > 1 || (resources.length === 1 && resources[0] !== own && !shared)) {
-    return tokenError("invalid_target", "request the app's own audience, the events audience or the billing audience, alone");
+    return tokenError("invalid_target", "request the app's own audience, the events, billing or research audience, alone");
   }
   // Without a resource the provider would issue an opaque token, which skips the installation check.
   params.set("resource", shared ?? own);
@@ -316,6 +318,13 @@ async function machineGrant(auth: Auth, req: Request, params: URLSearchParams, c
     const ceiling = shared ? sharedAudienceScopes(shared) : undefined;
     const scopes = asked.filter((s) => granted.includes(s) && (!ceiling || ceiling.includes(s)));
     if (scopes.length) params.set("scope", scopes.join(" "));
+  } else if (org && shared === BILLING_AUDIENCE && (await isPlatformMeterApp(db, app.metadata.appId))) {
+    // A platform meter (first-party research, ADR 0033) charges the wallet in any workspace without an installation, and nothing else that way.
+    const asked = params.has("scope") ? parseScopes(params.get("scope")) : [...PLATFORM_METER_SCOPES];
+    if (!asked.length || asked.some((s) => !(PLATFORM_METER_SCOPES as readonly string[]).includes(s))) {
+      return tokenError("invalid_scope", "without an installation, only wallet:charge");
+    }
+    params.set("scope", asked.join(" "));
   } else if (org && (await isPlatformPublisherApp(db, app.metadata.appId))) {
     if (shared !== EVENTS_AUDIENCE) return tokenError("invalid_target", "without an installation, request the events audience");
     const asked = params.has("scope") ? parseScopes(params.get("scope")) : [...PLATFORM_PUBLISHER_SCOPES];
