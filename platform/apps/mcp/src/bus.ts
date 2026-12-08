@@ -1,5 +1,6 @@
-import { EVENTS_AUDIENCE, EventEnvelope } from "@admetos/contracts";
+import { CallCompensatedData, EVENTS_AUDIENCE, EventEnvelope, MCP_EVENT_TYPES, MCP_GATEWAY_APP, journalUrn } from "@admetos/contracts";
 import { appToken } from "@admetos/sdk/auth";
+import type { JournalEntry } from "./journal.js";
 
 /**
  * The gateway's own events on the bus (`com.admetos.mcp.*`, source
@@ -51,4 +52,48 @@ export function httpCallEvents(opts: { issuer: string; clientId: string; clientS
       if (!res.ok) throw new Error(`bus HTTP ${res.status}`);
     },
   };
+}
+
+/**
+ * An entry's `call.compensated` (ADR 0032 decision 7), or undefined when it
+ * has none to send: the inverse has not ended, or it was sent. The id and
+ * idempotency key come from the entry, so the gateway and the journal's alarm
+ * sending it twice is one event on the bus.
+ */
+export function compensatedEvent(entry: JournalEntry, at: number, traceId: string = entry.traceId): EventEnvelope | undefined {
+  if (!entry.eventPending || !("call" in entry.compensation) || (entry.status !== "compensated" && entry.status !== "failed")) return undefined;
+  const data = CallCompensatedData.parse({
+    org: entry.orgId,
+    call: entry.id,
+    app: entry.app,
+    tool: entry.tool,
+    inverse: entry.compensation.call.tool,
+    outcome: entry.status,
+    ...(entry.status === "failed" && entry.reason ? { reason: entry.reason.toLowerCase().replace(/[^a-z_:0-9-]/g, "_").slice(0, 64) } : {}),
+    of: { kind: entry.principal.kind, id: entry.principal.id },
+    by: entry.undoneBy ?? { kind: entry.principal.kind, id: entry.principal.id },
+    ...(entry.compensationReceiptId ? { receipt: entry.compensationReceiptId } : {}),
+  });
+  return EventEnvelope.parse({
+    specversion: "1.0",
+    id: `cmp_${entry.id.slice(4)}`,
+    idempotencykey: entry.id,
+    source: `adm://${MCP_GATEWAY_APP}`,
+    type: MCP_EVENT_TYPES.callCompensated,
+    time: new Date(at).toISOString(),
+    subject: journalUrn(entry.id),
+    datacontenttype: "application/json",
+    data,
+    orgid: entry.orgId,
+    actortype: "system",
+    actorid: MCP_GATEWAY_APP,
+    traceparent: `00-${traceId}-${spanHex()}-01`,
+  });
+}
+
+function spanHex(): string {
+  for (;;) {
+    const id = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (/[^0]/.test(id)) return id;
+  }
 }

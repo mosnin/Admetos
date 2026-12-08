@@ -169,6 +169,21 @@ const destructive = (name: string, description: string): CatalogTool => ({ name,
 const paid = (name: string, description: string, maxCredits: number): CatalogTool => ({ name, description, effect: "read", output: "untrusted", maxCredits });
 
 /**
+ * How a Gmail trash or untrash is read back before it is taken back (ADR 0032
+ * decision 5): the message, by id. Both calls answer the message as it was
+ * left and change nothing but its labels, so its labels are the field they
+ * wrote. Any later change to them (read, archived, labelled, trashed or
+ * untrashed again) counts as changed, which refuses the undo rather than risk
+ * undoing someone's later work. A message that is gone, or a result without
+ * labels, also refuses it.
+ */
+const GMAIL_LABELS_LEFT: ToolObserve = {
+  tool: "gmail_fetch_message_by_message_id",
+  arguments: { message_id: "/arguments/message_id" },
+  fields: { "/result/data/labelIds": "/result/data/labelIds" },
+};
+
+/**
  * The curated catalog: the toolkits Admetos offers and the tools the gateway
  * exposes for each, with their policy facts. A product may call any tool of a
  * catalog toolkit through the product API (its own policy governs it, ADR
@@ -184,14 +199,20 @@ export const CONNECTIONS_CATALOG: readonly CatalogToolkit[] = [
     tools: [
       read("gmail_fetch_emails", "List and read messages in the mailbox."),
       read("gmail_list_threads", "List threads in the mailbox."),
+      read("gmail_fetch_message_by_message_id", "Read one message by its id."),
       write("gmail_create_email_draft", "Create a draft without sending it."),
       external("gmail_send_email", "Send an email."),
       external("gmail_reply_to_thread", "Reply to a thread."),
       {
         ...write("gmail_move_to_trash", "Move a message to the trash."),
         compensation: { tool: "gmail_untrash_message", arguments: { message_id: "/arguments/message_id" } },
+        observe: GMAIL_LABELS_LEFT,
       },
-      write("gmail_untrash_message", "Take a message out of the trash.", "none"),
+      {
+        ...write("gmail_untrash_message", "Take a message out of the trash."),
+        compensation: { tool: "gmail_move_to_trash", arguments: { message_id: "/arguments/message_id" } },
+        observe: GMAIL_LABELS_LEFT,
+      },
     ],
   },
   {
@@ -338,6 +359,8 @@ export const EXECUTE_ERRORS = [
   "invalid_arguments",
   "provider_error",
   "provider_unavailable",
+  /** The record no longer had the version tag the call was conditional on; nothing ran (ADR 0032). */
+  "precondition_failed",
 ] as const;
 export type ExecuteErrorCode = (typeof EXECUTE_ERRORS)[number];
 
@@ -352,6 +375,8 @@ export interface ExecuteResult {
   /** Instant only: credits charged to the wallet. */
   credits?: number;
   traceId?: string;
+  /** A direct connector's read: the record's strong version tag, when the platform answered one. */
+  etag?: string;
 }
 
 /** A toolkit as a caller sees it: whether it can use it now. */
@@ -488,7 +513,9 @@ export interface ProviderExecuteInput {
 export interface ProviderExecution {
   ok: boolean;
   data?: unknown;
-  error?: "invalid_arguments" | "not_connected" | "payment_required" | "provider_error" | "provider_unavailable";
+  error?: "invalid_arguments" | "not_connected" | "payment_required" | "provider_error" | "provider_unavailable" | "precondition_failed";
+  /** A direct connector's read: the record's strong version tag (`ETag`), when the platform answered one. */
+  etag?: string;
   /** Instant only: what the provider charged, in micro-dollars, when it says. */
   chargeMicros?: number;
 }

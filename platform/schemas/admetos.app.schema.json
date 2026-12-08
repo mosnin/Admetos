@@ -519,6 +519,10 @@
                       "maxLength": 200,
                       "pattern": "^\\/(arguments|result)(\\/([^~/]|~[01])*)*$"
                     }
+                  },
+                  "precondition": {
+                    "type": "string",
+                    "const": "etag"
                   }
                 },
                 "required": [

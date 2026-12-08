@@ -3,14 +3,13 @@ import {
   ApprovalHandle,
   COMPENSATION_META,
   JOURNAL_META,
-  MCP_EVENT_TYPES,
-  MCP_GATEWAY_APP,
-  CallCompensatedData,
-  EventEnvelope,
   changedFields,
-  journalUrn,
   observedValue,
   writtenFields,
+  missingWrittenField,
+  ETAG_META,
+  IF_MATCH_META,
+  strongEtag,
   type PolicyContext,
   compensationFor,
   type BuiltToolCall,
@@ -62,7 +61,7 @@ import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type Gat
 import { PolicyUnavailable, argumentsHash, decisionCache, toolAction, type PolicyDecisionPoint } from "./policy.js";
 import type { ApprovalAuthority } from "./govern.js";
 import type { HeldCall, Waitpoints } from "./waitpoint.js";
-import type { CallEvents } from "./bus.js";
+import { compensatedEvent, type CallEvents } from "./bus.js";
 import { JOURNAL_ID, JOURNAL_RETENTION_DAYS, MAX_JOURNAL_CALL_BYTES, type Journal, type JournalEntry, type ManualReason } from "./journal.js";
 import { callFacts, type AutonomyMeters, type MeteredCall } from "./autonomy.js";
 import type { DecisionLog } from "./decisions.js";
@@ -566,6 +565,8 @@ export function createGateway(deps: GatewayDeps) {
     served?: (tool: string) => boolean,
     /** A read the gateway makes for itself (undo's observe): never journaled, and its answer never reaches the caller, so it labels no one. */
     quiet = false,
+    /** The gateway's own `_meta` on the call, beside the idempotency key: undo's conditional write (`IF_MATCH_META`). */
+    meta: Record<string, unknown> = {},
   ): Promise<CallOutcome> {
     const signal = AbortSignal.timeout(t.call);
     const open = async (fresh: boolean) => downstreamSession(token, app, signal, fresh);
@@ -577,7 +578,8 @@ export function createGateway(deps: GatewayDeps) {
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/call", reason: reason(err) });
       return unavailable(app, true);
     }
-    const send = (session: DownstreamSession) => session.request("tools/call", { name: tool, arguments: args, ...(idempotencyKey ? { _meta: { [IDEMPOTENCY_META]: idempotencyKey } } : {}) }, receiptHeaders(receipt), signal);
+    const callMeta = { ...meta, ...(idempotencyKey ? { [IDEMPOTENCY_META]: idempotencyKey } : {}) };
+    const send = (session: DownstreamSession) => session.request("tools/call", { name: tool, arguments: args, ...(Object.keys(callMeta).length ? { _meta: callMeta } : {}) }, receiptHeaders(receipt), signal);
     try {
       let result: unknown;
       try {
@@ -664,12 +666,13 @@ export function createGateway(deps: GatewayDeps) {
       if ("call" in compensation && d.observe) {
         const call = { arguments: args, result: r.structuredContent };
         const reader = buildCompensatingCall(d.observe, call);
-        if (!reader.ok) {
-          compensation = { manual: "unresolved", pointer: reader.unresolved };
-          log({ event: "mcp.compensation_unresolved", org: caller.org.id, app: app.id, tool, observe: d.observe.tool, pointer: reader.unresolved });
+        const missing = reader.ok ? missingWrittenField(d.observe, call) : reader.unresolved;
+        if (!reader.ok || missing) {
+          compensation = { manual: "unresolved", pointer: missing };
+          log({ event: "mcp.compensation_unresolved", org: caller.org.id, app: app.id, tool, observe: d.observe.tool, pointer: missing });
         } else {
           const fields = await Promise.all(writtenFields(d.observe, call).map(async (f) => ({ at: f.at, hash: await argumentsHash(f.value), required: f.required })));
-          observe = { call: reader.call, fields };
+          observe = { call: reader.call, fields, ...(d.observe.precondition ? { precondition: d.observe.precondition } : {}) };
         }
       }
       if ("call" in compensation && new TextEncoder().encode(JSON.stringify({ call: compensation.call, observe })).length > MAX_JOURNAL_CALL_BYTES) {
@@ -1224,8 +1227,9 @@ export function createGateway(deps: GatewayDeps) {
 
     // Held for approval on an earlier undo: check the record, then follow that approval, which runs the inverse once when it is given.
     if (entry.status === "held" && entry.approval) {
-      const conflict = await changedSince(caller, token, app, entry, served, base);
-      if (conflict) return conflict;
+      // The held inverse runs as it was approved, so the tag is not carried: the check is as close to it as the follow.
+      const checked = await changedSince(caller, token, app, entry, served, base);
+      if (checked.stop) return checked.stop;
       const followed = await followApproval(caller, token, { id: entry.approval }, true);
       const held = await deps.waitpoints?.get(entry.approval).catch(() => undefined);
       if (!held || held.status === "held" || held.status === "running") return followed;
@@ -1245,8 +1249,8 @@ export function createGateway(deps: GatewayDeps) {
     }
 
     if (!served(inverse.tool)) return undoView(entry, MANUAL_REASONS.not_served);
-    const conflict = await changedSince(caller, token, app, entry, served, base);
-    if (conflict) return conflict;
+    const checked = await changedSince(caller, token, app, entry, served, base);
+    if (checked.stop) return checked.stop;
     const gate = await checkPolicy(caller, app, inverse.tool, inverse.arguments, served, undefined, compensates);
     if (!("allowed" in gate)) {
       const pending = (gate.result as { structuredContent?: { approval?: { id?: unknown } } } | undefined)?.structuredContent?.approval?.id;
@@ -1262,11 +1266,19 @@ export function createGateway(deps: GatewayDeps) {
     if (!claimed) return undoView((await journal.get(id)) ?? entry);
     const since = claimed.compensatingSince!;
     // The journal id is the idempotency key, so an app that keeps keys can tell this inverse from any other.
-    const outcome = await forward(token, caller, app, inverse.tool, inverse.arguments, gate.allowed, id, served);
+    // Conditional on the version the check read, where the app honours one: the record cannot move between the check and the inverse (ADR 0032).
+    const conditional = entry.observe?.precondition === "etag" && checked.etag ? { [IF_MATCH_META]: checked.etag } : {};
+    const outcome = await forward(token, caller, app, inverse.tool, inverse.arguments, gate.allowed, id, served, false, conditional);
     const result = outcome.result as ToolResult | undefined;
     if (result && NOTHING_RAN.has(result)) {
       await journal.release(id, since);
       return result;
+    }
+    if (conditional[IF_MATCH_META] && result?.isError === true && (result.structuredContent as { error?: { code?: unknown } } | undefined)?.error?.code === "precondition_failed") {
+      // The app ran nothing: the record moved after the check. The entry goes back as it was, so undo can be asked again.
+      await journal.release(id, since);
+      log({ event: "mcp.compensation_conflict", ...base, precondition: true });
+      return changedView(entry, []);
     }
     const end =
       outcome.error
@@ -1297,12 +1309,19 @@ export function createGateway(deps: GatewayDeps) {
    * any read, and never shown to them, so it labels no one (ADR 0040). A
    * record the app no longer shows, or shows with an error, has changed.
    */
-  async function changedSince(caller: Caller, token: string, app: CatalogApp, entry: JournalEntry, served: (tool: string) => boolean, base: Record<string, unknown>): Promise<ToolResult | undefined> {
+  async function changedSince(
+    caller: Caller,
+    token: string,
+    app: CatalogApp,
+    entry: JournalEntry,
+    served: (tool: string) => boolean,
+    base: Record<string, unknown>,
+  ): Promise<{ stop?: ToolResult; etag?: string }> {
     const observe = entry.observe;
     // Entries journaled before the check existed: never taken back unchecked.
-    if (!observe) return undoView(entry, MANUAL_REASONS.unchecked);
-    const tryAgain = (why: string) => undoView(entry, `${why} Nothing was run; try again shortly.`);
-    if (!served(observe.call.tool)) return undoView(entry, `The record cannot be checked before taking the call back: ${observe.call.tool} is not one the app lets you call. Nothing was run.`);
+    if (!observe) return { stop: undoView(entry, MANUAL_REASONS.unchecked) };
+    const tryAgain = (why: string) => ({ stop: undoView(entry, `${why} Nothing was run; try again shortly.`) });
+    if (!served(observe.call.tool)) return { stop: undoView(entry, `The record cannot be checked before taking the call back: ${observe.call.tool} is not one the app lets you call. Nothing was run.`) };
     let request: PolicyRequest;
     try {
       request = await policyRequest(caller, app, observe.call.tool, observe.call.arguments);
@@ -1311,7 +1330,7 @@ export function createGateway(deps: GatewayDeps) {
     }
     const decision = await decideNow(request);
     if (!decision) return tryAgain("The policy check could not be made.");
-    if (decision.decision !== "allow") return undoView(entry, `Reading the record back first was not allowed (${decision.reasons.map((r) => r.code).join(", ")}). Nothing was run.`);
+    if (decision.decision !== "allow") return { stop: undoView(entry, `Reading the record back first was not allowed (${decision.reasons.map((r) => r.code).join(", ")}). Nothing was run.`) };
     const outcome = await forward(token, caller, app, observe.call.tool, observe.call.arguments, decision.receipt, undefined, served, true);
     const read = outcome.result as ToolResult | undefined;
     if (read && UNAVAILABLE.has(read)) return tryAgain(`${app.name} could not be reached to check the record.`);
@@ -1327,45 +1346,25 @@ export function createGateway(deps: GatewayDeps) {
       }
       changed = changedFields(observe.fields, record, (f) => current.get(f.at) === hashes.get(f.at));
     }
-    if (!changed.length) return undefined;
+    if (!changed.length) {
+      const tag = observe.precondition === "etag" ? strongEtag((read as { _meta?: Record<string, unknown> } | undefined)?._meta?.[ETAG_META]) : undefined;
+      return tag ? { etag: tag } : {};
+    }
     log({ event: "mcp.compensation_conflict", ...base, observe: observe.call.tool, fields: changed });
-    // Pointers only: what changed is the app's to show, not the gateway's to repeat.
-    const view = undoView(entry, "The record changed after the call, so taking the call back could undo someone else's work. Nothing was run.");
-    return { ...view, structuredContent: { ...(view.structuredContent as Record<string, unknown>), status: "changed_since", fields: changed } };
+    return { stop: changedView(entry, changed) };
   }
 
-  /** Publish an entry's `call.compensated` once its inverse has run; a failure stays pending and is retried on the next undo of it. */
+  /** `changed_since`: pointers only, since what changed is the app's to show, not the gateway's to repeat. Empty when the app refused the conditional inverse. */
+  function changedView(entry: JournalEntry, fields: string[]): ToolResult {
+    const view = undoView(entry, "The record changed after the call, so taking the call back could undo someone else's work. Nothing was run.");
+    return { ...view, structuredContent: { ...(view.structuredContent as Record<string, unknown>), status: "changed_since", fields } };
+  }
+
+  /** Publish an entry's `call.compensated` once its inverse has run; a failure stays pending and the journal's alarm retries it (ADR 0032). */
   async function announce(entry: JournalEntry): Promise<void> {
-    if (!deps.events || !entry.eventPending || !("call" in entry.compensation) || (entry.status !== "compensated" && entry.status !== "failed")) return;
-    const data = CallCompensatedData.parse({
-      org: entry.orgId,
-      call: entry.id,
-      app: entry.app,
-      tool: entry.tool,
-      inverse: entry.compensation.call.tool,
-      outcome: entry.status,
-      ...(entry.status === "failed" && entry.reason ? { reason: entry.reason.toLowerCase().replace(/[^a-z_:0-9-]/g, "_").slice(0, 64) } : {}),
-      of: { kind: entry.principal.kind, id: entry.principal.id },
-      by: entry.undoneBy ?? { kind: entry.principal.kind, id: entry.principal.id },
-      ...(entry.compensationReceiptId ? { receipt: entry.compensationReceiptId } : {}),
-    });
-    const traceId = currentTrace()?.traceId ?? entry.traceId;
-    const event = EventEnvelope.parse({
-      specversion: "1.0",
-      // Derived from the entry, so a retry is the same event and the bus keeps one.
-      id: `cmp_${entry.id.slice(4)}`,
-      idempotencykey: entry.id,
-      source: `adm://${MCP_GATEWAY_APP}`,
-      type: MCP_EVENT_TYPES.callCompensated,
-      time: new Date(now()).toISOString(),
-      subject: journalUrn(entry.id),
-      datacontenttype: "application/json",
-      data,
-      orgid: entry.orgId,
-      actortype: "system",
-      actorid: MCP_GATEWAY_APP,
-      traceparent: `00-${traceId}-${spanHex()}-01`,
-    });
+    if (!deps.events) return;
+    const event = compensatedEvent(entry, now(), currentTrace()?.traceId ?? entry.traceId);
+    if (!event) return;
     try {
       await deps.events.publish(entry.orgId, event);
       await deps.journal!.published(entry.id);
@@ -1842,14 +1841,6 @@ function unavailable(app: CatalogApp, nothingRan = false): { result: ToolResult 
   if (nothingRan) NOTHING_RAN.add(result);
   UNAVAILABLE.add(result);
   return { result };
-}
-
-/** A fresh W3C span id: 16 hex digits, not all zero. */
-function spanHex(): string {
-  for (;;) {
-    const id = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
-    if (/[^0]/.test(id)) return id;
-  }
 }
 
 /** A call that left and got no usable answer: it may have run, so it must not simply be repeated (ADR 0038). */

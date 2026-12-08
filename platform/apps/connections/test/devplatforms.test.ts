@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CONNECTIONS_EVENT_TYPES, DEVELOPER_EVENT_TYPES, buildCompensatingCall, connectionsToolDeclarations, declaredArguments, catalogTool, developerEventData } from "@admetos/contracts";
+import { CONNECTIONS_EVENT_TYPES, DEVELOPER_EVENT_TYPES, ETAG_META, IF_MATCH_META, buildCompensatingCall, connectionsToolDeclarations, declaredArguments, catalogTool, developerEventData } from "@admetos/contracts";
 import { checkDeveloperEvent } from "@admetos/conformance";
 import { ADMIN, AGENT, ALICE, BOB, ORG_A, agentToken, harness, manageToken } from "./harness.js";
 import { aesSealer, base64url, hmacHex, pkcs8FromPem, utf8 } from "../src/crypto.js";
@@ -88,6 +88,13 @@ function platforms(opts: { installations?: string[]; publicKey?: CryptoKey; cfEx
       if (path === "/repos/acme-inc/site/git/refs") return json({ ref: "refs/heads/feature", object: { sha: SHA_A } }, 201);
       if (path === "/repos/acme-inc/site/issues") return json([{ number: 1 }]);
       if (path === "/repos/acme-inc/site/pulls" && init?.method === "POST") return json({ number: 17, html_url: "https://github.com/acme-inc/site/pull/17" }, 201);
+      // A pull request with a version tag, honoured on a write the way If-Match asks (RFC 9110).
+      if (path === "/repos/acme-inc/site/pulls/17" && (init?.method ?? "GET") === "GET") return new Response(JSON.stringify({ number: 17, state: "open" }), { headers: { "content-type": "application/json", etag: '"v2"' } });
+      if (path === "/repos/acme-inc/site/pulls/18" && (init?.method ?? "GET") === "GET") return new Response(JSON.stringify({ number: 18, state: "open" }), { headers: { "content-type": "application/json", etag: 'W/"weak"' } });
+      if (path === "/repos/acme-inc/site/pulls/17" && init?.method === "PATCH") {
+        const want = headers.get("if-match");
+        return want && want !== '"v2"' ? json({ message: "Precondition Failed" }, 412) : json({ number: 17, state: "closed" });
+      }
       return json({ message: "Not Found" }, 404);
     }
     // Vercel
@@ -246,6 +253,29 @@ describe("GitHub, as a GitHub App (ADR 0045)", () => {
     expect(typeof declared.compensation).toBe("object");
     const built = buildCompensatingCall(declared.compensation as Exclude<typeof declared.compensation, string | undefined>, { arguments: args, result: r.json.result.structuredContent });
     expect(built).toEqual({ ok: true, call: { tool: "github_close_pull_request", arguments: { owner: "acme-inc", repo: "site", pull_number: 17 } } });
+  });
+
+  it("reads a version tag and makes the gateway's inverse conditional on it, refusing with precondition_failed when it moved (ADR 0032)", async () => {
+    const { h, fake } = await world();
+    const { id } = await linkGithub(h, "org");
+    await h.call("PUT", `/v1/manage/connections/${id}/grants/agent:${AGENT}`, manageToken({ user: ADMIN, role: "admin" }));
+    const at = { owner: "acme-inc", repo: "site", pull_number: 17 };
+    const read = await h.rpc(agentToken(), "tools/call", { name: "github_get_pull_request", arguments: at });
+    expect(read.json.result._meta[ETAG_META]).toBe('"v2"');
+    // A weak tag never matches If-Match, so it is never handed out.
+    const weak = await h.rpc(agentToken(), "tools/call", { name: "github_get_pull_request", arguments: { ...at, pull_number: 18 } });
+    expect(weak.json.result._meta).not.toHaveProperty(ETAG_META);
+
+    const stale = await h.rpc(agentToken(), "tools/call", { name: "github_close_pull_request", arguments: at, _meta: { [IF_MATCH_META]: '"v1"' } });
+    expect(stale.json.result).toMatchObject({ isError: true, structuredContent: { error: { code: "precondition_failed" } } });
+    expect(fake.seen.filter((x) => x.method === "PATCH").at(-1)!.headers.get("if-match")).toBe('"v1"');
+    const fresh = await h.rpc(agentToken(), "tools/call", { name: "github_close_pull_request", arguments: at, _meta: { [IF_MATCH_META]: '"v2"' } });
+    expect(fresh.json.result.isError).toBe(false);
+    // A malformed tag is dropped, never sent; a call with none is not conditional, and a read is never made one.
+    await h.rpc(agentToken(), "tools/call", { name: "github_close_pull_request", arguments: at, _meta: { [IF_MATCH_META]: "v2\r\nx: y" } });
+    expect(fake.seen.filter((x) => x.method === "PATCH").at(-1)!.headers.get("if-match")).toBeNull();
+    await h.rpc(agentToken(), "tools/call", { name: "github_get_pull_request", arguments: at, _meta: { [IF_MATCH_META]: '"v2"' } });
+    expect(fake.seen.filter((x) => x.url.pathname.endsWith("/pulls/17") && x.method === "GET").at(-1)!.headers.get("if-match")).toBeNull();
   });
 
   it("refuses arguments its schema does not allow before anything reaches GitHub", async () => {

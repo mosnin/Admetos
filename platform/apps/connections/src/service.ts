@@ -98,7 +98,7 @@ function principalOf(p: ConnectionPrincipal): { kind: "person" | "agent" | "app"
 }
 
 /** Run one tool for a principal and leave exactly one receipt, whatever happened. */
-export async function executeTool(core: Core, ctx: CallContext, req: { tool: string; arguments: Record<string, unknown>; connection?: string }): Promise<ExecuteResult> {
+export async function executeTool(core: Core, ctx: CallContext, req: { tool: string; arguments: Record<string, unknown>; connection?: string; ifMatch?: string }): Promise<ExecuteResult> {
   const { db } = core;
   const traceId = currentTrace()?.traceId;
   const receiptId = newId("rcp");
@@ -114,7 +114,7 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
   let holdId: string | undefined;
   let creditsMicros: number | undefined;
 
-  const finish = async (result: { ok: true; data: unknown } | { ok: false; code: ExecuteErrorCode; message: string }): Promise<ExecuteResult> => {
+  const finish = async (result: { ok: true; data: unknown; etag?: string } | { ok: false; code: ExecuteErrorCode; message: string }): Promise<ExecuteResult> => {
     const now = core.now();
     const outcome = result.ok ? "ok" : result.code;
     const event: PendingEvent = {
@@ -162,7 +162,7 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
     log.info("tool called", { receipt: receiptId, orgId: ctx.orgId, app: ctx.app, tool: name, source: source ?? null, outcome });
     return {
       ok: result.ok,
-      ...(result.ok ? { data: result.data } : { error: { code: result.code, message: result.message } }),
+      ...(result.ok ? { data: result.data, ...(result.etag ? { etag: result.etag } : {}) } : { error: { code: result.code, message: result.message } }),
       receipt: receiptId,
       ...(source ? { source } : {}),
       ...(connectionId ? { connection: connectionId } : {}),
@@ -181,7 +181,9 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
           ? fail("payment_required", "the provider refused the charge")
           : code === "provider_unavailable"
             ? fail("provider_unavailable", "the provider did not answer; try again")
-            : fail("provider_error", "the tool failed");
+            : code === "precondition_failed"
+              ? fail("precondition_failed", "the record changed since it was read; nothing ran")
+              : fail("provider_error", "the tool failed");
 
   if (!toolkit || (ctx.catalogOnly && !declared)) return fail("unknown_tool", `no tool ${name} in the catalog`);
   const slug = providerToolSlug(name);
@@ -222,11 +224,12 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
         log.error("a direct credential could not be opened", { connection: chosen.id, ...errorFields(err) });
         return fail("provider_unavailable", "the connection's credential is not readable");
       }
-      const r = await connector.execute({ tool: name, arguments: req.arguments, link });
+      // A conditional write (ADR 0032): only a direct connector can send the tag, so only it is given one.
+      const r = await connector.execute({ tool: name, arguments: req.arguments, link, ...(req.ifMatch ? { ifMatch: req.ifMatch } : {}) });
       if (r.credential) {
         await storeRenewed(db, core.direct, chosen, r.credential, core.now()).catch((err) => log.warn("storing a renewed credential failed", { connection: chosen.id, ...errorFields(err) }));
       }
-      return r.ok ? finish({ ok: true, data: r.data ?? null }) : providerError(r.error ?? "provider_error");
+      return r.ok ? finish({ ok: true, data: r.data ?? null, ...(r.etag ? { etag: r.etag } : {}) }) : providerError(r.error ?? "provider_error");
     }
     if (!core.provider) return fail("provider_unavailable", "no provider is configured");
     const r = await core.provider.execute({ tool: slug, arguments: req.arguments, userId: chosen.providerUserId, account: { kind: "connected", id: chosen.providerAccountId } });
