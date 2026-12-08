@@ -419,7 +419,7 @@ for (const s of document.querySelectorAll("select[data-autosubmit]")) s.addEvent
 `;
 
 /** "Today", "Yesterday", "4 days ago", "3 weeks ago", "5 months ago", or a date past a year. */
-export function ago(date: Date, now: Date): string {
+export function daysAgo(date: Date, now: Date): string {
   const iso = new Date(date).toISOString();
   const days = Math.floor((now.getTime() - new Date(date).getTime()) / 86_400_000);
   const words = days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 14 ? `${days} days ago` : days < 60 ? `${Math.floor(days / 7)} weeks ago` : days < 365 ? `${Math.floor(days / 30)} months ago` : iso.slice(0, 10);
@@ -459,7 +459,7 @@ function membersTable(o: {
     const teams = o.teamsOf.get(m.userId) ?? [];
     const approves = o.showTeams ? `<td data-label="Approves for">${teams.length ? `<span class="ac-chips">${teams.sort((a, b) => a.localeCompare(b)).map((t) => `<span class="ac-chip">${esc(t)}</span>`).join("")}</span>` : `<span aria-label="None">-</span>`}</td>` : "";
     const facts = o.manager
-      ? `<td data-label="Two-step">${m.twoFactor ? "On" : `<span class="ac-off">Off</span>`}</td><td data-label="Active">${m.lastActive ? ago(m.lastActive, o.now) : `<span aria-label="Never">-</span>`}</td><td>${
+      ? `<td data-label="Two-step">${m.twoFactor ? "On" : `<span class="ac-off">Off</span>`}</td><td data-label="Active">${m.lastActive ? daysAgo(m.lastActive, o.now) : `<span aria-label="Never">-</span>`}</td><td>${
           m.editable
             ? `<details class="ac-menu"><summary aria-label="More for ${esc(m.email)}">More</summary><form method="post" action="${o.base}/members/remove">${hidden("member", m.id)}<button type="submit" data-destructive aria-label="Remove ${esc(m.email)}">Remove from workspace</button></form></details>`
             : ""
