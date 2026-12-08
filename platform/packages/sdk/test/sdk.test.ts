@@ -58,7 +58,15 @@ describe("access tokens", () => {
     const idToken = await base().setProtectedHeader({ alg: "EdDSA", typ: "JWT" }).setIssuer(ISS).setAudience(EVENTS_AUDIENCE).sign(privateKey);
     await expect(v.verifyAccessToken(wrongAud)).rejects.toThrow();
     await expect(v.verifyAccessToken(wrongIss)).rejects.toThrow();
-    await expect(v.verifyAccessToken(idToken)).rejects.toThrow(/not an access token/);
+    await expect(v.verifyAccessToken(idToken)).rejects.toThrow(/typ/);
+    // A token that does not say it is an access token is not one (RFC 9068).
+    const untyped = await base().setProtectedHeader({ alg: "EdDSA" }).setIssuer(ISS).setAudience(EVENTS_AUDIENCE).sign(privateKey);
+    await expect(v.verifyAccessToken(untyped)).rejects.toThrow(/typ/);
+    const logoutTyped = await base().setProtectedHeader({ alg: "EdDSA", typ: "logout+jwt" }).setIssuer(ISS).setAudience(EVENTS_AUDIENCE).sign(privateKey);
+    await expect(v.verifyAccessToken(logoutTyped)).rejects.toThrow(/typ/);
+    // The media type form is the same type.
+    const mediaType = await base().setProtectedHeader({ alg: "EdDSA", typ: "application/at+jwt" }).setIssuer(ISS).setAudience(EVENTS_AUDIENCE).sign(privateKey);
+    expect((await v.verifyAccessToken(mediaType)).sub).toBe("usr_abc12345");
   });
   it("verifies back-channel logout tokens and refuses ones with a nonce", async () => {
     const { privateKey, jwks } = await keys();
@@ -68,6 +76,10 @@ describe("access tokens", () => {
     const v = admetosVerifier({ audience: "operate", jwks });
     expect((await v.verifyLogoutToken(await make({}))).sid).toBe("s1");
     await expect(v.verifyLogoutToken(await make({ nonce: "n" }))).rejects.toThrow(/nonce/);
+    // Without typ (an ID token, say, minted for the same client) it is not a logout token.
+    const untyped = await new SignJWT({ events, sid: "s1" })
+      .setProtectedHeader({ alg: "EdDSA" }).setIssuer(ISS).setAudience("operate").setJti("j1").setIssuedAt().sign(privateKey);
+    await expect(v.verifyLogoutToken(untyped)).rejects.toThrow(/typ/);
   });
 });
 

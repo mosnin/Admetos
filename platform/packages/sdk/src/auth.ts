@@ -64,13 +64,14 @@ export function admetosVerifier(opts: AdmetosAuthOptions) {
      * agents may call verifies them with `verifyAgentToken`.
      */
     async verifyAccessToken(token: string, needs: Scope[] = []): Promise<AccessTokenClaims> {
-      const { payload, protectedHeader } = await jwtVerify(token, jwks, {
+      const { payload } = await jwtVerify(token, jwks, {
         issuer,
         audience,
         algorithms: ["EdDSA", "ES256", "RS256"],
         clockTolerance: 30,
+        // RFC 9068: an access token says so. A JWT without a typ (or with any other) is not one.
+        typ: "at+jwt",
       });
-      if (protectedHeader.typ && protectedHeader.typ.toLowerCase() !== "at+jwt") throw new Error("not an access token");
       if (isAgentToken(payload as { sub?: unknown; org?: { role?: unknown } })) throw new Error("agent token where a person or app is required");
       const claims = AccessTokenClaims.parse(payload);
       for (const s of needs) if (!hasScope(claims.scope, s)) throw new Error(`missing scope ${s}`);
@@ -78,14 +79,14 @@ export function admetosVerifier(opts: AdmetosAuthOptions) {
     },
     /** Verify an OIDC back-channel logout token. Returns the sid/sub to end. */
     async verifyLogoutToken(token: string): Promise<LogoutTokenClaims> {
-      const { payload, protectedHeader } = await jwtVerify(token, jwks, {
+      const { payload } = await jwtVerify(token, jwks, {
         issuer,
         audience: logoutAudience,
         algorithms: ["EdDSA", "ES256", "RS256"],
         clockTolerance: 30,
         maxTokenAge: "5m",
+        typ: "logout+jwt",
       });
-      if (protectedHeader.typ && protectedHeader.typ !== "logout+jwt") throw new Error("not a logout token");
       if ("nonce" in payload) throw new Error("logout token must not carry a nonce");
       return LogoutTokenClaims.parse(payload);
     },
