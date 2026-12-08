@@ -1,6 +1,6 @@
 # 0044 Team policy: rules that name a team, and approvals a team gives
 
-Status: accepted (2026-12-08) for decisions 1 to 4 (contracts, gateway and Operate built). Decisions 5 and 6 (Govern's Cedar entities and mandates granted to a team) are accepted and not yet built in Govern.
+Status: accepted (2026-12-08). Decisions 1 to 5 are built in the contracts, the gateway, Operate and Govern. In Govern a team obligation comes from an org policy's `approverTeam` rather than a Cedar annotation, because org policies are not Cedar text; the floor is, and sees team parents. Decision 6 (mandates approved by a team) is accepted and not yet built.
 
 ## Context
 
@@ -48,10 +48,11 @@ Existing contracts: the policy principal, `ApprovalObligation`, Govern's `call_a
 
 ## Owner steps
 
-- Govern: add `approverTeam` to `call_approval.requested` when an obligation names a team, build Cedar team parents from `principal.teams`, and check `obligationReachable` before holding. Not built in this change.
+- Govern: apply migration `20261225_admetos_teams` (workspace_members.admetos_teams, policies.approver_team), re-register Govern's manifest so its subscription to `member.teams_changed` is granted, and let the subscription cron (or a redeploy) create it. No screen sets a policy's `approverTeam` yet; set it in the database until one exists.
 - Operate: none beyond ADR 0042's (manifest re-registration and subscriptions).
 
 ## Open risks
 
-- Operate's approval queue still lists a team's tasks to everyone in the workspace; only the approve action is refused. Filtering the queue by team is the next step.
-- A person removed from a team after voting keeps their vote on a request already decided. On a pending one, Govern should recount from current footings; it does not yet.
+- A person removed from a team after voting keeps their vote on a request already decided; on a pending one both Govern (`recountVoter`, from the footing it mirrors) and Operate (`recountApprovals`) take it back. The two recount separately, from the same events, so they agree only once both have applied the footing.
+- Reachability is checked once, when the call is held. If the team empties afterwards the call waits until it expires.
+- Govern reads team members from the people it has mirrored (signed in at least once). A team whose members have never opened Govern is unreachable there, and the call is refused.
