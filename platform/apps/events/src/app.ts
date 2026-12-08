@@ -16,6 +16,7 @@ import {
   hasScope,
   matchesFilter,
   ObjectUrn,
+  QuietWatch,
   agentIdFromSubject,
   type AccessTokenClaims,
   type AgentTokenClaims,
@@ -36,6 +37,7 @@ import { causeKey, insertEvent, loadCauses, stampChain } from "./chain.js";
 import { consumerRoutes, filterSql } from "./consumers.js";
 import { admit, heldCounts, resume, type PushLag } from "./backpressure.js";
 import { suspectedCauses } from "./receipts.js";
+import { disarmQuietly, type QuietTimers } from "./quiet.js";
 import { ENABLEABLE_REASONS, disableAppSubscriptions, grantCovers, type DisabledReason, type InstallationDirectory } from "./installations.js";
 
 const log = createLogger("events");
@@ -77,6 +79,8 @@ export interface Deps {
   inflightLimits?: Record<string, number>;
   /** The budget for unlinked follow-ups per agent and per org (ADR 0024 amendment). Defaults to `DEFAULT_UNLINKED_BUDGET`. */
   unlinkedBudget?: LimitPolicy<UnlinkedClass>;
+  /** The quiet watch timers (ADR 0039). Absent: a subscription declaring `quiet` is refused with 503, never created deaf. */
+  quietTimers?: QuietTimers;
 }
 
 /**
@@ -94,7 +98,7 @@ const REDELIVER_BATCH = 100;
 const REALTIME_TOKEN_TTL_SECONDS = 3600;
 
 const PublishBody = z.object({ events: z.array(z.unknown()).min(1).max(100) });
-const SubscriptionBody = z.object({ filter: TypeFilter, endpoint: z.string().min(1).max(2048) });
+const SubscriptionBody = z.object({ filter: TypeFilter, endpoint: z.string().min(1).max(2048), quiet: QuietWatch.optional() });
 const RealtimeBody = z.object({ channels: z.array(Channel).min(1).max(20) });
 const ConsentBody = z.object({
   granteeOrgId: z.string().min(1).max(128),
@@ -505,7 +509,8 @@ export function createApp(deps: Deps) {
   app.post("/v1/subscriptions", requires("events:subscribe"), managing, async (c) => {
     const claims = c.get("claims");
     const body = SubscriptionBody.safeParse(await readJson(c));
-    if (!body.success) return c.json({ error: "body must be {filter, endpoint}", issues: body.error.issues }, 400);
+    if (!body.success) return c.json({ error: "body must be {filter, endpoint, quiet?}", issues: body.error.issues }, 400);
+    if (body.data.quiet && !deps.quietTimers) return c.json({ error: "quiet watches are not configured" }, 503);
     const endpoint = checkWebhookEndpoint(body.data.endpoint);
     if (!endpoint.ok) return c.json({ error: endpoint.reason }, 400);
     // Least privilege, first-party apps included: only types the manifest declares and the workspace granted at install.
@@ -530,12 +535,23 @@ export function createApp(deps: Deps) {
     const secret = `${WEBHOOK_SECRET_PREFIX}${randomToken(32)}`;
     const sealed = await sealSecret(key, secret, secretAad(id, claims.org.id));
     const createdAt = clock();
+    const quiet = body.data.quiet;
+    // Armed before the row exists, so a subscription is never live with a watch that has no timer. A timer
+    // whose row was never written finds nothing when it fires and ends itself.
+    if (quiet) {
+      try {
+        await deps.quietTimers!.arm({ orgid: claims.org.id, subscriptionId: id, afterSeconds: quiet.after_seconds, at: createdAt });
+      } catch (err) {
+        log.error("quiet timer unavailable", errorFields(err));
+        return c.json({ error: "quiet watches are unavailable; try again" }, 503);
+      }
+    }
     await db
-      .prepare("INSERT INTO subscriptions (id, orgid, app, filter, endpoint, secret, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, claims.org.id, claims.app, body.data.filter, endpoint.url.toString(), sealed, createdAt)
+      .prepare("INSERT INTO subscriptions (id, orgid, app, filter, endpoint, secret, created_at, quiet) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, claims.org.id, claims.app, body.data.filter, endpoint.url.toString(), sealed, createdAt, quiet ? JSON.stringify(quiet) : null)
       .run();
     // The secret is returned once; it is never listed again.
-    return c.json({ id, filter: body.data.filter, endpoint: endpoint.url.toString(), secret, createdAt }, 201);
+    return c.json({ id, filter: body.data.filter, endpoint: endpoint.url.toString(), secret, createdAt, ...(quiet ? { quiet } : {}) }, 201);
   });
 
   // Active subscriptions, and the ones the bus turned off (failing, uninstalled, not granted) so the app can see why
@@ -563,6 +579,7 @@ export function createApp(deps: Deps) {
       .bind(clock(), c.req.param("id"), claims.org.id, claims.app)
       .run();
     if (!r.meta.changes) return c.json({ error: "not found" }, 404);
+    await disarmQuietly(deps.quietTimers, claims.org.id, c.req.param("id") ?? "");
     return c.body(null, 204);
   });
 
@@ -591,6 +608,12 @@ export function createApp(deps: Deps) {
       .bind(claims.org.id, claims.app)
       .first<{ n: number }>();
     if ((count?.n ?? 0) >= MAX_SUBSCRIPTIONS_PER_APP) return c.json({ error: "subscription limit reached" }, 409);
+    // Off, it watched nothing: its window starts again now, armed before it is back on (as at creation).
+    const watch = quietOf(row);
+    if (watch) {
+      if (!deps.quietTimers) return c.json({ error: "quiet watches are not configured" }, 503);
+      await deps.quietTimers.arm({ orgid: claims.org.id, subscriptionId: row.id, afterSeconds: watch.after_seconds, at: clock() });
+    }
     await db
       .prepare(
         `UPDATE subscriptions SET disabled_at = NULL, disabled_reason = NULL, consecutive_failures = 0, failing_since = NULL,
@@ -808,7 +831,7 @@ export function actorMismatch(
 
 const ENABLEABLE_SQL = `(${ENABLEABLE_REASONS.map((r) => `'${r}'`).join(", ")})`;
 const SUBSCRIPTION_COLUMNS = `id, filter, endpoint, created_at AS createdAt, disabled_at AS disabledAt,
-  disabled_reason AS disabledReason, consecutive_failures AS consecutiveFailures, paused_until AS pausedUntil`;
+  disabled_reason AS disabledReason, consecutive_failures AS consecutiveFailures, paused_until AS pausedUntil, quiet`;
 type SubscriptionRow = {
   id: string;
   filter: string;
@@ -818,7 +841,15 @@ type SubscriptionRow = {
   disabledReason: string | null;
   consecutiveFailures: number;
   pausedUntil: number | null;
+  quiet: string | null;
 };
+
+/** The subscription's quiet watch, or null when it declares none (or the stored one no longer parses). */
+function quietOf(r: { quiet: string | null }): QuietWatch | null {
+  if (!r.quiet) return null;
+  const w = QuietWatch.safeParse(JSON.parse(r.quiet));
+  return w.success ? w.data : null;
+}
 
 function isEnableable(reason: string | null): boolean {
   return (ENABLEABLE_REASONS as readonly (string | null)[]).includes(reason);
@@ -842,6 +873,7 @@ function subscriptionView(r: SubscriptionRow, lag: PushLag = { held: 0, oldestHe
     disabledReason: r.disabledAt === null ? null : (r.disabledReason as DisabledReason),
     consecutiveFailures: r.consecutiveFailures,
     pausedUntil: r.disabledAt === null ? r.pausedUntil : null,
+    ...(quietOf(r) ? { quiet: quietOf(r) } : {}),
     lag,
   };
 }

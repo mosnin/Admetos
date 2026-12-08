@@ -1,4 +1,4 @@
-import { ACCOUNTS_EVENT_DATA, ACCOUNTS_EVENT_TYPES, EVENTS_AUDIENCE, EventEnvelope, parseUrn, type AccountsEventType } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_DATA, ACCOUNTS_EVENT_TYPES, EVENTS_AUDIENCE, EventEnvelope, QUIET_TYPE, QuietNotice, parseUrn, type AccountsEventType } from "@admetos/contracts";
 import { appToken, createEvent, eventsClient, verifyWebhook } from "@admetos/sdk";
 import { matchesFilter } from "@admetos/contracts";
 import { deliveryKey, deriveEvent, memoryDedupeStore, processOnce } from "@admetos/sdk/safety";
@@ -75,6 +75,10 @@ export interface Flaws {
   oneSecret?: boolean;
   /** Republishes, alongside its reaction, a ticket left in its outbox by earlier work, still carrying that work's trace. */
   outboxBacklog?: boolean;
+  /** Answers a quiet notice 400, as an app that takes only the types it publishes about. */
+  quietRefused?: boolean;
+  /** Counts quiet notices as they arrive, before its dedupe record. */
+  quietCounted?: boolean;
 }
 
 export const SECRET = "whsec_conformance_desk";
@@ -91,8 +95,10 @@ export function deskManifest(flaws: Flaws = {}) {
     events: {
       publishes: [{ type: "com.admetos.desk.ticket.opened" }],
       subscribes: [
-        { filter: "com.admetos.operate.task.*", endpoint: "https://desk.example/hooks" },
+        // A task stream that goes quiet for a day is flagged stale (ADR 0039).
+        { filter: "com.admetos.operate.task.*", endpoint: "https://desk.example/hooks", quiet: { after_seconds: 86_400 } },
         { filter: "com.admetos.accounts.*", endpoint: "https://desk.example/hooks" },
+        { filter: QUIET_TYPE, endpoint: "https://desk.example/hooks" },
       ],
     },
     mcp: {
@@ -182,6 +188,9 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
   const ended = new Set<string>();
   const work = new Map<string, Work[]>();
   const log: string[] = [];
+  /** Watches gone quiet: subscription id to the end of the quiet window. */
+  const stale = new Map<string, string>();
+  let quietCount = 0;
   /** Receipts: every signed delivery's (org, event id), acted on or not. Bookkeeping, not state. */
   const received = new Set<string>();
   const seen = memoryDedupeStore();
@@ -258,6 +267,11 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
 
   function apply(e: EventEnvelope): void {
     if (e.type.startsWith("com.admetos.accounts.")) return lifecycle(e);
+    if (e.type === QUIET_TYPE) {
+      const n = QuietNotice.safeParse(e.data);
+      if (n.success) stale.set(n.data.subscriptionId, n.data.window.to);
+      return;
+    }
     if (!e.type.startsWith("com.admetos.operate.task.") || !e.subject || e.orgid !== TEST_ORG.id) return;
     const card = (e.data?.object ?? {}) as { title?: string; state?: string };
     const seq = e.subjectseq ?? 0;
@@ -271,6 +285,8 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
     const e = await verify(body, headers);
     if (typeof e === "number") return e;
     firstTrace ??= headers.traceparent;
+    if (e.type === QUIET_TYPE && flaws.quietRefused) return 400;
+    if (e.type === QUIET_TYPE && flaws.quietCounted) quietCount++;
     if (opts.outbox === true) await inTrace("desk", () => processOnce(reacted, deliveryKey(e), async () => queue(e)), headers.traceparent);
     if (flaws.ledgerless) {
       apply(e);
@@ -405,6 +421,8 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
       ended: [...ended].sort(),
       log: [...log],
       received: [...received].sort(),
+      stale: Object.fromEntries(stale),
+      quietCount,
     }),
     bookkeeping: ["received"],
     inboundEvent: async () => taskEvent(`urn:admetos:operate:task:inbound-${++counter}`, "created", "open", "Follow up"),
