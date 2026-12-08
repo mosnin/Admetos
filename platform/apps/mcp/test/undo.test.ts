@@ -58,7 +58,7 @@ function world(opts: { noObserve?: boolean } = {}) {
   const pulls = new Map<number, { state: "open" | "closed"; title: string; head: string; base: string; comments: number }>();
   const calls: { name: string; args: Record<string, unknown>; sub: string; idempotencyKey?: unknown }[] = [];
   let receipts = 0;
-  const served = { close: true, closeFails: false };
+  const served = { close: true, closeFails: false, createOmitsState: false };
   async function connections(req: Request): Promise<Response> {
     const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";
     const claims = await jwtVerify(bearer, jwks, { issuer: ISSUER, audience: appAudience("connections") }).then((r) => r.payload, () => undefined);
@@ -80,7 +80,9 @@ function world(opts: { noObserve?: boolean } = {}) {
     if (name === "github_create_pull_request") {
       const number = 16 + pulls.size + 1;
       pulls.set(number, { state: "open", title: String(args.title), head: String(args.head), base: String(args.base), comments: 0 });
-      return answer(true, { data: shown(number) });
+      const data: Record<string, unknown> = shown(number);
+      if (served.createOmitsState) delete data.state;
+      return answer(true, { data });
     }
     if (name === "github_get_pull_request") {
       if (!pulls.has(Number(args.pull_number))) return answer(false, { error: { code: "provider_error", message: "the tool failed" } });
@@ -342,6 +344,15 @@ describe("reading the record back first (ADR 0032 decision 5)", () => {
     const { r, journal } = await openPullRequest(agent);
     expect(r._meta?.[COMPENSATION_META]).toBe("manual");
     expect(await w.tool(agent, "admetos_undo", { call: journal })).toMatchObject({ isError: true, structuredContent: { status: "cannot_be_taken_back", manual: "unchecked" } });
+    expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toEqual([]);
+  });
+
+  it("leaves a call to a person when its answer lacks a field the check is declared to compare", async () => {
+    w.served.createOmitsState = true;
+    const agent = await agentToken();
+    const { r, journal } = await openPullRequest(agent);
+    expect(r._meta?.[COMPENSATION_META]).toBe("manual");
+    expect(await w.tool(agent, "admetos_undo", { call: journal })).toMatchObject({ isError: true, structuredContent: { status: "cannot_be_taken_back", manual: "unresolved", pointer: "/result/data/state" } });
     expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toEqual([]);
   });
 

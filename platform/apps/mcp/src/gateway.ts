@@ -6,6 +6,7 @@ import {
   changedFields,
   observedValue,
   writtenFields,
+  missingWrittenField,
   type PolicyContext,
   compensationFor,
   type BuiltToolCall,
@@ -659,9 +660,10 @@ export function createGateway(deps: GatewayDeps) {
       if ("call" in compensation && d.observe) {
         const call = { arguments: args, result: r.structuredContent };
         const reader = buildCompensatingCall(d.observe, call);
-        if (!reader.ok) {
-          compensation = { manual: "unresolved", pointer: reader.unresolved };
-          log({ event: "mcp.compensation_unresolved", org: caller.org.id, app: app.id, tool, observe: d.observe.tool, pointer: reader.unresolved });
+        const missing = reader.ok ? missingWrittenField(d.observe, call) : reader.unresolved;
+        if (!reader.ok || missing) {
+          compensation = { manual: "unresolved", pointer: missing };
+          log({ event: "mcp.compensation_unresolved", org: caller.org.id, app: app.id, tool, observe: d.observe.tool, pointer: missing });
         } else {
           const fields = await Promise.all(writtenFields(d.observe, call).map(async (f) => ({ at: f.at, hash: await argumentsHash(f.value), required: f.required })));
           observe = { call: reader.call, fields };

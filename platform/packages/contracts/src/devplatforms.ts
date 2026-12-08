@@ -202,23 +202,38 @@ const cloudflare: CatalogToolkit = {
     read("cloudflare_list_accounts", "List the accounts the connection reaches.", obj({}, [])),
     read("cloudflare_list_zones", "List zones.", obj({ account_id: CF_ID("Only this account's zones.") }, [])),
     read("cloudflare_list_dns_records", "List a zone's DNS records.", obj({ zone_id: CF_ID("The zone.") }, ["zone_id"])),
-    write(
-      "cloudflare_create_dns_record",
-      "Create a DNS record.",
-      obj(
-        {
-          zone_id: CF_ID("The zone."),
-          type: str("The record type.", { enum: ["A", "AAAA", "CNAME", "TXT", "MX", "CAA", "SRV", "NS"] }),
-          name: str("The record's name.", { maxLength: 255 }),
-          content: str("The record's value.", { maxLength: 4096 }),
-          ttl: { type: "integer", minimum: 1, maximum: 86400 },
-          proxied: { type: "boolean" },
-        },
-        ["zone_id", "type", "name", "content"],
+    read("cloudflare_get_dns_record", "Read one DNS record.", obj({ zone_id: CF_ID("The zone."), record_id: CF_ID("The record.") }, ["zone_id", "record_id"])),
+    {
+      ...write(
+        "cloudflare_create_dns_record",
+        "Create a DNS record.",
+        obj(
+          {
+            zone_id: CF_ID("The zone."),
+            type: str("The record type.", { enum: ["A", "AAAA", "CNAME", "TXT", "MX", "CAA", "SRV", "NS"] }),
+            name: str("The record's name.", { maxLength: 255 }),
+            content: str("The record's value.", { maxLength: 4096 }),
+            ttl: { type: "integer", minimum: 1, maximum: 86400 },
+            proxied: { type: "boolean" },
+          },
+          ["zone_id", "type", "name", "content"],
+        ),
+        { tool: "cloudflare_delete_dns_record", arguments: { zone_id: "/arguments/zone_id", record_id: "/result/data/result/id" } },
+        { environment: "production" },
       ),
-      { tool: "cloudflare_delete_dns_record", arguments: { zone_id: "/arguments/zone_id", record_id: "/result/data/result/id" } },
-      { environment: "production" },
-    ),
+      // Deleting the record undoes it only while it still says what the call made it say (ADR 0032 decision 5).
+      observe: {
+        tool: "cloudflare_get_dns_record",
+        arguments: { zone_id: "/arguments/zone_id", record_id: "/result/data/result/id" },
+        fields: {
+          "/result/data/result/type": "/arguments/type",
+          "/result/data/result/name": "/result/data/result/name",
+          "/result/data/result/content": "/result/data/result/content",
+          "/result/data/result/ttl": "/result/data/result/ttl",
+          "/result/data/result/proxied": "/result/data/result/proxied",
+        },
+      },
+    },
     destructive("cloudflare_delete_dns_record", "Delete a DNS record.", obj({ zone_id: CF_ID("The zone."), record_id: CF_ID("The record.") }, ["zone_id", "record_id"]), { environment: "production" }),
     destructive("cloudflare_purge_cache", "Purge a zone's cache, all of it or the listed URLs.", obj({ zone_id: CF_ID("The zone."), files: { type: "array", items: str("A URL.", { maxLength: 2048 }), maxItems: 30 }, purge_everything: { type: "boolean" } }, ["zone_id"]), {
       environment: "production",

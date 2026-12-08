@@ -582,6 +582,20 @@ export interface WrittenField {
  * else each of its arguments. Only these are ever compared; everything else
  * about the record may change without making the call's inverse unsafe.
  */
+/**
+ * The first declared field the call's own answer should have given and did
+ * not, or undefined. A field taken from an argument the caller left out was
+ * not written and is skipped; one taken from the result must be there, or the
+ * check would quietly compare less than the declaration says, so the gateway
+ * treats the call as `unresolved` instead.
+ */
+export function missingWrittenField(observe: ToolObserve, call: { arguments: Record<string, unknown>; result?: unknown }): string | undefined {
+  for (const from of Object.values(observe.fields ?? {})) {
+    if (from.startsWith("/result") && readCallPointer(from, call) === undefined) return from;
+  }
+  return undefined;
+}
+
 export function writtenFields(observe: ToolObserve, call: { arguments: Record<string, unknown>; result?: unknown }): WrittenField[] {
   if (observe.fields) {
     const out: WrittenField[] = [];

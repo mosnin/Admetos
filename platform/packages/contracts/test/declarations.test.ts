@@ -25,6 +25,9 @@ import {
   isPlatformPublisher,
   journalUrn,
   writtenFields,
+  missingWrittenField,
+  CONNECTIONS_CATALOG,
+  connectionsToolDeclarations,
 } from "../src/index.js";
 
 /** Scalar's send, with every new field: what an outbound email declares. */
@@ -307,6 +310,37 @@ describe("what a call left behind (ADR 0032 decision 5)", () => {
       { at: "/result/data/title", value: "Fix", required: true },
       { at: "/result/data/head/ref", value: "fix", required: true },
     ]);
+  });
+
+  it("names a field the call's own answer should have given and did not", () => {
+    expect(missingWrittenField(declared, call)).toBeUndefined();
+    const short = { ...declared, fields: { ...declared.fields, "/result/data/state": "/result/data/state" } };
+    expect(missingWrittenField(short, call)).toBe("/result/data/state");
+    // An argument left out was not written, so it is not missing.
+    expect(missingWrittenField({ ...declared, fields: { "/result/data/body": "/arguments/body" } }, call)).toBeUndefined();
+  });
+
+  it("is declared for every connector tool that has an inverse, read through a read of its own toolkit", () => {
+    let n = 0;
+    for (const toolkit of CONNECTIONS_CATALOG) {
+      for (const tool of toolkit.tools) {
+        if (typeof tool.compensation !== "object") continue;
+        n++;
+        expect(tool.observe, tool.name).toBeDefined();
+        expect(Object.keys(tool.observe!.fields ?? {}).length, tool.name).toBeGreaterThan(0);
+        const reader = toolkit.tools.find((t) => t.name === tool.observe!.tool);
+        expect(reader?.effect, `${tool.name} observes ${tool.observe!.tool}`).toBe("read");
+        // The inverse is a tool of the same toolkit the gateway serves.
+        expect(toolkit.tools.some((t) => t.name === (tool.compensation as { tool: string }).tool), tool.name).toBe(true);
+      }
+    }
+    expect(n).toBeGreaterThanOrEqual(4);
+    const decl = connectionsToolDeclarations();
+    expect(decl.find((d) => d.name === "gmail_move_to_trash")).toMatchObject({
+      compensation: { tool: "gmail_untrash_message" },
+      observe: { tool: "gmail_fetch_message_by_message_id", fields: { "/result/data/labelIds": "/result/data/labelIds" } },
+    });
+    expect(decl.find((d) => d.name === "gmail_untrash_message")).toMatchObject({ compensation: { tool: "gmail_move_to_trash" }, observe: { tool: "gmail_fetch_message_by_message_id" } });
   });
 
   it("compares only those fields: other changes leave it untouched", () => {

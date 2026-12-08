@@ -43,6 +43,8 @@ export function cloudflareSpec(tool: string, a: Record<string, unknown>): Spec |
         path: `/zones/${seg(a.zone_id)}/dns_records`,
         body: { type: a.type, name: a.name, content: a.content, ...(a.ttl !== undefined ? { ttl: a.ttl } : {}), ...(a.proxied !== undefined ? { proxied: a.proxied } : {}) },
       };
+    case "cloudflare_get_dns_record":
+      return { method: "GET", path: `/zones/${seg(a.zone_id)}/dns_records/${seg(a.record_id)}` };
     case "cloudflare_delete_dns_record":
       return { method: "DELETE", path: `/zones/${seg(a.zone_id)}/dns_records/${seg(a.record_id)}` };
     case "cloudflare_purge_cache": {
