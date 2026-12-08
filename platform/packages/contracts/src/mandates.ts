@@ -151,3 +151,46 @@ export const MandateGrant = z.object({
   expiresAt: z.string().datetime(),
 });
 export type MandateGrant = z.infer<typeof MandateGrant>;
+
+/**
+ * The bus events Govern publishes about a mandate (ADR 0031 decision 8,
+ * ADR 0040), subject `mandateUrn(id)`. Each is published once per mandate:
+ * `granted` when an org admin grants it (through the API or on a held call),
+ * `revoked` when it is revoked (by an org admin, or because the agent's
+ * provider or model changed), `exhausted` when a call first used the last of
+ * a budget limit.
+ */
+export const MANDATE_EVENT_TYPES = {
+  granted: "com.admetos.govern.mandate.granted",
+  revoked: "com.admetos.govern.mandate.revoked",
+  exhausted: "com.admetos.govern.mandate.exhausted",
+} as const;
+
+export const MANDATE_REVOKE_REASONS = ["revoked", "version_changed"] as const;
+export type MandateRevokeReason = (typeof MANDATE_REVOKE_REASONS)[number];
+
+/**
+ * The data of a mandate event: ids, the app and tool names, the budget and
+ * what it has used, and the expiry. Never its constraints (they may name
+ * customers), its purpose (free text) or who granted it. Strict, so a field
+ * that would carry them is refused rather than passed on.
+ */
+export const MandateEventData = z
+  .object({
+    mandateId: MandateId,
+    agentId: AgentId,
+    app: Slug,
+    tools: MandateTools,
+    budget: MandateBudget,
+    used: MandateUse,
+    expiresAt: z.string().datetime(),
+    /** On `revoked` only. */
+    reason: z.enum(MANDATE_REVOKE_REASONS).optional(),
+    /** On `exhausted` only: the limits it reached. */
+    limits: z.array(z.enum(["calls", "records", "recipients", "credits"])).min(1).optional(),
+    workspaceId: z.string().min(1).max(200).optional(),
+    object: z.unknown().optional(),
+    links: z.unknown().optional(),
+  })
+  .strict();
+export type MandateEventData = z.infer<typeof MandateEventData>;
