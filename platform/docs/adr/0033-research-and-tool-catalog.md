@@ -46,8 +46,14 @@ The owner asked for Parallel throughout the agents on the platform, and for Mark
 - Scalar's agent gets web research with citations and the catalog; enrichment from research passes the same name and company check as every other source. Marketer's trend research prefers the research service and falls back to Exa; its MCP gains research and catalog tools, declared as spending.
 - Operator: `PARALLEL_API_KEY`, `PARALLEL_WEBHOOK_SECRET`, `TREG_TOKEN` (an org scoped agent token), the research client's id and secret. Without a provider key the matching routes answer 503 `provider_unconfigured`; nothing falls back to a fake in production.
 
-## Later units
+## Follow-ups
 
-- FindAll (asynchronous entity lists, priced per match) and Monitors (a `write` with a cancel compensation, ADR 0032).
-- Catalog write tools, one declaration per tool, behind approvals.
-- Parallel's chat and decisions endpoints as `@admetos/decide` style typed judgments.
+The roadmap after this unit, in order. Each is its own unit, and none ships until the one before it is accepted.
+
+1. **FindAll.** Asynchronous entity lists (find every company that matches), priced per match: a new `ResearchProvider` operation, a hold sized to the match ceiling the caller names, and completion through the same outbox events as a task. Declared `read`, like every lookup.
+2. **Monitors.** A standing query that reports changes. It keeps running and keeps costing, so it is a `write` with a cancel compensation (ADR 0032), not a lookup: declared per monitor, cancelled when the workspace uninstalls Research, and its findings arrive as events.
+3. **Catalog write tools.** One declaration per tool (effect, target, compensation; ADR 0025, 0026), behind approvals, lifting decision 5 tool by tool. No blanket declaration.
+4. **Parallel chat.** Parallel's chat endpoint behind `ResearchProvider` as a cited answer to a question, metered and receipted as decision 6 and 8 describe; the gateway lists it as one more `research_*` tool.
+5. **Decide wiring.** Parallel's decisions endpoint as a provider for `@admetos/decide` style typed judgments: a typed answer with a deterministic fallback, so a product asks a yes or no question over the open web the same way it asks one over its own data.
+
+Done since this ADR was accepted: Scalar's and Marketer's manifests request the three scopes (decision 3), and Scalar runs the current conformance kit.
