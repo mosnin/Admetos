@@ -1,5 +1,10 @@
 import { decodeJwt, type JWTVerifyGetKey } from "jose";
 import {
+  CLIENT_TOOL_NAME,
+  MCP_CORS_EXPOSED_HEADERS,
+  MCP_CORS_REQUEST_HEADERS,
+  MCP_PROTOCOL_VERSIONS,
+  acceptableOrigin,
   ApprovalHandle,
   COMPENSATION_META,
   JOURNAL_META,
@@ -94,7 +99,7 @@ const IDEMPOTENCY_KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
  * follows the handle with `admetos_approval` after they are given.
  */
 
-export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"] as const;
+export const PROTOCOL_VERSIONS = MCP_PROTOCOL_VERSIONS;
 const SERVER_INFO = { name: "admetos", title: "Admetos", version: "0.1.0" };
 const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
 const MAX_TOOL_PAGES = 10;
@@ -498,7 +503,12 @@ export function createGateway(deps: GatewayDeps) {
 
   /** Every federated tool, in a stable order, as `tools/list` shows it at `/<slug>/all`. */
   async function listAll(caller: Caller, token: string): Promise<Tool[]> {
-    return (await federated(caller, token)).tools.map((t) => ({ ...t.tool, name: t.name }));
+    const tools = (await federated(caller, token)).tools;
+    // A name a client cannot take would break the whole list in Claude or ChatGPT (ADR 0058): leave it out here;
+    // admetos_search still finds it and admetos_call still runs it.
+    const fit = tools.filter((t) => CLIENT_TOOL_NAME.test(t.name));
+    if (fit.length < tools.length) log({ event: "mcp.tool_name_unlisted", org: caller.org.id, tools: tools.filter((t) => !CLIENT_TOOL_NAME.test(t.name)).map((t) => t.name).slice(0, 20) });
+    return fit.map((t) => ({ ...t.tool, name: t.name }));
   }
 
   async function callTool(caller: Caller, token: string, params: Record<string, unknown>): Promise<CallOutcome> {
@@ -1610,6 +1620,15 @@ export function createGateway(deps: GatewayDeps) {
     const m = msg as RpcMessage;
     const refused = await limited(caller, m.method === "tools/call" ? "call" : "list", m.id);
     if (refused) return refused;
+    // A version the gateway does not speak is a 400 that is not a modern error, which is what tells a client of a
+    // later, handshake-free revision to fall back to initialize (ADR 0058). No header: the version initialize chose.
+    const version = req.headers.get("mcp-protocol-version");
+    if (version !== null && !(PROTOCOL_VERSIONS as readonly string[]).includes(version)) {
+      return Response.json(
+        { jsonrpc: "2.0", id: null, error: { code: -32600, message: `Unsupported MCP-Protocol-Version ${version.slice(0, 32)}; this server speaks ${PROTOCOL_VERSIONS.join(", ")} and starts with initialize.` } },
+        { status: 400, headers: { "cache-control": "no-store" } },
+      );
+    }
     // Notifications and responses get no answer.
     if (m.id === undefined || m.id === null || typeof m.method !== "string") return new Response(null, { status: 202 });
     return handleRpc(caller, bearer, m, mode);
@@ -1657,10 +1676,36 @@ export function createGateway(deps: GatewayDeps) {
     return unauthenticated(req, notFound);
   }
 
+  /**
+   * Browser clients (ADR 0058): an http or https `Origin` is answered with CORS for it, never with credentials,
+   * since a call is authorized by its bearer token and no cookie is read. Any other `Origin` is refused, as
+   * Streamable HTTP asks of every server. A request with no `Origin` (a server-side client) is untouched.
+   */
+  async function withCors(req: Request): Promise<Response> {
+    const from = req.headers.get("origin");
+    if (from !== null && !acceptableOrigin(from)) {
+      return unauthenticated(req, () => Response.json({ jsonrpc: "2.0", error: { code: -32600, message: "This Origin may not call the gateway" } }, { status: 403, headers: { "cache-control": "no-store" } }));
+    }
+    const res =
+      req.method === "OPTIONS"
+        ? await unauthenticated(req, () => new Response(null, { status: 204, headers: { allow: "GET, POST, OPTIONS", "access-control-max-age": "600" } }))
+        : await route(req);
+    if (from === null) return res;
+    const out = new Response(res.body, res);
+    out.headers.set("access-control-allow-origin", from);
+    out.headers.append("vary", "Origin");
+    out.headers.set("access-control-expose-headers", MCP_CORS_EXPOSED_HEADERS.join(", "));
+    if (req.method === "OPTIONS") {
+      out.headers.set("access-control-allow-methods", "GET, POST, OPTIONS");
+      out.headers.set("access-control-allow-headers", MCP_CORS_REQUEST_HEADERS.join(", "));
+    }
+    return out;
+  }
+
   return {
     // The same security headers as every platform Worker (@admetos/sdk/headers).
     async fetch(req: Request): Promise<Response> {
-      return withSecurityHeaders(await route(req));
+      return withSecurityHeaders(await withCors(req));
     },
   };
 }
@@ -1723,7 +1768,8 @@ export const CORE_TOOLS = [
       required: ["name"],
       additionalProperties: false,
     },
-    annotations: { title: "Run a tool", openWorldHint: true },
+    // It can run any tool, a destructive one included, so it says so: a client that confirms destructive calls confirms it.
+    annotations: { title: "Run a tool", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
   {
     name: "admetos_object",

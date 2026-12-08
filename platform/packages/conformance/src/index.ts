@@ -20,6 +20,7 @@ import { deliver, installableScopes, is2xx, secretFor, signatureEvent, subscribe
 import { INBOUND_CHECKS } from "./inbound.js";
 import { OUTBOUND_CHECKS } from "./outbound.js";
 import { POLICY_CHECKS } from "./policy.js";
+import { CLIENT_CHECKS, type McpEndpoint } from "./clients.js";
 
 export { mockIssuer, orgClaim, RETIRING_KID, TEST_AGENT, TEST_ORG, type MockIssuer } from "./issuer.js";
 export { FAKE_TOKEN_TTL_SECONDS, recordingBus, untracedRequests, type FakeSubscription, type IssuedToken, type RecordedRequest, type RecordingBus } from "./bus.js";
@@ -27,6 +28,7 @@ export { DELIVERY_TRACEPARENT, ENVELOPE_TRACEPARENT, SIGNATURE_WINDOW_SECONDS } 
 export { byCausation, bySubject } from "./outbound.js";
 export { agentHoldNotice, CONFORMANCE_TEAMS, ENDING_ORGS, GOVERN_AGENT_STATUS_CHANGED, HELD_AGENT, holdsAgents, holdsSessions, OTHER_ORG_ID, QUIET_SUBSCRIPTION, quietNotice, REVOKED_AGENT } from "./inbound.js";
 export { RUNTIME_WORDS, touchesRuntime } from "./policy.js";
+export { checkMcpClient, CLIENT_PROFILES, MODERN_PROTOCOL_VERSION, MODERN_UNSUPPORTED_VERSION_CODE, type ClientProfileId, type McpClientProfile, type McpEndpoint } from "./clients.js";
 export { checkConnectionsProvider, checkDeveloperEvent, fakeConnectionsProvider, fakeDirectConnector, type FakeConnectionsProvider, type FakeDirectConnector, type ProviderCheckResult, type ProviderUnderTest } from "./connections.js";
 export { checkMessagingProvider, fakeMessagingProvider, FAKE_LINES, FAKE_MESSAGING_SECRET, type FakeMessagingProvider, type FakeSend, type MessagingCheckResult, type MessagingProviderUnderTest } from "./messaging.js";
 
@@ -293,6 +295,18 @@ export interface AppUnderTest {
     arguments(tool: string): Promise<Record<string, unknown> | undefined>;
     call(tool: string, args: Record<string, unknown>): Promise<unknown>;
   };
+
+  // ---- the clients a person connects with (ADR 0058) ----------------------
+
+  /**
+   * The app's own MCP endpoint, for the `clients.*` profile rules: each
+   * replays what one client (Claude, Claude Code, ChatGPT, Grok, a browser
+   * client, a client of the handshake-free revision) does when a person adds
+   * it as a remote connector. Supply it for an endpoint people connect to
+   * directly; an endpoint reached only through the gateway names
+   * `CLIENT_PROFILE_RULES` not applicable instead.
+   */
+  mcpEndpoint?: McpEndpoint;
 
   // ---- accounting --------------------------------------------------------
 
@@ -584,7 +598,7 @@ export function objectEventProblems(m: AppManifest, input: unknown): string[] {
   return problems;
 }
 
-const ALL_CHECKS: Check[] = [...CHECKS, ...INBOUND_CHECKS, ...OUTBOUND_CHECKS, ...POLICY_CHECKS];
+const ALL_CHECKS: Check[] = [...CHECKS, ...INBOUND_CHECKS, ...OUTBOUND_CHECKS, ...POLICY_CHECKS, ...CLIENT_CHECKS];
 
 /** Every rule id the suite has, in the order a run reports them. */
 export const RULE_IDS: readonly string[] = ["manifest.valid", ...ALL_CHECKS.map((c) => c.id)];
@@ -647,12 +661,17 @@ export const POLICY_RULES = [
   "policy.compensation-round-trip",
 ] as const;
 
+/** Rules about the tool list as the major MCP clients read it (`mcpTools`, ADR 0058). */
+export const CLIENT_TOOL_RULES = ["clients.tool-names", "clients.tool-schemas", "clients.tool-annotations"] as const;
+/** One rule per client profile, run against the app's own endpoint (`mcpEndpoint`, ADR 0058). */
+export const CLIENT_PROFILE_RULES = ["clients.claude", "clients.claude-code", "clients.chatgpt", "clients.grok", "clients.browser", "clients.modern"] as const;
+
 /**
  * The named rule groups. A group's name is a key `notApplicable` takes in
  * place of its rules, with one reason for all of them: each rule still
  * leaves its own result, and is validated as if it were listed alone.
  */
-export const RULE_GROUPS = { TOKEN_RULES, AGENT_TOKEN_RULES, SIGNATURE_RULES, LIFECYCLE_RULES, REGISTRY_RULES, REACTION_RULES, POLICY_RULES } as const;
+export const RULE_GROUPS = { TOKEN_RULES, AGENT_TOKEN_RULES, SIGNATURE_RULES, LIFECYCLE_RULES, REGISTRY_RULES, REACTION_RULES, POLICY_RULES, CLIENT_TOOL_RULES, CLIENT_PROFILE_RULES } as const;
 export type RuleGroup = keyof typeof RULE_GROUPS;
 
 /** What `notApplicable` lists, read once: each rule with its reason (and the group it came through), and each key that names no rule it can hold. */

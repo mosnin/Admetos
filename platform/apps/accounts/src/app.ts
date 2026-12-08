@@ -18,6 +18,7 @@ import {
   granteeKey,
   parseGranteeKey,
   toolsDigest,
+  acceptableOrigin,
   type CardsVaultService,
   type Grantee,
   type ToolPolicyDeclaration,
@@ -292,6 +293,18 @@ const CODE_REFUSALS = new Set(["INVALID_OTP", "OTP_EXPIRED", "TOO_MANY_ATTEMPTS"
  * password reset, device approval, app installation), the default `resource`
  * for apps that do not send one, `org_hint`, and the machine grant.
  */
+/** The endpoints an MCP client in a browser reaches across origins (ADR 0058). */
+const BROWSER_CLIENT_PATHS = new Set(["/.well-known/jwks.json", "/oauth2/register", "/oauth2/token", "/oauth2/revoke"]);
+export function browserClientPath(path: string): boolean {
+  return (
+    BROWSER_CLIENT_PATHS.has(path) ||
+    path === "/.well-known/oauth-authorization-server" ||
+    path.startsWith("/.well-known/oauth-authorization-server/") ||
+    path === "/.well-known/openid-configuration" ||
+    path.endsWith("/.well-known/openid-configuration")
+  );
+}
+
 export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   const forgotFloorMs = options.forgotFloorMs ?? 1000;
   const mcpOrigin = options.mcpOrigin ?? MCP_ORIGIN;
@@ -301,6 +314,32 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   app.use("*", async (c, next) => {
     await next();
     c.res = withSecurityHeaders(c.res);
+  });
+  // CORS for MCP clients that run in a browser (ADR 0058): discovery, keys, registration, token
+  // and revocation only. None of these reads a cookie, so any origin may call them and
+  // credentials are never allowed; every page and every cookie-reading endpoint stays same-origin.
+  app.use("*", async (c, next) => {
+    const from = c.req.header("origin");
+    if (!from || !browserClientPath(c.req.path)) return next();
+    if (!acceptableOrigin(from)) return c.json({ error: "invalid_request", error_description: "invalid Origin" }, 403);
+    if (c.req.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "access-control-allow-origin": from,
+          "access-control-allow-methods": "GET, POST, OPTIONS",
+          "access-control-allow-headers": "authorization, content-type, accept, mcp-protocol-version",
+          "access-control-max-age": "600",
+          vary: "Origin",
+        },
+      });
+    }
+    await next();
+    const res = new Response(c.res.body, c.res);
+    res.headers.set("access-control-allow-origin", from);
+    res.headers.set("access-control-expose-headers", "www-authenticate");
+    res.headers.append("vary", "Origin");
+    c.res = res;
   });
   const { limits, audit, outbox } = auth.security;
   const log = createLogger("accounts");

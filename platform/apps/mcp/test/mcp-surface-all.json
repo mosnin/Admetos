@@ -8,7 +8,10 @@
       "title": "Follow a held call"
     },
     "admetos_call": {
+      "destructiveHint": true,
+      "idempotentHint": false,
       "openWorldHint": true,
+      "readOnlyHint": false,
       "title": "Run a tool"
     },
     "admetos_describe": {

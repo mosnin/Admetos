@@ -174,6 +174,51 @@ describe("MCP client registration", () => {
   });
 });
 
+describe("MCP clients in a browser (ADR 0058)", () => {
+  const BROWSER = "http://localhost:6274";
+
+  it("answers preflights for discovery, keys, registration, token and revocation", async () => {
+    const { env } = await world();
+    for (const path of ["/.well-known/oauth-authorization-server", "/.well-known/openid-configuration", "/.well-known/jwks.json", "/oauth2/register", "/oauth2/token", "/oauth2/revoke"]) {
+      const res = await env.app.request(`${ISSUER}${path}`, { method: "OPTIONS", headers: { origin: BROWSER, "access-control-request-method": "POST", "access-control-request-headers": "content-type" } });
+      expect(res.status, path).toBe(204);
+      expect(res.headers.get("access-control-allow-origin"), path).toBe(BROWSER);
+      expect(res.headers.get("access-control-allow-credentials"), path).toBeNull();
+    }
+  });
+
+  it("lets a browser read discovery and register, never with credentials", async () => {
+    const { env } = await world();
+    const meta = await env.app.request(`${ISSUER}/.well-known/oauth-authorization-server`, { headers: { origin: BROWSER } });
+    expect(meta.status).toBe(200);
+    expect(meta.headers.get("access-control-allow-origin")).toBe(BROWSER);
+    const reg = await env.app.request(`${ISSUER}/oauth2/register`, {
+      method: "POST",
+      headers: { origin: BROWSER, "content-type": "application/json" },
+      body: JSON.stringify({ client_name: "Inspector", redirect_uris: [`${BROWSER}/oauth/callback`] }),
+    });
+    expect(reg.status).toBe(201);
+    expect(reg.headers.get("access-control-allow-origin")).toBe(BROWSER);
+    expect(reg.headers.get("access-control-allow-credentials")).toBeNull();
+  });
+
+  it("keeps every page and cookie-reading endpoint same-origin", async () => {
+    const { env } = await world();
+    for (const path of ["/oauth2/authorize", "/login", "/api/auth/get-session", "/mcp/apps"]) {
+      const res = await env.app.request(`${ISSUER}${path}`, { headers: { origin: BROWSER } });
+      expect(res.headers.get("access-control-allow-origin"), path).toBeNull();
+    }
+  });
+
+  it("refuses an opaque or malformed Origin", async () => {
+    const { env } = await world();
+    for (const origin of ["null", "https://claude.ai/path", "file:///x"]) {
+      const res = await env.app.request(`${ISSUER}/oauth2/token`, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: "grant_type=authorization_code" });
+      expect(res.status, origin).toBe(403);
+    }
+  });
+});
+
 describe("a person through the gateway", () => {
   it("signs in once for the org named by the address and gets a gateway token", async () => {
     const w = await world();
