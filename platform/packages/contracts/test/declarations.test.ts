@@ -30,6 +30,8 @@ import {
   ToolObserve,
   CONNECTIONS_CATALOG,
   connectionsToolDeclarations,
+  DRIVE_TOOLS,
+  CARD_TOOLS,
 } from "../src/index.js";
 
 /** Scalar's send, with every new field: what an outbound email declares. */
@@ -327,6 +329,16 @@ describe("what a call left behind (ADR 0032 decision 5)", () => {
     expect(missingWrittenField(short, call)).toBe("/result/data/state");
     // An argument left out was not written, so it is not missing.
     expect(missingWrittenField({ ...declared, fields: { "/result/data/body": "/arguments/body" } }, call)).toBeUndefined();
+  });
+
+  it("is declared for every first-party tool that has an inverse, so none is left unchecked", () => {
+    for (const tools of [DRIVE_TOOLS, CARD_TOOLS]) {
+      for (const tool of tools) {
+        if (typeof tool.compensation !== "object") continue;
+        expect(Object.keys(tool.observe?.fields ?? {}).length, tool.name).toBeGreaterThan(0);
+        expect(tools.find((t) => t.name === tool.observe!.tool)?.effect, tool.name).toBe("read");
+      }
+    }
   });
 
   it("is declared for every connector tool that has an inverse, read through a read of its own toolkit", () => {

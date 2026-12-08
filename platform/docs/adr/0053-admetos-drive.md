@@ -42,7 +42,7 @@ A Drive has to be four things at once: a place people keep files, a store produc
 11. **Events are `com.admetos.drive.*`, ids only.** The types are `file.created`, `file.versioned`, `file.moved`, `file.trashed`, `file.restored`, `file.deleted`, `file.blocked`, `file.shared`, `file.unshared` and `folder.created`. The payloads are strict schemas: workspace, file id, space kind, version id and number, who did it (`{type: user | agent | app, id}`), a reason, a grantee kind and a role. A name, size, type or content cannot reach the bus, and a test proves the schemas reject them. Events go through the outbox in the same batch as the change.
 
 12. **Agents use twelve MCP tools, declared with their effects (ADR 0025).**
-    - Reads, all `output: "untrusted"` (ADR 0040): `list_files`, `search_files`, `read_file`. A file is input somebody else wrote, so reading one taints the caller at the gateway.
+    - Reads, all `output: "untrusted"` (ADR 0040): `list_files`, `search_files`, `read_file`, and `get_file` (details without content, which the gateway reads back before an undo, ADR 0032). A file is input somebody else wrote, so reading one taints the caller at the gateway.
     - Writes, each with its way back:
       - `create_folder` and `create_file`, undone by `trash_file`.
       - `update_file`, undone by `restore_version` from `/result/previousVersion`.

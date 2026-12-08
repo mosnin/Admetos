@@ -28,7 +28,7 @@ Amounts are integer minor units with an ISO 4217 code (`toMinorUnits("12.50", "U
 | Tool | Effect | Arguments | Answers |
 |---|---|---|---|
 | `list_cards` | read | none | An agent: its grants with what is left this period. A person: their cards, display data only. |
-| `pay` | external, area `billing`, compensation `cancel_payment`, observe `get_payment`, no `environment`; facts `amount`, `currency`, `merchant`, `grant` | `grantId, merchantDomain, amount, currency, description, idempotencyKey` | The payment, plus `checkoutUrl` and `checkoutToken` while it is `authorized`. |
+| `pay` | external, area `billing`, compensation `cancel_payment`, observe `get_payment` on grant, merchant, amount and currency, no `environment`; facts `amount`, `currency`, `merchant`, `grant` | `grantId, merchantDomain, amount, currency, description, idempotencyKey` | The payment, plus `checkoutUrl` and `checkoutToken` while it is `authorized`. |
 | `get_payment` | read | `paymentId` | Where it stands. |
 | `cancel_payment` | write | `paymentId` | Cancelled before the card was used, or a refusal once the device started paying. |
 

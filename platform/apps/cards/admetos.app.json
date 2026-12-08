@@ -38,7 +38,11 @@
           { "name": "grant", "argument": "grantId", "type": "id" }
         ],
         "compensation": { "tool": "cancel_payment", "arguments": { "paymentId": "/result/paymentId" } },
-        "observe": { "tool": "get_payment", "arguments": { "paymentId": "/result/paymentId" } }
+        "observe": {
+          "tool": "get_payment",
+          "arguments": { "paymentId": "/result/paymentId" },
+          "fields": { "/result/grantId": "/arguments/grantId", "/result/merchant": "/arguments/merchantDomain", "/result/amount": "/arguments/amount", "/result/currency": "/arguments/currency" }
+        }
       },
       { "name": "cancel_payment", "effect": "write", "compensation": "none" }
     ]

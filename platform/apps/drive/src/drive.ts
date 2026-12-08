@@ -561,6 +561,17 @@ export async function getFile(d: Drive, p: Principal, id: string): Promise<{ fil
   return { file: fileView(file), level, versions: versions.map((v) => ({ id: v.id, version: v.version, bytes: v.bytes, createdAt: iso(v.created_at) })), shares };
 }
 
+/** A folder `p` may see, trashed or not, with how many live files and folders sit directly in it, and its shares for an editor. */
+export async function getFolder(d: Drive, p: Principal, id: string): Promise<{ folder: DriveFolder; level: number; items: number; shares: DriveShare[] }> {
+  const { folder, level } = await folderFor(d, p, id, VIEWER);
+  const n = await d.db
+    .prepare("SELECT (SELECT COUNT(*) FROM folder WHERE parent_id = ? AND trashed_at IS NULL) + (SELECT COUNT(*) FROM file WHERE folder_id = ? AND trashed_at IS NULL) AS n")
+    .bind(folder.id, folder.id)
+    .first<{ n: number }>();
+  const shares = level >= EDITOR ? await sharesOf(d, "folder", folder.id) : [];
+  return { folder: folderView(folder), level, items: n?.n ?? 0, shares };
+}
+
 async function sharesOf(d: Drive, kind: "file" | "folder", id: string): Promise<DriveShare[]> {
   const { results } = await d.db.prepare("SELECT * FROM share WHERE target_kind = ? AND target_id = ? AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at").bind(kind, id, d.now()).all<{ id: string; target_kind: "file" | "folder"; target_id: string; grantee_kind: string; grantee_id: string; role: DriveRole; expires_at: number | null; created_at: number }>();
   return results.map((s) => ({
