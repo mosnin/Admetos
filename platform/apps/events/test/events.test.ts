@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
-import { ACCOUNTS_EVENT_TYPES, AGENT_TOKEN_HEADER, EVENTS_AUDIENCE, accountsUrn, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
+import { MAX_QUIET_SECONDS, QUIET_TYPE, QuietNotice, ACCOUNTS_EVENT_TYPES, AGENT_TOKEN_HEADER, EVENTS_AUDIENCE, accountsUrn, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
 import { admetosVerifier, appAudience, createEvent, memoryProvider, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
 import { createApp, type QueueMessage } from "../src/app.js";
 import { OUTBOX_LEASE_MS, OUTBOX_RETENTION_MS, drainOutbox, pruneOutbox } from "../src/outbox.js";
@@ -14,6 +14,7 @@ import { importSecretKey } from "../src/secrets.js";
 import { checkWebhookEndpoint, dohResolver, isPrivateAddress, type Resolver } from "@admetos/sdk/ssrf";
 import { parseTraceparent, runWithTrace, startTrace, tracedFetch } from "@admetos/sdk/trace";
 import { testD1 } from "./d1.js";
+import { QuietTimer, fireQuiet, memoryQuietTimers, type QuietState } from "../src/quiet.js";
 import { deriveEvent, memoryDedupeStore, processOnce, deliveryKey } from "@admetos/sdk/safety";
 import { chainFingerprint, parseOriginChain } from "@admetos/contracts";
 import type { LimitPolicy, RateLimiter } from "@admetos/sdk/ratelimit";
@@ -93,9 +94,12 @@ function harness(
     hopLimits?: Record<string, number>;
     inflightLimits?: Record<string, number>;
     unlinkedBudget?: LimitPolicy<UnlinkedClass>;
+    noQuietTimers?: boolean;
   } = {},
 ) {
   const { d1, raw } = testD1();
+  const quiet = memoryQuietTimers();
+  const quietTimers = opts.noQuietTimers ? {} : { quietTimers: quiet };
   const sent: Sent[] = [];
   const state = {
     queueDown: false,
@@ -155,6 +159,7 @@ function harness(
     ...(opts.hopLimits ? { hopLimits: opts.hopLimits } : {}),
     ...(opts.inflightLimits ? { inflightLimits: opts.inflightLimits } : {}),
     ...(opts.unlinkedBudget ? { unlinkedBudget: opts.unlinkedBudget } : {}),
+    ...quietTimers,
   });
   const inflightLimits = opts.inflightLimits ?? {};
 
@@ -187,7 +192,7 @@ function harness(
       retry: (o?: { delaySeconds?: number }) => outcome.retried.push({ body: m.body, delaySeconds: o?.delaySeconds }),
     })) as unknown as Message<QueueMessage>[];
     // As index.ts wires it: webhooks go through tracedFetch.
-    await handleQueue({ messages }, { db: d1, queue, realtime, fetch: tracedFetch(fakeFetch), resolve, secretKey: () => state.secretKey(), installations, now, inflightLimits });
+    await handleQueue({ messages }, { db: d1, queue, realtime, fetch: tracedFetch(fakeFetch), resolve, secretKey: () => state.secretKey(), installations, now, inflightLimits, ...quietTimers });
     return outcome;
   }
   async function drain() {
@@ -202,7 +207,8 @@ function harness(
   }
 
   return {
-    app, raw, sent, realtime, posts, call, drain, drainOnce, drainDeadLetterQueue, state,
+    app, raw, d1, queue, sent, realtime, posts, call, drain, drainOnce, drainDeadLetterQueue, state, quiet,
+    fireQuiet: () => quiet.fire(d1, queue, now()),
     drainOutbox: () => drainOutbox(d1, queue, now),
     pruneOutbox: () => pruneOutbox(d1, now()),
     tick: () => tickBackpressure(d1, queue, now(), (org) => inflightLimitFor(inflightLimits, org)),
@@ -2767,6 +2773,189 @@ describe("event safety, the deferred slice (ADR 0024 amendment)", () => {
       // Deterministic: the same seed gives the same answers.
       expect(await run()).toEqual(await run());
     });
+  });
+});
+
+describe("quiet watches (ADR 0039)", () => {
+  const WINDOW = 300;
+  const notices = () =>
+    (h.raw.prepare("SELECT envelope FROM events WHERE type = ? ORDER BY seq").all(QUIET_TYPE) as { envelope: string }[]).map((r) => JSON.parse(r.envelope) as EventEnvelope);
+
+  /** A quiet watch on operate's task events, and a second subscription of the same app that receives the notices. */
+  async function setup(quiet: Record<string, unknown> = { after_seconds: WINDOW }) {
+    const tok = await token({ app: "stored", org: ORG_A, scope: "events:subscribe" });
+    const watched = await h.call("POST", "/v1/subscriptions", tok, { filter: "com.admetos.operate.task.*", endpoint: "https://hooks.example.com/tasks", quiet });
+    expect(watched.status).toBe(201);
+    await h.call("POST", "/v1/subscriptions", tok, { filter: QUIET_TYPE, endpoint: "https://hooks.example.com/quiet" });
+    const pub = await token({ app: "operate", org: ORG_A, scope: "events:publish" });
+    const publish = async (extra: Partial<EventEnvelope> = {}) => {
+      const e = ev("operate", ORG_A.id, extra);
+      expect((await h.call("POST", "/v1/events", pub, { events: [e] })).status).toBe(200);
+      await h.drain();
+      return e;
+    };
+    return { tok, id: String(watched.json.id), createdAt: Number(watched.json.createdAt), publish };
+  }
+
+  it("stores and lists the watch, and refuses a window outside one minute to thirty days", async () => {
+    const { tok } = await setup({ after_seconds: WINDOW, match: { subject: "urn:admetos:operate:task:t1" } });
+    const list = await h.call("GET", "/v1/subscriptions", tok);
+    expect(list.json.subscriptions).toEqual(expect.arrayContaining([expect.objectContaining({ quiet: { after_seconds: WINDOW, match: { subject: "urn:admetos:operate:task:t1" } } })]));
+    for (const quiet of [{ after_seconds: 59 }, { after_seconds: MAX_QUIET_SECONDS + 1 }, { after_seconds: 1.5 }, { after_seconds: 600, match: { title: "x" } }]) {
+      const r = await h.call("POST", "/v1/subscriptions", tok, { filter: "com.admetos.operate.*", endpoint: "https://hooks.example.com/x", quiet });
+      expect(r.status, JSON.stringify(quiet)).toBe(400);
+    }
+  });
+
+  it("refuses a watch, and creates nothing, when no timers are configured", async () => {
+    h = harness({ noQuietTimers: true });
+    const tok = await token({ app: "stored", org: ORG_A, scope: "events:subscribe" });
+    const r = await h.call("POST", "/v1/subscriptions", tok, { filter: "com.admetos.operate.*", endpoint: "https://hooks.example.com/x", quiet: { after_seconds: WINDOW } });
+    expect(r.status).toBe(503);
+    expect(h.raw.prepare("SELECT count(*) AS n FROM subscriptions").get()).toMatchObject({ n: 0 });
+  });
+
+  it("publishes one notice when the window passes with nothing matching, as the bus, with no payload", async () => {
+    const { id, createdAt } = await setup();
+    h.state.clock += (WINDOW - 1) * 1000;
+    expect(await h.fireQuiet()).toBe(0);
+    h.state.clock += 1000;
+    expect(await h.fireQuiet()).toBe(1);
+    const [n] = notices();
+    expect(n).toMatchObject({ source: "adm://events", actortype: "system", actorid: "events", subject: id, orgid: ORG_A.id });
+    expect(QuietNotice.parse(n!.data)).toEqual({
+      subscriptionId: id,
+      app: "stored",
+      window: { from: new Date(createdAt).toISOString(), to: new Date(createdAt + WINDOW * 1000).toISOString(), afterSeconds: WINDOW },
+      match: {},
+    });
+    // It is an ordinary event: it fans out to the subscription that receives it, and nowhere else.
+    await h.drain();
+    expect(h.posts.map((p) => p.url)).toEqual(["https://hooks.example.com/quiet"]);
+    // Still quiet: nothing more until the next match re-arms it.
+    h.state.clock += 10 * WINDOW * 1000;
+    expect(await h.fireQuiet()).toBe(0);
+    expect(notices()).toHaveLength(1);
+  });
+
+  it("re-arms on each matching event, from the time the bus stored it", async () => {
+    const { publish, createdAt } = await setup();
+    h.state.clock += 200_000;
+    await publish();
+    h.state.clock += 200_000;
+    expect(await h.fireQuiet()).toBe(0);
+    h.state.clock += 100_000;
+    expect(await h.fireQuiet()).toBe(1);
+    expect((notices()[0]!.data as QuietNotice).window.from).toBe(new Date(createdAt + 200_000).toISOString());
+    // A match after the notice arms the next window.
+    await publish();
+    h.state.clock += WINDOW * 1000;
+    expect(await h.fireQuiet()).toBe(1);
+    expect(notices()).toHaveLength(2);
+  });
+
+  it("is idempotent across redeliveries: a repeated fan-out arms nothing, a repeated firing publishes once", async () => {
+    const { id, publish } = await setup();
+    h.state.clock += 100_000;
+    const e = await publish();
+    const armedAt = h.quiet.states.get(`${ORG_A.id}/${id}`)!.lastMatchAt;
+    // The same fan-out, redelivered later, carries the stored time, not the time it ran.
+    h.state.clock += 150_000;
+    h.sent.push({ body: { kind: "fanout", orgid: ORG_A.id, id: e.id }, attempts: 2 });
+    await h.drain();
+    expect(h.quiet.states.get(`${ORG_A.id}/${id}`)!.lastMatchAt).toBe(armedAt);
+    h.state.clock += 150_000;
+    expect(await h.fireQuiet()).toBe(1);
+    // After the notice, the old event's fan-out again does not re-arm the window it already closed.
+    h.sent.push({ body: { kind: "fanout", orgid: ORG_A.id, id: e.id }, attempts: 3 });
+    await h.drain();
+    h.state.clock += 10 * WINDOW * 1000;
+    expect(await h.fireQuiet()).toBe(0);
+    // An alarm that fires twice for one window (or retries after publishing) stores and sends one notice.
+    const state: QuietState = { orgid: ORG_A.id, subscriptionId: id, afterSeconds: WINDOW, lastMatchAt: armedAt, firedFor: null };
+    h.sent.length = 0;
+    expect(await fireQuiet(h.d1, h.queue, state, h.state.clock)).toEqual({ kind: "published" });
+    expect(notices()).toHaveLength(1);
+    expect(h.sent).toHaveLength(0);
+  });
+
+  it("counts only events that fit the match, and never a quiet notice", async () => {
+    const { publish } = await setup({ after_seconds: WINDOW, match: { subject: "urn:admetos:operate:task:t1" } });
+    const tok = await token({ app: "stored", org: ORG_A, scope: "events:subscribe" });
+    // A watch on everything the bus says, which its own notices must not keep awake.
+    const all = await h.call("POST", "/v1/subscriptions", tok, { filter: "com.admetos.events.*", endpoint: "https://hooks.example.com/bus", quiet: { after_seconds: WINDOW } });
+    h.state.clock += 200_000;
+    await publish({ subject: "urn:admetos:operate:task:t2" });
+    h.state.clock += 100_000;
+    expect(await h.fireQuiet()).toBe(2);
+    await h.drain();
+    h.state.clock += 200_000;
+    await publish({ subject: "urn:admetos:operate:task:t1" });
+    h.state.clock += WINDOW * 1000;
+    // The subject watch fired again after its match; the bus watch saw only notices, so it stays quiet.
+    expect(await h.fireQuiet()).toBe(1);
+    expect(notices().filter((n) => n.subject === all.json.id)).toHaveLength(1);
+  });
+
+  it("ends the timer when the subscription is deleted or turned off", async () => {
+    const { tok, id } = await setup();
+    expect((await h.call("DELETE", `/v1/subscriptions/${id}`, tok)).status).toBe(204);
+    expect(h.quiet.states.size).toBe(0);
+    const second = await h.call("POST", "/v1/subscriptions", tok, { filter: "com.admetos.operate.*", endpoint: "https://hooks.example.com/y", quiet: { after_seconds: WINDOW } });
+    h.raw.prepare("UPDATE subscriptions SET disabled_at = ?, disabled_reason = 'failing' WHERE id = ?").run(h.state.clock, String(second.json.id));
+    h.state.clock += WINDOW * 1000;
+    expect(await h.fireQuiet()).toBe(0);
+    expect(h.quiet.states.size).toBe(0);
+    expect(notices()).toHaveLength(0);
+  });
+});
+
+describe("QuietTimer Durable Object", () => {
+  function fakeStorage() {
+    const data = new Map<string, unknown>();
+    const s = {
+      data,
+      alarm: null as number | null,
+      async get<T>(k: string) {
+        return data.get(k) as T | undefined;
+      },
+      async put<T>(k: string, v: T) {
+        data.set(k, v);
+      },
+      async deleteAll() {
+        data.clear();
+      },
+      async setAlarm(at: number) {
+        s.alarm = at;
+      },
+      async deleteAlarm() {
+        s.alarm = null;
+      },
+    };
+    return s;
+  }
+  const post = (body: unknown) => new Request("https://quiet.invalid/op", { method: "POST", body: JSON.stringify(body) });
+
+  it("keeps one alarm at the end of the newest window, publishes once and forgets on disarm", async () => {
+    const tok = await token({ app: "stored", org: ORG_A, scope: "events:subscribe" });
+    const sub = await h.call("POST", "/v1/subscriptions", tok, { filter: "com.admetos.operate.*", endpoint: "https://hooks.example.com/z", quiet: { after_seconds: 60 } });
+    const id = String(sub.json.id);
+    const storage = fakeStorage();
+    const timer = new QuietTimer({ storage }, { DB: h.d1, EVENTS_QUEUE: h.queue });
+    const t0 = Date.now() - 120_000;
+    const arm = (at: number) => timer.fetch(post({ op: "arm", arm: { orgid: ORG_A.id, subscriptionId: id, afterSeconds: 60, at } }));
+    expect((await arm(t0)).status).toBe(200);
+    expect(storage.alarm).toBe(t0 + 60_000);
+    await arm(t0 + 1000);
+    await arm(t0 - 5000); // older: no effect
+    expect(storage.alarm).toBe(t0 + 61_000);
+    await timer.alarm();
+    expect((storage.data.get("state") as QuietState).firedFor).toBe(t0 + 1000);
+    await timer.alarm(); // a second firing for the same window publishes nothing
+    expect(h.raw.prepare("SELECT count(*) AS n FROM events WHERE type = ?").get(QUIET_TYPE)).toMatchObject({ n: 1 });
+    await timer.fetch(post({ op: "disarm" }));
+    expect(storage.data.size).toBe(0);
+    expect(storage.alarm).toBeNull();
   });
 });
 

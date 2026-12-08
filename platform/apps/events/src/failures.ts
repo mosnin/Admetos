@@ -125,10 +125,12 @@ export async function deadLetter(
 export async function announce(
   db: D1Database,
   queue: Queue<QueueMessage>,
-  n: { orgid: string; type: string; subject: string; data: Record<string, unknown> },
+  n: { orgid: string; type: string; subject: string; data: Record<string, unknown>; id?: string },
   now: number,
 ): Promise<void> {
   const e = createEvent({
+    // A notice given an id is published once per id: a second announce of it stores nothing and sends nothing (ADR 0039).
+    ...(n.id ? { id: n.id } : {}),
     source: `adm://${BUS_APP}`,
     type: n.type,
     time: new Date(now).toISOString(),
@@ -138,7 +140,9 @@ export async function announce(
     actorid: BUS_APP,
     data: n.data,
   });
-  await db.batch([insertEvent(db, e, e.orgid, BUS_APP, now), outboxInsert(db, e.orgid, e.id, now)]);
+  const [stored] = await db.batch([insertEvent(db, e, e.orgid, BUS_APP, now), outboxInsert(db, e.orgid, e.id, now)]);
+  // Already stored under that id: its outbox row was written with it, and sent or left for the cron then.
+  if (n.id && !stored?.meta.changes) return;
   try {
     await sendOutbox(db, queue, [{ orgid: e.orgid, event_id: e.id }], now);
   } catch (err) {

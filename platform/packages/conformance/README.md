@@ -149,6 +149,7 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 | `webhook.bad-signature-refused` | A wrong secret, a malformed header and a header without its timestamp are refused. |
 | `webhook.replay-outside-window-refused` | A delivery signed 10 minutes ago or 10 minutes ahead is refused (the window is 5 minutes). |
 | `webhook.redelivery-idempotent` | The same (org, event id) delivered again is acknowledged and changes nothing; with `undoInbound`, nothing even after a person changed what the first delivery did. |
+| `webhook.quiet-notice-idempotent` | With a quiet watch declared (ADR 0039), a `com.admetos.events.subscription.quiet` notice is acknowledged and the same notice again changes nothing; the manifest must subscribe to the notice. Not applicable without a watch. |
 | `webhook.out-of-order-converges` | With `ordering`: a record's events, numbered by `subjectseq`, out of order and one of them twice, end where they end in order. |
 | `lifecycle.member-removed-ends-access` | After `member.removed` the person has no role. |
 | `lifecycle.role-change-never-widens` | `member.role_changed` sets exactly the named role and never adds a member the app did not hold. |
