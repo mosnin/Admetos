@@ -83,8 +83,9 @@ reach EventDelivery EventDelivery.cfg NoDuplicateLands
 reach EventDelivery EventDelivery.cfg NoRemovalAfterReinstall
 
 check HeldCall HeldCall.cfg pass
+check HeldCall HeldCall_today.cfg pass
 check HeldCall HeldCall_today_safety.cfg pass
-check HeldCall HeldCall_today.cfg violate:EndedMeansNotRun
+check HeldCall HeldCall_without_cas.cfg violate:EndedMeansNotRun
 reach HeldCall HeldCall.cfg NeverRuns
 reach HeldCall HeldCall.cfg NeverSettledExecuted
 reach HeldCall HeldCall.cfg OutcomeNeverFirst

@@ -62,7 +62,7 @@ const logout = await admetos.verifyLogoutToken(logoutToken);
 - `FanInBarrier`: wait for a known set of members (or a count) and fire once, or report what is missing at the timeout.
 - `reactionBudget(limiter, policy?)`: per agent pair (20 an hour) and per org (600 an hour) on the `RateLimiter` port, failing closed by default.
 - `FlapGuard`, `conditionHolds`, `deadBand`: a condition with a dead band of `max(1, |threshold| x 0.1)`, so a value on its threshold does not flap.
-- `checkLoop(state, triggerFingerprint(e), now)`: the loop breaker, tripping on a third identical trigger in 10 minutes or a 31st in an hour.
+- `checkLoop(state, triggerFingerprint(e), now)`: the loop breaker, tripping on a third identical trigger in 10 minutes or a 31st in an hour. A limit above `MAX_LOOP_LIMIT` (199, what the kept state can count) is read as 199, so it still trips.
 - `SubjectSequencer`: releases a subject's webhook events in `subjectseq` order, holding one ahead of a gap until the gap fills or a timeout passes.
 
 ## Logs and traces
