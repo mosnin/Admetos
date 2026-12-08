@@ -422,6 +422,7 @@ a.st:hover {
 .exc {
   margin-top: 10px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .exc-r {
   display: flex;
@@ -869,6 +870,13 @@ a.st:hover {
     width: 100%;
     overflow-x: auto;
     scrollbar-width: none;
+  }
+  .tbar > [role="tablist"] .tab {
+    flex: 1 0 auto;
+    justify-content: center;
+    gap: 4px;
+    padding: 0 6px;
+    font-size: 0.75rem;
   }
   .tbar-r {
     margin-left: 0;
