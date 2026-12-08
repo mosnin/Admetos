@@ -1002,3 +1002,18 @@ button.list-r:hover {
     display: none;
   }
 }
+
+/* A page's own views (Asks, Mandates, Rules, Audit): the tab strip under the header. */
+.vtabs {
+  display: flex;
+  margin-top: -8px;
+}
+@media (max-width: 639px) {
+  .vtabs > [role="tablist"] {
+    width: 100%;
+  }
+  .vtabs .tab {
+    flex: 1 0 auto;
+    justify-content: center;
+  }
+}

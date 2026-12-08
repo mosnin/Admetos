@@ -67,7 +67,7 @@ export function ApprovalRow({ a, onDone, onOpen }: { a: Approval; onDone: (a: Ap
   );
 }
 
-const EFFECT_CHIP: Record<Approval["effect"], { word: string; tone: "neutral" | "warning" | "danger" }> = {
+export const EFFECT_CHIP: Record<Approval["effect"], { word: string; tone: "neutral" | "warning" | "danger" }> = {
   read: { word: "Reads only", tone: "neutral" },
   write: { word: "Changes records", tone: "neutral" },
   destructive: { word: "Destructive", tone: "danger" },

@@ -32,7 +32,7 @@ const SECTION_OF: Record<string, string> = {
   work: "Work",
   chat: "Chat",
   drive: "Drive",
-  governance: "Governance",
+  governance: "Approvals",
   connections: "Connections",
   billing: "Billing",
   org: "Members",

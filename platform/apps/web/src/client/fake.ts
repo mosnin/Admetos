@@ -3,7 +3,7 @@
 // tests and screenshots never drift. It keeps state in memory, so a vote, a pause or a revoke changes
 // what the next read returns, the way the real service would.
 import { type AdmetosClient, ClientError, type Page, type WorkFilter } from "./port";
-import type { Agent, AgentRun, Home, LiveWork, Approval, Card, ChatMessage, Connection, DriveItem, Mandate, Member, Policy, Team, Viewer, Wallet, WorkItem } from "./types";
+import type { Agent, AgentRun, AuditEntry, Home, LiveWork, Approval, Card, ChatMessage, Connection, DriveItem, Mandate, Member, Policy, Team, Viewer, Wallet, WorkItem } from "./types";
 
 export type Scenario = "new" | "solo" | "org";
 
@@ -210,6 +210,29 @@ function approvalsFor(scenario: Scenario): Approval[] {
         mayVote: true,
       },
     );
+  type D = [handle: string, status: Approval["status"], agent: string, app: string, tool: string, summary: string, effect: Approval["effect"], reach: number | null, cost: number | null, undoable: boolean, askedMin: number];
+  const decided: D[] = [
+    ["apr_01jq8w9a0", "executed", "agt_06atlas", "symbolic", "vercel.promote_deployment", "Deploy northwind/web to production after all 209 checks passed", "external", 1, null, true, 60 * 24 * 2],
+    ["apr_01jq8w9a1", "denied", "agt_03relay", "billing", "cards.pay_invoice", "Pay $120 to a new hosting vendor with the operations card", "external", 1, 120, false, 60 * 26],
+    ["apr_01jq8w9a2", "expired", "agt_01scout", "scalar", "gmail.send_email", "Send the November newsletter to 1,980 contacts on the main list", "external", 1980, 2.4, false, 60 * 24 * 6],
+    ["apr_01jq8w9a3", "executed", "agt_02ledger", "operate", "archive_tasks", "Archive 12 tasks closed more than 90 days ago", "write", 12, null, true, 60 * 24 * 3],
+    ["apr_01jq8w9a4", "failed", "agt_07tide", "pipes", "drop_tables", "Drop the staging tables before the nightly data sync", "destructive", 4, null, false, 60 * 24 * 2 + 30],
+    ["apr_01jq8w9a5", "approved", "agt_01scout", "scalar", "update_deals", "Move 18 deals to the new pricing", "write", 18, null, true, 60 * 24 * 9],
+    ["apr_01jq8w9a6", "executed", "agt_06atlas", "symbolic", "github.merge_pull_request", "Merge pull request 409 into main in northwind/web", "destructive", 1, null, false, 60 * 11],
+  ];
+  if (scenario === "org")
+    decided.push(
+      ["apr_01jq8w9a7", "refused", "agt_13sable", "govern", "vendors.add_payees", "Add 3 new payees to the vendor list", "external", 3, null, true, 60 * 50],
+      ["apr_01jq8w9a8", "executed", "agt_09close", "billing", "stripe.refund_charge", "Refund $48.00 to a customer charged twice for the November invoice", "external", 1, 48, false, 60 * 24 * 4],
+      ["apr_01jq8w9a9", "denied", "agt_08triage", "operate", "gmail.send_email", "Reply to 31 support emails with the holiday hours template", "external", 31, null, false, 60 * 24],
+      ["apr_01jq8w9b0", "executed", "agt_04harbor", "podium", "slack.post_message", "Post the planning call notes to #product in Slack", "external", 1, null, true, 60 * 24 * 7],
+    );
+  const names = new Map(ROSTER.map((r) => [r[0], r[1]]));
+  const mine = new Set(agentsFor(scenario).map((a) => a.id));
+  for (const [handle, status, agent, app, tool, summary, effect, reach, cost, undoable, askedMin] of decided) {
+    if (!mine.has(agent)) continue;
+    list.push({ handle, status, agent: { id: agent, name: names.get(agent)! }, app, tool, summary, effect, reach, costMicros: cost === null ? null : usd(cost), undoable, requestedAt: ago(askedMin), expiresAt: ago(askedMin - 60 * 24), votesNeeded: 0, mayVote: false });
+  }
   return list;
 }
 
@@ -281,6 +304,11 @@ const MANDATES: Mandate[] = [
   { id: "mdt_01", agent: { id: "agt_01scout", name: "Scout" }, tools: ["scalar.update_deal", "gmail.send_email"], limits: "200 calls, 50 recipients", usedShare: 0.62, expiresAt: ahead(60 * 24 * 12), status: "granted", grantedBy: "Ada Okafor" },
   { id: "mdt_02", agent: { id: "agt_01scout", name: "Scout" }, tools: ["exa.search"], limits: "$5 a day", usedShare: 0.18, expiresAt: ahead(60 * 24 * 3), status: "granted", grantedBy: "Ada Okafor" },
   { id: "mdt_03", agent: { id: "agt_02ledger", name: "Ledger" }, tools: ["operate.archive_tasks", "operate.update_task"], limits: "100 records", usedShare: 0.09, expiresAt: ahead(60 * 24 * 27), status: "granted", grantedBy: "Ada Okafor" },
+  { id: "mdt_04", agent: { id: "agt_06atlas", name: "Atlas" }, tools: ["github.create_review_comment", "github.request_changes", "vercel.list_deployments", "vercel.get_deployment_logs"], limits: "500 calls a day", usedShare: 0.97, expiresAt: ahead(60 * 20), status: "granted", grantedBy: "Ada Okafor" },
+  { id: "mdt_05", agent: { id: "agt_07tide", name: "Tide" }, tools: ["pipes.run_loop"], limits: "12 runs a day", usedShare: 0.5, expiresAt: ahead(60 * 24 * 60), status: "granted", grantedBy: "Ada Okafor" },
+  { id: "mdt_06", agent: { id: "agt_03relay", name: "Relay" }, tools: ["cards.pay_invoice"], limits: "$50 a payment, $200 a month", usedShare: 0.6, expiresAt: ahead(60 * 24 * 9), status: "revoked", grantedBy: "Ada Okafor" },
+  { id: "mdt_07", agent: { id: "agt_08triage", name: "Inbox triage for support@northwind.dev" }, tools: ["operate.create_task", "operate.update_task", "gmail.label_email"], limits: "1,000 records a day", usedShare: 0.31, expiresAt: ahead(60 * 24 * 21), status: "granted", grantedBy: "Cleo Park" },
+  { id: "mdt_08", agent: { id: "agt_04harbor", name: "Harbor" }, tools: ["slack.post_message"], limits: "20 posts a day, #product only", usedShare: 0.1, expiresAt: ahead(60 * 24 * 30), status: "granted", grantedBy: "Ben Ito" },
 ];
 
 const POLICIES: Policy[] = [
@@ -288,6 +316,10 @@ const POLICIES: Policy[] = [
   { id: "pol_2", name: "Deleting records", reading: "Deletes that cannot be undone wait for a person; undoable ones run.", decision: "hold", updatedAt: ago(60 * 24 * 11) },
   { id: "pol_3", name: "Reading", reading: "Agents may read anything their mandate names.", decision: "allow", updatedAt: ago(60 * 24 * 30) },
   { id: "pol_4", name: "Payments over $50", reading: "No agent may pay more than $50 at once, with any card.", decision: "deny", updatedAt: ago(60 * 24 * 2) },
+  { id: "pol_5", name: "Production deploys", reading: "Promoting a deployment to production waits for one person, and for two outside working hours.", decision: "hold", updatedAt: ago(60 * 24 * 6) },
+  { id: "pol_6", name: "Merging into main", reading: "Merging a pull request into a protected branch waits for two people from the Platform team.", decision: "hold", updatedAt: ago(60 * 24 * 6) },
+  { id: "pol_7", name: "Searching the web", reading: "Agents may search the web and read public pages within their daily budget.", decision: "allow", updatedAt: ago(60 * 24 * 40) },
+  { id: "pol_8", name: "Changing who has access", reading: "No agent may add people, change roles, or grant itself or another agent a connection.", decision: "deny", updatedAt: ago(60 * 24 * 90) },
 ];
 
 const MEMBERS: Member[] = [
@@ -310,6 +342,41 @@ const DRIVE: DriveItem[] = [
   { id: "drv_5", urn: "urn:admetos:drive:file:fl_logo", name: "Brand mark.png", kind: "image", sizeBytes: 88_311, app: "drive", updatedAt: ago(60 * 24 * 14), by: { kind: "user", name: ME.name } },
 ];
 
+type A = [min: number, action: string, kind: AuditEntry["actor"]["kind"], name: string | null, target: string | null, ok: boolean, trace: string | null];
+/** The audit trail: sign-ins, grants, held and refused calls, connections, budget changes, many pages of it. */
+function auditFor(scenario: Scenario): AuditEntry[] {
+  const base: A[] = [
+    [3, "call.held", "agent", "Harbor", "apr_01jq8x2m4n6p8r0t2v4x6z8b0e", true, "7d1e3b9a2c4f4e8d9a0b1c2d3e4f5a6b"],
+    [6, "call.held", "agent", "Scout", "apr_01jq8x2m4n6p8r0t2v4x6z8b0c", true, "0af7651916cd43dd8448eb211c80319c"],
+    [18, "call.held", "agent", "Atlas", "apr_01jq8x2m4n6p8r0t2v4x6z8b0f", true, "a1b2c3d4e5f60718293a4b5c6d7e8f90"],
+    [33, "connection.connected", "user", ME.name, "con_01github", true, null],
+    [41, "call.held", "agent", "Ledger", "apr_01jq8x2m4n6p8r0t2v4x6z8b0d", true, null],
+    [60 * 2, "budget.changed", "user", "Ben Ito", "bdg_close_dec", true, null],
+    [60 * 3 - 20, "call.held", "agent", "Quarterly revenue reconciliation and close assistant", "apr_01jq8x2m4n6p8r0t2v4x6z8b0g", true, null],
+    [60 * 3, "budget.exceeded", "system", null, "agt_09close", false, null],
+    [60 * 11, "call.executed", "agent", "Atlas", "apr_01jq8w9a6", true, "9f8e7d6c5b4a39281706f5e4d3c2b1a0"],
+    [60 * 26, "call.denied", "agent", "Relay", "pay_118", false, "5c2a9d3e81f04b7a9e1d6c4b3a2f1e0d"],
+    [60 * 26 - 1, "agent.paused", "system", null, "agt_03relay", true, null],
+    [60 * 27, "sign_in", "user", ME.name, null, true, null],
+    [60 * 48, "mandate.granted", "user", ME.name, "mdt_02", true, null],
+    [60 * 50, "call.refused", "operator", "Govern", "apr_01jq8w9a7", false, null],
+    [60 * 50 - 2, "agent.paused", "user", "Ben Ito", "agt_13sable", true, null],
+    [60 * 24 * 2, "connection.failed", "system", null, "con_04vercel", false, null],
+    [60 * 24 * 2 + 30, "call.failed", "agent", "Tide", "apr_01jq8w9a4", false, "c0ffee00c0ffee00c0ffee00c0ffee00"],
+    [60 * 24 * 3, "mandate.revoked", "user", ME.name, "mdt_06", true, null],
+    [60 * 24 * 4, "member.invited", "user", "Ben Ito", "dev@example.com", true, null],
+    [60 * 24 * 4 + 5, "sign_in", "anonymous", null, null, false, null],
+  ];
+  const out: A[] = [...base];
+  for (let i = 0; i < 40; i++) out.push([60 * 24 * 5 + i * 97, i % 3 ? "call.allowed" : "sign_in", i % 3 ? "agent" : "user", i % 3 ? ["Scout", "Atlas", "Ledger", "Tide"][i % 4]! : ME.name, i % 3 ? `run_${900 - i}` : null, true, null]);
+  const people = new Set(scenario === "org" ? ["Ben Ito", "Cleo Park", "Dev Raman", ME.name] : [ME.name]);
+  const mine = new Set(agentsFor(scenario).map((a) => a.name));
+  return out
+    .filter(([, , kind, name]) => (kind === "user" ? people.has(name!) : kind === "agent" ? mine.has(name!) : true))
+    .sort((x, y) => x[0] - y[0])
+    .map(([min, action, kind, name, target, ok, trace], i) => ({ seq: 1100 - i, at: ago(min), action, actor: { kind, name }, target, ok, traceId: trace }));
+}
+
 const RUNS: AgentRun[] = [
   { id: "run_5", title: "Reply to new leads", startedAt: ago(4), endedAt: null, outcome: "running", app: "scalar", traceId: "4bf92f3577b34da6a3ce929d0e0e4736" },
   { id: "run_4", title: "Send Q4 follow-ups", startedAt: ago(7), endedAt: null, outcome: "held", app: "scalar", traceId: "0af7651916cd43dd8448eb211c80319c" },
@@ -320,7 +387,8 @@ const RUNS: AgentRun[] = [
 export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: number; fail?: boolean } = {}): AdmetosClient {
   let agents = agentsFor(scenario);
   let approvals = approvalsFor(scenario);
-  let mandates = scenario === "new" ? [] : MANDATES.map((m) => ({ ...m }));
+  const roster = new Set(agentsFor(scenario).map((a) => a.id));
+  let mandates = scenario === "new" ? [] : MANDATES.filter((m) => roster.has(m.agent.id)).map((m) => ({ ...m }));
   const chats = new Map<string, ChatMessage[]>();
   const wait = <T>(value: () => T): Promise<T> =>
     new Promise((resolve, reject) => {
@@ -431,19 +499,7 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
         return m;
       }),
     policies: () => wait(() => (scenario === "new" ? POLICIES.slice(1, 3) : POLICIES)),
-    audit: (cursor) =>
-      wait(() =>
-        page(
-          [
-            { seq: 1042, at: ago(6), action: "call.held", actor: { kind: "agent" as const, name: "Scout" }, target: "apr_01jq8x2m4n6p8r0t2v4x6z8b0c", ok: true, traceId: "0af7651916cd43dd8448eb211c80319c" },
-            { seq: 1041, at: ago(33), action: "connection.connected", actor: { kind: "user" as const, name: ME.name }, target: "con_01github", ok: true, traceId: null },
-            { seq: 1040, at: ago(60 * 26), action: "call.denied", actor: { kind: "agent" as const, name: "Relay" }, target: "pay_118", ok: false, traceId: "5c2a9d3e81f04b7a9e1d6c4b3a2f1e0d" },
-            { seq: 1039, at: ago(60 * 27), action: "sign_in", actor: { kind: "user" as const, name: ME.name }, target: null, ok: true, traceId: null },
-            { seq: 1038, at: ago(60 * 48), action: "mandate.granted", actor: { kind: "user" as const, name: ME.name }, target: "mdt_02", ok: true, traceId: null },
-          ].slice(0, scenario === "new" ? 1 : 5),
-          cursor,
-        ),
-      ),
+    audit: (cursor) => wait(() => page(scenario === "new" ? auditFor(scenario).slice(-1) : auditFor(scenario), cursor, 25)),
     members: () => wait(() => (scenario === "org" ? { members: MEMBERS, teams: TEAMS } : { members: [{ ...MEMBERS[0]!, role: "owner" as const, teams: [] }], teams: [] })),
     drive: () => wait(() => (scenario === "new" ? [] : scenario === "solo" ? DRIVE.filter((d) => d.app !== "podium") : DRIVE)),
     chat: (agentId) => wait(() => chats.get(agentId) ?? (agentId === "agt_01scout" && scenario !== "new" ? seedChat() : [])),
