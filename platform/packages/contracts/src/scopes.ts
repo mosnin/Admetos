@@ -25,6 +25,9 @@ export const SCOPES = {
   "realtime:subscribe": "Receive live updates",
   "connections:read": "See which connected apps the workspace can use",
   "connections:use": "Use the workspace's connected apps, as far as each connection's grants allow",
+  "research:read": "Search and read the web with citations, paid from the wallet",
+  "research:run": "Start deep research tasks, paid from the wallet",
+  "catalog:call": "Call read-only tools from the tool catalog, paid from the wallet",
 } as const;
 
 export type Scope = keyof typeof SCOPES;

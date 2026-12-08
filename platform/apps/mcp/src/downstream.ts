@@ -20,8 +20,21 @@ export class RpcError extends Error {
   }
 }
 
-/** The app could not be reached or did not speak MCP. */
-export class DownstreamError extends Error {}
+/**
+ * The app could not be reached or did not speak MCP. `maybeDelivered` says
+ * whether the message may still have been handled: true when it was sent and
+ * no usable answer came back (a timeout, a dropped connection, a 5xx, an
+ * unreadable reply), false when the app provably turned it away first (a
+ * redirect, or a 4xx other than 408).
+ */
+export class DownstreamError extends Error {
+  constructor(
+    message: string,
+    readonly maybeDelivered = false,
+  ) {
+    super(message);
+  }
+}
 
 export interface DownstreamSession {
   request(method: string, params: Record<string, unknown>): Promise<unknown>;
@@ -40,7 +53,7 @@ export async function openSession(doFetch: (url: string, init: RequestInit) => P
     try {
       res = await doFetch(url, { method: "POST", headers, body: JSON.stringify(message), redirect: "manual", signal });
     } catch (err) {
-      throw new DownstreamError(signal.aborted ? "timed out" : `unreachable: ${err instanceof Error ? err.message : String(err)}`);
+      throw new DownstreamError(signal.aborted ? "timed out" : `unreachable: ${err instanceof Error ? err.message : String(err)}`, true);
     }
     if (res.status >= 300 && res.status < 400) throw new DownstreamError(`redirected (${res.status}); not followed`);
     return res;
@@ -49,11 +62,18 @@ export async function openSession(doFetch: (url: string, init: RequestInit) => P
   async function request(method: string, params: Record<string, unknown>): Promise<unknown> {
     const msgId = ++id;
     const res = await post({ jsonrpc: "2.0", id: msgId, method, params });
-    if (!res.ok) throw new DownstreamError(`${method} answered ${res.status}`);
+    if (!res.ok) throw new DownstreamError(`${method} answered ${res.status}`, res.status >= 500 || res.status === 408);
     // A stateful server names the session on the initialize response; every later request carries it.
     const session = method === "initialize" ? res.headers.get("mcp-session-id") : null;
     if (session) headers["mcp-session-id"] = session;
-    const reply = await readReply(res, msgId);
+    let reply: Awaited<ReturnType<typeof readReply>>;
+    try {
+      reply = await readReply(res, msgId);
+    } catch (err) {
+      // The app accepted the message and answered something unreadable: it may have acted on it.
+      if (err instanceof DownstreamError) throw new DownstreamError(err.message, true);
+      throw new DownstreamError(`unreadable reply: ${err instanceof Error ? err.message : String(err)}`, true);
+    }
     if (reply.error) throw new RpcError(reply.error.code, reply.error.message, reply.error.data);
     return reply.result;
   }

@@ -1,0 +1,38 @@
+name = "admetos-research"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ISSUER = "https://accounts.admetos.org"
+PUBLIC_URL = "https://research.admetos.org"
+BILLING_URL = "https://billing.admetos.org"
+EVENTS_URL = "https://events.admetos.org"
+# RESEARCH_PRICES = '{"search.advanced": 5000}'   # prices in micro-dollars, at cost (ADR 0033)
+
+# Secrets (set with `wrangler secret put`, never in this file):
+#   PARALLEL_API_KEY         turns on search, extract, entities and tasks (api.parallel.ai)
+#   PARALLEL_WEBHOOK_SECRET  the whsec_ secret Parallel signs task webhooks with
+#   TREG_TOKEN               an org-scoped treg.to agent token; turns on the tool catalog
+#   RESEARCH_CLIENT_ID       research's first-party client: billing (wallet:charge) and the bus (events:publish)
+#   RESEARCH_CLIENT_SECRET
+#   OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS  optional spans (ADR 0029)
+# Without a provider's secret its routes answer 503 provider_unconfigured; nothing falls back to a fake.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "admetos-research"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "migrations"
+
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimitCounter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimitCounter"]
+
+# Poll unfinished tasks, publish completion events and prune old outputs every minute.
+[triggers]
+crons = ["* * * * *"]

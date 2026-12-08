@@ -98,7 +98,10 @@
               "wallet:read",
               "wallet:charge",
               "wallet:govern",
-              "realtime:subscribe"
+              "realtime:subscribe",
+              "research:read",
+              "research:run",
+              "catalog:call"
             ]
           }
         },
@@ -144,7 +147,10 @@
                   "wallet:read",
                   "wallet:charge",
                   "wallet:govern",
-                  "realtime:subscribe"
+                  "realtime:subscribe",
+                  "research:read",
+                  "research:run",
+                  "catalog:call"
                 ]
               }
             }

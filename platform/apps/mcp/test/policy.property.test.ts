@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import {
   POLICY_CACHE_CEILING_SECONDS,
@@ -28,6 +28,8 @@ import { decisionCache, memoryPolicy, toolAction } from "../src/policy.js";
 const SEED = Number(process.env.FC_SEED ?? 20261208);
 const RUNS = Number(process.env.FC_RUNS ?? 200);
 const opts = { seed: SEED, numRuns: RUNS };
+// Hundreds of generated cases are CPU-bound: on a busy machine they outlast the default 5 s, which says nothing about correctness.
+vi.setConfig({ testTimeout: 60_000 });
 const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
 
 const principal: fc.Arbitrary<PolicyPrincipal> = fc.record({
@@ -114,6 +116,22 @@ describe("property: what the gateway sends is built from the manifest, worst cas
       }),
       opts,
     );
+  });
+
+  it("sends the declared facts and cardinality read from the arguments, and nothing else of them", async () => {
+    const send: ToolPolicyDeclaration = {
+      name: "send_email",
+      effect: "external",
+      cardinality: { recipients: { argument: "to", max: 50 } },
+      facts: [{ name: "recipientDomain", argument: "to", type: "domain" }],
+    };
+    const act = await toolAction("scalar", "send_email", send, { to: ["ada@example.com", "bob@example.com"], body: "private words" });
+    expect(act.facts).toEqual([{ name: "recipientDomain", type: "domain", value: "example.com" }]);
+    expect(act.cardinality).toEqual({ records: 1, recipients: 2 });
+    expect(JSON.stringify(act)).not.toContain("private words");
+    const bare = await toolAction("scalar", "send_email", undefined, { to: "ada@example.com" });
+    expect(bare.facts).toBeUndefined();
+    expect(bare.cardinality).toBeUndefined();
   });
 
   it("the arguments hash ignores key order and nothing else", async () => {

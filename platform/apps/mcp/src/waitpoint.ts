@@ -5,7 +5,11 @@ import type { ApprovalObligation, PolicyRequest } from "@admetos/contracts";
  * exact arguments (canonical JSON, already hashed and capped by the gateway)
  * and what became of it. Runs at most once: `claim` moves a held call to
  * `running` for exactly one caller, and nothing moves it back except a
- * `release` when the call provably never left the gateway.
+ * `release` when the call provably never left the gateway. `finish` ends a
+ * call only from the state its caller read: a refusal from `held`, a run (or
+ * the follower that gives up on it) from the `running` it saw, so a caller
+ * that lost a race changes nothing and reports nothing
+ * (specs/tla/HeldCall.tla, FINISH_CAS).
  *
  * One port, two adapters: `memoryWaitpoints` for tests and local runs, and
  * `durableObjectWaitpoints` (one `HeldCallStore` object per handle) in the
@@ -42,6 +46,17 @@ export interface HeldCall {
   resultHash?: string;
 }
 
+/** The state a caller read before ending a call: `finish` applies only while it still holds. */
+export type FinishFrom = { status: "held" } | { status: "running"; runningSince?: number };
+
+export type FinishEnd = { status: "ran" | "failed" | "ended"; reason?: string; result?: unknown; resultKept?: boolean; resultHash?: string };
+
+/** The call as it stands after `finish`, and whether this caller's finish is what ended it. */
+export interface Finished {
+  call: HeldCall | undefined;
+  finished: boolean;
+}
+
 export interface Waitpoints {
   /** Store a new held call. False if the handle is taken. */
   put(call: HeldCall): Promise<boolean>;
@@ -50,8 +65,12 @@ export interface Waitpoints {
   claim(handle: string, now: number): Promise<HeldCall | undefined>;
   /** `running` back to `held`: the call never reached the app (no token, app unreachable before the request). */
   release(handle: string): Promise<void>;
-  /** The end of it. A held or running call only; an ended one stays as it ended. */
-  finish(handle: string, end: { status: "ran" | "failed" | "ended"; reason?: string; result?: unknown; resultKept?: boolean; resultHash?: string }): Promise<HeldCall | undefined>;
+  /**
+   * The end of it, only while the call is still in the state `from` names (for
+   * `running`, the same run: its `runningSince`). Otherwise nothing changes and
+   * `finished` is false: someone else ended, ran or reclaimed it first.
+   */
+  finish(handle: string, from: FinishFrom, end: FinishEnd): Promise<Finished>;
 }
 
 /** How long a held call's record is kept after it lapses, so a late poll still learns what happened. */
@@ -65,7 +84,21 @@ interface Storage {
 const KEY = "call";
 
 /** The rules for one handle, over whatever storage holds it. */
-async function op(storage: Storage, body: { op: string; call?: HeldCall; now?: number; end?: Parameters<Waitpoints["finish"]>[1] }): Promise<unknown> {
+interface OpBody {
+  op: string;
+  call?: HeldCall;
+  now?: number;
+  from?: FinishFrom;
+  end?: FinishEnd;
+}
+
+/** Whether the call is still in the state its caller read. */
+function stillAt(call: HeldCall, from: FinishFrom): boolean {
+  if (call.status !== from.status) return false;
+  return from.status === "held" || call.runningSince === from.runningSince;
+}
+
+async function op(storage: Storage, body: OpBody): Promise<unknown> {
   const call = await storage.get<HeldCall>(KEY);
   switch (body.op) {
     case "put":
@@ -84,15 +117,18 @@ async function op(storage: Storage, body: { op: string; call?: HeldCall; now?: n
       if (call?.status === "running") await storage.put(KEY, { ...call, status: "held", runningSince: undefined });
       return null;
     case "finish": {
-      if (!call || !body.end || (call.status !== "held" && call.status !== "running")) return call ?? null;
+      if (!call || !body.end || !body.from || !stillAt(call, body.from)) return { call: call ?? null, finished: false };
       const next: HeldCall = { ...call, ...body.end, runningSince: undefined };
       await storage.put(KEY, next);
-      return next;
+      return { call: next, finished: true };
     }
     default:
       throw new Error(`unknown op ${body.op}`);
   }
 }
+
+type Wire = { call: HeldCall | null; finished: boolean };
+const finished = (w: Wire): Finished => ({ call: w.call ?? undefined, finished: w.finished === true });
 
 export function memoryWaitpoints(): Waitpoints & { calls: Map<string, HeldCall> } {
   const calls = new Map<string, HeldCall>();
@@ -107,7 +143,7 @@ export function memoryWaitpoints(): Waitpoints & { calls: Map<string, HeldCall> 
   });
   // One operation at a time, as a Durable Object's input gate gives the Worker: a claim reads and writes as one step.
   let queue: Promise<unknown> = Promise.resolve();
-  const run = (handle: string, body: Parameters<typeof op>[1]) => {
+  const run = (handle: string, body: OpBody) => {
     const next = queue.then(() => op(storage(handle), body));
     queue = next.catch(() => undefined);
     return next;
@@ -118,7 +154,7 @@ export function memoryWaitpoints(): Waitpoints & { calls: Map<string, HeldCall> 
     get: async (handle) => ((await run(handle, { op: "get" })) as HeldCall | null) ?? undefined,
     claim: async (handle, now) => ((await run(handle, { op: "claim", now })) as HeldCall | null) ?? undefined,
     release: async (handle) => void (await run(handle, { op: "release" })),
-    finish: async (handle, end) => ((await run(handle, { op: "finish", end })) as HeldCall | null) ?? undefined,
+    finish: async (handle, from, end) => finished((await run(handle, { op: "finish", from, end })) as Wire),
   };
 }
 
@@ -131,7 +167,7 @@ export class HeldCallStore {
 
   async fetch(request: Request): Promise<Response> {
     if (request.method !== "POST") return new Response(null, { status: 405 });
-    let body: { op?: unknown; call?: HeldCall; now?: number; end?: Parameters<Waitpoints["finish"]>[1] };
+    let body: Omit<OpBody, "op"> & { op?: unknown };
     try {
       body = (await request.json()) as typeof body;
     } catch {
@@ -169,6 +205,6 @@ export function durableObjectWaitpoints(namespace: Namespace, opts: { timeoutMs?
     get: async (h) => (await call<HeldCall | null>(h, { op: "get" })) ?? undefined,
     claim: async (h, now) => (await call<HeldCall | null>(h, { op: "claim", now })) ?? undefined,
     release: async (h) => void (await call(h, { op: "release" })),
-    finish: async (h, end) => (await call<HeldCall | null>(h, { op: "finish", end })) ?? undefined,
+    finish: async (h, from, end) => finished(await call<Wire>(h, { op: "finish", from, end })),
   };
 }
