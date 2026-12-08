@@ -1,5 +1,5 @@
 import { MCP_ACCESS_KEY_MAX_DAYS, MCP_ACCESS_KEY_SCOPES, SCOPES, mcpAddress } from "@admetos/contracts";
-import { ACCESS_KEY_NAME_MAX, keyState, type AccessKey } from "./access-keys.js";
+import { ACCESS_KEY_NAME_MAX, ACCESS_KEY_PRESETS, ACCESS_KEY_SPEND_SCOPES, keyState, type AccessKey } from "./access-keys.js";
 import { esc, hidden, page } from "./pages.js";
 import { at, button, callout, emptyState, input, panel, row, rows, select, stateWord, view } from "./ui.js";
 
@@ -63,8 +63,8 @@ export function accessKeysPage(
         id: "new-key",
         label: opts.minted.name,
         bodyHtml: `${callout("Copy this key now. It is not shown again.", "warn")}
-<div class="ui-pad">${input({ id: "minted-key", label: "Key", attrs: `value="${esc(opts.minted.key)}" readonly spellcheck="false" autocomplete="off"` })}
-${input({ id: "minted-url", label: "Server URL", attrs: `value="${esc(mcpAddress(opts.minted.slug))}" readonly spellcheck="false"` })}</div>`,
+<div class="ui-pad">${copyField("minted-key", "Key", opts.minted.key)}
+${copyField("minted-url", "Server URL", mcpAddress(opts.minted.slug))}</div>`,
       })
     : "";
 
@@ -77,10 +77,19 @@ ${input({ id: "minted-url", label: "Server URL", attrs: `value="${esc(mcpAddress
 
   const workspaceOptions = opts.workspaces.map((w, i) => `<option value="${esc(w.slug)}"${i === 0 ? " selected" : ""}>${esc(workspaceLabel(w))}</option>`).join("");
   const expiryOptions = EXPIRY_DAYS.map((d) => `<option value="${d}"${d === DEFAULT_DAYS ? " selected" : ""}>${d} days</option>`).join("");
+  const preset = (value: string, title: string, meta: string, checked = false) =>
+    `<li><label class="ui-choice ui-consent rounded-control" data-control for="preset-${value}"><input type="radio" id="preset-${value}" name="preset" value="${value}"${checked ? " checked" : ""}><span class="ui-row-main"><span class="ui-row-title">${esc(title)}</span><span class="ui-row-meta">${esc(meta)}</span></span></label></li>`;
+  const presets = [
+    preset("read", "Read", `${ACCESS_KEY_PRESETS.read.length} permissions. Nothing that writes or spends.`, true),
+    preset("readwrite", "Read and write", "Also writes context and files, publishes events and sends texts."),
+    preset("custom", "Custom", "Choose each permission."),
+  ].join("");
   const scopes = MCP_ACCESS_KEY_SCOPES.map((s) => {
     const id = `scope-${s.replace(/[^a-z]/g, "-")}`;
-    const checked = s.endsWith(":read") ? " checked" : "";
-    return `<li><label class="ui-choice ui-consent rounded-control" data-control for="${id}"><input type="checkbox" id="${id}" name="scope" value="${esc(s)}"${checked}><span class="ui-row-main"><span class="ui-row-title">${esc(SCOPES[s])}</span><span class="ui-row-meta"><code>${esc(s)}</code></span></span></label></li>`;
+    const spends = ACCESS_KEY_SPEND_SCOPES.includes(s);
+    const checked = (ACCESS_KEY_PRESETS.read as readonly string[]).includes(s) ? " checked" : "";
+    const word = spends ? ` ${stateWord("Spends money", "warn")}` : "";
+    return `<li><label class="ui-choice ui-consent rounded-control" data-control for="${id}"><input type="checkbox" id="${id}" name="scope" value="${esc(s)}"${checked}><span class="ui-row-main"><span class="ui-row-title">${esc(SCOPES[s])}${word}</span><span class="ui-row-meta"><code>${esc(s)}</code></span></span></label></li>`;
   }).join("");
   const form = panel({
     id: "create",
@@ -89,7 +98,8 @@ ${input({ id: "minted-url", label: "Server URL", attrs: `value="${esc(mcpAddress
 <div class="ui-pad ui-form-row">${input({ id: "key-name", label: "Name", attrs: `name="name" maxlength="${ACCESS_KEY_NAME_MAX}" required autocomplete="off" placeholder="Grok"` })}
 ${select({ id: "key-org", label: "Workspace", attrs: `name="org" required`, optionsHtml: workspaceOptions })}
 ${select({ id: "key-days", label: "Expires after", attrs: `name="days"`, optionsHtml: expiryOptions })}</div>
-<fieldset class="ui-sec"><legend class="ui-sec-h">Permissions</legend><ul class="ui-choices" data-cols role="list">${scopes}</ul></fieldset>
+<fieldset class="ui-sec"><legend class="ui-sec-h">Permissions</legend><ul class="ui-choices" data-cols data-presets role="list">${presets}</ul></fieldset>
+<fieldset class="ui-sec ui-custom" id="custom-scopes" aria-label="Each permission"><ul class="ui-choices" data-cols role="list">${scopes}</ul></fieldset>
 <div class="ui-foot">${button("Create key", "data-primary")}</div>
 </form>`,
   });
@@ -104,6 +114,44 @@ ${select({ id: "key-days", label: "Expires after", attrs: `name="days"`, options
       bodyHtml: `${opts.error ? callout(esc(opts.error), "bad") : ""}${minted}${list}${form}`,
     }),
     status,
-    { layout: "console" },
+    { layout: "console", head: `<script src="/assets/access-keys.js" defer></script>` },
   );
 }
+
+/** A read-only value with a Copy button; the button appears only once the script can copy. */
+function copyField(id: string, label: string, value: string): string {
+  return `<div class="ui-copy">${input({ id, label, attrs: `value="${esc(value)}" readonly spellcheck="false" autocomplete="off"` })}<button type="button" class="ui-btn rounded-control" data-copy="${id}" aria-label="Copy ${esc(label.toLowerCase())}" hidden>Copy</button><span class="ac-sr" role="status" data-copied="${id}"></span></div>`;
+}
+
+/**
+ * The page's one script (served at /assets/access-keys.js under
+ * `script-src 'self'`): Copy buttons that say "Copied" for two seconds.
+ * Without it the fields are still read-only and selectable.
+ */
+export const ACCESS_KEYS_SCRIPT = `(() => {
+  for (const b of document.querySelectorAll("button[data-copy]")) {
+    const field = document.getElementById(b.dataset.copy);
+    if (!field) continue;
+    b.hidden = false;
+    let timer;
+    b.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(field.value);
+      } catch {
+        field.select();
+        document.execCommand("copy");
+      }
+      b.textContent = "Copied";
+      b.dataset.copied = "";
+      const status = document.querySelector('[data-copied="' + b.dataset.copy + '"]');
+      if (status) status.textContent = "Copied";
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        b.textContent = "Copy";
+        delete b.dataset.copied;
+        if (status) status.textContent = "";
+      }, 2000);
+    });
+  }
+})();
+`;

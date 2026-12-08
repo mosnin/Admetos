@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decodeJwt } from "jose";
 import { ACCESS_TOKEN_TYPE, MCP_ACCESS_KEY_CLIENT, MCP_ACCESS_KEY_GRANT, MCP_AUDIENCE, TOKEN_EXCHANGE_GRANT, isMcpAccessKey } from "@admetos/contracts";
-import { AccessKeyRefused, mintAccessKey } from "../src/access-keys.js";
+import { ACCESS_KEY_PRESETS, ACCESS_KEY_SPEND_SCOPES, AccessKeyRefused, mintAccessKey } from "../src/access-keys.js";
 import { installFirstPartyApp } from "../src/clients.js";
 import { listUserOrgs } from "../src/org.js";
 import { bumpMembershipVersion } from "../src/security.js";
@@ -24,8 +24,9 @@ async function world() {
 type World = Awaited<ReturnType<typeof world>>;
 
 /** Mint through the console page, as a person would; the key is read off the page. */
-async function mint(browser: World["acme"]["owner"]["browser"], fields: { name?: string; org?: string; days?: string; scopes?: string[] } = {}) {
+async function mint(browser: World["acme"]["owner"]["browser"], fields: { name?: string; org?: string; days?: string; scopes?: string[]; preset?: string } = {}) {
   const body = new URLSearchParams({ name: fields.name ?? "Grok", org: fields.org ?? "acme", days: fields.days ?? "30" });
+  if (fields.preset) body.set("preset", fields.preset);
   for (const s of fields.scopes ?? ["org:read", "context:read"]) body.append("scope", s);
   const res = await browser.fetch("/mcp-keys", { method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" }, body: body.toString() });
   const html = await res.text();
@@ -184,10 +185,48 @@ describe("MCP access keys", () => {
     const page = await (await solo.browser.fetch("/mcp-keys")).text();
     const personal = (await listUserOrgs((await w.env.auth.$context).adapter, solo.id))[0]!;
     expect(page).toContain(`value="${personal.slug}" selected`);
-    const { key } = await mint(solo.browser, { org: personal.slug });
+    expect(page).toContain(`id="preset-read" name="preset" value="read" checked`);
+    // The form as it arrives: Read, with every Custom box as the browser would send it, which Read ignores.
+    const { key } = await mint(solo.browser, { org: personal.slug, preset: "read", scopes: ["wallet:charge", "org:read"] });
     const out = await trade(w, key!);
     expect(out.status, JSON.stringify(out.json)).toBe(200);
-    expect((decodeJwt(out.json.access_token as string).org as { id: string }).id).toBe(personal.id);
+    const claims = decodeJwt(out.json.access_token as string);
+    expect((claims.org as { id: string }).id).toBe(personal.id);
+    expect((claims.scope as string).split(" ").sort()).toEqual([...ACCESS_KEY_PRESETS.read].sort());
+  });
+
+  it("offer one choice: Read, Read and write, or Custom, and never preset a scope that spends money", async () => {
+    const w = await world();
+    for (const preset of Object.values(ACCESS_KEY_PRESETS)) {
+      for (const s of ACCESS_KEY_SPEND_SCOPES) expect(preset).not.toContain(s);
+      expect(preset.every((s) => !s.endsWith(":write") || ["context:write", "drive:write"].includes(s))).toBe(true);
+    }
+    expect(ACCESS_KEY_PRESETS.readwrite.filter((s) => !(ACCESS_KEY_PRESETS.read as readonly string[]).includes(s)).sort()).toEqual(
+      ["context:write", "drive:write", "events:publish", "messaging:send"].sort(),
+    );
+    const page = await (await w.acme.owner.browser.fetch("/mcp-keys")).text();
+    for (const s of ACCESS_KEY_SPEND_SCOPES) {
+      const box = new RegExp(`<input type="checkbox" id="[^"]+" name="scope" value="${s}"(?<checked> checked)?>.*?</label>`).exec(page);
+      expect(box, s).not.toBeNull();
+      expect(box!.groups!.checked, s).toBeUndefined();
+      expect(box![0], s).toContain("Spends money");
+    }
+    const { key } = await mint(w.acme.owner.browser, { preset: "readwrite", scopes: [] });
+    const scope = decodeJwt((await trade(w, key!)).json.access_token as string).scope as string;
+    expect(scope.split(" ").sort()).toEqual([...ACCESS_KEY_PRESETS.readwrite].sort());
+    const custom = await mint(w.acme.owner.browser, { preset: "custom", scopes: ["wallet:charge"] });
+    expect(decodeJwt((await trade(w, custom.key!)).json.access_token as string).scope).toBe("wallet:charge");
+  });
+
+  it("offer the key and the server URL behind Copy buttons the page's own script turns on", async () => {
+    const w = await world();
+    const { html } = await mint(w.acme.owner.browser);
+    expect(html).toContain(`data-copy="minted-key"`);
+    expect(html).toContain(`data-copy="minted-url"`);
+    expect(html).toContain(`<script src="/assets/access-keys.js" defer></script>`);
+    const script = await w.env.app.request(`${ISSUER}/assets/access-keys.js`);
+    expect(script.headers.get("content-type")).toContain("javascript");
+    expect(await script.text()).toContain("Copied");
   });
 
   it("refuse a cross-site form", async () => {
