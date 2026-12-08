@@ -24,6 +24,15 @@ export const ASSET_SOURCES = "style-src 'self'; font-src 'self'; img-src 'self'"
 
 const CSP = `default-src 'none'; ${ASSET_SOURCES}; base-uri 'none'; frame-ancestors 'none'`;
 
+/**
+ * The signed-in pages also run the squircle engine (/assets/squircles.js, STANDARD.md section 6): Chromium draws the
+ * corner natively, Safari and Firefox get it painted as an SVG through border-image, which is a data: image. With
+ * scripts off the corners stay the tier's plain round ones.
+ */
+export const CONSOLE_ASSET_SOURCES = "style-src 'self'; font-src 'self'; img-src 'self' data:";
+const CONSOLE_CSP = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
+const SQUIRCLES = `<script src="/assets/squircles.js" defer></script>`;
+
 /** `auth`: sign-in and every step around it. `console`: the signed-in pages. */
 export type Layout = "auth" | "console";
 
@@ -43,8 +52,9 @@ function securityHeaders(csp = CSP) {
 
 export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout } = {}): Response {
   const layout = opts.layout ?? "auth";
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>${STYLES}${opts.head ?? ""}</head><body class="ac" data-layout="${layout}"><div class="ac-shell">${layout === "auth" ? ART : ""}<div class="ac-main"><header class="ac-top">${BRAND}</header><main>${body}</main></div></div></body></html>`;
-  return new Response(html, { status, headers: securityHeaders(opts.csp) });
+  const head = layout === "console" ? `${SQUIRCLES}${opts.head ?? ""}` : (opts.head ?? "");
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>${STYLES}${head}</head><body class="ac" data-layout="${layout}"><div class="ac-shell">${layout === "auth" ? ART : ""}<div class="ac-main"><header class="ac-top">${BRAND}</header><main>${body}</main></div></div></body></html>`;
+  return new Response(html, { status, headers: securityHeaders(opts.csp ?? (layout === "console" ? CONSOLE_CSP : CSP)) });
 }
 
 export function hidden(name: string, value: string | undefined): string {
@@ -97,7 +107,7 @@ function scopeList(scope: string | null | undefined): string {
   return `<div class="ui-sheet">${groups
     .map(
       (g) =>
-        `<section aria-label="${esc(g.label)}"><h3 class="ui-sec-h">${esc(g.label)}</h3><ul class="ui-rows" role="list">${g.here
+        `<section aria-label="${esc(g.label)}"><h3 class="ui-sec-h">${esc(g.label)}</h3><ul class="ui-rows rounded-surface" role="list">${g.here
           .map((s) => consentRow({ title: SCOPES[s], ...("weight" in g && g.weight && s !== "wallet:read" ? { weight: g.weight } : {}) }))
           .join("")}</ul></section>`,
     )
@@ -799,10 +809,10 @@ export function installPage(
 ): Response {
   const app = hidden("app", opts.appId);
   // One card per workspace, the first chosen: the choice reads as a choice, and works without script.
-  const orgChoice = `<fieldset class="ui-sheet"><legend class="ui-sec-h">Workspace</legend><ul class="ui-choices" role="list">${opts.orgs
+  const orgChoice = `<fieldset class="ui-sheet"><legend class="ui-sec-h">Workspace</legend><ul class="ui-choices rounded-surface" role="list">${opts.orgs
     .map(
       (o, i) =>
-        `<li><label class="ui-choice ui-consent" data-control><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}><span class="ui-row-main"><span class="ui-row-title">${workspaceName(o)}</span></span></label></li>`,
+        `<li><label class="ui-choice ui-consent rounded-control" data-control><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}><span class="ui-row-main"><span class="ui-row-title">${workspaceName(o)}</span></span></label></li>`,
     )
     .join("")}</ul></fieldset>`;
   return page(
@@ -876,7 +886,7 @@ export function activityPage(opts: {
 }): Response {
   const base = `/orgs/${esc(opts.org.slug)}`;
   const live = opts.live ? ` data-live="${esc(opts.live.url)}"` : "";
-  const csp = `default-src 'none'; ${ASSET_SOURCES}; script-src 'self'; connect-src 'self'${opts.live ? ` ${opts.live.origin}` : ""}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+  const csp = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'self'; connect-src 'self'${opts.live ? ` ${opts.live.origin}` : ""}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
   return page(
     `${opts.org.name} activity`,
     `<p><a href="${base}">${esc(opts.org.name)}</a></p>
@@ -975,7 +985,7 @@ export function auditPage(opts: { org: { slug: string; name: string }; entries: 
     [{ label: "All", href: `${base}/audit`, current: !opts.kind }, ...AUDIT_KINDS.map((k) => ({ label: k.label, href: `${base}/audit?kind=${k.id}`, current: opts.kind === k.id }))],
     "Show",
   );
-  const older = opts.next ? `<p class="ui-more"><a class="ui-btn" href="${esc(base)}/audit?before=${opts.next}${opts.kind ? `&amp;kind=${opts.kind}` : ""}">Older</a></p>` : "";
+  const older = opts.next ? `<p class="ui-more"><a class="ui-btn rounded-control" href="${esc(base)}/audit?before=${opts.next}${opts.kind ? `&amp;kind=${opts.kind}` : ""}">Older</a></p>` : "";
   return page(
     `${opts.org.name} audit`,
     view({

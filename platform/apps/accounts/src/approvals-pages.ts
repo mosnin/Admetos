@@ -191,7 +191,7 @@ function decidePane(d: LoggedDecision | undefined, state: ApprovalState | null |
     "Decision",
     `<div class="ui-decide">
 ${approved ? stateWord("Approved", "good") : stateWord(`Lapses in ${span(Date.parse(d.expiresAt!) - now)}`, "warn")}
-${approved ? `<p>It runs the next time ${esc(agent)} checks.</p>` : `<a class="ui-btn" data-primary href="/l/${encodeURIComponent(URN(d.handle))}">Answer in Govern</a>
+${approved ? `<p>It runs the next time ${esc(agent)} checks.</p>` : `<a class="ui-btn rounded-control" data-primary href="/l/${encodeURIComponent(URN(d.handle))}">Answer in Govern</a>
 <p>Approving runs <code>${esc(d.tool)}</code> once, exactly as asked. Refusing ends it and nothing runs.</p>`}
 </div>`,
   )}${section("Answers so far", votes(state, n))}</div>`;
@@ -274,7 +274,7 @@ export function decisionPage(opts: { org: { slug: string; name: string }; detail
   const base = `/orgs/${encodeURIComponent(opts.org.slug)}`;
   const d = opts.detail.record;
   const s = standing(d, opts.now);
-  const held = d.handle ? `<a class="ui-btn" href="${esc(base)}/approvals/${encodeURIComponent(d.handle)}">${isWaiting(d, opts.now) ? "Open in approvals" : "See the approval"}</a>` : "";
+  const held = d.handle ? `<a class="ui-btn rounded-control" href="${esc(base)}/approvals/${encodeURIComponent(d.handle)}">${isWaiting(d, opts.now) ? "Open in approvals" : "See the approval"}</a>` : "";
   return page(
     `${d.tool} decision`,
     view({
@@ -415,7 +415,7 @@ export function autonomyPage(opts: {
         note: `Default budgets per agent per day, counted and not enforced: ${plural(r.budget.records, "record")}, ${plural(r.budget.sends, "send")}, ${plural(r.budget.deletes, "delete")}.`,
       });
   }
-  const notice = waiting ? callout(`${plural(waiting, "call")} ${waiting === 1 ? "is" : "are"} waiting on a person.`, "warn", `<a class="ui-btn" href="${esc(base)}/approvals">Open approvals</a>`) : "";
+  const notice = waiting ? callout(`${plural(waiting, "call")} ${waiting === 1 ? "is" : "are"} waiting on a person.`, "warn", `<a class="ui-btn rounded-control" href="${esc(base)}/approvals">Open approvals</a>`) : "";
   return page(
     `${opts.org.name} autonomy`,
     view({

@@ -50,7 +50,7 @@ export function view(o: {
   return `<div class="ui-view"${o.wide ? " data-wide" : ""}${o.attrs ? ` ${o.attrs}` : ""}>
 <header class="ui-vh"><div class="ui-vh-text">${back}<h1 class="ui-vt">${esc(o.title)}</h1>${o.answer ? `<p class="ui-vs">${esc(o.answer)}</p>` : ""}</div>${o.actionHtml ? `<div class="ui-vh-act">${o.actionHtml}</div>` : ""}</header>
 ${o.toolsHtml ? `<div class="ui-tools">${o.toolsHtml}</div>` : ""}
-<div class="ui-card">${o.bodyHtml}</div>
+<div class="ui-card rounded-surface">${o.bodyHtml}</div>
 </div>`;
 }
 
@@ -156,7 +156,7 @@ export function bars(parts: readonly { label: string; value: number; display?: s
     .map((p, i) => `<span class="ui-bar-part" data-i="${i % 6}" data-pct="${pct(p.value)}"></span>`)
     .join("")}</span><ul class="ui-legend" role="list">${parts
     .filter((p) => p.value > 0)
-    .map((p, i) => `<li data-i="${i % 6}"><span class="ui-key" aria-hidden="true"></span><span>${esc(p.label)}</span><span class="ui-fig">${esc(p.display ?? String(p.value))}</span><small>${pct(p.value)}%</small></li>`)
+    .map((p, i) => `<li data-i="${i % 6}"><span class="ui-key rounded-control" aria-hidden="true"></span><span>${esc(p.label)}</span><span class="ui-fig">${esc(p.display ?? String(p.value))}</span><small>${pct(p.value)}%</small></li>`)
     .join("")}</ul></div>`;
 }
 
@@ -171,11 +171,11 @@ export function consentRow(o: { title: string; detail?: string; weight?: "money"
 
 /** A small set of links where one is current: periods, filters, views. */
 export function segmented(items: readonly { label: string; href: string; current?: boolean; count?: number }[], label: string): string {
-  return `<nav class="ui-seg" aria-label="${esc(label)}">${items
+  return `<nav class="ui-seg rounded-control" aria-label="${esc(label)}">${items
     .map((i) =>
       i.current
-        ? `<span aria-current="page">${esc(i.label)}${i.count !== undefined ? ` <span class="ui-count">${i.count}</span>` : ""}</span>`
-        : `<a href="${esc(i.href)}">${esc(i.label)}${i.count !== undefined ? ` <span class="ui-count">${i.count}</span>` : ""}</a>`,
+        ? `<span class="rounded-control" aria-current="page">${esc(i.label)}${i.count !== undefined ? ` <span class="ui-count">${i.count}</span>` : ""}</span>`
+        : `<a class="rounded-control" href="${esc(i.href)}">${esc(i.label)}${i.count !== undefined ? ` <span class="ui-count">${i.count}</span>` : ""}</a>`,
     )
     .join("")}</nav>`;
 }
@@ -187,12 +187,12 @@ export function emptyState(line: string, actionHtml = ""): string {
 
 /** Something the person should know before the rows: one sentence, toned, at most one action. */
 export function callout(textHtml: string, tone: Tone = "neutral", actionHtml = ""): string {
-  return `<div class="ui-callout" data-tone="${tone}"${tone === "bad" ? ' role="alert"' : ""}><p>${textHtml}</p>${actionHtml}</div>`;
+  return `<div class="ui-callout rounded-control" data-tone="${tone}"${tone === "bad" ? ' role="alert"' : ""}><p>${textHtml}</p>${actionHtml}</div>`;
 }
 
 /** A link styled as the page's primary action. */
 export function primaryLink(label: string, href: string): string {
-  return `<a class="ui-btn" data-primary href="${esc(href)}">${esc(label)}</a>`;
+  return `<a class="ui-btn rounded-control" data-primary href="${esc(href)}">${esc(label)}</a>`;
 }
 
 /** How long ago, or how long until, in words a person reads at a glance. */

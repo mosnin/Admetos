@@ -8,8 +8,7 @@
  * 40px rows, hairlines in the page and shadows only on things that float.
  * See THIRD_PARTY_NOTICES.md. Colours are the skin's tokens where it sets
  * them, with oklch fallbacks designed for light and dark; corners are the
- * standard's tiers, squircled natively where the browser can (Safari keeps
- * the plain rounded corner of the same tier).
+ * standard's tiers, squircled in every browser by the engine (see the end).
  */
 
 .ac {
@@ -39,7 +38,7 @@
   --ui-s5: light-dark(oklch(58% 0.1 150), oklch(74% 0.11 150));
   --ui-s6: var(--ui-ink-3);
   /* Corner tiers (STANDARD 6). */
-  --ui-r-control: 8px;
+  --ui-r-control: 8px; --ui-r-pill: 999px;
   --ui-r-surface: 14px;
   --ui-r-sheet: 20px;
   /* Motion: the standard's durations and curves. */
@@ -129,7 +128,7 @@
 
 /* ---- state words: tinted at 12%, full-strength text; never a dot ---- */
 .ac .ui-state {
-  display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 12px; font-weight: 500;
+  display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--ui-r-pill); font-size: 12px; font-weight: 500;
   white-space: nowrap; color: var(--ui-ink-2); background: var(--ui-fill);
 }
 .ac .ui-state[data-tone="good"] { color: var(--ui-good); background: color-mix(in oklab, var(--ui-good) 12%, transparent); }
@@ -143,7 +142,7 @@
 
 /* ---- meter: ticked fill with an optional target mark ---- */
 .ac .ui-meter {
-  --p: 0%; --t: 0%; position: relative; display: block; width: 100%; min-width: 64px; height: 6px; border-radius: 999px; overflow: hidden;
+  --p: 0%; --t: 0%; position: relative; display: block; width: 100%; min-width: 64px; height: 6px; border-radius: var(--ui-r-pill); overflow: hidden;
   background: repeating-linear-gradient(90deg, var(--ui-fill) 0 calc(10% - 1px), transparent calc(10% - 1px) 10%);
 }
 .ac .ui-meter-fill { position: absolute; inset: 0 auto 0 0; width: var(--p); background: var(--ui-accent); border-radius: inherit; transition: width var(--ui-slow) var(--ui-ease); }
@@ -192,7 +191,7 @@
 
 /* ---- stacked share bar ---- */
 .ac .ui-bars { padding: 8px 20px 12px; }
-.ac .ui-bar { display: flex; height: 10px; gap: 2px; border-radius: 999px; overflow: hidden; background: var(--ui-fill); }
+.ac .ui-bar { display: flex; height: 10px; gap: 2px; border-radius: var(--ui-r-pill); overflow: hidden; background: var(--ui-fill); }
 .ac .ui-bar-part { --p: 0%; flex: 0 0 var(--p); min-width: 3px; background: var(--ui-s1); }
 .ac .ui-legend { list-style: none; margin: 10px 0 0; padding: 0; border: 0; display: grid; gap: 2px; }
 .ac .ui-legend li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 3.5em; align-items: center; gap: 8px; padding: 4px 0; border: 0; font-size: 13px; }
@@ -274,12 +273,17 @@
 .ac .ui-decide .ui-btn { width: 100%; }
 .ac .ui-decide p { margin: 0; font-size: 12px; color: var(--ui-ink-2); }
 
-/* ---- squircles where the browser draws them; the same tier's round corner elsewhere ---- */
+/* ---- squircles in every browser (STANDARD 6) ----
+ * Rounded primitives carry rounded-control or rounded-surface; their border-radius above names the tier's ceiling.
+ * /assets/squircles.js (the platform's engine) sets each corner to min(0.22 x shorter side, ceiling): Chromium draws
+ * it with corner-shape, Safari and Firefox take the paint path below. With scripts off, Chromium still squircles. */
+:root { --squircle-ratio: 0.22; --squircle-max: 20px; --squircle-smoothing: 0.6; }
 @supports (corner-shape: squircle) {
-  .ac :is(.ui-card, .ui-btn, .ui-seg, .ui-seg > *, .ui-callout, .ui-key, .ui-choices .ui-consent, .ui-sheet .ui-rows) { corner-shape: squircle; }
-  .ac .ui-card, .ac .ui-sheet .ui-rows { border-radius: calc(var(--ui-r-surface) * 1.6); }
-  .ac :is(.ui-btn, .ui-seg, .ui-callout, .ui-choices .ui-consent) { border-radius: calc(var(--ui-r-control) * 1.6); }
+  :root:not([data-squircle-mode="paint"]) .ac [class*="rounded-"] { corner-shape: squircle; }
 }
+.ac [data-squircle-paint] { border-image: var(--squircle-paint) 0 fill / 0 / var(--squircle-outset) stretch !important; }
+.ac [data-squircle-paint]:not([data-squircle-paint="image"]) { -webkit-background-clip: text !important; background-clip: text !important; }
+.ac [data-squircle-paint]:not([data-squircle-read]) { box-shadow: none !important; outline-style: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   .ac :is(.ui-chev, .ui-meter-fill, .ui-row, .ui-btn, .ui-grp::details-content) { transition: none; }

@@ -64,7 +64,10 @@ describe("the approvals queue", () => {
 
     const res = await acme.member.browser.fetch("/orgs/acme/approvals");
     expect(res.status).toBe(200);
+    // Signed-in pages run the squircle engine; its Safari path paints through a data: image, and nothing else widens.
+    expect(res.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; script-src 'self'; base-uri 'none'; frame-ancestors 'none'");
     const html = await res.text();
+    expect(html).toContain('<script src="/assets/squircles.js" defer></script>');
     expect(html).toContain('<h1 class="ui-vt">Approvals</h1>');
     expect(html).toContain("2 waiting, the oldest for 3 h");
     expect(html.indexOf("send_invoice")).toBeLessThan(html.indexOf("delete_project"));

@@ -140,7 +140,7 @@ export function cardsPage(
             title: name(g.agentId),
             metaHtml: [esc(line.join(" · "))],
             valueHtml: `${figure(money(g.periodUsed, l.currency), `of ${esc(money(l.periodLimit, l.currency))} a ${PERIOD_LABEL[l.period]}`)}${meter({ value: g.periodUsed, max: l.periodLimit, label: `${money(g.periodUsed, l.currency)} of ${money(l.periodLimit, l.currency)} a ${PERIOD_LABEL[l.period]}` })}`,
-            actionsHtml: `<form method="post" action="${base}/revoke">${hidden("grant", g.id)}<button type="submit" class="ui-btn" data-destructive aria-label="Stop ${esc(name(g.agentId))} paying with ${label}">Stop</button></form>`,
+            actionsHtml: `<form method="post" action="${base}/revoke">${hidden("grant", g.id)}<button type="submit" class="ui-btn rounded-control" data-destructive aria-label="Stop ${esc(name(g.agentId))} paying with ${label}">Stop</button></form>`,
           });
         })
         .join("");
@@ -164,7 +164,7 @@ export function cardsPage(
 <h2 class="ui-sec-h" id="card-${id}">${label}${expiry}</h2>
 ${grants ? rows(grants, `Agents that may pay with ${cardName(card)}`) : emptyState("No agent may pay with it yet.")}
 <div class="ui-sec-foot">${grant}
-<form method="post" action="${base}/remove" data-apart>${hidden("card", card.id)}<p><button type="submit" class="ui-btn" data-destructive aria-label="Remove ${label}">Remove card</button></p></form></div>
+<form method="post" action="${base}/remove" data-apart>${hidden("card", card.id)}<p><button type="submit" class="ui-btn rounded-control" data-destructive aria-label="Remove ${label}">Remove card</button></p></form></div>
 </section>`;
     })
     .join("\n");
@@ -181,7 +181,7 @@ ${grants ? rows(grants, `Agents that may pay with ${cardName(card)}`) : emptySta
     consoleView({
       title: opts.title,
       back: opts.back,
-      actionHtml: `<form method="post" action="${base}/add"><button type="submit" class="ui-btn" data-primary>Add a card</button></form>`,
+      actionHtml: `<form method="post" action="${base}/add"><button type="submit" class="ui-btn rounded-control" data-primary>Add a card</button></form>`,
       bodyHtml:
         error(opts.error) +
         notice(opts.notice) +

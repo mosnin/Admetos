@@ -14,3 +14,9 @@ Derived files:
 
 - `apps/accounts/src/ui.ts`
 - `apps/accounts/public/assets/console.css`
+
+## figma-squircle
+
+MIT License, Copyright (c) 2021 Tien Pham. Bundled, unchanged, into
+`apps/accounts/public/assets/squircles.js` (the squircle engine's path
+generator).

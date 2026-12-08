@@ -76,8 +76,8 @@ describe("a person's cards", () => {
     expect(html).toContain("VISA ·· 1234 <small>04/2031</small>");
     expect(html).toContain('<span class="ui-row-title">Ledger bot</span><span class="ui-row-meta">ACME · $50.00 a payment · shop.example.com · until 2026-12-31</span>');
     expect(html).toContain('<span class="ui-fig" data-figure>$12.00 <small>of $200.00 a week</small></span><span class="ui-meter" role="img" aria-label="$12.00 of $200.00 a week"');
-    expect(html).toMatch(/<button type="submit" class="ui-btn" data-destructive aria-label="Stop Ledger bot[^"]*">Stop<\/button>/);
-    expect(html).toContain('class="ui-btn" data-destructive aria-label="Remove VISA ·· 1234">Remove card</button>');
+    expect(html).toMatch(/<button type="submit" class="ui-btn rounded-control" data-destructive aria-label="Stop Ledger bot[^"]*">Stop<\/button>/);
+    expect(html).toContain('class="ui-btn rounded-control" data-destructive aria-label="Remove VISA ·· 1234">Remove card</button>');
     expect(html).toMatch(/<details>\s*<summary>/);
     expect(html).toContain('<h2 class="ui-sec-h" id="payments-h">Payments</h2>');
     expect(html).toContain('<span class="ui-fig" data-figure>$12.00</span> <span class="ui-state" data-tone="good">Paid</span>');
