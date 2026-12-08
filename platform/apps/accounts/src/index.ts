@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { D1Dialect } from "kysely-d1";
-import type { InstallationGrant } from "@admetos/contracts";
+import type { InstallationGrant, RemovedInstallationGrant } from "@admetos/contracts";
 import type { Hono } from "hono";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
@@ -9,7 +9,7 @@ import type { ActivityOptions } from "./activity.js";
 import { createApp } from "./app.js";
 import { createAuth, type Auth } from "./auth.js";
 import { googleFromEnv } from "./google.js";
-import { installationGrant } from "./installations.js";
+import { installationGrant, removedInstallationGrant } from "./installations.js";
 import { driveRetirements } from "./keys.js";
 import { mailerFromEnv } from "./mailer.js";
 import { httpBusPublisher, type BusPublisher } from "./outbox.js";
@@ -121,6 +121,11 @@ async function scheduled(env: Env): Promise<void> {
 export class InstallationDirectory extends WorkerEntrypoint<Env> {
   async grant(orgId: string, app: string): Promise<InstallationGrant | null> {
     return withQueryMeter(async () => installationGrant((await instanceFor(this.env).auth.$context).adapter, orgId, app));
+  }
+
+  /** What a removed installation granted, for the bus's one final delivery of its `installation.removed`. */
+  async removedGrant(orgId: string, app: string, installationId: string): Promise<RemovedInstallationGrant | null> {
+    return withQueryMeter(async () => removedInstallationGrant((await instanceFor(this.env).auth.$context).adapter, orgId, app, installationId));
   }
 }
 

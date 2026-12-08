@@ -94,7 +94,7 @@ The behaviour rules seed a workspace of their own for each event (`ENDING_ORGS`)
 
 An erased person must be refused at sign-in, and their profile never filled in again (ADR 0020, decision 10). The kit does not drive sign-in (`members.seed` stands in for it), so that is a test each product keeps of its own: deliver `person.erased`, sign the same subject in through the real path, and assert the sign-in is refused and their row still holds no name or address.
 
-Accounts publishes `installation.removed` after the installation is gone, and the bus delivers only to installed apps (`specs/events.md`), so today the app that was removed may not receive it. Handle it all the same: the rule is what an app does when it does arrive.
+Accounts publishes `installation.removed` after the installation is gone, and the bus delivers it once to the app it removed: to each of the app's webhook subscriptions whose filter the installation granted, which it then deletes (`specs/events.md`, "Installations"). It is the last thing the app receives in that workspace, so end access when it arrives; a pull consumer does not get it.
 
 ### Agent tokens on a shared endpoint
 

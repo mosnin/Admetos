@@ -8,7 +8,8 @@ import { importSecretKey } from "../../events/src/secrets.js";
 import { httpBusPublisher } from "../src/outbox.js";
 import { MACHINE_TOKEN_TTL_SECONDS } from "../src/auth.js";
 import { installFirstPartyApp, InstallRefused, type RegisteredApp } from "../src/clients.js";
-import { installationGrant } from "../src/installations.js";
+import { installationGrant, removedInstallationGrant } from "../src/installations.js";
+import { handleQueue } from "../../events/src/queue.js";
 import { Browser, ISSUER, appAudience, location, manifest, org, register, setup, tokenRequest, verifier, type Env } from "./helpers.js";
 
 const MACHINE = ["openid", "profile", "email", "offline_access", "org:read", "org:admin", "context:read", "events:publish", "events:subscribe"];
@@ -313,16 +314,35 @@ describe("a machine token on the event bus", () => {
     const key = opts.sealing ? await importSecretKey(btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))) : undefined;
     const jwks = createLocalJWKSet((await (await env.app.request(`${ISSUER}/.well-known/jwks.json`)).json()) as JSONWebKeySet);
     const verifier = admetosVerifier({ issuer: ISSUER, audience: EVENTS_AUDIENCE, jwks });
-    const queue = { async send() {}, async sendBatch() {} } as unknown as Queue<QueueMessage>;
-    const app = createEventsApp({
-      db: d1,
-      queue,
-      realtime: memoryProvider(),
-      verify: (t) => verifier.verifyAccessToken(t),
-      secretKey: () => (key ? Promise.resolve(key) : Promise.reject(new Error("not needed"))),
-      // What production's service binding calls: the same function, against this Accounts.
-      installations: { grant: async (orgId, app) => installationGrant((await env.auth.$context).adapter, orgId, app) },
-    });
+    const sent: QueueMessage[] = [];
+    const queue = {
+      async send(body: QueueMessage) {
+        sent.push(body);
+      },
+      async sendBatch(msgs: Iterable<{ body: QueueMessage }>) {
+        for (const m of msgs) sent.push(m.body);
+      },
+    } as unknown as Queue<QueueMessage>;
+    const secretKey = () => (key ? Promise.resolve(key) : Promise.reject(new Error("not needed")));
+    // What production's service binding calls: the same functions, against this Accounts.
+    const installations = {
+      grant: async (orgId: string, app: string) => installationGrant((await env.auth.$context).adapter, orgId, app),
+      removedGrant: async (orgId: string, app: string, id: string) => removedInstallationGrant((await env.auth.$context).adapter, orgId, app, id),
+    };
+    const app = createEventsApp({ db: d1, queue, realtime: memoryProvider(), verify: (t) => verifier.verifyAccessToken(t), secretKey, installations });
+    /** Webhooks the queue consumer sent, by endpoint. */
+    const posts: { url: string; body: string }[] = [];
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      posts.push({ url: String(input), body: String(init?.body) });
+      return new Response("ok");
+    }) as typeof globalThis.fetch;
+    /** Run the queue consumer until nothing is left on the queue. */
+    const drain = async () => {
+      while (sent.length) {
+        const messages = sent.splice(0).map((body, i) => ({ id: String(i), timestamp: new Date(), body, attempts: 1, ack() {}, retry() {} })) as unknown as Message<QueueMessage>[];
+        await handleQueue({ messages }, { db: d1, queue, realtime: memoryProvider(), fetch, resolve: async () => ["93.184.216.34"], secretKey, installations });
+      }
+    };
     const call = async (method: string, path: string, token: string, body?: unknown) => {
       const res = await app.request(path, {
         method,
@@ -331,7 +351,7 @@ describe("a machine token on the event bus", () => {
       });
       return { status: res.status, json: (await res.json()) as Record<string, unknown> };
     };
-    return { raw, call, app };
+    return { raw, call, app, drain, posts };
   }
 
   function ev(app: string, orgid: string, actor: Pick<EventEnvelope, "actortype" | "actorid">): EventEnvelope {
@@ -418,5 +438,45 @@ describe("a machine token on the event bus", () => {
       data: { org: acme.id, userId: acme.member.id, role: "member", reason: "removed" },
     });
     expect(b.raw.prepare("SELECT publisher_app FROM events WHERE id = ?").get(event!.id)).toEqual({ publisher_app: "accounts" });
+  });
+
+  it("sends the removed app its own installation.removed once, then nothing", async () => {
+    const env = await setup();
+    const app = await register(env, manifest({ scopes: MACHINE, subscribes: ["com.admetos.accounts.*"] }));
+    const acme = await org(env, "acme");
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    const token = (await sdkAppToken(env, app, { org: "acme", resource: EVENTS_AUDIENCE })).access_token;
+    const b = await bus(env, { sealing: true });
+    const sub = await b.call("POST", "/v1/subscriptions", token, { filter: "com.admetos.accounts.*", endpoint: "https://notes.example.com/events" });
+    expect(sub.status).toBe(201);
+    const installationId = (env.sqlite.prepare(`select "id" from "appInstallation" where "appId" = 'notes'`).get() as { id: string }).id;
+
+    await acme.owner.browser.post("/orgs/acme/apps/remove", { app: "notes" });
+    // Accounts has removed it before publishing: the token is refused from this moment.
+    expect((await b.call("GET", "/v1/events", token)).status).toBe(403);
+    const publisher = httpBusPublisher({
+      eventsUrl: "https://events.admetos.test",
+      token: async (o) => (await env.auth.api.platformBusToken({ body: { org: o } })).token,
+      fetch: (input, init) => Promise.resolve(b.app.request(String(input), init)),
+    });
+    expect(await env.auth.security.outbox.drain(publisher)).toBe(1);
+    await b.drain();
+
+    expect(b.posts).toHaveLength(1);
+    expect(JSON.parse(b.posts[0]!.body)).toMatchObject({
+      type: ACCOUNTS_EVENT_TYPES.installationRemoved,
+      subject: accountsUrn("installation", installationId),
+      data: { org: acme.id, appId: "notes", installationId },
+    });
+    // The subscription and its sealed secret are gone with it.
+    expect(b.raw.prepare("SELECT count(*) AS n FROM subscriptions").get()).toEqual({ n: 0 });
+
+    // What Accounts answers for it: only that installation, only while it stays removed.
+    const db = (await env.auth.$context).adapter;
+    expect(await removedInstallationGrant(db, acme.id, "notes", installationId)).toMatchObject({ scopes: expect.arrayContaining(["events:subscribe"]), subscribes: ["com.admetos.accounts.*"] });
+    expect(await removedInstallationGrant(db, acme.id, "notes", "inst_other")).toBeNull();
+    expect(await removedInstallationGrant(db, "org_other", "notes", installationId)).toBeNull();
+    await installThroughPages(acme.owner.browser, "notes", acme.id);
+    expect(await removedInstallationGrant(db, acme.id, "notes", installationId)).toBeNull();
   });
 });

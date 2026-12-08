@@ -14,6 +14,7 @@ import {
   toolChanges,
   toolsDigest,
   type InstallationGrant,
+  type RemovedInstallationGrant,
   type Scope,
   type ToolChange,
 } from "@admetos/contracts";
@@ -252,12 +253,31 @@ export async function isPlatformPublisherApp(db: Db, appId: string): Promise<boo
 
 async function installedGrant(db: Db, orgId: string, appId: string): Promise<InstallationGrant | null> {
   const [installation, app] = await Promise.all([activeInstallation(db, orgId, appId), findApp(db, appId)]);
-  if (!installation || !app) return null;
+  return installation && app ? grantOf(installation, app.subscribes) : null;
+}
+
+/** What an installation row grants on the bus, given the filters its app's manifest declares now. */
+function grantOf(installation: Installation, declared: readonly string[]): InstallationGrant {
   const scopes: string[] = installation.scopes;
   if (!scopes.includes("events:subscribe")) return { scopes, subscribes: [] };
   // Rows installed before grants were recorded grant what the manifest declares now.
-  const granted = installation.subscribes ?? app.subscribes;
-  return { scopes, subscribes: granted.filter((g) => app.subscribes.some((d) => filterCovers(d, g))) };
+  const granted = installation.subscribes ?? declared;
+  return { scopes, subscribes: granted.filter((g) => declared.some((d) => filterCovers(d, g))) };
+}
+
+/**
+ * What the installation `installationId` granted when the workspace removed
+ * it, for the bus's one final delivery to the removed app: the
+ * `installation.removed` event about that installation (index.ts
+ * `InstallationDirectory`, specs/events.md "Installations"). Null unless that
+ * very installation is the app's in the org and is removed now: an app
+ * installed again gets its events through `installationGrant` like any other,
+ * and an id from another org or app answers nothing.
+ */
+export async function removedInstallationGrant(db: Db, orgId: string, appId: string, installationId: string): Promise<RemovedInstallationGrant | null> {
+  const [installation, app] = await Promise.all([findInstallation(db, orgId, appId), findApp(db, appId)]);
+  if (!installation || !app || installation.id !== installationId || installation.status !== INSTALLATION_STATUS.removed || !installation.removedAt) return null;
+  return { ...grantOf(installation, app.subscribes), removedAt: new Date(installation.removedAt).getTime() };
 }
 
 /**
@@ -299,6 +319,8 @@ export async function install(
  * Remove an app from an org. New machine tokens fail at once. Issued ones
  * still verify until they expire, but the event bus asks `installationGrant`
  * on every publish, subscribe and delivery, so on the bus they stop at once too.
+ * The one thing the bus still sends the app is the `installation.removed`
+ * event the caller publishes next (`removedInstallationGrant`).
  */
 export async function uninstall(db: Writable, input: { orgId: string; appId: string; by: string }): Promise<boolean> {
   const row = await activeInstallation(db, input.orgId, input.appId);

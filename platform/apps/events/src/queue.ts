@@ -5,7 +5,16 @@ import type { QueueMessage } from "./app.js";
 import { MAX_DELIVERY_ATTEMPTS, deadLetter, noteDelivered, noteFailedAttempt } from "./failures.js";
 import { admit, finish, hold, pump, repause, resume, settleProbe } from "./backpressure.js";
 import { inflightLimitFor } from "./limits.js";
-import { disableAppSubscriptions, disableUngranted, grantCovers, memoDirectory, type InstallationDirectory } from "./installations.js";
+import {
+  deleteSubscription,
+  disableAppSubscriptions,
+  disableUngranted,
+  finalDeliveryAllowed,
+  grantCovers,
+  memoDirectory,
+  removalOf,
+  type InstallationDirectory,
+} from "./installations.js";
 import { openSecret, secretAad } from "./secrets.js";
 import { checkResolvedEndpoint, checkWebhookEndpoint, type Resolver } from "@admetos/sdk/ssrf";
 import { sampleRoot } from "@admetos/sdk/spans";
@@ -27,6 +36,13 @@ const log = createLogger("events");
  *              subscription secret; this is the only place that does.
  * A message that throws on its last attempt lands in admetos-events-dlq, whose
  * consumer (handleDeadLetterQueue) records it as a dead letter too.
+ *
+ * One exception to "a removed app gets nothing": Accounts' own
+ * `installation.removed` goes to the app it removed, once (`final`), to each
+ * of its subscriptions in that org that the removed installation granted the
+ * type, so the app can end access on its side. It is one attempt plus the
+ * normal retries, around backpressure; when it ends, delivered or not, the
+ * subscription is deleted, so nothing reaches the app afterwards.
  */
 export interface ConsumerDeps {
   db: D1Database;
@@ -67,7 +83,16 @@ async function consume(msg: Message<QueueMessage>, d: ConsumerDeps, now: () => n
   try {
     if (msg.body.kind === "fanout") await fanout(msg.body, d);
     else if (msg.body.kind === "deliver" && msg.body.probe) await probe(msg.body, d, now());
-    else if (msg.body.kind === "deliver") {
+    else if (msg.body.kind === "deliver" && msg.body.final) {
+      const m = msg.body;
+      const out = await deliverFinal(m, msg.attempts, d);
+      if (out.kind === "retry" && msg.attempts < MAX_DELIVERY_ATTEMPTS) {
+        msg.retry({ delaySeconds: backoffSeconds(msg.attempts) });
+        return;
+      }
+      // Delivered, refused, or out of attempts: the removed app's last delivery is over, and so is the subscription.
+      if (out.kind !== "dropped") await deleteSubscription(d.db, m.orgid, m.subscriptionId);
+    } else if (msg.body.kind === "deliver") {
       const m = msg.body;
       const out = await deliver(m, msg.attempts, d);
       if (out.kind === "retry" && msg.attempts < MAX_DELIVERY_ATTEMPTS) {
@@ -136,7 +161,10 @@ export async function handleDeadLetterQueue(
   for (const msg of batch.messages) {
     try {
       const m = msg.body;
-      if (m.kind === "deliver") {
+      if (m.kind === "deliver" && m.final) {
+        // Nothing is owed to a removed app after its final delivery, sent or not.
+        await deleteSubscription(deps.db, m.orgid, m.subscriptionId);
+      } else if (m.kind === "deliver") {
         await deadLetter(deps.db, deps.queue, m, { attempts: MAX_DELIVERY_ATTEMPTS, status: null, error: "delivery could not be processed" }, now());
         if (!m.probe) await endDelivery(deps, m, now());
       } else {
@@ -150,31 +178,48 @@ export async function handleDeadLetterQueue(
   }
 }
 
-async function loadEvent(db: D1Database, orgid: string, id: string): Promise<{ raw: string; event: EventEnvelope } | null> {
-  const row = await db.prepare("SELECT envelope FROM events WHERE orgid = ? AND id = ?").bind(orgid, id).first<{ envelope: string }>();
-  return row ? { raw: row.envelope, event: JSON.parse(row.envelope) as EventEnvelope } : null;
+async function loadEvent(db: D1Database, orgid: string, id: string): Promise<{ raw: string; event: EventEnvelope; publisherApp: string } | null> {
+  const row = await db
+    .prepare("SELECT envelope, publisher_app AS publisherApp FROM events WHERE orgid = ? AND id = ?")
+    .bind(orgid, id)
+    .first<{ envelope: string; publisherApp: string }>();
+  return row ? { raw: row.envelope, event: JSON.parse(row.envelope) as EventEnvelope, publisherApp: row.publisherApp } : null;
 }
 
 async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: ConsumerDeps): Promise<void> {
   const loaded = await loadEvent(deps.db, m.orgid, m.id);
   if (!loaded) return;
+  // An app's removal also reads the removed app's subscriptions a delivery has turned off since (finalDeliveryAllowed).
+  const removal = removalOf(loaded.event, loaded.publisherApp, m.orgid);
   const { results } = await deps.db
-    .prepare("SELECT id, app, filter, paused_until AS pausedUntil FROM subscriptions WHERE orgid = ? AND disabled_at IS NULL")
-    .bind(m.orgid)
-    .all<{ id: string; app: string; filter: string; pausedUntil: number | null }>();
+    .prepare(
+      `SELECT id, app, filter, paused_until AS pausedUntil, disabled_at AS disabledAt, disabled_reason AS disabledReason FROM subscriptions
+       WHERE orgid = ? AND (disabled_at IS NULL${removal ? " OR (app = ? AND disabled_reason = 'uninstalled')" : ""})`,
+    )
+    .bind(m.orgid, ...(removal ? [removal.appId] : []))
+    .all<{ id: string; app: string; filter: string; pausedUntil: number | null; disabledAt: number | null; disabledReason: string | null }>();
   const matching = results.filter((s) => matchesFilter(s.filter, loaded.event.type));
   // Every installation is checked before anything is sent, so a lookup failure retries the whole fan-out cleanly.
   const now = (deps.now ?? Date.now)();
   const targets: typeof matching = [];
+  const finals: typeof matching = [];
   for (const s of matching) {
     const grant = await deps.installations.grant(m.orgid, s.app);
-    if (!grant) await disableAppSubscriptions(deps.db, m.orgid, s.app, now);
+    if (removal && s.app === removal.appId && !grant) {
+      if (await finalDeliveryAllowed(deps.installations, m.orgid, removal, s)) finals.push(s);
+      else if (s.disabledAt === null) await disableAppSubscriptions(deps.db, m.orgid, s.app, now);
+    } else if (s.disabledAt !== null) continue; // read only for a removed app's final delivery
+    else if (!grant) await disableAppSubscriptions(deps.db, m.orgid, s.app, now);
     else if (!grantCovers(grant, s.filter)) await disableUngranted(deps.db, m.orgid, s.id, now);
     else targets.push(s);
   }
   // Every delivery joins its subscription's queue and is sent while the subscription flows and is under its
   // in-flight cap; a paused one's waits for it, and is not sent to fail (backpressure.ts).
   await admit(deps.db, deps.queue, targets.map((s) => ({ orgid: m.orgid, eventId: m.id, subscriptionId: s.id })), capFor(deps), now);
+  // A removed app's final delivery goes around both: it is the one thing the app is still owed there.
+  if (finals.length) {
+    await deps.queue.sendBatch(finals.map((s) => ({ body: { kind: "deliver", orgid: m.orgid, eventId: m.id, subscriptionId: s.id, final: true } satisfies QueueMessage })));
+  }
   // Realtime is a notification, never truth: its failure must not fail the event.
   try {
     await publishEvent(deps.realtime, loaded.event);
@@ -211,6 +256,40 @@ async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attemptNo:
   // Every attempt is one span in the event's trace, a child of the publisher's span (ADR 0029): the
   // attempts of one delivery, retries and redeliveries included, read as one trace. An envelope
   // without a traceparent gets one derived from its id, so its attempts still share a trace.
+  const traceparent = loaded.event.traceparent ?? (await derivedTraceparent(m.orgid, m.eventId));
+  return inTrace("events", () => sendAttempt(m, attemptNo, sub, loaded, deps), traceparent, {
+    name: "events.deliver",
+    kind: "consumer",
+    attributes: {
+      "admetos.org": m.orgid,
+      "admetos.app": sub.app,
+      "admetos.event.type": loaded.event.type,
+      "admetos.event.id": m.eventId,
+      "admetos.delivery.attempt": attemptNo,
+    },
+  });
+}
+
+/**
+ * The final delivery of `installation.removed` to the app it removed. Each
+ * attempt checks again that the event removed this app, that the app is still
+ * not installed (installed again, it gets nothing from this path) and that the
+ * removed installation granted the subscription's filter. One attempt.
+ */
+async function deliverFinal(m: Extract<QueueMessage, { kind: "deliver" }>, attemptNo: number, deps: ConsumerDeps): Promise<Outcome> {
+  const sub = await deps.db
+    .prepare("SELECT app, filter, endpoint, secret, disabled_at AS disabledAt, disabled_reason AS disabledReason FROM subscriptions WHERE id = ? AND orgid = ?")
+    .bind(m.subscriptionId, m.orgid)
+    .first<{ app: string; filter: string; endpoint: string; secret: string; disabledAt: number | null; disabledReason: string | null }>();
+  if (!sub) return { kind: "dropped" }; // its final delivery already ended
+  const loaded = await loadEvent(deps.db, m.orgid, m.eventId);
+  const removal = loaded ? removalOf(loaded.event, loaded.publisherApp, m.orgid) : null;
+  if (!loaded || !removal || removal.appId !== sub.app) return { kind: "dropped" };
+  if (await deps.installations.grant(m.orgid, sub.app)) return { kind: "dropped" };
+  if (!(await finalDeliveryAllowed(deps.installations, m.orgid, removal, sub))) {
+    if (sub.disabledAt === null) await disableAppSubscriptions(deps.db, m.orgid, sub.app, (deps.now ?? Date.now)());
+    return { kind: "dropped" };
+  }
   const traceparent = loaded.event.traceparent ?? (await derivedTraceparent(m.orgid, m.eventId));
   return inTrace("events", () => sendAttempt(m, attemptNo, sub, loaded, deps), traceparent, {
     name: "events.deliver",

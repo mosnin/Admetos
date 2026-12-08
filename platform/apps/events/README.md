@@ -24,8 +24,11 @@ and the cursor read need a live installation whose grant covers the filter,
 for every app including first-party ones; publishing with a machine token
 needs a live installation that grants `events:publish`. Fan-out and every
 delivery attempt ask again, so a removed app gets nothing more, queued or not,
-and its subscriptions are turned off. When Accounts cannot be asked, routes
-answer 503 and deliveries retry.
+and its subscriptions are turned off. The one exception is Accounts'
+`installation.removed` about that app: it goes to the removed app once, to
+each subscription the removed installation granted it, which is then deleted
+(`removedGrant`, `removalOf` in `src/installations.ts`). When Accounts cannot
+be asked, routes answer 503 and deliveries retry.
 
 | Route | Scope | |
 |---|---|---|

@@ -233,6 +233,16 @@ export interface InstallationGrant {
   subscribes: string[];
 }
 
+/**
+ * What an installation the workspace has removed granted when it was removed,
+ * and when (epoch ms). The bus asks for it only to make its one final
+ * delivery to the removed app: that installation's own
+ * `com.admetos.accounts.installation.removed` (specs/events.md, "Installations").
+ */
+export interface RemovedInstallationGrant extends InstallationGrant {
+  removedAt: number;
+}
+
 /** Utf-8 byte length of the JSON payload. */
 export function dataBytes(data: unknown): number {
   return new TextEncoder().encode(JSON.stringify(data ?? null)).length;

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
-import { AGENT_TOKEN_HEADER, EVENTS_AUDIENCE, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_TYPES, AGENT_TOKEN_HEADER, EVENTS_AUDIENCE, accountsUrn, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
 import { admetosVerifier, appAudience, createEvent, memoryProvider, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
 import { createApp, type QueueMessage } from "../src/app.js";
 import { OUTBOX_LEASE_MS, OUTBOX_RETENTION_MS, drainOutbox, pruneOutbox } from "../src/outbox.js";
@@ -106,6 +106,8 @@ function harness(
     installs: new Map<string, InstallationGrant>(),
     accountsDown: false,
     lookups: 0,
+    /** Installations the workspace removed, by `<org>/<app>`: what Accounts' `removedGrant` answers for that id. */
+    removed: new Map<string, { id: string; grant: InstallationGrant; removedAt: number }>(),
   };
   const everything: InstallationGrant = { scopes: ["events:publish", "events:subscribe"], subscribes: ["com.admetos.*"] };
   for (const org of [ORG_A.id, ORG_B.id]) for (const a of ["operate", "stored"]) state.installs.set(`${org}/${a}`, everything);
@@ -114,6 +116,11 @@ function harness(
       state.lookups++;
       if (state.accountsDown) throw new Error("accounts unreachable");
       return state.installs.get(`${orgId}/${app}`) ?? null;
+    },
+    async removedGrant(orgId, app, id) {
+      if (state.accountsDown) throw new Error("accounts unreachable");
+      const r = state.removed.get(`${orgId}/${app}`);
+      return r && r.id === id && !state.installs.has(`${orgId}/${app}`) ? { ...r.grant, removedAt: r.removedAt } : null;
     },
   };
   const queue = {
@@ -1261,6 +1268,198 @@ describe("installations", () => {
     h.state.lookups = 0;
     await h.drainOnce(); // fanout: two subscriptions of one app
     expect(h.state.lookups).toBe(1);
+  });
+});
+
+describe("an app's removal reaches the app it removed", () => {
+  const subTok = (app = "stored", org: OrgClaim = ORG_A) => token({ app, org, scope: "events:subscribe" });
+  /** Accounts' platform token in an org: it publishes there installed or not (specs/events.md, "Platform publishers"). */
+  const accountsTok = (org: OrgClaim) => {
+    h.state.installs.set(`${org.id}/accounts`, { scopes: ["events:publish"], subscribes: [] });
+    return token({ app: "accounts", org: { ...org, role: "app" } as unknown as OrgClaim, scope: "events:publish", sub: "accounts" });
+  };
+  const subRow = (id: string) => h.raw.prepare("SELECT disabled_reason FROM subscriptions WHERE id = ?").get(id) as { disabled_reason: string | null } | undefined;
+  const postsTo = (host: string) => h.posts.filter((p) => new URL(p.url).host === host).map((p) => JSON.parse(p.body) as EventEnvelope);
+
+  async function subscribe(app: string, filter: string, host: string, org: OrgClaim = ORG_A) {
+    const r = await h.call("POST", "/v1/subscriptions", await subTok(app, org), { filter, endpoint: `https://${host}/events` });
+    expect(r.status).toBe(201);
+    return String(r.json.id);
+  }
+
+  /** What Accounts does: remove the installation, then publish installation.removed about it. */
+  async function removeApp(app: string, org: OrgClaim = ORG_A, id = `inst_${app}_${org.slug}`) {
+    const key = `${org.id}/${app}`;
+    h.state.removed.set(key, { id, grant: h.state.installs.get(key)!, removedAt: h.state.clock });
+    h.state.installs.delete(key);
+    h.state.clock += 1000;
+    return publishRemoval(app, org, id);
+  }
+
+  async function publishRemoval(app: string, org: OrgClaim, id: string, data: Record<string, unknown> = {}) {
+    const e = createEvent({
+      source: "adm://accounts",
+      type: ACCOUNTS_EVENT_TYPES.installationRemoved,
+      subject: accountsUrn("installation", id),
+      orgid: org.id,
+      actortype: "system",
+      actorid: "accounts",
+      data: { org: org.id, appId: app, installationId: id, by: "usr_owner0001", ...data },
+    });
+    expect((await h.call("POST", "/v1/events", await accountsTok(org), { events: [e] })).status).toBe(200);
+    return e;
+  }
+
+  it("sends the removed app exactly its installation.removed, once, and deletes the subscription", async () => {
+    const goodbye = await subscribe("stored", "com.admetos.accounts.*", "stored.example");
+    const work = await subscribe("stored", "com.admetos.operate.*", "stored-work.example");
+    const removal = await removeApp("stored");
+    await h.drain();
+
+    expect(postsTo("stored.example").map((e) => e.id)).toEqual([removal.id]);
+    expect(postsTo("stored-work.example")).toEqual([]);
+    expect(subRow(goodbye)).toBeUndefined();
+    // Its other subscriptions are turned off as for any removal, and can be enabled after a reinstall.
+    await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_A, scope: "events:publish" }), { events: [ev("operate", ORG_A.id)] });
+    await h.drain();
+    expect(subRow(work)).toEqual({ disabled_reason: "uninstalled" });
+    expect(postsTo("stored-work.example")).toEqual([]);
+  });
+
+  it("still reaches a subscription a delivery turned off once the app was gone", async () => {
+    const goodbye = await subscribe("stored", "com.admetos.*", "stored.example");
+    // An event published before the removal, delivered after it, meets the app uninstalled and turns it off.
+    await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_A, scope: "events:publish" }), { events: [ev("operate", ORG_A.id)] });
+    await h.drainOnce();
+    const removal = await removeApp("stored");
+    await h.drainOnce(); // the earlier delivery: dropped, the subscription off
+    expect(subRow(goodbye)).toEqual({ disabled_reason: "uninstalled" });
+    await h.drain();
+    expect(postsTo("stored.example").map((e) => e.type)).toEqual([removal.type]);
+    expect(subRow(goodbye)).toBeUndefined();
+  });
+
+  it("does not wake a subscription turned off by an earlier removal", async () => {
+    const id = await subscribe("stored", "com.admetos.accounts.*", "stored.example");
+    const grant = h.state.installs.get(`${ORG_A.id}/stored`)!;
+    h.state.installs.delete(`${ORG_A.id}/stored`);
+    await h.call("POST", "/v1/events", await accountsTok(ORG_A), { events: [createEvent({ source: "adm://accounts", type: ACCOUNTS_EVENT_TYPES.memberRemoved, orgid: ORG_A.id, actortype: "system", actorid: "accounts", data: {} })] });
+    await h.drain(); // turned off: removed long ago
+    h.state.clock += 60_000;
+    h.state.installs.set(`${ORG_A.id}/stored`, grant); // installed again, not re-enabled
+    await removeApp("stored");
+    await h.drain();
+    expect(postsTo("stored.example")).toEqual([]);
+    expect(subRow(id)).toEqual({ disabled_reason: "uninstalled" });
+  });
+
+  it("goes to every other subscribed app as before", async () => {
+    await subscribe("stored", "com.admetos.accounts.installation.*", "stored.example");
+    await subscribe("operate", "com.admetos.accounts.*", "operate.example");
+    const removal = await removeApp("stored");
+    await h.drain();
+    expect(postsTo("operate.example").map((e) => e.id)).toEqual([removal.id]);
+    expect(postsTo("stored.example").map((e) => e.id)).toEqual([removal.id]);
+    // Operate's subscription is an ordinary one: it stays.
+    expect(h.raw.prepare("SELECT count(*) AS n FROM subscriptions WHERE app = 'operate' AND disabled_at IS NULL").get()).toEqual({ n: 1 });
+  });
+
+  it("sends the removed app nothing afterwards, of any type", async () => {
+    await subscribe("stored", "com.admetos.*", "stored.example");
+    await removeApp("stored");
+    await h.drain();
+    expect(postsTo("stored.example")).toHaveLength(1);
+    await h.call("POST", "/v1/events", await accountsTok(ORG_A), {
+      events: [createEvent({ source: "adm://accounts", type: ACCOUNTS_EVENT_TYPES.organizationDeleted, orgid: ORG_A.id, actortype: "system", actorid: "accounts", data: { org: ORG_A.id, by: "usr_owner0001" } })],
+    });
+    await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_A, scope: "events:publish" }), { events: [ev("operate", ORG_A.id)] });
+    // Another app's removal is not the removed app's either.
+    await removeApp("operate");
+    await h.drain();
+    expect(postsTo("stored.example")).toHaveLength(1);
+  });
+
+  it("is idempotent: a redelivered fan-out or delivery, or the event published again, sends nothing more", async () => {
+    await subscribe("stored", "com.admetos.accounts.*", "stored.example");
+    const removal = await removeApp("stored");
+    const fanout = h.sent[0]!.body;
+    await h.drainOnce();
+    const deliver = h.sent[0]!.body;
+    expect(deliver).toMatchObject({ kind: "deliver", final: true });
+    await h.drain();
+    h.sent.push({ body: fanout, attempts: 2 }, { body: deliver, attempts: 2 });
+    await h.drain();
+    expect((await h.call("POST", "/v1/events", await accountsTok(ORG_A), { events: [removal] })).status).toBe(200);
+    await h.drain();
+    expect(postsTo("stored.example")).toHaveLength(1);
+  });
+
+  it("never sends one workspace's removal to the app in another", async () => {
+    await subscribe("stored", "com.admetos.accounts.*", "stored-a.example", ORG_A);
+    await subscribe("stored", "com.admetos.accounts.*", "stored-b.example", ORG_B);
+    const removal = await removeApp("stored", ORG_B);
+    await h.drain();
+    expect(postsTo("stored-b.example").map((e) => e.id)).toEqual([removal.id]);
+    expect(postsTo("stored-a.example")).toEqual([]);
+    // Nor does an event in A naming B's installation open a final delivery in A.
+    const inA = await subscribe("stored", "com.admetos.accounts.*", "stored-a2.example", ORG_A);
+    h.state.removed.set(`${ORG_A.id}/stored`, { id: "inst_stored_a", grant: h.state.installs.get(`${ORG_A.id}/stored`)!, removedAt: h.state.clock });
+    h.state.installs.delete(`${ORG_A.id}/stored`);
+    h.state.clock += 1000;
+    await publishRemoval("stored", ORG_A, (removal.data as { installationId: string }).installationId);
+    await h.drain();
+    expect(postsTo("stored-a.example")).toEqual([]);
+    expect(postsTo("stored-a2.example")).toEqual([]);
+    expect(subRow(inA)).toEqual({ disabled_reason: "uninstalled" });
+  });
+
+  it("sends nothing for a removal whose payload or subject does not match the installation", async () => {
+    await subscribe("stored", "com.admetos.accounts.*", "stored.example");
+    const id = "inst_stored_acme";
+    h.state.removed.set(`${ORG_A.id}/stored`, { id, grant: h.state.installs.get(`${ORG_A.id}/stored`)!, removedAt: h.state.clock });
+    h.state.installs.delete(`${ORG_A.id}/stored`);
+    h.state.clock += 1000;
+    await publishRemoval("stored", ORG_A, id, { org: ORG_B.id });
+    await publishRemoval("stored", ORG_A, "inst_somebody_else", { installationId: id });
+    await publishRemoval("operate", ORG_A, id);
+    await h.drain();
+    expect(postsTo("stored.example")).toEqual([]);
+  });
+
+  it("retries a failing endpoint like any delivery, then deletes the subscription", async () => {
+    const id = await subscribe("stored", "com.admetos.accounts.*", "stored.example");
+    h.setResponse(() => new Response("down", { status: 503 }));
+    await removeApp("stored");
+    await h.drainOnce(); // fanout
+    for (let attempt = 1; attempt <= MAX_DELIVERY_ATTEMPTS; attempt++) {
+      const out = await h.drainOnce();
+      if (attempt < MAX_DELIVERY_ATTEMPTS) {
+        expect(out.retried).toHaveLength(1);
+        h.sent.push({ body: out.retried[0]!.body, attempts: attempt + 1 });
+      } else expect(out.retried).toEqual([]);
+    }
+    expect(h.posts).toHaveLength(MAX_DELIVERY_ATTEMPTS);
+    expect(subRow(id)).toBeUndefined();
+    expect(h.raw.prepare("SELECT count(*) AS n FROM dead_letters").get()).toEqual({ n: 0 });
+  });
+
+  it("deletes the subscription when the queue gives the final delivery up", async () => {
+    const id = await subscribe("stored", "com.admetos.accounts.*", "stored.example");
+    await removeApp("stored");
+    await h.drainOnce(); // fanout
+    await h.drainDeadLetterQueue();
+    expect(subRow(id)).toBeUndefined();
+  });
+
+  it("sends nothing on this path to an app installed again before it went out", async () => {
+    const id = await subscribe("stored", "com.admetos.accounts.*", "stored.example");
+    const grant = h.state.installs.get(`${ORG_A.id}/stored`)!;
+    await removeApp("stored");
+    await h.drainOnce(); // fanout: the final delivery is queued
+    h.state.installs.set(`${ORG_A.id}/stored`, grant);
+    await h.drain();
+    expect(h.posts).toEqual([]);
+    expect(subRow(id)).toEqual({ disabled_reason: null });
   });
 });
 

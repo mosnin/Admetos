@@ -43,7 +43,7 @@ const log = createLogger("events");
 /** What the bus puts on the `admetos-events` queue. Both kinds carry the org so the consumer never reads across orgs. */
 export type QueueMessage =
   | { kind: "fanout"; orgid: string; id: string }
-  | { kind: "deliver"; orgid: string; eventId: string; subscriptionId: string; probe?: boolean };
+  | { kind: "deliver"; orgid: string; eventId: string; subscriptionId: string; probe?: boolean; final?: boolean };
 
 export interface Deps {
   db: D1Database;
