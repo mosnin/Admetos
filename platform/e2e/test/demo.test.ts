@@ -172,6 +172,8 @@ async function world() {
       if (!app) throw new TypeError(`no route to ${req.url}`);
       return app(req);
     }) as typeof fetch,
+    // Both apps' hosts resolve to a public address (the gateway checks on every call).
+    resolve: async () => ["93.184.216.34"],
     // The floor rules in process; deployed, the gateway asks Govern.
     policy: memoryPolicy(),
     log: (e) => gatewayLog.push(e),

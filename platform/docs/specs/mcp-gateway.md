@@ -77,7 +77,7 @@ For a listing (`tools/list` at `/<slug>/all`, `admetos_search`, `admetos_describ
 
 For a call (`tools/call` with `<app>_<tool>`, or `admetos_call`) the gateway splits the name at the first `_`, checks the tool is in the caller's permitted list, exchanges a fresh token and calls the app. An app's JSON-RPC error is passed through; an app that cannot be reached answers a tool result with `isError: true`. Results are never cached.
 
-Rules: the inbound token goes only to Accounts. Redirects from apps and the bus are never followed. Deadlines: 5 s for Accounts, 8 s per app listing, 30 s per call, 5 s per graph read. A failed graph read is logged as `mcp.graph_unavailable`. Bodies over 4 MB are refused. An app that fails is logged (`mcp.app_unavailable`, with org, app and reason) and left out; the rest are listed.
+Rules: the inbound token goes only to Accounts. Redirects from apps and the bus are never followed. Every request to an app's `mcp.url` resolves its host again first and is refused (the app is unavailable) if any address is private, loopback, link-local or a metadata address (`guardedFetch` in `@admetos/sdk/ssrf`, ADR 0028). Deadlines: 5 s for Accounts, 8 s per app listing, 30 s per call, 5 s per graph read. A failed graph read is logged as `mcp.graph_unavailable`. Bodies over 4 MB are refused. An app that fails is logged (`mcp.app_unavailable`, with org, app and reason) and left out; the rest are listed.
 
 ## Rate limits
 
