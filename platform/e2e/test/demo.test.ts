@@ -3,7 +3,7 @@ import { createLocalJWKSet, type JSONWebKeySet, type JWTVerifyGetKey } from "jos
 import { EVENTS_AUDIENCE, MCP_AUDIENCE, MCP_ORIGIN, MCP_TOOL_SCOPES_META, WEBHOOK_SIGNATURE_HEADER, orgEventsChannel, type EventEnvelope } from "@admetos/contracts";
 import { admetosVerifier, appAudience, appToken, createEvent, eventsClient, memoryProvider, mintAgentToken, verifyAgentToken, verifyWebhook, type RealtimeBrowserFeed } from "@admetos/sdk";
 import { Browser, ISSUER, follow, location, manifest, operatorBrowser, person, registerThroughPage, setup, signInWithCode, type Env } from "@admetos/accounts/test/helpers.js";
-import { installationGrant } from "@admetos/accounts/src/installations.js";
+import { installationGrant, removedInstallationGrant } from "@admetos/accounts/src/installations.js";
 import { createApp as createBus, type QueueMessage } from "@admetos/events/src/app.js";
 import type { InstallationDirectory } from "@admetos/events/src/installations.js";
 import { handleQueue } from "@admetos/events/src/queue.js";
@@ -82,7 +82,10 @@ async function world() {
   const busVerifier = admetosVerifier({ issuer: ISSUER, audience: EVENTS_AUDIENCE, jwks });
   const secretKey = () => importSecretKey(WEBHOOK_KEY);
   // The bus asks Accounts about installations; production does it over a service binding (Accounts' InstallationDirectory).
-  const installations: InstallationDirectory = { grant: async (orgId, app) => installationGrant((await env.auth.$context).adapter, orgId, app) };
+  const installations: InstallationDirectory = {
+    grant: async (orgId, app) => installationGrant((await env.auth.$context).adapter, orgId, app),
+    removedGrant: async (orgId, app, id) => removedInstallationGrant((await env.auth.$context).adapter, orgId, app, id),
+  };
   bus = createBus({ db: d1, queue, realtime, verify: (t) => busVerifier.verifyAccessToken(t), secretKey, installations });
 
   /** The bus's queue consumer, run until nothing is left: fan-out, the realtime nudge, signed webhook deliveries. */
