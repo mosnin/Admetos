@@ -63,7 +63,7 @@ The gateway's autonomy meters for one workspace (`specs/mcp-gateway.md`, "Autono
 
 - Summary: agent calls (and how many were changes); decisions asked of people per 1,000 agent calls; the share of calls that named their record; the share of changes that can be undone; the median time to answer an approval, as its bucket, with how many were answered and lapsed; calls a default budget would have held.
 - Decisions: allowed, held for approval, denied, refused for want of a decision.
-- Agents: busiest first (records touched), each with calls, sends, deletes, its busiest day and the days it passed a default budget. An agent bound to the workspace (`agentPrincipal`) by name, any other by its id.
+- Agents: busiest first. Each row reads name, then records touched, then one secondary line: calls, sends, deletes, its busiest day and the days it passed a default budget. An agent bound to the workspace (`agentPrincipal`) is shown by name; any other has been removed and reads "Removed agent", its id first on the secondary line.
 - The default budgets, stated as counted and not enforced.
 
 Accounts asks the gateway's `AutonomyReports` entrypoint over a service binding (`GATEWAY_METERS`, RPC; it has no URL), for the viewer's workspace only, and keeps an answer only if it parses as that workspace's report. Without the binding the page says the meters are not connected; when the gateway cannot answer, "The report is unavailable right now". With no agent calls in the period it says so instead of showing zeros.
