@@ -55,3 +55,14 @@ new_sqlite_classes = ["RateLimitCounter"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["HeldCallStore"]
+
+# The autonomy meters (src/autonomy.ts, specs/mcp-gateway.md "Autonomy meters"):
+# agents' calls, the decisions they got and what they reached, per org per day.
+# Written in batches after responses, never on a call's path. Apply the
+# migrations with `wrangler d1 migrations apply admetos-mcp`. Accounts reads the
+# report through the AutonomyReports entrypoint, never this database.
+[[d1_databases]]
+binding = "METERS"
+database_name = "admetos-mcp"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "migrations"

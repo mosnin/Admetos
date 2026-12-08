@@ -1,5 +1,6 @@
 import { SCOPES, parseScopes } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
+import { AUTONOMY_PERIODS, type AutonomyReport } from "./autonomy.js";
 
 /**
  * Server-rendered pages: semantic HTML in one frame, styled only by same-origin
@@ -475,7 +476,7 @@ export function orgPage(
     opts.org.name,
     `
 <h1>${esc(opts.org.name)}</h1>
-<p>${opts.org.personal ? "Personal workspace · " : ""}<a href="${base}/activity">Activity</a>${manager ? ` · <a href="${base}/audit">Audit</a>` : ""}</p>
+<p>${opts.org.personal ? "Personal workspace · " : ""}<a href="${base}/activity">Activity</a>${manager ? ` · <a href="${base}/audit">Audit</a> · <a href="${base}/autonomy">Autonomy</a>` : ""}</p>
 ${error(opts.error)}
 <h2>Members</h2>
 <ul>${members}${invitations}</ul>
@@ -779,6 +780,83 @@ export function auditPage(opts: { org: { slug: string; name: string }; entries: 
 <h1>Audit</h1>
 ${rows ? `<ol aria-label="Audit log">${rows}</ol>` : "<p>Nothing yet</p>"}
 ${opts.next ? `<p><a href="${base}/audit?before=${opts.next}">Older</a></p>` : ""}`,
+    200,
+    { layout: "console" },
+  );
+}
+
+// ---- autonomy: what agents asked of the gateway, and of people (autonomy.ts, specs/console.md "Autonomy")
+
+const count = (n: number) => n.toLocaleString("en-US");
+const percent = (share: number | null) => (share === null ? "No calls yet" : `${Math.round(share * 100)}%`);
+const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
+/** A UTC day, kept on one line. */
+const day = (d: string) => `<time datetime="${esc(d)}">${esc(d)}</time>`;
+
+/**
+ * An org's Autonomy report, for its owners and admins. `report` undefined:
+ * the gateway could not answer. `connected` false: no gateway meters are
+ * bound to this console at all.
+ */
+export function autonomyPage(opts: {
+  org: { slug: string; name: string };
+  days: number;
+  report?: AutonomyReport;
+  connected: boolean;
+  /** Agent names by agent id; an agent not bound to the org is shown by id. */
+  names: ReadonlyMap<string, string>;
+}): Response {
+  const base = `/orgs/${esc(opts.org.slug)}`;
+  const periods = AUTONOMY_PERIODS.slice()
+    .sort((a, b) => a - b)
+    .map((d) => (d === opts.days ? `<span aria-current="page">${d} days</span>` : `<a href="${base}/autonomy?days=${d}">${d} days</a>`))
+    .join(" · ");
+  const r = opts.report;
+  let body: string;
+  if (!opts.connected) body = `<p>The gateway's meters are not connected to this console.</p>`;
+  else if (!r) body = `<p role="alert">The report is unavailable right now</p>`;
+  else if (r.calls === 0) body = `<p>No agent calls through the gateway in these ${r.days} days.</p>`;
+  else {
+    const a = r.approvals;
+    const answered = a.median
+      ? `${esc(a.median)} <small>${count(a.answered)} answered${a.lapsed ? `, ${count(a.lapsed)} lapsed` : ""}</small>`
+      : a.lapsed
+        ? `None answered <small>${count(a.lapsed)} lapsed</small>`
+        : "No approvals asked";
+    const agents = r.agents
+      .map((g) => {
+        const name = esc(opts.names.get(g.agentId) ?? g.agentId);
+        const parts = [plural(g.calls, "call"), plural(g.sends, "send"), plural(g.deletes, "delete")];
+        if (g.busiestDay) parts.push(`busiest day ${day(g.busiestDay.day)}, ${plural(g.busiestDay.records, "record")}`);
+        if (g.daysOverBudget) parts.push(`over a default budget on ${plural(g.daysOverBudget, "day")}`);
+        return `<li><span>${name} <small>${parts.join(" · ")}</small></span> <span>${plural(g.records, "record")} touched</span></li>`;
+      })
+      .join("");
+    body = `<dl aria-label="Summary">
+<dt>Agent calls</dt><dd>${count(r.calls)} <small>${plural(r.changes, "change")}</small></dd>
+<dt>Decisions asked of people per 1,000 agent calls</dt><dd>${r.askedPer1000 === null ? "No calls yet" : count(r.askedPer1000)} <small>${plural(r.asked, "decision")} asked</small></dd>
+<dt>Calls that named their record</dt><dd>${percent(r.targetedShare)}</dd>
+<dt>Changes that can be undone</dt><dd>${r.changes ? percent(r.compensableShare) : "No changes yet"}</dd>
+<dt>Median time to answer an approval</dt><dd>${answered}</dd>
+<dt>Calls a default budget would have held</dt><dd>${count(r.shadowHolds)}</dd>
+</dl>
+<h2>Decisions</h2>
+<dl aria-label="Decisions">
+<dt>Allowed</dt><dd>${count(r.decisions.allowed)}</dd>
+<dt>Held for approval</dt><dd>${count(r.decisions.held)}</dd>
+<dt>Denied</dt><dd>${count(r.decisions.denied)}</dd>
+<dt>Refused, no decision could be had</dt><dd>${count(r.decisions.unavailable)}</dd>
+</dl>
+<h2>Agents</h2>
+${agents ? `<ul aria-label="Agents">${agents}</ul>` : "<p>None</p>"}
+<p><small>Default budgets per agent per day, counted and not enforced: ${plural(r.budget.records, "record")}, ${plural(r.budget.sends, "send")}, ${plural(r.budget.deletes, "delete")}.</small></p>`;
+  }
+  return page(
+    `${opts.org.name} autonomy`,
+    `<p><a href="${base}">${esc(opts.org.name)}</a></p>
+<h1>Autonomy</h1>
+<p>${periods}${r ? ` <small>${day(r.from)} to ${day(r.to)}, UTC</small>` : ""}</p>
+${body}`,
     200,
     { layout: "console" },
   );

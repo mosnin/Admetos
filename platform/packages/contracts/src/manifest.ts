@@ -5,6 +5,7 @@ import { EVENT_TYPE_PATTERN, TypeFilter } from "./events.js";
 import { MCP_GATEWAY_APP } from "./mcp.js";
 import { BILLING_APP } from "./billing.js";
 import { AGENT_LAYER_APP } from "./agents.js";
+import { RESEARCH_APP } from "./research.js";
 import { ObjectDeclaration } from "./objects.js";
 import { ToolPolicyDeclaration, toolDeclarationProblems } from "./policy.js";
 
@@ -120,12 +121,12 @@ export const MANIFEST_WELL_KNOWN_PATH = "/.well-known/admetos-app.json";
  * tool prefix at the gateway, so none of these may belong to an app. The
  * exceptions are platform services that hold a first-party client of their
  * own: the gateway (`MCP_GATEWAY_APP`), billing (`BILLING_APP`) and the
- * agent layer (`AGENT_LAYER_APP`, ADR 0027).
+ * agent layer (`AGENT_LAYER_APP`, ADR 0027) and research (`RESEARCH_APP`, ADR 0033).
  */
-export const RESERVED_APP_IDS = ["accounts", "admetos", "agents", "billing", "console", "edge", "events", "mcp"] as const;
+export const RESERVED_APP_IDS = ["accounts", "admetos", "agents", "billing", "console", "edge", "events", "mcp", "research"] as const;
 
 export function isReservedAppId(id: string, firstParty: boolean): boolean {
-  if ((id === MCP_GATEWAY_APP || id === BILLING_APP || id === AGENT_LAYER_APP) && firstParty) return false;
+  if ((id === MCP_GATEWAY_APP || id === BILLING_APP || id === AGENT_LAYER_APP || id === RESEARCH_APP) && firstParty) return false;
   return (RESERVED_APP_IDS as readonly string[]).includes(id);
 }
 

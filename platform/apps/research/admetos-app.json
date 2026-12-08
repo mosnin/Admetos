@@ -1,0 +1,43 @@
+{
+  "$schema": "https://admetos.org/schemas/admetos.app.schema.json",
+  "manifestVersion": 1,
+  "id": "research",
+  "name": "Research",
+  "description": "Web research with citations and read-only tools from the tool catalog, paid from the workspace wallet.",
+  "homepage": "https://research.admetos.org",
+  "publisher": { "name": "Admetos", "url": "https://admetos.org", "firstParty": true },
+  "auth": {
+    "redirectUris": ["https://research.admetos.org/callback"],
+    "scopes": ["openid", "org:read", "events:publish", "wallet:charge", "research:read", "research:run", "catalog:call"],
+    "agents": { "scopes": ["research:read", "research:run"] }
+  },
+  "events": {
+    "publishes": [
+      { "type": "com.admetos.research.task.completed" },
+      { "type": "com.admetos.research.task.failed" }
+    ]
+  },
+  "mcp": {
+    "url": "https://research.admetos.org/mcp",
+    "tools": [
+      { "name": "search_web", "effect": "read", "output": "untrusted" },
+      { "name": "extract_pages", "effect": "read", "output": "untrusted" },
+      { "name": "find_entities", "effect": "read", "output": "untrusted" },
+      {
+        "name": "start_task",
+        "effect": "read",
+        "output": "untrusted",
+        "facts": [{ "name": "processor", "argument": "processor", "type": "enum", "values": ["lite", "base", "core", "core2x", "pro", "ultra", "ultra2x", "ultra4x", "ultra8x"] }]
+      },
+      { "name": "get_task", "effect": "read", "output": "untrusted" },
+      { "name": "catalog_search", "effect": "read", "output": "untrusted" },
+      { "name": "catalog_describe", "effect": "read", "output": "untrusted" },
+      {
+        "name": "catalog_call",
+        "effect": "read",
+        "output": "untrusted",
+        "facts": [{ "name": "tool", "argument": "tool", "type": "id" }]
+      }
+    ]
+  }
+}
