@@ -277,13 +277,16 @@ describe("app manifest", () => {
   it("reserves the platform's service ids, except the gateway's own first-party client", () => {
     const as = (id: string, firstParty = true) => manifestProblems(AppManifest.parse({ ...manifest, id, events: {}, publisher: { ...manifest.publisher, firstParty } }));
     for (const id of RESERVED_APP_IDS) {
-      if (id === "mcp" || id === "billing" || id === "agents") continue;
+      if (id === "mcp" || id === "billing" || id === "cards" || id === "agents") continue;
       expect(as(id), id).toEqual([`id: ${id} is reserved for the platform`]);
     }
     expect(as("mcp")).toEqual([]);
     expect(as("mcp", false)).toEqual(["id: mcp is reserved for the platform"]);
     expect(as("billing")).toEqual([]);
     expect(as("billing", false)).toEqual(["id: billing is reserved for the platform"]);
+    // The card vault (ADR 0033) is a platform service with a first-party client, like billing.
+    expect(as("cards")).toEqual([]);
+    expect(as("cards", false)).toEqual(["id: cards is reserved for the platform"]);
     // The agent layer (ADR 0027) holds the agents audience, so only its first-party manifest may use the id.
     expect(as("agents")).toEqual([]);
     expect(as("agents", false)).toEqual(["id: agents is reserved for the platform"]);

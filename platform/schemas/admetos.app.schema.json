@@ -98,6 +98,7 @@
               "wallet:read",
               "wallet:charge",
               "wallet:govern",
+              "cards:pay",
               "realtime:subscribe"
             ]
           }
@@ -144,6 +145,7 @@
                   "wallet:read",
                   "wallet:charge",
                   "wallet:govern",
+                  "cards:pay",
                   "realtime:subscribe"
                 ]
               }
