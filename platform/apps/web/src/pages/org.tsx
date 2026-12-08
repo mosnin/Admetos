@@ -5,7 +5,7 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Agent, Member, Team } from "../client/types";
-import { Orb } from "../components/agent";
+import { agentCounts, Orb } from "../components/agent";
 import { Agents, Clock, Mail, Person } from "../components/icons";
 import { Chip, type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
 import { LiveNumber } from "../components/live-number";
@@ -67,6 +67,8 @@ const TAB_LABEL: Record<Tab, string> = { all: "All", here: "Here now", admins: "
 export function OrgPage() {
   const { viewer } = useShell();
   const r = useResource("members", (c) => c.members());
+  const a = useResource("agents", (c) => c.agents());
+  const counts = agentCounts(a.status === "ready" ? a.data : []);
   const manage = viewer ? accountsUrl(viewer.workspace, "members") : "#";
   const solo = viewer?.workspace.personal ?? false;
   const invite = (label: string) => (
@@ -83,8 +85,8 @@ export function OrgPage() {
           {({ members, teams }) =>
             !alone ? (
               <>
-                <Kpis members={members} />
-                <People members={members} teams={teams} manage={manage} />
+                <Kpis members={members} counts={counts} />
+                <People members={members} teams={teams} manage={manage} owns={(m) => counts.byOwner.get(m.id) ?? 0} />
                 <Teams members={members} teams={teams} manage={manage} />
               </>
             ) : (
@@ -99,14 +101,14 @@ export function OrgPage() {
 
 const WEEK = 7 * 86_400_000;
 
-function Kpis({ members }: { members: Member[] }) {
+function Kpis({ members, counts }: { members: Member[]; counts: ReturnType<typeof agentCounts> }) {
   const joined = members.filter((m) => !m.invited);
   const here = joined.filter((m) => m.online);
   const week = joined.filter((m) => m.online || (m.lastSeenAt && Date.parse(m.lastSeenAt) >= now() - WEEK));
   const invited = members.filter((m) => m.invited);
-  const agents = joined.reduce((n, m) => n + m.agents, 0);
-  const owners = joined.filter((m) => m.agents > 0);
-  const top = [...joined].sort((a, b) => b.agents - a.agents)[0];
+  const owns = (m: Member) => counts.byOwner.get(m.id) ?? 0;
+  const owners = joined.filter((m) => owns(m) > 0);
+  const top = [...owners].sort((a, b) => owns(b) - owns(a))[0];
   return (
     <div className="kpis">
       <StatTile
@@ -122,7 +124,7 @@ function Kpis({ members }: { members: Member[] }) {
         foot={here.length ? here.map((m) => m.name.split(" ")[0]).slice(0, 3).join(", ") + (here.length > 3 ? ` and ${here.length - 3} more` : "") : "No one right now"}
       />
       <StatTile icon={Clock} label="Around this week" value={<LiveNumber value={week.length} />} foot={joined.length - week.length ? `${joined.length - week.length} not seen in a week` : "Everyone"} />
-      <StatTile icon={Agents} label="Agents they own" value={<LiveNumber value={agents} />} foot={top && top.agents ? `${owners.length} people own agents, most ${top.name.split(" ")[0]} with ${top.agents}` : "No one owns an agent yet"} />
+      <StatTile icon={Agents} label="Agents they own" value={<LiveNumber value={counts.owned} />} foot={top ? `${owners.length} ${owners.length === 1 ? "person owns" : "people own"} them, most ${top.name.split(" ")[0]} with ${owns(top)}` : "No one owns an agent yet"} />
       <StatTile icon={Mail} label="Invitations waiting" tone={invited.length ? "attention" : undefined} value={<LiveNumber value={invited.length} />} foot={invited.length ? "Resend or cancel them in Accounts" : "Everyone invited has joined"} />
     </div>
   );
@@ -155,7 +157,7 @@ function TeamChips({ ids, names }: { ids: string[]; names: Map<string, string> }
   );
 }
 
-function People({ members, teams, manage }: { members: Member[]; teams: Team[]; manage: string }) {
+function People({ members, teams, manage, owns }: { members: Member[]; teams: Team[]; manage: string; owns: (m: Member) => number }) {
   const [params, setParams] = useSearchParams();
   const [team, setTeam] = useState("any");
   const names = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
@@ -168,7 +170,7 @@ function People({ members, teams, manage }: { members: Member[]; teams: Team[]; 
     { key: "who", header: "Person", width: "32%", phone: "title", cell: (m) => <Who m={m} onOpen={() => show(m)} /> },
     { key: "teams", header: "Teams", width: "24%", hide: "md", cell: (m) => <TeamChips ids={m.teams} names={names} /> },
     { key: "role", header: "Role", width: "11%", phone: "end", cell: (m) => (m.role === "member" ? <span className="text-muted-foreground">Member</span> : <Chip tone="accent">{ROLE[m.role]}</Chip>) },
-    { key: "agents", header: "Agents", width: "9%", align: "end", hide: "lg", cell: (m) => <span className={`tabular ${m.agents ? "" : "text-faint"}`}>{m.agents}</span> },
+    { key: "agents", header: "Agents", width: "9%", align: "end", hide: "lg", cell: (m) => <span className={`tabular ${owns(m) ? "" : "text-faint"}`}>{owns(m)}</span> },
     { key: "seen", header: "Around", width: "18%", phone: "meta", cell: (m) => <span className={m.online ? "" : "text-muted-foreground"}>{presence(m)}</span> },
     {
       key: "menu",
@@ -254,7 +256,7 @@ function MemberSheet({ m, names, manage, onClose }: { m: Member | null; names: M
               ))}
             </ul>
           ) : (
-            <EmptyLine>{m.agents ? `${m.agents} ${m.agents === 1 ? "agent" : "agents"}, none you may see.` : "None yet."}</EmptyLine>
+            <EmptyLine>None yet.</EmptyLine>
           )}
         </>
       ) : null}
