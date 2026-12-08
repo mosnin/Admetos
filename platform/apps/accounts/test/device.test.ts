@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createLocalJWKSet, decodeProtectedHeader, jwtVerify, type JSONWebKeySet } from "jose";
 import { authorizeUrl, deviceLogin, pkcePair, type DeviceCodePrompt } from "@admetos/sdk/auth";
 import { ALL_SCOPES } from "../src/auth.js";
+import { DEVICE_CODES_MAX } from "../src/app.js";
 import { POLICY_SCOPE, SPECIALISTS_SCOPE } from "@admetos/contracts";
 import {
   Browser,
@@ -121,6 +122,22 @@ describe("device authorization (RFC 8628)", () => {
     expect(refreshed.status).toBe(200);
     const again = await (await verifier(env, appAudience("operate"))).verifyAccessToken(refreshed.json.access_token as string);
     expect(again.org.slug).toBe("acme");
+  });
+
+  it("limits how many device authorizations one network address can start", async () => {
+    const env = await setup();
+    const app = await register(env, nativeManifest());
+    const from = (ip: string) => ({ "cf-connecting-ip": ip });
+    for (let i = 0; i < DEVICE_CODES_MAX; i++) {
+      expect((await post(env, "/device/code", { client_id: app.native!.clientId, scope: "openid" }, from("203.0.113.7"))).status).toBe(200);
+    }
+    const refused = await post(env, "/device/code", { client_id: app.native!.clientId, scope: "openid" }, from("203.0.113.7"));
+    expect(refused.status).toBe(429);
+    expect(refused.json.error).toBe("temporarily_unavailable");
+    // Spoofed forwarding headers do not move the request to another address.
+    const spoofed = await post(env, "/device/code", { client_id: app.native!.clientId, scope: "openid" }, { ...from("203.0.113.7"), "x-forwarded-for": "198.51.100.1" });
+    expect(spoofed.status).toBe(429);
+    expect((await post(env, "/device/code", { client_id: app.native!.clientId, scope: "openid" }, from("203.0.113.8"))).status).toBe(200);
   });
 
   it("tells the device when the person denies", async () => {

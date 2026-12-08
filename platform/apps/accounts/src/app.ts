@@ -218,6 +218,9 @@ const INVITES_MAX = 20;
 const INVITES_WINDOW_SECONDS = 60 * 60;
 const REGISTRATIONS_MAX = 20;
 const REGISTRATIONS_WINDOW_SECONDS = 60 * 60;
+/** Device authorizations started per network address: each one is a stored row and a code someone may be shown. */
+export const DEVICE_CODES_MAX = 30;
+export const DEVICE_CODES_WINDOW_SECONDS = 15 * 60;
 const NOT_MEMBER = "Not a member of that workspace";
 const INVITE_EXPIRED = "This invitation has expired";
 /** Better Auth's refusals of an emailed code. A reset for an address with no account reads as a wrong code. */
@@ -876,6 +879,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   // RFC 8628: an app without a `resource` gets its own audience, as on /oauth2/authorize.
   app.post("/device/code", async (c) => {
+    if (!(await allow(`device-code:${ipOf(c)}`, DEVICE_CODES_MAX, DEVICE_CODES_WINDOW_SECONDS))) {
+      return c.json({ error: "temporarily_unavailable", error_description: "too many device authorizations; try again later" }, 429);
+    }
     const req = c.req.raw;
     if (!(req.headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded")) return auth.handler(req);
     const params = new URLSearchParams(await req.clone().text());
