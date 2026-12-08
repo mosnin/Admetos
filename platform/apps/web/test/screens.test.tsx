@@ -22,6 +22,7 @@ async function seedFor(scenario: Scenario): Promise<Map<string, unknown>> {
     ["records", await c.records()],
     ["connections", await c.connections()],
     ["drive", await c.drive()],
+    ["drive:fld_reports", await c.drive("fld_reports")],
     ["wallet", await c.wallet()],
     ["cards", await c.cards()],
     ["mandates", await c.mandates()],
@@ -90,6 +91,8 @@ describe("screens", () => {
     ["/billing", "By agent"],
     ["/billing", "Ledger"],
     ["/drive", "Drive"],
+    ["/drive", "Every file"],
+    ["/drive?folder=fld_reports", "November close"],
     ["/nowhere", "Nothing here"],
   ])("%s renders", async (path, expected) => {
     expect(text(await render("org", path))).toContain(expected);

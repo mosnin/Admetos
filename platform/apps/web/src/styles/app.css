@@ -1030,3 +1030,18 @@ button.list-r:hover {
   color: hsl(var(--muted-foreground));
   background: hsl(var(--muted));
 }
+
+/* A file's kind as a glyph on a quiet tile, the same size as a product logo in a row. */
+.file-tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: hsl(var(--muted-foreground));
+  background: hsl(var(--muted));
+}
+.file-tile[data-kind="folder"] {
+  color: hsl(var(--accent));
+  background: hsl(var(--accent) / 0.12);
+}

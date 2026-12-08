@@ -384,13 +384,49 @@ const TEAMS: Team[] = [
   { id: "tm_ops", name: "Ops", members: 1 },
 ];
 
-const DRIVE: DriveItem[] = [
-  { id: "drv_1", urn: "urn:admetos:drive:folder:fld_reports", name: "Reports", kind: "folder", sizeBytes: null, app: "drive", updatedAt: ago(20), by: { kind: "agent", name: "Ledger" } },
-  { id: "drv_2", urn: "urn:admetos:drive:file:fl_q4", name: "Q4 investor update.md", kind: "document", sizeBytes: 18_402, app: "operate", updatedAt: ago(60 * 30), by: { kind: "user", name: ME.name } },
-  { id: "drv_3", urn: "urn:admetos:drive:file:fl_leads", name: "Trade show leads.csv", kind: "data", sizeBytes: 241_900, app: "scalar", updatedAt: ago(60 * 5), by: { kind: "agent", name: "Scout" } },
-  { id: "drv_4", urn: "urn:admetos:drive:file:fl_notes", name: "Weekly planning notes.md", kind: "document", sizeBytes: 6_120, app: "podium", updatedAt: ago(60 * 24 * 7), by: { kind: "agent", name: "Harbor" } },
-  { id: "drv_5", urn: "urn:admetos:drive:file:fl_logo", name: "Brand mark.png", kind: "image", sizeBytes: 88_311, app: "drive", updatedAt: ago(60 * 24 * 14), by: { kind: "user", name: ME.name } },
+type F = [id: string, name: string, kind: DriveItem["kind"], size: number | null, app: string, min: number, by: DriveItem["by"]["kind"], who: string | null, folder?: string];
+const me = ME.name;
+/** Drive: every kind, every product, long names, unknown authors, two folders with files inside. */
+const DRIVE_ROWS: F[] = [
+  ["fld_reports", "Reports", "folder", null, "drive", 20, "agent", "Ledger"],
+  ["fld_calls", "Call notes and transcripts from customer and planning calls", "folder", null, "podium", 60 * 3, "agent", "Harbor"],
+  ["fl_q4", "Q4 investor update.md", "document", 18_402, "operate", 60 * 30, "user", me],
+  ["fl_leads", "Trade show leads.csv", "data", 241_900, "scalar", 60 * 5, "agent", "Scout"],
+  ["fl_notes", "Weekly planning notes.md", "document", 6_120, "podium", 60 * 24 * 7, "agent", "Harbor"],
+  ["fl_logo", "Brand mark.png", "image", 88_311, "drive", 60 * 24 * 14, "user", me],
+  ["fl_pr412", "Review of pull request 412, move checkout to the new payments API.md", "document", 31_200, "symbolic", 9, "agent", "Atlas"],
+  ["fl_sync", "nightly-sync-2026-12-08.log", "other", 4_812_330, "pipes", 1, "agent", "Tide"],
+  ["fl_payouts", "Stripe payouts matched to invoices, November 2026, final.xlsx", "data", 1_204_118, "billing", 60 * 3, "agent", "Quarterly revenue reconciliation and close assistant"],
+  ["fl_survey", "Onboarding survey summary.md", "document", 9_877, "tellme", 2, "agent", "Juniper"],
+  ["fl_release", "December release notes.md", "document", 12_004, "everest", 60 * 9, "agent", "Beacon"],
+  ["fl_hero", "january-sale-hero-variant-b.png", "image", 2_318_442, "marketer", 60 * 24 * 6, "agent", "Quill"],
+  ["fl_mig", "0042_rename_billing_tables.sql", "code", 2_840, "symbolic", 60 * 11, "agent", "Atlas"],
+  ["fl_memo", "Acme memories, merged.json", "data", 77_310, "stored", 60 * 24 * 4, "agent", "Mercer"],
+  ["fl_contract", "Acme master services agreement, signed.pdf", "document", 512_400, "drive", 60 * 24 * 12, "user", null],
+  ["fl_triage", "support-triage-rules.yaml", "code", 1_904, "operate", 60 * 24 * 3, "agent", "Inbox triage for support@northwind.dev"],
+  ["fl_board", "Board prep deck.key", "other", 24_400_000, "drive", 60 * 24 * 8, "user", "Ben Ito"],
+  ["fl_vendors", "Vendor list review.csv", "data", 18_220, "govern", 60 * 50, "agent", "Sable"],
+  ["fl_empty", "Untitled.md", "document", 0, "drive", 60 * 24 * 2, "app", null],
+  ["fl_r1", "November close.md", "document", 14_002, "billing", 60 * 24 * 5, "agent", "Ledger", "fld_reports"],
+  ["fl_r2", "October close.md", "document", 13_118, "billing", 60 * 24 * 35, "agent", "Ledger", "fld_reports"],
+  ["fl_r3", "Card spend by agent, Q4.csv", "data", 7_700, "billing", 60 * 24 * 2, "agent", "Ledger", "fld_reports"],
+  ["fl_c1", "Customer call with Acme, transcript.txt", "document", 88_100, "podium", 60 * 26, "agent", "Harbor", "fld_calls"],
+  ["fl_c2", "Weekly planning call, recording.mp4", "other", 412_000_000, "podium", 60 * 3, "agent", "Harbor", "fld_calls"],
 ];
+const ORG_ONLY = new Set(["Ben Ito", "Harbor", "Quarterly revenue reconciliation and close assistant", "Inbox triage for support@northwind.dev", "Sable", "Beacon", "Quill", "Mercer", "Juniper"]);
+function driveFor(scenario: Scenario, folder?: string): DriveItem[] {
+  if (scenario === "new") return [];
+  return DRIVE_ROWS.filter(([, , , , , , , who, f]) => (f ?? null) === (folder ?? null) && (scenario === "org" || !who || !ORG_ONLY.has(who))).map(([id, name, kind, sizeBytes, app, min, by, who]) => ({
+    id,
+    urn: `urn:admetos:drive:${kind === "folder" ? "folder" : "file"}:${id}` as DriveItem["urn"],
+    name,
+    kind,
+    sizeBytes,
+    app,
+    updatedAt: ago(min),
+    by: { kind: by, name: who },
+  }));
+}
 
 type A = [min: number, action: string, kind: AuditEntry["actor"]["kind"], name: string | null, target: string | null, ok: boolean, trace: string | null];
 /** The audit trail: sign-ins, grants, held and refused calls, connections, budget changes, many pages of it. */
@@ -565,7 +601,7 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
     policies: () => wait(() => (scenario === "new" ? POLICIES.slice(1, 3) : POLICIES)),
     audit: (cursor) => wait(() => page(scenario === "new" ? auditFor(scenario).slice(-1) : auditFor(scenario), cursor, 25)),
     members: () => wait(() => (scenario === "org" ? { members: MEMBERS, teams: TEAMS } : { members: [{ ...MEMBERS[0]!, role: "owner" as const, teams: [] }], teams: [] })),
-    drive: () => wait(() => (scenario === "new" ? [] : scenario === "solo" ? DRIVE.filter((d) => d.app !== "podium") : DRIVE)),
+    drive: (folder) => wait(() => driveFor(scenario, folder)),
     chat: (agentId) => wait(() => chats.get(agentId) ?? (agentId === "agt_01scout" && scenario !== "new" ? seedChat() : [])),
     send: (agentId, text) =>
       wait(() => {
