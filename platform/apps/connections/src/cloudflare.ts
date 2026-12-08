@@ -1,5 +1,5 @@
 import type { DirectConnector, DirectCredential, DirectExecuteInput } from "@admetos/contracts";
-import { DirectUnavailable, directFetch, form, jsonOf, outcome, seg } from "./direct-http.js";
+import { DirectUnavailable, directFetch, etagOf, form, ifMatch, jsonOf, outcome, seg } from "./direct-http.js";
 
 /**
  * The Cloudflare connector (ADR 0045): the only file that knows Cloudflare's
@@ -137,12 +137,12 @@ export function cloudflareConnector(opts: CloudflareOptions): DirectConnector {
         for (const [k, v] of Object.entries(spec.query ?? {})) if (v !== undefined) url.searchParams.set(k, v);
         const res = await directFetch(doFetch, url.toString(), {
           method: spec.method,
-          headers: { authorization: `Bearer ${cred.token}`, accept: "application/json", ...(spec.body ? { "content-type": "application/json" } : {}) },
+          headers: { authorization: `Bearer ${cred.token}`, accept: "application/json", ...(spec.body ? { "content-type": "application/json" } : {}), ...ifMatch(spec.method, input.ifMatch) },
           ...(spec.body ? { body: JSON.stringify(spec.body) } : {}),
           signal,
         });
         const body = (await jsonOf(res)) as { result?: unknown } | null;
-        return { ...outcome(res, body?.result ?? null), ...(renewed ? { credential: renewed } : {}) };
+        return { ...outcome(res, body?.result ?? null), ...etagOf(spec.method, res), ...(renewed ? { credential: renewed } : {}) };
       } catch (err) {
         if (err instanceof DirectUnavailable) return { ok: false, error: "provider_unavailable", ...(renewed ? { credential: renewed } : {}) };
         throw err;

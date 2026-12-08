@@ -48,7 +48,7 @@ export interface JournalEntry {
    * its canonical JSON as the call left it. Hashes, never values. Absent when
    * the tool declares no `observe`.
    */
-  observe?: { call: BuiltToolCall; fields: { at: string; hash: string; required: boolean }[] };
+  observe?: { call: BuiltToolCall; fields: { at: string; hash: string; required: boolean }[]; precondition?: "etag" };
   status: JournalStatus;
   /** When `compensating` began, ms since the epoch. */
   compensatingSince?: number;

@@ -1,4 +1,7 @@
 import {
+  ETAG_META,
+  IF_MATCH_META,
+  strongEtag,
   CONNECTIONS_CATALOG,
   MCP_TOOL_SCOPES_META,
   mayUse,
@@ -114,13 +117,16 @@ export async function handleRpc(core: Core, caller: McpCaller, msg: unknown): Pr
       const name = params.name;
       const args = params.arguments ?? {};
       if (typeof name !== "string" || !args || typeof args !== "object" || Array.isArray(args)) return error(-32602, "name and an arguments object are required");
-      const r = await executeTool(core, { orgId: caller.orgId, app: "mcp", principal: caller.principal, catalogOnly: true }, { tool: name, arguments: args as Json });
+      // The gateway's conditional write (ADR 0032): a strong tag only, and only the gateway's key.
+      const callMeta = params._meta && typeof params._meta === "object" ? (params._meta as Json) : {};
+      const tag = strongEtag(callMeta[IF_MATCH_META]);
+      const r = await executeTool(core, { orgId: caller.orgId, app: "mcp", principal: caller.principal, catalogOnly: true }, { tool: name, arguments: args as Json, ...(tag ? { ifMatch: tag } : {}) });
       const body = r.ok ? { data: r.data, receipt: r.receipt } : { error: r.error, receipt: r.receipt };
       return reply({
         content: [{ type: "text", text: JSON.stringify(body) }],
         structuredContent: body,
         isError: !r.ok,
-        _meta: { "com.admetos/receipt": r.receipt, ...(r.credits !== undefined ? { "com.admetos/credits": r.credits } : {}) },
+        _meta: { "com.admetos/receipt": r.receipt, ...(r.credits !== undefined ? { "com.admetos/credits": r.credits } : {}), ...(r.etag ? { [ETAG_META]: r.etag } : {}) },
       });
     }
     default:

@@ -26,6 +26,8 @@ import {
   journalUrn,
   writtenFields,
   missingWrittenField,
+  strongEtag,
+  ToolObserve,
   CONNECTIONS_CATALOG,
   connectionsToolDeclarations,
 } from "../src/index.js";
@@ -310,6 +312,13 @@ describe("what a call left behind (ADR 0032 decision 5)", () => {
       { at: "/result/data/title", value: "Fix", required: true },
       { at: "/result/data/head/ref", value: "fix", required: true },
     ]);
+  });
+
+  it("passes on only a strong version tag, the one If-Match can match", () => {
+    expect(strongEtag('"v2"')).toBe('"v2"');
+    for (const bad of ['W/"v2"', "v2", '"v2', '"a\"b"', `"${"x".repeat(300)}"`, '"v2"\r\nx: y', 7, undefined]) expect(strongEtag(bad)).toBeUndefined();
+    expect(ToolObserve.safeParse({ tool: "get", arguments: {}, precondition: "etag" }).success).toBe(true);
+    expect(ToolObserve.safeParse({ tool: "get", arguments: {}, precondition: "version" }).success).toBe(false);
   });
 
   it("names a field the call's own answer should have given and did not", () => {

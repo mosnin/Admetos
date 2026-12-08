@@ -359,6 +359,8 @@ export const EXECUTE_ERRORS = [
   "invalid_arguments",
   "provider_error",
   "provider_unavailable",
+  /** The record no longer had the version tag the call was conditional on; nothing ran (ADR 0032). */
+  "precondition_failed",
 ] as const;
 export type ExecuteErrorCode = (typeof EXECUTE_ERRORS)[number];
 
@@ -373,6 +375,8 @@ export interface ExecuteResult {
   /** Instant only: credits charged to the wallet. */
   credits?: number;
   traceId?: string;
+  /** A direct connector's read: the record's strong version tag, when the platform answered one. */
+  etag?: string;
 }
 
 /** A toolkit as a caller sees it: whether it can use it now. */
@@ -509,7 +513,9 @@ export interface ProviderExecuteInput {
 export interface ProviderExecution {
   ok: boolean;
   data?: unknown;
-  error?: "invalid_arguments" | "not_connected" | "payment_required" | "provider_error" | "provider_unavailable";
+  error?: "invalid_arguments" | "not_connected" | "payment_required" | "provider_error" | "provider_unavailable" | "precondition_failed";
+  /** A direct connector's read: the record's strong version tag (`ETag`), when the platform answered one. */
+  etag?: string;
   /** Instant only: what the provider charged, in micro-dollars, when it says. */
   chargeMicros?: number;
 }

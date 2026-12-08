@@ -565,6 +565,15 @@ export const ToolObserve = ToolCallTemplate.extend({
     .record(ObservedPointer, CallPointer)
     .refine((f) => Object.keys(f).length >= 1 && Object.keys(f).length <= 20, "1 to 20 fields")
     .optional(),
+  /**
+   * `etag`: the app answers the observing read with the record's version tag
+   * (`ETAG_META` on its result) and honours it on the inverse
+   * (`IF_MATCH_META` on the call): when the record has moved since the read,
+   * it runs nothing and answers `precondition_failed`. That closes the gap
+   * between the check and the inverse. Declare it only for an app that
+   * really does both: one that ignores the tag leaves the gap as it was.
+   */
+  precondition: z.literal("etag").optional(),
 });
 export type ToolObserve = z.infer<typeof ToolObserve>;
 
@@ -635,6 +644,16 @@ export function changedFields<T extends { at: string; required: boolean }>(writt
 
 export const ToolCompensation = z.union([z.enum(["none", "manual"]), ToolCallTemplate]);
 export type ToolCompensation = z.infer<typeof ToolCompensation>;
+
+/** Where an app names the version tag of the record a read answered (an HTTP entity tag, strong only), on that read's result (ADR 0032). */
+export const ETAG_META = "com.admetos/etag";
+/** Where the gateway asks an app to run a call only if the record still has this version tag, on the call (ADR 0032). The app answers `precondition_failed` and runs nothing when it does not. */
+export const IF_MATCH_META = "com.admetos/if-match";
+
+/** A strong HTTP entity tag (RFC 9110 section 8.8.3), short enough to carry. A weak tag never matches `If-Match`, so it is never sent. */
+export function strongEtag(value: unknown): string | undefined {
+  return typeof value === "string" && value.length <= 256 && /^"[\x21\x23-\x7e]*"$/.test(value) ? value : undefined;
+}
 
 /** Where the gateway puts the compensating call it built for a call, on that call's result. Set only by the gateway. */
 export const COMPENSATION_META = "com.admetos/compensation";

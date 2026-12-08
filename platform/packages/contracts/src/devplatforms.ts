@@ -279,6 +279,8 @@ export interface DirectExecuteInput {
   tool: string;
   arguments: Record<string, unknown>;
   link: DirectLink;
+  /** Run a write only if the record still has this strong version tag (`If-Match`); a platform that refuses answers `precondition_failed` (ADR 0032). */
+  ifMatch?: string;
 }
 
 /**

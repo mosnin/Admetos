@@ -4,6 +4,8 @@ import {
   ACCESS_TOKEN_TYPE,
   AGENT_ROLE,
   COMPENSATION_META,
+  ETAG_META,
+  IF_MATCH_META,
   IDEMPOTENCY_META,
   JOURNAL_META,
   MCP_AUDIENCE,
@@ -49,14 +51,14 @@ const personToken = (role: OrgClaim["role"] = "owner", sub = "usr_ada00001") => 
 const GITHUB_TOOLS = ["github_create_pull_request", "github_get_pull_request", "github_close_pull_request", "github_create_an_issue"];
 const PR = { owner: "acme-inc", repo: "site", title: "Fix the build", head: "feature", base: "main" };
 
-function world(opts: { noObserve?: boolean } = {}) {
+function world(opts: { noObserve?: boolean; conditional?: boolean } = {}) {
   const declared = connectionsToolDeclarations()
     .filter((d) => GITHUB_TOOLS.includes(d.name))
-    .map((d) => (opts.noObserve ? { ...d, observe: undefined } : d));
+    .map((d) => (opts.noObserve ? { ...d, observe: undefined } : opts.conditional && d.observe ? { ...d, observe: { ...d.observe, precondition: "etag" as const } } : d));
   const catalog: CatalogApp[] = [{ id: "connections", name: "Connections", mcp: "https://connections.test/mcp", scopes: ["connections:use"], tools: declared }];
   // GitHub, behind the connections service: its MCP answers in the service's shape, `{data, receipt}`.
-  const pulls = new Map<number, { state: "open" | "closed"; title: string; head: string; base: string; comments: number }>();
-  const calls: { name: string; args: Record<string, unknown>; sub: string; idempotencyKey?: unknown }[] = [];
+  const pulls = new Map<number, { state: "open" | "closed"; title: string; head: string; base: string; comments: number; version?: number }>();
+  const calls: { name: string; args: Record<string, unknown>; sub: string; idempotencyKey?: unknown; ifMatch?: unknown }[] = [];
   let receipts = 0;
   const served = { close: true, closeFails: false, createOmitsState: false };
   async function connections(req: Request): Promise<Response> {
@@ -70,9 +72,12 @@ function world(opts: { noObserve?: boolean } = {}) {
     if (msg.method === "tools/list") return reply({ tools: GITHUB_TOOLS.filter((t) => served.close || t !== "github_close_pull_request").map((name) => ({ name, inputSchema: { type: "object" } })) });
     const name = msg.params?.name ?? "";
     const args = msg.params?.arguments ?? {};
-    calls.push({ name, args, sub: String(claims.sub), idempotencyKey: msg.params?._meta?.[IDEMPOTENCY_META] });
-    const answer = (ok: boolean, body: Record<string, unknown>) =>
-      reply({ content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: { ...body, receipt: `rcp_${++receipts}` }, isError: !ok });
+    const ifMatch = msg.params?._meta?.[IF_MATCH_META];
+    calls.push({ name, args, sub: String(claims.sub), idempotencyKey: msg.params?._meta?.[IDEMPOTENCY_META], ...(ifMatch !== undefined ? { ifMatch } : {}) });
+    const answer = (ok: boolean, body: Record<string, unknown>, meta?: Record<string, unknown>) =>
+      reply({ content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: { ...body, receipt: `rcp_${++receipts}` }, isError: !ok, ...(meta ? { _meta: meta } : {}) });
+    // A version tag, as a platform that honours If-Match keeps one: it moves on every change.
+    const tag = (n: number) => `"v${pulls.get(n)?.version ?? 0}"`;
     const shown = (number: number) => {
       const pr = pulls.get(number)!;
       return { number, title: pr.title, body: null, state: pr.state, head: { ref: pr.head }, base: { ref: pr.base }, comments: pr.comments, html_url: `https://github.com/acme-inc/site/pull/${number}` };
@@ -86,12 +91,14 @@ function world(opts: { noObserve?: boolean } = {}) {
     }
     if (name === "github_get_pull_request") {
       if (!pulls.has(Number(args.pull_number))) return answer(false, { error: { code: "provider_error", message: "the tool failed" } });
-      return answer(true, { data: shown(Number(args.pull_number)) });
+      return answer(true, { data: shown(Number(args.pull_number)) }, { [ETAG_META]: tag(Number(args.pull_number)) });
     }
     if (name === "github_close_pull_request") {
       const pr = pulls.get(Number(args.pull_number));
       if (!pr || served.closeFails) return answer(false, { error: { code: "provider_error", message: "the tool failed" } });
+      if (ifMatch !== undefined && ifMatch !== tag(Number(args.pull_number))) return answer(false, { error: { code: "precondition_failed", message: "the record changed since it was read; nothing ran" } });
       pr.state = "closed";
+      pr.version = (pr.version ?? 0) + 1;
       return answer(true, { data: { number: args.pull_number, state: "closed" } });
     }
     if (name === "github_create_an_issue") return answer(true, { data: { number: 3 } });
@@ -128,13 +135,13 @@ function world(opts: { noObserve?: boolean } = {}) {
   let clock = 1_800_000_000_000;
   const logs: Record<string, unknown>[] = [];
   // The org's policy: by default allow; a test can deny or ask for approval on the inverse only.
-  const rule: { inverse?: "deny" | "require_approval" } = {};
+  const rule: { inverse?: "deny" | "require_approval"; beforeInverse?: () => void } = {};
   // Who owns which agent, as Govern's registry would say.
   const owners = new Map<string, string>();
   const policy = memoryPolicy({
     now: () => clock,
     owns: (req) => owners.get(req.context.compensates?.principal.id ?? "") === req.principal.id,
-    rule: (req: PolicyRequest) => (req.action.tool === "github_close_pull_request" && rule.inverse ? { decision: rule.inverse, reasons: [{ code: rule.inverse === "deny" ? "policy.denied" : "policy.requires_approval", policy: "Undo needs a look" }] } : undefined),
+    rule: (req: PolicyRequest) => (req.action.tool === "github_close_pull_request" && (rule.beforeInverse?.(), rule.inverse) ? { decision: rule.inverse, reasons: [{ code: rule.inverse === "deny" ? "policy.denied" : "policy.requires_approval", policy: "Undo needs a look" }] } : undefined),
   });
   const journal = memoryJournal();
   const events = memoryCallEvents();
@@ -354,6 +361,39 @@ describe("reading the record back first (ADR 0032 decision 5)", () => {
     expect(r._meta?.[COMPENSATION_META]).toBe("manual");
     expect(await w.tool(agent, "admetos_undo", { call: journal })).toMatchObject({ isError: true, structuredContent: { status: "cannot_be_taken_back", manual: "unresolved", pointer: "/result/data/state" } });
     expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toEqual([]);
+  });
+
+  it("makes the inverse conditional on the version it checked, where the app honours one, and refuses when the record moved in between", async () => {
+    w = world({ conditional: true });
+    const agent = await agentToken();
+    const { journal } = await openPullRequest(agent);
+    // Someone retitles it after the check read it and before the inverse runs: the check alone cannot see that.
+    w.rule.beforeInverse = () => {
+      const pr = w.pulls.get(17)!;
+      pr.title = "Renamed by a person";
+      pr.version = (pr.version ?? 0) + 1;
+      w.rule.beforeInverse = undefined;
+    };
+    const refused = await w.tool(agent, "admetos_undo", { call: journal });
+    expect(refused).toMatchObject({ isError: true, structuredContent: { status: "changed_since", fields: [] } });
+    expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toEqual([expect.objectContaining({ ifMatch: '"v0"' })]);
+    expect(w.pulls.get(17)).toMatchObject({ state: "open", title: "Renamed by a person" });
+    // Nothing ran, so the entry is as it was, and the next ask checks again and finds the new title.
+    expect(await w.journal.get(journal)).toMatchObject({ status: "recorded" });
+    expect(await w.tool(agent, "admetos_undo", { call: journal })).toMatchObject({ structuredContent: { status: "changed_since", fields: ["/result/data/title"] } });
+  });
+
+  it("sends the version with an inverse that finds the record as the check left it", async () => {
+    w = world({ conditional: true });
+    const agent = await agentToken();
+    const { journal } = await openPullRequest(agent);
+    expect(await w.tool(agent, "admetos_undo", { call: journal })).toMatchObject({ structuredContent: { status: "compensated" } });
+    expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toEqual([expect.objectContaining({ ifMatch: '"v0"' })]);
+    // Without the declaration nothing is made conditional.
+    w = world();
+    const again = await openPullRequest(agent);
+    await w.tool(agent, "admetos_undo", { call: again.journal });
+    expect(w.calls.find((c) => c.name === "github_close_pull_request")).not.toHaveProperty("ifMatch");
   });
 
   it("checks again before following a held inverse", async () => {
