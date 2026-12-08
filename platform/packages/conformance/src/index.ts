@@ -6,6 +6,7 @@ import {
   OBJECT_URN_PATTERN,
   accountsUrn,
   claimEventProblems,
+  correctionsInClaimEvent,
   objectUrl,
   parseClaimEventType,
   parseProposalEventType,
@@ -510,7 +511,7 @@ const CHECKS: Check[] = [
         const c = (e as { data?: { claim?: { capability?: { tool?: unknown } } } } | null)?.data?.claim?.capability;
         return typeof c?.tool === "string" && !tools.has(c.tool) ? [`the claim's capability ${c.tool} is not a tool mcp.tools declares`] : [];
       };
-      const problems = events.flatMap((e, i) => [...objectEventProblems(m, e), ...claimEventProblems(e), ...undeclared(e)].map((p) => `events[${i}]: ${p}`));
+      const problems = events.flatMap((e, i) => [...objectEventProblems(m, e), ...claimEventProblems(e), ...correctionsInClaimEvent(e), ...undeclared(e)].map((p) => `events[${i}]: ${p}`));
       const seen = new Set(events.map((e) => (e as { type?: unknown } | null)?.type));
       const unseen = publishedClaimTypes(m).filter((t) => !seen.has(t));
       if (unseen.length) problems.push(`no event of ${unseen.join(", ")}`);
