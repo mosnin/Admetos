@@ -13,6 +13,7 @@ import { BREACHED_PASSWORD, TWO_FACTOR_COOKIE, breachedPasswordCheckOn, isOperat
 import { GOOGLE_STEP_SECONDS, GoogleRefused, codeChallenge, googleAuthorizeUrl, googleIdentity, timingSafeEqual, type GoogleConfig, type GoogleRefusal } from "./google.js";
 import { appAudience } from "./apps.js";
 import { AGENT_STATUS, listOrgAgents, setAgentStatus } from "./agents.js";
+import { autonomyPeriod, readAutonomy, type AutonomySource } from "./autonomy.js";
 import { tokenGrant } from "./bus.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
@@ -45,6 +46,7 @@ import {
   activityFragment,
   activityPage,
   auditPage,
+  autonomyPage,
   backupCodesPage,
   checkEmailPage,
   codePage,
@@ -186,6 +188,8 @@ export interface AppOptions {
   mcpOrigin?: string;
   /** Where the activity page reads the bus. Absent: the page says activity is unavailable. */
   activity?: ActivityOptions;
+  /** The gateway's meters, for the Autonomy report (autonomy.ts). Absent: the page says they are not connected. */
+  autonomy?: AutonomySource;
   /** Who may use `/operator/*`: the same list that may manage OAuth clients (auth.ts). Absent: nobody. */
   operators?: Pick<AuthEnv, "OPERATOR_USER_IDS">;
   /** How `/operator/apps` fetches a manifest. Defaults to the global fetch and DNS over HTTPS. */
@@ -1792,6 +1796,17 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const names = new Map((await listMembers(v.db, v.org.id)).map((m) => [m.userId, m.name || m.email]));
     names.set(v.user.id, v.user.name || v.user.email);
     return auditPage({ org: v.org, entries: page.entries, names, ...(page.next ? { next: page.next } : {}) });
+  });
+
+  // What agents asked of the gateway, and of people (autonomy.ts, specs/console.md "Autonomy"): owners and admins only.
+  app.get("/orgs/:org/autonomy", async (c) => {
+    const v = await orgViewer(c, "/autonomy");
+    if (v instanceof Response) return v;
+    if (!isManager(v.role)) return forbiddenPage(NOT_MANAGER);
+    const days = autonomyPeriod(c.req.query("days"));
+    const report = options.autonomy ? await readAutonomy(options.autonomy, v.org.id, days) : undefined;
+    const names = new Map((await listOrgAgents(v.db, v.org.id)).map((a) => [a.agentId, a.name]));
+    return autonomyPage({ org: v.org, days, connected: Boolean(options.autonomy), names, ...(report ? { report } : {}) });
   });
 
   orgPost("invite", async (c, v, f) => {

@@ -88,9 +88,9 @@ export async function bindAgent(db: Store, input: { orgId: string; agentId: stri
 }
 
 /** The agents bound to an org, by name: who can act in it besides its people and apps. */
-export async function listOrgAgents(db: Pick<DBAdapter, "findMany">, orgId: string): Promise<{ name: string; revoked: boolean }[]> {
+export async function listOrgAgents(db: Pick<DBAdapter, "findMany">, orgId: string): Promise<{ agentId: string; name: string; revoked: boolean }[]> {
   const rows = await db.findMany<AgentPrincipal>({ model: "agentPrincipal", where: [{ field: "organizationId", value: orgId }] });
-  return rows.map((r) => ({ name: r.name, revoked: r.status !== AGENT_STATUS.active })).sort((a, b) => a.name.localeCompare(b.name));
+  return rows.map((r) => ({ agentId: r.agentId, name: r.name, revoked: r.status !== AGENT_STATUS.active })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**

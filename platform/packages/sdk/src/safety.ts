@@ -670,10 +670,10 @@ export class FlapGuard {
 // ---- loop breaker: repeated triggers and runaway volume ------------------------
 
 export interface LoopLimits {
-  /** Identical triggers allowed inside `windowMs`; the next one trips. */
+  /** Identical triggers allowed inside `windowMs`; the next one trips. At most `MAX_LOOP_LIMIT`. */
   maxRepeats: number;
   windowMs: number;
-  /** Triggers allowed in any hour; the next one trips. */
+  /** Triggers allowed in any hour; the next one trips. At most `MAX_LOOP_LIMIT`. */
   maxPerHour: number;
 }
 
@@ -687,7 +687,16 @@ export interface LoopState {
 
 export type LoopVerdict = { ok: true; state: LoopState } | { ok: false; state: LoopState; reason: "repeated" | "runaway"; count: number };
 
-const MAX_LOOP_KEPT = 200;
+/** How many recent triggers the state keeps. */
+export const MAX_LOOP_KEPT = 200;
+/**
+ * The highest limit the breaker can count to with `MAX_LOOP_KEPT` triggers
+ * kept. A larger limit, or one that is not a finite number, is read as this, so
+ * a limit set too high still trips rather than never.
+ */
+export const MAX_LOOP_LIMIT = MAX_LOOP_KEPT - 1;
+
+const loopLimit = (n: number): number => (Number.isFinite(n) ? Math.min(Math.max(Math.floor(n), 0), MAX_LOOP_LIMIT) : MAX_LOOP_LIMIT);
 
 /** A stable fingerprint of what a trigger asks for (the event id differs per firing; this does not). */
 export function triggerFingerprint(e: Pick<EventEnvelope, "type" | "subject" | "actortype" | "actorid">): string {
@@ -705,8 +714,8 @@ export function checkLoop(previous: LoopState | undefined, fingerprint: string, 
   const repeats = recent.filter((r) => r.fingerprint === fingerprint && r.at > now - limits.windowMs).length + 1;
   const lastHour = recent.filter((r) => r.at > now - 3_600_000).length + 1;
   const state: LoopState = { recent: [...recent, { at: now, fingerprint }].slice(-MAX_LOOP_KEPT) };
-  if (repeats > limits.maxRepeats) return { ok: false, state, reason: "repeated", count: repeats };
-  if (lastHour > limits.maxPerHour) return { ok: false, state, reason: "runaway", count: lastHour };
+  if (repeats > loopLimit(limits.maxRepeats)) return { ok: false, state, reason: "repeated", count: repeats };
+  if (lastHour > loopLimit(limits.maxPerHour)) return { ok: false, state, reason: "runaway", count: lastHour };
   return { ok: true, state };
 }
 

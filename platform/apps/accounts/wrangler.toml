@@ -49,3 +49,12 @@ migrations_dir = "migrations"
 # audit rows past AUDIT_RETENTION_DAYS and workspaces an erased account left empty. Bounded per run.
 [triggers]
 crons = ["*/5 * * * *"]
+
+# The console's Autonomy report (src/autonomy.ts, specs/console.md "Autonomy"):
+# the gateway's meters, read over RPC from its named entrypoint, so nothing on
+# the internet can ask for them. Without this binding the page says the meters
+# are not connected.
+[[services]]
+binding = "GATEWAY_METERS"
+service = "admetos-mcp"
+entrypoint = "AutonomyReports"
