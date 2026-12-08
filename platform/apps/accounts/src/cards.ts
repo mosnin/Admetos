@@ -4,6 +4,7 @@ import {
   GRANT_PERIODS,
   MAX_GRANT_DAYS,
   MemberRole,
+  currencyExponent,
   formatMinor,
   toMinorUnits,
   type CardOwner,
@@ -62,9 +63,30 @@ const cardName = (c: { brand: string; last4: string; nickname: string | null }) 
 const date = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /**
- * One owner's cards: each card, the agents that may pay with it and within
- * what, and the latest payments. `base` is where the page's forms post:
- * `/cards` for a person's own, `/orgs/<slug>/cards` for a workspace's.
+ * An amount as money ("$1,234.50", "€12.00"), from the exact decimal string:
+ * the minor units never pass through a float. An unknown code reads "12.00 XYZ".
+ */
+export function money(minor: number, currency: string): string {
+  const exp = currencyExponent(currency);
+  const abs = Math.abs(minor);
+  const decimal = `${minor < 0 ? "-" : ""}${Math.floor(abs / 10 ** exp)}${exp ? `.${String(abs % 10 ** exp).padStart(exp, "0")}` : ""}`;
+  try {
+    // Intl reads a decimal string exactly (ES2023), so no rounding happens here.
+    return new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: exp, maximumFractionDigits: exp }).format(decimal as unknown as number);
+  } catch {
+    return formatMinor(minor, currency);
+  }
+}
+
+/** A figure: tabular digits, kept on one line. */
+const figure = (text: string, note?: string) => `<span data-figure>${esc(text)}${note ? ` <small>${note}</small>` : ""}</span>`;
+
+/**
+ * One owner's cards: each card as a group of rows (the agents that may pay
+ * with it, each with its limits and a Stop), the grant form folded until
+ * asked for, Remove card set apart at the end of the group, then the latest
+ * payments. `base` is where the page's forms post: `/cards` for a person's
+ * own, `/orgs/<slug>/cards` for a workspace's.
  */
 export function cardsPage(
   opts: {
@@ -85,10 +107,11 @@ export function cardsPage(
   status = 200,
 ): Response {
   const { view, base } = opts;
-  const who = (orgId: string, agentId: string) => {
-    const name = esc(opts.names.get(agentId) ?? agentId);
+  const name = (agentId: string) => opts.names.get(agentId) ?? agentId;
+  /** The workspace, first on an agent's second line, when the page spans more than one. */
+  const where = (orgId: string) => {
     const org = opts.orgNames?.get(orgId);
-    return org ? `${name} <small>${esc(org)}</small>` : name;
+    return org ? [org] : [];
   };
   const today = date(opts.now);
   const cards = view.cards
@@ -99,9 +122,8 @@ export function cardsPage(
         .filter((g) => g.cardId === card.id)
         .map((g) => {
           const l = g.limits;
-          const limits = `${esc(formatMinor(l.perPayment, l.currency))} a payment, ${esc(formatMinor(l.periodLimit, l.currency))} a ${PERIOD_LABEL[l.period]}${l.merchants.length ? `, ${esc(l.merchants.join(", "))}` : ""}`;
-          const used = g.periodUsed ? ` · ${esc(formatMinor(g.periodUsed, l.currency))} used` : "";
-          return `<li><span>${who(g.orgId, g.agentId)} <small>${limits}${used} · until <time datetime="${esc(l.expiresAt)}">${esc(l.expiresAt.slice(0, 10))}</time></small></span> <form method="post" action="${base}/revoke">${hidden("grant", g.id)}<button type="submit" aria-label="Stop ${esc(opts.names.get(g.agentId) ?? g.agentId)} paying with ${label}">Stop</button></form></li>`;
+          const line = [...where(g.orgId), `${money(l.perPayment, l.currency)} a payment`, ...(l.merchants.length ? [l.merchants.join(", ")] : []), `until ${l.expiresAt.slice(0, 10)}`];
+          return `<li><span>${esc(name(g.agentId))} <small>${esc(line.join(" · "))}</small></span> ${figure(money(g.periodUsed, l.currency), `of ${esc(money(l.periodLimit, l.currency))} a ${PERIOD_LABEL[l.period]}`)} <form method="post" action="${base}/revoke">${hidden("grant", g.id)}<button type="submit" data-destructive aria-label="Stop ${esc(name(g.agentId))} paying with ${label}">Stop</button></form></li>`;
         })
         .join("");
       const options = opts.agents.map((a) => `<option value="${esc(`${a.orgId}/${a.agentId}`)}">${esc(a.name)}${opts.orgNames ? ` (${esc(a.orgName)})` : ""}</option>`).join("");
@@ -123,7 +145,7 @@ export function cardsPage(
 <h2 id="card-${id}">${label}${expiry}</h2>
 ${grants ? `<ul aria-label="Agents that may pay with ${label}">${grants}</ul>` : ""}
 ${grant}
-<form method="post" action="${base}/remove">${hidden("card", card.id)}<p><button type="submit" aria-label="Remove ${label}">Remove card</button></p></form>
+<form method="post" action="${base}/remove" data-apart>${hidden("card", card.id)}<p><button type="submit" data-destructive aria-label="Remove ${label}">Remove card</button></p></form>
 </section>`;
     })
     .join("\n");
@@ -131,7 +153,8 @@ ${grant}
   const payments = view.payments
     .map((p) => {
       const card = cardOf.get(p.cardId);
-      return `<li><span>${who(p.orgId, p.agentId)} <small>${esc(p.merchant)}${card ? ` · ${esc(cardName(card))}` : ""} · ${when(new Date(p.createdAt))}</small></span> <span>${esc(formatMinor(p.amount, p.currency))} <small>${STATUS[p.status]}</small></span></li>`;
+      const line = [...where(p.orgId), p.merchant, ...(card ? [cardName(card)] : [])];
+      return `<li><span>${esc(name(p.agentId))} <small>${esc(line.join(" · "))} · ${when(new Date(p.createdAt))}</small></span> ${figure(money(p.amount, p.currency), STATUS[p.status])}</li>`;
     })
     .join("");
   return page(
@@ -139,9 +162,9 @@ ${grant}
     `<p><a href="${esc(opts.back.href)}">${esc(opts.back.label)}</a></p>
 <h1>${esc(opts.title)}</h1>
 ${error(opts.error)}${notice(opts.notice)}
-${cards || "<p>No cards yet</p>"}
 <form method="post" action="${base}/add"><p><button type="submit">Add a card</button></p></form>
-${payments ? `<h2>Payments</h2>\n<ul aria-label="Payments">${payments}</ul>` : ""}`,
+${cards || "<p>No cards yet</p>"}
+${payments ? `<section aria-labelledby="payments">\n<h2 id="payments">Payments</h2>\n<ul aria-label="Payments">${payments}</ul>\n</section>` : ""}`,
     status,
     { layout: "console" },
   );
