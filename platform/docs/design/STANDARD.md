@@ -149,18 +149,26 @@ Names only; each product maps its palette in MAPPING.md. Light and dark are both
 
 Every rounded element has continuous (squircle) corners. The engine, not the author, sets the radius.
 
-- **Engine.** `squircle.css` (knobs and native `corner-shape: squircle`), `squircles.ts` (measures each
-  rounded element with a ResizeObserver), `<SquircleRoot />` mounted once in the root. Source:
-  overkill-setup `templates/squircle/`. Products vendor it into their lib, unchanged except the cap mode.
+- **Engine.** `squircle.css` (knobs, native `corner-shape: squircle`, the paint path), `squircles.ts`
+  (measures each rounded element with a ResizeObserver and draws it), `<SquircleRoot />` mounted once in
+  the root. Source: overkill-setup `templates/squircle/`. Products vendor it into their lib, unchanged
+  except the cap mode. One path generator: `figma-squircle`, corner smoothing 0.6.
+- **Every browser draws the squircle, Safari included.** Plain rounded corners are a defect, in any
+  browser. Chromium draws it natively with `corner-shape`. Safari (iOS and macOS) and Firefox take the
+  paint path: the engine draws the element's own background, border, box-shadows and focus outline as
+  one SVG on the squircle and applies it through `border-image` (outset for the shadow), so the box,
+  layout, hit area and text selection do not change, and hover, focus, theme and colour transitions are
+  redrawn live. Media (img, video, canvas, iframe) is clipped with `clip-path`. Check the paint path in
+  Chromium with `<html data-squircle-force="paint">`.
 - **Radius rule.** `radius = min(0.22 x shorter side, tier ceiling, --squircle-max)`. Authors keep writing
   the tier class; the class names the ceiling, the engine computes the corner.
 - **Tiers** (ceilings): `radius-control` 8px (rows, small controls, icon tiles, menu items),
   `radius-surface` 14px (cards, panels, inputs, menus, list groups), `radius-sheet` 20px (dialogs,
   popovers, sheets, banners), `radius-pill` full (pills, switches, round avatars). A product may set
   smaller ceilings (Scalar 4/8); it may not add tiers.
-- **Circles stay circles**: `rounded-full` or `data-shape="circle"`. **Clip mode** (`data-squircle="clip"`)
-  for media and image tiles in browsers without `corner-shape`; it cuts outer shadows, so elevation goes
-  on a parent and focus rings are inset.
+- **Circles stay circles**: `rounded-full` or `data-shape="circle"`. **Clip mode** (`data-squircle="clip"`,
+  automatic for media) clips to the squircle where `corner-shape` is missing; it cuts outer shadows, so
+  elevation goes on a parent and focus rings are inset.
 - **Nested corners** come out smaller on their own (the inner element is smaller). Never hand-tune them.
 - No raw `border-radius` in CSS or style props outside the engine. Charts, canvas and SVG art are exempt.
 - **Native**: SwiftUI `.rect(cornerRadius: r, style: .continuous)`; Expo `borderRadius` with
