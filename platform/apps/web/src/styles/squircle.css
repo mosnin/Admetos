@@ -8,13 +8,19 @@
   --squircle-ratio: 0.22;     /* radius = ratio × shorter side */
   --squircle-max: 20px;       /* never above the sheet tier (DESIGN.md, Corners) */
   --squircle-smoothing: 0.6;  /* Figma corner smoothing for every drawn path (0.6 = iOS) */
+  --squircle-native-scale: 1.419; /* native radius = radius × this; with superellipse(1.614) it is the Figma 0.6 corner */
 }
 
-/* Native path (Chromium): the browser draws the squircle; borders, shadows and focus rings follow it.
+/* Native path (Chromium): the browser draws the curve; borders, shadows and focus rings follow it. Chromium's own
+ * `squircle` keyword is superellipse(2), squarer than Figma's; superellipse(1.614) at 1.419 × the radius (the engine
+ * scales it) is the Figma 0.6 corner, so every browser draws the same shape (skill squircle-corners, "One curve").
  * <html data-squircle-force="paint"> turns it off so the Safari path can be checked in Chromium. */
-@supports (corner-shape: squircle) {
-  :root:not([data-squircle-mode="paint"]) :where([data-squircle], [class*="rounded-"]:not(.rounded-full, .rounded-none, [data-shape="circle"])) {
-    corner-shape: squircle;
+@supports (corner-shape: superellipse(1.614)) {
+  :root:not([data-squircle-mode="paint"]) :where([data-squircle], [class*="rounded-"]:not(.rounded-full, .rounded-none, .rounded-\[inherit\], [data-shape="circle"])) {
+    corner-shape: superellipse(1.614);
+  }
+  :root:not([data-squircle-mode="paint"]) :where(.rounded-\[inherit\]) {
+    corner-shape: inherit;
   }
   :root:not([data-squircle-mode="paint"]) :where(.rounded-full, [data-shape="circle"]) {
     corner-shape: round;
