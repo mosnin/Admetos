@@ -31,7 +31,7 @@ Operate already has the shape that works for people: a machine proposes, the pro
 
 - Contracts (`test/improvement.test.ts`): a proposal must change something; its replay must be of its own candidate against its own `from`; a rollback restores exactly what it names; `decidedBy` exactly when decided; lifetime at most 14 days; for any replay with something looser, no agent under any mandate may accept (property, seed 20261208); versions are a CAS chain (property); restoring the parent of the first version works; proposal events are checked for subject, app, state per verb, version on accept and acceptance rules.
 - Conformance (`proposals.events-valid`): required when an app publishes proposal event types.
-- Govern (`src/lib/improvement/improvement.test.ts`, `events.test.ts`): a regression opens one proposal and changes nothing; replay counts stricter decisions and joins verdicts (4 of 6 held back were refuted); a person accepts and the version records its parent; a set edited since is refused with 409; an agent without a mandate is refused, and with a mandate only on a complete, purely stricter replay; only a person dismisses; offers expire; rollback by proposal restores the original set and marks the undone proposal `rolled_back`; every published event passes the vendored kit's `proposalEventProblems`.
+- Govern (`src/lib/improvement/improvement.test.ts`, `events.test.ts`): a regression opens one proposal and changes nothing; replay counts stricter decisions and joins verdicts (4 of 6 held back were refuted); a person accepts and the version records its parent; a set edited since is refused with 409; an agent without a mandate is refused, and with a mandate only on a complete, purely stricter replay; only a person dismisses; offers expire; rollback by proposal restores the original set and marks the undone proposal `rolled_back`; every event the loop publishes names its declared record. Run through kit 0.5.0 (built from this commit) as Govern's `proposalEvents` adapter, `proposals.events-valid` passes.
 
 ## Migration path
 
@@ -50,12 +50,13 @@ Zero extra steps. A person with one workspace sees a proposal only when their ow
 
 ## Product adoption
 
-Govern: the policy set as the target (`urn:admetos:govern:policy_set:<workspace>`), proposals opened by ADR 0047 regressions with a candidate that holds that agent's writes through that capability for a person, replayed against `admetos_policy_decisions`, served at `GET /api/v1/proposals`, `POST /api/v1/proposals/<id>/accept|dismiss`, `GET|POST /api/v1/policy-versions`, published on the bus, swept hourly by the existing cron. `proposal` declared in Govern's manifest as an object (`work`) and the five event types as published. The kit is re-vendored at 0.5.0 and Govern's conformance test runs `proposals.events-valid`.
+Govern: the policy set as the target (`urn:admetos:govern:policy_set:<workspace>`), proposals opened by ADR 0047 regressions with a candidate that holds that agent's writes through that capability for a person, replayed against `admetos_policy_decisions`, served at `GET /api/v1/proposals`, `POST /api/v1/proposals/<id>/accept|dismiss`, `GET|POST /api/v1/policy-versions`, published on the bus, swept hourly by the existing cron. `proposal` declared in Govern's manifest as an object (`work`) and the five event types as published.
 
 ## Not yet (honest boundary)
 
 - No Govern UI for proposals: they are API and bus only. The card in Operate's inbox (a `work` card with `about` the policy set) is how a person sees one today.
 - No agent-facing accept route: the rule allows an agent under a mandate, and no route issues that yet.
+- Govern's vendored kit stays at 0.4.2 for now: 0.5.0 also carries `lifecycle.role-change-out-of-order` (membership versions), which Govern does not apply yet. When it does, re-vendor and add the `proposalEvents` adapter (`proposalEnvelopes` in `src/test/improvement-memory.ts`).
 - Hand edits to policies are not yet versions; Podium prompts, Operate routing and Pipes loops are not yet targets.
 
 ## Owner steps
