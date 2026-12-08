@@ -10,6 +10,11 @@ source_main=re.search(r'<main class="transition-fade" id="swup">(.*?)</main>',so
 hero=source_main.split('<footer class="site-footer')[0]
 hero=hero.replace('Building the <br><span data-hero-gradient>agentic AI <br>frontier.</span>','Building the <br><span data-hero-gradient>intelligent <br>future.</span>')
 hero=hero.replace('I’m Preston Wilms. Entrepreneur, builder, and author. <span>Admetos. Fortitudo. Independent ventures.</span>','Admetos. AI research &amp; development. <span>Independent products. Shared ambition.</span>')
+# Icons are Jiggicons drawn by <jigg-icon> (src/main.js registers them from the gitignored
+# src/jiggicons, built by scripts/sync-jiggicons.mjs): pages carry ids only, never a drawing.
+ICON={'close':'dismiss','arrow':'arrow-right','expand':'add'}
+def icon(name,size):return f'<jigg-icon name="{ICON[name]}" size="{size}"></jigg-icon>'
+ARROWS=f'<span class="arrow arrow-in" aria-hidden="true">{icon("arrow",16)}</span><span class="arrow arrow-out" aria-hidden="true">{icon("arrow",16)}</span>'
 def button(label,url):
  return f'<a class="button-05" href="{e(url)}"><span class="glass" aria-hidden="true"></span><span class="content"><span class="copy">{e(label)}</span></span></a>'
 def reveal(text):return f'<span data-reveal-06 data-resting-color="#f5f5f5">{text}</span>'
@@ -20,6 +25,7 @@ secondary=[('Developers','/developers/'),('News','/news/'),('Careers','/careers/
 links=lambda items:''.join(f'<a href="{u}"><span>{n}</span></a>' for n,u in items)
 shell=re.sub(r'<main class="transition-fade" id="swup">.*?</main>','<main class="transition-fade" id="swup">__BODY__</main>',source,flags=re.S)
 shell=re.sub(r'<head>.*?</head>','__HEAD__',shell,flags=re.S)
+shell=re.sub(r'<span class="toggle-mark" aria-hidden="true">\s*<svg.*?</svg>\s*</span>',lambda m:f'<span class="toggle-mark" aria-hidden="true">{icon("close",18)}</span>',shell,count=1,flags=re.S)
 shell=re.sub(r'<ul class="links">.*?</ul>','<ul class="links">'+''.join(f'<li><a href="{u}"><span>{n}</span></a></li>' for n,u in nav)+'</ul>',shell,flags=re.S)
 shell=re.sub(r'<div class="socials">.*?</div>','<div class="socials">'+links(secondary)+'</div>',shell,flags=re.S)
 shell=shell.replace('<p class="eyebrow">Preston Wilms</p>','<p class="eyebrow">Admetos</p>')
@@ -30,7 +36,8 @@ def write(path,title,desc,body):
  target=R/(path.strip('/')+'/index.html' if path!='/' else 'index.html');target.parent.mkdir(parents=True,exist_ok=True)
  head=f'<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>{e(title)} | Admetos</title><meta name="description" content="{e(desc)}"><link rel="canonical" href="https://admetos.org{path}"><link rel="icon" href="/brand/admetos-mark.png"><link rel="alternate" type="application/rss+xml" title="Admetos News" href="/feed.xml"><script type="module" src="/src/main.js"></script></head>'
  footer='<footer class="site-footer content-width"><span>© 2026 Admetos</span><a href="#top">Back to top</a></footer>'
- target.write_text('\n'.join(line.rstrip() for line in shell.replace('__HEAD__',head).replace('__BODY__',body+footer).splitlines())+'\n');routes.append(str(target.relative_to(R)));bodies[path]=(title,desc,body)
+ page=shell.replace('__HEAD__',head).replace('__BODY__',body+footer).replace('<span class="glass" aria-hidden="true"></span><span class="content">','<span class="glass" aria-hidden="true"></span><span class="content">'+ARROWS)
+ target.write_text('\n'.join(line.rstrip() for line in page.splitlines())+'\n');routes.append(str(target.relative_to(R)));bodies[path]=(title,desc,body)
 summary=f'<section class="home-intro content-width"><p class="section-label">Admetos</p><h2>Human ambition.<br>Machine {reveal("intelligence.")}</h2><div class="home-summary"><p class="lead">We build focused technology companies for people, AI agents, and the businesses they run together.</p><div class="cta-row">{button("Our company","/company/")}{button("Explore our products","/products/")}{button("Inside the lab","/research/")}</div></div></section>'
 hero=re.sub(r'<section class="home-intro content-width">.*?</section>',lambda m:summary,hero,flags=re.S)
 write('/','Research & Products','Independent research and focused software products for people and AI agents.',hero)
@@ -54,7 +61,7 @@ for p in products:
  body=f'<section class="story-section content-width"><div><p class="section-label">{e(p["category"])}</p><h1>{reveal(e(p["name"]))}</h1></div><div class="story-copy"><p class="lead">{e(p["tagline"])}</p><p>{e(p["description"])}</p><div class="capability-list">'+''.join(f'<p>{e(c)}</p>' for c in p['capabilities'])+f'</div><div class="cta-row">{button("Visit "+p["name"],p["url"])}</div></div></section><section class="page-next content-width">{button("All products","/products/")}</section>'
  write('/products/'+p['slug']+'/',p['name'],p['description'],body)
 focus=[('Context','Make knowledge available across tools and sessions.'),('Authority','Define what an agent can do, and keep a record of its actions.'),('Execution','Give agents a reliable place to use tools and complete work.'),('Coordination','Carry goals and state across teams, products, and time.')]
-research='<section class="editorial-page content-width"><p class="section-label">Research</p><h1>Intelligence<br>'+reveal('in context.')+'</h1><p class="lead">We study the foundations that turn intelligence into dependable work: memory, authority, execution, and coordination.</p><div class="writing-destinations">'+''.join(f'<article><p class="section-label">{e(s["role"])}</p><h2>{e(s["name"])}</h2><p>{e(s["description"])}</p>{button("Explore "+s["name"],"/research/"+s["slug"]+"/")}</article>' for s in systems)+'</div><div class="research-focus"><h2>Areas of focus.</h2><div class="accordion">'+''.join(f'<article class="item"><input class="toggle" type="checkbox" id="focus-{i}"><label class="question" for="focus-{i}"><span>{n}</span><span class="icon" aria-hidden="true"><span class="icon-mark"></span></span></label><div class="answer"><div class="answer-inner"><p>{d}</p></div></div></article>' for i,(n,d) in enumerate(focus))+'</div></div></section>'
+research='<section class="editorial-page content-width"><p class="section-label">Research</p><h1>Intelligence<br>'+reveal('in context.')+'</h1><p class="lead">We study the foundations that turn intelligence into dependable work: memory, authority, execution, and coordination.</p><div class="writing-destinations">'+''.join(f'<article><p class="section-label">{e(s["role"])}</p><h2>{e(s["name"])}</h2><p>{e(s["description"])}</p>{button("Explore "+s["name"],"/research/"+s["slug"]+"/")}</article>' for s in systems)+'</div><div class="research-focus"><h2>Areas of focus.</h2><div class="accordion">'+''.join(f'<article class="item"><input class="toggle" type="checkbox" id="focus-{i}"><label class="question" for="focus-{i}"><span>{n}</span><span class="icon" aria-hidden="true">{icon("expand",16)}</span></label><div class="answer"><div class="answer-inner"><p>{d}</p></div></div></article>' for i,(n,d) in enumerate(focus))+'</div></div></section>'
 write('/research/','Research','Context, authority, execution, and coordination for AI agents.',research)
 for s in systems:
  body=f'<section class="story-section content-width"><div><p class="section-label">{e(s["role"])}</p><h1>{reveal(e(s["name"]))}</h1></div><div class="story-copy"><p class="lead">{e(s["description"])}</p>'+''.join(f'<p>{e(c)}</p>' for c in s['capabilities'])+'<p>This describes our research direction, not a public product release.</p><div class="cta-row">'+button('Research inquiries','mailto:hello@admetos.org?subject=Research%20inquiry')+'</div></div></section>'

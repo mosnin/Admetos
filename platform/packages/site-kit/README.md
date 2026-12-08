@@ -4,6 +4,7 @@ The shared contract for every Admetos marketing, docs and help site (ADR 0008, 0
 
 - `ecosystem.json`: brands, apex domains, MCP endpoints. `null` means unconfirmed, and sites omit it.
 - `nav(brand, product, solutions)`: Product, Solutions, Company, then Docs and Sign in (Admetos-only).
+- Nav entries name a Jiggicons id (`docs/design/icons.md`); sparkle and lightning ids are refused by `test/icons.guard.test.ts`.
 - `agentInstalls(brand)`: the "Get started with your agent" rows for Claude, Codex and Grok; `marks/` holds their marks (MIT, from @lobehub/icons-static-svg).
 - `LEGAL_PAGES`: the legal set every site ships under `/legal`.
 - `tagConfigFromEnv(env)` + `startTags(config, { posthog: () => import("posthog-js"), sentry: () => import("@sentry/browser") })` + `consent`: the consent-gated tag layer. Pass only the loaders the site installed; a bundler cannot resolve a module named at runtime. Env names are in `TAG_ENV_VARS`.

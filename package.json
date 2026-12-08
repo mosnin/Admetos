@@ -4,13 +4,16 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "node scripts/sync-jiggicons.mjs",
     "dev": "vite --host 127.0.0.1",
+    "prebuild": "node scripts/sync-jiggicons.mjs",
     "build": "python3 scripts/build-pages.py && vite build",
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
     "@swup/head-plugin": "^2.3.1",
     "gsap": "^3.15.0",
+    "jiggicons": "^0.1.3",
     "keen-slider": "^6.8.6",
     "lenis": "^1.3.26",
     "number-flow": "^0.6.2",

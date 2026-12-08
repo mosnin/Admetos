@@ -20,8 +20,13 @@ import { initStatisticNumber } from './vendor/number-flow.js';
 import { auraBorder } from './vendor/aura.js';
 import { textReveal06 } from './vendor/reveal.js';
 import { swup } from './vendor/swup.js';
+import { define, register } from 'jiggicons/element';
+import * as icons from './jiggicons/index.js';
 
 // Site integration only. The supplied animation implementations live in vendor/.
+// Jiggicons: the pages carry <jigg-icon name> only; the drawings come from the synced folder.
+register(Object.values(icons));
+define();
 gsap.registerPlugin(ScrollTrigger);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const lenis = new Lenis({ autoRaf: false, lerp: 0.12, smoothWheel: !reducedMotion });
