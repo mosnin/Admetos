@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "outDir": "dist",
+    "rootDir": "src",
+    "paths": { "@admetos/contracts": ["../contracts/dist/index.d.ts"] }
+  },
+  "include": ["src"]
+}

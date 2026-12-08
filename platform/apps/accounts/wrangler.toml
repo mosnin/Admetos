@@ -1,0 +1,84 @@
+name = "admetos-accounts"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Static files: the brand mark, the fallback stylesheet and, at deploy, the skin
+# in public/assets/skin/. Paths without a file fall through to the Worker.
+[assets]
+directory = "./public"
+
+[vars]
+ISSUER = "https://accounts.admetos.org"
+# Comma-separated user ids allowed to register apps. Empty: nobody can.
+OPERATOR_USER_IDS = ""
+# Sender for verification and reset email, a Postmark sender signature.
+# With POSTMARK_TOKEN unset or this empty, a non-localhost issuer sends no email.
+MAIL_FROM = ""
+# The MCP gateway's public origin (ADR 0012). Defaults to https://mcp.admetos.org.
+# MCP_ORIGIN = "https://mcp.admetos.org"
+# The event bus the console's activity page reads. Unset: the page says activity is unavailable.
+EVENTS_URL = "https://events.admetos.org"
+# How browsers get live activity: "ably" (the bus's realtime provider) or "" to poll every 15 seconds.
+REALTIME_FEED = "ably"
+# Retention (src/retention.ts, ADR 0020): days the audit log keeps a row (default 400; a trigger
+# refuses to delete one younger than 365) and days a sent platform event stays in the outbox (default 7).
+AUDIT_RETENTION_DAYS = "400"
+OUTBOX_RETENTION_DAYS = "7"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "admetos-accounts"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "migrations"
+
+# Secrets (set with `wrangler secret put`, never committed):
+#   BETTER_AUTH_SECRET  signs cookies and OAuth state, encrypts the JWKS private keys
+#   POSTMARK_TOKEN      Postmark server token (verification and password reset email)
+#   GOOGLE_CLIENT_ID    Sign in with Google (ADR 0018): a Google OAuth web client whose
+#   GOOGLE_CLIENT_SECRET  redirect URI is <ISSUER>/login/google/callback. Both or neither;
+#                         without them the login page has no Google button.
+#   OTEL_EXPORTER_OTLP_ENDPOINT  optional; an OTLP/HTTP collector's base URL (https),
+#                        spans go to <it>/v1/traces as JSON (ADR 0029). Unset:
+#                        no spans are recorded or sent.
+#   OTEL_EXPORTER_OTLP_HEADERS   optional; the collector's auth, `name=value,...`
+# Var (optional): OTEL_TRACES_SAMPLER_ARG, the share of new traces recorded, 0 to 1 (default 1).
+
+# Every five minutes: send platform events still in the outbox (src/outbox.ts), then delete what is
+# past its retention (src/retention.ts): expired codes, sessions and rate-limit rows, old sent events,
+# audit rows past AUDIT_RETENTION_DAYS and workspaces an erased account left empty. Bounded per run.
+[triggers]
+crons = ["*/5 * * * *"]
+
+# The console's Autonomy report (src/autonomy.ts, specs/console.md "Autonomy"):
+# the gateway's meters, read over RPC from its named entrypoint, so nothing on
+# the internet can ask for them. Without this binding the page says the meters
+# are not connected.
+[[services]]
+binding = "GATEWAY_METERS"
+service = "admetos-mcp"
+entrypoint = "AutonomyReports"
+
+# The card vault (apps/cards, ADR 0036), over RPC from its named entrypoint: the
+# Cards pages, and Accounts' lifecycle events handed to it as they are published.
+# Without this binding there are no Cards pages.
+[[services]]
+binding = "CARDS"
+service = "admetos-cards"
+entrypoint = "CardVault"
+
+# The workspace wallet page (src/wallet.ts): billing's read of one org's wallet,
+# over RPC from its named entrypoint. Without this binding the page says billing
+# is not connected.
+[[services]]
+binding = "WALLET"
+service = "admetos-billing"
+entrypoint = "WalletConsole"
+
+# Drive (apps/drive, ADR 0053), over RPC from its named entrypoint: Accounts'
+# lifecycle events handed to it as they are published. Without this binding
+# Drive learns of them from the bus only.
+[[services]]
+binding = "DRIVE"
+service = "admetos-drive"
+entrypoint = "DriveStore"

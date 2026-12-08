@@ -1,0 +1,52 @@
+{
+  "$schema": "https://admetos.org/schemas/admetos.app.schema.json",
+  "manifestVersion": 1,
+  "id": "cards",
+  "name": "Cards",
+  "description": "Payment cards people keep at their Admetos account, and the limits within which agents may pay with them.",
+  "homepage": "https://accounts.admetos.org/cards",
+  "publisher": { "name": "Admetos", "url": "https://admetos.org", "firstParty": true },
+  "auth": {
+    "redirectUris": ["https://cards.admetos.org/callback"],
+    "scopes": ["openid", "cards:pay", "events:publish"],
+    "agents": { "scopes": ["cards:pay"] }
+  },
+  "events": {
+    "publishes": [
+      { "type": "com.admetos.cards.card.added", "description": "A card was added to a person's or a workspace's vault" },
+      { "type": "com.admetos.cards.card.removed", "description": "A card left the vault" },
+      { "type": "com.admetos.cards.grant.changed", "description": "An agent's grant on a card started or ended" },
+      { "type": "com.admetos.cards.spend.requested", "description": "An agent reserved a payment within its grant" },
+      { "type": "com.admetos.cards.spend.settled", "description": "The card paid" },
+      { "type": "com.admetos.cards.spend.declined", "description": "A payment ended without the card paying" }
+    ]
+  },
+  "mcp": {
+    "url": "https://cards.admetos.org/mcp",
+    "tools": [
+      { "name": "list_cards", "effect": "read" },
+      { "name": "get_payment", "effect": "read" },
+      {
+        "name": "pay",
+        "effect": "external",
+        "areas": ["billing"],
+        "cardinality": { "records": 1, "recipients": 1 },
+        "facts": [
+          { "name": "amount", "argument": "amount", "type": "amount" },
+          { "name": "currency", "argument": "currency", "type": "id" },
+          { "name": "merchant", "argument": "merchantDomain", "type": "domain" },
+          { "name": "grant", "argument": "grantId", "type": "id" }
+        ],
+        "compensation": { "tool": "cancel_payment", "arguments": { "paymentId": "/result/paymentId" } },
+        "observe": {
+          "tool": "get_payment",
+          "arguments": { "paymentId": "/result/paymentId" },
+          "fields": { "/result/grantId": "/arguments/grantId", "/result/merchant": "/arguments/merchantDomain", "/result/amount": "/arguments/amount", "/result/currency": "/arguments/currency" }
+        }
+      },
+      { "name": "cancel_payment", "effect": "write", "compensation": "none" }
+    ]
+  },
+  "objects": [],
+  "categories": ["finance"]
+}

@@ -1,0 +1,185 @@
+# TLA+ models
+
+Three protocols where at-least-once delivery, concurrency and reordering decide
+whether the ecosystem is correct. Each one is modelled small enough for TLC to
+search every interleaving, and `run.sh` checks every model in a few minutes,
+offline once the jar is cached. CI runs it as the `models` job in
+`.github/workflows/platform-ci.yml`.
+
+```sh
+bash specs/tla/run.sh              # every check
+bash specs/tla/run.sh HeldCall     # one module
+TLA2TOOLS=/path/to/tla2tools.jar bash specs/tla/run.sh
+```
+
+Needs Java 11 or later. `run.sh` downloads `tla2tools.jar` 1.7.4 once into
+`~/.cache/tla2tools` and refuses it unless its SHA-256 matches the pinned value.
+TLC runs on a temporary copy of this directory, so trace files never land here.
+
+Each check has an expected result:
+
+- **pass**: TLC finishes with no error.
+- **violate X**: TLC must find a counterexample to invariant X. A `*_today*.cfg`
+  model is the code as it is today, and the counterexample is a defect
+  described below. When the code is fixed, flip its config to the fixed constant
+  and make it a pass.
+- **reach P**: a predicate the model must be able to falsify. These prove the
+  model reaches the interesting cases at all (an event lands twice, an outcome
+  arrives before its request, a person is erased), so a pass is not vacuous.
+
+TLC searches breadth first and exhaustively over the bounded model. A verdict
+does not depend on scheduling, and with `-workers 1` the reported trace is the
+same on every run.
+
+## EventDelivery: the bus to one subscription
+
+`EventDelivery.tla` models one app's subscription in one org. Fan-out can be
+redelivered, an attempt can land and still count as failed (a lost ack), a
+failed attempt is retried, and the app can be uninstalled and installed again.
+After a removal, the app is owed exactly one thing: the `installation.removed`
+for the installation that was removed.
+
+| Invariant | Meaning | Code |
+|---|---|---|
+| `AppliedOnce` | The consumer applies each event id once, however often it lands | Operate `convex/admetosInbound.ts` (`admetosInboundEvents` on org and event id); SDK `packages/sdk/src/safety.ts` `DedupeStore`; conformance `webhook.redelivery-idempotent` in `packages/conformance/src/inbound.ts` |
+| `RemovalIsAboutARemovedInstallation` | An `installation.removed` reaches the app only about one of its own removed installations | `apps/events/src/installations.ts` `removalOf`, `finalDeliveryAllowed` |
+| `OnlyPublished` | Nothing the bus did not store is delivered | `apps/events/src/queue.ts` `fanout` |
+| `OnlyRemovalWhileUninstalled` | While the app is uninstalled, only its `installation.removed` reaches it | `queue.ts` `deliver` (asks `grant`, then `sendAttempt`) |
+| `RemovalOnlyWhileUninstalled` | The removal does not reach the app once it is installed again | `queue.ts` `deliverFinal` |
+
+Configs:
+
+| Config | ATOMIC_CHECK | Expect |
+|---|---|---|
+| `EventDelivery.cfg` | TRUE: check and send in one step | pass, every invariant |
+| `EventDelivery_window.cfg` | FALSE, as in the code | pass, the safety invariants |
+| `EventDelivery_window_strict.cfg` | FALSE | violate `OnlyRemovalWhileUninstalled` |
+| `EventDelivery_window_final.cfg` | FALSE | violate `RemovalOnlyWhileUninstalled` |
+
+**The window (today).** `deliver()` reads `grant()` and then POSTs, so an
+attempt that passed its check can land after the uninstall. `deliverFinal()` has
+the same gap: a removal that found the app uninstalled can land after it was
+reinstalled. Both gaps are bounded to one in-flight attempt per message, and the
+consumer's dedupe still applies each event once. The fix is either to document
+the window in `specs/events.md` ("an attempt in flight at uninstall may still
+arrive"), or to re-check the grant inside the attempt immediately before
+sending, which narrows the window but cannot close it without a fence at the
+receiver. The useful receiver-side rule is: drop an ordinary event when the
+receiver holds no installation, and drop a removal for an installation id older
+than the one it holds.
+
+The `_window` configs keep one fan-out copy (`MaxCopies = 1`). Redelivery is
+still covered by lost acks and retries, and two copies make the split-step
+state space too large for CI.
+
+## HeldCall: the approval waitpoint (ADR 0026)
+
+`HeldCall.tla` follows one held call from end to end:
+
+1. Govern decides, or the approval lapses.
+2. Two gateway followers each run `followApproval`: poll, re-check policy,
+   `claim` (held to running, exactly once, before `expiresAt`), exchange a
+   token, send `tools/call`, and `finish`. A follower can crash after claiming,
+   and another follower then reaps a call left running as failed.
+3. Govern publishes the decision and the outcome. Operate settles its task with
+   `mergeCallApproval`, buffering any outcome that arrives before the request.
+
+| Invariant | Meaning | Code |
+|---|---|---|
+| `AtMostOnce` | The app executes a held call at most once | `apps/mcp/src/waitpoint.ts` `claim` and `release` (one Durable Object step) |
+| `RunsOnlyApproved` | Only an approved call runs, never a denied one or one that expired before it was claimed | `gateway.ts` `followApproval`; `claim` checks `expiresAt` |
+| `NoStrandedOutcome` | Once the task exists, no outcome is left in the buffer | Operate `convex/_admetosIntake.ts` `settleHeldCall`, `admetosHeldCallOutcomes` |
+| `EndedMeansNotRun` | A call recorded as ended (denied, expired, refused) never ran | `waitpoint.ts` `finish`; `gateway.ts` `end`, `refuse` |
+| `OneOutcome` | Govern hears one outcome for a held call | `gateway.ts` `report` |
+| `OperateConverges` | With every event delivered, in any order, the task holds the single highest-ranked status | Operate `src/lib/call-approval.ts` `mergeCallApproval` |
+
+Configs:
+
+| Config | FINISH_CAS | TIMING | Expect |
+|---|---|---|---|
+| `HeldCall.cfg` | TRUE | FALSE | pass, every invariant, with crashes and no timing assumption |
+| `HeldCall_today.cfg` | TRUE, as in the code | TRUE | pass, every invariant |
+| `HeldCall_today_safety.cfg` | TRUE, as in the code | FALSE | pass, every invariant |
+| `HeldCall_without_cas.cfg` | FALSE, the code before the fix | TRUE | violate `EndedMeansNotRun` |
+
+**The refusal race (fixed).** Before the fix, TLC found this sequence:
+
+1. f1 claims the call and is sending it.
+2. f2 polls the same handle, its policy re-check refuses, and `refuse` calls
+   `finish(handle, ended)`.
+3. `finish` moved a held *or running* call, so the running call was recorded
+   as ended.
+4. f1's tools/call executed anyway, and `report` sent Govern both `refused`
+   and `executed`.
+
+Now `finish(handle, from, end)` changes the record only while it is still in
+the state its caller read. A refusal or a lapse ends from `held`. A run's own
+finish, and a follower giving up on a run as `interrupted`, end from that
+`running` and its `runningSince`. A caller whose finish did not apply reports
+nothing. A run's owner that finishes after another follower gave up on it
+still returns the tool's answer to its caller, and logs
+`mcp.held_call_late`. The `runningSince` comparison also covers a case the
+model folds into one step: a follower that read one run must not end a later
+one, after a release and a fresh claim.
+`apps/mcp/test/gateway.test.ts` races two followers both ways (refusal while
+the run is in flight, and after it ran) and checks the give-up path.
+`HeldCall_without_cas.cfg` keeps the old semantics as an expected
+counterexample, so the model provably tells the two apart.
+
+## MemberLifecycle: Accounts lifecycle in a consumer
+
+`MemberLifecycle.tla` covers one person in one org, mirrored by a product.
+Change reaches the product two ways:
+
+- events, delivered at least once and in any order: `member.role_changed`,
+  `member.removed`, `person.erased`;
+- sign-in: every `ensureCurrent` mirrors the ID token's org role, and an ID
+  token stays usable until it expires.
+
+| Invariant | Meaning | Code |
+|---|---|---|
+| `ErasedStaysOut` | An erased person never holds a membership again | Operate `convex/admetosInbound.ts` (`person.erased`), `convex/users.ts` (refuses `erasedAt`) |
+| `NoRegression` | The mirrored role is never older than the newest event or token already applied | `admetosInbound.ts` (`member_role_changed`, `member.removed`); `convex/_admetos.ts` `syncAdmetosOrg` |
+| `Converges` | Once every event arrived and every token expired, the product holds the truth | the same |
+
+Configs:
+
+| Config | GUARDED | Expect |
+|---|---|---|
+| `MemberLifecycle.cfg` | TRUE: the membership version watermark, as Operate now applies it | pass, every invariant |
+| `MemberLifecycle_today_safety.cfg` | FALSE: a consumer without the watermark | pass, `ErasedStaysOut` |
+| `MemberLifecycle_today.cfg` | FALSE | violate `NoRegression` |
+| `MemberLifecycle_today_order.cfg` | FALSE | violate `Converges` |
+
+The `_today` configs stay as counterexamples for every consumer that has not
+adopted the watermark yet. Without it, the product applies whichever change
+arrived last, which fails two ways:
+
+- A sign-in with an ID token minted before a removal or demotion puts the old
+  role back after the event was applied.
+- Two `member.role_changed` events delivered out of order leave the older role
+  in place for good.
+
+**The fix (`GUARDED = TRUE`).** Accounts keeps a version per (workspace,
+person) that only grows: adding, accepting an invitation, a role change, a
+removal and an erasure each bump it, and the row outlives the membership
+(`apps/accounts/migrations/0012_membership_version.sql`). Accounts stamps it
+on `member.removed`, `member.role_changed` and `person.erased`
+(`data.membershipVersion`) and on the `org` claim of every person token
+(`org.membershipVersion`). A product keeps the newest version it applied per
+(workspace, person), in a row that outlives the membership, and applies a
+change only when `membershipChangeApplies(mark, version)` from the contracts
+says so: not older than the mark, and unstamped only while nothing stamped was
+applied. The conformance kit checks it as `lifecycle.role-change-out-of-order`.
+
+A version is bumped just after the change it names, so for a moment a token
+can carry the version from before the change. The model's `>=` accepts an
+equal version; the newer event always arrives with a larger one, so the
+product converges.
+
+## Changing a model
+
+Keep each model faithful to the code it names. When a change to that code
+alters the protocol, update the model, run `run.sh`, and update this table in
+the same change. A new invariant needs a reachability predicate beside it if
+the case it guards could otherwise go unexercised.

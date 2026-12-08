@@ -1,0 +1,196 @@
+import {
+  granteeKey,
+  parseGranteeKey,
+  type ConnectionOwner,
+  type ConnectionStatus,
+  type Grantee,
+  type UsableConnection,
+} from "@admetos/contracts";
+
+/** A connection as the service holds it. */
+export interface Connection extends UsableConnection {
+  id: string;
+  orgId: string;
+  toolkit: string;
+  provider: string;
+  providerAccountId: string;
+  providerUserId: string;
+  createdBy: string | null;
+  createdAt: number;
+  updatedAt: number;
+  /** Direct connectors (ADR 0045): where webhooks come from, what the person sees, and the sealed credential. */
+  externalScope: string | null;
+  label: string | null;
+  sealedCredential: string | null;
+}
+
+interface Row {
+  id: string;
+  org_id: string;
+  owner_kind: "person" | "org";
+  owner_id: string | null;
+  toolkit: string;
+  provider: string;
+  provider_account_id: string;
+  provider_user_id: string;
+  status: ConnectionStatus;
+  created_by: string | null;
+  created_at: number;
+  updated_at: number;
+  external_scope: string | null;
+  label: string | null;
+  sealed_credential: string | null;
+}
+
+const INSERT_COLUMNS = "id, org_id, owner_kind, owner_id, toolkit, provider, provider_account_id, provider_user_id, status, created_by, created_at, updated_at";
+const COLUMNS = `${INSERT_COLUMNS}, external_scope, label, sealed_credential`;
+
+/** Ids: a prefix and 26 lowercase base32 characters from the CSPRNG. */
+export function newId(prefix: "con" | "rcp" | "evt"): string {
+  const alphabet = "0123456789abcdefghijklmnopqrstuv";
+  const bytes = crypto.getRandomValues(new Uint8Array(26));
+  let s = "";
+  for (const b of bytes) s += alphabet[b & 31];
+  return `${prefix}_${s}`;
+}
+
+/** The provider user a connection belongs to. The org is part of it, so an account never crosses workspaces. */
+export function providerUserId(orgId: string, owner: ConnectionOwner): string {
+  return owner.kind === "person" ? `adm:${orgId}:${owner.id}` : `adm:${orgId}:org`;
+}
+
+async function withGrants(db: D1Database, rows: Row[]): Promise<Connection[]> {
+  if (!rows.length) return [];
+  const marks = rows.map(() => "?").join(",");
+  const { results } = await db
+    .prepare(`SELECT connection_id, grantee FROM grants WHERE connection_id IN (${marks}) ORDER BY created_at, grantee`)
+    .bind(...rows.map((r) => r.id))
+    .all<{ connection_id: string; grantee: string }>();
+  const grants = new Map<string, Grantee[]>();
+  for (const g of results) {
+    const parsed = parseGranteeKey(g.grantee);
+    if (parsed) grants.set(g.connection_id, [...(grants.get(g.connection_id) ?? []), parsed]);
+  }
+  return rows.map((r) => ({
+    id: r.id,
+    orgId: r.org_id,
+    owner: r.owner_kind === "person" ? { kind: "person", id: r.owner_id! } : { kind: "org" },
+    toolkit: r.toolkit,
+    provider: r.provider,
+    providerAccountId: r.provider_account_id,
+    providerUserId: r.provider_user_id,
+    status: r.status,
+    grants: grants.get(r.id) ?? [],
+    createdBy: r.created_by,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    externalScope: r.external_scope,
+    label: r.label,
+    sealedCredential: r.sealed_credential,
+  }));
+}
+
+export async function insertConnection(
+  db: D1Database,
+  c: { id: string; orgId: string; owner: ConnectionOwner; toolkit: string; provider: string; providerAccountId: string; providerUserId: string; createdBy: string },
+  now: number,
+): Promise<void> {
+  await db
+    .prepare(`INSERT INTO connections (${INSERT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`)
+    .bind(c.id, c.orgId, c.owner.kind, c.owner.kind === "person" ? c.owner.id : null, c.toolkit, c.provider, c.providerAccountId, c.providerUserId, c.createdBy, now, now)
+    .run();
+}
+
+export async function getConnection(db: D1Database, orgId: string, id: string): Promise<Connection | undefined> {
+  const row = await db.prepare(`SELECT ${COLUMNS} FROM connections WHERE org_id = ? AND id = ?`).bind(orgId, id).first<Row>();
+  return row ? (await withGrants(db, [row]))[0] : undefined;
+}
+
+/** Every connection in an org that is not revoked, oldest first. */
+export async function listConnections(db: D1Database, orgId: string, toolkit?: string): Promise<Connection[]> {
+  const { results } = toolkit
+    ? await db.prepare(`SELECT ${COLUMNS} FROM connections WHERE org_id = ? AND toolkit = ? AND status != 'revoked' ORDER BY created_at, id`).bind(orgId, toolkit).all<Row>()
+    : await db.prepare(`SELECT ${COLUMNS} FROM connections WHERE org_id = ? AND status != 'revoked' ORDER BY created_at, id`).bind(orgId).all<Row>();
+  return withGrants(db, results);
+}
+
+export async function setStatus(db: D1Database, id: string, status: ConnectionStatus, now: number): Promise<void> {
+  await db.prepare("UPDATE connections SET status = ?, updated_at = ? WHERE id = ? AND status != 'revoked'").bind(status, now, id).run();
+}
+
+export async function putGrant(db: D1Database, c: Connection, g: Grantee, by: string, now: number): Promise<void> {
+  await db
+    .prepare("INSERT INTO grants (connection_id, org_id, grantee, created_by, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (connection_id, grantee) DO NOTHING")
+    .bind(c.id, c.orgId, granteeKey(g), by, now)
+    .run();
+}
+
+export async function deleteGrant(db: D1Database, c: Connection, g: Grantee): Promise<boolean> {
+  const r = await db.prepare("DELETE FROM grants WHERE connection_id = ? AND grantee = ?").bind(c.id, granteeKey(g)).run();
+  return (r.meta.changes ?? 0) > 0;
+}
+
+export async function instantEnabled(db: D1Database, orgId: string): Promise<boolean> {
+  const row = await db.prepare("SELECT instant_enabled FROM org_settings WHERE org_id = ?").bind(orgId).first<{ instant_enabled: number }>();
+  return row?.instant_enabled === 1;
+}
+
+export function setInstantStatement(db: D1Database, orgId: string, enabled: boolean, by: string | null, now: number): D1PreparedStatement {
+  return db
+    .prepare(
+      "INSERT INTO org_settings (org_id, instant_enabled, updated_by, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (org_id) DO UPDATE SET instant_enabled = excluded.instant_enabled, updated_by = excluded.updated_by, updated_at = excluded.updated_at",
+    )
+    .bind(orgId, enabled ? 1 : 0, by, now);
+}
+
+/** Statements that revoke connections locally; the provider removal is retried by the cron until it lands. */
+export function revokeStatement(db: D1Database, where: string, ...binds: unknown[]): D1PreparedStatement {
+  return db.prepare(`UPDATE connections SET status = 'revoked', updated_at = ? WHERE status != 'revoked' AND ${where}`).bind(...binds);
+}
+
+export interface Receipt {
+  id: string;
+  orgId: string;
+  app: string;
+  principal: { kind: "person" | "agent" | "app"; id: string };
+  actor?: string;
+  tool: string;
+  toolkit: string;
+  source?: "connection" | "instant";
+  connectionId?: string;
+  argumentsHash: string;
+  outcome: string;
+  traceId?: string;
+  holdId?: string;
+  creditsMicros?: number;
+  createdAt: number;
+}
+
+export function receiptStatement(db: D1Database, r: Receipt): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO calls (id, org_id, app, principal_kind, principal_id, actor, tool, toolkit, source, connection_id, arguments_hash, outcome, trace_id, hold_id, credits_micros, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      r.id,
+      r.orgId,
+      r.app,
+      r.principal.kind,
+      r.principal.id,
+      r.actor ?? null,
+      r.tool,
+      r.toolkit,
+      r.source ?? null,
+      r.connectionId ?? null,
+      r.argumentsHash,
+      r.outcome,
+      r.traceId ?? null,
+      r.holdId ?? null,
+      r.creditsMicros ?? null,
+      r.createdAt,
+    );
+}
+
+/** Pending connections older than this are failed and removed at the provider. */
+export const PENDING_TTL_MS = 60 * 60 * 1000;

@@ -1,0 +1,41 @@
+name = "admetos-cards"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ISSUER = "https://accounts.admetos.org"
+PUBLIC_URL = "https://cards.admetos.org"
+# "1" only with AgentCard production credentials: real cards, real money. Otherwise the sandbox.
+AGENTCARD_LIVE = ""
+# One of the redirect URIs registered on the AgentCard credentials: the hosted page's last button.
+# AGENTCARD_RETURN_URL = "https://accounts.admetos.org/cards"
+
+# Secrets (set with `wrangler secret put`, never in this file):
+#   AGENTCARD_CLIENT_ID       AgentCard OAuth client (Vault). All three or the vault is off.
+#   AGENTCARD_CLIENT_SECRET
+#   AGENTCARD_WEBHOOK_SECRET  the signing secret of the webhook endpoint at <PUBLIC_URL>/v1/provider/webhook
+#   CARDS_CLIENT_ID           the vault's own first-party client, to publish com.admetos.cards.* events
+#   CARDS_CLIENT_SECRET
+#   EVENTS_URL                e.g. https://events.admetos.org
+#   CARDS_ALLOW_FAKE          "1" only in local development (.dev.vars): the offline fake provider
+#   OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS  optional tracing (ADR 0029)
+
+[[d1_databases]]
+binding = "DB"
+database_name = "admetos-cards"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "migrations"
+
+# Rate limits (ADR 0023): counters in a Durable Object, shared by every isolate.
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimitCounter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimitCounter"]
+
+# End grants past their end and checkouts never sent, read unanswered payments, publish events.
+[triggers]
+crons = ["* * * * *"]

@@ -1,0 +1,53 @@
+{
+  "name": "@admetos/conformance",
+  "version": "0.8.0",
+  "description": "The Admetos conformance suite: a mock issuer, the offline checks an app passes before listing, and a manifest CLI for CI.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mosnin/Admetos.git",
+    "directory": "platform/packages/conformance"
+  },
+  "homepage": "https://github.com/mosnin/Admetos/blob/main/platform/docs/specs/sdk.md",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "admetos-conformance": "./src/cli.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    },
+    "bin": {
+      "admetos-conformance": "./dist/cli.js"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@admetos/contracts": "workspace:*",
+    "@admetos/sdk": "workspace:*",
+    "jose": "^6.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7"
+  }
+}

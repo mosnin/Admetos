@@ -4,3 +4,9 @@
 
 [build.environment]
   NODE_VERSION = "22"
+
+# Agent work branches never build here.
+[context.branch-deploy]
+  ignore = "case \"$HEAD\" in claude/*) exit 0;; *) exit 1;; esac"
+[context.deploy-preview]
+  ignore = "case \"$HEAD\" in claude/*) exit 0;; *) exit 1;; esac"

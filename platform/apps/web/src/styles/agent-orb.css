@@ -1,0 +1,282 @@
+/*
+ * Agent orb. One stylesheet for every Admetos product; import it once,
+ * globally (Next: app/layout.tsx; Vite/Astro: the global stylesheet).
+ *
+ * Markup (AgentOrb.tsx and agent-orb.vanilla.ts both emit exactly this):
+ *
+ *   <span class="ao" data-state="idle" data-eyes ... style="--ao-a:..;--ao-b:..;--ao-c:..;--ao-angle:..;--ao-phase:..;--ao-blink-every:..;--ao-size:32px">
+ *     <span class="ao-body">
+ *       <span class="ao-swirl ao-swirl-1"></span>
+ *       <span class="ao-swirl ao-swirl-2"></span>
+ *       <span class="ao-flow"></span>
+ *       <span class="ao-light"></span>
+ *     </span>
+ *     <span class="ao-eyes"><span class="ao-lids"><span class="ao-eye"></span><span class="ao-eye"></span></span></span>
+ *   </span>
+ *
+ * Every animation is transform or opacity (compositor only). Nothing here
+ * animates layout, paint-heavy filters, or box-shadow. The observer in
+ * observe.ts adds [data-ao-offscreen] to orbs outside the viewport, which
+ * pauses all of their animations.
+ */
+
+.ao {
+  --ao-size: 32px;
+  --ao-drift: 16s; /* one full colour drift cycle while idle */
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--ao-size);
+  height: var(--ao-size);
+  font-size: var(--ao-size); /* everything inside is sized in em */
+  line-height: 0;
+  vertical-align: middle;
+  border-radius: 50%;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Working halo: a soft glow in the agent's own colour, behind the body. */
+.ao::before {
+  content: "";
+  position: absolute;
+  inset: -12%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--ao-a) 55%, transparent) 55%,
+    transparent
+  );
+  opacity: 0;
+  transform: scale(0.85);
+  pointer-events: none;
+}
+
+.ao-body {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 50%;
+  clip-path: circle(50% at 50% 50%); /* reliable clipping of the rotating layers, Safari included */
+  background: radial-gradient(circle at 50% 45%, var(--ao-b), var(--ao-a) 75%);
+  transform: rotate(0deg); /* own layer, so the breathe below stays on the compositor */
+}
+
+.ao-swirl {
+  position: absolute;
+  inset: -25%;
+  border-radius: 50%;
+  transform: rotate(var(--ao-angle));
+}
+
+.ao-swirl-1 {
+  background:
+    radial-gradient(circle at 30% 30%, var(--ao-c) 0%, color-mix(in srgb, var(--ao-c) 0%, transparent) 36%),
+    radial-gradient(circle at 72% 70%, var(--ao-b) 0%, color-mix(in srgb, var(--ao-b) 0%, transparent) 46%);
+}
+
+.ao-swirl-2 {
+  background:
+    radial-gradient(circle at 70% 28%, var(--ao-a) 0%, color-mix(in srgb, var(--ao-a) 0%, transparent) 42%),
+    radial-gradient(circle at 28% 74%, color-mix(in srgb, var(--ao-c) 55%, var(--ao-b)) 0%, color-mix(in srgb, var(--ao-b) 0%, transparent) 40%);
+}
+
+/* Working only: a faster sheen that fades in over the drift. */
+.ao-flow {
+  position: absolute;
+  inset: -10%;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    color-mix(in srgb, var(--ao-c) 0%, transparent) 0deg,
+    color-mix(in srgb, var(--ao-c) 80%, transparent) 70deg,
+    color-mix(in srgb, var(--ao-c) 0%, transparent) 150deg,
+    color-mix(in srgb, var(--ao-b) 0%, transparent) 200deg,
+    color-mix(in srgb, var(--ao-b) 70%, transparent) 260deg,
+    color-mix(in srgb, var(--ao-b) 0%, transparent) 330deg
+  );
+  opacity: 0;
+  transition: opacity 600ms ease;
+  transform: rotate(var(--ao-angle));
+}
+
+/* The soft inner light and the shading that makes it a sphere. Static. */
+.ao-light {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 36% 28%, rgb(255 255 255 / 0.62) 0%, rgb(255 255 255 / 0) 34%),
+    radial-gradient(circle at 50% 50%, rgb(255 255 255 / 0.14) 0%, rgb(255 255 255 / 0) 62%),
+    radial-gradient(circle at 50% 118%, rgb(0 0 0 / 0) 52%, rgb(0 0 0 / 0.2) 100%);
+  box-shadow:
+    inset 0 0.03em 0.05em rgb(255 255 255 / 0.5),
+    inset 0 -0.05em 0.12em rgb(0 0 0 / 0.16);
+}
+
+/* Eyes. Three nested layers so the three kinds of eye motion never fight:
+   .ao-eyes (optional idle blink), .ao-lids (state: open or half closed),
+   .ao-eye (hover and focus blink). */
+.ao-eyes {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  width: 0.28em;
+  height: 0.15em;
+  margin-left: -0.14em;
+  transform-origin: 50% 55%;
+}
+
+.ao-lids {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
+  /* Lids: half closed hides the top of each eye, leaving a sleepy lower arc. */
+  clip-path: inset(0 -20% -20% -20%);
+  transition: clip-path 420ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.ao-eye {
+  display: block;
+  width: 0.072em;
+  height: 100%;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.97);
+  box-shadow: 0 0.01em 0.025em rgb(0 0 0 / 0.18);
+  transform-origin: 50% 55%;
+}
+
+/* Small sizes keep the eyes legible: a pixel floor, then em above it. */
+.ao[data-size="24"] .ao-eyes { width: 8px; height: 4.5px; margin-left: -4px; }
+.ao[data-size="24"] .ao-eye { width: 2px; }
+.ao[data-size="32"] .ao-eyes { width: 9.5px; height: 5px; margin-left: -4.75px; }
+.ao[data-size="32"] .ao-eye { width: 2.5px; }
+
+/* ---------------------------------------------------------------- states */
+
+/* idle: the slow drift and a slow breathe. */
+.ao[data-state="idle"] .ao-swirl-1,
+.ao[data-state="working"] .ao-swirl-1 {
+  animation: ao-drift var(--ao-drift) linear infinite;
+  animation-delay: calc(var(--ao-phase) * -1 * var(--ao-drift));
+}
+.ao[data-state="idle"] .ao-swirl-2,
+.ao[data-state="working"] .ao-swirl-2 {
+  animation: ao-drift-reverse calc(var(--ao-drift) * 1.6) linear infinite;
+  animation-delay: calc(var(--ao-phase) * -1.6 * var(--ao-drift));
+}
+.ao[data-state="idle"] .ao-body {
+  animation: ao-breathe 6s ease-in-out infinite;
+  animation-delay: calc(var(--ao-phase) * -6s);
+}
+
+/* working: the sheen fades in and turns faster, the halo pulses gently. */
+.ao[data-state="working"] .ao-flow {
+  opacity: 0.55;
+  animation: ao-drift 4.5s linear infinite;
+}
+.ao[data-state="working"]::before {
+  animation: ao-halo 2.4s ease-in-out infinite;
+}
+.ao[data-state="working"] .ao-body {
+  animation: ao-pulse 2.4s ease-in-out infinite;
+}
+
+/* paused, offline: still, desaturated, eyes half closed. */
+.ao[data-state="paused"] .ao-lids,
+.ao[data-state="offline"] .ao-lids {
+  clip-path: inset(52% -20% -20% -20%);
+}
+.ao[data-state="paused"] .ao-body {
+  filter: saturate(0.35);
+}
+.ao[data-state="offline"] .ao-body {
+  filter: saturate(0) brightness(1.04);
+  opacity: 0.72;
+}
+
+/* Optional idle blink (data-idle-blink), only while idle or working. */
+.ao[data-idle-blink][data-state="idle"] .ao-eyes,
+.ao[data-idle-blink][data-state="working"] .ao-eyes {
+  animation: ao-idle-blink var(--ao-blink-every) linear infinite;
+  animation-delay: calc(var(--ao-phase) * -1 * var(--ao-blink-every));
+}
+
+/* Hover and keyboard focus of the orb or of any interactive ancestor: one
+   natural blink, ~160 ms. The animation plays once each time the selector
+   starts to match, so it blinks once per hover, never on a loop. */
+.ao:hover .ao-eye,
+:is(a, button, summary, label, [role="button"], [role="link"], [role="menuitem"], [role="option"], [role="tab"], [role="row"], [tabindex]:not([tabindex="-1"])):is(:hover, :focus-visible) .ao-eye {
+  animation: ao-blink 160ms linear 1;
+}
+
+/* Offscreen: everything holds still. Set by observe.ts. */
+.ao[data-ao-offscreen],
+.ao[data-ao-offscreen] *,
+.ao[data-ao-offscreen]::before {
+  animation-play-state: paused !important;
+}
+
+@keyframes ao-drift {
+  from { transform: rotate(var(--ao-angle)); }
+  to { transform: rotate(calc(var(--ao-angle) + 360deg)); }
+}
+
+@keyframes ao-drift-reverse {
+  from { transform: rotate(calc(var(--ao-angle) + 180deg)); }
+  to { transform: rotate(calc(var(--ao-angle) - 180deg)); }
+}
+
+@keyframes ao-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.028); }
+}
+
+@keyframes ao-pulse {
+  0%, 100% { transform: scale(1); }
+  45% { transform: scale(1.04); }
+}
+
+@keyframes ao-halo {
+  0%, 100% { opacity: 0; transform: scale(0.85); }
+  45% { opacity: 0.6; transform: scale(1.06); }
+}
+
+/* Close fast, hold a beat, open a little slower: how a real blink reads. */
+@keyframes ao-blink {
+  0% { transform: scaleY(1); animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6); }
+  38% { transform: scaleY(0.08); }
+  52% { transform: scaleY(0.08); animation-timing-function: cubic-bezier(0.1, 0.4, 0.4, 1); }
+  100% { transform: scaleY(1); }
+}
+
+@keyframes ao-idle-blink {
+  0%, 98.2% { transform: scaleY(1); animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6); }
+  98.9% { transform: scaleY(0.08); animation-timing-function: cubic-bezier(0.1, 0.4, 0.4, 1); }
+  100% { transform: scaleY(1); }
+}
+
+@keyframes ao-blink-fade {
+  0%, 100% { opacity: 1; }
+  45% { opacity: 0.15; }
+}
+
+/* Reduced motion: the orb is still (its colours rest at the seeded angle),
+   and the blink becomes a brief fade of the eyes, which does not move. */
+@media (prefers-reduced-motion: reduce) {
+  .ao,
+  .ao *,
+  .ao::before {
+    animation: none !important;
+    transition: none !important;
+  }
+  .ao[data-state="working"] .ao-flow {
+    opacity: 0.35;
+  }
+  .ao:hover .ao-eye,
+  :is(a, button, summary, label, [role="button"], [role="link"], [role="menuitem"], [role="option"], [role="tab"], [role="row"], [tabindex]:not([tabindex="-1"])):is(:hover, :focus-visible) .ao-eye {
+    animation: ao-blink-fade 200ms linear 1 !important;
+  }
+}

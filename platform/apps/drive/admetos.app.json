@@ -1,0 +1,301 @@
+{
+  "$schema": "https://admetos.org/schemas/admetos.app.schema.json",
+  "manifestVersion": 1,
+  "id": "drive",
+  "name": "Drive",
+  "description": "One place for the files of a person or a workspace, with versions, a trash and sharing, that people and their agents use alike.",
+  "homepage": "https://accounts.admetos.org/drive",
+  "publisher": {
+    "name": "Admetos",
+    "url": "https://admetos.org",
+    "firstParty": true
+  },
+  "auth": {
+    "redirectUris": [
+      "https://drive.admetos.org/callback"
+    ],
+    "scopes": [
+      "openid",
+      "drive:read",
+      "drive:write",
+      "drive:app",
+      "events:publish",
+      "wallet:charge"
+    ],
+    "agents": {
+      "scopes": [
+        "drive:read",
+        "drive:write"
+      ]
+    }
+  },
+  "events": {
+    "publishes": [
+      {
+        "type": "com.admetos.drive.file.created",
+        "description": "A file was uploaded"
+      },
+      {
+        "type": "com.admetos.drive.file.versioned",
+        "description": "A file got a new version"
+      },
+      {
+        "type": "com.admetos.drive.file.moved",
+        "description": "A file moved to another folder"
+      },
+      {
+        "type": "com.admetos.drive.file.trashed",
+        "description": "A file went to the trash"
+      },
+      {
+        "type": "com.admetos.drive.file.restored",
+        "description": "A file came back from the trash"
+      },
+      {
+        "type": "com.admetos.drive.file.deleted",
+        "description": "A file and its versions were deleted for good"
+      },
+      {
+        "type": "com.admetos.drive.file.blocked",
+        "description": "A version was blocked by the scan and is never served"
+      },
+      {
+        "type": "com.admetos.drive.file.shared",
+        "description": "A file or folder was shared"
+      },
+      {
+        "type": "com.admetos.drive.file.unshared",
+        "description": "A share ended"
+      },
+      {
+        "type": "com.admetos.drive.folder.created",
+        "description": "A folder was made"
+      }
+    ]
+  },
+  "mcp": {
+    "url": "https://drive.admetos.org/mcp",
+    "tools": [
+      {
+        "name": "list_files",
+        "effect": "read",
+        "output": "untrusted"
+      },
+      {
+        "name": "search_files",
+        "effect": "read",
+        "output": "untrusted"
+      },
+      {
+        "name": "read_file",
+        "effect": "read",
+        "output": "untrusted",
+        "target": {
+          "argument": "file"
+        }
+      },
+      {
+        "name": "get_file",
+        "effect": "read",
+        "output": "untrusted",
+        "target": {
+          "argument": "file"
+        }
+      },
+      {
+        "name": "create_folder",
+        "effect": "write",
+        "cardinality": {
+          "records": 1
+        },
+        "compensation": {
+          "tool": "trash_file",
+          "arguments": {
+            "file": "/result/urn"
+          }
+        },
+        "observe": {
+          "tool": "get_file",
+          "arguments": {
+            "file": "/result/urn"
+          },
+          "fields": {
+            "/result/items": "/result/items"
+          }
+        }
+      },
+      {
+        "name": "create_file",
+        "effect": "write",
+        "cardinality": {
+          "records": 1
+        },
+        "compensation": {
+          "tool": "trash_file",
+          "arguments": {
+            "file": "/result/urn"
+          }
+        },
+        "observe": {
+          "tool": "get_file",
+          "arguments": {
+            "file": "/result/urn"
+          },
+          "fields": {
+            "/result/versionId": "/result/versionId"
+          }
+        }
+      },
+      {
+        "name": "update_file",
+        "effect": "write",
+        "target": {
+          "argument": "file"
+        },
+        "cardinality": {
+          "records": 1
+        },
+        "compensation": {
+          "tool": "restore_version",
+          "arguments": {
+            "file": "/arguments/file",
+            "version": "/result/previousVersion"
+          }
+        },
+        "observe": {
+          "tool": "get_file",
+          "arguments": {
+            "file": "/arguments/file"
+          },
+          "fields": {
+            "/result/versionId": "/result/versionId"
+          }
+        }
+      },
+      {
+        "name": "restore_version",
+        "effect": "write",
+        "target": {
+          "argument": "file"
+        },
+        "cardinality": {
+          "records": 1
+        },
+        "compensation": "manual"
+      },
+      {
+        "name": "move_file",
+        "effect": "write",
+        "target": {
+          "argument": "file"
+        },
+        "cardinality": {
+          "records": 1
+        },
+        "compensation": "manual"
+      },
+      {
+        "name": "trash_file",
+        "effect": "write",
+        "target": {
+          "argument": "file"
+        },
+        "cardinality": {
+          "records": 1
+        },
+        "compensation": {
+          "tool": "restore_file",
+          "arguments": {
+            "file": "/arguments/file"
+          }
+        },
+        "observe": {
+          "tool": "get_file",
+          "arguments": {
+            "file": "/arguments/file"
+          },
+          "fields": {
+            "/result/trashed": "/result/trashed"
+          }
+        }
+      },
+      {
+        "name": "restore_file",
+        "effect": "write",
+        "target": {
+          "argument": "file"
+        },
+        "cardinality": {
+          "records": 1
+        },
+        "compensation": {
+          "tool": "trash_file",
+          "arguments": {
+            "file": "/arguments/file"
+          }
+        },
+        "observe": {
+          "tool": "get_file",
+          "arguments": {
+            "file": "/arguments/file"
+          },
+          "fields": {
+            "/result/trashed": "/result/trashed"
+          }
+        }
+      },
+      {
+        "name": "share_file",
+        "effect": "external",
+        "target": {
+          "argument": "file"
+        },
+        "cardinality": {
+          "records": 1,
+          "recipients": 1
+        },
+        "compensation": {
+          "tool": "unshare_file",
+          "arguments": {
+            "share": "/result/shareId"
+          }
+        },
+        "observe": {
+          "tool": "get_file",
+          "arguments": {
+            "file": "/arguments/file",
+            "share": "/result/shareId"
+          },
+          "fields": {
+            "/result/share/role": "/arguments/role"
+          }
+        }
+      },
+      {
+        "name": "unshare_file",
+        "effect": "write",
+        "cardinality": {
+          "records": 1
+        },
+        "compensation": "manual"
+      }
+    ]
+  },
+  "objects": [
+    {
+      "kind": "file",
+      "is": "file",
+      "url": "https://drive.admetos.org/files/{id}",
+      "description": "A file in a person's or a workspace's Drive"
+    },
+    {
+      "kind": "folder",
+      "is": "document",
+      "url": "https://drive.admetos.org/folders/{id}",
+      "description": "A folder of files"
+    }
+  ],
+  "categories": [
+    "productivity"
+  ]
+}

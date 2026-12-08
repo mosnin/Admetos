@@ -1,0 +1,265 @@
+// The shapes the app renders. Each one is the platform's own record narrowed to what a screen shows:
+// ids, URNs, statuses and enums come from @admetos/contracts so the app can never draw a state the
+// platform does not have. Money is integer micro-dollars (as billing stores it) or credits; never floats.
+import type { ApprovalStatus, ObjectUrn } from "@admetos/contracts";
+
+export type Role = "owner" | "admin" | "member";
+
+export interface Person {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface Workspace {
+  id: string;
+  slug: string;
+  name: string;
+  /** The account's own workspace (ADR 0014): no members, teams, roles or invitations are drawn. */
+  personal: boolean;
+  role: Role;
+}
+
+export interface Viewer {
+  person: Person;
+  workspace: Workspace;
+  workspaces: Workspace[];
+}
+
+/** Where an agent lives: Govern made it, a product runs it, or it was federated from another platform (ADR 0055). */
+export interface AgentHome {
+  kind: "govern" | "product" | "federated";
+  /** The app id (manifest id) or, for a federated agent, the platform's name. */
+  app: string;
+  label: string;
+}
+
+/** The agent's state from its record (motion kit: never from page loading). */
+export type AgentState = "working" | "idle" | "paused" | "offline";
+
+export interface Scorecard {
+  /** Claims graded in the period (ADR 0030): met, missed, refuted. */
+  met: number;
+  missed: number;
+  refuted: number;
+  /** Share met per week, oldest first, 0..1; null where nothing was graded. */
+  trend: (number | null)[];
+}
+
+export interface Agent {
+  /** `agt_...` (ADR 0011). Also the orb seed, so the agent looks the same in every product. */
+  id: string;
+  name: string;
+  home: AgentHome;
+  /** Always-on agents keep a heartbeat (ADR 0054); on-demand agents run when summoned. */
+  mode: "always_on" | "on_demand";
+  state: AgentState;
+  /** One sentence: what it is doing now (working) or did last. */
+  doing: string | null;
+  /** The record it is working on, when it named one. */
+  focus: ObjectUrn | null;
+  lastActiveAt: string | null;
+  owner: { id: string; name: string } | null;
+  /** Spend this billing period, micro-dollars. */
+  spendMicros: number;
+  /** Its budget for the period, micro-dollars; null when only the workspace budget caps it. */
+  budgetMicros: number | null;
+  callsToday: number;
+  /** Decisions it asked of people in the last 30 days. */
+  asked30d: number;
+  scorecard: Scorecard | null;
+  mandates: number;
+}
+
+export interface AgentRun {
+  id: string;
+  title: string;
+  startedAt: string;
+  endedAt: string | null;
+  outcome: "running" | "succeeded" | "failed" | "held";
+  app: string;
+  traceId: string | null;
+}
+
+export type Effect = "read" | "write" | "destructive" | "external";
+
+/** A held call waiting on people (ADR 0026), as the approval sheet draws it. */
+export interface Approval {
+  handle: string;
+  status: ApprovalStatus;
+  agent: { id: string; name: string };
+  app: string;
+  tool: string;
+  /** What the call does, in the tool's declared words ("Send 40 emails to the Q4 list"). */
+  summary: string;
+  effect: Effect;
+  /** Records the call touches, when the declaration counts them. */
+  reach: number | null;
+  /** Upper bound of what it may spend, micro-dollars. */
+  costMicros: number | null;
+  /** Can Admetos undo it (ADR 0032)? */
+  undoable: boolean;
+  requestedAt: string;
+  expiresAt: string;
+  /** Votes still needed before it runs. */
+  votesNeeded: number;
+  /** Whether the viewer may vote on it (not the requester, holds an obligation). */
+  mayVote: boolean;
+}
+
+export interface WorkItem {
+  id: string;
+  time: string;
+  /** Publishing app id (from `source`). */
+  app: string;
+  /** Type without `com.admetos.<app>.` (task.completed). */
+  type: string;
+  subject: ObjectUrn | null;
+  /** The record's card title, when the links graph holds one. */
+  title: string | null;
+  actor: { kind: "user" | "agent" | "system"; name: string | null };
+  traceId: string | null;
+}
+
+export type ConnectionProvider = "github" | "vercel" | "cloudflare" | "composio";
+
+export interface Connection {
+  id: string;
+  provider: ConnectionProvider;
+  /** Toolkit slug for Composio connections (gmail, slack); the provider otherwise. */
+  toolkit: string;
+  label: string;
+  /** The account on the other side (an org, a login, a domain). */
+  account: string | null;
+  owner: "me" | "workspace";
+  status: "pending" | "active" | "failed" | "revoked";
+  grants: { kind: "members" | "person" | "agent" | "app"; id: string; name: string }[];
+  connectedAt: string;
+}
+
+export interface Card {
+  id: string;
+  brand: string;
+  last4: string;
+  expires: string;
+  grants: { agent: { id: string; name: string }; perPaymentMicros: number; perPeriodMicros: number; usedMicros: number; period: "day" | "week" | "month" }[];
+}
+
+export interface Wallet {
+  balanceMicros: number;
+  periodSpendMicros: number;
+  periodStart: string;
+  byAgent: { agent: { id: string; name: string }; spendMicros: number }[];
+  budgets: { id: string; scope: string; limitMicros: number; usedMicros: number; period: "day" | "month" | "total" }[];
+  ledger: { id: string; at: string; kind: "charge" | "topup" | "refund"; amountMicros: number; memo: string }[];
+}
+
+export interface Mandate {
+  id: string;
+  agent: { id: string; name: string };
+  tools: string[];
+  /** Plain reading of the budget ("50 calls, 200 records"). */
+  limits: string;
+  usedShare: number;
+  expiresAt: string;
+  status: "granted" | "revoked";
+  grantedBy: string;
+}
+
+export interface Policy {
+  id: string;
+  name: string;
+  /** The rule as a person reads it. */
+  reading: string;
+  decision: "allow" | "hold" | "deny";
+  updatedAt: string;
+}
+
+export interface AuditEntry {
+  seq: number;
+  at: string;
+  action: string;
+  actor: { kind: "user" | "agent" | "app" | "operator" | "system" | "anonymous"; name: string | null };
+  target: string | null;
+  ok: boolean;
+  traceId: string | null;
+}
+
+export interface Member {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  teams: string[];
+  /** A human's presence is the one place the app draws a dot (owner's rule). */
+  online: boolean;
+  lastSeenAt: string | null;
+  agents: number;
+  /** Invited and not joined yet: no presence, no last seen. */
+  invited?: boolean;
+}
+
+export interface Team {
+  id: string;
+  name: string;
+  members: number;
+}
+
+export interface DriveItem {
+  id: string;
+  urn: ObjectUrn;
+  name: string;
+  kind: "folder" | "document" | "image" | "data" | "code" | "other";
+  sizeBytes: number | null;
+  /** The product whose space holds it (an app's attachments), or "drive" for the workspace's own files. */
+  app: string;
+  updatedAt: string;
+  /** Who added it. Drive keeps ids, not names: the name is known only for the viewer, otherwise null. */
+  by: { kind: "user" | "agent" | "app"; name: string | null };
+}
+
+export interface ChatMessage {
+  id: string;
+  from: "person" | "agent";
+  text: string;
+  at: string;
+  /** A generative UI card under the words (GENUI.md wire contract): an OpenUI Lang program, never content to trust. */
+  ui?: { type: "genui"; v: 1; program: string };
+}
+
+/** A piece of work an agent is doing or did, in any product: the record's shared card (ADR 0029 objects). */
+export interface LiveWork {
+  /** The record's URN; every row deep links through /l/<urn>. */
+  urn: ObjectUrn;
+  /** The product that holds the record (manifest app id). */
+  app: string;
+  /** The record's noun as the product declares it ("deal", "task", "call"). */
+  kind: string;
+  title: string;
+  /** The card's run state (objects.ts `run`), plus `waiting` when a held call blocks it. */
+  state: "queued" | "running" | "waiting" | "succeeded" | "failed" | "canceled";
+  agent: { id: string; name: string };
+  startedAt: string;
+  updatedAt: string;
+  /** Steps the run declared and how many are done, when it declared them. */
+  steps: { done: number; total: number } | null;
+  spendMicros: number;
+}
+
+export interface Home {
+  waiting: Approval[];
+  /** Agents the viewer owns or may use, for the counts and the spend table. */
+  agents: Agent[];
+  /** Work across products, newest first. */
+  work: LiveWork[];
+  /** Events since the viewer last opened Home. */
+  changes: WorkItem[];
+  /** The billing period so far. */
+  spend: { periodStart: string; periodSpendMicros: number; lastPeriodSpendMicros: number; budgetMicros: number | null; balanceMicros: number };
+  /** Claims graded in the last 30 days, across the viewer's agents (ADR 0030). */
+  claims: Scorecard;
+  /** First-run steps, each derived from platform state (never a stored checklist). */
+  setup: { agents: boolean; connections: boolean; budget: boolean };
+  /** Admin view only: what went wrong in the period. */
+  exceptions: { id: string; kind: "denied" | "missed_claim" | "over_budget" | "connection_failed"; text: string; at: string; href: string }[];
+}

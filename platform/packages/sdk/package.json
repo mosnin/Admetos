@@ -1,0 +1,123 @@
+{
+  "name": "@admetos/sdk",
+  "version": "0.1.0",
+  "description": "Building blocks for products on Admetos: Sign in with Admetos, token verification, events, webhooks, realtime and manifests.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mosnin/Admetos.git",
+    "directory": "platform/packages/sdk"
+  },
+  "homepage": "https://github.com/mosnin/Admetos/blob/main/platform/docs/specs/sdk.md",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./auth": "./src/auth.ts",
+    "./events": "./src/events.ts",
+    "./realtime": "./src/realtime.ts",
+    "./manifest": "./src/manifest.ts",
+    "./webhooks": "./src/webhooks.ts",
+    "./ssrf": "./src/ssrf.ts",
+    "./objects": "./src/objects.ts",
+    "./trace": "./src/trace.ts",
+    "./headers": "./src/headers.ts",
+    "./ratelimit": "./src/ratelimit.ts",
+    "./safety": "./src/safety.ts",
+    "./spans": "./src/spans.ts",
+    "./cards": "./src/cards.ts",
+    "./connections": "./src/connections.ts",
+    "./agents": "./src/agents.ts",
+    "./messaging": "./src/messaging.ts"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./auth": {
+        "types": "./dist/auth.d.ts",
+        "default": "./dist/auth.js"
+      },
+      "./events": {
+        "types": "./dist/events.d.ts",
+        "default": "./dist/events.js"
+      },
+      "./realtime": {
+        "types": "./dist/realtime.d.ts",
+        "default": "./dist/realtime.js"
+      },
+      "./manifest": {
+        "types": "./dist/manifest.d.ts",
+        "default": "./dist/manifest.js"
+      },
+      "./webhooks": {
+        "types": "./dist/webhooks.d.ts",
+        "default": "./dist/webhooks.js"
+      },
+      "./ssrf": {
+        "types": "./dist/ssrf.d.ts",
+        "default": "./dist/ssrf.js"
+      },
+      "./objects": {
+        "types": "./dist/objects.d.ts",
+        "default": "./dist/objects.js"
+      },
+      "./trace": {
+        "types": "./dist/trace.d.ts",
+        "default": "./dist/trace.js"
+      },
+      "./headers": {
+        "types": "./dist/headers.d.ts",
+        "default": "./dist/headers.js"
+      },
+      "./ratelimit": {
+        "types": "./dist/ratelimit.d.ts",
+        "default": "./dist/ratelimit.js"
+      },
+      "./safety": {
+        "types": "./dist/safety.d.ts",
+        "default": "./dist/safety.js"
+      },
+      "./spans": {
+        "types": "./dist/spans.d.ts",
+        "default": "./dist/spans.js"
+      },
+      "./cards": {
+        "types": "./dist/cards.d.ts",
+        "default": "./dist/cards.js"
+      },
+      "./connections": {
+        "types": "./dist/connections.d.ts",
+        "default": "./dist/connections.js"
+      },
+      "./agents": {
+        "types": "./dist/agents.d.ts",
+        "default": "./dist/agents.js"
+      },
+      "./messaging": {
+        "types": "./dist/messaging.d.ts",
+        "default": "./dist/messaging.js"
+      }
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@admetos/contracts": "workspace:*",
+    "jose": "^6.3.0",
+    "zod": "^4.6.7"
+  }
+}

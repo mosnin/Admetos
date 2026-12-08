@@ -1,0 +1,195 @@
+/*
+ * Fallback look for Admetos Accounts: a readable column when the skin
+ * (/assets/skin/accounts.css, built in a private repository) is not deployed.
+ * Everything sits in one layer, so any skin rule wins over it.
+ */
+@layer fallback {
+  .ac { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
+  .ac-art { display: none; }
+  .ac-top, .ac main { box-sizing: border-box; width: 100%; max-width: 28rem; margin: 0 auto; padding: 1.5rem; }
+  .ac[data-layout="console"] .ac-top, .ac[data-layout="console"] main { max-width: 42rem; }
+  .ac-brand { display: inline-flex; align-items: center; gap: .5rem; color: inherit; font-weight: 600; text-decoration: none; }
+  .ac-brand img { width: 28px; height: 28px; border-radius: 50%; }
+  .ac main input, .ac main select { box-sizing: border-box; width: 100%; padding: .5rem; font: inherit; }
+  .ac main input[type="checkbox"], .ac main input[type="radio"] { width: auto; }
+  .ac main button { padding: .5rem 1rem; font: inherit; }
+  .ac main pre { overflow-x: auto; }
+  .ac [role="alert"] { color: #b00020; }
+  /* A timestamp never breaks inside itself. The skin sets no white-space, so this holds with it too. */
+  .ac time { white-space: nowrap; }
+  /* One click selects a whole trace id, ready to copy. The skin sets no user-select, so this holds with it too. */
+  .ac code.trace { user-select: all; }
+  /* A long id or URN wraps inside its row rather than widening the page on a phone. */
+  .ac main code { overflow-wrap: anywhere; }
+  /* Long counts and labels in a definition list wrap inside their row on a phone. */
+  .ac main dd { margin-left: 0; margin-bottom: .75rem; overflow-wrap: anywhere; }
+  .ac main dt { color: #555; }
+  /* A row's secondary line sits under its first line, as the skin draws it. */
+  .ac main li > span:first-child > small { display: block; }
+  /* Lists of rows, links and buttons, close to the skin's shapes, so a page reads the same without it. */
+  .ac main a { color: #4b2bb3; }
+  .ac main ul { list-style: none; padding: 0; margin: 0; border: 1px solid #ddd; border-radius: .75rem; }
+  .ac main ul > li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem; padding: .75rem 1rem; }
+  .ac main ul > li > span:first-child { flex: 1 1 14rem; min-width: 0; }
+  .ac main ul > li + li { border-top: 1px solid #ddd; }
+  .ac main ul > li form { margin: 0; }
+  .ac main ul + details { margin-top: 1rem; }
+  .ac main small { color: #555; }
+  .ac main button { border: 1px solid #ccc; border-radius: 999px; background: #f2f2f2; color: inherit; cursor: pointer; }
+  .ac main section { margin-top: 3rem; }
+  .ac main summary { cursor: pointer; color: #4b2bb3; }
+  @media (prefers-color-scheme: dark) {
+    .ac { color: #eee; background: #111; }
+    .ac main a, .ac main summary { color: #b9a6ff; }
+    .ac main ul, .ac main ul > li + li { border-color: #333; }
+    .ac main small { color: #aaa; }
+    .ac main button { border-color: #444; background: #222; }
+    .ac main button[data-destructive] { --ac-on: #eee; }
+    .ac main dt { color: #aaa; }
+    .ac [role="alert"] { color: #ff8a80; }
+  }
+}
+
+/*
+ * A destructive action (disconnecting, removing for good). The skin has no
+ * treatment for one, so this sits outside the fallback layer and holds with the
+ * skin too: red text and a red ring on a clear button, mixed toward the page's
+ * text colour so it reads on the skin's dark ground and the fallback's light one.
+ */
+.ac main button[data-destructive] {
+  background: transparent !important;
+  color: color-mix(in oklab, oklch(63.7% 0.237 25.331) 70%, var(--color-foreground, var(--ac-on, #111))) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, currentColor 45%, transparent) !important;
+  border: 0;
+}
+
+/*
+ * Figures (amounts, counts) line up digit under digit and stay on one line,
+ * with the skin too. An action set apart (Remove card) keeps its distance from
+ * the actions above it.
+ */
+.ac main [data-figure] { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.ac main form[data-apart] { margin-top: 1.5rem; }
+
+/*
+ * The members table (Ingot 03). The skin draws lists, not tables, so these
+ * rules sit outside the fallback layer and hold with the skin too. Colours
+ * come from the skin's tokens when it is deployed and from the fallback's
+ * own values otherwise; no hex reaches the table.
+ */
+.ac main table.ac-members { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid color-mix(in oklab, currentColor 14%, transparent); border-radius: .875rem; font-size: .875rem; }
+.ac main .ac-members th, .ac main .ac-members td { padding: .625rem .75rem; text-align: left; vertical-align: middle; font-weight: 400; }
+.ac main .ac-members thead th { font-size: .75rem; color: color-mix(in oklab, currentColor 60%, transparent); border-bottom: 1px solid color-mix(in oklab, currentColor 14%, transparent); }
+.ac main .ac-members tbody tr + tr > * { border-top: 1px solid color-mix(in oklab, currentColor 8%, transparent); }
+.ac main .ac-members form { margin: 0; display: flex; gap: .5rem; align-items: center; }
+.ac main .ac-members select { width: auto; min-height: 2rem; padding: .25rem .5rem; border-radius: .5rem; }
+.ac-person { display: flex; align-items: center; gap: .625rem; min-width: 0; }
+.ac-person > span:last-child { min-width: 0; overflow-wrap: break-word; font-weight: 500; }
+.ac-person small { display: block; font-weight: 400; overflow-wrap: anywhere; }
+/* A name is never squeezed to a letter a line: the person cell keeps room for one. */
+.ac main .ac-members th[scope="row"] { min-width: 11rem; }
+.ac main .ac-members thead th { white-space: nowrap; }
+.ac-avatar { flex: none; display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; font-size: .75rem; font-weight: 600; background: color-mix(in oklab, currentColor 10%, transparent); }
+.ac-chips { display: flex; flex-wrap: wrap; gap: .25rem; min-width: 0; max-width: 100%; }
+/* A long team name ends in an ellipsis (its title has it whole), so a tag never widens the page. */
+.ac-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: .125rem .5rem; border-radius: 999px; font-size: .75rem; white-space: nowrap; background: color-mix(in oklab, currentColor 8%, transparent); }
+.ac-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Teams: a team's people and its add form go under its name, so a row never runs off a phone. */
+.ac main ul.ac-teams > li { flex-wrap: wrap; }
+.ac main ul.ac-teams > li > ul, .ac main ul.ac-teams > li > form:last-child { flex-basis: 100%; }
+.ac main ul.ac-teams > li > form:last-child { display: flex; gap: .5rem; }
+.ac main ul.ac-teams > li > form:last-child select { flex: 1; width: auto; min-width: 0; }
+/* With the script, a role select saves on change and its button goes. */
+.ac-js .ac-nojs { display: none; }
+.ac-menu { position: relative; }
+.ac-menu > summary { list-style: none; cursor: pointer; }
+.ac-menu > summary::-webkit-details-marker { display: none; }
+.ac-menu[open] > form { position: absolute; right: 0; z-index: 1; margin-top: .25rem; padding: .375rem; border-radius: .75rem; background: var(--color-background, Canvas); box-shadow: 0 8px 24px color-mix(in oklab, CanvasText 18%, transparent); }
+.ac-menu[open] > form button { white-space: nowrap; }
+.ac main .ac-members td:last-child { text-align: right; }
+/* One column for row actions: a member's More and an invitation's Cancel sit in the same box, flush right. */
+.ac main .ac-members td.ac-act > :is(form, details) { display: inline-block; margin: 0; vertical-align: middle; }
+/* A phone: each person is a card, the cells stacked under their name with their labels. */
+@media (max-width: 40rem) {
+  .ac main table.ac-members, .ac main .ac-members tbody, .ac main .ac-members tr, .ac main .ac-members th, .ac main .ac-members td { display: block; }
+  .ac main .ac-members thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ac main .ac-members tr { position: relative; padding: .5rem 0; }
+  .ac main .ac-members tbody tr + tr > * { border-top: 0; }
+  .ac main .ac-members tbody tr + tr { border-top: 1px solid color-mix(in oklab, currentColor 8%, transparent); }
+  .ac main .ac-members td { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .25rem .75rem .25rem 3.375rem; }
+  .ac main .ac-members td > .ac-chips { justify-content: flex-end; }
+  .ac main .ac-members td[data-label]::before { content: attr(data-label); font-size: .75rem; color: color-mix(in oklab, currentColor 60%, transparent); }
+  .ac main .ac-members td:empty { display: none; }
+  .ac main .ac-members td:last-child:not([data-label]) { position: absolute; top: .625rem; right: 0; padding: 0 .5rem; }
+  .ac main .ac-members th[scope="row"] { padding-right: 5rem; min-width: 0; }
+}
+
+/*
+ * The connections table (ADR 0045, Ingot credentials table and health line).
+ * The skin has no table, chip or meter treatment, so these sit outside the
+ * fallback layer and hold with it too. Every colour is mixed from the text
+ * colour or a status hue, so they read on the skin's dark ground and the
+ * fallback's light one. Health is a word or a chip, never a dot.
+ */
+.ac .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ac main .table-wrap { margin: 1rem 0 2rem; border-radius: .75rem; box-shadow: inset 0 0 0 1px color-mix(in oklab, currentColor 14%, transparent); overflow: hidden; }
+/* The Figma 0.6 corner at .75rem, as the engine draws it (STANDARD 6). */
+@supports (corner-shape: superellipse(1.614)) { .ac main .table-wrap { border-radius: calc(.75rem * 1.419); corner-shape: superellipse(1.614); } }
+.ac main table.creds { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.ac main table.creds th, .ac main table.creds td { padding: .75rem; text-align: left; vertical-align: middle; font-weight: 400; }
+.ac main table.creds thead th { font-size: .75rem; color: color-mix(in oklab, currentColor 62%, transparent); white-space: nowrap; }
+.ac main table.creds tbody tr { border-top: 1px solid color-mix(in oklab, currentColor 10%, transparent); }
+.ac main table.creds tbody tr:hover { background: color-mix(in oklab, currentColor 4%, transparent); }
+.ac main table.creds small { display: block; color: color-mix(in oklab, currentColor 62%, transparent); }
+.ac main table.creds td[data-label="Last used"] { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ac main .cred { display: flex; align-items: center; gap: .625rem; min-width: 0; }
+.ac main .cred > span { min-width: 0; overflow-wrap: break-word; }
+.ac main table.creds tbody > tr > :first-child { min-width: 8rem; }
+.ac main .brand-logo { flex: none; width: 1rem; height: 1rem; }
+.ac main h1.cred .brand-logo { width: 1.5rem; height: 1.5rem; }
+.ac main .chip { display: inline-block; padding: .125rem .5rem; border-radius: 999px; font-size: .75rem; line-height: 1.25rem; white-space: nowrap; color: var(--chip, currentColor); background: color-mix(in oklab, var(--chip, currentColor) 12%, transparent); }
+.ac main .chip[data-tone="ok"] { --chip: color-mix(in oklab, oklch(62% 0.17 150) 75%, currentColor); }
+.ac main .chip[data-tone="warn"] { --chip: color-mix(in oklab, oklch(72% 0.16 75) 75%, currentColor); }
+.ac main .chip[data-tone="bad"] { --chip: color-mix(in oklab, oklch(63.7% 0.237 25.331) 75%, currentColor); }
+.ac main .chip[data-tone="muted"] { --chip: color-mix(in oklab, currentColor 62%, transparent); }
+.ac main .health { margin: .25rem 0 0; color: color-mix(in oklab, currentColor 78%, transparent); }
+.ac main .health meter { display: block; width: 100%; max-width: 20rem; height: .5rem; margin-top: .5rem; }
+@media (max-width: 40rem) {
+  /* A phone reads each connection as a block: the name, then labelled facts. */
+  .ac main table.creds thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ac main table.creds, .ac main table.creds tbody, .ac main table.creds tr, .ac main table.creds th, .ac main table.creds td { display: block; }
+  .ac main table.creds tr { padding: .5rem 0; }
+  .ac main table.creds th, .ac main table.creds td { padding: .25rem .75rem; }
+  .ac main table.creds td { display: flex; justify-content: space-between; gap: 1rem; }
+  .ac main table.creds td::before { content: attr(data-label); color: color-mix(in oklab, currentColor 62%, transparent); }
+  .ac main table.creds td small { display: inline; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ac main table.creds tbody tr { transition: background-color 120ms ease-out; }
+}
+
+/*
+ * A refused field (aria-invalid, set when the page comes back with an error)
+ * shakes once as the page arrives, so the eye goes to it; the error message
+ * stays. Transitions.dev error-state-shake, CSS only, kit timings. Outside the
+ * fallback layer so it holds with the skin too. Reduced motion: no shake.
+ */
+.ac main input[aria-invalid="true"] {
+  --shake-distance: 6px;
+  --shake-overshoot: 4px;
+  --shake-dur-a: 80ms;
+  --shake-dur-b: 60ms;
+  --shake-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  animation: t-input-shake calc(var(--shake-dur-a) * 2 + var(--shake-dur-b) * 2) linear;
+}
+/* %-stops are cumulative leg durations (80, 80, 60, 60 = 280ms). */
+@keyframes t-input-shake {
+  0%      { transform: translateX(0);                                 animation-timing-function: var(--shake-ease); }
+  28.57%  { transform: translateX(var(--shake-distance));             animation-timing-function: var(--shake-ease); }
+  57.14%  { transform: translateX(calc(var(--shake-distance) * -1)); animation-timing-function: var(--shake-ease); }
+  78.57%  { transform: translateX(var(--shake-overshoot));            animation-timing-function: var(--shake-ease); }
+  100%    { transform: translateX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ac main input[aria-invalid="true"] { animation: none; }
+}

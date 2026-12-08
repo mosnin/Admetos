@@ -1,0 +1,192 @@
+import { generateRandomString } from "better-auth/crypto";
+import { currentTrace } from "@admetos/sdk/trace";
+import { sql } from "kysely";
+import type { Sql } from "./limits.js";
+
+/**
+ * The security audit log (specs/console.md, "Audit log"): one row per
+ * security-relevant action, in D1, append-only. Triggers in the migration
+ * refuse every UPDATE and DELETE, so nothing in Accounts (or anyone with the
+ * database binding) can rewrite or remove a row; a row about a deleted
+ * workspace stays.
+ *
+ * Two narrow exceptions, both enforced by triggers (migration 0009, ADR 0020):
+ * erasing an account clears the IP of the rows about that person (`forget`),
+ * and the retention job deletes rows older than the retention window, never
+ * one younger than 365 days (retention.ts).
+ *
+ * A row names ids, never secrets, codes, passwords, tokens, email addresses or email bodies.
+ * `organizationId` is the workspace it is about (null for an account-level
+ * action such as a sign-in); `userId` is the account it is about, when there is one.
+ */
+
+export const AUDIT_ACTIONS = [
+  "sign_in",
+  "sign_in.failed",
+  "sign_in.locked",
+  "password.set",
+  "password.changed",
+  "password.reset",
+  "two_factor.enabled",
+  "two_factor.disabled",
+  "member.invited",
+  "member.added",
+  "member.joined",
+  "member.role_changed",
+  "member.removed",
+  "member.left",
+  "organization.created",
+  "organization.deleted",
+  "installation.created",
+  "installation.removed",
+  "installation.tools_changed",
+  "installation.tools_approved",
+  "operator.app_registered",
+  "token.exchanged",
+  "token.exchange_refused",
+  "mcp_key.created",
+  "mcp_key.used",
+  "mcp_key.refused",
+  "mcp_key.revoked",
+  "agent.revoked",
+  "agent.reactivated",
+  "account.exported",
+  "account.erased",
+  "consent.revoked",
+  "session.revoked",
+  "signing_key.rotated",
+  "signing_key.retired",
+  "team.created",
+  "team.renamed",
+  "team.deleted",
+  "team.member_added",
+  "team.member_removed",
+] as const;
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+/** Who did it. `operator` is a platform operator; `anonymous` a sign-in attempt that names no account. */
+export type AuditActorType = "user" | "agent" | "app" | "operator" | "system" | "anonymous";
+
+export interface AuditInput {
+  action: AuditAction;
+  actorType: AuditActorType;
+  actorId: string;
+  organizationId?: string | null;
+  userId?: string | null;
+  /** What it was done to: a member, an app, a client, an agent. An id. */
+  target?: string | null;
+  outcome?: "success" | "failure";
+  ip?: string | null;
+  /** More ids, as a small object. Never a secret. */
+  detail?: Record<string, string | number | boolean | null>;
+}
+
+export interface AuditEntry {
+  id: string;
+  at: number;
+  organizationId: string | null;
+  userId: string | null;
+  actorType: AuditActorType;
+  actorId: string;
+  action: AuditAction;
+  target: string | null;
+  outcome: "success" | "failure";
+  traceId: string | null;
+  detail: Record<string, unknown> | null;
+}
+
+interface Row {
+  seq: number;
+  id: string;
+  at: number;
+  organizationId: string | null;
+  userId: string | null;
+  actorType: AuditActorType;
+  actorId: string;
+  action: AuditAction;
+  target: string | null;
+  outcome: "success" | "failure";
+  traceId: string | null;
+  detail: string | null;
+}
+
+/** Entries one page shows. */
+export const AUDIT_PAGE_SIZE = 100;
+
+export class AuditLog {
+  constructor(private readonly db: Sql) {}
+
+  /** Append one entry. Throws if it cannot be written: a security action that cannot be recorded is not quietly lost. */
+  async record(e: AuditInput): Promise<void> {
+    const id = `aud_${generateRandomString(24, "a-z", "A-Z", "0-9")}`;
+    const detail = e.detail && Object.keys(e.detail).length ? JSON.stringify(e.detail) : null;
+    await sql`
+      insert into "auditLog" ("id", "at", "organizationId", "userId", "actorType", "actorId", "action", "target", "outcome", "ip", "traceId", "detail")
+      values (${id}, ${Date.now()}, ${e.organizationId ?? null}, ${e.userId ?? null}, ${e.actorType}, ${e.actorId}, ${e.action},
+              ${e.target ?? null}, ${e.outcome ?? "success"}, ${e.ip ?? null}, ${currentTrace()?.traceId ?? null}, ${detail})`.execute(this.db);
+  }
+
+  /**
+   * A workspace's entries, newest first. For a personal workspace, also its
+   * owner's account entries (sign-ins, two-step changes), which belong to no workspace.
+   */
+  async forWorkspace(orgId: string, opts: { personalOwner?: string; before?: number; limit?: number } = {}): Promise<{ entries: AuditEntry[]; next?: number }> {
+    const limit = Math.min(opts.limit ?? AUDIT_PAGE_SIZE, AUDIT_PAGE_SIZE);
+    const before = opts.before ?? Number.MAX_SAFE_INTEGER;
+    const owner = opts.personalOwner ?? null;
+    const { rows } = await sql<Row>`
+      select "seq", "id", "at", "organizationId", "userId", "actorType", "actorId", "action", "target", "outcome", "traceId", "detail"
+        from "auditLog"
+       where "seq" < ${before}
+         and ("organizationId" = ${orgId} or (${owner} is not null and "organizationId" is null and "userId" = ${owner}))
+       order by "seq" desc limit ${limit + 1}`.execute(this.db);
+    const page = rows.slice(0, limit);
+    const entries = page.map((r) => ({
+      id: r.id,
+      at: Number(r.at),
+      organizationId: r.organizationId,
+      userId: r.userId,
+      actorType: r.actorType,
+      actorId: r.actorId,
+      action: r.action,
+      target: r.target,
+      outcome: r.outcome,
+      traceId: r.traceId,
+      detail: r.detail ? (JSON.parse(r.detail) as Record<string, unknown>) : null,
+    }));
+    return rows.length > limit ? { entries, next: page[page.length - 1]!.seq } : { entries };
+  }
+
+  /**
+   * Every row about one person, oldest first, for their data export
+   * (rights.ts): rows about them and rows of what they did. The IP is theirs
+   * only on rows they acted in, so it is returned for those alone.
+   */
+  async aboutPerson(userId: string, limit: number): Promise<{ entries: (AuditEntry & { ip: string | null })[]; truncated: boolean }> {
+    const { rows } = await sql<Row & { ip: string | null }>`
+      select "seq", "id", "at", "organizationId", "userId", "actorType", "actorId", "action", "target", "outcome", "ip", "traceId", "detail"
+        from "auditLog" where "userId" = ${userId} or "actorId" = ${userId}
+       order by "seq" limit ${limit + 1}`.execute(this.db);
+    const entries = rows.slice(0, limit).map((r) => ({
+      id: r.id,
+      at: Number(r.at),
+      organizationId: r.organizationId,
+      userId: r.userId,
+      actorType: r.actorType,
+      actorId: r.actorId,
+      action: r.action,
+      target: r.target,
+      outcome: r.outcome,
+      traceId: r.traceId,
+      detail: r.detail ? (JSON.parse(r.detail) as Record<string, unknown>) : null,
+      ip: r.actorId === userId ? r.ip : null,
+    }));
+    return { entries, truncated: rows.length > limit };
+  }
+
+  /** An erased person (rights.ts): their rows stay, by id, but lose the IP. The only update the triggers allow. */
+  async forget(userId: string): Promise<number> {
+    const r = await sql`update "auditLog" set "ip" = null where ("userId" = ${userId} or "actorId" = ${userId}) and "ip" is not null`.execute(this.db);
+    return Number(r.numAffectedRows ?? 0);
+  }
+}

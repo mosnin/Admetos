@@ -1,0 +1,18 @@
+{
+  "name": "@admetos/mcp-check",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The MCP server check every Admetos product runs: MCPJam's protocol suite, the tool surface against a committed snapshot, read tools called once, auth refused without a token or a scope.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@mcpjam/sdk": "12.2.0"
+  }
+}

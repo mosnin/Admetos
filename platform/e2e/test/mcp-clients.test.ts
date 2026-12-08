@@ -1,0 +1,263 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
+import { MCP_AUDIENCE, MCP_ORIGIN } from "@admetos/contracts";
+import { CLIENT_PROFILES, authorizationResponseProblems, checkMcpClient, type ClientProfileId, type McpClientProfile, type McpEndpoint } from "@admetos/conformance";
+import { pkcePair } from "@admetos/sdk";
+import { ISSUER, consent, follow, manifest, operatorBrowser, org, person, registerThroughPage, setup, type Browser } from "@admetos/accounts/test/helpers.js";
+import { httpAccounts } from "@admetos/mcp/src/accounts.js";
+import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js";
+import { memoryPolicy } from "@admetos/mcp/src/policy.js";
+
+/**
+ * "Any AI connects once" (ADR 0058): every major client, as a profile, adds
+ * the gateway as a remote connector against the real Accounts and the real
+ * gateway, in process. For each one: the 401 and its resource metadata,
+ * Accounts' two discovery documents, dynamic registration with the client's
+ * own redirect URI, the code flow with PKCE S256 and `resource` (the person
+ * accepting on the real consent page), the token's audience, and then
+ * initialize, tools/list and one tool call as that client sends them
+ * (`checkMcpClient`, the same check the conformance kit runs on a product's
+ * own endpoint). ChatGPT is also run naming itself by a client ID metadata
+ * document, which Accounts reads from a fake chatgpt.com host, and Grok with
+ * an MCP access key a person minted on the console (ADR 0059). Nothing
+ * leaves the process.
+ */
+
+/** Where the ChatGPT profile's client ID metadata document lives; Accounts reads it through its guarded fetch. */
+const CIMD_URL = "https://chatgpt.com/oauth/admetos-conformance/client.json";
+
+type World = Awaited<ReturnType<typeof world>>;
+
+async function world() {
+  const cimdReads: string[] = [];
+  const env = await setup({
+    clientMetadataFetcher: {
+      resolve: async (host) => (host === "chatgpt.com" ? ["104.18.32.47"] : []),
+      fetch: (async (input: RequestInfo | URL) => {
+        cimdReads.push(String(input));
+        if (String(input) !== CIMD_URL) throw new TypeError(`no route to ${String(input)}`);
+        const p = CLIENT_PROFILES["chatgpt-cimd"];
+        return Response.json({ client_id: CIMD_URL, client_name: "ChatGPT", redirect_uris: [p.redirectUri], token_endpoint_auth_method: "none" }, { headers: { etag: '"1"' } });
+      }) as typeof fetch,
+    },
+  });
+  const accountsFetch = ((input: RequestInfo | URL, init?: RequestInit) => Promise.resolve(env.app.request(String(input), init))) as typeof fetch;
+  const jwks = createLocalJWKSet((await (await env.app.request(`${ISSUER}/.well-known/jwks.json`)).json()) as JSONWebKeySet);
+  const operator = await operatorBrowser(env);
+  const client = await registerThroughPage(env, { ...(manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }) as object), name: "Admetos MCP" }, { browser: operator });
+  const acme = await org(env, "acme");
+  const gateway = createGateway({
+    origin: MCP_ORIGIN,
+    issuer: ISSUER,
+    verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
+    accounts: httpAccounts({ issuer: ISSUER, clientId: client.clientId, clientSecret: client.clientSecret!, fetch: accountsFetch }),
+    fetch: (async (input: RequestInfo | URL) => {
+      throw new TypeError(`no app at ${String(input)}`);
+    }) as typeof fetch,
+    resolve: async () => ["93.184.216.34"],
+    policy: memoryPolicy(),
+    log: () => undefined,
+  });
+
+  let clients = 0;
+  /** The network a client sees: the gateway and Accounts, and the person on the consent page. Each client calls from its own address, as each would. */
+  function network(browser: Browser, consented: string[]) {
+    const address = `198.51.${++clients}.7`;
+    let ip = 0;
+    return async (req: Request): Promise<Response> => {
+      const url = new URL(req.url);
+      if (url.origin === MCP_ORIGIN) {
+        const headers = new Headers(req.headers);
+        headers.set("cf-connecting-ip", address);
+        return gateway.fetch(new Request(req, { headers }));
+      }
+      if (url.origin !== ISSUER) throw new TypeError(`no route to ${req.url}`);
+      if (url.pathname === "/oauth2/authorize" && req.method === "GET") {
+        const step = await follow(browser, req.url);
+        expect(new URL(step.url).pathname).toBe("/consent");
+        const callback = await consent(browser, step.url);
+        consented.push(callback);
+        return new Response(null, { status: 302, headers: { location: callback } });
+      }
+      // Accounts counts registrations per address; each client here registers from its own.
+      if (url.pathname === "/oauth2/register") {
+        const headers = new Headers(req.headers);
+        headers.set("cf-connecting-ip", `203.0.${clients}.${++ip}`);
+        return env.app.request(new Request(req, { headers }));
+      }
+      return env.app.request(req);
+    };
+  }
+
+  return { env, acme, network, cimdReads };
+}
+
+/**
+ * What an OAuth client does once it has the 401: read the resource metadata,
+ * the authorization server's metadata, register (RFC 7591), send the person
+ * to authorize with PKCE and `resource`, and redeem the code. Resolves the
+ * access token and what each step said.
+ */
+async function signIn(fetch: (req: Request) => Promise<Response>, profile: McpClientProfile, resource: string, opts: { stripIss?: boolean } = {}) {
+  const origin: Record<string, string> = profile.origin ? { origin: profile.origin } : {};
+  const challenge = await fetch(new Request(resource, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...origin }, body: "{}" }));
+  const prmUrl = /resource_metadata="([^"]+)"/.exec(challenge.headers.get("www-authenticate") ?? "")![1]!;
+  const prm = (await (await fetch(new Request(prmUrl, { headers: origin }))).json()) as { resource: string; authorization_servers: string[] };
+  const as = (await (await fetch(new Request(`${prm.authorization_servers[0]}/.well-known/oauth-authorization-server`, { headers: origin }))).json()) as Record<string, string>;
+  let client_id: string;
+  if (profile.registration === "metadata-document") {
+    // No registration: the client's id is its document's URL, which Accounts reads.
+    expect(as.client_id_metadata_document_supported, `${profile.id}: metadata documents advertised`).toBe(true);
+    client_id = CIMD_URL;
+  } else {
+    const reg = await fetch(
+      new Request(as.registration_endpoint!, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...origin },
+        body: JSON.stringify({ client_name: profile.name, redirect_uris: [profile.redirectUri], grant_types: ["authorization_code", "refresh_token"], token_endpoint_auth_method: "none" }),
+      }),
+    );
+    expect(reg.status, `${profile.id} registration`).toBe(201);
+    client_id = ((await reg.json()) as { client_id: string }).client_id;
+  }
+  const { verifier, challenge: codeChallenge } = await pkcePair();
+  const authorize = new URL(as.authorization_endpoint!);
+  authorize.search = new URLSearchParams({
+    response_type: "code",
+    client_id,
+    redirect_uri: profile.redirectUri!,
+    scope: "openid offline_access org:read context:read",
+    state: `st-${profile.id}`,
+    code_challenge: codeChallenge,
+    code_challenge_method: "S256",
+    resource: prm.resource,
+  }).toString();
+  const back = new URL((await fetch(new Request(authorize.toString()))).headers.get("location")!);
+  if (opts.stripIss) back.searchParams.delete("iss");
+  expect(back.searchParams.get("state")).toBe(`st-${profile.id}`);
+  // As the client checks the response: ChatGPT refuses one without a matching iss once the server advertises it.
+  const refused = authorizationResponseProblems(profile, as, back.toString(), ISSUER);
+  if (refused.length) return { refused };
+  expect(back.searchParams.get("iss"), "RFC 9207 iss on the redirect").toBe(ISSUER);
+  const token = await fetch(
+    new Request(as.token_endpoint!, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", ...origin },
+      body: new URLSearchParams({ grant_type: "authorization_code", code: back.searchParams.get("code")!, redirect_uri: profile.redirectUri!, client_id, code_verifier: verifier, resource: prm.resource }).toString(),
+    }),
+  );
+  if (profile.origin) expect(token.headers.get("access-control-allow-origin")).toBe(profile.origin);
+  const body = (await token.json()) as { access_token?: string; refresh_token?: string };
+  expect(body.access_token, `${profile.id} token: ${JSON.stringify(body)}`).toBeTruthy();
+  return { accessToken: body.access_token!, refreshToken: body.refresh_token, clientId: client_id, refused: [] as string[] };
+}
+
+/** A key minted on the console, as a person does for Grok; resolves what they paste as Grok's `authorization`. */
+async function mintKey(browser: Browser, slug: string): Promise<string> {
+  const body = new URLSearchParams({ name: "Grok", org: slug, days: "30" });
+  for (const s of ["org:read", "context:read"]) body.append("scope", s);
+  const res = await browser.fetch("/mcp-keys", { method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" }, body: body.toString() });
+  expect(res.status).toBe(200);
+  const key = /value="(amk_[A-Za-z0-9]+)"/.exec(await res.text())?.[1];
+  expect(key).toBeTruthy();
+  return key!;
+}
+
+/** The gateway as one client meets it: signed in through OAuth, or with a token the person pasted. */
+function endpoint(w: World, browser: Browser, url: string, pasted?: () => Promise<string>) {
+  const consented: string[] = [];
+  const fetch = w.network(browser, consented);
+  const tokens: { accessToken: string; refreshToken?: string }[] = [];
+  const ep: McpEndpoint = {
+    url,
+    fetch,
+    authorizationServer: true,
+    async token(profile) {
+      if (profile.auth === "bearer") return pasted!();
+      const t = await signIn(fetch, profile, url);
+      expect(t.refused, `${profile.id} refused the authorization response`).toEqual([]);
+      tokens.push(t as { accessToken: string; refreshToken?: string });
+      return (t as { accessToken: string }).accessToken;
+    },
+  };
+  return { ep, consented, tokens };
+}
+
+let w: World;
+beforeAll(async () => {
+  w = await world();
+}, 120_000);
+
+describe("any AI connects once: the client matrix against the gateway", () => {
+  const ids = Object.keys(CLIENT_PROFILES) as ClientProfileId[];
+
+  it.each(ids)("%s connects, signs in, lists and calls", { timeout: 60_000 }, async (id) => {
+    const profile: McpClientProfile = CLIENT_PROFILES[id];
+    // What Grok is given: an MCP access key the person minted on the console, pasted as `authorization` (ADR 0059).
+    const pasted = async () => `Bearer ${await mintKey(w.acme.owner.browser, "acme")}`;
+    const { ep, consented, tokens } = endpoint(w, w.acme.owner.browser, `${MCP_ORIGIN}/acme`, pasted);
+    expect(await checkMcpClient(profile, ep)).toEqual([]);
+    if (profile.auth === "oauth") {
+      expect(consented).toHaveLength(1);
+      const claims = decodeJwt(tokens[0]!.accessToken);
+      expect(claims.aud === MCP_AUDIENCE || (Array.isArray(claims.aud) && claims.aud.includes(MCP_AUDIENCE))).toBe(true);
+      expect((claims.org as { slug?: string }).slug).toBe("acme");
+      expect(tokens[0]!.refreshToken, "offline_access gives a refresh token").toBeTruthy();
+    }
+  });
+
+  it("ChatGPT names itself by its metadata document, which Accounts reads once", { timeout: 60_000 }, async () => {
+    expect(w.cimdReads).toEqual([CIMD_URL]);
+  });
+
+  it("ChatGPT refuses a redirect without iss when the issuer advertises it", { timeout: 60_000 }, async () => {
+    const out = await signIn(w.network(w.acme.owner.browser, []), CLIENT_PROFILES.chatgpt, `${MCP_ORIGIN}/acme`, { stripIss: true });
+    expect(out.refused).toEqual(["the authorization response carries no iss although the server advertises it"]);
+  });
+
+  it("Grok's key stops at once when the person revokes it", { timeout: 60_000 }, async () => {
+    const key = await mintKey(w.acme.owner.browser, "acme");
+    const { ep } = endpoint(w, w.acme.owner.browser, `${MCP_ORIGIN}/acme`, async () => `Bearer ${key}`);
+    expect(await checkMcpClient(CLIENT_PROFILES.grok, ep)).toEqual([]);
+    const id = (w.env.sqlite.prepare(`select "id" from "mcpAccessKey" order by "createdAt" desc, "rowid" desc limit 1`).get() as { id: string }).id;
+    expect((await w.acme.owner.browser.post("/mcp-keys/revoke", { key: id })).status).toBe(303);
+    const res = await ep.fetch(
+      new Request(`${MCP_ORIGIN}/acme`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${key}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      }),
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it("also connects at /<slug>/all, every federated tool", { timeout: 60_000 }, async () => {
+    const { ep } = endpoint(w, w.acme.owner.browser, `${MCP_ORIGIN}/acme/all`);
+    expect(await checkMcpClient(CLIENT_PROFILES.chatgpt, ep)).toEqual([]);
+  });
+
+  it("connects a person with no company, at their personal space's address", { timeout: 60_000 }, async () => {
+    const solo = await person(w.env, "solo@example.com");
+    const row = w.env.sqlite
+      .prepare(`select o.slug as slug from organization o join member m on m."organizationId" = o.id where m."userId" = ?`)
+      .get(solo.id) as { slug: string } | undefined;
+    expect(row?.slug, "every account has a personal space").toBeTruthy();
+    const { ep, tokens } = endpoint(w, solo.browser, `${MCP_ORIGIN}/${row!.slug}`);
+    expect(await checkMcpClient(CLIENT_PROFILES.claude, ep)).toEqual([]);
+    expect((decodeJwt(tokens[0]!.accessToken).org as { slug?: string }).slug).toBe(row!.slug);
+  });
+
+  it("refuses one workspace's token at another's address", { timeout: 60_000 }, async () => {
+    const globex = await org(w.env, "globex");
+    const { ep } = endpoint(w, globex.owner.browser, `${MCP_ORIGIN}/globex`);
+    const token = await ep.token(CLIENT_PROFILES.claude);
+    const res = await ep.fetch(
+      new Request(`${MCP_ORIGIN}/acme`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      }),
+    );
+    expect(res.status).toBe(403);
+  });
+});

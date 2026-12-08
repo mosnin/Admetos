@@ -1,0 +1,18 @@
+{
+  "name": "@admetos/site-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ecosystem.json": "./ecosystem.json",
+    "./marks/*": "./marks/*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7"
+  }
+}

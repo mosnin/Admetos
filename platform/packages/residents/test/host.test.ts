@@ -1,0 +1,514 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import fc from "fast-check";
+import { AGENT_HOLD_TYPES, IDEMPOTENCY_META, RESIDENT_EVENT_TYPES, agentHoldNoticeId, residentUrn, type EventEnvelope } from "@admetos/contracts";
+import { createEvent } from "@admetos/sdk/events";
+import {
+  MAX_PENDING,
+  ResidentHost,
+  RUNAWAY_TURNS,
+  cronMatches,
+  healthOf,
+  memoryAlarms,
+  memoryFloor,
+  memoryStore,
+  mcpGateway,
+  nextFire,
+  parseCron,
+  toolAllowed,
+  type GatewayOutcome,
+  type GatewayPort,
+  type ModelPort,
+  type ModelReply,
+  type Person,
+  type ToolSpec,
+  type WalletPort,
+} from "../src/index.js";
+
+const ORG = "org_aaaaaaaa";
+const ADA: Person = { kind: "person", sub: "usr_ada", role: "member" };
+const ADMIN: Person = { kind: "person", sub: "usr_admin", role: "admin" };
+const BOB: Person = { kind: "person", sub: "usr_bob", role: "member" };
+const T0 = Date.UTC(2026, 11, 8, 9, 0, 0);
+
+const TOOLS: ToolSpec[] = [
+  { name: "operate_list_tasks", description: "", inputSchema: { type: "object" }, readOnly: true },
+  { name: "operate_create_task", description: "", inputSchema: { type: "object" }, readOnly: false },
+];
+
+function reply(calls: { name: string; arguments?: Record<string, unknown> }[] = [], text = ""): ModelReply {
+  return { text, toolCalls: calls.map((c, i) => ({ id: `c${i}`, name: c.name, arguments: c.arguments ?? {} })), usage: { inputTokens: 1000, outputTokens: 100 } };
+}
+
+function world() {
+  const state = { now: T0 };
+  const store = memoryStore();
+  const alarms = memoryAlarms();
+  const floor = memoryFloor();
+  const published: EventEnvelope[] = [];
+  const script: ModelReply[] = [];
+  const modelCalls: { model: string; via: string; credential?: string }[] = [];
+  const calls: { name: string; key: string }[] = [];
+  const gatewayAnswer: { next: (name: string) => GatewayOutcome | Promise<GatewayOutcome> } = { next: () => ({ kind: "ok", content: "done", isError: false }) };
+  const holds = { placed: [] as string[], captured: [] as number[], released: [] as string[], refuse: false };
+  const model: ModelPort = {
+    async complete({ route }) {
+      modelCalls.push({ model: route.model, via: route.via, ...(route.credential ? { credential: route.credential } : {}) });
+      return script.shift() ?? reply();
+    },
+  };
+  const gateway: GatewayPort = {
+    async listTools() {
+      return TOOLS;
+    },
+    async call(_token, call) {
+      calls.push({ name: call.name, key: call.idempotencyKey });
+      return gatewayAnswer.next(call.name);
+    },
+  };
+  const wallet: WalletPort = {
+    async hold({ idempotencyKey }) {
+      if (holds.refuse) return { refused: "insufficient funds" };
+      holds.placed.push(idempotencyKey);
+      return { id: `hold_${holds.placed.length}` };
+    },
+    async capture({ micros }) {
+      holds.captured.push(micros);
+    },
+    async release({ holdId }) {
+      holds.released.push(holdId);
+    },
+  };
+  let ids = 0;
+  const host = new ResidentHost({
+    store,
+    model,
+    gateway,
+    wallet,
+    floor,
+    alarms,
+    principals: { provision: async (_org, key) => ({ agentId: `agt_${key.replace(/-/g, "")}` }), token: async () => "tok" },
+    bus: { publish: async (_org, events) => void published.push(...events) },
+    prices: { "anthropic/claude-sonnet": { input: 3_000_000, output: 15_000_000 } },
+    clock: () => state.now,
+    newId: () => `res_${String(++ids).padStart(26, "0")}`,
+  });
+  return { state, store, alarms, floor, published, script, modelCalls, calls, gatewayAnswer, holds, host };
+}
+
+const spec = (over: Record<string, unknown> = {}) => ({
+  name: "Triage",
+  instructions: "Keep the inbox tidy.",
+  owner: { kind: "person", sub: ADA.sub },
+  model: { via: "admetos", model: "anthropic/claude-sonnet" },
+  wakes: [{ kind: "event", type: "com.admetos.operate.task.*" }],
+  autonomy: "act",
+  ...over,
+});
+
+function taskEvent(extra: Partial<EventEnvelope> = {}): EventEnvelope {
+  return createEvent({
+    source: "adm://operate",
+    type: "com.admetos.operate.task.created",
+    orgid: ORG,
+    subject: "urn:admetos:operate:task:t1",
+    actortype: "user",
+    actorid: "usr_carol",
+    data: { object: { is: "work", title: "Fix the gate", state: "open" } },
+    ...extra,
+  });
+}
+
+async function active(w: ReturnType<typeof world>, over: Record<string, unknown> = {}, by: Person = ADA) {
+  const c = await w.host.create(ORG, by, spec(over));
+  if (!c.ok) throw new Error(c.error);
+  const a = await w.host.transition(c.value.id, ORG, "activate", by);
+  if (!a.ok) throw new Error(a.error);
+  return a.value;
+}
+
+describe("definitions and lifecycle", () => {
+  let w: ReturnType<typeof world>;
+  beforeEach(() => {
+    w = world();
+  });
+
+  it("makes a draft, which is a solo person's in one step and needs nothing else", async () => {
+    const r = await w.host.create(ORG, ADA, spec());
+    expect(r.ok && r.value.state).toBe("draft");
+    expect(w.published.map((e) => e.type)).toEqual([RESIDENT_EVENT_TYPES.created]);
+    expect(w.published[0]!.data).toMatchObject({ object: { is: "agent", title: "Triage", status: "paused", platform: "admetos", owner: { urn: "urn:admetos:accounts:person:usr_ada" } } });
+  });
+
+  it("is the same resident when a create is retried with its key", async () => {
+    const a = await w.host.create(ORG, ADA, spec(), "k1");
+    const b = await w.host.create(ORG, ADA, spec(), "k1");
+    expect(a.ok && b.ok && a.value.id === b.value.id).toBe(true);
+    expect((await w.store.list(ORG)).length).toBe(1);
+  });
+
+  it("refuses a resident for someone else, an org resident from a member, and a budget past the ceilings", async () => {
+    expect((await w.host.create(ORG, BOB, spec())).ok).toBe(false);
+    expect((await w.host.create(ORG, BOB, spec({ owner: { kind: "org" } }))).ok).toBe(false);
+    expect((await w.host.create(ORG, ADMIN, spec({ owner: { kind: "org" } }))).ok).toBe(true);
+    const over = await w.host.create(ORG, ADA, spec({ budget: { turnsPerDay: 1, microsPerDay: 10 ** 12, stepsPerTurn: 1, toolCallsPerTurn: 1 } }));
+    expect(over.ok).toBe(false);
+    expect((await w.host.create(ORG, ADA, spec({ wakes: [{ kind: "schedule", cron: "61 * * * *" }] }))).ok).toBe(false);
+  });
+
+  it("provisions its principal once, on first activation, and links the registry record to it", async () => {
+    const r = await active(w);
+    expect(r.governAgentId).toBe(`agt_r${r.id.slice(4)}`);
+    const card = w.published.at(-1)!;
+    expect(card.type).toBe(RESIDENT_EVENT_TYPES.activated);
+    expect(card.data).toMatchObject({ links: [{ rel: "same_as", urn: `urn:admetos:govern:agent:${r.governAgentId}` }] });
+  });
+
+  it("lets only a person start it; the platform may only pause or stop", async () => {
+    const c = await w.host.create(ORG, ADA, spec());
+    if (!c.ok) throw new Error();
+    expect((await w.host.transition(c.value.id, ORG, "activate", { kind: "platform", reason: "govern" })).ok).toBe(false);
+    await w.host.transition(c.value.id, ORG, "activate", ADA);
+    expect((await w.host.transition(c.value.id, ORG, "pause", { kind: "platform", reason: "govern" })).ok).toBe(true);
+    expect((await w.host.transition(c.value.id, ORG, "resume", { kind: "platform", reason: "govern" })).ok).toBe(false);
+    expect((await w.host.transition(c.value.id, ORG, "resume", ADA)).ok).toBe(true);
+    expect((await w.host.transition(c.value.id, ORG, "stop", ADA)).ok).toBe(true);
+    expect((await w.host.transition(c.value.id, ORG, "resume", ADA)).ok).toBe(false);
+  });
+
+  it("hides another person's resident: it is not there", async () => {
+    const r = await active(w);
+    expect(await w.host.get(r.id, ORG, BOB)).toBeNull();
+    expect((await w.host.transition(r.id, ORG, "stop", BOB)).ok).toBe(false);
+    expect(await w.host.list(ORG, BOB)).toEqual([]);
+  });
+
+  it("refuses an update built on a version someone else replaced", async () => {
+    const r = await active(w);
+    expect((await w.host.update(r.id, ORG, ADA, spec({ name: "Two" }), r.version)).ok).toBe(true);
+    expect((await w.host.update(r.id, ORG, ADA, spec({ name: "Three" }), r.version)).ok).toBe(false);
+  });
+});
+
+describe("wakes and turns", () => {
+  let w: ReturnType<typeof world>;
+  beforeEach(() => {
+    w = world();
+  });
+
+  it("wakes on a matching event, takes one turn through the gateway with a derived key, and meters it", async () => {
+    const r = await active(w);
+    w.script.push(reply([{ name: "operate_create_task", arguments: { title: "Follow up" } }]), reply([], "Done."));
+    expect(await w.host.deliver(ORG, taskEvent())).toBe(1);
+    await w.host.alarm(r.id);
+    expect(w.calls).toHaveLength(1);
+    expect(w.calls[0]!.key).toMatch(/^eff_[0-9a-f]{32}$/);
+    const [t] = (await w.host.turns(r.id, ORG, ADA))!;
+    expect(t!.turn).toMatchObject({ state: "completed", steps: 2, toolCalls: 1 });
+    // 1000 in at $3/M and 100 out at $15/M: 3000 + 1500 micro-dollars a step.
+    expect(w.holds.captured).toEqual([4500, 4500]);
+    expect(w.holds.released).toEqual(["hold_1"]);
+    expect(t!.effects).toEqual([expect.objectContaining({ tool: "operate_create_task", state: "done" })]);
+    const ended = w.published.find((e) => e.type === RESIDENT_EVENT_TYPES.turnCompleted)!;
+    expect(ended.data).toMatchObject({ outcome: "completed", micros: 9000, toolCalls: 1 });
+    expect(JSON.stringify(ended.data)).not.toContain("Follow up");
+  });
+
+  it("does not wake twice for a redelivered event, nor for its own events, nor while paused", async () => {
+    const r = await active(w);
+    const e = taskEvent();
+    expect(await w.host.deliver(ORG, e)).toBe(1);
+    expect(await w.host.deliver(ORG, e)).toBe(0);
+    expect(await w.host.deliver(ORG, taskEvent({ actortype: "agent", actorid: r.governAgentId! }))).toBe(0);
+    await w.host.transition(r.id, ORG, "pause", ADA);
+    expect(await w.host.deliver(ORG, taskEvent())).toBe(0);
+    expect((await w.store.get(r.id))!.pending).toEqual([]);
+  });
+
+  it("wakes on a mention by link, never on its name in text", async () => {
+    const r = await active(w, { wakes: [{ kind: "mention" }] });
+    const msg = (links: unknown[]) =>
+      createEvent({ source: "adm://podium", type: "com.admetos.podium.message.created", orgid: ORG, subject: "urn:admetos:podium:message:m1", actortype: "user", actorid: "usr_carol", data: { object: { is: "message", title: "Triage, look" }, links } as Record<string, unknown> });
+    expect(await w.host.deliver(ORG, msg([]))).toBe(0);
+    expect(await w.host.deliver(ORG, msg([{ rel: "mentions", urn: residentUrn(r.id) }, { rel: "part_of", urn: "urn:admetos:podium:channel:c1", is: "thread" }]))).toBe(1);
+    expect((await w.store.get(r.id))!.pending[0]).toMatchObject({ kind: "mention", thread: "urn:admetos:podium:channel:c1" });
+  });
+
+  it("keeps at most MAX_PENDING wakes, dropping the oldest", async () => {
+    const r = await active(w);
+    for (let i = 0; i < MAX_PENDING + 3; i++) await w.host.deliver(ORG, taskEvent());
+    expect((await w.store.get(r.id))!.pending).toHaveLength(MAX_PENDING);
+  });
+
+  it("only proposes writes when its autonomy is propose; reads still run", async () => {
+    const r = await active(w, { autonomy: "propose" });
+    w.script.push(reply([{ name: "operate_list_tasks" }, { name: "operate_create_task" }]), reply());
+    await w.host.deliver(ORG, taskEvent());
+    await w.host.alarm(r.id);
+    expect(w.calls.map((c) => c.name)).toEqual(["operate_list_tasks"]);
+    const [t] = (await w.host.turns(r.id, ORG, ADA))!;
+    expect(t!.effects.map((e) => e.state)).toEqual(["done", "proposed"]);
+  });
+
+  it("offers only the tools its definition narrows to, and refuses one it was not offered", async () => {
+    const r = await active(w, { tools: ["operate_list_tasks"] });
+    w.script.push(reply([{ name: "operate_create_task" }]), reply());
+    await w.host.deliver(ORG, taskEvent());
+    await w.host.alarm(r.id);
+    expect(w.calls).toEqual([]);
+    expect(toolAllowed(["operate_*"], "operate_create_task")).toBe(true);
+    expect(toolAllowed(["operate_*"], "operatex_create")).toBe(false);
+  });
+
+  it("rests when the wallet refuses or the day's budget is used, and never calls the model", async () => {
+    const r = await active(w);
+    w.holds.refuse = true;
+    await w.host.deliver(ORG, taskEvent());
+    await w.host.alarm(r.id);
+    expect(w.modelCalls).toEqual([]);
+    expect((await w.host.turns(r.id, ORG, ADA))![0]!.turn.state).toBe("resting");
+    expect((await w.store.get(r.id))!.state).toBe("active");
+  });
+
+  it("never calls an unpriced model on Admetos credits, and calls a BYOK model by its credential name only", async () => {
+    const a = await active(w, { model: { via: "admetos", model: "openai/unpriced" } });
+    await w.host.deliver(ORG, taskEvent());
+    await w.host.alarm(a.id);
+    expect(w.modelCalls).toEqual([]);
+    const b = await active(w, { model: { via: "byok", model: "openai/gpt-x", credential: "team-openai" } });
+    await w.host.deliver(ORG, taskEvent());
+    await w.host.alarm(b.id);
+    expect(w.modelCalls).toEqual([{ model: "openai/gpt-x", via: "byok", credential: "team-openai" }]);
+    // BYOK spend is the provider's bill, not the wallet's.
+    expect(w.holds.placed.filter((k) => k.includes("trn_"))).toHaveLength(0);
+  });
+
+  it("stops sending at the fence: paused mid-turn, the next call is not made", async () => {
+    const r = await active(w);
+    w.script.push(reply([{ name: "operate_create_task" }, { name: "operate_create_task" }]));
+    w.gatewayAnswer.next = async () => {
+      // Someone pauses it while its first call is out.
+      await w.host.transition(r.id, ORG, "pause", ADA);
+      return { kind: "ok", content: "ok", isError: false };
+    };
+    await w.host.deliver(ORG, taskEvent());
+    await w.host.alarm(r.id);
+    expect(w.calls).toHaveLength(1);
+    expect((await w.host.turns(r.id, ORG, ADA))![0]!.turn.state).toBe("fenced");
+  });
+
+  it("never repeats a call that may have run: indeterminate ends the turn", async () => {
+    const r = await active(w);
+    w.script.push(reply([{ name: "operate_create_task" }, { name: "operate_create_task" }]));
+    w.gatewayAnswer.next = () => ({ kind: "indeterminate" });
+    await w.host.deliver(ORG, taskEvent());
+    await w.host.alarm(r.id);
+    expect(w.calls).toHaveLength(1);
+    expect((await w.host.turns(r.id, ORG, ADA))![0]!.turn.state).toBe("indeterminate");
+  });
+
+  it("after a crash mid-call, recovery marks the call indeterminate and a redelivered wake does not send it again", async () => {
+    const r = await active(w);
+    const e = taskEvent();
+    await w.host.deliver(ORG, e);
+    const rec = (await w.store.get(r.id))!;
+    // Claim the turn by hand and leave a `sending` entry, as a process killed mid-call would.
+    const turnId = "trn_" + "x".repeat(26);
+    await w.store.put({ ...rec, pending: [], running: { turn: turnId, startedAt: T0 }, version: rec.version + 1 }, rec.version);
+    await w.store.putTurn({ id: turnId, resident: r.id, org: ORG, wake: "event", wakeKey: `ev:${e.id}`, epoch: rec.epoch, specHash: rec.specHash, state: "running", steps: 1, toolCalls: 1, micros: 0, startedAt: T0, traceId: "t" });
+    await w.store.casEffect({ key: "eff_" + "0".repeat(32), resident: r.id, turn: turnId, n: 0, tool: "operate_create_task", state: "sending", at: T0 }, null);
+    // The lease has not lapsed: nothing is recovered yet.
+    expect(await w.host.recover(r.id)).toBe(false);
+    w.state.now = T0 + 11 * 60_000;
+    expect(await w.host.recover(r.id)).toBe(true);
+    expect((await w.store.getTurn(turnId))!.state).toBe("indeterminate");
+    expect((await w.store.getEffect("eff_" + "0".repeat(32)))!.state).toBe("indeterminate");
+    expect((await w.store.get(r.id))!.running).toBeUndefined();
+    // The same wake arriving again is a repeat.
+    expect(await w.host.deliver(ORG, e)).toBe(0);
+    expect(w.calls).toEqual([]);
+  });
+
+  it("an effect key already settled is answered from the ledger, not sent again", async () => {
+    const r = await active(w);
+    w.script.push(reply([{ name: "operate_create_task" }]), reply());
+    await w.host.deliver(ORG, taskEvent());
+    await w.host.alarm(r.id);
+    const key = w.calls[0]!.key;
+    expect((await w.store.getEffect(key))!.state).toBe("done");
+    // Writing the same key again from `null` is refused: the ledger is compare-and-set.
+    expect(await w.store.casEffect({ key, resident: r.id, turn: "t", n: 0, tool: "x", state: "sending", at: 0 }, null)).toBe(false);
+  });
+
+  it("pauses itself when something wakes it in a loop", async () => {
+    const r = await active(w, { budget: { turnsPerDay: 2000, microsPerDay: 500_000_000, stepsPerTurn: 1, toolCallsPerTurn: 0 } });
+    for (let i = 0; i <= RUNAWAY_TURNS; i++) {
+      await w.host.deliver(ORG, taskEvent());
+      await w.host.alarm(r.id);
+      w.state.now += 1000;
+    }
+    const after = (await w.store.get(r.id))!;
+    expect(after.state).toBe("paused");
+    expect(after.pauseReason).toBe("runaway");
+  });
+
+  it("remembers what it chose to between turns, and only its manager reads it", async () => {
+    const r = await active(w);
+    w.script.push(reply([{ name: "remember", arguments: { notes: "Carol owns the gate." } }]), reply());
+    await w.host.deliver(ORG, taskEvent());
+    await w.host.alarm(r.id);
+    expect((await w.store.get(r.id))!.memory).toBe("Carol owns the gate.");
+    expect(w.calls).toEqual([]);
+  });
+});
+
+describe("schedules", () => {
+  it("parses five-field UTC cron and finds the next fire", () => {
+    const c = parseCron("30 9 * * 1-5")!;
+    expect(cronMatches(c, Date.UTC(2026, 11, 7, 9, 30))).toBe(true); // a Monday
+    expect(cronMatches(c, Date.UTC(2026, 11, 6, 9, 30))).toBe(false); // a Sunday
+    expect(nextFire(c, Date.UTC(2026, 11, 4, 9, 30))).toBe(Date.UTC(2026, 11, 7, 9, 30));
+    expect(parseCron("* * * *")).toBeNull();
+    expect(parseCron("0 0 30 2 *") && nextFire(parseCron("0 0 30 2 *")!, T0)).toBeNull();
+  });
+
+  it("the next fire always matches and nothing between matches (property)", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 59 }), fc.integer({ min: 0, max: 23 }), fc.integer({ min: 0, max: 6 }), fc.integer({ min: 0, max: 10 ** 10 }), (m, h, d, off) => {
+        const c = parseCron(`${m} ${h} * * ${d}`)!;
+        const after = T0 + off * 1000;
+        const n = nextFire(c, after)!;
+        expect(cronMatches(c, n)).toBe(true);
+        expect(n > after).toBe(true);
+        expect(n - after).toBeLessThanOrEqual(7 * 24 * 3600 * 1000 + 60_000);
+      }),
+      { seed: 20261208, numRuns: 200 },
+    );
+  });
+
+  it("fires a schedule wake once for its minute, and sets the next alarm", async () => {
+    const w = world();
+    const r = await active(w, { wakes: [{ kind: "schedule", cron: "0 10 * * *" }] });
+    expect(w.alarms.at(r.id)).toBe(Date.UTC(2026, 11, 8, 10, 0));
+    w.state.now = Date.UTC(2026, 11, 8, 10, 0, 5);
+    await w.host.alarm(r.id);
+    await w.host.alarm(r.id);
+    expect(w.modelCalls).toHaveLength(1);
+    expect(w.alarms.at(r.id)).toBe(Date.UTC(2026, 11, 9, 10, 0));
+  });
+});
+
+describe("control: holds and kill switches", () => {
+  const notice = async (type: string, urn: string, seq: number, data: Record<string, unknown>) =>
+    createEvent({ id: await agentHoldNoticeId(ORG, urn, seq), source: "adm://events", type, orgid: ORG, subject: urn, actortype: "system", actorid: "events", data });
+
+  it("applies a hold by seq, ignores a stale one, and a release resumes only what the hold paused", async () => {
+    const w = world();
+    const r = await active(w);
+    const urn = residentUrn(r.id);
+    const hold = (seq: number, kind = "pause") => ({ hold: { urn, kind, reason: "admin", by: "usr_admin", at: new Date(T0).toISOString(), seq } });
+    await w.host.deliver(ORG, await notice(AGENT_HOLD_TYPES.held, urn, 1, hold(1)));
+    expect((await w.store.get(r.id))!).toMatchObject({ state: "paused", pauseReason: "hold", holdSeq: 1 });
+    // A release older than what was applied changes nothing.
+    await w.host.deliver(ORG, await notice(AGENT_HOLD_TYPES.released, urn, 1, { urn, by: "usr_admin", at: new Date(T0).toISOString(), seq: 1 }));
+    expect((await w.store.get(r.id))!.state).toBe("paused");
+    await w.host.deliver(ORG, await notice(AGENT_HOLD_TYPES.released, urn, 2, { urn, by: "usr_admin", at: new Date(T0).toISOString(), seq: 2 }));
+    expect((await w.store.get(r.id))!.state).toBe("active");
+    // Paused by its owner, a release does not start it.
+    await w.host.transition(r.id, ORG, "pause", ADA);
+    await w.host.deliver(ORG, await notice(AGENT_HOLD_TYPES.held, urn, 3, hold(3)));
+    await w.host.deliver(ORG, await notice(AGENT_HOLD_TYPES.released, urn, 4, { urn, by: "usr_admin", at: new Date(T0).toISOString(), seq: 4 }));
+    expect((await w.store.get(r.id))!).toMatchObject({ state: "paused", pauseReason: "owner" });
+    // A stop hold stops it for good.
+    await w.host.deliver(ORG, await notice(AGENT_HOLD_TYPES.held, urn, 5, hold(5, "stop")));
+    expect((await w.store.get(r.id))!.state).toBe("stopped");
+  });
+
+  it("ignores a hold notice that is not from the bus", async () => {
+    const w = world();
+    const r = await active(w);
+    const urn = residentUrn(r.id);
+    const forged = createEvent({ source: "adm://operate", type: AGENT_HOLD_TYPES.held, orgid: ORG, subject: urn, actortype: "user", actorid: "usr_x", data: { hold: { urn, kind: "stop", reason: "admin", by: "x", at: new Date(T0).toISOString(), seq: 9 } } });
+    await w.host.deliver(ORG, forged);
+    expect((await w.store.get(r.id))!.state).toBe("active");
+  });
+
+  it("pauses on Govern's suspension and stops on revocation, and never resumes on reactivation", async () => {
+    const w = world();
+    const r = await active(w);
+    const gov = (type: string, data: Record<string, unknown>) => createEvent({ source: "adm://govern", type, orgid: ORG, subject: `urn:admetos:govern:agent:${r.governAgentId}`, actortype: "system", actorid: "govern", data });
+    await w.host.deliver(ORG, gov("com.admetos.govern.agent.status_changed", { agentId: r.governAgentId, status: "suspended" }));
+    expect((await w.store.get(r.id))!).toMatchObject({ state: "paused", pauseReason: "govern" });
+    await w.host.deliver(ORG, gov("com.admetos.govern.agent.status_changed", { agentId: r.governAgentId, status: "active" }));
+    expect((await w.store.get(r.id))!.state).toBe("paused");
+    await w.host.deliver(ORG, gov("com.admetos.accounts.agent.revoked", { org: ORG, agentId: r.governAgentId, by: "usr_admin" }));
+    expect((await w.store.get(r.id))!.state).toBe("stopped");
+  });
+});
+
+describe("the floor", () => {
+  it("lets a person win, one agent at a time, and ends an agent chain after three", async () => {
+    const f = memoryFloor({ leaseMs: 1000, humanGraceMs: 100, maxChain: 3 });
+    expect((await f.request("th", "a", 0)).granted).toBe(true);
+    expect(await f.request("th", "b", 10)).toEqual({ granted: false, reason: "held" });
+    await f.release("th", "a");
+    expect((await f.request("th", "b", 20)).granted).toBe(true);
+    await f.release("th", "b");
+    expect((await f.request("th", "a", 30)).granted).toBe(true);
+    await f.release("th", "a");
+    expect(await f.request("th", "b", 40)).toEqual({ granted: false, reason: "chain" });
+    await f.human("th", 50);
+    expect(await f.request("th", "b", 60)).toEqual({ granted: false, reason: "human_speaking" });
+    expect((await f.request("th", "b", 200)).granted).toBe(true);
+    // A lease that is never released lapses.
+    expect((await f.request("th", "a", 1300)).granted).toBe(true);
+  });
+
+  it("a resident woken in a thread a person just spoke in rests instead of talking over them", async () => {
+    const w = world();
+    const r = await active(w, { wakes: [{ kind: "mention" }] });
+    await w.floor.human("urn:admetos:podium:channel:c1", T0);
+    const msg = createEvent({ source: "adm://podium", type: "com.admetos.podium.message.created", orgid: ORG, subject: "urn:admetos:podium:message:m2", actortype: "user", actorid: "usr_carol", data: { links: [{ rel: "mentions", urn: residentUrn(r.id) }, { rel: "part_of", urn: "urn:admetos:podium:channel:c1", is: "thread" }] } });
+    await w.host.deliver(ORG, msg);
+    await w.host.alarm(r.id);
+    expect(w.modelCalls).toEqual([]);
+    expect((await w.host.turns(r.id, ORG, ADA))![0]!.turn.note).toContain("human_speaking");
+  });
+});
+
+describe("health", () => {
+  it("is read from the last outcomes", () => {
+    expect(healthOf([])).toBe("unknown");
+    expect(healthOf(["completed", "completed"])).toBe("ok");
+    expect(healthOf(["completed", "failed", "completed"])).toBe("degraded");
+    expect(healthOf(["completed", "failed", "indeterminate", "failed"])).toBe("failing");
+  });
+});
+
+describe("the gateway adapter", () => {
+  function fakeGateway(answer: (body: { method: string; params: Record<string, unknown> }) => Response | Promise<Response>) {
+    const seen: { method: string; params: Record<string, unknown>; auth: string | null }[] = [];
+    const f = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init!.body)) as { method: string; params: Record<string, unknown> };
+      seen.push({ ...body, auth: new Headers(init!.headers).get("authorization") });
+      if (body.method === "initialize") return Response.json({ jsonrpc: "2.0", id: 1, result: {} });
+      return answer(body);
+    }) as typeof fetch;
+    return { gw: mcpGateway({ url: "https://mcp.admetos.org/mcp", fetch: f }), seen };
+  }
+  const signal = () => AbortSignal.timeout(1000);
+  const call = { name: "operate_create_task", arguments: { title: "x" }, idempotencyKey: "eff_" + "a".repeat(32) };
+
+  it("sends the idempotency key in _meta and reads the answer", async () => {
+    const { gw, seen } = fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "made" }] } }));
+    expect(await gw.call("tok", call, signal())).toEqual({ kind: "ok", content: "made", isError: false });
+    expect(seen[1]!.params._meta).toEqual({ [IDEMPOTENCY_META]: call.idempotencyKey });
+    expect(seen[1]!.auth).toBe("Bearer tok");
+  });
+
+  it("treats a 5xx, a dropped connection or the gateway's own indeterminate mark as indeterminate, and a 4xx as refused", async () => {
+    expect(await fakeGateway(() => new Response("", { status: 502 })).gw.call("t", call, signal())).toEqual({ kind: "indeterminate" });
+    expect(await fakeGateway(() => Promise.reject(new Error("reset"))).gw.call("t", call, signal())).toEqual({ kind: "indeterminate" });
+    expect(await fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, result: { content: [], _meta: { "com.admetos/indeterminate": true } } })).gw.call("t", call, signal())).toEqual({ kind: "indeterminate" });
+    expect((await fakeGateway(() => new Response("", { status: 403 })).gw.call("t", call, signal())).kind).toBe("refused");
+  });
+});

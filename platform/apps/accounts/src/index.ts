@@ -1,0 +1,195 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { D1Dialect } from "kysely-d1";
+import { DRIVE_CONSUMED_EVENTS, type CardsVaultService, type DriveService, type InstallationGrant, type RemovedInstallationGrant } from "@admetos/contracts";
+import type { Hono } from "hono";
+import { ablyBrowserFeed } from "@admetos/sdk/realtime";
+import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
+import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
+import type { ActivityOptions } from "./activity.js";
+import type { AutonomySource } from "./autonomy.js";
+import type { WalletSource } from "./wallet.js";
+import { createApp } from "./app.js";
+import { createAuth, type Auth } from "./auth.js";
+import { handOver, withCardVault } from "./cards.js";
+import { googleFromEnv } from "./google.js";
+import { installationGrant, removedInstallationGrant } from "./installations.js";
+import { driveRetirements } from "./keys.js";
+import { mailerFromEnv } from "./mailer.js";
+import { withConnectionsLifecycle } from "./connections.js";
+import { withMessagingLifecycle } from "./messaging.js";
+import { httpBusPublisher, type BusPublisher } from "./outbox.js";
+import { withQueryMeter } from "./queries.js";
+import { AUDIT_RETENTION_DAYS, AUDIT_RETENTION_MIN_DAYS, OUTBOX_RETENTION_DAYS, days, runRetention } from "./retention.js";
+
+const log = createLogger("accounts");
+
+export interface Env extends TracingEnv {
+  DB: D1Database;
+  ISSUER: string;
+  BETTER_AUTH_SECRET: string;
+  OPERATOR_USER_IDS?: string;
+  /** Postmark server token (secret). With MAIL_FROM, enables email. */
+  POSTMARK_TOKEN?: string;
+  MAIL_FROM?: string;
+  /** The MCP gateway's public origin; defaults to https://mcp.admetos.org. */
+  MCP_ORIGIN?: string;
+  /** The event bus's origin; with it the console's activity page reads the org's events. */
+  EVENTS_URL?: string;
+  /** How browsers listen for live activity: "ably", or empty to poll. Match the bus's realtime provider. */
+  REALTIME_FEED?: string;
+  /** Sign in with Google (secrets, both or neither). Without them there is no Google button. */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  /** Days the audit log keeps a row (retention.ts). Default 400; never under 365. */
+  AUDIT_RETENTION_DAYS?: string;
+  /** The connections service's origin (ADR 0035); with it the console has a Connections page and lifecycle events reach the service. */
+  CONNECTIONS_URL?: string;
+  /** Days a sent platform event stays in the outbox (retention.ts). Default 7. */
+  OUTBOX_RETENTION_DAYS?: string;
+  /** The messaging service's origin (ADR 0037); with it the console has a Messaging page and lifecycle events reach the service. */
+  MESSAGING_URL?: string;
+  /**
+   * Service binding to the gateway's `AutonomyReports` entrypoint (RPC; apps/mcp),
+   * for the console's Autonomy report. Unset: the page says the meters are not connected.
+   */
+  GATEWAY_METERS?: AutonomySource;
+  /**
+   * Service binding to the card vault's `CardVault` entrypoint (RPC; apps/cards, ADR 0036):
+   * the Cards pages, and Accounts' lifecycle events handed to it directly. Unset: no Cards pages.
+   */
+  CARDS?: CardsVaultService;
+  /** Service binding to billing's `WalletConsole` entrypoint (RPC; apps/billing): the Wallet page. Unset: it says billing is not connected. */
+  WALLET?: WalletSource;
+  /**
+   * Service binding to Drive's `DriveStore` entrypoint (RPC; apps/drive, ADR 0053): Accounts'
+   * lifecycle events handed to it as they are published, so a departed member's shares end at once.
+   */
+  DRIVE?: Pick<DriveService, "accountsEvent">;
+}
+
+/** The only place that names the realtime vendor the browser talks to. */
+function activityFor(env: Env): ActivityOptions | undefined {
+  if (!env.EVENTS_URL) return undefined;
+  return { eventsUrl: env.EVENTS_URL, ...(env.REALTIME_FEED === "ably" ? { feed: ablyBrowserFeed() } : {}) };
+}
+
+/**
+ * Accounts' platform events go to the bus with a token Accounts signs itself (outbox.ts), and the
+ * lifecycle ones to the connections and messaging services too (connections.ts, messaging.ts).
+ * Without EVENTS_URL they wait.
+ */
+function busFor(env: Env, auth: Auth): BusPublisher | undefined {
+  if (!env.EVENTS_URL) return undefined;
+  const bus = httpBusPublisher({
+    eventsUrl: env.EVENTS_URL,
+    token: async (org) => (await auth.api.platformBusToken({ body: { org } })).token,
+    fetch: tracedFetch(fetch),
+  });
+  const connections = env.CONNECTIONS_URL
+    ? withConnectionsLifecycle(bus, {
+        url: env.CONNECTIONS_URL,
+        token: async (org) => (await auth.api.connectionsLifecycleToken({ body: { org } })).token,
+        fetch: tracedFetch(fetch),
+      })
+    : bus;
+  if (!env.MESSAGING_URL) return connections;
+  return withMessagingLifecycle(connections, {
+    url: env.MESSAGING_URL,
+    token: async (org) => (await auth.api.messagingLifecycleToken({ body: { org } })).token,
+    fetch: tracedFetch(fetch),
+  });
+}
+
+let cached: { db: D1Database; app: Hono; auth: Auth; bus: BusPublisher | undefined } | undefined;
+
+/** One auth instance per isolate and database binding. */
+function appFor(env: Env): Hono {
+  return instanceFor(env).app;
+}
+
+function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | undefined } {
+  if (cached?.db !== env.DB) {
+    const mailer = mailerFromEnv(env);
+    const activity = activityFor(env);
+    const auth = createAuth(env, { dialect: new D1Dialect({ database: env.DB }), mailer });
+    // Lifecycle events also go straight to the card vault and Drive, so a grant ends without waiting on the bus.
+    const bus = handOver(withCardVault(busFor(env, auth), env.CARDS), env.DRIVE, DRIVE_CONSUMED_EVENTS, "Drive");
+    const google = googleFromEnv(env);
+    cached = {
+      db: env.DB,
+      auth,
+      bus,
+      app: createApp(auth, env.ISSUER, {
+        mailer,
+        operators: env,
+        ...(env.MCP_ORIGIN ? { mcpOrigin: env.MCP_ORIGIN } : {}),
+        ...(activity ? { activity: { ...activity, fetch: tracedFetch(fetch) } } : {}),
+        ...(env.GATEWAY_METERS ? { autonomy: env.GATEWAY_METERS } : {}),
+        ...(env.CARDS ? { cards: env.CARDS } : {}),
+        ...(env.WALLET ? { wallet: env.WALLET } : {}),
+        ...(bus ? { bus } : {}),
+        ...(google ? { google: { ...google, fetch: tracedFetch(fetch) } } : {}),
+        ...(env.CONNECTIONS_URL ? { connections: { url: env.CONNECTIONS_URL, fetch: tracedFetch(fetch) } } : {}),
+        ...(env.MESSAGING_URL ? { messaging: { url: env.MESSAGING_URL, fetch: tracedFetch(fetch) } } : {}),
+      }),
+    };
+  }
+  return cached;
+}
+
+/**
+ * The cron: carry on any signing-key retirement a request left unfinished (keys.ts), send what the
+ * outbox still holds, then delete what is past its retention (retention.ts).
+ */
+async function scheduled(env: Env): Promise<void> {
+  const { auth, bus } = instanceFor(env);
+  try {
+    const retired = await driveRetirements((await auth.$context).adapter, auth.security, { endSessions: auth.endSessions, ...(bus ? { bus } : {}) });
+    if (retired.length) log.info("signing key retirements finished", { kids: retired });
+  } catch (err) {
+    log.error("signing key retirement failed", errorFields(err));
+  }
+  try {
+    const sent = bus ? await auth.security.outbox.drain(bus) : 0;
+    const pruned = await runRetention((await auth.$context).adapter, auth.security, {
+      auditRetentionDays: days(env.AUDIT_RETENTION_DAYS, AUDIT_RETENTION_DAYS, AUDIT_RETENTION_MIN_DAYS),
+      outboxRetentionDays: days(env.OUTBOX_RETENTION_DAYS, OUTBOX_RETENTION_DAYS),
+    });
+    log.info("cron", { sent, ...pruned });
+  } catch (err) {
+    log.error("cron failed", errorFields(err));
+  }
+}
+
+/**
+ * The event bus's question, over a service binding (RPC; specs/events.md
+ * "Installations"): is this app installed in this org, and what does that
+ * grant on the bus. A named entrypoint, so it has no URL and only a Worker
+ * bound to it can ask.
+ */
+export class InstallationDirectory extends WorkerEntrypoint<Env> {
+  async grant(orgId: string, app: string): Promise<InstallationGrant | null> {
+    return withQueryMeter(async () => installationGrant((await instanceFor(this.env).auth.$context).adapter, orgId, app));
+  }
+
+  /** What a removed installation granted, for the bus's one final delivery of its `installation.removed`. */
+  async removedGrant(orgId: string, app: string, installationId: string): Promise<RemovedInstallationGrant | null> {
+    return withQueryMeter(async () => removedInstallationGrant((await instanceFor(this.env).auth.$context).adapter, orgId, app, installationId));
+  }
+}
+
+const handle = withTrace("accounts", (request: Request, env: Env, ctx: ExecutionContext) => appFor(env).fetch(request, env, ctx));
+
+export default {
+  // Each request is also a span when OTEL_EXPORTER_OTLP_ENDPOINT is set (ADR 0029); withTrace sends
+  // the spans through ctx.waitUntil after the response.
+  // Each invocation counts its D1 queries from zero (queries.ts), work after the response included.
+  fetch(request, env, ctx) {
+    tracingFromEnv(env);
+    return withQueryMeter(() => handle(request, env, ctx));
+  },
+  scheduled(_controller, env, ctx) {
+    tracingFromEnv(env);
+    ctx.waitUntil(withQueryMeter(() => inTrace("accounts", () => scheduled(env), undefined, { name: "accounts.scheduled" })).finally(flushSpans));
+  },
+} satisfies ExportedHandler<Env>;

@@ -1,0 +1,249 @@
+{
+  "annotations": {
+    "admetos_approval": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Follow a held call"
+    },
+    "admetos_call": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Run a tool"
+    },
+    "admetos_describe": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Describe a tool"
+    },
+    "admetos_object": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Open a record"
+    },
+    "admetos_related": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Related records"
+    },
+    "admetos_search": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Find a tool"
+    },
+    "admetos_undo": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Take a call back"
+    }
+  },
+  "capabilities": {
+    "tools": {
+      "listChanged": false
+    }
+  },
+  "initInfo": {
+    "clientCapabilities": {
+      "extensions": {
+        "io.modelcontextprotocol/ui": {
+          "mimeTypes": [
+            "text/html;profile=mcp-app"
+          ]
+        }
+      }
+    },
+    "protocolVersion": "2025-11-25",
+    "serverCapabilities": {
+      "tools": {
+        "listChanged": false
+      }
+    },
+    "serverVersion": {
+      "name": "admetos",
+      "title": "Admetos",
+      "version": "0.1.0"
+    },
+    "transport": "streamable-http"
+  },
+  "instructions": {
+    "length": 622,
+    "sha256": "5e3dde35ee1a1a680e08076b80772d1e39b7309744d69109d02d5851e196a243"
+  },
+  "kind": "server-snapshot",
+  "prompts": [],
+  "resourceTemplates": [],
+  "resourceTemplatesSupported": true,
+  "resources": [],
+  "schemaVersion": 1,
+  "target": "admetos-gateway",
+  "tools": [
+    {
+      "description": "Follow a call that was held for approval, by the id its pending result gave. Says whether it is still waiting and for whom, was denied or lapsed, or ran. Once it is approved, this runs it exactly as it was asked, once, and returns that tool's own result; asking again returns the same result.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The held call's id, apr_...",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "admetos_approval"
+    },
+    {
+      "description": "Run any tool found with admetos_search, in the product that owns it, as you. Returns that tool's own result.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "additionalProperties": true,
+            "description": "The tool's arguments, as admetos_describe shows them.",
+            "type": "object"
+          },
+          "mandate": {
+            "description": "A mandate you were granted that covers this call (mnd_…), if any.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The tool's name, <app>_<tool>.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "admetos_call"
+    },
+    {
+      "description": "The full definition of one tool found with admetos_search: its description and the JSON Schema of its arguments.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The tool's name, <app>_<tool>.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "admetos_describe"
+    },
+    {
+      "description": "What any product in this workspace last said about a record: its kind, title and state, and the link that opens it.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "urn": {
+            "description": "A record's URN, urn:admetos:<app>:<kind>:<id>.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "urn"
+        ],
+        "type": "object"
+      },
+      "name": "admetos_object"
+    },
+    {
+      "description": "What a record links to (outgoing) and what links to it (incoming), across every product in this workspace, each with its card and link. Relations: from, about, part_of, blocks, mentions, result_of, same_as.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "A next cursor from an earlier answer, to continue that list.",
+            "type": "string"
+          },
+          "direction": {
+            "description": "Default both.",
+            "enum": [
+              "both",
+              "incoming",
+              "outgoing"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "description": "Most links per direction. Default 25.",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "urn": {
+            "description": "A record's URN, urn:admetos:<app>:<kind>:<id>.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "urn"
+        ],
+        "type": "object"
+      },
+      "name": "admetos_related"
+    },
+    {
+      "description": "Search the tools of every product installed in this workspace by what you want to do, for example \"create a task\", \"find a contact by email\" or \"send a message\". Returns the best matches with their arguments (? marks optional). Pass app to look inside one product; with no query and no app, lists the installed products.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "description": "Only this product's tools, by id (the part of a tool name before the first _).",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Most results to return. Default 8.",
+            "maximum": 25,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "description": "What you want to do, in plain words.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "admetos_search"
+    },
+    {
+      "description": "Take back a call, by the journal id its result named under com.admetos/journal (jrn_...): one you made, or, for an org owner or admin or the agent's owner, an agent's. Reads the record first and refuses if it changed after the call; otherwise runs the call that reverses it, as you, through the same policy and approval as any call, once. Asking again says what happened. A call a person must take back is refused with the reason.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "call": {
+            "description": "The call's journal id, jrn_...",
+            "type": "string"
+          }
+        },
+        "required": [
+          "call"
+        ],
+        "type": "object"
+      },
+      "name": "admetos_undo"
+    }
+  ],
+  "toolsMetadata": {}
+}

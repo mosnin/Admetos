@@ -1,0 +1,248 @@
+# Pending database migrations
+
+What to run, in what order, to bring each product's production database up to
+the platform branch, how to check it worked, and how to undo it. Every
+migration here was applied to an empty database and to a copy at the previous
+schema holding realistic rows, run twice, and rolled back and forward again
+before this was written (Postgres 16, SQLite and local D1).
+
+## The rule for every product
+
+Apply the migration, check it, then deploy the code. Every change here only
+adds: new tables, nullable columns or columns with a constant default, and
+indexes. The code that is live today never reads the new names, so it keeps
+working on the migrated database. The new code does read them, so it must not
+go live first.
+
+There is no ordering constraint between products. The order below starts with
+Accounts because the other products consume its events.
+
+Take a backup or note a restore point before each step. Commands assume a
+checkout of the platform branch of the product's repository.
+
+## 1. Accounts (D1): `0014_mcp_access`
+
+Adds `clientMetadataCache` and `mcpAccessKey`. Nothing existing is altered.
+Keys are deleted with their person or their workspace (foreign key cascade);
+no other row is.
+
+Run from `platform/apps/accounts`:
+
+```sh
+npx wrangler d1 time-travel info admetos-accounts           # note the bookmark
+npx wrangler d1 migrations list admetos-accounts --remote   # expect only 0014 pending
+npx wrangler d1 migrations apply admetos-accounts --remote
+```
+
+Then deploy the Worker (`npx wrangler deploy`).
+
+Check:
+
+```sh
+npx wrangler d1 migrations list admetos-accounts --remote   # nothing pending
+npx wrangler d1 execute admetos-accounts --remote --command \
+  "select name from sqlite_master where name in ('mcpAccessKey', 'clientMetadataCache')"
+```
+
+Roll back: deploy the previous Worker first, then
+
+```sh
+npx wrangler d1 execute admetos-accounts --remote --command \
+  "drop table \"mcpAccessKey\"; drop table \"clientMetadataCache\"; delete from d1_migrations where name = '0014_mcp_access.sql';"
+```
+
+Access keys minted in between are lost with the table, and clients that
+connected by metadata document keep an `oauthClient` row (`clientDiscoveryId`
+`cimd`) that the old code ignores. `npx wrangler d1 time-travel restore
+admetos-accounts --bookmark <bookmark>` also works, but drops every write made
+since the bookmark.
+
+## 2. Govern (Postgres on Neon): `20261225`, `20261226`, `20261227`
+
+- `20261225_admetos_teams`: `policies.approver_team`, an index on
+  `admetos_call_approval_votes (principal_id)`, and
+  `workspace_members.admetos_teams`.
+- `20261226_admetos_footings`: four new tables (member footings, team names,
+  footing cursors, escalation audit rows) and drops
+  `workspace_members.admetos_teams` again. No released code reads that column,
+  so applying the two together is safe.
+- `20261227_admetos_outbox_dead_letters`: `dead_at` and `redriven_at` on
+  `admetos_event_outbox`, backfills `dead_at` for rows already dropped, and a
+  partial index on dead letters.
+
+All three are guarded (`if not exists`) and record themselves in
+`schema_migrations`. `scripts/neon-migrate.py` applies each file as one
+transaction. The longest lock is the index build on the outbox: 0.5 seconds
+on 200,000 rows. The other tables are small.
+
+First confirm the earlier migrations are in place:
+
+```sql
+select id from schema_migrations order by id desc limit 5;
+-- expect 20261224_admetos_membership_versions as the newest
+```
+
+If an earlier `2026121x` or `2026122x` file is missing, apply it first, in file
+name order. Then, with the connection string read without echoing it:
+
+```sh
+read -rs NEON_URI && export NEON_URI
+python3 scripts/neon-migrate.py \
+  supabase/migrations/20261225_admetos_teams.sql \
+  supabase/migrations/20261226_admetos_footings.sql \
+  supabase/migrations/20261227_admetos_outbox_dead_letters.sql
+unset NEON_URI
+```
+
+Then deploy Govern.
+
+Check:
+
+```sql
+select id from schema_migrations where id >= '20261225' order by id;  -- three rows
+select count(*) from admetos_event_outbox where status = 'dropped' and dead_at is null;  -- 0
+select to_regclass('admetos_member_footings'), to_regclass('admetos_call_approval_escalations');
+```
+
+Roll back: deploy the previous Govern build first (the new code names these
+tables and columns), then apply the down files in reverse order:
+
+```sh
+read -rs NEON_URI && export NEON_URI
+python3 scripts/neon-migrate.py \
+  supabase/migrations/20261227_admetos_outbox_dead_letters.down.sql \
+  supabase/migrations/20261226_admetos_footings.down.sql \
+  supabase/migrations/20261225_admetos_teams.down.sql
+unset NEON_URI
+```
+
+Footings and team names are read again from the bus log when the migration is
+applied again; escalation audit rows and dead-letter timestamps are lost.
+
+## 3. Scalar (Postgres on Supabase): the Prisma schema
+
+Adds ten `admetos_*` tables, `enrichmentCorrectedAt` on `contacts` and
+`entities`, `agentId` on `field_provenance`, and `amount` and `currency` on
+`pipeline_entries`. All new columns are nullable; nothing is dropped. The new
+tables cascade from `users` (identities, workspaces, sessions), never the
+other way.
+
+`pnpm db:deploy` applies the schema without dropping the pgvector HNSW index on
+`memory_chunks` (a plain `prisma db push` drops it, because Prisma cannot
+describe it), refuses any change that can lose data, and creates the index
+concurrently if it is missing. Set `POSTGRES_URL_NON_POOLING` (or
+`.env.local`) to the direct connection, then:
+
+```sh
+pnpm install
+pnpm db:deploy --dry-run   # prints the SQL; expect only CREATE TABLE, ADD COLUMN, CREATE INDEX, ADD CONSTRAINT
+pnpm db:deploy
+```
+
+Then deploy Scalar.
+
+Check:
+
+```sh
+pnpm db:deploy --dry-run   # "The schema is in sync." and the index line only
+```
+
+```sql
+select indexname from pg_indexes where indexname = 'memory_chunks_embedding_hnsw_idx';
+select indisvalid from pg_index where indexrelid = 'memory_chunks_embedding_hnsw_idx'::regclass;  -- true
+```
+
+If the index build was interrupted it is left invalid: run
+`drop index concurrently "memory_chunks_embedding_hnsw_idx";` and
+`pnpm db:deploy` again.
+
+Also check that the Supabase Data API cannot read the `public` tables with the
+anon key (no Scalar table enables row level security, and the new
+`admetos_subscriptions` holds sealed webhook secrets).
+
+Roll back: deploy the previous build first. The old code reads none of the new
+names, so the schema can stay. To remove it:
+
+```sql
+drop table if exists admetos_links, admetos_inbound_events, admetos_subscriptions,
+  admetos_outbox, admetos_logout_tokens, admetos_sessions, admetos_agent_blocks,
+  admetos_membership_marks, admetos_workspaces, admetos_identities;
+alter table contacts drop column if exists "enrichmentCorrectedAt";
+alter table entities drop column if exists "enrichmentCorrectedAt";
+alter table field_provenance drop column if exists "agentId";
+alter table pipeline_entries drop column if exists amount, drop column if exists currency;
+```
+
+## 4. stored.to (Postgres on Neon): `20261210000000_admetos_outbox_delivery`
+
+Adds `intent`, `claimId`, `deadAt` and `redrivenAt` (all nullable) to
+`AdmetosOutboxEvent` and an index on `(status, updatedAt)` for the dead-letter
+list and the prune. 0.3 seconds on 200,000 outbox rows. The migrations match
+`schema.prisma` exactly (`prisma migrate diff` finds no difference).
+
+The production Vercel build runs `prisma migrate deploy` before `next build`
+when `DIRECT_URL` is a Postgres URL, so a production deploy applies it before
+the new code serves. To apply it yourself first, from `web/` with
+`DATABASE_URL` and `DIRECT_URL` set:
+
+```sh
+npx prisma migrate status    # lists every migration not yet applied
+npx prisma migrate deploy
+```
+
+`migrate deploy` applies every pending migration in order, so if `status`
+lists `20261207*` to `20261209*` too, they go first, as they should.
+
+Check: `npx prisma migrate status` reports the database is up to date.
+
+Roll back: deploy the previous build first, then
+
+```sql
+drop index if exists "AdmetosOutboxEvent_status_updatedAt_idx";
+alter table "AdmetosOutboxEvent" drop column if exists "intent", drop column if exists "claimId",
+  drop column if exists "deadAt", drop column if exists "redrivenAt";
+delete from "_prisma_migrations" where migration_name = '20261210000000_admetos_outbox_delivery';
+```
+
+Rows the new code left `reserved` are then never drained by the old code;
+delete them (`delete from "AdmetosOutboxEvent" where status = 'reserved';`)
+after the rollback.
+
+## 5. Podium (Postgres or SQLite): `SCHEMA_V24`
+
+Adds `status` (`not null default 'pending'`, no table rewrite), `claim_id`,
+`last_error`, `dead_at` and `redriven_at` to `admetos_outbox`, and an index on
+`(status, next_at)`. Every row the old drain left is unsent, so `pending` is
+right for all of them. 45 milliseconds on 100,000 rows.
+
+There is nothing to run: the server applies it when it starts, under an
+advisory lock, recorded in `_migrations` as version 24. Back up first
+(`pg_dump`, or a copy of the SQLite file with the server stopped), then
+deploy.
+
+While old and new servers overlap during a rolling deploy, an old server may
+send a dead letter again; the bus drops the repeat by its idempotency key.
+
+Check:
+
+```sql
+select max(version) from _migrations;                       -- 24
+select status, count(*) from admetos_outbox group by status; -- pending, and later dead
+```
+
+Roll back: deploy the previous build. It runs on the new schema (it ignores
+the new columns, and the migration is not repeated when the new build returns).
+To remove the schema too, with the server stopped:
+
+```sql
+drop index if exists admetos_outbox_status;
+alter table admetos_outbox drop column status;
+alter table admetos_outbox drop column claim_id;
+alter table admetos_outbox drop column last_error;
+alter table admetos_outbox drop column dead_at;
+alter table admetos_outbox drop column redriven_at;
+delete from _migrations where version = 24;
+```
+
+The same statements work on SQLite 3.35 or later. Dead letters become pending
+again and are retried by the old code.

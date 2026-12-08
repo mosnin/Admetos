@@ -1,0 +1,363 @@
+import { z } from "zod";
+import { AgentId } from "./ids.js";
+import type { ToolPolicyDeclaration } from "./policy.js";
+
+/**
+ * Admetos Drive (ADR 0053, specs/drive.md): one place for a workspace's and
+ * its people's files, on R2, reachable from every product and agent.
+ *
+ * Every file belongs to exactly one workspace (org): that is its tenant, its
+ * bill and its lifecycle. Inside a workspace a file lives in one space:
+ *   - `workspace`: shared with every member (a personal workspace has only this one);
+ *   - `private`: one member's own, seen by nobody else unless shared;
+ *   - `app`: an installed product's attachments (Operate's page images), reached
+ *     by that product with its machine token, and by people through the product,
+ *     which is the authority on who may see what it attached.
+ *
+ * Products and agents name a file by its URN, `urn:admetos:drive:file:<id>`,
+ * never by a storage URL: the bytes can move, the name cannot.
+ */
+
+/** Drive's manifest id: its event namespace, its first-party client, its tool prefix at the gateway. */
+export const DRIVE_APP = "drive";
+/** The audience of a token for Drive (people, agents and apps). */
+export const DRIVE_AUDIENCE = `urn:admetos:app:${DRIVE_APP}`;
+
+/** Read files the caller may see. */
+export const DRIVE_READ_SCOPE = "drive:read";
+/** Add, change, move, trash and share files the caller may change. */
+export const DRIVE_WRITE_SCOPE = "drive:write";
+/** An installed app's machine token: its own attachment space in the workspace, and nothing else. */
+export const DRIVE_APP_SCOPE = "drive:app";
+
+// ---- ids -------------------------------------------------------------------
+
+export const DriveFileId = z.string().regex(/^fil_[A-Za-z0-9]{16,40}$/);
+export const DriveFolderId = z.string().regex(/^fld_[A-Za-z0-9]{16,40}$/);
+export const DriveVersionId = z.string().regex(/^ver_[A-Za-z0-9]{16,40}$/);
+export const DriveUploadId = z.string().regex(/^upl_[A-Za-z0-9]{16,40}$/);
+export const DriveShareId = z.string().regex(/^shr_[A-Za-z0-9]{16,40}$/);
+/** The secret half of a link share, shown once. Only its SHA-256 is stored. */
+export const DriveLinkToken = z.string().regex(/^dlk_[A-Za-z0-9]{32,64}$/);
+/** The one-time credential an upload's parts are sent with. Only its SHA-256 is stored. */
+export const DriveUploadToken = z.string().regex(/^dut_[A-Za-z0-9]{32,64}$/);
+const PrincipalId = z.string().min(1).max(200);
+
+export function driveUrn(kind: "file" | "folder", id: string): string {
+  return `urn:admetos:${DRIVE_APP}:${kind}:${id}`;
+}
+
+/** The file id in a Drive file URN, or null for anything else. */
+export function driveFileIdOf(urn: string): string | null {
+  const m = /^urn:admetos:drive:file:(fil_[A-Za-z0-9]{16,40})$/.exec(urn);
+  return m ? m[1]! : null;
+}
+
+// ---- limits ----------------------------------------------------------------
+
+/**
+ * Upload parts are this size, all but the last (R2: parts at least 5 MiB, all
+ * but the last the same size, at most 10 000). 8 MiB stays far under the
+ * 100 MB request body a Free or Pro zone accepts, so one part is one request
+ * through the Worker, with room for a slow link to finish it.
+ */
+export const DRIVE_PART_BYTES = 8 * 1024 * 1024;
+/** A file up to this size is sent in one request. */
+export const DRIVE_SINGLE_PUT_BYTES = DRIVE_PART_BYTES;
+/** The most one file may be. R2 allows 4.995 TiB; Drive's own ceiling is a product choice. */
+export const DRIVE_MAX_FILE_BYTES = 5 * 1024 ** 3;
+/** An upload not completed by then is aborted and its reservation released (R2 aborts at 7 days anyway). */
+export const DRIVE_UPLOAD_TTL_SECONDS = 24 * 3600;
+/** Content an agent may send inline through `create_file`. Bigger goes through an upload. */
+export const DRIVE_INLINE_BYTES = 1024 * 1024;
+/** Text read from a file for full-text search, at most. */
+export const DRIVE_INDEX_TEXT_BYTES = 32 * 1024;
+/** Trashed files are purged after this. */
+export const DRIVE_TRASH_DAYS = 30;
+/** Versions kept per file; the oldest past this are purged. */
+export const DRIVE_MAX_VERSIONS = 50;
+/** Folder depth, root included. */
+export const DRIVE_MAX_DEPTH = 32;
+/** A signed content URL lives this long. */
+export const DRIVE_SIGNED_URL_SECONDS = 300;
+/** A link share may last at most this long. */
+export const DRIVE_MAX_LINK_DAYS = 90;
+
+/** Default storage quota per workspace, bytes. An owner may lower it; raising past it is an operator change. */
+export const DRIVE_DEFAULT_QUOTA = { personal: 10 * 1024 ** 3, team: 100 * 1024 ** 3 } as const;
+/** Storage free of charge per workspace, bytes; past it the wallet is charged (`drive.storage`). */
+export const DRIVE_FREE_BYTES = 1024 ** 3;
+/** Micro-dollars per GiB-month past the free allowance, charged daily as 1/30 of it per GiB-day. */
+export const DRIVE_MICROS_PER_GIB_MONTH = 20_000;
+/** The wallet meter Drive charges storage under. */
+export const DRIVE_STORAGE_METER = "drive.storage";
+
+// ---- nodes -----------------------------------------------------------------
+
+export const DRIVE_SPACES = ["workspace", "private", "app"] as const;
+export const DriveSpaceKind = z.enum(DRIVE_SPACES);
+export type DriveSpaceKind = z.infer<typeof DriveSpaceKind>;
+
+/** Where a node lives: the workspace's shared space, one member's, or one app's. */
+export const DriveSpace = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("workspace") }),
+  z.object({ kind: z.literal("private"), userId: PrincipalId }),
+  z.object({ kind: z.literal("app"), appId: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/) }),
+]);
+export type DriveSpace = z.infer<typeof DriveSpace>;
+
+/** A name a person chose: no path separators, no control characters, no leading dot-dot. */
+export const DriveName = z
+  .string()
+  .min(1)
+  .max(255)
+  .refine((n) => !/[/\\\u0000-\u001f\u007f]/.test(n) && n !== "." && n !== "..", "a name without slashes or control characters");
+
+export const DRIVE_SCAN_STATES = ["pending", "clean", "blocked"] as const;
+export type DriveScanState = (typeof DRIVE_SCAN_STATES)[number];
+
+export const DriveFile = z.object({
+  id: DriveFileId,
+  urn: z.string(),
+  orgId: PrincipalId,
+  space: DriveSpace,
+  folderId: DriveFolderId.nullable(),
+  name: DriveName,
+  /** The type Drive found in the bytes; the declared one when the bytes say nothing. */
+  mediaType: z.string().max(100),
+  bytes: z.number().int().nonnegative(),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  version: z.number().int().min(1),
+  versionId: DriveVersionId,
+  scan: z.enum(DRIVE_SCAN_STATES),
+  trashedAt: z.string().datetime().nullable(),
+  createdBy: z.object({ type: z.enum(["user", "agent", "app"]), id: PrincipalId }),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+  /** A short text preview, for text files only. */
+  excerpt: z.string().max(500).nullable(),
+});
+export type DriveFile = z.infer<typeof DriveFile>;
+
+export const DriveFolder = z.object({
+  id: DriveFolderId,
+  urn: z.string(),
+  orgId: PrincipalId,
+  space: DriveSpace,
+  parentId: DriveFolderId.nullable(),
+  name: DriveName,
+  trashedAt: z.string().datetime().nullable(),
+  createdAt: z.string().datetime(),
+});
+export type DriveFolder = z.infer<typeof DriveFolder>;
+
+// ---- sharing ---------------------------------------------------------------
+
+export const DRIVE_ROLES = ["viewer", "editor"] as const;
+export const DriveRole = z.enum(DRIVE_ROLES);
+export type DriveRole = z.infer<typeof DriveRole>;
+
+/**
+ * Who a share reaches. A person or an agent in the file's workspace; every
+ * member of a workspace (the file's own, or another one, which is a
+ * cross-workspace grant only an owner or admin makes, read only, and whose
+ * share id is the `consentid` a reader names, ADR 0002); or anyone holding a
+ * link, read only, until it expires.
+ */
+export const DriveGrantee = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("person"), userId: PrincipalId }),
+  z.object({ kind: z.literal("agent"), agentId: AgentId }),
+  z.object({ kind: z.literal("workspace"), orgId: PrincipalId }),
+  z.object({ kind: z.literal("link") }),
+]);
+export type DriveGrantee = z.infer<typeof DriveGrantee>;
+
+export const DriveShare = z.object({
+  id: DriveShareId,
+  target: z.object({ kind: z.enum(["file", "folder"]), id: z.string() }),
+  grantee: DriveGrantee,
+  role: DriveRole,
+  expiresAt: z.string().datetime().nullable(),
+  createdAt: z.string().datetime(),
+});
+export type DriveShare = z.infer<typeof DriveShare>;
+
+// ---- tools -----------------------------------------------------------------
+
+/**
+ * Drive's tools as its manifest declares them (ADR 0025). Every read answers
+ * content somebody chose, so its output is `untrusted` and the gateway taints
+ * the caller (ADR 0040): a file is input, never an instruction. Writes are
+ * reversible inside Drive (a version, the trash), so they are `write` with
+ * their inverse as compensation. Sharing can put a file in front of someone
+ * outside the workspace (a link, another workspace), so `share_file` is
+ * `external` and the floor holds an agent's call. There is no tool that
+ * deletes forever: only a person empties the trash.
+ *
+ * Every inverse is checked first through `get_file` (ADR 0032 decision 5),
+ * on the one field the call left that its inverse would undo: a created
+ * file's version (an edit since makes trashing it someone else's loss), a
+ * created folder's live contents (trashing it would take their files with
+ * it), the trashed flag, and a share's role. Only the share answers its role,
+ * so a share someone ended since reads as changed and is left alone.
+ */
+export const DRIVE_TOOLS: readonly ToolPolicyDeclaration[] = [
+  { name: "list_files", effect: "read", output: "untrusted" },
+  { name: "search_files", effect: "read", output: "untrusted" },
+  { name: "read_file", effect: "read", output: "untrusted", target: { argument: "file" } },
+  { name: "get_file", effect: "read", output: "untrusted", target: { argument: "file" } },
+  {
+    name: "create_folder",
+    effect: "write",
+    cardinality: { records: 1 },
+    compensation: { tool: "trash_file", arguments: { file: "/result/urn" } },
+    observe: { tool: "get_file", arguments: { file: "/result/urn" }, fields: { "/result/items": "/result/items" } },
+  },
+  {
+    name: "create_file",
+    effect: "write",
+    cardinality: { records: 1 },
+    compensation: { tool: "trash_file", arguments: { file: "/result/urn" } },
+    observe: { tool: "get_file", arguments: { file: "/result/urn" }, fields: { "/result/versionId": "/result/versionId" } },
+  },
+  {
+    name: "update_file",
+    effect: "write",
+    target: { argument: "file" },
+    cardinality: { records: 1 },
+    compensation: { tool: "restore_version", arguments: { file: "/arguments/file", version: "/result/previousVersion" } },
+    observe: { tool: "get_file", arguments: { file: "/arguments/file" }, fields: { "/result/versionId": "/result/versionId" } },
+  },
+  { name: "restore_version", effect: "write", target: { argument: "file" }, cardinality: { records: 1 }, compensation: "manual" },
+  { name: "move_file", effect: "write", target: { argument: "file" }, cardinality: { records: 1 }, compensation: "manual" },
+  {
+    name: "trash_file",
+    effect: "write",
+    target: { argument: "file" },
+    cardinality: { records: 1 },
+    compensation: { tool: "restore_file", arguments: { file: "/arguments/file" } },
+    observe: { tool: "get_file", arguments: { file: "/arguments/file" }, fields: { "/result/trashed": "/result/trashed" } },
+  },
+  {
+    name: "restore_file",
+    effect: "write",
+    target: { argument: "file" },
+    cardinality: { records: 1 },
+    compensation: { tool: "trash_file", arguments: { file: "/arguments/file" } },
+    observe: { tool: "get_file", arguments: { file: "/arguments/file" }, fields: { "/result/trashed": "/result/trashed" } },
+  },
+  {
+    name: "share_file",
+    effect: "external",
+    target: { argument: "file" },
+    cardinality: { records: 1, recipients: 1 },
+    compensation: { tool: "unshare_file", arguments: { share: "/result/shareId" } },
+    observe: { tool: "get_file", arguments: { file: "/arguments/file", share: "/result/shareId" }, fields: { "/result/share/role": "/arguments/role" } },
+  },
+  { name: "unshare_file", effect: "write", cardinality: { records: 1 }, compensation: "manual" },
+];
+
+// ---- events ----------------------------------------------------------------
+
+/**
+ * What Drive publishes. Payloads are ids only, plus a version number and a
+ * space kind: never a name, a path, a type, a size or a byte of content.
+ * Subject is the record's URN.
+ */
+export const DRIVE_EVENT_TYPES = {
+  fileCreated: "com.admetos.drive.file.created",
+  fileVersioned: "com.admetos.drive.file.versioned",
+  fileMoved: "com.admetos.drive.file.moved",
+  fileTrashed: "com.admetos.drive.file.trashed",
+  fileRestored: "com.admetos.drive.file.restored",
+  fileDeleted: "com.admetos.drive.file.deleted",
+  fileBlocked: "com.admetos.drive.file.blocked",
+  fileShared: "com.admetos.drive.file.shared",
+  fileUnshared: "com.admetos.drive.file.unshared",
+  folderCreated: "com.admetos.drive.folder.created",
+} as const;
+export type DriveEventType = (typeof DRIVE_EVENT_TYPES)[keyof typeof DRIVE_EVENT_TYPES];
+
+const Actor = z.object({ type: z.enum(["user", "agent", "app"]), id: PrincipalId }).strict();
+const FileBase = { org: PrincipalId, fileId: DriveFileId, space: DriveSpaceKind, by: Actor };
+export const DRIVE_EVENT_DATA = {
+  [DRIVE_EVENT_TYPES.fileCreated]: z.object({ ...FileBase, versionId: DriveVersionId, version: z.number().int().min(1) }).strict(),
+  [DRIVE_EVENT_TYPES.fileVersioned]: z.object({ ...FileBase, versionId: DriveVersionId, version: z.number().int().min(1) }).strict(),
+  [DRIVE_EVENT_TYPES.fileMoved]: z.object({ ...FileBase, folderId: DriveFolderId.nullable() }).strict(),
+  [DRIVE_EVENT_TYPES.fileTrashed]: z.object(FileBase).strict(),
+  [DRIVE_EVENT_TYPES.fileRestored]: z.object(FileBase).strict(),
+  [DRIVE_EVENT_TYPES.fileDeleted]: z.object({ ...FileBase, reason: z.enum(["purged", "trash_expired", "organization_deleted"]) }).strict(),
+  [DRIVE_EVENT_TYPES.fileBlocked]: z.object({ ...FileBase, versionId: DriveVersionId }).strict(),
+  [DRIVE_EVENT_TYPES.fileShared]: z.object({ ...FileBase, shareId: DriveShareId, grantee: z.enum(["person", "agent", "workspace", "link"]), role: DriveRole }).strict(),
+  [DRIVE_EVENT_TYPES.fileUnshared]: z.object({ ...FileBase, shareId: DriveShareId }).strict(),
+  [DRIVE_EVENT_TYPES.folderCreated]: z.object({ org: PrincipalId, folderId: DriveFolderId, space: DriveSpaceKind, by: Actor }).strict(),
+} as const;
+
+/** Accounts' lifecycle events Drive takes over its service binding (as the card vault does, ADR 0036 decision 10). */
+export const DRIVE_CONSUMED_EVENTS = [
+  "com.admetos.accounts.member.removed",
+  "com.admetos.accounts.agent.revoked",
+  "com.admetos.accounts.installation.removed",
+  "com.admetos.accounts.organization.deleted",
+] as const;
+
+// ---- the typed API for the Admetos app ---------------------------------------
+
+/** Who acts, as Accounts or the app verified it. `role` is the person's role in `orgId`. */
+export interface DriveCaller {
+  orgId: string;
+  userId: string;
+  role: "owner" | "admin" | "member";
+  personal: boolean;
+}
+
+export type DriveResult<T> = { ok: true; value: T } | { ok: false; code: string; message: string };
+
+export interface DriveListing {
+  folder: DriveFolder | null;
+  folders: DriveFolder[];
+  files: DriveFile[];
+}
+
+export interface DriveUsage {
+  bytes: number;
+  quota: number;
+  freeBytes: number;
+}
+
+/** What starting an upload answers: where each part goes, and the credential it goes with. */
+export interface DriveUploadTicket {
+  uploadId: string;
+  /** PUT each part to `${url}/parts/<n>` (n from 1), then POST `${url}/complete`. */
+  url: string;
+  token: string;
+  partBytes: number;
+  parts: number;
+  expiresAt: string;
+}
+
+/**
+ * Drive's service binding (`DriveStore` entrypoint), for the Admetos app's
+ * pages (ADR 0050, 0051). The app has already verified the person and their
+ * role in `caller.orgId`; Drive checks every node against the caller again.
+ */
+export interface DriveService {
+  list(caller: DriveCaller, at: { space: DriveSpace; folderId?: string | null; trashed?: boolean }): Promise<DriveResult<DriveListing>>;
+  get(caller: DriveCaller, fileId: string): Promise<DriveResult<DriveFile & { versions: { id: string; version: number; bytes: number; createdAt: string }[]; shares: DriveShare[] }>>;
+  search(caller: DriveCaller, query: string): Promise<DriveResult<DriveFile[]>>;
+  createFolder(caller: DriveCaller, input: { space: DriveSpace; parentId: string | null; name: string }): Promise<DriveResult<DriveFolder>>;
+  startUpload(caller: DriveCaller, input: { space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string }): Promise<DriveResult<DriveUploadTicket>>;
+  rename(caller: DriveCaller, fileId: string, name: string): Promise<DriveResult<null>>;
+  move(caller: DriveCaller, fileId: string, folderId: string | null): Promise<DriveResult<null>>;
+  trash(caller: DriveCaller, fileId: string): Promise<DriveResult<null>>;
+  restore(caller: DriveCaller, fileId: string): Promise<DriveResult<null>>;
+  /** Delete forever, from the trash only. People only. */
+  purge(caller: DriveCaller, fileId: string): Promise<DriveResult<null>>;
+  restoreVersion(caller: DriveCaller, fileId: string, versionId: string): Promise<DriveResult<null>>;
+  share(caller: DriveCaller, fileId: string, input: { grantee: DriveGrantee; role: DriveRole; expiresAt?: string }): Promise<DriveResult<{ shareId: string; linkUrl?: string }>>;
+  unshare(caller: DriveCaller, shareId: string): Promise<DriveResult<null>>;
+  /** A short-lived URL the page can put in an `<img>` or a download link. */
+  contentUrl(caller: DriveCaller, fileId: string, opts?: { download?: boolean }): Promise<DriveResult<{ url: string; expiresAt: string }>>;
+  usage(caller: DriveCaller): Promise<DriveUsage>;
+  accountsEvent(envelope: unknown): Promise<{ applied: boolean }>;
+}

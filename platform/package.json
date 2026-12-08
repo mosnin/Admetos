@@ -1,0 +1,24 @@
+{
+  "name": "admetos-platform",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "build:packages": "pnpm --filter @admetos/contracts --filter @admetos/sdk --filter @admetos/conformance run build",
+    "mcp:check": "pnpm -r --if-present mcp:check"
+  },
+  "devDependencies": {
+    "fast-check": "^4.11.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3",
+      "esbuild",
+      "workerd"
+    ]
+  }
+}

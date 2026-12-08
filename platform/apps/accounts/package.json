@@ -1,0 +1,28 @@
+{
+  "name": "@admetos/accounts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@admetos/contracts": "workspace:*",
+    "@admetos/sdk": "workspace:*",
+    "@better-auth/oauth-provider": "1.7.29",
+    "better-auth": "1.7.29",
+    "hono": "^4.13.23",
+    "jose": "^6.3.0",
+    "kysely": "^0.28.0",
+    "kysely-d1": "^0.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "better-sqlite3": "^12.0.0",
+    "@types/better-sqlite3": "^7.6.13",
+    "wrangler": "^4.171.0"
+  }
+}

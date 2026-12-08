@@ -1,0 +1,16 @@
+{
+  "dir": "src/components/jiggicons",
+  "runtime": "jiggicons-react",
+  "variants": ["outline", "solid"],
+  "icons": [
+    "add", "agents", "arrow-right", "arrow-trending", "arrow-trending-down", "arrow-up",
+    "arrow-up-right", "bell", "bot", "briefcase", "building", "calendar", "checkmark",
+    "checkmark-circle", "chevron-down", "chevron-left", "chevron-right", "chevron-up-down", "clock",
+    "code", "copy", "dark-theme", "data-bar-vertical", "delete", "dismiss", "document", "document-text",
+    "download", "edit", "error-circle", "eye", "filter", "folder", "gauge", "globe", "history", "home",
+    "hourglass", "info", "key", "link", "lock", "mail", "message", "money", "more", "open", "panel-left",
+    "pause", "people", "person", "person-add", "play", "plug-connected", "question-circle", "receipt",
+    "script", "search", "send", "settings", "shield-checkmark", "sign-out", "subtract-circle", "upload",
+    "wallet", "warning"
+  ]
+}

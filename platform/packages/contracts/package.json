@@ -1,0 +1,45 @@
+{
+  "name": "@admetos/contracts",
+  "version": "0.1.0",
+  "description": "Contracts for Admetos: ids, scopes, tokens, events, manifests and the shared model, as zod schemas and types.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mosnin/Admetos.git",
+    "directory": "platform/packages/contracts"
+  },
+  "homepage": "https://github.com/mosnin/Admetos/blob/main/platform/docs/specs/sdk.md",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "schemas": "npx --yes tsx scripts/json-schema.ts",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7"
+  }
+}

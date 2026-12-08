@@ -1,0 +1,49 @@
+name = "admetos-billing"
+main = "src/worker.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ISSUER = "https://accounts.admetos.org"
+PUBLIC_URL = "https://billing.admetos.org"
+X402_NETWORK = "base"
+# Platform operators (the same user ids as Accounts' OPERATOR_USER_IDS): list settlements that need a person, reverse ledger lines.
+OPERATOR_USER_IDS = ""
+# BILLING_IMPORT_APPS = "operate,scalar,marketer,swarms"   # only during the migration window (ADR 0017)
+
+# Secrets (set with `wrangler secret put`, never in this file):
+#   X402_PAY_TO            receiving address; without it (and a facilitator) x402 is off
+#   X402_FACILITATOR_URL   https x402 facilitator; without it nothing settles
+#   X402_ALLOW_MOCK        "1" only in local development (.dev.vars), never deployed
+#   STRIPE_SECRET_KEY      with STRIPE_WEBHOOK_SECRET turns card top-ups on
+#   STRIPE_WEBHOOK_SECRET
+#   BILLING_CLIENT_ID      billing's own client, to publish com.admetos.billing.* events
+#   BILLING_CLIENT_SECRET
+#   EVENTS_URL             e.g. https://events.admetos.org
+#   OTEL_EXPORTER_OTLP_ENDPOINT  optional; an OTLP/HTTP collector's base URL (https),
+#                        spans go to <it>/v1/traces as JSON (ADR 0029). Unset:
+#                        no spans are recorded or sent.
+#   OTEL_EXPORTER_OTLP_HEADERS   optional; the collector's auth, `name=value,...`
+# Var (optional): OTEL_TRACES_SAMPLER_ARG, the share of new traces sampled, 0 to 1 (default 1).
+
+[[d1_databases]]
+binding = "DB"
+database_name = "admetos-billing"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "migrations"
+
+# Rate limits (ADR 0023): counters live in a Durable Object per scope (an org, an
+# operator, an address), so every isolate shares them. RATE_LIMITS, a var, raises
+# or lowers one org's caps without a code change, as JSON:
+#   RATE_LIMITS = '{"org_...": {"meter": {"principal": 3000, "org": 6000}}}'
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimitCounter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimitCounter"]
+
+# Release expired holds and publish ledger events every minute.
+[triggers]
+crons = ["* * * * *"]

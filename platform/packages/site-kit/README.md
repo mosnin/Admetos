@@ -1,0 +1,22 @@
+# @admetos/site-kit
+
+The shared contract for every Admetos marketing, docs and help site (ADR 0008, 0009). Sites draw it in their own theme.
+
+- `ecosystem.json`: brands, apex domains, MCP endpoints. `null` means unconfirmed, and sites omit it.
+- `nav(brand, product, solutions)`: Product, Solutions, Company, then Docs and Sign in (Admetos-only).
+- Nav entries name a Jiggicons id (`docs/design/icons.md`); sparkle and lightning ids are refused by `test/icons.guard.test.ts`.
+- `agentInstalls(brand)`: the "Get started with your agent" rows for Claude, Codex and Grok; `marks/` holds their marks (MIT, from @lobehub/icons-static-svg).
+- `LEGAL_PAGES`: the legal set every site ships under `/legal`.
+- `tagConfigFromEnv(env)` + `startTags(config, { posthog: () => import("posthog-js"), sentry: () => import("@sentry/browser") })` + `consent`: the consent-gated tag layer. Pass only the loaders the site installed; a bundler cannot resolve a module named at runtime. Env names are in `TAG_ENV_VARS`.
+
+Vendoring: copy `ecosystem.json`, `src/` and `marks/` into a site's `src/admetos/`. Install `posthog-js` and `@sentry/browser` only if the site sets their keys.
+
+## Search and agents (`src/seo.ts`)
+
+Every page gets a `pageTitle`, a `metaDescription`, a `canonical` on the brand apex, and one `jsonLd` graph. Organization and WebSite go on every page, SoftwareApplication on home, BreadcrumbList on everything else. FAQPage is only for answers the page visibly shows. Offers appear only when real prices are passed.
+
+Sites also serve two things for crawlers and agents:
+- `robots.txt` from `robotsTxt`. It welcomes crawlers, AI crawlers included, and keeps app paths out.
+- `llms.txt` from `llmsTxt`. Content pages also get a markdown twin at `<path>.md`. A site for the agent economy should be the easiest site for an agent to read.
+
+`PAGE_TYPES` lists every page a site may ship and the condition that earns it. A page type whose condition is false is left out.
