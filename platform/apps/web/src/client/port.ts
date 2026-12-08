@@ -93,7 +93,7 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   policies: { status: "pending", source: "Govern policy read (ADR 0025, 0051)" },
   audit: { status: "pending", source: "Accounts audit log JSON (console spec, ADR 0051)" },
   members: { status: "pending", source: "Accounts members and teams JSON (ADR 0042, 0051)" },
-  drive: { status: "pending", source: "Admetos Drive (ADR 0052)" },
+  drive: { status: "live", source: "Drive service binding, DriveStore.list (ADR 0053)" },
   chat: { status: "pending", source: "agent layer conversation (ADR 0027, 0054) with the shared OpenUI layer" },
   send: { status: "pending", source: "agent layer conversation (ADR 0027, 0054)" },
 };

@@ -81,6 +81,8 @@ export function memoryPolicy(
     rule?: (req: PolicyRequest) => { decision: "allow" | "deny" | "require_approval"; reasons: PolicyReason[] } | undefined;
     /** Whether the named mandate covers the request (Govern's check, faked). Defaults to never. */
     mandate?: (req: PolicyRequest) => boolean;
+    /** Whether the principal owns the agent whose call the request takes back (Govern's registry, faked). Defaults to never. */
+    owns?: (req: PolicyRequest) => boolean;
     now?: () => number;
   } = {},
 ) {
@@ -90,7 +92,11 @@ export function memoryPolicy(
     requests,
     async decide(request) {
       requests.push(request);
-      const floor = floorRules(request, { tainted: isTainted(request.context), mandate: Boolean(request.context.mandate) && opts.mandate?.(request) === true });
+      const floor = floorRules(request, {
+        tainted: isTainted(request.context),
+        mandate: Boolean(request.context.mandate) && opts.mandate?.(request) === true,
+        ownsAgent: Boolean(request.context.compensates) && opts.owns?.(request) === true,
+      });
       const extra = floor.decision === "deny" ? undefined : opts.rule?.(request);
       let { decision, reasons, obligations } = floor;
       if (extra?.decision === "deny") ({ decision, reasons, obligations } = { decision: "deny", reasons: extra.reasons, obligations: [] });
@@ -153,15 +159,15 @@ export async function toolAction(app: string, tool: string, declared: ToolPolicy
 
 /**
  * Decisions reused for the identical request (same principal, scopes, chain,
- * tool, facts and arguments hash, the same mandate named, and a taint label
- * present or not; ADR 0040), for at most the decision's own
+ * tool, facts and arguments hash, the same mandate named, a taint label
+ * present or not, ADR 0040, and the same journaled call taken back, ADR 0032), for at most the decision's own
  * `maxAgeSeconds` and the ceiling for its kind: an approval never, a deny
  * never longer than an allow.
  */
 export function decisionCache(opts: { now: () => number; max?: number }) {
   const max = opts.max ?? 1000;
   const entries = new Map<string, { expires: number; decision: PolicyDecision }>();
-  const keyOf = (r: PolicyRequest) => canonicalJson([r.principal, r.action, r.context.mandate ?? null, Boolean(r.context.taint)]);
+  const keyOf = (r: PolicyRequest) => canonicalJson([r.principal, r.action, r.context.mandate ?? null, Boolean(r.context.taint), r.context.compensates ?? null]);
   return {
     get(r: PolicyRequest): PolicyDecision | undefined {
       const key = keyOf(r);

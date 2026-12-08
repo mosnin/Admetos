@@ -225,7 +225,7 @@
       "name": "admetos_search"
     },
     {
-      "description": "Take back a call you made, by the journal id its result named under com.admetos/journal (jrn_...). Runs the call that reverses it, as you, through the same policy and approval as any call, once; asking again says what happened. A call a person must take back is refused with the reason.",
+      "description": "Take back a call, by the journal id its result named under com.admetos/journal (jrn_...): one you made, or, for an org owner or admin or the agent's owner, an agent's. Reads the record first and refuses if it changed after the call; otherwise runs the call that reverses it, as you, through the same policy and approval as any call, once. Asking again says what happened. A call a person must take back is refused with the reason.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

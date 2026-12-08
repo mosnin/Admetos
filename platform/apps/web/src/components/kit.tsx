@@ -1,0 +1,256 @@
+// The dashboard pieces every screen builds from: a section surface, a stat tile, a ticked meter, a status
+// chip, tabs that carry counts, a search field, a row menu and pagination. Screens compose these and never
+// restyle them by hand, so a table on Home and a table in Governance are the same table.
+// Anatomy follows the owner's chosen reference (a sectioned card, an "up next" strip and a dense table with
+// tabs, filters, chips, inline meters, row menus and pagination), rebuilt in Admetos tokens.
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import type { LiveWork } from "../client/types";
+import { ChevronLeft, ChevronRight, CheckCircle, Clock, ErrorCircle, Hourglass, type Icon, More, Play, Search, Stopped } from "./icons";
+import { LiveNumber } from "./live-number";
+import { useCrumb } from "./ui";
+
+/** A section of a page: one outlined surface with a heading row (title, a quiet count line, actions). */
+export function Section({ title, meta, actions, children, flush, className = "", id }: { title: ReactNode; meta?: ReactNode; actions?: ReactNode; children: ReactNode; flush?: boolean; className?: string; id?: string }) {
+  const h = useId();
+  return (
+    <section className={`surf rounded-xl ${className}`} aria-labelledby={h} id={id}>
+      <div className="surf-h">
+        <div className="min-w-0">
+          <h2 id={h} className="surf-t">
+            {title}
+          </h2>
+          {meta ? <div className="surf-m">{meta}</div> : null}
+        </div>
+        {actions ? <div className="ml-auto flex shrink-0 items-center gap-1.5">{actions}</div> : null}
+      </div>
+      <div className={flush ? "" : "surf-b"}>{children}</div>
+    </section>
+  );
+}
+
+/** The page's own header inside the card: title, one line under it, the actions at the right end. */
+export function PageHead({ title, sub, actions }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode }) {
+  useCrumb(typeof title === "string" ? title : null);
+  return (
+    <div className="ph">
+      <div className="min-w-0">
+        <h1 className="ph-t">{title}</h1>
+        {sub ? <p className="ph-s">{sub}</p> : null}
+      </div>
+      {actions ? <div className="ph-a">{actions}</div> : null}
+    </div>
+  );
+}
+
+/** A KPI tile: label, a value that rolls when it changes, an optional meter, and one line of context. */
+export function StatTile({ icon: I, label, value, meter, foot, tone, href }: { icon: Icon; label: string; value: ReactNode; meter?: ReactNode; foot?: ReactNode; tone?: "attention" | "danger"; href?: string }) {
+  const body = (
+    <>
+      <div className="st-l">
+        <I size={16} className="text-faint" />
+        <span className="truncate">{label}</span>
+      </div>
+      <div className="st-v tabular" data-tone={tone}>
+        {value}
+      </div>
+      {meter ? <div className="st-meter">{meter}</div> : null}
+      {foot ? <div className="st-f">{foot}</div> : null}
+    </>
+  );
+  return href ? (
+    <a href={href} className="st rounded-xl press-soft">
+      {body}
+    </a>
+  ) : (
+    <div className="st rounded-xl">{body}</div>
+  );
+}
+
+/** A meter drawn as ticks, filled up to `value` of `max`. Over the max, the overflow ticks turn danger. */
+export function TickMeter({ value, max, ticks = 24, label, tone }: { value: number; max: number; ticks?: number; label: string; tone?: "accent" | "ink" | "success" | "warning" | "danger" }) {
+  const share = max > 0 ? value / max : 0;
+  const lit = Math.min(ticks, Math.round(Math.min(1, share) * ticks));
+  const over = share > 1;
+  return (
+    <span className="tm" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={Math.round(value * 100) / 100} data-tone={over ? "danger" : tone}>
+      {Array.from({ length: ticks }, (_, i) => (
+        <i key={i} data-on={i < lit ? "" : undefined} />
+      ))}
+    </span>
+  );
+}
+
+/** Weekly bars, oldest first, 0..1; a missing week is an empty slot, never a zero. */
+export function Sparkbars({ values, label }: { values: (number | null)[]; label: string }) {
+  return (
+    <span className="sb" role="img" aria-label={label}>
+      {values.map((v, i) => (
+        <i key={i} style={{ height: v === null ? undefined : `${Math.max(12, Math.round(v * 100))}%` }} data-empty={v === null ? "" : undefined} data-last={i === values.length - 1 ? "" : undefined} />
+      ))}
+    </span>
+  );
+}
+
+const STATE: Record<LiveWork["state"], { word: string; icon: Icon; tone: "accent" | "warning" | "success" | "danger" | "neutral" }> = {
+  running: { word: "Running", icon: Play, tone: "accent" },
+  waiting: { word: "Waiting on you", icon: Hourglass, tone: "warning" },
+  queued: { word: "Queued", icon: Clock, tone: "neutral" },
+  succeeded: { word: "Done", icon: CheckCircle, tone: "success" },
+  failed: { word: "Failed", icon: ErrorCircle, tone: "danger" },
+  canceled: { word: "Canceled", icon: Stopped, tone: "neutral" },
+};
+export const stateWord = (s: LiveWork["state"]) => STATE[s].word;
+
+/** A state as a word with a glyph on a tint: never colour alone, never a dot. */
+export function StatusChip({ state }: { state: LiveWork["state"] }) {
+  const s = STATE[state];
+  return <Chip tone={s.tone} icon={s.icon}>{s.word}</Chip>;
+}
+
+export function Chip({ children, tone = "neutral", icon: I }: { children: ReactNode; tone?: "accent" | "warning" | "success" | "danger" | "neutral"; icon?: Icon }) {
+  return (
+    <span className="chip rounded-lg" data-tone={tone}>
+      {I ? <I size={12} /> : null}
+      <span className="truncate">{children}</span>
+    </span>
+  );
+}
+
+/** Tabs that carry counts. One tab stop; the arrows move within it (STANDARD section 9). */
+export function Tabs<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string; count?: number }[]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div role="tablist" aria-label={label} className="tabs rounded-lg">
+      {options.map((o, i) => (
+        <button
+          key={o.value}
+          role="tab"
+          type="button"
+          aria-selected={o.value === value}
+          tabIndex={o.value === value ? 0 : -1}
+          onKeyDown={(e) => {
+            const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+            if (!d) return;
+            const n = (i + d + options.length) % options.length;
+            onChange(options[n]!.value);
+            (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus();
+          }}
+          onClick={() => onChange(o.value)}
+          className="tab rounded-lg"
+        >
+          {o.label}
+          {o.count !== undefined ? (
+            <span className="tab-n tabular">
+              <LiveNumber value={o.count} />
+            </span>
+          ) : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function SearchField({ value, onChange, label, placeholder, className = "" }: { value: string; onChange: (v: string) => void; label: string; placeholder?: string; className?: string }) {
+  return (
+    <label className={`field rounded-lg ${className}`}>
+      <Search size={16} className="shrink-0 text-faint" />
+      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={placeholder ?? label} />
+    </label>
+  );
+}
+
+export interface MenuItem {
+  label: string;
+  href?: string;
+  onSelect?: () => void;
+  danger?: boolean;
+  checked?: boolean;
+}
+
+/** A menu anchored to its trigger: opens from it, closes on Escape and outside click, returns focus. */
+export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { open: boolean; toggle: () => void; ref: React.Ref<HTMLButtonElement> }) => ReactNode; items: MenuItem[]; label: string; align?: "start" | "end" }) {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== "Escape") return;
+      if (e instanceof PointerEvent && (box.current?.contains(e.target as Node) || btn.current?.contains(e.target as Node))) return;
+      setOpen(false);
+      if (e instanceof KeyboardEvent) btn.current?.focus();
+    };
+    document.addEventListener("keydown", close);
+    document.addEventListener("pointerdown", close);
+    (box.current?.querySelector("[role=menuitem], [role=menuitemradio]") as HTMLElement | null)?.focus();
+    return () => {
+      document.removeEventListener("keydown", close);
+      document.removeEventListener("pointerdown", close);
+    };
+  }, [open]);
+  return (
+    <span className="relative inline-flex">
+      {trigger({ open, toggle: () => setOpen((o) => !o), ref: btn })}
+      {open ? (
+        <div ref={box} role="menu" aria-label={label} className="menu t-pop rounded-xl" data-align={align} style={{ ["--origin" as string]: align === "end" ? "top right" : "top left" }}>
+          {items.map((it) => {
+            const role = it.checked === undefined ? "menuitem" : "menuitemradio";
+            const cls = `menu-i rounded-lg${it.danger ? " text-destructive" : ""}`;
+            return it.href ? (
+              <a key={it.label} role={role} aria-checked={it.checked} className={cls} href={it.href} onClick={() => setOpen(false)}>
+                {it.label}
+              </a>
+            ) : (
+              <button
+                key={it.label}
+                role={role}
+                aria-checked={it.checked}
+                type="button"
+                className={cls}
+                onClick={() => {
+                  setOpen(false);
+                  it.onSelect?.();
+                  btn.current?.focus();
+                }}
+              >
+                {it.label}
+                {it.checked ? <span className="ml-auto text-faint">Selected</span> : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+    </span>
+  );
+}
+
+/** The row's own menu: one quiet button at the end of a table row. */
+export function RowMenu({ items, label }: { items: MenuItem[]; label: string }) {
+  return (
+    <Menu
+      label={label}
+      items={items}
+      trigger={({ open, toggle, ref }) => (
+        <button ref={ref} type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle} className="press hit grid size-7 place-items-center rounded-lg text-faint hover:bg-[var(--section)] hover:text-foreground">
+          <More size={16} />
+        </button>
+      )}
+    />
+  );
+}
+
+/** Pagination: the page you are on of how many, and two arrows. The strip never changes width. */
+export function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (n: number) => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="t-meta tabular text-faint">
+        Page {page} of {Math.max(1, pages)}
+      </span>
+      <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)} className="press hit pg rounded-lg">
+        <ChevronLeft size={16} />
+      </button>
+      <button type="button" aria-label="Next page" disabled={page >= pages} onClick={() => onPage(page + 1)} className="press hit pg rounded-lg">
+        <ChevronRight size={16} />
+      </button>
+    </div>
+  );
+}

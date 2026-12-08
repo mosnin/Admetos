@@ -129,7 +129,9 @@
  * fallback's light one. Health is a word or a chip, never a dot.
  */
 .ac .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.ac main .table-wrap { margin: 1rem 0 2rem; border-radius: .75rem; box-shadow: inset 0 0 0 1px color-mix(in oklab, currentColor 14%, transparent); overflow: hidden; corner-shape: squircle; }
+.ac main .table-wrap { margin: 1rem 0 2rem; border-radius: .75rem; box-shadow: inset 0 0 0 1px color-mix(in oklab, currentColor 14%, transparent); overflow: hidden; }
+/* The Figma 0.6 corner at .75rem, as the engine draws it (STANDARD 6). */
+@supports (corner-shape: superellipse(1.614)) { .ac main .table-wrap { border-radius: calc(.75rem * 1.419); corner-shape: superellipse(1.614); } }
 .ac main table.creds { width: 100%; border-collapse: collapse; font-size: .875rem; }
 .ac main table.creds th, .ac main table.creds td { padding: .75rem; text-align: left; vertical-align: middle; font-weight: 400; }
 .ac main table.creds thead th { font-size: .75rem; color: color-mix(in oklab, currentColor 62%, transparent); white-space: nowrap; }

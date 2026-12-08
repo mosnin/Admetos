@@ -15,6 +15,23 @@ import {
   effectiveDeclaration,
   manifestProblems,
   toolDeclarationProblems,
+  CallCompensatedData,
+  FLOOR_RULES,
+  MCP_EVENT_TYPES,
+  POLICY_VERSION,
+  PolicyRequest,
+  changedFields,
+  floorRules,
+  isPlatformPublisher,
+  journalUrn,
+  writtenFields,
+  missingWrittenField,
+  strongEtag,
+  ToolObserve,
+  CONNECTIONS_CATALOG,
+  connectionsToolDeclarations,
+  DRIVE_TOOLS,
+  CARD_TOOLS,
 } from "../src/index.js";
 
 /** Scalar's send, with every new field: what an outbound email declares. */
@@ -284,5 +301,150 @@ describe("compensation pointers into a call's result (ADR 0032)", () => {
     expect(buildCompensatingCall({ tool: "close", arguments: { repo: "/arguments/repo", number: "/result/data/none" } }, call)).toEqual({ ok: false, unresolved: "/result/data/none" });
     // A failed call has no result: anything pointing into it is unresolved.
     expect(buildCompensatingCall({ tool: "close", arguments: { number: "/result/data/number" } }, { arguments: {} })).toEqual({ ok: false, unresolved: "/result/data/number" });
+  });
+});
+
+describe("what a call left behind (ADR 0032 decision 5)", () => {
+  const call = { arguments: { owner: "acme", repo: "site", title: "Fix", head: "fix", body: undefined }, result: { data: { number: 17, title: "Fix" } } };
+  const declared = { tool: "get_pr", arguments: { number: "/result/data/number" }, fields: { "/result/data/title": "/result/data/title", "/result/data/head/ref": "/arguments/head", "/result/data/body": "/arguments/body" } };
+  const same = (f: { value: unknown }, now: unknown) => JSON.stringify(f.value) === JSON.stringify(now);
+
+  it("reads the declared fields from the call, leaving out what it did not write", () => {
+    expect(writtenFields(declared, call)).toEqual([
+      { at: "/result/data/title", value: "Fix", required: true },
+      { at: "/result/data/head/ref", value: "fix", required: true },
+    ]);
+  });
+
+  it("passes on only a strong version tag, the one If-Match can match", () => {
+    expect(strongEtag('"v2"')).toBe('"v2"');
+    for (const bad of ['W/"v2"', "v2", '"v2', '"a\"b"', `"${"x".repeat(300)}"`, '"v2"\r\nx: y', 7, undefined]) expect(strongEtag(bad)).toBeUndefined();
+    expect(ToolObserve.safeParse({ tool: "get", arguments: {}, precondition: "etag" }).success).toBe(true);
+    expect(ToolObserve.safeParse({ tool: "get", arguments: {}, precondition: "version" }).success).toBe(false);
+  });
+
+  it("names a field the call's own answer should have given and did not", () => {
+    expect(missingWrittenField(declared, call)).toBeUndefined();
+    const short = { ...declared, fields: { ...declared.fields, "/result/data/state": "/result/data/state" } };
+    expect(missingWrittenField(short, call)).toBe("/result/data/state");
+    // An argument left out was not written, so it is not missing.
+    expect(missingWrittenField({ ...declared, fields: { "/result/data/body": "/arguments/body" } }, call)).toBeUndefined();
+  });
+
+  it("is declared for every first-party tool that has an inverse, so none is left unchecked", () => {
+    for (const tools of [DRIVE_TOOLS, CARD_TOOLS]) {
+      for (const tool of tools) {
+        if (typeof tool.compensation !== "object") continue;
+        expect(Object.keys(tool.observe?.fields ?? {}).length, tool.name).toBeGreaterThan(0);
+        expect(tools.find((t) => t.name === tool.observe!.tool)?.effect, tool.name).toBe("read");
+      }
+    }
+  });
+
+  it("is declared for every connector tool that has an inverse, read through a read of its own toolkit", () => {
+    let n = 0;
+    for (const toolkit of CONNECTIONS_CATALOG) {
+      for (const tool of toolkit.tools) {
+        if (typeof tool.compensation !== "object") continue;
+        n++;
+        expect(tool.observe, tool.name).toBeDefined();
+        expect(Object.keys(tool.observe!.fields ?? {}).length, tool.name).toBeGreaterThan(0);
+        const reader = toolkit.tools.find((t) => t.name === tool.observe!.tool);
+        expect(reader?.effect, `${tool.name} observes ${tool.observe!.tool}`).toBe("read");
+        // The inverse is a tool of the same toolkit the gateway serves.
+        expect(toolkit.tools.some((t) => t.name === (tool.compensation as { tool: string }).tool), tool.name).toBe(true);
+      }
+    }
+    expect(n).toBeGreaterThanOrEqual(4);
+    const decl = connectionsToolDeclarations();
+    expect(decl.find((d) => d.name === "gmail_move_to_trash")).toMatchObject({
+      compensation: { tool: "gmail_untrash_message" },
+      observe: { tool: "gmail_fetch_message_by_message_id", fields: { "/result/data/labelIds": "/result/data/labelIds" } },
+    });
+    // Cloudflare's connector answers the record itself as `data`: the inverse and the check read it there.
+    const dns = decl.find((d) => d.name === "cloudflare_create_dns_record")!;
+    const made = { arguments: { zone_id: "z1", type: "TXT", name: "a.example.com", content: "v=1" }, result: { data: { id: "rec1", type: "TXT", name: "a.example.com", content: "\"v=1\"", ttl: 1, proxied: false } } };
+    expect(buildCompensatingCall(dns.compensation as never, made)).toEqual({ ok: true, call: { tool: "cloudflare_delete_dns_record", arguments: { zone_id: "z1", record_id: "rec1" } } });
+    expect(missingWrittenField(dns.observe!, made)).toBeUndefined();
+    expect(decl.find((d) => d.name === "gmail_untrash_message")).toMatchObject({ compensation: { tool: "gmail_move_to_trash" }, observe: { tool: "gmail_fetch_message_by_message_id" } });
+  });
+
+  it("compares only those fields: other changes leave it untouched", () => {
+    const written = writtenFields(declared, call);
+    expect(changedFields(written, { data: { title: "Fix", head: { ref: "fix" }, state: "open", comments: 4 } }, same)).toEqual([]);
+    expect(changedFields(written, { data: { title: "Fix it properly", head: { ref: "fix" } } }, same)).toEqual(["/result/data/title"]);
+    // A declared field the record no longer shows has changed.
+    expect(changedFields(written, { data: { title: "Fix" } }, same)).toEqual(["/result/data/head/ref"]);
+  });
+
+  it("without fields, compares each argument by name where the record shows it", () => {
+    const written = writtenFields({ tool: "get_task", arguments: { id: "/result/id" } }, { arguments: { title: "a", "x/y": 1 }, result: { id: "t1" } });
+    expect(written).toEqual([
+      { at: "/result/title", value: "a", required: false },
+      { at: "/result/x~1y", value: 1, required: false },
+    ]);
+    expect(changedFields(written, { id: "t1", title: "a" }, same)).toEqual([]);
+    expect(changedFields(written, { id: "t1", title: "b", "x/y": 1 }, same)).toEqual(["/result/title"]);
+  });
+
+  it("refuses a field pointer outside the observed result", () => {
+    const bad = ToolPolicyDeclaration.safeParse({ name: "create_task", effect: "write", observe: { tool: "get_task", arguments: { id: "/result/id" }, fields: { "/arguments/title": "/arguments/title" } } });
+    expect(bad.success).toBe(false);
+    const ok = ToolPolicyDeclaration.parse({ name: "create_task", effect: "write", observe: { tool: "get_task", arguments: { id: "/result/id" }, fields: { "/result/title": "/arguments/title" } } });
+    expect(declaredArguments(ok)).toContainEqual({ field: "observe.fields./result/title", argument: "title" });
+  });
+});
+
+describe("taking back someone else's call (ADR 0032, amended)", () => {
+  const request = (principal: { kind: "person" | "agent"; id: string; role: "owner" | "admin" | "member" | "agent" }, of: { kind: "person" | "agent"; id: string }) =>
+    PolicyRequest.parse({
+      version: POLICY_VERSION,
+      principal: { ...principal, org: { id: "org_1", slug: "acme" }, scopes: [], delegation: [] },
+      action: { app: "connections", tool: "github_close_pull_request", effect: "write", irreversible: false, areas: [], declared: true, argumentsHash: `sha256:${"a".repeat(64)}` },
+      context: { traceId: "1".repeat(32), at: "2026-12-08T00:00:00.000Z", compensates: { call: `jrn_${"a".repeat(26)}`, principal: of } },
+    });
+  const agent = { kind: "agent" as const, id: "agt_rogue" };
+
+  it("lets the caller take back their own call", () => {
+    expect(floorRules(request({ ...agent, role: "agent" }, agent)).decision).toBe("allow");
+  });
+
+  it("lets an owner or admin, or the agent's owner, take back an agent's call", () => {
+    expect(floorRules(request({ kind: "person", id: "usr_admin", role: "admin" }, agent)).decision).toBe("allow");
+    expect(floorRules(request({ kind: "person", id: "usr_owner", role: "owner" }, agent)).decision).toBe("allow");
+    expect(floorRules(request({ kind: "person", id: "usr_m", role: "member" }, agent), { ownsAgent: true }).decision).toBe("allow");
+  });
+
+  it("refuses anyone else, and a person's call to anyone but that person", () => {
+    const refused = (d: ReturnType<typeof floorRules>) => d.decision === "deny" && d.reasons[0]?.code === FLOOR_RULES.undoForAnother;
+    expect(refused(floorRules(request({ kind: "person", id: "usr_m", role: "member" }, agent)))).toBe(true);
+    expect(refused(floorRules(request({ kind: "agent", id: "agt_other", role: "agent" }, agent), { ownsAgent: true }))).toBe(true);
+    expect(refused(floorRules(request({ kind: "person", id: "usr_admin", role: "admin" }, { kind: "person", id: "usr_x" })))).toBe(true);
+  });
+});
+
+describe("call.compensated (ADR 0032 decision 7)", () => {
+  const data = {
+    org: "org_1",
+    call: `jrn_${"b".repeat(26)}`,
+    app: "connections",
+    tool: "github_create_pull_request",
+    inverse: "github_close_pull_request",
+    outcome: "compensated",
+    of: { kind: "agent", id: "agt_rogue" },
+    by: { kind: "person", id: "usr_admin" },
+    receipt: "pdr_1",
+  };
+
+  it("is published by the gateway as a platform publisher, about the call", () => {
+    expect(MCP_EVENT_TYPES.callCompensated).toBe("com.admetos.mcp.call.compensated");
+    expect(isPlatformPublisher("mcp")).toBe(true);
+    expect(journalUrn(data.call)).toBe(`urn:admetos:mcp:call:${data.call}`);
+  });
+
+  it("carries ids and nothing else", () => {
+    expect(CallCompensatedData.parse(data)).toEqual(data);
+    expect(CallCompensatedData.safeParse({ ...data, arguments: { title: "x" } }).success).toBe(false);
+    expect(CallCompensatedData.safeParse({ ...data, reason: "The record was edited" }).success).toBe(false);
   });
 });

@@ -139,3 +139,43 @@ describe("manifest", () => {
     expect(m.auth.scopes).not.toContain("org:admin");
   });
 });
+
+describe("Drive listing", async () => {
+  const { driveCallerOf, driveKind, toDriveItems } = await import("../worker/shapes");
+  it("calls Drive as the person, in the session's workspace, and maps its records without guessing names", () => {
+    expect(driveCallerOf(record)).toEqual({ orgId: "org_1", userId: "usr_1", role: "admin", personal: false });
+    expect(driveCallerOf({ ...record, org: null })).toBeNull();
+    expect([driveKind("image/png"), driveKind("text/csv"), driveKind("text/markdown"), driveKind("application/javascript"), driveKind("application/zip")]).toEqual(["image", "data", "document", "code", "other"]);
+    const base = { orgId: "org_1", space: { kind: "workspace" as const }, trashedAt: null, createdAt: "2026-12-01T00:00:00.000Z" };
+    const file = (id: string, by: { type: "user" | "agent" | "app"; id: string }, extra: object = {}) => ({
+      ...base,
+      id,
+      urn: `urn:admetos:drive:file:${id}`,
+      folderId: null,
+      name: `${id}.md`,
+      mediaType: "text/markdown",
+      bytes: 10,
+      sha256: "0".repeat(64),
+      version: 1,
+      versionId: "ver_aaaaaaaaaaaaaaaa",
+      scan: "clean" as const,
+      createdBy: by,
+      updatedAt: "2026-12-02T00:00:00.000Z",
+      excerpt: null,
+      ...extra,
+    });
+    const items = toDriveItems(
+      {
+        folder: null,
+        folders: [{ ...base, id: "fld_aaaaaaaaaaaaaaaa", urn: "urn:admetos:drive:folder:fld_aaaaaaaaaaaaaaaa", parentId: null, name: "Reports" }],
+        files: [file("fil_aaaaaaaaaaaaaaaa", { type: "user", id: "usr_1" }), file("fil_bbbbbbbbbbbbbbbb", { type: "agent", id: "agt_1" }), file("fil_cccccccccccccccc", { type: "user", id: "usr_1" }, { scan: "blocked" })],
+      },
+      { id: "usr_1", name: "Ada" },
+    );
+    expect(items.map((i) => [i.kind, i.by.name])).toEqual([
+      ["folder", null],
+      ["document", "Ada"],
+      ["document", null],
+    ]);
+  });
+});

@@ -73,6 +73,8 @@ export interface Flaws {
   factOnMissingArgument?: boolean;
   /** Maps its close's inverse to a parameter the reopen tool does not take. */
   inverseWrongParameter?: boolean;
+  /** Reopens a ticket without clearing why it was closed, so taking a close back does not restore it. */
+  inverseRestoresNothing?: boolean;
   /** Counts the tickets a migration touches from a string argument. */
   countFromString?: boolean;
   /** Declares a count fact read from an array argument. */
@@ -192,6 +194,8 @@ export interface DeskOptions {
 
 export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest & { manifest: ReturnType<typeof deskManifest>; drained: string[] } {
   const tickets = new Map<string, Ticket>();
+  /** Tickets behind the desk's MCP tools, for the compensation round trip. */
+  const mcpTickets = new Map<string, { state: "open" | "closed"; reason?: string }>();
   const members = new Map<string, Map<string, Member>>();
   /** Live sessions, `<org>:<userId>`: sign-in starts one, the end of the person's access or of the workspace's ends it. */
   const sessions = new Set<string>();
@@ -490,6 +494,24 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
       ],
     }),
     spendingTools: ["buy_credits"],
+    roundTrip: {
+      async arguments(tool) {
+        if (tool !== "close_ticket") return undefined;
+        const ticket = `mt-${mcpTickets.size + 1}`;
+        mcpTickets.set(ticket, { state: "open" });
+        return { ticket, reason: "done" };
+      },
+      async call(tool, args) {
+        const t = mcpTickets.get(String(args.ticket));
+        if (!t) return { isError: true, content: [{ type: "text", text: "no such ticket" }] };
+        if (tool === "close_ticket") Object.assign(t, { state: "closed", reason: args.reason });
+        else if (tool === "reopen_ticket") {
+          t.state = "open";
+          if (!flaws.inverseRestoresNothing) delete t.reason;
+        } else if (tool !== "list_tickets") return { isError: true, content: [{ type: "text", text: "unknown tool" }] };
+        return { structuredContent: { ticket: args.ticket, ...t } };
+      },
+    },
   };
 }
 

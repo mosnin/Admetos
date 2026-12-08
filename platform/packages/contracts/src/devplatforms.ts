@@ -109,23 +109,43 @@ const github: CatalogToolkit = {
     write("github_create_an_issue", "Open an issue.", obj({ owner, repo, title: str("The title.", { maxLength: 256 }), body: str("The body, in Markdown.", { maxLength: 65536 }) }, ["owner", "repo", "title"])),
     write("github_create_an_issue_comment", "Comment on an issue or pull request.", obj({ owner, repo, issue_number: int("The issue or pull request number."), body: str("The comment.", { maxLength: 65536 }) }, ["owner", "repo", "issue_number", "body"])),
     read("github_list_pull_requests", "List a repository's pull requests.", obj({ owner, repo, state: str("open, closed or all.", { enum: ["open", "closed", "all"] }) }, ["owner", "repo"])),
-    write(
-      "github_create_branch",
-      "Create a branch at a commit.",
-      obj({ owner, repo, branch: branch("The new branch's name."), sha: str("The commit it starts at.", { pattern: SHA }) }, ["owner", "repo", "branch", "sha"]),
-      { tool: "github_delete_branch", arguments: { owner: "/arguments/owner", repo: "/arguments/repo", branch: "/arguments/branch" } },
-    ),
-    destructive("github_delete_branch", "Delete a branch.", obj({ owner, repo, branch: branch("The branch to delete.") }, ["owner", "repo", "branch"])),
-    write(
-      "github_create_pull_request",
-      "Open a pull request.",
-      obj(
-        { owner, repo, title: str("The title.", { maxLength: 256 }), head: branch("The branch with the changes."), base: branch("The branch to merge into."), body: str("The description.", { maxLength: 65536 }), draft: { type: "boolean" } },
-        ["owner", "repo", "title", "head", "base"],
+    {
+      ...write(
+        "github_create_branch",
+        "Create a branch at a commit.",
+        obj({ owner, repo, branch: branch("The new branch's name."), sha: str("The commit it starts at.", { pattern: SHA }) }, ["owner", "repo", "branch", "sha"]),
+        { tool: "github_delete_branch", arguments: { owner: "/arguments/owner", repo: "/arguments/repo", branch: "/arguments/branch" } },
       ),
-      // The number exists only in GitHub's answer; the gateway reads it from the result (ADR 0032).
-      { tool: "github_close_pull_request", arguments: { owner: "/arguments/owner", repo: "/arguments/repo", pull_number: "/result/data/number" } },
-    ),
+      // A branch someone has pushed to since is not deleted on an undo (ADR 0032 decision 5).
+      observe: { tool: "github_get_branch", arguments: { owner: "/arguments/owner", repo: "/arguments/repo", branch: "/arguments/branch" }, fields: { "/result/data/commit/sha": "/arguments/sha" } },
+    },
+    read("github_get_branch", "Read a branch and the commit it points at.", obj({ owner, repo, branch: branch("The branch.") }, ["owner", "repo", "branch"])),
+    destructive("github_delete_branch", "Delete a branch.", obj({ owner, repo, branch: branch("The branch to delete.") }, ["owner", "repo", "branch"])),
+    {
+      ...write(
+        "github_create_pull_request",
+        "Open a pull request.",
+        obj(
+          { owner, repo, title: str("The title.", { maxLength: 256 }), head: branch("The branch with the changes."), base: branch("The branch to merge into."), body: str("The description.", { maxLength: 65536 }), draft: { type: "boolean" } },
+          ["owner", "repo", "title", "head", "base"],
+        ),
+        // The number exists only in GitHub's answer; the gateway reads it from the result (ADR 0032).
+        { tool: "github_close_pull_request", arguments: { owner: "/arguments/owner", repo: "/arguments/repo", pull_number: "/result/data/number" } },
+      ),
+      // Read back before it is closed (ADR 0032 decision 5), compared in the fields the call wrote, where GitHub shows them.
+      observe: {
+        tool: "github_get_pull_request",
+        arguments: { owner: "/arguments/owner", repo: "/arguments/repo", pull_number: "/result/data/number" },
+        fields: {
+          "/result/data/title": "/arguments/title",
+          "/result/data/body": "/arguments/body",
+          "/result/data/head/ref": "/arguments/head",
+          "/result/data/base/ref": "/arguments/base",
+          "/result/data/state": "/result/data/state",
+        },
+      },
+    },
+    read("github_get_pull_request", "Read a pull request.", obj({ owner, repo, pull_number: int("The pull request number.") }, ["owner", "repo", "pull_number"])),
     write("github_close_pull_request", "Close a pull request without merging it.", obj({ owner, repo, pull_number: int("The pull request number.") }, ["owner", "repo", "pull_number"])),
     destructive(
       "github_merge_pull_request",
@@ -182,23 +202,38 @@ const cloudflare: CatalogToolkit = {
     read("cloudflare_list_accounts", "List the accounts the connection reaches.", obj({}, [])),
     read("cloudflare_list_zones", "List zones.", obj({ account_id: CF_ID("Only this account's zones.") }, [])),
     read("cloudflare_list_dns_records", "List a zone's DNS records.", obj({ zone_id: CF_ID("The zone.") }, ["zone_id"])),
-    write(
-      "cloudflare_create_dns_record",
-      "Create a DNS record.",
-      obj(
-        {
-          zone_id: CF_ID("The zone."),
-          type: str("The record type.", { enum: ["A", "AAAA", "CNAME", "TXT", "MX", "CAA", "SRV", "NS"] }),
-          name: str("The record's name.", { maxLength: 255 }),
-          content: str("The record's value.", { maxLength: 4096 }),
-          ttl: { type: "integer", minimum: 1, maximum: 86400 },
-          proxied: { type: "boolean" },
-        },
-        ["zone_id", "type", "name", "content"],
+    read("cloudflare_get_dns_record", "Read one DNS record.", obj({ zone_id: CF_ID("The zone."), record_id: CF_ID("The record.") }, ["zone_id", "record_id"])),
+    {
+      ...write(
+        "cloudflare_create_dns_record",
+        "Create a DNS record.",
+        obj(
+          {
+            zone_id: CF_ID("The zone."),
+            type: str("The record type.", { enum: ["A", "AAAA", "CNAME", "TXT", "MX", "CAA", "SRV", "NS"] }),
+            name: str("The record's name.", { maxLength: 255 }),
+            content: str("The record's value.", { maxLength: 4096 }),
+            ttl: { type: "integer", minimum: 1, maximum: 86400 },
+            proxied: { type: "boolean" },
+          },
+          ["zone_id", "type", "name", "content"],
+        ),
+        { tool: "cloudflare_delete_dns_record", arguments: { zone_id: "/arguments/zone_id", record_id: "/result/data/id" } },
+        { environment: "production" },
       ),
-      { tool: "cloudflare_delete_dns_record", arguments: { zone_id: "/arguments/zone_id", record_id: "/result/data/result/id" } },
-      { environment: "production" },
-    ),
+      // Deleting the record undoes it only while it still says what the call made it say (ADR 0032 decision 5).
+      observe: {
+        tool: "cloudflare_get_dns_record",
+        arguments: { zone_id: "/arguments/zone_id", record_id: "/result/data/id" },
+        fields: {
+          "/result/data/type": "/arguments/type",
+          "/result/data/name": "/result/data/name",
+          "/result/data/content": "/result/data/content",
+          "/result/data/ttl": "/result/data/ttl",
+          "/result/data/proxied": "/result/data/proxied",
+        },
+      },
+    },
     destructive("cloudflare_delete_dns_record", "Delete a DNS record.", obj({ zone_id: CF_ID("The zone."), record_id: CF_ID("The record.") }, ["zone_id", "record_id"]), { environment: "production" }),
     destructive("cloudflare_purge_cache", "Purge a zone's cache, all of it or the listed URLs.", obj({ zone_id: CF_ID("The zone."), files: { type: "array", items: str("A URL.", { maxLength: 2048 }), maxItems: 30 }, purge_everything: { type: "boolean" } }, ["zone_id"]), {
       environment: "production",
@@ -244,6 +279,8 @@ export interface DirectExecuteInput {
   tool: string;
   arguments: Record<string, unknown>;
   link: DirectLink;
+  /** Run a write only if the record still has this strong version tag (`If-Match`); a platform that refuses answers `precondition_failed` (ADR 0032). */
+  ifMatch?: string;
 }
 
 /**

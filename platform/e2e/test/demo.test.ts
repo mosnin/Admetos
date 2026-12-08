@@ -227,6 +227,19 @@ async function installApp(browser: Browser, appId: string, appName: string, orgI
 const APPS = [["govern", "Govern"], ["operate", "Operate"], ["stored", "Stored"]] as const;
 const rowIds = (html: string) => [...html.matchAll(/data-id="([^"]+)"/g)].map((m) => m[1]);
 
+/**
+ * The text of the page section headed `heading` (a `<section aria-labelledby>`
+ * whose heading says it), tags stripped. Undefined when there is none.
+ */
+function section(html: string, heading: string): string | undefined {
+  for (const m of html.matchAll(/<section\b[^>]*aria-labelledby="([^"]+)"[^>]*>([\s\S]*?)<\/section>/g)) {
+    const text = (fragment: string) => fragment.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const head = new RegExp(`<h[1-6][^>]*id="${m[1]}"[^>]*>([\\s\\S]*?)</h[1-6]>`).exec(m[2]!);
+    if (head && text(head[1]!.replace(/<span class="ui-count">[\s\S]*?<\/span>/, "")) === heading) return text(m[2]!);
+  }
+  return undefined;
+}
+
 describe("the demo", () => {
   it("sign in, set up the org, add an agent, watch it work across apps", async () => {
     const w = await world();
@@ -245,7 +258,7 @@ describe("the demo", () => {
     const gatewayToken = (await w.governMints("acme", MCP_AUDIENCE)).access_token;
     const principals = env.sqlite.prepare(`select "agentId", "organizationId", "status" from "agentPrincipal"`).all();
     expect(principals).toEqual([{ agentId: AGENT.id, organizationId: owner.orgId, status: "active" }]);
-    expect(await (await owner.browser.fetch("/orgs/acme")).text()).toContain(`<h2>Agents</h2>\n<ul><li><span>${AGENT.name}</span></li></ul>`);
+    expect(section(await (await owner.browser.fetch("/orgs/acme")).text(), "Agents")).toContain(AGENT.name);
 
     // 4. The agent connects to https://mcp.admetos.org/acme: seven fixed tools, then it finds both apps' tools by intent.
     const init = await w.rpc(gatewayToken, "acme", "initialize", { protocolVersion: "2025-06-18" });

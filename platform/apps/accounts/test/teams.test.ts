@@ -47,7 +47,7 @@ describe("teams in a workspace (ADR 0042)", () => {
 
     // The member sees the team and its people; they cannot change it.
     const page = await (await acme.member.browser.fetch("/orgs/acme")).text();
-    expect(page).toContain("<h2>Teams</h2>");
+    expect(page).toContain('id="teams-h">Teams');
     expect(page).toContain("Design");
     expect(page).not.toContain("/teams/create");
     expect((await acme.member.browser.post("/orgs/acme/teams/create", { name: "Mine" })).status).toBe(403);
@@ -228,7 +228,15 @@ describe("the members table (Ingot 03)", () => {
     expect(member).toContain('<span class="ac-chip">Design</span>');
     expect(member).not.toContain("Two-step");
     expect(member).not.toContain('data-label="Active"');
+    // Members get no role-change behaviour: not the role script, not its endpoint. The squircle engine (STANDARD.md
+    // section 6) is the one script their page loads, and only from this origin.
     expect(member).not.toContain("/members/role");
     expect(member).not.toContain("/assets/members.js");
+    expect(member).not.toContain("data-autosubmit");
+    expect(member.match(/<script\b[^>]*>/g)).toEqual(['<script src="/assets/squircles.js" defer>']);
+    expect(member).not.toMatch(/<script\b[^>]*>[^<]/);
+    const memberCsp = memberRes.headers.get("content-security-policy") ?? "";
+    expect(memberCsp).toContain("script-src 'self';");
+    expect(memberCsp).not.toContain("unsafe-inline");
   });
 });

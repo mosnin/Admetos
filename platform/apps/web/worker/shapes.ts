@@ -1,7 +1,8 @@
 // Platform records to the app's shapes (src/client/types.ts). Pure, so the mapping is tested without a
 // network. Anything the platform record does not hold is left empty, never guessed.
 import type { Page } from "../src/client/port";
-import type { Viewer, Wallet, WorkItem } from "../src/client/types";
+import type { DriveCaller, DriveFile, DriveListing } from "@admetos/contracts";
+import type { DriveItem, Viewer, Wallet, WorkItem } from "../src/client/types";
 import type { SessionRecord } from "./vault";
 
 const CREDIT_MICROS = 1_000;
@@ -84,4 +85,43 @@ export function toWallet(w: BillingWallet, l: BillingLedger): Wallet {
       .filter((e) => e.kind === "usage" || e.kind === "capture" || e.kind === "topup" || e.kind === "reversal" || e.kind === "import")
       .map((e) => ({ id: e.id, at: e.at, kind: e.kind === "topup" || e.kind === "import" ? ("topup" as const) : e.kind === "reversal" ? ("refund" as const) : ("charge" as const), amountMicros: e.amountMicros, memo: e.description ?? (e.app ? `Used in ${e.app}` : "Usage") })),
   };
+}
+
+/** The person as Drive's caller (ADR 0053): the org and role the session's ID token carried. null: no workspace. */
+export function driveCallerOf(r: SessionRecord): DriveCaller | null {
+  if (!r.org) return null;
+  const v = viewerOf(r);
+  return { orgId: r.org.id, userId: r.sub, role: v.workspace.role, personal: v.workspace.personal };
+}
+
+/** What a file is, from the type Drive found in its bytes. */
+export function driveKind(mediaType: string): DriveItem["kind"] {
+  const t = mediaType.toLowerCase();
+  if (t.startsWith("image/")) return "image";
+  if (/csv|json|spreadsheet|excel|tab-separated|parquet|sqlite/.test(t)) return "data";
+  if (/javascript|typescript|x-python|x-sh|x-c|x-rust|x-go|x-java|yaml|toml|xml/.test(t)) return "code";
+  if (t.startsWith("text/") || /pdf|msword|wordprocessing|presentation|rtf|epub/.test(t)) return "document";
+  return "other";
+}
+
+/** A Drive listing in the app's shape: folders first, then files, newest first within each. */
+export function toDriveItems(l: DriveListing, viewer: { id: string; name: string }): DriveItem[] {
+  const appOfSpace = (space: DriveFile["space"]) => (space.kind === "app" ? space.appId : "drive");
+  const folders: DriveItem[] = l.folders
+    .filter((f) => !f.trashedAt)
+    .map((f) => ({ id: f.id, urn: f.urn as DriveItem["urn"], name: f.name, kind: "folder", sizeBytes: null, app: appOfSpace(f.space), updatedAt: f.createdAt, by: { kind: "user", name: null } }));
+  const files: DriveItem[] = l.files
+    .filter((f) => !f.trashedAt && f.scan !== "blocked")
+    .map((f) => ({
+      id: f.id,
+      urn: f.urn as DriveItem["urn"],
+      name: f.name,
+      kind: driveKind(f.mediaType),
+      sizeBytes: f.bytes,
+      app: appOfSpace(f.space),
+      updatedAt: f.updatedAt,
+      by: { kind: f.createdBy.type, name: f.createdBy.type === "user" && f.createdBy.id === viewer.id ? viewer.name : f.createdBy.type === "app" ? f.createdBy.id : null },
+    }));
+  const newest = (a: DriveItem, b: DriveItem) => b.updatedAt.localeCompare(a.updatedAt);
+  return [...folders.sort(newest), ...files.sort(newest)];
 }
