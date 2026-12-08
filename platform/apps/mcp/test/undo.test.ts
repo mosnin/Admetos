@@ -441,7 +441,7 @@ describe("the journal's storage", () => {
         setAlarm: async (at: number) => void (alarm = at),
         deleteAll: async () => data.clear(),
       },
-    });
+    }, undefined, { now: () => Date.parse("2027-02-14T08:00:00.000Z") });
     const journal = durableObjectJournal({ idFromName: (n) => n, get: () => ({ fetch: (url, init) => store.fetch(new Request(url, init)) }) });
     expect(await journal.put(entry())).toBe(true);
     expect(await journal.put(entry())).toBe(false);
@@ -453,5 +453,89 @@ describe("the journal's storage", () => {
     expect(await journal.finish(entry().id, 1000, { status: "compensated" })).toMatchObject({ finished: true, entry: { status: "compensated" } });
     await store.alarm();
     expect(await journal.get(entry().id)).toBeUndefined();
+  });
+
+  it("retries a pending call.compensated from its own alarm, backing off, until it is sent", async () => {
+    const data = new Map<string, unknown>();
+    const alarms: number[] = [];
+    let clock = Date.parse("2027-01-15T09:00:00.000Z");
+    const events = memoryCallEvents();
+    const logged: Record<string, unknown>[] = [];
+    const { JournalEntryStore, durableObjectJournal, EVENT_RETRY_FIRST_MS } = await import("../src/journal.js");
+    const store = new JournalEntryStore(
+      {
+        storage: {
+          get: async <T>(k: string) => structuredClone(data.get(k)) as T | undefined,
+          put: async (k: string, v: unknown) => void data.set(k, structuredClone(v)),
+          setAlarm: async (at: number) => void alarms.push(at),
+          deleteAll: async () => data.clear(),
+        },
+      },
+      undefined,
+      { events, now: () => clock, log: (e) => void logged.push(e) },
+    );
+    const journal = durableObjectJournal({ idFromName: (n) => n, get: () => ({ fetch: (url, init) => store.fetch(new Request(url, init)) }) });
+    await journal.put(entry());
+    await journal.claim(entry().id, 1000);
+    // The inverse ran; the gateway's own try failed, so the event is still pending.
+    await journal.finish(entry().id, 1000, { status: "compensated", undoneBy: { kind: "person", id: "usr_admin" }, eventPending: true });
+    expect(alarms.at(-1)).toBe(clock + EVENT_RETRY_FIRST_MS);
+
+    // The bus is down for three alarms: each waits twice as long as the last.
+    events.failNext = 3;
+    const waits: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      clock = alarms.at(-1)!;
+      await store.alarm();
+      waits.push(alarms.at(-1)! - clock);
+    }
+    expect(waits).toEqual([60_000, 120_000, 240_000]);
+    expect((await journal.get(entry().id))).toMatchObject({ eventPending: true, eventAttempts: 3 });
+    expect(events.published).toEqual([]);
+
+    // Then it is up: one event, the same one the gateway would have sent, and the entry stops asking.
+    clock = alarms.at(-1)!;
+    await store.alarm();
+    expect(events.published).toHaveLength(1);
+    expect(events.published[0]).toMatchObject({ id: `cmp_${entry().id.slice(4)}`, idempotencykey: entry().id, type: "com.admetos.mcp.call.compensated", data: { outcome: "compensated", by: { kind: "person", id: "usr_admin" } } });
+    const after = await journal.get(entry().id);
+    expect(after).toMatchObject({ status: "compensated" });
+    expect(after).not.toHaveProperty("eventPending");
+    expect(after).not.toHaveProperty("eventAttempts");
+    // The next alarm is the expiry, and nothing is sent twice.
+    expect(alarms.at(-1)).toBe(Date.parse(entry().expiresAt));
+    expect(logged.map((l) => l.event)).toEqual(["mcp.event_unpublished", "mcp.event_unpublished", "mcp.event_unpublished", "mcp.event_published"]);
+  });
+
+  it("gives up after a bounded number of tries and never retries past the entry's expiry", async () => {
+    const { journalAlarm, EVENT_MAX_ATTEMPTS, EVENT_RETRY_MAX_MS, eventRetryDelay } = await import("../src/journal.js");
+    expect(eventRetryDelay(20)).toBe(EVENT_RETRY_MAX_MS);
+    const pending = { ...entry(), status: "compensated" as const, eventPending: true };
+    const data = new Map<string, unknown>([["entry", { ...pending, eventAttempts: EVENT_MAX_ATTEMPTS - 1 }]]);
+    const alarms: number[] = [];
+    const storage = {
+      get: async <T>(k: string) => structuredClone(data.get(k)) as T | undefined,
+      put: async (k: string, v: unknown) => void data.set(k, structuredClone(v)),
+      setAlarm: async (at: number) => void alarms.push(at),
+      deleteAll: async () => data.clear(),
+    };
+    const events = memoryCallEvents();
+    events.failNext = 99;
+    const logged: Record<string, unknown>[] = [];
+    const now = Date.parse("2027-01-20T00:00:00.000Z");
+    await journalAlarm(storage, { events, now: () => now, log: (e) => void logged.push(e) });
+    expect(logged.at(-1)).toMatchObject({ event: "mcp.event_abandoned", attempts: EVENT_MAX_ATTEMPTS });
+    expect(alarms.at(-1)).toBe(Date.parse(pending.expiresAt));
+    // A later alarm before expiry tries nothing more; at expiry the entry goes.
+    await journalAlarm(storage, { events, now: () => now + 1000, log: (e) => void logged.push(e) });
+    expect(logged).toHaveLength(1);
+    expect(data.get("entry")).toMatchObject({ eventPending: true });
+    // A retry that would land after the expiry is moved to the expiry.
+    data.set("entry", { ...pending, eventAttempts: 0 });
+    const late = Date.parse(pending.expiresAt) - 1000;
+    await journalAlarm(storage, { events, now: () => late, log: () => undefined });
+    expect(alarms.at(-1)).toBe(Date.parse(pending.expiresAt));
+    await journalAlarm(storage, { events, now: () => Date.parse(pending.expiresAt), log: () => undefined });
+    expect(data.size).toBe(0);
   });
 });

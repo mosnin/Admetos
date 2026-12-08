@@ -3,12 +3,7 @@ import {
   ApprovalHandle,
   COMPENSATION_META,
   JOURNAL_META,
-  MCP_EVENT_TYPES,
-  MCP_GATEWAY_APP,
-  CallCompensatedData,
-  EventEnvelope,
   changedFields,
-  journalUrn,
   observedValue,
   writtenFields,
   type PolicyContext,
@@ -62,7 +57,7 @@ import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type Gat
 import { PolicyUnavailable, argumentsHash, decisionCache, toolAction, type PolicyDecisionPoint } from "./policy.js";
 import type { ApprovalAuthority } from "./govern.js";
 import type { HeldCall, Waitpoints } from "./waitpoint.js";
-import type { CallEvents } from "./bus.js";
+import { compensatedEvent, type CallEvents } from "./bus.js";
 import { JOURNAL_ID, JOURNAL_RETENTION_DAYS, MAX_JOURNAL_CALL_BYTES, type Journal, type JournalEntry, type ManualReason } from "./journal.js";
 import { callFacts, type AutonomyMeters, type MeteredCall } from "./autonomy.js";
 import type { DecisionLog } from "./decisions.js";
@@ -1334,38 +1329,11 @@ export function createGateway(deps: GatewayDeps) {
     return { ...view, structuredContent: { ...(view.structuredContent as Record<string, unknown>), status: "changed_since", fields: changed } };
   }
 
-  /** Publish an entry's `call.compensated` once its inverse has run; a failure stays pending and is retried on the next undo of it. */
+  /** Publish an entry's `call.compensated` once its inverse has run; a failure stays pending and the journal's alarm retries it (ADR 0032). */
   async function announce(entry: JournalEntry): Promise<void> {
-    if (!deps.events || !entry.eventPending || !("call" in entry.compensation) || (entry.status !== "compensated" && entry.status !== "failed")) return;
-    const data = CallCompensatedData.parse({
-      org: entry.orgId,
-      call: entry.id,
-      app: entry.app,
-      tool: entry.tool,
-      inverse: entry.compensation.call.tool,
-      outcome: entry.status,
-      ...(entry.status === "failed" && entry.reason ? { reason: entry.reason.toLowerCase().replace(/[^a-z_:0-9-]/g, "_").slice(0, 64) } : {}),
-      of: { kind: entry.principal.kind, id: entry.principal.id },
-      by: entry.undoneBy ?? { kind: entry.principal.kind, id: entry.principal.id },
-      ...(entry.compensationReceiptId ? { receipt: entry.compensationReceiptId } : {}),
-    });
-    const traceId = currentTrace()?.traceId ?? entry.traceId;
-    const event = EventEnvelope.parse({
-      specversion: "1.0",
-      // Derived from the entry, so a retry is the same event and the bus keeps one.
-      id: `cmp_${entry.id.slice(4)}`,
-      idempotencykey: entry.id,
-      source: `adm://${MCP_GATEWAY_APP}`,
-      type: MCP_EVENT_TYPES.callCompensated,
-      time: new Date(now()).toISOString(),
-      subject: journalUrn(entry.id),
-      datacontenttype: "application/json",
-      data,
-      orgid: entry.orgId,
-      actortype: "system",
-      actorid: MCP_GATEWAY_APP,
-      traceparent: `00-${traceId}-${spanHex()}-01`,
-    });
+    if (!deps.events) return;
+    const event = compensatedEvent(entry, now(), currentTrace()?.traceId ?? entry.traceId);
+    if (!event) return;
     try {
       await deps.events.publish(entry.orgId, event);
       await deps.journal!.published(entry.id);
@@ -1842,14 +1810,6 @@ function unavailable(app: CatalogApp, nothingRan = false): { result: ToolResult 
   if (nothingRan) NOTHING_RAN.add(result);
   UNAVAILABLE.add(result);
   return { result };
-}
-
-/** A fresh W3C span id: 16 hex digits, not all zero. */
-function spanHex(): string {
-  for (;;) {
-    const id = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
-    if (/[^0]/.test(id)) return id;
-  }
 }
 
 /** A call that left and got no usable answer: it may have run, so it must not simply be repeated (ADR 0038). */
