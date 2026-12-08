@@ -6,7 +6,7 @@ import { MCP_GATEWAY_APP } from "./mcp.js";
 import { BILLING_APP } from "./billing.js";
 import { AGENT_LAYER_APP } from "./agents.js";
 import { ObjectDeclaration } from "./objects.js";
-import { ToolPolicyDeclaration } from "./policy.js";
+import { ToolPolicyDeclaration, toolDeclarationProblems } from "./policy.js";
 
 /**
  * Every web URL a manifest declares is https: redirects, logout, webhook
@@ -148,6 +148,13 @@ export function manifestProblems(m: AppManifest): string[] {
   }
   const toolNames = (m.mcp?.tools ?? []).map((t) => t.name);
   if (new Set(toolNames).size !== toolNames.length) problems.push("mcp.tools: each tool once");
+  problems.push(...toolDeclarationProblems(m.mcp?.tools ?? []));
+  // A claim's URN is urn:admetos:<app>:claim:<id> (ADR 0030), so the claim kind is the noun claim and nothing else is.
+  for (const o of m.objects) {
+    if ((o.is === "claim") !== (o.kind === "claim")) problems.push(`objects.${o.kind}: the noun claim is a claim, and only it`);
+  }
+  const claims = m.events.publishes.filter((p) => /\.claim\.(made|graded)$/.test(p.type));
+  if (claims.length && !m.objects.some((o) => o.kind === "claim")) problems.push(`publishes ${claims.map((p) => p.type).join(", ")} without declaring the object kind claim`);
   // An object URL opens under this app's name, so it must be on a host the app already answers on.
   const hosts = new Set([m.homepage, ...m.auth.redirectUris].map((u) => new URL(u).host));
   for (const o of m.objects) {

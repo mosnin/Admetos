@@ -63,6 +63,14 @@ export interface Flaws {
   spendAsWrite?: boolean;
   /** Declares its web search, which it annotates openWorldHint, as a read. */
   openWorldAsRead?: boolean;
+  /** Declares its ticket migration, which acts on a deployed runtime, with no environment. */
+  undeclaredEnvironment?: boolean;
+  /** Declares a fact read from an argument its close tool does not take. */
+  factOnMissingArgument?: boolean;
+  /** Maps its close's inverse to a parameter the reopen tool does not take. */
+  inverseWrongParameter?: boolean;
+  /** Counts the tickets a migration touches from a string argument. */
+  countFromString?: boolean;
   /** With a secret per subscription: verifies every delivery with the first secret it was given. */
   oneSecret?: boolean;
   /** Republishes, alongside its reaction, a ticket left in its outbox by earlier work, still carrying that work's trace. */
@@ -91,7 +99,21 @@ export function deskManifest(flaws: Flaws = {}) {
       url: "https://desk.example/mcp",
       tools: [
         { name: "list_tickets", effect: "read" },
-        { name: "close_ticket", effect: "write" },
+        {
+          name: "close_ticket",
+          effect: "write",
+          target: { argument: "ticket" },
+          facts: [{ name: "reason", argument: flaws.factOnMissingArgument ? "why" : "reason", type: "enum", values: ["done", "duplicate"] }],
+          compensation: { tool: "reopen_ticket", arguments: { [flaws.inverseWrongParameter ? "id" : "ticket"]: "/arguments/ticket" } },
+          observe: { tool: "list_tickets", arguments: { ticket: "/arguments/ticket" } },
+        },
+        { name: "reopen_ticket", effect: "write", target: { argument: "ticket" }, compensation: "manual" },
+        {
+          name: "migrate_tickets",
+          effect: "write",
+          ...(flaws.undeclaredEnvironment ? {} : { environment: { argument: "env" } }),
+          cardinality: { records: { argument: flaws.countFromString ? "label" : "tickets", max: 500 } },
+        },
         flaws.deleteAsWrite ? { name: "delete_ticket", effect: "write" } : { name: "delete_ticket", effect: "destructive" },
         flaws.spendAsWrite ? { name: "buy_credits", effect: "write" } : { name: "buy_credits", effect: "external", areas: ["billing"] },
         flaws.openWorldAsRead ? { name: "search_web", effect: "read" } : { name: "search_web", effect: "external" },
@@ -413,8 +435,13 @@ export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest
     sessionLive: async (org, userId) => sessions.has(`${org}:${userId}`) && !ended.has(org),
     mcpTools: async () => ({
       tools: [
-        { name: "list_tickets", annotations: { readOnlyHint: true } },
-        { name: "close_ticket" },
+        { name: "list_tickets", annotations: { readOnlyHint: true }, inputSchema: { type: "object", properties: { ticket: { type: "string" } } } },
+        { name: "close_ticket", inputSchema: { type: "object", properties: { ticket: { type: "string" }, reason: { type: "string", enum: ["done", "duplicate"] } } } },
+        { name: "reopen_ticket", inputSchema: { type: "object", properties: { ticket: { type: "string" } } } },
+        {
+          name: "migrate_tickets",
+          inputSchema: { type: "object", properties: { env: { type: "string" }, tickets: { type: "array", items: { type: "string" } }, label: { type: "string" } } },
+        },
         { name: "delete_ticket", annotations: { destructiveHint: true } },
         { name: "buy_credits" },
         { name: "search_web", annotations: { readOnlyHint: true, openWorldHint: true } },

@@ -9,7 +9,7 @@ Why: ADR 0015. Types: `@admetos/contracts` `objects.ts`. SDK: `@admetos/sdk/obje
 | workspace | the product word for an org (ADR 0002): a person's personal workspace or a team workspace. Code, claims and events say `org` |
 | record | one thing a product stores: a task, a call, a contact. It belongs to one workspace |
 | noun | the product's own name for a kind of record (`task`, `action_item`), lowercase letters, digits and `_`, at most 40 characters |
-| universal kind | what a noun is, one of ten: `person`, `organization`, `agent`, `work`, `document`, `thread`, `message`, `meeting`, `run`, `file`. Each has its own card shape; an `organization` card carries an optional `domain`, and a `person` card may point at its organization with `organization` (a ref) |
+| universal kind | what a noun is, one of eleven: `person`, `organization`, `agent`, `work`, `document`, `thread`, `message`, `meeting`, `run`, `file`, `claim`. Each has its own card shape; an `organization` card carries an optional `domain`, a `person` card may point at its organization with `organization` (a ref), and a `claim` card carries `state` (`open` or `graded`), an optional `due` and, once graded, the `outcome` |
 | URN | `urn:admetos:<app>:<noun>:<id>`, the one name for a record everywhere. `<id>` is the product's own id: letters, digits and `._~-`, at most 128 characters |
 | card | what any reader may rely on for a kind (`ObjectCard`): a title and a few optional fields, never the record |
 | link | a pointer to a record with a relation: `from`, `about`, `part_of`, `blocks`, `mentions`, `result_of`, `same_as` |
@@ -39,6 +39,23 @@ In the manifest (`specs/app-manifest.md`):
 | data.links | optional: at most 20 links, to records in any product |
 
 Anything else in `data` is the product's own. `objectEvent` in the SDK builds and checks all of this; the conformance check `objects.events-name-their-record` fails any event that breaks it.
+
+## Claims
+
+A claim (ADR 0030, types in `@admetos/contracts` `claims.ts`) is what an agent said its work would do, about a record, with a check and a horizon; a verdict settles it. The product that owns the work owns the claim, under the noun `claim` and only that noun: `urn:admetos:<app>:claim:<id>`, declared `{ "kind": "claim", "is": "claim" }`.
+
+| field | rule |
+|---|---|
+| `subject` | the record the claim is about, never the claim itself |
+| `claimant` | an agent (`agt_…`), with the version that did the work. Never a person: people are not graded |
+| `delegation` | who the agent acted for, as the call's policy request recorded it |
+| `statement` | one line, at most 200 characters |
+| `check` | `measure` (a query the product runs, the baseline it read when the claim was made, a direction, and a threshold for `at_most`/`at_least`), `probe` (a versioned deterministic check), or `attest` (a person, an agent in another role, or a counterparty, by id or role). Always one: a claim with nothing to check it against is unverified work, not a claim |
+| `madeAt`, `dueAt` | the horizon, after `madeAt` and at most 365 days later |
+
+A verdict has an `outcome`: `met`, `missed` (the work did not achieve what it said), `refuted` (the work was wrong) or `unevaluable` (the check could not run; counts as neither). It names its `grader` and shows what it saw, `observed` or `evidence`, unless unevaluable. `verdictProblems` refuses a verdict by the claimant, by anyone in the chain it acted for, by a grader the check does not name (a probe claim by its probe, an attestation by its attester or a person for an agent attester, a measure by the product's measurement or a person), or older than the claim.
+
+Events: `com.admetos.<app>.claim.made` (`data.claim`, and a card with state `open`) and `com.admetos.<app>.claim.graded` (`data.claim` and `data.verdict`, and a card whose outcome is the verdict's). The subject is the claim's URN; a link `about` the subject is usual. `claimEventProblems` checks one; the conformance rule `claims.events-valid` checks what a product publishes.
 
 ## Opening a record
 

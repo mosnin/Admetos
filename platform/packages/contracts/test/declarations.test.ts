@@ -1,0 +1,170 @@
+import { describe, expect, it } from "vitest";
+import {
+  AppManifest,
+  ToolPolicyDeclaration,
+  declarationTightens,
+  declaredArguments,
+  effectiveDeclaration,
+  manifestProblems,
+  toolDeclarationProblems,
+} from "../src/index.js";
+
+/** Scalar's send, with every new field: what an outbound email declares. */
+const send = ToolPolicyDeclaration.parse({
+  name: "send_email",
+  effect: "external",
+  target: { argument: "contact" },
+  cardinality: { recipients: { argument: "to", max: 50 } },
+  facts: [
+    { name: "recipientDomain", argument: "to", type: "domain" },
+    { name: "template", argument: "template", type: "id" },
+    { name: "tone", argument: "tone", type: "enum", values: ["warm", "formal"] },
+  ],
+  compensation: "none",
+  output: "trusted",
+});
+const create = ToolPolicyDeclaration.parse({
+  name: "create_task",
+  effect: "write",
+  compensation: { tool: "delete_task", arguments: { id: "/result/id" } },
+  observe: { tool: "get_task", arguments: { id: "/result/id" } },
+});
+const del = ToolPolicyDeclaration.parse({ name: "delete_task", effect: "destructive", target: { argument: "id" }, compensation: "manual" });
+const get = ToolPolicyDeclaration.parse({ name: "get_task", effect: "read", target: { argument: "id" }, output: "untrusted" });
+
+describe("the new tool fields", () => {
+  it("parse, and every one stays optional", () => {
+    expect(send.facts?.map((f) => f.name)).toEqual(["recipientDomain", "template", "tone"]);
+    expect(ToolPolicyDeclaration.parse({ name: "x", effect: "write" })).toEqual({ name: "x", effect: "write" });
+    expect(toolDeclarationProblems([send, create, del, get])).toEqual([]);
+  });
+
+  it("refuse a fact that is free text, badly named, or an enum without values", () => {
+    const fact = (f: object) => ToolPolicyDeclaration.safeParse({ name: "x", effect: "write", facts: [f] }).success;
+    expect(fact({ name: "body", argument: "body", type: "text" })).toBe(false);
+    expect(fact({ name: "Recipient", argument: "to", type: "domain" })).toBe(false);
+    expect(fact({ name: "tone", argument: "tone", type: "enum" })).toBe(false);
+    expect(fact({ name: "count", argument: "n", type: "count", values: ["1"] })).toBe(false);
+    const nine = Array.from({ length: 9 }, (_, i) => ({ name: `f${i}`, argument: `a${i}`, type: "id" }));
+    expect(ToolPolicyDeclaration.safeParse({ name: "x", effect: "write", facts: nine }).success).toBe(false);
+  });
+
+  it("refuse an empty or unbounded cardinality, a pointer outside the call, and an unknown output", () => {
+    const parse = (over: object) => ToolPolicyDeclaration.safeParse({ name: "x", effect: "write", ...over }).success;
+    expect(parse({ cardinality: {} })).toBe(false);
+    expect(parse({ cardinality: { records: 0 } })).toBe(false);
+    expect(parse({ cardinality: { records: 1_000_000 } })).toBe(false);
+    expect(parse({ cardinality: { records: 25 } })).toBe(true);
+    expect(parse({ compensation: { tool: "undo", arguments: { id: "/context/id" } } })).toBe(false);
+    expect(parse({ compensation: { tool: "undo", arguments: { id: "result.id" } } })).toBe(false);
+    expect(parse({ compensation: "later" })).toBe(false);
+    expect(parse({ output: "safe" })).toBe(false);
+  });
+
+  it("list the arguments they read, decoding pointers", () => {
+    expect(declaredArguments(send).map((a) => `${a.field}=${a.argument}`)).toEqual([
+      "target=contact",
+      "cardinality.recipients=to",
+      "facts.recipientDomain=to",
+      "facts.template=template",
+      "facts.tone=tone",
+    ]);
+    const odd = ToolPolicyDeclaration.parse({ name: "x", effect: "write", compensation: { tool: "y", arguments: { path: "/arguments/a~1b", id: "/result/id" } } });
+    expect(declaredArguments(odd)).toEqual([{ field: "compensation.arguments.path", argument: "a/b" }]);
+  });
+});
+
+describe("declarations taken together", () => {
+  it("refuse a call shape on a read, recipients on a tool that sends nothing, and a count read from the target", () => {
+    const read = ToolPolicyDeclaration.parse({ name: "r", effect: "read", cardinality: { records: 5 }, compensation: "none" });
+    const write = ToolPolicyDeclaration.parse({ name: "w", effect: "write", target: { argument: "ids" }, cardinality: { recipients: 3, records: { argument: "ids" } } });
+    expect(toolDeclarationProblems([read, write])).toEqual([
+      "mcp.tools.r.cardinality: a read changes nothing",
+      "mcp.tools.r.compensation: a read changes nothing",
+      "mcp.tools.w.cardinality.recipients: only a tool whose effect is external reaches recipients",
+      "mcp.tools.w.cardinality.records: reads the target argument, which holds one record",
+    ]);
+  });
+
+  it("refuse a fact named twice", () => {
+    const twice = ToolPolicyDeclaration.parse({ name: "w", effect: "write", facts: [{ name: "a", argument: "x", type: "id" }, { name: "a", argument: "y", type: "id" }] });
+    expect(toolDeclarationProblems([twice])).toEqual(["mcp.tools.w.facts: each name once"]);
+  });
+
+  it("hold the inverse and the observer to tools of the same manifest with the right effect", () => {
+    expect(toolDeclarationProblems([create])).toEqual([
+      "mcp.tools.create_task.compensation: delete_task is not in mcp.tools",
+      "mcp.tools.create_task.observe: get_task is not in mcp.tools",
+    ]);
+    const readInverse = { ...del, effect: "read" as const, compensation: undefined };
+    const writeObserver = { ...get, effect: "write" as const };
+    expect(toolDeclarationProblems([create, readInverse, writeObserver])).toEqual([
+      "mcp.tools.create_task.compensation: delete_task is a read and changes nothing back",
+      "mcp.tools.create_task.observe: get_task is write, not read",
+    ]);
+    const external = { ...del, effect: "external" as const };
+    expect(toolDeclarationProblems([create, external, get])).toEqual(["mcp.tools.create_task.compensation: delete_task is external; taking a call back must stay inside the app"]);
+  });
+
+  it("reach the manifest's own problems", () => {
+    const m = AppManifest.parse({
+      manifestVersion: 1,
+      id: "operate",
+      name: "Operate",
+      description: "Work",
+      homepage: "https://operate.example.com",
+      publisher: { name: "Operate", url: "https://operate.example.com" },
+      auth: { redirectUris: ["https://operate.example.com/cb"], scopes: ["openid"] },
+      mcp: { url: "https://operate.example.com/mcp", tools: [create] },
+    });
+    expect(manifestProblems(m)).toContain("mcp.tools.create_task.compensation: delete_task is not in mcp.tools");
+  });
+});
+
+describe("pinning the new fields", () => {
+  it("never lets a new or changed fact through without an admin", () => {
+    const more = { ...send, facts: [...send.facts!, { name: "subject", argument: "subject", type: "id" as const }] };
+    expect(declarationTightens(send, more)).toBe(false);
+    expect(effectiveDeclaration(send, more).facts).toEqual(send.facts);
+    const changed = { ...send, facts: [{ name: "recipientDomain", argument: "cc", type: "domain" as const }] };
+    expect(declarationTightens(send, changed)).toBe(false);
+    expect(effectiveDeclaration(send, changed).facts).toBeUndefined();
+    const fewer = { ...send, facts: send.facts!.slice(0, 1) };
+    expect(declarationTightens(send, fewer)).toBe(true);
+    expect(effectiveDeclaration(send, fewer).facts).toEqual(fewer.facts);
+  });
+
+  it("holds cardinality and the observer to what was pinned", () => {
+    expect(declarationTightens(send, { ...send, cardinality: { recipients: { argument: "to", max: 5000 } } })).toBe(false);
+    expect(declarationTightens(create, { ...create, observe: { tool: "get_task", arguments: { id: "/arguments/id" } } })).toBe(false);
+    expect(effectiveDeclaration(send, { ...send, cardinality: undefined }).cardinality).toBeUndefined();
+  });
+
+  it("lets a compensation be dropped or given up, never swapped for another call", () => {
+    expect(declarationTightens(create, { ...create, compensation: "manual" })).toBe(true);
+    expect(declarationTightens(create, { ...create, compensation: undefined })).toBe(true);
+    expect(declarationTightens(create, { ...create, compensation: { tool: "archive_task", arguments: { id: "/result/id" } } })).toBe(false);
+    expect(declarationTightens(del, { ...del, compensation: { tool: "restore_task", arguments: { id: "/arguments/id" } } })).toBe(false);
+    expect(effectiveDeclaration(create, { ...create, compensation: "manual" }).compensation).toBeUndefined();
+    expect(effectiveDeclaration(create, create).compensation).toEqual(create.compensation);
+  });
+
+  it("trusts output only where the pin and the app both say trusted", () => {
+    expect(declarationTightens(get, { ...get, output: "trusted" })).toBe(false);
+    expect(declarationTightens({ ...get, output: undefined }, { ...get, output: "trusted" })).toBe(false);
+    expect(declarationTightens(send, { ...send, output: "untrusted" })).toBe(true);
+    expect(effectiveDeclaration(send, { ...send, output: undefined }).output).toBe("untrusted");
+    expect(effectiveDeclaration(send, send).output).toBe("trusted");
+  });
+
+  it("drops every new field when the app drops the tool", () => {
+    const gone = effectiveDeclaration(send, undefined);
+    expect(gone).toEqual({ name: "send_email", effect: "external", target: { argument: "contact" }, output: "untrusted" });
+  });
+
+  it("changes nothing for a declaration that uses none of them", () => {
+    const plain = ToolPolicyDeclaration.parse({ name: "x", effect: "write", target: { argument: "id" } });
+    expect(declarationTightens(plain, plain)).toBe(true);
+    expect(effectiveDeclaration(plain, plain)).toEqual(plain);
+  });
+});

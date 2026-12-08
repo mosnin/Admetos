@@ -1,4 +1,16 @@
-import { ACCOUNTS_EVENT_TYPES, EventEnvelope, EventObjectData, MCP_AUDIENCE, OBJECT_URN_PATTERN, accountsUrn, objectUrl, parseUrn, type AppManifest } from "@admetos/contracts";
+import {
+  ACCOUNTS_EVENT_TYPES,
+  EventEnvelope,
+  EventObjectData,
+  MCP_AUDIENCE,
+  OBJECT_URN_PATTERN,
+  accountsUrn,
+  claimEventProblems,
+  objectUrl,
+  parseClaimEventType,
+  parseUrn,
+  type AppManifest,
+} from "@admetos/contracts";
 import { appAudience, checkManifest, createEvent, signWebhook } from "@admetos/sdk";
 import { mockIssuer, TEST_ORG, type MockIssuer } from "./issuer.js";
 import { deliver, installableScopes, is2xx, secretFor, signatureEvent, subscribesTo, type Check, type RunContext } from "./check.js";
@@ -11,6 +23,7 @@ export { FAKE_TOKEN_TTL_SECONDS, recordingBus, untracedRequests, type FakeSubscr
 export { DELIVERY_TRACEPARENT, ENVELOPE_TRACEPARENT, SIGNATURE_WINDOW_SECONDS } from "./check.js";
 export { byCausation, bySubject } from "./outbound.js";
 export { ENDING_ORGS, GOVERN_AGENT_STATUS_CHANGED, holdsAgents, holdsSessions, OTHER_ORG_ID, REVOKED_AGENT } from "./inbound.js";
+export { RUNTIME_WORDS, touchesRuntime } from "./policy.js";
 
 export type MemberRole = "owner" | "admin" | "member";
 
@@ -108,6 +121,13 @@ export interface AppUnderTest {
    * carry shared-model data that holds (ADR 0015).
    */
   objectEvents?: () => Promise<unknown[]>;
+  /**
+   * For an app that publishes claims (ADR 0030): one `claim.made` and one
+   * `claim.graded` event of each type it declares, as it would send them.
+   * Each must name the claim by URN, carry it whole, and, when graded, a
+   * verdict by someone other than the agent that made it.
+   */
+  claimEvents?: () => Promise<unknown[]>;
 
   // ---- receiving events (ADR 0024, specs/events.md) ----------------------
 
@@ -452,6 +472,21 @@ const CHECKS: Check[] = [
     },
   },
   {
+    id: "claims.events-valid",
+    needs: ["claimEvents"],
+    notFor: (m) => (publishedClaimTypes(m).length ? null : "the manifest publishes no claim events"),
+    required: (m) => (publishedClaimTypes(m).length ? `publishes ${publishedClaimTypes(m).join(", ")}` : null),
+    async run(app, _iss, _appId, m) {
+      const events = await app.claimEvents!();
+      if (!events.length) return "claimEvents returned no events";
+      const problems = events.flatMap((e, i) => [...objectEventProblems(m, e), ...claimEventProblems(e)].map((p) => `events[${i}]: ${p}`));
+      const seen = new Set(events.map((e) => (e as { type?: unknown } | null)?.type));
+      const unseen = publishedClaimTypes(m).filter((t) => !seen.has(t));
+      if (unseen.length) problems.push(`no event of ${unseen.join(", ")}`);
+      return problems.length ? problems.join("; ") : null;
+    },
+  },
+  {
     id: "logout.backchannel-accepted",
     needs: ["receiveLogout"],
     required: (m) => (m.auth.backchannelLogoutUri ? "declares backchannelLogoutUri" : null),
@@ -461,6 +496,9 @@ const CHECKS: Check[] = [
     },
   },
 ];
+
+/** The claim event types a manifest publishes (`com.admetos.<id>.claim.made`, `.claim.graded`). */
+const publishedClaimTypes = (m: AppManifest) => m.events.publishes.map((p) => p.type).filter((t) => parseClaimEventType(t)?.app === m.id);
 
 /**
  * What is wrong with an event an app publishes about one of its records:
@@ -536,7 +574,7 @@ export const LIFECYCLE_RULES = [
 /** Rules about what the app publishes in reaction to a delivery (`react`, `inboundEvent`). */
 export const REACTION_RULES = ["events.idempotency-key-stable", "events.cause-carried", "events.hop-not-lowered", "trace.outbound-traceparent", "trace.inbound-continued"] as const;
 /** Rules about the MCP tools the app lists against what its manifest declares (`mcpTools`, `spendingTools`). */
-export const POLICY_RULES = ["policy.tools-declared", "policy.irreversible-declared", "policy.spend-declared"] as const;
+export const POLICY_RULES = ["policy.tools-declared", "policy.irreversible-declared", "policy.spend-declared", "policy.environment-declared", "policy.declarations-match-tools"] as const;
 
 /**
  * The named rule groups. A group's name is a key `notApplicable` takes in
