@@ -41,7 +41,7 @@ Known failure modes of the chosen option: a correction made through a path that 
 
 ## Migration path
 
-- Podium: `SCHEMA_V21` adds `decisions.corrected_at` and `decisions.corrected_by`; it runs on boot. Earlier overrides have no stamp and are never published, so nothing is backfilled and no old judgment surfaces as new.
+- Podium: `SCHEMA_V23` adds `decisions.corrected_at` and `decisions.corrected_by`; it runs on boot. Earlier overrides have no stamp and are never published, so nothing is backfilled and no old judgment surfaces as new.
 - Operate: optional fields `planNodes.correctedAt`, `tasks.agentChange` and `tasks.revertCorrectedAt`; a schema deploy, no backfill. Agent task changes made before the deploy have no recorded `before`, so they cannot be reverted with one action.
 - Govern: nothing. `claim.graded` is already consumed and already reaches scorecards.
 
@@ -64,7 +64,7 @@ Zero steps. Overriding, retracting and reverting work exactly as before; for an 
 
 ## Owner steps
 
-- Podium: deploy; `SCHEMA_V21` runs on boot. Publish the updated manifest (now declaring `claim.graded`) so the bus grants the type.
+- Podium: deploy; `SCHEMA_V23` runs on boot. Publish the updated manifest (now declaring `claim.graded`) so the bus grants the type.
 - Operate: `npx convex deploy` for the schema.
 - None of the three needs a new environment variable or OAuth registration.
 
