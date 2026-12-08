@@ -1,6 +1,6 @@
 # 0044 Team policy: rules that name a team, and approvals a team gives
 
-Status: accepted (2026-12-08). Decisions 1 to 5 are built in the contracts, the gateway, Operate and Govern. In Govern a team obligation comes from an org policy's `approverTeam` rather than a Cedar annotation, because org policies are not Cedar text; the floor is, and sees team parents. Decision 6 (mandates approved by a team) is accepted and not yet built.
+Status: accepted (2026-12-08), amended 2026-12-08 (decisions 3a to 3d). Decisions 1 to 5 and the amendment are built in the contracts, the gateway, Operate and Govern. In Govern a team obligation comes from an org policy's `approverTeam` rather than a Cedar annotation, because org policies are not Cedar text; the floor is, and sees team parents. Decision 6 (mandates approved by a team) is accepted and not yet built.
 
 ## Context
 
@@ -17,7 +17,17 @@ Govern holds approvals with obligations: so many approvers, of these kinds, dist
 | 5 | **Cedar names teams as parents** (proposed for Govern). Govern builds `Admetos::Team::"tem_…"` entities from the principal's `teams` and makes each a parent of the principal, so a rule reads `principal in Admetos::Team::"tem_…"`. A rule can hold a call for a team (`@obligation("team", "tem_…")`). Rules are per workspace, written by owners and admins. | `in` over parents is how Cedar expresses groups; it needs no new operator and policies stay analysable. |
 | 6 | **A mandate can be granted to and approved by a team** (proposed for Govern). A mandate (ADR 0040) may name an approving team: granting it then needs the obligation of decision 1 with that team, and its use is attributed to it. A mandate is never granted to a team as the agent: agents act, teams approve. | Teams already own the call they approve; letting them pre-approve a budget for it is the same authority, spent ahead of time. |
 
-## Rejected
+## Amendment 1 (2026-12-08): members who never signed in
+
+Decision 3 failed closed on a team whose people Govern had never seen. Govern knew a person's teams only from its own membership rows, which exist once someone signs in, so a team that approves from Operate and never opens Govern looked empty and every call held for it was refused as unreachable.
+
+| # | Decision | Reason |
+|---|---|---|
+| 3a | **Govern keeps a footing for every member of a bound org**, keyed by the Admetos subject, from Accounts' member events (`member.role_changed`, `member.teams_changed`, `member.removed`, `person.erased`) and team names from `team.updated` and `team.deleted`. They arrive live, and are read back from the bus log (`GET /v1/events?type=…&after=…`) for everything before Govern subscribed: the same machine token and scope as a subscription (`events:subscribe`), bounded by the same grant, with a deadline and a `traceparent` on each read, incrementally by a cursor per type. | Accounts has no members read API, and adding one would be a second way to learn the same facts. The bus log already holds every footing in order, and the grant that lets Govern receive them is the authority to read them back. |
+| 3b | **A footing only moves to a version at least its own**; a removal is a tombstone a later footing lifts; an erasure is final; an unstamped change never writes one. Footings are ordered independently of sign-in marks. | A read-back replays old events after newer ones; only the version keeps it from undoing them. |
+| 3c | **Reachability counts every live footing in the team; a vote counts only for a person Govern has seen** (signed in, linked, not erased, a member of the bound workspace). An unseen member's approval from another product is recorded and not counted, and is counted the moment they sign in (Govern recounts that person's pending approvals from the sign-in). | A footing is Accounts' word about a subject; the sign-in is the person proving they are it. Counting a person toward who *could* approve needs only the first; counting their approval needs both. |
+| 3d | **A held call whose team can no longer reach its quorum goes to the org's admins.** When a footing change, a removal or a read-back leaves a pending team obligation unreachable, Govern turns it into an admin obligation of the same count, writes an audit row (team, reason `team_unreachable`, members left, members needed, the event that caused it), publishes `com.admetos.govern.call_approval.escalated` (`team`, `reason`, the new `needs`) and counts the votes again, so an admin who already approved settles it at once. Once per (call, team), by compare-and-set. Operate drops the task's team on that event, so its admins can approve. | Decision 3 applies at hold time; this is the same rule later. A call nobody in the team can approve must not wait until it expires; the org's admins are the people who could have approved it without a team. |
+
 
 - **Team membership read from the request.** The requester could name a team of one friendly person.
 - **Counting agents in a team quorum.** An agent in a team is still an agent; separation of duties is about people agreeing.
@@ -28,7 +38,8 @@ Govern holds approvals with obligations: so many approvers, of these kinds, dist
 
 - `packages/contracts/test/teams.test.ts` ("a team's approval"): only distinct people shown in the team count; an outsider, an untagged person, a duplicate vote and an agent tagged with the team do not; the requester's chain never counts; only a team member's refusal ends it; reachability needs enough members besides the requester and is false on unknown members.
 - `apps/mcp/test/gateway.test.ts`: a person's teams reach the decision point from their token; an agent's principal has none.
-- Operate `tests/admetos-inbound.test.ts` ("Admetos teams"): a held call for a team becomes a task whose description names the team; a person outside it can neither approve nor complete it; a person in it approves and one `task.approved` goes out; a held call with an unreadable team creates no task.
+- Operate `tests/admetos-inbound.test.ts` ("Admetos teams"): a held call for a team becomes a task whose description names the team; a person outside it can neither approve nor complete it; a person in it approves and one `task.approved` goes out; a held call with an unreadable team creates no task; an escalation drops the task's team.
+- Govern `src/lib/admetos/footings.test.ts`: footings order by version, a removal is lifted only by a newer footing, an erasure is final; the read-back uses the subscribe token, skips other orgs, resumes from its cursor and has a deadline. `src/lib/policy-plane/approvals.test.ts` ("an approving team"): an unseen member makes a team reachable, their vote counts only after sign-in; a team emptied after the hold escalates once to the admins, with the audit row and the event; an expired call never escalates.
 
 ## Migration path
 
@@ -48,11 +59,11 @@ Existing contracts: the policy principal, `ApprovalObligation`, Govern's `call_a
 
 ## Owner steps
 
-- Govern: apply migration `20261225_admetos_teams` (workspace_members.admetos_teams, policies.approver_team), re-register Govern's manifest so its subscription to `member.teams_changed` is granted, and let the subscription cron (or a redeploy) create it. No screen sets a policy's `approverTeam` yet; set it in the database until one exists.
-- Operate: none beyond ADR 0042's (manifest re-registration and subscriptions).
+- Govern: apply migrations `20261225_admetos_teams` and `20261226_admetos_footings` (footings, team names, read-back cursors, escalation audit rows), re-register Govern's manifest so its subscriptions to `member.teams_changed`, `team.updated` and `team.deleted` are granted and `call_approval.escalated` may be published, and let the cron create the subscriptions and read the footings back (every five minutes). The policy editor sets `approverTeam`.
+- Operate: re-register the manifest so its subscription to `com.admetos.govern.call_approval.escalated` is granted.
 
 ## Open risks
 
 - A person removed from a team after voting keeps their vote on a request already decided; on a pending one both Govern (`recountVoter`, from the footing it mirrors) and Operate (`recountApprovals`) take it back. The two recount separately, from the same events, so they agree only once both have applied the footing.
-- Reachability is checked once, when the call is held. If the team empties afterwards the call waits until it expires.
-- Govern reads team members from the people it has mirrored (signed in at least once). A team whose members have never opened Govern is unreachable there, and the call is refused.
+- Footings read back from the bus log are as complete as the log: a member whose last change predates the bus has no footing until Accounts publishes one for them (any role or team change does). Such a member is not counted toward reachability, so the error stays on the closed side.
+- An escalation is to the admins, not back to the team: if the team regains members later, the call stays with the admins.
