@@ -1,6 +1,6 @@
 # 0040 Taint as a policy fact, and the first slice of mandates
 
-Status: accepted (2026-12-08). Amends ADR 0031: decisions 1, 3, 5 and 6 are accepted for the slice described here, with the gaps below closed; decision 8 is accepted as amended in "Since" below; decisions 4 and 9 and the calendar window remain proposed. Reads `ToolPolicyDeclaration.output`, which ADR 0031 added with nothing reading it.
+Status: accepted (2026-12-08). Amends ADR 0031: decisions 1, 3, 5 and 6 are accepted for the slice described here, with the gaps below closed; decisions 8 and 9 are accepted as amended in "Since" below; decision 4 and the calendar window remain proposed. Reads `ToolPolicyDeclaration.output`, which ADR 0031 added with nothing reading it.
 
 ## Context
 
@@ -40,7 +40,8 @@ The obvious answer, holding every external call after any untrusted read, collid
 ## Since
 
 - **Mandate events (0031 decision 8), 2026-12-08.** Govern publishes `com.admetos.govern.mandate.granted`, `.revoked` and `.exhausted` (`MANDATE_EVENT_TYPES`), subject `mandateUrn(id)`, data `MandateEventData`: the mandate, agent, app and tool ids, the budget and what it has used, the expiry, and on `revoked` the `reason` (`revoked` or `version_changed`), on `exhausted` the `limits` reached. Never the constraints, the purpose or who granted it; the schema is strict so a field carrying them is refused. Narrower than 0031 asked: `.requested` and `.expired` are not published, because nothing requests a mandate yet and an expiry is in every event already. Each event is a state of the mandate's row, recorded by the statement that makes it (the grant, the revocation, the use that reached a limit); Govern publishes what is recorded and not yet published right after the change and from its events cron, and the event id is derived from the mandate, so a retry publishes once. `exhausted` is published once per mandate, for the first limit reached. The card is `{is: "document"}`; the manifest declares the `mandate` kind.
+- **A new version voids its mandates (0031 decision 9), 2026-12-08.** When an agent's provider or model changes in Govern, a trigger on Govern's `agents` table revokes every mandate the agent holds in the same statement, with reason `version_changed`, and `mandate.revoked` is published with that reason. A trigger rather than application code, so every writer of agents revokes. Govern's agent versions are still `provider/model`; a prompt change is not a version until Govern versions prompts.
 
 ## Follow-ups
 
-Waitpoint grants (0031 decision 4), credits metering and with it billing coverage, the calendar window, version-change revocation (decision 9), and taint for people acting through MCP clients (the rule today applies to agent-driven calls).
+Waitpoint grants (0031 decision 4), credits metering and with it billing coverage, the calendar window, and taint for people acting through MCP clients (the rule today applies to agent-driven calls).
