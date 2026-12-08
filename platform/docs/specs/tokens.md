@@ -78,6 +78,13 @@ The research service (`research.admetos.org`, ADR 0033) verifies audience `urn:a
 
 Research is also a platform meter: its first-party client gets a billing token with `wallet:charge` alone in any workspace, installed or not (`PLATFORM_METERS`), and a bus token with `events:publish` alone as a platform publisher.
 
+## Messaging tokens
+The messaging service (`messaging.admetos.org`, ADR 0037) verifies audience `urn:admetos:messaging` (`MESSAGING_AUDIENCE`) for a product's backend and for Accounts, and its own app audience for calls the MCP gateway forwards. It follows the bus's rules with `MESSAGING_SCOPES` (`messaging:read`, `messaging:send`):
+
+- Accounts links an app's clients to the messaging resource when its manifest asks for a messaging scope (`needsMessagingAudience`), and unlinks them when it stops. Otherwise `invalid_target`.
+- From a refresh token or client credentials, alone, carrying only the consented (or granted) messaging scopes. The service accepts only machine tokens (org role `app`) on its product routes.
+- Accounts signs its own tokens for the Messaging page (`messaging:manage`, the person and a workspace they belong to) and for lifecycle delivery (`messaging:lifecycle`), server-only, five minutes; no client can be granted either scope.
+
 ## Machine tokens
 An app's backend (crons, queue consumers, webhook handlers) acts with no user present through an installation (ADR 0010): an org owner or admin installed the app, granting its declared scopes less `openid`, `profile`, `email`, `offline_access` and `org:admin`.
 

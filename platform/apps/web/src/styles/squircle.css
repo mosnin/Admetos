@@ -1,0 +1,46 @@
+/* Squircle corners, application wide (mandatory, skill squircle-corners).
+ * Every rounded element gets continuous (iOS-style) corners whose radius is ~22% of its shorter side, in every browser.
+ * The radius is set per element by lib/sync/squircles.ts (it measures sizes); this file supplies the knobs, the native
+ * corner shape where the browser has it, and the paint path everywhere else. Import it after tokens.css in globals.css.
+ * Rounded elements: anything with a Tailwind rounded-* class (except rounded-full / rounded-none) or [data-squircle].
+ * Circles that must stay circles (radio dots, status dots, spinners): rounded-full or data-shape="circle". */
+:root {
+  --squircle-ratio: 0.22;     /* radius = ratio × shorter side */
+  --squircle-max: 20px;       /* never above the sheet tier (DESIGN.md, Corners) */
+  --squircle-smoothing: 0.6;  /* Figma corner smoothing for every drawn path (0.6 = iOS) */
+}
+
+/* Native path (Chromium): the browser draws the squircle; borders, shadows and focus rings follow it.
+ * <html data-squircle-force="paint"> turns it off so the Safari path can be checked in Chromium. */
+@supports (corner-shape: squircle) {
+  :root:not([data-squircle-mode="paint"]) :where([data-squircle], [class*="rounded-"]:not(.rounded-full, .rounded-none, [data-shape="circle"])) {
+    corner-shape: squircle;
+  }
+  :root:not([data-squircle-mode="paint"]) :where(.rounded-full, [data-shape="circle"]) {
+    corner-shape: round;
+  }
+}
+
+/* Paint path (Safari, Firefox): the engine draws background, border, box-shadows and outline on the squircle as one
+ * SVG and sets it here through border-image (outset for the shadow), so the element keeps its box, its hit area and
+ * its text. The native paint is hidden without losing its value: the border image replaces the border, the
+ * background is clipped to the text (which covers it anyway), and box-shadow and outline-style are suppressed except
+ * while the engine reads them. [data-squircle-paint="image"]: a background image stays native. */
+[data-squircle-paint] {
+  border-image: var(--squircle-paint) 0 fill / 0 / var(--squircle-outset) stretch !important;
+}
+[data-squircle-paint]:not([data-squircle-paint="image"]) {
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+}
+[data-squircle-paint]:not([data-squircle-read]) {
+  box-shadow: none !important;
+  outline-style: none !important;
+}
+
+/* Clip mode (media, avatars, icon tiles) clips to the exact squircle path in browsers without corner-shape. Clipping
+ * also cuts outlines and outer shadows, so focus rings on clipped elements are inset and elevation sits on a parent. */
+:where([data-squircle="clip"]):focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--color-focus-ring, currentColor);
+}

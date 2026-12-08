@@ -6,6 +6,7 @@ import {
   BILLING_AUDIENCE,
   EVENTS_AUDIENCE,
   MCP_AUDIENCE,
+  MESSAGING_AUDIENCE,
   MCP_GATEWAY_APP,
   MCP_ORIGIN,
   POLICY_AUDIENCE,
@@ -308,7 +309,7 @@ async function machineGrant(auth: Auth, req: Request, params: URLSearchParams, c
   }
   const shared = SHARED_AUDIENCES.find((a) => a === resources[0]);
   if (resources.length > 1 || (resources.length === 1 && resources[0] !== own && !shared)) {
-    return tokenError("invalid_target", "request the app's own audience, the events, billing, research or connections audience, alone");
+    return tokenError("invalid_target", "request the app's own audience, the events, billing, research, connections or messaging audience, alone");
   }
   // Without a resource the provider would issue an opaque token, which skips the installation check.
   params.set("resource", shared ?? own);

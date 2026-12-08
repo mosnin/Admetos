@@ -9,8 +9,11 @@ import {
   MCP_AUDIENCE,
   MCP_ORIGIN,
   MemberRole,
+  MessagingChannel,
+  QuietHours,
   accountsUrn,
   catalogToolkit,
+  isDirectToolkit,
   grantAllowed,
   granteeKey,
   parseGranteeKey,
@@ -82,6 +85,7 @@ import {
   inviteRefusedPage,
   linkNotFoundPage,
   loginPage as loginPageView,
+  messagingPage,
   namePage,
   operatorAgentsPage,
   operatorKeysPage,
@@ -105,7 +109,18 @@ import { guessLimits, type GuessKind } from "./security.js";
 import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
 import type { BusPublisher } from "./outbox.js";
-import { ConnectionsRefused, connectionsManager, returnTarget, type ConnectionView, type ConnectionsOptions } from "./connections.js";
+import {
+  CLEAR_LINK_COOKIE,
+  ConnectionsRefused,
+  connectionsManager,
+  linkCookie,
+  linkParams,
+  readLinkCookie,
+  returnTarget,
+  type ConnectionView,
+  type ConnectionsOptions,
+} from "./connections.js";
+import { MessagingRefused, messagingManager, type MessagingOptions } from "./messaging.js";
 
 interface AuthCall {
   status: number;
@@ -222,6 +237,8 @@ export interface AppOptions {
   google?: GoogleConfig;
   /** The connections service (connections.ts, ADR 0035). Absent: no Connections page, and its routes answer 404. */
   connections?: ConnectionsOptions;
+  /** The messaging service (messaging.ts, ADR 0037). Absent: no Messaging page, and its routes answer 404. */
+  messaging?: MessagingOptions;
   /**
    * Runs work after the response (a signing key's retirement, keys.ts). Default: Workers'
    * waitUntil, or at once on its own without an execution context. Tests pass one that holds it.
@@ -1357,6 +1374,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         sessions,
         hasPassword: Boolean(await passwordHash(session.user.id)),
         twoFactor: Boolean(session.user.twoFactorEnabled),
+        messaging: Boolean(options.messaging),
         eraseBlockers: await eraseBlockers(db, session.user.id),
         cards: Boolean(options.cards),
         ...(about === "erase" ? { eraseError: true } : {}),
@@ -1607,8 +1625,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   });
 
   /** The signed-in, verified viewer and their role in the org named in the path, or the response refusing them. */
-  async function orgViewer(c: Context, then = "") {
-    const slug = c.req.param("org") ?? "";
+  async function orgViewer(c: Context, then = "", orgSlug?: string) {
+    const slug = orgSlug ?? c.req.param("org") ?? "";
     const user = await verifiedUser(c, `/orgs/${encodeURIComponent(slug)}${then}`);
     if (user instanceof Response) return user;
     const db = (await auth.$context).adapter;
@@ -1680,6 +1698,156 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   async function refused(v: Viewer, call: AuthCall) {
     return call.status >= 400 ? renderOrg(v, errorMessage(call.json), 400) : undefined;
   }
+
+  // ---- messaging: text your agents from your own phone (messaging.ts, ADR 0037)
+
+  const MESSAGING_REFUSED: Record<string, string> = {
+    invalid_address: "That address doesn't work for that app",
+    already_linked: "That's already linked",
+    too_many_handles: "Remove one first",
+    channel_unavailable: "That app isn't available yet",
+    not_ready: "Send the first code, then enter the one you get back",
+    code_expired: "That code expired. Remove it and start again.",
+    too_many_attempts: "Too many tries. Remove it and start again.",
+    wrong_code: "That code isn't right",
+    handle_taken: "That's linked to another account",
+    not_verified: "Finish linking it first",
+    invalid_time_zone: "That time zone isn't known",
+    not_routed: "Choose an agent there first",
+    not_found: "That's gone",
+    provider_unavailable: "Messaging is unavailable right now",
+  };
+
+  /** The person's workspaces they are a member of, personal first. */
+  async function messagingOrgs(userId: string) {
+    const db = (await auth.$context).adapter;
+    const out: { id: string; slug: string; name: string; personal: boolean; role: MemberRole }[] = [];
+    for (const o of await listUserOrgs(db, userId)) {
+      const claim = await findOrgClaim(db, o.id, userId);
+      if (claim && isMemberRole(claim.role)) out.push({ id: o.id, slug: o.slug, name: o.name, personal: o.personal, role: claim.role });
+    }
+    return out;
+  }
+
+  /** The service's manage API as the person, in one of their workspaces (handles are the person's in all of them). */
+  async function messagingAs(user: { id: string }, org: { id: string; slug: string; name: string; role: MemberRole }) {
+    const { token } = await auth.api.messagingToken({ body: { org: { id: org.id, slug: org.slug, name: org.name }, person: { id: user.id, role: org.role } } });
+    return messagingManager(options.messaging!, token);
+  }
+
+  async function renderMessaging(user: { id: string }, opts: { error?: string; notice?: string; status?: number } = {}) {
+    const orgs = await messagingOrgs(user.id);
+    const db = (await auth.$context).adapter;
+    let state;
+    try {
+      state = orgs[0] ? await (await messagingAs(user, orgs[0])).state() : undefined;
+    } catch (err) {
+      log.warn("messaging unavailable", { error: err instanceof Error ? err.message : "failed" });
+    }
+    if (!state) return messagingPage({ unavailable: true, channels: [], handles: [], workspaces: [], ...(opts.error ? { error: opts.error } : {}) }, opts.status ?? 503);
+    const routes = new Map(state.routes.map((r) => [r.org, r]));
+    const workspaces = [];
+    for (const o of orgs) {
+      const agents = (await listOrgAgents(db, o.id)).filter((a) => !a.revoked).map((a) => ({ id: a.agentId, name: a.name }));
+      const r = routes.get(o.id);
+      workspaces.push({
+        slug: o.slug,
+        name: o.name,
+        personal: o.personal,
+        agents,
+        ...(r?.destination.startsWith("agent:") ? { agent: r.destination.slice(6) } : {}),
+        approvals: r?.approvals ?? false,
+        isDefault: state.defaultOrg === o.id,
+      });
+    }
+    return messagingPage(
+      {
+        unavailable: false,
+        channels: state.channels,
+        handles: state.handles,
+        workspaces,
+        ...(state.quietHours ? { quietHours: state.quietHours } : {}),
+        ...(opts.error ? { error: opts.error } : {}),
+        ...(opts.notice ? { notice: opts.notice } : {}),
+      },
+      opts.status ?? 200,
+    );
+  }
+
+  /** One change on the Messaging page: posted from this origin, by a signed-in person, then the page again. */
+  function messagingPost(path: string, act: (ctx: { user: { id: string }; f: Record<string, string>; orgs: Awaited<ReturnType<typeof messagingOrgs>> }) => Promise<string | void>) {
+    app.post(path, async (c) => {
+      if (!options.messaging) return c.notFound();
+      if (!sameOrigin(c)) return c.text("forbidden", 403);
+      const user = await verifiedUser(c, "/messaging");
+      if (user instanceof Response) return user;
+      const f = await form(c);
+      const orgs = await messagingOrgs(user.id);
+      if (!orgs.length) return renderMessaging(user, { error: NOT_MEMBER, status: 403 });
+      try {
+        const done = await act({ user, f, orgs });
+        return done ? renderMessaging(user, { notice: done }) : seeOther("/messaging", []);
+      } catch (err) {
+        if (err instanceof MessagingRefused) return renderMessaging(user, { error: MESSAGING_REFUSED[err.code] ?? MESSAGING_REFUSED.provider_unavailable, status: err.status >= 500 ? 503 : 400 });
+        throw err;
+      }
+    });
+  }
+
+  app.get("/messaging", async (c) => {
+    if (!options.messaging) return c.notFound();
+    const user = await verifiedUser(c, "/messaging");
+    if (user instanceof Response) return user;
+    return renderMessaging(user);
+  });
+
+  const handleId = (f: Record<string, string>) => {
+    if (!/^hdl_[0-9a-z]{26}$/.test(f.handle ?? "")) throw new MessagingRefused(404, "not_found");
+    return f.handle!;
+  };
+  const workspace = (orgs: Awaited<ReturnType<typeof messagingOrgs>>, slug: string | undefined) => {
+    const o = orgs.find((x) => x.slug === slug);
+    if (!o) throw new MessagingRefused(404, "not_found");
+    return o;
+  };
+
+  messagingPost("/messaging/handles", async ({ user, f, orgs }) => {
+    const channel = MessagingChannel.safeParse(f.channel);
+    if (!channel.success) throw new MessagingRefused(400, "channel_unavailable");
+    await (await messagingAs(user, orgs[0]!)).add({ channel: channel.data, ...(f.address?.trim() ? { address: f.address.trim() } : {}) });
+  });
+  messagingPost("/messaging/confirm", async ({ user, f, orgs }) => {
+    await (await messagingAs(user, orgs[0]!)).confirm(handleId(f), f.code ?? "");
+    return "Linked";
+  });
+  messagingPost("/messaging/remove", async ({ user, f, orgs }) => {
+    await (await messagingAs(user, orgs[0]!)).remove(handleId(f));
+  });
+  messagingPost("/messaging/primary", async ({ user, f, orgs }) => {
+    await (await messagingAs(user, orgs[0]!)).update(handleId(f), { primary: true });
+  });
+  messagingPost("/messaging/approvals", async ({ user, f, orgs }) => {
+    await (await messagingAs(user, orgs[0]!)).update(handleId(f), { approvals: f.approvals === "on" });
+  });
+  messagingPost("/messaging/quiet", async ({ user, f, orgs }) => {
+    const m = await messagingAs(user, orgs[0]!);
+    if (f.off === "1") return void (await m.quietHours(null));
+    const q = QuietHours.safeParse({ start: f.start, end: f.end, timeZone: (f.timeZone ?? "").trim() });
+    if (!q.success) throw new MessagingRefused(400, "invalid_time_zone");
+    await m.quietHours(q.data);
+  });
+  messagingPost("/messaging/route", async ({ user, f, orgs }) => {
+    const o = workspace(orgs, f.org);
+    const m = await messagingAs(user, o);
+    if (!f.agent) return void (await m.route(null, false));
+    // Only an active agent of that workspace; the id never comes from anywhere else.
+    const agent = (await listOrgAgents((await auth.$context).adapter, o.id)).find((a) => a.agentId === f.agent && !a.revoked);
+    if (!agent) throw new MessagingRefused(404, "not_found");
+    await m.route({ kind: "agent", id: agent.agentId }, f.approvals === "on");
+  });
+  messagingPost("/messaging/default", async ({ user, f, orgs }) => {
+    await (await messagingAs(user, workspace(orgs, f.org))).makeDefault();
+  });
 
   app.get("/orgs/:org", async (c) => {
     const v = await orgViewer(c);
@@ -1801,9 +1969,13 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         const taken = new Set(x.grants.map(granteeKey));
         return {
           id: x.id,
+          toolkit: x.toolkit,
           name: catalogToolkit(x.toolkit)?.name ?? x.toolkit,
+          ...(x.label ? { account: x.label } : {}),
           owner: x.owner.kind === "org" ? "Workspace" : mine ? "You" : (people.get(x.owner.id) ?? "Former member"),
           status: x.status,
+          token: x.token ?? "provider",
+          ...(x.lastUsedAt !== undefined ? { lastUsedAt: x.lastUsedAt } : {}),
           manageable: admin || mine,
           grants: x.grants.map((g) => ({ key: granteeKey(g), label: label(g) })),
           options: candidates.filter((g) => grantAllowed(x.owner, g) && !taken.has(granteeKey(g))).map((g) => ({ key: granteeKey(g), label: label(g) })),
@@ -1817,7 +1989,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return returnTarget(v.db, (await listInstallations(v.db, v.org.id)).map((i) => i.appId), returnTo);
   }
 
-  async function renderConnections(v: Viewer, opts: { returnTo?: string; toolkit?: string; error?: string; status?: number } = {}) {
+  async function renderConnections(v: Viewer, opts: { returnTo?: string; toolkit?: string; longLivedOnly?: boolean; error?: string; status?: number } = {}) {
     const { error, status = 200 } = opts;
     const back = await backFor(v, opts.returnTo);
     const toolkits = CONNECTIONS_CATALOG.filter((k) => k.kind === "connect").map((k) => ({ slug: k.slug, name: k.name }));
@@ -1826,7 +1998,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const read = await connectionRows(v);
     if (!read) return connectionsPage({ ...base, unavailable: true, connections: [] }, status);
     const instant = admin ? { enabled: read.instantEnabled, names: CONNECTIONS_CATALOG.filter((k) => k.kind === "instant").map((k) => k.name) } : undefined;
-    return connectionsPage({ ...base, unavailable: false, connections: read.rows, ...(instant ? { instant } : {}) }, status);
+    return connectionsPage({ ...base, unavailable: false, connections: read.rows, ...(opts.longLivedOnly ? { longLivedOnly: true } : {}), ...(instant ? { instant } : {}) }, status);
   }
 
   /** One connection's page, or the list (with the error) when it is gone or cannot be read. */
@@ -1835,7 +2007,15 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const row = read?.rows.find((r) => r.id === id);
     if (!row) return renderConnections(v, { ...(opts.returnTo ? { returnTo: opts.returnTo } : {}), ...(read ? { error: opts.error ?? CONNECTIONS_REFUSED.not_found, status: 404 } : {}) });
     const back = await backFor(v, opts.returnTo);
-    return connectionPage({ org: { slug: v.org.slug, name: v.org.name }, connection: row, ...(back ? { back } : {}), ...(opts.error ? { error: opts.error } : {}) }, opts.status ?? 200);
+    // A workspace's Cloudflare connection: its admins see where to point its alerts (ADR 0046).
+    let webhook: { url: string; secret: string } | undefined;
+    if (row.toolkit === "cloudflare" && row.owner === "Workspace" && row.status === "active" && isManager(v.role)) {
+      webhook = await (await connectionsFor(v)).webhook(id).catch(() => undefined);
+    }
+    return connectionPage(
+      { org: { slug: v.org.slug, name: v.org.name }, connection: row, ...(back ? { back } : {}), ...(opts.error ? { error: opts.error } : {}), ...(webhook ? { webhook } : {}) },
+      opts.status ?? 200,
+    );
   }
 
   const connectionsPath = (v: Viewer, id?: string, returnTo?: string) => {
@@ -1850,7 +2030,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (v instanceof Response) return v;
     const returnTo = c.req.query("return_to");
     const toolkit = c.req.query("toolkit");
-    return renderConnections(v, { ...(returnTo ? { returnTo } : {}), ...(toolkit ? { toolkit } : {}) });
+    const longLivedOnly = c.req.query("lifetime") === "long";
+    return renderConnections(v, { ...(returnTo ? { returnTo } : {}), ...(toolkit ? { toolkit } : {}), ...(longLivedOnly ? { longLivedOnly } : {}) });
   });
 
   /** Back from the provider's consent screen: the page reads the connection's state again. */
@@ -1859,6 +2040,48 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const v = await orgViewer(c, "/connections");
     if (v instanceof Response) return v;
     return seeOther(connectionsPath(v, undefined, c.req.query("return_to")), []);
+  });
+
+  const LINK_REFUSED: Record<string, string> = {
+    denied: "Connecting was cancelled",
+    mismatch: "That installation isn't yours to connect. Start again from here.",
+    expired: "Connecting took too long. Start again.",
+    already_connected: "That account is already connected",
+    provider_unavailable: "The platform didn't answer. Try again.",
+  };
+
+  /**
+   * Back from GitHub, Vercel or Cloudflare (ADR 0045). The person at this browser must be the
+   * one who started, with the state their cookie holds; the service proves what the platform
+   * sent before the connection becomes active. A next step (GitHub's authorization) goes
+   * straight on, keeping the cookie.
+   */
+  app.get("/connections/link/:toolkit{github|vercel|cloudflare}", async (c) => {
+    if (!options.connections) return c.notFound();
+    const cookie = readLinkCookie(c.req.header("cookie"));
+    if (!cookie) return seeOther("/", [CLEAR_LINK_COOKIE]);
+    const v = await orgViewer(c, "/connections", cookie.org);
+    if (v instanceof Response) return v;
+    const done = (opts: { error?: string; status?: number; id?: string } = {}) => {
+      const to = connectionsPath(v, opts.id, cookie.returnTo);
+      if (!opts.error) return seeOther(to, [CLEAR_LINK_COOKIE]);
+      return renderConnections(v, { ...(cookie.returnTo ? { returnTo: cookie.returnTo } : {}), error: opts.error, status: opts.status ?? 400 }).then((r) => {
+        r.headers.append("set-cookie", CLEAR_LINK_COOKIE);
+        return r;
+      });
+    };
+    // Connected through the provider adapter instead (no direct connector configured): just look again.
+    if (!cookie.state) return done();
+    const redirectUri = new URL(`/connections/link/${c.req.param("toolkit")}`, origin).toString();
+    try {
+      const answer = await (await connectionsFor(v)).link(cookie.connection, { state: cookie.state, redirectUri, params: linkParams(c.req.query()) });
+      if (answer.kind === "next") return seeOther(answer.url, []);
+      if (answer.kind === "linked") return done({ id: cookie.connection });
+      return done({ error: LINK_REFUSED[answer.reason] ?? "That didn't work. Try again." });
+    } catch (err) {
+      if (!(err instanceof ConnectionsRefused)) throw err;
+      return done({ error: CONNECTIONS_REFUSED[err.code] ?? "That didn't work. Try again.", status: err.status >= 500 ? 503 : 400 });
+    }
   });
 
   app.get("/orgs/:org/connections/:id{con_[0-9a-z]{26}}", async (c) => {
@@ -1893,9 +2116,16 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   connectionsPost("connect", false, async (v, f) => {
     const owner = f.owner === "org" ? "org" : "person";
+    const toolkit = f.toolkit ?? "";
+    if (isDirectToolkit(toolkit)) {
+      // A developer platform returns to the one URL registered with it, so a cookie carries the org,
+      // the connection and the state only this browser holds (ADR 0045).
+      const r = await (await connectionsFor(v)).connect({ toolkit, owner, callbackUrl: new URL(`/connections/link/${toolkit}`, origin).toString() });
+      return seeOther(r.redirectUrl, [linkCookie({ org: v.org.slug, connection: r.connection.id, state: r.state, returnTo: f.return_to })]);
+    }
     const callback = new URL(`/orgs/${encodeURIComponent(v.org.slug)}/connections/return`, origin);
     if (f.return_to) callback.searchParams.set("return_to", f.return_to);
-    const r = await (await connectionsFor(v)).connect({ toolkit: f.toolkit ?? "", owner, callbackUrl: callback.toString() });
+    const r = await (await connectionsFor(v)).connect({ toolkit, owner, callbackUrl: callback.toString() });
     return seeOther(r.redirectUrl, []);
   });
   connectionsPost("disconnect", false, async (v, f) => {

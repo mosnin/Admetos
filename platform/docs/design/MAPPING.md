@@ -115,3 +115,7 @@ product has them, its art palettes.
 - **Violations.** Dark only: no light theme and no `prefers-color-scheme` in the skin. One
   reduced-motion rule. No 44px touch-target rule. Violet accent on a near-black canvas: check `ink-2`
   contrast on the dark render.
+
+## No dots
+
+Every product obeys the no-dot rule in STANDARD.md section 2. Human presence is the only allowed dot, and each product's guard (`no-dots` in `lint:arch` or its design guard test) names that one primitive in its allow-list. Symbolic's `no-decoration.test.ts` was the first; the rest now match it.

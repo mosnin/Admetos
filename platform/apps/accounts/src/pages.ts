@@ -1,6 +1,8 @@
 import { SCOPES, parseScopes } from "@admetos/contracts";
+import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
 import { AUTONOMY_PERIODS, type AutonomyReport } from "./autonomy.js";
+import { brandLogo } from "./brand-logo.js";
 
 /**
  * Server-rendered pages: semantic HTML in one frame, styled only by same-origin
@@ -262,6 +264,8 @@ export function accountPage(
     sessions: { id: string; userAgent?: string | null; createdAt: Date; current: boolean }[];
     hasPassword: boolean;
     twoFactor: boolean;
+    /** The messaging service is configured: link to the Messaging page. */
+    messaging?: boolean;
     /** Workspaces the person is the only owner of, with others in them: deleting the account waits on these. */
     eraseBlockers?: readonly { slug: string; name: string }[];
     /** The error is about deleting the account: open that disclosure, not the new-workspace one. */
@@ -326,6 +330,7 @@ ${opts.cards ? `<h2><a href="/cards">Cards</a></h2>\n` : ""}<h2>Password</h2>
 ${password}
 <h2>Two-step verification</h2>
 ${twoFactor}
+${opts.messaging ? `<h2>Messaging</h2>\n<p><a href="/messaging">Text your agents</a></p>` : ""}
 <h2>Sessions</h2>
 <ul>${sessions}</ul>
 <h2>Your data</h2>
@@ -501,10 +506,17 @@ ${opts.canLeave ? `<form method="post" action="${base}/leave"><button type="subm
 /** One connection, already in words. */
 export interface ConnectionRow {
   id: string;
+  /** The toolkit's slug, for its brand mark. */
+  toolkit: string;
   name: string;
+  /** What was connected, when the platform names it (a GitHub account, a Vercel team). */
+  account?: string;
   /** "Workspace", "You", or the member's name. */
   owner: string;
   status: "pending" | "active" | "failed" | "revoked";
+  /** What an agent's call through it carries (contracts `TokenLifetime`). */
+  token: "per_call" | "renewing" | "long_lived" | "provider";
+  lastUsedAt?: number;
   /** The viewer may disconnect it and change who uses it. */
   manageable: boolean;
   grants: { key: string; label: string }[];
@@ -512,10 +524,22 @@ export interface ConnectionRow {
   options: { key: string; label: string }[];
 }
 
-const CONNECTION_STATUS: Record<ConnectionRow["status"], string> = { pending: "Waiting", active: "", failed: "Failed", revoked: "Removed" };
+const CONNECTION_STATUS: Record<ConnectionRow["status"], string> = { pending: "Waiting", active: "Active", failed: "Failed", revoked: "Removed" };
+const STATUS_TONE: Record<ConnectionRow["status"], string> = { pending: "warn", active: "ok", failed: "bad", revoked: "muted" };
+const TOKEN_WORDS: Record<ConnectionRow["token"], string> = { per_call: "New each call", renewing: "Renews hourly", long_lived: "Long-lived", provider: "Held by provider" };
+
+const shortLived = (c: ConnectionRow) => c.token === "per_call" || c.token === "renewing";
 
 function connectionLine(c: ConnectionRow): string {
-  return [c.owner, CONNECTION_STATUS[c.status]].filter(Boolean).join(" · ");
+  return [c.owner, c.status === "active" ? "" : CONNECTION_STATUS[c.status]].filter(Boolean).join(" · ");
+}
+
+/** How long ago, in the words a table cell has room for, with the exact time for a screen reader and a hover. */
+export function ago(at: number, now: number): string {
+  const s = Math.max(0, Math.round((now - at) / 1000));
+  const words = s < 60 ? "Just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`;
+  const iso = new Date(at).toISOString();
+  return `<time datetime="${iso}" title="${iso.slice(0, 16).replace("T", " ")} UTC">${words}</time>`;
 }
 
 /** `?return_to=` for links that keep the way back to a product. */
@@ -528,8 +552,31 @@ function backLink(back: { url: string; name: string } | undefined): string {
 }
 
 /**
- * The account's connections (ADR 0035): connect an app once, and see who
- * uses each. Products link here with `toolkit` and `return_to`.
+ * The health line (Ingot 61): how much of the access agents hold through this
+ * account is short-lived, against the target, with the long-lived ones one
+ * link away. Only connections that work count; a meter, never a knob.
+ */
+const SHORT_LIVED_TARGET = 0.9;
+
+function connectionHealth(rows: ConnectionRow[], base: string, filtered: boolean): string {
+  const live = rows.filter((c) => c.status === "active" && c.token !== "provider");
+  if (!live.length) return "";
+  const short = live.filter(shortLived).length;
+  const long = live.length - short;
+  const met = short / live.length >= SHORT_LIVED_TARGET;
+  const link = filtered
+    ? ` · <a href="${base}">Show all</a>`
+    : long
+      ? ` · <a href="${base}?lifetime=long">Show the long-lived ${long === 1 ? "one" : long}</a>`
+      : "";
+  return `<p class="health"><span data-figure>${short} of ${live.length}</span> connections give agents short-lived tokens · target ${Math.round(SHORT_LIVED_TARGET * 100)}%${link}<br>
+<meter min="0" max="${live.length}" value="${short}" low="${Math.ceil(live.length * SHORT_LIVED_TARGET) - 0.5}" optimum="${live.length}" aria-label="Short-lived connections${met ? ", target met" : ", below target"}">${short} of ${live.length}</meter></p>`;
+}
+
+/**
+ * The account's connections (ADR 0035, 0045): connect an app once, and see
+ * who uses each, what it hands agents, and when it was last used. Products
+ * link here with `toolkit` and `return_to`.
  */
 export function connectionsPage(
   opts: {
@@ -539,22 +586,41 @@ export function connectionsPage(
     toolkits: { slug: string; name: string }[];
     selected?: string;
     connections: ConnectionRow[];
+    /** Only the long-lived ones (the health line's link). */
+    longLivedOnly?: boolean;
     /** Owners and admins: the workspace's paid tools. */
     instant?: { enabled: boolean; names: string[] };
     back?: { url: string; name: string };
     error?: string;
+    now?: number;
   },
   status = 200,
 ): Response {
   const base = `/orgs/${esc(opts.org.slug)}/connections`;
   const back = hidden("return_to", opts.back?.url);
-  const rows = opts.connections
+  const now = opts.now ?? Date.now();
+  const shown = opts.longLivedOnly ? opts.connections.filter((c) => c.status === "active" && c.token === "long_lived") : opts.connections;
+  const rows = shown
     .map((c) => {
       const users = c.grants.map((g) => g.label).join(", ");
-      return `<li><span><a href="${base}/${esc(c.id)}${esc(backQuery(opts.back))}">${esc(c.name)}</a> <small>${esc(connectionLine(c))}${users ? ` · ${esc(users)}` : ""}</small></span></li>`;
+      return `<tr>
+<th scope="row"><span class="cred">${brandLogo(c.toolkit)}<span><a href="${base}/${esc(c.id)}${esc(backQuery(opts.back))}">${esc(c.name)}</a>${c.account ? `<small>${esc(c.account)}</small>` : ""}</span></span></th>
+<td data-label="Owner">${esc(c.owner)}</td>
+<td data-label="Used by">${users ? esc(users) : `<small>${c.owner === "Workspace" ? "No one yet" : "Only the owner"}</small>`}</td>
+<td data-label="Token">${c.token === "long_lived" ? `<span class="chip" data-tone="warn">${TOKEN_WORDS[c.token]}</span>` : esc(TOKEN_WORDS[c.token])}</td>
+<td data-label="Last used">${c.lastUsedAt !== undefined ? ago(c.lastUsedAt, now) : "<small>Never</small>"}</td>
+<td data-label="Status"><span class="chip" data-tone="${STATUS_TONE[c.status]}">${CONNECTION_STATUS[c.status]}</span></td>
+</tr>`;
     })
     .join("");
-  const connect = `<form method="post" action="${base}/connect">${back}
+  const table = rows
+    ? `<div class="table-wrap"><table class="creds">
+<caption class="visually-hidden">${opts.longLivedOnly ? "Long-lived connections" : "Connections"}</caption>
+<thead><tr><th scope="col">Connection</th><th scope="col">Owner</th><th scope="col">Used by</th><th scope="col">Token</th><th scope="col">Last used</th><th scope="col">Status</th></tr></thead>
+<tbody>${rows}</tbody>
+</table></div>`
+    : `<p>${opts.longLivedOnly ? "None are long-lived" : "Nothing connected yet"}</p>`;
+  const connect = `<form method="post" action="${base}/connect" class="connect">${back}
 <p><label for="toolkit">App</label><br><select id="toolkit" name="toolkit">${opts.toolkits
     .map((t) => `<option value="${esc(t.slug)}"${t.slug === opts.selected ? " selected" : ""}>${esc(t.name)}</option>`)
     .join("")}</select></p>
@@ -573,9 +639,10 @@ ${error(opts.error)}
 ${
   opts.unavailable
     ? `<p role="alert">Connections are unavailable right now</p>`
-    : `${connect}
-<h2>Connected</h2>
-${rows ? `<ul>${rows}</ul>` : "<p>None</p>"}
+    : `${connectionHealth(opts.connections, base, Boolean(opts.longLivedOnly))}
+${table}
+<h2>Connect an app</h2>
+${connect}
 ${instant}`
 }
 ${opts.back ? `<section>${backLink(opts.back)}</section>` : ""}`,
@@ -586,10 +653,19 @@ ${opts.back ? `<section>${backLink(opts.back)}</section>` : ""}`,
 
 /** One connection: who uses it, and for its owner or an admin, the controls. */
 export function connectionPage(
-  opts: { org: { slug: string; name: string }; connection: ConnectionRow; back?: { url: string; name: string }; error?: string },
+  opts: {
+    org: { slug: string; name: string };
+    connection: ConnectionRow;
+    back?: { url: string; name: string };
+    error?: string;
+    /** Admins, a workspace Cloudflare connection: where its alerts are sent (ADR 0046). */
+    webhook?: { url: string; secret: string };
+    now?: number;
+  },
   status = 200,
 ): Response {
   const c = opts.connection;
+  const now = opts.now ?? Date.now();
   const base = `/orgs/${esc(opts.org.slug)}/connections`;
   const back = hidden("return_to", opts.back?.url);
   const self = hidden("connection", c.id);
@@ -617,12 +693,26 @@ export function connectionPage(
   return page(
     `${c.name} connection`,
     `<p><a href="${base}${esc(backQuery(opts.back))}">Connections</a>${opts.back ? ` · <a href="${esc(opts.back.url)}">Back to ${esc(opts.back.name)}</a>` : ""}</p>
-<h1>${esc(c.name)}</h1>
-<p>${esc(connectionLine(c))}</p>
+<h1 class="cred">${brandLogo(c.toolkit)}<span>${esc(c.name)}</span></h1>
+<p>${esc([c.account, connectionLine(c)].filter(Boolean).join(" · "))}</p>
 ${error(opts.error)}
+<dl>
+<dt>Token</dt><dd>${esc(TOKEN_WORDS[c.token])}</dd>
+<dt>Last used</dt><dd>${c.lastUsedAt !== undefined ? ago(c.lastUsedAt, now) : "Never"}</dd>
+</dl>
 <h2>Used by</h2>
 ${users ? `<ul>${users}</ul>` : `<p>${c.owner === "Workspace" ? "No one yet" : `Only ${c.owner === "You" ? "you" : esc(c.owner)}`}</p>`}
 ${allow}
+${
+  opts.webhook
+    ? `<h2>Alerts</h2>
+<p>In Cloudflare, add a webhook notification destination with this address and secret, then pick it in the notifications you want here.</p>
+<dl>
+<dt>Address</dt><dd><code class="trace">${esc(opts.webhook.url)}</code></dd>
+<dt>Secret</dt><dd><code class="trace">${esc(opts.webhook.secret)}</code></dd>
+</dl>`
+    : ""
+}
 ${disconnect}`,
     status,
     { layout: "console" },
@@ -1160,6 +1250,77 @@ ${opts.nativeClientId ? `<dt>Native client id</dt><dd><code id="native-client-id
 </dl>
 ${opts.clientSecret ? notice("Shown once.") : ""}`,
     200,
+    { layout: "console" },
+  );
+}
+
+const CHANNEL_LABEL: Record<MessagingChannel, string> = { imessage: "iMessage", whatsapp: "WhatsApp", telegram: "Telegram", sms: "SMS", email: "Email" };
+
+/**
+ * Messaging (ADR 0037): the handles a person texts from, where their messages
+ * go in each workspace, and when nothing is sent. Every change is a form post;
+ * the page has no script.
+ */
+export function messagingPage(
+  opts: {
+    unavailable: boolean;
+    channels: readonly MessagingChannel[];
+    handles: readonly HandleView[];
+    workspaces: readonly { slug: string; name: string; personal: boolean; agents: readonly { id: string; name: string }[]; agent?: string; approvals: boolean; isDefault: boolean }[];
+    quietHours?: QuietHours;
+    error?: string;
+    notice?: string;
+  },
+  status = 200,
+): Response {
+  if (opts.unavailable) return page("Messaging", `<h1>Messaging</h1>${error(opts.error ?? "Messaging is unavailable right now")}<p><a href="/">Back</a></p>`, status, { layout: "console" });
+  const handle = (h: HandleView) => {
+    const name = `${CHANNEL_LABEL[h.channel]} ${h.address ? `<small>${esc(h.address)}</small>` : ""}`;
+    const remove = `<form method="post" action="/messaging/remove">${hidden("handle", h.id)}<button type="submit" aria-label="Remove ${esc(CHANNEL_LABEL[h.channel])} ${esc(h.address)}">Remove</button></form>`;
+    if (h.status === "pending") {
+      const send = h.verify ? `<p>From it, send <strong>${esc(h.verify.code)}</strong> to <strong>${esc(h.verify.to)}</strong></p>` : "";
+      return `<li><span>${name}</span>${send}
+<form method="post" action="/messaging/confirm">${hidden("handle", h.id)}<p><label for="code-${esc(h.id)}">Code you got back</label><br><input id="code-${esc(h.id)}" name="code" autocomplete="one-time-code" autocapitalize="characters" maxlength="9" required> <button type="submit">Link</button></p></form>${remove}</li>`;
+    }
+    const state = h.stopped ? "Stopped" : h.primary ? "Primary" : "";
+    const primary = h.primary || h.stopped ? "" : `<form method="post" action="/messaging/primary">${hidden("handle", h.id)}<button type="submit">Make primary</button></form>`;
+    const approvals = `<form method="post" action="/messaging/approvals">${hidden("handle", h.id)}${hidden("approvals", h.approvals ? "" : "on")}<button type="submit">${h.approvals ? "Stop approval requests" : "Allow approval requests"}</button></form>`;
+    return `<li><span>${name}</span> <span>${state}</span>${primary}${approvals}${remove}</li>`;
+  };
+  const handles = opts.handles.length ? `<ul>${opts.handles.map(handle).join("")}</ul>` : "";
+  const add = opts.channels.length
+    ? `<form method="post" action="/messaging/handles">
+<p><label for="channel">App</label><br><select id="channel" name="channel">${opts.channels.map((c) => `<option value="${c}">${CHANNEL_LABEL[c]}</option>`).join("")}</select></p>
+<p><label for="address">Number or address</label><br><input id="address" name="address" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254"></p>
+<p><button type="submit">Add</button></p>
+</form>`
+    : "";
+  const routed = opts.workspaces.filter((w) => w.agent).length;
+  const workspace = (w: (typeof opts.workspaces)[number]) => {
+    const select = `<select id="agent-${esc(w.slug)}" name="agent"><option value="">Nobody</option>${w.agents.map((a) => `<option value="${esc(a.id)}"${a.id === w.agent ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>`;
+    const state = routed > 1 && w.isDefault ? " <span>Default</span>" : "";
+    const makeDefault = routed > 1 && w.agent && !w.isDefault ? `<form method="post" action="/messaging/default">${hidden("org", w.slug)}<button type="submit">Make default</button></form>` : "";
+    return `<li><span><label for="agent-${esc(w.slug)}">${workspaceName(w)}</label></span>${state}<form method="post" action="/messaging/route">${hidden("org", w.slug)}${select} <label><input type="checkbox" name="approvals"${w.approvals ? " checked" : ""}> Approval requests</label> <button type="submit">Save</button></form>${makeDefault}</li>`;
+  };
+  const q = opts.quietHours;
+  const quiet = `<form method="post" action="/messaging/quiet">
+<p><label for="quiet-start">From</label> <input id="quiet-start" name="start" type="time" value="${esc(q?.start ?? "22:00")}" required> <label for="quiet-end">to</label> <input id="quiet-end" name="end" type="time" value="${esc(q?.end ?? "07:00")}" required></p>
+<p><label for="quiet-zone">Time zone</label><br><input id="quiet-zone" name="timeZone" value="${esc(q?.timeZone ?? "UTC")}" autocomplete="off" spellcheck="false" maxlength="64" required></p>
+<p><button type="submit">${q ? "Save" : "Turn on"}</button></p>
+</form>${q ? `<form method="post" action="/messaging/quiet">${hidden("off", "1")}<button type="submit">Turn off</button></form>` : ""}`;
+  return page(
+    "Messaging",
+    `<h1>Messaging</h1>
+${error(opts.error)}${notice(opts.notice)}
+<h2>Your numbers and accounts</h2>
+${handles}
+<details${opts.handles.length ? "" : " open"}><summary>Add one</summary>${add}</details>
+<h2>Where messages go</h2>
+<ul>${opts.workspaces.map(workspace).join("")}</ul>
+<h2>Quiet hours</h2>
+${quiet}
+<p><a href="/">Back</a></p>`,
+    status,
     { layout: "console" },
   );
 }

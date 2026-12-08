@@ -1,0 +1,342 @@
+@import "tailwindcss";
+@import "./styles/squircle.css";
+@import "./styles/agent-orb.css";
+@import "./styles/shell.css";
+
+/*
+ * The Admetos app's tokens. Podium's design system is the ecosystem's shared one
+ * (platform/docs/design/STANDARD.md, MAPPING.md): the same surfaces, ink, corners,
+ * shadows and motion, so a person moving between Podium, Pipes and Admetos meets one
+ * product family. The standard's role names are aliased below each Podium name.
+ *
+ * Values are HSL triples so Tailwind can apply opacity (bg-accent/10).
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* Surfaces: canvas, surface, surface-inset, fill */
+  --canvas: 0 0% 96%;
+  --background: 0 0% 100%;
+  --card: 0 0% 100%;
+  --subtle: 0 0% 98%;
+  --muted: 0 0% 93%;
+  --border: 0 0% 92.5%;
+  --border-strong: 0 0% 84%;
+  /* Ink */
+  --foreground: 0 0% 6%;
+  --muted-foreground: 0 0% 40%;
+  --faint: 0 0% 58%;
+  /* Actions */
+  --primary: 0 0% 9%;
+  --primary-foreground: 0 0% 100%;
+  --accent: 211 100% 50%;
+  --accent-foreground: 0 0% 100%;
+  /* State: success, warning, danger */
+  --success: 142 64% 34%;
+  --warning: 30 100% 42%;
+  --destructive: 358 75% 50%;
+  /* Identity, for empty-state art only */
+  --sky: 199 92% 56%;
+
+  --shadow-hairline: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 1px 2px rgb(0 0 0 / 0.08), 0 1px 1px rgb(0 0 0 / 0.02);
+  --shadow-raised: 0 0 0 0.5px rgb(0 0 0 / 0.04), 0 1px 2px rgb(0 0 0 / 0.04);
+  --shadow-float: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.16), 0 4px 8px -4px rgb(0 0 0 / 0.06);
+  --shadow-modal: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 32px 64px -16px rgb(0 0 0 / 0.24), 0 8px 16px -8px rgb(0 0 0 / 0.08);
+
+  /* Motion (transitions.dev tokens with the kit's curves). UI stays under 300ms. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --duration-press: 120ms;
+  --duration-quick: 150ms;
+  --duration-fast: 250ms;
+  --duration-medium: 350ms;
+  color-scheme: light;
+}
+
+.dark {
+  --canvas: 0 0% 11%;
+  --background: 0 0% 14%;
+  --card: 0 0% 14%;
+  --subtle: 0 0% 16%;
+  --muted: 0 0% 18%;
+  --border: 0 0% 19%;
+  --border-strong: 0 0% 27%;
+  --foreground: 0 0% 94%;
+  --muted-foreground: 0 0% 69%;
+  --faint: 0 0% 50%;
+  --primary: 0 0% 96%;
+  --primary-foreground: 0 0% 9%;
+  --accent: 211 100% 60%;
+  --success: 142 60% 52%;
+  --warning: 34 100% 60%;
+  --destructive: 358 85% 66%;
+  --sky: 198 93% 64%;
+  --shadow-hairline: 0 0 0 0.5px rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-raised: 0 0 0 0.5px rgb(255 255 255 / 0.05);
+  --shadow-float: 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 16px 40px -8px rgb(0 0 0 / 0.6);
+  --shadow-modal: 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 32px 80px -16px rgb(0 0 0 / 0.7);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-canvas: hsl(var(--canvas));
+  --color-background: hsl(var(--background));
+  --color-card: hsl(var(--card));
+  --color-subtle: hsl(var(--subtle));
+  --color-muted: hsl(var(--muted));
+  --color-border: hsl(var(--border));
+  --color-border-strong: hsl(var(--border-strong));
+  --color-foreground: hsl(var(--foreground));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-faint: hsl(var(--faint));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-success: hsl(var(--success));
+  --color-warning: hsl(var(--warning));
+  --color-destructive: hsl(var(--destructive));
+  --color-sky: hsl(var(--sky));
+  /* Corner tiers are ceilings; the squircle engine computes each corner (STANDARD section 6). */
+  --radius-lg: 0.5rem; /* radius-control 8px */
+  --radius-xl: 0.875rem; /* radius-surface 14px */
+  --radius-2xl: 1.25rem; /* radius-sheet 20px */
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --shadow-hairline: var(--shadow-hairline);
+  --shadow-raised: var(--shadow-raised);
+  --shadow-float: var(--shadow-float);
+  --shadow-modal: var(--shadow-modal);
+  --ease-out: var(--ease-out);
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+body {
+  background: hsl(var(--canvas));
+  color: hsl(var(--foreground));
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.43;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+@layer base {
+  h1,
+  h2,
+  h3 {
+    text-wrap-style: balance;
+  }
+  p {
+    text-wrap-style: pretty;
+  }
+  :focus-visible {
+    outline: 2px solid hsl(var(--accent) / 0.6);
+    outline-offset: 1px;
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+
+/* Type roles (STANDARD section 4). */
+.t-display {
+  font-size: 1.75rem;
+  line-height: 2rem;
+  font-weight: 560;
+  letter-spacing: -0.025em;
+}
+.t-title {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 560;
+  letter-spacing: -0.02em;
+}
+.t-heading {
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-weight: 540;
+  letter-spacing: -0.01em;
+}
+.t-label {
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+.t-meta {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  letter-spacing: 0.01em;
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+::selection {
+  background: hsl(var(--accent) / 0.2);
+}
+input,
+textarea {
+  caret-color: hsl(var(--accent));
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--border-strong)) transparent;
+}
+
+/* Press feedback: scale 0.97 on pointer-down, never gone under reduced motion. */
+.press {
+  transition:
+    transform var(--duration-press) var(--ease-out),
+    background-color var(--duration-quick) ease,
+    color var(--duration-quick) ease,
+    box-shadow var(--duration-quick) ease,
+    opacity var(--duration-quick) ease;
+}
+.press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Touch targets: 44px on coarse pointers, overhanging the visible control. */
+@media (pointer: coarse) {
+  .hit {
+    position: relative;
+  }
+  .hit::after {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}
+
+/* Layer enter: menus, popovers, sheets (from 0.96, the trigger's origin). */
+.t-pop {
+  transform-origin: var(--origin, top right);
+  animation: t-pop-in var(--duration-fast) var(--ease-out) both;
+}
+@keyframes t-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-2px);
+  }
+}
+dialog.t-sheet {
+  opacity: 0;
+  transform: translateY(12px);
+  transition:
+    transform var(--duration-medium) var(--ease-drawer),
+    opacity var(--duration-fast) var(--ease-out),
+    overlay var(--duration-fast) allow-discrete,
+    display var(--duration-fast) allow-discrete;
+}
+dialog.t-sheet[open] {
+  opacity: 1;
+  transform: none;
+}
+@starting-style {
+  dialog.t-sheet[open] {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+dialog.t-sheet::backdrop {
+  background: rgb(0 0 0 / 0);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    backdrop-filter var(--duration-fast) var(--ease-out),
+    overlay var(--duration-fast) allow-discrete,
+    display var(--duration-fast) allow-discrete;
+}
+dialog.t-sheet[open]::backdrop {
+  background: rgb(0 0 0 / 0.32);
+  backdrop-filter: blur(2px);
+}
+@starting-style {
+  dialog.t-sheet[open]::backdrop {
+    background: rgb(0 0 0 / 0);
+  }
+}
+
+/* A row that resolves (approved, denied): collapse, never a fade that hides content. */
+.t-resolve {
+  transition:
+    opacity var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+.t-resolve[data-resolved] {
+  opacity: 0;
+  transform: translateX(8px);
+}
+
+/* Working text: the shimmer only on the sentence of an agent that is acting now. */
+.t-shimmer {
+  background: linear-gradient(90deg, hsl(var(--muted-foreground)) 0%, hsl(var(--muted-foreground)) 40%, hsl(var(--foreground)) 50%, hsl(var(--muted-foreground)) 60%, hsl(var(--muted-foreground)) 100%);
+  background-size: 400% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: t-shimmer 2.4s linear infinite;
+}
+@keyframes t-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+
+/* Loading: a still, quiet block. No shimmer on placeholders (nothing is alive yet). */
+.skeleton {
+  background: hsl(var(--muted));
+}
+
+/* Translucent chrome only over scrolling content, with a solid fallback. */
+.chrome-glass {
+  background: hsl(var(--canvas) / 0.82);
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .chrome-glass {
+    background: hsl(var(--canvas));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .press:active:not(:disabled) {
+    transform: scale(0.99);
+  }
+  .t-pop {
+    animation: t-fade var(--duration-quick) linear both;
+  }
+  dialog.t-sheet {
+    transform: none;
+  }
+  .t-resolve[data-resolved] {
+    transform: none;
+  }
+  .t-shimmer {
+    animation: none;
+    color: hsl(var(--muted-foreground));
+    background: none;
+  }
+}
+@keyframes t-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+input[type="search"]::-webkit-search-cancel-button {
+  appearance: none;
+}

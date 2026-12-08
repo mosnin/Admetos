@@ -1,0 +1,228 @@
+// The app's Worker (ADR 0050): serves the SPA from static assets and is its only backend. It is the
+// OAuth client (code + PKCE, confidential), keeps each person's tokens in a session vault (a Durable
+// Object per Accounts session), and answers /api with the app's shapes (src/client/types.ts) by calling
+// the platform with per-audience tokens. The browser holds one sealed, httpOnly cookie naming its vault.
+import { DurableObject } from "cloudflare:workers";
+import { type Client, discover, exchangeCode, refresher, revoke, verifyIdToken, verifyLogoutToken } from "./oidc";
+import { cookie, open, randomToken, readCookie, seal, sealKey, sha256url } from "./seal";
+import { type SessionRecord, Vault, type VaultStorage } from "./vault";
+import { orgEventsChannel } from "@admetos/contracts";
+import { ablyBrowserFeed } from "@admetos/sdk/realtime";
+import { returnPath } from "./paths";
+import { toWallet, toWorkPage, viewerOf } from "./shapes";
+
+export interface Env {
+  ASSETS: Fetcher;
+  VAULT: DurableObjectNamespace<SessionVault>;
+  ISSUER: string;
+  APP_ORIGIN: string;
+  CLIENT_ID: string;
+  EVENTS_URL: string;
+  BILLING_URL: string;
+  /** "ably" to hand the browser an SSE URL; anything else and the app polls every 15 seconds. */
+  REALTIME_FEED: string;
+  /** Secrets (wrangler secret put). */
+  CLIENT_SECRET: string;
+  SESSION_KEY: string;
+}
+
+export const SESSION_COOKIE = "__Host-admetos";
+const FLOW_COOKIE = "__Host-admetos-flow";
+const SESSION_TTL_S = 60 * 60 * 24 * 30;
+const FLOW_TTL_S = 600;
+const SCOPES = "openid profile email offline_access events:read realtime:subscribe wallet:read connections:read";
+export const AUDIENCE = { events: "urn:admetos:events", billing: "urn:admetos:billing" } as const;
+
+/** Surfaces without a person-facing platform API yet (src/client/port.ts SURFACES): 501 names what they wait on. */
+const PENDING: [RegExp, string][] = [
+  [/^\/api\/agents\/[^/]+\/(pause|resume)$/, "Govern per-agent pause for a person token (ADR 0051)"],
+  [/^\/api\/approvals\/[^/]+\/votes$/, "Govern vote for a person token (ADR 0026, 0051)"],
+  [/^\/api\/mandates\/[^/]+\/revoke$/, "mandate revoke for a person token (ADR 0040, 0051)"],
+  [/^\/api\/chat\/[^/]+$/, "agent layer conversation (ADR 0027, 0054)"],
+];
+
+const client = (env: Env): Client => ({ issuer: env.ISSUER, clientId: env.CLIENT_ID, clientSecret: env.CLIENT_SECRET });
+const json = (body: unknown, status = 200, headers: HeadersInit = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    const p = url.pathname;
+    try {
+      if (p === "/auth/login" && req.method === "GET") return await login(req, env, url);
+      if (p === "/auth/callback" && req.method === "GET") return await callback(req, env, url);
+      if (p === "/auth/logout" && req.method === "POST") return await logout(req, env);
+      if (p === "/auth/backchannel-logout" && req.method === "POST") return await backchannel(req, env);
+      if (p.startsWith("/api/")) return await api(req, env, url);
+    } catch (e) {
+      console.error(`web: ${req.method} ${p} failed: ${e instanceof Error ? e.message : "unknown"}`);
+      return p.startsWith("/api/") ? json({ error: "unavailable" }, 503) : new Response("Sign-in is unavailable. Try again in a moment.", { status: 503 });
+    }
+    return env.ASSETS.fetch(req);
+  },
+} satisfies ExportedHandler<Env>;
+
+async function login(req: Request, env: Env, url: URL): Promise<Response> {
+  const meta = await discover(client(env));
+  const verifier = randomToken(48);
+  const state = randomToken();
+  const nonce = randomToken();
+  const flow = { verifier, state, nonce, returnTo: returnPath(url.searchParams.get("return_to")) };
+  const to = new URL(meta.authorization_endpoint);
+  to.search = new URLSearchParams({
+    response_type: "code",
+    client_id: env.CLIENT_ID,
+    redirect_uri: `${env.APP_ORIGIN}/auth/callback`,
+    scope: SCOPES,
+    state,
+    nonce,
+    code_challenge: await sha256url(verifier),
+    code_challenge_method: "S256",
+    ...(url.searchParams.get("org") ? { org_hint: url.searchParams.get("org")! } : {}),
+  }).toString();
+  const key = await sealKey(env.SESSION_KEY);
+  return new Response(null, { status: 302, headers: { location: to.toString(), "set-cookie": cookie(FLOW_COOKIE, await seal(key, FLOW_COOKIE, flow, FLOW_TTL_S), FLOW_TTL_S), "cache-control": "no-store" } });
+}
+
+async function callback(req: Request, env: Env, url: URL): Promise<Response> {
+  const key = await sealKey(env.SESSION_KEY);
+  const flow = await open<{ verifier: string; state: string; nonce: string; returnTo: string }>(key, FLOW_COOKIE, readCookie(req, FLOW_COOKIE));
+  const code = url.searchParams.get("code");
+  if (!flow || !code || url.searchParams.get("state") !== flow.state) return new Response("This sign-in link expired. Start again from the app.", { status: 400 });
+  const c = client(env);
+  const tokens = await exchangeCode(c, code, flow.verifier, `${env.APP_ORIGIN}/auth/callback`);
+  const claims = await verifyIdToken(c, tokens.idToken, flow.nonce);
+  const record: SessionRecord = {
+    sub: claims.sub,
+    sid: claims.sid!,
+    name: claims.name ?? claims.email ?? "",
+    email: claims.email ?? "",
+    org: claims.org ? { id: claims.org.id, slug: claims.org.slug ?? "", name: claims.org.name ?? "", role: claims.org.role ?? "member", personal: false } : null,
+    refreshToken: tokens.refreshToken,
+    createdAt: Date.now(),
+  };
+  await vaultFor(env, record.sid).create(record);
+  const headers = new Headers({ location: flow.returnTo, "cache-control": "no-store" });
+  headers.append("set-cookie", cookie(SESSION_COOKIE, await seal(key, SESSION_COOKIE, { sid: record.sid, sub: record.sub }, SESSION_TTL_S), SESSION_TTL_S));
+  headers.append("set-cookie", cookie(FLOW_COOKIE, "", 0));
+  return new Response(null, { status: 302, headers });
+}
+
+async function sessionOf(req: Request, env: Env): Promise<{ sid: string; sub: string } | null> {
+  return open<{ sid: string; sub: string }>(await sealKey(env.SESSION_KEY), SESSION_COOKIE, readCookie(req, SESSION_COOKIE));
+}
+
+async function logout(req: Request, env: Env): Promise<Response> {
+  // A cross-site form cannot sign anyone out: the browser must say the request came from this origin.
+  if (req.headers.get("origin") !== env.APP_ORIGIN) return new Response(null, { status: 403 });
+  const s = await sessionOf(req, env);
+  if (s) {
+    const refreshToken = await vaultFor(env, s.sid).end();
+    if (refreshToken) await revoke(client(env), refreshToken);
+  }
+  const meta = await discover(client(env)).catch(() => null);
+  const to = meta?.end_session_endpoint ? `${meta.end_session_endpoint}?client_id=${encodeURIComponent(env.CLIENT_ID)}&post_logout_redirect_uri=${encodeURIComponent(env.APP_ORIGIN)}` : env.ISSUER;
+  return new Response(null, { status: 303, headers: { location: to, "set-cookie": cookie(SESSION_COOKIE, "", 0), "cache-control": "no-store" } });
+}
+
+async function backchannel(req: Request, env: Env): Promise<Response> {
+  const form = await req.formData().catch(() => null);
+  const token = form?.get("logout_token");
+  if (typeof token !== "string") return new Response(null, { status: 400 });
+  try {
+    const { sid } = await verifyLogoutToken(client(env), token);
+    await vaultFor(env, sid).end();
+    return new Response(null, { status: 200, headers: { "cache-control": "no-store" } });
+  } catch {
+    return new Response(null, { status: 400 });
+  }
+}
+
+async function api(req: Request, env: Env, url: URL): Promise<Response> {
+  const s = await sessionOf(req, env);
+  if (!s) return json({ error: "unauthenticated" }, 401);
+  const vault = vaultFor(env, s.sid);
+  const record = await vault.session();
+  if (!record || record.sub !== s.sub) return json({ error: "unauthenticated" }, 401, { "set-cookie": cookie(SESSION_COOKIE, "", 0) });
+  const p = url.pathname;
+
+  if (req.method === "POST") {
+    // Writes come only from this origin's own pages.
+    if (req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
+    if (p === "/api/realtime") return realtime(env, vault, record.org?.id);
+    for (const [re, waitingOn] of PENDING) if (re.test(p)) return json({ error: "pending", waitingOn }, 501);
+    return json({ error: "not_found" }, 404);
+  }
+  if (p === "/api/session") return json(viewerOf(record));
+  if (p === "/api/work") {
+    const r = await call(env.EVENTS_URL, "/v1/activity?limit=100", vault, AUDIENCE.events);
+    if (r instanceof Response) return r;
+    return json(toWorkPage(r as { activity: unknown[] }, url.searchParams.get("filter")));
+  }
+  if (p === "/api/wallet") {
+    const w = await call(env.BILLING_URL, "/v1/wallet", vault, AUDIENCE.billing);
+    if (w instanceof Response) return w;
+    const l = await call(env.BILLING_URL, "/v1/ledger?limit=20", vault, AUDIENCE.billing);
+    if (l instanceof Response) return l;
+    return json(toWallet(w as Parameters<typeof toWallet>[0], l as Parameters<typeof toWallet>[1]));
+  }
+  return json({ error: "pending", waitingOn: "ADR 0051" }, 501);
+}
+
+/** One platform read with the audience's token. Errors become the app's closed set, never upstream text. */
+async function call(base: string, path: string, vault: VaultStub, audience: string): Promise<unknown> {
+  const grant = await vault.token(audience);
+  if (!grant) return json({ error: "unauthenticated" }, 401);
+  const r = await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${grant.token}`, accept: "application/json" }, signal: AbortSignal.timeout(8_000) });
+  if (r.ok) return r.json();
+  return json({ error: r.status === 403 ? "forbidden" : r.status === 404 ? "not_found" : "unavailable" }, r.status === 403 || r.status === 404 ? r.status : 503);
+}
+
+/**
+ * The browser's realtime URL, as Accounts' activity page makes it: a subscribe-only token for the org's
+ * events channel, turned into an SSE URL. Every message is a nudge to refetch through /api. null: poll.
+ */
+async function realtime(env: Env, vault: VaultStub, orgId: string | undefined): Promise<Response> {
+  if (!orgId || env.REALTIME_FEED !== "ably") return json({ url: null });
+  const grant = await vault.token(AUDIENCE.events);
+  if (!grant) return json({ error: "unauthenticated" }, 401);
+  const channel = orgEventsChannel(orgId);
+  const r = await fetch(`${env.EVENTS_URL}/v1/realtime/token`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${grant.token}`, "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ channels: [channel] }),
+    signal: AbortSignal.timeout(8_000),
+    redirect: "error",
+  }).catch(() => null);
+  if (!r?.ok) return json({ url: null });
+  const body = (await r.json().catch(() => ({}))) as { token?: unknown };
+  return json({ url: typeof body.token === "string" ? ablyBrowserFeed().url(body.token, [channel]) : null });
+}
+
+type VaultStub = Pick<Vault, "session" | "token" | "end" | "create">;
+
+function vaultFor(env: Env, sid: string): VaultStub {
+  return env.VAULT.get(env.VAULT.idFromName(sid)) as unknown as VaultStub;
+}
+
+/** One vault per Accounts session: strongly consistent storage, and every refresh for it runs here, in order. */
+export class SessionVault extends DurableObject<Env> {
+  private vault: Vault;
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    const storage: VaultStorage = { get: (k) => ctx.storage.get(k), put: (k, v) => ctx.storage.put(k, v), deleteAll: () => ctx.storage.deleteAll() };
+    this.vault = new Vault(storage, refresher(client(env)));
+  }
+  create(record: SessionRecord) {
+    return this.vault.create(record);
+  }
+  session() {
+    return this.vault.session();
+  }
+  token(resource: string) {
+    return this.vault.token(resource);
+  }
+  end() {
+    return this.vault.end();
+  }
+}
