@@ -614,16 +614,43 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
     audit: (cursor) => wait(() => page(scenario === "new" ? auditFor(scenario).slice(-1) : auditFor(scenario), cursor, 25)),
     members: () => wait(() => (scenario === "org" ? { members: MEMBERS, teams: TEAMS } : { members: [{ ...MEMBERS[0]!, role: "owner" as const, teams: [] }], teams: [] })),
     drive: (folder) => wait(() => driveFor(scenario, folder)),
-    chat: (agentId) => wait(() => chats.get(agentId) ?? (agentId === "agt_01scout" && scenario !== "new" ? seedChat() : [])),
+    chat: (agentId) => wait(() => chats.get(agentId) ?? seedFor(agentId, scenario)),
     send: (agentId, text) =>
       wait(() => {
-        const before = chats.get(agentId) ?? (agentId === "agt_01scout" ? seedChat() : []);
+        const before = chats.get(agentId) ?? seedFor(agentId, scenario);
         const n = before.length;
         const next = [...before, { id: `m${n}`, from: "person" as const, text, at: new Date(FAKE_NOW).toISOString() }, { id: `m${n + 1}`, from: "agent" as const, text: "On it. I will post what I find here.", at: new Date(FAKE_NOW).toISOString() }];
         chats.set(agentId, next);
         return next;
       }),
   };
+}
+
+function seedFor(agentId: string, scenario: Scenario): ChatMessage[] {
+  if (scenario === "new") return [];
+  if (agentId === "agt_01scout") return seedChat();
+  if (agentId === "agt_09close" && scenario === "org") return longChat();
+  return [];
+}
+
+/** Worst case: a long thread, a long unbroken string, a decided ask, and an ask this app cannot draw. */
+function longChat(): ChatMessage[] {
+  const t: [ChatMessage["from"], string, number, ChatMessage["ui"]?][] = [
+    ["person", "Can you reconcile the November Stripe payouts against open invoices before Friday?", 60 * 26],
+    ["agent", "Yes. I will match each payout to its invoices by amount, date and customer, and list anything I cannot match.", 60 * 26 - 1],
+    ["agent", "Done with the first pass. 1,204 of 1,240 payouts match exactly. 31 match within a cent of rounding. 5 do not match anything.", 60 * 4],
+    ["person", "What are the five?", 60 * 3 + 30],
+    [
+      "agent",
+      "Two are refunds booked against the wrong month, one is a duplicate payout Stripe already reversed, and two belong to a customer whose invoices are in another workspace. Details are in the export: https://drive.example.com/northwind/billing/reconciliation/2026-11/unmatched-payouts-with-candidate-invoices-and-notes.csv",
+      60 * 3 + 20,
+    ],
+    ["person", "Book the refunds in October and leave the other workspace alone.", 60 * 3 + 5],
+    ["agent", "I can move the two refunds, but closing November needs a person: it locks the month for everyone.", 60 * 3, { type: "genui", v: 1, program: 'root = Card([a])\na = Approval("apr_01jq8x2m4n6p8r0t2v4x6z8b0g")' }],
+    ["agent", "Earlier I also asked to export the ledger to the accountant's portal. That ask has since closed.", 60 * 2, { type: "genui", v: 1, program: 'root = Card([a])\na = Approval("apr_missing_or_closed")' }],
+    ["agent", "Supercalifragilisticexpialidocious_reconciliation_identifier_without_any_spaces_0123456789", 30],
+  ];
+  return t.map(([from, text, min, ui], i) => ({ id: `lc${i}`, from, text, at: ago(min), ...(ui ? { ui } : {}) }));
 }
 
 function seedChat(): ChatMessage[] {

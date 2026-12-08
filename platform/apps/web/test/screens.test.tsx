@@ -103,6 +103,8 @@ describe("screens", () => {
     ["/drive", "Every file"],
     ["/drive?folder=fld_reports", "November close"],
     ["/org?member=usr_eli", "Agents they own"],
+    ["/chat", "Conversations"],
+    ["/chat/agt_09close", "This ask has closed"],
     ["/nowhere", "Nothing here"],
   ])("%s renders", async (path, expected) => {
     expect(text(await render("org", path))).toContain(expected);
