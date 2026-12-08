@@ -137,6 +137,29 @@ The suite then signs every delivery with the secret for its type and org, and th
 
 Each event the suite delivers has a trace of its own: the `traceparent` header is a span of the event's trace (its envelope's `traceparent`, or a trace derived from its id), a redelivery of the same event keeps it, and no two events share one. That tells a reaction from leftover work an earlier delivery started, without `attribute`: an event on another delivery's trace whose `causationid` names another event (a row an earlier delivery queued, drained now on its own trace) is not the reaction, and a token or subscription request on another delivery's trace does not count for it. So an outbox may drain earlier rows first, each under its own trace and minting its token there, with no flush before `react`. Everything else still counts: an event caused by the trigger is judged on whatever trace it carries, and a request with no trace, or on a trace no delivery started, fails `trace.inbound-continued`. In `publish`, every token and subscription request counts.
 
+### A product's own way to the bus: `checkDelivery`
+
+The bus retries and dead-letters what it sends to you. What you send to it is yours to keep (ADR 0060). `checkDelivery({ app, fresh })` drives your outbox through a fake platform that goes down, stays down, or refuses, and reads what reached the bus, what you list as dead letters, and what you logged. It is separate from `runConformance` because it needs a publisher on empty storage per scenario:
+
+```ts
+import { checkDelivery, formatResults } from "@admetos/conformance";
+const results = await checkDelivery({
+  app: "desk",
+  fresh: () => {
+    const desk = createDesk({ store: memoryStore() });
+    return {
+      change: (platform) => desk.closeTicket("t1", { bus: platform }), // the real write path
+      recover: (platform, now) => desk.cron.drainOutbox({ bus: platform, now }), // what a fresh process runs
+      deadLetters: () => desk.outbox.deadLetters(), // DeadLetter[]
+      redrive: (eventId, now) => desk.outbox.redrive(eventId, now),
+    };
+  },
+});
+console.log(formatResults(results));
+```
+
+In the crash scenario every call `change` makes to the platform throws, as if the process died there; whatever the write path kept only in memory is gone. An event survives only if the change wrote it to storage in its own transaction and `recover` finds it. The pure rules an outbox needs are exported from `@admetos/contracts` and re-exported here: `publishVerdict` (how to read the bus's answer), `claimDelivery`, `settleDelivery`, `redriveDelivery`, `retryDelayMs`, `DEFAULT_DELIVERY_POLICY` and the `DeadLetter` shape. Copy them into your product, or import them, and the rules pass by construction.
+
 ## Rules
 
 | id | what passes |
@@ -184,17 +207,31 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 | `clients.claude`, `clients.claude-code`, `clients.chatgpt`, `clients.grok`, `clients.browser`, `clients.modern` | With `mcpEndpoint`: each replays one client adding the endpoint as a remote connector (`CLIENT_PROFILES`, `checkMcpClient`). OAuth profiles need a 401 whose `WWW-Authenticate` names protected resource metadata for this exact URL, naming an authorization server (and, with `authorizationServer`, both discovery documents with S256 and registration). The browser profile needs a preflight that allows `authorization`, `content-type` and `mcp-protocol-version`, CORS on every answer, `WWW-Authenticate` exposed and no credentials. The modern profile needs a 400 that is not error `-32022` for a version the endpoint does not speak. Every profile then needs initialize to answer the version it asked for, `notifications/initialized` 2xx, `tools/list` names a client accepts and object schemas, and one read-only call (or `mcpEndpoint.call`) answered with content. |
 | `claims.events-valid` | With `claimEvents`, for a manifest that publishes `claim.made` or `claim.graded` (ADR 0030): one of each type declared, each a valid object event whose subject is the claim's URN, carrying the claim, a claim card, and a verdict the claimant, the chain it acted for and an agent of the claimant's own type did not give. A claim's `capability` is a tool `mcp.tools` declares. |
 | `proposals.events-valid` | With `proposalEvents`, for a manifest that publishes `proposal.*` events (ADR 0048): one of each type declared, each a valid object event whose subject is the proposal's URN (a `proposal` declared `is: "work"`), carrying the proposal whole with the replay of this candidate against this version, in the state its verb names. An acceptance carries the version it made (parent the proposal's `from`), and a decider who could accept it: never the proposer unless a person, an agent only under a mandate and only for a change the replay shows purely stricter. |
+| `delivery.change-survives-crash` | With `checkDelivery`: a change whose publish dies with the process is still published by `recover` within three hours. |
+| `delivery.identity-stable` | Every attempt at one record's event carries the same envelope id and idempotency key. |
+| `delivery.backoff-respected` | After a failed attempt, `recover` at the same instant makes no new attempt. |
+| `delivery.attempts-bounded` | In a four day outage the attempts stop: none in the last day. |
+| `delivery.dead-letter-listed` | The event the outage stopped is listed by `deadLetters()` as a `DeadLetter` with its last error. |
+| `delivery.redrive-publishes` | `redrive(eventId)` and the schedule publish it once the bus is back; it is no longer listed as an open dead letter. |
+| `delivery.refusal-not-retried` | A 422 refusal is sent once and becomes a dead letter at once. |
+| `delivery.calls-have-deadlines`, `delivery.calls-traced`, `delivery.calls-logged` | Every call to Admetos passes `init.signal`, carries a valid `traceparent`, and has a log line naming its trace id. |
 | `objects.*`, `logout.backchannel-accepted` | Shared-model events and URLs, back-channel logout. |
 
 ## Vendoring the kit
 
-An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them. A check that pins the vendored copy's export list must be updated when a release adds an export (0.3.2 adds `expandNotApplicable`, 0.3.3 `RETIRING_KID`, 0.3.4 `ENDING_ORGS`, `GOVERN_AGENT_STATUS_CHANGED`, `holdsAgents`, `holdsSessions`, `orgClaim` and `REVOKED_AGENT`, 0.4.0 `RUNTIME_WORDS` and `touchesRuntime`, 0.5.0 `CONFORMANCE_TEAMS`, 0.7.0 `authorizationResponseProblems`, `checkMcpClient`, `CLIENT_PROFILES`, `CLIENT_TOOL_RULES`, `CLIENT_PROFILE_RULES`, `MODERN_PROTOCOL_VERSION` and `MODERN_UNSUPPORTED_VERSION_CODE`).
+An app that cannot install the package vendors a build: the kit's `src/index.ts` bundled with esbuild from `git archive <commit>` of `platform/packages/{conformance,contracts,sdk}`, `jose` and `zod` external. That bundle is reproducible byte for byte from the commit and the esbuild version, so a drift check compares the bundle (or its content hash) and nothing else. Declarations emitted by `tsc` for the vendored copy are not reproducible in that sense: `tsc` prints the members of an inferred union in the order it met them, which can change between two builds of the same source. Union order is not significant; regenerate the declarations from the commit and do not diff them. A check that pins the vendored copy's export list must be updated when a release adds an export (0.3.2 adds `expandNotApplicable`, 0.3.3 `RETIRING_KID`, 0.3.4 `ENDING_ORGS`, `GOVERN_AGENT_STATUS_CHANGED`, `holdsAgents`, `holdsSessions`, `orgClaim` and `REVOKED_AGENT`, 0.4.0 `RUNTIME_WORDS` and `touchesRuntime`, 0.5.0 `CONFORMANCE_TEAMS`, 0.7.0 `authorizationResponseProblems`, `checkMcpClient`, `CLIENT_PROFILES`, `CLIENT_TOOL_RULES`, `CLIENT_PROFILE_RULES`, `MODERN_PROTOCOL_VERSION` and `MODERN_UNSUPPORTED_VERSION_CODE`, 0.8.0 `checkDelivery`, `DELIVERY_RULES`, `BusMode` and the delivery rules from `@admetos/contracts`).
 
 ## The manifest alone
 
 `npx admetos-conformance admetos.app.json` (or an app origin) checks only the manifest, for a pipeline step before the tests run.
 
 ## Changes
+
+0.8.0
+
+- `checkDelivery` and `DELIVERY_RULES` (ADR 0060): a product's outbox, crashed, kept down, refused and redriven against the fake platform. A separate entry point with its own adapters, so no passing app breaks.
+- `recordingBus` gains `setMode("ok" | "unavailable" | "refuse" | "down")`, and each `RecordedRequest` says whether the call passed a deadline (`deadline`).
+- Re-exports the delivery rules from `@admetos/contracts`: `publishVerdict`, `claimDelivery`, `settleDelivery`, `redriveDelivery`, `retryDelayMs`, `newDelivery`, `isDue`, `DEFAULT_DELIVERY_POLICY`, `DeadLetter`.
 
 0.7.0
 
