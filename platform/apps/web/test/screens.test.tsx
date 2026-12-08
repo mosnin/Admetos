@@ -19,6 +19,7 @@ async function seedFor(scenario: Scenario): Promise<Map<string, unknown>> {
     ["approvals:waiting", await c.approvals("waiting")],
     ["approvals:decided", await c.approvals("decided")],
     ["work:everything", await c.work("everything")],
+    ["records", await c.records()],
     ["connections", await c.connections()],
     ["drive", await c.drive()],
     ["wallet", await c.wallet()],
@@ -76,6 +77,9 @@ describe("screens", () => {
   it.each([
     ["/agents", "Working"],
     ["/agents/agt_01scout", "Claims met"],
+    ["/agents/agt_01scout", "Runs"],
+    ["/work", "All work"],
+    ["/work", "Activity"],
     ["/chat/agt_01scout", "Which leads from the trade show"],
     ["/governance", "Waiting"],
     ["/governance/mandates", "Standing"],
@@ -86,6 +90,13 @@ describe("screens", () => {
     ["/nowhere", "Nothing here"],
   ])("%s renders", async (path, expected) => {
     expect(text(await render("org", path))).toContain(expected);
+  });
+
+  it("a solo account's roster has no owner column or owner filter", async () => {
+    const solo = text(await render("solo", "/agents"));
+    expect(solo).toContain("Roster");
+    expect(solo).not.toContain("Any owner");
+    expect(text(await render("org", "/agents"))).toContain("Any owner");
   });
 
   it("draws an agent's ask in chat as the approval it names, loaded by id", async () => {

@@ -13,6 +13,7 @@ import type {
   Connection,
   DriveItem,
   Home,
+  LiveWork,
   Mandate,
   Member,
   Policy,
@@ -41,6 +42,8 @@ export interface AdmetosClient {
   /** One vote on a held call (ADR 0026). Idempotent on (handle, viewer): a repeat returns the same state. */
   decide(handle: string, vote: "approve" | "deny", idempotencyKey: string): Promise<Approval>;
   work(filter: WorkFilter, cursor?: string): Promise<Page<WorkItem>>;
+  /** Every piece of work the viewer's agents are doing or did, across products, newest first. */
+  records(): Promise<LiveWork[]>;
   connections(): Promise<Connection[]>;
   cards(): Promise<Card[]>;
   wallet(): Promise<Wallet>;
@@ -85,6 +88,7 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   approvals: { status: "pending", source: "Govern approvals for a person token (ADR 0026, 0051)" },
   decide: { status: "pending", source: "Govern vote for a person token (ADR 0026, 0051)" },
   work: { status: "live", source: "events GET /v1/activity (events:read) and /v1/links cards" },
+  records: { status: "pending", source: "run cards across products from the links graph, by agent (ADR 0029, 0051)" },
   connections: { status: "pending", source: "connections person read (ADR 0035 decision 7, 0045, 0046, 0051)" },
   cards: { status: "pending", source: "card vault person read (ADR 0036, 0051)" },
   wallet: { status: "live", source: "billing GET /v1/wallet, /v1/ledger, /v1/budgets (wallet:read)" },

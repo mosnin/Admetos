@@ -410,6 +410,7 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
       }),
     work: (filter: WorkFilter, cursor) =>
       wait(() => page(filter === "everything" ? work : filter === "agents" ? work.filter((w) => w.actor.kind === "agent") : work.filter((w) => w.actor.name === ME.name), cursor)),
+    records: () => wait(() => workTableFor(scenario)),
     connections: () => wait(() => connectionsFor(scenario)),
     cards: () =>
       wait((): Card[] =>
