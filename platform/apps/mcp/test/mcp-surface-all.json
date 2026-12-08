@@ -106,6 +106,10 @@
             "description": "The tool's arguments, as admetos_describe shows them.",
             "type": "object"
           },
+          "mandate": {
+            "description": "A mandate you were granted that covers this call (mnd_…), if any.",
+            "type": "string"
+          },
           "name": {
             "description": "The tool's name, <app>_<tool>.",
             "type": "string"

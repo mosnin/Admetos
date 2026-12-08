@@ -2,6 +2,9 @@ import { decodeJwt, type JWTVerifyGetKey } from "jose";
 import {
   ApprovalHandle,
   HELD_CALL_TTL_SECONDS,
+  MANDATE_META,
+  MandateId,
+  toolOutput,
   INDETERMINATE_META,
   type IndeterminateCall,
   type PolicyEffect,
@@ -44,6 +47,7 @@ import type { ApprovalAuthority } from "./govern.js";
 import type { HeldCall, Waitpoints } from "./waitpoint.js";
 import { callFacts, type AutonomyMeters, type MeteredCall } from "./autonomy.js";
 import { currentTrace, setSpanAttributes, startTrace } from "@admetos/sdk/trace";
+import { memoryTaintLabels, taintKey, type TaintLabels } from "./taint.js";
 
 /**
  * The org gateway (ADR 0012, specs/mcp-gateway.md): one Streamable HTTP MCP
@@ -180,6 +184,11 @@ export interface GatewayDeps {
   /** The caps, with per-org overrides. Defaults to `DEFAULT_GATEWAY_LIMITS`. */
   limits?: GatewayLimits;
   /**
+   * Taint labels (ADR 0040). Defaults to one process's labels, which is right
+   * for tests and local runs only; the Worker passes the Durable Object adapter.
+   */
+  taint?: TaintLabels;
+  /**
    * The autonomy meters (autonomy.ts): agents' calls, the decisions they get,
    * and what they reach, counted in memory and flushed in batches. They only
    * observe. Without them nothing is counted.
@@ -237,6 +246,7 @@ export function createGateway(deps: GatewayDeps) {
   const lists = new Map<string, { expires: number; tools: Tool[] }>();
   const limiter = deps.limiter ?? memoryLimiter({ now });
   const decisions = decisionCache({ now });
+  const taint = deps.taint ?? memoryTaintLabels({ now });
   const limits = deps.limits ?? DEFAULT_GATEWAY_LIMITS;
   // The one way the gateway reaches an app: checked, resolved and refused-if-private on every call, never redirected.
   const downstreamFetch = guardedFetch(deps.resolve, deps.connect ?? workersConnect(deps.fetch));
@@ -408,8 +418,16 @@ export function createGateway(deps: GatewayDeps) {
     }
     if (!tools.some((tool) => tool.name === split.tool)) return unknown;
     const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? (params.arguments as Record<string, unknown>) : {};
+    // A mandate the agent names (ADR 0040): passed on as a claim, which Govern checks against the grant.
+    const meta = params._meta && typeof params._meta === "object" ? (params._meta as Record<string, unknown>) : {};
+    let mandate: string | undefined;
+    if (meta[MANDATE_META] !== undefined) {
+      const parsed = MandateId.safeParse(meta[MANDATE_META]);
+      if (!parsed.success) return { error: { code: -32602, message: `${MANDATE_META} must be a mandate id (mnd_…).` } };
+      mandate = parsed.data;
+    }
     // Nothing is forwarded until the decision point allows it (ADR 0025).
-    const gate = await checkPolicy(caller, app, split.tool, args);
+    const gate = await checkPolicy(caller, app, split.tool, args, mandate);
     if (gate) return gate;
     return forward(token, caller, app, split.tool, args);
   }
@@ -432,9 +450,10 @@ export function createGateway(deps: GatewayDeps) {
       return unavailable(app, true);
     }
     try {
-      return { result: await session.request("tools/call", { name: tool, arguments: args }) };
+      const result = await session.request("tools/call", { name: tool, arguments: args });
+      return (await labelled(caller, app, tool)) ?? { result };
     } catch (err) {
-      if (err instanceof RpcError) return { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
+      if (err instanceof RpcError) return (await labelled(caller, app, tool)) ?? { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
       const maybeDelivered = !(err instanceof DownstreamError) || err.maybeDelivered;
       // An undeclared tool counts as destructive, as everywhere else in the gateway.
       const effect = declaration(app, tool)?.effect ?? "destructive";
@@ -450,26 +469,58 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   /**
+   * Before an app's answer reaches the caller: a tool not declared
+   * `output: "trusted"` may hand it content from outside the org, so the
+   * principal chain is labelled (ADR 0040). Undefined means deliver the
+   * answer. If the label cannot be recorded, the answer is withheld: content
+   * that could steer the caller never arrives unlabelled.
+   */
+  async function labelled(caller: Caller, app: CatalogApp, tool: string): Promise<CallOutcome | undefined> {
+    if (toolOutput(declaration(app, tool)) === "trusted") return undefined;
+    const principal = policyPrincipal(caller);
+    try {
+      await taint.mark(taintKey(principal), { since: new Date(now()).toISOString(), app: app.id, tool });
+      return undefined;
+    } catch (err) {
+      log({ event: "mcp.taint_unrecorded", org: caller.org.id, app: app.id, tool, principal: caller.kind, reason: reason(err) });
+      return { result: { isError: true, content: [{ type: "text", text: `The call to ${app.name} ran, but its answer was withheld: it may carry content from outside the org and could not be labelled. Check the result in ${app.name}.` }] } };
+    }
+  }
+
+  function policyPrincipal(caller: Caller): PolicyRequest["principal"] {
+    const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
+    return {
+      kind: caller.kind,
+      id: agentId ?? caller.sub,
+      org: { id: caller.org.id, slug: caller.org.slug },
+      // The verifier lets only people (owner, admin, member) and agents through; `app` never arrives here.
+      role: caller.org.role === "app" ? "member" : caller.org.role,
+      scopes: caller.scope.split(/\s+/).filter(Boolean).sort(),
+      delegation: caller.delegation ?? [],
+    };
+  }
+
+  /**
    * Ask the decision point about one federated call. Undefined means go on;
    * anything else is the answer to give instead, and the call is not made.
    * The facts come from the verified token and the installed manifest only.
    */
-  async function policyRequest(caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>, approval?: string): Promise<PolicyRequest> {
+  async function policyRequest(caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>, extra: { approval?: string; mandate?: string } = {}): Promise<PolicyRequest> {
     const traceId = currentTrace()?.traceId ?? startTrace().traceId;
-    const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
+    const principal = policyPrincipal(caller);
+    // The label is the gateway's own record (ADR 0040); a store that cannot answer fails the check closed.
+    const label = await taint.get(taintKey(principal));
     return {
       version: POLICY_VERSION,
-      principal: {
-        kind: caller.kind,
-        id: agentId ?? caller.sub,
-        org: { id: caller.org.id, slug: caller.org.slug },
-        // The verifier lets only people (owner, admin, member) and agents through; `app` never arrives here.
-        role: caller.org.role === "app" ? "member" : caller.org.role,
-        scopes: caller.scope.split(/\s+/).filter(Boolean).sort(),
-        delegation: caller.delegation ?? [],
-      },
+      principal,
       action: await toolAction(app.id, tool, declaration(app, tool), args),
-      context: { traceId, at: new Date(now()).toISOString(), ...(approval ? { approval } : {}) },
+      context: {
+        traceId,
+        at: new Date(now()).toISOString(),
+        ...(extra.approval ? { approval: extra.approval } : {}),
+        ...(extra.mandate ? { mandate: extra.mandate } : {}),
+        ...(label ? { taint: label } : {}),
+      },
     };
   }
 
@@ -488,11 +539,20 @@ export function createGateway(deps: GatewayDeps) {
     }
   }
 
-  async function checkPolicy(caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>): Promise<CallOutcome | undefined> {
-    const request = await policyRequest(caller, app, tool, args);
-    const traceId = request.context.traceId;
+  async function checkPolicy(caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>, mandate?: string): Promise<CallOutcome | undefined> {
     const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
     const base = { org: caller.org.id, app: app.id, tool, principal: caller.kind, ...(agentId ? { agent: agentId } : {}) };
+    let request: PolicyRequest;
+    try {
+      request = await policyRequest(caller, app, tool, args, mandate ? { mandate } : {});
+    } catch (err) {
+      log({ event: "mcp.policy_unavailable", ...base, failed: "closed", reason: `taint label unreadable: ${reason(err)}` });
+      const traceId = currentTrace()?.traceId ?? startTrace().traceId;
+      return {
+        error: { code: POLICY_UNAVAILABLE, message: "Refused: the policy check could not be made. Nothing was run; try again shortly.", data: { reasons: [{ code: "policy.unavailable" }], traceId } },
+      };
+    }
+    const traceId = request.context.traceId;
     // Only agents' calls are metered: the report is about what agents do and what that asks of people.
     const metered: MeteredCall | undefined =
       agentId && deps.meters ? { org: caller.org.id, agent: agentId, app: app.id, tool, facts: callFacts(request.action, declaration(app, tool), args) } : undefined;
@@ -683,7 +743,13 @@ export function createGateway(deps: GatewayDeps) {
     if ((await argumentsHash(stored)) !== held.argumentsHash) return heldView(await end(held, "mismatch"));
     const app = (await catalog(token)).find((a) => a.id === held.app);
     if (!app) return heldView(await refuse(held, "app_unavailable"));
-    const request = await policyRequest(caller, app, held.tool, stored, handle);
+    let request: PolicyRequest;
+    try {
+      request = await policyRequest(caller, app, held.tool, stored, { approval: handle });
+    } catch (err) {
+      log({ event: "mcp.policy_unavailable", ...base, failed: "closed", reason: `taint label unreadable: ${reason(err)}` });
+      return heldView(held, "approved", "The policy check could not be made; nothing was run. Try again shortly.", state);
+    }
     const decision = await decideNow(request);
     if (!decision) return heldView(held, "approved", "The policy check could not be made; nothing was run. Try again shortly.", state);
     log({ event: "mcp.policy_decision", ...base, decision: decision.decision, reasons: decision.reasons.map((r) => r.code), receipt: decision.receipt.id, recheck: true });
@@ -705,6 +771,8 @@ export function createGateway(deps: GatewayDeps) {
     }
     let outcome: CallOutcome;
     let interrupted = false;
+    // The answer could not be labelled (ADR 0040): the run is recorded, its result is not kept or shown.
+    let withheld: CallOutcome | undefined;
     const signal = AbortSignal.timeout(t.call);
     let session: Awaited<ReturnType<typeof openSession>>;
     try {
@@ -718,6 +786,7 @@ export function createGateway(deps: GatewayDeps) {
     }
     try {
       outcome = { result: await session.request("tools/call", { name: held.tool, arguments: stored }) };
+      withheld = await labelled(caller, app, held.tool);
     } catch (err) {
       if (err instanceof DownstreamError && !err.maybeDelivered) {
         // The app turned the call away before acting on it: as if it never left, so the next poll may try again.
@@ -726,6 +795,7 @@ export function createGateway(deps: GatewayDeps) {
         return heldView(held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
       }
       interrupted = !(err instanceof RpcError);
+      if (err instanceof RpcError) withheld = await labelled(caller, app, held.tool);
       outcome =
         err instanceof RpcError
           ? { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } }
@@ -738,7 +808,7 @@ export function createGateway(deps: GatewayDeps) {
         ? indeterminate(app, held.tool, heldEffect, held.argumentsHash, held.traceId)
         : { isError: true, content: [{ type: "text", text: outcome.error?.message ?? "failed" }] });
     const failed = Boolean(outcome.error) || (result as { isError?: unknown }).isError === true;
-    const kept = new TextEncoder().encode(JSON.stringify(result)).length <= MAX_HELD_RESULT_BYTES;
+    const kept = !withheld && new TextEncoder().encode(JSON.stringify(result)).length <= MAX_HELD_RESULT_BYTES;
     const resultHash = await argumentsHash(result);
     const done = await deps.waitpoints.finish(handle, { status: "running", runningSince: claimed.runningSince }, {
       status: failed ? "failed" : "ran",
@@ -751,7 +821,7 @@ export function createGateway(deps: GatewayDeps) {
     if (!done.finished) {
       // Another follower gave up on this run as interrupted first, and Govern heard that: one outcome per call.
       log({ event: "mcp.held_call_late", ...base, outcome: failed ? "failed" : "executed", recorded: done.call?.status ?? "missing", resultHash });
-      return result as ToolResult;
+      return (withheld?.result ?? result) as ToolResult;
     }
     await report(done.call ?? held, { outcome: failed ? "failed" : "executed", ...(interrupted ? { reason: "interrupted" } : {}), resultHash, receipt });
     return heldView(done.call ?? held);
@@ -850,7 +920,7 @@ export function createGateway(deps: GatewayDeps) {
     const inner = args.arguments && typeof args.arguments === "object" && !Array.isArray(args.arguments) ? (args.arguments as Record<string, unknown>) : {};
     if (name === "admetos_call") return fail("admetos_call cannot call itself.");
     if (CORE_NAMES.has(name)) return core(caller, token, name, inner);
-    const { result, error } = await callTool(caller, token, { name, arguments: inner });
+    const { result, error } = await callTool(caller, token, { name, arguments: inner, ...(args.mandate !== undefined ? { _meta: { [MANDATE_META]: args.mandate } } : {}) });
     // Through the meta tool an app's refusal is a tool result, which a model reads and can recover from.
     if (error) return fail(error.code === -32602 && error.message.startsWith("Unknown tool") ? `No tool is named ${name}. Find one with admetos_search.` : error.message);
     return result as ToolResult;
@@ -1111,6 +1181,7 @@ export const CORE_TOOLS = [
       properties: {
         name: { type: "string", description: "The tool's name, <app>_<tool>." },
         arguments: { type: "object", description: "The tool's arguments, as admetos_describe shows them.", additionalProperties: true },
+        mandate: { type: "string", description: "A mandate you were granted that covers this call (mnd_…), if any." },
       },
       required: ["name"],
       additionalProperties: false,

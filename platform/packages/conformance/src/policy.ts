@@ -174,4 +174,19 @@ export const POLICY_CHECKS: Check[] = [
       return problems.length ? problems.join("; ") : null;
     },
   },
+  {
+    // The gateway labels a caller after any tool not declared `output: "trusted"` answers it, and holds its
+    // external, destructive, auth and secrets calls for a while (ADR 0040). A tool the app itself annotates
+    // open-world reaches content from outside the org, so its output is never trusted.
+    id: "policy.untrusted-output-declared",
+    needs: ["mcpTools"],
+    notFor: (m) => noMcp(m) ?? ((m.mcp?.tools ?? []).some((d) => d.output === "trusted") ? null : "no tool in mcp.tools declares output: trusted"),
+    async run(app, _iss, _appId, m) {
+      const tools = await listedTools(app);
+      if (typeof tools === "string") return tools;
+      const declared = declarations(m);
+      const trusted = tools.filter((t) => t.annotations?.openWorldHint === true && declared.get(t.name)?.output === "trusted").map((t) => t.name);
+      return trusted.length ? `annotated openWorldHint but declared output: trusted: ${trusted.join(", ")}; content from outside the org is untrusted (ADR 0040)` : null;
+    },
+  },
 ];
