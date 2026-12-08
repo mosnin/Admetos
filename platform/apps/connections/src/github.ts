@@ -1,6 +1,6 @@
 import type { DirectConnector, DirectExecuteInput, LinkStepResult, ProviderExecution } from "@admetos/contracts";
 import { rs256Signer } from "./crypto.js";
-import { DirectUnavailable, directFetch, jsonOf, outcome, refPath, seg } from "./direct-http.js";
+import { DirectUnavailable, directFetch, etagOf, ifMatch, jsonOf, outcome, refPath, seg } from "./direct-http.js";
 
 /**
  * The GitHub App connector (ADR 0045): the only file that knows GitHub's
@@ -189,11 +189,11 @@ export function githubConnector(opts: GithubOptions): DirectConnector {
         for (const [k, v] of Object.entries(spec.query ?? {})) if (v !== undefined) url.searchParams.set(k, v);
         const res = await directFetch(doFetch, url.toString(), {
           method: spec.method,
-          headers: { ...headers, authorization: `Bearer ${minted.token}`, ...(spec.body ? { "content-type": "application/json" } : {}) },
+          headers: { ...headers, authorization: `Bearer ${minted.token}`, ...(spec.body ? { "content-type": "application/json" } : {}), ...ifMatch(spec.method, input.ifMatch) },
           ...(spec.body ? { body: JSON.stringify(spec.body) } : {}),
           signal,
         });
-        return outcome(res, await jsonOf(res), rateLimited(res));
+        return { ...outcome(res, await jsonOf(res), rateLimited(res)), ...etagOf(spec.method, res) };
       } catch (err) {
         if (err instanceof DirectUnavailable) return { ok: false, error: "provider_unavailable" };
         throw err;
