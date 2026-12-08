@@ -253,6 +253,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return limits.take(key, max, windowSeconds);
   }
 
+  /** Whether Better Auth refused a password as wrong (not too short, breached or missing). */
+  function wrongPassword(json: unknown): boolean {
+    return Boolean(json && typeof json === "object" && (json as { code?: unknown }).code === "INVALID_PASSWORD");
+  }
+
   function ipOf(c: Context): string {
     return c.req.header("cf-connecting-ip") ?? "unknown";
   }
@@ -1251,8 +1256,14 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const f = await form(c);
     const newPassword = f.password ?? "";
     if (await passwordHash(user.id)) {
+      // The current password is a guess like any other: a stolen session must not get unlimited tries at it.
+      const account = user.email.toLowerCase();
+      if (await guessesExhausted(c, "password", account, user.id)) return tooManyPage();
       const changed = await callAuth(c, "/change-password", { currentPassword: f.currentPassword ?? "", newPassword, revokeOtherSessions: true });
-      if (changed.status >= 400) return renderAccount(c, errorMessage(changed.json), 400);
+      if (changed.status >= 400) {
+        if (wrongPassword(changed.json)) await guessFailed(c, "password", account, user.id);
+        return renderAccount(c, errorMessage(changed.json), 400);
+      }
       await record(c, { action: "password.changed", actorType: "user", actorId: user.id, userId: user.id });
       return seeOther("/", changed.cookies);
     }
@@ -1277,9 +1288,14 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const user = await verifiedUser(c, "/");
     if (user instanceof Response) return user;
     const f = await form(c);
+    const account = user.email.toLowerCase();
+    if (f.password && (await guessesExhausted(c, "password", account, user.id))) return tooManyPage();
     const enabled = await callAuth(c, "/two-factor/enable", { method: "totp", ...(f.password ? { password: f.password } : {}) });
     const uri = (enabled.json as { totpURI?: string } | null)?.totpURI;
-    if (enabled.status >= 400 || !uri) return renderAccount(c, errorMessage(enabled.json), 400);
+    if (enabled.status >= 400 || !uri) {
+      if (f.password && wrongPassword(enabled.json)) await guessFailed(c, "password", account, user.id);
+      return renderAccount(c, errorMessage(enabled.json), 400);
+    }
     return twoFactorSetupPage({ uri, key: totpKey(uri) });
   });
 
@@ -1800,6 +1816,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     "/forget-password/*",
     "/email-otp/*",
     "/two-factor/*",
+    // The account page's /password counts wrong current passwords; over HTTP this would not.
+    "/change-password",
   ]) {
     app.all(path, (c) => c.json({ error: "not_found" }, 404));
   }

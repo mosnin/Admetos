@@ -77,6 +77,37 @@ function secondIsolate(env: Env) {
 }
 
 describe("password guessing", () => {
+  it("counts wrong current passwords on the account page against the same limit, and has no JSON way around it", async () => {
+    const env = await setup();
+    const ada = await person(env, "ada@example.com");
+    for (let i = 0; i < GUESSES_PER_ACCOUNT; i++) {
+      const res = await postFrom(ada.browser, "198.51.100.9", "/password", { currentPassword: `wrong guess ${i}`, password: "a brand new passphrase" });
+      expect(res.status).toBe(400);
+    }
+    // Locked, even with the right password, and on the two-step setup's password prompt too.
+    expect((await postFrom(ada.browser, "198.51.100.10", "/password", { currentPassword: "correct horse battery", password: "a brand new passphrase" })).status).toBe(429);
+    expect((await postFrom(ada.browser, "198.51.100.10", "/two-step/setup", { password: "correct horse battery" })).status).toBe(429);
+    // Signing in is locked the same way: the account page does not hand out extra guesses.
+    expect((await postFrom(new Browser(env), "198.51.100.11", "/login/password", { email: ada.email, password: "correct horse battery" })).status).toBe(429);
+    expect(auditRows(env, `"action" = 'sign_in.failed' and "userId" = ?`, ada.id)).toHaveLength(GUESSES_PER_ACCOUNT);
+    // Better Auth's own endpoint is not reachable over HTTP.
+    const json = await ada.browser.fetch("/change-password", {
+      method: "POST",
+      headers: { origin: ISSUER, "content-type": "application/json" },
+      body: JSON.stringify({ currentPassword: "guess", newPassword: "a brand new passphrase" }),
+    });
+    expect(json.status).toBe(404);
+  });
+
+  it("counts a wrong password when turning on two-step verification", async () => {
+    const env = await setup();
+    const ada = await person(env, "ada@example.com");
+    for (let i = 0; i < GUESSES_PER_ACCOUNT; i++) {
+      expect((await postFrom(ada.browser, "198.51.100.9", "/two-step/setup", { password: `wrong guess ${i}` })).status).toBe(400);
+    }
+    expect((await postFrom(ada.browser, "198.51.100.9", "/two-step/setup", { password: "correct horse battery" })).status).toBe(429);
+  });
+
   it("locks an account after ten wrong passwords, across isolates, with the same page as an address without an account", async () => {
     const env = await setup();
     const ada = await person(env, "ada@example.com");
