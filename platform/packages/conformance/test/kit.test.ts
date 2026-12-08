@@ -31,6 +31,7 @@ const NEW_RULES = [
   "policy.spend-declared",
   "policy.environment-declared",
   "policy.declarations-match-tools",
+  "policy.untrusted-output-declared",
 ];
 
 const failed = async (flaws: Flaws) => (await runConformance(deskApp(flaws))).results.filter((r) => !r.ok).map((r) => r.id);
@@ -78,6 +79,7 @@ describe("known-bad products fail the rule they break", () => {
     ["inverseWrongParameter", ["policy.declarations-match-tools"]],
     ["countFromString", ["policy.declarations-match-tools"]],
     ["factWrongType", ["policy.declarations-match-tools"]],
+    ["openWorldTrusted", ["policy.untrusted-output-declared"]],
     // Without attribution an outbox's backlog is judged as part of the reaction.
     ["quietRefused", ["webhook.quiet-notice-idempotent"]],
     ["quietCounted", ["webhook.quiet-notice-idempotent"]],

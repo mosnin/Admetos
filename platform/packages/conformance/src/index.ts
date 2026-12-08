@@ -581,7 +581,7 @@ export const LIFECYCLE_RULES = [
 /** Rules about what the app publishes in reaction to a delivery (`react`, `inboundEvent`). */
 export const REACTION_RULES = ["events.idempotency-key-stable", "events.cause-carried", "events.hop-not-lowered", "trace.outbound-traceparent", "trace.inbound-continued"] as const;
 /** Rules about the MCP tools the app lists against what its manifest declares (`mcpTools`, `spendingTools`). */
-export const POLICY_RULES = ["policy.tools-declared", "policy.irreversible-declared", "policy.spend-declared", "policy.environment-declared", "policy.declarations-match-tools"] as const;
+export const POLICY_RULES = ["policy.tools-declared", "policy.irreversible-declared", "policy.spend-declared", "policy.environment-declared", "policy.declarations-match-tools", "policy.untrusted-output-declared"] as const;
 
 /**
  * The named rule groups. A group's name is a key `notApplicable` takes in

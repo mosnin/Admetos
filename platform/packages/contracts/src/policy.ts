@@ -48,6 +48,11 @@ export const FLOOR_RULES = {
   irreversibleTwoAgents: "floor.irreversible_two_agents",
   /** A change to auth, billing or secrets needs a person's approval. */
   sensitiveHumanApproval: "floor.sensitive_human_approval",
+  /**
+   * After an agent read untrusted output, an external, destructive, auth or
+   * secrets call needs a person's approval unless a mandate covers it (ADR 0040).
+   */
+  untrustedInput: "taint.untrusted_input",
 } as const;
 
 /**
@@ -58,6 +63,11 @@ export const POLICY_REASON_CODES = [
   FLOOR_RULES.agentProductionWrite,
   FLOOR_RULES.irreversibleTwoAgents,
   FLOOR_RULES.sensitiveHumanApproval,
+  FLOOR_RULES.untrustedInput,
+  /** A mandate covered the call and its budget was used (ADR 0040); the message names the mandate. */
+  "mandate.applied",
+  /** The request named a mandate that does not cover this call; the message names the limit that failed (ADR 0031 decision 7). */
+  "mandate.unusable",
   /** The agent is paused, revoked or retired at the decision point (the kill switch, checked first). */
   "principal.inactive",
   /** The decision point does not know this agent in this org. */
@@ -177,6 +187,31 @@ export const PolicyAction = z.object({
 });
 export type PolicyAction = z.infer<typeof PolicyAction>;
 
+/** A mandate's id (ADR 0031 decision 1): `mnd_` and 26 lowercase base-36 characters. */
+export const MandateId = z.string().regex(/^mnd_[0-9a-z]{26}$/);
+export type MandateId = z.infer<typeof MandateId>;
+/** Where an agent names its mandate on a `tools/call`: `params._meta["com.admetos/mandate"]` (ADR 0040). */
+export const MANDATE_META = "com.admetos/mandate";
+
+/** How long a taint label lasts when the org has not set its own window (ADR 0040). */
+export const TAINT_DEFAULT_WINDOW_SECONDS = 900;
+/** The shortest and longest window an org may set. The gateway keeps a label for the longest. */
+export const TAINT_MIN_WINDOW_SECONDS = 60;
+export const TAINT_MAX_WINDOW_SECONDS = 86_400;
+
+/**
+ * The taint label (ADR 0040): the last time the gateway returned output from a
+ * tool whose declaration does not say `output: "trusted"` to this principal
+ * chain, and which tool it was. Set by the gateway alone; nothing the caller
+ * or the model sends can set or clear it.
+ */
+export const TaintLabel = z.object({
+  since: z.string().datetime(),
+  app: Slug,
+  tool: z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/),
+});
+export type TaintLabel = z.infer<typeof TaintLabel>;
+
 export const PolicyContext = z.object({
   traceId: TraceId,
   /** When the gateway asked, ISO 8601. */
@@ -191,6 +226,14 @@ export const PolicyContext = z.object({
     .string()
     .regex(/^apr_[0-9a-z]{26}$/)
     .optional(),
+  /**
+   * The mandate the agent named for this call (ADR 0031 decision 5, ADR 0040).
+   * Only a claim: the decision point checks the grantee, scope, expiry and
+   * budget, and a mandate that does not cover the call changes nothing.
+   */
+  mandate: MandateId.optional(),
+  /** The principal chain's taint label, when it has one (ADR 0040). */
+  taint: TaintLabel.optional(),
 });
 export type PolicyContext = z.infer<typeof PolicyContext>;
 
@@ -269,6 +312,34 @@ export function agentDriven(principal: Pick<PolicyPrincipal, "kind" | "delegatio
   return principal.kind === "agent" || principal.delegation.some((h) => h.kind === "agent");
 }
 
+/**
+ * Whether the context's taint label is inside the window: from the label's
+ * `since` to `since + windowSeconds`, measured at the request's `at`. A label
+ * dated after the request (clock skew) counts as tainted.
+ */
+export function isTainted(context: Pick<PolicyContext, "at" | "taint">, windowSeconds: number = TAINT_DEFAULT_WINDOW_SECONDS): boolean {
+  if (!context.taint) return false;
+  const window = Math.min(Math.max(windowSeconds, TAINT_MIN_WINDOW_SECONDS), TAINT_MAX_WINDOW_SECONDS);
+  const age = Date.parse(context.at) - Date.parse(context.taint.since);
+  return !(age >= window * 1000);
+}
+
+/** What the floor is told about a request beyond its principal and action: decided by the decision point, never by the caller. */
+export interface FloorSituation {
+  /** The principal chain read untrusted output inside the org's window (`isTainted`). */
+  tainted?: boolean;
+  /** A mandate covers this call and its budget was consumed (ADR 0031 decisions 5 and 6). */
+  mandate?: boolean;
+}
+
+/** Areas no mandate ever covers (ADR 0031 decision 6), and that the taint rule holds whatever the effect. */
+export const CREDENTIAL_AREAS = ["auth", "secrets"] as const satisfies readonly SensitiveArea[];
+
+/** Whether the taint rule reaches this action: an external or destructive effect, or the auth or secrets area. */
+export function taintReaches(action: Pick<PolicyAction, "effect" | "areas">): boolean {
+  return action.effect === "external" || action.effect === "destructive" || action.areas.some((a) => (CREDENTIAL_AREAS as readonly string[]).includes(a));
+}
+
 export interface FloorOutcome {
   decision: PolicyDecisionKind;
   reasons: PolicyReason[];
@@ -280,8 +351,10 @@ export interface FloorOutcome {
  * tested against, and what the gateway's in-memory adapter runs in tests.
  * Deny beats approval; every approval the floor asks for is listed.
  */
-export function floorRules(req: Pick<PolicyRequest, "principal" | "action">): FloorOutcome {
+export function floorRules(req: Pick<PolicyRequest, "principal" | "action">, situation: FloorSituation = {}): FloorOutcome {
   const { principal, action } = req;
+  // A mandate never covers a credential tool (ADR 0031 decision 6), whatever the caller claims.
+  const mandate = situation.mandate === true && !action.areas.some((a) => (CREDENTIAL_AREAS as readonly string[]).includes(a));
   const agent = agentDriven(principal);
   const changes = action.effect !== "read";
   if (agent && changes && action.environment === "production") {
@@ -289,7 +362,7 @@ export function floorRules(req: Pick<PolicyRequest, "principal" | "action">): Fl
   }
   const reasons: PolicyReason[] = [];
   const obligations: ApprovalObligation[] = [];
-  if (agent && changes && action.irreversible) {
+  if (agent && changes && action.irreversible && !mandate) {
     reasons.push({ code: FLOOR_RULES.irreversibleTwoAgents });
     obligations.push({
       type: "approval",
@@ -309,6 +382,18 @@ export function floorRules(req: Pick<PolicyRequest, "principal" | "action">): Fl
       count: 1,
       approvers: ["person"],
       role: "admin",
+      distinctRoles: false,
+      excludeRequester: true,
+      argumentsHash: action.argumentsHash,
+    });
+  }
+  if (agent && situation.tainted === true && !mandate && taintReaches(action)) {
+    reasons.push({ code: FLOOR_RULES.untrustedInput });
+    obligations.push({
+      type: "approval",
+      reason: FLOOR_RULES.untrustedInput,
+      count: 1,
+      approvers: ["person"],
       distinctRoles: false,
       excludeRequester: true,
       argumentsHash: action.argumentsHash,
@@ -475,8 +560,10 @@ export type ToolOutput = z.infer<typeof ToolOutput>;
  *
  * `facts`, `cardinality`, `compensation`, `observe` and `output` are
  * optional. The gateway sends a call's `facts` and `cardinality` in the
- * policy request (ADR 0031 decision 2, `callFacts`, `callCardinality`); the
- * other three are read by nothing at the gateway yet. Leaving any of them out
+ * policy request (ADR 0031 decision 2, `callFacts`, `callCardinality`), and
+ * labels the caller after any tool whose `output` is not `trusted` answers
+ * (ADR 0040, `toolOutput`); `compensation` and `observe` are read by nothing
+ * at the gateway yet. Leaving any of them out
  * changes nothing about how a call is checked (ADR 0025: what is not
  * declared is checked strictly).
  */
@@ -665,8 +752,11 @@ function pinnedFacts(pinned: ToolPolicyDeclaration, next: ToolPolicyDeclaration 
   return (pinned.facts ?? []).filter((f) => (next?.facts ?? []).some((n) => sameJson(f, n)));
 }
 
-/** A tool's output as it counts: not said is untrusted. */
-const outputOf = (d: ToolPolicyDeclaration | undefined): ToolOutput => d?.output ?? "untrusted";
+/** A tool's output as it counts: not said, or no declaration at all, is untrusted. */
+export function toolOutput(d: ToolPolicyDeclaration | undefined): ToolOutput {
+  return d?.output ?? "untrusted";
+}
+const outputOf = toolOutput;
 
 /**
  * Whether `next` checks every call to the tool at least as strictly as

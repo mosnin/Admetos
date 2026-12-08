@@ -10,6 +10,7 @@ import {
   canonicalJson,
   floorRules,
   isIrreversibleEffect,
+  isTainted,
   type PolicyAction,
   type PolicyReason,
   type PolicyRequest,
@@ -75,14 +76,21 @@ export function httpPolicy(opts: { url: string; credential: ServiceCredential; f
  * than the floor. For tests and the offline demo; the Worker never uses it.
  * `requests` keeps what was asked, so a test can see it.
  */
-export function memoryPolicy(opts: { rule?: (req: PolicyRequest) => { decision: "allow" | "deny" | "require_approval"; reasons: PolicyReason[] } | undefined; now?: () => number } = {}) {
+export function memoryPolicy(
+  opts: {
+    rule?: (req: PolicyRequest) => { decision: "allow" | "deny" | "require_approval"; reasons: PolicyReason[] } | undefined;
+    /** Whether the named mandate covers the request (Govern's check, faked). Defaults to never. */
+    mandate?: (req: PolicyRequest) => boolean;
+    now?: () => number;
+  } = {},
+) {
   const requests: PolicyRequest[] = [];
   let seq = 0;
   const point: PolicyDecisionPoint & { requests: PolicyRequest[] } = {
     requests,
     async decide(request) {
       requests.push(request);
-      const floor = floorRules(request);
+      const floor = floorRules(request, { tainted: isTainted(request.context), mandate: Boolean(request.context.mandate) && opts.mandate?.(request) === true });
       const extra = floor.decision === "deny" ? undefined : opts.rule?.(request);
       let { decision, reasons, obligations } = floor;
       if (extra?.decision === "deny") ({ decision, reasons, obligations } = { decision: "deny", reasons: extra.reasons, obligations: [] });
@@ -145,14 +153,15 @@ export async function toolAction(app: string, tool: string, declared: ToolPolicy
 
 /**
  * Decisions reused for the identical request (same principal, scopes, chain,
- * tool, facts and arguments hash), for at most the decision's own
+ * tool, facts and arguments hash, the same mandate named, and a taint label
+ * present or not; ADR 0040), for at most the decision's own
  * `maxAgeSeconds` and the ceiling for its kind: an approval never, a deny
  * never longer than an allow.
  */
 export function decisionCache(opts: { now: () => number; max?: number }) {
   const max = opts.max ?? 1000;
   const entries = new Map<string, { expires: number; decision: PolicyDecision }>();
-  const keyOf = (r: PolicyRequest) => canonicalJson([r.principal, r.action]);
+  const keyOf = (r: PolicyRequest) => canonicalJson([r.principal, r.action, r.context.mandate ?? null, Boolean(r.context.taint)]);
   return {
     get(r: PolicyRequest): PolicyDecision | undefined {
       const key = keyOf(r);

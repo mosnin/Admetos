@@ -73,6 +73,8 @@ export interface Flaws {
   countFromString?: boolean;
   /** Declares a count fact read from an array argument. */
   factWrongType?: boolean;
+  /** Declares its web search, which it annotates openWorldHint, as returning trusted output. */
+  openWorldTrusted?: boolean;
   /** With a secret per subscription: verifies every delivery with the first secret it was given. */
   oneSecret?: boolean;
   /** Republishes, alongside its reaction, a ticket left in its outbox by earlier work, still carrying that work's trace. */
@@ -106,7 +108,7 @@ export function deskManifest(flaws: Flaws = {}) {
     mcp: {
       url: "https://desk.example/mcp",
       tools: [
-        { name: "list_tickets", effect: "read" },
+        { name: "list_tickets", effect: "read", output: "trusted" },
         {
           name: "close_ticket",
           effect: "write",
@@ -125,7 +127,7 @@ export function deskManifest(flaws: Flaws = {}) {
         },
         flaws.deleteAsWrite ? { name: "delete_ticket", effect: "write" } : { name: "delete_ticket", effect: "destructive" },
         flaws.spendAsWrite ? { name: "buy_credits", effect: "write" } : { name: "buy_credits", effect: "external", areas: ["billing"] },
-        flaws.openWorldAsRead ? { name: "search_web", effect: "read" } : { name: "search_web", effect: "external" },
+        flaws.openWorldAsRead ? { name: "search_web", effect: "read" } : { name: "search_web", effect: "external", ...(flaws.openWorldTrusted ? { output: "trusted" as const } : {}) },
       ],
     },
   };
