@@ -1248,7 +1248,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     );
   }
 
-  // Set a first password, or change it (which signs out every other session, as a reset does).
+  // Set a first password, or change it (which signs out every other session and ends app refresh tokens, as a reset does).
   app.post("/password", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const user = await verifiedUser(c, "/");
@@ -1264,6 +1264,16 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         if (wrongPassword(changed.json)) await guessFailed(c, "password", account, user.id);
         return renderAccount(c, errorMessage(changed.json), 400);
       }
+      // As a reset does: refresh tokens with offline_access outlive the sessions just ended, so a
+      // grant taken with the old password would otherwise survive the change.
+      await (await auth.$context).adapter.updateMany({
+        model: "oauthRefreshToken",
+        where: [
+          { field: "userId", value: user.id },
+          { field: "revoked", value: null },
+        ],
+        update: { revoked: new Date() },
+      });
       await record(c, { action: "password.changed", actorType: "user", actorId: user.id, userId: user.id });
       return seeOther("/", changed.cookies);
     }
@@ -1818,6 +1828,15 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     "/two-factor/*",
     // The account page's /password counts wrong current passwords; over HTTP this would not.
     "/change-password",
+    // Changing a consent's scopes would grant without the consent page. Revoking stays (auth.ts audits it).
+    "/oauth2/update-consent",
+    // Client management is the operator console's (/operator/apps), which audits it. The plugin's
+    // JSON endpoints are operator-only too, but would rotate a secret or delete a client unrecorded.
+    "/oauth2/create-client",
+    "/oauth2/update-client",
+    "/oauth2/delete-client",
+    "/oauth2/client/rotate-secret",
+    "/oauth2/client/rotate-keys",
   ]) {
     app.all(path, (c) => c.json({ error: "not_found" }, 404));
   }

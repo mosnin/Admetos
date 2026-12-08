@@ -747,6 +747,8 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "agent.reactivated": "Agent reactivated",
   "account.exported": "Data downloaded",
   "account.erased": "Account deleted",
+  "consent.revoked": "App access revoked",
+  "session.revoked": "Signed out elsewhere",
 };
 
 /**

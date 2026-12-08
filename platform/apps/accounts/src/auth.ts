@@ -130,6 +130,13 @@ const ORG_AUDITED = new Set([
   "/organization/delete",
 ]);
 
+/** The paths that end sessions on purpose (not signing out), and which sessions each ends. */
+const SESSION_REVOKES = new Map<string, string>([
+  ["/revoke-session", "one"],
+  ["/revoke-sessions", "all"],
+  ["/revoke-other-sessions", "others"],
+]);
+
 export function createAuth(env: AuthEnv, deps: AuthDeps) {
   const deliver = deps.deliverLogout ?? defaultLogoutDelivery;
   const security: Security = createSecurity(deps.dialect);
@@ -164,10 +171,77 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     return { org };
   }
 
+  // A consent about to be revoked, from the before hook (which still sees it) to the after hook.
+  const revokedConsents = new Map<string, { userId: string; clientId: string; referenceId: string | null }>();
+
   const admetos = {
     id: "admetos",
     hooks: {
+      before: [
+        {
+          // Revoking a consent over JSON: remember which grant it was, for the after hook.
+          matcher: (ctx) => ctx.path === "/oauth2/delete-consent",
+          handler: createAuthMiddleware(async (ctx) => {
+            const id = (ctx.body as { id?: unknown } | undefined)?.id;
+            if (typeof id !== "string") return;
+            const row = await ctx.context.adapter.findOne<{ id: string; userId: string; clientId: string; referenceId?: string | null }>({
+              model: "oauthConsent",
+              where: [{ field: "id", value: id }],
+            });
+            if (row) revokedConsents.set(row.id, { userId: row.userId, clientId: row.clientId, referenceId: row.referenceId ?? null });
+          }),
+        },
+      ],
       after: [
+        {
+          // A revoked consent ends the app's access, not just the record of it: its refresh tokens for
+          // that person in that workspace are revoked (access tokens live out their 15 minutes), and
+          // the revocation is audited.
+          matcher: (ctx) => ctx.path === "/oauth2/delete-consent",
+          handler: createAuthMiddleware(async (ctx) => {
+            const id = (ctx.body as { id?: unknown } | undefined)?.id;
+            if (typeof id !== "string") return;
+            const consent = revokedConsents.get(id);
+            revokedConsents.delete(id);
+            if (!consent || ctx.context.returned instanceof Error) return;
+            const db = ctx.context.adapter;
+            // Only once the plugin has actually deleted it (it refuses another person's consent).
+            if (await db.findOne({ model: "oauthConsent", where: [{ field: "id", value: id }] })) return;
+            const where = [
+              { field: "userId", value: consent.userId },
+              { field: "clientId", value: consent.clientId },
+              ...(consent.referenceId ? [{ field: "referenceId", value: consent.referenceId }] : []),
+            ];
+            await db.updateMany({ model: "oauthRefreshToken", where: [...where, { field: "revoked", value: null }], update: { revoked: new Date() } });
+            await security.audit.record({
+              action: "consent.revoked",
+              actorType: "user",
+              actorId: consent.userId,
+              organizationId: consent.referenceId,
+              userId: consent.userId,
+              target: consent.clientId,
+              ip: ctx.request?.headers.get("cf-connecting-ip") ?? ctx.headers?.get("cf-connecting-ip") ?? null,
+            });
+          }),
+        },
+        {
+          // Ending sessions, from the account page or over JSON, is audited with who did it.
+          matcher: (ctx) => SESSION_REVOKES.has(ctx.path ?? ""),
+          handler: createAuthMiddleware(async (ctx) => {
+            const returned = ctx.context.returned;
+            if (!returned || returned instanceof Error || (typeof returned === "object" && "statusCode" in returned && "status" in returned)) return;
+            const session = ctx.context.session ?? (await getSessionFromCtx(ctx).catch(() => null));
+            if (!session) return;
+            await security.audit.record({
+              action: "session.revoked",
+              actorType: "user",
+              actorId: session.user.id,
+              userId: session.user.id,
+              ip: ctx.request?.headers.get("cf-connecting-ip") ?? ctx.headers?.get("cf-connecting-ip") ?? null,
+              detail: { which: SESSION_REVOKES.get(ctx.path!)! },
+            });
+          }),
+        },
         {
           // Better Auth asks for the second factor after a password, not after an email code.
           // The same challenge applies here: no session until the authenticator or backup code.

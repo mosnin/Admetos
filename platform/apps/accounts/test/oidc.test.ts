@@ -13,6 +13,7 @@ import {
   follow,
   location,
   manifest,
+  operatorBrowser,
   queryOf,
   register,
   setup,
@@ -408,6 +409,63 @@ describe("back-channel logout", () => {
 });
 
 describe("client management", () => {
+  it("has no JSON way to manage clients, even for an operator: the console does it, and audits it", async () => {
+    const env = await setup();
+    const app = await register(env, manifest());
+    const operator = await operatorBrowser(env);
+    for (const [path, body] of [
+      ["/oauth2/client/rotate-secret", { client_id: app.clientId }],
+      ["/oauth2/client/rotate-keys", { client_id: app.clientId }],
+      ["/oauth2/update-client", { client_id: app.clientId, update: { redirect_uris: ["https://evil.example.net/cb"] } }],
+      ["/oauth2/delete-client", { client_id: app.clientId }],
+      ["/oauth2/create-client", { redirect_uris: ["https://evil.example.net/cb"], client_name: "Operate" }],
+    ] as const) {
+      const res = await operator.fetch(path, { method: "POST", headers: { origin: ISSUER, "content-type": "application/json" }, body: JSON.stringify(body) });
+      expect(res.status, path).toBe(404);
+    }
+    // The client still works with the secret it had.
+    const machine = await tokenRequest(env, app, new URLSearchParams({ grant_type: "client_credentials", scope: "openid" }));
+    expect(machine.json.error).not.toBe("invalid_client");
+  });
+});
+
+describe("revoking an app's access", () => {
+  it("ends the app's refresh tokens, audits it, and allows no scope change outside the consent page", async () => {
+    const { env, app, browser, tokens } = await fullFlow();
+    const json = (path: string, body: unknown) =>
+      browser.fetch(path, { method: "POST", headers: { origin: ISSUER, "content-type": "application/json" }, body: JSON.stringify(body) });
+    const row = env.sqlite.prepare(`select "id", "userId", "referenceId" from "oauthConsent"`).get() as { id: string; userId: string; referenceId: string };
+    expect((await json("/oauth2/update-consent", { id: row.id, update: { scopes: ["openid", "profile", "email", "offline_access", "org:read", "org:admin"] } })).status).toBe(404);
+
+    // Someone else cannot revoke it, and nothing is recorded.
+    const mallory = new Browser(env);
+    await signInWithCode(env, mallory, "mallory@example.com", { name: "Mallory" });
+    const refused = await mallory.fetch("/oauth2/delete-consent", { method: "POST", headers: { origin: ISSUER, "content-type": "application/json" }, body: JSON.stringify({ id: row.id }) });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(env.sqlite.prepare(`select count(*) as n from "auditLog" where "action" = 'consent.revoked'`).get()).toEqual({ n: 0 });
+
+    expect((await json("/oauth2/delete-consent", { id: row.id })).status).toBe(200);
+    const refreshed = await tokenRequest(env, app, new URLSearchParams({ grant_type: "refresh_token", refresh_token: tokens.json.refresh_token as string }));
+    expect(refreshed.status).toBe(400);
+    const audit = env.sqlite.prepare(`select * from "auditLog" where "action" = 'consent.revoked'`).all() as Record<string, unknown>[];
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ actorType: "user", actorId: row.userId, userId: row.userId, organizationId: row.referenceId, target: app.clientId, outcome: "success" });
+  });
+
+  it("audits ending sessions, from the account page or over JSON", async () => {
+    const env = await setup();
+    const browser = new Browser(env);
+    await signInWithCode(env, browser, "ed@example.com", { name: "Ed" });
+    const elsewhere = new Browser(env);
+    await signInWithCode(env, elsewhere, "ed@example.com", { name: "Ed" });
+    const res = await browser.fetch("/revoke-other-sessions", { method: "POST", headers: { origin: ISSUER, "content-type": "application/json" }, body: "{}" });
+    expect(res.status).toBe(200);
+    const rows = env.sqlite.prepare(`select "actorType", "detail" from "auditLog" where "action" = 'session.revoked'`).all() as { actorType: string; detail: string }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.actorType).toBe("user");
+    expect(JSON.parse(rows[0]!.detail)).toEqual({ which: "others" });
+  });
+
   it("refuses client registration by a signed-in user who is not an operator", async () => {
     const env = await setup();
     const browser = new Browser(env);
@@ -417,7 +475,7 @@ describe("client management", () => {
       headers: { origin: ISSUER, "content-type": "application/json" },
       body: JSON.stringify({ redirect_uris: ["https://phish.example.net/cb"], client_name: "Operate" }),
     });
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(404);
     const asUser = new Headers({ cookie: browser.cookieHeader() });
     await expect(registerAppFromManifest(env.auth, manifest(), { headers: asUser })).rejects.toThrow();
   });

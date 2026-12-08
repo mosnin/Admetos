@@ -66,6 +66,20 @@ async function resetCode(env: Env, browser: Browser, email: string): Promise<str
   return lastCode(env, email);
 }
 
+describe("changing the password on the account page", () => {
+  it("ends every app's refresh tokens, as a reset does, so a thief's offline grant dies with the old password", async () => {
+    const env = await setup();
+    const { app, browser, tokens } = await signedInWithTokens(env, "ada@example.com");
+    expect((await browser.post("/password", { password: PASSWORD })).status).toBe(303);
+    // The person changes it from another browser.
+    const other = new Browser(env);
+    expect((await other.post("/login/password", { email: "ada@example.com", password: PASSWORD })).status).toBe(303);
+    expect((await other.post("/password", { currentPassword: PASSWORD, password: NEW_PASSWORD })).status).toBe(303);
+    const refreshed = await tokenRequest(env, app, new URLSearchParams({ grant_type: "refresh_token", refresh_token: tokens.json.refresh_token as string }));
+    expect(refreshed.status).toBe(400);
+  });
+});
+
 describe("password reset by emailed code", () => {
   it("answers /forgot the same way whether or not the address has an account, and sends only to an account", async () => {
     const env = await setup();

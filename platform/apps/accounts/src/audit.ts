@@ -48,6 +48,8 @@ export const AUDIT_ACTIONS = [
   "agent.reactivated",
   "account.exported",
   "account.erased",
+  "consent.revoked",
+  "session.revoked",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

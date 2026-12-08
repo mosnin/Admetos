@@ -49,6 +49,8 @@ An append-only record of security-relevant actions, in Accounts' D1 database (`a
 | `token.exchanged`, `token.exchange_refused` | the MCP gateway's token exchange (ADR 0012), in the subject's workspace |
 | `agent.revoked`, `agent.reactivated` | the operator kill switch, `/operator/agents` (ADR 0011) |
 | `account.exported`, `account.erased` | "Your data" on the account page (ADR 0020) |
+| `consent.revoked` | revoking an app's consent (`/oauth2/delete-consent`), which also revokes that app's refresh tokens for the person in that workspace (ADR 0028) |
+| `session.revoked` (with which: one, all, others) | ending sessions, from the account page or Better Auth's revoke endpoints (ADR 0028) |
 
 `/orgs/<slug>/audit` shows the workspace's rows, newest first, 100 a page with "Older": what happened, to whom (a member by name, anything else by id), when, and who did it. A personal workspace's page also shows its owner's account rows (sign-ins, password and two-step changes). IPs are kept but not shown. Members get 403; anyone else gets what `/orgs/<slug>` gives them.
 
