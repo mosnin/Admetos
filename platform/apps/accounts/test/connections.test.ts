@@ -106,7 +106,7 @@ describe("the connections page", () => {
     const detail = await html(acme.owner.browser.fetch(`/orgs/acme/connections/${c!.id}`));
     expect(detail).toContain("<h1>Gmail</h1>");
     expect(detail).toContain("<p>Only member</p>");
-    expect(detail).toContain(`<button type="submit">Disconnect</button>`);
+    expect(detail).toContain(`<button type="submit" data-destructive>Disconnect</button>`);
     expect(mayUse(c!, { kind: "person", id: acme.owner.id })).toBe(false);
   });
 
