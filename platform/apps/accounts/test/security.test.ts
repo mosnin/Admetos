@@ -16,6 +16,7 @@ import {
   appAudience,
   consent,
   exchange,
+  location,
   manifest,
   operatorBrowser,
   org,
@@ -646,9 +647,13 @@ describe("the operator kill switch", () => {
     const { env, acme, grant } = await agentEnv();
     const browser = await operatorBrowser(env);
     expect((await browser.fetch("/operator/agents")).status).toBe(200);
+    // Post, 303, then the page shows the result once: a reload neither repeats the action nor the message.
     const revoked = await browser.post("/operator/agents", { agentId: "agt_live_kill0001", status: "revoked" });
-    expect(revoked.status).toBe(200);
-    expect(await revoked.text()).toContain("Revoked agt_live_kill0001");
+    expect(revoked.status).toBe(303);
+    expect(location(revoked)).toBe(`${ISSUER}/operator/agents`);
+    expect(await (await browser.fetch("/operator/agents")).text()).toContain("Revoked agt_live_kill0001");
+    expect(await (await browser.fetch("/operator/agents")).text()).not.toContain("Revoked agt_live_kill0001");
+    expect(auditRows(env, `"action" = 'agent.revoked'`)).toHaveLength(1);
     expect((await grant()).status).toBe(400);
     const recorded = recordingBus();
     await env.auth.security.outbox.drain(recorded.bus);
@@ -662,7 +667,8 @@ describe("the operator kill switch", () => {
     ]);
     expect(ACCOUNTS_EVENT_DATA[ACCOUNTS_EVENT_TYPES.agentRevoked].safeParse(recorded.events()[0]!.data).success).toBe(true);
     const back = await browser.post("/operator/agents", { agentId: "agt_live_kill0001", status: "active" });
-    expect(await back.text()).toContain("Reactivated agt_live_kill0001");
+    expect(back.status).toBe(303);
+    expect(await (await browser.fetch(location(back))).text()).toContain("Reactivated agt_live_kill0001");
     expect((await grant()).status).toBe(200);
     expect(auditRows(env, `"target" = 'agt_live_kill0001'`).map((r) => [r.action, r.actorType, r.actorId])).toEqual([
       ["agent.revoked", "operator", operatorId],

@@ -702,7 +702,16 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     }
   }
 
-  return Object.assign(auth, { security });
+  /**
+   * Send the back-channel logout for a session ended outside a request to
+   * Better Auth (its delete hook only fires with one): retiring a signing key.
+   */
+  async function endSession(session: { id: string; userId: string }): Promise<void> {
+    const context = await auth.$context;
+    await deliverBackchannelLogout({ context } as unknown as GenericEndpointContext, jwtOptions, session, deliver);
+  }
+
+  return Object.assign(auth, { security, endSession });
 }
 
 export type Auth = ReturnType<typeof createAuth>;

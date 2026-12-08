@@ -64,6 +64,7 @@ import {
   namePage,
   operatorAgentsPage,
   operatorKeysPage,
+  operatorRetireKeyPage,
   operatorAppsPage,
   operatorDonePage,
   operatorReviewPage,
@@ -80,7 +81,7 @@ import {
 import { resolveUrn } from "./resolve.js";
 import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier, exportAccount, type EraseBlocker } from "./rights.js";
 import { guessLimits, type GuessKind } from "./security.js";
-import { listSigningKeys, rotateSigningKey } from "./keys.js";
+import { listSigningKeys, retireSigningKey, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
 import type { BusPublisher } from "./outbox.js";
 
@@ -1182,10 +1183,27 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     });
   });
 
+  // An operator's action answers 303 to the page, which shows its result once (a cookie it clears),
+  // so reloading the result never repeats the action.
+  const doneCookie = issuer.startsWith("https:") ? "__Host-operator_done" : "operator_done";
+  const doneSecure = issuer.startsWith("https:") ? "; Secure" : "";
+
+  function doneThen(path: string, message: string): Response {
+    return seeOther(path, [`${doneCookie}=${encodeURIComponent(message)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=60${doneSecure}`]);
+  }
+
+  /** The page, with the result of the action that led here, if any, shown this once. */
+  async function withDone(c: Context, render: (done: string | undefined) => Response | Promise<Response>): Promise<Response> {
+    const [done] = cookieValues(c.req.header("cookie"), doneCookie);
+    const res = await render(done);
+    if (done !== undefined) res.headers.append("set-cookie", `${doneCookie}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${doneSecure}`);
+    return res;
+  }
+
   // The kill switch (ADR 0011): an agent id stops getting tokens in every workspace, and its workspace hears `agent.revoked`.
   app.get("/operator/agents", async (c) => {
     const user = await operator(c, "/operator/agents");
-    return user instanceof Response ? user : operatorAgentsPage();
+    return user instanceof Response ? user : withDone(c, (done) => operatorAgentsPage(done ? { done } : {}));
   });
 
   app.post("/operator/agents", async (c) => {
@@ -1199,22 +1217,50 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const found = await setAgentStatus((await auth.$context).adapter, agentId, status, { security: auth.security, by: user.id });
     if (!found) return operatorAgentsPage({ agentId, error: "No agent with that id" }, 404);
     publishSoon(c);
-    return operatorAgentsPage({ done: status === AGENT_STATUS.revoked ? `Revoked ${agentId}` : `Reactivated ${agentId}` });
+    return doneThen("/operator/agents", status === AGENT_STATUS.revoked ? `Revoked ${agentId}` : `Reactivated ${agentId}`);
   });
 
   // The issuer's signing keys: the one place they change, audited (keys.ts, ADR 0028).
   app.get("/operator/keys", async (c) => {
     const user = await operator(c, "/operator/keys");
-    return user instanceof Response ? user : operatorKeysPage(await listSigningKeys((await auth.$context).adapter));
+    if (user instanceof Response) return user;
+    const keys = await listSigningKeys((await auth.$context).adapter);
+    return withDone(c, (done) => operatorKeysPage(keys, done ? { done } : {}));
   });
 
   app.post("/operator/keys", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const user = await operator(c, "/operator/keys");
     if (user instanceof Response) return user;
-    const context = await auth.$context;
-    const { current } = await rotateSigningKey(context, auth.security, user.id);
-    return operatorKeysPage(await listSigningKeys(context.adapter), { done: `Rotated. ${current} signs from now on` });
+    const { current } = await rotateSigningKey(await auth.$context, auth.security, user.id);
+    return doneThen("/operator/keys", `Rotated. ${current} signs from now on`);
+  });
+
+  /** A key that can be retired: published, and not current. */
+  async function retirable(kid: string) {
+    return (await listSigningKeys((await auth.$context).adapter)).find((k) => k.kid === kid && k.retiresAt);
+  }
+
+  app.get("/operator/keys/retire", async (c) => {
+    const user = await operator(c, "/operator/keys");
+    if (user instanceof Response) return user;
+    const key = await retirable(c.req.query("kid") ?? "");
+    return key ? operatorRetireKeyPage({ kid: key.kid }) : seeOther("/operator/keys", []);
+  });
+
+  app.post("/operator/keys/retire", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await operator(c, "/operator/keys");
+    if (user instanceof Response) return user;
+    const f = await form(c);
+    const kid = (f.kid ?? "").trim();
+    const reason = (f.reason ?? "").trim();
+    if (!(await retirable(kid))) return seeOther("/operator/keys", []);
+    if (!reason) return operatorRetireKeyPage({ kid, error: "Enter a reason" }, 400);
+    const db = (await auth.$context).adapter;
+    const outcome = await retireSigningKey(db, auth.security, { kid, by: user.id, reason }, auth.endSession);
+    if (!outcome.retired) return seeOther("/operator/keys", []);
+    return doneThen("/operator/keys", `Retired ${kid}. ${outcome.sessions} ${outcome.sessions === 1 ? "session" : "sessions"} ended`);
   });
 
   // ---- console: your account, your orgs and the people and apps in them (members.ts)

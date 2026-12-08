@@ -109,3 +109,84 @@ export async function pruneRetiredKeys(db: Adapter, now = Date.now()): Promise<n
   await db.deleteMany({ model: "jwks", where: [{ field: "id", operator: "in", value: rows.map((r) => r.id) }] });
   return rows.length;
 }
+
+/** At most this many ids in one `in (...)`: D1 binds at most 100 parameters a statement. */
+const ID_CHUNK = 50;
+
+function chunks<T>(items: readonly T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += ID_CHUNK) out.push(items.slice(i, i + ID_CHUNK));
+  return out;
+}
+
+/** Longest reason kept in the audit row. */
+export const RETIRE_REASON_MAX = 200;
+
+export type RetireOutcome = { retired: true; sessions: number; refreshTokens: number } | { retired: false; problem: "not_found" | "current" };
+
+/**
+ * Retire a rotated-out key at once, for a key that may be in the wrong hands.
+ * Its row is deleted first, so the JWKS stops publishing it on the next
+ * request and nothing it signed verifies here. Then everything that could have
+ * been issued something it signed is ended, so none of it can be renewed:
+ * every session alive at any time while it was current (from its creation to
+ * its rotation; a session older than the key could still have had tokens
+ * signed by it) is deleted, with `endSession` sending its back-channel logout
+ * (signed with the current key), and every refresh token issued in that window
+ * or belonging to one of those sessions is revoked. The current key cannot be
+ * retired: rotate first. Audited as `signing_key.retired`.
+ */
+export async function retireSigningKey(
+  db: Pick<DBAdapter, "findOne" | "findMany" | "updateMany" | "deleteMany">,
+  security: Security,
+  input: { kid: string; by: string; reason: string },
+  endSession: (session: { id: string; userId: string }) => Promise<void>,
+  now = new Date(),
+): Promise<RetireOutcome> {
+  const row = await db.findOne<KeyRow>({ model: "jwks", where: [{ field: "id", value: input.kid }] });
+  if (!row) return { retired: false, problem: "not_found" };
+  const to = toDate(row.expiresAt);
+  if (!to) return { retired: false, problem: "current" };
+  const from = toDate(row.createdAt) ?? new Date(0);
+  await db.deleteMany({ model: "jwks", where: [{ field: "id", value: input.kid }] });
+
+  const sessions = await db.findMany<{ id: string; userId: string }>({
+    model: "session",
+    where: [
+      { field: "createdAt", operator: "lte", value: to },
+      { field: "expiresAt", operator: "gte", value: from },
+    ],
+  });
+  // A refresh token's createdAt is its `iat`, in whole seconds, so the window starts at the second
+  // the key was created in: a token the key signed in that second must not fall before it.
+  let refreshTokens = await db.updateMany({
+    model: "oauthRefreshToken",
+    where: [
+      { field: "createdAt", operator: "gte", value: new Date(Math.floor(from.getTime() / 1000) * 1000) },
+      { field: "createdAt", operator: "lte", value: to },
+      { field: "revoked", value: null },
+    ],
+    update: { revoked: now },
+  });
+  for (const ids of chunks(sessions.map((s) => s.id))) {
+    refreshTokens += await db.updateMany({
+      model: "oauthRefreshToken",
+      where: [
+        { field: "sessionId", operator: "in", value: ids },
+        { field: "revoked", value: null },
+      ],
+      update: { revoked: now },
+    });
+    await db.deleteMany({ model: "session", where: [{ field: "id", operator: "in", value: ids }] });
+  }
+  await Promise.allSettled(sessions.map((s) => endSession(s)));
+
+  await security.audit.record({
+    action: "signing_key.retired",
+    actorType: "operator",
+    actorId: input.by,
+    target: input.kid,
+    detail: { reason: input.reason.slice(0, RETIRE_REASON_MAX), sessions: sessions.length, refreshTokens: Number(refreshTokens) },
+  });
+  return { retired: true, sessions: sessions.length, refreshTokens: Number(refreshTokens) };
+}

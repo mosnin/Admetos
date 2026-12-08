@@ -750,6 +750,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "consent.revoked": "App access revoked",
   "session.revoked": "Signed out elsewhere",
   "signing_key.rotated": "Signing key rotated",
+  "signing_key.retired": "Signing key retired",
 };
 
 /**
@@ -825,10 +826,14 @@ ${error(opts.error)}${notice(opts.done)}
   );
 }
 
-/** The issuer's published signing keys, newest first, and the one action that changes them (keys.ts). */
+/** The issuer's published signing keys, newest first, and the actions that change them (keys.ts). */
 export function operatorKeysPage(keys: readonly { kid: string; createdAt: Date; retiresAt?: Date }[], opts: { done?: string } = {}): Response {
   const rows = keys
-    .map((k) => `<li><code>${esc(k.kid)}</code> <small>added ${when(k.createdAt)}${k.retiresAt ? `, published until ${when(k.retiresAt)}` : ", current"}</small></li>`)
+    .map((k) => {
+      const state = k.retiresAt ? `, published until ${when(k.retiresAt)}` : ", current";
+      const retire = k.retiresAt ? ` <a href="/operator/keys/retire?kid=${encodeURIComponent(k.kid)}" aria-label="Retire ${esc(k.kid)} immediately">Retire immediately</a>` : "";
+      return `<li><span><code>${esc(k.kid)}</code> <small>added ${when(k.createdAt)}${state}</small></span>${retire}</li>`;
+    })
     .join("");
   return page(
     "Signing keys",
@@ -840,6 +845,23 @@ ${notice(opts.done)}
 <p><button type="submit">Rotate</button></p>
 </form>`,
     200,
+    { layout: "console" },
+  );
+}
+
+/** Retiring a rotated-out key at once, for a key that may be stolen. Nothing happens until it is posted. */
+export function operatorRetireKeyPage(opts: { kid: string; error?: string }, status = 200): Response {
+  return page(
+    "Retire signing key",
+    `<h1>Retire <code>${esc(opts.kid)}</code></h1>
+<p>Everyone who was signed in while this key was current is signed out, you included, and their apps must ask them to sign in again.</p>
+${error(opts.error)}
+<form method="post" action="/operator/keys/retire">${hidden("kid", opts.kid)}
+<p><label for="retire-reason">Reason</label><br><input id="retire-reason" name="reason" maxlength="200" autocomplete="off"${invalid(opts.error)} required></p>
+<p><button type="submit">Retire immediately</button></p>
+</form>
+<p><a href="/operator/keys">Keep it</a></p>`,
+    status,
     { layout: "console" },
   );
 }

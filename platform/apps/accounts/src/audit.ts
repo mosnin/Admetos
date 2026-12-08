@@ -51,6 +51,7 @@ export const AUDIT_ACTIONS = [
   "consent.revoked",
   "session.revoked",
   "signing_key.rotated",
+  "signing_key.retired",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

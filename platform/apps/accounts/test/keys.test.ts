@@ -9,6 +9,7 @@ import {
   appAudience,
   consent,
   exchange,
+  location,
   manifest,
   operatorBrowser,
   person,
@@ -16,19 +17,20 @@ import {
   setup,
   signUpThroughPages,
   startAuthorize,
+  tokenRequest,
   verifier,
   type Env,
 } from "./helpers.js";
 
 /** Sign someone in to `app` through the real pages; the code exchange's tokens. */
-async function signIn(env: Env, app: RegisteredApp, email: string) {
+async function signIn(env: Env, app: RegisteredApp, email: string, scopes = ["openid", "profile", "email"]) {
   const browser = new Browser(env);
-  const pending = await startAuthorize(app, { scopes: ["openid", "profile", "email"] });
+  const pending = await startAuthorize(app, { scopes });
   const step = await signUpThroughPages(env, browser, pending, { email, org: email.split("@")[0]! });
   const code = new URL(await consent(browser, step.url)).searchParams.get("code")!;
   const tokens = await exchange(env, app, code, pending.verifier);
   expect(tokens.status).toBe(200);
-  return tokens.json as { access_token: string; id_token: string };
+  return { browser, ...(tokens.json as { access_token: string; id_token: string; refresh_token?: string }) };
 }
 
 async function published(env: Env): Promise<JSONWebKeySet> {
@@ -36,7 +38,7 @@ async function published(env: Env): Promise<JSONWebKeySet> {
 }
 
 const kids = async (env: Env) => (await published(env)).keys.map((k) => k.kid);
-const kidOf = (token: string) => decodeProtectedHeader(token).kid;
+const kidOf = (token: string): string => decodeProtectedHeader(token).kid!;
 const rotations = (env: Env) =>
   env.sqlite.prepare(`select "actorType", "actorId", "target", "detail" from "auditLog" where "action" = 'signing_key.rotated' order by "seq"`).all() as {
     actorType: string;
@@ -45,10 +47,12 @@ const rotations = (env: Env) =>
     detail: string;
   }[];
 
+/** Rotate through the page: post, 303, then the page says so once. */
 async function rotate(env: Env, operator: Browser): Promise<string> {
   const res = await operator.post("/operator/keys", {});
-  expect(res.status).toBe(200);
-  expect(await res.text()).toContain("Rotated.");
+  expect(res.status).toBe(303);
+  expect(location(res)).toBe(`${ISSUER}/operator/keys`);
+  expect(await (await operator.fetch("/operator/keys")).text()).toContain("Rotated.");
   return rotations(env).at(-1)!.target;
 }
 
@@ -131,5 +135,118 @@ describe("rotating the signing key (/operator/keys)", () => {
 
     expect(await kids(env)).toEqual([kidOf(before.access_token)]);
     expect(rotations(env)).toHaveLength(0);
+  });
+});
+
+describe("reloading an operator's result", () => {
+  it("shows the result once and never repeats the rotation", async () => {
+    const env = await setup();
+    const app = await register(env, manifest());
+    await signIn(env, app, "ada@example.com");
+    const operator = await operatorBrowser(env);
+    const res = await operator.post("/operator/keys", {});
+    expect(res.status).toBe(303);
+    const first = await operator.fetch(location(res));
+    expect(await first.text()).toContain("Rotated.");
+    const reloaded = await (await operator.fetch(location(res))).text();
+    expect(reloaded).not.toContain("Rotated.");
+    expect(rotations(env)).toHaveLength(1);
+    expect(await kids(env)).toHaveLength(2);
+  });
+});
+
+const retirements = (env: Env) =>
+  env.sqlite.prepare(`select "actorType", "actorId", "target", "detail" from "auditLog" where "action" = 'signing_key.retired' order by "seq"`).all() as {
+    actorType: string;
+    actorId: string;
+    target: string;
+    detail: string;
+  }[];
+
+const FULL = ["openid", "profile", "email", "offline_access"];
+
+describe("retiring a key immediately (/operator/keys/retire)", () => {
+  it("drops the key from the JWKS at once and ends everything issued while it was current", async () => {
+    const env = await setup();
+    const app = await register(env, manifest());
+    const ada = await signIn(env, app, "ada@example.com", FULL);
+    const oldKid = kidOf(ada.id_token);
+    const operator = await operatorBrowser(env);
+    const newKid = await rotate(env, operator);
+    // Refresh tokens record their issue time in whole seconds, so retiring includes the second of the
+    // rotation (the safe side). Grace signs in from the next second: the new key's window alone.
+    await new Promise((r) => setTimeout(r, 1005 - (Date.now() % 1000)));
+    const grace = await signIn(env, app, "grace@example.com", FULL);
+    expect(kidOf(grace.access_token)).toBe(newKid);
+
+    const listed = await (await operator.fetch("/operator/keys")).text();
+    expect(listed).toContain(`/operator/keys/retire?kid=${oldKid}`);
+    expect(listed).not.toContain(`/operator/keys/retire?kid=${newKid}`);
+    // The current key is not offered: rotate first.
+    expect(location(await operator.fetch(`/operator/keys/retire?kid=${newKid}`))).toBe(`${ISSUER}/operator/keys`);
+    expect(location(await operator.post("/operator/keys/retire", { kid: newKid, reason: "test" }))).toBe(`${ISSUER}/operator/keys`);
+
+    const confirm = await operator.fetch(`/operator/keys/retire?kid=${oldKid}`);
+    expect(confirm.status).toBe(200);
+    expect(await confirm.text()).toContain("Everyone who was signed in while this key was current is signed out, you included, and their apps must ask them to sign in again.");
+    expect((await operator.post("/operator/keys/retire", { kid: oldKid, reason: " " })).status).toBe(400);
+    expect(retirements(env)).toHaveLength(0);
+    expect(await kids(env)).toContain(oldKid);
+
+    const deliveredBefore = env.deliveries.length;
+    const retired = await operator.post("/operator/keys/retire", { kid: oldKid, reason: "Key material exposed in a log" });
+    expect(retired.status).toBe(303);
+    // The operator's own session was alive while the key was current, so it ended too; signing back in shows the result.
+    expect(location(await operator.fetch(location(retired)))).toContain("/login");
+    expect((await operator.post("/login/password", { email: "operator@example.com", password: "operator password 1" })).status).toBe(303);
+    expect(await (await operator.fetch("/operator/keys")).text()).toMatch(new RegExp(`Retired ${oldKid}\\. \\d+ sessions ended`));
+
+    // Out of the JWKS at once, well inside the 10 hour window, so nothing it signed verifies.
+    expect(await kids(env)).toEqual([newKid]);
+    await expect((await verifier(env, appAudience("notes"))).verifyAccessToken(ada.access_token)).rejects.toThrow();
+    await expect(jwtVerify(ada.id_token, createLocalJWKSet(await published(env)), { issuer: ISSUER, audience: app.clientId })).rejects.toMatchObject({
+      code: "ERR_JWKS_NO_MATCHING_KEY",
+    });
+    expect(env.sqlite.prepare(`select count(*) as n from "jwks" where "id" = ?`).get(oldKid)).toEqual({ n: 0 });
+
+    // Nothing it signed can be renewed: Ada's refresh token is revoked and her session is gone.
+    const refresh = (token: string) => tokenRequest(env, app, new URLSearchParams({ grant_type: "refresh_token", refresh_token: token }));
+    expect((await refresh(ada.refresh_token!)).status).toBe(400);
+    expect(location(await ada.browser.fetch("/"))).toBe(`${ISSUER}/login`);
+    // Her app is told through back-channel logout, with a token from the current key.
+    const sent = env.deliveries.slice(deliveredBefore);
+    expect(sent.map((d) => d.uri)).toEqual(["https://notes.example.com/backchannel-logout"]);
+    expect(kidOf(sent[0]!.token)).toBe(newKid);
+
+    // Grace, issued under the new key, keeps everything.
+    expect((await refresh(grace.refresh_token!)).status).toBe(200);
+    expect((await grace.browser.fetch("/")).status).toBe(200);
+
+    const [row] = retirements(env);
+    expect(retirements(env)).toHaveLength(1);
+    expect(row).toMatchObject({ actorType: "operator", actorId: env.config.OPERATOR_USER_IDS, target: oldKid });
+    expect(JSON.parse(row!.detail)).toMatchObject({ reason: "Key material exposed in a log" });
+    expect(JSON.parse(row!.detail).sessions).toBeGreaterThanOrEqual(2);
+    expect(JSON.parse(row!.detail).refreshTokens).toBeGreaterThanOrEqual(1);
+  });
+
+  it("is hidden from everyone but operators and refuses another origin", async () => {
+    const env = await setup();
+    const app = await register(env, manifest());
+    const ada = await signIn(env, app, "ada@example.com");
+    const oldKid = kidOf(ada.access_token);
+    await rotate(env, await operatorBrowser(env));
+    const someone = await person(env, "someone@example.com");
+    expect((await someone.browser.fetch(`/operator/keys/retire?kid=${oldKid}`)).status).toBe(404);
+    expect((await someone.browser.post("/operator/keys/retire", { kid: oldKid, reason: "x" })).status).toBe(404);
+    const operator = await operatorBrowser(env);
+    const crossSite = await operator.fetch("/operator/keys/retire", {
+      method: "POST",
+      headers: { origin: "https://evil.example.net", "content-type": "application/x-www-form-urlencoded" },
+      body: `kid=${oldKid}&reason=x`,
+    });
+    expect(crossSite.status).toBe(403);
+    expect(await kids(env)).toContain(oldKid);
+    expect(retirements(env)).toHaveLength(0);
   });
 });
