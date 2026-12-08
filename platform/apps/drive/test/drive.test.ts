@@ -1,0 +1,291 @@
+import { describe, expect, it } from "vitest";
+import { DRIVE_DEFAULT_QUOTA, DRIVE_EVENT_DATA, DRIVE_FREE_BYTES, DRIVE_MAX_VERSIONS, DRIVE_PART_BYTES, DRIVE_TRASH_DAYS, driveFileIdOf } from "@admetos/contracts";
+import {
+  applyAccountsEvent,
+  completeUpload,
+  createFolder,
+  getFile,
+  listFolder,
+  moveFile,
+  purge,
+  putPart,
+  readContent,
+  readLink,
+  readSigned,
+  restore,
+  restoreVersion,
+  search,
+  setQuota,
+  share,
+  signedUrl,
+  startUpload,
+  sweep,
+  trash,
+  unshare,
+  uploadStatus,
+  usage,
+  writeFile,
+  type Drive,
+} from "../src/drive.js";
+import { ADA, agent, AGENT, appP, BOB, CAROL, ORG, OTHER_AGENT, OTHER_ORG, PERSONAL_ORG, person, text, world } from "./harness.js";
+
+const body = async (o: { object: { body: ReadableStream<Uint8Array> } }) => new TextDecoder().decode(await new Response(o.object.body).arrayBuffer());
+
+describe("uploads", () => {
+  it("stores a small file in one part, sniffs its type, indexes it and says so on the bus with ids only", async () => {
+    const w = world();
+    const f = await writeFile(w.drive, person(ADA), { name: "notes.txt", bytes: text("the quarterly plan"), mediaType: "text/plain" });
+    expect(f).toMatchObject({ name: "notes.txt", mediaType: "text/plain", version: 1, scan: "clean", bytes: 18, urn: `urn:admetos:drive:file:${f.id}` });
+    expect(driveFileIdOf(f.urn)).toBe(f.id);
+    expect(await body(await readContent(w.drive, person(ADA), f.id))).toBe("the quarterly plan");
+    expect((await search(w.drive, person(BOB), "quarterly")).map((x) => x.id)).toEqual([f.id]);
+    const [ev] = w.outbox();
+    expect(ev).toMatchObject({ type: "com.admetos.drive.file.created", org_id: ORG, subject: f.urn });
+    expect(JSON.stringify(ev!.data)).not.toMatch(/notes|quarterly|text\/plain/);
+    expect(() => DRIVE_EVENT_DATA[ev!.type as keyof typeof DRIVE_EVENT_DATA].parse({ ...ev!.data, name: "notes.txt" })).toThrow();
+    expect(w.usageRow()).toMatchObject({ used_bytes: 18, reserved_bytes: 0 });
+  });
+
+  it("takes a big file in exact parts, resumes a part sent again, and digests it the R2 way", async () => {
+    const w = world();
+    const size = DRIVE_PART_BYTES + 10;
+    const t = await startUpload(w.drive, person(ADA), { name: "big.bin", bytes: size });
+    expect(t.parts).toBe(2);
+    const part1 = new Uint8Array(DRIVE_PART_BYTES).fill(7);
+    await expect(putPart(w.drive, t.uploadId, t.token, 1, part1.subarray(1))).rejects.toMatchObject({ code: "invalid" });
+    await putPart(w.drive, t.uploadId, t.token, 1, part1);
+    expect((await uploadStatus(w.drive, t.uploadId, t.token)).received).toEqual([1]);
+    await expect(completeUpload(w.drive, t.uploadId, t.token)).rejects.toMatchObject({ code: "invalid" });
+    await putPart(w.drive, t.uploadId, t.token, 2, new Uint8Array(10).fill(1));
+    await putPart(w.drive, t.uploadId, t.token, 2, new Uint8Array(10).fill(2)); // resent: replaces
+    const f = await completeUpload(w.drive, t.uploadId, t.token);
+    expect(f).toMatchObject({ bytes: size, mediaType: "application/octet-stream" });
+    const c = await readContent(w.drive, person(ADA), f.id, { range: { offset: DRIVE_PART_BYTES, length: 10 } });
+    expect([...new Uint8Array(await new Response(c.object.body).arrayBuffer())]).toEqual(new Array(10).fill(2));
+    // A repeat completion answers the same file; a wrong token answers nothing.
+    expect((await completeUpload(w.drive, t.uploadId, t.token)).id).toBe(f.id);
+    await expect(uploadStatus(w.drive, t.uploadId, "dut_" + "x".repeat(40))).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("reserves against the quota with compare-and-set and releases on abort and expiry", async () => {
+    const w = world();
+    const p = person(ADA, "admin");
+    await setQuota(w.drive, p, 100);
+    const a = await startUpload(w.drive, p, { name: "a", bytes: 60 });
+    await expect(startUpload(w.drive, p, { name: "b", bytes: 60 })).rejects.toMatchObject({ code: "quota_exceeded" });
+    w.clock.t += 25 * 3600_000;
+    expect((await sweep(w.drive)).aborted).toBe(1);
+    expect(w.usageRow()).toMatchObject({ reserved_bytes: 0 });
+    await expect(putPart(w.drive, a.uploadId, a.token, 1, new Uint8Array(60))).rejects.toMatchObject({ code: "upload_closed" });
+    await startUpload(w.drive, p, { name: "b", bytes: 60 });
+    await expect(setQuota(w.drive, p, 10)).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  it("refuses a file over 5 GiB and holds writes past the free allowance while a storage charge is refused", async () => {
+    const w = world();
+    await expect(startUpload(w.drive, person(ADA), { name: "huge", bytes: 6 * 1024 ** 3 })).rejects.toMatchObject({ code: "too_large" });
+    await writeFile(w.drive, person(ADA), { name: "x", bytes: text("x") });
+    w.raw.prepare("UPDATE org_usage SET writes_held = 1, used_bytes = ? WHERE org_id = ?").run(DRIVE_FREE_BYTES, ORG);
+    await expect(startUpload(w.drive, person(ADA), { name: "y", bytes: 1 })).rejects.toMatchObject({ code: "payment_required" });
+    // Reads are never held.
+    expect((await listFolder(w.drive, person(ADA), {})).files).toHaveLength(1);
+  });
+
+  it("blocks what the scan blocks and never serves it, while recording that it was blocked", async () => {
+    const w = world();
+    const eicar = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
+    const f = await writeFile(w.drive, agent(), { name: "e.txt", bytes: text(eicar) });
+    expect(f.scan).toBe("blocked");
+    await expect(readContent(w.drive, person(ADA, "owner"), f.id)).rejects.toMatchObject({ code: "blocked" });
+    await expect(signedUrl(w.drive, person(ADA, "owner"), f.id)).rejects.toMatchObject({ code: "blocked" });
+    expect(await search(w.drive, person(ADA), "EICAR")).toEqual([]);
+    expect(w.outbox().map((e) => e.type)).toEqual(["com.admetos.drive.file.blocked"]);
+    const exe = await writeFile(w.drive, person(ADA), { name: "tool.exe", bytes: new Uint8Array([0x4d, 0x5a, 0x90, 0]) });
+    expect(exe.scan).toBe("blocked");
+  });
+
+  it("sniffs the bytes rather than trusting the declared type", async () => {
+    const w = world();
+    const html = await writeFile(w.drive, person(ADA), { name: "page.png", bytes: text("<!doctype html><script>alert(1)</script>"), mediaType: "image/png" });
+    expect(html.mediaType).toBe("text/html");
+    const png = await writeFile(w.drive, person(ADA), { name: "p", bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]), mediaType: "text/plain" });
+    expect(png.mediaType).toBe("image/png");
+  });
+});
+
+describe("versions and the trash", () => {
+  it("keeps versions, restores one as a new version pointing at the same bytes, and counts storage once", async () => {
+    const w = world();
+    const v1 = await writeFile(w.drive, person(ADA), { name: "plan.md", bytes: text("one"), mediaType: "text/markdown" });
+    const v2 = await writeFile(w.drive, person(BOB), { name: "plan.md", bytes: text("two!"), replaceFileId: v1.id });
+    expect(v2).toMatchObject({ id: v1.id, version: 2 });
+    const r = await restoreVersion(w.drive, person(ADA), v1.id, v1.versionId);
+    expect(r).toEqual({ version: 3, previousVersion: v2.versionId });
+    expect(await body(await readContent(w.drive, person(ADA), v1.id))).toBe("one");
+    expect(w.usageRow()).toMatchObject({ used_bytes: 7 });
+    expect((await getFile(w.drive, person(ADA), v1.id)).versions.map((v) => v.version)).toEqual([3, 2, 1]);
+  });
+
+  it("prunes past the version limit without losing bytes another version still points at", async () => {
+    const w = world();
+    const f = await writeFile(w.drive, person(ADA), { name: "log.txt", bytes: text("v1") });
+    await restoreVersion(w.drive, person(ADA), f.id, f.versionId); // v2 shares v1's object
+    for (let i = 3; i <= DRIVE_MAX_VERSIONS + 1; i++) await writeFile(w.drive, person(ADA), { name: "log.txt", bytes: text(`v${i}`), replaceFileId: f.id });
+    const g = await getFile(w.drive, person(ADA), f.id);
+    expect(g.versions).toHaveLength(DRIVE_MAX_VERSIONS);
+    expect(g.versions.at(-1)!.version).toBe(2);
+    expect(await body(await readContent(w.drive, person(ADA), f.id, { versionId: g.versions.at(-1)!.id }))).toBe("v1");
+  });
+
+  it("trashes and restores a folder with what is in it, purges only from the trash, never by an agent, and empties after 30 days", async () => {
+    const w = world();
+    const folder = await createFolder(w.drive, person(ADA), { parentId: null, name: "Reports" });
+    const f = await writeFile(w.drive, person(ADA), { folderId: folder.id, name: "q4.txt", bytes: text("q4") });
+    await trash(w.drive, person(ADA), folder.id);
+    expect((await listFolder(w.drive, person(ADA), {})).folders).toEqual([]);
+    expect((await listFolder(w.drive, person(ADA), { trashed: true })).folders.map((x) => x.id)).toEqual([folder.id]);
+    await restore(w.drive, person(ADA), folder.id);
+    expect((await listFolder(w.drive, person(ADA), { folderId: folder.id })).files.map((x) => x.id)).toEqual([f.id]);
+    await expect(purge(w.drive, person(ADA), f.id)).rejects.toMatchObject({ code: "conflict" });
+    await trash(w.drive, agent(), f.id);
+    await expect(purge(w.drive, agent(), f.id)).rejects.toMatchObject({ code: "forbidden" });
+    await restore(w.drive, agent(), f.id);
+    await trash(w.drive, person(ADA), f.id);
+    w.clock.t += (DRIVE_TRASH_DAYS + 1) * 86_400_000;
+    expect((await sweep(w.drive)).purged).toBe(1);
+    expect(w.blobs.objects.size).toBe(0);
+    expect(w.usageRow()).toMatchObject({ used_bytes: 0 });
+    expect(w.outbox().at(-1)).toMatchObject({ type: "com.admetos.drive.file.deleted", data: { reason: "trash_expired", by: { type: "app", id: "drive" } } });
+  });
+
+  it("moves a file only within its own space", async () => {
+    const w = world();
+    const mine = await createFolder(w.drive, person(ADA), { space: { kind: "private", userId: ADA }, parentId: null, name: "Mine" });
+    const shared = await createFolder(w.drive, person(ADA), { parentId: null, name: "Team" });
+    const f = await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("a") });
+    await expect(moveFile(w.drive, person(ADA), f.id, mine.id)).rejects.toMatchObject({ code: "invalid" });
+    await moveFile(w.drive, person(ADA), f.id, shared.id);
+    expect((await getFile(w.drive, person(ADA), f.id)).file.folderId).toBe(shared.id);
+  });
+});
+
+describe("who reaches what", () => {
+  it("keeps a private space private, even from admins, until its owner leaves the workspace", async () => {
+    const w = world();
+    const f = await writeFile(w.drive, person(BOB), { space: { kind: "private", userId: BOB }, name: "draft.txt", bytes: text("mine") });
+    await expect(getFile(w.drive, person(ADA, "owner"), f.id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(getFile(w.drive, agent(), f.id)).rejects.toMatchObject({ code: "not_found" });
+    expect(await search(w.drive, person(ADA, "owner"), "draft")).toEqual([]);
+    await expect(startUpload(w.drive, person(ADA, "owner"), { space: { kind: "private", userId: BOB }, name: "x", bytes: 1 })).rejects.toMatchObject({ code: "forbidden" });
+    const left = { id: "evt_left0001", source: "adm://accounts", type: "com.admetos.accounts.member.removed", orgid: ORG, data: { org: ORG, memberId: "mem_bob00001", userId: BOB, role: "member", reason: "removed", by: ADA } };
+    expect(await applyAccountsEvent(w.drive, left)).toBe(true);
+    expect(await applyAccountsEvent(w.drive, left)).toBe(false); // once
+    expect((await getFile(w.drive, person(ADA, "owner"), f.id)).file.id).toBe(f.id);
+    await expect(getFile(w.drive, person(CAROL, "member"), f.id)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("shares with a person, an agent and a link, each only as far as granted, and unshares", async () => {
+    const w = world();
+    const f = await writeFile(w.drive, person(BOB), { space: { kind: "private", userId: BOB }, name: "brief.txt", bytes: text("brief") });
+    const toAda = await share(w.drive, person(BOB), f.id, { grantee: { kind: "person", userId: ADA }, role: "viewer" });
+    expect((await getFile(w.drive, person(ADA), f.id)).level).toBe(1);
+    await expect(trash(w.drive, person(ADA), f.id)).rejects.toMatchObject({ code: "forbidden" });
+    await share(w.drive, person(BOB), f.id, { grantee: { kind: "agent", agentId: AGENT.id }, role: "editor" });
+    await trash(w.drive, agent(), f.id);
+    await restore(w.drive, agent(), f.id);
+    await expect(getFile(w.drive, agent(OTHER_AGENT.id), f.id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(share(w.drive, person(BOB), f.id, { grantee: { kind: "link" }, role: "viewer" })).rejects.toMatchObject({ code: "invalid" });
+    const link = await share(w.drive, person(BOB), f.id, { grantee: { kind: "link" }, role: "viewer", expiresAt: new Date(w.clock.t + 86_400_000).toISOString() });
+    const token = link.linkUrl!.split("/l/")[1]!;
+    expect(await body(await readLink(w.drive, token))).toBe("brief");
+    w.clock.t += 2 * 86_400_000;
+    await expect(readLink(w.drive, token)).rejects.toMatchObject({ code: "not_found" });
+    await unshare(w.drive, person(BOB), toAda.shareId);
+    await expect(getFile(w.drive, person(ADA), f.id)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("lets another workspace read only through a grant to it, named as consent, and only from a manager", async () => {
+    const w = world();
+    const f = await writeFile(w.drive, person(ADA, "admin"), { name: "spec.txt", bytes: text("spec") });
+    await expect(share(w.drive, person(BOB, "member"), f.id, { grantee: { kind: "workspace", orgId: OTHER_ORG }, role: "viewer" })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(share(w.drive, person(ADA, "admin"), f.id, { grantee: { kind: "workspace", orgId: OTHER_ORG }, role: "editor" })).rejects.toMatchObject({ code: "invalid" });
+    const s = await share(w.drive, person(ADA, "admin"), f.id, { grantee: { kind: "workspace", orgId: OTHER_ORG }, role: "viewer" });
+    await expect(getFile(w.drive, person(CAROL, "member", OTHER_ORG), f.id)).rejects.toMatchObject({ code: "not_found" });
+    expect((await getFile(w.drive, person(CAROL, "member", OTHER_ORG, { consent: s.shareId }), f.id)).level).toBe(1);
+    await expect(getFile(w.drive, agent(OTHER_AGENT.id, OTHER_ORG), f.id)).rejects.toMatchObject({ code: "not_found" });
+    expect(await applyAccountsEvent(w.drive, { id: "evt_del00001", source: "adm://accounts", type: "com.admetos.accounts.organization.deleted", orgid: OTHER_ORG, data: { org: OTHER_ORG, by: CAROL } })).toBe(true);
+    await expect(getFile(w.drive, person(CAROL, "member", OTHER_ORG, { consent: s.shareId }), f.id)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("keeps an app's attachments in the app's own space, which another app cannot see and owners can", async () => {
+    const w = world();
+    const f = await writeFile(w.drive, appP("operate"), { name: "image.png", bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) });
+    expect(f.space).toEqual({ kind: "app", appId: "operate" });
+    await expect(getFile(w.drive, appP("podium"), f.id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(getFile(w.drive, person(BOB, "member"), f.id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(getFile(w.drive, agent(), f.id)).rejects.toMatchObject({ code: "not_found" });
+    expect((await getFile(w.drive, person(ADA, "owner"), f.id)).file.id).toBe(f.id);
+    await expect(share(w.drive, appP("operate"), f.id, { grantee: { kind: "person", userId: BOB }, role: "viewer" })).rejects.toMatchObject({ code: "forbidden" });
+    const u = await signedUrl(w.drive, appP("operate"), f.id);
+    const q = new URL(u.url);
+    const [, , file, version] = q.pathname.split("/");
+    const read = await readSigned(w.drive, file!, version!, Number(q.searchParams.get("exp")), q.searchParams.get("d")!, q.searchParams.get("sig")!);
+    expect(read.bytes).toBe(8);
+    await expect(readSigned(w.drive, file!, version!, Number(q.searchParams.get("exp")) + 60, "i", q.searchParams.get("sig")!)).rejects.toMatchObject({ code: "not_found" });
+    w.clock.t += 6 * 60_000;
+    await expect(readSigned(w.drive, file!, version!, Number(q.searchParams.get("exp")), "i", q.searchParams.get("sig")!)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("answers a token without drive:write with nothing it may change", async () => {
+    const w = world();
+    const f = await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("a") });
+    const reader = agent(AGENT.id, ORG, ["drive:read"]);
+    expect((await getFile(w.drive, reader, f.id)).file.id).toBe(f.id);
+    await expect(trash(w.drive, reader, f.id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(startUpload(w.drive, reader, { name: "b", bytes: 1 })).rejects.toMatchObject({ code: "forbidden" });
+  });
+});
+
+describe("a personal Drive", () => {
+  it("exists on first touch with the personal quota and no setup", async () => {
+    const w = world();
+    const me = person(ADA, "owner", PERSONAL_ORG, { personal: true });
+    expect(await listFolder(w.drive, me, {})).toEqual({ folder: null, folders: [], files: [] });
+    expect(await usage(w.drive, me)).toEqual({ bytes: 0, quota: DRIVE_DEFAULT_QUOTA.personal, freeBytes: DRIVE_FREE_BYTES });
+    await writeFile(w.drive, me, { name: "hello.txt", bytes: text("hi") });
+    expect(w.usageRow(PERSONAL_ORG)).toMatchObject({ personal: 1, used_bytes: 2 });
+  });
+});
+
+describe("a deleted workspace", () => {
+  it("refuses new bytes at once and its files are purged by the cron", async () => {
+    const w = world();
+    await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("a") });
+    await applyAccountsEvent(w.drive, { id: "evt_del00002", source: "adm://accounts", type: "com.admetos.accounts.organization.deleted", orgid: ORG, data: { org: ORG, by: ADA } });
+    await expect(startUpload(w.drive, person(ADA), { name: "b", bytes: 1 })).rejects.toMatchObject({ code: "not_found" });
+    expect((await sweep(w.drive)).purged).toBe(1);
+    expect(w.blobs.objects.size).toBe(0);
+    expect(w.outbox().at(-1)).toMatchObject({ type: "com.admetos.drive.file.deleted", data: { reason: "organization_deleted" } });
+  });
+
+  it("ignores an envelope whose data names another workspace", async () => {
+    const w = world();
+    expect(await applyAccountsEvent(w.drive, { id: "evt_bad00001", source: "adm://accounts", type: "com.admetos.accounts.organization.deleted", orgid: ORG, data: { org: OTHER_ORG, by: ADA } })).toBe(false);
+  });
+});
+
+describe("the cron", () => {
+  it("finishes an upload left completing by a crash, once", async () => {
+    const w = world();
+    const t = await startUpload(w.drive, person(ADA), { name: "c.txt", bytes: 3 });
+    await putPart(w.drive, t.uploadId, t.token, 1, text("abc"));
+    w.raw.prepare("UPDATE upload SET status = 'completing', completing_at = ? WHERE id = ?").run(w.clock.t, t.uploadId);
+    expect((await sweep(w.drive)).finished).toBe(0);
+    w.clock.t += 6 * 60_000;
+    expect((await sweep(w.drive)).finished).toBe(1);
+    expect((await sweep(w.drive)).finished).toBe(0);
+    expect((await listFolder(w.drive, person(ADA), {})).files.map((f) => f.name)).toEqual(["c.txt"]);
+  });
+});
+
+export type { Drive };

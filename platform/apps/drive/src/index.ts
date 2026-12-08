@@ -1,0 +1,190 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { ADMETOS_ISSUER, DRIVE_AUDIENCE, type DriveCaller, type DriveGrantee, type DriveRole, type DriveSpace } from "@admetos/contracts";
+import { admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
+import { durableObjectLimiter, memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
+import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
+import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
+import { createApp } from "./app.js";
+import { memoryBlobStore, r2BlobStore, type BlobStore } from "./blob.js";
+import { sweep, type Drive } from "./drive.js";
+import { billStorage, httpStorageMeter } from "./meter.js";
+import { drainOutbox, httpBusPublisher, pruneOutbox } from "./outbox.js";
+import { d1FullText, vectorSemantic, type SemanticIndex } from "./search.js";
+import { driveService } from "./service.js";
+
+export { RateLimitCounter } from "@admetos/sdk/ratelimit";
+
+const log = createLogger("drive");
+const outbound = tracedFetch((i, init) => fetch(i, init));
+
+/**
+ * Composition root: the only file that names R2, Vectorize or Workers AI.
+ * Without the `FILES` bucket Drive refuses everything (503) unless
+ * `DRIVE_ALLOW_MEMORY=1` (local development only) runs it on the in-memory
+ * store. Without `DRIVE_URL_SECRET` it refuses too: a signed URL made with
+ * no key would be a URL anyone could make. Semantic search is on only with
+ * both `VECTORS` and `AI` bound and `DRIVE_EMBEDDING_MODEL` named.
+ */
+export interface Env extends TracingEnv {
+  DB: D1Database;
+  FILES?: R2Bucket;
+  ISSUER: string;
+  PUBLIC_URL: string;
+  DRIVE_URL_SECRET?: string;
+  DRIVE_ALLOW_MEMORY?: string;
+  DRIVE_CLIENT_ID?: string;
+  DRIVE_CLIENT_SECRET?: string;
+  EVENTS_URL?: string;
+  BILLING_URL?: string;
+  VECTORS?: { upsert(v: unknown[]): Promise<unknown>; deleteByIds(ids: string[]): Promise<unknown>; query(v: number[], o: unknown): Promise<{ matches: { id: string }[] }> };
+  AI?: { run(model: string, input: { text: string[] }): Promise<{ data?: number[][] }> };
+  DRIVE_EMBEDDING_MODEL?: string;
+  RATE_LIMITER?: DurableObjectNamespace;
+}
+
+let memory: BlobStore | undefined;
+function blobsFor(env: Env): BlobStore | null {
+  if (env.FILES) return r2BlobStore(env.FILES);
+  if (env.DRIVE_ALLOW_MEMORY === "1") return (memory ??= memoryBlobStore());
+  return null;
+}
+
+function semanticFor(env: Env): SemanticIndex | undefined {
+  const model = env.DRIVE_EMBEDDING_MODEL;
+  if (!env.VECTORS || !env.AI || !model) return undefined;
+  const ai = env.AI;
+  return vectorSemantic(env.VECTORS as never, { embed: async (text) => (await ai.run(model, { text })).data ?? [] });
+}
+
+function driveFor(env: Env): Drive | null {
+  const blobs = blobsFor(env);
+  if (!blobs || !env.DRIVE_URL_SECRET) return null;
+  return { db: env.DB, blobs, text: d1FullText(env.DB), semantic: semanticFor(env), publicUrl: env.PUBLIC_URL, urlSecret: env.DRIVE_URL_SECRET, now: Date.now };
+}
+
+let verifier: { issuer: string; v: ReturnType<typeof admetosVerifier> } | undefined;
+function accessVerifier(env: Env) {
+  if (verifier?.issuer !== env.ISSUER) verifier = { issuer: env.ISSUER, v: admetosVerifier({ issuer: env.ISSUER, audience: DRIVE_AUDIENCE }) };
+  return verifier.v;
+}
+let limiter: { bound: boolean; l: RateLimiter } | undefined;
+function limiterFor(env: Env): RateLimiter {
+  if (!limiter || limiter.bound !== Boolean(env.RATE_LIMITER)) limiter = { bound: Boolean(env.RATE_LIMITER), l: env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER) : memoryLimiter() };
+  return limiter.l;
+}
+
+const handle = withTrace("drive", (request: Request, env: Env, ctx: ExecutionContext) => {
+  const drive = driveFor(env);
+  if (!drive) return Response.json({ error: "unavailable", message: "Drive is not configured" }, { status: 503 });
+  const app = createApp({
+    drive,
+    verifyAgent: (token) => verifyAgentToken(token, { issuer: env.ISSUER, audience: DRIVE_AUDIENCE }),
+    verifyAccess: (token) => accessVerifier(env).verifyAccessToken(token),
+    limiter: limiterFor(env),
+  });
+  return app.fetch(request, env, ctx);
+});
+
+/** Uploads, the trash, deleted workspaces, storage bills and events. */
+function scheduled(env: Env): Promise<void> {
+  return inTrace(
+    "drive",
+    async () => {
+      const drive = driveFor(env);
+      if (drive) {
+        const swept = await sweep(drive);
+        if (swept.aborted || swept.finished || swept.purged) log.info("swept", swept);
+      }
+      const issuer = env.ISSUER || ADMETOS_ISSUER;
+      if (env.DRIVE_CLIENT_ID && env.DRIVE_CLIENT_SECRET && env.BILLING_URL) {
+        const billed = await billStorage(env.DB, httpStorageMeter({ issuer, clientId: env.DRIVE_CLIENT_ID, clientSecret: env.DRIVE_CLIENT_SECRET, billingUrl: env.BILLING_URL, fetch: outbound }), Date.now());
+        if (billed.charged || billed.refused) log.info("billed storage", billed);
+      }
+      if (env.DRIVE_CLIENT_ID && env.DRIVE_CLIENT_SECRET && env.EVENTS_URL) {
+        const sent = await drainOutbox(env.DB, httpBusPublisher({ issuer, clientId: env.DRIVE_CLIENT_ID, clientSecret: env.DRIVE_CLIENT_SECRET, eventsUrl: env.EVENTS_URL, fetch: outbound }), Date.now());
+        if (sent) log.info("published events", { events: sent });
+        await pruneOutbox(env.DB, Date.now());
+      }
+    },
+    undefined,
+    { name: "drive.scheduled" },
+  );
+}
+
+/**
+ * Drive for the Admetos app and for Accounts, over service bindings (RPC). A
+ * named entrypoint with no URL: only a Worker bound to it can call, and that
+ * Worker has verified the person first.
+ */
+export class DriveStore extends WorkerEntrypoint<Env> {
+  private service() {
+    const drive = driveFor(this.env);
+    if (!drive) throw new Error("Drive is not configured");
+    return driveService(drive);
+  }
+  list(c: DriveCaller, at: { space: DriveSpace; folderId?: string | null; trashed?: boolean }) {
+    return this.service().list(c, at);
+  }
+  get(c: DriveCaller, id: string) {
+    return this.service().get(c, id);
+  }
+  search(c: DriveCaller, q: string) {
+    return this.service().search(c, q);
+  }
+  createFolder(c: DriveCaller, input: { space: DriveSpace; parentId: string | null; name: string }) {
+    return this.service().createFolder(c, input);
+  }
+  startUpload(c: DriveCaller, input: { space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string }) {
+    return this.service().startUpload(c, input);
+  }
+  rename(c: DriveCaller, id: string, name: string) {
+    return this.service().rename(c, id, name);
+  }
+  move(c: DriveCaller, id: string, folderId: string | null) {
+    return this.service().move(c, id, folderId);
+  }
+  trash(c: DriveCaller, id: string) {
+    return this.service().trash(c, id);
+  }
+  restore(c: DriveCaller, id: string) {
+    return this.service().restore(c, id);
+  }
+  purge(c: DriveCaller, id: string) {
+    return this.service().purge(c, id);
+  }
+  restoreVersion(c: DriveCaller, id: string, versionId: string) {
+    return this.service().restoreVersion(c, id, versionId);
+  }
+  share(c: DriveCaller, id: string, input: { grantee: DriveGrantee; role: DriveRole; expiresAt?: string }) {
+    return this.service().share(c, id, input);
+  }
+  unshare(c: DriveCaller, shareId: string) {
+    return this.service().unshare(c, shareId);
+  }
+  contentUrl(c: DriveCaller, id: string, opts?: { download?: boolean }) {
+    return this.service().contentUrl(c, id, opts);
+  }
+  usage(c: DriveCaller) {
+    return this.service().usage(c);
+  }
+  async accountsEvent(envelope: unknown) {
+    try {
+      return await this.service().accountsEvent(envelope);
+    } catch (err) {
+      // Accounts keeps the event in its outbox and hands it over again.
+      log.error("applying a lifecycle event failed", errorFields(err));
+      throw err;
+    }
+  }
+}
+
+export default {
+  fetch(request, env, ctx) {
+    tracingFromEnv(env);
+    return handle(request, env, ctx);
+  },
+  scheduled(_controller, env) {
+    tracingFromEnv(env);
+    return scheduled(env).finally(flushSpans);
+  },
+} satisfies ExportedHandler<Env>;

@@ -406,17 +406,26 @@ export function registerCardRoutes(app: Hono, deps: CardRoutesDeps): void {
  * deduplicates by event id, as the bus does). With no bus, the vault alone.
  */
 export function withCardVault(bus: BusPublisher | undefined, vault: Pick<CardsVaultService, "accountsEvent"> | undefined): BusPublisher | undefined {
-  if (!vault) return bus;
-  const consumed = new Set<string>(CARDS_CONSUMED_EVENTS);
+  return handOver(bus, vault, CARDS_CONSUMED_EVENTS, "the card vault");
+}
+
+/**
+ * After the bus, hand `consumed` events to a platform service bound to
+ * Accounts (the card vault, Drive). A batch counts as sent only when the
+ * service took it too; it deduplicates by event id.
+ */
+export function handOver(bus: BusPublisher | undefined, target: { accountsEvent(e: unknown): Promise<unknown> } | undefined, consumed: readonly string[], name: string): BusPublisher | undefined {
+  if (!target) return bus;
+  const types = new Set<string>(consumed);
   return {
     async publish(org, events: EventEnvelope[]) {
       if (bus) await bus.publish(org, events);
       for (const e of events) {
-        if (!consumed.has(e.type)) continue;
+        if (!types.has(e.type)) continue;
         try {
-          await vault.accountsEvent(e);
+          await target.accountsEvent(e);
         } catch (err) {
-          log.error("the card vault did not take a lifecycle event", { type: e.type, orgId: org.id, ...errorFields(err) });
+          log.error(`${name} did not take a lifecycle event`, { type: e.type, orgId: org.id, ...errorFields(err) });
           throw err;
         }
       }

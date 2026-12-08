@@ -1,0 +1,113 @@
+/**
+ * Search behind two ports (ADR 0053 decision 8). Full text is D1's FTS5,
+ * always on, in Drive's own database. Semantic search is optional: off unless
+ * the composition root binds an index and an embedding model. Both answer
+ * candidate file ids in one workspace; Drive then checks each against the
+ * caller, so an index can never widen what someone sees.
+ */
+export interface FullTextIndex {
+  put(orgId: string, fileId: string, name: string, body: string): Promise<void>;
+  remove(fileIds: string[]): Promise<void>;
+  query(orgId: string, query: string, limit: number): Promise<string[]>;
+}
+
+export interface SemanticIndex {
+  put(orgId: string, fileId: string, text: string): Promise<void>;
+  remove(orgId: string, fileIds: string[]): Promise<void>;
+  query(orgId: string, text: string, limit: number): Promise<string[]>;
+}
+
+/** FTS5 terms from what a person typed: words only, each quoted, so no query syntax gets through. */
+export function ftsQuery(input: string): string | null {
+  const words = input
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length > 0)
+    .slice(0, 8);
+  return words.length ? words.map((w) => `"${w}"*`).join(" ") : null;
+}
+
+export function d1FullText(db: D1Database): FullTextIndex {
+  return {
+    async put(orgId, fileId, name, body) {
+      await db.batch([db.prepare("DELETE FROM file_text WHERE file_id = ?").bind(fileId), db.prepare("INSERT INTO file_text (name, body, file_id, org_id) VALUES (?, ?, ?, ?)").bind(name, body, fileId, orgId)]);
+    },
+    async remove(fileIds) {
+      for (let i = 0; i < fileIds.length; i += 90) {
+        const chunk = fileIds.slice(i, i + 90);
+        await db.prepare(`DELETE FROM file_text WHERE file_id IN (${chunk.map(() => "?").join(",")})`).bind(...chunk).run();
+      }
+    },
+    async query(orgId, query, limit) {
+      const q = ftsQuery(query);
+      if (!q) return [];
+      const { results } = await db.prepare("SELECT file_id FROM file_text WHERE file_text MATCH ? AND org_id = ? ORDER BY rank LIMIT ?").bind(q, orgId, limit).all<{ file_id: string }>();
+      return results.map((r) => r.file_id);
+    },
+  };
+}
+
+/** The two bindings the semantic adapter needs, typed as narrowly as Drive uses them. */
+export interface EmbeddingModel {
+  embed(texts: string[]): Promise<number[][]>;
+}
+export interface VectorIndex {
+  upsert(vectors: { id: string; values: number[]; namespace: string }[]): Promise<unknown>;
+  deleteByIds(ids: string[]): Promise<unknown>;
+  query(values: number[], opts: { topK: number; namespace: string }): Promise<{ matches: { id: string }[] }>;
+}
+
+/**
+ * Vectorize with one namespace per workspace, so a query can only ever
+ * return that workspace's vectors (an index holds at most 50 000
+ * namespaces on Workers Paid; past that, a second index).
+ */
+export function vectorSemantic(index: VectorIndex, model: EmbeddingModel): SemanticIndex {
+  return {
+    async put(orgId, fileId, text) {
+      const [values] = await model.embed([text.slice(0, 2000)]);
+      if (values) await index.upsert([{ id: fileId, values, namespace: orgId }]);
+    },
+    async remove(_orgId, fileIds) {
+      if (fileIds.length) await index.deleteByIds(fileIds);
+    },
+    async query(orgId, text, limit) {
+      const [values] = await model.embed([text]);
+      if (!values) return [];
+      return (await index.query(values, { topK: Math.min(limit, 50), namespace: orgId })).matches.map((m) => m.id);
+    },
+  };
+}
+
+/** Deterministic and offline: bag-of-words cosine over hashed buckets. Good enough to test the port. */
+export function memorySemantic(): SemanticIndex {
+  const rows = new Map<string, { org: string; v: number[] }>();
+  const embed = (t: string) => {
+    const v = new Array<number>(64).fill(0);
+    for (const w of t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)) {
+      let h = 0;
+      for (const ch of w) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      v[h % 64]! += 1;
+    }
+    const n = Math.hypot(...v) || 1;
+    return v.map((x) => x / n);
+  };
+  return {
+    async put(org, fileId, text) {
+      rows.set(fileId, { org, v: embed(text) });
+    },
+    async remove(_org, ids) {
+      for (const id of ids) rows.delete(id);
+    },
+    async query(org, text, limit) {
+      const q = embed(text);
+      return [...rows.entries()]
+        .filter(([, r]) => r.org === org)
+        .map(([id, r]) => ({ id, s: r.v.reduce((s, x, i) => s + x * q[i]!, 0) }))
+        .filter((r) => r.s > 0)
+        .sort((a, b) => b.s - a.s)
+        .slice(0, limit)
+        .map((r) => r.id);
+    },
+  };
+}
