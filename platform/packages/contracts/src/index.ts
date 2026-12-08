@@ -21,5 +21,6 @@ export * from "./mandates.js";
 export * from "./quiet.js";
 export * from "./scorecards.js";
 export * from "./proposals.js";
+export * from "./corrections.js";
 export * from "./drive.js";
 export * from "./cloud.js";
