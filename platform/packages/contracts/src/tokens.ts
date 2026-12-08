@@ -20,12 +20,38 @@ export const APP_ROLE = "app";
  */
 export const AGENT_ROLE = "agent";
 
+/**
+ * A membership's version: a counter Accounts keeps per workspace and person
+ * and moves forward on every change to that membership (added, role changed,
+ * removed, erased). Nothing resets it, also not deleting the membership, so
+ * one version is always newer than another. Accounts stamps it on the
+ * lifecycle events (`membershipVersion` in their `data`) and on a person's
+ * tokens (`org.membershipVersion`), and a product orders the two with
+ * `membershipChangeApplies` (specs/tla/MemberLifecycle.tla).
+ */
+export const MembershipVersion = z.number().int().min(1);
+
+/**
+ * Whether a membership change stamped `version` may be applied on top of the
+ * newest version the product already applied for that workspace and person
+ * (`mark`, which the product keeps where deleting the membership does not
+ * delete it). Older is refused: a role change delivered late, or a sign-in with
+ * an ID token minted before a removal or a demotion. An unstamped change is
+ * from before Accounts stamped them: it applies only while nothing stamped has.
+ */
+export function membershipChangeApplies(mark: number | undefined, version: number | undefined): boolean {
+  if (version === undefined) return mark === undefined;
+  return mark === undefined || version >= mark;
+}
+
 /** The org a token acts within. Every token is scoped to exactly one org. */
 export const OrgClaim = z.object({
   id: z.string().min(1),
   slug: Slug,
   name: z.string().min(1).max(200),
   role: z.enum([...MemberRole.options, APP_ROLE, AGENT_ROLE]),
+  /** A person's token: the version of their membership when it was minted (`MembershipVersion`). */
+  membershipVersion: MembershipVersion.optional(),
 });
 export type OrgClaim = z.infer<typeof OrgClaim>;
 

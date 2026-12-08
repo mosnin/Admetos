@@ -152,6 +152,7 @@ Each event the suite delivers has a trace of its own: the `traceparent` header i
 | `webhook.out-of-order-converges` | With `ordering`: a record's events, numbered by `subjectseq`, out of order and one of them twice, end where they end in order. |
 | `lifecycle.member-removed-ends-access` | After `member.removed` the person has no role. |
 | `lifecycle.role-change-never-widens` | `member.role_changed` sets exactly the named role and never adds a member the app did not hold. |
+| `lifecycle.role-change-out-of-order` | A `member.role_changed` older than one already applied (its `membershipVersion`) does not stand: the app keeps the newest version per workspace and person (`membershipChangeApplies`). |
 | `lifecycle.person-erased-replaces-names` | After `person.erased` the full name, the given and family names on their own and the email are gone from the snapshot, and the person's work records remain. The snapshot must show the name before. |
 | `lifecycle.cross-org-ignored` | A lifecycle payload whose `data.org` differs from the envelope's org changes nothing outside `bookkeeping`, ends no session and refuses no agent token. It covers every Accounts lifecycle event the manifest subscribes to. |
 | `lifecycle.org-end-declared` | An app that holds Admetos sessions or person tokens (every app that signs people in) subscribes to `organization.deleted` and `installation.removed`. |

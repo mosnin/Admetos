@@ -15,8 +15,8 @@
 (* GUARDED: TRUE stamps every event and token with the Accounts version it *)
 (* reflects and applies one only if it is no older than what the product   *)
 (* already applied (a per-membership watermark that outlives the row).     *)
-(* FALSE is the code today: last applied wins. MemberLifecycle_today.cfg   *)
-(* is expected to fail; see README.md.                                     *)
+(* FALSE is a consumer without the watermark: last applied wins.           *)
+(* MemberLifecycle_today.cfg is expected to fail; see README.md.           *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 

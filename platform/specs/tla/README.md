@@ -146,26 +146,36 @@ Configs:
 
 | Config | GUARDED | Expect |
 |---|---|---|
-| `MemberLifecycle.cfg` | TRUE: a per-membership version watermark | pass, every invariant |
-| `MemberLifecycle_today_safety.cfg` | FALSE, as in the code | pass, `ErasedStaysOut` |
+| `MemberLifecycle.cfg` | TRUE: the membership version watermark, as Operate now applies it | pass, every invariant |
+| `MemberLifecycle_today_safety.cfg` | FALSE: a consumer without the watermark | pass, `ErasedStaysOut` |
 | `MemberLifecycle_today.cfg` | FALSE | violate `NoRegression` |
 | `MemberLifecycle_today_order.cfg` | FALSE | violate `Converges` |
 
-**No ordering (today).** The product applies whichever change arrived last.
-This fails in two ways:
+The `_today` configs stay as counterexamples for every consumer that has not
+adopted the watermark yet. Without it, the product applies whichever change
+arrived last, which fails two ways:
 
 - A sign-in with an ID token minted before a removal or demotion puts the old
   role back after the event was applied.
 - Two `member.role_changed` events delivered out of order leave the older role
   in place for good.
 
-The fix, which `GUARDED = TRUE` models: stamp every lifecycle event and ID token
-with the Accounts membership version, or at least `subjectseq` on events and
-`iat` on tokens. The product keeps the newest version it applied per
-(workspace, person), in a row that outlives the membership, and ignores anything
-older. The watermark belongs in the contracts, so every consumer gets the same
-rule. Every product consumes `member.role_changed`, and the conformance kit
-should gain a `lifecycle.role-change-out-of-order` check.
+**The fix (`GUARDED = TRUE`).** Accounts keeps a version per (workspace,
+person) that only grows: adding, accepting an invitation, a role change, a
+removal and an erasure each bump it, and the row outlives the membership
+(`apps/accounts/migrations/0012_membership_version.sql`). Accounts stamps it
+on `member.removed`, `member.role_changed` and `person.erased`
+(`data.membershipVersion`) and on the `org` claim of every person token
+(`org.membershipVersion`). A product keeps the newest version it applied per
+(workspace, person), in a row that outlives the membership, and applies a
+change only when `membershipChangeApplies(mark, version)` from the contracts
+says so: not older than the mark, and unstamped only while nothing stamped was
+applied. The conformance kit checks it as `lifecycle.role-change-out-of-order`.
+
+A version is bumped just after the change it names, so for a moment a token
+can carry the version from before the change. The model's `>=` accepts an
+equal version; the newer event always arrives with a larger one, so the
+product converges.
 
 ## Changing a model
 

@@ -243,9 +243,12 @@ describe("deleting your account", () => {
       expect(ACCOUNTS_EVENT_DATA[e.type as keyof typeof ACCOUNTS_EVENT_DATA].parse(e.data)).toBeTruthy();
       if (e.type === ACCOUNTS_EVENT_TYPES.personErased) {
         expect(e.subject).toBe(accountsUrn("person", userId));
-        expect(e.data).toEqual({ org: e.orgid, userId, by: userId });
+        expect(e.data).toEqual({ org: e.orgid, userId, by: userId, membershipVersion: expect.any(Number) });
+        // Erasure is the newest change to the membership in that workspace, so a product applies it after member.removed.
+        const removed = recorded.events().find((r) => r.orgid === e.orgid && r.type === ACCOUNTS_EVENT_TYPES.memberRemoved);
+        if (removed) expect((e.data as { membershipVersion: number }).membershipVersion).toBeGreaterThan((removed.data as { membershipVersion: number }).membershipVersion);
       }
-      if (e.type === ACCOUNTS_EVENT_TYPES.memberRemoved) expect(e.data).toMatchObject({ userId, reason: "left", by: userId });
+      if (e.type === ACCOUNTS_EVENT_TYPES.memberRemoved) expect(e.data).toMatchObject({ userId, reason: "left", by: userId, membershipVersion: expect.any(Number) });
     }
     expect(JSON.stringify(recorded.sent)).not.toContain("ada@example.com");
     expect(JSON.stringify(recorded.sent)).not.toContain("Ada's");

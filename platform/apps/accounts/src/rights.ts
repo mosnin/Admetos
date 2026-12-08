@@ -3,7 +3,7 @@ import { ACCOUNTS_EVENT_TYPES, accountsUrn } from "@admetos/contracts";
 import { sql } from "kysely";
 import { revokeOrgAccess } from "./members.js";
 import { UNNAMED_SPACE, isPersonal, strongestRole } from "./org.js";
-import { recordMemberGone, type Security } from "./security.js";
+import { bumpMembershipVersion, recordMemberGone, type Security } from "./security.js";
 
 /**
  * Data rights for the one account every product uses (ADR 0020,
@@ -318,7 +318,8 @@ export async function eraseAccount(ctx: GenericEndpointContext, security: Securi
     // The events are written before the membership goes, so the retention job never sees an empty
     // workspace with nothing waiting to be sent (it deletes those).
     await recordMemberGone(security, target, member, "left", userId, null);
-    await security.outbox.enqueue(target, ACCOUNTS_EVENT_TYPES.personErased, accountsUrn("person", userId), { org: org.id, userId, by: userId });
+    const membershipVersion = await bumpMembershipVersion(security.db, org.id, userId);
+    await security.outbox.enqueue(target, ACCOUNTS_EVENT_TYPES.personErased, accountsUrn("person", userId), { org: org.id, userId, by: userId, membershipVersion });
     // Nobody is left: the workspace closes. Its installations stay until its events are sent, then the retention job deletes it.
     if (alone) await security.outbox.enqueue(target, ACCOUNTS_EVENT_TYPES.organizationDeleted, accountsUrn("organization", org.id), { org: org.id, by: userId });
     await revokeOrgAccess(db, org.id, userId);

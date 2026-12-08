@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ActorType, Slug } from "./ids.js";
+import { MembershipVersion } from "./tokens.js";
 
 /**
  * The Admetos event envelope: CloudEvents 1.0 (JSON format) plus a fixed set
@@ -312,9 +313,13 @@ const Role = z.enum(["owner", "admin", "member"]);
  * `role` is the one they held; `reason` says whether they were removed or left.
  * Their sessions in the workspace are already ended and their tokens refused.
  */
-export const MemberRemovedData = z.object({ org: Id, memberId: Id, userId: Id, role: Role, reason: z.enum(["removed", "left"]), by: Id });
-/** `member.role_changed`: subject is the person's URN. */
-export const MemberRoleChangedData = z.object({ org: Id, memberId: Id, userId: Id, role: Role, previousRole: Role, by: Id });
+export const MemberRemovedData = z.object({ org: Id, memberId: Id, userId: Id, role: Role, reason: z.enum(["removed", "left"]), by: Id, membershipVersion: MembershipVersion.optional() });
+/**
+ * `member.role_changed`: subject is the person's URN. Changes arrive in any
+ * order: apply one only if `membershipChangeApplies` says it is not older than
+ * what was applied.
+ */
+export const MemberRoleChangedData = z.object({ org: Id, memberId: Id, userId: Id, role: Role, previousRole: Role, by: Id, membershipVersion: MembershipVersion.optional() });
 /** `organization.deleted`: subject is the workspace's URN. */
 export const OrganizationDeletedData = z.object({ org: Id, by: Id });
 /** `installation.removed`: subject is the installation's URN. */
@@ -328,7 +333,7 @@ export const AgentRevokedData = z.object({ org: Id, agentId: Id, by: Id });
  * its copy of them: profile, memberships, anything it keyed on `userId`. The
  * id is never reused. `by` is the person themselves.
  */
-export const PersonErasedData = z.object({ org: Id, userId: Id, by: Id });
+export const PersonErasedData = z.object({ org: Id, userId: Id, by: Id, membershipVersion: MembershipVersion.optional() });
 /**
  * `signing_key.retired`: subject is the key's URN (`accountsUrn("signing_key", kid)`).
  * An operator retired a signing key at once because it may be stolen (ADR

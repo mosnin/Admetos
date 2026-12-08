@@ -322,6 +322,8 @@ describe("a member leaving a workspace", () => {
       role: "member",
       reason: "removed",
       by: acme.owner.id,
+      // Added (1), then removed (2): the version only grows, and survives the membership.
+      membershipVersion: 2,
     });
     expect(JSON.stringify(event)).not.toContain(acme.member.email);
     expect(recorded.sent[0]!.org).toEqual({ id: acme.id, slug: "acme", name: "ACME" });
@@ -355,7 +357,7 @@ describe("a member leaving a workspace", () => {
     await env.auth.security.outbox.drain(recorded.bus);
     const [event] = recorded.events();
     expect(event).toMatchObject({ type: ACCOUNTS_EVENT_TYPES.memberRoleChanged, subject: accountsUrn("person", acme.member.id) });
-    expect(event!.data).toEqual({ org: acme.id, memberId: memberRow.id, userId: acme.member.id, role: "admin", previousRole: "member", by: acme.owner.id });
+    expect(event!.data).toEqual({ org: acme.id, memberId: memberRow.id, userId: acme.member.id, role: "admin", previousRole: "member", by: acme.owner.id, membershipVersion: 2 });
   });
 
   it("retries a workspace's events when the bus refuses, and sends them later", async () => {

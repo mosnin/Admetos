@@ -562,6 +562,7 @@ export const SIGNATURE_RULES = [
 export const LIFECYCLE_RULES = [
   "lifecycle.member-removed-ends-access",
   "lifecycle.role-change-never-widens",
+  "lifecycle.role-change-out-of-order",
   "lifecycle.person-erased-replaces-names",
   "lifecycle.cross-org-ignored",
   "lifecycle.org-end-declared",

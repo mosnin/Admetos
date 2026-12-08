@@ -34,8 +34,16 @@ function accountsEvent(type: AccountsEventType, envelopeOrg: string, subject: st
 
 const removed = (envelopeOrg: string, dataOrg: string, userId: string, role: MemberRole, reason: "removed" | "left" = "removed") =>
   accountsEvent(ACCOUNTS_EVENT_TYPES.memberRemoved, envelopeOrg, accountsUrn("person", userId), { org: dataOrg, memberId: `mem_${userId}`, userId, role, reason, by: reason === "left" ? userId : "usr_conformance_admin" });
-const roleChanged = (envelopeOrg: string, dataOrg: string, userId: string, role: MemberRole, previousRole: MemberRole) =>
-  accountsEvent(ACCOUNTS_EVENT_TYPES.memberRoleChanged, envelopeOrg, accountsUrn("person", userId), { org: dataOrg, memberId: `mem_${userId}`, userId, role, previousRole, by: "usr_conformance_admin" });
+const roleChanged = (envelopeOrg: string, dataOrg: string, userId: string, role: MemberRole, previousRole: MemberRole, membershipVersion?: number) =>
+  accountsEvent(ACCOUNTS_EVENT_TYPES.memberRoleChanged, envelopeOrg, accountsUrn("person", userId), {
+    org: dataOrg,
+    memberId: `mem_${userId}`,
+    userId,
+    role,
+    previousRole,
+    by: "usr_conformance_admin",
+    ...(membershipVersion ? { membershipVersion } : {}),
+  });
 const erased = (envelopeOrg: string, dataOrg: string, userId: string) =>
   accountsEvent(ACCOUNTS_EVENT_TYPES.personErased, envelopeOrg, accountsUrn("person", userId), { org: dataOrg, userId, by: userId });
 const orgDeleted = (envelopeOrg: string, dataOrg: string) =>
@@ -136,6 +144,7 @@ async function deliverOk(app: AppUnderTest, event: EventEnvelope, what: string):
 const PEOPLE = {
   removed: ["Wilhelmina", "Ashcombe"],
   demoted: ["Bartholomew", "Fenwicke"],
+  reordered: ["Philippa", "Wetherall"],
   erased: ["Ysolde", "Brackenridge"],
   crossorg: ["Peregrine", "Holloway"],
   deleted: ["Theodora", "Quarrington"],
@@ -305,6 +314,26 @@ export const INBOUND_CHECKS: Check[] = [
       const granted = await app.members!.role(TEST_ORG.id, stranger);
       if (granted !== null) problems.push(`a role change for a person the app never held made them ${granted}`);
       return problems.length ? problems.join("; ") : null;
+    },
+  },
+  {
+    // Role changes arrive in any order. Accounts stamps each with the membership's version, and a
+    // late one older than what the app applied must not stand (specs/tla/MemberLifecycle.tla).
+    id: "lifecycle.role-change-out-of-order",
+    needs: ["receiveWebhook", "webhookSecret", "members"],
+    ...needsLifecycle(ACCOUNTS_EVENT_TYPES.memberRoleChanged),
+    async run(app) {
+      const userId = "usr_conformance_reordered";
+      await app.members!.seed({ org: TEST_ORG.id, userId, role: "member", ...person("reordered") });
+      // Accounts made them admin (version 2), then member again (version 3); the bus delivers 3, then 2.
+      const p1 = await deliverOk(app, roleChanged(TEST_ORG.id, TEST_ORG.id, userId, "member", "admin", 3), "member.role_changed (version 3)");
+      if (p1) return p1;
+      const p2 = await deliverOk(app, roleChanged(TEST_ORG.id, TEST_ORG.id, userId, "admin", "member", 2), "member.role_changed (version 2, delivered late)");
+      if (p2) return p2;
+      const role = await app.members!.role(TEST_ORG.id, userId);
+      return role === "member"
+        ? null
+        : `after a role change to member (membershipVersion 3) and a late one to admin (membershipVersion 2) the person holds ${role}; keep the newest membershipVersion applied per workspace and person (membershipChangeApplies in @admetos/contracts) and refuse older changes`;
     },
   },
   {
