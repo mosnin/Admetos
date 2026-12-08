@@ -136,9 +136,11 @@ function Who({ m, onOpen }: { m: Member; onOpen: () => void }) {
 function TeamChips({ ids, names }: { ids: string[]; names: Map<string, string> }) {
   if (!ids.length) return <span className="text-faint">No team</span>;
   return (
-    <span className="inline-flex max-w-full min-w-0 items-center gap-1">
+    <span className="flex max-w-full min-w-0 items-center gap-1 overflow-hidden">
       {ids.slice(0, 2).map((id) => (
-        <Chip key={id}>{names.get(id) ?? "A removed team"}</Chip>
+        <span key={id} className="flex min-w-0 shrink">
+          <Chip>{names.get(id) ?? "A removed team"}</Chip>
+        </span>
       ))}
       {ids.length > 2 ? <span className="t-meta shrink-0 tabular text-faint">+{ids.length - 2}</span> : null}
     </span>

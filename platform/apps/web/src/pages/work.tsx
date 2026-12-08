@@ -61,7 +61,7 @@ export function WorkPage() {
       <div className="page">
         <PageHead
           title="Work"
-          sub={records.status === "ready" ? workSummary(records.data) : " "}
+          sub={records.status === "ready" && records.data.length ? workSummary(records.data) : " "}
           actions={
             waiting ? (
               <Link to="/governance" className="btn btn-primary press rounded-full">

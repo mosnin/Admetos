@@ -243,7 +243,7 @@ function TabBar({ onMore, asks }: { onMore: () => void; asks: number }) {
               <span className="relative">
                 <I size={20} variant={isActive ? "solid" : "outline"} />
                 {count ? (
-                  <span className="tbi-n tabular rounded-full" aria-label={`${count} waiting on you`}>
+                  <span className="tbi-n tabular" aria-label={`${count} waiting on you`}>
                     {count}
                   </span>
                 ) : null}

@@ -39,7 +39,7 @@ export function ChatListPage() {
   return (
     <div className="panel-scroll">
       <div className="page">
-        <PageHead title="Chat" sub={agents.status === "ready" ? chatSummary(agents.data, asks.length) : " "} />
+        <PageHead title="Chat" sub={agents.status === "ready" && agents.data.length ? chatSummary(agents.data, asks.length) : " "} />
         <Load r={agents} rows={6}>
           {(list) =>
             list.length ? (
@@ -172,7 +172,10 @@ export function ChatThreadPage() {
   const [error, setError] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const count = thread.status === "ready" ? thread.data.length : 0;
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [count]);
+  // scrollIntoView returns a promise in current browsers; an effect may only return a cleanup function.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [count]);
 
   const a = agent.status === "ready" ? agent.data.agent : null;
   const send = async (e: FormEvent) => {

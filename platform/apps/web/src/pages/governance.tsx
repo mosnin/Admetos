@@ -3,7 +3,7 @@
 // rules, and the audit trail. The full queue and the audit export live in the Accounts console.
 import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
-import type { Approval, AuditEntry, Mandate, Policy } from "../client/types";
+import type { Agent, Approval, AuditEntry, Mandate, Policy } from "../client/types";
 import { ApprovalSheet, EFFECT_CHIP, useVote } from "../components/approval";
 import { Orb } from "../components/agent";
 import { BrandLogo } from "../components/brand-logo";
@@ -112,7 +112,7 @@ function Asks({ queue }: { queue: string }) {
     {
       key: "call",
       header: "Call",
-      width: "38%",
+      width: "34%",
       phone: "title",
       cell: (a) => {
         const target = reachesOutTo(a.tool);
@@ -157,7 +157,7 @@ function Asks({ queue }: { queue: string }) {
           <span className="tabular text-muted-foreground">{stamp(a.requestedAt)}</span>
         ),
     },
-    { key: "decide", header: "Decision", width: "15%", phone: "meta-end", cell: (a) => <Decide a={a} onDone={resolve} /> },
+    { key: "decide", header: "Decision", width: "19%", phone: "meta-end", cell: (a) => <Decide a={a} onDone={resolve} /> },
     {
       key: "menu",
       header: <span className="sr-only">Actions</span>,
@@ -526,6 +526,8 @@ function Audit() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<AuditEntry | null>(null);
+  const agents = useResource("agents", (c) => c.agents());
+  const byName = useMemo(() => new Map((agents.status === "ready" ? agents.data : []).map((a) => [a.name, a])), [agents]);
   const items = useMemo(() => [...(r.data?.items ?? []), ...(more?.items ?? [])], [r.data, more]);
   const next = more ? more.next : (r.data?.next ?? null);
   const l = useListing(items, { tabs: AUDIT_TABS, initial: "all" as AuditTab, text: (e) => `${actorOf(e)} ${e.action} ${ACTION[e.action] ?? ""} ${e.target ?? ""}`, size: 15 });
@@ -546,11 +548,11 @@ function Audit() {
     {
       key: "what",
       header: "What happened",
-      width: "50%",
+      width: "47%",
       phone: "title",
       cell: (e) => (
         <button type="button" className="cell-link w-full text-left" onClick={() => setOpen(e)}>
-          <ActorMark e={e} />
+          <ActorMark e={e} byName={byName} />
           <span className="min-w-0">
             <span className="cell-t">
               {actorOf(e)} <span className="font-normal text-muted-foreground">{ACTION[e.action] ?? e.action}</span>
@@ -562,7 +564,7 @@ function Audit() {
     },
     { key: "target", header: "On", width: "22%", hide: "md", cell: (e) => (e.target ? <span className="block truncate font-mono text-[0.75rem] text-muted-foreground">{e.target}</span> : <span className="text-faint">Nothing</span>) },
     { key: "result", header: "Result", width: "12%", phone: "meta-end", cell: (e) => (e.ok ? <Chip tone="neutral" icon={CheckCircle}>Done</Chip> : <Chip tone="danger" icon={ErrorCircle}>Refused</Chip>) },
-    { key: "when", header: "When", width: "12%", phone: "meta", cell: (e) => <span className="tabular text-muted-foreground">{stamp(e.at)}</span> },
+    { key: "when", header: "When", width: "15%", phone: "meta", cell: (e) => <span className="tabular whitespace-nowrap text-muted-foreground">{stamp(e.at)}</span> },
     {
       key: "menu",
       header: <span className="sr-only">Actions</span>,
@@ -637,8 +639,10 @@ function Audit() {
   );
 }
 
-function ActorMark({ e }: { e: AuditEntry }) {
+function ActorMark({ e, byName }: { e: AuditEntry; byName: Map<string, Agent> }) {
   if (e.actor.kind === "user" && e.actor.name) return <Avatar name={e.actor.name} size={24} />;
+  const agent = e.actor.kind === "agent" && e.actor.name ? byName.get(e.actor.name) : undefined;
+  if (agent) return <Orb agent={agent} size={24} />;
   if (e.actor.kind === "agent")
     return (
       <span className="feed-bot rounded-full">
