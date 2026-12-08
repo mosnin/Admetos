@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { Slug } from "./ids.js";
 import { PERSON_SCOPES, Scope } from "./scopes.js";
-import { EVENT_TYPE_PATTERN, TypeFilter } from "./events.js";
+import { EVENT_TYPE_PATTERN, TypeFilter, matchesFilter } from "./events.js";
+import { QUIET_TYPE, QuietWatch } from "./quiet.js";
 import { MCP_GATEWAY_APP } from "./mcp.js";
 import { BILLING_APP } from "./billing.js";
 import { CARDS_APP } from "./cards.js";
 import { AGENT_LAYER_APP } from "./agents.js";
+import { CONNECTIONS_APP } from "./connections.js";
 import { RESEARCH_APP } from "./research.js";
 import { ObjectDeclaration } from "./objects.js";
 import { ToolPolicyDeclaration, toolDeclarationProblems } from "./policy.js";
@@ -76,7 +78,8 @@ export const AppManifest = z.object({
         .array(z.object({ type: z.string().regex(EVENT_TYPE_PATTERN), description: z.string().max(200).optional(), schema: HttpsUrl.optional() }))
         .max(200)
         .default([]),
-      subscribes: z.array(z.object({ filter: TypeFilter, endpoint: HttpsUrl })).max(50).default([]),
+      /** `quiet` (ADR 0039): the bus publishes `com.admetos.events.subscription.quiet` when nothing this subscription receives arrives for `after_seconds`. */
+      subscribes: z.array(z.object({ filter: TypeFilter, endpoint: HttpsUrl, quiet: QuietWatch.optional() })).max(50).default([]),
     })
     .default({ publishes: [], subscribes: [] }),
   /**
@@ -126,15 +129,16 @@ export const MANIFEST_WELL_KNOWN_PATH = "/.well-known/admetos-app.json";
  * adds its id here, and to `FIRST_PARTY_SERVICE_IDS` too when it registers a
  * first-party client of its own.
  */
-export const RESERVED_APP_IDS = ["accounts", "admetos", "agents", "billing", "console", "edge", "events", "mcp", "research", "cards"] as const;
+export const RESERVED_APP_IDS = ["accounts", "admetos", "agents", "billing", "console", "edge", "events", "mcp", "research", "connections", "cards"] as const;
 
 /**
  * Reserved ids that a first-party manifest may still register, because the
  * service holds a client of its own: the gateway (`MCP_GATEWAY_APP`), billing
  * (`BILLING_APP`), the agent layer (`AGENT_LAYER_APP`, ADR 0027), research
- * (`RESEARCH_APP`, ADR 0033) and the card vault (`CARDS_APP`, ADR 0036). Every one of them is also in `RESERVED_APP_IDS`.
+ * (`RESEARCH_APP`, ADR 0033), connections (`CONNECTIONS_APP`, ADR 0035) and the
+ * card vault (`CARDS_APP`, ADR 0036). Every one of them is also in `RESERVED_APP_IDS`.
  */
-export const FIRST_PARTY_SERVICE_IDS: readonly (typeof RESERVED_APP_IDS)[number][] = [MCP_GATEWAY_APP, BILLING_APP, AGENT_LAYER_APP, RESEARCH_APP, CARDS_APP] as const;
+export const FIRST_PARTY_SERVICE_IDS: readonly (typeof RESERVED_APP_IDS)[number][] = [MCP_GATEWAY_APP, BILLING_APP, AGENT_LAYER_APP, RESEARCH_APP, CONNECTIONS_APP, CARDS_APP] as const;
 
 export function isReservedAppId(id: string, firstParty: boolean): boolean {
   if (firstParty && (FIRST_PARTY_SERVICE_IDS as readonly string[]).includes(id)) return false;
@@ -150,6 +154,10 @@ export function manifestProblems(m: AppManifest): string[] {
   }
   if (m.events.publishes.length && !m.auth.scopes.includes("events:publish")) problems.push("publishes events without events:publish scope");
   if (m.events.subscribes.length && !m.auth.scopes.includes("events:subscribe")) problems.push("subscribes to events without events:subscribe scope");
+  // A quiet notice is an ordinary event in the org (ADR 0039): it reaches the app only through a subscription that receives it.
+  if (m.events.subscribes.some((s) => s.quiet) && !m.events.subscribes.some((s) => matchesFilter(s.filter, QUIET_TYPE))) {
+    problems.push(`events.subscribes: a quiet watch needs a subscription that receives ${QUIET_TYPE}`);
+  }
   for (const s of m.auth.agents?.scopes ?? []) {
     if ((PERSON_SCOPES as readonly string[]).includes(s)) problems.push(`agents.scopes: ${s} belongs to a person`);
     else if (!m.auth.scopes.includes(s)) problems.push(`agents.scopes: ${s} is not in auth.scopes`);

@@ -69,9 +69,20 @@ entrypoint = "InstallationDirectory"
 name = "RATE_LIMITER"
 class_name = "RateLimitCounter"
 
+# Quiet watch timers (ADR 0039): one object per subscription declaring `quiet`,
+# holding its window and one alarm. Without this binding such a subscription is
+# refused with 503.
+[[durable_objects.bindings]]
+name = "QUIET_TIMERS"
+class_name = "QuietTimer"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RateLimitCounter"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["QuietTimer"]
 
 # Re-drain the transactional outbox: events whose queue send failed at publish.
 [triggers]

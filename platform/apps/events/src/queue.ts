@@ -1,4 +1,4 @@
-import { WEBHOOK_SIGNATURE_HEADER, matchesFilter, type EventEnvelope } from "@admetos/contracts";
+import { QuietWatch, WEBHOOK_SIGNATURE_HEADER, matchesFilter, matchesQuiet, type EventEnvelope } from "@admetos/contracts";
 import { publishEvent, type RealtimePublisher } from "@admetos/sdk/realtime";
 import { signWebhook } from "@admetos/sdk/webhooks";
 import type { QueueMessage } from "./app.js";
@@ -16,6 +16,7 @@ import {
   type InstallationDirectory,
 } from "./installations.js";
 import { openSecret, secretAad } from "./secrets.js";
+import type { QuietTimers } from "./quiet.js";
 import { checkResolvedEndpoint, checkWebhookEndpoint, type Resolver } from "@admetos/sdk/ssrf";
 import { sampleRoot } from "@admetos/sdk/spans";
 import { createLogger, errorFields, inTrace, setSpanAttributes, setSpanStatus } from "@admetos/sdk/trace";
@@ -58,6 +59,8 @@ export interface ConsumerDeps {
   now?: () => number;
   /** Deliveries in flight per subscription, per org id (ADR 0024 amendment, `INFLIGHT_LIMITS`); default `DEFAULT_INFLIGHT_LIMIT`. */
   inflightLimits?: Record<string, number>;
+  /** Quiet watch timers (ADR 0039): fan-out arms the timer of each subscription a matching event reaches. */
+  quietTimers?: QuietTimers;
 }
 
 export const WEBHOOK_TIMEOUT_MS = 10_000;
@@ -178,12 +181,12 @@ export async function handleDeadLetterQueue(
   }
 }
 
-async function loadEvent(db: D1Database, orgid: string, id: string): Promise<{ raw: string; event: EventEnvelope; publisherApp: string } | null> {
+async function loadEvent(db: D1Database, orgid: string, id: string): Promise<{ raw: string; event: EventEnvelope; publisherApp: string; receivedAt: number } | null> {
   const row = await db
-    .prepare("SELECT envelope, publisher_app AS publisherApp FROM events WHERE orgid = ? AND id = ?")
+    .prepare("SELECT envelope, publisher_app AS publisherApp, received_at AS receivedAt FROM events WHERE orgid = ? AND id = ?")
     .bind(orgid, id)
-    .first<{ envelope: string; publisherApp: string }>();
-  return row ? { raw: row.envelope, event: JSON.parse(row.envelope) as EventEnvelope, publisherApp: row.publisherApp } : null;
+    .first<{ envelope: string; publisherApp: string; receivedAt: number }>();
+  return row ? { raw: row.envelope, event: JSON.parse(row.envelope) as EventEnvelope, publisherApp: row.publisherApp, receivedAt: row.receivedAt } : null;
 }
 
 async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: ConsumerDeps): Promise<void> {
@@ -193,11 +196,11 @@ async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: Consum
   const removal = removalOf(loaded.event, loaded.publisherApp, m.orgid);
   const { results } = await deps.db
     .prepare(
-      `SELECT id, app, filter, paused_until AS pausedUntil, disabled_at AS disabledAt, disabled_reason AS disabledReason FROM subscriptions
+      `SELECT id, app, filter, paused_until AS pausedUntil, disabled_at AS disabledAt, disabled_reason AS disabledReason, quiet FROM subscriptions
        WHERE orgid = ? AND (disabled_at IS NULL${removal ? " OR (app = ? AND disabled_reason = 'uninstalled')" : ""})`,
     )
     .bind(m.orgid, ...(removal ? [removal.appId] : []))
-    .all<{ id: string; app: string; filter: string; pausedUntil: number | null; disabledAt: number | null; disabledReason: string | null }>();
+    .all<{ id: string; app: string; filter: string; pausedUntil: number | null; disabledAt: number | null; disabledReason: string | null; quiet: string | null }>();
   const matching = results.filter((s) => matchesFilter(s.filter, loaded.event.type));
   // Every installation is checked before anything is sent, so a lookup failure retries the whole fan-out cleanly.
   const now = (deps.now ?? Date.now)();
@@ -212,6 +215,19 @@ async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: Consum
     else if (!grant) await disableAppSubscriptions(deps.db, m.orgid, s.app, now);
     else if (!grantCovers(grant, s.filter)) await disableUngranted(deps.db, m.orgid, s.id, now);
     else targets.push(s);
+  }
+  // A matching event ends the quiet window of each subscription it reaches (ADR 0039). Armed with the time the bus stored
+  // the event, so a fan-out that runs again arms nothing new; before anything is sent, so a timer that cannot be reached
+  // retries the fan-out cleanly rather than leave a watch to announce a silence that did not happen.
+  for (const s of targets) {
+    if (!s.quiet) continue;
+    const watch = QuietWatch.safeParse(JSON.parse(s.quiet));
+    if (!watch.success || !matchesQuiet(watch.data.match, loaded.event)) continue;
+    if (!deps.quietTimers) {
+      log.error("quiet watch with no timers configured", { subscription: s.id });
+      continue;
+    }
+    await deps.quietTimers.arm({ orgid: m.orgid, subscriptionId: s.id, afterSeconds: watch.data.after_seconds, at: loaded.receivedAt });
   }
   // Every delivery joins its subscription's queue and is sent while the subscription flows and is under its
   // in-flight cap; a paused one's waits for it, and is not sent to fail (backpressure.ts).

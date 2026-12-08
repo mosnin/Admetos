@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   AppManifest,
+  PolicyAction,
   ToolPolicyDeclaration,
+  RECEIPT_ID_HEADER,
+  ReceiptId,
+  callCardinality,
+  callFacts,
+  compensationFor,
   declarationTightens,
   declaredArguments,
   effectiveDeclaration,
@@ -166,5 +172,89 @@ describe("pinning the new fields", () => {
     const plain = ToolPolicyDeclaration.parse({ name: "x", effect: "write", target: { argument: "id" } });
     expect(declarationTightens(plain, plain)).toBe(true);
     expect(effectiveDeclaration(plain, plain)).toEqual(plain);
+  });
+});
+
+describe("a call's facts and cardinality (ADR 0031 decision 2)", () => {
+  it("reads each declared fact from its argument, typed, and a domain from an address", () => {
+    expect(callFacts(send, { to: ["Ada@Example.com", "bob@example.com"], template: "tpl_42", tone: "warm", body: "secret" })).toEqual([
+      { name: "recipientDomain", type: "domain", value: "example.com" },
+      { name: "template", type: "id", value: "tpl_42" },
+      { name: "tone", type: "enum", value: "warm" },
+    ]);
+    expect(callFacts(send, { to: "ada@example.com" })).toEqual([{ name: "recipientDomain", type: "domain", value: "example.com" }]);
+  });
+
+  it("leaves out a value that is missing, of the wrong type or not one value, never guesses one", () => {
+    expect(callFacts(send, { to: ["ada@example.com", "bob@other.example"] })).toBeUndefined();
+    expect(callFacts(send, { to: ["ada@example.com", "not an address"], template: "two words", tone: "angry" })).toBeUndefined();
+    expect(callFacts(send, { to: [], template: 42 })).toBeUndefined();
+    expect(callFacts(undefined, { to: "ada@example.com" })).toBeUndefined();
+    const counted = ToolPolicyDeclaration.parse({ name: "t", effect: "write", facts: [{ name: "count", argument: "n", type: "count" }, { name: "credits", argument: "c", type: "amount" }] });
+    expect(callFacts(counted, { n: 3, c: 1.5 })).toEqual([{ name: "count", type: "count", value: 3 }]);
+    expect(callFacts(counted, { n: -1, c: "100" })).toBeUndefined();
+  });
+
+  it("counts records and recipients as declared, one record by default, nothing on a read", () => {
+    expect(callCardinality(send, { to: ["a@example.com", "b@example.com"] })).toEqual({ records: 1, recipients: 2 });
+    expect(callCardinality(send, { to: Array.from({ length: 51 }, () => "a@example.com") })).toEqual({ records: 1 });
+    expect(callCardinality(create, {})).toEqual({ records: 1 });
+    const bulk = ToolPolicyDeclaration.parse({ name: "bulk", effect: "write", cardinality: { records: { argument: "ids" }, recipients: 3 } });
+    expect(callCardinality(bulk, { ids: ["a", "b", "c", "d"] })).toEqual({ records: 4, recipients: 3 });
+    expect(callCardinality(bulk, { ids: "a" })).toEqual({ recipients: 3 });
+    expect(callCardinality({ name: "r", effect: "read" }, {})).toBeUndefined();
+    expect(callCardinality(undefined, {})).toBeUndefined();
+  });
+
+  it("is part of the policy request's action", () => {
+    const action = {
+      app: "scalar",
+      tool: "send_email",
+      effect: "external",
+      irreversible: true,
+      areas: [],
+      declared: true,
+      argumentsHash: `sha256:${"a".repeat(64)}`,
+      facts: callFacts(send, { to: "ada@example.com", tone: "formal" }),
+      cardinality: callCardinality(send, { to: "ada@example.com" }),
+    };
+    expect(PolicyAction.parse(action).facts).toEqual([
+      { name: "recipientDomain", type: "domain", value: "example.com" },
+      { name: "tone", type: "enum", value: "formal" },
+    ]);
+    expect(PolicyAction.safeParse({ ...action, facts: [{ name: "recipientDomain", type: "domain", value: "not a domain" }] }).success).toBe(false);
+    expect(PolicyAction.safeParse({ ...action, facts: [{ name: "Not a name", type: "id", value: "x" }] }).success).toBe(false);
+    expect(PolicyAction.safeParse({ ...action, facts: [{ name: "a", type: "id", value: "x" }, { name: "a", type: "id", value: "y" }] }).success).toBe(false);
+  });
+});
+
+describe("who takes a call back", () => {
+  // Operate serves create_task to agents and to people, but delete_task to agents only.
+  const create = ToolPolicyDeclaration.parse({
+    name: "create_task",
+    effect: "write",
+    compensation: { tool: "delete_task", arguments: { taskId: "/result" } },
+  });
+  const agent = new Set(["create_task", "delete_task"]);
+  const person = new Set(["create_task"]);
+
+  it("runs the inverse only as a principal the app serves it to, and leaves it to a person otherwise", () => {
+    expect(compensationFor(create, (t) => agent.has(t))).toBe("inverse");
+    expect(compensationFor(create, (t) => person.has(t))).toBe("manual");
+  });
+
+  it("keeps what the declaration says when there is no inverse to serve", () => {
+    const served = () => true;
+    expect(compensationFor({ effect: "write", compensation: "manual" }, served)).toBe("manual");
+    expect(compensationFor({ effect: "destructive", compensation: "none" }, served)).toBe("none");
+    expect(compensationFor({ effect: "write" }, served)).toBe("none");
+    expect(compensationFor(undefined, served)).toBe("none");
+    expect(compensationFor({ effect: "read", compensation: create.compensation }, served)).toBe("none");
+  });
+
+  it("names the receipt header, with a shape and nothing more", () => {
+    expect(RECEIPT_ID_HEADER).toBe("admetos-receipt-id");
+    expect(ReceiptId.safeParse("pdr_01JX3K9V2M").success).toBe(true);
+    for (const bad of ["", "has space", "a\nb", "x".repeat(101), "<script>"]) expect(ReceiptId.safeParse(bad).success).toBe(false);
   });
 });

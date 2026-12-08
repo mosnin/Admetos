@@ -99,6 +99,55 @@ export const PolicyPrincipal = z.object({
 });
 export type PolicyPrincipal = z.infer<typeof PolicyPrincipal>;
 
+/** Most facts one tool may declare. */
+export const MAX_TOOL_FACTS = 8;
+/** Most records or recipients one call may be declared to touch. */
+export const MAX_DECLARED_CARDINALITY = 100_000;
+/** A declared fact's name, as a policy reads it: `action.facts.<name>`. */
+export const FactName = z.string().regex(/^[a-z][A-Za-z0-9]{0,39}$/);
+/** The longest a fact's value may be, in bytes (ADR 0031 decision 2). */
+export const MAX_FACT_BYTES = 256;
+const FactCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+/** An app's opaque identifier as a fact: a template, a segment, a record id. */
+export const FACT_ID_PATTERN = /^[A-Za-z0-9._~:-]{1,128}$/;
+/** A lowercase domain name as a fact, without a trailing dot. */
+export const FACT_DOMAIN_PATTERN = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+/** An `enum` fact's value (the values a declaration lists match it too). */
+export const FACT_ENUM_PATTERN = /^[A-Za-z0-9._~-]{1,64}$/;
+
+/**
+ * One declared fact as the gateway read it off a call (ADR 0031 decision 2):
+ * its declared name and type, and one value of that type. The type travels
+ * with the value because the decision point holds no declarations. Never
+ * free text, and at most `MAX_FACT_BYTES`.
+ */
+export const CallFact = z.discriminatedUnion("type", [
+  z.object({ name: FactName, type: z.literal("urn"), value: ObjectUrn }),
+  z.object({ name: FactName, type: z.literal("id"), value: z.string().regex(FACT_ID_PATTERN) }),
+  z.object({ name: FactName, type: z.literal("domain"), value: z.string().regex(FACT_DOMAIN_PATTERN) }),
+  z.object({ name: FactName, type: z.literal("count"), value: FactCount }),
+  z.object({ name: FactName, type: z.literal("amount"), value: FactCount }),
+  z.object({ name: FactName, type: z.literal("enum"), value: z.string().regex(FACT_ENUM_PATTERN) }),
+]);
+export type CallFact = z.infer<typeof CallFact>;
+/** The declared facts of one call, each named once. */
+export const CallFacts = z
+  .array(CallFact)
+  .max(MAX_TOOL_FACTS)
+  .refine((fs) => new Set(fs.map((f) => f.name)).size === fs.length, "each fact once");
+export type CallFacts = z.infer<typeof CallFacts>;
+/**
+ * How many records one call changes and how many recipients it reaches, read
+ * from the tool's declared cardinality (ADR 0031 decision 5). A count the
+ * gateway could not read is left out, and a reader that needs it fails
+ * closed.
+ */
+export const CallCardinality = z.object({
+  records: z.number().int().min(0).max(MAX_DECLARED_CARDINALITY).optional(),
+  recipients: z.number().int().min(0).max(MAX_DECLARED_CARDINALITY).optional(),
+});
+export type CallCardinality = z.infer<typeof CallCardinality>;
+
 export const PolicyAction = z.object({
   /** The app's manifest id. */
   app: Slug,
@@ -115,6 +164,16 @@ export const PolicyAction = z.object({
   declared: z.boolean(),
   /** SHA-256 of the canonical JSON of the arguments: what an approval is bound to. */
   argumentsHash: Sha256Ref,
+  /**
+   * The tool's declared facts, read from this call's arguments (ADR 0031
+   * decision 2). For the decision point and the org's own receipts and audit
+   * only: never onto an event, never to another app. Absent or partial when
+   * the tool declares none or an argument does not hold one; a policy that
+   * needs a missing fact fails closed.
+   */
+  facts: CallFacts.optional(),
+  /** How many records and recipients this call touches, from the tool's declared cardinality. Never on a read. */
+  cardinality: CallCardinality.optional(),
 });
 export type PolicyAction = z.infer<typeof PolicyAction>;
 
@@ -296,8 +355,6 @@ export const ToolArgument = z.string().min(1).max(64);
 export const FACT_TYPES = ["urn", "id", "domain", "count", "amount", "enum"] as const;
 export const FactType = z.enum(FACT_TYPES);
 export type FactType = z.infer<typeof FactType>;
-/** Most facts one tool may declare. */
-export const MAX_TOOL_FACTS = 8;
 
 /**
  * A named argument value the policy point may read for a call (frontier F1,
@@ -308,7 +365,7 @@ export const MAX_TOOL_FACTS = 8;
  */
 export const ToolFact = z
   .object({
-    name: z.string().regex(/^[a-z][A-Za-z0-9]{0,39}$/),
+    name: FactName,
     argument: ToolArgument,
     type: FactType,
     /** The values an `enum` fact may take; only with `enum`. */
@@ -321,8 +378,6 @@ export const ToolFact = z
   .refine((f) => (f.type === "enum") === (f.values !== undefined), "values come with type enum, and only with it");
 export type ToolFact = z.infer<typeof ToolFact>;
 
-/** Most records or recipients one call may be declared to touch. */
-export const MAX_DECLARED_CARDINALITY = 100_000;
 /**
  * How many a call touches: a fixed number, or read from an argument (the
  * length of an array, or the value of an integer), at most `max` when given.
@@ -364,9 +419,43 @@ export type ToolCallTemplate = z.infer<typeof ToolCallTemplate>;
  * How a call is taken back (ADR 0032): an inverse tool of the same app with
  * its arguments mapped from the call, `none` (it cannot be), or `manual` (a
  * person must). Absent: not said, which counts as `none`.
+ *
+ * The inverse runs as the principal that made the call and as no one else
+ * (ADR 0032, amended 2026-12-08). One declaration covers every principal an
+ * app serves the tool to, and an app may serve the inverse to some of them
+ * only (an agent can delete a task, a person through their assistant cannot):
+ * for a principal the app does not serve the inverse tool to, the step is
+ * `manual`. See `compensationFor`.
  */
 export const ToolCompensation = z.union([z.enum(["none", "manual"]), ToolCallTemplate]);
 export type ToolCompensation = z.infer<typeof ToolCompensation>;
+
+/**
+ * How one principal's call to a tool is taken back: by the inverse tool
+ * (`inverse`), by a person (`manual`), or not at all (`none`). `served` says
+ * whether the app serves a tool to the principal that made the call (what
+ * its `tools/list` answers that principal). An inverse the principal is not
+ * served is `manual`: it is never run as anyone else, and a person must take
+ * the call back. Not declared is `none`.
+ */
+export function compensationFor(d: Pick<ToolPolicyDeclaration, "effect" | "compensation"> | undefined, served: (tool: string) => boolean): "inverse" | "manual" | "none" {
+  const c = d?.compensation;
+  if (!d || d.effect === "read" || c === undefined || c === "none") return "none";
+  if (c === "manual") return "manual";
+  return served(c.tool) ? "inverse" : "manual";
+}
+
+/**
+ * The header the gateway sets on a `tools/call` it lets through to an app:
+ * the policy receipt id of the decision that allowed it (ADR 0025), so the
+ * app can name the receipt on what it records about the call, a claim's
+ * `receiptId` above all (ADR 0030). It is a reference for the record, never
+ * a credential: an app checks its shape and never authorizes anything on
+ * it. Absent on a call the gateway did not decide (a direct call to the app).
+ */
+export const RECEIPT_ID_HEADER = "admetos-receipt-id";
+/** A receipt id as the header carries it. */
+export const ReceiptId = z.string().regex(/^[A-Za-z0-9._~:-]{1,100}$/);
 
 /**
  * Whether a tool's output may carry content from outside the workspace's
@@ -384,10 +473,12 @@ export type ToolOutput = z.infer<typeof ToolOutput>;
  * them from the installed manifest through Accounts' catalog, never from the
  * caller or from the app's runtime `tools/list`.
  *
- * `facts`, `cardinality`, `compensation`, `observe` and `output` are optional
- * and read by nothing at the gateway yet; leaving them out changes nothing
- * about how a call is checked (ADR 0025: what is not declared is checked
- * strictly).
+ * `facts`, `cardinality`, `compensation`, `observe` and `output` are
+ * optional. The gateway sends a call's `facts` and `cardinality` in the
+ * policy request (ADR 0031 decision 2, `callFacts`, `callCardinality`); the
+ * other three are read by nothing at the gateway yet. Leaving any of them out
+ * changes nothing about how a call is checked (ADR 0025: what is not
+ * declared is checked strictly).
  */
 export const ToolPolicyDeclaration = z.object({
   name: ToolName,
@@ -433,6 +524,67 @@ export function declaredArguments(d: ToolPolicyDeclaration): { field: string; ar
     }
   }
   return out;
+}
+
+/** One argument value as a fact of `f`'s type, or undefined: a domain may also be read from an email address. */
+function factScalar(f: ToolFact, v: unknown): string | number | undefined {
+  if (f.type === "count" || f.type === "amount") return Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : undefined;
+  if (typeof v !== "string") return undefined;
+  if (f.type === "urn") return ObjectUrn.safeParse(v).success ? v : undefined;
+  if (f.type === "id") return FACT_ID_PATTERN.test(v) ? v : undefined;
+  if (f.type === "enum") return f.values?.includes(v) ? v : undefined;
+  const host = (v.includes("@") ? v.slice(v.lastIndexOf("@") + 1) : v).trim().toLowerCase().replace(/\.$/, "");
+  return FACT_DOMAIN_PATTERN.test(host) ? host : undefined;
+}
+
+/**
+ * One fact of a call, or undefined. A fact has one value for the call: an
+ * argument holding a list gives one only when every item gives the same
+ * value (every recipient in one domain), since a policy checking "this
+ * domain" must not pass a call that also reaches another.
+ */
+function callFact(f: ToolFact, v: unknown): CallFact | undefined {
+  const items = Array.isArray(v) ? v : [v];
+  const values = items.map((x) => factScalar(f, x));
+  if (!items.length || values.some((x) => x === undefined) || new Set(values).size !== 1) return undefined;
+  const parsed = CallFact.safeParse({ name: f.name, type: f.type, value: values[0] });
+  return parsed.success && new TextEncoder().encode(String(parsed.data.value)).length <= MAX_FACT_BYTES ? parsed.data : undefined;
+}
+
+/**
+ * The declared facts of one call (ADR 0031 decision 2): each fact the
+ * declaration names, read from its top-level argument and kept only when it
+ * holds one value of the fact's type. A missing, ill-typed or mixed value is
+ * left out rather than guessed, so a policy that needs it fails closed. Read
+ * from the effective declaration, so only facts an org admin approved leave
+ * the gateway.
+ */
+export function callFacts(d: ToolPolicyDeclaration | undefined, args: Record<string, unknown>): CallFacts | undefined {
+  const out = (d?.facts ?? []).map((f) => callFact(f, args[f.argument])).filter((f): f is CallFact => f !== undefined);
+  return out.length ? out : undefined;
+}
+
+/** A count read from a cardinality source: the fixed number, an array's length, or an integer's value, never above `max`. */
+function cardinalityOf(c: CardinalitySource, args: Record<string, unknown>): number | undefined {
+  if (typeof c === "number") return c;
+  const v = args[c.argument];
+  const n = Array.isArray(v) ? v.length : Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : undefined;
+  return n !== undefined && n <= (c.max ?? MAX_DECLARED_CARDINALITY) ? n : undefined;
+}
+
+/**
+ * How many records and recipients one call touches, from the tool's declared
+ * cardinality. A tool that changes something and declares no records changes
+ * one per call; recipients are only ever what the tool declares. A count the
+ * arguments do not hold, or one over its `max`, is left out. Nothing for a
+ * read, or an undeclared tool.
+ */
+export function callCardinality(d: ToolPolicyDeclaration | undefined, args: Record<string, unknown>): CallCardinality | undefined {
+  if (!d || d.effect === "read") return undefined;
+  const records = d.cardinality?.records === undefined ? 1 : cardinalityOf(d.cardinality.records, args);
+  const recipients = d.cardinality?.recipients === undefined ? undefined : cardinalityOf(d.cardinality.recipients, args);
+  const out: CallCardinality = { ...(records !== undefined ? { records } : {}), ...(recipients !== undefined ? { recipients } : {}) };
+  return Object.keys(out).length ? out : undefined;
 }
 
 /**

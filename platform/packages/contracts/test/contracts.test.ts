@@ -10,6 +10,7 @@ import {
   assertPublisherOwnsEvent,
   manifestProblems,
   RESERVED_APP_IDS,
+  TypeFilter,
   FIRST_PARTY_SERVICE_IDS,
   matchesFilter,
   filterCovers,
@@ -88,6 +89,27 @@ describe("event envelope", () => {
     expect(filterCovers("com.admetos.operate.*", "com.admetos.operates.task.created")).toBe(false);
     expect(filterCovers("com.admetos.operate.task.created", "com.admetos.operate.task.*")).toBe(false);
     expect(filterCovers("com.admetos.operate.task.created", "com.admetos.operate.task.created")).toBe(true);
+  });
+  it("takes an app wildcard: one entity's events from every app", () => {
+    expect(TypeFilter.safeParse("com.admetos.*.claim.graded").success).toBe(true);
+    expect(TypeFilter.safeParse("com.admetos.*.claim.*").success).toBe(true);
+    expect(TypeFilter.safeParse("com.admetos.*.*.graded").success).toBe(false);
+    expect(TypeFilter.safeParse("com.admetos.*.claim").success).toBe(false);
+    expect(matchesFilter("com.admetos.*.claim.graded", "com.admetos.symbolic.claim.graded")).toBe(true);
+    expect(matchesFilter("com.admetos.*.claim.graded", "com.admetos.newapp.claim.graded")).toBe(true);
+    expect(matchesFilter("com.admetos.*.claim.graded", "com.admetos.operate.claim.made")).toBe(false);
+    expect(matchesFilter("com.admetos.*.claim.*", "com.admetos.operate.claim.made")).toBe(true);
+    expect(matchesFilter("com.admetos.*.claim.*", "com.admetos.operate.claims.made")).toBe(false);
+    expect(matchesFilter("com.admetos.*.claim.*", "com.admetos.operate.task.created")).toBe(false);
+    expect(filterCovers("com.admetos.*.claim.*", "com.admetos.*.claim.made")).toBe(true);
+    expect(filterCovers("com.admetos.*.claim.*", "com.admetos.operate.claim.*")).toBe(true);
+    expect(filterCovers("com.admetos.*.claim.*", "com.admetos.operate.claim.made")).toBe(true);
+    expect(filterCovers("com.admetos.*.claim.made", "com.admetos.*.claim.*")).toBe(false);
+    expect(filterCovers("com.admetos.*.claim.made", "com.admetos.operate.claim.*")).toBe(false);
+    expect(filterCovers("com.admetos.*.claim.*", "com.admetos.operate.*")).toBe(false);
+    expect(filterCovers("com.admetos.*", "com.admetos.*.claim.made")).toBe(true);
+    expect(filterCovers("com.admetos.operate.*", "com.admetos.*.claim.made")).toBe(false);
+    expect(filterCovers("com.admetos.operate.claim.made", "com.admetos.*.claim.made")).toBe(false);
   });
 });
 
@@ -291,6 +313,9 @@ describe("app manifest", () => {
     // The agent layer (ADR 0027) holds the agents audience, so only its first-party manifest may use the id.
     expect(as("agents")).toEqual([]);
     expect(as("agents", false)).toEqual(["id: agents is reserved for the platform"]);
+    // Connections (ADR 0035) holds the connections audience and the provider key.
+    expect(as("connections")).toEqual([]);
+    expect(as("connections", false)).toEqual(["id: connections is reserved for the platform"]);
     // Research (ADR 0033) is a platform service with its own first-party client.
     expect(as("research")).toEqual([]);
     expect(as("research", false)).toEqual(["id: research is reserved for the platform"]);

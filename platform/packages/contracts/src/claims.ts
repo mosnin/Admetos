@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { AgentId } from "./ids.js";
+import { AgentId, Slug } from "./ids.js";
 import { EventEnvelope } from "./events.js";
 import { EventObjectData, MAX_LINKS, ObjectUrn, Ref, VerdictOutcome, parseUrn } from "./objects.js";
-import { DelegationHop, TraceId } from "./policy.js";
+import { DelegationHop, ToolName, TraceId, type PolicyAction, type PolicyDecisionKind, type PolicyPrincipal } from "./policy.js";
 
 /**
  * Claims and verdicts (ADR 0030): one shape for "did the agent's work do what
@@ -58,9 +58,32 @@ export const ClaimCheck = z.discriminatedUnion("kind", [
 ]);
 export type ClaimCheck = z.infer<typeof ClaimCheck>;
 
-/** The agent that made a claim, and the version of it that did the work. */
-export const Claimant = z.object({ kind: z.literal("agent"), id: AgentId, version: AppIdentifier.optional() });
+/**
+ * An agent's type, as the registry that holds it records it (Govern's
+ * `agent_type`: `autonomous`, `assistant`, `workflow`, `copilot`, or another
+ * a registry names). It is the agent's role for the independence rule: see
+ * `inAnotherRole`.
+ */
+export const AgentType = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/);
+export type AgentType = z.infer<typeof AgentType>;
+
+/** The agent that made a claim, the version of it that did the work, and its type when the publishing app knows it. */
+export const Claimant = z.object({ kind: z.literal("agent"), id: AgentId, version: AppIdentifier.optional(), agentType: AgentType.optional() });
 export type Claimant = z.infer<typeof Claimant>;
+
+/**
+ * The capability a claim is about: the tool of the owning app the work went
+ * through (`<app>_<tool>` as the gateway federates it). A track record is
+ * kept per capability (ADR 0030 decision 9), so a claim that names one is
+ * counted there; without it, a reader falls back to the policy receipt the
+ * claim names, then to the app.
+ */
+export const ClaimCapability = z.object({ app: Slug, tool: ToolName });
+export type ClaimCapability = z.infer<typeof ClaimCapability>;
+/** A capability as one key: `<app>_<tool>`. */
+export function capabilityKey(c: ClaimCapability): string {
+  return `${c.app}_${c.tool}`;
+}
 
 export const Claim = z
   .object({
@@ -80,8 +103,11 @@ export const Claim = z
     /** The call that did the work, when there was one: its trace and its policy receipt (ADR 0025). */
     traceId: TraceId.optional(),
     receiptId: z.string().min(1).max(100).optional(),
+    /** The tool the work went through, always one of the claiming app's own. */
+    capability: ClaimCapability.optional(),
   })
   .refine((c) => c.subject !== c.id, { message: "a claim is about another record", path: ["subject"] })
+  .refine((c) => c.capability === undefined || parseUrn(c.id)?.app === c.capability.app, { message: "a claim's capability is a tool of the app that owns the claim", path: ["capability"] })
   .refine(
     (c) => {
       const horizon = Date.parse(c.dueAt) - Date.parse(c.madeAt);
@@ -92,9 +118,28 @@ export const Claim = z
 export type Claim = z.infer<typeof Claim>;
 
 export const GRADER_KINDS = ["person", "agent", "probe", "counterparty"] as const;
-/** Who settled a claim. A probe names the probe and its version, so a bad probe's verdicts can be told apart later. */
-export const Grader = z.object({ kind: z.enum(GRADER_KINDS), id: z.string().min(1).max(200), version: AppIdentifier.optional() });
+/**
+ * Who settled a claim. A probe names the probe and its version, so a bad
+ * probe's verdicts can be told apart later; an agent may carry its type, so
+ * a reader can see it is in another role than the claimant.
+ */
+export const Grader = z
+  .object({ kind: z.enum(GRADER_KINDS), id: z.string().min(1).max(200), version: AppIdentifier.optional(), agentType: AgentType.optional() })
+  .refine((g) => g.agentType === undefined || g.kind === "agent", { message: "only an agent grader has an agent type", path: ["agentType"] });
 export type Grader = z.infer<typeof Grader>;
+
+/**
+ * Whether an agent grader is "an agent in another role" than the claimant
+ * (ADR 0030 decisions 2 and 5): a distinct principal (another agent id) whose
+ * agent type is known and differs from the claimant's. False when it is the
+ * same agent or the same type; null when a type is not known, which a reader
+ * resolves from its own registry and otherwise treats as not another role.
+ */
+export function inAnotherRole(claimant: { id: string; agentType?: string | null }, grader: { id: string; agentType?: string | null }): boolean | null {
+  if (grader.id === claimant.id) return false;
+  if (!claimant.agentType || !grader.agentType) return null;
+  return claimant.agentType !== grader.agentType;
+}
 
 export const Verdict = z
   .object({
@@ -118,15 +163,17 @@ export type Verdict = z.infer<typeof Verdict>;
  * Why `verdict` may not settle `claim`, or nothing. The claimant never grades
  * its own claim, and neither does anyone in the chain it acted for; a check
  * says who may grade it (a probe by that probe, an attestation by its
- * attester, a measure by the owning app's measurement or a person). Govern
- * also refuses an agent grader in the claimant's own role, which only it
- * knows.
+ * attester, a measure by the owning app's measurement or a person). An
+ * agent grader must be in another role (`inAnotherRole`): refused here when
+ * the event shows it is not, and by Govern, from its registry, when the event
+ * does not say.
  */
 export function verdictProblems(claim: Claim, verdict: Verdict): string[] {
   const problems: string[] = [];
   const g = verdict.grader;
   if (verdict.claim !== claim.id) problems.push(`verdict is for ${verdict.claim}, not ${claim.id}`);
   if (g.kind === "agent" && g.id === claim.claimant.id) problems.push("the claimant grades its own claim");
+  else if (g.kind === "agent" && inAnotherRole(claim.claimant, g) === false) problems.push(`the grader is an agent in the claimant's own role (${g.agentType})`);
   if (claim.delegation.some((h) => h.id === g.id && h.kind !== "client")) problems.push("the grader is in the chain the claimant acted for");
   if (Date.parse(verdict.at) < Date.parse(claim.madeAt)) problems.push("verdict is older than the claim");
   const check = claim.check;
@@ -184,4 +231,20 @@ export function claimEventProblems(raw: unknown): string[] {
     if (card?.is === "claim" && card.outcome !== verdict.outcome) problems.push("the card's outcome is not the verdict's");
   }
   return problems;
+}
+
+/**
+ * Agent work, for the unclaimed share (ADR 0030, Open risks): a policy
+ * decision for an agent principal that was `allow`ed and whose action is
+ * not a `read`. Work a claim names (by `receiptId`) is claimed; the rest is
+ * unverified, and the share of it is the number to push down.
+ */
+export function isClaimableWork(d: { principal: Pick<PolicyPrincipal, "kind">; action: Pick<PolicyAction, "effect">; decision: PolicyDecisionKind }): boolean {
+  return d.principal.kind === "agent" && d.decision === "allow" && d.action.effect !== "read";
+}
+
+/** The share of `calls` units of agent work that no claim covers, to three places; null with no work. */
+export function unclaimedShare(calls: number, claimed: number): number | null {
+  if (calls <= 0) return null;
+  return Math.round((1 - Math.min(Math.max(claimed, 0), calls) / calls) * 1000) / 1000;
 }
