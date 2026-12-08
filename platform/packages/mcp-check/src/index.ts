@@ -377,13 +377,14 @@ async function instructionsDigest(text: string | undefined): Promise<{ sha256: s
 /** The surface as committed: MCPJam's stable snapshot (`mcpjam server diff` reads it), each tool's annotations, and a digest of the server's `instructions`. */
 async function surface(o: McpCheckOptions, manager: MCPClientManager, id: string, tools: Tool[]): Promise<McpCheckResult> {
   const collected = await collectConnectedServerSnapshot(manager, id, o.name);
-  const live = {
+  const live: Record<string, unknown> = {
     ...(serializeStableServerSnapshot(collected) as unknown as Record<string, unknown>),
     annotations: Object.fromEntries([...tools].sort((a, b) => a.name.localeCompare(b.name)).map((t) => [t.name, t.annotations ?? null])),
     instructions: await instructionsDigest((manager.getInitializationInfo(id) as { instructions?: string } | undefined)?.instructions),
   };
   // MCPJam's initInfo carries the instructions text; the digest above is what is kept.
-  if (live.initInfo && typeof live.initInfo === "object") delete (live.initInfo as Record<string, unknown>).instructions;
+  const initInfo = live.initInfo;
+  if (typeof initInfo === "object" && initInfo !== null) live.initInfo = Object.fromEntries(Object.entries(initInfo).filter(([key]) => key !== "instructions"));
   const text = canonicalJson(live);
   const file = await fs();
   let committed: string | null = null;
