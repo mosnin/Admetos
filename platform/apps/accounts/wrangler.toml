@@ -58,3 +58,11 @@ crons = ["*/5 * * * *"]
 binding = "GATEWAY_METERS"
 service = "admetos-mcp"
 entrypoint = "AutonomyReports"
+
+# The card vault (apps/cards, ADR 0036), over RPC from its named entrypoint: the
+# Cards pages, and Accounts' lifecycle events handed to it as they are published.
+# Without this binding there are no Cards pages.
+[[services]]
+binding = "CARDS"
+service = "admetos-cards"
+entrypoint = "CardVault"

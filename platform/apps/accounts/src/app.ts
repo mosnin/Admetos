@@ -15,6 +15,7 @@ import {
   granteeKey,
   parseGranteeKey,
   toolsDigest,
+  type CardsVaultService,
   type Grantee,
   type ToolPolicyDeclaration,
 } from "@admetos/contracts";
@@ -29,6 +30,7 @@ import { appAudience } from "./apps.js";
 import { AGENT_STATUS, listOrgAgents, setAgentStatus } from "./agents.js";
 import { autonomyPeriod, readAutonomy, type AutonomySource } from "./autonomy.js";
 import { tokenGrant } from "./bus.js";
+import { registerCardRoutes } from "./cards.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
 import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedTools, listInstallations, machineScopes, uninstall } from "./installations.js";
@@ -208,6 +210,8 @@ export interface AppOptions {
   activity?: ActivityOptions;
   /** The gateway's meters, for the Autonomy report (autonomy.ts). Absent: the page says they are not connected. */
   autonomy?: AutonomySource;
+  /** The card vault (apps/cards, ADR 0036), over its service binding. Absent: no Cards pages or links. */
+  cards?: CardsVaultService;
   /** Who may use `/operator/*`: the same list that may manage OAuth clients (auth.ts). Absent: nobody. */
   operators?: Pick<AuthEnv, "OPERATOR_USER_IDS">;
   /** How `/operator/apps` fetches a manifest. Defaults to the global fetch and DNS over HTTPS. */
@@ -1354,6 +1358,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         hasPassword: Boolean(await passwordHash(session.user.id)),
         twoFactor: Boolean(session.user.twoFactorEnabled),
         eraseBlockers: await eraseBlockers(db, session.user.id),
+        cards: Boolean(options.cards),
         ...(about === "erase" ? { eraseError: true } : {}),
         ...(error ? { error } : {}),
       },
@@ -1650,6 +1655,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         apps,
         agents,
         canDelete: v.role === "owner" && !org.personal,
+        cards: Boolean(options.cards) && manager && !org.personal,
         connections: Boolean(options.connections),
         ...(error ? { error } : {}),
       },
@@ -2003,6 +2009,19 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const names = new Map((await listOrgAgents(v.db, v.org.id)).map((a) => [a.agentId, a.name]));
     return autonomyPage({ org: v.org, days, connected: Boolean(options.autonomy), names, ...(report ? { report } : {}) });
   });
+
+  // Cards (cards.ts, ADR 0036): a person's own, and a workspace's for its owners and admins.
+  if (options.cards) {
+    registerCardRoutes(app, {
+      vault: options.cards,
+      db: async () => (await auth.$context).adapter,
+      verifiedUser,
+      orgViewer,
+      sameOrigin,
+      form,
+      seeOther: (url) => seeOther(url, []),
+    });
+  }
 
   orgPost("invite", async (c, v, f) => {
     const role = f.role ?? "member";

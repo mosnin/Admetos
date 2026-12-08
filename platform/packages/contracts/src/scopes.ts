@@ -22,6 +22,7 @@ export const SCOPES = {
   "wallet:read": "Read the workspace wallet balance",
   "wallet:charge": "Charge the workspace wallet within its limits",
   "wallet:govern": "Set the workspace wallet's budgets and caps",
+  "cards:pay": "Pay with cards people granted to agents, within the limits they set",
   "realtime:subscribe": "Receive live updates",
   "connections:read": "See which connected apps the workspace can use",
   "connections:use": "Use the workspace's connected apps, as far as each connection's grants allow",
