@@ -329,10 +329,12 @@
 /* ---- squircles in every browser (STANDARD 6) ----
  * Rounded primitives carry rounded-control or rounded-surface; their border-radius above names the tier's ceiling.
  * /assets/squircles.js (the platform's engine) sets each corner to min(0.22 x shorter side, ceiling): Chromium draws
- * it with corner-shape, Safari and Firefox take the paint path below. With scripts off, Chromium still squircles. */
-:root { --squircle-ratio: 0.22; --squircle-max: 20px; --squircle-smoothing: 0.6; }
-@supports (corner-shape: squircle) {
-  :root:not([data-squircle-mode="paint"]) .ac [class*="rounded-"] { corner-shape: squircle; }
+ * it with corner-shape, Safari and Firefox take the paint path below. With scripts off, Chromium still squircles.
+ * Chromium's own squircle keyword is superellipse(2), squarer than the Figma 0.6 corner the paint path draws;
+ * superellipse(1.614) at 1.419 times the radius (the engine scales it) is that corner, so every browser matches. */
+:root { --squircle-ratio: 0.22; --squircle-max: 20px; --squircle-smoothing: 0.6; --squircle-native-scale: 1.419; }
+@supports (corner-shape: superellipse(1.614)) {
+  :root:not([data-squircle-mode="paint"]) .ac [class*="rounded-"] { corner-shape: superellipse(1.614); }
 }
 .ac [data-squircle-paint] { border-image: var(--squircle-paint) 0 fill / 0 / var(--squircle-outset) stretch !important; }
 .ac [data-squircle-paint]:not([data-squircle-paint="image"]) { -webkit-background-clip: text !important; background-clip: text !important; }

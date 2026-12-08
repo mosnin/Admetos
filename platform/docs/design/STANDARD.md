@@ -149,12 +149,15 @@ Names only; each product maps its palette in MAPPING.md. Light and dark are both
 
 Every rounded element has continuous (squircle) corners. The engine, not the author, sets the radius.
 
-- **Engine.** `squircle.css` (knobs, native `corner-shape: squircle`, the paint path), `squircles.ts`
+- **Engine.** `squircle.css` (knobs, the native corner shape, the paint path), `squircles.ts`
   (measures each rounded element with a ResizeObserver and draws it), `<SquircleRoot />` mounted once in
   the root. Source: overkill-setup `templates/squircle/`. Products vendor it into their lib, unchanged
-  except the cap mode. One path generator: `figma-squircle`, corner smoothing 0.6.
+  except the cap mode, and except that a product may leave a licensed template's own surface out of it
+  (stored skips its Cloudlight `.cl` pages). One path generator: `figma-squircle`, corner smoothing 0.6.
 - **Every browser draws the squircle, Safari included.** Plain rounded corners are a defect, in any
-  browser. Chromium draws it natively with `corner-shape`. Safari (iOS and macOS) and Firefox take the
+  browser, and every browser draws the same curve. Chromium draws it natively with
+  `corner-shape: superellipse(1.614)` at 1.419 times the radius, fitted to the Figma 0.6 corner within
+  half a pixel (its own `squircle` keyword is superellipse(2), visibly squarer). Safari (iOS and macOS) and Firefox take the
   paint path: the engine draws the element's own background, border, box-shadows and focus outline as
   one SVG on the squircle and applies it through `border-image` (outset for the shadow), so the box,
   layout, hit area and text selection do not change, and hover, focus, theme and colour transitions are
