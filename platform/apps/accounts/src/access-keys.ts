@@ -69,6 +69,24 @@ export class AccessKeyRefused extends Error {}
 export const ACCESS_KEY_NAME_MAX = 60;
 /** Live and past keys a person may hold at once; revoked and expired ones count until they are cleaned up. */
 export const ACCESS_KEYS_PER_PERSON = 25;
+
+/** Scopes whose use is paid from the workspace wallet: only ever chosen one by one, under Custom, and never preset. */
+export const ACCESS_KEY_SPEND_SCOPES: readonly string[] = ["wallet:charge", "cards:pay", "research:read", "research:run", "catalog:call"];
+
+const READ_SCOPES = MCP_ACCESS_KEY_SCOPES.filter((s) => s.endsWith(":read") && !ACCESS_KEY_SPEND_SCOPES.includes(s));
+
+/** The one choice the form asks (ADR 0059): two presets, or Custom for the full list. */
+export const ACCESS_KEY_PRESETS = {
+  read: READ_SCOPES,
+  readwrite: [...READ_SCOPES, "context:write", "drive:write", "events:publish", "messaging:send"],
+} as const satisfies Record<string, readonly string[]>;
+export type AccessKeyPreset = keyof typeof ACCESS_KEY_PRESETS | "custom";
+
+/** The scopes a submitted form asks for: a preset's, or under Custom (or no preset, as before presets) the boxes ticked. */
+export function scopesForPreset(preset: string | undefined, ticked: readonly string[]): string[] {
+  if (preset === "read" || preset === "readwrite") return [...ACCESS_KEY_PRESETS[preset]];
+  return [...ticked];
+}
 const DAY_MS = 86_400_000;
 
 async function sha256Hex(value: string): Promise<string> {

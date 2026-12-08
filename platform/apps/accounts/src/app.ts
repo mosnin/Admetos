@@ -111,8 +111,8 @@ import {
 import { resolveUrn } from "./resolve.js";
 import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier, exportAccount, type EraseBlocker } from "./rights.js";
 import { guessLimits, type GuessKind } from "./security.js";
-import { AccessKeyRefused, deleteAccessKey, listAccessKeys, mintAccessKey, revokeAccessKey } from "./access-keys.js";
-import { accessKeysPage } from "./access-keys-page.js";
+import { AccessKeyRefused, deleteAccessKey, listAccessKeys, mintAccessKey, revokeAccessKey, scopesForPreset } from "./access-keys.js";
+import { ACCESS_KEYS_SCRIPT, accessKeysPage } from "./access-keys-page.js";
 import { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, renameTeam } from "./teams.js";
 import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
@@ -1585,7 +1585,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (user instanceof Response) return user;
     const body = await c.req.parseBody({ all: true });
     const one = (k: string) => (typeof body[k] === "string" ? (body[k] as string) : "");
-    const scopes = ([] as unknown[]).concat(body.scope ?? []).filter((s): s is string => typeof s === "string");
+    const ticked = ([] as unknown[]).concat(body.scope ?? []).filter((s): s is string => typeof s === "string");
+    const scopes = scopesForPreset(one("preset") || undefined, ticked);
     const db = (await auth.$context).adapter;
     const org = (await listUserOrgs(db, user.id)).find((o) => o.slug === one("org"));
     try {
@@ -2029,6 +2030,12 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   app.get("/assets/members.js", () =>
     new Response(MEMBERS_SCRIPT, {
+      headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" },
+    }),
+  );
+
+  app.get("/assets/access-keys.js", () =>
+    new Response(ACCESS_KEYS_SCRIPT, {
       headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" },
     }),
   );
