@@ -69,9 +69,10 @@ describe("the Autonomy report", () => {
     expect(html).toContain("<dt>Changes that can be undone</dt><dd>12%</dd>");
     expect(html).toContain("<dt>Median time to answer an approval</dt><dd>10 minutes to an hour <small>288 answered, 22 lapsed</small></dd>");
     expect(html).toContain("<dt>Calls a default budget would have held</dt><dd>14</dd>");
-    // A bound agent by its name, one Accounts does not know by its id; never by anything it did not say.
-    expect(html).toContain('<li><span>Ledger bot <small>8,200 calls · 0 sends · 3 deletes · busiest day <time datetime="2026-12-02">2026-12-02</time>, 640 records · over a default budget on 2 days</small></span> <span>2,410 records touched</span></li>');
-    expect(html).toContain('<span>agt_live_outreach1 <small>3,900 calls · 1,180 sends · 0 deletes · busiest day <time datetime="2026-11-30">2026-11-30</time>, 90 records</small>');
+    // Name, then what it touched, then the rest on one secondary line.
+    expect(html).toContain('<li><span>Ledger bot · <strong>2,410 records touched</strong> <small>8,200 calls · 0 sends · 3 deletes · busiest day <time datetime="2026-12-02">2026-12-02</time>, 640 records · over a default budget on 2 days</small></span></li>');
+    // An agent the org no longer has is a removed agent, its id first on the secondary line.
+    expect(html).toContain('<li><span>Removed agent · <strong>610 records touched</strong> <small><code>agt_live_outreach1</code> · 3,900 calls · 1,180 sends · 0 deletes · busiest day <time datetime="2026-11-30">2026-11-30</time>, 90 records</small></span></li>');
     expect(html).toContain("counted and not enforced: 500 records, 200 sends, 50 deletes.");
     expect(html).toContain('<span aria-current="page">30 days</span>');
     expect(html).toContain('<a href="/orgs/acme/autonomy?days=7">7 days</a>');
