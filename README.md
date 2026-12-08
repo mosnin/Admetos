@@ -12,3 +12,5 @@ Repository: mosnin/Admetos. Branch: codex/admetos-pwilms.
 Vercel project: admetos (prj_ItZbkeJvDilLZYjLU3TPMqiHRkZr).
 Published site: https://admetos.vercel.app.
 Custom-domain DNS must be verified independently.
+
+Icons are Jiggicons (`platform/docs/design/icons.md`). Pages carry `<jigg-icon name>` only; `scripts/sync-jiggicons.mjs` builds the drawings into the gitignored `src/jiggicons/` from `jiggicons.icons.json` before `dev` and `build`. With `JIGGICONS_LICENSE_KEY` in the build environment the paid icons are fetched; without it they render as neutral placeholders and the site still builds.

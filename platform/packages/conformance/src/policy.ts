@@ -1,4 +1,4 @@
-import { isIrreversibleEffect, type AppManifest, type ToolPolicyDeclaration } from "@admetos/contracts";
+import { declaredArguments, isIrreversibleEffect, type AppManifest, type ToolPolicyDeclaration } from "@admetos/contracts";
 import type { Check } from "./check.js";
 import type { AppUnderTest } from "./index.js";
 
@@ -11,6 +11,7 @@ import type { AppUnderTest } from "./index.js";
 interface ListedTool {
   name: string;
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean };
+  inputSchema?: { properties?: Record<string, { type?: string | string[] } | boolean> };
 }
 
 /** The tools from an MCP `tools/list` result, or the array of them; a problem as text when it is neither. */
@@ -25,6 +26,30 @@ async function listedTools(app: AppUnderTest): Promise<ListedTool[] | string> {
 const declarations = (m: AppManifest) => new Map((m.mcp?.tools ?? []).map((d) => [d.name, d]));
 const irreversible = (d: ToolPolicyDeclaration) => isIrreversibleEffect(d.effect) || d.irreversible === true;
 const noMcp = (m: AppManifest) => (m.mcp ? null : "the manifest declares no mcp");
+
+/** Declarations that read the call's arguments: what `policy.declarations-match-tools` holds against the listed input schemas. */
+const readsArguments = (m: AppManifest) => (m.mcp?.tools ?? []).filter((d) => declaredArguments(d).length > 0 || typeof d.compensation === "object" || d.observe !== undefined);
+
+/**
+ * Words in a tool's name that say it acts on a deployed runtime: a deploy, a
+ * rollback, a migration, infrastructure, an environment by name. Narrow on
+ * purpose: `release` (a claim, a hold) and `provision` (an agent, a key) mean
+ * other things in products that pass, so they are not on it.
+ */
+export const RUNTIME_WORDS = [
+  "deploy", "deploys", "deployment", "deployments", "redeploy",
+  "rollback", "rollbacks",
+  "migrate", "migration", "migrations",
+  "infra", "infrastructure", "cluster", "clusters",
+  "production", "prod", "staging",
+] as const;
+/** The tool names that suggest a deployed runtime, read word by word (split on `_`, `.`, `-` and case). */
+export function touchesRuntime(name: string): boolean {
+  const words = name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().split(/[_.\-]+/);
+  return words.some((w) => (RUNTIME_WORDS as readonly string[]).includes(w));
+}
+
+const typesOf = (p: { type?: string | string[] } | boolean | undefined) => (p && typeof p === "object" && p.type !== undefined ? [p.type].flat() : null);
 
 export const POLICY_CHECKS: Check[] = [
   {
@@ -83,6 +108,60 @@ export const POLICY_CHECKS: Check[] = [
         if (!(d.areas ?? []).includes("billing")) wrong.push("areas lacks billing");
         return wrong.length ? [`${name}: ${wrong.join(", ")}`] : [];
       });
+      return problems.length ? problems.join("; ") : null;
+    },
+  },
+  {
+    // ADR 0025's production rule reads the environment a tool declares. A tool whose name says it acts on a
+    // deployed runtime and declares none is the rule asleep: say production, staging or development, or name
+    // the argument that picks one (frontier F1, ADR 0031).
+    id: "policy.environment-declared",
+    needs: [],
+    notFor: noMcp,
+    async run(_app, _iss, _appId, m) {
+      const missing = (m.mcp?.tools ?? []).filter((d) => d.effect !== "read" && d.environment === undefined && touchesRuntime(d.name)).map((d) => d.name);
+      return missing.length ? `act on a deployed runtime but declare no environment: ${missing.join(", ")}` : null;
+    },
+  },
+  {
+    // A fact, a count, a target or a call template names arguments; each must be one the tool takes, and a
+    // count must be read from an array or an integer. An inverse or observing call's parameters must be the
+    // named tool's own.
+    id: "policy.declarations-match-tools",
+    needs: ["mcpTools"],
+    notFor: (m) => noMcp(m) ?? (readsArguments(m).length ? null : "no declaration in mcp.tools reads an argument or names another tool"),
+    required: (m) => (m.mcp && readsArguments(m).length ? "declares tools that read arguments" : null),
+    async run(app, _iss, _appId, m) {
+      const tools = await listedTools(app);
+      if (typeof tools === "string") return tools;
+      const listed = new Map(tools.map((t) => [t.name, t]));
+      const problems: string[] = [];
+      for (const d of readsArguments(m)) {
+        const tool = listed.get(d.name);
+        if (!tool) {
+          problems.push(`${d.name}: reads arguments but tools/list does not list it`);
+          continue;
+        }
+        const props = tool.inputSchema?.properties ?? {};
+        for (const { field, argument } of declaredArguments(d)) {
+          if (!Object.hasOwn(props, argument)) {
+            problems.push(`${d.name}.${field}: ${argument} is not an argument of ${d.name}`);
+            continue;
+          }
+          const types = typesOf(props[argument]);
+          if (field.startsWith("cardinality.") && types && !types.some((t) => t === "array" || t === "integer")) problems.push(`${d.name}.${field}: ${argument} is ${types.join(" or ")}, not an array or an integer`);
+        }
+        for (const [field, t] of [["compensation", d.compensation], ["observe", d.observe]] as const) {
+          if (!t || typeof t !== "object") continue;
+          const other = listed.get(t.tool);
+          if (!other) {
+            problems.push(`${d.name}.${field}: tools/list does not list ${t.tool}`);
+            continue;
+          }
+          const theirs = other.inputSchema?.properties ?? {};
+          for (const param of Object.keys(t.arguments)) if (!Object.hasOwn(theirs, param)) problems.push(`${d.name}.${field}: ${param} is not an argument of ${t.tool}`);
+        }
+      }
       return problems.length ? problems.join("; ") : null;
     },
   },

@@ -11,3 +11,12 @@
 [hidden]{display:none!important}
 @media(max-width:700px){.site-brand.admetos-brand{width:32px}.site-brand.admetos-brand img{width:32px;height:32px}.research-focus{margin-top:70px}.story-section h1{overflow-wrap:anywhere}}
 @media(prefers-reduced-motion:reduce){[data-reveal-06]{color:#f5f5f5!important;-webkit-text-fill-color:#f5f5f5!important;background:none!important;animation:none!important}.hero-section-01 .loader{display:none!important}}
+jigg-icon{line-height:0}
+[data-drawer-navigation] .toggle .toggle-mark jigg-icon svg{width:18px;height:18px}
+.accordion .icon{display:grid;place-items:center}.accordion .icon jigg-icon svg{width:16px;height:16px}
+.button-05 .content::before,.button-05 .content::after{content:none}
+.button-05 .arrow{position:absolute;top:50%;z-index:1;display:grid;place-items:center;width:var(--arrow-width);height:var(--arrow-width);transition:transform var(--motion-time) var(--motion-curve)}
+.button-05 .arrow svg{width:var(--arrow-width);height:var(--arrow-width)}
+.button-05 .arrow-in{left:var(--edge-space);transform:translate3d(calc(-100% - var(--edge-space) - var(--arrow-bleed)),-50%,0);transition-delay:0s}
+.button-05 .arrow-out{right:var(--edge-space);transform:translate3d(0,-50%,0);transition-delay:var(--arrow-lag)}
+.button-05:hover .arrow-in{transform:translate3d(0,-50%,0);transition-delay:var(--arrow-lag)}.button-05:hover .arrow-out{transform:translate3d(calc(100% + var(--edge-space)),-50%,0);transition-delay:0s}

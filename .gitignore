@@ -52,3 +52,6 @@ next-env.d.ts
 /REBUILD-STATUS.md
 
 references/rejected-images/
+
+# Jiggicons drawings are licensed to the key holder: rebuilt by scripts/sync-jiggicons.mjs, never committed.
+/src/jiggicons/

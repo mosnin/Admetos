@@ -20,7 +20,7 @@ Without it each pair of products invents its own integration: Operate learns Pod
 ### Products keep their nouns, and declare what each one is
 
 - Each product keeps its own nouns: Operate has tasks, Scalar has contacts and deals, Podium has calls and action items. A product declares, in its manifest `objects`, which **universal kind** each noun is, and the URL template that opens one on the product's own hosts.
-- There are nine universal kinds: person, agent, work, document, thread, message, meeting, run, file (`UNIVERSAL_KINDS` in `@admetos/contracts`). A record is named everywhere by its URN, `urn:admetos:<app>:<kind>:<id>`, where `<kind>` is the product's own noun.
+- There are nine universal kinds: person, agent, work, document, thread, message, meeting, run, file (`UNIVERSAL_KINDS` in `@admetos/contracts`). (Later amended: `organization` was added, and ADR 0030 added `claim`, so there are eleven; adding a kind stays a decision recorded in an ADR.) A record is named everywhere by its URN, `urn:admetos:<app>:<kind>:<id>`, where `<kind>` is the product's own noun.
 - An event about a record sets `subject` to the record's URN, and its `data` may carry `object` (the record's card as of the event: what any reader may rely on for that kind) and `links` (`EventObjectData`).
 
 ### Kinds and relations are closed

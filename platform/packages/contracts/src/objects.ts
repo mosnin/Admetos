@@ -13,7 +13,9 @@ import { Slug } from "./ids.js";
  * that lets separate tools behave like one system for whoever uses them, a
  * single developer or a team of fifty.
  *
- * Ten kinds, closed on purpose: a reader can only rely on a shape it knows.
+ * Eleven kinds, closed on purpose: a reader can only rely on a shape it knows.
+ * `claim` (ADR 0030) is the newest: what an agent said its work would do, and
+ * how it turned out, graded by someone else.
  */
 export const UNIVERSAL_KINDS = [
   "person", // someone you work with: a contact, a member, a lead
@@ -26,6 +28,7 @@ export const UNIVERSAL_KINDS = [
   "meeting", // a time people and agents meet: a call, a calendar event
   "run", // one execution: an agent run, a pipeline, a deploy, a campaign send
   "file", // bytes with a name: a recording, an upload, an export
+  "claim", // what an agent said its work would do, checked later by someone else (ADR 0030)
 ] as const;
 export const UniversalKind = z.enum(UNIVERSAL_KINDS);
 export type UniversalKind = z.infer<typeof UniversalKind>;
@@ -100,6 +103,15 @@ export const MAX_LINKS = 20;
 const isoTime = z.string().datetime({ offset: true });
 
 /**
+ * How a claim turned out (ADR 0030): `met` (it did what it said), `missed`
+ * (it did not achieve the stated effect), `refuted` (the work was wrong), or
+ * `unevaluable` (the check could not run; counts as neither).
+ */
+export const VERDICT_OUTCOMES = ["met", "missed", "refuted", "unevaluable"] as const;
+export const VerdictOutcome = z.enum(VERDICT_OUTCOMES);
+export type VerdictOutcome = z.infer<typeof VerdictOutcome>;
+
+/**
  * What any reader may rely on for each kind: enough to draw a row, a card or
  * a mention, never the record. Every field past `title` is optional, because
  * an app that does not know a value must be able to say so by leaving it out.
@@ -127,6 +139,10 @@ export const ObjectCard = z.discriminatedUnion("is", [
   z.object({ is: z.literal("meeting"), title: z.string().max(200), starts: isoTime.optional(), ends: isoTime.optional() }),
   z.object({ is: z.literal("run"), title: z.string().max(200), state: z.enum(["queued", "running", "succeeded", "failed", "canceled"]) }),
   z.object({ is: z.literal("file"), title: z.string().max(200), mediaType: z.string().max(100).optional(), bytes: z.number().int().nonnegative().optional() }),
+  /** The claim's statement as its title; `outcome` once graded. */
+  z
+    .object({ is: z.literal("claim"), title: z.string().max(200), state: z.enum(["open", "graded"]), due: isoTime.optional(), outcome: VerdictOutcome.optional() })
+    .refine((c) => (c.state === "graded") === (c.outcome !== undefined), "an outcome comes with state graded, and only with it"),
 ]);
 export type ObjectCard = z.infer<typeof ObjectCard>;
 
