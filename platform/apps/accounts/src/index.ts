@@ -3,6 +3,7 @@ import { D1Dialect } from "kysely-d1";
 import type { InstallationGrant } from "@admetos/contracts";
 import type { Hono } from "hono";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
+import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
 import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
 import type { ActivityOptions } from "./activity.js";
 import { createApp } from "./app.js";
@@ -15,7 +16,7 @@ import { AUDIT_RETENTION_DAYS, AUDIT_RETENTION_MIN_DAYS, OUTBOX_RETENTION_DAYS, 
 
 const log = createLogger("accounts");
 
-export interface Env {
+export interface Env extends TracingEnv {
   DB: D1Database;
   ISSUER: string;
   BETTER_AUTH_SECRET: string;
@@ -115,10 +116,14 @@ export class InstallationDirectory extends WorkerEntrypoint<Env> {
 const handle = withTrace("accounts", (request: Request, env: Env, ctx: ExecutionContext) => appFor(env).fetch(request, env, ctx));
 
 export default {
+  // Each request is also a span when OTEL_EXPORTER_OTLP_ENDPOINT is set (ADR 0029); withTrace sends
+  // the spans through ctx.waitUntil after the response.
   fetch(request, env, ctx) {
+    tracingFromEnv(env);
     return handle(request, env, ctx);
   },
   scheduled(_controller, env, ctx) {
-    ctx.waitUntil(inTrace("accounts", () => scheduled(env)));
+    tracingFromEnv(env);
+    ctx.waitUntil(inTrace("accounts", () => scheduled(env), undefined, { name: "accounts.scheduled" }).finally(flushSpans));
   },
 } satisfies ExportedHandler<Env>;

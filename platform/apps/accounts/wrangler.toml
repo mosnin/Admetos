@@ -38,6 +38,11 @@ migrations_dir = "migrations"
 #   GOOGLE_CLIENT_ID    Sign in with Google (ADR 0018): a Google OAuth web client whose
 #   GOOGLE_CLIENT_SECRET  redirect URI is <ISSUER>/login/google/callback. Both or neither;
 #                         without them the login page has no Google button.
+#   OTEL_EXPORTER_OTLP_ENDPOINT  optional; an OTLP/HTTP collector's base URL (https),
+#                        spans go to <it>/v1/traces as JSON (ADR 0029). Unset:
+#                        no spans are recorded or sent.
+#   OTEL_EXPORTER_OTLP_HEADERS   optional; the collector's auth, `name=value,...`
+# Var (optional): OTEL_TRACES_SAMPLER_ARG, the share of new traces recorded, 0 to 1 (default 1).
 
 # Every five minutes: send platform events still in the outbox (src/outbox.ts), then delete what is
 # past its retention (src/retention.ts): expired codes, sessions and rate-limit rows, old sent events,

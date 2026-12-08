@@ -194,6 +194,8 @@ export const ActivityItem = z.object({
   source: z.string().regex(EVENT_SOURCE_PATTERN),
   time: z.string().datetime({ offset: true }),
   actortype: ActorType,
+  /** The trace the event was published in (its `traceparent`'s trace id); its webhook deliveries continue it. */
+  traceId: z.string().regex(/^[0-9a-f]{32}$/).nullish(),
 });
 export type ActivityItem = z.infer<typeof ActivityItem>;
 

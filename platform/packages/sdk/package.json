@@ -25,7 +25,8 @@
     "./trace": "./src/trace.ts",
     "./headers": "./src/headers.ts",
     "./ratelimit": "./src/ratelimit.ts",
-    "./safety": "./src/safety.ts"
+    "./safety": "./src/safety.ts",
+    "./spans": "./src/spans.ts"
   },
   "files": [
     "dist",
@@ -82,6 +83,10 @@
       "./safety": {
         "types": "./dist/safety.d.ts",
         "default": "./dist/safety.js"
+      },
+      "./spans": {
+        "types": "./dist/spans.d.ts",
+        "default": "./dist/spans.js"
       }
     }
   },

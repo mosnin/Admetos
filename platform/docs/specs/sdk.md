@@ -5,7 +5,7 @@ Products install these instead of copying the Sign in with Admetos client by han
 | Package | What it is |
 |---|---|
 | `@admetos/contracts` | The shared types and zod schemas: ids, scopes, tokens, events, the app manifest, the shared model. |
-| `@admetos/sdk` | Sign in with Admetos and token verification (`/auth`), events (`/events`), webhooks (`/webhooks`), realtime (`/realtime`), manifests (`/manifest`), shared objects (`/objects`), the outbound URL guard (`/ssrf`), structured logs with a trace id (`/trace`), the security headers every Worker answers with (`/headers`), rate limits behind one port (`/ratelimit`). Depends on contracts. |
+| `@admetos/sdk` | Sign in with Admetos and token verification (`/auth`), events (`/events`), webhooks (`/webhooks`), realtime (`/realtime`), manifests (`/manifest`), shared objects (`/objects`), the outbound URL guard (`/ssrf`), structured logs with a trace id (`/trace`), spans exported over OTLP (`/spans`), the security headers every Worker answers with (`/headers`), rate limits behind one port (`/ratelimit`). Depends on contracts. |
 | `@admetos/conformance` | The mock issuer, the offline suite an app passes before listing (`runConformance`), and the `admetos-conformance` CLI. |
 
 All three are ESM with TypeScript types, need Node 20 or later, and are released together at one version.
@@ -77,6 +77,17 @@ const logout = await admetos.verifyLogoutToken(logoutToken);
 - `createEvent` and `objectEvent` (`/events`, `/objects`) set the envelope's `traceparent` to the current span when a trace is active (inside `withTrace`, `inTrace` or `runWithTrace`), so every event built in one span carries the same value. An explicit `traceparent` wins; outside a trace the envelope has none. The bus sends it on with each webhook. `/events` reads the trace through a global the trace module registers, so importing `/events` alone never loads `node:async_hooks`.
 
 The current trace lives in an `AsyncLocalStorage`, so a Worker needs `compatibility_flags = ["nodejs_compat"]`.
+
+### Spans (ADR 0029)
+
+`@admetos/sdk/spans` records spans and sends them over OTLP/HTTP (JSON) to any collector. Off unless configured: with no recorder installed nothing is recorded, queued or sent.
+
+- `tracingFromEnv(env)` installs a recorder from `OTEL_EXPORTER_OTLP_ENDPOINT` (base URL; `/v1/traces` is appended) or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` (as given), `OTEL_EXPORTER_OTLP_HEADERS` (`name=value,...`) and `OTEL_TRACES_SAMPLER_ARG` (share of new root traces, 0 to 1, default 1), or removes it when there is no usable https endpoint. Call it at the top of every handler; the same configuration keeps the same recorder.
+- With a recorder installed, `withTrace` records a server span (method, `url.path` without the query, status), `tracedFetch` a client span under it (method, `server.address`, status; never the path or query of the URL called), and `inTrace(service, fn, traceparent, { name, kind, attributes })` a span for named background work. `setSpanAttributes` and `setSpanStatus` add to the span being recorded.
+- Sampling: a caller's sampled flag is kept and passed on; a new root is sampled at the configured rate, decided from the trace id.
+- Attributes are the closed list `SPAN_ATTRIBUTES` (`admetos.org`, `admetos.app`, `admetos.event.type`, `admetos.event.id`, `admetos.delivery.attempt`, `http.request.method`, `http.response.status_code`, `url.path`, `server.address`, `error.type`); anything else is dropped, and values that look like an email, a JWT or a credential become `[redacted]`.
+- The queue holds 2048 spans and drops the oldest when full (`tracingStats().dropped`, and a warning on the next flush). `withTrace` flushes through the Worker's `ctx.waitUntil`; queue and cron handlers call `ctx.waitUntil(flushSpans())`. A full batch (512) goes without being asked. Recording and export never throw.
+- `openSpan(context, { service, name, kind, attributes })` and `end()` record a span by hand where there is no AsyncLocalStorage (Convex, a browser).
 
 ## Security headers
 

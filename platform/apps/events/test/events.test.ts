@@ -8,7 +8,8 @@ import { OUTBOX_LEASE_MS, OUTBOX_RETENTION_MS, drainOutbox, pruneOutbox } from "
 import { MAX_DELIVERY_ATTEMPTS, PAUSE_AFTER_FAILING_MS, SUBSCRIPTION_PAUSED_TYPE, SUBSCRIPTION_RESUMED_TYPE } from "../src/failures.js";
 import { INFLIGHT_STALE_MS, PAUSE_BASE_MS, tickBackpressure } from "../src/backpressure.js";
 import type { InstallationDirectory } from "../src/installations.js";
-import { handleDeadLetterQueue, handleQueue } from "../src/queue.js";
+import { derivedTraceparent, handleDeadLetterQueue, handleQueue } from "../src/queue.js";
+import { flushSpans, installRecorder, spanRecorder } from "@admetos/sdk/spans";
 import { importSecretKey } from "../src/secrets.js";
 import { checkWebhookEndpoint, dohResolver, isPrivateAddress, type Resolver } from "@admetos/sdk/ssrf";
 import { parseTraceparent, runWithTrace, startTrace, tracedFetch } from "@admetos/sdk/trace";
@@ -341,7 +342,7 @@ describe("activity", () => {
     const a = await token({ app: "operate", org: ORG_A, scope: "events:publish" });
     const b = await token({ app: "operate", org: ORG_B, scope: "events:publish" });
     const a1 = ev("operate", ORG_A.id, { subject: "tsk_1", data: { title: "secret plan" } });
-    const a2 = ev("operate", ORG_A.id, { type: "com.admetos.operate.task.completed", subject: "tsk_1" });
+    const a2 = ev("operate", ORG_A.id, { type: "com.admetos.operate.task.completed", subject: "tsk_1", traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01" });
     const a3 = ev("operate", ORG_A.id, { subject: undefined, data: undefined, dataref: "https://r2.example/blob" });
     await h.call("POST", "/v1/events", a, { events: [a1, a2] });
     await h.call("POST", "/v1/events", a, { events: [a3] });
@@ -351,9 +352,11 @@ describe("activity", () => {
     expect(res.status).toBe(200);
     const items = res.json.activity as Record<string, unknown>[];
     expect(items.map((i) => i.id)).toEqual([a3.id, a2.id, a1.id]);
-    expect(items[1]).toEqual({ id: a2.id, type: a2.type, subject: "tsk_1", source: "adm://operate", time: a2.time, actortype: "user" });
+    // The trace id is the envelope's traceparent's, so the console can name the trace its deliveries share.
+    expect(items[1]).toEqual({ id: a2.id, type: a2.type, subject: "tsk_1", source: "adm://operate", time: a2.time, actortype: "user", traceId: "0af7651916cd43dd8448eb211c80319c" });
     expect(items[0]!.subject).toBeNull();
-    for (const i of items) expect(Object.keys(i).sort()).toEqual(["actortype", "id", "source", "subject", "time", "type"]);
+    expect(items[0]!.traceId).toBeNull();
+    for (const i of items) expect(Object.keys(i).sort()).toEqual(["actortype", "id", "source", "subject", "time", "traceId", "type"]);
     const text = JSON.stringify(res.json);
     for (const leak of ["secret plan", "r2.example", "usr_tester01"]) expect(text).not.toContain(leak);
 
@@ -492,6 +495,90 @@ describe("queue consumer", () => {
     expect(first.retried).toEqual([{ body: expect.objectContaining({ kind: "deliver" }), delaySeconds: 30 }]);
     expect(first.acked).toEqual([]);
     expect(h.raw.prepare("SELECT ok, status FROM deliveries").all()).toEqual([expect.objectContaining({ ok: 0, status: 500 })]);
+  });
+
+  /** Spans as a fake OTLP collector receives them. */
+  function fakeCollector() {
+    const bodies: string[] = [];
+    installRecorder(
+      spanRecorder({
+        endpoint: "https://collector.example/v1/traces",
+        fetch: (async (_input: RequestInfo | URL, init?: RequestInit) => {
+          bodies.push(String(init?.body));
+          return new Response("{}");
+        }) as typeof fetch,
+      }),
+    );
+    type Span = { traceId: string; spanId: string; parentSpanId?: string; name: string; kind: number; status: { code: number }; attributes: { key: string; value: Record<string, string> }[] };
+    const spans = () =>
+      bodies.flatMap((b) => (JSON.parse(b) as { resourceSpans: { scopeSpans: { spans: Span[] }[] }[] }).resourceSpans.flatMap((r) => r.scopeSpans.flatMap((x) => x.spans)));
+    const attr = (span: Span, key: string) => Object.values(span.attributes.find((a) => a.key === key)?.value ?? {})[0];
+    return { bodies, spans, attr };
+  }
+
+  it("records a delivery and its retry as two attempt spans of one trace (ADR 0029)", async () => {
+    const c = fakeCollector();
+    try {
+      const sub = await token({ app: "stored", org: ORG_A, scope: "events:subscribe" });
+      await h.call("POST", "/v1/subscriptions", sub, { filter: "com.admetos.operate.task.*", endpoint: "https://hooks.example.com/match/s3cr3t-path" });
+      const publisher = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+      const e = ev("operate", ORG_A.id, { traceparent: publisher });
+      await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_A, scope: "events:publish" }), { events: [e] });
+      h.setResponse(() => new Response("down", { status: 503 }));
+      await h.drainOnce(); // fanout
+      const first = await h.drainOnce(); // attempt 1 fails
+      expect(first.retried).toHaveLength(1);
+      h.setResponse(() => new Response("ok"));
+      h.sent.push({ body: first.retried[0]!.body, attempts: 2 });
+      expect((await h.drainOnce()).acked).toHaveLength(1); // attempt 2 lands
+      await flushSpans();
+
+      const spans = c.spans();
+      const attempts = spans.filter((s) => s.name === "events.deliver");
+      expect(attempts).toHaveLength(2);
+      for (const a of attempts) {
+        expect(a).toMatchObject({ traceId: "0af7651916cd43dd8448eb211c80319c", parentSpanId: "b7ad6b7169203331", kind: 5 });
+        expect(c.attr(a, "admetos.org")).toBe(ORG_A.id);
+        expect(c.attr(a, "admetos.app")).toBe("stored");
+        expect(c.attr(a, "admetos.event.type")).toBe(e.type);
+        expect(c.attr(a, "admetos.event.id")).toBe(e.id);
+      }
+      expect(attempts.map((a) => c.attr(a, "admetos.delivery.attempt"))).toEqual(["1", "2"]);
+      expect(attempts.map((a) => c.attr(a, "http.response.status_code"))).toEqual(["503", "200"]);
+      expect(attempts.map((a) => a.status.code)).toEqual([2, 0]);
+      expect(attempts[0]!.spanId).not.toBe(attempts[1]!.spanId);
+
+      // Each POST is a client span under its own attempt, and its traceparent names that span.
+      const posts = spans.filter((s) => s.name === "POST");
+      expect(posts.map((p) => p.parentSpanId)).toEqual(attempts.map((a) => a.spanId));
+      expect(h.posts.map((p) => parseTraceparent(p.traceparent)!.parentId)).toEqual(posts.map((p) => p.spanId));
+      expect(new Set(spans.map((s) => s.traceId))).toEqual(new Set(["0af7651916cd43dd8448eb211c80319c"]));
+      // The receiver's path, the signature and the payload never reach the collector.
+      const exported = c.bodies.join("");
+      for (const leak of ["s3cr3t-path", "Write the brief", h.posts[0]!.signature!]) expect(exported).not.toContain(leak);
+    } finally {
+      installRecorder(undefined);
+    }
+  });
+
+  it("puts every attempt at an event without a traceparent in one trace derived from its id", async () => {
+    const c = fakeCollector();
+    try {
+      const { e } = await setup();
+      h.setResponse(() => new Response("down", { status: 500 }));
+      await h.drainOnce(); // fanout
+      const first = await h.drainOnce();
+      h.sent.push({ body: first.retried[0]!.body, attempts: 2 });
+      await h.drainOnce();
+      await flushSpans();
+      const derived = parseTraceparent(await derivedTraceparent(ORG_A.id, e.id))!;
+      const attempts = c.spans().filter((s) => s.name === "events.deliver");
+      expect(attempts).toHaveLength(2);
+      for (const a of attempts) expect(a).toMatchObject({ traceId: derived.traceId, parentSpanId: derived.parentId });
+      for (const p of h.posts) expect(parseTraceparent(p.traceparent)!.traceId).toBe(derived.traceId);
+    } finally {
+      installRecorder(undefined);
+    }
   });
 
   it("does not fail the event when realtime fails", async () => {

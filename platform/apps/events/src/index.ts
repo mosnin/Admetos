@@ -1,6 +1,5 @@
 import { EVENTS_AUDIENCE } from "@admetos/contracts";
-import { createRemoteJWKSet } from "jose";
-import { admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
+import { admetosVerifier, issuerKeys, verifyAgentToken, type IssuerKeys } from "@admetos/sdk/auth";
 import { ablyProvider, type RealtimeProvider } from "@admetos/sdk/realtime";
 import { createApp, type QueueMessage } from "./app.js";
 import { drainOutbox, pruneOutbox } from "./outbox.js";
@@ -8,6 +7,7 @@ import { handleDeadLetterQueue, handleQueue } from "./queue.js";
 import { unconfiguredDirectory, type InstallationDirectory } from "./installations.js";
 import { importSecretKey } from "./secrets.js";
 import { dohResolver } from "@admetos/sdk/ssrf";
+import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
 import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
 import { durableObjectLimiter, memoryLimiter, type LimitPolicy, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { DEFAULT_BUS_LIMITS, busLimits, inflightLimitFor, parseHopLimits, parseInflightLimits, type BusLimitClass } from "./limits.js";
@@ -24,7 +24,7 @@ const log = createLogger("events");
  * Ably when ABLY_API_KEY is set, otherwise realtime is a no-op (the event log
  * and webhooks are the source of truth; realtime is only a nudge).
  */
-export interface Env {
+export interface Env extends TracingEnv {
   DB: D1Database;
   EVENTS_QUEUE: Queue<QueueMessage>;
   ISSUER: string;
@@ -62,13 +62,13 @@ function realtimeFor(env: Env): RealtimeProvider {
   return env.ABLY_API_KEY ? ablyProvider({ apiKey: env.ABLY_API_KEY }) : noRealtime;
 }
 
-// One verifier per isolate so the remote JWKS is cached between requests.
+// One verifier per isolate so the remote JWKS is cached between requests (for two minutes, ADR 0028).
 // Bus tokens and attached agent tokens are checked against the same key set.
-let verifier: { issuer: string; v: ReturnType<typeof admetosVerifier>; jwks: ReturnType<typeof createRemoteJWKSet> } | undefined;
+let verifier: { issuer: string; v: ReturnType<typeof admetosVerifier>; jwks: IssuerKeys } | undefined;
 function verifierFor(env: Env) {
   if (!env.ISSUER) throw new Error("ISSUER is not configured");
   if (verifier?.issuer !== env.ISSUER) {
-    const jwks = createRemoteJWKSet(new URL(`${env.ISSUER}/.well-known/jwks.json`));
+    const jwks = issuerKeys(env.ISSUER);
     verifier = { issuer: env.ISSUER, jwks, v: admetosVerifier({ issuer: env.ISSUER, audience: EVENTS_AUDIENCE, jwks }) };
   }
   return verifier;
@@ -132,55 +132,79 @@ function limitingFor(env: Env) {
   return limiting;
 }
 
+// Every request runs in a trace (traceparent in, or a new one), logged as one JSON line.
+const handle = withTrace("events", (request: Request, env: Env, ctx: ExecutionContext) => {
+  const { limiter, limits } = limitingFor(env);
+  const app = createApp({
+    db: env.DB,
+    queue: env.EVENTS_QUEUE,
+    realtime: realtimeFor(env),
+    verify: (token) => verifierFor(env).v.verifyAccessToken(token),
+    verifyAgentToken: (token, audience) => {
+      const { issuer, jwks } = verifierFor(env);
+      return verifyAgentToken(token, { issuer, audience, jwks });
+    },
+    secretKey: () => secretKeyFor(env),
+    installations: env.ACCOUNTS ?? unconfiguredDirectory,
+    limiter,
+    limits,
+    hopLimits: hopLimitsFor(env),
+    inflightLimits: inflightLimitsFor(env),
+  });
+  return app.fetch(request, env, ctx);
+});
+
 export default {
-  // Every request runs in a trace (traceparent in, or a new one), logged as one JSON line.
-  fetch: withTrace("events", (request: Request, env: Env, ctx: ExecutionContext) => {
-    const { limiter, limits } = limitingFor(env);
-    const app = createApp({
-      db: env.DB,
-      queue: env.EVENTS_QUEUE,
-      realtime: realtimeFor(env),
-      verify: (token) => verifierFor(env).v.verifyAccessToken(token),
-      verifyAgentToken: (token, audience) => {
-        const { issuer, jwks } = verifierFor(env);
-        return verifyAgentToken(token, { issuer, audience, jwks });
-      },
-      secretKey: () => secretKeyFor(env),
-      installations: env.ACCOUNTS ?? unconfiguredDirectory,
-      limiter,
-      limits,
-      hopLimits: hopLimitsFor(env),
-      inflightLimits: inflightLimitsFor(env),
-    });
-    return app.fetch(request, env, ctx);
-  }),
-  async queue(batch, env) {
-    if (batch.queue === DLQ) return handleDeadLetterQueue(batch, { db: env.DB, queue: env.EVENTS_QUEUE, inflightLimits: inflightLimitsFor(env) });
-    // Webhooks carry the trace on; each message runs in its own (queue.ts).
-    const fetcher: typeof fetch = tracedFetch((input, init) => fetch(input, init));
-    await handleQueue(batch, {
-      db: env.DB,
-      queue: env.EVENTS_QUEUE,
-      realtime: realtimeFor(env),
-      fetch: fetcher,
-      resolve: dohResolver(fetcher),
-      secretKey: () => secretKeyFor(env),
-      installations: env.ACCOUNTS ?? unconfiguredDirectory,
-      inflightLimits: inflightLimitsFor(env),
-    });
+  // Each request is also a span when OTEL_EXPORTER_OTLP_ENDPOINT is set (ADR 0029); the spans are sent after the response.
+  fetch(request, env, ctx) {
+    tracingFromEnv(env);
+    return handle(request, env, ctx);
+  },
+  async queue(batch, env, ctx) {
+    tracingFromEnv(env);
+    // Each delivery attempt is a span in its event's trace (queue.ts); they are sent once the batch is done.
+    try {
+      await consumeBatch(batch, env);
+    } finally {
+      ctx.waitUntil(flushSpans());
+    }
   },
   /** Re-drains outbox rows a publish request did not get onto the queue. */
-  scheduled(_controller, env) {
-    return inTrace("events", async () => {
-      const sent = await drainOutbox(env.DB, env.EVENTS_QUEUE, Date.now);
-      if (sent) log.info("outbox re-drained", { events: sent });
-      const pruned = await pruneOutbox(env.DB, Date.now());
-      if (pruned) log.info("outbox pruned", { rows: pruned });
-      // Backpressure: probe paused subscriptions, release backlogs within each cap, shed what waited too long.
-      const limits = inflightLimitsFor(env);
-      const bp = await tickBackpressure(env.DB, env.EVENTS_QUEUE, Date.now(), (org) => inflightLimitFor(limits, org));
-      if (bp.probes || bp.released || bp.shed) log.info("backpressure", { ...bp });
-      await pruneReceipts(env.DB, Date.now());
-    });
+  async scheduled(_controller, env, ctx) {
+    tracingFromEnv(env);
+    try {
+      await inTrace("events", () => tick(env), undefined, { name: "events.scheduled" });
+    } finally {
+      ctx.waitUntil(flushSpans());
+    }
   },
 } satisfies ExportedHandler<Env, QueueMessage>;
+
+async function consumeBatch(batch: MessageBatch<QueueMessage>, env: Env): Promise<void> {
+  if (batch.queue === DLQ) return handleDeadLetterQueue(batch, { db: env.DB, queue: env.EVENTS_QUEUE, inflightLimits: inflightLimitsFor(env) });
+  // Webhooks carry the trace on; each message runs in its own (queue.ts).
+  const fetcher: typeof fetch = tracedFetch((input, init) => fetch(input, init));
+  await handleQueue(batch, {
+    db: env.DB,
+    queue: env.EVENTS_QUEUE,
+    realtime: realtimeFor(env),
+    fetch: fetcher,
+    resolve: dohResolver(fetcher),
+    secretKey: () => secretKeyFor(env),
+    installations: env.ACCOUNTS ?? unconfiguredDirectory,
+    inflightLimits: inflightLimitsFor(env),
+  });
+}
+
+/** The cron: re-drain the outbox, prune it, run backpressure, prune receipts. */
+async function tick(env: Env): Promise<void> {
+  const sent = await drainOutbox(env.DB, env.EVENTS_QUEUE, Date.now);
+  if (sent) log.info("outbox re-drained", { events: sent });
+  const pruned = await pruneOutbox(env.DB, Date.now());
+  if (pruned) log.info("outbox pruned", { rows: pruned });
+  // Backpressure: probe paused subscriptions, release backlogs within each cap, shed what waited too long.
+  const limits = inflightLimitsFor(env);
+  const bp = await tickBackpressure(env.DB, env.EVENTS_QUEUE, Date.now(), (org) => inflightLimitFor(limits, org));
+  if (bp.probes || bp.released || bp.shed) log.info("backpressure", { ...bp });
+  await pruneReceipts(env.DB, Date.now());
+}

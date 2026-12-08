@@ -675,6 +675,8 @@ export interface ActivityRow {
   app: string;
   time: string;
   actortype: keyof typeof ACTOR_LABEL;
+  /** The trace the event and its webhook deliveries share, for finding them in a trace viewer. */
+  traceId?: string | null;
 }
 
 /** One `<li>` per event, newest first. Also what the page's script refetches and merges. */
@@ -682,7 +684,7 @@ export function activityRows(rows: ActivityRow[]): string {
   return rows
     .map(
       (r) =>
-        `<li data-id="${esc(r.id)}"><span>${esc(r.app)} ${esc(r.what)} <small>${when(new Date(r.time))}${r.subject ? ` <code>${esc(r.subject)}</code>` : ""}</small></span> <span>${ACTOR_LABEL[r.actortype]}</span></li>`,
+        `<li data-id="${esc(r.id)}"><span>${esc(r.app)} ${esc(r.what)} <small>${when(new Date(r.time))}${r.subject ? ` <code>${esc(r.subject)}</code>` : ""}${r.traceId ? ` <code class="trace" title="Trace">${esc(r.traceId)}</code>` : ""}</small></span> <span>${ACTOR_LABEL[r.actortype]}</span></li>`,
     )
     .join("");
 }

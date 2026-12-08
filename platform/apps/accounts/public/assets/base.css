@@ -17,4 +17,6 @@
   .ac [role="alert"] { color: #b00020; }
   /* A timestamp never breaks inside itself. The skin sets no white-space, so this holds with it too. */
   .ac time { white-space: nowrap; }
+  /* One click selects a whole trace id, ready to copy. The skin sets no user-select, so this holds with it too. */
+  .ac code.trace { user-select: all; }
 }

@@ -8,7 +8,8 @@ import { inflightLimitFor } from "./limits.js";
 import { disableAppSubscriptions, disableUngranted, grantCovers, memoDirectory, type InstallationDirectory } from "./installations.js";
 import { openSecret, secretAad } from "./secrets.js";
 import { checkResolvedEndpoint, checkWebhookEndpoint, type Resolver } from "@admetos/sdk/ssrf";
-import { createLogger, errorFields, inTrace } from "@admetos/sdk/trace";
+import { sampleRoot } from "@admetos/sdk/spans";
+import { createLogger, errorFields, inTrace, setSpanAttributes, setSpanStatus } from "@admetos/sdk/trace";
 
 const log = createLogger("events");
 
@@ -183,7 +184,7 @@ async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: Consum
 }
 
 /** One attempt. Throws (so the message retries) when the key, the event store or Accounts cannot be read. */
-async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attempt: number, deps: ConsumerDeps): Promise<Outcome> {
+async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attemptNo: number, deps: ConsumerDeps): Promise<Outcome> {
   const sub = await deps.db
     .prepare("SELECT app, filter, endpoint, secret, paused_until AS pausedUntil FROM subscriptions WHERE id = ? AND orgid = ? AND disabled_at IS NULL")
     .bind(m.subscriptionId, m.orgid)
@@ -207,6 +208,46 @@ async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attempt: n
     await hold(deps.db, m, now);
     return { kind: "held" };
   }
+  // Every attempt is one span in the event's trace, a child of the publisher's span (ADR 0029): the
+  // attempts of one delivery, retries and redeliveries included, read as one trace. An envelope
+  // without a traceparent gets one derived from its id, so its attempts still share a trace.
+  const traceparent = loaded.event.traceparent ?? (await derivedTraceparent(m.orgid, m.eventId));
+  return inTrace("events", () => sendAttempt(m, attemptNo, sub, loaded, deps), traceparent, {
+    name: "events.deliver",
+    kind: "consumer",
+    attributes: {
+      "admetos.org": m.orgid,
+      "admetos.app": sub.app,
+      "admetos.event.type": loaded.event.type,
+      "admetos.event.id": m.eventId,
+      "admetos.delivery.attempt": attemptNo,
+    },
+  });
+}
+
+/**
+ * A trace id for an event whose envelope carries none: the first 128 bits of
+ * SHA-256 over `<org>/<id>`, the parent span the next 64, so every attempt
+ * at it lands in the same trace.
+ */
+export async function derivedTraceparent(orgid: string, eventId: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${orgid}/${eventId}`)));
+  let hex = "";
+  for (const b of digest) hex += b.toString(16).padStart(2, "0");
+  // All-zero ids are invalid; SHA-256 makes them as good as impossible, but never send one.
+  const traceId = /[^0]/.test(hex.slice(0, 32)) ? hex.slice(0, 32) : `${hex.slice(0, 31)}1`;
+  const spanId = /[^0]/.test(hex.slice(32, 48)) ? hex.slice(32, 48) : `${hex.slice(32, 47)}1`;
+  return `00-${traceId}-${spanId}-${sampleRoot(traceId) ? "01" : "00"}`;
+}
+
+/** The signed POST itself and its record, inside the attempt's span. */
+async function sendAttempt(
+  m: Extract<QueueMessage, { kind: "deliver" }>,
+  attempt: number,
+  sub: { app: string; endpoint: string; secret: string },
+  loaded: { raw: string; event: EventEnvelope },
+  deps: ConsumerDeps,
+): Promise<Outcome> {
   // Throws (so the message retries) when the key is missing or the ciphertext does not open.
   const secret = await openSecret(await deps.secretKey(), sub.secret, secretAad(m.subscriptionId, m.orgid));
 
@@ -220,6 +261,7 @@ async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attempt: n
   };
   const fail = async (kind: "retry" | "failed", status: number | null, error: string): Promise<Outcome> => {
     await record(status, false, error);
+    setSpanStatus("error");
     return { kind, status, error };
   };
 
@@ -230,9 +272,9 @@ async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attempt: n
 
   let res: Response;
   try {
-    // The webhook carries the publisher's trace on (the envelope's traceparent), as a child span.
+    // The webhook carries the trace on, as a child span of this attempt.
     const signature = await signWebhook(secret, loaded.raw);
-    res = await inTrace("events", () => deps.fetch(endpoint.url.toString(), {
+    res = await deps.fetch(endpoint.url.toString(), {
       method: "POST",
       headers: {
         "content-type": "application/cloudevents+json",
@@ -241,10 +283,11 @@ async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attempt: n
       body: loaded.raw,
       redirect: "manual",
       signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
-    }), loaded.event.traceparent);
+    });
   } catch (err) {
     return fail("retry", null, err instanceof Error ? err.message.slice(0, 500) : "network error");
   }
+  setSpanAttributes({ "http.response.status_code": res.status });
   // Redirects are never followed: the target was not checked, and could be private.
   if (res.status >= 300 && res.status < 400) {
     return fail("failed", res.status, `refused: HTTP ${res.status} redirect; redirects are not followed`); // the receiver must register the final URL

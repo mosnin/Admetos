@@ -171,3 +171,41 @@ current span as the envelope's `traceparent` (the same value for every event in
 that span), unless the event sets its own; outside a trace they carry none. The
 bus sends it on with each webhook. Workers need
 `compatibility_flags = ["nodejs_compat"]`.
+
+## Spans
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` (and, for the collector's credentials,
+`OTEL_EXPORTER_OTLP_HEADERS`) as secrets, and the same wrappers record spans
+and send them over OTLP/HTTP JSON to any collector. Unset, nothing is recorded
+or sent.
+
+```ts
+import { flushSpans, tracingFromEnv } from "@admetos/sdk/spans";
+import { inTrace, setSpanAttributes, withTrace } from "@admetos/sdk/trace";
+
+const handle = withTrace("operate", async (request: Request, env: Env, ctx: ExecutionContext) => {
+  setSpanAttributes({ "admetos.org": orgId, "admetos.app": "operate" });
+  return new Response("ok");
+});
+
+export default {
+  fetch(request, env, ctx) {
+    tracingFromEnv(env); // once per configuration; cheap to repeat
+    return handle(request, env, ctx); // spans go out through ctx.waitUntil
+  },
+  async scheduled(_c, env, ctx) {
+    tracingFromEnv(env);
+    try {
+      await inTrace("operate", () => digest(env), undefined, { name: "operate.digest" });
+    } finally {
+      ctx.waitUntil(flushSpans());
+    }
+  },
+};
+```
+
+A caller's sampled flag is kept; new traces are sampled at
+`OTEL_TRACES_SAMPLER_ARG` (0 to 1, default 1). Only the attributes in
+`SPAN_ATTRIBUTES` leave, and values that look like an email, a JWT or a
+credential are redacted. Without AsyncLocalStorage, `openSpan(context, {...})`
+and `end()` record a span by hand. ADR 0029 has the contract.

@@ -39,7 +39,7 @@ import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type Gat
 import { PolicyUnavailable, argumentsHash, decisionCache, toolAction, type PolicyDecisionPoint } from "./policy.js";
 import type { ApprovalAuthority } from "./govern.js";
 import type { HeldCall, Waitpoints } from "./waitpoint.js";
-import { currentTrace, startTrace } from "@admetos/sdk/trace";
+import { currentTrace, setSpanAttributes, startTrace } from "@admetos/sdk/trace";
 
 /**
  * The org gateway (ADR 0012, specs/mcp-gateway.md): one Streamable HTTP MCP
@@ -387,6 +387,7 @@ export function createGateway(deps: GatewayDeps) {
     if (!split) return unknown;
     const app = (await catalog(token)).find((a) => a.id === split.appId);
     if (!app) return unknown;
+    setSpanAttributes({ "admetos.app": app.id });
     // Only a tool the caller would see listed may be called.
     let tools: Tool[];
     try {
@@ -599,6 +600,7 @@ export function createGateway(deps: GatewayDeps) {
     // Someone else's handle reads exactly like one that does not exist.
     if (!held || held.orgId !== caller.org.id || held.principal.sub !== caller.sub) return fail(`No held call is named ${handle}.`);
     const base = { org: held.orgId, app: held.app, tool: held.tool, principal: held.principal.kind, handle, traceId: held.traceId };
+    setSpanAttributes({ "admetos.app": held.app });
 
     if (held.status === "running") {
       if (now() - (held.runningSince ?? 0) <= t.call + 5000) return heldView(held, "running");
@@ -900,6 +902,7 @@ export function createGateway(deps: GatewayDeps) {
     } catch {
       return unauthenticated(req, () => challenge(path, 401, "invalid_token", "the token is not valid here"));
     }
+    setSpanAttributes({ "admetos.org": caller.org.id });
     // From here every request is counted against the token's own principal and org.
     if (caller.org.slug !== slug) {
       return (await limited(caller, "list", null)) ?? challenge(path, 403, "invalid_token", "this address belongs to another organization");
@@ -941,6 +944,7 @@ export function createGateway(deps: GatewayDeps) {
     } catch {
       return unauthenticated(req, () => challenge(slug, 401, "invalid_token", "the token is not valid here"));
     }
+    setSpanAttributes({ "admetos.org": caller.org.id });
     const refused = await limited(caller, "list", null);
     if (refused) return refused;
     if (caller.org.slug !== slug) return challenge(slug, 403, "invalid_token", "this address belongs to another organization");

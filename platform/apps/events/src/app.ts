@@ -27,7 +27,7 @@ import { outboxInsert, sendOutbox } from "./outbox.js";
 import { sealSecret, secretAad } from "./secrets.js";
 import { decodeCursor, graphStatements, readLinks, readObject } from "./graph.js";
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
-import { createLogger, currentTrace, errorFields, formatTraceparent } from "@admetos/sdk/trace";
+import { createLogger, currentTrace, errorFields, formatTraceparent, setSpanAttributes } from "@admetos/sdk/trace";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { memoryLimiter, tierFor, type LimitPolicy, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { DEFAULT_BUS_LIMITS, DEFAULT_UNLINKED_BUDGET, hopLimitFor, inflightLimitFor, type BusLimitClass, type UnlinkedClass } from "./limits.js";
@@ -200,6 +200,7 @@ export function createApp(deps: Deps) {
       if (!app) return c.json({ error: "token names no app" }, 401);
       for (const s of scopes) if (!hasScope(claims.scope, s)) return c.json({ error: `missing scope ${s}` }, 403);
       c.set("claims", { ...claims, app });
+      setSpanAttributes({ "admetos.org": claims.org.id, "admetos.app": app });
       await next();
     };
 
@@ -243,6 +244,7 @@ export function createApp(deps: Deps) {
       }
       events.push(parsed.data);
     }
+    if (events.length === 1) setSpanAttributes({ "admetos.event.type": events[0]!.type, "admetos.event.id": events[0]!.id });
     // An envelope without a traceparent joins the publish request's trace, so its webhooks continue
     // the publisher's call (`traceparent` header in) rather than starting a trace of their own.
     const trace = currentTrace();
@@ -450,14 +452,15 @@ export function createApp(deps: Deps) {
         `SELECT id, type, source,
                 json_extract(envelope, '$.subject') AS subject,
                 json_extract(envelope, '$.time') AS time,
-                json_extract(envelope, '$.actortype') AS actortype
+                json_extract(envelope, '$.actortype') AS actortype,
+                substr(json_extract(envelope, '$.traceparent'), 4, 32) AS traceId
          FROM events WHERE orgid = ? ORDER BY seq DESC LIMIT ?`,
       )
       .bind(c.get("claims").org.id, q.data.limit)
       .all<Record<string, unknown>>();
     const activity: ActivityItem[] = [];
     for (const r of results) {
-      const item = ActivityItem.safeParse({ ...r, subject: r.subject ?? null });
+      const item = ActivityItem.safeParse({ ...r, subject: r.subject ?? null, traceId: r.traceId ?? null });
       if (item.success) activity.push(item.data);
     }
     return c.json({ activity });

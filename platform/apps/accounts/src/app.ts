@@ -1653,6 +1653,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         app: names.get(app) ?? app,
         time: i.time,
         actortype: i.actortype,
+        traceId: i.traceId ?? null,
       };
     });
   }

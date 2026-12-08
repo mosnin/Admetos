@@ -3,6 +3,7 @@ import { MCP_ORIGIN } from "@admetos/contracts";
 import { httpAccounts } from "./accounts.js";
 import { createGateway, gatewayTokenVerifier } from "./gateway.js";
 import { httpGraph } from "./graph.js";
+import { tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
 import { createLogger, errorFields, tracedFetch, withTrace } from "@admetos/sdk/trace";
 import { durableObjectLimiter, memoryLimiter } from "@admetos/sdk/ratelimit";
 import { DEFAULT_GATEWAY_LIMITS, gatewayLimits, type GatewayLimits } from "./limits.js";
@@ -20,7 +21,7 @@ const log = createLogger("mcp");
 const outbound = tracedFetch((input, init) => fetch(input, init));
 
 /** Composition root: the only place that reads configuration. */
-export interface Env {
+export interface Env extends TracingEnv {
   ISSUER: string;
   /** Public origin; defaults to https://mcp.admetos.org. */
   PUBLIC_ORIGIN?: string;
@@ -93,7 +94,14 @@ function gatewayFor(env: Env) {
   return cached.gateway;
 }
 
+// Every request runs in a trace (traceparent in, or a new one), logged as one JSON line.
+const handle = withTrace("mcp", (request: Request, env: Env, _ctx: ExecutionContext) => gatewayFor(env).fetch(request));
+
 export default {
-  // Every request runs in a trace (traceparent in, or a new one), logged as one JSON line.
-  fetch: withTrace("mcp", (request: Request, env: Env) => gatewayFor(env).fetch(request)),
+  // Each request is also a span when OTEL_EXPORTER_OTLP_ENDPOINT is set (ADR 0029); withTrace sends
+  // the spans through ctx.waitUntil after the response.
+  fetch(request, env, ctx) {
+    tracingFromEnv(env);
+    return handle(request, env, ctx);
+  },
 } satisfies ExportedHandler<Env>;

@@ -95,7 +95,7 @@ describe("activity page", () => {
     const { bus, acme } = await world();
     bus.publish(acme.id, event(acme.id, { type: "com.admetos.operate.task.created", actortype: "user" }));
     bus.publish(acme.id, event(acme.id, { subject: undefined, actortype: "system" }));
-    const newest = event(acme.id);
+    const newest = event(acme.id, { traceId: "4bf92f3577b34da6a3ce929d0e0e4736" });
     bus.publish(acme.id, newest);
 
     const page = await get(acme.member.browser, "/orgs/acme/activity");
@@ -106,6 +106,9 @@ describe("activity page", () => {
     expect(page.html).toContain("task.completed");
     expect(page.html).toContain("task.created");
     expect(page.html).toContain(`<code>${newest.subject as string}</code>`);
+    // The trace its webhook deliveries share, selectable in one click; rows without one show none.
+    expect(page.html).toContain(`<code class="trace" title="Trace">4bf92f3577b34da6a3ce929d0e0e4736</code>`);
+    expect(page.html.match(/class="trace"/g)).toHaveLength(1);
     expect(page.html).toContain("operate");
     for (const label of ["Agent", "Person", "App"]) expect(page.html).toContain(label);
     for (const leak of ["launch codes", "agt_hidden0001", "com.admetos.operate."]) expect(page.html).not.toContain(leak);

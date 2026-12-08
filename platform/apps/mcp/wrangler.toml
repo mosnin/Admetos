@@ -28,6 +28,11 @@ POLICY_URL = "https://govern.sh"
 #                       production: the gateway then presents a service token
 #                       from Accounts (client credentials, audience
 #                       urn:admetos:policy, scope policy:decide).
+#   OTEL_EXPORTER_OTLP_ENDPOINT  optional; an OTLP/HTTP collector's base URL (https),
+#                        spans go to <it>/v1/traces as JSON (ADR 0029). Unset:
+#                        no spans are recorded or sent.
+#   OTEL_EXPORTER_OTLP_HEADERS   optional; the collector's auth, `name=value,...`
+# Var (optional): OTEL_TRACES_SAMPLER_ARG, the share of new traces recorded, 0 to 1 (default 1).
 
 # Rate limits (ADR 0023): the counters live in a Durable Object per org (and per
 # unauthenticated address), so every isolate shares them. RATE_LIMITS, a var,
