@@ -6,6 +6,7 @@ import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
 import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
 import type { ActivityOptions } from "./activity.js";
+import type { AutonomySource } from "./autonomy.js";
 import { createApp } from "./app.js";
 import { createAuth, type Auth } from "./auth.js";
 import { googleFromEnv } from "./google.js";
@@ -39,6 +40,11 @@ export interface Env extends TracingEnv {
   AUDIT_RETENTION_DAYS?: string;
   /** Days a sent platform event stays in the outbox (retention.ts). Default 7. */
   OUTBOX_RETENTION_DAYS?: string;
+  /**
+   * Service binding to the gateway's `AutonomyReports` entrypoint (RPC; apps/mcp),
+   * for the console's Autonomy report. Unset: the page says the meters are not connected.
+   */
+  GATEWAY_METERS?: AutonomySource;
 }
 
 /** The only place that names the realtime vendor the browser talks to. */
@@ -80,6 +86,7 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
         operators: env,
         ...(env.MCP_ORIGIN ? { mcpOrigin: env.MCP_ORIGIN } : {}),
         ...(activity ? { activity: { ...activity, fetch: tracedFetch(fetch) } } : {}),
+        ...(env.GATEWAY_METERS ? { autonomy: env.GATEWAY_METERS } : {}),
         ...(bus ? { bus } : {}),
         ...(google ? { google: { ...google, fetch: tracedFetch(fetch) } } : {}),
       }),

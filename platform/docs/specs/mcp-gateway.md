@@ -79,6 +79,8 @@ For a listing (`tools/list` at `/<slug>/all`, `admetos_search`, `admetos_describ
 
 For a call (`tools/call` with `<app>_<tool>`, or `admetos_call`) the gateway splits the name at the first `_`, checks the tool is in the caller's permitted list, exchanges a fresh token and calls the app. An app's JSON-RPC error is passed through; an app that cannot be reached answers a tool result with `isError: true`. Results are never cached.
 
+**A call that left and got no answer is indeterminate, not unavailable (ADR 0038).** When the token exchange, the session or the listing fails, or the app turns the call away (a redirect, or a 4xx other than 408), the tool result is "`<App>` is unavailable right now. Nothing was run." When the `tools/call` was sent and no usable answer came back (the deadline passed, the connection dropped, a 5xx or 408, an unreadable reply), a read stays "`<App>` is unavailable right now." and any other effect (from the installed declaration; an undeclared tool counts as destructive) answers `isError: true`, `structuredContent` `IndeterminateCall` `{status: "indeterminate", tool, effect, argumentsHash, traceId}` and `_meta["com.admetos/indeterminate"]: true`, with one sentence telling the caller not to repeat the call until a read shows whether it took effect. The gateway never retries it. Logged as `mcp.call_indeterminate` with org, app, tool, effect, principal kind, arguments hash and trace id. Clients recognise it with `isIndeterminate` from `@admetos/contracts`.
+
 Rules: the inbound token goes only to Accounts. Redirects from apps and the bus are never followed. Every request to an app's `mcp.url` resolves its host again first and is refused (the app is unavailable) if any address is private, loopback, link-local or a metadata address (`guardedFetch` in `@admetos/sdk/ssrf`, ADR 0028). Deadlines: 5 s for Accounts, 8 s per app listing, 30 s per call, 5 s per graph read. A failed graph read is logged as `mcp.graph_unavailable`. Bodies over 4 MB are refused. An app that fails is logged (`mcp.app_unavailable`, with org, app and reason) and left out; the rest are listed.
 
 ## Rate limits
@@ -144,9 +146,33 @@ Until it runs, `admetos_approval` answers `structuredContent` `{id, status, tool
 | `approved`, `running` | approved and not run yet, or running now |
 | `denied`, `expired` | refused or lapsed; nothing ran (`isError`) |
 | `policy_denied`, `policy_changed`, `mismatch`, `app_unavailable`, `unknown` | not run: the policy now refuses it or asks for approvals not given, the arguments no longer match, the app is gone, or Govern has no record (`isError`) |
-| `interrupted` | the run started and never reported back; it is not run again (`isError`) |
+| `interrupted` | the run started and never reported back; it is not run again (`isError`). A run that left and got no usable answer is recorded the same way, reported to Govern as `failed` with reason `interrupted`, and every later follow answers the `IndeterminateCall` result (ADR 0038). A run the app turned away (a redirect, or a 4xx other than 408) is released instead and stays `approved`, so the next follow may run it |
 
 The three events carry ADR 0024 lineage: `correlationid` the requested event's id, `causationid` the event that led to each, `hopcount` 0, 1, 2, `idempotencykey`, and the call's trace in `traceparent`. Gateway log lines: `mcp.call_held`, `mcp.held_call_ran`, `mcp.held_call_ended`, and `mcp.hold_unavailable`, `mcp.waitpoint_unavailable`, `mcp.approvals_unavailable` for failures, each with the org, handle or receipt and trace id; never arguments.
+
+## Autonomy meters
+
+What agents ask of the gateway and what that asks of people, counted per org per UTC day (`apps/mcp/src/autonomy.ts`; frontier F5's baseline). The meters only observe: no count is read on a call's path, nothing they count holds or refuses a call, and a gateway without them (`METERS` unset) behaves the same.
+
+Only calls by agents are counted. For each federated call put to the policy decision point:
+
+| counted | how |
+|---|---|
+| calls, changes | every agent call; changes are those whose declared effect is not `read` (an undeclared tool is `destructive`) |
+| named their record | the tool declares `target` and the argument held a URN of this app (the `target` the policy request carries) |
+| can be undone | a change whose tool declares `compensation` as an inverse tool (ADR 0032); `manual`, `none` and nothing are not |
+| decisions | `allow`, `deny`, `require_approval` (held), and refused for want of a decision |
+| decisions asked of people | on a held call whose approval was opened at Govern: the sum of its approval obligations' `count` where people may approve |
+| answered, answer time | once per held call, when it leaves `held`: approved (counted by the poll that claims the run) or denied (counted by the poll that ends it), timed from the hold to Govern's `decidedAt`, in five buckets: under a minute, 1 to 10 minutes, 10 minutes to an hour, 1 to 24 hours, over a day |
+| lapsed | a held call that expired before it ran, counted by the poll that ends it |
+
+Per agent per day: calls, and for changes that go through (allowed, or held and then run) the records touched (the declared `cardinality.records`: a number, or an argument's array length or integer value, at most its `max` and 100,000; else one per call), sends (an external call's `cardinality.recipients`, else one) and deletes (destructive calls). A declaration this build cannot read counts one, never zero.
+
+**Shadow budgets.** Default per-agent, per-day budgets of 500 records, 200 sends and 50 deletes (`DEFAULT_SHADOW_BUDGET`, frontier F5's starting values). A call that would pass one is logged as `mcp.budget_shadow` `{org, agent, app, tool, budgets, used, call, limit, enforced: false}`, counted as a shadow hold for the org and the agent, and runs as it would have anyway. The total an isolate checks against is the fleet's as of its last flush plus its own since, so it can lag by one flush.
+
+**Storage.** D1 (`METERS`, database `admetos-mcp`, `apps/mcp/migrations/`): `autonomy_daily` per org and day, `autonomy_agent_daily` per org, day and agent, every column a count. Counts accumulate in memory per isolate; after a response, when 10 s have passed since the last flush (or 500 calls are waiting, at most once a second), one D1 batch upserts the deltas: one row per org and day and one per agent and day touched, at most 100 rows a flush, the rest in the next. A failed flush keeps its deltas for the next one and logs `mcp.meters_unavailable`; past 10,000 keys waiting, new keys are dropped and `mcp.meters_dropped` says how many. An isolate evicted before it flushes loses at most that window, so the numbers are a floor. Rows older than 400 days are deleted 200 at a time, at most once an hour per isolate.
+
+**Reading.** The console's Autonomy report (`specs/console.md`, "Autonomy") asks over a service binding to the gateway's named entrypoint `AutonomyReports` (`report(orgId, days)`, 1 to 90 days, today included), which has no URL; Accounts decides who may see which org's report. Nothing else reads the database.
 
 ## Registering the gateway
 

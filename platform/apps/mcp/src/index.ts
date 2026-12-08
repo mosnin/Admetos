@@ -1,3 +1,4 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { dohResolver } from "@admetos/sdk/ssrf";
 import { MCP_ORIGIN } from "@admetos/contracts";
 import { httpAccounts } from "./accounts.js";
@@ -10,6 +11,7 @@ import { DEFAULT_GATEWAY_LIMITS, gatewayLimits, type GatewayLimits } from "./lim
 import { httpPolicy } from "./policy.js";
 import { accountsServiceToken, httpApprovals, sharedSecret, type ServiceCredential } from "./govern.js";
 import { durableObjectWaitpoints } from "./waitpoint.js";
+import { REPORT_MAX_DAYS, autonomyMeters, autonomyReport, d1MeterStore, type AutonomyMeters, type AutonomyReport } from "./autonomy.js";
 
 // The rate limit counters (ADR 0023): one Durable Object per org, and one per unauthenticated address.
 export { RateLimitCounter } from "@admetos/sdk/ratelimit";
@@ -46,6 +48,8 @@ export interface Env extends TracingEnv {
   POLICY_SECRET?: string;
   /** Durable Object namespace of `HeldCallStore`. Unset: calls that need approval are refused, not held. */
   HELD_CALLS?: DurableObjectNamespace;
+  /** D1 database of the autonomy meters (migrations/). Unset: nothing is counted and the console's Autonomy report says so. */
+  METERS?: D1Database;
 }
 
 function limitsFor(raw: string | undefined): GatewayLimits {
@@ -59,12 +63,21 @@ function limitsFor(raw: string | undefined): GatewayLimits {
 }
 
 // One gateway per isolate, so the remote JWKS and the brief tool-list cache are reused.
-let cached: { key: string; gateway: ReturnType<typeof createGateway> } | undefined;
+let cached: { key: string; gateway: ReturnType<typeof createGateway>; meters: AutonomyMeters | undefined } | undefined;
+// One set of meters per isolate and database, kept across configuration changes so no count is lost.
+let meters: { db: D1Database; meters: AutonomyMeters } | undefined;
+
+function metersFor(env: Env): AutonomyMeters | undefined {
+  if (!env.METERS) return undefined;
+  if (meters?.db !== env.METERS) meters = { db: env.METERS, meters: autonomyMeters({ store: d1MeterStore(env.METERS), log: (entry) => log.info("meters", entry) }) };
+  return meters.meters;
+}
 
 function gatewayFor(env: Env) {
   if (!env.ISSUER || !env.MCP_CLIENT_ID || !env.MCP_CLIENT_SECRET) throw new Error("ISSUER, MCP_CLIENT_ID and MCP_CLIENT_SECRET are required");
   const key = [env.ISSUER, env.PUBLIC_ORIGIN, env.MCP_CLIENT_ID, env.MCP_CLIENT_SECRET, env.EVENTS_URL, env.RATE_LIMITS, Boolean(env.RATE_LIMITER), env.POLICY_URL, env.POLICY_SECRET, Boolean(env.HELD_CALLS)].join("\n");
-  if (cached?.key !== key) {
+  const metered = metersFor(env);
+  if (cached?.key !== key || cached.meters !== metered) {
     // Fail closed, loudly: without a decision point the gateway lists tools but runs none.
     if (!env.POLICY_URL) log.error("POLICY_URL is required; every tool call will be refused");
     const credential: ServiceCredential = env.POLICY_SECRET
@@ -88,14 +101,35 @@ function gatewayFor(env: Env) {
         limiter: env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER) : memoryLimiter(),
         limits: limitsFor(env.RATE_LIMITS),
         log: (entry) => log.info("gateway", entry),
+        ...(metered ? { meters: metered } : {}),
       }),
+      meters: metered,
     };
   }
   return cached.gateway;
 }
 
 // Every request runs in a trace (traceparent in, or a new one), logged as one JSON line.
-const handle = withTrace("mcp", (request: Request, env: Env, _ctx: ExecutionContext) => gatewayFor(env).fetch(request));
+// After the response, the meters write what they have counted when a flush is due (one D1 batch).
+const handle = withTrace("mcp", async (request: Request, env: Env, ctx: ExecutionContext) => {
+  const response = await gatewayFor(env).fetch(request);
+  const m = metersFor(env);
+  if (m?.due()) ctx.waitUntil(m.flush());
+  return response;
+});
+
+/**
+ * The console's Autonomy report, over a service binding (RPC; specs/console.md
+ * "Autonomy"): Accounts binds this entrypoint and asks for one org's numbers.
+ * A named entrypoint, so it has no URL and only a Worker bound to it can ask;
+ * Accounts decides who may see which org's report.
+ */
+export class AutonomyReports extends WorkerEntrypoint<Env> {
+  async report(orgId: string, days: number): Promise<AutonomyReport | null> {
+    if (!this.env.METERS || typeof orgId !== "string" || !orgId) return null;
+    return autonomyReport(d1MeterStore(this.env.METERS), orgId, Math.min(Math.max(Number(days) || 30, 1), REPORT_MAX_DAYS));
+  }
+}
 
 export default {
   // Each request is also a span when OTEL_EXPORTER_OTLP_ENDPOINT is set (ADR 0029); withTrace sends

@@ -21,4 +21,15 @@
   .ac code.trace { user-select: all; }
   /* A long id or URN wraps inside its row rather than widening the page on a phone. */
   .ac main code { overflow-wrap: anywhere; }
+  /* Long counts and labels in a definition list wrap inside their row on a phone. */
+  .ac main dd { margin-left: 0; margin-bottom: .75rem; overflow-wrap: anywhere; }
+  .ac main dt { color: #555; }
+  /* A row's secondary line sits under its first line, as the skin draws it. */
+  .ac main li > span:first-child > small { display: block; }
+  @media (prefers-color-scheme: dark) {
+    .ac { color: #eee; background: #111; }
+    .ac main a { color: #9ab8ff; }
+    .ac main dt { color: #aaa; }
+    .ac [role="alert"] { color: #ff8a80; }
+  }
 }
