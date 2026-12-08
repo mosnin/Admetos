@@ -25,6 +25,16 @@ export interface McpClientProfile {
   protocolVersion: string;
   /** A client of the handshake-free revision: it tries that first and falls back to initialize on a 400. */
   modern?: boolean;
+  /** How an `oauth` client names itself: it registers (RFC 7591), or its client_id is the URL of a client ID metadata document. Default `dynamic`. */
+  registration?: "dynamic" | "metadata-document";
+  /**
+   * The client uses `redirectUri` only when the authorization server advertises
+   * `authorization_response_iss_parameter_supported`, and then refuses an
+   * authorization response whose `iss` is missing or another issuer's (RFC 9207).
+   */
+  issuerIdentification?: boolean;
+  /** For a `bearer` client: what the person pastes is sent as the whole Authorization header value. */
+  pastedHeader?: "authorization";
   /** Where the profile's requirements come from. */
   source: string;
 }
@@ -41,7 +51,7 @@ export const CLIENT_PROFILES = {
     auth: "oauth",
     redirectUri: "https://claude.ai/api/mcp/auth_callback",
     protocolVersion: "2025-06-18",
-    source: "MCP authorization specification; the redirect URI is not confirmed from Anthropic's documentation here",
+    source: "Anthropic, Building connectors: authentication (claude.com/docs/connectors/building/authentication): the hosted callback",
   },
   "claude-code": {
     id: "claude-code",
@@ -49,22 +59,44 @@ export const CLIENT_PROFILES = {
     auth: "oauth",
     redirectUri: "http://localhost:33418/callback",
     protocolVersion: "2025-06-18",
-    source: "MCP authorization specification (loopback redirect, any port)",
+    source: "Anthropic, Building connectors: authentication (Claude Code signs in on a loopback redirect, any port)",
   },
   chatgpt: {
     id: "chatgpt",
     name: "ChatGPT (connectors and apps, workspaces included)",
     auth: "oauth",
     redirectUri: "https://chatgpt.com/connector_platform_oauth_redirect",
+    issuerIdentification: true,
     protocolVersion: "2025-06-18",
-    source: "MCP authorization specification; the redirect URI and annotation requirements are not confirmed from OpenAI's documentation here",
+    source:
+      "OpenAI, Build plugins: authentication (developers.openai.com/plugins/build/auth): the stable callback only with authorization_response_iss_parameter_supported and a matching iss, else refused",
+  },
+  "chatgpt-callback": {
+    id: "chatgpt-callback",
+    name: "ChatGPT, against a server without issuer identification",
+    auth: "oauth",
+    redirectUri: "https://chatgpt.com/connector/oauth/cb_conformance01",
+    protocolVersion: "2025-06-18",
+    source: "OpenAI, Build plugins: authentication: the per-connector callback https://chatgpt.com/connector/oauth/{callback_id}",
+  },
+  "chatgpt-cimd": {
+    id: "chatgpt-cimd",
+    name: "ChatGPT, naming itself by a client ID metadata document",
+    auth: "oauth",
+    registration: "metadata-document",
+    redirectUri: "https://chatgpt.com/connector_platform_oauth_redirect",
+    issuerIdentification: true,
+    protocolVersion: "2025-06-18",
+    source: "OpenAI, Build plugins: authentication, and community reports of submissions using client ID metadata documents",
   },
   grok: {
     id: "grok",
     name: "Grok (xAI API remote MCP tools)",
     auth: "bearer",
+    pastedHeader: "authorization",
     protocolVersion: "2025-03-26",
-    source: "not confirmed from xAI's documentation here: modelled as a server-side caller with a pasted bearer token",
+    source:
+      "xAI, Remote MCP tools (docs.x.ai/developers/tools/remote-mcp): server_url, an optional authorization sent as the Authorization header, extra headers, allowed_tools; Streamable HTTP or SSE",
   },
   browser: {
     id: "browser",
@@ -86,6 +118,26 @@ export const CLIENT_PROFILES = {
   },
 } as const satisfies Record<string, McpClientProfile>;
 export type ClientProfileId = keyof typeof CLIENT_PROFILES;
+
+/**
+ * What a client makes of the authorization response it is sent back with
+ * (RFC 9207), as the profile says it checks it: an empty list when it goes
+ * on to redeem the code. `metadata` is the authorization server's.
+ */
+export function authorizationResponseProblems(profile: McpClientProfile, metadata: Record<string, unknown>, callback: string, issuer: string): string[] {
+  const url = new URL(callback);
+  const problems: string[] = [];
+  if (profile.redirectUri && `${url.origin}${url.pathname}` !== profile.redirectUri) problems.push(`sent back to ${url.origin}${url.pathname}, not ${profile.redirectUri}`);
+  if (url.searchParams.has("error")) problems.push(`the authorization server answered ${url.searchParams.get("error")}`);
+  if (!url.searchParams.get("code")) problems.push("no code in the authorization response");
+  if (profile.issuerIdentification) {
+    if (metadata.authorization_response_iss_parameter_supported !== true) problems.push("the authorization server does not advertise issuer identification");
+    const iss = url.searchParams.get("iss");
+    if (iss === null) problems.push("the authorization response carries no iss although the server advertises it");
+    else if (iss !== issuer) problems.push(`the authorization response names issuer ${iss}, not ${issuer}`);
+  }
+  return problems;
+}
 
 /** An MCP endpoint in process, for the client rules (`AppUnderTest.mcpEndpoint`). */
 export interface McpEndpoint {
@@ -179,7 +231,12 @@ export async function checkMcpClient(profile: McpClientProfile, endpoint: McpEnd
               continue;
             }
             if (!(meta.code_challenge_methods_supported as unknown[] | undefined)?.includes("S256")) problems.push(`${path}: does not advertise S256 PKCE`);
-            if (typeof meta.registration_endpoint !== "string" && meta.client_id_metadata_document_supported !== true) problems.push(`${path}: offers neither dynamic registration nor client ID metadata documents`);
+            if (profile.registration === "metadata-document") {
+              if (meta.client_id_metadata_document_supported !== true) problems.push(`${path}: does not advertise client_id_metadata_document_supported, so this client cannot name itself`);
+            } else if (typeof meta.registration_endpoint !== "string") problems.push(`${path}: offers no dynamic registration`);
+            if (profile.issuerIdentification && meta.authorization_response_iss_parameter_supported !== true) {
+              problems.push(`${path}: does not advertise authorization_response_iss_parameter_supported, so this client will not use ${profile.redirectUri}`);
+            }
           }
         }
       }
@@ -199,7 +256,8 @@ export async function checkMcpClient(profile: McpClientProfile, endpoint: McpEnd
   }
 
   const token = await endpoint.token(profile);
-  const auth = { authorization: `Bearer ${token}` };
+  // A client that sends what was pasted as the whole header (Grok's `authorization`) is given `Bearer <key>` by the person.
+  const auth = { authorization: profile.pastedHeader === "authorization" ? token : `Bearer ${token}` };
 
   // 3. A modern client asks first in its own revision and falls back on a 400 that is not one of its errors.
   if (profile.modern) {

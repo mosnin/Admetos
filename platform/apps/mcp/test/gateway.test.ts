@@ -17,6 +17,8 @@ import {
   RECEIPT_ID_HEADER,
   PendingApproval,
   TOKEN_EXCHANGE_GRANT,
+  MCP_ACCESS_KEY_CLIENT,
+  MCP_ACCESS_KEY_GRANT,
   agentSubject,
   type OrgClaim,
   type ToolPolicyDeclaration,
@@ -57,6 +59,7 @@ function sign(claims: Record<string, unknown>, aud: string, sub: string, ttl = "
 
 const personToken = (org: OrgClaim = ACME, scope = "openid offline_access org:read context:read context:write") =>
   sign({ client_id: "cl_claude", scope, org }, MCP_AUDIENCE, "usr_ada00001");
+const LIVE_KEY = `amk_${"k".repeat(40)}`;
 const AGENT = { id: "agt_live_bot00001", name: "Ledger bot" };
 const agentToken = (aud = MCP_AUDIENCE) =>
   sign({ client_id: "cl_govern", app: "govern", scope: "org:read context:read", org: { ...ACME, role: AGENT_ROLE }, agent: AGENT }, aud, agentSubject(AGENT.id));
@@ -143,6 +146,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
   ];
   const exchanges: { appId: string; subject: string }[] = [];
   const graphTokens: string[] = [];
+  const keyTrades: string[] = [];
   const graphState = { down: false };
   const appGate: { call?: Promise<void>; forgetSession?: boolean } = {};
 
@@ -189,6 +193,12 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
     if (url.pathname === "/oauth2/token") {
       if (req.headers.get("authorization") !== `Basic ${btoa(`${GATEWAY.id}:${GATEWAY.secret}`)}`) return Response.json({ error: "invalid_client" }, { status: 401 });
       const form = new URLSearchParams(await req.text());
+      // A person's MCP access key (ADR 0059): one live key, traded for a gateway token on every request.
+      if (form.get("grant_type") === MCP_ACCESS_KEY_GRANT) {
+        keyTrades.push(form.get("access_key")!);
+        if (form.get("access_key") !== LIVE_KEY) return Response.json({ error: "invalid_grant", error_description: "the key was revoked" }, { status: 400 });
+        return Response.json({ access_token: await sign({ client_id: MCP_ACCESS_KEY_CLIENT, key: "mak_1", scope: "org:read context:read", org: ACME }, MCP_AUDIENCE, "usr_ada00001"), token_type: "Bearer", expires_in: 300 });
+      }
       if (form.get("grant_type") !== TOKEN_EXCHANGE_GRANT || form.get("subject_token_type") !== ACCESS_TOKEN_TYPE) return Response.json({ error: "invalid_request" }, { status: 400 });
       const subject = await verifyGatewayToken(form.get("subject_token") ?? "").catch(() => undefined);
       if (!subject) return Response.json({ error: "invalid_grant" }, { status: 400 });
@@ -316,7 +326,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
     return autonomyReport(d1MeterStore(meterDb.db), ACME.id, 1, { now: clock });
   }
 
-  return { gateway, rpc, tool, seen, logs, dns, connected, modes, appGate, exchanges, graphTokens, graphState, policy, catalog, waitpoints, approvals, taint, net, meters, meterDb, report, decisions, advance: (ms: number) => (clock += ms) };
+  return { gateway, rpc, tool, seen, logs, dns, connected, modes, appGate, exchanges, graphTokens, keyTrades, graphState, policy, catalog, waitpoints, approvals, taint, net, meters, meterDb, report, decisions, advance: (ms: number) => (clock += ms) };
 }
 
 let w: ReturnType<typeof world>;
@@ -395,6 +405,31 @@ describe("sign-in", () => {
     expect(json.result).toMatchObject({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "admetos" } });
     const get = await w.gateway.fetch(new Request(`${ORIGIN}/acme`, { headers: { authorization: `Bearer ${await personToken()}` } }));
     expect(get.status).toBe(405);
+  });
+});
+
+describe("MCP access keys (ADR 0059)", () => {
+  it("trade a pasted key at Accounts on every request, and send only the traded token on", async () => {
+    const first = await w.rpc(LIVE_KEY, "tools/list", {}, "acme/all");
+    expect(first.res.status).toBe(200);
+    expect(toolNames(first.json)).toContain("operate_create_task");
+    await w.rpc(LIVE_KEY, "tools/list", {}, "acme");
+    expect(w.keyTrades).toEqual([LIVE_KEY, LIVE_KEY]);
+    // The key reaches Accounts' token endpoint and nothing else: not the catalog, not an app.
+    const carried = w.seen.filter((s) => JSON.stringify(s).includes(LIVE_KEY));
+    expect(carried.map((s) => `${s.host}${s.path}`)).toEqual(["accounts.admetos.org/oauth2/token", "accounts.admetos.org/oauth2/token"]);
+  });
+
+  it("refuse a key Accounts refuses, as any bad token", async () => {
+    const { res } = await w.rpc(`amk_${"r".repeat(40)}`, "tools/list", {}, "acme");
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toContain("invalid_token");
+  });
+
+  it("are recognised only by their exact shape", async () => {
+    const { res } = await w.rpc(`amk_short`, "tools/list", {}, "acme");
+    expect(res.status).toBe(401);
+    expect(w.keyTrades).toEqual([]);
   });
 });
 

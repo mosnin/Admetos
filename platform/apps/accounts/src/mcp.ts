@@ -13,6 +13,7 @@ import {
   AGENT_ROLE,
   AgentTokenClaims,
   EXCHANGED_TOKEN_TTL_SECONDS,
+  MCP_ACCESS_KEY_CLIENT,
   MCP_AUDIENCE,
   MCP_GATEWAY_APP,
   MemberRole,
@@ -28,6 +29,7 @@ import { appAudience, clientAppMetadata } from "./apps.js";
 import { activeInstallation, findApp, installedTools, list, listInstallations } from "./installations.js";
 import { findOrgClaim, type Db } from "./org.js";
 import type { AuditLog } from "./audit.js";
+import type { AccessKeyCheck } from "./access-keys.js";
 
 /**
  * Accounts' side of the MCP gateway (ADR 0012, specs/mcp-gateway.md).
@@ -69,7 +71,7 @@ export async function verifyGatewayToken(token: string, jwks: JWTVerifyGetKey, i
  * still consented to for that org, or an agent still bound to the org, not
  * revoked, with Govern still installed there with `agents:act`.
  */
-export async function resolveSubject(db: Db, payload: JWTPayload): Promise<Subject> {
+export async function resolveSubject(db: Db, payload: JWTPayload, accessKeys?: AccessKeyCheck): Promise<Subject> {
   const claimed = OrgClaim.safeParse(payload.org);
   if (!claimed.success) throw new Refused("invalid_grant", "the subject token names no organization");
   const scopes = parseScopes(typeof payload.scope === "string" ? payload.scope : "");
@@ -111,6 +113,13 @@ export async function resolveSubject(db: Db, payload: JWTPayload): Promise<Subje
   if (!user || !user.emailVerified) throw new Refused("invalid_grant", "unknown user or unverified email address");
   const org = await findOrgClaim(db, claimed.data.id, user.id);
   if (!org) throw new Refused("invalid_grant", "not a member of the organization");
+  // A key the person minted for a client that cannot sign in (ADR 0059): the key must still be usable now.
+  if (clientId === MCP_ACCESS_KEY_CLIENT) {
+    const keyId = typeof payload.key === "string" ? payload.key : "";
+    const why = accessKeys && keyId ? await accessKeys(keyId, user.id, org.id) : "access keys are not accepted here";
+    if (why) throw new Refused("invalid_grant", why);
+    return { kind: "person", userId: user.id, org, scopes, clientId, exp };
+  }
   // The agent layer, reading as the person who summoned a specialist (ADR 0027, A4): its dock session must still be live.
   if (await isAgentLayerClient(db, clientId)) {
     if (scopes.length !== 1 || scopes[0] !== AGENTS_GATEWAY_SCOPE) throw new Refused("invalid_grant", `the agent layer carries ${AGENTS_GATEWAY_SCOPE} alone`);
@@ -228,6 +237,7 @@ export function tokenExchangeGrant(
   jwks: () => Promise<JWTVerifyGetKey>,
   audit?: AuditLog,
   membershipVersionOf?: MembershipVersionOf,
+  accessKeys?: AccessKeyCheck,
 ): OAuthExtensionGrantHandler {
   return async ({ ctx, provider }) => {
     const { client } = await provider.authenticateClient();
@@ -252,7 +262,7 @@ export function tokenExchangeGrant(
     }
     const db = ctx.context.adapter;
     const issuer = jwtOptions.jwt?.issuer ?? "";
-    if (graph) return graphToken(ctx, jwtOptions, await jwks(), issuer, subjectToken, "scope" in body ? str("scope") : undefined);
+    if (graph) return graphToken(ctx, jwtOptions, await jwks(), issuer, subjectToken, "scope" in body ? str("scope") : undefined, accessKeys);
     const appId = resource.slice(APP_AUDIENCE_PREFIX.length);
 
     let subject: Subject;
@@ -260,7 +270,7 @@ export function tokenExchangeGrant(
     let claims: JWTPayload | undefined;
     try {
       claims = await verifyGatewayToken(subjectToken, await jwks(), issuer);
-      subject = await resolveSubject(db, claims);
+      subject = await resolveSubject(db, claims, accessKeys);
       reach = await downstreamScopes(db, subject, appId);
     } catch (err) {
       if (err instanceof Refused) {
@@ -311,10 +321,11 @@ async function graphToken(
   issuer: string,
   subjectToken: string,
   asked: string | undefined,
+  accessKeys?: AccessKeyCheck,
 ): Promise<Awaited<ReturnType<OAuthExtensionGrantHandler>>> {
   let subject: Subject;
   try {
-    subject = await resolveSubject(ctx.context.adapter, await verifyGatewayToken(subjectToken, jwks, issuer));
+    subject = await resolveSubject(ctx.context.adapter, await verifyGatewayToken(subjectToken, jwks, issuer), accessKeys);
   } catch (err) {
     if (err instanceof Refused) throw grantError(err.code, err.message);
     throw err;

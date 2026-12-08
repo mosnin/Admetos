@@ -17,6 +17,7 @@ import installationTools from "../migrations/0010_installation_tools.sql?raw";
 import signingKeyRetirement from "../migrations/0011_signing_key_retirement.sql?raw";
 import membershipVersion from "../migrations/0012_membership_version.sql?raw";
 import teams from "../migrations/0013_teams.sql?raw";
+import mcpAccess from "../migrations/0014_mcp_access.sql?raw";
 import type { ActivityOptions } from "../src/activity.js";
 import { createApp, type AppOptions } from "../src/app.js";
 import { createAuth, type AuthDeps } from "../src/auth.js";
@@ -29,7 +30,7 @@ import type { GoogleConfig } from "../src/google.js";
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
-export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion, teams];
+export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion, teams, mcpAccess];
 
 /**
  * A real salted hash, without scrypt's cost: for tests whose subject is how
@@ -55,6 +56,7 @@ export async function setup(
     manifestFetcher?: ManifestFetcher;
     breachedPasswordCheck?: boolean;
     passwordHasher?: AuthDeps["passwordHasher"];
+    clientMetadataFetcher?: AuthDeps["clientMetadataFetcher"];
     google?: GoogleConfig;
     bus?: AppOptions["bus"];
     later?: AppOptions["later"];
@@ -81,9 +83,11 @@ export async function setup(
       // It calls api.pwnedpasswords.com; tests stay offline (one test stubs fetch and turns it on).
       breachedPasswordCheck: opts.breachedPasswordCheck ?? false,
       ...(opts.passwordHasher ? { passwordHasher: opts.passwordHasher } : {}),
+      // Offline: a metadata document is only read when a test supplies a fetcher.
+      clientMetadataFetcher: opts.clientMetadataFetcher ?? { fetch: async () => { throw new Error("no network in tests"); }, resolve: async () => [] },
     },
   );
-  const { breachedPasswordCheck: _, passwordHasher: _hasher, ...appOpts } = opts;
+  const { breachedPasswordCheck: _, passwordHasher: _hasher, clientMetadataFetcher: _cimd, ...appOpts } = opts;
   const app = createApp(auth, ISSUER, { mailer, forgotFloorMs: 0, operators: env, ...appOpts });
 
   // A platform operator, the only principal allowed to register apps.

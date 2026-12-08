@@ -30,6 +30,32 @@ export const MCP_SCOPES = (Object.keys(SCOPES) as Scope[]).filter((s) => !(PERSO
 export const MCP_CLIENT_SCOPES: Scope[] = ["openid", "offline_access", ...MCP_SCOPES];
 
 /**
+ * MCP access keys (ADR 0059): for a client that takes only a pasted token
+ * (Grok's remote MCP tool sends `authorization` as the header). A person mints
+ * one for one workspace, with the scopes and expiry they pick; the gateway
+ * trades it at Accounts for an ordinary short-lived gateway token on every
+ * request, so no app ever sees the key.
+ */
+export const MCP_ACCESS_KEY_PREFIX = "amk_";
+/** Random characters after the prefix (base62, about 238 bits). */
+export const MCP_ACCESS_KEY_LENGTH = 40;
+/** The longest a key may live, in days. */
+export const MCP_ACCESS_KEY_MAX_DAYS = 90;
+/** The grant the gateway's client trades a key with at `/oauth2/token`, with `access_key=<key>`. */
+export const MCP_ACCESS_KEY_GRANT = "urn:admetos:params:oauth:grant-type:mcp-access-key";
+/** The `client_id` of a gateway token traded for a key. No OAuth client has it. */
+export const MCP_ACCESS_KEY_CLIENT = "admetos-access-key";
+/** A gateway token traded for a key lives this long (seconds), and never past the key. */
+export const MCP_ACCESS_KEY_TOKEN_TTL_SECONDS = 300;
+/** The scopes a key may hold: the gateway's, without sign-in or refresh. */
+export const MCP_ACCESS_KEY_SCOPES: Scope[] = [...MCP_SCOPES];
+
+/** Whether a bearer is shaped like an MCP access key (it says nothing about whether it is live). */
+export function isMcpAccessKey(bearer: string): boolean {
+  return bearer.length === MCP_ACCESS_KEY_PREFIX.length + MCP_ACCESS_KEY_LENGTH && bearer.startsWith(MCP_ACCESS_KEY_PREFIX) && /^[A-Za-z0-9]+$/.test(bearer.slice(MCP_ACCESS_KEY_PREFIX.length));
+}
+
+/**
  * A tool's `_meta` key naming the scopes it needs (an array of scope names).
  * The gateway lists and calls a tool only when the downstream token carries
  * every one of them.
