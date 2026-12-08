@@ -211,8 +211,8 @@ describe("the members table (Ingot 03)", () => {
     expect(owner).toContain('<th scope="col">Approves for</th>');
     expect(owner).toContain('<span class="ac-chip">Design</span>');
     // Off is worded and tinted; on is a word too, never a dot.
-    expect(owner).toContain('<td data-label="Two-step">On</td>');
-    expect(owner).toContain('<span class="ac-off">Off</span>');
+    expect(owner).toContain('<td data-label="Two-step"><span class="ui-state" data-tone="good">On</span></td>');
+    expect(owner).toContain('<span class="ui-state" data-tone="bad">Off</span>');
     expect(owner).toMatch(/<td data-label="Active"><time datetime="[^"]+">Today<\/time><\/td>/);
     expect(owner).toContain(`aria-label="Role of ${acme.member.email}" data-autosubmit`);
     expect(owner).toContain(`aria-label="Remove ${acme.member.email}"`);

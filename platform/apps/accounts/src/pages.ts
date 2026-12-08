@@ -439,10 +439,6 @@ function roleSelect(roles: readonly RoleName[], selected: RoleName, attrs = ` ar
     .join("")}</select>`;
 }
 
-/** The org page's CSP when it also carries the role select's same-origin script (members.js): the console's, so the
- * squircle paint path's data: image still loads. */
-const MEMBERS_CSP = CONSOLE_CSP;
-
 /**
  * Progressive enhancement for the members table: changing a role select
  * submits its row's form, so the Save button can go. Without the script the
@@ -493,7 +489,7 @@ function membersTable(o: {
     const teams = o.teamsOf.get(m.userId) ?? [];
     const approves = o.showTeams ? `<td data-label="Approves for">${teams.length ? `<span class="ac-chips">${teams.sort((a, b) => a.localeCompare(b)).map((t) => `<span class="ac-chip">${esc(t)}</span>`).join("")}</span>` : `<span aria-label="None">-</span>`}</td>` : "";
     const facts = o.manager
-      ? `<td data-label="Two-step">${m.twoFactor ? "On" : `<span class="ac-off">Off</span>`}</td><td data-label="Active">${m.lastActive ? daysAgo(m.lastActive, o.now) : `<span aria-label="Never">-</span>`}</td><td>${
+      ? `<td data-label="Two-step">${m.twoFactor ? stateWord("On", "good") : stateWord("Off", "bad")}</td><td data-label="Active">${m.lastActive ? daysAgo(m.lastActive, o.now) : `<span aria-label="Never">-</span>`}</td><td>${
           m.editable
             ? `<details class="ac-menu"><summary aria-label="More for ${esc(m.email)}">More</summary><form method="post" action="${o.base}/members/remove">${hidden("member", m.id)}<button type="submit" data-destructive aria-label="Remove ${esc(m.email)}">Remove from workspace</button></form></details>`
             : ""
@@ -624,7 +620,7 @@ ${managed}
 ${remove}
 ${opts.canLeave ? `<form method="post" action="${base}/leave"><button type="submit">Leave</button></form>` : ""}`,
     status,
-    manager ? { layout: "console", csp: MEMBERS_CSP, head: `<script src="/assets/members.js" defer></script>` } : { layout: "console" },
+    manager ? { layout: "console", head: `<script src="/assets/members.js" defer></script>` } : { layout: "console" },
   );
 }
 

@@ -66,7 +66,7 @@ Nothing changes for a product that already calls `@admetos/sdk/connections` or t
 ## Migration
 
 1. Apply `apps/connections/migrations/0002_direct_connectors.sql`. It adds three nullable columns and two tables, so existing rows are untouched.
-2. Until an owner registers the platforms below, GitHub keeps working through Composio (decision 11). The three GitHub tools the catalog had before (`github_list_repository_issues`, `github_create_an_issue`, `github_create_an_issue_comment`) keep their names and their Composio slugs. The new tools are named for the direct connector, and Composio may not have a tool of the same slug, so on the fallback they can answer `provider_error`. Registering the App removes the gap.
+2. Until an owner registers the platforms below, GitHub keeps working through Composio (decision 11). The three GitHub tools the catalog had before (`github_list_repository_issues`, `github_create_an_issue`, `github_create_an_issue_comment`) keep their names and their Composio slugs, and only they run on a connection Composio made (`PROVIDER_RUNNABLE_TOOLS`). Every other GitHub tool runs only on a direct connection: on a Composio one it is refused up front as `not_connected` ("connect GitHub again") rather than sent to a provider that has no such tool. Whenever the caller can use a direct connection, every GitHub call goes there, the three old tools included, ahead of any Composio connection; a caller who names a Composio connection keeps it for the old tools.
 3. Existing Composio GitHub connections keep running. A person moves one by connecting GitHub again (now through the App) and disconnecting the old one. Nothing is migrated silently, because the consent is different.
 
 ## Owner steps

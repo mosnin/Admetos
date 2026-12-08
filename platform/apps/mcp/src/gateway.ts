@@ -2,6 +2,9 @@ import { decodeJwt, type JWTVerifyGetKey } from "jose";
 import {
   ApprovalHandle,
   COMPENSATION_META,
+  JOURNAL_META,
+  compensationFor,
+  type BuiltToolCall,
   buildCompensatingCall,
   HELD_CALL_TTL_SECONDS,
   MANDATE_META,
@@ -50,6 +53,7 @@ import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type Gat
 import { PolicyUnavailable, argumentsHash, decisionCache, toolAction, type PolicyDecisionPoint } from "./policy.js";
 import type { ApprovalAuthority } from "./govern.js";
 import type { HeldCall, Waitpoints } from "./waitpoint.js";
+import { JOURNAL_ID, JOURNAL_RETENTION_DAYS, MAX_JOURNAL_CALL_BYTES, type Journal, type JournalEntry, type ManualReason } from "./journal.js";
 import { callFacts, type AutonomyMeters, type MeteredCall } from "./autonomy.js";
 import type { DecisionLog } from "./decisions.js";
 import { currentTrace, setSpanAttributes, startTrace } from "@admetos/sdk/trace";
@@ -175,6 +179,12 @@ export interface GatewayDeps {
    */
   waitpoints?: Waitpoints;
   approvals?: ApprovalAuthority;
+  /**
+   * The action journal (ADR 0032): every call let through whose tool says how
+   * it is taken back, with the inverse built, for `admetos_undo`. Without it
+   * nothing is journaled and undo answers that it is unavailable.
+   */
+  journal?: Journal;
   /** A new `apr_` handle. Defaults to 130 random bits. */
   newHandle?: () => string;
   /** How long a held call waits for approval. Defaults to `HELD_CALL_TTL_SECONDS` (24 hours). */
@@ -511,7 +521,7 @@ export function createGateway(deps: GatewayDeps) {
     // Nothing is forwarded until the decision point allows it (ADR 0025).
     const served = new Set(tools.map((tool) => tool.name));
     const gate = await checkPolicy(caller, app, split.tool, args, (name) => served.has(name), mandate);
-    if ("allowed" in gate) return forward(token, caller, app, split.tool, args, gate.allowed, idem);
+    if ("allowed" in gate) return forward(token, caller, app, split.tool, args, gate.allowed, idem, (name) => served.has(name));
     return gate;
   }
 
@@ -530,7 +540,16 @@ export function createGateway(deps: GatewayDeps) {
    * may have run, so the caller is told not to repeat it rather than that the
    * app is unavailable.
    */
-  async function forward(token: string, caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>, receipt?: { id: string }, idempotencyKey?: string): Promise<CallOutcome> {
+  async function forward(
+    token: string,
+    caller: Caller,
+    app: CatalogApp,
+    tool: string,
+    args: Record<string, unknown>,
+    receipt?: { id: string },
+    idempotencyKey?: string,
+    served?: (tool: string) => boolean,
+  ): Promise<CallOutcome> {
     const signal = AbortSignal.timeout(t.call);
     const open = async (fresh: boolean) => downstreamSession(token, app, signal, fresh);
     let opened: Awaited<ReturnType<typeof open>>;
@@ -559,7 +578,7 @@ export function createGateway(deps: GatewayDeps) {
         }
         result = await send(opened.session);
       }
-      result = compensated(caller.org.id, app, tool, args, result);
+      result = await compensated(caller, app, tool, args, result, served ?? (await servedTo(caller, token, app)), receipt?.id);
       return (await labelled(caller, app, tool)) ?? { result };
     } catch (err) {
       if (err instanceof RpcError) return (await labelled(caller, app, tool)) ?? { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
@@ -580,28 +599,92 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   /**
-   * After an app answers a call whose tool declares an inverse (ADR 0032):
-   * the compensating call, built from this call's arguments and result (its
-   * `structuredContent`), rides on the result under `COMPENSATION_META`, so
-   * what takes the call back is fixed when the call is made, while the result
-   * still exists. A pointer that names nothing gives `"manual"`: a person must
-   * take it back. The key is the gateway's alone; an app's own is removed.
+   * After an app answers a call whose tool declares how it is taken back (ADR
+   * 0032): the compensating call, built from this call's arguments and result
+   * (its `structuredContent`), rides on the result under `COMPENSATION_META`,
+   * so what takes the call back is fixed when the call is made, while the
+   * result still exists. It is `"manual"` (a person must take it back) when
+   * the tool says so, when a pointer names nothing, when the app does not
+   * serve the inverse to this caller (the inverse runs as the caller and no
+   * one else), or when it is too large to keep. Then the call is journaled and
+   * the entry named under `JOURNAL_META`, for `admetos_undo`. The keys are the
+   * gateway's alone; an app's own are removed.
    */
-  function compensated(org: string, app: CatalogApp, tool: string, args: Record<string, unknown>, result: unknown): unknown {
+  async function compensated(
+    caller: Caller,
+    app: CatalogApp,
+    tool: string,
+    args: Record<string, unknown>,
+    result: unknown,
+    served: (tool: string) => boolean,
+    receiptId?: string,
+  ): Promise<unknown> {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     const r = result as { isError?: unknown; structuredContent?: unknown; _meta?: unknown };
     const meta = r._meta && typeof r._meta === "object" && !Array.isArray(r._meta) ? { ...(r._meta as Record<string, unknown>) } : {};
     delete meta[COMPENSATION_META];
-    const template = declaration(app, tool)?.compensation;
-    if (r.isError !== true && template && typeof template === "object") {
-      const built = buildCompensatingCall(template, { arguments: args, result: r.structuredContent });
-      meta[COMPENSATION_META] = built.ok ? built.call : "manual";
-      // The pointer, never a value: the inverse's arguments stay with the caller.
-      if (!built.ok) log({ event: "mcp.compensation_unresolved", org, app: app.id, tool, inverse: template.tool, pointer: built.unresolved });
+    delete meta[JOURNAL_META];
+    const d = declaration(app, tool);
+    const template = d?.compensation;
+    if (r.isError !== true && d && d.effect !== "read" && template !== undefined && template !== "none") {
+      let compensation: JournalEntry["compensation"];
+      if (template === "manual") compensation = { manual: "declared_manual" };
+      else if (compensationFor(d, served) !== "inverse") compensation = { manual: "not_served" };
+      else {
+        const built = buildCompensatingCall(template, { arguments: args, result: r.structuredContent });
+        if (!built.ok) {
+          compensation = { manual: "unresolved", pointer: built.unresolved };
+          // The pointer, never a value: the inverse's arguments stay with the caller.
+          log({ event: "mcp.compensation_unresolved", org: caller.org.id, app: app.id, tool, inverse: template.tool, pointer: built.unresolved });
+        } else if (new TextEncoder().encode(JSON.stringify(built.call)).length > MAX_JOURNAL_CALL_BYTES) compensation = { manual: "too_large" };
+        else compensation = { call: built.call };
+      }
+      meta[COMPENSATION_META] = "call" in compensation ? compensation.call : "manual";
+      const entry = await journaled(caller, app, tool, compensation, receiptId);
+      if (entry) meta[JOURNAL_META] = entry;
     }
     const rest = { ...(result as Record<string, unknown>) };
     delete rest._meta;
     return Object.keys(meta).length > 0 ? { ...rest, _meta: meta } : rest;
+  }
+
+  /** Write one journal entry; its id, or undefined when there is no journal or it could not be written (the call stands). */
+  async function journaled(caller: Caller, app: CatalogApp, tool: string, compensation: JournalEntry["compensation"], receiptId?: string): Promise<string | undefined> {
+    if (!deps.journal) return undefined;
+    const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
+    const at = now();
+    const entry: JournalEntry = {
+      id: randomJournalId(),
+      orgId: caller.org.id,
+      principal: { kind: caller.kind, sub: caller.sub, id: agentId ?? caller.sub },
+      app: app.id,
+      tool,
+      traceId: currentTrace()?.traceId ?? startTrace().traceId,
+      ...(receiptId ? { receiptId } : {}),
+      at: new Date(at).toISOString(),
+      expiresAt: new Date(at + JOURNAL_RETENTION_DAYS * 86_400_000).toISOString(),
+      compensation,
+      status: "recorded",
+    };
+    try {
+      if (!(await deps.journal.put(entry))) throw new Error("journal id taken");
+      log({ event: "mcp.journaled", org: entry.orgId, app: app.id, tool, entry: entry.id, compensable: "call" in compensation, ...("manual" in compensation ? { manual: compensation.manual } : {}) });
+      return entry.id;
+    } catch (err) {
+      // The call ran and its answer stands; only the way back is lost, and the log says which call.
+      log({ event: "mcp.journal_unavailable", org: entry.orgId, app: app.id, tool, traceId: entry.traceId, reason: reason(err) });
+      return undefined;
+    }
+  }
+
+  /** Which tools the app serves this caller, for `compensationFor`. A list that cannot be read serves nothing. */
+  async function servedTo(caller: Caller, token: string, app: CatalogApp): Promise<(tool: string) => boolean> {
+    try {
+      const names = new Set((await appTools(caller, token, app)).map((t) => t.name));
+      return (name) => names.has(name);
+    } catch {
+      return () => false;
+    }
   }
 
   /**
@@ -619,7 +702,9 @@ export function createGateway(deps: GatewayDeps) {
       return undefined;
     } catch (err) {
       log({ event: "mcp.taint_unrecorded", org: caller.org.id, app: app.id, tool, principal: caller.kind, reason: reason(err) });
-      return { result: { isError: true, content: [{ type: "text", text: `The call to ${app.name} ran, but its answer was withheld: it may carry content from outside the org and could not be labelled. Check the result in ${app.name}.` }] } };
+      const withheld: ToolResult = { isError: true, content: [{ type: "text", text: `The call to ${app.name} ran, but its answer was withheld: it may carry content from outside the org and could not be labelled. Check the result in ${app.name}.` }] };
+      RAN_WITHHELD.add(withheld);
+      return { result: withheld };
     }
   }
 
@@ -912,8 +997,9 @@ export function createGateway(deps: GatewayDeps) {
 
     // Read before the claim, so the run's window is never spent on it. The inverse runs as this caller
     // only (`compensationFor`); a list that cannot be read now counts as serving nothing, so the step is manual.
+    const compensable = typeof declaration(app, held.tool)?.compensation === "object";
     const served =
-      agentHeld && deps.meters
+      (agentHeld && deps.meters) || compensable
         ? await appTools(caller, token, app).then(
             (tools) => new Set(tools.map((tool) => tool.name)),
             () => new Set<string>(),
@@ -944,7 +1030,7 @@ export function createGateway(deps: GatewayDeps) {
       return heldView(held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
     }
     try {
-      outcome = { result: compensated(held.orgId, app, held.tool, stored, await session.request("tools/call", { name: held.tool, arguments: stored }, receiptHeaders(receipt))) };
+      outcome = { result: await compensated(caller, app, held.tool, stored, await session.request("tools/call", { name: held.tool, arguments: stored }, receiptHeaders(receipt)), (name) => served.has(name), receipt.id) };
       withheld = await labelled(caller, app, held.tool);
     } catch (err) {
       if (err instanceof DownstreamError && !err.maybeDelivered) {
@@ -1033,7 +1119,126 @@ export function createGateway(deps: GatewayDeps) {
     return { ...(isError ? { isError: true } : {}), content: [{ type: "text", text: note ?? heldSentence(shown) }], structuredContent: data };
   }
 
-  // ---- the six tools every connection gets --------------------------------
+  // ---- taking a call back (ADR 0032) --------------------------------------
+
+  /**
+   * Take one journaled call back by running its inverse, as the caller that
+   * made it and as no one else. The inverse goes through the decision point
+   * like any call: allowed, it runs once (the entry is claimed); held for
+   * approval, the entry remembers the approval and a later undo follows it;
+   * denied, nothing changes. A call a person must take back is refused with
+   * the reason. Asking again returns what happened the first time.
+   */
+  async function undo(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
+    const id = typeof args.call === "string" && JOURNAL_ID.test(args.call) ? args.call : undefined;
+    if (!id) return fail(`call must be the journal id a call's result named under ${JOURNAL_META} (jrn_...).`);
+    if (!deps.journal) return fail("Undo is not available on this connection.");
+    const journal = deps.journal;
+    let entry: JournalEntry | undefined;
+    try {
+      entry = await journal.get(id);
+    } catch (err) {
+      log({ event: "mcp.journal_unavailable", org: caller.org.id, entry: id, op: "get", reason: reason(err) });
+      return fail("The journal is unavailable right now. Nothing was run; try again shortly.");
+    }
+    // Someone else's entry reads exactly like one that does not exist: the inverse runs only as whoever made the call.
+    if (!entry || entry.orgId !== caller.org.id || entry.principal.sub !== caller.sub) return fail(`No journaled call is named ${id}.`);
+    if ("manual" in entry.compensation) return undoView(entry, MANUAL_REASONS[entry.compensation.manual]);
+    const inverse = entry.compensation.call;
+    const base = { org: entry.orgId, app: entry.app, tool: entry.tool, inverse: inverse.tool, entry: id, principal: caller.kind };
+    setSpanAttributes({ "admetos.app": entry.app });
+
+    if (entry.status === "compensating") {
+      const since = entry.compensatingSince ?? 0;
+      if (now() - since <= t.call + 5000) return undoView(entry);
+      // It never reported back and may have reached the app, so it is never run again.
+      entry = (await journal.finish(id, since, { status: "failed", reason: "interrupted" })).entry ?? entry;
+    }
+    if (entry.status === "compensated" || entry.status === "failed") return undoView(entry);
+    if (now() >= Date.parse(entry.expiresAt)) return undoView(entry, "This call is past the journal's 30 days and cannot be taken back here.");
+    const app = (await catalog(token)).find((a) => a.id === entry!.app);
+    if (!app) return undoView(entry, `${entry.app} is not reachable on this connection; nothing was run.`);
+
+    // Held for approval on an earlier undo: follow that approval, which runs the inverse once when it is given.
+    if (entry.status === "held" && entry.approval) {
+      const followed = await followApproval(caller, token, { id: entry.approval }, true);
+      const held = await deps.waitpoints?.get(entry.approval).catch(() => undefined);
+      if (!held || held.status === "held" || held.status === "running") return followed;
+      const claimed = await journal.claim(id, now());
+      if (!claimed) return undoView((await journal.get(id)) ?? entry);
+      const done = await journal.finish(id, claimed.compensatingSince!, held.status === "ran" ? { status: "compensated" } : { status: "failed", reason: held.status === "failed" ? (held.reason ?? "failed") : `approval_${held.reason ?? "ended"}` });
+      log({ event: "mcp.call_compensated", ...base, outcome: done.entry?.status, approval: entry.approval });
+      return undoView(done.entry ?? entry);
+    }
+
+    const served = await servedTo(caller, token, app);
+    if (!served(inverse.tool)) return undoView(entry, MANUAL_REASONS.not_served);
+    const gate = await checkPolicy(caller, app, inverse.tool, inverse.arguments, served);
+    if (!("allowed" in gate)) {
+      const pending = (gate.result as { structuredContent?: { approval?: { id?: unknown } } } | undefined)?.structuredContent?.approval?.id;
+      if (typeof pending === "string") {
+        const holding = await journal.hold(id, pending).catch(() => undefined);
+        log({ event: "mcp.compensation_held", ...base, approval: pending, recorded: Boolean(holding) });
+        return gate.result as ToolResult;
+      }
+      return gate.error ? fail(gate.error.message) : (gate.result as ToolResult);
+    }
+    const claimed = await journal.claim(id, now());
+    if (!claimed) return undoView((await journal.get(id)) ?? entry);
+    const since = claimed.compensatingSince!;
+    // The journal id is the idempotency key, so an app that keeps keys can tell this inverse from any other.
+    const outcome = await forward(token, caller, app, inverse.tool, inverse.arguments, gate.allowed, id, served);
+    const result = outcome.result as ToolResult | undefined;
+    if (result && NOTHING_RAN.has(result)) {
+      await journal.release(id, since);
+      return result;
+    }
+    const end =
+      outcome.error
+        ? { status: "failed" as const, reason: `app_error:${outcome.error.code}` }
+        : result?._meta?.[INDETERMINATE_META]
+          ? { status: "failed" as const, reason: "indeterminate" }
+          : result?.isError === true && !(result && RAN_WITHHELD.has(result))
+            ? { status: "failed" as const, reason: "app_refused" }
+            : { status: "compensated" as const };
+    const done = await journal.finish(id, since, { ...end, compensationReceiptId: gate.allowed.id });
+    log({ event: "mcp.call_compensated", ...base, outcome: end.status, ...(end.reason ? { reason: end.reason } : {}), receipt: gate.allowed.id });
+    const view = undoView(done.entry ?? { ...entry, ...end });
+    // The inverse's own answer, when it ran and can be shown.
+    return result && end.status === "compensated" && !RAN_WITHHELD.has(result) ? { ...view, content: [...view.content, ...result.content] } : view;
+  }
+
+  function undoView(entry: JournalEntry, note?: string): ToolResult {
+    const manual = "manual" in entry.compensation ? entry.compensation : undefined;
+    const status = manual ? "cannot_be_taken_back" : entry.status;
+    const data = {
+      call: entry.id,
+      status,
+      tool: federatedToolName(entry.app, entry.tool),
+      ...("call" in entry.compensation ? { inverse: federatedToolName(entry.app, entry.compensation.call.tool) } : {}),
+      ...(manual ? { manual: manual.manual, ...(manual.pointer ? { pointer: manual.pointer } : {}) } : {}),
+      ...(entry.approval ? { approval: entry.approval } : {}),
+      ...(entry.reason ? { reason: entry.reason } : {}),
+      traceId: entry.traceId,
+      at: entry.at,
+      ...(note ? { note } : {}),
+    };
+    const isError = Boolean(manual) || entry.status === "failed" || Boolean(note);
+    const text =
+      note ??
+      (entry.status === "compensated"
+        ? "Taken back."
+        : entry.status === "failed"
+          ? `Not taken back (${entry.reason ?? "failed"}). It will not be tried again; check the record in ${entry.app}.`
+          : entry.status === "compensating"
+            ? "Being taken back now; ask again shortly."
+            : entry.status === "held"
+              ? `Taking it back waits for approval ${entry.approval}; call admetos_undo again once it is given.`
+              : "Recorded; not taken back yet.");
+    return { ...(isError ? { isError: true } : {}), content: [{ type: "text", text }], structuredContent: data };
+  }
+
+  // ---- the seven tools every connection gets --------------------------------
 
   const openUrl = (urn: string) => `${issuer}/l/${urn}`;
 
@@ -1164,6 +1369,8 @@ export function createGateway(deps: GatewayDeps) {
         return object(caller, token, args);
       case "admetos_approval":
         return followApproval(caller, token, args, true);
+      case "admetos_undo":
+        return undo(caller, token, args);
       default:
         return related(caller, token, args);
     }
@@ -1297,7 +1504,7 @@ export const ALL_SEGMENT = "all";
 export const TOOLS_PAGE_SIZE = 100;
 
 const INSTRUCTIONS =
-  "Admetos connects every product installed in this workspace. To act in one, find a tool with admetos_search (describe the intent in plain words), check its arguments with admetos_describe, then run it with admetos_call. Records in any product are named by URN (urn:admetos:<app>:<kind>:<id>): admetos_object shows one and the link to open it, admetos_related shows what it links to and what links to it. A call that needs approval is held and returns an id: follow it with admetos_approval, which runs it once it is approved.";
+  "Admetos connects every product installed in this workspace. To act in one, find a tool with admetos_search (describe the intent in plain words), check its arguments with admetos_describe, then run it with admetos_call. Records in any product are named by URN (urn:admetos:<app>:<kind>:<id>): admetos_object shows one and the link to open it, admetos_related shows what it links to and what links to it. A call that needs approval is held and returns an id: follow it with admetos_approval, which runs it once it is approved. A call whose result names a journal id (com.admetos/journal) can be taken back with admetos_undo.";
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const URN_PROPERTY = { type: "string", description: "A record's URN, urn:admetos:<app>:<kind>:<id>." };
@@ -1385,7 +1592,32 @@ export const CORE_TOOLS = [
     },
     annotations: { title: "Follow a held call", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
+  {
+    name: "admetos_undo",
+    title: "Take a call back",
+    description:
+      "Take back a call you made, by the journal id its result named under com.admetos/journal (jrn_...). Runs the call that reverses it, as you, through the same policy and approval as any call, once; asking again says what happened. A call a person must take back is refused with the reason.",
+    inputSchema: {
+      type: "object",
+      properties: { call: { type: "string", description: "The call's journal id, jrn_..." } },
+      required: ["call"],
+      additionalProperties: false,
+    },
+    annotations: { title: "Take a call back", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  },
 ] as const satisfies readonly Tool[];
+
+/** Why a journaled call cannot be taken back here, as the caller reads it. */
+const MANUAL_REASONS: Record<ManualReason, string> = {
+  declared_manual: "The app says a person must take this call back. Nothing was run.",
+  not_served: "The tool that takes this call back is not one the app lets you call, so a person must take it back. Nothing was run.",
+  unresolved: "The call's result did not name what is needed to take it back, so a person must. Nothing was run.",
+  too_large: "The call that would take this back was too large to keep, so a person must take it back. Nothing was run.",
+};
+
+/** Results that say nothing reached the app, and results of a run whose answer was withheld (ADR 0040). Identity only. */
+const NOTHING_RAN = new WeakSet<object>();
+const RAN_WITHHELD = new WeakSet<object>();
 const CORE_NAMES = new Set<string>(CORE_TOOLS.map((c) => c.name));
 
 /** What the installed manifest declares about one tool, if anything. */
@@ -1431,7 +1663,9 @@ function decodeOffset(cursor: unknown): number | null {
 }
 
 function unavailable(app: CatalogApp, nothingRan = false): { result: ToolResult } {
-  return { result: { isError: true, content: [{ type: "text", text: `${app.name} is unavailable right now.${nothingRan ? " Nothing was run." : ""}` }] } };
+  const result: ToolResult = { isError: true, content: [{ type: "text", text: `${app.name} is unavailable right now.${nothingRan ? " Nothing was run." : ""}` }] };
+  if (nothingRan) NOTHING_RAN.add(result);
+  return { result };
 }
 
 /** A call that left and got no usable answer: it may have run, so it must not simply be repeated (ADR 0038). */
@@ -1500,6 +1734,11 @@ function heldSentence(status: string): string {
 const HANDLE_ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
 
 /** `apr_` and 26 characters of a 32-letter alphabet: 130 random bits. */
+function randomJournalId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(26));
+  return `jrn_${[...bytes].map((b) => HANDLE_ALPHABET[b & 31]).join("")}`;
+}
+
 function randomHandle(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(26));
   return `apr_${[...bytes].map((b) => HANDLE_ALPHABET[b & 31]).join("")}`;

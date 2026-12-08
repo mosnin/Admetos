@@ -11,6 +11,7 @@ import { DEFAULT_GATEWAY_LIMITS, gatewayLimits, type GatewayLimits } from "./lim
 import { httpPolicy } from "./policy.js";
 import { accountsServiceToken, httpApprovals, sharedSecret, type ServiceCredential } from "./govern.js";
 import { durableObjectWaitpoints } from "./waitpoint.js";
+import { durableObjectJournal } from "./journal.js";
 import { durableObjectTaintLabels, memoryTaintLabels } from "./taint.js";
 import { DECISION_PAGE_MAX, d1DecisionStore, decisionLog, loggedWaitpoints, type DecisionLog, type DecisionRecord } from "./decisions.js";
 import type { ApprovalState } from "@admetos/contracts";
@@ -20,6 +21,7 @@ import { REPORT_MAX_DAYS, autonomyMeters, autonomyReport, d1MeterStore, type Aut
 export { RateLimitCounter } from "@admetos/sdk/ratelimit";
 // Held calls waiting for approval (ADR 0026): one Durable Object per handle.
 export { HeldCallStore } from "./waitpoint.js";
+export { JournalEntryStore } from "./journal.js";
 // Taint labels (ADR 0040): one Durable Object per principal chain.
 export { TaintLabelStore } from "./taint.js";
 
@@ -53,6 +55,8 @@ export interface Env extends TracingEnv {
   POLICY_SECRET?: string;
   /** Durable Object namespace of `HeldCallStore`. Unset: calls that need approval are refused, not held. */
   HELD_CALLS?: DurableObjectNamespace;
+  /** Durable Object namespace of `JournalEntryStore` (ADR 0032). Unset: nothing is journaled and admetos_undo says it is unavailable. */
+  JOURNAL?: DurableObjectNamespace;
   /** Durable Object namespace of `TaintLabelStore` (ADR 0040). Unset (a bare local run): each isolate keeps its own labels. */
   TAINT?: DurableObjectNamespace;
   /** D1 database of the autonomy meters (migrations/). Unset: nothing is counted and the console's Autonomy report says so. */
@@ -97,7 +101,7 @@ function credentialFor(env: Env): ServiceCredential {
 
 function gatewayFor(env: Env) {
   if (!env.ISSUER || !env.MCP_CLIENT_ID || !env.MCP_CLIENT_SECRET) throw new Error("ISSUER, MCP_CLIENT_ID and MCP_CLIENT_SECRET are required");
-  const key = [env.ISSUER, env.PUBLIC_ORIGIN, env.MCP_CLIENT_ID, env.MCP_CLIENT_SECRET, env.EVENTS_URL, env.RATE_LIMITS, Boolean(env.RATE_LIMITER), env.POLICY_URL, env.POLICY_SECRET, Boolean(env.HELD_CALLS), Boolean(env.TAINT)].join("\n");
+  const key = [env.ISSUER, env.PUBLIC_ORIGIN, env.MCP_CLIENT_ID, env.MCP_CLIENT_SECRET, env.EVENTS_URL, env.RATE_LIMITS, Boolean(env.RATE_LIMITER), env.POLICY_URL, env.POLICY_SECRET, Boolean(env.HELD_CALLS), Boolean(env.TAINT), Boolean(env.JOURNAL)].join("\n");
   const metered = metersFor(env);
   if (cached?.key !== key || cached.meters !== metered) {
     // Fail closed, loudly: without a decision point the gateway lists tools but runs none.
@@ -120,6 +124,7 @@ function gatewayFor(env: Env) {
         ...(env.POLICY_URL && env.HELD_CALLS
           ? { approvals: httpApprovals({ url: env.POLICY_URL, credential, fetch: outbound }), waitpoints: logged ? loggedWaitpoints(durableObjectWaitpoints(env.HELD_CALLS), logged) : durableObjectWaitpoints(env.HELD_CALLS) }
           : {}),
+        ...(env.JOURNAL ? { journal: durableObjectJournal(env.JOURNAL) } : {}),
         limiter: env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER) : memoryLimiter(),
         limits: limitsFor(env.RATE_LIMITS),
         taint: env.TAINT ? durableObjectTaintLabels(env.TAINT) : memoryTaintLabels(),

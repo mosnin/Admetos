@@ -92,13 +92,12 @@
 .ac-avatar { flex: none; display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; font-size: .75rem; font-weight: 600; background: color-mix(in oklab, currentColor 10%, transparent); }
 .ac-chips { display: flex; flex-wrap: wrap; gap: .25rem; }
 .ac-chip { padding: .125rem .5rem; border-radius: 999px; font-size: .75rem; white-space: nowrap; background: color-mix(in oklab, currentColor 8%, transparent); }
-.ac-off { padding: .125rem .5rem; border-radius: 999px; font-size: .75rem; color: color-mix(in oklab, oklch(63.7% 0.237 25.331) 75%, currentColor); background: color-mix(in oklab, oklch(63.7% 0.237 25.331) 12%, transparent); }
 .ac-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Teams: a team's people and its add form go under its name, so a row never runs off a phone. */
 .ac main ul.ac-teams > li { flex-wrap: wrap; }
 .ac main ul.ac-teams > li > ul, .ac main ul.ac-teams > li > form:last-child { flex-basis: 100%; }
 .ac main ul.ac-teams > li > form:last-child { display: flex; gap: .5rem; }
-.ac main ul.ac-teams > li > form:last-child select { flex: 1; width: auto; }
+.ac main ul.ac-teams > li > form:last-child select { flex: 1; width: auto; min-width: 0; }
 /* With the script, a role select saves on change and its button goes. */
 .ac-js .ac-nojs { display: none; }
 .ac-menu { position: relative; }
