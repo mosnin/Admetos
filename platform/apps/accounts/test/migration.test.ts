@@ -42,3 +42,69 @@ describe("0006_personal_workspace_name", () => {
     ]);
   });
 });
+
+describe("0014_mcp_access", () => {
+  /** A database at 0013 with people, a workspace and a team in it, as production holds them. */
+  function atPrevious() {
+    const db = new Database(":memory:");
+    db.pragma("foreign_keys = ON"); // D1 always enforces foreign keys.
+    const at = MIGRATIONS.length - 1;
+    for (const sql of MIGRATIONS.slice(0, at)) db.exec(sql);
+    const now = Date.now();
+    const user = db.prepare(`insert into "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt") values (?, ?, ?, 1, ?, ?)`);
+    user.run("u1", "Ada", "ada@example.test", now, now);
+    user.run("u2", "Bo", "bo@example.test", now, now);
+    db.prepare(`insert into "organization" ("id", "name", "slug", "createdAt") values ('o1', 'Field notes', 'field-notes', ?)`).run(now);
+    const member = db.prepare(`insert into "member" ("id", "organizationId", "userId", "role", "createdAt") values (?, 'o1', ?, ?, ?)`);
+    member.run("m1", "u1", "owner", now);
+    member.run("m2", "u2", "member", now);
+    db.prepare(`insert into "orgTeam" ("id", "organizationId", "name", "createdAt", "updatedAt") values ('t1', 'o1', 'Ops', ?, ?)`).run(now, now);
+    db.prepare(`insert into "orgTeamMember" ("teamId", "organizationId", "userId", "createdAt") values ('t1', 'o1', 'u2', ?)`).run(now);
+    return db;
+  }
+  const key = (db: Database.Database, id: string, userId: string) =>
+    db
+      .prepare(
+        `insert into "mcpAccessKey" ("id", "userId", "organizationId", "name", "scopes", "keyHash", "hint", "membershipVersion", "createdAt", "expiresAt") values (?, ?, 'o1', 'Laptop', 'context:read', ?, 'abcd', 1, 0, 1)`,
+      )
+      .run(id, userId, `hash-${id}`);
+  const count = (db: Database.Database, table: string) => (db.prepare(`select count(*) as "n" from "${table}"`).get() as { n: number }).n;
+
+  it("adds its tables beside the rows already there and touches none of them", () => {
+    const db = atPrevious();
+    db.exec(MIGRATIONS.at(-1)!);
+    expect([count(db, "user"), count(db, "member"), count(db, "orgTeamMember")]).toEqual([2, 2, 1]);
+    expect([count(db, "mcpAccessKey"), count(db, "clientMetadataCache")]).toEqual([0, 0]);
+  });
+
+  it("is not applied twice: wrangler records it, and a second run fails without changing anything", () => {
+    const db = atPrevious();
+    db.exec(MIGRATIONS.at(-1)!);
+    key(db, "k1", "u1");
+    expect(() => db.exec(MIGRATIONS.at(-1)!)).toThrow(/already exists/);
+    expect(count(db, "mcpAccessKey")).toBe(1);
+  });
+
+  it("removes a person's keys with the person or the workspace, and nothing else", () => {
+    const db = atPrevious();
+    db.exec(MIGRATIONS.at(-1)!);
+    key(db, "k1", "u1");
+    key(db, "k2", "u2");
+    db.prepare(`delete from "user" where "id" = 'u2'`).run();
+    expect(db.prepare(`select "id" from "mcpAccessKey"`).all()).toEqual([{ id: "k1" }]);
+    expect(count(db, "organization")).toBe(1);
+    db.prepare(`delete from "organization" where "id" = 'o1'`).run();
+    expect(count(db, "mcpAccessKey")).toBe(0);
+    expect(count(db, "user")).toBe(1);
+  });
+
+  it("answers the key lookups from an index", () => {
+    const db = atPrevious();
+    db.exec(MIGRATIONS.at(-1)!);
+    const plan = (sql: string) => (db.prepare(`explain query plan ${sql}`).all() as { detail: string }[]).map((r) => r.detail).join(" ");
+    expect(plan(`select * from "mcpAccessKey" where "keyHash" = 'x'`)).toMatch(/USING INDEX/);
+    expect(plan(`select * from "mcpAccessKey" where "userId" = 'u1' order by "createdAt" desc`)).toMatch(/USING INDEX mcpAccessKey_userId_idx/);
+    expect(plan(`select * from "mcpAccessKey" where "organizationId" = 'o1' and "userId" = 'u1'`)).toMatch(/USING INDEX mcpAccessKey_organizationId_userId_idx/);
+    expect(plan(`select "etag" from "clientMetadataCache" where "clientId" = 'https://client.example.test/meta.json'`)).toMatch(/USING INDEX/);
+  });
+});
