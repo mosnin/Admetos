@@ -125,7 +125,34 @@ export const ObjectCard = z.discriminatedUnion("is", [
     organization: Ref.optional(),
   }),
   z.object({ is: z.literal("organization"), title: z.string().max(200), domain: z.string().max(253).optional() }),
-  z.object({ is: z.literal("agent"), title: z.string().max(200), status: z.enum(["active", "paused", "stopped"]).optional() }),
+  /**
+   * An agent. Past `status`, every field is ADR 0055 (agent federation) and
+   * optional: `health` is the source's own judgement, `lastActiveAt` when it
+   * last did anything, `platform` where it runs (`AGENT_PLATFORMS`),
+   * `owner` the person, team or org it answers to, and `spend` what the
+   * source itself metered for it this month. A source reports only the spend
+   * it incurred, never a figure it mirrored from elsewhere, so the registry
+   * can add records up without counting anything twice.
+   */
+  z.object({
+    is: z.literal("agent"),
+    title: z.string().max(200),
+    status: z.enum(["active", "paused", "stopped"]).optional(),
+    health: z.enum(["ok", "degraded", "failing", "unknown"]).optional(),
+    lastActiveAt: isoTime.optional(),
+    platform: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/).optional(),
+    owner: Ref.optional(),
+    spend: z
+      .object({
+        /** The calendar month in UTC the figure covers: `2026-12`. */
+        period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+        /** Integer millionths of `currency`. Never a float near money. */
+        micros: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+        /** `credits` for Admetos credits, otherwise an ISO 4217 code. */
+        currency: z.string().regex(/^(credits|[A-Z]{3})$/),
+      })
+      .optional(),
+  }),
   z.object({
     is: z.literal("work"),
     title: z.string().max(200),

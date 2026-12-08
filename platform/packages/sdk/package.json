@@ -28,7 +28,8 @@
     "./safety": "./src/safety.ts",
     "./spans": "./src/spans.ts",
     "./cards": "./src/cards.ts",
-    "./connections": "./src/connections.ts"
+    "./connections": "./src/connections.ts",
+    "./agents": "./src/agents.ts"
   },
   "files": [
     "dist",
@@ -97,6 +98,10 @@
       "./connections": {
         "types": "./dist/connections.d.ts",
         "default": "./dist/connections.js"
+      },
+      "./agents": {
+        "types": "./dist/agents.d.ts",
+        "default": "./dist/agents.js"
       }
     }
   },

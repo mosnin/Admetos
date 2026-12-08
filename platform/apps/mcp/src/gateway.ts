@@ -3,6 +3,7 @@ import {
   ApprovalHandle,
   HELD_CALL_TTL_SECONDS,
   MANDATE_META,
+  IDEMPOTENCY_META,
   MandateId,
   toolOutput,
   INDETERMINATE_META,
@@ -50,6 +51,9 @@ import type { HeldCall, Waitpoints } from "./waitpoint.js";
 import { callFacts, type AutonomyMeters, type MeteredCall } from "./autonomy.js";
 import { currentTrace, setSpanAttributes, startTrace } from "@admetos/sdk/trace";
 import { memoryTaintLabels, taintKey, type TaintLabels } from "./taint.js";
+
+/** The shape of an idempotency key a caller may pass on (the wallet's `IdempotencyKey`, which an effect key fits). */
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 
 /**
  * The org gateway (ADR 0012, specs/mcp-gateway.md): one Streamable HTTP MCP
@@ -428,10 +432,15 @@ export function createGateway(deps: GatewayDeps) {
       if (!parsed.success) return { error: { code: -32602, message: `${MANDATE_META} must be a mandate id (mnd_…).` } };
       mandate = parsed.data;
     }
+    // An idempotency key the caller names (ADR 0054): passed on to the app as it came, so an app can tell a repeat.
+    const idem = meta[IDEMPOTENCY_META];
+    if (idem !== undefined && (typeof idem !== "string" || !IDEMPOTENCY_KEY.test(idem))) {
+      return { error: { code: -32602, message: `${IDEMPOTENCY_META} must be 1 to 200 of A-Z a-z 0-9 . _ : -` } };
+    }
     // Nothing is forwarded until the decision point allows it (ADR 0025).
     const served = new Set(tools.map((tool) => tool.name));
     const gate = await checkPolicy(caller, app, split.tool, args, (name) => served.has(name), mandate);
-    if ("allowed" in gate) return forward(token, caller, app, split.tool, args, gate.allowed);
+    if ("allowed" in gate) return forward(token, caller, app, split.tool, args, gate.allowed, idem);
     return gate;
   }
 
@@ -450,7 +459,7 @@ export function createGateway(deps: GatewayDeps) {
    * may have run, so the caller is told not to repeat it rather than that the
    * app is unavailable.
    */
-  async function forward(token: string, caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>, receipt?: { id: string }): Promise<CallOutcome> {
+  async function forward(token: string, caller: Caller, app: CatalogApp, tool: string, args: Record<string, unknown>, receipt?: { id: string }, idempotencyKey?: string): Promise<CallOutcome> {
     const signal = AbortSignal.timeout(t.call);
     let session: Awaited<ReturnType<typeof openSession>>;
     try {
@@ -462,7 +471,7 @@ export function createGateway(deps: GatewayDeps) {
       return unavailable(app, true);
     }
     try {
-      const result = await session.request("tools/call", { name: tool, arguments: args }, receiptHeaders(receipt));
+      const result = await session.request("tools/call", { name: tool, arguments: args, ...(idempotencyKey ? { _meta: { [IDEMPOTENCY_META]: idempotencyKey } } : {}) }, receiptHeaders(receipt));
       return (await labelled(caller, app, tool)) ?? { result };
     } catch (err) {
       if (err instanceof RpcError) return (await labelled(caller, app, tool)) ?? { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
@@ -475,7 +484,7 @@ export function createGateway(deps: GatewayDeps) {
       }
       const traceId = currentTrace()?.traceId ?? startTrace().traceId;
       const hash = await argumentsHash(args);
-      log({ event: "mcp.call_indeterminate", org: caller.org.id, app: app.id, tool, effect, principal: caller.kind, argumentsHash: hash, traceId, reason: reason(err) });
+      log({ event: "mcp.call_indeterminate", org: caller.org.id, app: app.id, tool, effect, principal: caller.kind, argumentsHash: hash, traceId, ...(idempotencyKey ? { idempotencyKey } : {}), reason: reason(err) });
       return { result: indeterminate(app, tool, effect, hash, traceId) };
     }
   }

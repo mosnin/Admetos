@@ -700,6 +700,16 @@ describe("policy before every call (ADR 0025)", () => {
     for (const s of sent.filter((x) => !x.body.includes('"tools/call"'))) expect(s.headers[RECEIPT_ID_HEADER]).toBeUndefined();
   });
 
+  it("passes a caller's idempotency key on to the app with the call, and refuses a malformed one (ADR 0054)", async () => {
+    const key = "eff_0123456789abcdef0123456789abcdef";
+    await w.rpc(await personToken(), "tools/call", { name: "operate_create_task", arguments: { title: "Ship it" }, _meta: { "com.admetos/idempotency-key": key } }, "acme");
+    expect(appCalls()).toHaveLength(1);
+    expect(JSON.parse(appCalls()[0]!.body).params._meta).toEqual({ "com.admetos/idempotency-key": key });
+    const bad = await w.rpc(await personToken(), "tools/call", { name: "operate_create_task", arguments: { title: "Ship it" }, _meta: { "com.admetos/idempotency-key": "has a space" } }, "acme");
+    expect(bad.json.error?.code).toBe(-32602);
+    expect(appCalls()).toHaveLength(1);
+  });
+
   it("sends no receipt header for a receipt id of another shape", async () => {
     const allow = memoryPolicy().decide;
     w.policy.decide = async (req, signal) => ({ ...(await allow(req, signal)), receipt: { id: "has a space\r\nx-injected: 1", at: new Date(0).toISOString() } });

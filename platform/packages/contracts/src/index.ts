@@ -17,3 +17,5 @@ export * from "./research.js";
 export * from "./outcomes.js";
 export * from "./mandates.js";
 export * from "./quiet.js";
+export * from "./federation.js";
+export * from "./residents.js";
