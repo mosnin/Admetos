@@ -277,7 +277,7 @@ describe("app manifest", () => {
   it("reserves the platform's service ids, except the gateway's own first-party client", () => {
     const as = (id: string, firstParty = true) => manifestProblems(AppManifest.parse({ ...manifest, id, events: {}, publisher: { ...manifest.publisher, firstParty } }));
     for (const id of RESERVED_APP_IDS) {
-      if (id === "mcp" || id === "billing" || id === "agents") continue;
+      if (id === "mcp" || id === "billing" || id === "agents" || id === "messaging") continue;
       expect(as(id), id).toEqual([`id: ${id} is reserved for the platform`]);
     }
     expect(as("mcp")).toEqual([]);
@@ -287,6 +287,9 @@ describe("app manifest", () => {
     // The agent layer (ADR 0027) holds the agents audience, so only its first-party manifest may use the id.
     expect(as("agents")).toEqual([]);
     expect(as("agents", false)).toEqual(["id: agents is reserved for the platform"]);
+    // Messaging (ADR 0036) holds the messaging audience and the `messaging_` tool prefix.
+    expect(as("messaging")).toEqual([]);
+    expect(as("messaging", false)).toEqual(["id: messaging is reserved for the platform"]);
   });
   it("requires openid and https", () => {
     expect(AppManifest.safeParse({ ...manifest, auth: { ...manifest.auth, scopes: ["email"] } }).success).toBe(false);

@@ -23,6 +23,8 @@ export const SCOPES = {
   "wallet:charge": "Charge the workspace wallet within its limits",
   "wallet:govern": "Set the workspace wallet's budgets and caps",
   "realtime:subscribe": "Receive live updates",
+  "messaging:read": "Read messages people send to it",
+  "messaging:send": "Text people who chose it",
 } as const;
 
 export type Scope = keyof typeof SCOPES;
