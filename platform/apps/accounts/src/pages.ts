@@ -475,6 +475,12 @@ export function initials(name: string, email: string): string {
  * two-step status and last activity, change a role in its row, and remove a
  * person from the row's menu. Invitations sit under the members.
  */
+/** The Members count: people, and the invitations still out, counted apart ("4 people, 1 invited"). */
+export function peopleCount(people: number, invited: number): string {
+  const p = `${people} ${people === 1 ? "person" : "people"}`;
+  return invited ? `${p}, ${invited} invited` : p;
+}
+
 function membersTable(o: {
   base: string;
   manager: boolean;
@@ -495,7 +501,7 @@ function membersTable(o: {
     const teams = o.teamsOf.get(m.userId) ?? [];
     const approves = o.showTeams ? `<td data-label="Approves for">${teams.length ? `<span class="ac-chips">${teams.sort((a, b) => a.localeCompare(b)).map((t) => `<span class="ac-chip" title="${esc(t)}">${esc(t)}</span>`).join("")}</span>` : `<span aria-label="None">-</span>`}</td>` : "";
     const facts = o.manager
-      ? `<td data-label="Two-step">${m.twoFactor ? stateWord("On", "good") : stateWord("Off", "bad")}</td><td data-label="Active">${m.lastActive ? daysAgo(m.lastActive, o.now) : `<span aria-label="Never">-</span>`}</td><td>${
+      ? `<td data-label="Two-step">${m.twoFactor ? stateWord("On", "good") : stateWord("Off", "bad")}</td><td data-label="Active">${m.lastActive ? daysAgo(m.lastActive, o.now) : `<span aria-label="Never">-</span>`}</td><td class="ac-act">${
           m.editable
             ? `<details class="ac-menu"><summary class="ui-btn rounded-control" aria-label="More for ${esc(m.email)}">More</summary><form method="post" action="${o.base}/members/remove">${hidden("member", m.id)}${button("Remove from workspace", `data-destructive aria-label="Remove ${esc(m.email)}"`)}</form></details>`
             : ""
@@ -505,7 +511,7 @@ function membersTable(o: {
   });
   const invited = o.invitations.map((i) => {
     const pad = `${o.showTeams ? `<td data-label="Approves for"></td>` : ""}${o.manager ? `<td data-label="Two-step"></td><td data-label="Active"></td>` : ""}`;
-    const cancel = o.manager ? `<td><form method="post" action="${o.base}/invitations/cancel">${hidden("invitation", i.id)}${button("Cancel", `aria-label="Cancel invitation to ${esc(i.email)}"`)}</form></td>` : "";
+    const cancel = o.manager ? `<td class="ac-act"><form method="post" action="${o.base}/invitations/cancel">${hidden("invitation", i.id)}${button("Cancel", `aria-label="Cancel invitation to ${esc(i.email)}"`)}</form></td>` : "";
     return `<tr>${who("", i.email, "Invited")}<td data-label="Role"><span>${ROLE_LABEL[i.role]}</span></td>${pad}${cancel}</tr>`;
   });
   return `<table class="ac-members"><thead>${head}</thead><tbody>${[...rows, ...invited].join("")}</tbody></table>`;
@@ -650,7 +656,7 @@ export function orgPage(
   const nav = workspaceNav(base, { current: "overview", manager, connections: opts.connections, wallet: opts.wallet, cards: opts.cards });
   const body = [
     error(opts.error),
-    panel({ id: "members", label: "Members", note: String(opts.members.length), bodyHtml: members, bare: true, ...(manager && !opts.org.personal ? { footHtml: invite } : {}) }),
+    panel({ id: "members", label: "Members", note: peopleCount(opts.members.length, opts.invitations.length), bodyHtml: members, bare: true, ...(manager && !opts.org.personal ? { footHtml: invite } : {}) }),
     teams,
     panel({ id: "apps", label: "Apps", bodyHtml: apps ? rows(apps) : emptyState("No apps installed") }),
     agents ? panel({ id: "agents", label: "Agents", bodyHtml: rows(agents) }) : "",

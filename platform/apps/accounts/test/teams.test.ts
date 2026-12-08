@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ACCOUNTS_EVENT_DATA, ACCOUNTS_EVENT_TYPES, MAX_TEAMS_PER_MEMBER, accountsUrn, membershipChangeApplies, type EventEnvelope } from "@admetos/contracts";
 import type { BusPublisher, OutboxOrg } from "../src/outbox.js";
+import { peopleCount } from "../src/pages.js";
 import { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, teamsOfMember, NO_TEAMS_IN_PERSONAL, NOT_A_MEMBER, TEAM_NAME_TAKEN, TOO_MANY_TEAMS_FOR_MEMBER } from "../src/teams.js";
 import { Browser, ISSUER, appAudience, consent, exchange, manifest, org, person, register, setup, signUpThroughPages, startAuthorize, tokenRequest, verifier, type Env } from "./helpers.js";
 
@@ -198,6 +199,13 @@ describe("teams in a workspace (ADR 0042)", () => {
 });
 
 describe("the members table (Ingot 03)", () => {
+  it("counts people and invitations apart, as the Admetos app does", () => {
+    expect(peopleCount(4, 1)).toBe("4 people, 1 invited");
+    expect(peopleCount(1, 0)).toBe("1 person");
+    expect(peopleCount(2, 3)).toBe("2 people, 3 invited");
+  });
+
+
   it("shows owners and admins two-step and last activity, with the role changed in its row; members see neither", async () => {
     const env = await setup();
     const acme = await org(env, "acme");
@@ -220,6 +228,9 @@ describe("the members table (Ingot 03)", () => {
     expect(owner).toContain(`<button type="submit" class="ui-btn rounded-control ac-nojs" aria-label="Save role of ${acme.member.email}">Save</button>`);
     expect(owner).toContain(`<button type="submit" class="ui-btn rounded-control" data-destructive aria-label="Remove ${acme.member.email}">`);
     expect(owner).toContain('<summary class="ui-btn rounded-control"');
+    // Row actions share one column, and the count names people and invitations apart.
+    expect(owner).toContain('<td class="ac-act"><details class="ac-menu">');
+    expect(owner).toMatch(/<h2 class="ui-panel-h" id="members-h">Members <span class="ui-count">\d+ (person|people)(, \d+ invited)?<\/span><\/h2>/);
     // The one script it loads is this origin's, and only for those who can change roles.
     expect(res.headers.get("content-security-policy")).toContain("script-src 'self'");
     expect(owner).toContain('<script src="/assets/members.js" defer></script>');

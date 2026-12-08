@@ -107,6 +107,8 @@
 .ac-menu[open] > form { position: absolute; right: 0; z-index: 1; margin-top: .25rem; padding: .375rem; border-radius: .75rem; background: var(--color-background, Canvas); box-shadow: 0 8px 24px color-mix(in oklab, CanvasText 18%, transparent); }
 .ac-menu[open] > form button { white-space: nowrap; }
 .ac main .ac-members td:last-child { text-align: right; }
+/* One column for row actions: a member's More and an invitation's Cancel sit in the same box, flush right. */
+.ac main .ac-members td.ac-act > :is(form, details) { display: inline-block; margin: 0; vertical-align: middle; }
 /* A phone: each person is a card, the cells stacked under their name with their labels. */
 @media (max-width: 40rem) {
   .ac main table.ac-members, .ac main .ac-members tbody, .ac main .ac-members tr, .ac main .ac-members th, .ac main .ac-members td { display: block; }
