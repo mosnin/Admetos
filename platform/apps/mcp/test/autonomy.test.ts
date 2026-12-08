@@ -20,10 +20,10 @@ import { sqliteD1 } from "./d1.js";
 const ORG = "org_acme0001";
 const T0 = Date.parse("2026-12-08T09:00:00.000Z");
 
-async function facts(declared: Record<string, unknown> | undefined, args: Record<string, unknown> = {}): Promise<CallFacts> {
+async function facts(declared: Record<string, unknown> | undefined, args: Record<string, unknown> = {}, served: (tool: string) => boolean = () => true): Promise<CallFacts> {
   const d = declared as ToolPolicyDeclaration | undefined;
   const action: PolicyAction = await toolAction("operate", "tool", d, args);
-  return callFacts(action, d, args);
+  return callFacts(action, d, args, served);
 }
 
 describe("what one call reaches, from its declaration", () => {
@@ -58,6 +58,15 @@ describe("what one call reaches, from its declaration", () => {
     expect((await facts({ name: "tool", effect: "write", compensation: "manual" })).compensable).toBe(false);
     expect((await facts({ name: "tool", effect: "write", compensation: "none" })).compensable).toBe(false);
     expect((await facts({ name: "tool", effect: "read", compensation: inverse })).compensable).toBe(false);
+  });
+
+  it("is compensable only when the caller is served the inverse tool: otherwise it is manual", async () => {
+    // Operate serves create_task to people too, but delete_task to agents only.
+    const create = { name: "create_task", effect: "write", compensation: { tool: "delete_task", arguments: { taskId: "/result" } } };
+    const agent = new Set(["create_task", "delete_task"]);
+    const person = new Set(["create_task"]);
+    expect((await facts(create, {}, (t) => agent.has(t))).compensable).toBe(true);
+    expect((await facts(create, {}, (t) => person.has(t))).compensable).toBe(false);
   });
 
   it("names its record only when the tool declares a target and the argument is a URN of this app", async () => {
