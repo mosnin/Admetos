@@ -450,7 +450,7 @@ function membersTable(o: {
 }): string {
   const head = `<tr><th scope="col">Member</th><th scope="col">Role</th>${o.showTeams ? `<th scope="col">Approves for</th>` : ""}${o.manager ? `<th scope="col">Two-step</th><th scope="col">Active</th><th scope="col"><span class="ac-sr">Actions</span></th>` : ""}</tr>`;
   const who = (name: string, email: string, sub?: string) =>
-    `<th scope="row"><span class="ac-person"><span class="ac-avatar" aria-hidden="true">${esc(initials(name, email))}</span><span>${esc(name || email)}<small>${sub ?? esc(email)}</small></span></span></th>`;
+    `<th scope="row"><span class="ac-person"><span class="ac-avatar" aria-hidden="true">${esc(initials(name, email))}</span><span>${esc(name || email)}${sub ? `<small>${sub}</small>` : name ? `<small>${esc(email)}</small>` : ""}</span></span></th>`;
   const rows = o.members.map((m) => {
     const role = m.editable
       ? `<form method="post" action="${o.base}/members/role">${hidden("member", m.id)}${roleSelect(o.assignable, m.role, ` aria-label="Role of ${esc(m.email)}" data-autosubmit`)}<button type="submit" class="ac-nojs" aria-label="Save role of ${esc(m.email)}">Save</button></form>`
@@ -562,7 +562,7 @@ export function orgPage(
 </form>`
     : "";
   const teams = teamList || newTeam ? `<h2>Teams</h2>
-${teamList ? `<ul>${teamList}</ul>` : ""}
+${teamList ? `<ul class="ac-teams">${teamList}</ul>` : ""}
 ${newTeam}` : "";
   const remove = opts.canDelete
     ? `<form method="post" action="${base}/delete">

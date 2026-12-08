@@ -84,13 +84,21 @@
 .ac main .ac-members form { margin: 0; display: flex; gap: .5rem; align-items: center; }
 .ac main .ac-members select { width: auto; min-height: 2rem; padding: .25rem .5rem; border-radius: .5rem; }
 .ac-person { display: flex; align-items: center; gap: .625rem; min-width: 0; }
-.ac-person > span:last-child { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
-.ac-person small { display: block; font-weight: 400; }
+.ac-person > span:last-child { min-width: 0; overflow-wrap: break-word; font-weight: 500; }
+.ac-person small { display: block; font-weight: 400; overflow-wrap: anywhere; }
+/* A name is never squeezed to a letter a line: the person cell keeps room for one. */
+.ac main .ac-members th[scope="row"] { min-width: 11rem; }
+.ac main .ac-members thead th { white-space: nowrap; }
 .ac-avatar { flex: none; display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; font-size: .75rem; font-weight: 600; background: color-mix(in oklab, currentColor 10%, transparent); }
 .ac-chips { display: flex; flex-wrap: wrap; gap: .25rem; }
 .ac-chip { padding: .125rem .5rem; border-radius: 999px; font-size: .75rem; white-space: nowrap; background: color-mix(in oklab, currentColor 8%, transparent); }
 .ac-off { padding: .125rem .5rem; border-radius: 999px; font-size: .75rem; color: color-mix(in oklab, oklch(63.7% 0.237 25.331) 75%, currentColor); background: color-mix(in oklab, oklch(63.7% 0.237 25.331) 12%, transparent); }
 .ac-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Teams: a team's people and its add form go under its name, so a row never runs off a phone. */
+.ac main ul.ac-teams > li { flex-wrap: wrap; }
+.ac main ul.ac-teams > li > ul, .ac main ul.ac-teams > li > form:last-child { flex-basis: 100%; }
+.ac main ul.ac-teams > li > form:last-child { display: flex; gap: .5rem; }
+.ac main ul.ac-teams > li > form:last-child select { flex: 1; width: auto; }
 /* With the script, a role select saves on change and its button goes. */
 .ac-js .ac-nojs { display: none; }
 .ac-menu { position: relative; }
@@ -111,5 +119,5 @@
   .ac main .ac-members td[data-label]::before { content: attr(data-label); font-size: .75rem; color: color-mix(in oklab, currentColor 60%, transparent); }
   .ac main .ac-members td:empty { display: none; }
   .ac main .ac-members td:last-child:not([data-label]) { position: absolute; top: .625rem; right: 0; padding: 0 .5rem; }
-  .ac main .ac-members th[scope="row"] { padding-right: 5rem; }
+  .ac main .ac-members th[scope="row"] { padding-right: 5rem; min-width: 0; }
 }
