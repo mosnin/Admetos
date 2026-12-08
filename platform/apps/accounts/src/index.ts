@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { D1Dialect } from "kysely-d1";
-import type { InstallationGrant, RemovedInstallationGrant } from "@admetos/contracts";
+import type { CardsVaultService, InstallationGrant, RemovedInstallationGrant } from "@admetos/contracts";
 import type { Hono } from "hono";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
@@ -9,6 +9,7 @@ import type { ActivityOptions } from "./activity.js";
 import type { AutonomySource } from "./autonomy.js";
 import { createApp } from "./app.js";
 import { createAuth, type Auth } from "./auth.js";
+import { withCardVault } from "./cards.js";
 import { googleFromEnv } from "./google.js";
 import { installationGrant, removedInstallationGrant } from "./installations.js";
 import { driveRetirements } from "./keys.js";
@@ -48,6 +49,11 @@ export interface Env extends TracingEnv {
    * for the console's Autonomy report. Unset: the page says the meters are not connected.
    */
   GATEWAY_METERS?: AutonomySource;
+  /**
+   * Service binding to the card vault's `CardVault` entrypoint (RPC; apps/cards, ADR 0036):
+   * the Cards pages, and Accounts' lifecycle events handed to it directly. Unset: no Cards pages.
+   */
+  CARDS?: CardsVaultService;
 }
 
 /** The only place that names the realtime vendor the browser talks to. */
@@ -87,7 +93,8 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
     const mailer = mailerFromEnv(env);
     const activity = activityFor(env);
     const auth = createAuth(env, { dialect: new D1Dialect({ database: env.DB }), mailer });
-    const bus = busFor(env, auth);
+    // Lifecycle events also go straight to the card vault, so a grant ends without waiting on the bus.
+    const bus = withCardVault(busFor(env, auth), env.CARDS);
     const google = googleFromEnv(env);
     cached = {
       db: env.DB,
@@ -99,6 +106,7 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
         ...(env.MCP_ORIGIN ? { mcpOrigin: env.MCP_ORIGIN } : {}),
         ...(activity ? { activity: { ...activity, fetch: tracedFetch(fetch) } } : {}),
         ...(env.GATEWAY_METERS ? { autonomy: env.GATEWAY_METERS } : {}),
+        ...(env.CARDS ? { cards: env.CARDS } : {}),
         ...(bus ? { bus } : {}),
         ...(google ? { google: { ...google, fetch: tracedFetch(fetch) } } : {}),
         ...(env.CONNECTIONS_URL ? { connections: { url: env.CONNECTIONS_URL, fetch: tracedFetch(fetch) } } : {}),

@@ -30,6 +30,8 @@ Issuer: `https://accounts.admetos.org`
 | `/orgs/<slug>` | One org: members and installed apps, and Leave (everyone in it but the last owner); invitations, role changes, removals, app removal and the name (owners and admins) |
 | `/orgs/<slug>/activity` | The org's newest events, live (members only; `EVENTS_URL`, `REALTIME_FEED`; see `docs/specs/console.md`, "Activity"). `/orgs/<slug>/activity/feed` is the rows the page refetches; `/assets/activity.js` its script |
 | `/orgs/<slug>/autonomy` | What the org's agents asked of the gateway and of people, from the gateway's meters (owners and admins; `GATEWAY_METERS`; see `docs/specs/console.md`, "Autonomy") |
+| `/cards` | Your cards: add one on the provider's page, let an agent pay with it within limits, stop that, remove it, recent payments (`CARDS`; see `docs/specs/cards.md`) |
+| `/orgs/<slug>/cards` | The workspace's cards, the same for its owners and admins, granted to its agents only; a personal workspace redirects to `/cards` |
 | `/invite/<id>` | Join an org from an emailed invitation, signed in with the invited, verified address |
 | `/oauth2/register` | RFC 7591 registration for MCP clients only: public, code and refresh, linked to `urn:admetos:mcp`; 20 an hour per IP |
 | `/mcp/apps` | The MCP gateway's catalog of the caller's org (bearer: a gateway token) |
@@ -188,6 +190,7 @@ nobody can sign in by code, reset a password or be invited.
 | `MCP_ORIGIN` | var | Origin of the MCP gateway; defaults to `https://mcp.admetos.org` |
 | `EVENTS_URL` | var | The event bus: the console's activity feed, and where Accounts publishes its own events. Unset: they wait in the outbox |
 | `GATEWAY_METERS` | service binding | The gateway's `AutonomyReports` entrypoint (`admetos-mcp`), for the Autonomy report. Unset: the page says the meters are not connected |
+| `CARDS` | service binding | The card vault's `CardVault` entrypoint (`admetos-cards`, ADR 0036): the Cards pages, and Accounts' lifecycle events handed to it. Unset: no Cards pages or links |
 | `AUDIT_RETENTION_DAYS` | var | Days the audit log keeps a row; default 400, never under 365 |
 | `OUTBOX_RETENTION_DAYS` | var | Days a sent platform event stays in the outbox; default 7 |
 | `[triggers] crons` | wrangler | Every five minutes: publish the outbox, then retention |

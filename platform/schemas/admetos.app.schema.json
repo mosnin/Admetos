@@ -98,7 +98,10 @@
               "wallet:read",
               "wallet:charge",
               "wallet:govern",
+              "cards:pay",
               "realtime:subscribe",
+              "connections:read",
+              "connections:use",
               "research:read",
               "research:run",
               "catalog:call"
@@ -147,7 +150,10 @@
                   "wallet:read",
                   "wallet:charge",
                   "wallet:govern",
+                  "cards:pay",
                   "realtime:subscribe",
+                  "connections:read",
+                  "connections:use",
                   "research:read",
                   "research:run",
                   "catalog:call"
@@ -206,11 +212,42 @@
             "properties": {
               "filter": {
                 "type": "string",
-                "pattern": "^com\\.admetos\\.([a-z0-9_.-]+|\\*)(\\.\\*)?$"
+                "pattern": "^com\\.admetos\\.(([a-z0-9_.-]+|\\*)(\\.\\*)?|\\*\\.[a-z][a-z0-9_]*\\.([a-z][a-z0-9_]*|\\*))$"
               },
               "endpoint": {
                 "type": "string",
                 "format": "uri"
+              },
+              "quiet": {
+                "type": "object",
+                "properties": {
+                  "after_seconds": {
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 2592000
+                  },
+                  "match": {
+                    "default": {},
+                    "type": "object",
+                    "properties": {
+                      "subject": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "correlationid": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "after_seconds"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
