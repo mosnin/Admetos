@@ -73,6 +73,15 @@ describe("screens", () => {
     const org = text(await render("org", "/org"));
     expect(org).toContain("Invite");
     expect(org).toMatch(/Here now|Last seen/);
+    expect(org).toContain("Invitations waiting");
+    expect(org).toContain("Customer success and support operations");
+  });
+
+  it("a solo account's members page is one invitation and no org chrome", async () => {
+    const solo = text(await render("solo", "/org"));
+    expect(solo).toContain("Invite people");
+    expect(solo).not.toContain("Here now");
+    expect(solo).not.toContain("Teams");
   });
 
   it.each([
@@ -93,6 +102,7 @@ describe("screens", () => {
     ["/drive", "Drive"],
     ["/drive", "Every file"],
     ["/drive?folder=fld_reports", "November close"],
+    ["/org?member=usr_eli", "Agents they own"],
     ["/nowhere", "Nothing here"],
   ])("%s renders", async (path, expected) => {
     expect(text(await render("org", path))).toContain(expected);
