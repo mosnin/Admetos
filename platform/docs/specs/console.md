@@ -11,6 +11,7 @@ The signed-in pages of Accounts (`apps/accounts`): the account and the orgs it b
 - `/orgs/<slug>/activity`: the org's newest 50 events, newest first, live. Same membership check as `/orgs/<slug>` (403 whether or not the org exists; signed out goes to `/login` and back). Linked from `/orgs/<slug>`. Details below.
 - `/operator/apps`: register or update an app from its manifest. Operators only (below).
 - `/operator/agents`: the kill switch for one agent id: Revoke or Reactivate. Operators only (below).
+- `/operator/keys`: the issuer's signing keys, and Rotate. Operators only (below).
 - `/invite/<id>`: join. Requires a signed-in user whose verified email is the invited address; signed out goes to `/login` (where the code verifies the address), unverified to `/verify`, both returning here. A used invitation opens the org; an expired or withdrawn one says so.
 
 ## Personal workspace
@@ -51,6 +52,7 @@ An append-only record of security-relevant actions, in Accounts' D1 database (`a
 | `account.exported`, `account.erased` | "Your data" on the account page (ADR 0020) |
 | `consent.revoked` | revoking an app's consent (`/oauth2/delete-consent`), which also revokes that app's refresh tokens for the person in that workspace (ADR 0028) |
 | `session.revoked` (with which: one, all, others) | ending sessions, from the account page or Better Auth's revoke endpoints (ADR 0028) |
+| `signing_key.rotated` (with the previous and new kid) | the operator's key rotation, `/operator/keys` (ADR 0028) |
 
 `/orgs/<slug>/audit` shows the workspace's rows, newest first, 100 a page with "Older": what happened, to whom (a member by name, anything else by id), when, and who did it. A personal workspace's page also shows its owner's account rows (sign-ins, password and two-step changes). IPs are kept but not shown. Members get 403; anyone else gets what `/orgs/<slug>` gives them.
 
@@ -75,6 +77,7 @@ The cron (every five minutes, `src/retention.ts`) deletes, at most 500 rows per 
 | Sent outbox rows | `OUTBOX_RETENTION_DAYS` after the bus took them (default 7). Unsent rows stay. |
 | Audit rows | `AUDIT_RETENTION_DAYS` (default 400). A trigger refuses to delete a row younger than 365 days, whatever is configured, and a smaller setting is raised to 365. |
 | A workspace nobody is in (only erasing an account leaves one) | its events are sent, or 7 days have passed. Deleted as an owner's delete deletes one (grants, consents, installations, agent principals, invitations), audited as `organization.deleted` by Admetos. |
+| A rotated-out signing key | 10 hours 30 seconds after its rotation (`KEY_RETENTION_SECONDS`); the JWKS already leaves it out by then (ADR 0028). |
 
 ## Operators
 Operators are the user ids in `OPERATOR_USER_IDS`, the same list the provider allows to manage OAuth clients. `/operator/apps` is how an app gets registered in production (`specs/app-manifest.md`, "Registering an app"). Code: `apps/accounts/src/operator.ts`, routes in `app.ts`.
@@ -84,6 +87,7 @@ Operators are the user ids in `OPERATOR_USER_IDS`, the same list the provider al
 - Review. The manifest is checked as `admetos-conformance` checks it offline (`checkManifest`: the schema and `manifestProblems`, which include reserved ids); every problem is listed and nothing is registered. A valid one shows id, first party, homepage, redirect URIs, native redirect URIs, back-channel logout, scopes, agent scopes, MCP URL, published types and subscriptions, then Register, or Update when the id exists, with "Rotate secret".
 - Confirm. `POST /operator/apps` checks the manifest again and calls `registerAppFromManifest` with the operator's session. A new app's page shows its client id and secret (and the native client id when declared) once; the secret is stored hashed and never logged. Updating keeps the client id and secret; with "Rotate secret" the web client gets a new one, shown once, and the old one stops working at once.
 - Agents. `/operator/agents` takes an agent id and Revoke or Reactivate. Revoking stops new agent tokens for that id in every workspace at once (`agentPrincipal.status`; issued tokens live until they expire), publishes `com.admetos.accounts.agent.revoked` in the agent's workspace so apps that cached it stop it too, and writes `agent.revoked`; reactivating writes `agent.reactivated` and publishes nothing. An unknown id reads "No agent with that id" (404). Agents are still added, suspended and deleted in Govern; this is Accounts' own stop.
+- Signing keys. `/operator/keys` lists the keys the JWKS publishes (kid, when it was added, and for a rotated-out key when it leaves) and has one action, Rotate (ADR 0028). Rotating adds an ES256 key and makes it current; the old key stops signing at once and stays published for the longest signed token's lifetime plus the verifiers' clock tolerance (10 hours 30 seconds: ID tokens live 10 hours), so every token it signed verifies until it expires. Then the JWKS leaves it out and the cron deletes the row. Each rotation writes `signing_key.rotated` naming the operator and both kids. Nothing else changes keys: the jwt plugin has no rotation interval and mints a key only when none is live (a fresh deployment). Code: `apps/accounts/src/keys.ts`.
 - Trail. Each registration writes an `operator.app_registered` audit row (above) with the operator, the app, the client id and whether it was created or its secret rotated, never a secret.
 
 ## Every post

@@ -50,6 +50,7 @@ export const AUDIT_ACTIONS = [
   "account.erased",
   "consent.revoked",
   "session.revoked",
+  "signing_key.rotated",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

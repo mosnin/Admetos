@@ -63,6 +63,7 @@ import {
   loginPage as loginPageView,
   namePage,
   operatorAgentsPage,
+  operatorKeysPage,
   operatorAppsPage,
   operatorDonePage,
   operatorReviewPage,
@@ -79,6 +80,7 @@ import {
 import { resolveUrn } from "./resolve.js";
 import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier, exportAccount, type EraseBlocker } from "./rights.js";
 import { guessLimits, type GuessKind } from "./security.js";
+import { listSigningKeys, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
 import type { BusPublisher } from "./outbox.js";
 
@@ -1198,6 +1200,21 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!found) return operatorAgentsPage({ agentId, error: "No agent with that id" }, 404);
     publishSoon(c);
     return operatorAgentsPage({ done: status === AGENT_STATUS.revoked ? `Revoked ${agentId}` : `Reactivated ${agentId}` });
+  });
+
+  // The issuer's signing keys: the one place they change, audited (keys.ts, ADR 0028).
+  app.get("/operator/keys", async (c) => {
+    const user = await operator(c, "/operator/keys");
+    return user instanceof Response ? user : operatorKeysPage(await listSigningKeys((await auth.$context).adapter));
+  });
+
+  app.post("/operator/keys", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await operator(c, "/operator/keys");
+    if (user instanceof Response) return user;
+    const context = await auth.$context;
+    const { current } = await rotateSigningKey(context, auth.security, user.id);
+    return operatorKeysPage(await listSigningKeys(context.adapter), { done: `Rotated. ${current} signs from now on` });
   });
 
   // ---- console: your account, your orgs and the people and apps in them (members.ts)

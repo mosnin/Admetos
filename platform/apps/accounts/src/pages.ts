@@ -749,6 +749,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "account.erased": "Account deleted",
   "consent.revoked": "App access revoked",
   "session.revoked": "Signed out elsewhere",
+  "signing_key.rotated": "Signing key rotated",
 };
 
 /**
@@ -820,6 +821,25 @@ ${error(opts.error)}${notice(opts.done)}
 <p><button type="submit" name="status" value="revoked">Revoke</button> <button type="submit" name="status" value="active">Reactivate</button></p>
 </form>`,
     status,
+    { layout: "console" },
+  );
+}
+
+/** The issuer's published signing keys, newest first, and the one action that changes them (keys.ts). */
+export function operatorKeysPage(keys: readonly { kid: string; createdAt: Date; retiresAt?: Date }[], opts: { done?: string } = {}): Response {
+  const rows = keys
+    .map((k) => `<li><code>${esc(k.kid)}</code> <small>added ${when(k.createdAt)}${k.retiresAt ? `, published until ${when(k.retiresAt)}` : ", current"}</small></li>`)
+    .join("");
+  return page(
+    "Signing keys",
+    `
+<h1>Signing keys</h1>
+${notice(opts.done)}
+<ul>${rows}</ul>
+<form method="post" action="/operator/keys">
+<p><button type="submit">Rotate</button></p>
+</form>`,
+    200,
     { layout: "console" },
   );
 }

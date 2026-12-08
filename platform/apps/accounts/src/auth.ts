@@ -35,6 +35,7 @@ import { activeOrgId, createPersonalSpace, findOrgClaim, isPersonal, soleOrgId, 
 import { platformBusClaims } from "./outbox.js";
 import { ACCOUNTS_EVENT_TYPES, accountsUrn } from "@admetos/contracts";
 import { GOOGLE_PROVIDER } from "./google.js";
+import { ID_TOKEN_TTL_SECONDS, JWKS_OPTIONS } from "./keys.js";
 import { EraseBlocked, eraseAccount } from "./rights.js";
 import { createSecurity, memberRoleOf, recordMemberGone, recordRoleChanged, type Security } from "./security.js";
 
@@ -145,7 +146,8 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
   // A deleted workspace, from the plugin's hook (which still sees it) to the after hook.
   const deletedOrgs = new Map<string, { id: string; slug: string; name: string }>();
   const jwtOptions: JwtOptions = {
-    jwks: { keyPairConfig: { alg: "ES256" }, jwksPath: "/.well-known/jwks.json" },
+    // Keys change only through the operator's audited rotation (keys.ts).
+    jwks: JWKS_OPTIONS,
     jwt: { issuer: env.ISSUER },
     // Session JWTs are not part of this provider's surface.
     disableSettingJwtHeader: true,
@@ -546,6 +548,8 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         storeTokens: { hash: (token) => storedTokenHash(token) },
         codeExpiresIn: 300,
         accessTokenExpiresIn: 900,
+        // The longest-lived signed token; a rotated-out key stays published this long (keys.ts).
+        idTokenExpiresIn: ID_TOKEN_TTL_SECONDS,
         m2mAccessTokenExpiresIn: MACHINE_TOKEN_TTL_SECONDS,
         // The MCP gateway's audience (ADR 0012): sign-in and a refresh token (without offline_access a
         // refresh would issue no new one) plus the scopes an installation can grant; never profile,
