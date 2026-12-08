@@ -9,7 +9,7 @@ ADR 0023 limited the MCP gateway and the bus. Every product also answers callers
 | Product | Store | What was unbounded or unclear |
 |---|---|---|
 | Operate | Convex table, fixed windows | Failing bearers on `/api/mcp` and failing grants on `/oauth/token`: every one a database lookup, no count. No body cap on OAuth or MCP. Registration refused with 429 but no `Retry-After`. |
-| Podium | memory per node | Failing `Authorization` headers looked up without a count. Webhook signature failures without a count. 429 without `Retry-After`. |
+| Podium | memory per node (since moved to its database, shared by every node) | Failing `Authorization` headers looked up without a count. Webhook signature failures without a count. 429 without `Retry-After`. |
 | Scalar | Upstash, memory without it | Failing bearers on `/api/mcp` unbounded. Legacy `/api/oauth/token` unbounded. 429s without an exact `Retry-After`. No body caps on OAuth. |
 | Symbolic | Workers rate-limit binding | Every caller without a principal shared one bucket, so one flood refused every stranger. |
 | Swarms | Postgres in production | Failing API keys looked up without a count. |
@@ -50,7 +50,7 @@ Known failure modes of the chosen option: a flood from many addresses is only bo
 - `packages/conformance/test/ratelimit.test.ts`: a refusal from `rateLimitedResponse` passes; a 429 without `Retry-After`, with a wait in the body that disagrees with the header, with the wrong code, or cacheable, fails with a reason.
 - `apps/events/test/events.test.ts`: the bus's refusal names `rate_limited`.
 - Operate `tests/rate-limits.test.ts`, `tests/rate-limits-mcp.test.ts`: failing bearers on `/api/mcp` and failing grants on `/oauth/token` are counted per address and refused past 60 a minute with `Retry-After`; a valid key and a valid grant from an address that spent its budget, verified by the proxy secret or not, are served (`tests/oauth-token-route.test.ts`); oversized OAuth and MCP bodies are 413; registration's 429 carries `Retry-After`.
-- Podium `apps/server/src/ratelimit.test.ts`, `security.test.ts` (SQLite and Postgres): a flood of failing credentials is cut off with `Retry-After` and `code: "rate_limited"`, and a valid token from that address is still served; sign-in refusals carry both.
+- Podium `apps/server/src/ratelimit.test.ts`, `security.test.ts` (SQLite and Postgres): a flood of failing credentials is cut off with `Retry-After` and `code: "rate_limited"`, and a valid token from that address is still served; sign-in refusals carry both. Podium counts every limit in its database (`rate_limits`, one upsert per counted request, pruned by the scheduler): two servers sharing one database reach the failing-credential limit together, and a window resets (`migrations.test.ts` covers the table's migration).
 - Scalar `tests/rate-limit.test.ts`, `tests/mcp-check.test.ts`: the MCP failing-bearer gate, and a valid bearer from a spent address answered 200 on the real route; exact `Retry-After` on the OAuth routes, the legacy token route's limit, body caps.
 - Scalar `tests/rate-limit-routes.test.ts`: failing AgentPhone keys and bad Clerk signatures from one address are refused past 60 a minute with the exact `Retry-After`, and a valid key or signed delivery from that address is served; x402's 429 carries the exact wait and the contract body.
 - Accounts `apps/accounts/test/grant-limits.test.ts`: 120 failing grants for one client and grant type, from any addresses, are answered 400; the next is 429 with `Retry-After` and `no-store`; a valid grant for that client is still 200; a token request over 16 KiB is 413.
@@ -76,9 +76,8 @@ Nothing to do. A person using one product with one agent never comes near a limi
 3. Swarms: keep `RATE_LIMIT_BACKEND=postgres` in production (the config check already requires it).
 4. Scalar: configure Upstash in production; without it Scalar counts per instance.
 5. stored.to: configure Upstash in production. Its limits depend on it entirely: without it stored.to counts nothing.
-6. Podium: run one server process, or move its limiter to a shared store (Redis or Postgres) before running several. It counts in memory per node, so N nodes allow N times each limit.
-7. Connections: deploy with the `RATE_LIMITER` Durable Object binding and its `v1` migration (`wrangler.toml`); without the binding it counts in each isolate's memory, which is no limit.
-8. Deploy the events Worker; clients that matched the bus's old `"rate limited"` string must match `rate_limited`.
+6. Connections: deploy with the `RATE_LIMITER` Durable Object binding and its `v1` migration (`wrangler.toml`); without the binding it counts in each isolate's memory, which is no limit.
+7. Deploy the events Worker; clients that matched the bus's old `"rate limited"` string must match `rate_limited`.
 
 ## Not yet
 
@@ -86,4 +85,4 @@ Nothing to do. A person using one product with one agent never comes near a limi
 - Per-org budgets for expensive work (model calls, outbound fetches, exports) exist in Operate (daily action budget), Swarms (paid execution rules) and Podium (metered usage) but not as one class across products.
 - Scalar's bulk import refuses with 429 when a user has created too many records in a sliding window, without `Retry-After`: the wait depends on when the oldest record in the window was created, which the count does not read. It is a creation budget rather than a rate, and moves to the per-org budget class above.
 - Connections' webhooks keep their 5 MiB body cap rather than 1 MiB, because GitHub's push payloads exceed 1 MiB; the signature is checked before the body is parsed.
-- stored.to without Upstash and Podium on several nodes are owner steps 5 and 6, not code changes.
+- stored.to without Upstash is owner step 5, not a code change.
