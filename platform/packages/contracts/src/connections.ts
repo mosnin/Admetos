@@ -2,7 +2,8 @@ import { z } from "zod";
 import { AgentId, Slug, UserId } from "./ids.js";
 import type { Scope } from "./scopes.js";
 import { ACCOUNTS_EVENT_TYPES, type AccountsEventType } from "./events.js";
-import type { PolicyEffect, ToolCompensation, ToolOutput, ToolPolicyDeclaration } from "./policy.js";
+import type { PolicyEffect, PolicyEnvironment, SensitiveArea, ToolCompensation, ToolOutput, ToolPolicyDeclaration } from "./policy.js";
+import { DEVELOPER_TOOLKITS } from "./devplatforms.js";
 
 /**
  * Account-level connections (ADR 0035). A person or an org connects Gmail,
@@ -142,6 +143,11 @@ export interface CatalogTool {
   compensation?: ToolCompensation;
   /** Instant only: the most a call may cost, in credits (1 credit = $0.001). The wallet holds this much before the call. */
   maxCredits?: number;
+  /** Direct toolkits: the input schema is ours, so the declaration can read its arguments (ADR 0045). */
+  inputSchema?: Record<string, unknown>;
+  /** The deployed runtime the tool acts on, fixed or read from an argument. Only developer platforms have one. */
+  environment?: PolicyEnvironment | { argument: string };
+  areas?: SensitiveArea[];
 }
 
 export interface CatalogToolkit {
@@ -149,6 +155,8 @@ export interface CatalogToolkit {
   slug: string;
   name: string;
   kind: ToolkitKind;
+  /** `direct`: a first-party connector, not the provider adapter (ADR 0045). New connections go there; old ones keep their provider. */
+  via?: "direct";
   tools: readonly CatalogTool[];
 }
 
@@ -163,8 +171,8 @@ const paid = (name: string, description: string, maxCredits: number): CatalogToo
  * exposes for each, with their policy facts. A product may call any tool of a
  * catalog toolkit through the product API (its own policy governs it, ADR
  * 0025); agents and MCP clients get exactly these, declared in the
- * connections manifest. Third-party records have no deploy environment, so no
- * declaration names one.
+ * connections manifest. Only the developer platforms (ADR 0045) act on a
+ * deployed runtime, so only their declarations name an environment.
  */
 export const CONNECTIONS_CATALOG: readonly CatalogToolkit[] = [
   {
@@ -220,16 +228,6 @@ export const CONNECTIONS_CATALOG: readonly CatalogToolkit[] = [
     tools: [read("notion_search_notion_page", "Search pages."), write("notion_create_notion_page", "Create a page.")],
   },
   {
-    slug: "github",
-    name: "GitHub",
-    kind: "connect",
-    tools: [
-      read("github_list_repository_issues", "List a repository's issues."),
-      write("github_create_an_issue", "Open an issue."),
-      write("github_create_an_issue_comment", "Comment on an issue or pull request."),
-    ],
-  },
-  {
     slug: "linear",
     name: "Linear",
     kind: "connect",
@@ -262,6 +260,8 @@ export const CONNECTIONS_CATALOG: readonly CatalogToolkit[] = [
   // Ad accounts: products drive these through the product API under their own approvals; the gateway exposes reads only.
   { slug: "googleads", name: "Google Ads", kind: "connect", tools: [read("googleads_get_campaign_by_name", "Read a campaign.", "trusted")] },
   { slug: "metaads", name: "Meta Ads", kind: "connect", tools: [read("metaads_get_insights", "Read ad insights.", "trusted")] },
+  // Developer platforms, connected directly (ADR 0045).
+  ...DEVELOPER_TOOLKITS,
   // Instant: run on the provider's account, paid from the workspace wallet, public data only.
   { slug: "exa", name: "Exa", kind: "instant", tools: [paid("exa_search", "Search the web.", 50)] },
   { slug: "firecrawl", name: "Firecrawl", kind: "instant", tools: [paid("firecrawl_scrape", "Fetch a web page as text.", 50), paid("firecrawl_search", "Search the web and fetch results.", 100)] },
@@ -301,6 +301,8 @@ export function connectionsToolDeclarations(): ToolPolicyDeclaration[] {
       name: t.name,
       effect: t.effect,
       ...(t.irreversible ? { irreversible: true } : {}),
+      ...(t.areas?.length ? { areas: [...t.areas] } : {}),
+      ...(t.environment !== undefined ? { environment: t.environment } : {}),
       ...(t.compensation !== undefined ? { compensation: t.compensation } : {}),
       output: t.output,
     })),

@@ -1,0 +1,118 @@
+// Every screen, rendered to HTML in each account shape (new solo, solo with agents, team), from the fake's
+// own answers. Loading and error states are rendered from the shared primitives they all go through.
+import { renderToString } from "react-dom/server";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it } from "vitest";
+import { App } from "../src/app";
+import { fakeClient, type Scenario } from "../src/client/fake";
+import { ClientError } from "../src/client/port";
+import { Load } from "../src/components/load";
+import { DataProvider, type Resource } from "../src/lib/data";
+
+async function seedFor(scenario: Scenario): Promise<Map<string, unknown>> {
+  const c = fakeClient(scenario);
+  const agents = await c.agents();
+  const seed = new Map<string, unknown>([
+    ["viewer", await c.viewer()],
+    ["home", await c.home()],
+    ["agents", agents],
+    ["approvals:waiting", await c.approvals("waiting")],
+    ["approvals:decided", await c.approvals("decided")],
+    ["work:everything", await c.work("everything")],
+    ["connections", await c.connections()],
+    ["drive", await c.drive()],
+    ["wallet", await c.wallet()],
+    ["cards", await c.cards()],
+    ["mandates", await c.mandates()],
+    ["policies", await c.policies()],
+    ["audit", await c.audit()],
+    ["members", await c.members()],
+  ]);
+  for (const a of agents) {
+    seed.set(`agent:${a.id}`, await c.agent(a.id));
+    seed.set(`chat:${a.id}`, await c.chat(a.id));
+  }
+  return seed;
+}
+
+async function render(scenario: Scenario, path: string): Promise<string> {
+  const seed = await seedFor(scenario);
+  return renderToString(
+    <MemoryRouter initialEntries={[path]}>
+      <DataProvider client={fakeClient(scenario)} seed={seed}>
+        <App />
+      </DataProvider>
+    </MemoryRouter>,
+  );
+}
+
+const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+
+describe("screens", () => {
+  it("a brand-new solo account sees a complete first run, not an empty app", async () => {
+    const home = text(await render("new", "/"));
+    expect(home).toContain("Get set up");
+    expect(home).toContain("0 of 3");
+    expect(home).toContain("Bring your first agent");
+    expect(home).not.toContain("Members");
+    expect(text(await render("new", "/agents"))).toContain("No agents yet");
+    expect(text(await render("new", "/work"))).toContain("No work yet");
+    expect(text(await render("new", "/drive"))).toContain("No files yet");
+    expect(text(await render("new", "/connections"))).toContain("Nothing connected yet");
+    expect(text(await render("new", "/chat"))).toContain("No one to talk to yet");
+  });
+
+  it("a team admin sees what waits on them, who is working, and the team chrome", async () => {
+    const home = text(await render("org", "/"));
+    expect(home).toContain("Waiting on you");
+    expect(home).toContain("Working now");
+    expect(home).toContain("Members");
+    const org = text(await render("org", "/org"));
+    expect(org).toContain("Invite");
+    expect(org).toMatch(/Here now|Last seen/);
+  });
+
+  it.each([
+    ["/agents", "Working"],
+    ["/agents/agt_01scout", "Claims met"],
+    ["/chat/agt_01scout", "Which leads from the trade show"],
+    ["/governance", "Waiting"],
+    ["/governance/mandates", "Standing"],
+    ["/governance/rules", "Rules"],
+    ["/governance/audit", "Recent"],
+    ["/billing", "By agent"],
+    ["/drive", "Drive"],
+    ["/nowhere", "Nothing here"],
+  ])("%s renders", async (path, expected) => {
+    expect(text(await render("org", path))).toContain(expected);
+  });
+
+  it("draws an agent's ask in chat as the approval it names, loaded by id", async () => {
+    const html = text(await render("solo", "/chat/agt_01scout"));
+    expect(html).toContain("Approve");
+  });
+
+  it("never draws a status dot for an agent: only people have presence", async () => {
+    for (const path of ["/", "/agents", "/agents/agt_01scout"]) {
+      const html = await render("org", path);
+      expect(html).not.toMatch(/aria-label="(Online|Away)"/);
+    }
+    expect(await render("org", "/org")).toMatch(/aria-label="(Online|Away)"/);
+  });
+});
+
+describe("states", () => {
+  const draw = (r: Resource<string>) => text(renderToString(<Load r={r}>{(d) => <p>{d}</p>}</Load>));
+  const reload = () => {};
+  it("loading keeps the row geometry", () => {
+    expect(renderToString(<Load r={{ status: "loading", data: undefined, error: undefined, reload }}>{() => null}</Load>)).toContain('role="status"');
+  });
+  it("errors say what happened, and pending says not connected", () => {
+    expect(draw({ status: "error", data: undefined, error: new ClientError("offline"), reload })).toContain("You are offline");
+    expect(draw({ status: "error", data: undefined, error: new ClientError("pending", "ADR 0052"), reload })).toContain("Not connected yet");
+    expect(draw({ status: "error", data: undefined, error: new ClientError("forbidden"), reload })).not.toContain("Try again");
+  });
+  it("stale data stays on screen with a line saying why", () => {
+    expect(draw({ status: "ready", data: "kept", error: new ClientError("offline"), reload })).toContain("Showing what you last saw");
+  });
+});

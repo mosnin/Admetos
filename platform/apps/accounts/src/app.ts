@@ -13,6 +13,7 @@ import {
   QuietHours,
   accountsUrn,
   catalogToolkit,
+  isDirectToolkit,
   grantAllowed,
   granteeKey,
   parseGranteeKey,
@@ -108,7 +109,17 @@ import { guessLimits, type GuessKind } from "./security.js";
 import { driveRetirements, listSigningKeys, retireSigningKey, retirementProgress, rotateSigningKey } from "./keys.js";
 import type { AuditInput } from "./audit.js";
 import type { BusPublisher } from "./outbox.js";
-import { ConnectionsRefused, connectionsManager, returnTarget, type ConnectionView, type ConnectionsOptions } from "./connections.js";
+import {
+  CLEAR_LINK_COOKIE,
+  ConnectionsRefused,
+  connectionsManager,
+  linkCookie,
+  linkParams,
+  readLinkCookie,
+  returnTarget,
+  type ConnectionView,
+  type ConnectionsOptions,
+} from "./connections.js";
 import { MessagingRefused, messagingManager, type MessagingOptions } from "./messaging.js";
 
 interface AuthCall {
@@ -1614,8 +1625,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   });
 
   /** The signed-in, verified viewer and their role in the org named in the path, or the response refusing them. */
-  async function orgViewer(c: Context, then = "") {
-    const slug = c.req.param("org") ?? "";
+  async function orgViewer(c: Context, then = "", orgSlug?: string) {
+    const slug = orgSlug ?? c.req.param("org") ?? "";
     const user = await verifiedUser(c, `/orgs/${encodeURIComponent(slug)}${then}`);
     if (user instanceof Response) return user;
     const db = (await auth.$context).adapter;
@@ -1958,9 +1969,13 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         const taken = new Set(x.grants.map(granteeKey));
         return {
           id: x.id,
+          toolkit: x.toolkit,
           name: catalogToolkit(x.toolkit)?.name ?? x.toolkit,
+          ...(x.label ? { account: x.label } : {}),
           owner: x.owner.kind === "org" ? "Workspace" : mine ? "You" : (people.get(x.owner.id) ?? "Former member"),
           status: x.status,
+          token: x.token ?? "provider",
+          ...(x.lastUsedAt !== undefined ? { lastUsedAt: x.lastUsedAt } : {}),
           manageable: admin || mine,
           grants: x.grants.map((g) => ({ key: granteeKey(g), label: label(g) })),
           options: candidates.filter((g) => grantAllowed(x.owner, g) && !taken.has(granteeKey(g))).map((g) => ({ key: granteeKey(g), label: label(g) })),
@@ -1974,7 +1989,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return returnTarget(v.db, (await listInstallations(v.db, v.org.id)).map((i) => i.appId), returnTo);
   }
 
-  async function renderConnections(v: Viewer, opts: { returnTo?: string; toolkit?: string; error?: string; status?: number } = {}) {
+  async function renderConnections(v: Viewer, opts: { returnTo?: string; toolkit?: string; longLivedOnly?: boolean; error?: string; status?: number } = {}) {
     const { error, status = 200 } = opts;
     const back = await backFor(v, opts.returnTo);
     const toolkits = CONNECTIONS_CATALOG.filter((k) => k.kind === "connect").map((k) => ({ slug: k.slug, name: k.name }));
@@ -1983,7 +1998,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const read = await connectionRows(v);
     if (!read) return connectionsPage({ ...base, unavailable: true, connections: [] }, status);
     const instant = admin ? { enabled: read.instantEnabled, names: CONNECTIONS_CATALOG.filter((k) => k.kind === "instant").map((k) => k.name) } : undefined;
-    return connectionsPage({ ...base, unavailable: false, connections: read.rows, ...(instant ? { instant } : {}) }, status);
+    return connectionsPage({ ...base, unavailable: false, connections: read.rows, ...(opts.longLivedOnly ? { longLivedOnly: true } : {}), ...(instant ? { instant } : {}) }, status);
   }
 
   /** One connection's page, or the list (with the error) when it is gone or cannot be read. */
@@ -1992,7 +2007,15 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const row = read?.rows.find((r) => r.id === id);
     if (!row) return renderConnections(v, { ...(opts.returnTo ? { returnTo: opts.returnTo } : {}), ...(read ? { error: opts.error ?? CONNECTIONS_REFUSED.not_found, status: 404 } : {}) });
     const back = await backFor(v, opts.returnTo);
-    return connectionPage({ org: { slug: v.org.slug, name: v.org.name }, connection: row, ...(back ? { back } : {}), ...(opts.error ? { error: opts.error } : {}) }, opts.status ?? 200);
+    // A workspace's Cloudflare connection: its admins see where to point its alerts (ADR 0046).
+    let webhook: { url: string; secret: string } | undefined;
+    if (row.toolkit === "cloudflare" && row.owner === "Workspace" && row.status === "active" && isManager(v.role)) {
+      webhook = await (await connectionsFor(v)).webhook(id).catch(() => undefined);
+    }
+    return connectionPage(
+      { org: { slug: v.org.slug, name: v.org.name }, connection: row, ...(back ? { back } : {}), ...(opts.error ? { error: opts.error } : {}), ...(webhook ? { webhook } : {}) },
+      opts.status ?? 200,
+    );
   }
 
   const connectionsPath = (v: Viewer, id?: string, returnTo?: string) => {
@@ -2007,7 +2030,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (v instanceof Response) return v;
     const returnTo = c.req.query("return_to");
     const toolkit = c.req.query("toolkit");
-    return renderConnections(v, { ...(returnTo ? { returnTo } : {}), ...(toolkit ? { toolkit } : {}) });
+    const longLivedOnly = c.req.query("lifetime") === "long";
+    return renderConnections(v, { ...(returnTo ? { returnTo } : {}), ...(toolkit ? { toolkit } : {}), ...(longLivedOnly ? { longLivedOnly } : {}) });
   });
 
   /** Back from the provider's consent screen: the page reads the connection's state again. */
@@ -2016,6 +2040,48 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const v = await orgViewer(c, "/connections");
     if (v instanceof Response) return v;
     return seeOther(connectionsPath(v, undefined, c.req.query("return_to")), []);
+  });
+
+  const LINK_REFUSED: Record<string, string> = {
+    denied: "Connecting was cancelled",
+    mismatch: "That installation isn't yours to connect. Start again from here.",
+    expired: "Connecting took too long. Start again.",
+    already_connected: "That account is already connected",
+    provider_unavailable: "The platform didn't answer. Try again.",
+  };
+
+  /**
+   * Back from GitHub, Vercel or Cloudflare (ADR 0045). The person at this browser must be the
+   * one who started, with the state their cookie holds; the service proves what the platform
+   * sent before the connection becomes active. A next step (GitHub's authorization) goes
+   * straight on, keeping the cookie.
+   */
+  app.get("/connections/link/:toolkit{github|vercel|cloudflare}", async (c) => {
+    if (!options.connections) return c.notFound();
+    const cookie = readLinkCookie(c.req.header("cookie"));
+    if (!cookie) return seeOther("/", [CLEAR_LINK_COOKIE]);
+    const v = await orgViewer(c, "/connections", cookie.org);
+    if (v instanceof Response) return v;
+    const done = (opts: { error?: string; status?: number; id?: string } = {}) => {
+      const to = connectionsPath(v, opts.id, cookie.returnTo);
+      if (!opts.error) return seeOther(to, [CLEAR_LINK_COOKIE]);
+      return renderConnections(v, { ...(cookie.returnTo ? { returnTo: cookie.returnTo } : {}), error: opts.error, status: opts.status ?? 400 }).then((r) => {
+        r.headers.append("set-cookie", CLEAR_LINK_COOKIE);
+        return r;
+      });
+    };
+    // Connected through the provider adapter instead (no direct connector configured): just look again.
+    if (!cookie.state) return done();
+    const redirectUri = new URL(`/connections/link/${c.req.param("toolkit")}`, origin).toString();
+    try {
+      const answer = await (await connectionsFor(v)).link(cookie.connection, { state: cookie.state, redirectUri, params: linkParams(c.req.query()) });
+      if (answer.kind === "next") return seeOther(answer.url, []);
+      if (answer.kind === "linked") return done({ id: cookie.connection });
+      return done({ error: LINK_REFUSED[answer.reason] ?? "That didn't work. Try again." });
+    } catch (err) {
+      if (!(err instanceof ConnectionsRefused)) throw err;
+      return done({ error: CONNECTIONS_REFUSED[err.code] ?? "That didn't work. Try again.", status: err.status >= 500 ? 503 : 400 });
+    }
   });
 
   app.get("/orgs/:org/connections/:id{con_[0-9a-z]{26}}", async (c) => {
@@ -2050,9 +2116,16 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   connectionsPost("connect", false, async (v, f) => {
     const owner = f.owner === "org" ? "org" : "person";
+    const toolkit = f.toolkit ?? "";
+    if (isDirectToolkit(toolkit)) {
+      // A developer platform returns to the one URL registered with it, so a cookie carries the org,
+      // the connection and the state only this browser holds (ADR 0045).
+      const r = await (await connectionsFor(v)).connect({ toolkit, owner, callbackUrl: new URL(`/connections/link/${toolkit}`, origin).toString() });
+      return seeOther(r.redirectUrl, [linkCookie({ org: v.org.slug, connection: r.connection.id, state: r.state, returnTo: f.return_to })]);
+    }
     const callback = new URL(`/orgs/${encodeURIComponent(v.org.slug)}/connections/return`, origin);
     if (f.return_to) callback.searchParams.set("return_to", f.return_to);
-    const r = await (await connectionsFor(v)).connect({ toolkit: f.toolkit ?? "", owner, callbackUrl: callback.toString() });
+    const r = await (await connectionsFor(v)).connect({ toolkit, owner, callbackUrl: callback.toString() });
     return seeOther(r.redirectUrl, []);
   });
   connectionsPost("disconnect", false, async (v, f) => {

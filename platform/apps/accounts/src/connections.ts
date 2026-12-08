@@ -9,6 +9,7 @@ import {
   ConnectionOwner,
   ConnectionStatus,
   Grantee,
+  TOKEN_LIFETIMES,
   granteeKey,
   type EventEnvelope,
 } from "@admetos/contracts";
@@ -70,10 +71,67 @@ const ConnectionView = z.object({
   status: ConnectionStatus,
   grants: z.array(Grantee),
   createdAt: z.number(),
+  label: z.string().optional(),
+  direct: z.boolean().optional(),
+  token: z.enum(TOKEN_LIFETIMES).optional(),
+  lastUsedAt: z.number().optional(),
 });
 export type ConnectionView = z.infer<typeof ConnectionView>;
 const State = z.object({ instantEnabled: z.boolean(), connections: z.array(ConnectionView) });
 export type ConnectionsState = z.infer<typeof State>;
+
+const LinkAnswer = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("next"), url: z.string().url() }),
+  z.object({ kind: z.literal("linked") }),
+  z.object({ kind: z.literal("refused"), reason: z.string() }),
+]);
+export type LinkAnswer = z.infer<typeof LinkAnswer>;
+
+/**
+ * The link cookie: which connection a browser is linking, in which org, and
+ * the state only that browser holds (ADR 0045). The platforms return to one
+ * registered URL with no org in it, so the cookie carries the way back.
+ * `__Host-`: this origin only, https, path /. Lax: the return is a top-level
+ * navigation from the platform's site.
+ */
+export const LINK_COOKIE = "__Host-adm_link";
+export const LINK_COOKIE_TTL_SECONDS = 15 * 60;
+
+export function linkCookie(v: { org: string; connection: string; state?: string | undefined; returnTo?: string | undefined }): string {
+  const value = [v.org, v.connection, v.state ?? "", v.returnTo ? encodeURIComponent(v.returnTo) : ""].join(".");
+  return `${LINK_COOKIE}=${value}; Path=/; Max-Age=${LINK_COOKIE_TTL_SECONDS}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+export const CLEAR_LINK_COOKIE = `${LINK_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+
+export function readLinkCookie(header: string | undefined): { org: string; connection: string; state: string; returnTo?: string } | undefined {
+  const raw = header
+    ?.split(";")
+    .map((p) => p.trim())
+    .find((p) => p.startsWith(`${LINK_COOKIE}=`))
+    ?.slice(LINK_COOKIE.length + 1);
+  const m = raw?.match(/^([a-z0-9-]{1,40})\.(con_[0-9a-z]{26})\.([A-Za-z0-9_-]{0,128})\.([A-Za-z0-9%._~-]{0,2048})$/);
+  if (!m) return undefined;
+  let returnTo: string | undefined;
+  try {
+    returnTo = m[4] ? decodeURIComponent(m[4]) : undefined;
+  } catch {
+    returnTo = undefined;
+  }
+  return { org: m[1]!, connection: m[2]!, state: m[3]!, ...(returnTo ? { returnTo } : {}) };
+}
+
+/** What a platform may send back to the link route; nothing else is forwarded. */
+const LINK_PARAMS = ["code", "state", "installation_id", "setup_action", "configurationId", "teamId", "next", "error", "error_description"] as const;
+
+export function linkParams(query: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k of LINK_PARAMS) {
+    const v = query[k];
+    if (typeof v === "string" && v.length <= 2048) out[k] = v;
+  }
+  return out;
+}
 
 /** A refusal from the service, with its code; the page shows its own words for it. */
 export class ConnectionsRefused extends Error {
@@ -105,7 +163,12 @@ export function connectionsManager(opts: ConnectionsOptions, token: string) {
   return {
     state: async (): Promise<ConnectionsState> => State.parse(await call("GET", "/v1/manage/state")),
     connect: async (req: { toolkit: string; owner: "person" | "org"; callbackUrl: string }) =>
-      z.object({ connection: ConnectionView, redirectUrl: z.string().url() }).parse(await call("POST", "/v1/manage/connections", req)),
+      z.object({ connection: ConnectionView, redirectUrl: z.string().url(), state: z.string().optional() }).parse(await call("POST", "/v1/manage/connections", req)),
+    /** One return from a developer platform, for the person who started the link (ADR 0045). */
+    link: async (id: string, req: { state: string; redirectUri: string; params: Record<string, string> }) =>
+      LinkAnswer.parse(await call("POST", `/v1/manage/connections/${encodeURIComponent(id)}/link`, req)),
+    /** Where a Cloudflare notification destination for an org connection points, and its secret. Admins only; shown, never stored here. */
+    webhook: async (id: string) => z.object({ url: z.string().url(), secret: z.string() }).parse(await call("GET", `/v1/manage/connections/${encodeURIComponent(id)}/webhook`)),
     disconnect: async (id: string) => void (await call("DELETE", `/v1/manage/connections/${encodeURIComponent(id)}`)),
     grant: async (id: string, g: Grantee) => one(await call("PUT", grantPath(id, g))),
     ungrant: async (id: string, g: Grantee) => one(await call("DELETE", grantPath(id, g))),

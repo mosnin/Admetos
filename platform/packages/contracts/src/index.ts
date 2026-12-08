@@ -13,6 +13,7 @@ export * from "./agents.js";
 export * from "./claims.js";
 export * from "./cards.js";
 export * from "./connections.js";
+export * from "./devplatforms.js";
 export * from "./research.js";
 export * from "./messaging.js";
 export * from "./outcomes.js";

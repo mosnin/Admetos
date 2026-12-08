@@ -298,9 +298,9 @@ describe("the manifest and the provider port", () => {
   });
 
   it("applies its migrations to an empty database", () => {
-    expect(migrationFiles()).toEqual(["0001_init.sql"]);
+    expect(migrationFiles()).toEqual(["0001_init.sql", "0002_direct_connectors.sql"]);
     const { raw } = testD1();
     const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((t) => t.name);
-    expect(tables).toEqual(["calls", "connections", "grants", "lifecycle_events", "org_settings", "outbox"]);
+    expect(tables).toEqual(["calls", "connections", "grants", "lifecycle_events", "link_states", "org_settings", "outbox", "provider_deliveries"]);
   });
 });
