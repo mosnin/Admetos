@@ -4,6 +4,7 @@ import {
   ACCOUNTS_EVENT_DATA,
   ACCOUNTS_EVENT_TYPES,
   ApprovalObligation,
+  CALL_APPROVAL_EVENT_TYPES,
   MAX_TEAMS_PER_MEMBER,
   MemberRoleChangedData,
   MemberTeamsChangedData,
@@ -120,5 +121,14 @@ describe("a team's approval (ADR 0044)", () => {
     expect(obligationReachable(obligation, ["usr_a", "usr_owner"], new Set(["usr_owner"]))).toBe(false);
     expect(obligationReachable(obligation, undefined, requester)).toBe(false);
     expect(obligationReachable({ ...obligation, team: undefined }, undefined, requester)).toBe(true);
+  });
+});
+
+describe("escalation (ADR 0044 decision 3d)", () => {
+  it("names the event Govern publishes when a team's call goes to the admins", () => {
+    expect(CALL_APPROVAL_EVENT_TYPES.escalated).toBe("com.admetos.govern.call_approval.escalated");
+    // An escalated obligation is an ordinary admin obligation: no team, a role.
+    const escalated = ApprovalObligation.parse({ type: "approval", reason: "policy.requires_approval", count: 1, approvers: ["person"], distinctRoles: false, excludeRequester: true, role: "admin", argumentsHash: `sha256:${"a".repeat(64)}` });
+    expect(escalated).not.toHaveProperty("team");
   });
 });

@@ -176,6 +176,8 @@ export const CALL_APPROVAL_EVENT_TYPES = {
   requested: "com.admetos.govern.call_approval.requested",
   decided: "com.admetos.govern.call_approval.decided",
   executed: "com.admetos.govern.call_approval.executed",
+  /** A team obligation no longer reachable went to the org's admins (ADR 0044 decision 3d): `data.team`, `data.reason`, `data.needs`. */
+  escalated: "com.admetos.govern.call_approval.escalated",
 } as const;
 
 export function callApprovalUrn(handle: string): string {
