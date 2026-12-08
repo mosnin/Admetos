@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AppManifest } from "@admetos/contracts";
 import { admetosVerifier, appAudience, createEvent, link, objectEvent, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
-import { mockIssuer, objectEventProblems, runConformance } from "../src/index.js";
+import { grantedScopes, mockIssuer, objectEventProblems, runConformance, type AppUnderTest } from "../src/index.js";
 
 const manifest = {
   manifestVersion: 1,
@@ -87,6 +87,62 @@ describe("conformance", () => {
     const { ok, results } = await runConformance({ manifest: { ...manifest, id: "Bad Id" } });
     expect(ok).toBe(false);
     expect(results).toHaveLength(1);
+  });
+});
+
+describe("scopes", () => {
+  // An app whose protected call needs context:read, for people and for agents.
+  const scoped = {
+    ...manifest,
+    auth: { ...manifest.auth, scopes: ["openid", "profile", "context:read", "context:write", "events:subscribe"], agents: { scopes: ["context:read", "context:write"] } },
+  };
+  const app = async (enforce: boolean, over: Partial<AppUnderTest> = {}) => {
+    const iss = await mockIssuer();
+    const v = admetosVerifier({ audience: appAudience("demo"), clientId: "demo", jwks: iss.jwks });
+    const needs = enforce ? (["context:read"] as const) : [];
+    const accepts = (p: Promise<unknown>) => p.then(() => true, () => false);
+    const { results } = await runConformance(
+      {
+        manifest: scoped,
+        acceptsToken: (t) => accepts(v.verifyAccessToken(t, [...needs])),
+        acceptsPersonToken: (t) => accepts(v.verifyAccessToken(t, [...needs])),
+        acceptsAgentToken: (t) => accepts(verifyAgentToken(t, { audience: appAudience("demo"), jwks: iss.jwks, needs: [...needs] })),
+        receiveLogout: (t) => v.verifyLogoutToken(t).then(() => 204, () => 400),
+        requiredScopes: ["context:read"],
+        requiredAgentScopes: ["context:read"],
+        ...over,
+      },
+      { issuer: iss },
+    );
+    return results;
+  };
+
+  it("mints the tokens it expects accepted with the scopes the manifest declares", async () => {
+    expect(grantedScopes(AppManifest.parse(scoped))).toEqual({ person: scoped.auth.scopes, agent: ["context:read", "context:write"] });
+    expect(grantedScopes(AppManifest.parse(manifest)).agent).toEqual(["events:subscribe"]);
+    const results = await app(true);
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+    expect(results.map((r) => r.id)).toEqual(expect.arrayContaining(["token.valid-accepted", "token.agent-valid-accepted", "token.missing-scope-refused", "token.agent-missing-scope-refused"]));
+  });
+
+  it("fails an app that does not enforce the scopes it names", async () => {
+    const failed = (await app(false)).filter((r) => !r.ok);
+    expect(failed.map((r) => r.id)).toEqual(["token.missing-scope-refused", "token.agent-missing-scope-refused"]);
+    expect(failed[0]?.detail).toBe("a token granting openid profile context:write events:subscribe and none of context:read was accepted; enforce the call's scopes");
+  });
+
+  it("refuses required scopes no token can carry", async () => {
+    const results = await app(true, { requiredScopes: ["wallet:charge"], requiredAgentScopes: ["openid"] });
+    expect(results.find((r) => r.id === "token.missing-scope-refused")?.detail).toBe("wallet:charge not in auth.scopes, so no token Accounts mints for this app grants it");
+    expect(results.find((r) => r.id === "token.agent-missing-scope-refused")?.detail).toMatch(/^openid not in auth.agents.scopes/);
+  });
+
+  it("gives the hostile tokens the app's scopes, so checking scopes alone is not enough", async () => {
+    // Reads the scope claim and nothing else: no signature, audience, issuer or expiry check.
+    const scopeOnly = async (t: string) => (JSON.parse(atob(t.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))).scope as string).split(" ").includes("context:read");
+    const failed = (await app(true, { acceptsToken: scopeOnly, acceptsPersonToken: scopeOnly })).filter((r) => !r.ok).map((r) => r.id);
+    expect(failed).toEqual(expect.arrayContaining(["token.expired-refused", "token.wrong-audience-refused", "token.wrong-issuer-refused", "token.unsigned-refused", "token.id-token-refused", "token.agent-refused-for-people"]));
+    expect(failed).not.toContain("token.valid-accepted");
   });
 });
 

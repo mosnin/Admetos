@@ -1,14 +1,16 @@
-import { ACCOUNTS_EVENT_DATA, ACCOUNTS_EVENT_TYPES, EventEnvelope, parseUrn, type AccountsEventType } from "@admetos/contracts";
-import { createEvent, eventsClient, verifyWebhook } from "@admetos/sdk";
+import { ACCOUNTS_EVENT_DATA, ACCOUNTS_EVENT_TYPES, EVENTS_AUDIENCE, EventEnvelope, parseUrn, type AccountsEventType } from "@admetos/contracts";
+import { appToken, createEvent, eventsClient, verifyWebhook } from "@admetos/sdk";
 import { deliveryKey, deriveEvent, memoryDedupeStore, processOnce } from "@admetos/sdk/safety";
 import { inTrace, tracedFetch } from "@admetos/sdk/trace";
 import { TEST_ORG, type AppUnderTest, type MemberRole } from "../src/index.js";
 
 /**
  * A small product built the way the kit asks, for the kit's own tests: it
- * mirrors Operate tasks as tickets, keeps members, reacts to a task by
- * opening a ticket on the bus, and lists four MCP tools. Each flaw breaks
- * exactly one rule, so a test can say which rule must fail.
+ * mirrors Operate tasks as tickets, keeps members (names split as sign-in
+ * leaves them), records every signed delivery in a receipt ledger, reacts to
+ * a task by opening a ticket on the bus, publishes and subscribes on its own,
+ * and lists four MCP tools. Each flaw breaks exactly one rule, so a test can
+ * say which rule must fail.
  */
 export interface Flaws {
   /** Accepts any header that looks like a signature. */
@@ -27,6 +29,8 @@ export interface Flaws {
   eraseDeletesWork?: boolean;
   /** Erasure leaves the person's name on their work. */
   eraseKeepsName?: boolean;
+  /** Erasure replaces the given name on their work but keeps the family name. */
+  eraseKeepsFamilyName?: boolean;
   /** Trusts data.org over the envelope's org. */
   trustsDataOrg?: boolean;
   /** A fresh idempotency key on every attempt. */
@@ -39,6 +43,8 @@ export interface Flaws {
   untraced?: boolean;
   /** Starts a new trace instead of continuing the delivery's. */
   newTrace?: boolean;
+  /** Publishes, subscribes and mints its token on its own without traceparent. */
+  untracedPublish?: boolean;
   /** Lists a tool its manifest does not declare. */
   undeclaredTool?: boolean;
   /** Declares its destructive delete as a reversible write. */
@@ -84,13 +90,14 @@ interface Ticket {
 }
 interface Member {
   role: MemberRole;
-  name: string;
+  givenName: string;
+  familyName: string;
   email: string;
 }
 interface Work {
   title: string;
   authorId: string;
-  author: string;
+  author: { givenName: string; familyName: string };
 }
 
 let counter = 0;
@@ -102,6 +109,8 @@ export function deskApp(flaws: Flaws = {}): AppUnderTest & { manifest: ReturnTyp
   const members = new Map<string, Map<string, Member>>();
   const work = new Map<string, Work[]>();
   const log: string[] = [];
+  /** Receipts: every signed delivery's (org, event id), acted on or not. Bookkeeping, not state. */
+  const received = new Set<string>();
   const seen = memoryDedupeStore();
   const reacted = memoryDedupeStore();
   const membersOf = (org: string) => members.get(org) ?? members.set(org, new Map()).get(org)!;
@@ -133,13 +142,14 @@ export function deskApp(flaws: Flaws = {}): AppUnderTest & { manifest: ReturnTyp
     if (e.type === ACCOUNTS_EVENT_TYPES.memberRoleChanged) {
       const m = held.get(d.userId!);
       if (m) m.role = d.role!;
-      else if (flaws.roleChangeAdds) held.set(d.userId!, { role: d.role!, name: "", email: "" });
+      else if (flaws.roleChangeAdds) held.set(d.userId!, { role: d.role!, givenName: "", familyName: "", email: "" });
     }
     if (e.type === ACCOUNTS_EVENT_TYPES.personErased) {
       held.delete(d.userId!);
       const records = work.get(org) ?? [];
       if (flaws.eraseDeletesWork) work.set(org, records.filter((w) => w.authorId !== d.userId));
-      else if (!flaws.eraseKeepsName) for (const w of records) if (w.authorId === d.userId) w.author = "Former member";
+      else if (!flaws.eraseKeepsName)
+        for (const w of records) if (w.authorId === d.userId) w.author = { givenName: "Former member", familyName: flaws.eraseKeepsFamilyName ? w.author.familyName : "" };
     }
   }
 
@@ -157,6 +167,7 @@ export function deskApp(flaws: Flaws = {}): AppUnderTest & { manifest: ReturnTyp
   async function receiveWebhook(body: string, headers: Record<string, string>): Promise<number> {
     const e = await verify(body, headers);
     if (typeof e === "number") return e;
+    received.add(`${e.orgid}:${e.id}`);
     if (flaws.noDedupe) {
       if (e.type.startsWith("com.admetos.operate.")) log.push(`received ${e.id}`);
       apply(e);
@@ -192,12 +203,37 @@ export function deskApp(flaws: Flaws = {}): AppUnderTest & { manifest: ReturnTyp
     await inTrace("desk", run, flaws.newTrace ? undefined : headers.traceparent);
   }
 
+  /** What a cron does: mint a bus token, make sure the subscriptions exist, publish a ticket. A trace of its own. */
+  async function publish(platform: { fetch: typeof fetch; eventsUrl: string; issuer: string }): Promise<void> {
+    const f = flaws.untracedPublish ? platform.fetch : tracedFetch(platform.fetch);
+    await inTrace("desk", async () => {
+      const { access_token } = await appToken({ issuer: platform.issuer, clientId: "desk", clientSecret: "desk-secret", org: TEST_ORG.id, resource: EVENTS_AUDIENCE, fetch: f });
+      const auth = { authorization: `Bearer ${access_token}` };
+      const held = (await (await f(`${platform.eventsUrl}/v1/subscriptions`, { headers: auth })).json()) as { subscriptions: { filter: string }[] };
+      for (const s of deskManifest().events.subscribes) {
+        if (held.subscriptions.some((h) => h.filter === s.filter)) continue;
+        const res = await f(`${platform.eventsUrl}/v1/subscriptions`, { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(s) });
+        if (res.status !== 201) throw new Error(`subscribe ${s.filter}: ${res.status}`);
+      }
+      const event = createEvent({ source: "adm://desk", type: "com.admetos.desk.ticket.opened", subject: "urn:admetos:desk:ticket:self-1", orgid: TEST_ORG.id, actortype: "system", actorid: "desk", idempotencykey: "desk:ticket:self-1" });
+      await eventsClient({ baseUrl: platform.eventsUrl, token: access_token, fetch: f }).publish(event);
+    });
+  }
+
   return {
     manifest: deskManifest(flaws),
     webhookSecret: SECRET,
     receiveWebhook,
     react,
-    snapshot: async () => ({ tickets: Object.fromEntries(tickets), members: Object.fromEntries([...members].map(([o, m]) => [o, Object.fromEntries(m)])), work: Object.fromEntries(work), log: [...log] }),
+    publish,
+    snapshot: async () => ({
+      tickets: Object.fromEntries(tickets),
+      members: Object.fromEntries([...members].map(([o, m]) => [o, Object.fromEntries(m)])),
+      work: Object.fromEntries(work),
+      log: [...log],
+      received: [...received].sort(),
+    }),
+    bookkeeping: ["received"],
     inboundEvent: async () => taskEvent(`urn:admetos:operate:task:inbound-${++counter}`, "created", "open", "Follow up"),
     ordering: {
       events: async (key) => {
@@ -208,9 +244,9 @@ export function deskApp(flaws: Flaws = {}): AppUnderTest & { manifest: ReturnTyp
     },
     members: {
       async seed(m) {
-        membersOf(m.org).set(m.userId, { role: m.role, name: m.name, email: m.email });
+        membersOf(m.org).set(m.userId, { role: m.role, givenName: m.givenName, familyName: m.familyName, email: m.email });
         const records = work.get(m.org) ?? [];
-        records.push({ title: "Onboarding checklist", authorId: m.userId, author: `${m.name} <${m.email}>` });
+        records.push({ title: "Onboarding checklist", authorId: m.userId, author: { givenName: m.givenName, familyName: m.familyName } });
         work.set(m.org, records);
       },
       role: async (org, userId) => members.get(org)?.get(userId)?.role ?? null,

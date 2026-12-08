@@ -1,4 +1,4 @@
-import { EventEnvelope, canonicalJson, matchesFilter, type AppManifest } from "@admetos/contracts";
+import { EventEnvelope, PERSON_SCOPES, canonicalJson, matchesFilter, type AppManifest } from "@admetos/contracts";
 import { signWebhook } from "@admetos/sdk";
 import type { AppUnderTest } from "./index.js";
 import type { MockIssuer } from "./issuer.js";
@@ -76,6 +76,18 @@ export const is2xx = (status: number) => status >= 200 && status < 300;
 /** Two states compare equal when their canonical JSON does (keys sorted at every depth). */
 export const sameState = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
 
+/**
+ * The app's snapshot without the keys it names as delivery bookkeeping: what
+ * the redelivery and cross-org checks compare. With no `bookkeeping`, the
+ * whole snapshot.
+ */
+export async function domainState(app: AppUnderTest): Promise<unknown> {
+  const snapshot = await app.snapshot!();
+  if (!app.bookkeeping?.length) return snapshot;
+  if (snapshot === null || typeof snapshot !== "object" || Array.isArray(snapshot)) throw new Error("bookkeeping names keys of the snapshot, so snapshot must resolve to an object");
+  return Object.fromEntries(Object.entries(snapshot).filter(([k]) => !app.bookkeeping!.includes(k)));
+}
+
 /** Parse an event an adapter supplied; the problem as text when it is not an envelope. */
 export function envelopeOf(input: unknown, what: string): EventEnvelope | string {
   const parsed = EventEnvelope.safeParse(input);
@@ -85,3 +97,6 @@ export function envelopeOf(input: unknown, what: string): EventEnvelope | string
 
 /** Whether the manifest subscribes to `type`. */
 export const subscribesTo = (m: AppManifest, type: string) => m.events.subscribes.some((s) => matchesFilter(s.filter, type));
+
+/** The scopes an installation can grant this app: what it declares, less the scopes that belong to a person. */
+export const installableScopes = (m: AppManifest) => m.auth.scopes.filter((s) => !(PERSON_SCOPES as readonly string[]).includes(s));

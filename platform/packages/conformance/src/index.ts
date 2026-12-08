@@ -2,13 +2,13 @@ import { EventEnvelope, EventObjectData, MCP_AUDIENCE, OBJECT_URN_PATTERN, objec
 import { appAudience, checkManifest, signWebhook } from "@admetos/sdk";
 import { createEvent } from "@admetos/sdk";
 import { mockIssuer, TEST_ORG, type MockIssuer } from "./issuer.js";
-import type { Check, RunContext } from "./check.js";
+import { installableScopes, type Check, type RunContext } from "./check.js";
 import { INBOUND_CHECKS } from "./inbound.js";
 import { OUTBOUND_CHECKS } from "./outbound.js";
 import { POLICY_CHECKS } from "./policy.js";
 
 export { mockIssuer, TEST_AGENT, TEST_ORG, type MockIssuer } from "./issuer.js";
-export { recordingBus, untracedRequests, type RecordedRequest, type RecordingBus } from "./bus.js";
+export { FAKE_TOKEN_TTL_SECONDS, recordingBus, untracedRequests, type FakeSubscription, type IssuedToken, type RecordedRequest, type RecordingBus } from "./bus.js";
 export { DELIVERY_TRACEPARENT, ENVELOPE_TRACEPARENT, SIGNATURE_WINDOW_SECONDS } from "./check.js";
 export { OTHER_ORG_ID } from "./inbound.js";
 
@@ -19,14 +19,23 @@ export interface SeededMember {
   org: string;
   userId: string;
   role: MemberRole;
+  /** `${givenName} ${familyName}`, as the ID token's `name` carries it. */
   name: string;
+  givenName: string;
+  familyName: string;
   email: string;
 }
 
-/** The fake platform an app's reaction talks to: hand these to the code under test in place of the real ones. */
+/**
+ * The fake platform an app's outbound calls talk to: hand these to the code
+ * under test in place of the real ones. `fetch` answers the bus at
+ * `eventsUrl` and the token endpoint at `${issuer}/oauth2/token`
+ * (`recordingBus`); nothing leaves the process.
+ */
 export interface FakePlatform {
   fetch: typeof fetch;
   eventsUrl: string;
+  issuer: string;
 }
 
 /**
@@ -46,6 +55,15 @@ export interface AppUnderTest {
   acceptsPersonToken?: (token: string) => Promise<boolean>;
   /** Resolve true if the app accepts this agent token on a call agents may make (apps that declare `auth.agents`). */
   acceptsAgentToken?: (token: string) => Promise<boolean>;
+  /**
+   * The scopes the call behind `acceptsToken` needs, at least one of them.
+   * Runs `token.missing-scope-refused`: a person token granting every
+   * declared scope except these must be refused. Name one scope to check it
+   * alone. Every token the suite expects accepted carries all of `auth.scopes`.
+   */
+  requiredScopes?: string[];
+  /** As `requiredScopes`, for `acceptsAgentToken`, from `auth.agents.scopes` (`token.agent-missing-scope-refused`). */
+  requiredAgentScopes?: string[];
   /** Hand a webhook delivery to the app; resolve its HTTP status. */
   receiveWebhook?: (body: string, headers: Record<string, string>) => Promise<number>;
   /**
@@ -73,6 +91,16 @@ export interface AppUnderTest {
    * erased person's name.
    */
   snapshot?: () => Promise<unknown>;
+  /**
+   * Top-level keys of `snapshot` that are delivery bookkeeping, not domain
+   * state: a ledger of the (org, event id) pairs received, so a redelivery is
+   * recognised whatever it asked for, and its retry counters. The redelivery
+   * and cross-org checks compare the snapshot without them; the erasure check
+   * still searches them for names. Only bookkeeping may be listed here:
+   * memberships, profiles, sessions, tokens and work records are domain
+   * state, and a change to them is exactly what those checks look for.
+   */
+  bookkeeping?: string[];
   /**
    * An event the app acts on, of a type its manifest subscribes to, in
    * `TEST_ORG`. A new event (its own id) on every call. The suite signs and
@@ -111,6 +139,18 @@ export interface AppUnderTest {
    */
   react?: (body: string, headers: Record<string, string>, platform: FakePlatform) => Promise<unknown>;
 
+  // ---- calling Admetos on its own ------------------------------------------
+
+  /**
+   * Run the calls the app makes to Admetos on its own, not in reaction to a
+   * delivery: publish an event about one of its records, ensure its
+   * subscriptions, mint the machine token those need. Through
+   * `platform.fetch`, to `platform.eventsUrl` and `platform.issuer`, as its
+   * real code does them (a cron, a mutation's after-commit hook).
+   * `trace.self-initiated-traceparent` checks every one carries a trace.
+   */
+  publish?: (platform: FakePlatform) => Promise<unknown>;
+
   // ---- the policy plane (ADR 0025) ---------------------------------------
 
   /** The app's MCP `tools/list` result (or its `tools` array), as its endpoint answers it. */
@@ -137,6 +177,44 @@ const expectToken = (want: boolean, make: (iss: MockIssuer, audience: string) =>
     return got === want ? null : want ? "valid token was refused" : "token was accepted but must be refused";
   };
 
+/**
+ * The scopes Accounts would grant this app: a person consents to every scope
+ * in `auth.scopes`; an agent holds `auth.agents.scopes`. An app that declares
+ * no agents gets its installable scopes on the agent tokens it must refuse,
+ * so it refuses them for being agents, not for lacking a scope.
+ */
+export function grantedScopes(m: AppManifest): { person: string[]; agent: string[] } {
+  const installable = installableScopes(m);
+  return { person: [...m.auth.scopes], agent: m.auth.agents ? [...m.auth.agents.scopes] : installable.length ? installable : ["org:read"] };
+}
+
+/**
+ * The issuer as the checks use it: a token a check does not scope carries the
+ * scopes Accounts would grant, so an app that enforces scopes passes the
+ * accepting checks and refuses the hostile tokens for the flaw each one has.
+ */
+function grantingIssuer(iss: MockIssuer, m: AppManifest): MockIssuer {
+  const g = grantedScopes(m);
+  return {
+    ...iss,
+    accessToken: (o) => iss.accessToken({ ...o, scope: o.scope ?? g.person.join(" ") }),
+    agentToken: (o) => iss.agentToken({ ...o, scope: o.scope ?? g.agent.join(" ") }),
+  };
+}
+
+/** A token granting every declared scope but the required ones must be refused. */
+const missingScope =
+  (adapter: TokenAdapter, required: (app: AppUnderTest) => string[], declared: (m: AppManifest) => readonly string[], where: string, make: (iss: MockIssuer, audience: string, scope: string) => Promise<string>): Check["run"] =>
+  async (app, iss, appId, m) => {
+    const needs = required(app);
+    if (!needs.length) return "no required scopes were named; name the scopes the call needs";
+    const undeclared = needs.filter((s) => !declared(m).includes(s));
+    if (undeclared.length) return `${undeclared.join(", ")} not in ${where}, so no token Accounts mints for this app grants it`;
+    const rest = declared(m).filter((s) => !needs.includes(s));
+    const accepted = await app[adapter]!(await make(iss, appAudience(appId), rest.join(" ")));
+    return accepted ? `a token granting ${rest.length ? rest.join(" ") : "no scope"} and none of ${needs.join(", ")} was accepted; enforce the call's scopes` : null;
+  };
+
 const CHECKS: Check[] = [
   { id: "token.valid-accepted", needs: ["acceptsToken"], run: expectToken(true, (i, a) => i.accessToken({ audience: a })) },
   { id: "token.expired-refused", needs: ["acceptsToken"], run: expectToken(false, (i, a) => i.accessToken({ audience: a, expiresIn: Math.floor(Date.now() / 1000) - 120 })) },
@@ -153,8 +231,18 @@ const CHECKS: Check[] = [
       return `${header}.${payload}.`;
     }),
   },
+  {
+    id: "token.missing-scope-refused",
+    needs: ["acceptsToken", "requiredScopes"],
+    run: missingScope("acceptsToken", (a) => a.requiredScopes!, (m) => m.auth.scopes, "auth.scopes", (i, audience, scope) => i.accessToken({ audience, scope })),
+  },
   { id: "token.agent-refused-for-people", needs: ["acceptsPersonToken"], run: expectToken(false, (i, a) => i.agentToken({ audience: a }), "acceptsPersonToken") },
   { id: "token.agent-valid-accepted", needs: ["acceptsAgentToken"], run: expectToken(true, (i, a) => i.agentToken({ audience: a }), "acceptsAgentToken") },
+  {
+    id: "token.agent-missing-scope-refused",
+    needs: ["acceptsAgentToken", "requiredAgentScopes"],
+    run: missingScope("acceptsAgentToken", (a) => a.requiredAgentScopes!, (m) => m.auth.agents?.scopes ?? [], "auth.agents.scopes", (i, audience, scope) => i.agentToken({ audience, scope })),
+  },
   {
     id: "token.agent-person-token-refused",
     needs: ["acceptsAgentToken"],
@@ -276,7 +364,7 @@ export async function runConformance(app: AppUnderTest, opts: { issuer?: MockIss
   results.push(manifest.ok ? { id: "manifest.valid", ok: true } : { id: "manifest.valid", ok: false, detail: manifest.problems.join("; ") });
   if (!manifest.ok) return { ok: false, results };
 
-  const iss = opts.issuer ?? (await mockIssuer());
+  const iss = grantingIssuer(opts.issuer ?? (await mockIssuer()), manifest.manifest);
   const appId = manifest.manifest.id;
   const subject: AppUnderTest = { ...app, acceptsPersonToken: app.acceptsPersonToken ?? (manifest.manifest.auth.agents ? undefined : app.acceptsToken) };
   const memos = new Map<string, Promise<unknown>>();

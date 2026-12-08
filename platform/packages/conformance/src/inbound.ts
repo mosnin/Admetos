@@ -1,6 +1,6 @@
 import { ACCOUNTS_EVENT_TYPES, accountsUrn, canonicalJson, type AccountsEventType, type AppManifest, type EventEnvelope } from "@admetos/contracts";
 import { createEvent, signWebhook } from "@admetos/sdk";
-import { deliver, envelopeOf, hmacHex, is2xx, sameState, subscribesTo, SIGNATURE_WINDOW_SECONDS, type Check } from "./check.js";
+import { deliver, domainState, envelopeOf, hmacHex, is2xx, sameState, subscribesTo, SIGNATURE_WINDOW_SECONDS, type Check } from "./check.js";
 import { TEST_ORG } from "./issuer.js";
 import type { AppUnderTest, MemberRole } from "./index.js";
 
@@ -35,7 +35,25 @@ async function deliverOk(app: AppUnderTest, event: EventEnvelope, what: string):
   return is2xx(status) ? null : `${what} got ${status}; the bus would retry it and then dead-letter it`;
 }
 
-const person = (key: string) => ({ name: `Ada Conformance ${key}`, email: `ada.${key.toLowerCase()}@conformance.invalid` });
+/**
+ * The people the lifecycle checks seed. Every name part is distinctive and
+ * belongs to one person, so a search for a part of one never finds another,
+ * or a word the app uses for itself.
+ */
+const PEOPLE = {
+  removed: ["Wilhelmina", "Ashcombe"],
+  demoted: ["Bartholomew", "Fenwicke"],
+  erased: ["Ysolde", "Brackenridge"],
+  crossorg: ["Peregrine", "Holloway"],
+} as const;
+
+const person = (key: keyof typeof PEOPLE) => {
+  const [givenName, familyName] = PEOPLE[key];
+  return { name: `${givenName} ${familyName}`, givenName, familyName, email: `${givenName}.${familyName}@conformance.invalid`.toLowerCase() };
+};
+
+/** The parts of a name a search looks for on their own: words of three letters or more. */
+const nameParts = (name: string) => name.split(/\s+/).filter((p) => p.length >= 3);
 
 const needsLifecycle = (type: AccountsEventType) => ({
   when: (m: AppManifest) => subscribesTo(m, type),
@@ -86,14 +104,14 @@ export const INBOUND_CHECKS: Check[] = [
       const e = envelopeOf(await app.inboundEvent!(), "inboundEvent");
       if (typeof e === "string") return e;
       if (!subscribesTo(m, e.type)) return `inboundEvent type ${e.type} is not in events.subscribes`;
-      const before = await app.snapshot!();
+      const before = await domainState(app);
       const first = await deliver(app, e);
       if (!is2xx(first)) return `first delivery got ${first}`;
-      const after = await app.snapshot!();
-      if (sameState(before, after)) return "the first delivery changed nothing, so a redelivery cannot be told apart: inboundEvent must return an event the app acts on";
+      const after = await domainState(app);
+      if (sameState(before, after)) return `the first delivery changed nothing${app.bookkeeping?.length ? " outside bookkeeping" : ""}, so a redelivery cannot be told apart: inboundEvent must return an event the app acts on`;
       const again = await deliver(app, e, { at: now() - 30 });
       if (!is2xx(again)) return `redelivery got ${again}; acknowledge a duplicate so the bus stops retrying it`;
-      return sameState(after, await app.snapshot!()) ? null : `redelivery of (${e.orgid}, ${e.id}) changed the app's state`;
+      return sameState(after, await domainState(app)) ? null : `redelivery of (${e.orgid}, ${e.id}) changed the app's state`;
     },
   },
   {
@@ -143,7 +161,7 @@ export const INBOUND_CHECKS: Check[] = [
     ...needsLifecycle(ACCOUNTS_EVENT_TYPES.memberRemoved),
     async run(app) {
       const userId = "usr_conformance_removed";
-      await app.members!.seed({ org: TEST_ORG.id, userId, role: "member", ...person("Removed") });
+      await app.members!.seed({ org: TEST_ORG.id, userId, role: "member", ...person("removed") });
       if ((await app.members!.role(TEST_ORG.id, userId)) !== "member") return "members.seed did not make the person a member, so removal cannot be checked";
       const problem = await deliverOk(app, removed(TEST_ORG.id, TEST_ORG.id, userId, "member"), "member.removed");
       if (problem) return problem;
@@ -158,7 +176,7 @@ export const INBOUND_CHECKS: Check[] = [
     ...needsLifecycle(ACCOUNTS_EVENT_TYPES.memberRoleChanged),
     async run(app) {
       const userId = "usr_conformance_demoted";
-      await app.members!.seed({ org: TEST_ORG.id, userId, role: "admin", ...person("Demoted") });
+      await app.members!.seed({ org: TEST_ORG.id, userId, role: "admin", ...person("demoted") });
       const problems: string[] = [];
       const p1 = await deliverOk(app, roleChanged(TEST_ORG.id, TEST_ORG.id, userId, "member", "admin"), "member.role_changed");
       if (p1) return p1;
@@ -172,16 +190,22 @@ export const INBOUND_CHECKS: Check[] = [
     },
   },
   {
-    // The person's name and address are gone from everything the app holds; the work they did stays.
+    // The person's name, each part of it and their address are gone from everything the app holds; the work they did stays.
     id: "lifecycle.person-erased-replaces-names",
     needs: ["receiveWebhook", "webhookSecret", "members", "snapshot"],
     ...needsLifecycle(ACCOUNTS_EVENT_TYPES.personErased),
     async run(app, _iss, _appId, m) {
       const userId = "usr_conformance_erased";
-      const who = person("Erased");
+      const who = person("erased");
       await app.members!.seed({ org: TEST_ORG.id, userId, role: "member", ...who });
-      const holds = (s: unknown) => [who.name, who.email].filter((x) => JSON.stringify(s ?? null).toLowerCase().includes(x.toLowerCase()));
-      if (!holds(await app.snapshot!()).length) return "the snapshot does not show the seeded person's name or email, so erasure cannot be checked";
+      const names = [who.name, ...nameParts(who.name)];
+      // The whole snapshot, bookkeeping included: a name is no more allowed in a ledger than anywhere else.
+      const found = (s: unknown, xs: string[], without = "") => {
+        const text = JSON.stringify(s ?? null).toLowerCase().replaceAll(without, "");
+        return xs.filter((x) => text.includes(x.toLowerCase()));
+      };
+      // The name itself, not its letters inside the email address.
+      if (!found(await app.snapshot!(), names, who.email).length) return `the snapshot does not show the seeded person's name (${who.name}, or ${who.givenName} or ${who.familyName} alone), so erasure cannot be checked: members.seed must store the name as sign-in does`;
       const work = await app.members!.workRecords(TEST_ORG.id);
       if (work < 1) return "members.seed must give the person one work record, so its survival can be checked";
       if (subscribesTo(m, ACCOUNTS_EVENT_TYPES.memberRemoved)) {
@@ -191,7 +215,7 @@ export const INBOUND_CHECKS: Check[] = [
       const p = await deliverOk(app, erased(TEST_ORG.id, TEST_ORG.id, userId), "person.erased");
       if (p) return p;
       const problems: string[] = [];
-      const left = holds(await app.snapshot!());
+      const left = found(await app.snapshot!(), [...names, who.email]);
       if (left.length) problems.push(`still holds ${left.join(" and ")}`);
       const kept = await app.members!.workRecords(TEST_ORG.id);
       if (kept < work) problems.push(`work records went from ${work} to ${kept}; erasure replaces names and keeps the work`);
@@ -208,8 +232,8 @@ export const INBOUND_CHECKS: Check[] = [
     required: (m) => (LIFECYCLE.some((t) => subscribesTo(m, t)) ? "subscribes to Accounts lifecycle events" : null),
     async run(app, _iss, _appId, m) {
       const userId = "usr_conformance_crossorg";
-      await app.members!.seed({ org: TEST_ORG.id, userId, role: "admin", ...person("Crossorg") });
-      const before = await app.snapshot!();
+      await app.members!.seed({ org: TEST_ORG.id, userId, role: "admin", ...person("crossorg") });
+      const before = await domainState(app);
       const variants: [string, string][] = [
         [TEST_ORG.id, OTHER_ORG_ID],
         [OTHER_ORG_ID, TEST_ORG.id],
@@ -222,7 +246,7 @@ export const INBOUND_CHECKS: Check[] = [
       const problems: string[] = [];
       const role = await app.members!.role(TEST_ORG.id, userId);
       if (role !== "admin") problems.push(`the person's role became ${role}`);
-      if (!sameState(before, await app.snapshot!())) problems.push("the app's state changed");
+      if (!sameState(before, await domainState(app))) problems.push(`the app's state changed${app.bookkeeping?.length ? ` outside bookkeeping (${app.bookkeeping.join(", ")})` : ""}`);
       return problems.length ? `a payload for another workspace was applied: ${problems.join("; ")}` : null;
     },
   },

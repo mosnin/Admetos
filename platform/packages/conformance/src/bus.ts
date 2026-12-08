@@ -1,4 +1,5 @@
-import { EventEnvelope, appFromSource, appFromType } from "@admetos/contracts";
+import { ADMETOS_ISSUER, EventEnvelope, appFromSource, appFromType } from "@admetos/contracts";
+import { appAudience } from "@admetos/sdk";
 import { parseTraceparent } from "./check.js";
 
 /**
@@ -11,8 +12,16 @@ import { parseTraceparent } from "./check.js";
  * observe: it refuses an invalid envelope or one outside the app's namespace
  * with 400, stores one event per (org, idempotency key), and answers a repeat
  * with the first event's id. `failNext(n)` answers the next `n` publishes 503,
- * to make the app retry. Every other request is recorded and answered
- * `200 {}`.
+ * to make the app retry.
+ *
+ * `POST <issuer>/oauth2/token` answers a client credentials or refresh token
+ * grant as Accounts does, with a short-lived token (`expires_in` 300) the bus
+ * does not verify, so an app's real publish path, which mints a machine token
+ * first, runs as is. Without `issuer` any origin's `/oauth2/token` answers.
+ * `/v1/subscriptions` lists, creates (returning the signing secret once) and
+ * deletes subscriptions, as the bus's API does.
+ *
+ * Every other request is recorded and answered `200 {}`.
  */
 export interface RecordingBus {
   fetch: typeof fetch;
@@ -25,6 +34,10 @@ export interface RecordingBus {
   stored: EventEnvelope[];
   /** Why each refused publish was refused. */
   refusals: string[];
+  /** Every token the token endpoint issued, in order. */
+  tokens: IssuedToken[];
+  /** The subscriptions the app holds now: created through the API and not deleted. */
+  subscriptions: FakeSubscription[];
   /** Answer the next `n` publishes 503. */
   failNext(n: number): void;
   /**
@@ -43,8 +56,39 @@ export interface RecordedRequest {
   body: string;
 }
 
-export function recordingBus(opts: { app: string; eventsUrl?: string }): RecordingBus {
+export interface IssuedToken {
+  grantType: string;
+  clientId: string;
+  org: string | null;
+  resource: string;
+  scope: string;
+  accessToken: string;
+}
+
+export interface FakeSubscription {
+  id: string;
+  filter: string;
+  endpoint: string;
+  createdAt: number;
+}
+
+/** Seconds a token from the fake token endpoint lives, as Accounts' machine and bus tokens do. */
+export const FAKE_TOKEN_TTL_SECONDS = 300;
+
+const b64url = (s: string) => btoa(s).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+
+export function recordingBus(opts: {
+  app: string;
+  eventsUrl?: string;
+  /** Accounts' origin, e.g. `mockIssuer().issuer`. Without it any origin's `/oauth2/token` answers. */
+  issuer?: string;
+  /** The scopes the installation granted; a token carries the requested ones among them. Defaults to the bus scopes. */
+  scopes?: string[];
+}): RecordingBus {
   const eventsUrl = opts.eventsUrl ?? "https://events.conformance.invalid";
+  const granted = opts.scopes ?? ["events:publish", "events:subscribe"];
+  const tokens: IssuedToken[] = [];
+  const subscriptions: FakeSubscription[] = [];
   const requests: RecordedRequest[] = [];
   const sent: RecordingBus["sent"] = [];
   const stored: EventEnvelope[] = [];
@@ -52,6 +96,7 @@ export function recordingBus(opts: { app: string; eventsUrl?: string }): Recordi
   const keys = new Map<string, string>();
   let failing = 0;
   let attempts = 0;
+  let created = 0;
 
   const publish = (body: string): { status: number; json: unknown } => {
     const attempt = attempts++;
@@ -103,15 +148,83 @@ export function recordingBus(opts: { app: string; eventsUrl?: string }): Recordi
     return { status: 200, json: { accepted, deduplicated } };
   };
 
+  /** The token endpoint's answer to a client credentials or refresh token grant (specs/tokens.md). */
+  const token = (body: string, headers: Record<string, string>): { status: number; json: unknown } => {
+    const form = new URLSearchParams(body);
+    const basic = /^basic\s+(.+)$/i.exec(headers.authorization ?? "");
+    const clientId = basic ? decodeURIComponent(atob(basic[1]!).split(":")[0] ?? "") : (form.get("client_id") ?? "");
+    if (!clientId) return { status: 401, json: { error: "invalid_client" } };
+    const grantType = form.get("grant_type") ?? "";
+    if (grantType !== "client_credentials" && grantType !== "refresh_token") return { status: 400, json: { error: "unsupported_grant_type" } };
+    if (grantType === "refresh_token" && !form.get("refresh_token")) return { status: 400, json: { error: "invalid_request" } };
+    const org = form.get("org");
+    if (grantType === "client_credentials" && !org) return { status: 400, json: { error: "invalid_request", error_description: "org is required" } };
+    const resource = form.get("resource") ?? appAudience(opts.app);
+    const asked = form.get("scope")?.split(/\s+/).filter(Boolean);
+    const scope = (asked ? granted.filter((s) => asked.includes(s)) : granted).join(" ");
+    if (!scope) return { status: 400, json: { error: "invalid_scope" } };
+    const iat = Math.floor(Date.now() / 1000);
+    const claims = { iss: opts.issuer ?? ADMETOS_ISSUER, sub: clientId, aud: resource, client_id: clientId, app: opts.app, scope, iat, exp: iat + FAKE_TOKEN_TTL_SECONDS, jti: crypto.randomUUID(), ...(org ? { org: { id: org, slug: org, name: org, role: "app" } } : {}) };
+    // JWT-shaped so an app that reads `exp` can, but signed by nothing: the bus does not verify it.
+    const accessToken = `${b64url(JSON.stringify({ alg: "ES256", typ: "at+jwt", kid: "conformance-bus" }))}.${b64url(JSON.stringify(claims))}.${b64url("not-signed")}`;
+    tokens.push({ grantType, clientId, org, resource, scope, accessToken });
+    return {
+      status: 200,
+      json: {
+        access_token: accessToken,
+        token_type: "Bearer",
+        expires_in: FAKE_TOKEN_TTL_SECONDS,
+        scope,
+        ...(grantType === "refresh_token" ? { refresh_token: `rt_conformance_${crypto.randomUUID()}` } : {}),
+      },
+    };
+  };
+
+  /** `/v1/subscriptions` as the bus answers it, without grants: list, create, delete. */
+  const subscriptionsApi = (method: string, id: string | undefined, body: string): { status: number; json?: unknown } => {
+    if (id === undefined && method === "GET") return { status: 200, json: { subscriptions: subscriptions.map((s) => ({ ...s, status: "active", disabledAt: null, disabledReason: null })) } };
+    if (id === undefined && method === "POST") {
+      let input: { filter?: unknown; endpoint?: unknown };
+      try {
+        input = JSON.parse(body);
+      } catch {
+        return { status: 400, json: { error: "body must be {filter, endpoint}" } };
+      }
+      if (typeof input.filter !== "string" || !input.filter || typeof input.endpoint !== "string" || !/^https:\/\//.test(input.endpoint)) return { status: 400, json: { error: "body must be {filter, endpoint}" } };
+      const sub = { id: `sub_conformance${++created}`, filter: input.filter, endpoint: input.endpoint, createdAt: Date.now() };
+      subscriptions.push(sub);
+      return { status: 201, json: { ...sub, secret: `whsec_conformance_${crypto.randomUUID().replaceAll("-", "")}` } };
+    }
+    if (id !== undefined && method === "DELETE") {
+      const i = subscriptions.findIndex((s) => s.id === id);
+      if (i === -1) return { status: 404, json: { error: "not found" } };
+      subscriptions.splice(i, 1);
+      return { status: 204 };
+    }
+    return { status: 405, json: { error: "method not allowed" } };
+  };
+
+  const isTokenEndpoint = (url: URL) => url.pathname === "/oauth2/token" && (opts.issuer === undefined || url.origin === new URL(opts.issuer).origin);
+
   const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const req = new Request(input, init);
     const body = req.method === "GET" || req.method === "HEAD" ? "" : await req.text();
     const headers: Record<string, string> = {};
     req.headers.forEach((v, k) => (headers[k] = v));
     requests.push({ url: req.url, method: req.method, headers, body });
+    const url = new URL(req.url);
     if (req.method === "POST" && req.url === `${eventsUrl}/v1/events`) {
       const { status, json } = publish(body);
       return Response.json(json, { status });
+    }
+    if (req.method === "POST" && isTokenEndpoint(url)) {
+      const { status, json } = token(body, headers);
+      return Response.json(json, { status, headers: { "cache-control": "no-store" } });
+    }
+    const sub = req.url.startsWith(`${eventsUrl}/v1/subscriptions`) ? /^\/v1\/subscriptions(?:\/([^/]+))?$/.exec(url.pathname) : null;
+    if (sub) {
+      const { status, json } = subscriptionsApi(req.method, sub[1], body);
+      return json === undefined ? new Response(null, { status }) : Response.json(json, { status });
     }
     return Response.json({});
   };
@@ -123,6 +236,8 @@ export function recordingBus(opts: { app: string; eventsUrl?: string }): Recordi
     sent,
     stored,
     refusals,
+    tokens,
+    subscriptions,
     failNext(n) {
       failing = n;
     },

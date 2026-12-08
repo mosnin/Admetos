@@ -7,6 +7,7 @@ import {
   PUBLISHER_SPAN_ID,
   delivery,
   envelopeOf,
+  installableScopes,
   parseTraceparent,
   subscribesTo,
   type Check,
@@ -48,15 +49,31 @@ function reaction(app: AppUnderTest, ctx: RunContext): Promise<Reaction | string
     const parsed = EventEnvelope.safeParse({ ...e, hopcount: TRIGGER_HOP, correlationid: ORIGIN_ID, originchain: formatOriginChain(chain), causationid: "evt_conformance_relay", traceparent: ENVELOPE_TRACEPARENT });
     if (!parsed.success) return `inboundEvent cannot carry a causal chain: ${parsed.error.message}`;
     const trigger = parsed.data;
-    const bus = recordingBus({ app: ctx.appId });
+    const bus = platformBus(ctx);
+    const platform = { fetch: bus.fetch, eventsUrl: bus.eventsUrl, issuer: ctx.iss.issuer };
     bus.failNext(1);
     const first = await delivery(app.webhookSecret!, trigger);
-    await app.react!(first.body, first.headers, { fetch: bus.fetch, eventsUrl: bus.eventsUrl }).catch(() => undefined);
+    await app.react!(first.body, first.headers, platform).catch(() => undefined);
     const redeliveredAt = bus.sent.length;
     const again = await delivery(app.webhookSecret!, trigger, { at: Math.floor(Date.now() / 1000) - 5 });
-    await app.react!(again.body, again.headers, { fetch: bus.fetch, eventsUrl: bus.eventsUrl }).catch(() => undefined);
+    await app.react!(again.body, again.headers, platform).catch(() => undefined);
     if (!bus.sent.length) return "the reaction published nothing through the fake bus: react must publish through platform.fetch to platform.eventsUrl";
     return { trigger, bus, redeliveredAt };
+  });
+}
+
+/** A fake platform for this app: its namespace on the bus, the run's issuer, the scopes an installation grants it. */
+function platformBus(ctx: RunContext): RecordingBus {
+  const installable = installableScopes(ctx.manifest);
+  return recordingBus({ app: ctx.appId, issuer: ctx.iss.issuer, ...(installable.length ? { scopes: installable } : {}) });
+}
+
+/** The app's own calls, made once per run with no delivery behind them. */
+function selfInitiated(app: AppUnderTest, ctx: RunContext): Promise<RecordingBus> {
+  return ctx.memo("publish", async () => {
+    const bus = platformBus(ctx);
+    await app.publish!({ fetch: bus.fetch, eventsUrl: bus.eventsUrl, issuer: ctx.iss.issuer });
+    return bus;
   });
 }
 
@@ -127,6 +144,19 @@ export const OUTBOUND_CHECKS: Check[] = [
       for (const q of r.bus.requests) if (parseTraceparent(q.headers.traceparent) && !continues(q.headers.traceparent)) problems.push(`${q.method} ${q.url} carries ${q.headers.traceparent}`);
       for (const e of r.bus.stored) if (!continues(e.traceparent)) problems.push(`event ${e.type} carries ${e.traceparent ?? "no traceparent"}`);
       return problems.length ? `not a new span of trace ${DELIVERY_TRACE_ID}: ${problems.join("; ")}` : null;
+    },
+  },
+  {
+    // With no delivery to continue, the app starts a trace of its own: every call it makes to Admetos still carries one.
+    id: "trace.self-initiated-traceparent",
+    needs: ["publish"],
+    async run(app, _iss, _appId, _m, ctx) {
+      const bus = await selfInitiated(app, ctx);
+      if (!bus.requests.length) return "publish made no calls through platform.fetch: run the app's own publish (and subscription and token calls) through it";
+      const bad = untracedRequests(bus.requests);
+      if (bad.length) return `no valid traceparent on ${bad.join(", ")}`;
+      const reused = bus.requests.filter((q) => parseTraceparent(q.headers.traceparent)?.traceId === DELIVERY_TRACE_ID);
+      return reused.length ? `${reused.map((q) => `${q.method} ${q.url}`).join(", ")} continue a delivery's trace, but no delivery started this work` : null;
     },
   },
 ];

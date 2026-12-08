@@ -98,7 +98,7 @@ npx admetos-conformance https://operate.to
 
 Without the package installed, `npx @admetos/conformance <manifest>` does the same. It exits 0 when the manifest is valid, 1 with one `err` line per problem when it is not, and 2 when the manifest could not be read.
 
-The token, webhook, logout, object, lifecycle, event safety, trace and policy checks need the app's own handlers, so they run in the product's tests, offline: the suite signs the deliveries and hands the app a recording fake of the bus (`recordingBus`) to publish through. Each rule has an id and passes or fails on its own; a rule the manifest promises (back-channel logout, an MCP endpoint, a subscription to Accounts lifecycle events) fails when its adapter is missing. The adapters and every rule id are in `packages/conformance/README.md`.
+The token, webhook, logout, object, lifecycle, event safety, trace and policy checks need the app's own handlers, so they run in the product's tests, offline: the suite signs the deliveries, mints tokens with the scopes the manifest declares, and hands the app a recording fake of the bus and Accounts' token endpoint (`recordingBus`) to publish, subscribe and mint machine tokens through. Each rule has an id and passes or fails on its own; a rule the manifest promises (back-channel logout, an MCP endpoint, a subscription to Accounts lifecycle events) fails when its adapter is missing. The adapters and every rule id are in `packages/conformance/README.md`.
 
 ```ts
 import { mockIssuer, runConformance } from "@admetos/conformance";
