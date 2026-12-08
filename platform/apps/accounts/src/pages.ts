@@ -623,8 +623,9 @@ export function orgPage(
     ? panel({
         id: "settings",
         label: "Settings",
-        bodyHtml: "",
-        footHtml: formRow({ action: `${base}/rename`, fieldsHtml: input({ id: "org-name", label: "Name", attrs: `name="name" value="${esc(opts.org.name)}" required` }), buttonHtml: button("Save") }),
+        bodyHtml: rows(
+          `<li class="ui-row ui-row-form"><span class="ui-row-main">${formRow({ action: `${base}/rename`, fieldsHtml: input({ id: "org-name", label: "Name", attrs: `name="name" value="${esc(opts.org.name)}" required` }), buttonHtml: button("Save") })}</span></li>`,
+        ),
       })
     : "";
   const leave = opts.canLeave

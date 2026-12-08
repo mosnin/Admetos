@@ -281,8 +281,8 @@
 
 /* ---- fields: one height with the buttons, the tier's corner, the console's ink ---- */
 .ac .ui-form-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 0; }
-.ac .ui-form-row > .ui-field { flex: 1 1 14rem; min-width: 0; }
-.ac .ui-form-row > .ui-select-wrap { flex: 1 1 10rem; min-width: 0; }
+.ac .ui-form-row > .ui-field { flex: 1 1 14rem; min-width: 0; max-width: 26rem; }
+.ac .ui-form-row > .ui-select-wrap { flex: 1 1 10rem; min-width: 0; max-width: 18rem; }
 .ac .ui-form-row > .ui-field:has(.ui-select) { flex: 0 1 10rem; }
 .ac .ui-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ac .ui-label { font-size: 12px; font-weight: 500; color: var(--ui-ink-2); }
@@ -298,6 +298,8 @@
 .ac .ui-select-wrap { position: relative; display: inline-flex; min-width: 0; }
 .ac .ui-field > .ui-select-wrap { display: flex; }
 .ac .ui-select { appearance: none; -webkit-appearance: none; padding-right: 28px; cursor: pointer; text-overflow: ellipsis; }
+/* The members table styles its own selects; the console select keeps its room for the chevron there too. */
+.ac main .ac-members .ui-select { width: auto; min-height: 32px; padding: 0 28px 0 10px; border-radius: var(--ui-r-control); }
 .ac .ui-select-wrap::after {
   content: ""; position: absolute; right: 11px; top: 50%; width: 6px; height: 6px; pointer-events: none;
   border-right: 1.5px solid var(--ui-ink-3); border-bottom: 1.5px solid var(--ui-ink-3); transform: translateY(-70%) rotate(45deg);
