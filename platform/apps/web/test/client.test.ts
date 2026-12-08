@@ -18,7 +18,7 @@ describe("client port", () => {
   });
 
   it("lists exactly the surfaces the http adapter calls as live", () => {
-    expect((Object.keys(SURFACES) as Surface[]).filter((s) => SURFACES[s].status === "live").sort()).toEqual(["viewer", "wallet", "work"]);
+    expect((Object.keys(SURFACES) as Surface[]).filter((s) => SURFACES[s].status === "live").sort()).toEqual(["drive", "viewer", "wallet", "work"]);
   });
 
   it("votes are idempotent and multi-person approvals count down", async () => {
@@ -35,7 +35,7 @@ describe("client port", () => {
 
   it("a brand-new account has nothing but setup", async () => {
     const home = await fakeClient("new").home();
-    expect(home).toMatchObject({ waiting: [], live: [], setup: { agents: false, connections: false, budget: false } });
+    expect(home).toMatchObject({ waiting: [], work: [], agents: [], setup: { agents: false, connections: false, budget: false } });
   });
 
   it("maps status codes to the closed error set and 501 to pending", async () => {
