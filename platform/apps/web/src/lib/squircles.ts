@@ -1,11 +1,12 @@
-// Vendored from overkill-setup templates/squircle; changed only: CAP is "tier", and three strict-index guards. The paint path gives Safari and Firefox real squircles.
+// Vendored from overkill-setup templates/squircle; changed only: CAP is "tier". The paint path gives Safari and Firefox real squircles.
 // Squircle engine (skill squircle-corners). Measures every rounded element and gives it continuous corners whose radius
 // is --squircle-ratio × its shorter side, capped (see CAP below). Lives in lib/sync because it synchronises with the DOM
 // (guides/code-quality.md). One path generator everywhere: figma-squircle (Figma corner smoothing, --squircle-smoothing).
 //
 // Three render paths, chosen per browser and per element:
-// - native: the browser has `corner-shape` (Chromium). The engine only sets the radius; the browser draws the squircle
-//   and borders, shadows and focus rings follow it.
+// - native: the browser has `corner-shape` (Chromium). The engine only sets the radius; the browser draws the curve
+//   and borders, shadows and focus rings follow it. Chromium's own `squircle` is superellipse(2), visibly squarer than
+//   Figma's; squircle.css draws superellipse(1.614) at 1.419 × the radius instead, which is the Figma 0.6 corner.
 // - paint (Safari, Firefox, every element that is not media): the engine draws the element's own background, border,
 //   box-shadows and outline as one SVG on the squircle path and hands it to the element through `border-image`
 //   (slice 0 fill, outset for the shadow). The element keeps its box: no wrapper, no pseudo-element, no position
@@ -21,14 +22,15 @@ import { getSvgPath } from "figma-squircle";
 //   "size": square-ish elements (aspect ≤ 1.25, or data-squircle="full") get the pure ratio, like an iOS icon; longer
 //           surfaces stop at --squircle-max.
 //   "tier": the corner class names a ceiling (8 / 14 / 20px tiers); each corner is min(ratio × shorter side, ceiling).
-const CAP: "size" | "tier" = "tier"; // Podium corner tiers: 8, 14 and 20px ceilings (DESIGN.md, Corners).
+const CAP: "size" | "tier" = "tier";
 
 const SELECTOR =
   '[data-squircle], [class*="rounded-"]:not(.rounded-full):not(.rounded-none):not(.rounded-\\[inherit\\]):not([data-shape="circle"])';
 const CORNERS = ["borderTopLeftRadius", "borderTopRightRadius", "borderBottomRightRadius", "borderBottomLeftRadius"] as const;
-const SIDES = ["Top", "Right", "Bottom", "Left"] as const;
+const SIDES = ["top", "right", "bottom", "left"] as const;
 const PAINT = "data-squircle-paint";
 const READ = "data-squircle-read";
+const FADES = "data-squircle-fades";
 const REPLACED = new Set(["IMG", "VIDEO", "CANVAS", "IFRAME", "EMBED", "OBJECT", "PICTURE"]);
 // Attributes components toggle to restyle an element; a change re-reads the element and the rounded ones inside it.
 const STATE_ATTRS = [
@@ -36,9 +38,11 @@ const STATE_ATTRS = [
   "data-disabled", "data-checked", "data-pressed", "aria-selected", "aria-checked", "aria-pressed", "aria-expanded",
   "aria-current", "aria-invalid", "aria-disabled", "disabled", "open",
 ];
-// Colour transitions the engine follows frame by frame (the rest are hidden, so they are finished on the spot).
+// Colour transitions the engine follows frame by frame.
 const FOLLOWED = /^(background-color|border(-(top|right|bottom|left))?-color)$/;
-const SUPPRESSED = new Set(["box-shadow", "outline-color", "outline-width", "outline-offset", "outline-style"]);
+// box-shadow is hidden by value, so it must never fade natively; outline is hidden by outline-style, which is discrete.
+const SUPPRESSED = new Set(["box-shadow"]);
+const VISIBLE = ["color", "background-color", "border-color", "text-decoration-color", "fill", "stroke", "opacity", "transform", "translate", "scale", "rotate", "filter", "backdrop-filter"];
 
 type Four = [number, number, number, number]; // top-left, top-right, bottom-right, bottom-left (or top, right, bottom, left)
 interface Shadow { x: number; y: number; blur: number; spread: number; color: string; inset: boolean }
@@ -48,6 +52,8 @@ interface State {
   h: number;
   radii: Four;
   ceilings?: { gen: number; radii: Four };
+  /** Its class changed: re-derive the transition rewrite before the next read. */
+  refade?: boolean;
   shadows: Shadow[];
   outline: Outline | null;
   key: string;
@@ -229,27 +235,36 @@ export function startSquircles(root: Document | Element = document): () => void 
   const max = number("--squircle-max", Number.POSITIVE_INFINITY);
   const smoothing = number("--squircle-smoothing", 0.6);
   // data-squircle-force="paint" on <html> turns the native path off (to check the Safari path in Chromium).
-  const native = typeof CSS !== "undefined" && CSS.supports("corner-shape", "squircle") && html.dataset.squircleForce !== "paint";
+  const native = typeof CSS !== "undefined" && CSS.supports("corner-shape", "superellipse(1.614)") && html.dataset.squircleForce !== "paint";
   html.dataset.squircleMode = native ? "native" : "paint";
+  // The native curve is superellipse(--squircle-native-shape) at radius × --squircle-native-scale: fitted to the Figma
+  // 0.6 path, so Chromium draws the same corner as the paint path (within half a CSS pixel, radii 8 to 32).
+  const nativeScale = native ? number("--squircle-native-scale", 1) : 1;
   let gen = 0;
 
   const states = new WeakMap<HTMLElement, State>();
   const isClip = (el: HTMLElement) => el.dataset.squircle === "clip" || REPLACED.has(el.tagName);
 
   // The radius each corner's class declares (0 = that corner is square), read with the engine's own value cleared.
-  // Re-read when the viewport changes, so responsive classes (max-md:rounded-none) apply.
-  const ceilings = (el: HTMLElement, state: State | undefined): Four => {
-    if (state?.ceilings && state.ceilings.gen === gen) return state.ceilings.radii;
-    let radii: Four;
-    if (el.hasAttribute("data-squircle") && el.dataset.squircle !== "clip") radii = [max, max, max, max];
-    else {
-      CORNERS.forEach((corner) => (el.style[corner] = ""));
+  // Re-read when the viewport changes, so responsive classes (max-md:rounded-none) apply. Batched: every stale element
+  // is cleared first and read after, so a thousand elements cost one style pass, not a thousand.
+  const declare = (els: HTMLElement[]) => {
+    const stale = els.filter((el) => {
+      const state = states.get(el)!;
+      if (state.ceilings?.gen === gen) return false;
+      if (el.hasAttribute("data-squircle") && el.dataset.squircle !== "clip") {
+        state.ceilings = { gen, radii: [max, max, max, max] };
+        return false;
+      }
+      CORNERS.forEach((corner) => { el.style[corner] = ""; });
+      return true;
+    });
+    for (const el of stale) {
       const style = getComputedStyle(el);
-      radii = CORNERS.map((corner) => parseFloat(style[corner]) || 0) as Four;
+      let radii = CORNERS.map((corner) => parseFloat(style[corner]) || 0) as Four;
       if (el.dataset.squircle === "clip" && radii.every((r) => r === 0)) radii = [max, max, max, max];
+      states.get(el)!.ceilings = { gen, radii };
     }
-    if (state) state.ceilings = { gen, radii };
-    return radii;
   };
 
   const radiiFor = (el: HTMLElement, w: number, h: number, declared: Four): Four => {
@@ -265,12 +280,25 @@ export function startSquircles(root: Document | Element = document): () => void 
 
   // ── paint path ────────────────────────────────────────────────────────────────────────────────────────────────
   const pending = new Set<HTMLElement>();
-  let frame = 0;
-  const finishHidden = (el: HTMLElement) => {
-    for (const a of el.getAnimations()) {
-      const property = (a as Animation & { transitionProperty?: string }).transitionProperty;
-      if (property && SUPPRESSED.has(property)) a.finish();
-    }
+  // Identical elements (rows of a list) share one drawing, and the browser decodes the image once.
+  const drawings = new Map<string, { image: string; out: string }>();
+  // box-shadow must never fade natively: a running transition outranks !important and would show the native shadow.
+  // An element whose transitions name it gets its transition list rewritten inline without it; "all" becomes the
+  // properties it covers in practice.
+  const keepFades = (el: HTMLElement, s: CSSStyleDeclaration) => {
+    const properties = split(s.transitionProperty, ",");
+    const durations = split(s.transitionDuration, ",");
+    if (!properties.some((p, i) => (p === "all" || SUPPRESSED.has(p)) && parseFloat(durations[i % durations.length] ?? "0") > 0)) return;
+    const timings = split(s.transitionTimingFunction, ",");
+    const delays = split(s.transitionDelay, ",");
+    const kept: string[][] = [];
+    properties.forEach((p, i) => {
+      const rest = [durations[i % durations.length] ?? "0s", timings[i % timings.length] ?? "ease", delays[i % delays.length] ?? "0s"];
+      if (p === "all") VISIBLE.forEach((v) => { kept.push([v, ...rest]); });
+      else if (!SUPPRESSED.has(p)) kept.push([p, ...rest]);
+    });
+    el.style.transition = kept.length ? kept.map((k) => k.join(" ")).join(", ") : "none";
+    el.setAttribute(FADES, "");
   };
 
   const readPaint = (el: HTMLElement, state: State, lifted: boolean): Paint => {
@@ -281,12 +309,13 @@ export function startSquircles(root: Document | Element = document): () => void 
       state.outline = s.outlineStyle !== "none" && width > 0 && !clear(s.outlineColor)
         ? { width, offset: parseFloat(s.outlineOffset) || 0, color: s.outlineColor }
         : null;
+      if (!el.hasAttribute(PAINT) && !el.hasAttribute(FADES)) keepFades(el, s);
     }
     return {
       fill: s.backgroundColor,
       image: s.backgroundImage !== "none",
-      borders: SIDES.map((side) => (s.getPropertyValue(`border-${side.toLowerCase()}-style`) === "none" ? 0 : parseFloat(s.getPropertyValue(`border-${side.toLowerCase()}-width`)) || 0)) as Four,
-      colors: SIDES.map((side) => s.getPropertyValue(`border-${side.toLowerCase()}-color`)),
+      borders: SIDES.map((side) => (s.getPropertyValue(`border-${side}-style`) === "none" ? 0 : parseFloat(s.getPropertyValue(`border-${side}-width`)) || 0)) as Four,
+      colors: SIDES.map((side) => s.getPropertyValue(`border-${side}-color`)),
       shadows: state.shadows,
       outline: state.outline,
     };
@@ -295,7 +324,7 @@ export function startSquircles(root: Document | Element = document): () => void 
   const render = (el: HTMLElement, state: State, paint: Paint) => {
     const shows =
       (!paint.image && !clear(paint.fill)) ||
-      paint.borders.some((b, i) => b > 0 && !clear(paint.colors[i] ?? "transparent")) ||
+      paint.borders.some((b, i) => b > 0 && !clear(paint.colors[i] ?? "")) ||
       paint.shadows.length > 0 ||
       paint.outline !== null;
     if (!shows) {
@@ -305,91 +334,124 @@ export function startSquircles(root: Document | Element = document): () => void 
         el.style.removeProperty("--squircle-outset");
         state.key = "";
       }
-      return false;
+      return;
     }
     const key = JSON.stringify([state.w, state.h, state.radii, paint]);
-    if (key === state.key) return false;
-    const { svg, out } = drawPaint(state.w, state.h, state.radii, paint, smoothing);
-    el.style.setProperty("--squircle-paint", url(svg));
-    el.style.setProperty("--squircle-outset", `${out}px`);
+    if (key === state.key) return;
+    let drawn = drawings.get(key);
+    if (!drawn) {
+      const { svg, out } = drawPaint(state.w, state.h, state.radii, paint, smoothing);
+      drawn = { image: url(svg), out: `${out}px` };
+      if (drawings.size > 256) drawings.delete(drawings.keys().next().value!);
+      drawings.set(key, drawn);
+    }
+    el.style.setProperty("--squircle-paint", drawn.image);
+    el.style.setProperty("--squircle-outset", drawn.out);
     const mode = paint.image ? "image" : "";
-    const added = !el.hasAttribute(PAINT);
     if (el.getAttribute(PAINT) !== mode) el.setAttribute(PAINT, mode);
     state.key = key;
-    return added;
   };
 
   /** Reads and redraws a batch. `lift` re-reads box-shadow and outline (hidden while painted) under one style pass. */
   const flush = (els: Iterable<HTMLElement>, lift = true) => {
     const batch = [...els].filter((el) => el.isConnected && states.has(el) && !isClip(el));
     if (!batch.length) return;
+    // A changed class can change the transition list: re-derive the rewrite while box-shadow is still hidden (so
+    // dropping the old rewrite starts no fade), in one style pass.
+    const refade = batch.filter((el) => states.get(el)!.refade);
+    refade.forEach((el) => {
+      states.get(el)!.refade = false;
+      if (!el.hasAttribute(FADES)) return;
+      el.style.transition = "";
+      el.removeAttribute(FADES);
+    });
+    refade.forEach((el) => { keepFades(el, getComputedStyle(el)); });
     const lifted = lift ? batch.filter((el) => el.hasAttribute(PAINT)) : [];
-    lifted.forEach((el) => el.setAttribute(READ, ""));
-    lifted.forEach(finishHidden);
+    lifted.forEach((el) => { el.setAttribute(READ, ""); });
     const paints = batch.map((el) => readPaint(el, states.get(el)!, lift));
-    lifted.forEach((el) => el.removeAttribute(READ));
-    const changed = batch.filter((el, i) => render(el, states.get(el)!, paints[i]!));
-    // Suppressing a shadow (newly painted, or after a read) must not start a fade of the native one.
-    [...lifted, ...changed].forEach(finishHidden);
+    lifted.forEach((el) => { el.removeAttribute(READ); });
+    batch.forEach((el, i) => { render(el, states.get(el)!, paints[i]!); });
   };
 
-  const schedule = (els: Iterable<HTMLElement>) => {
-    for (const el of els) if (states.has(el)) pending.add(el);
-    if (!frame && pending.size) {
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        const batch = [...pending];
-        pending.clear();
-        flush(batch);
-      });
-    }
+  // State changes re-read everything (lifted); the end of a colour transition only needs the live colours. Batched in
+  // a microtask: the new state is already applied when an event or mutation is delivered, and the redraw lands in the
+  // same frame without waiting on requestAnimationFrame (which browsers throttle).
+  const live = new Set<HTMLElement>();
+  const reclassed = new Set<HTMLElement>();
+  let queued = false;
+  const schedule = (els: Iterable<HTMLElement>, lift = true) => {
+    for (const el of els) if (states.has(el)) (lift ? pending : live).add(el);
+    if (queued || (!pending.size && !live.size && !reclassed.size)) return;
+    queued = true;
+    queueMicrotask(() => {
+      queued = false;
+      const remeasured = [...reclassed].filter((el) => el.isConnected && states.has(el));
+      reclassed.clear();
+      measure(remeasured).forEach((el) => { pending.add(el); });
+      const lifted = [...pending];
+      const colours = [...live].filter((el) => !pending.has(el));
+      pending.clear();
+      live.clear();
+      flush(lifted);
+      flush(colours, false);
+    });
   };
   const tracked = (node: Element) => {
     const found: HTMLElement[] = [];
     if (node instanceof HTMLElement && states.has(node)) found.push(node);
-    node.querySelectorAll<HTMLElement>(SELECTOR).forEach((el) => states.has(el) && found.push(el));
+    node.querySelectorAll<HTMLElement>(SELECTOR).forEach((el) => { if (states.has(el)) found.push(el); });
     return found;
   };
 
-  // Colour transitions: follow them frame by frame (box-shadow and outline are kept as last read).
+  // Colour transitions: followed frame by frame on screen (box-shadow and outline are kept as last read); an element
+  // off screen is drawn once, when its transition ends. A theme switch over a long list stays cheap.
   const following = new Map<HTMLElement, number>();
+  const onscreen = new WeakSet<Element>();
+  const sight = native
+    ? null
+    : new IntersectionObserver(
+        (entries) => entries.forEach((e) => { if (e.isIntersecting) onscreen.add(e.target); else onscreen.delete(e.target); }),
+        { rootMargin: "25%" },
+      );
   let followFrame = 0;
   const follow = () => {
     followFrame = 0;
-    flush(following.keys(), false);
+    flush([...following.keys()].filter((el) => onscreen.has(el)), false);
     if (following.size) followFrame = requestAnimationFrame(follow);
   };
 
-  // ── shared: radius on resize ─────────────────────────────────────────────────────────────────────────────────
-  const apply = (el: HTMLElement, w: number, h: number): boolean => {
-    if (w <= 0 || h <= 0) return false;
-    let state = states.get(el);
-    if (!state) {
-      state = { w, h, radii: [0, 0, 0, 0], shadows: [], outline: null, key: "" };
-      states.set(el, state);
+  // ── shared: radius ──────────────────────────────────────────────────────────────────────────────────────────
+  /** Sets the radius of measured elements (and the clip of media); returns the ones the paint path draws. */
+  const measure = (els: HTMLElement[]): HTMLElement[] => {
+    declare(els);
+    const painted: HTMLElement[] = [];
+    for (const el of els) {
+      const state = states.get(el)!;
+      const radii = radiiFor(el, state.w, state.h, state.ceilings!.radii);
+      CORNERS.forEach((corner, i) => { el.style[corner] = `${Math.round(radii[i]! * nativeScale * 100) / 100}px`; });
+      state.radii = radii;
+      if (native) continue;
+      if (isClip(el)) el.style.clipPath = `path('${squircle(0, 0, state.w, state.h, radii, smoothing)}')`;
+      else painted.push(el);
     }
-    const radii = radiiFor(el, w, h, ceilings(el, state));
-    CORNERS.forEach((corner, i) => (el.style[corner] = `${radii[i]}px`));
-    state.w = w;
-    state.h = h;
-    state.radii = radii;
-    if (native) return false;
-    if (isClip(el)) {
-      el.style.clipPath = `path('${squircle(0, 0, w, h, radii, smoothing)}')`;
-      return false;
-    }
-    return true;
+    return painted;
   };
 
   const resize = new ResizeObserver((entries) => {
-    const painted: HTMLElement[] = [];
+    const sized: HTMLElement[] = [];
     for (const entry of entries) {
       const box = entry.borderBoxSize?.[0];
       const el = entry.target as HTMLElement;
-      if (apply(el, box ? box.inlineSize : entry.contentRect.width, box ? box.blockSize : entry.contentRect.height)) painted.push(el);
+      const w = box ? box.inlineSize : entry.contentRect.width;
+      const h = box ? box.blockSize : entry.contentRect.height;
+      if (w <= 0 || h <= 0) continue;
+      const state = states.get(el);
+      if (state) Object.assign(state, { w, h });
+      else states.set(el, { w, h, radii: [0, 0, 0, 0], shadows: [], outline: null, key: "" });
+      sized.push(el);
     }
     // Drawn before this frame paints, so a resized element never shows a stretched corner.
-    flush(painted);
+    flush(measure(sized));
   });
 
   const watched = new WeakSet<Element>();
@@ -397,11 +459,13 @@ export function startSquircles(root: Document | Element = document): () => void 
     if (watched.has(el) || !(el instanceof HTMLElement)) return;
     watched.add(el);
     resize.observe(el, { box: "border-box" });
+    sight?.observe(el);
   };
   const unwatch = (el: Element) => {
     if (!watched.has(el)) return;
     watched.delete(el);
     resize.unobserve(el);
+    sight?.unobserve(el);
   };
   const scan = (node: Element) => {
     if (node.matches(SELECTOR)) watch(node);
@@ -410,8 +474,12 @@ export function startSquircles(root: Document | Element = document): () => void 
   const forget = (el: HTMLElement) => {
     states.delete(el);
     following.delete(el);
-    CORNERS.forEach((corner) => (el.style[corner] = ""));
+    CORNERS.forEach((corner) => { el.style[corner] = ""; });
     el.style.clipPath = "";
+    if (el.hasAttribute(FADES)) {
+      el.style.transition = "";
+      el.removeAttribute(FADES);
+    }
     el.removeAttribute(PAINT);
     el.style.removeProperty("--squircle-paint");
     el.style.removeProperty("--squircle-outset");
@@ -427,18 +495,27 @@ export function startSquircles(root: Document | Element = document): () => void 
         unwatch(node);
         node.querySelectorAll(SELECTOR).forEach(unwatch);
       });
-      record.addedNodes.forEach((node) => node instanceof Element && scan(node));
+      record.addedNodes.forEach((node) => { if (node instanceof Element) scan(node); });
       const el = record.target;
       if (record.type !== "attributes" || !(el instanceof HTMLElement)) continue;
       if (record.attributeName === "class" || record.attributeName === "data-squircle" || record.attributeName === "data-shape") {
-        // The corner class may have changed: forget the element and measure it again.
-        if (states.has(el)) forget(el);
-        unwatch(el);
-        if (el.matches(SELECTOR)) watch(el);
+        // The corner class may have changed: read its ceiling again, keeping the current drawing until the redraw
+        // (which lands before the next paint). An element that stopped being rounded is handed back.
+        const state = states.get(el);
+        if (!el.matches(SELECTOR)) {
+          unwatch(el);
+          if (state) forget(el);
+        } else if (!watched.has(el)) watch(el);
+        else if (state) {
+          state.ceilings = undefined;
+          state.refade = true;
+          if (native) measure([el]);
+          else reclassed.add(el);
+        }
       }
-      if (!native) tracked(el).forEach((t) => restyled.add(t));
+      if (!native) tracked(el).forEach((t) => { restyled.add(t); });
     }
-    if (restyled.size) schedule(restyled);
+    if (restyled.size || reclassed.size) schedule(restyled);
   });
   mutations.observe(start, {
     childList: true,
@@ -456,7 +533,7 @@ export function startSquircles(root: Document | Element = document): () => void 
     for (const node of event.composedPath()) {
       if (!(node instanceof HTMLElement)) continue;
       if (states.has(node)) found.add(node);
-      if (/(^|\s)(group|peer)(\/|\s|$)/.test(node.className)) tracked(node).forEach((t) => found.add(t));
+      if (/(^|\s)(group|peer)(\/|\s|$)/.test(node.className)) tracked(node).forEach((t) => { found.add(t); });
       if (node === start) break;
     }
     schedule(found);
@@ -469,7 +546,7 @@ export function startSquircles(root: Document | Element = document): () => void 
     if (count > 0) following.set(el, count);
     else {
       following.delete(el);
-      schedule([el]);
+      schedule([el], false);
     }
     if (following.size && !followFrame) followFrame = requestAnimationFrame(follow);
   };
@@ -478,19 +555,19 @@ export function startSquircles(root: Document | Element = document): () => void 
   const stateEvents = ["pointerover", "pointerout", "pointerdown", "pointerup", "pointercancel", "focusin", "focusout", "input", "change"];
   const transitionEvents = ["transitionrun", "transitionend", "transitioncancel"];
   if (!native) {
-    stateEvents.forEach((type) => document.addEventListener(type, onState, { capture: true, passive: true }));
-    transitionEvents.forEach((type) => document.addEventListener(type, onTransition, { capture: true, passive: true }));
+    stateEvents.forEach((type) => { document.addEventListener(type, onState, { capture: true, passive: true }); });
+    transitionEvents.forEach((type) => { document.addEventListener(type, onTransition, { capture: true, passive: true }); });
     scheme.addEventListener("change", onScheme);
   }
 
   return () => {
     resize.disconnect();
+    sight?.disconnect();
     mutations.disconnect();
     window.removeEventListener("resize", onViewport);
-    stateEvents.forEach((type) => document.removeEventListener(type, onState, { capture: true }));
-    transitionEvents.forEach((type) => document.removeEventListener(type, onTransition, { capture: true }));
+    stateEvents.forEach((type) => { document.removeEventListener(type, onState, { capture: true }); });
+    transitionEvents.forEach((type) => { document.removeEventListener(type, onTransition, { capture: true }); });
     scheme.removeEventListener("change", onScheme);
-    cancelAnimationFrame(frame);
     cancelAnimationFrame(followFrame);
   };
 }

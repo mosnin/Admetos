@@ -4,6 +4,8 @@ import {
   ACCESS_TOKEN_TYPE,
   AGENT_ROLE,
   COMPENSATION_META,
+  ETAG_META,
+  IF_MATCH_META,
   IDEMPOTENCY_META,
   JOURNAL_META,
   MCP_AUDIENCE,
@@ -49,16 +51,16 @@ const personToken = (role: OrgClaim["role"] = "owner", sub = "usr_ada00001") => 
 const GITHUB_TOOLS = ["github_create_pull_request", "github_get_pull_request", "github_close_pull_request", "github_create_an_issue"];
 const PR = { owner: "acme-inc", repo: "site", title: "Fix the build", head: "feature", base: "main" };
 
-function world(opts: { noObserve?: boolean } = {}) {
+function world(opts: { noObserve?: boolean; conditional?: boolean } = {}) {
   const declared = connectionsToolDeclarations()
     .filter((d) => GITHUB_TOOLS.includes(d.name))
-    .map((d) => (opts.noObserve ? { ...d, observe: undefined } : d));
+    .map((d) => (opts.noObserve ? { ...d, observe: undefined } : opts.conditional && d.observe ? { ...d, observe: { ...d.observe, precondition: "etag" as const } } : d));
   const catalog: CatalogApp[] = [{ id: "connections", name: "Connections", mcp: "https://connections.test/mcp", scopes: ["connections:use"], tools: declared }];
   // GitHub, behind the connections service: its MCP answers in the service's shape, `{data, receipt}`.
-  const pulls = new Map<number, { state: "open" | "closed"; title: string; head: string; base: string; comments: number }>();
-  const calls: { name: string; args: Record<string, unknown>; sub: string; idempotencyKey?: unknown }[] = [];
+  const pulls = new Map<number, { state: "open" | "closed"; title: string; head: string; base: string; comments: number; version?: number }>();
+  const calls: { name: string; args: Record<string, unknown>; sub: string; idempotencyKey?: unknown; ifMatch?: unknown }[] = [];
   let receipts = 0;
-  const served = { close: true, closeFails: false };
+  const served = { close: true, closeFails: false, createOmitsState: false };
   async function connections(req: Request): Promise<Response> {
     const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";
     const claims = await jwtVerify(bearer, jwks, { issuer: ISSUER, audience: appAudience("connections") }).then((r) => r.payload, () => undefined);
@@ -70,9 +72,12 @@ function world(opts: { noObserve?: boolean } = {}) {
     if (msg.method === "tools/list") return reply({ tools: GITHUB_TOOLS.filter((t) => served.close || t !== "github_close_pull_request").map((name) => ({ name, inputSchema: { type: "object" } })) });
     const name = msg.params?.name ?? "";
     const args = msg.params?.arguments ?? {};
-    calls.push({ name, args, sub: String(claims.sub), idempotencyKey: msg.params?._meta?.[IDEMPOTENCY_META] });
-    const answer = (ok: boolean, body: Record<string, unknown>) =>
-      reply({ content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: { ...body, receipt: `rcp_${++receipts}` }, isError: !ok });
+    const ifMatch = msg.params?._meta?.[IF_MATCH_META];
+    calls.push({ name, args, sub: String(claims.sub), idempotencyKey: msg.params?._meta?.[IDEMPOTENCY_META], ...(ifMatch !== undefined ? { ifMatch } : {}) });
+    const answer = (ok: boolean, body: Record<string, unknown>, meta?: Record<string, unknown>) =>
+      reply({ content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: { ...body, receipt: `rcp_${++receipts}` }, isError: !ok, ...(meta ? { _meta: meta } : {}) });
+    // A version tag, as a platform that honours If-Match keeps one: it moves on every change.
+    const tag = (n: number) => `"v${pulls.get(n)?.version ?? 0}"`;
     const shown = (number: number) => {
       const pr = pulls.get(number)!;
       return { number, title: pr.title, body: null, state: pr.state, head: { ref: pr.head }, base: { ref: pr.base }, comments: pr.comments, html_url: `https://github.com/acme-inc/site/pull/${number}` };
@@ -80,16 +85,20 @@ function world(opts: { noObserve?: boolean } = {}) {
     if (name === "github_create_pull_request") {
       const number = 16 + pulls.size + 1;
       pulls.set(number, { state: "open", title: String(args.title), head: String(args.head), base: String(args.base), comments: 0 });
-      return answer(true, { data: shown(number) });
+      const data: Record<string, unknown> = shown(number);
+      if (served.createOmitsState) delete data.state;
+      return answer(true, { data });
     }
     if (name === "github_get_pull_request") {
       if (!pulls.has(Number(args.pull_number))) return answer(false, { error: { code: "provider_error", message: "the tool failed" } });
-      return answer(true, { data: shown(Number(args.pull_number)) });
+      return answer(true, { data: shown(Number(args.pull_number)) }, { [ETAG_META]: tag(Number(args.pull_number)) });
     }
     if (name === "github_close_pull_request") {
       const pr = pulls.get(Number(args.pull_number));
       if (!pr || served.closeFails) return answer(false, { error: { code: "provider_error", message: "the tool failed" } });
+      if (ifMatch !== undefined && ifMatch !== tag(Number(args.pull_number))) return answer(false, { error: { code: "precondition_failed", message: "the record changed since it was read; nothing ran" } });
       pr.state = "closed";
+      pr.version = (pr.version ?? 0) + 1;
       return answer(true, { data: { number: args.pull_number, state: "closed" } });
     }
     if (name === "github_create_an_issue") return answer(true, { data: { number: 3 } });
@@ -126,13 +135,13 @@ function world(opts: { noObserve?: boolean } = {}) {
   let clock = 1_800_000_000_000;
   const logs: Record<string, unknown>[] = [];
   // The org's policy: by default allow; a test can deny or ask for approval on the inverse only.
-  const rule: { inverse?: "deny" | "require_approval" } = {};
+  const rule: { inverse?: "deny" | "require_approval"; beforeInverse?: () => void } = {};
   // Who owns which agent, as Govern's registry would say.
   const owners = new Map<string, string>();
   const policy = memoryPolicy({
     now: () => clock,
     owns: (req) => owners.get(req.context.compensates?.principal.id ?? "") === req.principal.id,
-    rule: (req: PolicyRequest) => (req.action.tool === "github_close_pull_request" && rule.inverse ? { decision: rule.inverse, reasons: [{ code: rule.inverse === "deny" ? "policy.denied" : "policy.requires_approval", policy: "Undo needs a look" }] } : undefined),
+    rule: (req: PolicyRequest) => (req.action.tool === "github_close_pull_request" && (rule.beforeInverse?.(), rule.inverse) ? { decision: rule.inverse, reasons: [{ code: rule.inverse === "deny" ? "policy.denied" : "policy.requires_approval", policy: "Undo needs a look" }] } : undefined),
   });
   const journal = memoryJournal();
   const events = memoryCallEvents();
@@ -345,6 +354,48 @@ describe("reading the record back first (ADR 0032 decision 5)", () => {
     expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toEqual([]);
   });
 
+  it("leaves a call to a person when its answer lacks a field the check is declared to compare", async () => {
+    w.served.createOmitsState = true;
+    const agent = await agentToken();
+    const { r, journal } = await openPullRequest(agent);
+    expect(r._meta?.[COMPENSATION_META]).toBe("manual");
+    expect(await w.tool(agent, "admetos_undo", { call: journal })).toMatchObject({ isError: true, structuredContent: { status: "cannot_be_taken_back", manual: "unresolved", pointer: "/result/data/state" } });
+    expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toEqual([]);
+  });
+
+  it("makes the inverse conditional on the version it checked, where the app honours one, and refuses when the record moved in between", async () => {
+    w = world({ conditional: true });
+    const agent = await agentToken();
+    const { journal } = await openPullRequest(agent);
+    // Someone retitles it after the check read it and before the inverse runs: the check alone cannot see that.
+    w.rule.beforeInverse = () => {
+      const pr = w.pulls.get(17)!;
+      pr.title = "Renamed by a person";
+      pr.version = (pr.version ?? 0) + 1;
+      w.rule.beforeInverse = undefined;
+    };
+    const refused = await w.tool(agent, "admetos_undo", { call: journal });
+    expect(refused).toMatchObject({ isError: true, structuredContent: { status: "changed_since", fields: [] } });
+    expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toEqual([expect.objectContaining({ ifMatch: '"v0"' })]);
+    expect(w.pulls.get(17)).toMatchObject({ state: "open", title: "Renamed by a person" });
+    // Nothing ran, so the entry is as it was, and the next ask checks again and finds the new title.
+    expect(await w.journal.get(journal)).toMatchObject({ status: "recorded" });
+    expect(await w.tool(agent, "admetos_undo", { call: journal })).toMatchObject({ structuredContent: { status: "changed_since", fields: ["/result/data/title"] } });
+  });
+
+  it("sends the version with an inverse that finds the record as the check left it", async () => {
+    w = world({ conditional: true });
+    const agent = await agentToken();
+    const { journal } = await openPullRequest(agent);
+    expect(await w.tool(agent, "admetos_undo", { call: journal })).toMatchObject({ structuredContent: { status: "compensated" } });
+    expect(w.calls.filter((c) => c.name === "github_close_pull_request")).toEqual([expect.objectContaining({ ifMatch: '"v0"' })]);
+    // Without the declaration nothing is made conditional.
+    w = world();
+    const again = await openPullRequest(agent);
+    await w.tool(agent, "admetos_undo", { call: again.journal });
+    expect(w.calls.find((c) => c.name === "github_close_pull_request")).not.toHaveProperty("ifMatch");
+  });
+
   it("checks again before following a held inverse", async () => {
     const agent = await agentToken();
     const { journal } = await openPullRequest(agent);
@@ -441,7 +492,7 @@ describe("the journal's storage", () => {
         setAlarm: async (at: number) => void (alarm = at),
         deleteAll: async () => data.clear(),
       },
-    });
+    }, undefined, { now: () => Date.parse("2027-02-14T08:00:00.000Z") });
     const journal = durableObjectJournal({ idFromName: (n) => n, get: () => ({ fetch: (url, init) => store.fetch(new Request(url, init)) }) });
     expect(await journal.put(entry())).toBe(true);
     expect(await journal.put(entry())).toBe(false);
@@ -453,5 +504,89 @@ describe("the journal's storage", () => {
     expect(await journal.finish(entry().id, 1000, { status: "compensated" })).toMatchObject({ finished: true, entry: { status: "compensated" } });
     await store.alarm();
     expect(await journal.get(entry().id)).toBeUndefined();
+  });
+
+  it("retries a pending call.compensated from its own alarm, backing off, until it is sent", async () => {
+    const data = new Map<string, unknown>();
+    const alarms: number[] = [];
+    let clock = Date.parse("2027-01-15T09:00:00.000Z");
+    const events = memoryCallEvents();
+    const logged: Record<string, unknown>[] = [];
+    const { JournalEntryStore, durableObjectJournal, EVENT_RETRY_FIRST_MS } = await import("../src/journal.js");
+    const store = new JournalEntryStore(
+      {
+        storage: {
+          get: async <T>(k: string) => structuredClone(data.get(k)) as T | undefined,
+          put: async (k: string, v: unknown) => void data.set(k, structuredClone(v)),
+          setAlarm: async (at: number) => void alarms.push(at),
+          deleteAll: async () => data.clear(),
+        },
+      },
+      undefined,
+      { events, now: () => clock, log: (e) => void logged.push(e) },
+    );
+    const journal = durableObjectJournal({ idFromName: (n) => n, get: () => ({ fetch: (url, init) => store.fetch(new Request(url, init)) }) });
+    await journal.put(entry());
+    await journal.claim(entry().id, 1000);
+    // The inverse ran; the gateway's own try failed, so the event is still pending.
+    await journal.finish(entry().id, 1000, { status: "compensated", undoneBy: { kind: "person", id: "usr_admin" }, eventPending: true });
+    expect(alarms.at(-1)).toBe(clock + EVENT_RETRY_FIRST_MS);
+
+    // The bus is down for three alarms: each waits twice as long as the last.
+    events.failNext = 3;
+    const waits: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      clock = alarms.at(-1)!;
+      await store.alarm();
+      waits.push(alarms.at(-1)! - clock);
+    }
+    expect(waits).toEqual([60_000, 120_000, 240_000]);
+    expect((await journal.get(entry().id))).toMatchObject({ eventPending: true, eventAttempts: 3 });
+    expect(events.published).toEqual([]);
+
+    // Then it is up: one event, the same one the gateway would have sent, and the entry stops asking.
+    clock = alarms.at(-1)!;
+    await store.alarm();
+    expect(events.published).toHaveLength(1);
+    expect(events.published[0]).toMatchObject({ id: `cmp_${entry().id.slice(4)}`, idempotencykey: entry().id, type: "com.admetos.mcp.call.compensated", data: { outcome: "compensated", by: { kind: "person", id: "usr_admin" } } });
+    const after = await journal.get(entry().id);
+    expect(after).toMatchObject({ status: "compensated" });
+    expect(after).not.toHaveProperty("eventPending");
+    expect(after).not.toHaveProperty("eventAttempts");
+    // The next alarm is the expiry, and nothing is sent twice.
+    expect(alarms.at(-1)).toBe(Date.parse(entry().expiresAt));
+    expect(logged.map((l) => l.event)).toEqual(["mcp.event_unpublished", "mcp.event_unpublished", "mcp.event_unpublished", "mcp.event_published"]);
+  });
+
+  it("gives up after a bounded number of tries and never retries past the entry's expiry", async () => {
+    const { journalAlarm, EVENT_MAX_ATTEMPTS, EVENT_RETRY_MAX_MS, eventRetryDelay } = await import("../src/journal.js");
+    expect(eventRetryDelay(20)).toBe(EVENT_RETRY_MAX_MS);
+    const pending = { ...entry(), status: "compensated" as const, eventPending: true };
+    const data = new Map<string, unknown>([["entry", { ...pending, eventAttempts: EVENT_MAX_ATTEMPTS - 1 }]]);
+    const alarms: number[] = [];
+    const storage = {
+      get: async <T>(k: string) => structuredClone(data.get(k)) as T | undefined,
+      put: async (k: string, v: unknown) => void data.set(k, structuredClone(v)),
+      setAlarm: async (at: number) => void alarms.push(at),
+      deleteAll: async () => data.clear(),
+    };
+    const events = memoryCallEvents();
+    events.failNext = 99;
+    const logged: Record<string, unknown>[] = [];
+    const now = Date.parse("2027-01-20T00:00:00.000Z");
+    await journalAlarm(storage, { events, now: () => now, log: (e) => void logged.push(e) });
+    expect(logged.at(-1)).toMatchObject({ event: "mcp.event_abandoned", attempts: EVENT_MAX_ATTEMPTS });
+    expect(alarms.at(-1)).toBe(Date.parse(pending.expiresAt));
+    // A later alarm before expiry tries nothing more; at expiry the entry goes.
+    await journalAlarm(storage, { events, now: () => now + 1000, log: (e) => void logged.push(e) });
+    expect(logged).toHaveLength(1);
+    expect(data.get("entry")).toMatchObject({ eventPending: true });
+    // A retry that would land after the expiry is moved to the expiry.
+    data.set("entry", { ...pending, eventAttempts: 0 });
+    const late = Date.parse(pending.expiresAt) - 1000;
+    await journalAlarm(storage, { events, now: () => late, log: () => undefined });
+    expect(alarms.at(-1)).toBe(Date.parse(pending.expiresAt));
+    await journalAlarm(storage, { events, now: () => Date.parse(pending.expiresAt), log: () => undefined });
+    expect(data.size).toBe(0);
   });
 });
