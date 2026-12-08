@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createLocalJWKSet, decodeProtectedHeader, jwtVerify, type JSONWebKeySet } from "jose";
 import { AccessTokenClaims, IdTokenClaims, POLICY_SCOPE, SCOPES, SPECIALISTS_SCOPE } from "@admetos/contracts";
 import { ALL_SCOPES } from "../src/auth.js";
+import { guardedLogoutDelivery } from "../src/backchannel.js";
 import { ManifestRejected, registerAppFromManifest } from "../src/clients.js";
 import {
   Browser,
@@ -318,6 +319,26 @@ describe("manifest registration", () => {
     await expect(register(env, { id: "x" })).rejects.toBeInstanceOf(ManifestRejected);
   });
 
+  it("refuses a back-channel logout URI or MCP server on a private host", async () => {
+    const env = await setup();
+    const onHost = (host: string) => {
+      const m = manifest() as { auth: Record<string, unknown> };
+      m.auth.redirectUris = [`https://${host}/callback`];
+      m.auth.postLogoutRedirectUris = [`https://${host}/`];
+      m.auth.backchannelLogoutUri = `https://${host}/backchannel-logout`;
+      return m;
+    };
+    for (const host of ["notes.internal", "localhost.example.localhost", "10.0.0.8", "[::1]"]) {
+      const err = await register(env, onHost(host)).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ManifestRejected);
+      expect(String((err as ManifestRejected).problems)).toMatch(/backchannelLogoutUri/);
+    }
+    const metadata = { ...(manifest() as object), mcp: { url: "https://169.254.169.254/mcp" } };
+    const err = await register(env, metadata).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ManifestRejected);
+    expect(String((err as ManifestRejected).problems)).toMatch(/mcp\.url/);
+  });
+
   it("updates an existing app in place", async () => {
     const env = await setup();
     const first = await register(env, manifest());
@@ -355,6 +376,25 @@ describe("back-channel logout", () => {
     expect(res.status).toBe(303);
     expect(env.deliveries).toHaveLength(1);
     expect(location(await browser.fetch("/"))).toBe(`${ISSUER}/login`);
+  });
+
+  it("never delivers to a private address, even one a public name resolves to", async () => {
+    const posted: string[] = [];
+    const deliver = guardedLogoutDelivery(
+      async (host) => ({ "notes.example.com": ["93.184.216.34"], "rebound.example.com": ["10.1.2.3"], "meta.example.com": ["169.254.169.254"] })[host] ?? [],
+      async (uri) => void posted.push(uri),
+    );
+    for (const uri of [
+      "https://notes.example.com/logout",
+      "https://rebound.example.com/logout",
+      "https://meta.example.com/logout",
+      "https://127.0.0.1/logout",
+      "https://[fd00::1]/logout",
+      "http://notes.example.com/logout",
+      "https://user:pw@notes.example.com/logout",
+      "https://unresolved.example.com/logout",
+    ]) await deliver(uri, "token");
+    expect(posted).toEqual(["https://notes.example.com/logout"]);
   });
 
   it("does nothing for a session that issued no tokens", async () => {

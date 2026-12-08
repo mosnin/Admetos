@@ -1,3 +1,4 @@
+import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 import {
   AGENT_AUTHORITY_APP,
   AGENT_LAYER_APP,
@@ -101,7 +102,16 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   const manifest = parsed.data;
   const problems = manifestProblems(manifest);
   const bcl = manifest.auth.backchannelLogoutUri;
-  if (bcl && new URL(bcl).protocol !== "https:") problems.push("backchannelLogoutUri must be https");
+  // Both are fetched by Admetos itself (logout tokens from Accounts, tool calls from the gateway), so
+  // neither may name a private, loopback or link-local host (ADR 0028). Deliveries check again, resolved.
+  if (bcl) {
+    const fixed = checkWebhookEndpoint(bcl);
+    if (!fixed.ok) problems.push(`backchannelLogoutUri: ${fixed.reason}`);
+  }
+  if (manifest.mcp) {
+    const fixed = checkWebhookEndpoint(manifest.mcp.url);
+    if (!fixed.ok) problems.push(`mcp.url: ${fixed.reason}`);
+  }
   if (problems.length) throw new ManifestRejected(problems);
 
   const scopes = manifest.auth.scopes.filter((s): s is Scope => s in SCOPES);
