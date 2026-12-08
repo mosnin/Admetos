@@ -67,5 +67,5 @@ New types only; nothing existing changes. The owner points the platforms' webhoo
 ## Consequences
 
 - GitHub has no PR merged event, only `closed` with `merged: true`; the service reports it as action `merged`.
-- Cloudflare does not send a delivery id, so a body sent twice is one delivery. That is the intended dedupe, but two distinct alerts with byte-identical bodies would also collapse into one.
+- Cloudflare sends no delivery id, and the payload has no field that names one notification: `alert_correlation_id` groups related alerts (a start and its end share it), so keying on it would drop the end. A delivery is therefore the SHA-256 of its body, which includes `ts` (when the notification was generated, in seconds). A redelivery of one notification is one delivery; two distinct notifications collide only if every field, `ts` included, is the same.
 - Vercel's integration events need the scopes noted in ADR 0045's owner steps. Missing scopes surface as no events, not errors.
