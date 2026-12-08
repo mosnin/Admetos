@@ -1,6 +1,6 @@
 # 0051 The app's client contract
 
-Status: accepted (2026-12-08). The data half of ADR 0050. Depends on ADRs 0026 (held calls), 0031 and 0040 (mandates), 0035 (connections), 0036 (cards), 0042 (teams), 0052 (Drive) and 0054 and 0055 (always-on and federated agents), several of which have not landed.
+Status: accepted (2026-12-08). The data half of ADR 0050. Depends on ADRs 0026 (held calls), 0031 and 0040 (mandates), 0035 (connections), 0036 (cards), 0042 (teams), 0053 (Drive) and 0054 and 0055 (always-on and federated agents), several of which have not landed.
 
 ## Context
 
@@ -34,7 +34,7 @@ The Admetos app shows what every service holds: agents, held calls, activity, co
 | `cards` | pending | Card vault: a person-token read of cards and their agent grants, never the number (ADR 0036). |
 | `audit` | pending | Accounts: the audit log as JSON for owners and admins (the console agent's surface). |
 | `members` | pending | Accounts: members, roles, teams and presence as JSON (ADR 0042, the multiplayer agent's surface). |
-| `drive` | pending | Admetos Drive (ADR 0052). |
+| `drive` | pending | Admetos Drive (ADR 0053). |
 | `chat`, `send` | pending | The agent layer: a person's conversation with an agent (ADRs 0027, 0054), messages in the GENUI wire shape. |
 
 ## Rejected
