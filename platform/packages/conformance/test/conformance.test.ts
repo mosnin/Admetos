@@ -62,6 +62,28 @@ describe("conformance", () => {
     expect(results.map((r) => r.id)).toEqual(expect.arrayContaining(["token.agent-refused-for-people", "token.agent-valid-accepted", "token.agent-person-token-refused"]));
   });
 
+  it("on one endpoint for people and agents, counts only an agent as an accepted agent token", async () => {
+    const iss = await mockIssuer();
+    const v = admetosVerifier({ audience: appAudience("demo"), clientId: "demo", jwks: iss.jwks });
+    const agents = { ...manifest, auth: { ...manifest.auth, scopes: ["openid", "org:read", "events:subscribe"], agents: { scopes: ["org:read"] } } };
+    // The shared endpoint: an agent token, else a person token, else nobody.
+    const principal = async (t: string) => {
+      if (await verifyAgentToken(t, { audience: appAudience("demo"), jwks: iss.jwks }).then(() => true, () => false)) return "agent" as const;
+      return v.verifyAccessToken(t).then(() => "person" as const, () => null);
+    };
+    const run = (acceptsAgentToken: (t: string) => Promise<boolean | "agent" | "person" | null>) =>
+      runConformance(
+        { manifest: agents, acceptsToken: async (t) => (await principal(t)) !== null, acceptsPersonToken: async (t) => (await principal(t)) === "person", acceptsAgentToken, receiveLogout: (t) => v.verifyLogoutToken(t).then(() => 204, () => 400) },
+        { issuer: iss },
+      );
+    const { results } = await run(principal);
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+    expect(results.map((r) => r.id)).toEqual(expect.arrayContaining(["token.agent-valid-accepted", "token.agent-person-token-refused"]));
+    // "The endpoint answered" is not "an agent was authenticated".
+    const answered = await run(async (t) => (await principal(t)) !== null);
+    expect(answered.results.filter((r) => !r.ok).map((r) => r.id)).toEqual(["token.agent-person-token-refused"]);
+  });
+
   it("checks that an app with an MCP endpoint refuses the gateway's own token", async () => {
     const iss = await mockIssuer();
     const v = admetosVerifier({ audience: appAudience("demo"), clientId: "demo", jwks: iss.jwks });

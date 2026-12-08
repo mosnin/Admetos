@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { EVENTS_AUDIENCE, EventEnvelope } from "@admetos/contracts";
+import { EVENTS_AUDIENCE, EventEnvelope, parseUrn } from "@admetos/contracts";
 import { appToken, createEvent, TokenRequestError } from "@admetos/sdk";
 import { deriveEvent } from "@admetos/sdk/safety";
 import { inTrace, tracedFetch } from "@admetos/sdk/trace";
-import { DELIVERY_TRACEPARENT, FAKE_TOKEN_TTL_SECONDS, formatResults, recordingBus, runConformance, untracedRequests } from "../src/index.js";
-import { deskApp, type Flaws } from "./fake-product.js";
+import { byCausation, bySubject, DELIVERY_TRACEPARENT, FAKE_TOKEN_TTL_SECONDS, formatResults, recordingBus, RULE_IDS, runConformance, TEST_ORG, untracedRequests, type FakePlatform } from "../src/index.js";
+import { deskApp, deskWithSubscriptions, type Flaws } from "./fake-product.js";
 
 const NEW_RULES = [
   "webhook.bad-signature-refused",
@@ -44,6 +44,8 @@ describe("known-bad products fail the rule they break", () => {
     ["anySignature", ["webhook.bad-signature-refused", "webhook.tampered-refused", "webhook.stale-refused", "webhook.replay-outside-window-refused"]],
     ["wideWindow", ["webhook.replay-outside-window-refused", "webhook.stale-refused"]],
     ["noDedupe", ["webhook.redelivery-idempotent"]],
+    // No dedupe record: the redelivery reopens the ticket a person deleted in between.
+    ["ledgerless", ["webhook.redelivery-idempotent"]],
     ["arrivalOrder", ["webhook.out-of-order-converges"]],
     ["keepsRemoved", ["lifecycle.member-removed-ends-access"]],
     ["roleChangeAdds", ["lifecycle.role-change-never-widens"]],
@@ -61,6 +63,9 @@ describe("known-bad products fail the rule they break", () => {
     ["undeclaredTool", ["policy.tools-declared"]],
     ["deleteAsWrite", ["policy.irreversible-declared"]],
     ["spendAsWrite", ["policy.spend-declared"]],
+    ["openWorldAsRead", ["policy.irreversible-declared"]],
+    // Without attribution an outbox's backlog is judged as part of the reaction.
+    ["outboxBacklog", ["events.idempotency-key-stable", "events.cause-carried", "events.hop-not-lowered", "trace.inbound-continued"]],
   ];
   it.each(cases)("%s fails exactly %j", async (flaw, rules) => {
     expect((await failed({ [flaw]: true })).sort()).toEqual([...rules].sort());
@@ -229,5 +234,157 @@ describe("recordingBus", () => {
     expect(res.status).toBe(400);
     expect(bus.refusals[0]).toMatch(/desk may not publish com.admetos.operate.task.created/);
     expect(bus.stored).toEqual([]);
+  });
+});
+
+describe("redelivery after a change", () => {
+  const rule = async (app: Parameters<typeof runConformance>[0]) => (await runConformance(app)).results.find((r) => r.id === "webhook.redelivery-idempotent");
+
+  it("cannot tell a missing dedupe record from an idempotent event without undoInbound", async () => {
+    expect(await rule({ ...deskApp({ ledgerless: true }), undoInbound: undefined })).toEqual({ id: "webhook.redelivery-idempotent", ok: true });
+  });
+
+  it("fails a dedupe-less app once a person changes what the delivery did", async () => {
+    expect((await rule(deskApp({ ledgerless: true })))?.detail).toMatch(/applied the event again over the change undoInbound made/);
+  });
+
+  it("fails an undoInbound that changes nothing", async () => {
+    expect((await rule({ ...deskApp(), undoInbound: async () => undefined }))?.detail).toBe("undoInbound changed nothing, so a redelivery that applies the event again cannot show");
+  });
+});
+
+describe("not applicable", () => {
+  /** The desk has no token, logout or object adapters; it says why each rule that needs one does not apply. */
+  const reasons = Object.fromEntries(
+    [...RULE_IDS.filter((id) => id.startsWith("token.")), "mcp.gateway-token-refused", "logout.backchannel-accepted", "objects.events-name-their-record"].map((id) => [id, "the desk takes no Admetos tokens and publishes no records"]),
+  );
+  const run = (notApplicable: Record<string, string>, over: Partial<Parameters<typeof runConformance>[0]> = {}) => runConformance({ ...deskApp(), ...over, notApplicable });
+
+  it("accounts for every rule: each one ran or says why it does not apply", async () => {
+    const { ok, results } = await run(reasons);
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+    expect(ok).toBe(true);
+    expect(results.map((r) => r.id)).toEqual(RULE_IDS);
+    expect(results.find((r) => r.id === "token.valid-accepted")).toEqual({ id: "token.valid-accepted", ok: true, notApplicable: "the desk takes no Admetos tokens and publishes no records" });
+    // The manifest declares no objects: the suite's own reason.
+    expect(results.find((r) => r.id === "objects.urls-on-app-hosts")).toEqual({ id: "objects.urls-on-app-hosts", ok: true, notApplicable: "the manifest declares no objects" });
+    const lines = formatResults(results).split("\n");
+    expect(lines).toContain("n/a  objects.urls-on-app-hosts: the manifest declares no objects");
+    expect(lines).toContain("ok   webhook.redelivery-idempotent");
+  });
+
+  it("fails a rule skipped for a missing adapter that is not listed", async () => {
+    const { results } = await run({ ...reasons, "logout.backchannel-accepted": undefined as unknown as string });
+    expect(results.find((r) => r.id === "logout.backchannel-accepted")?.detail).toBe("named not applicable with no reason; say why it does not apply");
+    const { [`logout.backchannel-accepted`]: _, ...rest } = reasons;
+    const unlisted = (await run(rest)).results.find((r) => r.id === "logout.backchannel-accepted");
+    expect(unlisted).toEqual({ id: "logout.backchannel-accepted", ok: false, detail: "skipped: no receiveLogout adapter; supply it, or name the rule in notApplicable with the reason it does not apply" });
+  });
+
+  it("fails an empty reason", async () => {
+    const { results } = await run({ ...reasons, "token.valid-accepted": "  " });
+    expect(results.find((r) => r.id === "token.valid-accepted")).toEqual({ id: "token.valid-accepted", ok: false, detail: "named not applicable with no reason; say why it does not apply" });
+  });
+
+  it("fails a listed rule that would run, without running it", async () => {
+    const { results } = await run({ ...reasons, "events.cause-carried": "we publish nothing" }, deskApp({ dropsCause: true }));
+    expect(results.find((r) => r.id === "events.cause-carried")?.detail).toBe("named not applicable (we publish nothing), but every adapter it needs is supplied, so it would run: take it out of notApplicable");
+  });
+
+  it("fails a rule the manifest promises", async () => {
+    const { results } = await run({ ...reasons, "policy.tools-declared": "later" }, { mcpTools: undefined });
+    expect(results.find((r) => r.id === "policy.tools-declared")?.detail).toBe("named not applicable (later), but the manifest declares mcp, so it applies");
+  });
+
+  it("fails an id the suite does not have, and manifest.valid", async () => {
+    const { results } = await run({ ...reasons, "token.vaild-accepted": "typo", "manifest.valid": "no" });
+    expect(results.slice(-2)).toEqual([
+      { id: "token.vaild-accepted", ok: false, detail: "named not applicable, but the suite has no rule with this id" },
+      { id: "manifest.valid", ok: false, detail: "named not applicable, but manifest.valid always runs" },
+    ]);
+  });
+
+  it("prints a listed rule as n/a with its reason", async () => {
+    const { results } = await run({ ...reasons, "webhook.out-of-order-converges": "the desk keeps no order" }, { ordering: undefined });
+    expect(formatResults(results)).toContain("n/a  webhook.out-of-order-converges: the desk keeps no order");
+  });
+});
+
+describe("a secret per subscription", () => {
+  it("signs each delivery with the secret of the subscription it goes out under", async () => {
+    const { ok, results } = await runConformance(await deskWithSubscriptions());
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+    expect(ok).toBe(true);
+  });
+
+  it("fails an app that verifies every delivery with one of its secrets", async () => {
+    const failed = (await runConformance(await deskWithSubscriptions({ oneSecret: true }))).results.filter((r) => !r.ok).map((r) => r.id);
+    expect(failed.sort()).toEqual(["lifecycle.member-removed-ends-access", "lifecycle.person-erased-replaces-names", "lifecycle.role-change-never-widens"]);
+  });
+
+  it("says when the app has no subscription for a delivery", async () => {
+    const r = (await runConformance({ ...(await deskWithSubscriptions()), webhookSecret: () => undefined })).results.find((x) => x.id === "webhook.signed-accepted");
+    expect(r?.detail).toBe(`webhookSecret gave no secret for a com.admetos.operate.task.conformance_probe delivery in ${TEST_ORG.id}: subscribe to it first, as the app does`);
+  });
+
+  it("recordingBus keeps each secret and answers the one for an event's type and org", async () => {
+    const bus = recordingBus({ app: "desk", issuer: "https://accounts.example" });
+    const token = async (org: string) => (await appToken({ issuer: "https://accounts.example", clientId: "desk", clientSecret: "s", org, fetch: bus.fetch })).access_token;
+    const create = async (filter: string, org: string) =>
+      (await (await bus.fetch(`${bus.eventsUrl}/v1/subscriptions`, { method: "POST", headers: { authorization: `Bearer ${await token(org)}` }, body: JSON.stringify({ filter, endpoint: "https://desk.example/hooks" }) })).json()) as { id: string; secret: string };
+    const tasks = await create("com.admetos.operate.task.*", "org_aaaaaaaa");
+    const members = await create("com.admetos.accounts.member.*", "org_aaaaaaaa");
+    const elsewhere = await create("com.admetos.operate.task.*", "org_bbbbbbbb");
+    expect(bus.secrets).toEqual({ [tasks.id]: tasks.secret, [members.id]: members.secret, [elsewhere.id]: elsewhere.secret });
+    expect(bus.secretFor({ type: "com.admetos.operate.task.created", orgid: "org_aaaaaaaa" })).toBe(tasks.secret);
+    expect(bus.secretFor({ type: "com.admetos.accounts.member.removed", orgid: "org_aaaaaaaa" })).toBe(members.secret);
+    expect(bus.secretFor({ type: "com.admetos.operate.task.created", orgid: "org_bbbbbbbb" })).toBe(elsewhere.secret);
+    expect(bus.secretFor({ type: "com.admetos.accounts.member.removed", orgid: "org_bbbbbbbb" })).toBeUndefined();
+    // The listing never carries a secret, and a deleted subscription signs nothing.
+    expect(JSON.stringify(await (await bus.fetch(`${bus.eventsUrl}/v1/subscriptions`)).json())).not.toContain("whsec_");
+    await bus.fetch(`${bus.eventsUrl}/v1/subscriptions/${tasks.id}`, { method: "DELETE" });
+    expect(bus.secretFor({ type: "com.admetos.operate.task.created", orgid: "org_aaaaaaaa" })).toBeUndefined();
+    expect(bus.secrets[tasks.id]).toBe(tasks.secret);
+  });
+});
+
+describe("attribution", () => {
+  const failing = async (app: Parameters<typeof runConformance>[0]) => (await runConformance(app)).results.filter((r) => !r.ok);
+  const ticketFor = (t: EventEnvelope | undefined) => [`urn:admetos:desk:ticket:${parseUrn(t?.subject ?? "")?.id}`];
+
+  it("by causation, ignores an outbox's backlog sent alongside the reaction", async () => {
+    expect(await failing({ ...deskApp({ outboxBacklog: true }), attribute: byCausation })).toEqual([]);
+  });
+
+  it("by subject, does the same", async () => {
+    expect(await failing({ ...deskApp({ outboxBacklog: true }), attribute: bySubject(ticketFor) })).toEqual([]);
+  });
+
+  it("still fails the reaction's own flaws", async () => {
+    expect((await failing({ ...deskApp({ outboxBacklog: true, resetsHop: true }), attribute: bySubject(ticketFor) })).map((r) => r.id)).toEqual(["events.hop-not-lowered"]);
+  });
+
+  it("fails every reaction rule when it names none of what the app sent", async () => {
+    const failed = await failing({ ...deskApp({ dropsCause: true }), attribute: byCausation });
+    expect(failed.map((r) => r.id)).toEqual(["events.idempotency-key-stable", "events.cause-carried", "events.hop-not-lowered", "trace.outbound-traceparent", "trace.inbound-continued"]);
+    expect(failed[0]?.detail).toMatch(/^the app sent \d+ events while reacting, and attribute named none of them as the reaction$/);
+  });
+
+  it("narrows publish to the record it is about", async () => {
+    const desk = deskApp();
+    // A drained row from a delivery's work, still on that delivery's trace.
+    const stale = (p: FakePlatform) =>
+      p.fetch(`${p.eventsUrl}/v1/events`, {
+        method: "POST",
+        headers: { traceparent: DELIVERY_TRACEPARENT, "content-type": "application/json" },
+        body: JSON.stringify({ events: [createEvent({ source: "adm://desk", type: "com.admetos.desk.ticket.opened", subject: "urn:admetos:desk:ticket:backlog-1", orgid: TEST_ORG.id, actortype: "system", actorid: "desk" })] }),
+      });
+    const publish = async (p: FakePlatform) => {
+      await desk.publish!(p);
+      await stale(p);
+    };
+    const rule = async (app: Parameters<typeof runConformance>[0]) => (await runConformance(app)).results.find((r) => r.id === "trace.self-initiated-traceparent");
+    expect((await rule({ ...desk, publish }))?.detail).toMatch(/continue a delivery's trace/);
+    expect(await rule({ ...desk, publish, attribute: bySubject(["urn:admetos:desk:ticket:self-1"]) })).toEqual({ id: "trace.self-initiated-traceparent", ok: true });
   });
 });

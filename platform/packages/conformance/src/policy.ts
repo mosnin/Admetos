@@ -10,7 +10,7 @@ import type { AppUnderTest } from "./index.js";
 
 interface ListedTool {
   name: string;
-  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean };
 }
 
 /** The tools from an MCP `tools/list` result, or the array of them; a problem as text when it is neither. */
@@ -24,13 +24,14 @@ async function listedTools(app: AppUnderTest): Promise<ListedTool[] | string> {
 
 const declarations = (m: AppManifest) => new Map((m.mcp?.tools ?? []).map((d) => [d.name, d]));
 const irreversible = (d: ToolPolicyDeclaration) => isIrreversibleEffect(d.effect) || d.irreversible === true;
+const noMcp = (m: AppManifest) => (m.mcp ? null : "the manifest declares no mcp");
 
 export const POLICY_CHECKS: Check[] = [
   {
     // An undeclared tool is treated as destructive and irreversible at the gateway; a conforming app declares them all.
     id: "policy.tools-declared",
     needs: ["mcpTools"],
-    when: (m) => m.mcp !== undefined,
+    notFor: noMcp,
     required: (m) => (m.mcp ? "declares mcp" : null),
     async run(app, _iss, _appId, m) {
       const tools = await listedTools(app);
@@ -41,10 +42,11 @@ export const POLICY_CHECKS: Check[] = [
     },
   },
   {
-    // Destructive and external are irreversible; a tool the app itself marks destructive is declared so.
+    // Destructive and external are irreversible; a tool the app itself marks destructive is declared so,
+    // and one it marks open-world (it reaches past the app: a search engine, a URL) is not declared a read.
     id: "policy.irreversible-declared",
     needs: [],
-    when: (m) => m.mcp !== undefined,
+    notFor: noMcp,
     async run(app, _iss, _appId, m) {
       const problems: string[] = [];
       for (const d of m.mcp?.tools ?? []) {
@@ -56,7 +58,10 @@ export const POLICY_CHECKS: Check[] = [
         const declared = declarations(m);
         for (const t of tools) {
           const d = declared.get(t.name);
-          if (!d || t.annotations?.destructiveHint !== true || t.annotations.readOnlyHint === true) continue;
+          if (!d) continue;
+          // Only an explicit true: MCP reads an absent openWorldHint as true, and most tools leave it out.
+          if (t.annotations?.openWorldHint === true && d.effect === "read") problems.push(`${t.name}: annotated openWorldHint but declared read; a tool that reaches past the app is external (ADR 0025)`);
+          if (t.annotations?.destructiveHint !== true || t.annotations.readOnlyHint === true) continue;
           if (!irreversible(d)) problems.push(`${t.name}: annotated destructiveHint but declared ${d.effect} and reversible; declare it destructive, or irreversible: true`);
         }
       }
@@ -67,7 +72,7 @@ export const POLICY_CHECKS: Check[] = [
     // A tool that spends money leaves the org and touches billing: effect external, area billing.
     id: "policy.spend-declared",
     needs: ["spendingTools"],
-    when: (m) => m.mcp !== undefined,
+    notFor: noMcp,
     async run(app, _iss, _appId, m) {
       const declared = declarations(m);
       const problems = app.spendingTools!.flatMap((name) => {

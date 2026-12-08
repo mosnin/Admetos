@@ -1,7 +1,7 @@
-import { EventEnvelope, PERSON_SCOPES, canonicalJson, matchesFilter, type AppManifest } from "@admetos/contracts";
-import { signWebhook } from "@admetos/sdk";
+import { EVENT_TYPE_PATTERN, EventEnvelope, PERSON_SCOPES, canonicalJson, matchesFilter, type AppManifest } from "@admetos/contracts";
+import { createEvent, signWebhook } from "@admetos/sdk";
 import type { AppUnderTest } from "./index.js";
-import type { MockIssuer } from "./issuer.js";
+import { TEST_ORG, type MockIssuer } from "./issuer.js";
 
 /** What one run of the suite shares between its checks. */
 export interface RunContext {
@@ -15,12 +15,13 @@ export interface RunContext {
 /**
  * One rule. `needs` names the adapters it runs with; without them it is
  * skipped, unless `required` says the manifest promises the behaviour, in
- * which case it fails and says which adapter is missing.
+ * which case it fails and says which adapter is missing. `notFor` says why
+ * the rule does not apply to a manifest (null when it does).
  */
 export type Check = {
   id: string;
   needs: (keyof AppUnderTest)[];
-  when?: (m: AppManifest) => boolean;
+  notFor?: (m: AppManifest) => string | null;
   /** What in the manifest makes this check mandatory, as words for the failure ("declares mcp"). */
   required?: (m: AppManifest) => string | null;
   run(app: AppUnderTest, iss: MockIssuer, appId: string, manifest: AppManifest, ctx: RunContext): Promise<string | null>;
@@ -45,6 +46,46 @@ export const DELIVERY_TRACEPARENT = `00-${DELIVERY_TRACE_ID}-${DELIVERY_SPAN_ID}
 /** Seconds a receiver may accept a signature for, either side of now (specs/events.md). */
 export const SIGNATURE_WINDOW_SECONDS = 300;
 
+/**
+ * The secret the app verifies this delivery with: its one `webhookSecret`,
+ * or, when that is a function, what it answers for the event (the secret of
+ * the subscription the bus delivers it under).
+ */
+export async function secretFor(app: AppUnderTest, event: unknown): Promise<string> {
+  const s = app.webhookSecret;
+  if (typeof s === "string") return s;
+  if (typeof s !== "function") throw new Error("no webhookSecret adapter was supplied");
+  const e = EventEnvelope.parse(event);
+  // The bus delivers an org's events under that org's subscriptions. A hostile
+  // delivery about another org that the app never subscribed in is signed with
+  // its own org's secret instead: what an app that checks only the signature sees.
+  const secret = (await s(e)) ?? (e.orgid !== TEST_ORG.id ? await s({ ...e, orgid: TEST_ORG.id }) : undefined);
+  if (typeof secret !== "string" || !secret) throw new Error(`webhookSecret gave no secret for a ${e.type} delivery in ${e.orgid}: subscribe to it first, as the app does`);
+  return secret;
+}
+
+/**
+ * The event the signature checks sign. With one `webhookSecret`, a fixed
+ * event no app subscribes to (any signed delivery verifies). With a secret per
+ * subscription, an event of a type the manifest subscribes to, in `TEST_ORG`,
+ * so there is a subscription to sign it for; its data is nothing the app
+ * expects, and it acknowledges it all the same.
+ */
+export function signatureEvent(app: AppUnderTest, m: AppManifest): EventEnvelope {
+  const type = typeof app.webhookSecret === "function" && m.events.subscribes.length ? concreteType(m.events.subscribes[0]!.filter) : "com.admetos.conformance.task.created";
+  const source = `adm://${type.split(".")[2]}`;
+  return EventEnvelope.parse(createEvent({ source, type, orgid: TEST_ORG.id, actortype: "system", actorid: "conformance", data: { task: "t1" } }));
+}
+
+/** A type a subscription filter matches: the type itself, or one inside a wildcard. */
+export function concreteType(filter: string): string {
+  if (EVENT_TYPE_PATTERN.test(filter)) return filter;
+  const parts = filter.replace(/\.\*$/, "").split(".");
+  const fill = ["com", "admetos", "conformance", "conformance", "conformance_probe"];
+  const type = [...parts, ...fill.slice(parts.length)].join(".");
+  return EVENT_TYPE_PATTERN.test(type) ? type : "com.admetos.conformance.task.created";
+}
+
 /** A webhook delivery as the bus sends it: the raw body, signed, with the trace header. */
 export async function delivery(secret: string, event: unknown, opts: { at?: number } = {}): Promise<{ body: string; headers: Record<string, string> }> {
   const body = JSON.stringify(event);
@@ -67,7 +108,7 @@ export async function hmacHex(secret: string, message: string): Promise<string> 
 
 /** Deliver to the app's receiver; resolve its status. */
 export async function deliver(app: AppUnderTest, event: unknown, opts: { at?: number } = {}): Promise<number> {
-  const d = await delivery(app.webhookSecret!, event, opts);
+  const d = await delivery(await secretFor(app, event), event, opts);
   return app.receiveWebhook!(d.body, d.headers);
 }
 

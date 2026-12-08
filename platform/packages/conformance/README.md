@@ -4,7 +4,7 @@ The offline suite an Admetos app passes before it is listed, first party or thir
 
 ## Run it in your tests
 
-Give `runConformance` your manifest and thin adapters over your real handlers. Every rule the adapters let it run gives one result, `ok` or a failure that says what to fix. A rule your manifest promises (a back-channel logout URI, an MCP endpoint, a subscription to Accounts lifecycle events) fails when its adapter is missing; anything else without an adapter is skipped.
+Give `runConformance` your manifest and thin adapters over your real handlers. Every rule the adapters let it run gives one result, `ok` or a failure that says what to fix. A rule your manifest promises (a back-channel logout URI, an MCP endpoint, a subscription to Accounts lifecycle events) fails when its adapter is missing; anything else without an adapter is skipped, unless you supply `notApplicable` (below).
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -31,6 +31,7 @@ describe("Admetos conformance", () => {
         snapshot: () => app.dump(), // everything the app holds, as JSON
         bookkeeping: ["receivedEvents"], // snapshot keys that are only a dedupe ledger
         inboundEvent: async () => app.fixtures.taskCreated(TEST_ORG.id), // a subscribed event it acts on
+        undoInbound: (e) => app.fixtures.deleteTicketFor(e), // what a person could do between delivery and redelivery
         members: {
           seed: (m) => app.fixtures.member(m), // a member with one work record of theirs
           role: (org, userId) => app.roleOf(org, userId), // null once access has ended
@@ -42,6 +43,8 @@ describe("Admetos conformance", () => {
         publish: (platform) => app.cron.publishPending({ fetch: platform.fetch, eventsUrl: platform.eventsUrl, issuer: platform.issuer }),
         mcpTools: () => app.mcp.listTools(),
         spendingTools: ["buy_credits"],
+        // Every rule either runs or says here why it does not apply.
+        notApplicable: { "token.agent-valid-accepted": "the manifest declares no auth.agents" },
       },
       { issuer: iss },
     );
@@ -52,7 +55,21 @@ describe("Admetos conformance", () => {
 });
 ```
 
-Add `ordering: { events(key), state(subject) }` when your app handles a record's events in order. `recordingBus({ app })` is exported for your own tests of what you publish.
+Add `ordering: { events(key), state(subject) }` when your app handles a record's events in order. The suite numbers each record's events with `subjectseq` from 1, as the bus does for every event with a subject, and delivers one record's in order and another's out of order with one repeated. Keep order by `subjectseq`: remember the highest one applied per subject and drop an older one, or reorder with `SubjectSequencer` from `@admetos/sdk/safety`. An event without `subjectseq` has no subject and so no order to keep; apply it as it arrives. `recordingBus({ app })` is exported for your own tests of what you publish.
+
+### Rules that do not apply
+
+`notApplicable: { [ruleId]: reason }` names the rules that do not apply to your app and says why. Each leaves a result, `ok` with `notApplicable` set to the reason, printed by `formatResults` as `n/a  <id>: <reason>`. A listed rule fails when the reason is empty, when you supply every adapter it needs (so it would run), when your manifest promises it, or when the suite has no rule with that id.
+
+Supplying `notApplicable`, even `{}`, also turns on full accounting: every rule in `RULE_IDS` then leaves a result. A rule your manifest makes inapplicable (no `mcp`, no objects, no subscription to a lifecycle event) is `n/a` with the suite's own reason, and a rule skipped for a missing adapter fails unless you list it. Without `notApplicable` a run reports as before: skipped rules leave no line.
+
+### Agent tokens on a shared endpoint
+
+`acceptsAgentToken` answers "did the app authenticate this caller as an agent", not "did the endpoint answer 2xx". Where one endpoint serves people and agents, a person token it accepts must still resolve false there, or `token.agent-person-token-refused` fails. An adapter over such an endpoint can resolve the principal it found instead: `"agent"` counts as accepted, `"person"` and `null` as refused.
+
+### Redelivery after a change
+
+`webhook.redelivery-idempotent` delivers `inboundEvent`, delivers it again and expects nothing to change. When the second application would change nothing anyway (a second `member.removed` finds no membership), that cannot tell a dedupe record from no dedupe at all. Supply `undoInbound(event)`: change what the first delivery did, as a person in the app could (restore the member, reopen the ticket). The suite calls it between the two deliveries, and an app that applies the redelivery again over that change fails.
 
 ### Tokens and scopes
 
@@ -66,7 +83,23 @@ Every token a check expects accepted carries the scopes Accounts would grant you
 
 ### The fake platform
 
-`recordingBus({ app, issuer?, scopes? })` stands in for the bus and Accounts. It stores published events as the bus does, answers `POST <issuer>/oauth2/token` with a 5 minute token for the client credentials and refresh token grants (scopes: the requested ones among `scopes`, by default the bus scopes), and lists, creates and deletes `/v1/subscriptions`, returning the signing secret once. An app's own publish path runs against it unwrapped. In a run the suite hands it to `react` and `publish` as `platform`.
+`recordingBus({ app, issuer?, scopes? })` stands in for the bus and Accounts. It stores published events as the bus does, answers `POST <issuer>/oauth2/token` with a 5 minute token for the client credentials and refresh token grants (scopes: the requested ones among `scopes`, by default the bus scopes), and lists, creates and deletes `/v1/subscriptions`, returning a fresh signing secret once per subscription. It keeps every secret it handed out in `secrets` (by subscription id) and answers `secretFor(event)`: the secret of the newest subscription the app holds whose filter matches the event's type, in the event's org (the org of the token that created it). An app's own publish path runs against it unwrapped. In a run the suite hands it to `react` and `publish` as `platform`.
+
+### One secret per subscription
+
+`webhookSecret` is a string when one secret verifies every delivery. When your app subscribes through `/v1/subscriptions` and verifies each delivery with the secret of the subscription it arrives under, pass a function instead: given the event, it answers that secret. Run your real subscription code against a `recordingBus` first and pass its `secretFor`:
+
+```ts
+const bus = recordingBus({ app: manifest.id, issuer: iss.issuer });
+await app.ensureSubscriptions({ fetch: bus.fetch, eventsUrl: bus.eventsUrl, issuer: iss.issuer });
+await runConformance({ ...adapters, webhookSecret: bus.secretFor }, { issuer: iss });
+```
+
+The suite then signs every delivery with the secret for its type and org, and the signature rules sign an event of the first type your manifest subscribes to (with data your app does not expect, which it acknowledges all the same). A hostile delivery about another org, where the app holds no subscription, is signed with `TEST_ORG`'s secret for the type.
+
+### Outboxes: what counts as the reaction
+
+`react` and `publish` may publish through an outbox the adapter drains itself, retries included, so long as the work under test reaches `platform.fetch` before they resolve. By default every event sent in their window counts as the work. When a drain also sends rows left by earlier work, name the work's events with `attribute(event, trigger)`: `byCausation` keeps a reaction's events by `causationid` (for `publish`, all of them), `bySubject(urns)` or `bySubject((trigger) => urns)` by the records they are about. The reaction and trace rules then ignore the other events, and every publish request that carried only those; token and subscription requests still count. An attribution that names none of a reaction's events fails every reaction rule.
 
 ## Rules
 
@@ -78,8 +111,8 @@ Every token a check expects accepted carries the scopes Accounts would grant you
 | `webhook.signed-accepted`, `webhook.unsigned-refused`, `webhook.tampered-refused`, `webhook.stale-refused` | Signature basics. |
 | `webhook.bad-signature-refused` | A wrong secret, a malformed header and a header without its timestamp are refused. |
 | `webhook.replay-outside-window-refused` | A delivery signed 10 minutes ago or 10 minutes ahead is refused (the window is 5 minutes). |
-| `webhook.redelivery-idempotent` | The same (org, event id) delivered again is acknowledged and changes nothing. |
-| `webhook.out-of-order-converges` | With `ordering`: a record's events out of order, one of them twice, end where they end in order. |
+| `webhook.redelivery-idempotent` | The same (org, event id) delivered again is acknowledged and changes nothing; with `undoInbound`, nothing even after a person changed what the first delivery did. |
+| `webhook.out-of-order-converges` | With `ordering`: a record's events, numbered by `subjectseq`, out of order and one of them twice, end where they end in order. |
 | `lifecycle.member-removed-ends-access` | After `member.removed` the person has no role. |
 | `lifecycle.role-change-never-widens` | `member.role_changed` sets exactly the named role and never adds a member the app did not hold. |
 | `lifecycle.person-erased-replaces-names` | After `person.erased` the full name, the given and family names on their own and the email are gone from the snapshot, and the person's work records remain. The snapshot must show the name before. |
@@ -91,7 +124,7 @@ Every token a check expects accepted carries the scopes Accounts would grant you
 | `trace.inbound-continued` | Outbound calls and published events continue the delivery's trace id under a new span. |
 | `trace.self-initiated-traceparent` | With `publish`: every call the app makes on its own (token, subscriptions, publish) carries a valid `traceparent`, of a trace no delivery started. |
 | `policy.tools-declared` | Every tool the MCP endpoint lists is declared in `mcp.tools`. |
-| `policy.irreversible-declared` | No destructive or external tool says `irreversible: false`; a tool annotated `destructiveHint` is declared destructive, external or irreversible. |
+| `policy.irreversible-declared` | No destructive or external tool says `irreversible: false`; a tool annotated `destructiveHint` is declared destructive, external or irreversible; a tool annotated `openWorldHint: true` is not declared `read` (it reaches past the app, so it is `external`, ADR 0025). |
 | `policy.spend-declared` | Each tool in `spendingTools` is declared `external` with the `billing` area. |
 | `objects.*`, `logout.backchannel-accepted` | Shared-model events and URLs, back-channel logout. |
 
@@ -100,6 +133,18 @@ Every token a check expects accepted carries the scopes Accounts would grant you
 `npx admetos-conformance admetos.app.json` (or an app origin) checks only the manifest, for a pipeline step before the tests run.
 
 ## Changes
+
+0.3.0
+
+- `notApplicable: { [ruleId]: reason }` reports a rule that does not apply as a result, `n/a  <id>: <reason>` in `formatResults`, with `CheckResult.notApplicable` set. It fails when the reason is empty, when the rule would run, when the manifest promises it, or for an unknown id. Supplying it turns on full accounting: every rule in `RULE_IDS` (new) leaves a result, and a rule skipped for a missing adapter fails unless listed. Without it, a run reports as in 0.2.0.
+- `webhookSecret` may be a function of the event, so each delivery is signed with the secret of the subscription it goes out under. `recordingBus` keeps every secret it hands out (`secrets`) and answers `secretFor(event)`; `FakeSubscription` gains `org`, and `sent` entries gain `request`.
+- `attribute(event, trigger)`, with `byCausation` and `bySubject`, says which events sent during `react` and `publish` are the work under test, for apps that publish through an outbox. `reactionProblems` takes an optional third argument, the `sent` entries to judge.
+- `acceptsAgentToken` means "authenticated the caller as an agent"; it may resolve the principal (`"agent"`, `"person"`, `null`) for an endpoint that serves both.
+- `undoInbound(event)` lets `webhook.redelivery-idempotent` catch an app without a dedupe record whose second delivery would change nothing anyway.
+- `policy.irreversible-declared` also fails a tool annotated `openWorldHint: true` and declared `read`. **May break a passing app**: declare such a tool `external`.
+- The `ordering` docs name `subjectseq` and say an event without it applies as it arrives.
+
+Nothing else changes for an existing adapter: with a string `webhookSecret`, no `notApplicable`, no `attribute` and no `undoInbound`, a run is the 0.2.0 run plus the `openWorldHint` check.
 
 0.2.0
 

@@ -1,6 +1,6 @@
 import { ACCOUNTS_EVENT_TYPES, accountsUrn, canonicalJson, type AccountsEventType, type AppManifest, type EventEnvelope } from "@admetos/contracts";
 import { createEvent, signWebhook } from "@admetos/sdk";
-import { deliver, domainState, envelopeOf, hmacHex, is2xx, sameState, subscribesTo, SIGNATURE_WINDOW_SECONDS, type Check } from "./check.js";
+import { deliver, domainState, envelopeOf, hmacHex, is2xx, sameState, secretFor, signatureEvent, subscribesTo, SIGNATURE_WINDOW_SECONDS, type Check } from "./check.js";
 import { TEST_ORG } from "./issuer.js";
 import type { AppUnderTest, MemberRole } from "./index.js";
 
@@ -11,10 +11,6 @@ import type { AppUnderTest, MemberRole } from "./index.js";
  */
 
 const now = () => Math.floor(Date.now() / 1000);
-
-function sampleEvent(): EventEnvelope {
-  return createEvent({ source: "adm://conformance", type: "com.admetos.conformance.task.created", orgid: TEST_ORG.id, actortype: "system", actorid: "conformance", data: { task: "t1" } });
-}
 
 /** The other workspace the cross-org check names. The app holds nothing in it. */
 export const OTHER_ORG_ID = "org_conformance_other";
@@ -56,7 +52,7 @@ const person = (key: keyof typeof PEOPLE) => {
 const nameParts = (name: string) => name.split(/\s+/).filter((p) => p.length >= 3);
 
 const needsLifecycle = (type: AccountsEventType) => ({
-  when: (m: AppManifest) => subscribesTo(m, type),
+  notFor: (m: AppManifest) => (subscribesTo(m, type) ? null : `the manifest does not subscribe to ${type}`),
   required: (m: AppManifest) => (subscribesTo(m, type) ? `subscribes to ${type}` : null),
 });
 
@@ -67,13 +63,14 @@ export const INBOUND_CHECKS: Check[] = [
     // A wrong secret, a malformed header and a header without its timestamp all fail verification.
     id: "webhook.bad-signature-refused",
     needs: ["receiveWebhook", "webhookSecret"],
-    async run(app) {
-      const body = JSON.stringify(sampleEvent());
+    async run(app, _iss, _appId, m) {
+      const event = signatureEvent(app, m);
+      const body = JSON.stringify(event);
       const t = now();
       const headers = [
         await signWebhook("whsec_conformance_not_the_secret", body, t),
         "t=yesterday,v1=deadbeef",
-        `v1=${await hmacHex(app.webhookSecret!, `${t}.${body}`)}`,
+        `v1=${await hmacHex(await secretFor(app, event), `${t}.${body}`)}`,
       ];
       const problems: string[] = [];
       for (const [i, h] of headers.entries()) {
@@ -87,17 +84,18 @@ export const INBOUND_CHECKS: Check[] = [
     // A delivery captured and sent again after the window closes, or one dated ahead of it, is a replay.
     id: "webhook.replay-outside-window-refused",
     needs: ["receiveWebhook", "webhookSecret"],
-    async run(app) {
+    async run(app, _iss, _appId, m) {
       const problems: string[] = [];
       for (const [label, offset] of [["signed 10 minutes ago", -600], ["signed 10 minutes ahead", 600]] as const) {
-        const status = await deliver(app, sampleEvent(), { at: now() + offset });
+        const status = await deliver(app, signatureEvent(app, m), { at: now() + offset });
         if (status < 400) problems.push(`${label} got ${status} (the window is ${SIGNATURE_WINDOW_SECONDS} s)`);
       }
       return problems.length ? problems.join("; ") : null;
     },
   },
   {
-    // Delivery is at least once: the same (org, event id) again, freshly signed, is acknowledged and changes nothing.
+    // Delivery is at least once: the same (org, event id) again, freshly signed, is acknowledged and changes nothing,
+    // even after a person in the app changed what the first delivery did (undoInbound).
     id: "webhook.redelivery-idempotent",
     needs: ["receiveWebhook", "webhookSecret", "inboundEvent", "snapshot"],
     async run(app, _iss, _appId, m) {
@@ -107,15 +105,25 @@ export const INBOUND_CHECKS: Check[] = [
       const before = await domainState(app);
       const first = await deliver(app, e);
       if (!is2xx(first)) return `first delivery got ${first}`;
-      const after = await domainState(app);
+      let after = await domainState(app);
       if (sameState(before, after)) return `the first delivery changed nothing${app.bookkeeping?.length ? " outside bookkeeping" : ""}, so a redelivery cannot be told apart: inboundEvent must return an event the app acts on`;
+      if (app.undoInbound) {
+        await app.undoInbound(e);
+        const undone = await domainState(app);
+        if (sameState(after, undone)) return "undoInbound changed nothing, so a redelivery that applies the event again cannot show";
+        after = undone;
+      }
       const again = await deliver(app, e, { at: now() - 30 });
       if (!is2xx(again)) return `redelivery got ${again}; acknowledge a duplicate so the bus stops retrying it`;
-      return sameState(after, await domainState(app)) ? null : `redelivery of (${e.orgid}, ${e.id}) changed the app's state`;
+      if (sameState(after, await domainState(app))) return null;
+      return app.undoInbound
+        ? `redelivery of (${e.orgid}, ${e.id}) applied the event again over the change undoInbound made; record each (org, event id) and skip a repeat`
+        : `redelivery of (${e.orgid}, ${e.id}) changed the app's state`;
     },
   },
   {
-    // With ordering declared, the same events for one record delivered out of order (and one twice) end in the same state.
+    // With ordering declared, the same events for one record, numbered by subjectseq as the bus numbers them,
+    // delivered out of order (and one twice) end in the same state.
     id: "webhook.out-of-order-converges",
     needs: ["receiveWebhook", "webhookSecret", "ordering"],
     async run(app, _iss, _appId, m) {
@@ -228,7 +236,7 @@ export const INBOUND_CHECKS: Check[] = [
     // A lifecycle payload whose data.org is not the envelope's org is ignored, whichever of the two is the app's.
     id: "lifecycle.cross-org-ignored",
     needs: ["receiveWebhook", "webhookSecret", "members", "snapshot"],
-    when: (m) => LIFECYCLE.some((t) => subscribesTo(m, t)),
+    notFor: (m) => (LIFECYCLE.some((t) => subscribesTo(m, t)) ? null : "the manifest subscribes to no Accounts lifecycle event"),
     required: (m) => (LIFECYCLE.some((t) => subscribesTo(m, t)) ? "subscribes to Accounts lifecycle events" : null),
     async run(app, _iss, _appId, m) {
       const userId = "usr_conformance_crossorg";

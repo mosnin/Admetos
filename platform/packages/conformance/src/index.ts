@@ -1,8 +1,7 @@
 import { EventEnvelope, EventObjectData, MCP_AUDIENCE, OBJECT_URN_PATTERN, objectUrl, parseUrn, type AppManifest } from "@admetos/contracts";
 import { appAudience, checkManifest, signWebhook } from "@admetos/sdk";
-import { createEvent } from "@admetos/sdk";
-import { mockIssuer, TEST_ORG, type MockIssuer } from "./issuer.js";
-import { installableScopes, type Check, type RunContext } from "./check.js";
+import { mockIssuer, type MockIssuer } from "./issuer.js";
+import { installableScopes, secretFor, signatureEvent, type Check, type RunContext } from "./check.js";
 import { INBOUND_CHECKS } from "./inbound.js";
 import { OUTBOUND_CHECKS } from "./outbound.js";
 import { POLICY_CHECKS } from "./policy.js";
@@ -10,9 +9,20 @@ import { POLICY_CHECKS } from "./policy.js";
 export { mockIssuer, TEST_AGENT, TEST_ORG, type MockIssuer } from "./issuer.js";
 export { FAKE_TOKEN_TTL_SECONDS, recordingBus, untracedRequests, type FakeSubscription, type IssuedToken, type RecordedRequest, type RecordingBus } from "./bus.js";
 export { DELIVERY_TRACEPARENT, ENVELOPE_TRACEPARENT, SIGNATURE_WINDOW_SECONDS } from "./check.js";
+export { byCausation, bySubject } from "./outbound.js";
 export { OTHER_ORG_ID } from "./inbound.js";
 
 export type MemberRole = "owner" | "admin" | "member";
+
+/** Who a token authenticated the caller as: a person, an agent, or nobody (refused). */
+export type Principal = "person" | "agent" | null;
+
+/**
+ * Which events the app sent are the work under test. `trigger` is the
+ * delivery `react` handles; for `publish` it is undefined. See
+ * `AppUnderTest.attribute`.
+ */
+export type Attribution = (event: EventEnvelope, trigger: EventEnvelope | undefined) => boolean;
 
 /** A person the lifecycle checks ask the app to hold, as if they had signed in and done some work. */
 export interface SeededMember {
@@ -53,8 +63,16 @@ export interface AppUnderTest {
    * app that accepts no agents must refuse agent tokens everywhere.
    */
   acceptsPersonToken?: (token: string) => Promise<boolean>;
-  /** Resolve true if the app accepts this agent token on a call agents may make (apps that declare `auth.agents`). */
-  acceptsAgentToken?: (token: string) => Promise<boolean>;
+  /**
+   * For apps that declare `auth.agents`: resolve true only when the app
+   * authenticates the caller as an agent, on a call agents may make. It is
+   * not "the endpoint answered 2xx": where one endpoint serves people and
+   * agents, a person token it accepts is still not an agent, and must resolve
+   * false here (`token.agent-person-token-refused`). An adapter over such an
+   * endpoint can resolve the principal instead: `"agent"` counts as accepted,
+   * `"person"` and `null` as refused.
+   */
+  acceptsAgentToken?: (token: string) => Promise<boolean | Principal>;
   /**
    * The scopes the call behind `acceptsToken` needs, at least one of them.
    * Runs `token.missing-scope-refused`: a person token granting every
@@ -74,8 +92,16 @@ export interface AppUnderTest {
    * `clientId` here.
    */
   receiveLogout?: (logoutToken: string) => Promise<number>;
-  /** Secret the app uses to verify webhooks in this run. */
-  webhookSecret?: string;
+  /**
+   * The secret the app verifies deliveries with in this run. A string when
+   * one secret verifies every delivery. A function when the bus hands out a
+   * secret per subscription, as `/v1/subscriptions` does: it answers the
+   * secret of the subscription a delivery of `event` goes out under, and the
+   * suite signs each delivery with it. `recordingBus().secretFor` is such a
+   * function for subscriptions the app made through that bus. In this form
+   * the signature checks sign an event of a type the manifest subscribes to.
+   */
+  webhookSecret?: string | ((event: EventEnvelope) => string | undefined | Promise<string | undefined>);
   /**
    * Events the app publishes about its records, as it would send them: one of
    * each type is enough. Each must name its record by URN (`subject`) and
@@ -108,12 +134,26 @@ export interface AppUnderTest {
    */
   inboundEvent?: () => Promise<unknown>;
   /**
+   * Change, as a person in the app could, what the first delivery of
+   * `event` (an `inboundEvent`) did: restore the member it removed, reopen
+   * the ticket it closed. `webhook.redelivery-idempotent` calls it between
+   * the delivery and its redelivery, and the redelivery must leave the change
+   * alone. Without it the rule cannot tell a dedupe record from an event
+   * whose second application changes nothing anyway.
+   */
+  undoInbound?: (event: EventEnvelope) => Promise<void>;
+  /**
    * Supply this when the app declares that it handles a record's events in
    * order. `events(key)` returns at least three events about one record, in
    * the order they were published; each key names a different record and the
    * same sequence otherwise. `state(subject)` is what the app holds for that
-   * record. The suite numbers them (`subjectseq`), delivers one key's in
-   * order and the other's out of order, and compares the two states.
+   * record. The suite numbers them with `subjectseq` from 1, as the bus does
+   * for every event that has a subject, delivers one key's in order and the
+   * other's out of order (one of them twice), and compares the two states.
+   * Order is `subjectseq`'s: keep the highest one applied per subject and
+   * drop an older one, or reorder with `SubjectSequencer`
+   * (`@admetos/sdk/safety`). An event with no `subjectseq` has no subject,
+   * so no order to keep: apply it as it arrives.
    */
   ordering?: { events(key: string): Promise<unknown[]>; state(subject: string): Promise<unknown> };
   /**
@@ -136,6 +176,12 @@ export interface AppUnderTest {
    * the real fetch and bus URL. The handler publishes its reaction through
    * `platform.fetch` to `platform.eventsUrl`. Rejecting is allowed: the bus
    * fails the first publish on purpose, and the suite delivers again.
+   *
+   * An app that publishes through an outbox may drain it in the adapter,
+   * retries included, so long as the work under test reaches
+   * `platform.fetch` before `react` resolves. By default every event sent in
+   * the window counts as the reaction; drain rows left by earlier work
+   * elsewhere first, or name the reaction's events with `attribute`.
    */
   react?: (body: string, headers: Record<string, string>, platform: FakePlatform) => Promise<unknown>;
 
@@ -147,9 +193,20 @@ export interface AppUnderTest {
    * subscriptions, mint the machine token those need. Through
    * `platform.fetch`, to `platform.eventsUrl` and `platform.issuer`, as its
    * real code does them (a cron, a mutation's after-commit hook).
-   * `trace.self-initiated-traceparent` checks every one carries a trace.
+   * `trace.self-initiated-traceparent` checks every one carries a trace. As
+   * with `react`, an outbox drained here counts in full unless `attribute`
+   * names the events that are this work.
    */
   publish?: (platform: FakePlatform) => Promise<unknown>;
+  /**
+   * Which events sent through `platform.fetch` during `react` and `publish`
+   * are the work under test. Without it, all of them. With it, the reaction
+   * and trace rules ignore the other events and every publish request that
+   * carried only those; token and subscription requests still count.
+   * `byCausation` keeps a reaction's events by their `causationid`,
+   * `bySubject(...)` by the records they are about.
+   */
+  attribute?: Attribution;
 
   // ---- the policy plane (ADR 0025) ---------------------------------------
 
@@ -157,12 +214,32 @@ export interface AppUnderTest {
   mcpTools?: () => Promise<unknown>;
   /** Names of tools that spend money (pay, buy, top up). Each must be declared external, with the billing area. */
   spendingTools?: string[];
+
+  // ---- accounting --------------------------------------------------------
+
+  /**
+   * Rules that do not apply to this app, each with the reason
+   * (`{ "events.cause-carried": "publishes nothing in reaction" }`). Each
+   * leaves a result, `ok` with `notApplicable` set to the reason. A listed
+   * rule fails when its reason is empty, when the app supplies every adapter
+   * it needs (so it would run), when the manifest promises it, or when no
+   * rule has that id.
+   *
+   * Supplying it, even `{}`, also turns on full accounting: every rule of
+   * the suite (`RULE_IDS`) then leaves a result. A rule the manifest makes
+   * inapplicable (no `mcp`, no subscription to a lifecycle event) is n/a with
+   * the suite's reason, and one skipped for a missing adapter fails unless it
+   * is listed here.
+   */
+  notApplicable?: Record<string, string>;
 }
 
 export interface CheckResult {
   id: string;
   ok: boolean;
   detail?: string;
+  /** Set when the rule did not run because it does not apply: the reason. `ok` is true. */
+  notApplicable?: string;
 }
 
 type TokenAdapter = "acceptsToken" | "acceptsPersonToken" | "acceptsAgentToken";
@@ -173,7 +250,8 @@ type TokenAdapter = "acceptsToken" | "acceptsPersonToken" | "acceptsAgentToken";
  */
 const expectToken = (want: boolean, make: (iss: MockIssuer, audience: string) => Promise<string>, adapter: TokenAdapter = "acceptsToken"): Check["run"] =>
   async (app, iss, appId) => {
-    const got = await app[adapter]!(await make(iss, appAudience(appId)));
+    const answer = await app[adapter]!(await make(iss, appAudience(appId)));
+    const got = adapter === "acceptsAgentToken" ? answer === true || answer === "agent" : answer === true;
     return got === want ? null : want ? "valid token was refused" : "token was accepted but must be refused";
   };
 
@@ -211,7 +289,8 @@ const missingScope =
     const undeclared = needs.filter((s) => !declared(m).includes(s));
     if (undeclared.length) return `${undeclared.join(", ")} not in ${where}, so no token Accounts mints for this app grants it`;
     const rest = declared(m).filter((s) => !needs.includes(s));
-    const accepted = await app[adapter]!(await make(iss, appAudience(appId), rest.join(" ")));
+    const answer = await app[adapter]!(await make(iss, appAudience(appId), rest.join(" ")));
+    const accepted = answer === true || (adapter === "acceptsAgentToken" && answer === "agent");
     return accepted ? `a token granting ${rest.length ? rest.join(" ") : "no scope"} and none of ${needs.join(", ")} was accepted; enforce the call's scopes` : null;
   };
 
@@ -252,32 +331,34 @@ const CHECKS: Check[] = [
     // The gateway's token is for the gateway alone; an app takes only the exchanged token for its own audience (ADR 0012).
     id: "mcp.gateway-token-refused",
     needs: ["acceptsToken"],
-    when: (m) => m.mcp !== undefined,
+    notFor: (m) => (m.mcp ? null : "the manifest declares no mcp"),
     run: expectToken(false, (i) => i.accessToken({ audience: MCP_AUDIENCE })),
   },
   {
     id: "webhook.signed-accepted",
     needs: ["receiveWebhook", "webhookSecret"],
-    async run(app) {
-      const body = JSON.stringify(sampleEvent());
-      const status = await app.receiveWebhook!(body, { "admetos-signature": await signWebhook(app.webhookSecret!, body), "content-type": "application/json" });
+    async run(app, _iss, _appId, m) {
+      const event = signatureEvent(app, m);
+      const body = JSON.stringify(event);
+      const status = await app.receiveWebhook!(body, { "admetos-signature": await signWebhook(await secretFor(app, event), body), "content-type": "application/json" });
       return status >= 200 && status < 300 ? null : `signed delivery got ${status}`;
     },
   },
   {
     id: "webhook.unsigned-refused",
     needs: ["receiveWebhook"],
-    async run(app) {
-      const status = await app.receiveWebhook!(JSON.stringify(sampleEvent()), { "content-type": "application/json" });
+    async run(app, _iss, _appId, m) {
+      const status = await app.receiveWebhook!(JSON.stringify(signatureEvent(app, m)), { "content-type": "application/json" });
       return status >= 400 ? null : `unsigned delivery got ${status}`;
     },
   },
   {
     id: "webhook.tampered-refused",
     needs: ["receiveWebhook", "webhookSecret"],
-    async run(app) {
-      const body = JSON.stringify(sampleEvent());
-      const header = await signWebhook(app.webhookSecret!, body);
+    async run(app, _iss, _appId, m) {
+      const event = signatureEvent(app, m);
+      const body = JSON.stringify(event);
+      const header = await signWebhook(await secretFor(app, event), body);
       const status = await app.receiveWebhook!(body.replace("task", "tusk"), { "admetos-signature": header, "content-type": "application/json" });
       return status >= 400 ? null : `tampered delivery got ${status}`;
     },
@@ -285,9 +366,10 @@ const CHECKS: Check[] = [
   {
     id: "webhook.stale-refused",
     needs: ["receiveWebhook", "webhookSecret"],
-    async run(app) {
-      const body = JSON.stringify(sampleEvent());
-      const header = await signWebhook(app.webhookSecret!, body, Math.floor(Date.now() / 1000) - 3600);
+    async run(app, _iss, _appId, m) {
+      const event = signatureEvent(app, m);
+      const body = JSON.stringify(event);
+      const header = await signWebhook(await secretFor(app, event), body, Math.floor(Date.now() / 1000) - 3600);
       const status = await app.receiveWebhook!(body, { "admetos-signature": header, "content-type": "application/json" });
       return status >= 400 ? null : `replayed delivery got ${status}`;
     },
@@ -296,7 +378,7 @@ const CHECKS: Check[] = [
     // Every declared kind opens on the app's own hosts, with the record's id in the URL.
     id: "objects.urls-on-app-hosts",
     needs: [],
-    when: (m) => m.objects.length > 0,
+    notFor: (m) => (m.objects.length ? null : "the manifest declares no objects"),
     async run(_app, _iss, appId, m) {
       const hosts = new Set([m.homepage, ...m.auth.redirectUris].map((u) => new URL(u).host));
       const problems = m.objects.flatMap((o) => {
@@ -354,9 +436,10 @@ export function objectEventProblems(m: AppManifest, input: unknown): string[] {
   return problems;
 }
 
-function sampleEvent() {
-  return createEvent({ source: "adm://conformance", type: "com.admetos.conformance.task.created", orgid: TEST_ORG.id, actortype: "system", actorid: "conformance", data: { task: "t1" } });
-}
+const ALL_CHECKS: Check[] = [...CHECKS, ...INBOUND_CHECKS, ...OUTBOUND_CHECKS, ...POLICY_CHECKS];
+
+/** Every rule id the suite has, in the order a run reports them. */
+export const RULE_IDS: readonly string[] = ["manifest.valid", ...ALL_CHECKS.map((c) => c.id)];
 
 export async function runConformance(app: AppUnderTest, opts: { issuer?: MockIssuer } = {}): Promise<{ ok: boolean; results: CheckResult[] }> {
   const results: CheckResult[] = [];
@@ -377,14 +460,30 @@ export async function runConformance(app: AppUnderTest, opts: { issuer?: MockIss
       return memos.get(key) as Promise<T>;
     },
   };
-  for (const check of [...CHECKS, ...INBOUND_CHECKS, ...OUTBOUND_CHECKS, ...POLICY_CHECKS]) {
+  /** With `notApplicable` supplied, every rule is accounted for. */
+  const accounting = app.notApplicable !== undefined;
+  const listed = app.notApplicable ?? {};
+  for (const check of ALL_CHECKS) {
     const missing = check.needs.filter((k) => subject[k] === undefined);
-    if (missing.length) {
-      const reason = check.required?.(manifest.manifest);
-      if (reason) results.push({ id: check.id, ok: false, detail: `manifest ${reason} but no ${missing.join(", ")} adapter was supplied` });
+    const promised = check.required?.(manifest.manifest) ?? null;
+    const inapplicable = check.notFor?.(manifest.manifest) ?? null;
+    if (Object.hasOwn(listed, check.id)) {
+      const reason = listed[check.id]!;
+      if (typeof reason !== "string" || !reason.trim()) results.push({ id: check.id, ok: false, detail: "named not applicable with no reason; say why it does not apply" });
+      else if (promised) results.push({ id: check.id, ok: false, detail: `named not applicable (${reason}), but the manifest ${promised}, so it applies` });
+      else if (!missing.length && !inapplicable) results.push({ id: check.id, ok: false, detail: `named not applicable (${reason}), but every adapter it needs is supplied, so it would run: take it out of notApplicable` });
+      else results.push({ id: check.id, ok: true, notApplicable: reason });
       continue;
     }
-    if (check.when && !check.when(manifest.manifest)) continue;
+    if (inapplicable) {
+      if (accounting) results.push({ id: check.id, ok: true, notApplicable: inapplicable });
+      continue;
+    }
+    if (missing.length) {
+      if (promised) results.push({ id: check.id, ok: false, detail: `manifest ${promised} but no ${missing.join(", ")} adapter was supplied` });
+      else if (accounting) results.push({ id: check.id, ok: false, detail: `skipped: no ${missing.join(", ")} adapter; supply it, or name the rule in notApplicable with the reason it does not apply` });
+      continue;
+    }
     try {
       const problem = await check.run(subject, iss, appId, manifest.manifest, ctx);
       results.push(problem ? { id: check.id, ok: false, detail: problem } : { id: check.id, ok: true });
@@ -392,10 +491,14 @@ export async function runConformance(app: AppUnderTest, opts: { issuer?: MockIss
       results.push({ id: check.id, ok: false, detail: err instanceof Error ? err.message : String(err) });
     }
   }
+  for (const id of Object.keys(listed)) {
+    if (id === "manifest.valid") results.push({ id, ok: false, detail: "named not applicable, but manifest.valid always runs" });
+    else if (!ALL_CHECKS.some((c) => c.id === id)) results.push({ id, ok: false, detail: "named not applicable, but the suite has no rule with this id" });
+  }
   return { ok: results.every((r) => r.ok), results };
 }
 
-/** One line per rule, `ok  <id>` or `FAIL <id>: <detail>`, for a CI log. */
+/** One line per rule, `ok   <id>`, `n/a  <id>: <reason>` or `FAIL <id>: <detail>`, for a CI log. */
 export function formatResults(results: readonly CheckResult[]): string {
-  return results.map((r) => (r.ok ? `ok   ${r.id}` : `FAIL ${r.id}: ${r.detail ?? ""}`)).join("\n");
+  return results.map((r) => (!r.ok ? `FAIL ${r.id}: ${r.detail ?? ""}` : r.notApplicable !== undefined ? `n/a  ${r.id}: ${r.notApplicable}` : `ok   ${r.id}`)).join("\n");
 }

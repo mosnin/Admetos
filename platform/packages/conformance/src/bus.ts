@@ -1,4 +1,4 @@
-import { ADMETOS_ISSUER, EventEnvelope, appFromSource, appFromType } from "@admetos/contracts";
+import { ADMETOS_ISSUER, EventEnvelope, appFromSource, appFromType, matchesFilter } from "@admetos/contracts";
 import { appAudience } from "@admetos/sdk";
 import { parseTraceparent } from "./check.js";
 
@@ -19,7 +19,9 @@ import { parseTraceparent } from "./check.js";
  * does not verify, so an app's real publish path, which mints a machine token
  * first, runs as is. Without `issuer` any origin's `/oauth2/token` answers.
  * `/v1/subscriptions` lists, creates (returning the signing secret once) and
- * deletes subscriptions, as the bus's API does.
+ * deletes subscriptions, as the bus's API does. Each subscription gets its own
+ * secret, kept in `secrets`; `secretFor(event)` answers the one a delivery of
+ * that event goes out under, for `AppUnderTest.webhookSecret`.
  *
  * Every other request is recorded and answered `200 {}`.
  */
@@ -28,8 +30,8 @@ export interface RecordingBus {
   eventsUrl: string;
   /** Every request the app made, in order. */
   requests: RecordedRequest[];
-  /** Every event the app sent, including refused and failed attempts, with the attempt it came in. */
-  sent: { attempt: number; status: number; event: unknown }[];
+  /** Every event the app sent, including refused and failed attempts, with the attempt it came in and its request (an index into `requests`). */
+  sent: { attempt: number; status: number; event: unknown; request: number }[];
   /** What the bus kept: one per (org, idempotency key), else per (org, id). */
   stored: EventEnvelope[];
   /** Why each refused publish was refused. */
@@ -38,15 +40,24 @@ export interface RecordingBus {
   tokens: IssuedToken[];
   /** The subscriptions the app holds now: created through the API and not deleted. */
   subscriptions: FakeSubscription[];
+  /** The signing secret of every subscription created, by subscription id, deleted ones included. */
+  secrets: Record<string, string>;
+  /**
+   * The secret a delivery of `event` goes out under: that of the newest
+   * subscription the app holds whose filter matches the event's type, in the
+   * event's org (a subscription made with a token naming no org matches
+   * every org). Undefined when none does.
+   */
+  secretFor(event: Pick<EventEnvelope, "type" | "orgid">): string | undefined;
   /** Answer the next `n` publishes 503. */
   failNext(n: number): void;
   /**
    * What is wrong with the events sent since `since` (an index into `sent`)
    * as reactions to `trigger` (ADR 0024): each carries an idempotency key,
    * names the trigger as its cause, keeps its correlation id and does not
-   * lower its hop count.
+   * lower its hop count. `only` narrows them to these entries of `sent`.
    */
-  reactionProblems(trigger: EventEnvelope, since?: number): string[];
+  reactionProblems(trigger: EventEnvelope, since?: number, only?: readonly RecordingBus["sent"][number][]): string[];
 }
 
 export interface RecordedRequest {
@@ -70,6 +81,8 @@ export interface FakeSubscription {
   filter: string;
   endpoint: string;
   createdAt: number;
+  /** The org of the token that created it; null when the token named none. */
+  org: string | null;
 }
 
 /** Seconds a token from the fake token endpoint lives, as Accounts' machine and bus tokens do. */
@@ -89,6 +102,7 @@ export function recordingBus(opts: {
   const granted = opts.scopes ?? ["events:publish", "events:subscribe"];
   const tokens: IssuedToken[] = [];
   const subscriptions: FakeSubscription[] = [];
+  const secrets: Record<string, string> = {};
   const requests: RecordedRequest[] = [];
   const sent: RecordingBus["sent"] = [];
   const stored: EventEnvelope[] = [];
@@ -98,7 +112,7 @@ export function recordingBus(opts: {
   let attempts = 0;
   let created = 0;
 
-  const publish = (body: string): { status: number; json: unknown } => {
+  const publish = (body: string, request: number): { status: number; json: unknown } => {
     const attempt = attempts++;
     let parsed: unknown;
     try {
@@ -114,7 +128,7 @@ export function recordingBus(opts: {
     }
     if (failing > 0) {
       failing--;
-      for (const event of batch) sent.push({ attempt, status: 503, event });
+      for (const event of batch) sent.push({ attempt, status: 503, event, request });
       return { status: 503, json: { error: "unavailable" } };
     }
     const problems: string[] = [];
@@ -127,13 +141,13 @@ export function recordingBus(opts: {
     });
     if (problems.length) {
       refusals.push(...problems);
-      for (const event of batch) sent.push({ attempt, status: 400, event });
+      for (const event of batch) sent.push({ attempt, status: 400, event, request });
       return { status: 400, json: { error: problems.join("; ") } };
     }
     const accepted: string[] = [];
     const deduplicated: Record<string, string> = {};
     for (const e of events) {
-      sent.push({ attempt, status: 200, event: e });
+      sent.push({ attempt, status: 200, event: e, request });
       const key = `${e.orgid}\u0000${e.idempotencykey ? `k:${e.idempotencykey}` : `i:${e.id}`}`;
       const first = keys.get(key);
       if (first) {
@@ -181,8 +195,9 @@ export function recordingBus(opts: {
   };
 
   /** `/v1/subscriptions` as the bus answers it, without grants: list, create, delete. */
-  const subscriptionsApi = (method: string, id: string | undefined, body: string): { status: number; json?: unknown } => {
-    if (id === undefined && method === "GET") return { status: 200, json: { subscriptions: subscriptions.map((s) => ({ ...s, status: "active", disabledAt: null, disabledReason: null })) } };
+  const subscriptionsApi = (method: string, id: string | undefined, body: string, headers: Record<string, string>): { status: number; json?: unknown } => {
+    if (id === undefined && method === "GET")
+      return { status: 200, json: { subscriptions: subscriptions.map((s) => ({ id: s.id, filter: s.filter, endpoint: s.endpoint, createdAt: s.createdAt, status: "active", disabledAt: null, disabledReason: null })) } };
     if (id === undefined && method === "POST") {
       let input: { filter?: unknown; endpoint?: unknown };
       try {
@@ -192,8 +207,10 @@ export function recordingBus(opts: {
       }
       if (typeof input.filter !== "string" || !input.filter || typeof input.endpoint !== "string" || !/^https:\/\//.test(input.endpoint)) return { status: 400, json: { error: "body must be {filter, endpoint}" } };
       const sub = { id: `sub_conformance${++created}`, filter: input.filter, endpoint: input.endpoint, createdAt: Date.now() };
-      subscriptions.push(sub);
-      return { status: 201, json: { ...sub, secret: `whsec_conformance_${crypto.randomUUID().replaceAll("-", "")}` } };
+      const secret = `whsec_conformance_${crypto.randomUUID().replaceAll("-", "")}`;
+      subscriptions.push({ ...sub, org: bearerOrg(headers.authorization) });
+      secrets[sub.id] = secret;
+      return { status: 201, json: { ...sub, secret } };
     }
     if (id !== undefined && method === "DELETE") {
       const i = subscriptions.findIndex((s) => s.id === id);
@@ -211,10 +228,10 @@ export function recordingBus(opts: {
     const body = req.method === "GET" || req.method === "HEAD" ? "" : await req.text();
     const headers: Record<string, string> = {};
     req.headers.forEach((v, k) => (headers[k] = v));
-    requests.push({ url: req.url, method: req.method, headers, body });
+    const request = requests.push({ url: req.url, method: req.method, headers, body }) - 1;
     const url = new URL(req.url);
     if (req.method === "POST" && req.url === `${eventsUrl}/v1/events`) {
-      const { status, json } = publish(body);
+      const { status, json } = publish(body, request);
       return Response.json(json, { status });
     }
     if (req.method === "POST" && isTokenEndpoint(url)) {
@@ -223,7 +240,7 @@ export function recordingBus(opts: {
     }
     const sub = req.url.startsWith(`${eventsUrl}/v1/subscriptions`) ? /^\/v1\/subscriptions(?:\/([^/]+))?$/.exec(url.pathname) : null;
     if (sub) {
-      const { status, json } = subscriptionsApi(req.method, sub[1], body);
+      const { status, json } = subscriptionsApi(req.method, sub[1], body, headers);
       return json === undefined ? new Response(null, { status }) : Response.json(json, { status });
     }
     return Response.json({});
@@ -238,17 +255,23 @@ export function recordingBus(opts: {
     refusals,
     tokens,
     subscriptions,
+    secrets,
+    secretFor(event) {
+      const sub = [...subscriptions].reverse().find((s) => matchesFilter(s.filter, event.type) && (s.org === null || s.org === event.orgid));
+      return sub ? secrets[sub.id] : undefined;
+    },
     failNext(n) {
       failing = n;
     },
-    reactionProblems(trigger, since = 0) {
+    reactionProblems(trigger, since = 0, only) {
       const problems: string[] = [];
       const hop = trigger.hopcount ?? 0;
       const correlation = trigger.correlationid ?? trigger.id;
-      sent.slice(since).forEach(({ event }, i) => {
-        const e = EventEnvelope.safeParse(event);
+      const entries = sent.slice(since).filter((s) => !only || only.includes(s));
+      entries.forEach((entry) => {
+        const e = EventEnvelope.safeParse(entry.event);
         if (!e.success) return;
-        const where = `sent[${since + i}] ${e.data.type}`;
+        const where = `sent[${sent.indexOf(entry)}] ${e.data.type}`;
         if (!e.data.idempotencykey) problems.push(`${where}: no idempotencykey`);
         if (e.data.causationid !== trigger.id) problems.push(`${where}: causationid is ${e.data.causationid ?? "absent"}, not the trigger ${trigger.id}`);
         if (e.data.correlationid !== correlation) problems.push(`${where}: correlationid is ${e.data.correlationid ?? "absent"}, not ${correlation}`);
@@ -257,6 +280,19 @@ export function recordingBus(opts: {
       return problems;
     },
   };
+}
+
+/** The org a bearer token names, read from its claims without verifying them (the bus's own tokens are unsigned here). */
+function bearerOrg(authorization: string | undefined): string | null {
+  const token = /^bearer\s+(\S+)$/i.exec(authorization ?? "")?.[1];
+  const payload = token?.split(".")[1];
+  if (!payload) return null;
+  try {
+    const claims = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/"))) as { org?: { id?: unknown } };
+    return typeof claims.org?.id === "string" ? claims.org.id : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Requests whose `traceparent` is missing or not valid W3C trace context. */

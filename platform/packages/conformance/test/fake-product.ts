@@ -1,8 +1,9 @@
 import { ACCOUNTS_EVENT_DATA, ACCOUNTS_EVENT_TYPES, EVENTS_AUDIENCE, EventEnvelope, parseUrn, type AccountsEventType } from "@admetos/contracts";
 import { appToken, createEvent, eventsClient, verifyWebhook } from "@admetos/sdk";
+import { matchesFilter } from "@admetos/contracts";
 import { deliveryKey, deriveEvent, memoryDedupeStore, processOnce } from "@admetos/sdk/safety";
 import { inTrace, tracedFetch } from "@admetos/sdk/trace";
-import { TEST_ORG, type AppUnderTest, type MemberRole } from "../src/index.js";
+import { recordingBus, TEST_ORG, type AppUnderTest, type FakePlatform, type MemberRole } from "../src/index.js";
 
 /**
  * A small product built the way the kit asks, for the kit's own tests: it
@@ -19,6 +20,8 @@ export interface Flaws {
   wideWindow?: boolean;
   /** Applies a redelivered event again. */
   noDedupe?: boolean;
+  /** Keeps no dedupe record, relying on a ticket event being idempotent anyway. */
+  ledgerless?: boolean;
   /** The last delivery wins, whatever its subjectseq. */
   arrivalOrder?: boolean;
   /** Ignores member.removed. */
@@ -51,6 +54,12 @@ export interface Flaws {
   deleteAsWrite?: boolean;
   /** Declares its credit purchase as a write outside billing. */
   spendAsWrite?: boolean;
+  /** Declares its web search, which it annotates openWorldHint, as a read. */
+  openWorldAsRead?: boolean;
+  /** With a secret per subscription: verifies every delivery with the first secret it was given. */
+  oneSecret?: boolean;
+  /** Republishes, alongside its reaction, a ticket left in its outbox by earlier work, still carrying that work's trace. */
+  outboxBacklog?: boolean;
 }
 
 export const SECRET = "whsec_conformance_desk";
@@ -78,6 +87,7 @@ export function deskManifest(flaws: Flaws = {}) {
         { name: "close_ticket", effect: "write" },
         flaws.deleteAsWrite ? { name: "delete_ticket", effect: "write" } : { name: "delete_ticket", effect: "destructive" },
         flaws.spendAsWrite ? { name: "buy_credits", effect: "write" } : { name: "buy_credits", effect: "external", areas: ["billing"] },
+        flaws.openWorldAsRead ? { name: "search_web", effect: "read" } : { name: "search_web", effect: "external" },
       ],
     },
   };
@@ -104,7 +114,18 @@ let counter = 0;
 const taskEvent = (subject: string, verb: string, state: string, title: string) =>
   createEvent({ source: "adm://operate", type: `com.admetos.operate.task.${verb}`, subject, orgid: TEST_ORG.id, actortype: "user", actorid: "usr_operate01", data: { object: { is: "work", title, state } } });
 
-export function deskApp(flaws: Flaws = {}): AppUnderTest & { manifest: ReturnType<typeof deskManifest> } {
+/** The outbox row earlier work left: a ticket about another record, on that work's trace. */
+const BACKLOG_TRACEPARENT = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+
+export interface DeskOptions {
+  /**
+   * Verify each delivery with the secret of the subscription its type falls
+   * under, as handed out by `/v1/subscriptions`, instead of one secret.
+   */
+  secrets?: Map<string, string>;
+}
+
+export function deskApp(flaws: Flaws = {}, opts: DeskOptions = {}): AppUnderTest & { manifest: ReturnType<typeof deskManifest> } {
   const tickets = new Map<string, Ticket>();
   const members = new Map<string, Map<string, Member>>();
   const work = new Map<string, Work[]>();
@@ -120,8 +141,16 @@ export function deskApp(flaws: Flaws = {}): AppUnderTest & { manifest: ReturnTyp
     if (flaws.anySignature) {
       if (!/^t=\d+,v1=[0-9a-f]+$/.test(header ?? "")) return 401;
     } else {
+      let secret = SECRET;
+      if (opts.secrets) {
+        // Which subscription a delivery came under, by its type; the first secret for a flawed desk.
+        const type = (JSON.parse(body) as { type?: string }).type ?? "";
+        const found = flaws.oneSecret ? [...opts.secrets.values()][0] : [...opts.secrets].find(([filter]) => matchesFilter(filter, type))?.[1];
+        if (!found) return 401;
+        secret = found;
+      }
       try {
-        await verifyWebhook(SECRET, body, header, { toleranceSeconds: flaws.wideWindow ? 7200 : 300 });
+        await verifyWebhook(secret, body, header, { toleranceSeconds: flaws.wideWindow ? 7200 : 300 });
       } catch {
         return 401;
       }
@@ -167,6 +196,10 @@ export function deskApp(flaws: Flaws = {}): AppUnderTest & { manifest: ReturnTyp
   async function receiveWebhook(body: string, headers: Record<string, string>): Promise<number> {
     const e = await verify(body, headers);
     if (typeof e === "number") return e;
+    if (flaws.ledgerless) {
+      apply(e);
+      return 200;
+    }
     received.add(`${e.orgid}:${e.id}`);
     if (flaws.noDedupe) {
       if (e.type.startsWith("com.admetos.operate.")) log.push(`received ${e.id}`);
@@ -200,7 +233,14 @@ export function deskApp(flaws: Flaws = {}): AppUnderTest & { manifest: ReturnTyp
         const doFetch = flaws.untraced ? platform.fetch : tracedFetch(platform.fetch);
         await eventsClient({ baseUrl: platform.eventsUrl, token: "conformance", fetch: doFetch }).publish(event);
       });
+    // An outbox drain: the row earlier work left goes out first, on its own trace.
+    if (flaws.outboxBacklog) await flushBacklog(platform);
     await inTrace("desk", run, flaws.newTrace ? undefined : headers.traceparent);
+  }
+
+  async function flushBacklog(platform: { fetch: typeof fetch; eventsUrl: string }): Promise<void> {
+    const event = createEvent({ source: "adm://desk", type: "com.admetos.desk.ticket.opened", subject: "urn:admetos:desk:ticket:backlog-1", orgid: TEST_ORG.id, actortype: "system", actorid: "desk", traceparent: BACKLOG_TRACEPARENT });
+    await eventsClient({ baseUrl: platform.eventsUrl, token: "conformance", fetch: (input, init) => platform.fetch(input, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), traceparent: BACKLOG_TRACEPARENT } }) }).publish(event);
   }
 
   /** What a cron does: mint a bus token, make sure the subscriptions exist, publish a ticket. A trace of its own. */
@@ -235,6 +275,11 @@ export function deskApp(flaws: Flaws = {}): AppUnderTest & { manifest: ReturnTyp
     }),
     bookkeeping: ["received"],
     inboundEvent: async () => taskEvent(`urn:admetos:operate:task:inbound-${++counter}`, "created", "open", "Follow up"),
+    // A person deletes the ticket the delivery opened.
+    undoInbound: async (e) => {
+      tickets.delete(e.subject!);
+      log.push(`deleted ${e.subject}`);
+    },
     ordering: {
       events: async (key) => {
         const subject = `urn:admetos:operate:task:${key}`;
@@ -258,9 +303,31 @@ export function deskApp(flaws: Flaws = {}): AppUnderTest & { manifest: ReturnTyp
         { name: "close_ticket" },
         { name: "delete_ticket", annotations: { destructiveHint: true } },
         { name: "buy_credits" },
+        { name: "search_web", annotations: { readOnlyHint: true, openWorldHint: true } },
         ...(flaws.undeclaredTool ? [{ name: "export_everything" }] : []),
       ],
     }),
     spendingTools: ["buy_credits"],
   };
+}
+
+/**
+ * The desk as an app that keys verification to its subscriptions: it creates
+ * one per declared filter through the fake bus, keeps each secret it is handed
+ * once, and verifies a delivery with the secret of the subscription its type
+ * falls under. The suite signs with `bus.secretFor`.
+ */
+export async function deskWithSubscriptions(flaws: Flaws = {}): Promise<AppUnderTest & { manifest: ReturnType<typeof deskManifest> }> {
+  const bus = recordingBus({ app: "desk", issuer: "https://accounts.conformance.invalid" });
+  const secrets = new Map<string, string>();
+  await subscribe({ fetch: bus.fetch, eventsUrl: bus.eventsUrl, issuer: "https://accounts.conformance.invalid" }, secrets);
+  return { ...deskApp(flaws, { secrets }), webhookSecret: bus.secretFor };
+}
+
+async function subscribe(platform: FakePlatform, secrets: Map<string, string>): Promise<void> {
+  const { access_token } = await appToken({ issuer: platform.issuer, clientId: "desk", clientSecret: "desk-secret", org: TEST_ORG.id, resource: EVENTS_AUDIENCE, fetch: platform.fetch });
+  for (const s of deskManifest().events.subscribes) {
+    const res = await platform.fetch(`${platform.eventsUrl}/v1/subscriptions`, { method: "POST", headers: { authorization: `Bearer ${access_token}`, "content-type": "application/json" }, body: JSON.stringify(s) });
+    secrets.set(s.filter, ((await res.json()) as { secret: string }).secret);
+  }
 }

@@ -1,5 +1,5 @@
 import { EventEnvelope, formatOriginChain, stableHash } from "@admetos/contracts";
-import { recordingBus, untracedRequests, type RecordingBus } from "./bus.js";
+import { recordingBus, untracedRequests, type RecordedRequest, type RecordingBus } from "./bus.js";
 import {
   DELIVERY_SPAN_ID,
   DELIVERY_TRACE_ID,
@@ -9,11 +9,12 @@ import {
   envelopeOf,
   installableScopes,
   parseTraceparent,
+  secretFor,
   subscribesTo,
   type Check,
   type RunContext,
 } from "./check.js";
-import type { AppUnderTest } from "./index.js";
+import type { AppUnderTest, Attribution } from "./index.js";
 
 /**
  * The outbound half: what an app sends when an event makes it act. Event
@@ -25,10 +26,48 @@ import type { AppUnderTest } from "./index.js";
 const TRIGGER_HOP = 2;
 const ORIGIN_ID = "evt_conformance_origin";
 
+/** Keep a reaction's events: those that name the trigger as their cause. For `publish`, every event. */
+export const byCausation: Attribution = (event, trigger) => trigger === undefined || event.causationid === trigger.id;
+
+/** Keep the events about these records (their `subject`, a URN), or about the records `subjects(trigger)` names. */
+export function bySubject(subjects: readonly string[] | ((trigger: EventEnvelope | undefined) => readonly string[])): Attribution {
+  return (event, trigger) => event.subject !== undefined && (typeof subjects === "function" ? subjects(trigger) : subjects).includes(event.subject);
+}
+
+/** What a reaction or a publish sent, narrowed to the work under test when the app names it (`attribute`). */
+interface Window {
+  sent: RecordingBus["sent"];
+  stored: EventEnvelope[];
+  requests: RecordedRequest[];
+  /** Events sent that were left out as not this work. */
+  ignored: number;
+}
+
+function windowOf(bus: RecordingBus, attribute: Attribution | undefined, trigger: EventEnvelope | undefined): Window {
+  if (!attribute) return { sent: bus.sent, stored: bus.stored, requests: bus.requests, ignored: 0 };
+  const mine = (event: unknown) => {
+    const e = EventEnvelope.safeParse(event);
+    // An envelope the bus refused is shown, never hidden: it is this work's until shown otherwise.
+    return !e.success || attribute(e.data, trigger);
+  };
+  const sent = bus.sent.filter((s) => mine(s.event));
+  const kept = new Set(sent.map((s) => s.request));
+  const publishes = new Set(bus.sent.map((s) => s.request));
+  return {
+    sent,
+    stored: bus.stored.filter((e) => attribute(e, trigger)),
+    // A publish request is this work's when it carried an event that is; every other request counts.
+    requests: bus.requests.filter((_q, i) => !publishes.has(i) || kept.has(i)),
+    ignored: bus.sent.length - sent.length,
+  };
+}
+
 interface Reaction {
   trigger: EventEnvelope;
   bus: RecordingBus;
-  /** Index into `bus.sent` where the redelivery's attempts start. */
+  /** What the reaction sent: everything, or what `attribute` names. */
+  window: Window;
+  /** Index into `window.sent` where the redelivery's attempts start. */
   redeliveredAt: number;
 }
 
@@ -52,13 +91,16 @@ function reaction(app: AppUnderTest, ctx: RunContext): Promise<Reaction | string
     const bus = platformBus(ctx);
     const platform = { fetch: bus.fetch, eventsUrl: bus.eventsUrl, issuer: ctx.iss.issuer };
     bus.failNext(1);
-    const first = await delivery(app.webhookSecret!, trigger);
+    const secret = await secretFor(app, trigger);
+    const first = await delivery(secret, trigger);
     await app.react!(first.body, first.headers, platform).catch(() => undefined);
-    const redeliveredAt = bus.sent.length;
-    const again = await delivery(app.webhookSecret!, trigger, { at: Math.floor(Date.now() / 1000) - 5 });
+    const firstSent = windowOf(bus, app.attribute, trigger).sent.length;
+    const again = await delivery(secret, trigger, { at: Math.floor(Date.now() / 1000) - 5 });
     await app.react!(again.body, again.headers, platform).catch(() => undefined);
     if (!bus.sent.length) return "the reaction published nothing through the fake bus: react must publish through platform.fetch to platform.eventsUrl";
-    return { trigger, bus, redeliveredAt };
+    const window = windowOf(bus, app.attribute, trigger);
+    if (!window.sent.length) return `the app sent ${window.ignored} events while reacting, and attribute named none of them as the reaction`;
+    return { trigger, bus, window, redeliveredAt: firstSent };
   });
 }
 
@@ -69,17 +111,17 @@ function platformBus(ctx: RunContext): RecordingBus {
 }
 
 /** The app's own calls, made once per run with no delivery behind them. */
-function selfInitiated(app: AppUnderTest, ctx: RunContext): Promise<RecordingBus> {
+function selfInitiated(app: AppUnderTest, ctx: RunContext): Promise<Window> {
   return ctx.memo("publish", async () => {
     const bus = platformBus(ctx);
     await app.publish!({ fetch: bus.fetch, eventsUrl: bus.eventsUrl, issuer: ctx.iss.issuer });
-    return bus;
+    return windowOf(bus, app.attribute, undefined);
   });
 }
 
 const OUTBOUND = ["react", "inboundEvent", "webhookSecret"] as const satisfies (keyof AppUnderTest)[];
 
-const field = (r: Reaction, pattern: RegExp) => r.bus.reactionProblems(r.trigger).filter((p) => pattern.test(p));
+const field = (r: Reaction, pattern: RegExp) => r.bus.reactionProblems(r.trigger, 0, r.window.sent).filter((p) => pattern.test(p));
 
 export const OUTBOUND_CHECKS: Check[] = [
   {
@@ -91,11 +133,11 @@ export const OUTBOUND_CHECKS: Check[] = [
       if (typeof r === "string") return r;
       const missing = field(r, /: no idempotencykey$/);
       if (missing.length) return missing.join("; ");
-      const keysOf = (from: number, to: number) => new Set(r.bus.sent.slice(from, to).map((s) => (s.event as EventEnvelope).idempotencykey!));
+      const keysOf = (from: number, to: number) => new Set(r.window.sent.slice(from, to).map((s) => (s.event as EventEnvelope).idempotencykey!));
       const first = keysOf(0, r.redeliveredAt);
-      const fresh = [...keysOf(r.redeliveredAt, r.bus.sent.length)].filter((k) => !first.has(k));
+      const fresh = [...keysOf(r.redeliveredAt, r.window.sent.length)].filter((k) => !first.has(k));
       if (first.size && fresh.length) return `the redelivered trigger produced new keys (${fresh.join(", ")}); derive the key from the trigger, not the attempt`;
-      if (!r.bus.stored.length) return `no reaction was stored: the publish the bus failed was never sent again${r.bus.refusals.length ? ` (refused: ${r.bus.refusals.join("; ")})` : ""}`;
+      if (!r.window.stored.length) return `no reaction was stored: the publish the bus failed was never sent again${r.bus.refusals.length ? ` (refused: ${r.bus.refusals.join("; ")})` : ""}`;
       return null;
     },
   },
@@ -125,7 +167,7 @@ export const OUTBOUND_CHECKS: Check[] = [
     async run(app, _iss, _appId, _m, ctx) {
       const r = await reaction(app, ctx);
       if (typeof r === "string") return r;
-      const bad = untracedRequests(r.bus.requests);
+      const bad = untracedRequests(r.window.requests);
       return bad.length ? `no valid traceparent on ${bad.join(", ")}` : null;
     },
   },
@@ -141,8 +183,8 @@ export const OUTBOUND_CHECKS: Check[] = [
         const t = parseTraceparent(tp);
         return t !== null && t.traceId === DELIVERY_TRACE_ID && t.spanId !== DELIVERY_SPAN_ID && t.spanId !== PUBLISHER_SPAN_ID;
       };
-      for (const q of r.bus.requests) if (parseTraceparent(q.headers.traceparent) && !continues(q.headers.traceparent)) problems.push(`${q.method} ${q.url} carries ${q.headers.traceparent}`);
-      for (const e of r.bus.stored) if (!continues(e.traceparent)) problems.push(`event ${e.type} carries ${e.traceparent ?? "no traceparent"}`);
+      for (const q of r.window.requests) if (parseTraceparent(q.headers.traceparent) && !continues(q.headers.traceparent)) problems.push(`${q.method} ${q.url} carries ${q.headers.traceparent}`);
+      for (const e of r.window.stored) if (!continues(e.traceparent)) problems.push(`event ${e.type} carries ${e.traceparent ?? "no traceparent"}`);
       return problems.length ? `not a new span of trace ${DELIVERY_TRACE_ID}: ${problems.join("; ")}` : null;
     },
   },
