@@ -1,0 +1,5 @@
+# Doppler for swarms (repo swarms). Copy to the repository root.
+# Configs: dev, stg, prd. Sync targets and every variable: docs/runbooks/doppler.md in Admetos.
+setup:
+  - project: swarms
+    config: dev

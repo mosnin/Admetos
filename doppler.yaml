@@ -1,0 +1,4 @@
+# Doppler for the admetos.org site (repo root). The platform's apps are in platform/doppler.yaml.
+setup:
+  - project: admetos-site
+    config: dev

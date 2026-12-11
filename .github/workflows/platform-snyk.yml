@@ -1,0 +1,55 @@
+name: Platform Snyk
+
+# Dependency and code scans with Snyk (platform/docs/runbooks/snyk.md).
+# Reads one secret, SNYK_TOKEN. Skips itself when the secret is not set, so it
+# is safe to keep while Actions or Snyk are not yet paid for.
+on:
+  pull_request:
+    paths: ["platform/**", ".github/workflows/platform-snyk.yml"]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-snyk-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: platform
+
+jobs:
+  scan:
+    name: Snyk test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+    steps:
+      - name: Skip without a token
+        if: env.SNYK_TOKEN == ''
+        run: echo "SNYK_TOKEN is not set; skipping."
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.SNYK_TOKEN != ''
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: env.SNYK_TOKEN != ''
+        with:
+          package_json_file: platform/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.SNYK_TOKEN != ''
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: platform/pnpm-lock.yaml
+      - if: env.SNYK_TOKEN != ''
+        run: pnpm install --frozen-lockfile
+      - if: env.SNYK_TOKEN != ''
+        run: pnpm snyk
+      - name: Record the snapshot on main
+        if: env.SNYK_TOKEN != '' && github.event_name != 'pull_request'
+        run: pnpm snyk:monitor

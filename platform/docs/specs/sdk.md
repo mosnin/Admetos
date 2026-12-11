@@ -5,7 +5,7 @@ Products install these instead of copying the Sign in with Admetos client by han
 | Package | What it is |
 |---|---|
 | `@admetos/contracts` | The shared types and zod schemas: ids, scopes, tokens, events, the app manifest, the shared model. |
-| `@admetos/sdk` | Sign in with Admetos and token verification (`/auth`), events (`/events`), webhooks (`/webhooks`), realtime (`/realtime`), manifests (`/manifest`), shared objects (`/objects`), the outbound URL guard (`/ssrf`), structured logs with a trace id (`/trace`), spans exported over OTLP (`/spans`), the security headers every Worker answers with (`/headers`), rate limits behind one port (`/ratelimit`), the agent's half of a card payment (`/cards`: `sendCheckout`, `readCheckout`, `waitForCheckout`; `specs/cards.md`). Depends on contracts. |
+| `@admetos/sdk` | Sign in with Admetos and token verification (`/auth`), events (`/events`), webhooks (`/webhooks`), realtime (`/realtime`), manifests (`/manifest`), shared objects (`/objects`), the outbound URL guard (`/ssrf`), structured logs with a trace id (`/trace`), log shipping behind one port (`/logs`), spans exported over OTLP (`/spans`), the security headers every Worker answers with (`/headers`), rate limits behind one port (`/ratelimit`), the agent's half of a card payment (`/cards`: `sendCheckout`, `readCheckout`, `waitForCheckout`; `specs/cards.md`). Depends on contracts. |
 | `@admetos/conformance` | The mock issuer, the offline suite an app passes before listing (`runConformance`), and the `admetos-conformance` CLI. |
 
 All three are ESM with TypeScript types, need Node 20 or later, and are released together at one version.
@@ -89,6 +89,15 @@ The current trace lives in an `AsyncLocalStorage`, so a Worker needs `compatibil
 - Attributes are the closed list `SPAN_ATTRIBUTES` (`admetos.org`, `admetos.app`, `admetos.event.type`, `admetos.event.id`, `admetos.delivery.attempt`, `http.request.method`, `http.response.status_code`, `url.path`, `server.address`, `error.type`); anything else is dropped, and values that look like an email, a JWT, a `Bearer`/`Basic` credential or start with a prefix in `CREDENTIAL_PREFIXES` (`@admetos/contracts`) become `[redacted]`.
 - The queue holds 2048 spans and drops the oldest when full (`tracingStats().dropped`, and a warning on the next flush). `withTrace` flushes through the Worker's `ctx.waitUntil`; queue and cron handlers call `ctx.waitUntil(flushSpans())`. A full batch (512) goes without being asked. Recording and export never throw.
 - `openSpan(context, { service, name, kind, attributes })` and `end()` record a span by hand where there is no AsyncLocalStorage (Convex, a browser).
+
+### Log shipping
+
+`@admetos/sdk/logs` sends the lines `createLogger` writes to a log store as well as the console. Off unless configured: with no sink installed nothing is queued or sent, and the console line is unchanged.
+
+- `LogSink` is the port (`write(record)`, `flush()`). Adapters: `axiomSink({ token, dataset, url? })` (Axiom's ingest API, batched, 1000 records held at most, the oldest dropped past that, a refused batch kept for the next flush), `memorySink()` for tests, `consoleSink()` for local runs.
+- `tracingFromEnv(env)` also installs the sink from `AXIOM_TOKEN` and `AXIOM_DATASET` (`AXIOM_URL` for an edge host, `AXIOM_LOG_LEVEL` for the lowest level sent, default `info`), and when no OTLP endpoint is set and `AXIOM_TRACES_DATASET` is, sends spans to Axiom's OTLP endpoint. `flushSpans()` flushes logs too, so every Worker's existing `ctx.waitUntil(flushSpans())` and `withTrace` cover both.
+- Each record is sanitized before it leaves: fields named like a token, secret, password, cookie, authorization, API key or one-time code become `[redacted]`, and so do values that look like an email, a JWT, a credential or start with a prefix in `CREDENTIAL_PREFIXES`. Objects are flattened to JSON of at most 1 KB and strings capped at 2 KB. Shipping never throws.
+- `installLogSink(sink)` sets the sink by hand (Convex, Node services, tests).
 
 ## Security headers
 

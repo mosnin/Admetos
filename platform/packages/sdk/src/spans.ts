@@ -22,6 +22,7 @@
  */
 
 import { hasCredentialPrefix } from "@admetos/contracts";
+import { axiomTracesConfig, flushLogs, logsFromEnv, type LogsEnv } from "./logs.js";
 
 export type SpanKind = "internal" | "server" | "client" | "producer" | "consumer";
 export type SpanStatus = "unset" | "ok" | "error";
@@ -345,10 +346,14 @@ export function activeRecorder(): SpanRecorder | undefined {
   return slot().recorder;
 }
 
-/** Send what the installed recorder holds. Resolves, never rejects; nothing happens when tracing is off. */
+/**
+ * Send what the installed recorder holds, and any logs the installed log sink
+ * holds (`@admetos/sdk/logs`). Resolves, never rejects; nothing happens when
+ * both are off.
+ */
 export function flushSpans(): Promise<void> {
   const r = activeRecorder();
-  return r ? r.flush().catch(() => undefined) : Promise.resolve();
+  return Promise.all([r ? r.flush().catch(() => undefined) : undefined, flushLogs()]).then(() => undefined);
 }
 
 /** The installed recorder's counters, or undefined when tracing is off. */
@@ -360,7 +365,9 @@ export function tracingStats(): TracingStats | undefined {
  * Configuration by the standard OpenTelemetry names, as a Worker's bindings
  * or `process.env` carry them. The endpoint and headers are secrets.
  */
-export interface TracingEnv {
+export interface TracingEnv extends LogsEnv {
+  /** With `AXIOM_TOKEN` and no OpenTelemetry endpoint, spans go to Axiom's OTLP endpoint in this dataset. */
+  AXIOM_TRACES_DATASET?: string;
   /** The collector's base URL; `/v1/traces` is appended. */
   OTEL_EXPORTER_OTLP_ENDPOINT?: string;
   /** The traces URL itself, used as given; wins over the base. */
@@ -423,15 +430,19 @@ export function samplerArg(env: TracingEnv): number | undefined {
  * edge router) still sets the rate for every service behind it.
  */
 export function tracingFromEnv(env: TracingEnv, opts: Pick<TracingOptions, "fetch" | "maxQueue" | "maxBatch" | "timeoutMs"> = {}): SpanRecorder | undefined {
+  // Logs ride the same call, so every Worker that configures tracing also ships logs when Axiom is set.
+  logsFromEnv(env, opts);
   const s = slot();
-  const key = [env.OTEL_EXPORTER_OTLP_ENDPOINT, env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, env.OTEL_EXPORTER_OTLP_HEADERS, env.OTEL_TRACES_SAMPLER_ARG].join("\n");
+  const axiom = env.OTEL_EXPORTER_OTLP_ENDPOINT || env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT ? undefined : axiomTracesConfig(env);
+  const key = [env.OTEL_EXPORTER_OTLP_ENDPOINT, env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, env.OTEL_EXPORTER_OTLP_HEADERS, env.OTEL_TRACES_SAMPLER_ARG, axiom ? `axiom:${env.AXIOM_TRACES_DATASET}:${env.AXIOM_TOKEN}` : ""].join("\n");
   if (s.key === key) return s.recorder;
-  const endpoint = tracesEndpoint(env);
+  const endpoint = tracesEndpoint(env) ?? axiom?.endpoint;
   if (!endpoint && key.trim() && (env.OTEL_EXPORTER_OTLP_ENDPOINT || env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT)) {
     warn("OTEL_EXPORTER_OTLP_ENDPOINT is not an https URL; tracing is off", {});
   }
   const rate = samplerArg(env);
-  s.recorder = endpoint ? spanRecorder({ ...opts, endpoint, headers: parseOtlpHeaders(env.OTEL_EXPORTER_OTLP_HEADERS), sampleRate: rate ?? 1 }) : undefined;
+  const headers = axiom && endpoint === axiom.endpoint ? axiom.headers : parseOtlpHeaders(env.OTEL_EXPORTER_OTLP_HEADERS);
+  s.recorder = endpoint ? spanRecorder({ ...opts, endpoint, headers, sampleRate: rate ?? 1 }) : undefined;
   s.sampleRate = rate;
   s.key = key;
   return s.recorder;

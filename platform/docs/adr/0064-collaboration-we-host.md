@@ -1,4 +1,4 @@
-# 0063 Collaboration we host: rooms, Yjs storage, comments and an inbox
+# 0064 Collaboration we host: rooms, Yjs storage, comments and an inbox
 
 Status: accepted (2026-12-11). Builds on ADR 0007 (realtime behind a port) and ADR 0042 (teams). It is the document layer under ADR 0043's rooms: ADR 0043's floor, focus and Govern leases are still to build and sit on top of this.
 

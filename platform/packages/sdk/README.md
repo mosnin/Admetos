@@ -209,3 +209,15 @@ A caller's sampled flag is kept; new traces are sampled at
 `SPAN_ATTRIBUTES` leave, and values that look like an email, a JWT or a
 credential are redacted. Without AsyncLocalStorage, `openSpan(context, {...})`
 and `end()` record a span by hand. ADR 0029 has the contract.
+
+Log lines can go to a store as well as the console. With `AXIOM_TOKEN` and
+`AXIOM_DATASET` set, `tracingFromEnv(env)` installs an Axiom sink and
+`flushSpans()` flushes it; secrets, emails and tokens are redacted first.
+Anything else implements `LogSink` from `@admetos/sdk/logs`:
+
+```ts
+import { installLogSink, memorySink } from "@admetos/sdk/logs";
+
+const sink = memorySink();
+installLogSink(sink); // tests read sink.records
+```
