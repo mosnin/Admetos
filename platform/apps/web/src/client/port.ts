@@ -17,6 +17,9 @@ import type {
   Mandate,
   Member,
   Policy,
+  SetupInput,
+  SetupLedgerEntry,
+  SetupState,
   Team,
   Viewer,
   Wallet,
@@ -55,6 +58,10 @@ export interface AdmetosClient {
   drive(folder?: string): Promise<DriveItem[]>;
   chat(agentId: string): Promise<ChatMessage[]>;
   send(agentId: string, text: string, idempotencyKey: string): Promise<ChatMessage[]>;
+  /** What setup knows about the workspace: its name, installs, first agent, client and invitations. */
+  setup(): Promise<SetupState>;
+  /** Apply setup's answers in one step. Idempotent on the key: a repeat returns the same ledger. */
+  saveSetup(input: SetupInput, idempotencyKey: string): Promise<{ state: SetupState; ledger: SetupLedgerEntry[] }>;
 }
 
 /** Why a call failed, as a closed set. Screens choose their error copy from the code, never from server text. */
@@ -100,6 +107,8 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   drive: { status: "live", source: "Drive service binding, DriveStore.list (ADR 0053)" },
   chat: { status: "pending", source: "agent layer conversation (ADR 0027, 0054) with the shared OpenUI layer" },
   send: { status: "pending", source: "agent layer conversation (ADR 0027, 0054)" },
+  setup: { status: "pending", source: "Accounts setup JSON: workspace name, installs, first agent, invitations (ADR 0051)" },
+  saveSetup: { status: "pending", source: "Accounts setup JSON for a person token: rename, install, Govern agent, invite (ADR 0051)" },
 };
 
 /**

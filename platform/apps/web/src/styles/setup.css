@@ -1,0 +1,295 @@
+/*
+ * Setup (/welcome): the split frame, one task on the left and the workspace taking shape on the right.
+ * Structure, spacing and motion are ported from Chippi's setup (apps/web/components/onboarding/setup.css,
+ * the owner's own code); every colour, corner and shadow here is an Admetos token from styles.css, so setup
+ * is the same canvas, card, hairlines and pills as the rest of the app, in light and dark.
+ * Logical properties only, so a right-to-left language mirrors.
+ */
+
+.ob-page {
+  display: flex;
+  min-height: 100svh;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: hsl(var(--canvas));
+  color: hsl(var(--foreground));
+}
+.ob-frame {
+  display: grid;
+  width: 100%;
+  max-width: 1040px;
+  min-height: 600px;
+  grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+  overflow: hidden;
+  overflow: clip;
+  border: 1px solid hsl(var(--border));
+  border-radius: 20px;
+  background: hsl(var(--card));
+  box-shadow: var(--shadow-float);
+}
+.ob-task {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 32px 32px 24px;
+}
+.ob-preview {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  margin: 10px;
+  overflow: hidden;
+  border: 1px solid hsl(var(--border));
+  border-radius: 14px;
+  background: hsl(var(--subtle));
+}
+@media (max-width: 860px) {
+  .ob-page {
+    align-items: flex-start;
+    padding: 0;
+    background: hsl(var(--card));
+  }
+  .ob-frame {
+    min-height: 100svh;
+    grid-template-columns: minmax(0, 1fr);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .ob-task { padding: 20px 16px 0; }
+  .ob-preview { display: none; }
+}
+
+/* The task column. */
+.ob-mark { display: flex; align-items: center; gap: 8px; height: 28px; margin-block-end: 24px; }
+.ob-greeting { min-height: 56px; margin-block: -8px 4px; font-size: 40px; font-weight: 500; line-height: 1.2; letter-spacing: -0.02em; }
+.ob-title { margin: 0; font-size: 24px; font-weight: 500; line-height: 1.25; letter-spacing: -0.015em; text-wrap: balance; }
+.ob-subtitle { margin: 8px 0 0; font-size: 15px; line-height: 1.5; color: hsl(var(--muted-foreground)); text-wrap: pretty; }
+.ob-body { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 16px; margin-block-start: 24px; }
+.ob-label { margin: 0; font-size: 13px; font-weight: 500; line-height: 18px; color: hsl(var(--faint)); }
+.ob-meta { margin: 0; font-size: 12px; line-height: 1.45; color: hsl(var(--faint)); }
+.ob-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 24px -32px 0;
+  padding: 12px 32px 8px;
+  background: hsl(var(--card));
+}
+@media (max-width: 860px) {
+  .ob-mark { margin-block-end: 16px; }
+  .ob-actions {
+    margin-inline: -16px;
+    padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+    border-block-start: 1px solid hsl(var(--border));
+  }
+}
+
+/* The screen's one action and its quiet alternative: full-width pills. */
+.ob-btn {
+  display: inline-flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9999px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+.ob-btn:active:not(:disabled) { transform: scale(0.98); }
+.ob-btn:disabled { opacity: 0.45; cursor: default; }
+.ob-btn:focus-visible { outline: 2px solid hsl(var(--accent)); outline-offset: 2px; }
+.ob-btn[data-tone="primary"] { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.ob-btn[data-tone="primary"]:hover:not(:disabled) { background: color-mix(in srgb, hsl(var(--primary)) 88%, hsl(var(--foreground))); }
+.ob-btn[data-tone="ghost"] { background: transparent; color: hsl(var(--muted-foreground)); }
+.ob-btn[data-tone="ghost"]:hover:not(:disabled) { background: hsl(var(--muted)); color: hsl(var(--foreground)); }
+
+/* A text field: the filled control. */
+.ob-field {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: hsl(var(--muted));
+  color: hsl(var(--foreground));
+  font: inherit;
+  font-size: 15px;
+  outline: none;
+  transition: border-color 120ms var(--ease-out), background-color 120ms var(--ease-out);
+}
+.ob-field::placeholder { color: hsl(var(--faint)); }
+.ob-field:focus { border-color: hsl(var(--accent)); background: hsl(var(--card)); }
+.ob-field[aria-invalid="true"] { border-color: hsl(var(--destructive)); }
+
+/* The number key that picks an option. Hidden on touch screens. */
+.ob-kbd {
+  display: grid;
+  min-width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  place-items: center;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: hsl(var(--muted));
+  color: hsl(var(--faint));
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+@media (pointer: coarse) {
+  .ob-kbd { display: none; }
+}
+
+/* One decision on a track: the chosen row is raised, with the check. */
+.ob-choices { display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 14px; background: hsl(var(--muted)); }
+.ob-choice {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease-out), box-shadow 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+.ob-choice:focus-visible { outline: 2px solid hsl(var(--accent)); outline-offset: 1px; }
+.ob-choice[aria-checked="true"] { background: hsl(var(--card)); box-shadow: var(--shadow-raised); color: hsl(var(--foreground)); }
+@media (hover: hover) and (pointer: fine) {
+  .ob-choice[aria-checked="false"]:hover { color: hsl(var(--foreground)); background: color-mix(in srgb, hsl(var(--card)) 50%, transparent); }
+}
+.ob-choice-text { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
+.ob-choice-label { font-size: 14px; font-weight: 500; line-height: 20px; color: hsl(var(--foreground)); }
+.ob-choice-detail { font-size: 12px; line-height: 1.4; color: hsl(var(--faint)); overflow-wrap: anywhere; }
+
+/* The chosen mark: an empty ring, or the filled check. */
+.ob-check {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 9999px;
+  box-shadow: inset 0 0 0 1.5px hsl(var(--border-strong));
+  color: hsl(var(--primary-foreground));
+}
+.ob-check > svg { opacity: 0; transition: opacity 120ms var(--ease-out); }
+[aria-checked="true"] > .ob-check,
+[aria-pressed="true"] > .ob-check { background: hsl(var(--primary)); box-shadow: none; }
+[aria-checked="true"] > .ob-check > svg,
+[aria-pressed="true"] > .ob-check > svg { opacity: 1; }
+
+/* Chips: several may be on. On is the primary pill. */
+.ob-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ob-chip {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 0 8px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 9999px;
+  background: hsl(var(--card));
+  color: hsl(var(--foreground));
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease-out), border-color 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+.ob-chip:hover { background: hsl(var(--muted)); }
+.ob-chip:focus-visible { outline: 2px solid hsl(var(--accent)); outline-offset: 2px; }
+.ob-chip[aria-pressed="true"] { background: hsl(var(--primary)); border-color: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.ob-chip[aria-pressed="true"] .ob-kbd { background: color-mix(in srgb, hsl(var(--primary-foreground)) 18%, transparent); color: hsl(var(--primary-foreground)); }
+
+/* Orb swatches: one choice of twelve. */
+.ob-swatches { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.ob-swatch {
+  display: grid;
+  aspect-ratio: 1;
+  place-items: center;
+  border: 0;
+  border-radius: 14px;
+  background: hsl(var(--muted));
+  cursor: pointer;
+  transition: box-shadow 120ms var(--ease-out), background-color 120ms var(--ease-out);
+}
+.ob-swatch:hover { background: hsl(var(--border)); }
+.ob-swatch[aria-checked="true"] { background: hsl(var(--card)); box-shadow: 0 0 0 2px hsl(var(--primary)); }
+.ob-swatch:focus-visible { outline: 2px solid hsl(var(--accent)); outline-offset: 2px; }
+
+/* The install line: one command, copyable. */
+.ob-code {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 10px 10px 12px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  background: hsl(var(--subtle));
+}
+.ob-code code { min-width: 0; flex: 1; font-family: var(--font-mono); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* A vendor mark drawn in the text colour (the file is a one-colour SVG). */
+.ob-vendor { display: block; width: 18px; height: 18px; flex-shrink: 0; background: currentColor; mask: var(--mark) center / contain no-repeat; -webkit-mask: var(--mark) center / contain no-repeat; }
+
+/* The phone's stand-in for the preview: one quiet line. */
+.ob-strip {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 14px;
+  background: hsl(var(--subtle));
+  font-size: 12px;
+  line-height: 1.45;
+  color: hsl(var(--muted-foreground));
+  overflow-wrap: anywhere;
+}
+
+/* The preview: their workspace, calm. */
+.ob-pv-band {
+  position: relative;
+  min-height: 120px;
+  background:
+    radial-gradient(120% 140% at 0% 0%, hsl(var(--brand-1) / 0.55), transparent 60%),
+    radial-gradient(120% 140% at 100% 0%, hsl(var(--brand-2) / 0.45), transparent 60%),
+    radial-gradient(120% 140% at 50% 100%, hsl(var(--brand-3) / 0.5), transparent 70%);
+}
+.ob-pv-who { position: relative; display: flex; align-items: flex-end; gap: 12px; min-height: 120px; padding: 16px 20px; }
+.ob-pv-name { margin: 0; font-size: 17px; font-weight: 500; line-height: 22px; }
+.ob-pv-body { display: flex; flex-direction: column; gap: 20px; padding: 16px 20px 20px; }
+.ob-pv-section { display: flex; flex-direction: column; gap: 8px; }
+.ob-pv-row { display: flex; min-width: 0; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; line-height: 20px; }
+.ob-pv-state { margin-inline-start: auto; flex-shrink: 0; font-size: 12px; font-weight: 400; color: hsl(var(--faint)); }
+.ob-pv-state[data-tone="good"] { color: hsl(var(--success)); }
+.ob-skel { display: block; height: 10px; border-radius: 4px; background: hsl(var(--muted)); }
+
+/* The typed greeting's caret: a steady bar, never a blink (no pulse animations). */
+.ob-caret { display: inline-block; width: 2px; height: 1em; margin-inline-start: 2px; margin-block-end: -0.12em; background: hsl(var(--muted-foreground)); }
+
+/* Each screen settles in: one short rise and fade. */
+.ob-enter { animation: ob-in 260ms var(--ease-out) both; }
+@keyframes ob-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-enter { animation: none; }
+  .ob-choice, .ob-chip, .ob-check > svg, .ob-btn, .ob-swatch { transition: none; }
+  .ob-btn:active:not(:disabled) { transform: none; }
+}

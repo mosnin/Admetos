@@ -3,7 +3,8 @@
 // tests and screenshots never drift. It keeps state in memory, so a vote, a pause or a revoke changes
 // what the next read returns, the way the real service would.
 import { type AdmetosClient, ClientError, type Page, type WorkFilter } from "./port";
-import type { Agent, AgentRun, AuditEntry, Home, LiveWork, Approval, Card, ChatMessage, Connection, DriveItem, Mandate, Member, Policy, Team, Viewer, Wallet, WorkItem } from "./types";
+import { setupLedger } from "../lib/onboarding/ledger";
+import type { Agent, AgentRun, AuditEntry, Home, LiveWork, Approval, Card, ChatMessage, Connection, DriveItem, Mandate, Member, Policy, SetupLedgerEntry, SetupState, Team, Viewer, Wallet, WorkItem } from "./types";
 
 export type Scenario = "new" | "solo" | "org";
 
@@ -496,9 +497,15 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
       if (opts.latencyMs) setTimeout(run, opts.latencyMs);
       else queueMicrotask(run);
     });
+  const here = scenario === "org" ? team : personal;
+  let setupState: SetupState =
+    scenario === "new"
+      ? { done: false, workspaceName: here.name, products: [], agent: null, client: null, invited: 0, mcpUrl: `https://mcp.admetos.org/${here.slug}` }
+      : { done: true, workspaceName: here.name, products: scenario === "org" ? ["operate", "podium", "govern", "symbolic", "pipes", "stored", "scalar"] : ["operate", "govern", "symbolic", "pipes"], agent: { id: "agt_01scout", name: "Scout", orb: 0 }, client: "claude", invited: scenario === "org" ? 3 : 0, mcpUrl: `https://mcp.admetos.org/${here.slug}` };
+  const setups = new Map<string, { state: SetupState; ledger: SetupLedgerEntry[] }>();
   const viewer = (): Viewer => {
-    const workspace = scenario === "org" ? team : personal;
-    return { person: ME, workspace, workspaces: scenario === "org" ? [team, personal] : [personal] };
+    const workspace = { ...here, name: setupState.workspaceName };
+    return { person: ME, workspace, workspaces: scenario === "org" ? [workspace, personal] : [workspace] };
   };
   const work = workFor(scenario);
   const workTable = workTableFor(scenario);
@@ -617,6 +624,22 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
     members: () => wait(() => (scenario === "org" ? { members: MEMBERS, teams: TEAMS } : { members: [{ ...MEMBERS[0]!, role: "owner" as const, teams: [] }], teams: [] })),
     drive: (folder) => wait(() => driveFor(scenario, folder)),
     chat: (agentId) => wait(() => chats.get(agentId) ?? seedFor(agentId, scenario)),
+    setup: () => wait(() => setupState),
+    saveSetup: (input, key) =>
+      wait(() => {
+        const seen = setups.get(key);
+        if (seen) return seen;
+        let agent = setupState.agent;
+        if (input.agent && !agent) {
+          const id = `agt_01${input.agent.name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16) || "agent"}`;
+          agent = { id, name: input.agent.name, orb: input.agent.orb };
+          agents = [{ id, name: input.agent.name, home: { kind: "govern", app: "govern", label: "Govern" }, mode: "always_on", state: "idle", doing: null, focus: null, lastActiveAt: null, owner: { id: ME.id, name: ME.name }, spendMicros: 0, budgetMicros: null, callsToday: 0, asked30d: 0, scorecard: null, mandates: 0, orb: input.agent.orb }, ...agents];
+        }
+        setupState = { ...setupState, done: true, workspaceName: input.workspaceName, products: [...new Set([...setupState.products, ...input.products])], agent, client: input.client ?? setupState.client, invited: setupState.invited + input.invites.length };
+        const out = { state: setupState, ledger: setupLedger(input, setupState) };
+        setups.set(key, out);
+        return out;
+      }),
     send: (agentId, text) =>
       wait(() => {
         const before = chats.get(agentId) ?? seedFor(agentId, scenario);

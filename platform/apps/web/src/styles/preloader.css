@@ -1,0 +1,146 @@
+/*
+ * Post-sign-in preloader, ported from Podium's components/preloader/preloader.css (our own code).
+ * The composition is a stack, centred as a group: the Admetos mark (64 px, 56 px on a phone), a 20 px gap,
+ * then the workspace's name. While the mark plays alone it sits lowered by half the name's height so it is
+ * centred on its own; then it eases up and scales to 0.92 while the name fades in. The mark is the real
+ * holographic mark, and a band of light crosses it once (masked to its shape).
+ */
+.pl {
+  --pl-logo-h: 64px;
+  --pl-gap: 20px;
+  --pl-line: 15px;
+  --pl-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: grid;
+  place-items: center;
+  background: hsl(var(--canvas));
+  color: hsl(var(--foreground));
+  opacity: 1;
+  transition: opacity 400ms cubic-bezier(0.4, 0, 0.2, 1);
+  contain: strict;
+}
+@media (max-width: 640px) {
+  .pl {
+    --pl-logo-h: 56px;
+    --pl-gap: 18px;
+  }
+}
+.pl[data-phase="out"] {
+  opacity: 0;
+  pointer-events: none;
+}
+.pl-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--pl-gap);
+  translate: 0 calc(var(--pl-logo-h) * -0.02);
+}
+.pl-logo {
+  position: relative;
+  flex: none;
+  width: var(--pl-logo-h);
+  height: var(--pl-logo-h);
+  overflow: hidden;
+  -webkit-mask: var(--pl-logo-mask) center / contain no-repeat;
+  mask: var(--pl-logo-mask) center / contain no-repeat;
+  translate: 0 calc((var(--pl-gap) + var(--pl-line)) / 2 + var(--pl-logo-h) * 0.02);
+  scale: 1;
+  animation: pl-settle 760ms var(--pl-ease) backwards;
+  transition:
+    translate 700ms var(--pl-ease),
+    scale 700ms var(--pl-ease);
+}
+.pl-mark-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pl-logo-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 300%;
+  background: linear-gradient(100deg, transparent 30%, hsl(var(--brand-2) / 0.55) 42%, rgb(255 255 255 / 0.7) 50%, hsl(var(--brand-1) / 0.5) 58%, transparent 70%);
+  mix-blend-mode: soft-light;
+  animation: pl-sweep 1100ms cubic-bezier(0.45, 0, 0.25, 1) both;
+}
+.pl-lockup {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: var(--pl-line);
+  font-size: var(--pl-line);
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  translate: 0 6px;
+  transition:
+    opacity 500ms cubic-bezier(0.4, 0, 0.2, 1) 160ms,
+    translate 600ms var(--pl-ease) 160ms;
+}
+.pl:is([data-phase="lockup"], [data-phase="hold"], [data-phase="out"]) .pl-logo {
+  translate: 0 0;
+  scale: 0.92;
+}
+.pl:is([data-phase="lockup"], [data-phase="hold"], [data-phase="out"]) .pl-lockup {
+  opacity: 1;
+  translate: 0 0;
+}
+.pl[data-phase="hold"] .pl-lockup {
+  animation: pl-breathe 2.6s ease-in-out 200ms infinite;
+}
+@keyframes pl-settle {
+  from {
+    opacity: 0;
+    transform: scale(0.88);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+@keyframes pl-sweep {
+  from {
+    transform: translateX(-66%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes pl-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.62;
+  }
+}
+.pl[data-reduced] {
+  transition-duration: 300ms;
+}
+.pl[data-reduced] .pl-logo,
+.pl[data-reduced] .pl-lockup {
+  animation: none;
+  transition: none;
+  translate: 0 0;
+  opacity: 1;
+}
+.pl[data-reduced] .pl-logo {
+  scale: 0.92;
+}
+.pl[data-reduced] .pl-logo-fill {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl *,
+  .pl {
+    animation: none !important;
+  }
+}

@@ -1,12 +1,14 @@
 // The app's primitives. Screens compose these and never restyle by hand: one button, one view header,
 // one grouped list, one row, one pill, one sheet, one empty, loading and error state.
-// Adapted from yoji (Apache-2.0): the view header, group and row anatomy follow its measured grammar.
+// The group and row are Podium's grouped list (apps/web/src/components/group-list.tsx there: sticky 36px
+// headers that fold, 40px rows, outlined pills), whose anatomy is adapted from yoji (Apache-2.0).
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { ClientError } from "../client/port";
 import { initials } from "../lib/format";
 import { useShell } from "../lib/shell-context";
 import { ChevronDown, Dismiss, type Icon } from "./icons";
+import { PageHeader } from "./page";
 
 type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "ghost" | "danger"; size?: "sm" | "md" | "lg"; icon?: Icon };
 
@@ -34,7 +36,7 @@ export function IconButton({ icon: I, label, className = "", ...rest }: React.Bu
   );
 }
 
-/** The page names itself in the breadcrumb for as long as it is shown. */
+/** The page names itself: the tab's title says where the person is. */
 export function useCrumb(title: string | null) {
   const { setCrumb } = useShell();
   useEffect(() => {
@@ -43,15 +45,13 @@ export function useCrumb(title: string | null) {
   }, [title, setCrumb]);
 }
 
-/** The 52px view header: title, subtitle, actions at the right end. On a phone it opens the drawer. */
+/** The 52px view header for a view with no page head of its own (Not found). */
 export function ViewHeader({ title, sub, actions }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; onMenu?: () => void }) {
   useCrumb(typeof title === "string" ? title : null);
   return (
-    <header className="vh">
-      <h1 className="vt">{title}</h1>
-      {sub ? <span className="vt-sub">{sub}</span> : null}
-      <div className="ml-auto flex items-center gap-1.5">{actions}</div>
-    </header>
+    <PageHeader title={title} subtitle={sub}>
+      {actions}
+    </PageHeader>
   );
 }
 
@@ -180,8 +180,11 @@ export function ErrorState({ error, onRetry }: { error: ClientError; onRetry?: (
   );
 }
 
-/** A sheet: a native dialog, dimmed behind, closes on Escape and outside click and returns focus. */
-export function Sheet({ open, onClose, title, children, footer }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode }) {
+/**
+ * A sheet: a native modal dialog, so focus is trapped, Escape closes it and focus returns. Centred by default;
+ * `side` is Podium's right-side sheet (a profile, an agent), which slides in from the right edge.
+ */
+export function Sheet({ open, onClose, title, children, footer, side }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; side?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -189,20 +192,18 @@ export function Sheet({ open, onClose, title, children, footer }: { open: boolea
     if (open && !d.open) d.showModal();
     if (!open && d.open) d.close();
   }, [open]);
+  const box = side
+    ? "t-side fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-full overflow-hidden bg-card p-0 text-foreground shadow-modal sm:inset-y-1.5 sm:right-1.5 sm:h-[calc(100dvh-12px)] sm:max-h-[calc(100dvh-12px)] sm:w-[400px] sm:rounded-2xl sm:border sm:border-border"
+    : "t-sheet m-auto w-[min(520px,calc(100vw-16px))] max-h-[min(720px,calc(100dvh-16px))] overflow-hidden rounded-2xl bg-card p-0 text-foreground shadow-modal max-sm:mb-2";
   return (
-    <dialog
-      ref={ref}
-      onClose={onClose}
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-      className="t-sheet m-auto w-[min(520px,calc(100vw-16px))] max-h-[min(720px,calc(100dvh-16px))] overflow-hidden rounded-2xl bg-card p-0 text-foreground shadow-modal max-sm:mb-2"
-    >
+    <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === e.currentTarget && onClose()} className={box}>
       {open ? (
-        <div className="flex max-h-[inherit] flex-col">
+        <div className={side ? "flex h-full flex-col" : "flex max-h-[inherit] flex-col"}>
           <div className="flex h-13 shrink-0 items-center gap-2 border-b border-border pr-3 pl-5">
             <h2 className="t-heading min-w-0 truncate">{title}</h2>
             <IconButton icon={Dismiss} label="Close" className="ml-auto" onClick={onClose} />
           </div>
-          <div className="min-h-0 overflow-y-auto">{children}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
           {footer ? <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border px-5 py-3 max-sm:[&>*]:flex-1">{footer}</div> : null}
         </div>
       ) : null}

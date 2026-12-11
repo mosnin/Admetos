@@ -1,6 +1,8 @@
 // Routes. Navigation never animates (motion policy); a route change swaps the card's contents in place.
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
+import { consumePreloaderFlag } from "./components/preloader/flag";
+import { PostSignInPreloader } from "./components/preloader/PostSignInPreloader";
 import { EmptyState, ViewHeader } from "./components/ui";
 import { useResource } from "./lib/data";
 import { destinationFor, safeReturnPath } from "./lib/links";
@@ -12,6 +14,7 @@ import { DrivePage } from "./pages/drive";
 import { GovernancePage } from "./pages/governance";
 import { HomePage } from "./pages/home";
 import { OrgPage } from "./pages/org";
+import { WelcomePage } from "./pages/welcome";
 import { WorkPage } from "./pages/work";
 import { Shell, useShell } from "./shell";
 
@@ -50,25 +53,42 @@ function NotFound() {
 }
 
 export function App() {
+  const location = useLocation();
+  const viewer = useResource("viewer", (c) => c.viewer());
+  // The preloader plays once after sign-in, and once when setup hands over to the dashboard.
+  const [preload, setPreload] = useState(consumePreloaderFlag);
+  useEffect(() => {
+    if (location.pathname !== "/welcome" && consumePreloaderFlag()) setPreload(true);
+  }, [location.pathname]);
+  if (location.pathname === "/welcome")
+    return (
+      <>
+        <SignInGate />
+        <WelcomePage />
+      </>
+    );
   return (
-    <Shell>
-      <SignInGate />
-      <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/agents" element={<AgentsPage />} />
-        <Route path="/agents/:id" element={<AgentPage />} />
-        <Route path="/work" element={<WorkPage />} />
-        <Route path="/chat" element={<ChatListPage />} />
-        <Route path="/chat/:id" element={<ChatThreadPage />} />
-        <Route path="/drive" element={<DrivePage />} />
-        <Route path="/connections" element={<ConnectionsPage />} />
-        <Route path="/governance" element={<GovernancePage />} />
-        <Route path="/governance/:section" element={<GovernancePage />} />
-        <Route path="/billing" element={<BillingPage />} />
-        <Route path="/org" element={<OrgPage />} />
-        <Route path="/l/*" element={<DeepLink />} />
-        <Route path="*" element={<NotFound />} />
-      </Routes>
-    </Shell>
+    <>
+      {preload ? <PostSignInPreloader play ready={viewer.status !== "loading"} name={viewer.status === "ready" ? viewer.data.workspace.name : ""} onDone={() => setPreload(false)} /> : null}
+      <Shell>
+        <SignInGate />
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/agents" element={<AgentsPage />} />
+          <Route path="/agents/:id" element={<AgentPage />} />
+          <Route path="/work" element={<WorkPage />} />
+          <Route path="/chat" element={<ChatListPage />} />
+          <Route path="/chat/:id" element={<ChatThreadPage />} />
+          <Route path="/drive" element={<DrivePage />} />
+          <Route path="/connections" element={<ConnectionsPage />} />
+          <Route path="/governance" element={<GovernancePage />} />
+          <Route path="/governance/:section" element={<GovernancePage />} />
+          <Route path="/billing" element={<BillingPage />} />
+          <Route path="/org" element={<OrgPage />} />
+          <Route path="/l/*" element={<DeepLink />} />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </Shell>
+    </>
   );
 }

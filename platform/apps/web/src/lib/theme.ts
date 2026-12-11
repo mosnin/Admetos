@@ -1,15 +1,37 @@
-// The theme follows the system until the person picks one (STANDARD section 9). Their pick is the one thing
-// the app keeps in browser storage: a preference, never workspace data.
+// The person's interface preferences, the one thing the app keeps in browser storage (never workspace data):
+// the theme, which follows the system until the person picks one (STANDARD section 9), and whether the
+// sidebar is folded to its rail.
 const KEY = "admetos.theme";
+const SIDEBAR = "admetos.sidebar";
+
+const read = (k: string): string | null => {
+  try {
+    return localStorage.getItem(k);
+  } catch {
+    return null;
+  }
+};
+const write = (k: string, v: string) => {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    /* storage off: the preference lasts this visit */
+  }
+};
 
 export function applyTheme(): void {
-  const picked = localStorage.getItem(KEY);
+  const picked = read(KEY);
   const dark = picked ? picked === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
   document.documentElement.classList.toggle("dark", dark);
 }
 
 export function toggleTheme(): void {
   const dark = !document.documentElement.classList.contains("dark");
-  localStorage.setItem(KEY, dark ? "dark" : "light");
+  write(KEY, dark ? "dark" : "light");
   document.documentElement.classList.toggle("dark", dark);
 }
+
+export const isDark = () => typeof document !== "undefined" && document.documentElement.classList.contains("dark");
+
+export const sidebarFolded = (): boolean => typeof window !== "undefined" && read(SIDEBAR) === "folded";
+export const setSidebarFolded = (folded: boolean) => write(SIDEBAR, folded ? "folded" : "open");
