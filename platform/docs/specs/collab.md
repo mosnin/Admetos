@@ -1,6 +1,6 @@
 # Collaboration spec
 
-Package: `@admetos/collab` (`packages/collab`). Decision: ADR 0063.
+Package: `@admetos/collab` (`packages/collab`). Decision: ADR 0064.
 
 ## Pieces
 

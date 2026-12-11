@@ -7,7 +7,9 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "build:packages": "pnpm --filter @admetos/contracts --filter @admetos/sdk --filter @admetos/conformance run build",
-    "mcp:check": "pnpm -r --if-present mcp:check"
+    "mcp:check": "pnpm -r --if-present mcp:check",
+    "snyk": "npx --yes snyk test --all-projects --detection-depth=4 --severity-threshold=high && npx --yes snyk code test --severity-threshold=high",
+    "snyk:monitor": "npx --yes snyk monitor --all-projects --detection-depth=4"
   },
   "devDependencies": {
     "fast-check": "^4.11.0",

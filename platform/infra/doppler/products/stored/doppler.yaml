@@ -1,0 +1,5 @@
+# Doppler for stored (repo agentwiki). Copy to the repository root.
+# Configs: dev, stg, prd. Sync targets and every variable: docs/runbooks/doppler.md in Admetos.
+setup:
+  - project: stored
+    config: dev

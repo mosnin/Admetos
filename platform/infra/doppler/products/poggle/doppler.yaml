@@ -1,0 +1,5 @@
+# Doppler for poggle (repo markdown). Copy to the repository root.
+# Configs: dev, stg, prd. Sync targets and every variable: docs/runbooks/doppler.md in Admetos.
+setup:
+  - project: poggle
+    config: dev

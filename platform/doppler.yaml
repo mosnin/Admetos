@@ -1,0 +1,42 @@
+# Doppler: one project per app, configs dev, stg and prd (docs/runbooks/doppler.md).
+# `doppler setup` in this directory links every app at once.
+setup:
+  - project: admetos-accounts
+    config: dev
+    path: apps/accounts/
+  - project: admetos-billing
+    config: dev
+    path: apps/billing/
+  - project: admetos-cards
+    config: dev
+    path: apps/cards/
+  - project: admetos-connections
+    config: dev
+    path: apps/connections/
+  - project: admetos-drive
+    config: dev
+    path: apps/drive/
+  - project: admetos-edge
+    config: dev
+    path: apps/edge/
+  - project: admetos-events
+    config: dev
+    path: apps/events/
+  - project: admetos-mcp
+    config: dev
+    path: apps/mcp/
+  - project: admetos-messaging
+    config: dev
+    path: apps/messaging/
+  - project: admetos-research
+    config: dev
+    path: apps/research/
+  - project: admetos-web
+    config: dev
+    path: apps/web/
+  - project: admetos-collab
+    config: dev
+    path: packages/collab/
+  - project: admetos-infra
+    config: prd
+    path: infra/cloudflare/

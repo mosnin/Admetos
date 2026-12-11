@@ -37,6 +37,7 @@ import {
   type SpanKind,
   type SpanStatus,
 } from "./spans.js";
+import { activeLogSink, recordFromLine } from "./logs.js";
 
 export interface Trace {
   /** 32 lowercase hex digits, never all zero. */
@@ -261,6 +262,12 @@ export function createLogger(service: string): Logger {
     else if (level === "warn") console.warn(line);
     else if (level === "debug") console.debug(line);
     else console.log(line);
+    // With a sink installed (`@admetos/sdk/logs`, e.g. Axiom), the same record is shipped too.
+    const sink = activeLogSink();
+    if (sink) {
+      const record = recordFromLine(line);
+      if (record) sink.write(record);
+    }
   };
   return { debug: emit("debug"), info: emit("info"), warn: emit("warn"), error: emit("error") };
 }

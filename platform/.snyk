@@ -1,0 +1,15 @@
+# Snyk policy for the platform workspace (docs/runbooks/snyk.md).
+# An ignore needs a reason and an expiry, never a permanent one; the runbook
+# says how to add one. Paths below are build output, fixtures or vendored test
+# kits that are not shipped.
+version: v1.25.0
+ignore: {}
+patch: {}
+exclude:
+  global:
+    - "**/node_modules/**"
+    - "**/dist/**"
+    - "**/.wrangler/**"
+    - "**/test/fixtures/**"
+    - "**/*.test.ts"
+    - "**/*.test.tsx"

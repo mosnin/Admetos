@@ -17,4 +17,4 @@ A browser listens without a vendor SDK. `RealtimeBrowserFeed` (`origin`, `url(to
 First user: the console's activity page (`specs/console.md`, "Activity"). Its server gets the token from the bus and hands the page the URL only; on each message the page refetches from Accounts, and when the stream closes or realtime is off it polls every 15 seconds.
 
 ## Collaboration channels
-`org:<orgId>:collab:<room>` carries room operations (Yjs updates, presence, broadcast) for `@admetos/collab`, the one exception to "notifications only" (ADR 0063). The store stays the truth: updates carry a sequence and a gap triggers a resync. Tokens for it are minted by the room after its own access check.
+`org:<orgId>:collab:<room>` carries room operations (Yjs updates, presence, broadcast) for `@admetos/collab`, the one exception to "notifications only" (ADR 0064). The store stays the truth: updates carry a sequence and a gap triggers a resync. Tokens for it are minted by the room after its own access check.

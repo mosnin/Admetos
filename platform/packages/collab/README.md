@@ -1,6 +1,6 @@
 # @admetos/collab
 
-Rooms for people and agents in one Admetos workspace: presence, broadcast, a shared Yjs document, comments and threads with mentions, a notifications inbox, version history, and bus events. Spec: `docs/specs/collab.md`. Decision: ADR 0063.
+Rooms for people and agents in one Admetos workspace: presence, broadcast, a shared Yjs document, comments and threads with mentions, a notifications inbox, version history, and bus events. Spec: `docs/specs/collab.md`. Decision: ADR 0064.
 
 ```ts
 import { CollabServer, memoryStore, RoomClient, memoryConnection } from "@admetos/collab";
