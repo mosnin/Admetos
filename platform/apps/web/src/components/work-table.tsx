@@ -8,6 +8,7 @@ import { Orb } from "./agent";
 import { BrandLogo } from "./brand-logo";
 import { Calendar } from "./icons";
 import { type Column, DataTable, Facts, FilterMenu, RowMenu, SearchField, Section, StatusChip, TableFoot, TickMeter, Tabs, useListing } from "./kit";
+import { Discussion, PresenceStack } from "./collab";
 import { EmptyLine, Sheet } from "./ui";
 
 type Tab = "all" | "running" | "waiting" | "done" | "failed";
@@ -153,11 +154,13 @@ export function WorkTable({ work, title = "Work across products", size = 8, init
 
 /** One piece of work: what it is, who does it, where it stands, and the way into the product that holds it. */
 export function WorkSheet({ w, onClose }: { w: LiveWork | null; onClose: () => void }) {
+  const subject = w ? { kind: "work" as const, id: w.urn, title: w.title } : null;
   return (
     <Sheet
       open={w !== null}
       onClose={onClose}
       title={w ? `${appName(w.app)} ${kindWord(w.kind)}` : "Work"}
+      aside={<PresenceStack subject={subject} />}
       footer={
         w ? (
           <>
@@ -200,6 +203,7 @@ export function WorkSheet({ w, onClose }: { w: LiveWork | null; onClose: () => v
           />
         </>
       ) : null}
+      {w ? <Discussion subject={subject} /> : null}
     </Sheet>
   );
 }

@@ -1,4 +1,8 @@
 import { z } from "zod";
+import { residentUrn } from "@admetos/contracts";
+
+/** The audience a token for the collab service names (`urn:admetos:collab`). */
+export const COLLAB_AUDIENCE = "urn:admetos:collab";
 
 /**
  * Rooms are org-scoped: a room lives in one Admetos workspace (`orgId`) and
@@ -96,4 +100,14 @@ export function roomChannel(orgId: string, roomId: string): string {
 /** The URN other products use to name a room (`urn:admetos:collab:room:<org>.<id>`). */
 export function roomUrn(orgId: string, roomId: string): string {
   return `urn:admetos:collab:room:${orgId}.${roomId}`;
+}
+
+/**
+ * The URN an agent is addressed by: a Govern agent (`agt_…`) as `urn:admetos:govern:agent:<id>`, an
+ * always-on agent (`res_…`) as its resident URN. People have no URN here: they hear through the inbox.
+ */
+export function principalUrn(id: string): string | null {
+  if (/^agt_[A-Za-z0-9_-]{1,120}$/.test(id)) return `urn:admetos:govern:agent:${id}`;
+  if (/^res_[0-9a-z]{26}$/.test(id)) return residentUrn(id);
+  return null;
 }

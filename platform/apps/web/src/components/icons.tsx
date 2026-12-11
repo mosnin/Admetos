@@ -25,6 +25,7 @@ export const ArrowUp = control(J.ArrowUp);
 export const ArrowUpRight = control(J.ArrowUpRight);
 export const TrendUp = still(J.ArrowTrending);
 export const TrendDown = still(J.ArrowTrendingDown);
+export const Bell = control(J.Bell);
 export const Billing = control(J.Receipt);
 export const Bot = still(J.Bot);
 export const Calendar = still(J.Calendar);

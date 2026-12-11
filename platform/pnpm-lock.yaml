@@ -114,6 +114,31 @@ importers:
         specifier: ^4.171.0
         version: 4.171.0(@cloudflare/workers-types@5.20261203.1)(@types/node@26.6.11)(vitest@5.1.2(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
 
+  apps/collab:
+    dependencies:
+      '@admetos/collab':
+        specifier: workspace:*
+        version: link:../../packages/collab
+      '@admetos/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@admetos/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+      jose:
+        specifier: ^6.3.0
+        version: 6.3.0
+    devDependencies:
+      '@admetos/conformance':
+        specifier: workspace:*
+        version: link:../../packages/conformance
+      '@cloudflare/workers-types':
+        specifier: ^5.20261203.1
+        version: 5.20261203.1
+      wrangler:
+        specifier: ^4.171.0
+        version: 4.171.0(@cloudflare/workers-types@5.20261203.1)(@types/node@26.6.11)(vitest@5.1.2(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+
   apps/connections:
     dependencies:
       '@admetos/contracts':
@@ -285,6 +310,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@admetos/collab':
+        specifier: workspace:*
+        version: link:../../packages/collab
       '@admetos/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

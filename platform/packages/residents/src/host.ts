@@ -284,7 +284,9 @@ export class ResidentHost {
     const base = { at: this.d.clock(), input, ...(thread ? { thread } : {}), ...(e.traceparent ? { traceparent: e.traceparent } : {}) };
     for (const w of r.spec.wakes) {
       if (w.kind === "mention") {
-        const named = (data.links ?? []).some((l) => l.rel === "mentions" && l.urn === urn);
+        // Addressed by its own URN, or by the Govern agent it is (`same_as`, ADR 0055): a comment that @-mentions the agent names that one.
+        const gov = r.governAgentId ? `urn:admetos:govern:agent:${r.governAgentId}` : null;
+        const named = (data.links ?? []).some((l) => l.rel === "mentions" && (l.urn === urn || (gov !== null && l.urn === gov)));
         if (named && (!w.thread || w.thread === thread)) return { key: `ev:${e.id}`, kind: "mention", ...base };
       } else if (w.kind === "event") {
         if (matchesFilter(w.type, e.type) && (!w.subject || w.subject === e.subject)) return { key: `ev:${e.id}`, kind: "event", ...base };

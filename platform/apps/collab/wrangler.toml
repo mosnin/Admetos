@@ -1,0 +1,37 @@
+name = "admetos-collab"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Production. Preview is a separate Worker with its own database (ADR 0052).
+[vars]
+ISSUER = "https://accounts.admetos.org"
+EVENTS_URL = "https://events.admetos.org"
+
+# Secrets (Doppler project admetos-collab syncs them; never in this file):
+#   ABLY_API_KEY   optional: live fan-out. Without it rooms work by request and clients refetch.
+#   EVENTS_TOKEN   optional: room webhooks on the bus. Without it (or EVENTS_URL) no events are published.
+
+# Rooms, threads, comments, the inbox and versions. Schema: packages/collab/migrations.
+[[d1_databases]]
+binding = "COLLAB_DB"
+database_name = "admetos-collab"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "../../packages/collab/migrations"
+
+# One object per room: a room's writes run one at a time and its live document stays in memory.
+[[durable_objects.bindings]]
+name = "COLLAB_ROOM"
+class_name = "CollabRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CollabRoom"]
+
+# No R2 bucket: comments carry no attachments; files belong to Drive (ADR 0053) and are linked by URN.
+
+[env.preview]
+name = "admetos-collab-preview"
+vars = { ISSUER = "https://accounts.preview.admetos.org", EVENTS_URL = "https://events.preview.admetos.org" }
+d1_databases = [{ binding = "COLLAB_DB", database_name = "admetos-collab-preview", database_id = "REPLACE_WITH_D1_ID", migrations_dir = "../../packages/collab/migrations" }]
+durable_objects.bindings = [{ name = "COLLAB_ROOM", class_name = "CollabRoom" }]

@@ -184,7 +184,7 @@ export function ErrorState({ error, onRetry }: { error: ClientError; onRetry?: (
  * A sheet: a native modal dialog, so focus is trapped, Escape closes it and focus returns. Centred by default;
  * `side` is Podium's right-side sheet (a profile, an agent), which slides in from the right edge.
  */
-export function Sheet({ open, onClose, title, children, footer, side }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; side?: boolean }) {
+export function Sheet({ open, onClose, title, children, footer, side, aside }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; side?: boolean; aside?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -201,7 +201,10 @@ export function Sheet({ open, onClose, title, children, footer, side }: { open: 
         <div className={side ? "flex h-full flex-col" : "flex max-h-[inherit] flex-col"}>
           <div className="flex h-13 shrink-0 items-center gap-2 border-b border-border pr-3 pl-5">
             <h2 className="t-heading min-w-0 truncate">{title}</h2>
-            <IconButton icon={Dismiss} label="Close" className="ml-auto" onClick={onClose} />
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              {aside}
+              <IconButton icon={Dismiss} label="Close" onClick={onClose} />
+            </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
           {footer ? <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border px-5 py-3 max-sm:[&>*]:flex-1">{footer}</div> : null}

@@ -95,6 +95,21 @@ export function driveCallerOf(r: SessionRecord): DriveCaller | null {
   return { orgId: r.org.id, userId: r.sub, role: v.workspace.role, personal: v.workspace.personal };
 }
 
+/** Who the collab service sees: the signed-in person in the session's workspace, by the name others will read. */
+export interface CollabPrincipal {
+  orgId: string;
+  id: string;
+  kind: "person";
+  role: "owner" | "admin" | "member";
+  name: string;
+}
+
+export function collabPrincipalOf(r: SessionRecord): CollabPrincipal | null {
+  if (!r.org) return null;
+  const role = r.org.role === "owner" || r.org.role === "admin" ? r.org.role : "member";
+  return { orgId: r.org.id, id: r.sub, kind: "person", role, name: r.name };
+}
+
 /** What a file is, from the type Drive found in its bytes. */
 export function driveKind(mediaType: string): DriveItem["kind"] {
   const t = mediaType.toLowerCase();

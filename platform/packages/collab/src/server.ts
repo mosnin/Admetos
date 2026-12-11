@@ -3,7 +3,7 @@ import type { EventEnvelope } from "@admetos/contracts";
 import { createEvent } from "@admetos/sdk/events";
 import type { RealtimePublisher, RealtimeTokenIssuer } from "@admetos/sdk/realtime";
 import { ClientMessage, CommentBody, Emoji, INLINE_UPDATE_LIMIT, fromBase64, parseMentions, toBase64, type PeerPresence, type Reply, type ServerMessage } from "./protocol.js";
-import { RoomId, RoomMetadata, RoomPermissions, accessFor, atLeast, roomChannel, roomUrn, type Access, type Principal, type RoomRecord } from "./rooms.js";
+import { RoomId, RoomMetadata, RoomPermissions, accessFor, atLeast, principalUrn, roomChannel, roomUrn, type Access, type Principal, type RoomRecord } from "./rooms.js";
 import { docJSON, restoreInto } from "./doc.js";
 import type { CollabStore, CommentRecord, NotificationRecord, ThreadRecord, VersionRecord } from "./store.js";
 
@@ -277,8 +277,8 @@ export class CollabServer {
     await this.opts.store.putComment(c);
     const thread = (await this.opts.store.getThread(p.orgId, c.threadId))!;
     // Only people newly mentioned by the edit hear about it.
-    await this.notifyThread(p, thread, c, c.mentions.filter((m) => !before.has(m)), false);
-    await this.touch(p, thread, "edited", c.id);
+    const reached = await this.notifyThread(p, thread, c, c.mentions.filter((m) => !before.has(m)), false);
+    await this.touch(p, thread, "edited", c.id, mentionLinks(reached));
     return c;
   }
 
@@ -512,8 +512,9 @@ export class CollabServer {
       createdAt: this.now(),
     };
     await this.opts.store.putComment(c);
-    await this.notifyThread(p, thread, c, c.mentions, true);
-    await this.emit(p, "comment", "created", threadUrn(p.orgId, thread.id), { room: thread.roomId, thread: thread.id, comment: c.id, mentions: c.mentions.length });
+    const reached = await this.notifyThread(p, thread, c, c.mentions, true);
+    const links = mentionLinks(reached);
+    await this.emit(p, "comment", "created", threadUrn(p.orgId, thread.id), { room: thread.roomId, thread: thread.id, comment: c.id, mentions: c.mentions.length, ...(links.length ? { links } : {}) });
     await this.fanout(roomChannel(p.orgId, thread.roomId), { t: "threads", threadId: thread.id });
     return c;
   }
@@ -524,9 +525,9 @@ export class CollabServer {
    * unsubscribed never. One notification per (recipient, thread), updated
    * with each activity and marked unread again.
    */
-  private async notifyThread(p: Principal, thread: ThreadRecord, c: CommentRecord, mentioned: string[], replies: boolean) {
+  private async notifyThread(p: Principal, thread: ThreadRecord, c: CommentRecord, mentioned: string[], replies: boolean): Promise<string[]> {
     const room = await this.opts.store.getRoom(p.orgId, thread.roomId);
-    if (!room) return;
+    if (!room) return [];
     const reasons = new Map<string, "mention" | "reply">();
     for (const id of mentioned) {
       if (id === p.id || thread.unsubscribed.includes(id)) continue;
@@ -557,14 +558,15 @@ export class CollabServer {
     }
     thread.updatedAt = at;
     if (changed || replies) await this.opts.store.putThread(thread);
+    return [...reasons.entries()].filter(([, r]) => r === "mention").map(([id]) => id);
   }
 
-  private async touch(p: Principal, t: ThreadRecord, verb: string, commentId?: string) {
+  private async touch(p: Principal, t: ThreadRecord, verb: string, commentId?: string, links: MentionLink[] = []) {
     t.updatedAt = this.now();
     await this.opts.store.putThread(t);
     await this.fanout(roomChannel(p.orgId, t.roomId), { t: "threads", threadId: t.id });
     const entity = commentId ? "comment" : "thread";
-    await this.emit(p, entity, verb, threadUrn(p.orgId, t.id), { room: t.roomId, thread: t.id, ...(commentId ? { comment: commentId } : {}) });
+    await this.emit(p, entity, verb, threadUrn(p.orgId, t.id), { room: t.roomId, thread: t.id, ...(commentId ? { comment: commentId } : {}), ...(links.length ? { links } : {}) });
   }
 
   private load(orgId: string, roomId: string): Promise<LiveRoom> {
@@ -622,6 +624,26 @@ export class CollabServer {
       this.opts.onError?.("event", err);
     }
   }
+}
+
+interface MentionLink {
+  rel: "mentions";
+  urn: string;
+  is: "agent";
+}
+
+/**
+ * How a comment addresses an agent: the event links `mentions` to the agent's URN (ADR 0054 decision 5),
+ * which is what wakes an always-on agent. Only principals the comment actually reached (they can read the
+ * room) are linked, at most 20 (MAX_LINKS).
+ */
+function mentionLinks(reached: string[]): MentionLink[] {
+  const out: MentionLink[] = [];
+  for (const id of reached) {
+    const urn = principalUrn(id);
+    if (urn) out.push({ rel: "mentions", urn, is: "agent" });
+  }
+  return out.slice(0, 20);
 }
 
 export function threadUrn(orgId: string, threadId: string): string {

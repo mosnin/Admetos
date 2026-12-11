@@ -5,6 +5,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useShell } from "../lib/shell-context";
+import { InboxBell } from "./collab";
 import { PanelLeft } from "./icons";
 
 /** Joins class names, skipping the empty ones. */
@@ -24,7 +25,10 @@ export function PageHeader({ title, subtitle, lead, children, className }: { tit
       {lead}
       <h1 className={cx(viewTitleCls, "shrink-0 max-sm:shrink")}>{title}</h1>
       {subtitle ? <p className="min-w-0 truncate text-[13px] text-muted-foreground max-sm:hidden">{subtitle}</p> : null}
-      {children ? <div className="ml-auto flex shrink-0 items-center gap-2">{children}</div> : null}
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        {children}
+        <InboxBell />
+      </div>
     </header>
   );
   return headerSlot ? createPortal(header, headerSlot) : header;

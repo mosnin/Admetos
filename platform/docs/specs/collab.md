@@ -30,6 +30,14 @@ Package: `@admetos/collab` (`packages/collab`). Decision: ADR 0064.
 
 `com.admetos.collab.room.{created,updated,deleted,entered,left}`, `storage.updated` (one per room per minute), `thread.{created,resolved,reopened,deleted}`, `comment.{created,edited,deleted}`, `notification.created`, `version.{created,restored}`. Subject is the room URN (`urn:admetos:collab:room:<org>.<room>`) or the thread URN. Data holds ids and counts only.
 
+## Addressing an agent
+
+A comment that mentions an agent the room lets in (`@[Name](agt_…)` or `res_…`) carries `data.links` entries `{rel: "mentions", urn, is: "agent"}` on its `comment.created` (or `comment.edited`, when an edit adds the mention), the same path every product uses to address an agent (ADR 0054 decision 5). `principalUrn` names the agent: a Govern agent as `urn:admetos:govern:agent:<id>`, a resident by `residentUrn`. The residents host wakes a resident on either its own URN or the Govern agent it is. Mentions of people and of principals the room refuses carry no link. Mention helpers that need no other code live in `@admetos/collab/mentions`, so a browser bundle can use them without the service.
+
+## In the dashboard
+
+`apps/web` reaches collab through one port (`src/client/collab.ts`): presence on the approval, work item and agent sheets, a discussion on each (threads, mentions of people and agents, reactions, resolve), and the inbox behind the header bell, which adds approvals that wait on the person. Production calls `/api/collab/v1/...` on the app's Worker, which runs the route as the signed-in person over the `COLLAB` service binding (`CollabService` in `apps/collab`); without the binding the Worker answers 501 and the app draws nothing collaborative. Previews and tests run the real service in memory (`src/client/collab-memory.ts`). Presence is a join every 15 seconds; the dashboard does not open the live feed.
+
 ## Liveblocks parity
 
 Liveblocks' site could not be fetched from the build session, so this list is from its published product and package set (presence, broadcast, Storage, Yjs, Comments, Notifications, AI Copilots, text editors, REST and Node SDK, webhooks, DevTools).
@@ -71,4 +79,4 @@ Liveblocks' site could not be fetched from the build session, so this list is fr
 
 ## Operations
 
-D1 schema: `migrations/0001_collab.sql`. Durable Object class `CollabRoom`. Env: `COLLAB_DB`, `COLLAB_ROOM`, optional `ABLY_API_KEY`, `EVENTS_URL`, `EVENTS_TOKEN`. Without Ably the room still works by request; clients poll `sync`.
+The deployable Worker is `apps/collab`: the public REST routes for person and agent tokens (audience `urn:admetos:collab`) and the `CollabService` entrypoint for bound Workers. D1 schema: `migrations/0001_collab.sql`. Durable Object class `CollabRoom`. Env: `COLLAB_DB`, `COLLAB_ROOM`, optional `ABLY_API_KEY`, `EVENTS_URL`, `EVENTS_TOKEN`. Without Ably the room still works by request; clients poll `sync`.

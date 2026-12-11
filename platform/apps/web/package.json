@@ -16,6 +16,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@admetos/collab": "workspace:*",
     "@admetos/contracts": "workspace:*",
     "@admetos/sdk": "workspace:*",
     "@admetos/site-kit": "workspace:*",
