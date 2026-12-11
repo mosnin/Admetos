@@ -25,3 +25,15 @@ generator).
 
 MIT License, Copyright (c) 2023 Kevin Jahns. Used unmodified as a dependency of
 `packages/collab` (shared documents and conflict-free merging).
+
+## Smooth UI
+
+MIT License, Copyright (c) 2024 Eduardo Calvo
+(https://github.com/educlopez/smoothui/blob/main/LICENSE). The agent face's
+shader body, eyes and state contract are adapted from it.
+
+Derived files:
+
+- `apps/web/src/components/orb/orb.tsx`
+- `apps/web/src/components/orb/ai-orb-face.tsx`
+- `apps/web/src/components/orb/ai-core.tsx`

@@ -1,9 +1,10 @@
-// An agent everywhere it appears: its orb (seeded by its agt_ id, so it looks the same in every product, or
-// in the colour its person chose) and its state as a word. Never a dot (owner's rule): the orb's state and
-// the word carry it. Every agent in this app is drawn through Orb below, so replacing the orb's face is a
-// change to this one file.
+// An agent everywhere it appears: its face (seeded by its agt_ id, so it looks the same in every product, or
+// in the colour its person chose) and its state as a word. Never a dot (owner's rule): the face's expression
+// and the word carry it. Every agent in this app is drawn through Orb below. Faces 64px and up draw the live
+// shader body, at most four at once; smaller ones are painted SVG (components/orb/agent-face.tsx).
 import type { Agent, AgentState } from "../client/types";
-import { AgentOrb, ORB_PALETTE, type OrbSize } from "./agent-orb/AgentOrb";
+import { AgentFace } from "./orb/agent-face";
+import { ORB_PALETTE, type OrbSize } from "./orb/palette";
 import { Clock, type Icon, Pause, Play, Stopped } from "./icons";
 import { Chip } from "./kit";
 
@@ -16,9 +17,8 @@ const STATE_LOOK: Record<AgentState, { icon: Icon; tone: "accent" | "warning" | 
 };
 
 export function Orb({ agent, size = 24, label }: { agent: Pick<Agent, "id"> & { state?: AgentState; orb?: number }; size?: OrbSize; label?: string }) {
-  const chosen = agent.orb !== undefined ? ORB_PALETTE[agent.orb % ORB_PALETTE.length] : undefined;
-  const style = chosen ? ({ "--ao-a": chosen.a, "--ao-b": chosen.b, "--ao-c": chosen.c } as React.CSSProperties) : undefined;
-  return <AgentOrb seed={agent.id} size={size} state={agent.state ?? "idle"} label={label} style={style} />;
+  const color = agent.orb !== undefined ? ORB_PALETTE[agent.orb % ORB_PALETTE.length]?.name : undefined;
+  return <AgentFace seed={agent.id} color={color} size={size} state={agent.state ?? "idle"} {...(label ? { label } : {})} />;
 }
 
 /** The colours a person may give a new agent: the shared orb palette, in its order. */
