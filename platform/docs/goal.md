@@ -40,3 +40,5 @@ Each workstream appends a line here when it merges.
 - 2026-12-11. Setup saves in production through Accounts (`/v1/orgs/:org/setup`, ADR 0051), and Accounts offers Add to Slack (#7).
 - 2026-12-11. Collaboration in the dashboard: presence, threads with mentions, reactions, inbox (#9); live updates over Ably with polling fallback, and held calls notify the people who may decide them (#10).
 - 2026-12-11. Symbolic runs Open Factory Spec factories on Recordings (symbolic#38), gates in the shared approval queue, schedules firing from the worker, signed webhooks and agent binding (symbolic#41).
+- 2026-12-11. Agent icons: the orb face with a colour someone picks, in Podium, Operate, Cadre, Company OS, Symbolic, Scalar and AgentID (podium#3, Clickup#74, cadre#84, company-os-web#99, symbolic#40, Sicarii#114, agentid#14), with the remount fix (podium#4, Clickup#75, cadre#85), and in the Admetos dashboard (#13).
+- 2026-12-11. Dashboard polish: screens load on demand (entry chunk 656 kB to 40 kB), owners can disconnect Slack in Accounts, live-room route tested, an escalated call never asks its requester (#12, migration 0016).
