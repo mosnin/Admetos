@@ -116,6 +116,8 @@ export function messagingManager(opts: MessagingOptions, token: string) {
     installs: async (): Promise<MessagingInstalls> => Installs.parse(await call("GET", "/v1/manage/installs")),
     /** Starts a provider's install for the workspace (owner or admin): the provider's consent page to send the person to. */
     startInstall: async (provider: string) => z.object({ url: z.string() }).parse(await call("POST", `/v1/manage/installs/${encodeURIComponent(provider)}`)).url,
+    /** Removes a provider install from the workspace (owner or admin); the service revokes its token at the provider. */
+    removeInstall: async (provider: string, id: string) => void (await call("DELETE", `/v1/manage/installs/${encodeURIComponent(provider)}/${encodeURIComponent(id)}`)),
   };
 }
 

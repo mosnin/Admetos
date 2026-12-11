@@ -99,6 +99,12 @@
 .ac main ul.ac-teams > li > ul, .ac main ul.ac-teams > li > form:last-child { flex-basis: 100%; }
 .ac main ul.ac-teams > li > form:last-child { display: flex; gap: .5rem; }
 .ac main ul.ac-teams > li > form:last-child select { flex: 1; width: auto; min-width: 0; }
+/* Messaging: the bound Slack workspace takes its own line under the route; Disconnect opens under it. */
+.ac main ul > li > .ac-slack { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+.ac main .ac-slack > p { margin: 0; }
+.ac main .ac-slack > details[open] { flex-basis: 100%; }
+.ac main .ac-slack form { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-top: .5rem; }
+.ac main .ac-slack form > p { margin: 0; }
 /* With the script, a role select saves on change and its button goes. */
 .ac-js .ac-nojs { display: none; }
 .ac-menu { position: relative; }

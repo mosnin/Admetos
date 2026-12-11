@@ -14,9 +14,10 @@ import { strongestRole } from "./org.js";
  *   requested  the team's members when `approverTeam` names one, otherwise the owners and admins; never
  *              the requester. One notice per (approval, person), so a redelivered event notifies no one twice.
  *   escalated  the team could no longer reach its quorum (ADR 0044 3d): the owners and admins are asked,
- *              and everyone else's notice is withdrawn.
+ *              and everyone else's notice is withdrawn. The escalation need not name the requester, so the
+ *              one the request named is kept (`approvalRequester`) and an admin who asked is still not asked.
  *   decided,   everyone's notice for it is settled with how it ended: approved, denied or expired. A run's
- *   executed   outcome follows an approval, so it reads as approved.
+ *   executed   outcome follows an approval, so it reads as approved. Who asked is forgotten then.
  *
  * A team this workspace does not have names nobody: an unreadable team is never read as "anyone" (ADR 0044).
  * Nothing typed by the requester reaches the notice but the card's title Govern already published.
@@ -69,6 +70,16 @@ export function settledState(type: string, data: unknown): "approved" | "denied"
   return word === "denied" || word === "deny" ? "denied" : word === "expired" ? "expired" : "approved";
 }
 
+/** The requester the call's request named, kept until it is decided. The first one recorded stands. */
+async function rememberRequester(db: Sql, orgId: string, handle: string, requesterId: string): Promise<void> {
+  await sql`insert into "approvalRequester" ("organizationId", "approval", "requesterId", "createdAt") values (${orgId}, ${handle}, ${requesterId}, ${Date.now()}) on conflict do nothing`.execute(db);
+}
+
+async function requesterOf(db: Sql, orgId: string, handle: string): Promise<string | undefined> {
+  const { rows } = await sql<{ requesterId: string }>`select "requesterId" from "approvalRequester" where "organizationId" = ${orgId} and "approval" = ${handle}`.execute(db);
+  return rows[0]?.requesterId;
+}
+
 /** Apply one of Govern's approval events. Answers how many notices were written or settled. Idempotent. */
 export async function applyCallApproval(db: Sql, sink: NoticeSink, orgId: string, event: { type: string; subject?: string | undefined; data?: unknown }): Promise<number> {
   const handle = HANDLE.exec(event.subject ?? "")?.[1];
@@ -76,10 +87,10 @@ export async function applyCallApproval(db: Sql, sink: NoticeSink, orgId: string
   const members = await membersOf(db, orgId);
   if (!members.length) return 0;
   const data = record(event.data);
-  const ask = async (who: string[]) => {
+  const named = record(data.requester).id;
+  const requester = typeof named === "string" && named.length > 0 && named.length <= 200 ? named : undefined;
+  const ask = async (who: string[], by: string | undefined) => {
     const title = record(data.object).title;
-    const requester = record(data.requester);
-    const by = typeof requester.id === "string" && requester.id.length <= 200 ? requester.id : undefined;
     const card = { kind: "approval", ref: handle, title: typeof title === "string" ? title.slice(0, 512) : "" };
     let n = 0;
     for (const userId of new Set(who)) {
@@ -98,18 +109,20 @@ export async function applyCallApproval(db: Sql, sink: NoticeSink, orgId: string
 
   switch (event.type) {
     case CALL_APPROVAL_EVENT_TYPES.requested: {
-      if (data.approverTeam === undefined) return ask(managers);
+      if (requester) await rememberRequester(db, orgId, handle, requester);
+      if (data.approverTeam === undefined) return ask(managers, requester);
       const team = TeamId.safeParse(data.approverTeam);
       if (!team.success) return 0;
       const inOrg = new Set(members.map((m) => m.userId));
-      return ask((await teamMembers(db, orgId, team.data)).filter((u) => inOrg.has(u)));
+      return ask((await teamMembers(db, orgId, team.data)).filter((u) => inOrg.has(u)), requester);
     }
     case CALL_APPROVAL_EVENT_TYPES.escalated: {
-      const asked = await ask(managers);
+      const asked = await ask(managers, requester ?? (await requesterOf(db, orgId, handle)));
       return asked + (await settle(members.filter((m) => !m.manager).map((m) => m.userId), "withdrawn"));
     }
     case CALL_APPROVAL_EVENT_TYPES.decided:
     case CALL_APPROVAL_EVENT_TYPES.executed:
+      await sql`delete from "approvalRequester" where "organizationId" = ${orgId} and "approval" = ${handle}`.execute(db);
       return settle(
         members.map((m) => m.userId),
         settledState(event.type, data),

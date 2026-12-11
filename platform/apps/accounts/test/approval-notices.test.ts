@@ -98,6 +98,31 @@ describe("approval notices (ADR 0026, 0044)", () => {
     expect(r.notices.get(approvalNoticeId(HANDLE, w.designer.id))!.state).toBe("withdrawn");
   });
 
+  it("never asks the requester after an escalation that does not name them, and forgets them once decided", async () => {
+    const env = await setup();
+    const w = await workspace(env);
+    const db = env.auth.security.db;
+    const o = { id: w.id, slug: w.slug, name: "ACME", personal: false };
+    const made = await createTeam(env.auth.security, o, "Design", w.owner.id);
+    if (!("id" in made)) throw new Error(made.refusal);
+    await addTeamMember(env.auth.security, o, made.id, w.designer.id, w.owner.id);
+
+    // An admin asks; the design team decides.
+    const r = recordingSink();
+    await applyCallApproval(db, r.sink, w.id, requested({ approverTeam: made.id, requester: { kind: "person", id: w.admin.id } }));
+    expect(r.to()).toEqual([w.designer.id]);
+    // The escalation names no requester: the owner is asked, the admin who asked is not.
+    const escalated = { type: CALL_APPROVAL_EVENT_TYPES.escalated, subject: callApprovalUrn(HANDLE), data: { team: made.id, reason: "team_unreachable" } };
+    await applyCallApproval(db, r.sink, w.id, escalated);
+    expect(r.open()).toEqual([w.owner.id]);
+    expect(r.notices.get(approvalNoticeId(HANDLE, w.owner.id))!.by).toBe(w.admin.id);
+    const kept = () => env.sqlite.prepare(`select "requesterId" from "approvalRequester"`).all();
+    expect(kept()).toEqual([{ requesterId: w.admin.id }]);
+    // Decided: who asked is forgotten.
+    await applyCallApproval(db, r.sink, w.id, { type: CALL_APPROVAL_EVENT_TYPES.decided, subject: callApprovalUrn(HANDLE), data: { status: "approved" } });
+    expect(kept()).toEqual([]);
+  });
+
   it("settles everyone's notice when the call is decided, and a later event changes nothing", async () => {
     const env = await setup();
     const w = await workspace(env);

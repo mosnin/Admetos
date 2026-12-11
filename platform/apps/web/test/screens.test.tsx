@@ -3,7 +3,7 @@
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
-import { App } from "../src/app";
+import { App, preloadScreens } from "../src/app";
 import { fakeClient, type Scenario } from "../src/client/fake";
 import { ClientError } from "../src/client/port";
 import { Load } from "../src/components/load";
@@ -39,6 +39,7 @@ async function seedFor(scenario: Scenario): Promise<Map<string, unknown>> {
 
 async function render(scenario: Scenario, path: string): Promise<string> {
   const seed = await seedFor(scenario);
+  await preloadScreens();
   return renderToString(
     <MemoryRouter initialEntries={[path]}>
       <DataProvider client={fakeClient(scenario)} seed={seed}>

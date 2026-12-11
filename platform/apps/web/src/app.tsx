@@ -1,22 +1,56 @@
 // Routes. Navigation never animates (motion policy); a route change swaps the card's contents in place.
-import { useEffect, useState } from "react";
+// Each screen is its own chunk, so the first load carries the shell and nothing else; the rest are fetched
+// while the browser is idle, and a screen that is not there yet draws the shell's loading rows meanwhile.
+import { Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { consumePreloaderFlag } from "./components/preloader/flag";
 import { PostSignInPreloader } from "./components/preloader/PostSignInPreloader";
-import { EmptyState, ViewHeader } from "./components/ui";
+import { Discussion } from "./components/collab";
+import { PageHeader } from "./components/page";
+import { EmptyState, SkeletonRows, ViewHeader } from "./components/ui";
+import { chunk } from "./lib/chunk";
 import { useResource } from "./lib/data";
 import { destinationFor, safeReturnPath } from "./lib/links";
-import { AgentPage, AgentsPage } from "./pages/agents";
-import { BillingPage } from "./pages/billing";
-import { ChatListPage, ChatThreadPage } from "./pages/chat";
-import { ConnectionsPage } from "./pages/connections";
-import { DrivePage } from "./pages/drive";
-import { GovernancePage } from "./pages/governance";
-import { HomePage } from "./pages/home";
-import { OrgPage } from "./pages/org";
-import { WelcomePage } from "./pages/welcome";
-import { WorkPage } from "./pages/work";
 import { Shell, useShell } from "./shell";
+
+const HomePage = chunk(() => import("./pages/home"), "HomePage");
+const AgentsPage = chunk(() => import("./pages/agents"), "AgentsPage");
+const AgentPage = chunk(() => import("./pages/agents"), "AgentPage");
+const WorkPage = chunk(() => import("./pages/work"), "WorkPage");
+const ChatListPage = chunk(() => import("./pages/chat"), "ChatListPage");
+const ChatThreadPage = chunk(() => import("./pages/chat"), "ChatThreadPage");
+const DrivePage = chunk(() => import("./pages/drive"), "DrivePage");
+const ConnectionsPage = chunk(() => import("./pages/connections"), "ConnectionsPage");
+const GovernancePage = chunk(() => import("./pages/governance"), "GovernancePage");
+const BillingPage = chunk(() => import("./pages/billing"), "BillingPage");
+const OrgPage = chunk(() => import("./pages/org"), "OrgPage");
+const WelcomePage = chunk(() => import("./pages/welcome"), "WelcomePage");
+
+const SCREENS = [HomePage, AgentsPage, AgentPage, WorkPage, ChatListPage, ChatThreadPage, DrivePage, ConnectionsPage, GovernancePage, BillingPage, OrgPage, WelcomePage];
+
+/** Fetches every screen's chunk and the discussion's; the app calls it when the browser is idle, tests before rendering. */
+export const preloadScreens = () => Promise.all([...SCREENS, Discussion].map((s) => s.preload()));
+
+const TITLES: Record<string, string> = { agents: "Agents", work: "Work", chat: "Chat", drive: "Drive", connections: "Connections", governance: "Approvals", billing: "Billing", org: "Members" };
+
+/** While a screen's chunk loads: its header and the loading rows, in the geometry the screen will have. */
+function ScreenLoading() {
+  const location = useLocation();
+  const title = TITLES[location.pathname.split("/")[1] ?? ""] ?? "";
+  return (
+    <>
+      <PageHeader title={title} />
+      <SkeletonRows rows={8} />
+    </>
+  );
+}
+
+function usePreloadWhenIdle() {
+  useEffect(() => {
+    const idle = (globalThis as { requestIdleCallback?: (f: () => void) => number }).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 1200));
+    idle(() => void preloadScreens().catch(() => undefined));
+  }, []);
+}
 
 /** A signed-out visitor goes to sign-in and comes back to the page they asked for. */
 function SignInGate() {
@@ -57,6 +91,7 @@ export function App() {
   const viewer = useResource("viewer", (c) => c.viewer());
   // The preloader plays once after sign-in, and once when setup hands over to the dashboard.
   const [preload, setPreload] = useState(consumePreloaderFlag);
+  usePreloadWhenIdle();
   useEffect(() => {
     if (location.pathname !== "/welcome" && consumePreloaderFlag()) setPreload(true);
   }, [location.pathname]);
@@ -64,7 +99,9 @@ export function App() {
     return (
       <>
         <SignInGate />
-        <WelcomePage />
+        <Suspense fallback={<main className="ob-page" />}>
+          <WelcomePage />
+        </Suspense>
       </>
     );
   return (
@@ -72,6 +109,7 @@ export function App() {
       {preload ? <PostSignInPreloader play ready={viewer.status !== "loading"} name={viewer.status === "ready" ? viewer.data.workspace.name : ""} onDone={() => setPreload(false)} /> : null}
       <Shell>
         <SignInGate />
+        <Suspense fallback={<ScreenLoading />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/agents" element={<AgentsPage />} />
@@ -88,6 +126,7 @@ export function App() {
           <Route path="/l/*" element={<DeepLink />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </Suspense>
       </Shell>
     </>
   );

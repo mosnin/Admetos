@@ -104,7 +104,8 @@ describe("collab components", () => {
     expect(html(null, <><InboxBell /><PresenceStack subject={deploy} /><Discussion subject={deploy} /></>)).toBe("");
   });
 
-  it("draw the bell, and the discussion with its composer, when it is on", () => {
+  it("draw the bell, and the discussion with its composer, when it is on", async () => {
+    await Discussion.preload();
     const port = collabClient(memoryCollab({ me: ME, clock }).transport, ME.id);
     const out = html(port, <><InboxBell /><Discussion subject={deploy} /></>);
     expect(out).toContain('aria-label="Inbox"');

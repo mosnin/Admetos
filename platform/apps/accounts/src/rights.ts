@@ -351,6 +351,8 @@ export async function eraseAccount(ctx: GenericEndpointContext, security: Securi
      where "identifier" in (${`sign-in-otp-${email}`}, ${`email-verification-otp-${email}`}, ${`forget-password-otp-${email}`}, ${eraseCodeIdentifier(userId)})
         or "value" = ${userId}`.execute(security.db);
   await security.limits.forget([email, userId]);
+  // Held calls they asked for: who asked is theirs too.
+  await sql`delete from "approvalRequester" where "requesterId" = ${userId}`.execute(security.db);
 
   // Recorded without an address, like every row about them from here on.
   await security.audit.record({ action: "account.erased", actorType: "user", actorId: userId, userId, ip: null });
