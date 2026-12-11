@@ -399,6 +399,7 @@ export const MESSAGING_LIFECYCLE_TYPES = [
   ACCOUNTS_EVENT_TYPES.organizationDeleted,
   ACCOUNTS_EVENT_TYPES.installationRemoved,
   ACCOUNTS_EVENT_TYPES.agentRevoked,
+  ACCOUNTS_EVENT_TYPES.agentUpdated,
 ] as const satisfies readonly AccountsEventType[];
 
 export type MessagingLifecycleEffect =
@@ -411,7 +412,9 @@ export type MessagingLifecycleEffect =
   /** Routes and consent to the agent in the workspace end. */
   | { kind: "agent"; org: string; agentId: string }
   /** Routes and consent to the product in the workspace end. */
-  | { kind: "app"; org: string; appId: string };
+  | { kind: "app"; org: string; appId: string }
+  /** The agent's colour, as Accounts holds it at `version`. */
+  | { kind: "color"; org: string; agentId: string; color: string | null; version: number };
 
 /** What an Accounts lifecycle event means here. Undefined: nothing to do. */
 export function messagingLifecycleEffect(type: string, data: unknown): MessagingLifecycleEffect | undefined {
@@ -436,6 +439,10 @@ export function messagingLifecycleEffect(type: string, data: unknown): Messaging
     case ACCOUNTS_EVENT_TYPES.agentRevoked: {
       const d = ACCOUNTS_EVENT_DATA[type].safeParse(data);
       return d.success ? { kind: "agent", org: d.data.org, agentId: d.data.agentId } : undefined;
+    }
+    case ACCOUNTS_EVENT_TYPES.agentUpdated: {
+      const d = ACCOUNTS_EVENT_DATA[type].safeParse(data);
+      return d.success ? { kind: "color", org: d.data.org, agentId: d.data.agentId, color: d.data.color, version: d.data.version } : undefined;
     }
     default:
       return undefined;

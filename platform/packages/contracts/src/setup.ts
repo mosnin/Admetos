@@ -24,8 +24,56 @@ export const ACCOUNTS_SCOPES = ["org:read"] as const;
 export const AI_CLIENTS = ["claude", "codex", "grok"] as const;
 export type AiClient = (typeof AI_CLIENTS)[number];
 
-/** How many agent colours there are; an orb is an index into the app's palette. */
-export const ORB_COUNT = 12;
+/**
+ * The colours an agent may wear, by name, in the order of the app's orb palette
+ * (apps/web/src/components/orb/palette.ts, held to this list by a test). An orb
+ * is an index into it. Never re-order or edit an entry: that repaints agents.
+ */
+export const AGENT_COLORS = ["iris", "lagoon", "ember", "dawn", "citrus", "mint", "orchid", "glacier", "moss", "indigo", "rose", "tide"] as const;
+export type AgentColor = (typeof AGENT_COLORS)[number];
+export const AgentColor = z.enum(AGENT_COLORS);
+/** How many agent colours there are. */
+export const ORB_COUNT = AGENT_COLORS.length;
+
+/**
+ * The colour an agent wears: the one chosen for it, else the one its id gives
+ * (FNV-1a of the id, as `orbIdentity` in the app's palette.ts), so every
+ * surface that draws it agrees without a lookup.
+ */
+export function agentColorFor(agentId: string, chosen?: string | null): AgentColor {
+  if (chosen && (AGENT_COLORS as readonly string[]).includes(chosen)) return chosen as AgentColor;
+  let h = 0x811c9dc5;
+  const seed = agentId || "agent";
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return AGENT_COLORS[(h >>> 0) % AGENT_COLORS.length]!;
+}
+
+/** The colour name for an orb index, or null for one out of range. */
+export function orbColor(orb: number): AgentColor | null {
+  return AGENT_COLORS[orb] ?? null;
+}
+/** The orb index for a colour name, or null for one that is not in the palette. */
+export function colorOrb(color: string | null | undefined): number | null {
+  const i = color ? AGENT_COLORS.indexOf(color as AgentColor) : -1;
+  return i < 0 ? null : i;
+}
+
+/**
+ * An agent's colour, set by an owner or admin of its workspace (ADR 0051):
+ *
+ *   PUT /v1/orgs/:org/agents/:agent/color  (org:read, owner or admin now) -> AgentColorState
+ *
+ * Accounts holds it, one per agent, and publishes `agent.updated` so every
+ * surface that draws the agent (messaging's still face included) wears the
+ * same one. `null` clears it: the agent wears the colour its id gives.
+ */
+export const AgentColorInput = z.object({ color: AgentColor.nullable() }).strict();
+export type AgentColorInput = z.infer<typeof AgentColorInput>;
+export const AgentColorState = z.object({ agentId: z.string(), color: AgentColor.nullable(), version: z.number().int().min(0) });
+export type AgentColorState = z.infer<typeof AgentColorState>;
 export const SETUP_NAME_MAX = 60;
 export const SETUP_AGENT_NAME_MAX = 40;
 export const SETUP_INVITES_MAX = 20;

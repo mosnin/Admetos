@@ -53,6 +53,7 @@ export const AUDIT_ACTIONS = [
   "agent.created",
   "agent.revoked",
   "agent.reactivated",
+  "agent.updated",
   "account.exported",
   "account.erased",
   "consent.revoked",

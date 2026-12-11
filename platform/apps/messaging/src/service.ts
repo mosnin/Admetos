@@ -772,7 +772,10 @@ async function conversationFor(
 async function speakerFor(core: Core, orgId: string, party: string): Promise<{ name: string; iconUrl?: string } | undefined> {
   if (!party.startsWith("agent:")) return undefined;
   const agentId = party.slice("agent:".length);
-  const a = await core.db.prepare("SELECT name, color FROM agents WHERE org_id = ? AND agent_id = ?").bind(orgId, agentId).first<{ name: string; color: string | null }>();
+  const a = await core.db
+    .prepare("SELECT a.name, c.color FROM agents a LEFT JOIN agent_colors c ON c.org_id = a.org_id AND c.agent_id = a.agent_id WHERE a.org_id = ? AND a.agent_id = ?")
+    .bind(orgId, agentId)
+    .first<{ name: string; color: string | null }>();
   if (!a) return undefined;
   return { name: a.name, ...(core.publicUrl ? { iconUrl: faceUrl(core.publicUrl, agentId, a.color) } : {}) };
 }
@@ -787,11 +790,18 @@ export async function noteAgent(core: Core, orgId: string, agent: { id: string; 
     .run();
 }
 
-/** The colour an owner or admin chose for an agent: a palette name, or null for the one its id gives. */
-export async function setAgentColor(core: Core, orgId: string, agentId: string, color: string | null): Promise<boolean> {
-  if (color !== null && !isFaceColor(color)) throw new Refused(400, "invalid_request", "color is a palette name");
-  const r = await core.db.prepare("UPDATE agents SET color = ?, updated_at = ? WHERE org_id = ? AND agent_id = ?").bind(color, core.now(), orgId, agentId).run();
-  return r.meta.changes > 0;
+/**
+ * The colour Accounts holds for an agent (`agent.updated`), kept only when its
+ * version is newer than the one held: a repeat or a late delivery changes
+ * nothing. A name outside the palette is kept as null, the colour its id gives.
+ */
+async function applyAgentColor(core: Core, orgId: string, agentId: string, color: string | null, version: number): Promise<void> {
+  await core.db
+    .prepare(
+      "INSERT INTO agent_colors (org_id, agent_id, color, version, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (org_id, agent_id) DO UPDATE SET color = excluded.color, version = excluded.version, updated_at = excluded.updated_at WHERE agent_colors.version < excluded.version",
+    )
+    .bind(orgId, agentId, isFaceColor(color) ? color : null, version, core.now())
+    .run();
 }
 
 /** Send what quiet hours held, now that they ended. */
@@ -949,6 +959,9 @@ export async function applyLifecycle(core: Core, tokenOrg: string, delivery: Mes
 async function applyEffect(core: Core, effect: NonNullable<ReturnType<typeof messagingLifecycleEffect>>): Promise<void> {
   const db = core.db;
   switch (effect.kind) {
+    case "color":
+      await applyAgentColor(core, effect.org, effect.agentId, effect.color, effect.version);
+      return;
     case "erase": {
       // The account is gone: every handle, consent record and message of the person, in every workspace.
       await dropHandles(core, await handlesOf(db, effect.userId));
@@ -982,6 +995,7 @@ async function applyEffect(core: Core, effect: NonNullable<ReturnType<typeof mes
         db.prepare("DELETE FROM messages WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM consumers WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM agents WHERE org_id = ?").bind(effect.org),
+        db.prepare("DELETE FROM agent_colors WHERE org_id = ?").bind(effect.org),
         // Lines installed for the workspace stop routing; their credentials go with them.
         db.prepare("DELETE FROM installs WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM install_states WHERE org_id = ?").bind(effect.org),
@@ -996,7 +1010,9 @@ async function applyEffect(core: Core, effect: NonNullable<ReturnType<typeof mes
         db.prepare("DELETE FROM grants WHERE org_id = ? AND sender = ?").bind(effect.org, key),
         db.prepare("UPDATE messages SET text = NULL, read_at = COALESCE(read_at, ?) WHERE org_id = ? AND party = ? AND direction = 'in'").bind(core.now(), effect.org, key),
         db.prepare("UPDATE messages SET status = 'refused', reason = 'not_permitted', text = NULL WHERE org_id = ? AND party = ? AND status = 'deferred'").bind(effect.org, key),
-        ...(effect.kind === "agent" ? [db.prepare("DELETE FROM agents WHERE org_id = ? AND agent_id = ?").bind(effect.org, effect.agentId)] : []),
+        ...(effect.kind === "agent"
+          ? [db.prepare("DELETE FROM agents WHERE org_id = ? AND agent_id = ?").bind(effect.org, effect.agentId), db.prepare("DELETE FROM agent_colors WHERE org_id = ? AND agent_id = ?").bind(effect.org, effect.agentId)]
+          : []),
       ]);
       return;
     }

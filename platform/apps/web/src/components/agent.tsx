@@ -4,7 +4,7 @@
 // shader body, at most four at once; smaller ones are painted SVG (components/orb/agent-face.tsx).
 import type { Agent, AgentState } from "../client/types";
 import { AgentFace } from "./orb/agent-face";
-import { ORB_PALETTE, type OrbSize } from "./orb/palette";
+import { ORB_PALETTE, orbIdentity, type OrbSize } from "./orb/palette";
 import { Clock, type Icon, Pause, Play, Stopped } from "./icons";
 import { Chip } from "./kit";
 
@@ -23,6 +23,32 @@ export function Orb({ agent, size = 24, label }: { agent: Pick<Agent, "id"> & { 
 
 /** The colours a person may give a new agent: the shared orb palette, in its order. */
 export const ORB_CHOICES = ORB_PALETTE.map((s, i) => ({ index: i, name: s.name }));
+
+/**
+ * The twelve colours an agent may wear, drawn as its own face in each (never a swatch dot), one choice of
+ * twelve. The checked one is the colour it wears now: the chosen one, or the one its id gives.
+ */
+export function ColourPicker({ agent, label, disabled, onPick }: { agent: Pick<Agent, "id" | "name"> & { orb?: number }; label: string; disabled?: boolean; onPick: (orb: number) => void }) {
+  const current = agent.orb ?? orbIdentity(agent.id).index;
+  return (
+    <div role="radiogroup" aria-label={label} className="face-pick">
+      {ORB_CHOICES.map((c) => (
+        <button
+          key={c.index}
+          type="button"
+          role="radio"
+          aria-checked={current === c.index}
+          aria-label={`${agent.name} in colour ${c.index + 1}`}
+          disabled={disabled}
+          onClick={() => current !== c.index && onPick(c.index)}
+          className="face-pick-o press"
+        >
+          <Orb agent={{ id: agent.id, orb: c.index }} size={24} />
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** An agent's state as a word with a glyph on a tint, the same chip a run's state uses. */
 export function AgentStateChip({ state }: { state: AgentState }) {

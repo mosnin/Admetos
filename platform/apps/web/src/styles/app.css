@@ -1210,3 +1210,22 @@ button.list-r:hover {
   font-size: 0.8125rem;
   color: hsl(var(--faint));
 }
+
+/* An agent's colours, as its face in each: one choice of twelve (components/agent.tsx ColourPicker). */
+.face-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.face-pick-o {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border: 0;
+  border-radius: 12px;
+  background: hsl(var(--muted));
+  cursor: pointer;
+  transition: box-shadow 120ms var(--ease-out), background-color 120ms var(--ease-out);
+}
+.face-pick-o:hover:not(:disabled) { background: hsl(var(--border)); }
+.face-pick-o[aria-checked="true"] { background: hsl(var(--card)); box-shadow: 0 0 0 2px hsl(var(--primary)); }
+.face-pick-o:focus-visible { outline: 2px solid hsl(var(--accent)); outline-offset: 2px; }
+.face-pick-o:disabled { cursor: default; }
+@media (prefers-reduced-motion: reduce) { .face-pick-o { transition: none; } }

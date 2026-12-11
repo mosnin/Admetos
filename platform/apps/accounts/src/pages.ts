@@ -1176,6 +1176,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "token.exchange_refused": "Gateway token refused",
   "agent.created": "Agent made",
   "agent.revoked": "Agent revoked",
+  "agent.updated": "Agent colour changed",
   "agent.reactivated": "Agent reactivated",
   "account.exported": "Data downloaded",
   "account.erased": "Account deleted",

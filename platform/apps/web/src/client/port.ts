@@ -41,6 +41,8 @@ export interface AdmetosClient {
   agent(id: string): Promise<{ agent: Agent; runs: AgentRun[]; mandates: Mandate[]; connections: Connection[] }>;
   /** Pause or resume an agent; the gateway refuses its next call at once (ADR 0011 kill switch, per agent). */
   setAgentPaused(id: string, paused: boolean): Promise<Agent>;
+  /** An owner or admin gives an agent a colour (an ORB_PALETTE index), or null for the one its id gives. Accounts holds it. */
+  setAgentColor(id: string, orb: number | null): Promise<{ orb: number | null }>;
   approvals(which: "waiting" | "decided"): Promise<Approval[]>;
   /** One vote on a held call (ADR 0026). Idempotent on (handle, viewer): a repeat returns the same state. */
   decide(handle: string, vote: "approve" | "deny", idempotencyKey: string): Promise<Approval>;
@@ -92,6 +94,7 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   agents: { status: "pending", source: "agent registry across Govern, products and federation (ADRs 0054, 0055)" },
   agent: { status: "pending", source: "ADRs 0054 (always-on), 0047 to 0049 (scorecards), 0031 (mandates)" },
   setAgentPaused: { status: "pending", source: "Govern per-agent pause for a person token (ADR 0051)" },
+  setAgentColor: { status: "live", source: "Accounts PUT /v1/orgs/:org/agents/:agent/color (accounts audience, owner or admin; ADR 0051)" },
   approvals: { status: "pending", source: "Govern approvals for a person token (ADR 0026, 0051)" },
   decide: { status: "pending", source: "Govern vote for a person token (ADR 0026, 0051)" },
   work: { status: "live", source: "events GET /v1/activity (events:read) and /v1/links cards" },

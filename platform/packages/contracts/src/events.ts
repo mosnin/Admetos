@@ -345,6 +345,8 @@ export const ACCOUNTS_EVENT_TYPES = {
   organizationDeleted: "com.admetos.accounts.organization.deleted",
   installationRemoved: "com.admetos.accounts.installation.removed",
   agentRevoked: "com.admetos.accounts.agent.revoked",
+  /** An owner or admin changed how an agent is shown: its colour. Ids and a palette name only. */
+  agentUpdated: "com.admetos.accounts.agent.updated",
   personErased: "com.admetos.accounts.person.erased",
   signingKeyRetired: "com.admetos.accounts.signing_key.retired",
   /** ADR 0042: the teams a person is in changed. Carries their whole footing (role and teams). */
@@ -393,6 +395,18 @@ export const InstallationRemovedData = z.object({ org: Id, appId: Id, installati
 /** `agent.revoked`: subject is the agent's URN. Accounts' own kill switch; Govern publishes its own agent events. */
 export const AgentRevokedData = z.object({ org: Id, agentId: Id, by: Id });
 /**
+ * `agent.updated`: subject is the agent's URN. Its colour now (a palette name
+ * from `AGENT_COLORS`, or null for the one its id gives), at `version`, which grows with every change: apply one only if it is newer
+ * than what was applied, so a late or repeated delivery changes nothing.
+ */
+export const AgentUpdatedData = z.object({
+  org: Id,
+  agentId: Id,
+  color: z.string().max(20).nullable(),
+  version: z.number().int().min(1),
+  by: Id,
+});
+/**
  * `person.erased`: subject is the person's URN. The person deleted their
  * account. Published once in every workspace they were in, after
  * `member.removed` (reason `left`) there, so every product in it can erase
@@ -425,6 +439,7 @@ export type MemberRoleChangedData = z.infer<typeof MemberRoleChangedData>;
 export type OrganizationDeletedData = z.infer<typeof OrganizationDeletedData>;
 export type InstallationRemovedData = z.infer<typeof InstallationRemovedData>;
 export type AgentRevokedData = z.infer<typeof AgentRevokedData>;
+export type AgentUpdatedData = z.infer<typeof AgentUpdatedData>;
 export type PersonErasedData = z.infer<typeof PersonErasedData>;
 export type SigningKeyRetiredData = z.infer<typeof SigningKeyRetiredData>;
 export type MemberTeamsChangedData = z.infer<typeof MemberTeamsChangedData>;
@@ -438,6 +453,7 @@ export const ACCOUNTS_EVENT_DATA = {
   [ACCOUNTS_EVENT_TYPES.organizationDeleted]: OrganizationDeletedData,
   [ACCOUNTS_EVENT_TYPES.installationRemoved]: InstallationRemovedData,
   [ACCOUNTS_EVENT_TYPES.agentRevoked]: AgentRevokedData,
+  [ACCOUNTS_EVENT_TYPES.agentUpdated]: AgentUpdatedData,
   [ACCOUNTS_EVENT_TYPES.personErased]: PersonErasedData,
   [ACCOUNTS_EVENT_TYPES.signingKeyRetired]: SigningKeyRetiredData,
   [ACCOUNTS_EVENT_TYPES.memberTeamsChanged]: MemberTeamsChangedData,

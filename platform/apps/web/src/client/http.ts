@@ -39,6 +39,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     agents: pending("agents"),
     agent: pending("agent"),
     setAgentPaused: (id, paused) => post(`/api/agents/${encodeURIComponent(id)}/${paused ? "pause" : "resume"}`, {}),
+    setAgentColor: (id, orb) => post(`/api/agents/${encodeURIComponent(id)}/color`, { orb }),
     approvals: pending("approvals"),
     decide: (handle, vote, key) => post(`/api/approvals/${encodeURIComponent(handle)}/votes`, { vote }, key),
     records: pending("records"),

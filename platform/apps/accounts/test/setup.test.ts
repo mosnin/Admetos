@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACCOUNTS_AUDIENCE, WorkspaceSetup, WEB_APP } from "@admetos/contracts";
+import { ACCOUNTS_AUDIENCE, ACCOUNTS_EVENT_TYPES, AGENT_COLORS, AgentColorState, WorkspaceSetup, WEB_APP, accountsUrn, agentColorFor } from "@admetos/contracts";
 import type { RegisteredApp } from "../src/clients.js";
 import { Browser, ISSUER, follow, location, manifest, org, queryOf, register, setup, startAuthorize, tokenRequest, type Env } from "./helpers.js";
 
@@ -181,5 +181,55 @@ describe("workspace setup", () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: "personal_workspace" });
     expect((await call(w.env, `/v1/orgs/${personal.slug}/setup`, token, { ...input, invites: [] }, "intent-0003")).status).toBe(200);
+  });
+});
+
+describe("an agent's colour", () => {
+  const put = (env: Env, path: string, token: string, body: unknown) =>
+    env.app.request(`${ISSUER}${path}`, { method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) });
+  const looks = (env: Env, agentId: string) =>
+    (env.sqlite.prepare(`select "envelope" from "eventOutbox" order by "createdAt", rowid`).all() as { envelope: string }[])
+      .map((r) => JSON.parse(r.envelope) as { type: string; subject: string; data: Record<string, unknown> })
+      .filter((e) => e.type === ACCOUNTS_EVENT_TYPES.agentUpdated && e.subject === accountsUrn("agent", agentId));
+
+  it("is recorded once by setup, changed by an owner or admin, and published each time it changes", async () => {
+    const w = await world();
+    const token = await accountsToken(w, w.acme.owner, "acme", w.acme.id);
+    const { state } = (await (await call(w.env, "/v1/orgs/acme/setup", token, input)).json()) as { state: WorkspaceSetup };
+    const id = state.agent!.id;
+    expect(looks(w.env, id).map((e) => e.data)).toEqual([{ org: w.acme.id, agentId: id, color: "dawn", version: 1, by: w.acme.owner.id }]);
+
+    const path = `/v1/orgs/acme/agents/${id}/color`;
+    const res = await put(w.env, path, token, { color: "moss" });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(AgentColorState.parse(await res.json())).toEqual({ agentId: id, color: "moss", version: 2 });
+    // Setup reads the one record.
+    expect(((await (await call(w.env, "/v1/orgs/acme/setup", token)).json()) as WorkspaceSetup).agent!.orb).toBe(8);
+    // The same colour again changes and publishes nothing.
+    expect(await (await put(w.env, path, token, { color: "moss" })).json()).toEqual({ agentId: id, color: "moss", version: 2 });
+    // Cleared: the agent wears its id's colour, and setup shows that one.
+    expect(await (await put(w.env, path, token, { color: null })).json()).toEqual({ agentId: id, color: null, version: 3 });
+    expect(((await (await call(w.env, "/v1/orgs/acme/setup", token)).json()) as WorkspaceSetup).agent!.orb).toBe(AGENT_COLORS.indexOf(agentColorFor(id)));
+    expect(looks(w.env, id).map((e) => [e.data.color, e.data.version])).toEqual([["dawn", 1], ["moss", 2], [null, 3]]);
+    const actions = (w.env.sqlite.prepare(`select "action" from "auditLog" where "organizationId" = ? and "action" = 'agent.updated'`).all(w.acme.id) as unknown[]).length;
+    expect(actions).toBe(3);
+    // A save repeated later does not repaint it.
+    await call(w.env, "/v1/orgs/acme/setup", token, input, "intent-0009");
+    expect(looks(w.env, id)).toHaveLength(3);
+  });
+
+  it("refuses a member, a colour outside the palette, and an agent of another workspace", async () => {
+    const w = await world();
+    const token = await accountsToken(w, w.acme.owner, "acme", w.acme.id);
+    const { state } = (await (await call(w.env, "/v1/orgs/acme/setup", token, input)).json()) as { state: WorkspaceSetup };
+    const path = `/v1/orgs/acme/agents/${state.agent!.id}/color`;
+    const member = await accountsToken(w, w.acme.member, "acme", w.acme.id);
+    expect((await put(w.env, path, member, { color: "moss" })).status).toBe(403);
+    expect((await put(w.env, path, token, { color: "neon" })).status).toBe(400);
+    expect((await put(w.env, path, token, { colour: "moss" })).status).toBe(400);
+    const globex = await accountsToken(w, w.globex.owner, "globex", w.globex.id);
+    expect((await put(w.env, `/v1/orgs/globex/agents/${state.agent!.id}/color`, globex, { color: "moss" })).status).toBe(404);
+    expect((await put(w.env, "/v1/orgs/acme/agents/agt_nobody/color", token, { color: "moss" })).status).toBe(404);
+    expect(looks(w.env, state.agent!.id)).toHaveLength(1);
   });
 });

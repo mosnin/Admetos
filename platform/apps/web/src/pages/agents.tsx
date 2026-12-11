@@ -4,14 +4,14 @@
 import { useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import type { Agent, AgentRun, AgentState, LiveWork } from "../client/types";
-import { AgentStateChip, metShare, Orb, StateBar, STATE_WORD } from "../components/agent";
+import { AgentStateChip, ColourPicker, metShare, Orb, StateBar, STATE_WORD } from "../components/agent";
 import { BrandLogo } from "../components/brand-logo";
 import { Agents, ArrowRight, Chat, ChevronLeft, Gauge, Governance, Pause, Play, Wallet } from "../components/icons";
 import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, Sparkbars, StatTile, StatusChip, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
 import { Avatar, EmptyLine, EmptyState, Row, Sheet } from "../components/ui";
-import { useClient, useOnline, useResource } from "../lib/data";
+import { useClient, useOnline, useRefresh, useResource } from "../lib/data";
 import { appName, money, relative, stamp } from "../lib/format";
 import { useShell } from "../shell";
 
@@ -364,6 +364,23 @@ export function AgentPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const a = r.status === "ready" ? r.data.agent : null;
+  const { viewer } = useShell();
+  const refresh = useRefresh();
+  // Owners and admins choose an agent's colour; Accounts holds it, so every product draws the same one.
+  const mayRecolour = viewer ? viewer.workspace.role === "owner" || viewer.workspace.role === "admin" : false;
+  const recolour = async (orb: number) => {
+    if (!a || r.status !== "ready") return;
+    const before = r.data;
+    r.set({ ...before, agent: { ...before.agent, orb } });
+    setError(null);
+    try {
+      await client.setAgentColor(a.id, orb);
+      refresh();
+    } catch {
+      r.set(before);
+      setError("The colour was not saved. Try again.");
+    }
+  };
   const toggle = async () => {
     if (!a || r.status !== "ready") return;
     setBusy(true);
@@ -480,6 +497,11 @@ export function AgentPage() {
                   )}
                 </Section>
               </div>
+              {mayRecolour ? (
+                <Section title="Colour">
+                  <ColourPicker agent={agent} label={`${agent.name}'s colour`} disabled={!online} onPick={(orb) => void recolour(orb)} />
+                </Section>
+              ) : null}
             </>
           )}
         </Load>

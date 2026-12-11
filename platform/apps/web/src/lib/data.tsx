@@ -78,6 +78,13 @@ export function useResource<T>(key: string, load: (c: AdmetosClient) => Promise<
   return { status: "loading", data: undefined, error: undefined, reload, set };
 }
 
+/** Refetch every mounted resource, as a realtime nudge does: after a write that other screens draw (an agent's colour). */
+export function useRefresh(): () => void {
+  const ctx = useContext(DataContext);
+  if (!ctx) throw new Error("useRefresh outside DataProvider");
+  return useCallback(() => void ctx.bus.dispatchEvent(new Event("nudge")), [ctx]);
+}
+
 /** Online state, for the header word and for disabling writes. */
 export function useOnline(): boolean {
   return useSyncExternalStore(

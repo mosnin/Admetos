@@ -573,6 +573,16 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
         if (!agent) throw new ClientError("not_found");
         return agent;
       }),
+    setAgentColor: (id, orb) =>
+      wait(() => {
+        if (!agents.some((a) => a.id === id)) throw new ClientError("not_found");
+        agents = agents.map((a) => {
+          if (a.id !== id) return a;
+          const { orb: _was, ...rest } = a;
+          return orb === null ? rest : { ...rest, orb };
+        });
+        return { orb };
+      }),
     approvals: (which) => wait(() => approvals.filter((a) => (which === "waiting" ? a.status === "pending" : a.status !== "pending"))),
     decide: (handle, vote) =>
       wait(() => {

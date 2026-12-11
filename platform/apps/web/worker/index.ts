@@ -6,7 +6,7 @@ import { DurableObject } from "cloudflare:workers";
 import { type Client, discover, exchangeCode, refresher, revoke, verifyIdToken, verifyLogoutToken } from "./oidc";
 import { cookie, open, randomToken, readCookie, seal, sealKey, sha256url } from "./seal";
 import { type SessionRecord, Vault, type VaultStorage } from "./vault";
-import { ACCOUNTS_AUDIENCE, type DriveService, orgEventsChannel } from "@admetos/contracts";
+import { ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, orbColor, orgEventsChannel } from "@admetos/contracts";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { returnPath } from "./paths";
 import { type CollabPrincipal, collabPrincipalOf, driveCallerOf, toDriveItems, toSetupResult, toWallet, toWorkPage, viewerOf } from "./shapes";
@@ -169,6 +169,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
     if (p === "/api/realtime") return realtime(env, vault, record.org?.id);
     if (p === "/api/setup") return saveSetup(req, env, vault, record.org?.id);
+    const colour = /^\/api\/agents\/([^/]+)\/color$/.exec(p);
+    if (colour) return setAgentColor(req, env, vault, record.org?.id, decodeURIComponent(colour[1]!));
     for (const [re, waitingOn] of PENDING) if (re.test(p)) return json({ error: "pending", waitingOn }, 501);
     return json({ error: "not_found" }, 404);
   }
@@ -271,6 +273,30 @@ async function saveSetup(req: Request, env: Env, vault: VaultStub, orgId: string
   if (!r) return json({ error: "unavailable" }, 503);
   if (r.ok) return json(toSetupResult(input, ((await r.json()) as { state: SetupState }).state));
   return json({ error: upstreamError(r.status) }, r.status === 400 || r.status === 403 || r.status === 404 || r.status === 409 ? r.status : 503);
+}
+
+/**
+ * An agent's colour, saved by Accounts as this person (owner or admin), the one record every surface draws
+ * from. The page sends an orb index; Accounts holds the palette name.
+ */
+async function setAgentColor(req: Request, env: Env, vault: VaultStub, orgId: string | undefined, agentId: string): Promise<Response> {
+  if (!orgId) return json({ error: "not_found" }, 404);
+  const body = (await req.json().catch(() => null)) as { orb?: unknown } | null;
+  const orb = body?.orb;
+  if (orb !== null && (typeof orb !== "number" || orbColor(orb) === null)) return json({ error: "invalid_request" }, 400);
+  const grant = await vault.token(AUDIENCE.accounts);
+  if (!grant) return json({ error: "unauthenticated" }, 401);
+  const r = await fetch(`${env.ISSUER}/v1/orgs/${encodeURIComponent(orgId)}/agents/${encodeURIComponent(agentId)}/color`, {
+    method: "PUT",
+    headers: { authorization: `Bearer ${grant.token}`, "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ color: orb === null ? null : orbColor(orb) }),
+    signal: AbortSignal.timeout(8_000),
+    redirect: "error",
+  }).catch(() => null);
+  if (!r) return json({ error: "unavailable" }, 503);
+  if (!r.ok) return json({ error: upstreamError(r.status) }, r.status === 400 || r.status === 403 || r.status === 404 || r.status === 409 ? r.status : 503);
+  const state = AgentColorState.safeParse(await r.json().catch(() => null));
+  return state.success ? json({ orb: colorOrb(state.data.color) }) : json({ error: "unavailable" }, 503);
 }
 
 const upstreamError = (status: number) => (status === 400 ? "invalid_request" : status === 403 ? "forbidden" : status === 404 ? "not_found" : status === 409 ? "conflict" : "unavailable");

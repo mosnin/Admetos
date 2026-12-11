@@ -30,7 +30,6 @@ Agent tokens are refused on the REST routes: agents send through the gateway, wh
 | `PUT` or `DELETE /v1/manage/grants/:sender` | sender `agent:<id>` or `app:<id>` | 204 |
 | `GET /v1/manage/installs` | | `{providers, installs: [{provider, id, name, installedAt}]}` for the token's workspace; never a credential |
 | `POST /v1/manage/installs/:provider` | owner or admin | 201 `{url}`: send them there to add the app (Slack OAuth v2, eight bot scopes) |
-| `PUT /v1/manage/agents/:id/color` | owner or admin; `{color}`, a palette name or null | 204; 404 when the agent has not called the service in this workspace (ADR 0066) |
 | `DELETE /v1/manage/installs/:provider/:id` | owner or admin | 204; the token is revoked at the provider |
 
 The install callback sends the admin to `<accounts>/messaging?slack=<outcome>`: `installed`, `taken` (that Slack workspace belongs to another Admetos workspace), `expired` (the state is unknown, used or older than ten minutes), `cancelled`, `failed`, `unsupported` (Enterprise Grid org-wide).
