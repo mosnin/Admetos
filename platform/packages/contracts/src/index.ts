@@ -28,3 +28,4 @@ export * from "./drive.js";
 export * from "./cloud.js";
 export * from "./teams.js";
 export * from "./delivery.js";
+export * from "./setup.js";

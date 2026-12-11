@@ -18,6 +18,7 @@ import signingKeyRetirement from "../migrations/0011_signing_key_retirement.sql?
 import membershipVersion from "../migrations/0012_membership_version.sql?raw";
 import teams from "../migrations/0013_teams.sql?raw";
 import mcpAccess from "../migrations/0014_mcp_access.sql?raw";
+import workspaceSetup from "../migrations/0015_workspace_setup.sql?raw";
 import type { ActivityOptions } from "../src/activity.js";
 import { createApp, type AppOptions } from "../src/app.js";
 import { createAuth, type AuthDeps } from "../src/auth.js";
@@ -30,7 +31,7 @@ import type { GoogleConfig } from "../src/google.js";
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
-export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion, teams, mcpAccess];
+export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion, teams, mcpAccess, workspaceSetup];
 
 /**
  * A real salted hash, without scrypt's cost: for tests whose subject is how

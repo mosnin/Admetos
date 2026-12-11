@@ -9,7 +9,7 @@ const URL_ = "https://messaging.example.com";
 const HANDLE = "hdl_01jx0000000000000000000001";
 
 /** A stand-in for the messaging service's manage API: remembers each call and the token's claims. */
-function service(opts: { down?: boolean; refuse?: string } = {}) {
+function service(opts: { down?: boolean; refuse?: string; slack?: { team?: string; url?: string } } = {}) {
   const calls: { method: string; path: string; body: any; claims: Record<string, any> }[] = [];
   const state = {
     channels: ["imessage", "sms"],
@@ -29,6 +29,11 @@ function service(opts: { down?: boolean; refuse?: string } = {}) {
     if (opts.down) return new Response("{}", { status: 503 });
     if (opts.refuse && init.method !== "GET") return Response.json({ error: opts.refuse }, { status: 400 });
     if (u.pathname === "/v1/manage/state") return Response.json(state);
+    if (u.pathname === "/v1/manage/installs") {
+      const team = opts.slack?.team;
+      return Response.json({ providers: opts.slack ? ["slack"] : [], installs: team ? [{ provider: "slack", id: "T0001", name: team, installedAt: 1 }] : [] });
+    }
+    if (u.pathname === "/v1/manage/installs/slack") return Response.json({ url: opts.slack?.url ?? "https://slack.com/oauth/v2/authorize?state=s1" }, { status: 201 });
     if (u.pathname.startsWith("/v1/manage/handles")) return init.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json({ handle: state.handles[0] }, { status: 201 });
     return new Response(null, { status: 204 });
   }) as unknown as typeof fetch;
@@ -102,6 +107,40 @@ describe("the Messaging page", () => {
     const page = await you.browser.fetch("/messaging");
     expect(page.status).toBe(503);
     expect(await page.text()).toContain("Messaging is unavailable right now");
+  });
+
+  it("lets owners and admins add Slack to a workspace, and says how it went", async () => {
+    const s = service({ slack: {} });
+    const env = await setup({ messaging: { url: URL_, fetch: s.fetch } });
+    const acme = await org(env, "acme");
+    // The owner sees the control; a member does not, and cannot start an install by posting.
+    const owner = await (await acme.owner.browser.fetch("/messaging")).text();
+    expect(owner).toContain('<form method="post" action="/messaging/slack"><input type="hidden" name="org" value="acme"><button type="submit">Add to Slack</button></form>');
+    expect(await (await acme.member.browser.fetch("/messaging")).text()).not.toContain("Add to Slack");
+    expect((await acme.member.browser.post("/messaging/slack", { org: "acme" })).status).toBe(403);
+    expect(s.calls.filter((c) => c.method === "POST" && c.path === "/v1/manage/installs/slack")).toEqual([]);
+    // The owner is sent to Slack, as the owner of that workspace.
+    const go = await acme.owner.browser.post("/messaging/slack", { org: "acme" });
+    expect(go.status).toBe(303);
+    expect(go.headers.get("location")).toBe("https://slack.com/oauth/v2/authorize?state=s1");
+    const start = s.calls.find((c) => c.method === "POST" && c.path === "/v1/manage/installs/slack")!;
+    expect(start.claims.org).toMatchObject({ id: acme.id, role: "owner" });
+    // Back from Slack: one line for each outcome, and an unknown one reads as a failure.
+    expect(await (await acme.owner.browser.fetch("/messaging?slack=installed")).text()).toContain('<p role="status">Slack added</p>');
+    expect(await (await acme.owner.browser.fetch("/messaging?slack=taken")).text()).toContain("already added to another workspace");
+    expect(await (await acme.owner.browser.fetch("/messaging?slack=nonsense")).text()).toContain("Slack couldn&#39;t be added. Try again.");
+    // Only Slack's own page is a place to send someone.
+    const elsewhere = await setup({ messaging: { url: URL_, fetch: service({ slack: { url: "https://evil.example/x" } }).fetch } });
+    const other = await org(elsewhere, "acme");
+    expect((await other.owner.browser.post("/messaging/slack", { org: "acme" })).status).toBe(503);
+  });
+
+  it("shows the Slack workspace bound to a workspace by name", async () => {
+    const env = await setup({ messaging: { url: URL_, fetch: service({ slack: { team: "Acme <HQ>" } }).fetch } });
+    const acme = await org(env, "acme");
+    const html = await (await acme.owner.browser.fetch("/messaging")).text();
+    expect(html).toContain("<p>Slack: Acme &lt;HQ&gt;</p>");
+    expect(html).not.toContain("Add to Slack");
   });
 
   it("is absent without the service", async () => {

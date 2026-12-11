@@ -37,6 +37,7 @@ Issuer: `https://accounts.admetos.org`
 | `/mcp/apps` | The MCP gateway's catalog of the caller's org (bearer: a gateway token) |
 | `/l/<urn>` | Open a record: 302 to the URL its app declares in manifest `objects`, or a short 404 page (`docs/specs/shared-model.md`, ADR 0015) |
 | `/v1/resolve?urn=` | The same as JSON: `{urn, app, kind, is, url}`; public, no token |
+| `/v1/orgs/:org/setup` | Workspace setup as JSON for the Admetos app (ADR 0051, `src/setup.ts`; bearer: a person's token at `urn:admetos:accounts`). GET for any member; POST names the workspace, installs first-party products, makes the first agent, records the AI client and invites people, owners and admins only, once per `Idempotency-Key` |
 | `/healthz` | Liveness |
 
 Tokens:
