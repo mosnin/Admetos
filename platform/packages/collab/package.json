@@ -1,0 +1,39 @@
+{
+  "name": "@admetos/collab",
+  "version": "0.1.0",
+  "description": "Collaboration for Admetos products: rooms tied to workspaces, presence, broadcast, shared storage on Yjs, comments and threads with mentions, a notifications inbox, version history and React bindings, behind ports with memory and Cloudflare adapters.",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./react": "./src/react.tsx",
+    "./cloudflare": "./src/cloudflare.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@admetos/contracts": "workspace:*",
+    "@admetos/sdk": "workspace:*",
+    "yjs": "^13.6.33",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

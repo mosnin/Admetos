@@ -1,0 +1,22 @@
+# Example Worker for @admetos/collab. Copy into a deployable app; nothing here is deployed by this package.
+name = "admetos-collab"
+main = "worker.ts"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "COLLAB_DB"
+database_name = "admetos-collab"
+database_id = "<set when the database is created>"
+migrations_dir = "node_modules/@admetos/collab/migrations"
+
+[[durable_objects.bindings]]
+name = "COLLAB_ROOM"
+class_name = "CollabRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CollabRoom"]
+
+# Secrets (Doppler project admetos-collab syncs them): ABLY_API_KEY, EVENTS_TOKEN.
+[vars]
+EVENTS_URL = "https://events.admetos.org"
