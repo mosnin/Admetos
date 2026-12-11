@@ -3,7 +3,7 @@ import type { EventEnvelope } from "@admetos/contracts";
 import { createEvent } from "@admetos/sdk/events";
 import type { RealtimePublisher, RealtimeTokenIssuer } from "@admetos/sdk/realtime";
 import { ClientMessage, CommentBody, Emoji, INLINE_UPDATE_LIMIT, fromBase64, parseMentions, toBase64, type PeerPresence, type Reply, type ServerMessage } from "./protocol.js";
-import { RoomId, RoomMetadata, RoomPermissions, accessFor, atLeast, principalUrn, roomChannel, roomUrn, type Access, type Principal, type RoomRecord } from "./rooms.js";
+import { RoomId, RoomMetadata, RoomPermissions, accessFor, atLeast, inboxChannel, principalUrn, roomChannel, roomUrn, type Access, type Principal, type RoomRecord } from "./rooms.js";
 import { docJSON, restoreInto } from "./doc.js";
 import type { CollabStore, CommentRecord, NotificationRecord, ThreadRecord, VersionRecord } from "./store.js";
 
@@ -132,6 +132,14 @@ export class CollabServer {
     await this.require(p, roomId, "read");
     if (!this.opts.tokens) throw new CollabError("not_found", "realtime is not configured");
     const channel = roomChannel(p.orgId, roomId);
+    const t = await this.opts.tokens.issueSubscribeToken({ orgId: p.orgId, clientId, channels: [channel], ttlSeconds: 3600 });
+    return { ...t, channel };
+  }
+
+  /** A subscribe-only token for the caller's own inbox channel: it only ever says "your inbox changed". */
+  async issueInboxToken(p: Principal, clientId: string): Promise<{ token: string; expiresAt: number; channel: string }> {
+    if (!this.opts.tokens) throw new CollabError("not_found", "realtime is not configured");
+    const channel = inboxChannel(p.orgId, p.id);
     const t = await this.opts.tokens.issueSubscribeToken({ orgId: p.orgId, clientId, channels: [channel], ttlSeconds: 3600 });
     return { ...t, channel };
   }
@@ -366,11 +374,15 @@ export class CollabServer {
   async markRead(p: Principal, id: string | "all"): Promise<void> {
     const at = this.now();
     const list = id === "all" ? await this.opts.store.listNotifications(p.orgId, p.id, 200) : [await this.opts.store.getNotification(p.orgId, id)];
+    let changed = false;
     for (const n of list) {
       if (!n || n.recipientId !== p.id || n.readAt !== undefined) continue;
       n.readAt = at;
       await this.opts.store.putNotification(n);
+      changed = true;
     }
+    // The reader's other tabs and devices update their count too.
+    if (changed) await this.fanout(inboxChannel(p.orgId, p.id), { t: "inbox" });
   }
 
   /**
@@ -379,13 +391,19 @@ export class CollabServer {
    * the recipient. `kind` must start with `$` so it never collides with
    * comment notifications.
    */
-  async triggerNotification(input: { orgId: string; recipientId: string; kind: string; roomId?: string; data?: Record<string, string>; by?: string }): Promise<NotificationRecord> {
+  async triggerNotification(input: { orgId: string; recipientId: string; kind: string; roomId?: string; data?: Record<string, string>; by?: string; id?: string }): Promise<NotificationRecord> {
     if (!/^\$[a-z][a-z0-9_.-]{0,63}$/.test(input.kind)) throw new CollabError("invalid", "custom kinds look like $review.requested");
+    if (input.id !== undefined && !/^nt_[A-Za-z0-9_.-]{1,125}$/.test(input.id)) throw new CollabError("invalid", "notification ids look like nt_...");
     const data = input.data === undefined ? undefined : parse(RoomMetadata, input.data);
+    // With an id the call is idempotent: asking twice for the same thing notifies once, and never marks it unread again.
+    if (input.id !== undefined) {
+      const prior = await this.opts.store.getNotification(input.orgId, input.id);
+      if (prior) return prior;
+    }
     const at = this.now();
     const n: NotificationRecord = {
       orgId: input.orgId,
-      id: this.newId("nt"),
+      id: input.id ?? this.newId("nt"),
       recipientId: input.recipientId,
       kind: input.kind,
       roomId: input.roomId,
@@ -395,7 +413,24 @@ export class CollabServer {
       updatedAt: at,
     };
     await this.opts.store.putNotification(n);
+    await this.fanout(inboxChannel(input.orgId, input.recipientId), { t: "inbox" });
     return n;
+  }
+
+  /**
+   * A product's notification no longer asks anything (the approval was decided, lapsed, or went to someone
+   * else): it is marked read and records how it ended in `data.state`. Unknown ids and ids already settled
+   * are left alone, so settling is idempotent. Answers whether anything changed.
+   */
+  async settleNotification(input: { orgId: string; id: string; state: string }): Promise<boolean> {
+    if (!/^[a-z][a-z_]{0,31}$/.test(input.state)) throw new CollabError("invalid", "a state is a short lowercase word");
+    const n = await this.opts.store.getNotification(input.orgId, input.id);
+    if (!n || !n.kind.startsWith("$") || n.data?.state !== undefined) return false;
+    n.data = { ...(n.data ?? {}), state: input.state };
+    n.readAt ??= this.now();
+    await this.opts.store.putNotification(n);
+    await this.fanout(inboxChannel(input.orgId, n.recipientId), { t: "inbox" });
+    return true;
   }
 
   // Version history --------------------------------------------------------
@@ -545,6 +580,7 @@ export class CollabServer {
       n.updatedAt = at;
       n.readAt = undefined;
       await this.opts.store.putNotification(n);
+      await this.fanout(inboxChannel(p.orgId, recipient), { t: "inbox" });
       await this.emit(p, "notification", "created", threadUrn(p.orgId, thread.id), { room: thread.roomId, thread: thread.id, recipient, reason }, `notification:${nid}:${c.id}`);
     }
     // Writing in a thread, or being mentioned in it, subscribes you (unless you opted out).

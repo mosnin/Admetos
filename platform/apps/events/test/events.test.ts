@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { SECURITY_HEADERS } from "@admetos/sdk/headers";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
-import { MAX_QUIET_SECONDS, QUIET_TYPE, QuietNotice, ACCOUNTS_EVENT_TYPES, AGENT_TOKEN_HEADER, EVENTS_AUDIENCE, accountsUrn, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
+import { CALL_APPROVAL_EVENT_TYPES, MAX_QUIET_SECONDS, QUIET_TYPE, type CallApprovalReactor, QuietNotice, ACCOUNTS_EVENT_TYPES, AGENT_TOKEN_HEADER, EVENTS_AUDIENCE, accountsUrn, EventEnvelope as Envelope, WEBHOOK_SIGNATURE_HEADER, type ActClaim, type EventEnvelope, type InstallationGrant, type OrgClaim } from "@admetos/contracts";
 import { admetosVerifier, appAudience, createEvent, memoryProvider, verifyAgentToken, verifyWebhook } from "@admetos/sdk";
 import { createApp, type QueueMessage } from "../src/app.js";
 import { OUTBOX_LEASE_MS, OUTBOX_RETENTION_MS, drainOutbox, pruneOutbox } from "../src/outbox.js";
 import { MAX_DELIVERY_ATTEMPTS, PAUSE_AFTER_FAILING_MS, SUBSCRIPTION_PAUSED_TYPE, SUBSCRIPTION_RESUMED_TYPE } from "../src/failures.js";
 import { INFLIGHT_STALE_MS, PAUSE_BASE_MS, tickBackpressure } from "../src/backpressure.js";
 import type { InstallationDirectory } from "../src/installations.js";
-import { derivedTraceparent, handleDeadLetterQueue, handleQueue } from "../src/queue.js";
+import { derivedTraceparent, handleDeadLetterQueue, handleQueue, isCallApproval } from "../src/queue.js";
 import { flushSpans, installRecorder, spanRecorder } from "@admetos/sdk/spans";
 import { importSecretKey } from "../src/secrets.js";
 import { checkWebhookEndpoint, dohResolver, isPrivateAddress, type Resolver } from "@admetos/sdk/ssrf";
@@ -112,6 +112,15 @@ function harness(
     lookups: 0,
     /** Installations the workspace removed, by `<org>/<app>`: what Accounts' `removedGrant` answers for that id. */
     removed: new Map<string, { id: string; grant: InstallationGrant; removedAt: number }>(),
+    /** What Accounts' approval notices were handed, and whether it is failing. */
+    approvals: [] as { orgId: string; type: string; subject?: string | undefined }[],
+    approvalsDown: false,
+  };
+  const approvals: CallApprovalReactor = {
+    async apply(orgId, e) {
+      if (state.approvalsDown) throw new Error("accounts unreachable");
+      state.approvals.push({ orgId, type: e.type, subject: e.subject });
+    },
   };
   const everything: InstallationGrant = { scopes: ["events:publish", "events:subscribe"], subscribes: ["com.admetos.*"] };
   for (const org of [ORG_A.id, ORG_B.id]) for (const a of ["operate", "stored"]) state.installs.set(`${org}/${a}`, everything);
@@ -192,7 +201,7 @@ function harness(
       retry: (o?: { delaySeconds?: number }) => outcome.retried.push({ body: m.body, delaySeconds: o?.delaySeconds }),
     })) as unknown as Message<QueueMessage>[];
     // As index.ts wires it: webhooks go through tracedFetch.
-    await handleQueue({ messages }, { db: d1, queue, realtime, fetch: tracedFetch(fakeFetch), resolve, secretKey: () => state.secretKey(), installations, now, inflightLimits, ...quietTimers });
+    await handleQueue({ messages }, { db: d1, queue, realtime, fetch: tracedFetch(fakeFetch), resolve, secretKey: () => state.secretKey(), installations, now, inflightLimits, ...quietTimers, approvals });
     return outcome;
   }
   async function drain() {
@@ -604,6 +613,33 @@ describe("queue consumer", () => {
     expect(fan.acked).toHaveLength(1);
     await h.drain();
     expect(h.posts).toHaveLength(1);
+  });
+});
+
+describe("approval notices", () => {
+  it("hands each of Govern's approval events to Accounts once, retried on its own, and nothing else", async () => {
+    const everything = { scopes: ["events:publish", "events:subscribe"], subscribes: ["com.admetos.*"] };
+    h.state.installs.set(`${ORG_A.id}/govern`, everything);
+    const pub = await token({ app: "govern", org: ORG_A, scope: "events:publish" });
+    const subject = "urn:admetos:govern:call_approval:apr_01jq8x2m4n6p8r0t2v4x6z8b0f";
+    const asked = ev("govern", ORG_A.id, { type: CALL_APPROVAL_EVENT_TYPES.requested, subject, data: { object: { title: "Deploy" } } });
+    const other = ev("govern", ORG_A.id);
+    expect((await h.call("POST", "/v1/events", pub, { events: [asked, other] })).status).toBe(200);
+    h.state.approvalsDown = true;
+    const first = await h.drainOnce(); // fan-outs
+    expect(first.retried).toEqual([]);
+    const second = await h.drainOnce(); // the approval message alone
+    expect(second.retried.map((r) => r.body.kind)).toEqual(["approval"]);
+    h.state.approvalsDown = false;
+    h.sent.push({ body: second.retried[0]!.body, attempts: 2 });
+    await h.drain();
+    expect(h.state.approvals).toEqual([{ orgId: ORG_A.id, type: CALL_APPROVAL_EVENT_TYPES.requested, subject }]);
+  });
+
+  it("acts only on Govern's own events", () => {
+    expect(isCallApproval({ type: CALL_APPROVAL_EVENT_TYPES.decided }, "govern")).toBe(true);
+    expect(isCallApproval({ type: CALL_APPROVAL_EVENT_TYPES.decided }, "operate")).toBe(false);
+    expect(isCallApproval({ type: "com.admetos.govern.agent.status_changed" }, "govern")).toBe(false);
   });
 });
 

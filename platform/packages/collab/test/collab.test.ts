@@ -3,6 +3,7 @@ import * as Y from "yjs";
 import { RoomClient, memoryConnection } from "../src/client.js";
 import { CollabError } from "../src/server.js";
 import { mentionToken, toBase64 } from "../src/protocol.js";
+import { inboxChannel } from "../src/rooms.js";
 import { ada, bo, mallory, owner, scout, setup } from "./helpers.js";
 
 async function roomWithTwo(permissions: unknown = {}) {
@@ -227,6 +228,40 @@ describe("comments, mentions and the inbox", () => {
     await expect(server.triggerNotification({ orgId: ada.orgId, recipientId: "usr_ada", kind: "thread" })).rejects.toMatchObject({ code: "invalid" });
     await server.triggerNotification({ orgId: ada.orgId, recipientId: "usr_ada", kind: "$review.requested", data: { page: "p_1" } });
     expect((await server.inbox(ada)).map((n) => n.kind)).toEqual(["$review.requested"]);
+  });
+
+  it("notifies once per id, settles once, and nudges only the recipient's inbox channel", async () => {
+    const { server, realtime } = setup();
+    const heard: string[] = [];
+    realtime.subscribe(inboxChannel(ada.orgId, ada.id), (m) => heard.push(`ada:${(m.data as { t: string }).t}`));
+    realtime.subscribe(inboxChannel(bo.orgId, bo.id), (m) => heard.push(`bo:${(m.data as { t: string }).t}`));
+    const input = { orgId: ada.orgId, recipientId: ada.id, kind: "$approval.requested", id: "nt_apr_x_usr_ada", data: { kind: "approval", ref: "apr_x", title: "Ship" } };
+    const first = await server.triggerNotification(input);
+    await server.markRead(ada, first.id);
+    const again = await server.triggerNotification(input);
+    expect(again.readAt).toBeDefined();
+    expect(await server.inbox(ada)).toHaveLength(1);
+    await expect(server.triggerNotification({ ...input, id: "not an id" })).rejects.toMatchObject({ code: "invalid" });
+
+    expect(await server.settleNotification({ orgId: ada.orgId, id: first.id, state: "approved" })).toBe(true);
+    expect(await server.settleNotification({ orgId: ada.orgId, id: first.id, state: "denied" })).toBe(false);
+    expect(await server.settleNotification({ orgId: ada.orgId, id: "nt_missing", state: "denied" })).toBe(false);
+    expect((await server.inbox(ada))[0]!.data).toMatchObject({ state: "approved" });
+    // Created, read, settled: three nudges, all on Ada's channel.
+    expect(heard).toEqual(["ada:inbox", "ada:inbox", "ada:inbox"]);
+  });
+
+  it("nudges the inbox of everyone a comment notifies, and mints an inbox token for the caller's own channel only", async () => {
+    const { server, realtime } = setup();
+    await server.createRoom(ada, { id: "doc-1" });
+    const heard: string[] = [];
+    realtime.subscribe(inboxChannel(bo.orgId, bo.id), () => heard.push("bo"));
+    realtime.subscribe(inboxChannel(ada.orgId, ada.id), () => heard.push("ada"));
+    await server.createThread(ada, "doc-1", { body: `${mentionToken("Bo", bo.id)} look` });
+    expect(heard).toEqual(["bo"]);
+    const t = await server.issueInboxToken(bo, bo.id);
+    expect(t.channel).toBe(inboxChannel(bo.orgId, bo.id));
+    expect(t.channel).toMatch(/^org:org_acme:collab:inbox:[0-9a-f]+$/);
   });
 
   it("refreshes a client's threads when someone comments", async () => {

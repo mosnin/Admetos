@@ -78,6 +78,12 @@ export function useThreads(subject: Subject | null): { threads: CollabThread[] |
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [port, key, changes, tick]);
+  // Live: anyone's comment, reaction or resolve refetches; so does every reconnect, and a timer while offline.
+  useEffect(() => {
+    if (!port || !subject) return;
+    return port.follow(subject, () => setTick((t) => t + 1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [port, key]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   return { threads: state.key === key ? state.threads : null, failed: state.key === key && state.failed, reload };
 }
@@ -92,21 +98,20 @@ export function useInbox(open: boolean): { items: Notice[]; count: number; ready
   const changes = useChanges(port);
   const waiting = useResource("approvals:waiting", (c) => c.approvals("waiting"));
   const [got, setGot] = useState<{ items: Notice[]; unread: number } | null>(null);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!port) return;
     let live = true;
-    const load = () =>
-      port.inbox().then(
-        (r) => live && setGot(r),
-        () => undefined,
-      );
-    void load();
-    const timer = setInterval(load, 30_000);
+    port.inbox().then(
+      (r) => live && setGot(r),
+      () => undefined,
+    );
     return () => {
       live = false;
-      clearInterval(timer);
     };
-  }, [port, changes, open]);
+  }, [port, changes, open, tick]);
+  // The count moves the moment someone mentions this person, live or by a timer when the feed is down.
+  useEffect(() => port?.followInbox(() => setTick((t) => t + 1)), [port]);
   const asks = waiting.status === "ready" ? waiting.data.filter((a) => a.mayVote && a.status === "pending") : [];
   return useMemo(() => {
     const listed = new Set((got?.items ?? []).filter((n) => n.kind === "approval" && n.subject).map((n) => n.subject!.id));

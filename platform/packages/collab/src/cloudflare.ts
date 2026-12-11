@@ -110,6 +110,22 @@ export interface CollabEnv {
   EVENTS_TOKEN?: string;
 }
 
+/**
+ * One `CollabServer` on the environment's D1, realtime and bus. The room's object uses it; so does a bound
+ * Worker's RPC for what no room serializes (a product's own notifications, which are one D1 row each).
+ */
+export function collabServerFor(env: CollabEnv): CollabServer {
+  const realtime = env.ABLY_API_KEY ? ablyProvider({ apiKey: env.ABLY_API_KEY }) : undefined;
+  const events: EventSink | undefined = env.EVENTS_URL && env.EVENTS_TOKEN ? eventsClient({ baseUrl: env.EVENTS_URL, token: env.EVENTS_TOKEN }) : undefined;
+  return new CollabServer({
+    store: d1Store(env.COLLAB_DB),
+    realtime,
+    tokens: realtime,
+    events,
+    onError: (what, err) => console.warn(`collab: ${what} failed`, err instanceof Error ? err.message : "unknown"),
+  });
+}
+
 /** Internal header carrying the verified principal from the Worker to the room's object. */
 export const PRINCIPAL_HEADER = "x-admetos-collab-principal";
 
@@ -118,15 +134,7 @@ export class CollabRoom implements DurableObject {
   private readonly handle: (req: Request) => Promise<Response>;
 
   constructor(_state: DurableObjectState, env: CollabEnv) {
-    const realtime = env.ABLY_API_KEY ? ablyProvider({ apiKey: env.ABLY_API_KEY }) : undefined;
-    const events: EventSink | undefined = env.EVENTS_URL && env.EVENTS_TOKEN ? eventsClient({ baseUrl: env.EVENTS_URL, token: env.EVENTS_TOKEN }) : undefined;
-    const server = new CollabServer({
-      store: d1Store(env.COLLAB_DB),
-      realtime,
-      tokens: realtime,
-      events,
-      onError: (what, err) => console.warn(`collab: ${what} failed`, err instanceof Error ? err.message : "unknown"),
-    });
+    const server = collabServerFor(env);
     this.handle = collabHandler(server, async (req) => {
       const raw = req.headers.get(PRINCIPAL_HEADER);
       return raw ? (JSON.parse(raw) as Principal) : null;

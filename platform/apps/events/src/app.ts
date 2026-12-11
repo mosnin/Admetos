@@ -46,7 +46,9 @@ const log = createLogger("events");
 /** What the bus puts on the `admetos-events` queue. Both kinds carry the org so the consumer never reads across orgs. */
 export type QueueMessage =
   | { kind: "fanout"; orgid: string; id: string }
-  | { kind: "deliver"; orgid: string; eventId: string; subscriptionId: string; probe?: boolean; final?: boolean };
+  | { kind: "deliver"; orgid: string; eventId: string; subscriptionId: string; probe?: boolean; final?: boolean }
+  /** One of Govern's approval events for Accounts to turn into notifications (`CallApprovalReactor`), retried on its own. */
+  | { kind: "approval"; orgid: string; id: string };
 
 export interface Deps {
   db: D1Database;

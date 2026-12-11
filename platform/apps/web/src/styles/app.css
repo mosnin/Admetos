@@ -1038,6 +1038,21 @@ button.list-r:hover {
   gap: 10px;
   align-items: flex-start;
 }
+/* A comment that arrived while the discussion was open enters; under reduced motion it only fades. */
+.disc-c-new {
+  animation: disc-arrive var(--duration-medium) var(--ease-out) both;
+}
+@keyframes disc-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .disc-c-new {
+    animation: t-fade var(--duration-quick) linear both;
+  }
+}
 .disc-body {
   margin-top: 2px;
   font-size: 0.875rem;
