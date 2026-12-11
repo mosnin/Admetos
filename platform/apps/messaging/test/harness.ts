@@ -1,8 +1,9 @@
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
-import { MESSAGING_APP, MESSAGING_AUDIENCE, type OrgClaim } from "@admetos/contracts";
+import { MESSAGING_APP, MESSAGING_AUDIENCE, type MessagingProvider, type OrgClaim } from "@admetos/contracts";
 import { admetosVerifier, appAudience, verifyAgentToken } from "@admetos/sdk/auth";
 import { fakeMessagingProvider, FAKE_LINES } from "@admetos/conformance";
 import { createApp } from "../src/app.js";
+import type { InstallFlow } from "../src/installs.js";
 import { messagingManifest } from "../src/manifest.js";
 import type { Core } from "../src/service.js";
 import { testD1 } from "./d1.js";
@@ -66,12 +67,12 @@ export function gatewayPersonToken(opts: { user?: string; orgId?: string } = {})
   return sign({ client_id: "cl_mcp", app: "mcp", scope: "messaging:read messaging:send", org: org(opts.orgId ?? ORG_A, "member") }, opts.user ?? ALICE, appAudience(MESSAGING_APP));
 }
 
-export function harness(opts: { provider?: boolean } = {}) {
+export function harness(opts: { provider?: boolean; providers?: (db: D1Database) => MessagingProvider[]; installs?: (db: D1Database) => InstallFlow[] } = {}) {
   const { d1, raw } = testD1();
   const provider = fakeMessagingProvider();
   // A Tuesday, 12:00 UTC.
   const state = { clock: Date.UTC(2026, 11, 8, 12, 0, 0) };
-  const core: Core = { db: d1, provider: opts.provider === false ? null : provider, now: () => state.clock, accountsUrl: ISS };
+  const core: Core = { db: d1, providers: opts.providers ? opts.providers(d1) : opts.provider === false ? [] : [provider], now: () => state.clock, accountsUrl: ISS };
   const service = admetosVerifier({ issuer: ISS, audience: MESSAGING_AUDIENCE, jwks });
   const person = admetosVerifier({ issuer: ISS, audience: appAudience(MESSAGING_APP), jwks });
   const app = createApp({
@@ -80,6 +81,7 @@ export function harness(opts: { provider?: boolean } = {}) {
     verifyPerson: (t) => person.verifyAccessToken(t),
     verifyAgent: (t) => verifyAgentToken(t, { issuer: ISS, audience: appAudience(MESSAGING_APP), jwks }),
     manifest: messagingManifest("https://messaging.admetos.org"),
+    ...(opts.installs ? { installs: opts.installs(d1) } : {}),
   });
 
   async function call(method: string, path: string, token: string | Promise<string> | null, body?: unknown) {

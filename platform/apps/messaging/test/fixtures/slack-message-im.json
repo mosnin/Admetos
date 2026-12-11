@@ -1,0 +1,9 @@
+{
+  "token": "deprecated-verification-token",
+  "team_id": "T0ACME001",
+  "api_app_id": "A0EXAMPLE",
+  "type": "event_callback",
+  "event_id": "Ev0EXAMPLE001",
+  "event_time": 1796817600,
+  "event": { "type": "message", "channel_type": "im", "channel": "D0ALICE01", "user": "U0ALICE01", "text": "Is the deploy done?", "ts": "1796817600.000100", "event_ts": "1796817600.000100" }
+}

@@ -1,5 +1,6 @@
-import { normalizeAddress, type InboundMessage, type MessagingChannel, type MessagingProvider } from "@admetos/contracts";
+import { normalizeAddress, type DeliveryReceipt, type InboundMessage, type MessagingChannel, type MessagingProvider, type ProviderDelivery } from "@admetos/contracts";
 import { createLogger } from "@admetos/sdk/trace";
+import { verifyStandardWebhook } from "./webhooks.js";
 
 const log = createLogger("messaging");
 
@@ -16,11 +17,18 @@ const log = createLogger("messaging");
  * - Webhooks: Standard Webhooks, HMAC-SHA256 of `id.timestamp.body` with the
  *   endpoint's `whsec_` secret, within five minutes, compared in constant
  *   time; `webhook-id` is the same across retries and is the dedupe key.
+ *   The body is the event itself (`{id, type, apiVersion, data: {projectId,
+ *   object}}`), never wrapped; an event of another API version or another
+ *   project is acknowledged and ignored.
+ * - Receipts: `message.delivered` and `message.failed` name the message
+ *   `send` returned. A send answered with status `failed` did not go.
+ * - Retries: Photon retries 404, 408, 429, 5xx and timeouts, stops on any
+ *   other 4xx, and disables the destination on 410, so the service answers
+ *   503 to ask again and never 410.
  */
 export const PHOTON_API = "https://api.photon.codes";
 /** The API contract date this adapter was written against. */
 export const PHOTON_VERSION = "2026-07-01";
-const TOLERANCE_SECONDS = 5 * 60;
 const TIMEOUT_MS = 10_000;
 
 export interface PhotonLine {
@@ -52,86 +60,71 @@ export class PhotonError extends Error {
   }
 }
 
-function b64decode(s: string): Uint8Array<ArrayBuffer> {
-  const bin = atob(s);
-  const out = new Uint8Array(new ArrayBuffer(bin.length));
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-function b64encode(bytes: Uint8Array): string {
-  let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
-}
-
-function constantTimeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
-/** The Standard Webhooks signature of a body, `v1,<base64>`. Exported for tests and the conformance suite. */
-export async function standardWebhookSignature(secret: string, id: string, timestamp: string, body: string): Promise<string> {
-  const raw = secret.startsWith("whsec_") ? secret.slice(6) : secret;
-  const key = await crypto.subtle.importKey("raw", b64decode(raw), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${id}.${timestamp}.${body}`)));
-  return `v1,${b64encode(mac)}`;
-}
-
-/** Verify a Standard Webhooks delivery. A rotating secret sends two signatures; either may match. */
-export async function verifyStandardWebhook(secret: string, headers: Headers, body: string, nowSeconds: number): Promise<{ id: string } | null> {
-  const id = headers.get("webhook-id");
-  const ts = headers.get("webhook-timestamp");
-  const sigs = headers.get("webhook-signature");
-  if (!id || !ts || !sigs || !/^\d{1,12}$/.test(ts)) return null;
-  if (Math.abs(nowSeconds - Number(ts)) > TOLERANCE_SECONDS) return null;
-  let expected: string;
-  try {
-    expected = await standardWebhookSignature(secret, id, ts, body);
-  } catch {
-    return null;
-  }
-  for (const s of sigs.split(" ")) if (s.startsWith("v1,") && constantTimeEqual(s, expected)) return { id };
-  return null;
-}
+export { standardWebhookSignature, verifyStandardWebhook } from "./webhooks.js";
 
 interface PhotonMessage {
   id?: unknown;
   platform?: unknown;
   sentBy?: { handle?: unknown; id?: unknown; kind?: unknown };
+  /** Present in some versions' examples; otherwise the line is the space's other participant. */
   receivedBy?: { id?: unknown };
-  space?: { id?: unknown; kind?: unknown };
+  space?: { id?: unknown; kind?: unknown; participantIds?: unknown };
   content?: { type?: unknown; text?: unknown };
   createdAt?: unknown;
 }
 
 /** Read Photon's `message.received` into the port's shape. Anything else (typing, receipts, groups, attachments) is not a message here. */
-export function readPhotonEvent(deliveryId: string, raw: unknown, now: number): InboundMessage[] {
-  const e = raw as { type?: unknown; data?: { object?: PhotonMessage } };
-  if (!e || e.type !== "message.received") return [];
+export function readPhotonEvent(deliveryId: string, raw: unknown, now: number, expect: { projectId?: string } = {}): InboundMessage[] {
+  return readPhotonDelivery(deliveryId, raw, now, expect).messages;
+}
+
+type PhotonEvent = { type?: unknown; apiVersion?: unknown; data?: { projectId?: unknown; object?: PhotonMessage } };
+
+/** Everything in one Photon event: a received message, or a receipt for one the service sent. */
+export function readPhotonDelivery(deliveryId: string, raw: unknown, now: number, expect: { projectId?: string } = {}): ProviderDelivery {
+  const none: ProviderDelivery = { messages: [], receipts: [] };
+  const e = raw as PhotonEvent;
+  if (!e || typeof e !== "object") return none;
+  // Another version's payloads mean something else; another project's are not ours.
+  if (e.apiVersion !== undefined && e.apiVersion !== PHOTON_VERSION) {
+    log.warn("a Photon event of another API version", { apiVersion: String(e.apiVersion).slice(0, 20) });
+    return none;
+  }
+  if (expect.projectId && e.data?.projectId !== undefined && e.data.projectId !== expect.projectId) return none;
   const m = e.data?.object;
-  if (!m || typeof m.id !== "string" || typeof m.platform !== "string") return [];
+  if (e.type === "message.delivered" || e.type === "message.failed") {
+    if (!m || typeof m.id !== "string") return none;
+    const receipt: DeliveryReceipt = { deliveryId, providerMessageId: m.id, status: e.type === "message.delivered" ? "delivered" : "failed", at: now };
+    return { messages: [], receipts: [receipt] };
+  }
+  if (e.type !== "message.received") return none;
+  const message = readReceived(deliveryId, m, now);
+  return { messages: message ? [message] : [], receipts: [] };
+}
+
+function readReceived(deliveryId: string, m: PhotonMessage | undefined, now: number): InboundMessage | undefined {
+  if (!m || typeof m.id !== "string" || typeof m.platform !== "string") return undefined;
   const channel = PLATFORMS[m.platform];
-  if (!channel || m.content?.type !== "text" || typeof m.content.text !== "string") return [];
-  if (m.space?.kind !== "direct" || typeof m.space.id !== "string" || typeof m.receivedBy?.id !== "string") return [];
+  if (!channel || m.content?.type !== "text" || typeof m.content.text !== "string") return undefined;
+  if (m.space?.kind !== "direct" || typeof m.space.id !== "string") return undefined;
+  const senderId = typeof m.sentBy?.id === "string" ? m.sentBy.id : undefined;
+  const others = Array.isArray(m.space.participantIds) ? m.space.participantIds.filter((p): p is string => typeof p === "string" && p !== senderId) : [];
+  const line = typeof m.receivedBy?.id === "string" ? m.receivedBy.id : others.length === 1 ? others[0] : undefined;
+  if (!line) return undefined;
   const from = typeof m.sentBy?.handle === "string" ? normalizeAddress(channel, m.sentBy.handle) : undefined;
-  if (!from) return [];
+  if (!from) return undefined;
   const at = typeof m.createdAt === "string" ? Date.parse(m.createdAt) : NaN;
-  return [
-    {
-      deliveryId,
-      providerMessageId: m.id,
-      channel,
-      from,
-      conversation: m.space.id,
-      line: m.receivedBy.id,
-      text: m.content.text.slice(0, 4000),
-      senderKind: m.sentBy?.kind === "human" ? "human" : "agent",
-      at: Number.isFinite(at) ? at : now,
-    },
-  ];
+  return {
+    deliveryId,
+    providerMessageId: m.id,
+    channel,
+    from,
+    conversation: m.space.id,
+    line,
+    text: m.content.text.slice(0, 4000),
+    senderKind: m.sentBy?.kind === "human" ? "human" : "agent",
+    at: Number.isFinite(at) ? at : now,
+  };
 }
 
 export function photonProvider(opts: PhotonOptions): MessagingProvider {
@@ -162,6 +155,18 @@ export function photonProvider(opts: PhotonOptions): MessagingProvider {
   }
 
   const platformOf = (c: MessagingChannel) => c;
+
+  async function accept({ headers, body, now }: { headers: Headers; body: string; now: number }): Promise<ProviderDelivery | null> {
+    const ok = await verifyStandardWebhook(opts.webhookSecret, headers, body, Math.floor(now / 1000));
+    if (!ok) return null;
+    let raw: unknown;
+    try {
+      raw = JSON.parse(body);
+    } catch {
+      return { messages: [], receipts: [] };
+    }
+    return readPhotonDelivery(ok.id, raw, now, { projectId: opts.projectId });
+  }
 
   return {
     name: "photon",
@@ -194,24 +199,19 @@ export function photonProvider(opts: PhotonOptions): MessagingProvider {
         spaceId = space.id;
         senderId = own.user;
       }
-      const sent = await call<{ id: string }>(
+      const sent = await call<{ id: string; status?: string }>(
         "POST",
         `/v1/projects/${project}/messages`,
         { spaceId, senderId, ...(replyTo ? { parentMessageId: replyTo } : {}), content: { type: "text", format: "plain", text } },
         `send-${key}`,
       );
+      // Photon answers `failed` when it could not send at all; dispatched and accepted mean it is on its way.
+      if (sent.status === "failed") throw new PhotonError(422, "/messages");
       return { providerMessageId: sent.id, conversation: spaceId };
     },
-    async receive({ headers, body, now }) {
-      const ok = await verifyStandardWebhook(opts.webhookSecret, headers, body, Math.floor(now / 1000));
-      if (!ok) return null;
-      let raw: unknown;
-      try {
-        raw = JSON.parse(body);
-      } catch {
-        return [];
-      }
-      return readPhotonEvent(ok.id, raw, now);
+    accept,
+    async receive(req) {
+      return (await accept(req))?.messages ?? null;
     },
   };
 }

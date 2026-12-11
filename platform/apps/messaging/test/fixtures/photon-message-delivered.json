@@ -1,0 +1,8 @@
+{
+  "id": "pho_evt_EXAMPLE0002",
+  "type": "message.delivered",
+  "apiVersion": "2026-07-01",
+  "source": "sms.photon",
+  "timestamp": "2026-12-08T12:00:05.000Z",
+  "data": { "projectId": "pho_prj_test", "object": { "id": "pho_msg_out1", "projectId": "pho_prj_test", "platform": "sms", "status": "delivered" } }
+}

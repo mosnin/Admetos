@@ -16,16 +16,19 @@ import {
   parseDestinationKey,
   type AccessTokenClaims,
   type AgentTokenClaims,
+  type ProviderDelivery,
   type Sender,
 } from "@admetos/contracts";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { createLogger, errorFields, setSpanAttributes } from "@admetos/sdk/trace";
+import { listInstalls, type InstallFlow } from "./installs.js";
 import { handleRpc, type McpCaller } from "./mcp.js";
 import {
   Refused,
   acknowledge,
   addHandle,
   applyLifecycle,
+  applyReceipts,
   clearRoute,
   confirmHandle,
   grantSender,
@@ -52,11 +55,14 @@ export interface Deps {
   /** Verifies an agent token at this app's own audience (ADR 0011). */
   verifyAgent(token: string): Promise<AgentTokenClaims>;
   manifest: Record<string, unknown>;
+  /** Providers whose app an admin adds to a workspace's own account (Slack). */
+  installs?: readonly InstallFlow[];
 }
 
 type Env = { Variables: { claims: AccessTokenClaims } };
 
 const MEMBER_ROLES = new Set(["owner", "admin", "member"]);
+const ADMIN_ROLES = new Set(["owner", "admin"]);
 const MAX_BODY_BYTES = 64 * 1024;
 
 export function createApp(deps: Deps) {
@@ -188,6 +194,38 @@ export function createApp(deps: Deps) {
     return c.body(null, 204);
   });
 
+  // ---- installs: a provider's app added to the workspace's own account (owner or admin) ----
+
+  const installFlow = (c: Context) => {
+    const flow = deps.installs?.find((f) => f.provider === c.req.param("provider"));
+    if (!flow) throw new Refused(404, "not_found", "no such provider");
+    return flow;
+  };
+  const admin = (c: Context<Env>) => {
+    const p = person(c);
+    if (!ADMIN_ROLES.has(c.get("claims").org.role)) throw new Refused(403, "forbidden", "an owner or admin installs apps for the workspace");
+    return p;
+  };
+  app.get("/v1/manage/installs", authed, manage, async (c) => {
+    const p = person(c);
+    return c.json({ providers: (deps.installs ?? []).map((f) => f.provider), installs: await listInstalls(core.db, p.org) });
+  });
+  app.post("/v1/manage/installs/:provider", authed, manage, async (c) => {
+    const p = admin(c);
+    return c.json(await installFlow(c).start({ org: p.org, person: p.id }), 201);
+  });
+  app.delete("/v1/manage/installs/:provider/:id", authed, manage, async (c) => {
+    const p = admin(c);
+    const id = c.req.param("id") ?? "";
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || !(await installFlow(c).remove(p.org, id))) throw new Refused(404, "not_found", "no such install");
+    return c.body(null, 204);
+  });
+  // The provider sends the admin back here; the state it carries is the only authority.
+  app.get("/v1/installs/:provider/callback", async (c) => {
+    const { redirect } = await installFlow(c).finish(new URL(c.req.url).searchParams);
+    return c.redirect(redirect, 302);
+  });
+
   // ---- lifecycle (Accounts' outbox) ----------------------------------------------------
 
   app.post("/v1/lifecycle", authed, fromAccounts(MESSAGING_LIFECYCLE_SCOPE), async (c) => {
@@ -222,22 +260,28 @@ export function createApp(deps: Deps) {
 
   // ---- the provider's webhook ---------------------------------------------------------------
 
-  app.post("/v1/inbound", async (c) => {
-    if (!core.provider) return c.json({ error: "provider_unavailable" }, 503);
+  // `/v1/inbound` is the first provider's (Photon's, as it always was); each provider also has its own path.
+  const inbound = async (c: Context, provider: (typeof core.providers)[number] | undefined) => {
+    if (!provider) return c.json({ error: "provider_unavailable" }, 503);
     const text = await c.req.text();
     if (text.length > 256 * 1024) return c.json({ error: "too_large" }, 413);
-    const messages = await core.provider.receive({ headers: c.req.raw.headers, body: text, now: core.now() });
+    const req = { headers: c.req.raw.headers, body: text, now: core.now() };
+    const delivery: ProviderDelivery | null = provider.accept ? await provider.accept(req) : await provider.receive(req).then((messages) => (messages ? { messages, receipts: [] } : null));
     // Not from the provider: refuse without saying why.
-    if (!messages) return c.json({ error: "unauthorized" }, 401);
+    if (!delivery) return c.json({ error: "unauthorized" }, 401);
     try {
-      await receive(core, messages);
+      await receive(core, delivery.messages, provider.name);
+      if (delivery.receipts.length) await applyReceipts(core, provider.name, delivery.receipts);
     } catch (err) {
-      log.error("an inbound delivery failed", errorFields(err));
+      log.error("an inbound delivery failed", { provider: provider.name, ...errorFields(err) });
       // 503 asks the provider to deliver it again.
       return c.json({ error: "retry" }, 503);
     }
+    if (delivery.answer) return c.body(delivery.answer.body, delivery.answer.status, { "content-type": delivery.answer.contentType });
     return c.body(null, 204);
-  });
+  };
+  app.post("/v1/inbound", (c) => inbound(c, core.providers[0]));
+  app.post("/v1/inbound/:provider", (c) => inbound(c, core.providers.find((p) => p.name === c.req.param("provider"))));
 
   // ---- MCP (the gateway) --------------------------------------------------------------------
 
