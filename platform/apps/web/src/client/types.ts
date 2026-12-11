@@ -69,6 +69,8 @@ export interface Agent {
   asked30d: number;
   scorecard: Scorecard | null;
   mandates: number;
+  /** The orb colour the person chose (an ORB_PALETTE index); absent, the colour is seeded from the id. */
+  orb?: number;
 }
 
 export interface AgentRun {
@@ -262,4 +264,36 @@ export interface Home {
   setup: { agents: boolean; connections: boolean; budget: boolean };
   /** Admin view only: what went wrong in the period. */
   exceptions: { id: string; kind: "denied" | "missed_claim" | "over_budget" | "connection_failed"; text: string; at: string; href: string }[];
+}
+
+/** The AI clients setup can connect (the site kit's install rows). */
+export type AiClient = "claude" | "codex" | "grok";
+
+/** What setup knows about this workspace. Each field is read from the platform, never a stored checklist. */
+export interface SetupState {
+  /** The person finished setup, or the workspace was set up before setup existed. */
+  done: boolean;
+  workspaceName: string;
+  /** Product ids (ecosystem registry) installed in the workspace. */
+  products: string[];
+  agent: { id: string; name: string; orb: number } | null;
+  client: AiClient | null;
+  invited: number;
+  /** The workspace's one MCP address (ADR 0012). */
+  mcpUrl: string;
+}
+
+export interface SetupInput {
+  workspaceName: string;
+  products: string[];
+  agent: { name: string; orb: number } | null;
+  client: AiClient | null;
+  invites: string[];
+}
+
+/** One thing setup did, and where it can be changed afterwards. */
+export interface SetupLedgerEntry {
+  code: "workspace_named" | "products_installed" | "agent_created" | "client_chosen" | "people_invited";
+  value: string;
+  href: string;
 }

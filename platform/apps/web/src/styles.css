@@ -3,46 +3,54 @@
 @import "./styles/agent-orb.css";
 @import "./styles/shell.css";
 @import "./styles/app.css";
+@import "./styles/preloader.css";
+@import "./styles/setup.css";
 
 /*
- * The Admetos app's tokens. Podium's design system is the ecosystem's shared one
- * (platform/docs/design/STANDARD.md, MAPPING.md): the same surfaces, ink, corners,
- * shadows and motion, so a person moving between Podium, Pipes and Admetos meets one
- * product family. The standard's role names are aliased below each Podium name.
- *
- * Values are HSL triples so Tailwind can apply opacity (bg-accent/10).
+ * The app's tokens: one source for every colour, in light and dark. Structure, corners, shadows and motion
+ * are Podium's (the ecosystem's shared design system, platform/docs/design/STANDARD.md); the colour is the
+ * Admetos mark's (public/brand-mark-96.png): an indigo and a cyan held in a cool, faintly lilac neutral.
+ *   primary  the mark's indigo, the one solid action
+ *   accent   the mark's cyan, deepened until it reads as text on white: focus, selection, what needs you
+ *   brand-*  the mark's three hues, for brand moments only (the preloader, the setup preview wash)
+ * Components never carry a hex: they read these names. Values are HSL triples so Tailwind can apply
+ * opacity (bg-accent/10).
  */
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   /* Surfaces: canvas, surface, surface-inset, fill */
-  --canvas: 0 0% 96%;
+  --canvas: 240 24% 96.5%;
   --background: 0 0% 100%;
   --card: 0 0% 100%;
-  --subtle: 0 0% 98%;
-  --muted: 0 0% 93%;
-  --border: 0 0% 92.5%;
-  --border-strong: 0 0% 84%;
+  --subtle: 240 20% 98.4%;
+  --muted: 240 16% 93.5%;
+  --border: 240 14% 91.5%;
+  --border-strong: 240 10% 83%;
   /* Ink */
-  --foreground: 0 0% 6%;
-  --muted-foreground: 0 0% 40%;
-  --faint: 0 0% 58%;
+  --foreground: 240 24% 8%;
+  --muted-foreground: 240 8% 40%;
+  --faint: 240 6% 56%;
   /* Actions */
-  --primary: 0 0% 9%;
+  --primary: 245 72% 57%;
   --primary-foreground: 0 0% 100%;
-  --accent: 211 100% 50%;
+  --accent: 191 88% 33%;
   --accent-foreground: 0 0% 100%;
   /* State: success, warning, danger */
-  --success: 142 64% 34%;
-  --warning: 30 100% 42%;
-  --destructive: 358 75% 50%;
+  --success: 152 62% 32%;
+  --warning: 30 100% 40%;
+  --destructive: 354 74% 50%;
+  /* The mark's hues, for brand art only */
+  --brand-1: 245 80% 64%;
+  --brand-2: 186 92% 52%;
+  --brand-3: 290 72% 80%;
   /* Identity, for empty-state art only */
-  --sky: 199 92% 56%;
+  --sky: 196 88% 58%;
 
-  --shadow-hairline: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 1px 2px rgb(0 0 0 / 0.08), 0 1px 1px rgb(0 0 0 / 0.02);
-  --shadow-raised: 0 0 0 0.5px rgb(0 0 0 / 0.04), 0 1px 2px rgb(0 0 0 / 0.04);
-  --shadow-float: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.16), 0 4px 8px -4px rgb(0 0 0 / 0.06);
-  --shadow-modal: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 32px 64px -16px rgb(0 0 0 / 0.24), 0 8px 16px -8px rgb(0 0 0 / 0.08);
+  --shadow-hairline: 0 0 0 0.5px rgb(20 20 60 / 0.07), 0 1px 2px rgb(20 20 60 / 0.08), 0 1px 1px rgb(20 20 60 / 0.02);
+  --shadow-raised: 0 0 0 0.5px rgb(20 20 60 / 0.05), 0 1px 2px rgb(20 20 60 / 0.05);
+  --shadow-float: 0 0 0 0.5px rgb(20 20 60 / 0.07), 0 12px 32px -8px rgb(20 20 60 / 0.18), 0 4px 8px -4px rgb(20 20 60 / 0.06);
+  --shadow-modal: 0 0 0 0.5px rgb(20 20 60 / 0.07), 0 32px 64px -16px rgb(20 20 60 / 0.26), 0 8px 16px -8px rgb(20 20 60 / 0.08);
 
   /* Motion (transitions.dev tokens with the kit's curves). UI stays under 300ms. */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -56,23 +64,27 @@
 }
 
 .dark {
-  --canvas: 0 0% 11%;
-  --background: 0 0% 14%;
-  --card: 0 0% 14%;
-  --subtle: 0 0% 16%;
-  --muted: 0 0% 18%;
-  --border: 0 0% 19%;
-  --border-strong: 0 0% 27%;
-  --foreground: 0 0% 94%;
-  --muted-foreground: 0 0% 69%;
-  --faint: 0 0% 50%;
-  --primary: 0 0% 96%;
-  --primary-foreground: 0 0% 9%;
-  --accent: 211 100% 60%;
-  --success: 142 60% 52%;
+  --canvas: 240 16% 7.5%;
+  --background: 240 12% 11%;
+  --card: 240 12% 11%;
+  --subtle: 240 10% 13%;
+  --muted: 240 10% 16.5%;
+  --border: 240 9% 18.5%;
+  --border-strong: 240 8% 27%;
+  --foreground: 240 20% 95%;
+  --muted-foreground: 240 8% 70%;
+  --faint: 240 6% 52%;
+  --primary: 245 92% 74%;
+  --primary-foreground: 245 45% 10%;
+  --accent: 186 80% 58%;
+  --accent-foreground: 190 60% 8%;
+  --success: 152 56% 52%;
   --warning: 34 100% 60%;
-  --destructive: 358 85% 66%;
-  --sky: 198 93% 64%;
+  --destructive: 354 85% 66%;
+  --brand-1: 245 90% 70%;
+  --brand-2: 186 90% 56%;
+  --brand-3: 290 70% 78%;
+  --sky: 196 90% 64%;
   --shadow-hairline: 0 0 0 0.5px rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-raised: 0 0 0 0.5px rgb(255 255 255 / 0.05);
   --shadow-float: 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 16px 40px -8px rgb(0 0 0 / 0.6);
@@ -99,6 +111,11 @@
   --color-warning: hsl(var(--warning));
   --color-destructive: hsl(var(--destructive));
   --color-sky: hsl(var(--sky));
+  --color-brand-1: hsl(var(--brand-1));
+  --color-brand-2: hsl(var(--brand-2));
+  --color-brand-3: hsl(var(--brand-3));
+  --color-row-hover: var(--row-hover);
+  --shadow-lit: inset 0 1px 0 var(--lit-edge);
   /* Corner tiers are ceilings; the squircle engine computes each corner (STANDARD section 6). */
   --radius-lg: 0.5rem; /* radius-control 8px */
   --radius-xl: 0.875rem; /* radius-surface 14px */
@@ -340,4 +357,46 @@ dialog.t-sheet[open]::backdrop {
 
 input[type="search"]::-webkit-search-cancel-button {
   appearance: none;
+}
+
+/* The right-side sheet (Podium's): slides in from the right edge, faster out than in. */
+dialog.t-side {
+  opacity: 0;
+  transform: translateX(24px);
+  transition:
+    transform var(--duration-fast) var(--ease-out),
+    opacity var(--duration-fast) var(--ease-out),
+    overlay var(--duration-fast) allow-discrete,
+    display var(--duration-fast) allow-discrete;
+}
+dialog.t-side[open] {
+  opacity: 1;
+  transform: none;
+}
+@starting-style {
+  dialog.t-side[open] {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+dialog.t-side::backdrop {
+  background: rgb(0 0 0 / 0);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    overlay var(--duration-fast) allow-discrete,
+    display var(--duration-fast) allow-discrete;
+}
+dialog.t-side[open]::backdrop {
+  background: rgb(0 0 0 / 0.2);
+}
+@starting-style {
+  dialog.t-side[open]::backdrop {
+    background: rgb(0 0 0 / 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.t-side {
+    transform: none;
+  }
 }

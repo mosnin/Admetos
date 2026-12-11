@@ -291,6 +291,9 @@ importers:
       '@admetos/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
+      '@admetos/site-kit':
+        specifier: workspace:*
+        version: link:../../packages/site-kit
       '@number-flow/react':
         specifier: 0.6.0
         version: 0.6.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

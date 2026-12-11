@@ -1,7 +1,9 @@
-// An agent everywhere it appears: its orb (seeded by its agt_ id, so it looks the same in every product)
-// and its state as a word. Never a dot (owner's rule): the orb's state and the word carry it.
+// An agent everywhere it appears: its orb (seeded by its agt_ id, so it looks the same in every product, or
+// in the colour its person chose) and its state as a word. Never a dot (owner's rule): the orb's state and
+// the word carry it. Every agent in this app is drawn through Orb below, so replacing the orb's face is a
+// change to this one file.
 import type { Agent, AgentState } from "../client/types";
-import { AgentOrb, type OrbSize } from "./agent-orb/AgentOrb";
+import { AgentOrb, ORB_PALETTE, type OrbSize } from "./agent-orb/AgentOrb";
 import { Clock, type Icon, Pause, Play, Stopped } from "./icons";
 import { Chip } from "./kit";
 
@@ -13,9 +15,14 @@ const STATE_LOOK: Record<AgentState, { icon: Icon; tone: "accent" | "warning" | 
   offline: { icon: Stopped, tone: "neutral" },
 };
 
-export function Orb({ agent, size = 24, label }: { agent: Pick<Agent, "id"> & { state?: AgentState }; size?: OrbSize; label?: string }) {
-  return <AgentOrb seed={agent.id} size={size} state={agent.state ?? "idle"} label={label} />;
+export function Orb({ agent, size = 24, label }: { agent: Pick<Agent, "id"> & { state?: AgentState; orb?: number }; size?: OrbSize; label?: string }) {
+  const chosen = agent.orb !== undefined ? ORB_PALETTE[agent.orb % ORB_PALETTE.length] : undefined;
+  const style = chosen ? ({ "--ao-a": chosen.a, "--ao-b": chosen.b, "--ao-c": chosen.c } as React.CSSProperties) : undefined;
+  return <AgentOrb seed={agent.id} size={size} state={agent.state ?? "idle"} label={label} style={style} />;
 }
+
+/** The colours a person may give a new agent: the shared orb palette, in its order. */
+export const ORB_CHOICES = ORB_PALETTE.map((s, i) => ({ index: i, name: s.name }));
 
 /** An agent's state as a word with a glyph on a tint, the same chip a run's state uses. */
 export function AgentStateChip({ state }: { state: AgentState }) {

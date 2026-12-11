@@ -18,6 +18,7 @@
   "dependencies": {
     "@admetos/contracts": "workspace:*",
     "@admetos/sdk": "workspace:*",
+    "@admetos/site-kit": "workspace:*",
     "@number-flow/react": "0.6.0",
     "figma-squircle": "^1.1.0",
     "jiggicons": "0.1.3",
