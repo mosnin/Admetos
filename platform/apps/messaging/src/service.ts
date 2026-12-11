@@ -39,6 +39,7 @@ import {
   type Sender,
 } from "@admetos/contracts";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { faceUrl, isFaceColor } from "./face.js";
 import { eventStatement } from "./outbox.js";
 import {
   constantTimeEqual,
@@ -72,6 +73,8 @@ export interface Core {
   now: () => number;
   /** Accounts' origin: the Messaging page and the link resolver (`/l/<urn>`) in what the service sends. */
   accountsUrl: string;
+  /** The service's own origin, where agents' faces are served (`/v1/faces`). Unset: agents speak without a picture. */
+  publicUrl?: string;
 }
 
 export type RefusalStatus = 400 | 403 | 404 | 409 | 422 | 429 | 503;
@@ -344,18 +347,20 @@ async function reply(
   h: { channel: MessagingChannel; address: string | null; provider?: string | null; conversation?: string | null; line?: string | null; stopped_at?: number | null },
   text: string,
   key: string,
-  opts: { replyTo?: string; force?: boolean; actions?: readonly ReplyAction[] } = {},
+  opts: { replyTo?: string; force?: boolean; actions?: readonly ReplyAction[]; private?: boolean } = {},
 ): Promise<void> {
   const provider = providerFor(core, h.channel, h.provider);
   if (!provider || !h.address || (h.stopped_at && !opts.force)) return;
   const { replyTo, actions } = opts;
+  // Something for the person alone (an approval prompt) never goes into a shared thread.
+  const conversation = h.conversation && !(opts.private && provider.isThread?.(h.conversation)) ? h.conversation : undefined;
   await provider
     .send({
       channel: h.channel,
       to: h.address,
       text,
       key,
-      ...(h.conversation ? { conversation: h.conversation } : {}),
+      ...(conversation ? { conversation } : {}),
       ...(h.line ? { line: h.line } : {}),
       ...(replyTo ? { replyTo } : {}),
       ...(actions?.length ? { actions } : {}),
@@ -392,6 +397,7 @@ async function receiveOne(core: Core, m: InboundMessage, via: string | null): Pr
   // Only a person's own message counts; another agent's never does.
   if (m.senderKind !== "human") return "ignored";
   const now = core.now();
+  if (m.ambient) return receiveAmbient(core, m, via, now);
   const code = extractCode(m.text);
   if (code && (await firstLeg(core, m, code, via))) return "code";
 
@@ -443,13 +449,82 @@ async function receiveOne(core: Core, m: InboundMessage, via: string | null): Pr
     await reply(core, here, COPY.unrouted(core.accountsUrl), `unrouted:${m.deliveryId}`);
     return "unrouted";
   }
+  const party = (await addressedTo(core, route.org_id, m, via)) ?? route.destination;
+  await record(core, h, m, route.org_id, party, now);
+  return "routed";
+}
+
+/** Store a message from a person for a party, and say it arrived. */
+async function record(core: Core, h: HandleRow, m: InboundMessage, orgId: string, party: string, now: number): Promise<void> {
   const id = newId("msg");
   await core.db.batch([
     core.db
-      .prepare("INSERT INTO messages (id, direction, person_id, org_id, handle_id, channel, party, text, status, provider_message_id, created_at) VALUES (?, 'in', ?, ?, ?, ?, ?, ?, 'received', ?, ?)")
-      .bind(id, h.person_id, route.org_id, h.id, m.channel, route.destination, m.text, m.providerMessageId, now),
-    eventStatement(core.db, { orgId: route.org_id, type: MESSAGING_EVENT_TYPES.received, subject: messagingUrn("message", id), data: { person: h.person_id, message: id, channel: m.channel, destination: route.destination } }, now),
+      .prepare("INSERT INTO messages (id, direction, person_id, org_id, handle_id, channel, party, text, status, provider_message_id, conversation, created_at) VALUES (?, 'in', ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?)")
+      .bind(id, h.person_id, orgId, h.id, m.channel, party, m.text, m.providerMessageId, m.conversation, now),
+    eventStatement(core.db, { orgId, type: MESSAGING_EVENT_TYPES.received, subject: messagingUrn("message", id), data: { person: h.person_id, message: id, channel: m.channel, destination: party } }, now),
   ]);
+}
+
+/**
+ * Whom a message is for when it says so itself (ADR 0066): an agent it names
+ * as `@Name`, else whoever started the thread it answers in. Undefined: the
+ * person's chosen destination.
+ */
+async function addressedTo(core: Core, orgId: string, m: InboundMessage, via: string | null): Promise<string | undefined> {
+  const named = await mentionedAgent(core, orgId, m.text);
+  if (named) return named;
+  const provider = via ? core.providers.find((p) => p.name === via) : undefined;
+  if (!provider?.isThread?.(m.conversation)) return undefined;
+  return threadOwner(core, orgId, provider.name, m.conversation);
+}
+
+/** The agent of the workspace a text names as `@Name` first. Longer names win where one is the start of another. */
+export async function mentionedAgent(core: Core, orgId: string, text: string): Promise<string | undefined> {
+  if (!text.includes("@")) return undefined;
+  const { results } = await core.db.prepare("SELECT agent_id, name FROM agents WHERE org_id = ? LIMIT 500").bind(orgId).all<{ agent_id: string; name: string }>();
+  const lower = text.toLowerCase();
+  let best: { at: number; len: number; id: string } | undefined;
+  for (const a of results) {
+    const needle = `@${a.name.toLowerCase()}`;
+    let at = lower.indexOf(needle);
+    while (at >= 0) {
+      const before = at === 0 ? "" : lower[at - 1]!;
+      const after = lower[at + needle.length] ?? "";
+      if (!/[\p{L}\p{N}_]/u.test(before) && !/[\p{L}\p{N}_]/u.test(after)) break;
+      at = lower.indexOf(needle, at + 1);
+    }
+    if (at < 0) continue;
+    if (!best || at < best.at || (at === best.at && needle.length > best.len)) best = { at, len: needle.length, id: a.agent_id };
+  }
+  return best ? `agent:${best.id}` : undefined;
+}
+
+/** Who started a thread in a workspace: the party of its first message, or of the message it hangs under. */
+async function threadOwner(core: Core, orgId: string, provider: string, conversation: string): Promise<string | undefined> {
+  const row = await core.db
+    .prepare("SELECT party FROM messages WHERE org_id = ? AND (conversation = ? OR (direction = 'out' AND provider = ? AND provider_message_id = ?)) ORDER BY created_at, rowid LIMIT 1")
+    .bind(orgId, conversation, provider, conversation)
+    .first<{ party: string }>();
+  return row?.party;
+}
+
+/**
+ * Something said near the app rather than to it (a Slack channel message
+ * without a mention of the bot). It is taken only from a linked person, only
+ * where a workspace routes them, and only when it names an agent or answers
+ * in a thread someone started through the service. Anything else is dropped
+ * without a trace and without an answer: no codes, no keywords, no help.
+ */
+async function receiveAmbient(core: Core, m: InboundMessage, via: string | null, now: number): Promise<InboundOutcome> {
+  const h = await core.db.prepare("SELECT * FROM handles WHERE channel = ? AND address = ? AND status = 'verified'").bind(m.channel, m.from).first<HandleRow>();
+  if (!h || h.stopped_at) return "ignored";
+  if (CHANNEL_SENDER_PROOF[m.channel] === "none") return "ignored";
+  const route = await routeFor(core, h, now, { provider: via, line: m.line });
+  if (!route) return "ignored";
+  const party = await addressedTo(core, route.org_id, m, via);
+  if (!party) return "ignored";
+  await core.db.prepare("UPDATE handles SET provider = COALESCE(?, provider), line = ?, last_inbound_at = ?, updated_at = ? WHERE id = ?").bind(via, m.line, now, now, h.id).run();
+  await record(core, h, m, route.org_id, party, now);
   return "routed";
 }
 
@@ -536,11 +611,19 @@ function resultOf(r: MessageRow): SendResult {
   };
 }
 
-/** Whether the person chose this sender in this workspace: their messages go to it, or they allowed it to write. */
+/**
+ * Whether the person chose this sender in this workspace: their messages go
+ * to it, they allowed it to write, or they wrote to it themselves (named it,
+ * or answered in its thread) within the conversation window.
+ */
 async function permitted(core: Core, personId: string, orgId: string, sender: string): Promise<boolean> {
   const route = await core.db.prepare("SELECT destination FROM routes WHERE person_id = ? AND org_id = ?").bind(personId, orgId).first<{ destination: string }>();
   if (route?.destination === sender) return true;
-  return !!(await core.db.prepare("SELECT 1 AS ok FROM grants WHERE person_id = ? AND org_id = ? AND sender = ?").bind(personId, orgId, sender).first());
+  if (await core.db.prepare("SELECT 1 AS ok FROM grants WHERE person_id = ? AND org_id = ? AND sender = ?").bind(personId, orgId, sender).first()) return true;
+  return !!(await core.db
+    .prepare("SELECT 1 AS ok FROM messages WHERE person_id = ? AND org_id = ? AND party = ? AND direction = 'in' AND created_at > ? LIMIT 1")
+    .bind(personId, orgId, sender, core.now() - CONVERSATION_WINDOW_MS)
+    .first());
 }
 
 /** One send API for agents and products: consent, opt-out, limits and quiet hours, then the provider. */
@@ -628,20 +711,29 @@ async function deliver(core: Core, id: string): Promise<SendResult> {
   if (!handle) return fail("refused", anyVerified ? "opted_out" : "no_handle");
   const provider = providerFor(core, handle.channel, handle.provider);
   if (!provider) return fail("failed", "provider_unavailable");
-  const replyTo = m.reply_to ? (await core.db.prepare("SELECT provider_message_id FROM messages WHERE id = ? AND person_id = ?").bind(m.reply_to, m.person_id).first<{ provider_message_id: string | null }>())?.provider_message_id : null;
+  const answered = m.reply_to
+    ? await core.db.prepare("SELECT provider_message_id, conversation, handle_id FROM messages WHERE id = ? AND person_id = ?").bind(m.reply_to, m.person_id).first<{ provider_message_id: string | null; conversation: string | null; handle_id: string | null }>()
+    : null;
+  const replyTo = answered?.provider_message_id;
+  const conversation = await conversationFor(core, provider, handle, m, answered);
+  const speaker = await speakerFor(core, m.org_id, m.party);
   try {
     const r = await provider.send({
       channel: handle.channel,
       to: handle.address!,
       text: m.text ?? "",
       key: m.id,
-      ...(handle.conversation ? { conversation: handle.conversation } : {}),
+      ...(conversation ? { conversation } : {}),
       ...(handle.line ? { line: handle.line } : {}),
       ...(replyTo ? { replyTo } : {}),
+      ...(speaker ? { speaker } : {}),
     });
+    const said = r.conversation ?? conversation ?? null;
     await core.db.batch([
-      core.db.prepare("UPDATE messages SET status = 'sent', reason = NULL, text = NULL, handle_id = ?, channel = ?, provider = ?, provider_message_id = ? WHERE id = ?").bind(handle.id, handle.channel, provider.name, r.providerMessageId, id),
-      ...(r.conversation && r.conversation !== handle.conversation ? [core.db.prepare("UPDATE handles SET conversation = ?, updated_at = ? WHERE id = ?").bind(r.conversation, now, handle.id)] : []),
+      core.db
+        .prepare("UPDATE messages SET status = 'sent', reason = NULL, text = NULL, handle_id = ?, channel = ?, provider = ?, provider_message_id = ?, conversation = ? WHERE id = ?")
+        .bind(handle.id, handle.channel, provider.name, r.providerMessageId, said, id),
+      ...(!provider.isThread && r.conversation && r.conversation !== handle.conversation ? [core.db.prepare("UPDATE handles SET conversation = ?, updated_at = ? WHERE id = ?").bind(r.conversation, now, handle.id)] : []),
       sentEvent(core, { id, orgId: m.org_id, personId: m.person_id, party: m.party, status: "sent", reason: null, channel: handle.channel }, now),
     ]);
     return { id: id as SendResult["id"], status: "sent" };
@@ -649,6 +741,57 @@ async function deliver(core: Core, id: string): Promise<SendResult> {
     log.warn("the provider refused a send", { message: id, channel: handle.channel, ...errorFields(err) });
     return fail("failed", "provider_unavailable");
   }
+}
+
+/**
+ * Where a message goes. Without threads, the handle's conversation, as ever.
+ * With threads (Slack, ADR 0066): the thread of the message it answers; else
+ * where this sender last spoke with the person; else the handle's own
+ * conversation when that is not a thread; else a new one (the direct
+ * message). A sender never writes into a thread someone else started.
+ */
+async function conversationFor(
+  core: Core,
+  provider: MessagingProvider,
+  handle: HandleRow,
+  m: MessageRow,
+  answered: { conversation: string | null; handle_id: string | null } | null,
+): Promise<string | undefined> {
+  if (!provider.isThread) return handle.conversation ?? undefined;
+  if (answered?.conversation && answered.handle_id === handle.id) return answered.conversation;
+  const last = await core.db
+    .prepare("SELECT conversation FROM messages WHERE handle_id = ? AND org_id = ? AND party = ? AND conversation IS NOT NULL AND id != ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
+    .bind(handle.id, m.org_id, m.party, m.id)
+    .first<{ conversation: string }>();
+  if (last) return last.conversation;
+  if (handle.conversation && !provider.isThread(handle.conversation)) return handle.conversation;
+  return undefined;
+}
+
+/** An agent is shown with its name and face where the channel can; the service and products speak as the app. */
+async function speakerFor(core: Core, orgId: string, party: string): Promise<{ name: string; iconUrl?: string } | undefined> {
+  if (!party.startsWith("agent:")) return undefined;
+  const agentId = party.slice("agent:".length);
+  const a = await core.db.prepare("SELECT name, color FROM agents WHERE org_id = ? AND agent_id = ?").bind(orgId, agentId).first<{ name: string; color: string | null }>();
+  if (!a) return undefined;
+  return { name: a.name, ...(core.publicUrl ? { iconUrl: faceUrl(core.publicUrl, agentId, a.color) } : {}) };
+}
+
+/** Remember what an agent is called, from its own token. Written only when it changed. */
+export async function noteAgent(core: Core, orgId: string, agent: { id: string; name: string }): Promise<void> {
+  const name = agent.name.replace(/\s+/g, " ").trim().slice(0, 80);
+  if (!name) return;
+  await core.db
+    .prepare("INSERT INTO agents (org_id, agent_id, name, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (org_id, agent_id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at WHERE agents.name != excluded.name")
+    .bind(orgId, agent.id, name, core.now())
+    .run();
+}
+
+/** The colour an owner or admin chose for an agent: a palette name, or null for the one its id gives. */
+export async function setAgentColor(core: Core, orgId: string, agentId: string, color: string | null): Promise<boolean> {
+  if (color !== null && !isFaceColor(color)) throw new Refused(400, "invalid_request", "color is a palette name");
+  const r = await core.db.prepare("UPDATE agents SET color = ?, updated_at = ? WHERE org_id = ? AND agent_id = ?").bind(color, core.now(), orgId, agentId).run();
+  return r.meta.changes > 0;
 }
 
 /** Send what quiet hours held, now that they ended. */
@@ -762,7 +905,7 @@ export async function promptForApproval(core: Core, orgId: string, event: { subj
       ...(may ? [{ label: "Approve", reply: `YES ${nonce}`, style: "primary" as const }] : []),
       { label: "Refuse", reply: `NO ${nonce}`, style: "danger" as const },
     ];
-    await reply(core, h, text, `prompt:${id}`, { actions });
+    await reply(core, h, text, `prompt:${id}`, { actions, private: true });
     sent++;
   }
   return sent;
@@ -838,6 +981,7 @@ async function applyEffect(core: Core, effect: NonNullable<ReturnType<typeof mes
         db.prepare("DELETE FROM prompts WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM messages WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM consumers WHERE org_id = ?").bind(effect.org),
+        db.prepare("DELETE FROM agents WHERE org_id = ?").bind(effect.org),
         // Lines installed for the workspace stop routing; their credentials go with them.
         db.prepare("DELETE FROM installs WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM install_states WHERE org_id = ?").bind(effect.org),
@@ -852,6 +996,7 @@ async function applyEffect(core: Core, effect: NonNullable<ReturnType<typeof mes
         db.prepare("DELETE FROM grants WHERE org_id = ? AND sender = ?").bind(effect.org, key),
         db.prepare("UPDATE messages SET text = NULL, read_at = COALESCE(read_at, ?) WHERE org_id = ? AND party = ? AND direction = 'in'").bind(core.now(), effect.org, key),
         db.prepare("UPDATE messages SET status = 'refused', reason = 'not_permitted', text = NULL WHERE org_id = ? AND party = ? AND status = 'deferred'").bind(effect.org, key),
+        ...(effect.kind === "agent" ? [db.prepare("DELETE FROM agents WHERE org_id = ? AND agent_id = ?").bind(effect.org, effect.agentId)] : []),
       ]);
       return;
     }

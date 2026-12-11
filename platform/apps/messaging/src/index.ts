@@ -6,7 +6,7 @@ import { createApp } from "./app.js";
 import { BIRD_PROVIDER, birdProvider, parseBirdLines } from "./bird.js";
 import { deleteInstall, type InstallFlow } from "./installs.js";
 import { importSealKey } from "./seal.js";
-import { SLACK_PROVIDER, slackInstallFlow, slackProvider, slackTokens } from "./slack.js";
+import { SLACK_PROVIDER, slackBotUsers, slackInstallFlow, slackProvider, slackTokens } from "./slack.js";
 import { httpApprovalFeed, pumpApprovals } from "./govern.js";
 import { messagingManifest } from "./manifest.js";
 import { busTokens, drainOutbox, httpBusPublisher, pruneOutbox } from "./outbox.js";
@@ -113,6 +113,7 @@ async function providersFor(env: Env, sealKey: CryptoKey | null): Promise<Messag
       slackProvider({
         signingSecret: env.SLACK_SIGNING_SECRET,
         token: slackTokens(env.DB, sealKey),
+        botUser: slackBotUsers(env.DB, sealKey),
         uninstalled: async (team) => {
           await deleteInstall(env.DB, SLACK_PROVIDER, team);
         },
@@ -129,7 +130,7 @@ async function providersFor(env: Env, sealKey: CryptoKey | null): Promise<Messag
 
 async function coreFor(env: Env): Promise<{ core: Core; installs: InstallFlow[] }> {
   const sealKey = await sealKeyFor(env);
-  const core: Core = { db: env.DB, providers: await providersFor(env, sealKey), now: Date.now, accountsUrl: accountsUrlOf(env) };
+  const core: Core = { db: env.DB, providers: await providersFor(env, sealKey), now: Date.now, accountsUrl: accountsUrlOf(env), publicUrl: publicUrl(env) };
   const installs: InstallFlow[] = [];
   if (sealKey && env.SLACK_SIGNING_SECRET && env.SLACK_CLIENT_ID && env.SLACK_CLIENT_SECRET) {
     installs.push(

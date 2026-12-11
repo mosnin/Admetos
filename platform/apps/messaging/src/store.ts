@@ -97,6 +97,7 @@ export interface MessageRow {
   provider_message_id: string | null;
   provider?: string | null;
   delivery?: string | null;
+  conversation?: string | null;
   send_after: number | null;
   read_at: number | null;
   created_at: number;

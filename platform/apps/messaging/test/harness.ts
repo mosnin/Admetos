@@ -54,10 +54,10 @@ export function productToken(opts: { app?: string; orgId?: string; scope?: strin
   return sign({ client_id: `cl_${app}`, app, scope: opts.scope ?? "messaging:read messaging:send", org: org(opts.orgId ?? ORG_A, opts.role ?? "app") }, `cl_${app}`, MESSAGING_AUDIENCE);
 }
 
-export function agentToken(opts: { agent?: string; orgId?: string; scope?: string } = {}) {
+export function agentToken(opts: { agent?: string; orgId?: string; scope?: string; name?: string } = {}) {
   const id = opts.agent ?? AGENT;
   return sign(
-    { client_id: "cl_govern", app: "govern", scope: opts.scope ?? "messaging:read messaging:send", org: org(opts.orgId ?? ORG_A, "agent"), agent: { id, name: "Scout" } },
+    { client_id: "cl_govern", app: "govern", scope: opts.scope ?? "messaging:read messaging:send", org: org(opts.orgId ?? ORG_A, "agent"), agent: { id, name: opts.name ?? "Scout" } },
     `agent:${id}`,
     appAudience(MESSAGING_APP),
   );
