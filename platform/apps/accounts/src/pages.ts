@@ -1416,7 +1416,7 @@ ${opts.clientSecret ? notice("Shown once.") : ""}`,
   );
 }
 
-const CHANNEL_LABEL: Record<MessagingChannel, string> = { imessage: "iMessage", whatsapp: "WhatsApp", telegram: "Telegram", sms: "SMS", email: "Email" };
+const CHANNEL_LABEL: Record<MessagingChannel, string> = { imessage: "iMessage", whatsapp: "WhatsApp", telegram: "Telegram", sms: "SMS", email: "Email", slack: "Slack" };
 
 /**
  * Messaging (ADR 0037): the handles a person texts from, where their messages

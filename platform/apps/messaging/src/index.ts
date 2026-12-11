@@ -1,8 +1,12 @@
-import { ADMETOS_ISSUER, MESSAGING_APP, MESSAGING_AUDIENCE } from "@admetos/contracts";
+import { ADMETOS_ISSUER, MESSAGING_APP, MESSAGING_AUDIENCE, type MessagingProvider } from "@admetos/contracts";
 import { admetosVerifier, appAudience, verifyAgentToken } from "@admetos/sdk/auth";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
 import { createLogger, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
 import { createApp } from "./app.js";
+import { BIRD_PROVIDER, birdProvider, parseBirdLines } from "./bird.js";
+import { deleteInstall, type InstallFlow } from "./installs.js";
+import { importSealKey } from "./seal.js";
+import { SLACK_PROVIDER, slackInstallFlow, slackProvider, slackTokens } from "./slack.js";
 import { httpApprovalFeed, pumpApprovals } from "./govern.js";
 import { messagingManifest } from "./manifest.js";
 import { busTokens, drainOutbox, httpBusPublisher, pruneOutbox } from "./outbox.js";
@@ -14,11 +18,11 @@ const log = createLogger("messaging");
 const outbound = tracedFetch((i, init) => fetch(i, init));
 
 /**
- * Composition root: the only place, with photon.ts, that knows the provider
- * is Photon. Without PHOTON_API_KEY, PHOTON_PROJECT_ID and
- * PHOTON_WEBHOOK_SECRET nothing links or sends, and every such call answers
- * `provider_unavailable`; without the service's own client and EVENTS_URL,
- * events wait in the outbox and no approval prompts go out.
+ * Composition root: the only place, with photon.ts, slack.ts and bird.ts,
+ * that knows which providers exist. Each provider is on only when all of its
+ * secrets are set; with none, nothing links or sends, and every such call
+ * answers `provider_unavailable`. Without the service's own client and
+ * EVENTS_URL, events wait in the outbox and no approval prompts go out.
  */
 export interface Env extends TracingEnv {
   DB: D1Database;
@@ -33,29 +37,116 @@ export interface Env extends TracingEnv {
   PHOTON_IMESSAGE?: string;
   /** JSON, channel to `{user, address}` for SMS, WhatsApp, Telegram and email. */
   PHOTON_LINES?: string;
+  /** Slack: the app's signing secret, OAuth client, and id (for the link that opens a direct message with the bot). */
+  SLACK_SIGNING_SECRET?: string;
+  SLACK_CLIENT_ID?: string;
+  SLACK_CLIENT_SECRET?: string;
+  SLACK_APP_ID?: string;
+  SLACK_BASE_URL?: string;
+  /** Bird: an access key, the workspace, the webhook signing key, and the channels it carries. */
+  BIRD_ACCESS_KEY?: string;
+  BIRD_WORKSPACE_ID?: string;
+  BIRD_SIGNING_KEY?: string;
+  /** JSON, `sms` and or `whatsapp` to `{channelId, address}`. */
+  BIRD_CHANNELS?: string;
+  BIRD_BASE_URL?: string;
+  /** Which provider serves a channel more than one carries: names, most preferred first. Default `photon,bird,slack`. */
+  MESSAGING_PROVIDERS?: string;
+  /** base64, 32 bytes: seals the credentials of installed lines (Slack bot tokens). Without it nothing can be installed. */
+  MESSAGING_SEAL_KEY?: string;
   MESSAGING_CLIENT_ID?: string;
   MESSAGING_CLIENT_SECRET?: string;
   EVENTS_URL?: string;
 }
 
-function coreFor(env: Env): Core {
-  const configured = env.PHOTON_API_KEY && env.PHOTON_PROJECT_ID && env.PHOTON_WEBHOOK_SECRET;
-  return {
-    db: env.DB,
-    provider: configured
-      ? photonProvider({
-          apiKey: env.PHOTON_API_KEY!,
-          projectId: env.PHOTON_PROJECT_ID!,
-          webhookSecret: env.PHOTON_WEBHOOK_SECRET!,
-          imessage: env.PHOTON_IMESSAGE === "true",
-          lines: parsePhotonLines(env.PHOTON_LINES),
-          ...(env.PHOTON_BASE_URL ? { baseUrl: env.PHOTON_BASE_URL } : {}),
-          fetch: outbound,
+const sealKeys = new Map<string, Promise<CryptoKey | null>>();
+/** The seal key, imported once per isolate. Null when it is not set or not valid: installs are off. */
+function sealKeyFor(env: Env): Promise<CryptoKey | null> {
+  const raw = env.MESSAGING_SEAL_KEY ?? "";
+  let k = sealKeys.get(raw);
+  if (!k) {
+    k = raw
+      ? importSealKey(raw).catch((err: unknown) => {
+          log.error("MESSAGING_SEAL_KEY is not usable; nothing can be installed", { reason: err instanceof Error ? err.message : "invalid" });
+          return null;
         })
-      : null,
-    now: Date.now,
-    accountsUrl: (env.ACCOUNTS_URL || env.ISSUER || ADMETOS_ISSUER).replace(/\/+$/, ""),
-  };
+      : Promise.resolve(null);
+    sealKeys.set(raw, k);
+  }
+  return k;
+}
+
+const publicUrl = (env: Env) => (env.PUBLIC_URL || "https://messaging.admetos.org").replace(/\/+$/, "");
+const accountsUrlOf = (env: Env) => (env.ACCOUNTS_URL || env.ISSUER || ADMETOS_ISSUER).replace(/\/+$/, "");
+
+async function providersFor(env: Env, sealKey: CryptoKey | null): Promise<MessagingProvider[]> {
+  const all: MessagingProvider[] = [];
+  if (env.PHOTON_API_KEY && env.PHOTON_PROJECT_ID && env.PHOTON_WEBHOOK_SECRET) {
+    all.push(
+      photonProvider({
+        apiKey: env.PHOTON_API_KEY,
+        projectId: env.PHOTON_PROJECT_ID,
+        webhookSecret: env.PHOTON_WEBHOOK_SECRET,
+        imessage: env.PHOTON_IMESSAGE === "true",
+        lines: parsePhotonLines(env.PHOTON_LINES),
+        ...(env.PHOTON_BASE_URL ? { baseUrl: env.PHOTON_BASE_URL } : {}),
+        fetch: outbound,
+      }),
+    );
+  }
+  if (env.BIRD_ACCESS_KEY && env.BIRD_WORKSPACE_ID && env.BIRD_SIGNING_KEY) {
+    all.push(
+      birdProvider({
+        accessKey: env.BIRD_ACCESS_KEY,
+        workspaceId: env.BIRD_WORKSPACE_ID,
+        signingKey: env.BIRD_SIGNING_KEY,
+        webhookUrl: `${publicUrl(env)}/v1/inbound/${BIRD_PROVIDER}`,
+        lines: parseBirdLines(env.BIRD_CHANNELS),
+        ...(env.BIRD_BASE_URL ? { baseUrl: env.BIRD_BASE_URL } : {}),
+        fetch: outbound,
+      }),
+    );
+  }
+  // Slack needs somewhere to keep each workspace's bot token: no seal key, no Slack.
+  if (env.SLACK_SIGNING_SECRET && sealKey) {
+    all.push(
+      slackProvider({
+        signingSecret: env.SLACK_SIGNING_SECRET,
+        token: slackTokens(env.DB, sealKey),
+        uninstalled: async (team) => {
+          await deleteInstall(env.DB, SLACK_PROVIDER, team);
+        },
+        ...(env.SLACK_APP_ID ? { appId: env.SLACK_APP_ID } : {}),
+        ...(env.SLACK_BASE_URL ? { baseUrl: env.SLACK_BASE_URL } : {}),
+        fetch: outbound,
+      }),
+    );
+  }
+  const order = (env.MESSAGING_PROVIDERS || "photon,bird,slack").split(",").map((s) => s.trim());
+  const rank = (p: MessagingProvider) => (order.indexOf(p.name) < 0 ? order.length : order.indexOf(p.name));
+  return all.filter((p) => p.channels().length > 0).sort((a, b) => rank(a) - rank(b));
+}
+
+async function coreFor(env: Env): Promise<{ core: Core; installs: InstallFlow[] }> {
+  const sealKey = await sealKeyFor(env);
+  const core: Core = { db: env.DB, providers: await providersFor(env, sealKey), now: Date.now, accountsUrl: accountsUrlOf(env) };
+  const installs: InstallFlow[] = [];
+  if (sealKey && env.SLACK_SIGNING_SECRET && env.SLACK_CLIENT_ID && env.SLACK_CLIENT_SECRET) {
+    installs.push(
+      slackInstallFlow({
+        db: env.DB,
+        sealKey,
+        clientId: env.SLACK_CLIENT_ID,
+        clientSecret: env.SLACK_CLIENT_SECRET,
+        publicUrl: publicUrl(env),
+        accountsUrl: core.accountsUrl,
+        now: Date.now,
+        ...(env.SLACK_BASE_URL ? { baseUrl: env.SLACK_BASE_URL } : {}),
+        fetch: outbound,
+      }),
+    );
+  }
+  return { core, installs };
 }
 
 // One verifier per isolate so the remote JWKS is cached between requests.
@@ -72,10 +163,12 @@ function verifiersFor(env: Env) {
   return verifiers;
 }
 
-const handle = withTrace("messaging", (request: Request, env: Env, ctx: ExecutionContext) => {
+const handle = withTrace("messaging", async (request: Request, env: Env, ctx: ExecutionContext) => {
   const v = verifiersFor(env);
+  const { core, installs } = await coreFor(env);
   const app = createApp({
-    core: coreFor(env),
+    core,
+    installs,
     verify: (t) => v.service.verifyAccessToken(t),
     verifyPerson: (t) => v.person.verifyAccessToken(t),
     verifyAgent: (t) => verifyAgentToken(t, { issuer: v.issuer, audience: appAudience(MESSAGING_APP) }),
@@ -89,7 +182,7 @@ function scheduled(env: Env): Promise<void> {
   return inTrace(
     "messaging",
     async () => {
-      const core = coreFor(env);
+      const { core } = await coreFor(env);
       const deferred = await deliverDeferred(core);
       const { expired } = await upkeep(core);
       if (deferred || expired) log.info("upkeep", { deferred, expired });

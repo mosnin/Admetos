@@ -12,7 +12,7 @@ import type { Scope } from "./scopes.js";
  * Agents and products reach the person through one send API that applies
  * consent, opt-out, quiet hours and rate limits. A call held for approval
  * can be answered by a reply that quotes a nonce sent only to a verified
- * handle. The provider (Photon first) is an adapter behind the messaging
+ * handle. The providers (Photon, Slack, Bird) are adapters behind the messaging
  * service; nothing here names it.
  */
 
@@ -56,7 +56,7 @@ export type MessageId = z.infer<typeof MessageId>;
 
 // ---- channels and handles -----------------------------------------------------------
 
-export const CHANNELS = ["imessage", "whatsapp", "telegram", "sms", "email"] as const;
+export const CHANNELS = ["imessage", "whatsapp", "telegram", "sms", "email", "slack"] as const;
 export const MessagingChannel = z.enum(CHANNELS);
 export type MessagingChannel = z.infer<typeof MessagingChannel>;
 
@@ -75,11 +75,22 @@ export const CHANNEL_SENDER_PROOF: Readonly<Record<MessagingChannel, "platform" 
   telegram: "platform",
   sms: "carrier",
   email: "none",
+  // Slack signs every request it sends and names the signed-in member.
+  slack: "platform",
 };
+
+/**
+ * Channels where the person does not type their address: the first message
+ * from the handle (with the page's code) tells the service who they are. A
+ * Telegram user id, or a Slack member in one Slack workspace.
+ */
+export const ADDRESS_FROM_FIRST_MESSAGE: readonly MessagingChannel[] = ["telegram", "slack"];
 
 const E164 = /^\+[1-9]\d{6,14}$/;
 const EMAIL = /^[^\s@<>()"',;:]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 const TELEGRAM_ID = /^\d{3,20}$/;
+/** A Slack member: the Slack workspace (team) id and the member's user id, `T0123ABC:U0456DEF`. */
+const SLACK_MEMBER = /^[TE][A-Z0-9]{2,20}:[UW][A-Z0-9]{2,20}$/;
 
 /**
  * A handle's address in the one form the service stores and compares:
@@ -107,6 +118,10 @@ export function normalizeAddress(channel: MessagingChannel, raw: string): string
       return email();
     case "telegram":
       return TELEGRAM_ID.test(v) ? v : undefined;
+    case "slack": {
+      const s = v.toUpperCase();
+      return SLACK_MEMBER.test(s) ? s : undefined;
+    }
   }
 }
 
@@ -363,6 +378,12 @@ export const MESSAGING_EVENT_TYPES = {
    * that person's vote, like Operate's `task.approved`.
    */
   approvalAnswered: "com.admetos.messaging.approval.answered",
+  /**
+   * The provider reported what happened to a message that went out: it
+   * reached the handle, was read, or failed after it was sent. Subject: the
+   * message's URN. `{org, person, message, sender, channel, status}`.
+   */
+  delivered: "com.admetos.messaging.message.delivered",
 } as const;
 
 export function messagingUrn(kind: "message", id: string): string {
@@ -451,6 +472,41 @@ export function messagingToolDeclarations(): ToolPolicyDeclaration[] {
 
 // ---- the provider port ----------------------------------------------------------------
 
+/**
+ * A choice offered with a message, where the channel can draw one (Slack
+ * buttons). Choosing it is the same as replying `reply`: the provider hands
+ * it back as an inbound message from the person, so nothing about approvals
+ * changes with the channel.
+ */
+export interface ReplyAction {
+  label: string;
+  reply: string;
+  style?: "primary" | "danger";
+}
+
+/** What the provider reported about a message the service sent. */
+export const DELIVERY_STATUSES = ["delivered", "read", "failed"] as const;
+export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
+
+export interface DeliveryReceipt {
+  /** The provider's delivery id, the same across retries. */
+  deliveryId: string;
+  /** The id `send` returned. */
+  providerMessageId: string;
+  status: DeliveryStatus;
+  at: number;
+}
+
+/**
+ * Everything one verified webhook delivery carries. `answer`: what to reply
+ * instead of an empty 2xx (a provider's handshake, such as Slack's URL check).
+ */
+export interface ProviderDelivery {
+  messages: InboundMessage[];
+  receipts: DeliveryReceipt[];
+  answer?: { status: 200; contentType: string; body: string };
+}
+
 /** A message the provider received, already verified as coming from it. */
 export interface InboundMessage {
   /** The provider's delivery id: the same across its retries, so the service dedupes on it. */
@@ -489,7 +545,23 @@ export interface MessagingProvider {
   /** Release what `prepare` assigned. Idempotent. */
   release(req: { channel: MessagingChannel; line: string }): Promise<void>;
   /** Send text to an address, in `conversation` when known. Idempotent on `key`. */
-  send(req: { channel: MessagingChannel; to: string; text: string; key: string; conversation?: string; line?: string; replyTo?: string }): Promise<{ providerMessageId: string; conversation?: string }>;
+  send(req: {
+    channel: MessagingChannel;
+    to: string;
+    text: string;
+    key: string;
+    conversation?: string;
+    line?: string;
+    replyTo?: string;
+    /** Choices to draw with the text where the channel can; the text always says how to answer without them. */
+    actions?: readonly ReplyAction[];
+  }): Promise<{ providerMessageId: string; conversation?: string }>;
   /** Verify a webhook delivery and read the messages in it. `null`: not from the provider, refuse it. */
   receive(req: { headers: Headers; body: string; now: number }): Promise<InboundMessage[] | null>;
+  /**
+   * Verify a webhook delivery and read everything in it: messages, delivery
+   * receipts and a handshake answer. When present the service calls it
+   * instead of `receive`. `null`: not from the provider.
+   */
+  accept?(req: { headers: Headers; body: string; now: number }): Promise<ProviderDelivery | null>;
 }

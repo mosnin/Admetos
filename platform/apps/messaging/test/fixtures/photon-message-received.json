@@ -1,0 +1,23 @@
+{
+  "id": "pho_evt_EXAMPLE0001",
+  "type": "message.received",
+  "apiVersion": "2026-07-01",
+  "source": "sms.photon",
+  "timestamp": "2026-12-08T12:00:00.000Z",
+  "data": {
+    "projectId": "pho_prj_test",
+    "object": {
+      "id": "pho_msg_EXAMPLE0001",
+      "projectId": "pho_prj_test",
+      "platform": "sms",
+      "status": "received",
+      "content": { "type": "text", "format": "plain", "text": "Is the deploy done?" },
+      "metadata": {},
+      "sentBy": { "id": "pho_usr_person01", "projectId": "pho_prj_test", "platform": "sms", "kind": "human", "handle": "+15550100101", "details": {}, "metadata": {} },
+      "space": { "id": "pho_spc_0001", "projectId": "pho_prj_test", "platform": "sms", "kind": "direct", "participantIds": ["pho_usr_person01", "pho_usr_sms0001"], "details": {}, "metadata": {} },
+      "timestamps": { "receivedAt": "2026-12-08T12:00:00.000Z" },
+      "createdAt": "2026-12-08T12:00:00.000Z",
+      "updatedAt": "2026-12-08T12:00:00.000Z"
+    }
+  }
+}

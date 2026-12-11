@@ -1,0 +1,8 @@
+{
+  "team_id": "T0ACME001",
+  "api_app_id": "A0EXAMPLE",
+  "type": "event_callback",
+  "event_id": "Ev0EXAMPLE002",
+  "event_time": 1796817600,
+  "event": { "type": "app_mention", "channel": "C0GENERAL1", "user": "U0ALICE01", "text": "<@U0BOT0001> is the deploy done?", "ts": "1796817600.000200", "event_ts": "1796817600.000200" }
+}

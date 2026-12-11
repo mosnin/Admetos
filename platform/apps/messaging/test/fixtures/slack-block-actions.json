@@ -1,0 +1,8 @@
+{
+  "type": "block_actions",
+  "user": { "id": "U0ALICE01", "team_id": "T0ACME001" },
+  "team": { "id": "T0ACME001", "domain": "acme" },
+  "channel": { "id": "D0ALICE01" },
+  "message": { "ts": "1796817600.000300" },
+  "actions": [{ "action_id": "admetos_reply_0", "block_id": "b1", "type": "button", "value": "YES K7Q2XM", "action_ts": "1796817601.000001" }]
+}

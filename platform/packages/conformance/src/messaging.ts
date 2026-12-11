@@ -52,6 +52,7 @@ export const FAKE_LINES: Readonly<Record<MessagingChannel, string>> = {
   whatsapp: "+15550100902",
   telegram: "https://t.me/example_admetos_bot",
   email: "messages@example.com",
+  slack: "https://slack.com/app_redirect?app=A0EXAMPLE",
 };
 
 export function fakeMessagingProvider(opts: { channels?: readonly MessagingChannel[]; secret?: string } = {}): FakeMessagingProvider {

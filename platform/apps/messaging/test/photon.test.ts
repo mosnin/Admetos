@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkMessagingProvider, fakeMessagingProvider } from "@admetos/conformance";
-import { PHOTON_VERSION, parsePhotonLines, photonProvider, readPhotonEvent, standardWebhookSignature } from "../src/photon.js";
+import { PHOTON_VERSION, parsePhotonLines, photonProvider, readPhotonDelivery, readPhotonEvent, standardWebhookSignature } from "../src/photon.js";
+import { fixture, photonSign } from "./providers.js";
 
 // A test secret in the whsec_ form Standard Webhooks uses. Not a real one.
 const SECRET = "whsec_" + btoa("photon-test-secret-photon-test!!");
@@ -103,6 +104,45 @@ describe("the Photon adapter", () => {
 
     await provider.release({ channel: "imessage", line: "pho_asg_0001" });
     expect(rec.calls.at(-1)).toMatchObject({ method: "DELETE", url: "https://api.photon.codes/v1/projects/pho_prj_test/platforms/imessage/assignments/pho_asg_0001" });
+  });
+
+  it("reads the event as Photon documents it: no receivedBy, the line is the space's other participant", () => {
+    expect(readPhotonEvent("pho_evt_EXAMPLE0001", fixture("photon-message-received.json"), NOW, { projectId: "pho_prj_test" })).toEqual([
+      {
+        deliveryId: "pho_evt_EXAMPLE0001",
+        providerMessageId: "pho_msg_EXAMPLE0001",
+        channel: "sms",
+        from: "+15550100101",
+        conversation: "pho_spc_0001",
+        line: "pho_usr_sms0001",
+        text: "Is the deploy done?",
+        senderKind: "human",
+        at: NOW,
+      },
+    ]);
+  });
+
+  it("ignores another API version and another project, and reads receipts", () => {
+    const other = { ...(fixture("photon-message-received.json") as object), apiVersion: "2027-01-01" };
+    expect(readPhotonEvent("d", other, NOW)).toEqual([]);
+    expect(readPhotonEvent("d", fixture("photon-message-received.json"), NOW, { projectId: "pho_prj_other" })).toEqual([]);
+    expect(readPhotonDelivery("pho_evt_EXAMPLE0002", fixture("photon-message-delivered.json"), NOW)).toEqual({ messages: [], receipts: [{ deliveryId: "pho_evt_EXAMPLE0002", providerMessageId: "pho_msg_out1", status: "delivered", at: NOW }] });
+    const failed = { ...(fixture("photon-message-delivered.json") as object), type: "message.failed" };
+    expect(readPhotonDelivery("d", failed, NOW).receipts[0]!.status).toBe("failed");
+  });
+
+  it("verifies the fixture signed independently with node:crypto", async () => {
+    const provider = photonProvider({ apiKey: "k", projectId: "pho_prj_test", webhookSecret: SECRET, lines: LINES, imessage: false, fetch: recordingFetch().fetch });
+    const body = JSON.stringify(fixture("photon-message-received.json"));
+    const ts = String(Math.floor(NOW / 1000));
+    const headers = new Headers({ "webhook-id": "pho_evt_EXAMPLE0001", "webhook-timestamp": ts, "webhook-signature": photonSign("pho_evt_EXAMPLE0001", ts, body, SECRET) });
+    expect((await provider.accept!({ headers, body, now: NOW }))?.messages).toHaveLength(1);
+  });
+
+  it("treats a send Photon answers as failed as not sent", async () => {
+    const f = (async () => Response.json({ id: "pho_msg_x", status: "failed" }, { status: 201 })) as unknown as typeof fetch;
+    const provider = photonProvider({ apiKey: "k", projectId: "pho_prj_test", webhookSecret: SECRET, lines: LINES, imessage: true, fetch: f });
+    await expect(provider.send({ channel: "imessage", to: "+15550100101", text: "hi", key: "m", conversation: "pho_spc_1", line: "pho_usr_l" })).rejects.toThrow();
   });
 
   it("parses PHOTON_LINES and drops what it cannot use", () => {
