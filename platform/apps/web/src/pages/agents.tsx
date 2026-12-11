@@ -389,10 +389,7 @@ export function AgentPage() {
             </Link>
           }
           title={
-            <span className="flex min-w-0 items-center gap-3">
-              {a ? <Orb agent={a} size={32} /> : null}
-              <span className="min-w-0 truncate">{a?.name ?? "Agent"}</span>
-            </span>
+            <span className="min-w-0 truncate">{a?.name ?? "Agent"}</span>
           }
           sub={a ? [STATE_WORD[a.state], `runs in ${a.home.label}`, a.mode === "always_on" ? "always on" : "runs when asked", a.owner ? `owned by ${a.owner.name}` : null].filter(Boolean).join(" · ") : " "}
           actions={
@@ -420,17 +417,22 @@ export function AgentPage() {
         <Load r={r} rows={8}>
           {({ agent, runs, mandates, connections }) => (
             <>
-              {agent.doing ? (
-                <Section title={agent.state === "working" ? "Doing now" : "Last did"} meta={lastSeen(agent)}>
-                  <p className="text-[0.9375rem]">{agent.state === "working" ? <span className="t-shimmer">{agent.doing}</span> : agent.doing}</p>
-                  {agent.focus ? (
-                    <a href={`/l/${agent.focus}`} className="t-meta mt-1 inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
-                      Open the record
-                      <ArrowRight size={12} />
-                    </a>
+              <div className="flex items-center gap-5 max-sm:gap-4">
+                <Orb agent={agent} size={96} label={agent.name} />
+                <div className="min-w-0 flex-1">
+                  {agent.doing ? (
+                    <Section title={agent.state === "working" ? "Doing now" : "Last did"} meta={lastSeen(agent)}>
+                      <p className="text-[0.9375rem]">{agent.state === "working" ? <span className="t-shimmer">{agent.doing}</span> : agent.doing}</p>
+                      {agent.focus ? (
+                        <a href={`/l/${agent.focus}`} className="t-meta mt-1 inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
+                          Open the record
+                          <ArrowRight size={12} />
+                        </a>
+                      ) : null}
+                    </Section>
                   ) : null}
-                </Section>
-              ) : null}
+                </div>
+              </div>
               <AgentKpis agent={agent} />
               <Runs runs={runs} agent={agent} />
               <div className="two">
