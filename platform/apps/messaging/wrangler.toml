@@ -10,6 +10,8 @@ PUBLIC_URL = "https://messaging.admetos.org"
 # EVENTS_URL = "https://events.admetos.org"   # unset: events wait in the outbox and no approval prompts go out
 # PHOTON_IMESSAGE = "true"                     # the Photon project has shared iMessage lines
 # PHOTON_BASE_URL defaults to https://api.photon.codes
+# SLACK_APP_ID = "A0..."                       # opens a direct message with the bot from the Messaging page
+# MESSAGING_PROVIDERS = "photon,bird,slack"    # which provider serves a channel more than one carries
 
 # Secrets (set with `wrangler secret put`, never in this file):
 #   PHOTON_API_KEY          a Photon project key with project:write and platforms:write.
@@ -20,6 +22,15 @@ PUBLIC_URL = "https://messaging.admetos.org"
 #                           <PUBLIC_URL>/v1/inbound subscribed to message.received
 #   PHOTON_LINES            JSON, channel to the project's line for it:
 #                           '{"sms":{"user":"pho_usr_...","address":"+1..."},"telegram":{"user":"pho_usr_...","address":"https://t.me/..."}}'
+#                           Photon's webhook destination also subscribes to message.delivered and message.failed (receipts)
+#   SLACK_SIGNING_SECRET    the Slack app's signing secret (slack-app-manifest.yaml). Slack is on with it and MESSAGING_SEAL_KEY
+#   SLACK_CLIENT_ID         the Slack app's OAuth client, for installing it in a Slack workspace
+#   SLACK_CLIENT_SECRET
+#   MESSAGING_SEAL_KEY      base64 of 32 random bytes: seals each Slack workspace's bot token at rest
+#   BIRD_ACCESS_KEY         a Bird access key allowed to send on the channels below
+#   BIRD_WORKSPACE_ID       the Bird workspace
+#   BIRD_SIGNING_KEY        the signing key of the webhook subscription posting to <PUBLIC_URL>/v1/inbound/bird
+#   BIRD_CHANNELS           JSON, '{"sms":{"channelId":"<uuid>","address":"+1..."},"whatsapp":{"channelId":"<uuid>","address":"+1..."}}'
 #   MESSAGING_CLIENT_ID     the service's own first-party client: bus events and Govern's approval events
 #   MESSAGING_CLIENT_SECRET
 #   OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS  optional (ADR 0029)

@@ -1,0 +1,14 @@
+{
+  "service": "channels",
+  "event": "sms.inbound",
+  "payload": {
+    "id": "9a3c1f2e-0000-4000-8000-000000000001",
+    "channelId": "0f9e8d7c-0000-4000-8000-0000000000aa",
+    "direction": "incoming",
+    "status": "delivered",
+    "sender": { "contact": { "id": "c1", "identifierKey": "phonenumber", "identifierValue": "+15550100101" } },
+    "receiver": { "connector": { "id": "k1", "identifierValue": "+15550100901" } },
+    "body": { "type": "text", "text": { "text": "Is the deploy done?" } },
+    "createdAt": "2026-12-08T12:00:00.000Z"
+  }
+}

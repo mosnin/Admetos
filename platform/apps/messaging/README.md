@@ -1,10 +1,11 @@
 # Messaging
 
-Text your agents from iMessage, WhatsApp, Telegram, SMS or email, and answer approvals by reply (ADR 0037, `docs/specs/messaging.md`).
+Text your agents from Slack, iMessage, WhatsApp, Telegram, SMS or email, and answer approvals by reply (ADR 0037, ADR 0063, `docs/specs/messaging.md`).
 
 - `src/service.ts`: handles and their proof, routing, consent, sending, the inbox, approval prompts, lifecycle and upkeep.
-- `src/photon.ts`: the Photon 2.0 adapter and Standard Webhooks verification.
+- `src/photon.ts`, `src/slack.ts`, `src/bird.ts`: the provider adapters; `src/webhooks.ts`: their signature checks; `slack-app-manifest.yaml`: the Slack app to create.
+- `src/installs.ts`, `src/seal.ts`: lines installed for one workspace (a Slack workspace), with their credentials sealed.
 - `src/govern.ts`: the pull consumer for Govern's approval events.
 - `src/app.ts`, `src/mcp.ts`: REST routes and the MCP endpoint. `src/index.ts` is the composition root.
 
-`pnpm test` runs offline against `fakeMessagingProvider` from `@admetos/conformance`. Without the Photon secrets nothing links or sends and those calls answer `provider_unavailable`.
+`pnpm test` runs offline: `fakeMessagingProvider` from `@admetos/conformance`, and each real adapter over a fake of its provider (`test/providers.ts`, fixtures in `test/fixtures`). A provider is on only when its secrets are set; with none, nothing links or sends and those calls answer `provider_unavailable`.

@@ -18,7 +18,7 @@ export function messagingManifest(publicUrl: string): Record<string, unknown> {
     manifestVersion: 1,
     id: MESSAGING_APP,
     name: "Messaging",
-    description: "Text your agents from iMessage, WhatsApp, Telegram, SMS or email, and answer approvals by reply.",
+    description: "Text your agents from Slack, iMessage, WhatsApp, Telegram, SMS or email, and answer approvals by reply.",
     homepage: base,
     publisher: { name: "Admetos", url: "https://admetos.org", firstParty: true },
     auth: {
@@ -31,6 +31,7 @@ export function messagingManifest(publicUrl: string): Record<string, unknown> {
         { type: MESSAGING_EVENT_TYPES.received, description: "A person's message reached the agent or product they chose. Ids only." },
         { type: MESSAGING_EVENT_TYPES.sent, description: "A message to a person went out, waited for quiet hours to end, or was refused. Ids only." },
         { type: MESSAGING_EVENT_TYPES.approvalAnswered, description: "A person approved or refused a held call by reply." },
+        { type: MESSAGING_EVENT_TYPES.delivered, description: "A message that went out reached the person, was read, or failed after it was sent. Ids only." },
       ],
       // What the install grants. The service reads them through a pull consumer, so the endpoint never receives a push.
       subscribes: [{ filter: GOVERN_APPROVAL_FILTER, endpoint: `${base}/v1/events` }],

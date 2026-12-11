@@ -1,0 +1,44 @@
+# The Admetos Slack app (ADR 0063). Paste this at https://api.slack.com/apps
+# ("Create New App", "From a manifest"), then set the app's signing secret,
+# client id, client secret and app id on the messaging service:
+#   wrangler secret put SLACK_SIGNING_SECRET
+#   wrangler secret put SLACK_CLIENT_ID
+#   wrangler secret put SLACK_CLIENT_SECRET
+#   SLACK_APP_ID in wrangler.toml [vars]
+# Turn on public distribution so other Slack workspaces can add it.
+display_information:
+  name: Admetos
+  description: Talk to your Admetos agents and answer their requests.
+  background_color: "#111111"
+features:
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  bot_user:
+    display_name: Admetos
+    always_online: false
+oauth_config:
+  redirect_urls:
+    - https://messaging.admetos.org/v1/installs/slack/callback
+  scopes:
+    bot:
+      - app_mentions:read
+      - chat:write
+      - im:history
+      - im:read
+      - im:write
+settings:
+  event_subscriptions:
+    request_url: https://messaging.admetos.org/v1/inbound/slack
+    bot_events:
+      - app_mention
+      - message.im
+      - app_uninstalled
+      - tokens_revoked
+  interactivity:
+    is_enabled: true
+    request_url: https://messaging.admetos.org/v1/inbound/slack
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

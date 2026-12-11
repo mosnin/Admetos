@@ -1,4 +1,5 @@
 import {
+  ADDRESS_FROM_FIRST_MESSAGE,
   APPROVAL_NONCE_LENGTH,
   APPROVAL_NONCE_TTL_SECONDS,
   CALL_APPROVAL_EVENT_TYPES,
@@ -27,7 +28,9 @@ import {
   type HandleView,
   type InboundMessage,
   type InboxMessage,
+  type DeliveryReceipt,
   type MessagingChannel,
+  type ReplyAction,
   type MessagingLifecycleDelivery,
   type MessagingProvider,
   type QuietHours,
@@ -59,8 +62,13 @@ const log = createLogger("messaging");
 
 export interface Core {
   db: D1Database;
-  /** Null when no provider is configured: nothing links or sends, and every such call answers `provider_unavailable`. */
-  provider: MessagingProvider | null;
+  /**
+   * The configured providers, in order of preference. A channel is served by
+   * the first provider that carries it; a handle keeps the provider it last
+   * wrote through. Empty: nothing links or sends, and every such call answers
+   * `provider_unavailable`.
+   */
+  providers: readonly MessagingProvider[];
   now: () => number;
   /** Accounts' origin: the Messaging page and the link resolver (`/l/<urn>`) in what the service sends. */
   accountsUrl: string;
@@ -80,6 +88,21 @@ export class Refused extends Error {
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
+
+// ---- providers --------------------------------------------------------------------
+
+/** The provider for a channel: the named one when it still carries the channel, else the first that does. */
+export function providerFor(core: Core, channel: MessagingChannel, name?: string | null): MessagingProvider | undefined {
+  if (name) {
+    const named = core.providers.find((p) => p.name === name && p.channels().includes(channel));
+    if (named) return named;
+  }
+  return core.providers.find((p) => p.channels().includes(channel));
+}
+
+export function channelsOf(core: Core): MessagingChannel[] {
+  return [...new Set(core.providers.flatMap((p) => p.channels()))];
+}
 
 // ---- what the service says --------------------------------------------------------
 
@@ -122,7 +145,7 @@ export async function manageState(core: Core, personId: string): Promise<ManageS
   const routes = (await core.db.prepare("SELECT * FROM routes WHERE person_id = ? ORDER BY org_id").bind(personId).all<RouteRow>()).results;
   const grants = (await core.db.prepare("SELECT org_id, sender FROM grants WHERE person_id = ? ORDER BY org_id, sender").bind(personId).all<{ org_id: string; sender: string }>()).results;
   return {
-    channels: [...(core.provider?.channels() ?? [])],
+    channels: channelsOf(core),
     handles: handles.map((h) => handleView(h, verifications.get(h.id) ?? null, now)),
     quietHours: s?.quiet_start && s.quiet_end && s.time_zone ? { start: s.quiet_start, end: s.quiet_end, timeZone: s.time_zone } : null,
     defaultOrg: s?.default_org ?? null,
@@ -131,17 +154,18 @@ export async function manageState(core: Core, personId: string): Promise<ManageS
   };
 }
 
-function providerOrRefuse(core: Core, channel?: MessagingChannel): MessagingProvider {
-  if (!core.provider) throw new Refused(503, "provider_unavailable", "messaging is not configured");
-  if (channel && !core.provider.channels().includes(channel)) throw new Refused(422, "channel_unavailable", `${channel} is not available`);
-  return core.provider;
+function providerOrRefuse(core: Core, channel: MessagingChannel): MessagingProvider {
+  if (!core.providers.length) throw new Refused(503, "provider_unavailable", "messaging is not configured");
+  const p = providerFor(core, channel);
+  if (!p) throw new Refused(422, "channel_unavailable", `${channel} is not available`);
+  return p;
 }
 
 /** Start linking a handle: the code the person sends from it, and where to. */
 export async function addHandle(core: Core, personId: string, req: { channel: MessagingChannel; address?: string | undefined }): Promise<HandleView> {
   const provider = providerOrRefuse(core, req.channel);
   let address: string | null = null;
-  if (req.channel !== "telegram" || req.address) {
+  if (!ADDRESS_FROM_FIRST_MESSAGE.includes(req.channel) || req.address) {
     address = normalizeAddress(req.channel, req.address ?? "") ?? null;
     if (!address) throw new Refused(400, "invalid_address", "that is not an address on this channel");
   }
@@ -227,8 +251,9 @@ async function dropHandles(core: Core, handles: HandleRow[]): Promise<void> {
     core.db.prepare(`DELETE FROM handles WHERE id IN (${marks})`).bind(...ids),
   ]);
   for (const h of handles) {
-    if (!h.assignment || !core.provider || core.provider.name !== h.provider) continue;
-    await core.provider.release({ channel: h.channel, line: h.assignment }).catch((err: unknown) => log.warn("releasing a line failed", { handle: h.id, ...errorFields(err) }));
+    const p = h.assignment ? core.providers.find((x) => x.name === h.provider) : undefined;
+    if (!p || !h.assignment) continue;
+    await p.release({ channel: h.channel, line: h.assignment }).catch((err: unknown) => log.warn("releasing a line failed", { handle: h.id, ...errorFields(err) }));
   }
 }
 
@@ -316,22 +341,35 @@ export async function grantSender(core: Core, personId: string, orgId: string, s
  */
 async function reply(
   core: Core,
-  h: { channel: MessagingChannel; address: string | null; conversation?: string | null; line?: string | null; stopped_at?: number | null },
+  h: { channel: MessagingChannel; address: string | null; provider?: string | null; conversation?: string | null; line?: string | null; stopped_at?: number | null },
   text: string,
   key: string,
-  opts: { replyTo?: string; force?: boolean } = {},
+  opts: { replyTo?: string; force?: boolean; actions?: readonly ReplyAction[] } = {},
 ): Promise<void> {
-  if (!core.provider || !h.address || (h.stopped_at && !opts.force)) return;
-  const replyTo = opts.replyTo;
-  await core.provider
-    .send({ channel: h.channel, to: h.address, text, key, ...(h.conversation ? { conversation: h.conversation } : {}), ...(h.line ? { line: h.line } : {}), ...(replyTo ? { replyTo } : {}) })
+  const provider = providerFor(core, h.channel, h.provider);
+  if (!provider || !h.address || (h.stopped_at && !opts.force)) return;
+  const { replyTo, actions } = opts;
+  await provider
+    .send({
+      channel: h.channel,
+      to: h.address,
+      text,
+      key,
+      ...(h.conversation ? { conversation: h.conversation } : {}),
+      ...(h.line ? { line: h.line } : {}),
+      ...(replyTo ? { replyTo } : {}),
+      ...(actions?.length ? { actions } : {}),
+    })
     .catch((err: unknown) => log.warn("a reply failed", { channel: h.channel, ...errorFields(err) }));
 }
 
 export type InboundOutcome = "duplicate" | "ignored" | "code" | "keyword" | "answer" | "routed" | "unrouted";
 
-/** Handle verified deliveries from the provider. Each delivery once, whatever the provider retries. */
-export async function receive(core: Core, messages: InboundMessage[]): Promise<InboundOutcome[]> {
+/**
+ * Handle verified deliveries from a provider (`via`: its name, so answers go
+ * back through it). Each delivery once, whatever the provider retries.
+ */
+export async function receive(core: Core, messages: InboundMessage[], via?: string): Promise<InboundOutcome[]> {
   const out: InboundOutcome[] = [];
   for (const m of messages) {
     const fresh = await core.db.prepare("INSERT OR IGNORE INTO deliveries (id, at) VALUES (?, ?)").bind(m.deliveryId, core.now()).run();
@@ -340,7 +378,7 @@ export async function receive(core: Core, messages: InboundMessage[]): Promise<I
       continue;
     }
     try {
-      out.push(await receiveOne(core, m));
+      out.push(await receiveOne(core, m, via ?? providerFor(core, m.channel)?.name ?? null));
     } catch (err) {
       // Let the provider retry: forget the delivery so its next attempt is not a duplicate.
       await core.db.prepare("DELETE FROM deliveries WHERE id = ?").bind(m.deliveryId).run();
@@ -350,12 +388,12 @@ export async function receive(core: Core, messages: InboundMessage[]): Promise<I
   return out;
 }
 
-async function receiveOne(core: Core, m: InboundMessage): Promise<InboundOutcome> {
+async function receiveOne(core: Core, m: InboundMessage, via: string | null): Promise<InboundOutcome> {
   // Only a person's own message counts; another agent's never does.
   if (m.senderKind !== "human") return "ignored";
   const now = core.now();
   const code = extractCode(m.text);
-  if (code && (await firstLeg(core, m, code))) return "code";
+  if (code && (await firstLeg(core, m, code, via))) return "code";
 
   const h = await core.db.prepare("SELECT * FROM handles WHERE channel = ? AND address = ? AND status = 'verified'").bind(m.channel, m.from).first<HandleRow>();
   // Unverified senders are never taken as anyone: no answer, no record of the text.
@@ -363,8 +401,11 @@ async function receiveOne(core: Core, m: InboundMessage): Promise<InboundOutcome
     log.info("message from an unlinked sender", { channel: m.channel });
     return "ignored";
   }
-  await core.db.prepare("UPDATE handles SET conversation = ?, line = ?, last_inbound_at = ?, updated_at = ? WHERE id = ?").bind(m.conversation, m.line, now, now, h.id).run();
-  const here = { ...h, conversation: m.conversation, line: m.line };
+  await core.db
+    .prepare("UPDATE handles SET provider = COALESCE(?, provider), conversation = ?, line = ?, last_inbound_at = ?, updated_at = ? WHERE id = ?")
+    .bind(via, m.conversation, m.line, now, now, h.id)
+    .run();
+  const here = { ...h, provider: via ?? h.provider, conversation: m.conversation, line: m.line };
 
   const keyword = keywordOf(m.text);
   if (keyword) {
@@ -397,7 +438,7 @@ async function receiveOne(core: Core, m: InboundMessage): Promise<InboundOutcome
   const proof = CHANNEL_SENDER_PROOF[m.channel];
   if (proof === "none") return "ignored";
 
-  const route = await routeFor(core, h, now);
+  const route = await routeFor(core, h, now, { provider: via, line: m.line });
   if (!route) {
     await reply(core, here, COPY.unrouted(core.accountsUrl), `unrouted:${m.deliveryId}`);
     return "unrouted";
@@ -413,7 +454,7 @@ async function receiveOne(core: Core, m: InboundMessage): Promise<InboundOutcome
 }
 
 /** The first leg of a proof: the person sent the page's code from the handle. Answers with the second code. */
-async function firstLeg(core: Core, m: InboundMessage, code: string): Promise<boolean> {
+async function firstLeg(core: Core, m: InboundMessage, code: string, via: string | null): Promise<boolean> {
   const now = core.now();
   const v = await core.db
     .prepare("SELECT v.* FROM verifications v JOIN handles h ON h.id = v.handle_id WHERE v.code1_hash = ? AND v.stage = 'send' AND v.expires_at > ? AND h.channel = ? AND (h.address IS NULL OR h.address = ?)")
@@ -422,7 +463,9 @@ async function firstLeg(core: Core, m: InboundMessage, code: string): Promise<bo
   if (!v) return false;
   const code2 = newCode(VERIFY_CODE_LENGTH);
   await core.db.batch([
-    core.db.prepare("UPDATE handles SET address = ?, conversation = ?, line = ?, last_inbound_at = ?, updated_at = ? WHERE id = ?").bind(m.from, m.conversation, m.line, now, now, v.handle_id),
+    core.db
+      .prepare("UPDATE handles SET address = ?, provider = COALESCE(?, provider), conversation = ?, line = ?, last_inbound_at = ?, updated_at = ? WHERE id = ?")
+      .bind(m.from, via, m.conversation, m.line, now, now, v.handle_id),
     core.db
       .prepare("UPDATE verifications SET stage = 'confirm', code2_hash = ?, attempts = 0, expires_at = ? WHERE handle_id = ?")
       .bind(await sha256(code2), now + VERIFY_CODE_TTL_SECONDS * 1000, v.handle_id),
@@ -431,13 +474,22 @@ async function firstLeg(core: Core, m: InboundMessage, code: string): Promise<bo
     if (/UNIQUE/i.test(String(err))) return;
     throw err;
   });
-  await reply(core, { channel: m.channel, address: m.from, conversation: m.conversation, line: m.line }, COPY.code2(code2), `verify:${v.handle_id}:${m.deliveryId}`, { replyTo: m.providerMessageId });
+  await reply(core, { channel: m.channel, address: m.from, provider: via, conversation: m.conversation, line: m.line }, COPY.code2(code2), `verify:${v.handle_id}:${m.deliveryId}`, { replyTo: m.providerMessageId });
   return true;
 }
 
-/** Which workspace a message from a handle goes to: the one that last wrote to it in this conversation, else the person's default, else their only one. */
-async function routeFor(core: Core, h: HandleRow, now: number): Promise<RouteRow | null> {
+/**
+ * Which workspace a message from a handle goes to. A line that belongs to one
+ * workspace (a Slack workspace installed for it) decides alone: there it goes,
+ * or nowhere. Otherwise the workspace that last wrote to the handle in this
+ * conversation, else the person's default, else their only one.
+ */
+async function routeFor(core: Core, h: HandleRow, now: number, at: { provider: string | null; line: string }): Promise<RouteRow | null> {
   const routes = (await core.db.prepare("SELECT * FROM routes WHERE person_id = ?").bind(h.person_id).all<RouteRow>()).results;
+  if (at.provider) {
+    const bound = await core.db.prepare("SELECT org_id FROM installs WHERE provider = ? AND line = ?").bind(at.provider, at.line).first<{ org_id: string }>();
+    if (bound) return routes.find((r) => r.org_id === bound.org_id) ?? null;
+  }
   if (!routes.length) return null;
   const last = await core.db
     .prepare("SELECT org_id FROM messages WHERE handle_id = ? AND direction = 'out' AND status = 'sent' AND created_at > ? ORDER BY created_at DESC LIMIT 1")
@@ -524,7 +576,7 @@ export async function send(core: Core, orgId: string, sender: Sender, req: SendR
   if (!(await permitted(core, req.person, orgId, party))) return refuse("not_permitted");
   const { handle, anyVerified } = await sendingHandle(core.db, req.person);
   if (!handle) return refuse(anyVerified ? "opted_out" : "no_handle");
-  if (!core.provider) return refuse("provider_unavailable");
+  if (!providerFor(core, handle.channel, handle.provider)) return refuse("provider_unavailable");
 
   const counts = await core.db
     .prepare(
@@ -574,10 +626,11 @@ async function deliver(core: Core, id: string): Promise<SendResult> {
   if (!(await permitted(core, m.person_id, m.org_id, m.party))) return fail("refused", "not_permitted");
   const { handle, anyVerified } = await sendingHandle(core.db, m.person_id);
   if (!handle) return fail("refused", anyVerified ? "opted_out" : "no_handle");
-  if (!core.provider) return fail("failed", "provider_unavailable");
+  const provider = providerFor(core, handle.channel, handle.provider);
+  if (!provider) return fail("failed", "provider_unavailable");
   const replyTo = m.reply_to ? (await core.db.prepare("SELECT provider_message_id FROM messages WHERE id = ? AND person_id = ?").bind(m.reply_to, m.person_id).first<{ provider_message_id: string | null }>())?.provider_message_id : null;
   try {
-    const r = await core.provider.send({
+    const r = await provider.send({
       channel: handle.channel,
       to: handle.address!,
       text: m.text ?? "",
@@ -587,7 +640,7 @@ async function deliver(core: Core, id: string): Promise<SendResult> {
       ...(replyTo ? { replyTo } : {}),
     });
     await core.db.batch([
-      core.db.prepare("UPDATE messages SET status = 'sent', reason = NULL, text = NULL, handle_id = ?, channel = ?, provider_message_id = ? WHERE id = ?").bind(handle.id, handle.channel, r.providerMessageId, id),
+      core.db.prepare("UPDATE messages SET status = 'sent', reason = NULL, text = NULL, handle_id = ?, channel = ?, provider = ?, provider_message_id = ? WHERE id = ?").bind(handle.id, handle.channel, provider.name, r.providerMessageId, id),
       ...(r.conversation && r.conversation !== handle.conversation ? [core.db.prepare("UPDATE handles SET conversation = ?, updated_at = ? WHERE id = ?").bind(r.conversation, now, handle.id)] : []),
       sentEvent(core, { id, orgId: m.org_id, personId: m.person_id, party: m.party, status: "sent", reason: null, channel: handle.channel }, now),
     ]);
@@ -608,6 +661,40 @@ export async function deliverDeferred(core: Core, limit = 100): Promise<number> 
     if ((await deliver(core, r.id)).status === "sent") n++;
   }
   return n;
+}
+
+// ---- delivery receipts --------------------------------------------------------------
+
+const RECEIPT_RANK: Record<string, number> = { failed: 1, delivered: 2, read: 3 };
+
+/**
+ * What a provider reported about messages that went out. Each receipt once; a
+ * receipt never moves a message backwards (read, then a late delivered, stays
+ * read), and a failure after delivery is not a failure.
+ */
+export async function applyReceipts(core: Core, via: string, receipts: readonly DeliveryReceipt[]): Promise<number> {
+  let applied = 0;
+  for (const r of receipts) {
+    const now = core.now();
+    const fresh = await core.db.prepare("INSERT OR IGNORE INTO deliveries (id, at) VALUES (?, ?)").bind(`${via}:${r.deliveryId}`, now).run();
+    if (!fresh.meta.changes) continue;
+    const m = await core.db
+      .prepare("SELECT * FROM messages WHERE provider = ? AND provider_message_id = ? AND direction = 'out'")
+      .bind(via, r.providerMessageId)
+      .first<MessageRow & { delivery: string | null }>();
+    if (!m || (RECEIPT_RANK[m.delivery ?? ""] ?? 0) >= RECEIPT_RANK[r.status]!) continue;
+    if (r.status === "failed" && m.delivery) continue;
+    await core.db.batch([
+      core.db.prepare("UPDATE messages SET delivery = ?, delivery_at = ? WHERE id = ?").bind(r.status, r.at, m.id),
+      eventStatement(
+        core.db,
+        { orgId: m.org_id, type: MESSAGING_EVENT_TYPES.delivered, subject: messagingUrn("message", m.id), data: { person: m.person_id, message: m.id, sender: m.party, ...(m.channel ? { channel: m.channel } : {}), status: r.status } },
+        now,
+      ),
+    ]);
+    applied++;
+  }
+  return applied;
 }
 
 // ---- reading -----------------------------------------------------------------------
@@ -657,7 +744,7 @@ export async function promptForApproval(core: Core, orgId: string, event: { subj
     // Whoever asked never approves their own call.
     if (approval.requester?.id === r.person_id) continue;
     const h = (await handlesOf(core.db, r.person_id)).find((x) => x.status === "verified" && x.is_primary === 1 && x.approvals === 1 && x.stopped_at === null && x.address);
-    if (!h || !core.provider) continue;
+    if (!h || !providerFor(core, h.channel, h.provider)) continue;
     const s = await settingsOf(core.db, r.person_id);
     // During quiet hours the prompt is not sent: the request still waits in Operate.
     if (s?.quiet_start && s.quiet_end && s.time_zone && inQuietHours({ start: s.quiet_start, end: s.quiet_end, timeZone: s.time_zone }, now)) continue;
@@ -670,7 +757,12 @@ export async function promptForApproval(core: Core, orgId: string, event: { subj
       .run();
     if (!inserted.meta.changes) continue;
     const text = may ? COPY.promptApprove(approval.object.title, nonce) : COPY.promptLink(approval.object.title, link, nonce);
-    await reply(core, h, text, `prompt:${id}`);
+    // Where the channel draws buttons, each one is the same reply typed out.
+    const actions: ReplyAction[] = [
+      ...(may ? [{ label: "Approve", reply: `YES ${nonce}`, style: "primary" as const }] : []),
+      { label: "Refuse", reply: `NO ${nonce}`, style: "danger" as const },
+    ];
+    await reply(core, h, text, `prompt:${id}`, { actions });
     sent++;
   }
   return sent;
@@ -724,6 +816,9 @@ async function applyEffect(core: Core, effect: NonNullable<ReturnType<typeof mes
         db.prepare("DELETE FROM consents WHERE person_id = ?").bind(effect.userId),
         db.prepare("DELETE FROM prompts WHERE person_id = ?").bind(effect.userId),
         db.prepare("DELETE FROM messages WHERE person_id = ?").bind(effect.userId),
+        db.prepare("DELETE FROM install_states WHERE person_id = ?").bind(effect.userId),
+        // An install outlives the person who made it; their id does not.
+        db.prepare("UPDATE installs SET installed_by = 'erased' WHERE installed_by = ?").bind(effect.userId),
       ]);
       return;
     }
@@ -743,6 +838,9 @@ async function applyEffect(core: Core, effect: NonNullable<ReturnType<typeof mes
         db.prepare("DELETE FROM prompts WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM messages WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM consumers WHERE org_id = ?").bind(effect.org),
+        // Lines installed for the workspace stop routing; their credentials go with them.
+        db.prepare("DELETE FROM installs WHERE org_id = ?").bind(effect.org),
+        db.prepare("DELETE FROM install_states WHERE org_id = ?").bind(effect.org),
         db.prepare("UPDATE settings SET default_org = NULL WHERE default_org = ?").bind(effect.org),
       ]);
       return;
@@ -778,6 +876,7 @@ export async function upkeep(core: Core): Promise<{ expired: number }> {
     core.db.prepare("DELETE FROM deliveries WHERE at < ?").bind(now - 7 * DAY),
     core.db.prepare("DELETE FROM prompts WHERE expires_at < ?").bind(now - 7 * DAY),
     core.db.prepare("DELETE FROM lifecycle_events WHERE at < ?").bind(now - 30 * DAY),
+    core.db.prepare("DELETE FROM install_states WHERE expires_at < ?").bind(now),
   ]);
   return { expired: stale.length };
 }
