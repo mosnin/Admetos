@@ -1161,8 +1161,6 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "member.left": "Left",
   "organization.created": "Workspace created",
   "organization.deleted": "Workspace deleted",
-  "organization.renamed": "Workspace renamed",
-  "workspace.setup": "Workspace set up",
   "installation.created": "App installed",
   "installation.removed": "App removed",
   "operator.app_registered": "App registered",
@@ -1174,7 +1172,6 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "mcp_key.refused": "MCP access key refused",
   "mcp_key.revoked": "MCP access key revoked",
   "token.exchange_refused": "Gateway token refused",
-  "agent.created": "Agent made",
   "agent.revoked": "Agent revoked",
   "agent.reactivated": "Agent reactivated",
   "account.exported": "Data downloaded",
@@ -1193,7 +1190,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
 /** What an audit entry is about, for the filter: the action's first word decides. */
 export const AUDIT_KINDS = [
   { id: "sign-in", label: "Sign-in", prefixes: ["sign_in", "password", "two_factor", "session"] },
-  { id: "people", label: "People", prefixes: ["member", "organization", "team", "workspace"] },
+  { id: "people", label: "People", prefixes: ["member", "organization", "team"] },
   { id: "apps", label: "Apps", prefixes: ["installation", "consent", "operator", "token"] },
   { id: "agents", label: "Agents", prefixes: ["agent"] },
   { id: "keys", label: "Keys and data", prefixes: ["signing_key", "account"] },
@@ -1431,7 +1428,7 @@ export function messagingPage(
     unavailable: boolean;
     channels: readonly MessagingChannel[];
     handles: readonly HandleView[];
-    workspaces: readonly { slug: string; name: string; personal: boolean; agents: readonly { id: string; name: string }[]; agent?: string; approvals: boolean; isDefault: boolean; slack?: { name?: string } }[];
+    workspaces: readonly { slug: string; name: string; personal: boolean; agents: readonly { id: string; name: string }[]; agent?: string; approvals: boolean; isDefault: boolean }[];
     quietHours?: QuietHours;
     error?: string;
     notice?: string;
@@ -1465,13 +1462,7 @@ export function messagingPage(
     const select = `<select id="agent-${esc(w.slug)}" name="agent"><option value="">Nobody</option>${w.agents.map((a) => `<option value="${esc(a.id)}"${a.id === w.agent ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>`;
     const state = routed > 1 && w.isDefault ? " <span>Default</span>" : "";
     const makeDefault = routed > 1 && w.agent && !w.isDefault ? `<form method="post" action="/messaging/default">${hidden("org", w.slug)}<button type="submit">Make default</button></form>` : "";
-    // Owners and admins only (app.ts): the Slack workspace bound here, or the way to add one.
-    const slack = !w.slack
-      ? ""
-      : w.slack.name
-        ? `<p>Slack: ${esc(w.slack.name)}</p>`
-        : `<form method="post" action="/messaging/slack">${hidden("org", w.slug)}<button type="submit">Add to Slack</button></form>`;
-    return `<li><span><label for="agent-${esc(w.slug)}">${workspaceName(w)}</label></span>${state}<form method="post" action="/messaging/route">${hidden("org", w.slug)}${select} <label><input type="checkbox" name="approvals"${w.approvals ? " checked" : ""}> Approval requests</label> <button type="submit">Save</button></form>${makeDefault}${slack}</li>`;
+    return `<li><span><label for="agent-${esc(w.slug)}">${workspaceName(w)}</label></span>${state}<form method="post" action="/messaging/route">${hidden("org", w.slug)}${select} <label><input type="checkbox" name="approvals"${w.approvals ? " checked" : ""}> Approval requests</label> <button type="submit">Save</button></form>${makeDefault}</li>`;
   };
   const q = opts.quietHours;
   const quiet = `<form method="post" action="/messaging/quiet">

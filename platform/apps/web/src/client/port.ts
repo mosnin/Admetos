@@ -107,8 +107,8 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   drive: { status: "live", source: "Drive service binding, DriveStore.list (ADR 0053)" },
   chat: { status: "pending", source: "agent layer conversation (ADR 0027, 0054) with the shared OpenUI layer" },
   send: { status: "pending", source: "agent layer conversation (ADR 0027, 0054)" },
-  setup: { status: "live", source: "Accounts GET /v1/orgs/:org/setup (accounts audience, org:read; ADR 0051)" },
-  saveSetup: { status: "live", source: "Accounts POST /v1/orgs/:org/setup (accounts audience, org:admin, owner or admin; ADR 0051)" },
+  setup: { status: "pending", source: "Accounts setup JSON: workspace name, installs, first agent, invitations (ADR 0051)" },
+  saveSetup: { status: "pending", source: "Accounts setup JSON for a person token: rename, install, Govern agent, invite (ADR 0051)" },
 };
 
 /**

@@ -35,7 +35,7 @@ No MCP tools change: agents still use `messaging_inbox` and `messaging_send`, wh
 
 ## Going live (owner)
 
-- **Slack:** create the app from `apps/messaging/slack-app-manifest.yaml` at api.slack.com, turn on public distribution, and set `SLACK_SIGNING_SECRET`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` (secrets), `SLACK_APP_ID` (variable) and `MESSAGING_SEAL_KEY` (32 random bytes, base64). Owners and admins then add Slack to a workspace from Accounts' Messaging page ("Add to Slack", which calls `POST /v1/manage/installs/slack`); the page shows the bound Slack workspace by name and one line for each `?slack=` outcome.
+- **Slack:** create the app from `apps/messaging/slack-app-manifest.yaml` at api.slack.com, turn on public distribution, and set `SLACK_SIGNING_SECRET`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` (secrets), `SLACK_APP_ID` (variable) and `MESSAGING_SEAL_KEY` (32 random bytes, base64). Accounts' Messaging page needs an "Add to Slack" control that calls `POST /v1/manage/installs/slack` for owners and admins.
 - **Bird:** a workspace, an SMS channel and or a WhatsApp channel, an access key allowed to send on them, and a webhook subscription to `https://messaging.admetos.org/v1/inbound/bird` for inbound messages and status updates on each channel; set `BIRD_ACCESS_KEY`, `BIRD_WORKSPACE_ID`, `BIRD_SIGNING_KEY` and `BIRD_CHANNELS`. Check the first live delivery's signature headers against the adapter; both documented schemes are accepted.
 - **Photon:** the project, key and webhook of ADR 0037, with the destination also subscribed to `message.delivered` and `message.failed`.
 - Apply `migrations/0002_channels.sql` to the messaging D1 database.

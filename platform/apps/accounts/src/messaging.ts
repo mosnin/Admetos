@@ -70,12 +70,6 @@ const State = z.object({
 });
 export type MessagingState = z.infer<typeof State>;
 
-const Installs = z.object({
-  providers: z.array(z.string()),
-  installs: z.array(z.object({ provider: z.string(), id: z.string(), name: z.string().nullable().optional(), installedAt: z.number().optional() })),
-});
-export type MessagingInstalls = z.infer<typeof Installs>;
-
 /** A refusal from the service, with its code; the page shows its own words for it. */
 export class MessagingRefused extends Error {
   constructor(
@@ -112,10 +106,6 @@ export function messagingManager(opts: MessagingOptions, token: string) {
     quietHours: async (q: QuietHours | null) => void (await (q ? call("PUT", "/v1/manage/quiet-hours", q) : call("DELETE", "/v1/manage/quiet-hours"))),
     route: async (destination: Destination | null, approvals: boolean) => void (await (destination ? call("PUT", "/v1/manage/route", { destination, approvals }) : call("DELETE", "/v1/manage/route"))),
     makeDefault: async () => void (await call("PUT", "/v1/manage/default")),
-    /** The workspace's provider installs (a Slack workspace bound to it), and the providers it can add. */
-    installs: async (): Promise<MessagingInstalls> => Installs.parse(await call("GET", "/v1/manage/installs")),
-    /** Starts a provider's install for the workspace (owner or admin): the provider's consent page to send the person to. */
-    startInstall: async (provider: string) => z.object({ url: z.string() }).parse(await call("POST", `/v1/manage/installs/${encodeURIComponent(provider)}`)).url,
   };
 }
 

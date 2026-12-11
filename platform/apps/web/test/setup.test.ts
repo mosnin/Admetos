@@ -2,8 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeClient } from "../src/client/fake";
 import { httpClient } from "../src/client/http";
-import { composeClient } from "../src/client/port";
-import { toSetupResult } from "../worker/shapes";
+import { ClientError } from "../src/client/port";
 import { LEDGER_LINE } from "../src/lib/onboarding/ledger";
 import { installFor, PRODUCTS } from "../src/lib/onboarding/products";
 import { SETUP_STEPS, stepsDone } from "../src/lib/onboarding/steps";
@@ -46,26 +45,8 @@ describe("setup", () => {
     expect(installFor("claude", "https://mcp.admetos.org/acme").command).toBe("claude mcp add --transport http admetos https://mcp.admetos.org/acme");
   });
 
-  it("is live in production: reads and saves through the app's own /api, once per intent key", async () => {
-    const calls: { url: string; method: string; key: string | null; body: unknown }[] = [];
-    const state = { done: true, workspaceName: "Northwind", products: ["operate"], agent: { id: "agt_x1234567", name: "Scout", orb: 3 }, client: "codex" as const, invited: 1, mcpUrl: "https://mcp.admetos.org/northwind" };
-    const fetcher = (async (url: string, init: RequestInit = {}) => {
-      calls.push({ url, method: init.method ?? "GET", key: new Headers(init.headers).get("idempotency-key"), body: init.body ? JSON.parse(init.body as string) : null });
-      return new Response(JSON.stringify(init.method === "POST" ? { state, ledger: [] } : state), { status: 200 });
-    }) as typeof fetch;
-    const c = composeClient(httpClient(fetcher), null);
-    expect(await c.setup()).toEqual(state);
-    await c.saveSetup(input, "intent-k1");
-    expect(calls).toEqual([
-      { url: "/api/setup", method: "GET", key: null, body: null },
-      { url: "/api/setup", method: "POST", key: "intent-k1", body: input },
-    ]);
-  });
-
-  it("the Worker's ledger claims only what Accounts turned on", () => {
-    const state = { done: true, workspaceName: "Northwind", products: ["operate"], agent: { id: "agt_x1234567", name: "Scout", orb: 3 }, client: "codex" as const, invited: 1, mcpUrl: "https://mcp.admetos.org/northwind" };
-    const out = toSetupResult(input, state);
-    expect(out.state).toBe(state);
-    expect(out.ledger.map((l) => LEDGER_LINE[l.code](l.value))).toEqual(["Named the workspace Northwind", "Turned on Operate", "Made Scout, your first agent", "Gave Codex your workspace's address", "Invited ada@example.com"]);
+  it("is pending in production until Accounts serves it", async () => {
+    const c = httpClient();
+    await expect(c.setup()).rejects.toBeInstanceOf(ClientError);
   });
 });

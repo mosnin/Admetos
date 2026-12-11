@@ -10,6 +10,6 @@
     "redirectUris": ["https://app.admetos.org/auth/callback"],
     "postLogoutRedirectUris": ["https://app.admetos.org"],
     "backchannelLogoutUri": "https://app.admetos.org/auth/backchannel-logout",
-    "scopes": ["openid", "profile", "email", "offline_access", "org:read", "events:read", "realtime:subscribe", "wallet:read", "connections:read"]
+    "scopes": ["openid", "profile", "email", "offline_access", "events:read", "realtime:subscribe", "wallet:read", "connections:read"]
   }
 }

@@ -2,7 +2,8 @@
 // first agent, connect an AI client, invite people, read back what was done. The flow's structure, keyboard and
 // motion are ported from Chippi's onboarding (apps/web/components/onboarding/onboarding-flow.tsx and
 // app/welcome/page.tsx there, the owner's own code) to react-router; the words and the steps are Admetos's.
-// It saves once, at the end, through the client port (setup / saveSetup), which Accounts serves (ADR 0051).
+// It saves once, at the end, through the client port (setup / saveSetup). Until Accounts serves setup (ADR 0051)
+// those are pending surfaces: previews and tests answer from the fake adapter, production says it is not saved.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import claudeMark from "@admetos/site-kit/marks/claude.svg?url";
@@ -68,9 +69,7 @@ function Flow({ state, personal, onSaved }: { state: SetupState; personal: boole
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const asked = params.get("step") as Step | null;
-  // A personal workspace has no invitations (Accounts refuses them), so its setup ends at the client.
-  const order = personal ? ORDER.filter((s) => s !== "people") : ORDER;
-  const step: Step = asked && order.includes(asked) ? asked : "workspace";
+  const step: Step = asked && ORDER.includes(asked) ? asked : "workspace";
   const go = useCallback((s: Step) => setParams(s === "workspace" ? {} : { step: s }), [setParams]);
   const [draft, setDraft] = useState<Draft>(() => ({ workspaceName: state.workspaceName, products: [...state.products], agentName: "", orb: 0, client: state.client, invites: ["", "", ""] }));
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
@@ -79,9 +78,9 @@ function Flow({ state, personal, onSaved }: { state: SetupState; personal: boole
   const [failed, setFailed] = useState(false);
   const key = useRef(intentKey());
 
-  const index = order.indexOf(step);
-  const back = index > 0 && step !== "done" ? () => go(order[index - 1]!) : undefined;
-  const next = () => go(order[index + 1]!);
+  const index = ORDER.indexOf(step);
+  const back = index > 0 && step !== "done" ? () => go(ORDER[index - 1]!) : undefined;
+  const next = () => go(ORDER[index + 1]!);
   const name = draft.workspaceName.trim();
   const agentName = draft.agentName.trim();
   const invites = draft.invites.map((e) => e.trim()).filter(Boolean);
@@ -178,9 +177,9 @@ function Flow({ state, personal, onSaved }: { state: SetupState; personal: boole
       break;
     case "client": {
       const line = draft.client ? installFor(draft.client, state.mcpUrl) : null;
-      primary = personal ? { label: "Finish", onClick: () => void save(true), busy } : { label: draft.client ? "Continue" : "Skip for now", onClick: next };
+      primary = { label: draft.client ? "Continue" : "Skip for now", onClick: next };
       task = (
-        <Task stepKey={step} title="Connect an AI client" subtitle="Your workspace has one address. Run this where the client lives." primary={primary} secondary={back && { label: "Back", onClick: back, disabled: busy }} note={personal && failed ? "Setup could not be saved. Try again in a moment." : undefined}>
+        <Task stepKey={step} title="Connect an AI client" subtitle="Your workspace has one address. Run this where the client lives." primary={primary} secondary={back && { label: "Back", onClick: back }}>
           <OptionList label="AI client" value={draft.client} onChange={(id) => patch({ client: id })} options={CLIENTS.map((c) => ({ id: c.id, label: c.name, lead: <VendorMark src={c.mark} tile={c.tile} /> }))} />
           {line ? (
             <div className="ob-code">

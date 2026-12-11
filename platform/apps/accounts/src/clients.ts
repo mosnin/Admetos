@@ -1,8 +1,5 @@
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 import {
-  ACCOUNTS_AUDIENCE,
-  ACCOUNTS_SCOPES,
-  WEB_APP,
   AGENT_AUTHORITY_APP,
   AGENT_LAYER_APP,
   AGENTS_AUDIENCE,
@@ -68,8 +65,6 @@ export interface RegisteredApp {
   researchAudience?: string;
   /** `MESSAGING_AUDIENCE` when the manifest requests a messaging scope: the clients may then ask for a messaging token (ADR 0037). */
   messagingAudience?: string;
-  /** `ACCOUNTS_AUDIENCE` for the Admetos app's web client: setup as JSON for a person (ADR 0051). */
-  accountsAudience?: string;
   created: boolean;
   /** An existing app's web client got a new secret; the old one no longer authenticates. */
   rotated?: boolean;
@@ -176,9 +171,6 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   const messaging = needsMessagingAudience(scopes);
   if (messaging) await ensureSharedResource(auth, db, headers, MESSAGING_AUDIENCE, "Admetos Messaging", MESSAGING_SCOPES);
   if (mcpGateway) await ensureSharedResource(auth, db, headers, POLICY_AUDIENCE, "Admetos policy decision point", [POLICY_SCOPE]);
-  // The Admetos app, first-party (ADR 0051): the one client linked to Accounts' own JSON for a person (setup.ts).
-  const webApp = manifest.id === WEB_APP && manifest.publisher.firstParty && scopes.some((s) => (ACCOUNTS_SCOPES as readonly string[]).includes(s));
-  if (webApp) await ensureSharedResource(auth, db, headers, ACCOUNTS_AUDIENCE, "Admetos Accounts", ACCOUNTS_SCOPES);
   if (agentLayer) {
     await ensureSharedResource(auth, db, headers, AGENTS_AUDIENCE, "Admetos agents", AGENTS_SCOPES, AGENTS_TOKEN_TTL_SECONDS);
     await ensureSharedResource(auth, db, headers, SPECIALISTS_AUDIENCE, "Admetos specialists at Govern", [SPECIALISTS_SCOPE]);
@@ -205,7 +197,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   // The gateway asks the policy decision point with a service token of its own (ADR 0026): its web client is linked to that audience.
   // The agent layer's web client is linked to the agents audience, to Govern's specialists audience and to the
   // gateway's, where it reads as the person who summoned a specialist (ADR 0027, bus.ts agentsGatewayRefresh); its native client to none.
-  const webResources = [...resources, ...(webApp ? [ACCOUNTS_AUDIENCE] : []), ...(mcpGateway ? [POLICY_AUDIENCE] : []), ...(agentLayer ? [AGENTS_AUDIENCE, SPECIALISTS_AUDIENCE, MCP_AUDIENCE] : [])];
+  const webResources = [...resources, ...(mcpGateway ? [POLICY_AUDIENCE] : []), ...(agentLayer ? [AGENTS_AUDIENCE, SPECIALISTS_AUDIENCE, MCP_AUDIENCE] : [])];
   const web = await upsertClient(auth, db, headers, manifest.id, webResources, "web", {
     ...fields,
     grant_types: [
@@ -256,7 +248,6 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
     ...(connections ? { connectionsAudience: CONNECTIONS_AUDIENCE } : {}),
     ...(research ? { researchAudience: RESEARCH_AUDIENCE } : {}),
     ...(messaging ? { messagingAudience: MESSAGING_AUDIENCE } : {}),
-    ...(webApp ? { accountsAudience: ACCOUNTS_AUDIENCE } : {}),
     created: web.created,
     ...(rotated ? { rotated: true } : {}),
     ...(native ? { native } : {}),
@@ -347,7 +338,7 @@ async function upsertClient(
 }
 
 /** Platform audiences every app may be linked to, each requested alone (bus.ts). */
-export const SHARED_AUDIENCES = [EVENTS_AUDIENCE, BILLING_AUDIENCE, RESEARCH_AUDIENCE, CONNECTIONS_AUDIENCE, MESSAGING_AUDIENCE, ACCOUNTS_AUDIENCE] as const;
+export const SHARED_AUDIENCES = [EVENTS_AUDIENCE, BILLING_AUDIENCE, RESEARCH_AUDIENCE, CONNECTIONS_AUDIENCE, MESSAGING_AUDIENCE] as const;
 
 /** The scopes a token at a shared audience may carry. */
 export function sharedAudienceScopes(audience: string): readonly string[] {
@@ -355,7 +346,6 @@ export function sharedAudienceScopes(audience: string): readonly string[] {
   if (audience === RESEARCH_AUDIENCE) return RESEARCH_SCOPES;
   if (audience === CONNECTIONS_AUDIENCE) return CONNECTIONS_SCOPES;
   if (audience === MESSAGING_AUDIENCE) return MESSAGING_SCOPES;
-  if (audience === ACCOUNTS_AUDIENCE) return ACCOUNTS_SCOPES;
   return EVENTS_SCOPES;
 }
 
@@ -365,7 +355,6 @@ export function sharedAudienceName(audience: string): string {
   if (audience === RESEARCH_AUDIENCE) return "research";
   if (audience === CONNECTIONS_AUDIENCE) return "connections";
   if (audience === MESSAGING_AUDIENCE) return "messaging";
-  if (audience === ACCOUNTS_AUDIENCE) return "accounts";
   return "events";
 }
 

@@ -6,11 +6,10 @@ import { DurableObject } from "cloudflare:workers";
 import { type Client, discover, exchangeCode, refresher, revoke, verifyIdToken, verifyLogoutToken } from "./oidc";
 import { cookie, open, randomToken, readCookie, seal, sealKey, sha256url } from "./seal";
 import { type SessionRecord, Vault, type VaultStorage } from "./vault";
-import { ACCOUNTS_AUDIENCE, type DriveService, orgEventsChannel } from "@admetos/contracts";
+import { type DriveService, orgEventsChannel } from "@admetos/contracts";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { returnPath } from "./paths";
-import { driveCallerOf, toDriveItems, toSetupResult, toWallet, toWorkPage, viewerOf } from "./shapes";
-import type { SetupInput, SetupState } from "../src/client/types";
+import { driveCallerOf, toDriveItems, toWallet, toWorkPage, viewerOf } from "./shapes";
 
 export interface Env {
   ASSETS: Fetcher;
@@ -33,8 +32,8 @@ export const SESSION_COOKIE = "__Host-admetos";
 const FLOW_COOKIE = "__Host-admetos-flow";
 const SESSION_TTL_S = 60 * 60 * 24 * 30;
 const FLOW_TTL_S = 600;
-const SCOPES = "openid profile email offline_access org:read events:read realtime:subscribe wallet:read connections:read";
-export const AUDIENCE = { events: "urn:admetos:events", billing: "urn:admetos:billing", accounts: ACCOUNTS_AUDIENCE } as const;
+const SCOPES = "openid profile email offline_access events:read realtime:subscribe wallet:read connections:read";
+export const AUDIENCE = { events: "urn:admetos:events", billing: "urn:admetos:billing" } as const;
 
 /** Surfaces without a person-facing platform API yet (src/client/port.ts SURFACES): 501 names what they wait on. */
 const PENDING: [RegExp, string][] = [
@@ -156,7 +155,6 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     // Writes come only from this origin's own pages.
     if (req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
     if (p === "/api/realtime") return realtime(env, vault, record.org?.id);
-    if (p === "/api/setup") return saveSetup(req, env, vault, record.org?.id);
     for (const [re, waitingOn] of PENDING) if (re.test(p)) return json({ error: "pending", waitingOn }, 501);
     return json({ error: "not_found" }, 404);
   }
@@ -174,11 +172,6 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json(toWallet(w as Parameters<typeof toWallet>[0], l as Parameters<typeof toWallet>[1]));
   }
   if (p === "/api/drive") return drive(env, record, url.searchParams.get("folder"));
-  if (p === "/api/setup") {
-    if (!record.org) return json({ error: "not_found" }, 404);
-    const r = await call(env.ISSUER, setupPath(record.org.id), vault, AUDIENCE.accounts);
-    return r instanceof Response ? r : json(r);
-  }
   return json({ error: "pending", waitingOn: "ADR 0051" }, 501);
 }
 
@@ -191,30 +184,6 @@ async function drive(env: Env, record: SessionRecord, folder: string | null): Pr
   if (!r.ok) return json({ error: r.code === "forbidden" ? "forbidden" : r.code === "not_found" ? "not_found" : "unavailable" }, r.code === "forbidden" ? 403 : r.code === "not_found" ? 404 : 503);
   return json(toDriveItems(r.value, { id: record.sub, name: record.name }));
 }
-
-const setupPath = (orgId: string) => `/v1/orgs/${encodeURIComponent(orgId)}/setup`;
-
-/** Setup's answers, saved by Accounts as this person once per intent key (ADR 0051), and the ledger of what was done. */
-async function saveSetup(req: Request, env: Env, vault: VaultStub, orgId: string | undefined): Promise<Response> {
-  if (!orgId) return json({ error: "not_found" }, 404);
-  const key = req.headers.get("idempotency-key");
-  const input = (await req.json().catch(() => null)) as SetupInput | null;
-  if (!key || !input) return json({ error: "invalid_request" }, 400);
-  const grant = await vault.token(AUDIENCE.accounts);
-  if (!grant) return json({ error: "unauthenticated" }, 401);
-  const r = await fetch(`${env.ISSUER}${setupPath(orgId)}`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${grant.token}`, "content-type": "application/json", accept: "application/json", "idempotency-key": key },
-    body: JSON.stringify(input),
-    signal: AbortSignal.timeout(15_000),
-    redirect: "error",
-  }).catch(() => null);
-  if (!r) return json({ error: "unavailable" }, 503);
-  if (r.ok) return json(toSetupResult(input, ((await r.json()) as { state: SetupState }).state));
-  return json({ error: upstreamError(r.status) }, r.status === 400 || r.status === 403 || r.status === 404 || r.status === 409 ? r.status : 503);
-}
-
-const upstreamError = (status: number) => (status === 400 ? "invalid_request" : status === 403 ? "forbidden" : status === 404 ? "not_found" : status === 409 ? "conflict" : "unavailable");
 
 /** One platform read with the audience's token. Errors become the app's closed set, never upstream text. */
 async function call(base: string, path: string, vault: VaultStub, audience: string): Promise<unknown> {

@@ -44,12 +44,11 @@ describe("0006_personal_workspace_name", () => {
 });
 
 describe("0014_mcp_access", () => {
-  const MCP_ACCESS = 13; // 0014, the fourteenth file
   /** A database at 0013 with people, a workspace and a team in it, as production holds them. */
   function atPrevious() {
     const db = new Database(":memory:");
     db.pragma("foreign_keys = ON"); // D1 always enforces foreign keys.
-    const at = MCP_ACCESS;
+    const at = MIGRATIONS.length - 1;
     for (const sql of MIGRATIONS.slice(0, at)) db.exec(sql);
     const now = Date.now();
     const user = db.prepare(`insert into "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt") values (?, ?, ?, 1, ?, ?)`);
@@ -73,22 +72,22 @@ describe("0014_mcp_access", () => {
 
   it("adds its tables beside the rows already there and touches none of them", () => {
     const db = atPrevious();
-    db.exec(MIGRATIONS[MCP_ACCESS]!);
+    db.exec(MIGRATIONS.at(-1)!);
     expect([count(db, "user"), count(db, "member"), count(db, "orgTeamMember")]).toEqual([2, 2, 1]);
     expect([count(db, "mcpAccessKey"), count(db, "clientMetadataCache")]).toEqual([0, 0]);
   });
 
   it("is not applied twice: wrangler records it, and a second run fails without changing anything", () => {
     const db = atPrevious();
-    db.exec(MIGRATIONS[MCP_ACCESS]!);
+    db.exec(MIGRATIONS.at(-1)!);
     key(db, "k1", "u1");
-    expect(() => db.exec(MIGRATIONS[MCP_ACCESS]!)).toThrow(/already exists/);
+    expect(() => db.exec(MIGRATIONS.at(-1)!)).toThrow(/already exists/);
     expect(count(db, "mcpAccessKey")).toBe(1);
   });
 
   it("removes a person's keys with the person or the workspace, and nothing else", () => {
     const db = atPrevious();
-    db.exec(MIGRATIONS[MCP_ACCESS]!);
+    db.exec(MIGRATIONS.at(-1)!);
     key(db, "k1", "u1");
     key(db, "k2", "u2");
     db.prepare(`delete from "user" where "id" = 'u2'`).run();
@@ -101,7 +100,7 @@ describe("0014_mcp_access", () => {
 
   it("answers the key lookups from an index", () => {
     const db = atPrevious();
-    db.exec(MIGRATIONS[MCP_ACCESS]!);
+    db.exec(MIGRATIONS.at(-1)!);
     const plan = (sql: string) => (db.prepare(`explain query plan ${sql}`).all() as { detail: string }[]).map((r) => r.detail).join(" ");
     expect(plan(`select * from "mcpAccessKey" where "keyHash" = 'x'`)).toMatch(/USING INDEX/);
     expect(plan(`select * from "mcpAccessKey" where "userId" = 'u1' order by "createdAt" desc`)).toMatch(/USING INDEX mcpAccessKey_userId_idx/);

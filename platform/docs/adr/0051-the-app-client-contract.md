@@ -26,8 +26,7 @@ The Admetos app shows what every service holds: agents, held calls, activity, co
 | `viewer` | live: the session's ID token claims | Accounts: `personal` in the `org` claim, and `GET /v1/me` (scope `profile`) listing the person's workspaces, so the switcher can list them and the Worker stops reading the `p-` slug. |
 | `work` | live: events `GET /v1/activity` (`events:read`) | Events: a cursor on `/v1/activity`, the card title from `/v1/links` in the same answer, and a way to ask "events I caused" without exposing actor ids (today Mine shows nothing rather than everything). |
 | `wallet` | live: billing `GET /v1/wallet`, `/v1/ledger` (`wallet:read`) | Billing: a period total and per-agent spend (today summed from the recent ledger page), and agent names on entries. |
-| `setup`, `saveSetup` | live: Accounts `GET` and `POST /v1/orgs/:org/setup` with a person's token at `urn:admetos:accounts` (`org:read`) | Nothing. Reads for any member; a save is an owner's or admin's (their role now, never a token scope), idempotent per `Idempotency-Key`: it names the workspace, installs first-party products (`install`, audited as on `/install`), reserves the first agent's id in the workspace under Govern (`bindAgent`, so Govern's first token for it binds the same row), records the agent's colour and the AI client (migration 0015), and sends invitations as the members page does. A personal workspace takes no invitations, so its setup ends at the client. Govern still makes the agent a runtime record of its own when it first acts. |
-| `home` | pending | Composed by the Worker from `approvals`, `agents` and `work` once those are live, plus the setup state above. |
+| `home` | pending | Composed by the Worker from `approvals`, `agents` and `work` once those are live, plus the setup state (any agent, any connection, any budget). |
 | `agents`, `agent`, `setAgentPaused` | pending | Govern and the agent layer: a person-token registry of the agents in a workspace from Govern, products and federation (ADRs 0054, 0055) with state, current focus and spend; per-agent runs, scorecards (ADRs 0047 to 0049), mandates; `POST` pause and resume (the kill switch, per agent). |
 | `approvals`, `decide` | pending | Govern: `GET /api/v2/approvals?state=waiting|decided` and `POST .../votes` for a person token (ADR 0026), with `mayVote` and votes still needed. |
 | `mandates`, `revokeMandate`, `policies` | pending | Govern: person-token reads of mandates and rules, and mandate revoke (ADRs 0031, 0040, 0025). |
@@ -56,6 +55,5 @@ The Admetos app shows what every service holds: agents, held calls, activity, co
 
 ## Owner steps
 
-1. Re-register the app's manifest in Accounts (`/operator/apps`) so its web client asks for `org:read` and is linked to the accounts audience; people already signed in to the app sign in again once, to consent to it.
-2. In Accounts, link the app's client to the connections resource when the connections person read lands, and add `personal` to the `org` claim (one line in the claim hook).
-3. Nothing else until a pending service lands; each lands with its own ADR and moves one row of the table above.
+1. In Accounts, link the app's client to the connections resource when the connections person read lands, and add `personal` to the `org` claim (one line in the claim hook).
+2. Nothing else until a pending service lands; each lands with its own ADR and moves one row of the table above.
