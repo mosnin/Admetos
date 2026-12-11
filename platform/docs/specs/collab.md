@@ -1,0 +1,74 @@
+# Collaboration spec
+
+Package: `@admetos/collab` (`packages/collab`). Decision: ADR 0063.
+
+## Pieces
+
+| Piece | Where |
+|---|---|
+| Rooms, access, channel and URN names | `src/rooms.ts` |
+| Wire protocol (client messages, fan-out, replies) | `src/protocol.ts` |
+| Room authority: presence, broadcast, Yjs document, threads, inbox, versions, bus events | `src/server.ts` |
+| Persistence port and memory adapter | `src/store.ts` |
+| Client: `RoomClient`, memory and HTTP connections | `src/client.ts` |
+| REST handler | `src/http.ts` |
+| D1 store, Durable Object per room, public Worker | `src/cloudflare.ts`, `migrations/0001_collab.sql`, `wrangler.example.toml` |
+| React hooks and unstyled components | `src/react.tsx` |
+
+## Access
+
+`accessFor(principal, room)`: another org gets `none`; owners and admins `write`; an explicit grant wins; otherwise the best of the room default and the caller's teams; agents are capped by `agentCeiling` (default `comment`). Levels include the ones below: `read` (document, presence, threads), `comment` (threads, comments, reactions, resolve), `write` (document, versions). Room settings change only by the room's creator or an owner or admin. A room you cannot read is 404.
+
+## Live path
+
+1. The client asks `POST /v1/rooms/:room/token` for a subscribe-only token on `org:<org>:collab:<room>` and opens the feed (Ably SSE by default).
+2. `join` returns everyone present; `sync` sends the client's state vector and returns what it lacks plus the room's state vector; the client sends back whatever the room lacks (offline edits).
+3. Each local edit is one `update`; the room stores it, bumps `seq`, and fans it out. A client that sees a gap, or an update announced without bytes (over 48 KB), syncs again.
+4. Presence is sent on change and every 20 s; the room forgets it after 60 s. Broadcast events are fan-out only.
+
+## Bus events
+
+`com.admetos.collab.room.{created,updated,deleted,entered,left}`, `storage.updated` (one per room per minute), `thread.{created,resolved,reopened,deleted}`, `comment.{created,edited,deleted}`, `notification.created`, `version.{created,restored}`. Subject is the room URN (`urn:admetos:collab:room:<org>.<room>`) or the thread URN. Data holds ids and counts only.
+
+## Liveblocks parity
+
+Liveblocks' site could not be fetched from the build session, so this list is from its published product and package set (presence, broadcast, Storage, Yjs, Comments, Notifications, AI Copilots, text editors, REST and Node SDK, webhooks, DevTools).
+
+| Liveblocks capability | Status | Notes |
+|---|---|---|
+| Rooms, room metadata, room ids from URL params | Built | Org-scoped ids, metadata up to 32 keys |
+| Organizations / tenants | Built | The Admetos workspace is the tenant |
+| Room permissions (default, groups, users) | Built | Default, teams, principals, agent ceiling; read / comment / write |
+| ID-token and access-token auth | Built | Admetos tokens; subscribe-only realtime tokens per room |
+| Presence, others, self | Built | `useOthers`, `useMyPresence`, TTL expiry |
+| Broadcast events | Built | `useBroadcastEvent`, `useEventListener` |
+| Storage (LiveObject, LiveList, LiveMap) | Built | Yjs `Y.Map`, `Y.Array`, `Y.Text`; `useStorage(selector)` |
+| Yjs provider | Built | `RoomClient.doc` is a `Y.Doc` synced with the room |
+| Conflict-free merging and offline edits | Built | State-vector resync both ways; tested with random interleavings |
+| Undo / redo | Built | `client.undoManager(types)` (Yjs `UndoManager`, local edits only) |
+| Text editor packages (Tiptap, Lexical, BlockNote) | Not built | Any Yjs binding works on `client.doc`; version restore handles XML fragments |
+| Comments, threads, replies | Built | Anchors, metadata, edit, tombstone delete |
+| Mentions | Built | `@[Name](id)`; only people who can read the room are notified |
+| Reactions | Built | Per comment |
+| Resolve threads | Built | Filter by resolved |
+| Thread subscriptions | Built | Writing or being mentioned subscribes; unsubscribing sticks |
+| Attachments on comments | Not built | Files belong to Drive (ADR 0053); link them in the body |
+| Notifications inbox, unread count, mark read | Built | One item per thread per recipient, hidden when access goes |
+| Custom notifications | Built | `triggerNotification` with `$kind` |
+| Notification emails | Not built | Messaging (`apps/messaging`) delivers; it can subscribe to `collab.notification.created` |
+| Webhooks | Built | Bus events, signed and retried by the bus |
+| REST API | Built | `src/http.ts` routes |
+| Node SDK | Built | `CollabServer` and `httpConnection` |
+| React hooks | Built | `src/react.tsx` |
+| Pre-built UI components | Built, unstyled | `Thread`, `Comment`, `Composer`, `InboxList`; products draw them |
+| Version history | Built | Snapshots, read back as JSON, restore as a new edit |
+| DevTools | Partly | `GET /v1/rooms/:room/inspect` (presence, sequence, document); no browser extension |
+| Local dev server | Built | The memory adapters run everything in process |
+| AI Copilots (hosted chat, knowledge, tools) | Not built | Agents are Admetos principals; they join rooms through the same API under the agent ceiling and ADR 0043's leases |
+| Zustand, Redux, React Flow bindings | Not built | No product here uses them for shared state |
+| Python SDK | Not built | No Python product consumes rooms |
+| Monthly active rooms, limits dashboard | Not built | Usage would go through Billing meters when a product needs it |
+
+## Operations
+
+D1 schema: `migrations/0001_collab.sql`. Durable Object class `CollabRoom`. Env: `COLLAB_DB`, `COLLAB_ROOM`, optional `ABLY_API_KEY`, `EVENTS_URL`, `EVENTS_TOKEN`. Without Ably the room still works by request; clients poll `sync`.
