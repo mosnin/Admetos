@@ -20,3 +20,8 @@ Derived files:
 MIT License, Copyright (c) 2021 Tien Pham. Bundled, unchanged, into
 `apps/accounts/public/assets/squircles.js` (the squircle engine's path
 generator).
+
+## Yjs
+
+MIT License, Copyright (c) 2023 Kevin Jahns. Used unmodified as a dependency of
+`packages/collab` (shared documents and conflict-free merging).
