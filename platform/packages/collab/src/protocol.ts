@@ -68,16 +68,7 @@ export function fromBase64(s: string): Uint8Array {
   return out;
 }
 
-/** `@[Name](id)`: the mention token Operate and the other products already use. */
-const MENTION = /@\[([^\]\n]{1,100})\]\(([A-Za-z0-9_:.-]{1,128})\)/g;
-export function parseMentions(body: string): string[] {
-  const ids = new Set<string>();
-  for (const m of body.matchAll(MENTION)) ids.add(m[2]!);
-  return [...ids];
-}
-export function mentionToken(name: string, id: string): string {
-  return `@[${name.replace(/[\]\n]/g, " ").slice(0, 100)}](${id})`;
-}
+export { mentionToken, parseMentions, splitMentions } from "./mentions.js";
 
 export const CommentBody = z.string().trim().min(1).max(10_000);
 export const Emoji = z.string().min(1).max(32);

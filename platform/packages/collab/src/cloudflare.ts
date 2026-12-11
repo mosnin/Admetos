@@ -139,25 +139,30 @@ export class CollabRoom implements DurableObject {
 }
 
 /**
- * The public Worker. Routes that name a room go to that room's object;
- * everything else (listing rooms, threads by id, the inbox) is served by an
- * object keyed by the org, which only reads D1. The client's own copy of
- * the principal header is always removed first.
+ * Send a request, already verified as `principal`, to the object that serves it. Routes that name a room
+ * go to that room's object; everything else (listing rooms, threads by id, the inbox) is served by an
+ * object keyed by the org, which only reads D1. The client's own copy of the principal header is always
+ * replaced. The public Worker and a bound Worker's RPC (a BFF that verified the person itself) both use it.
  */
+export async function forwardToRoom(env: CollabEnv, principal: Principal, req: Request): Promise<Response> {
+  const url = new URL(req.url);
+  const seg = url.pathname.split("/").filter(Boolean);
+  const room = seg[1] === "rooms" && seg[2] && ROOM_ID_PATTERN.test(seg[2]) ? seg[2] : null;
+  const name = room ? `${principal.orgId}/${room}` : `${principal.orgId}/_org`;
+  const headers = new Headers(req.headers);
+  headers.delete(PRINCIPAL_HEADER);
+  headers.set(PRINCIPAL_HEADER, JSON.stringify(principal));
+  const stub = env.COLLAB_ROOM.get(env.COLLAB_ROOM.idFromName(name));
+  return stub.fetch(new Request(req.url, { method: req.method, headers, body: req.method === "GET" || req.method === "HEAD" ? null : await req.arrayBuffer() }));
+}
+
+/** The public Worker: verifies the caller, then forwards to the room's object (`forwardToRoom`). */
 export function collabWorker(opts: { verify: (req: Request, env: CollabEnv) => Promise<Principal | null> }) {
   return {
     async fetch(req: Request, env: CollabEnv): Promise<Response> {
       const principal = await opts.verify(req, env);
       if (!principal) return new Response(JSON.stringify({ error: { code: "unauthorized", message: "sign in" } }), { status: 401, headers: { "content-type": "application/json" } });
-      const url = new URL(req.url);
-      const seg = url.pathname.split("/").filter(Boolean);
-      const room = seg[1] === "rooms" && seg[2] && ROOM_ID_PATTERN.test(seg[2]) ? seg[2] : null;
-      const name = room ? `${principal.orgId}/${room}` : `${principal.orgId}/_org`;
-      const headers = new Headers(req.headers);
-      headers.delete(PRINCIPAL_HEADER);
-      headers.set(PRINCIPAL_HEADER, JSON.stringify(principal));
-      const stub = env.COLLAB_ROOM.get(env.COLLAB_ROOM.idFromName(name));
-      return stub.fetch(new Request(req.url, { method: req.method, headers, body: req.method === "GET" || req.method === "HEAD" ? null : await req.arrayBuffer() }));
+      return forwardToRoom(env, principal, req);
     },
   };
 }

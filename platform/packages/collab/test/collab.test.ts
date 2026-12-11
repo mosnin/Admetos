@@ -237,6 +237,26 @@ describe("comments, mentions and the inbox", () => {
   });
 });
 
+describe("addressing an agent", () => {
+  it("links mentions to the agent's URN on the comment event, only for agents that can read the room", async () => {
+    const { server, events } = setup();
+    await server.createRoom(ada, { id: "x", permissions: { principals: { agt_ghost: "none" } } });
+    const t = await server.createThread(ada, "x", { body: `${mentionToken("Scout", "agt_scout")} ${mentionToken("Ghost", "agt_ghost")} ${mentionToken("Bo", "usr_bo")}` });
+    const created = events.find((e) => e.type === "com.admetos.collab.comment.created")!;
+    expect((created.data as { links: unknown[] }).links).toEqual([{ rel: "mentions", urn: "urn:admetos:govern:agent:agt_scout", is: "agent" }]);
+    expect((await server.inbox(scout)).map((n) => n.threadId)).toEqual([t.id]);
+    // A comment that names no agent carries no links.
+    await server.addComment(ada, t.id, "Thanks");
+    const last = events.filter((e) => e.type === "com.admetos.collab.comment.created").at(-1)!;
+    expect(last.data).not.toHaveProperty("links");
+    // An edit that newly names an agent addresses it too.
+    const c = await server.addComment(bo, t.id, "plain");
+    await server.editComment(bo, c.id, `now ${mentionToken("Scout", "agt_scout")}`);
+    const edited = events.filter((e) => e.type === "com.admetos.collab.comment.edited").at(-1)!;
+    expect((edited.data as { links: unknown[] }).links).toEqual([{ rel: "mentions", urn: "urn:admetos:govern:agent:agt_scout", is: "agent" }]);
+  });
+});
+
 describe("webhooks on the bus", () => {
   it("publish valid collab events that carry ids, never text", async () => {
     const { server, events } = setup();

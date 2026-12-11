@@ -9,7 +9,7 @@ import { type SessionRecord, Vault, type VaultStorage } from "./vault";
 import { ACCOUNTS_AUDIENCE, type DriveService, orgEventsChannel } from "@admetos/contracts";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { returnPath } from "./paths";
-import { driveCallerOf, toDriveItems, toSetupResult, toWallet, toWorkPage, viewerOf } from "./shapes";
+import { type CollabPrincipal, collabPrincipalOf, driveCallerOf, toDriveItems, toSetupResult, toWallet, toWorkPage, viewerOf } from "./shapes";
 import type { SetupInput, SetupState } from "../src/client/types";
 
 export interface Env {
@@ -22,11 +22,18 @@ export interface Env {
   BILLING_URL: string;
   /** Drive's `DriveStore` entrypoint (ADR 0053), over RPC: no token leaves this Worker for it. Absent: Drive is pending. */
   DRIVE?: DriveService;
+  /** The collab service's `CollabService` entrypoint (apps/collab, ADR 0064), over RPC. Absent: collab is off. */
+  COLLAB?: CollabBinding;
   /** "ably" to hand the browser an SSE URL; anything else and the app polls every 15 seconds. */
   REALTIME_FEED: string;
   /** Secrets (wrangler secret put). */
   CLIENT_SECRET: string;
   SESSION_KEY: string;
+}
+
+/** What the web Worker needs of the collab service: one REST route run as a principal this Worker vouches for. */
+export interface CollabBinding {
+  request(principal: CollabPrincipal, method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }>;
 }
 
 export const SESSION_COOKIE = "__Host-admetos";
@@ -152,6 +159,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (!record || record.sub !== s.sub) return json({ error: "unauthenticated" }, 401, { "set-cookie": cookie(SESSION_COOKIE, "", 0) });
   const p = url.pathname;
 
+  if (p.startsWith("/api/collab/")) {
+    if (req.method !== "GET" && req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
+    return collab(req, env, record, p.slice("/api/collab".length) + url.search);
+  }
   if (req.method === "POST") {
     // Writes come only from this origin's own pages.
     if (req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
@@ -190,6 +201,29 @@ async function drive(env: Env, record: SessionRecord, folder: string | null): Pr
   const r = await env.DRIVE.list(caller, { space: { kind: "workspace" }, folderId: folder || null });
   if (!r.ok) return json({ error: r.code === "forbidden" ? "forbidden" : r.code === "not_found" ? "not_found" : "unavailable" }, r.code === "forbidden" ? 403 : r.code === "not_found" ? 404 : 503);
   return json(toDriveItems(r.value, { id: record.sub, name: record.name }));
+}
+
+/** Collab's REST routes run as this person over the service binding; no token reaches the browser or collab. */
+async function collab(req: Request, env: Env, record: SessionRecord, path: string): Promise<Response> {
+  const principal = collabPrincipalOf(record);
+  if (!env.COLLAB || !principal) return json({ error: "pending", waitingOn: "collab service binding (ADR 0064)" }, 501);
+  if (!path.startsWith("/v1/") || !["GET", "POST", "PATCH", "PUT", "DELETE"].includes(req.method)) return json({ error: "not_found" }, 404);
+  let body: unknown;
+  if (req.method !== "GET" && req.method !== "DELETE") {
+    const text = await req.text();
+    if (text.length > 64_000) return json({ error: "too_large" }, 413);
+    try {
+      body = text ? JSON.parse(text) : undefined;
+    } catch {
+      return json({ error: "invalid" }, 400);
+    }
+  }
+  try {
+    const r = await env.COLLAB.request(principal, req.method, path, body);
+    return json(r.body, r.status);
+  } catch {
+    return json({ error: "unavailable" }, 503);
+  }
 }
 
 const setupPath = (orgId: string) => `/v1/orgs/${encodeURIComponent(orgId)}/setup`;

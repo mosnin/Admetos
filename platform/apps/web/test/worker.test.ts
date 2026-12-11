@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { verifyIdToken, verifyLogoutToken } from "../worker/oidc";
 import { open, seal, sealKey } from "../worker/seal";
-import { looksPersonal, toWallet, toWorkPage, viewerOf } from "../worker/shapes";
+import { collabPrincipalOf, looksPersonal, toWallet, toWorkPage, viewerOf } from "../worker/shapes";
 import { memoryStorage, type Refresher, type SessionRecord, Vault } from "../worker/vault";
 
 const KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
@@ -142,6 +142,12 @@ describe("manifest", () => {
 
 describe("Drive listing", async () => {
   const { driveCallerOf, driveKind, toDriveItems } = await import("../worker/shapes");
+  it("calls collab as the person in the session's workspace, with a role collab knows", () => {
+    expect(collabPrincipalOf(record)).toEqual({ orgId: "org_1", id: "usr_1", kind: "person", role: "admin", name: "Ada" });
+    expect(collabPrincipalOf({ ...record, org: { ...record.org!, role: "guest" } })?.role).toBe("member");
+    expect(collabPrincipalOf({ ...record, org: null })).toBeNull();
+  });
+
   it("calls Drive as the person, in the session's workspace, and maps its records without guessing names", () => {
     expect(driveCallerOf(record)).toEqual({ orgId: "org_1", userId: "usr_1", role: "admin", personal: false });
     expect(driveCallerOf({ ...record, org: null })).toBeNull();

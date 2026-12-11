@@ -30,3 +30,15 @@ describe("accessFor", () => {
     expect(roomChannel(ORG, "doc-1")).toBe("org:org_acme:collab:doc-1");
   });
 });
+
+describe("mentions and agent URNs", () => {
+  it("splits a body into text and mentions, and names agents by URN", async () => {
+    const { splitMentions, mentionToken } = await import("../src/mentions.js");
+    const { principalUrn } = await import("../src/rooms.js");
+    expect(splitMentions(`Hi ${mentionToken("Scout", "agt_scout")}, see this`)).toEqual([{ text: "Hi " }, { name: "Scout", id: "agt_scout" }, { text: ", see this" }]);
+    expect(splitMentions("plain")).toEqual([{ text: "plain" }]);
+    expect(principalUrn("agt_scout")).toBe("urn:admetos:govern:agent:agt_scout");
+    expect(principalUrn("res_0123456789abcdefghijklmnop")).toBe("urn:admetos:agents:resident:res_0123456789abcdefghijklmnop");
+    expect(principalUrn("usr_ada")).toBeNull();
+  });
+});

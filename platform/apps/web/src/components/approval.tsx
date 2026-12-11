@@ -9,6 +9,7 @@ import { appName, left, money, now, reachesOutTo, relative, short } from "../lib
 import { Orb } from "./agent";
 import { BrandLogo } from "./brand-logo";
 import { Hourglass } from "./icons";
+import { Discussion, PresenceStack } from "./collab";
 import { Chip } from "./kit";
 import { Button, Pill, Row, Sheet } from "./ui";
 
@@ -145,11 +146,13 @@ export function ApprovalSheet({ a, onClose, onDone, queueHref }: { a: Approval |
     onDone(x);
     onClose();
   });
+  const subject = a ? { kind: "approval" as const, id: a.handle, title: a.summary } : null;
   return (
     <Sheet
       open={a !== null}
       onClose={onClose}
       title={a?.summary ?? ""}
+      aside={<PresenceStack subject={subject} />}
       footer={
         a ? (
           <>
@@ -212,6 +215,7 @@ export function ApprovalSheet({ a, onClose, onDone, queueHref }: { a: Approval |
           ) : null}
         </div>
       ) : null}
+      {a ? <Discussion subject={subject} /> : null}
     </Sheet>
   );
 }

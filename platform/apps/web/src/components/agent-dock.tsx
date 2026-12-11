@@ -5,6 +5,7 @@ import { Link, useLocation, useSearchParams } from "react-router";
 import type { Agent } from "../client/types";
 import { money, relative } from "../lib/format";
 import { AgentStateChip, Orb } from "./agent";
+import { Discussion, PresenceStack } from "./collab";
 import { Facts } from "./kit";
 import { Sheet } from "./ui";
 
@@ -38,11 +39,13 @@ export function AgentDockSheet({ agents }: { agents: Agent[] }) {
       },
       { replace: true },
     );
+  const subject = a ? { kind: "agent" as const, id: a.id, title: a.name } : null;
   return (
     <Sheet
       side
       open={!!a}
       onClose={close}
+      aside={<PresenceStack subject={subject} />}
       title={
         a ? (
           <span className="flex min-w-0 items-center gap-2.5">
@@ -78,6 +81,7 @@ export function AgentDockSheet({ agents }: { agents: Agent[] }) {
           </div>
         </div>
       ) : null}
+      {a ? <Discussion subject={subject} /> : null}
     </Sheet>
   );
 }

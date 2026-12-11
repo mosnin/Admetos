@@ -233,6 +233,13 @@ describe("wakes and turns", () => {
     expect((await w.store.get(r.id))!.pending[0]).toMatchObject({ kind: "mention", thread: "urn:admetos:podium:channel:c1" });
   });
 
+  it("wakes when a collab comment mentions the Govern agent it is", async () => {
+    const r = await active(w, { wakes: [{ kind: "mention" }] });
+    const e = createEvent({ source: "adm://collab", type: "com.admetos.collab.comment.created", orgid: ORG, subject: "urn:admetos:collab:thread:org_x.th_1", actortype: "user", actorid: "usr_carol", data: { room: "r", thread: "th_1", comment: "cm_1", mentions: 1, links: [{ rel: "mentions", urn: `urn:admetos:govern:agent:${r.governAgentId}`, is: "agent" }] } });
+    expect(await w.host.deliver(ORG, e)).toBe(1);
+    expect(await w.host.deliver(ORG, createEvent({ source: "adm://collab", type: "com.admetos.collab.comment.created", orgid: ORG, actortype: "user", actorid: "usr_carol", data: { links: [{ rel: "mentions", urn: "urn:admetos:govern:agent:agt_someoneelse", is: "agent" }] } }))).toBe(0);
+  });
+
   it("keeps at most MAX_PENDING wakes, dropping the oldest", async () => {
     const r = await active(w);
     for (let i = 0; i < MAX_PENDING + 3; i++) await w.host.deliver(ORG, taskEvent());
