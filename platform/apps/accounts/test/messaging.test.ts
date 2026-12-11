@@ -29,6 +29,10 @@ function service(opts: { down?: boolean; refuse?: string; slack?: { team?: strin
     if (opts.down) return new Response("{}", { status: 503 });
     if (opts.refuse && init.method !== "GET") return Response.json({ error: opts.refuse }, { status: 400 });
     if (u.pathname === "/v1/manage/state") return Response.json(state);
+    if (u.pathname === "/v1/manage/installs/slack/T0001" && init.method === "DELETE") {
+      if (opts.slack) delete opts.slack.team;
+      return new Response(null, { status: 204 });
+    }
     if (u.pathname === "/v1/manage/installs") {
       const team = opts.slack?.team;
       return Response.json({ providers: opts.slack ? ["slack"] : [], installs: team ? [{ provider: "slack", id: "T0001", name: team, installedAt: 1 }] : [] });
@@ -141,6 +145,31 @@ describe("the Messaging page", () => {
     const html = await (await acme.owner.browser.fetch("/messaging")).text();
     expect(html).toContain("<p>Slack: Acme &lt;HQ&gt;</p>");
     expect(html).not.toContain("Add to Slack");
+  });
+
+  it("lets owners and admins disconnect the bound Slack workspace, after a second step", async () => {
+    const s = service({ slack: { team: "Acme HQ" } });
+    const env = await setup({ messaging: { url: URL_, fetch: s.fetch } });
+    const acme = await org(env, "acme");
+    // The owner sees Disconnect behind its own disclosure; a member sees neither, and cannot post it.
+    const owner = await (await acme.owner.browser.fetch("/messaging")).text();
+    expect(owner).toContain('<details><summary>Disconnect Slack</summary><form method="post" action="/messaging/slack/remove"><input type="hidden" name="org" value="acme"><input type="hidden" name="install" value="T0001">');
+    expect(owner).toContain("<p>Messages in Acme HQ stop reaching ACME.</p>");
+    expect(await (await acme.member.browser.fetch("/messaging")).text()).not.toContain("Disconnect Slack");
+    expect((await acme.member.browser.post("/messaging/slack/remove", { org: "acme", install: "T0001" })).status).toBe(403);
+    expect((await acme.owner.browser.post("/messaging/slack/remove", { org: "acme", install: "../state" })).status).toBe(403);
+    const forged = await acme.owner.browser.fetch("/messaging/slack/remove", { method: "POST", headers: { origin: "https://evil.example", "content-type": "application/x-www-form-urlencoded" }, body: "org=acme&install=T0001" });
+    expect(forged.status).toBe(403);
+    expect(s.calls.filter((c) => c.method === "DELETE")).toEqual([]);
+    // The owner disconnects it, as the owner of that workspace; the page says so and offers Add to Slack again.
+    const done = await acme.owner.browser.post("/messaging/slack/remove", { org: "acme", install: "T0001" });
+    expect(done.status).toBe(200);
+    const html = await done.text();
+    expect(html).toContain('<p role="status">Slack disconnected</p>');
+    expect(html).toContain("Add to Slack");
+    const del = s.calls.find((c) => c.method === "DELETE")!;
+    expect(del.path).toBe("/v1/manage/installs/slack/T0001");
+    expect(del.claims.org).toMatchObject({ id: acme.id, role: "owner" });
   });
 
   it("is absent without the service", async () => {

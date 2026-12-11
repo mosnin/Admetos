@@ -7,5 +7,21 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: { port: 5180, proxy: { "/api": "http://localhost:8788", "/auth": "http://localhost:8788" } },
-  build: { outDir: "dist", sourcemap: false, target: "es2022" },
+  // React and the router, and the icon, number and corner libraries, are their own chunks: they change least,
+  // so a release that touches only the app leaves them cached. Screens are split in src/app.tsx.
+  build: {
+    outDir: "dist",
+    sourcemap: false,
+    target: "es2022",
+    rollupOptions: {
+      output: {
+        manualChunks: (id) =>
+          /node_modules\/(\.pnpm\/[^/]+\/node_modules\/)?(react|react-dom|react-router|scheduler)\//.test(id)
+            ? "react"
+            : /node_modules\/(\.pnpm\/[^/]+\/node_modules\/)?(jiggicons|jiggicons-react|number-flow|@number-flow\/react|figma-squircle)\//.test(id)
+              ? "kit"
+              : undefined,
+      },
+    },
+  },
 });

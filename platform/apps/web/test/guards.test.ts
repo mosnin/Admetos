@@ -20,6 +20,11 @@ describe("architecture guards", () => {
     expect(offenders.map((s) => s.path)).toEqual([]);
   });
 
+  it("screens and the fixtures stay out of the first load: nothing outside a screen imports one statically", () => {
+    const statics = sources.filter((s) => !s.path.startsWith("pages/") && /^import (?!type)[^;]*from "\.\/(pages\/|client\/fake")/m.test(s.code));
+    expect(statics.map((s) => s.path)).toEqual([]);
+  });
+
   it("no vendor SDK, token or platform origin in the browser code", () => {
     for (const s of sources) {
       expect(s.code, s.path).not.toMatch(/from ["'](ably|@ably|@openuidev\/react-ui|@composio|stripe|@clerk)/);

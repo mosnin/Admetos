@@ -1431,7 +1431,7 @@ export function messagingPage(
     unavailable: boolean;
     channels: readonly MessagingChannel[];
     handles: readonly HandleView[];
-    workspaces: readonly { slug: string; name: string; personal: boolean; agents: readonly { id: string; name: string }[]; agent?: string; approvals: boolean; isDefault: boolean; slack?: { name?: string } }[];
+    workspaces: readonly { slug: string; name: string; personal: boolean; agents: readonly { id: string; name: string }[]; agent?: string; approvals: boolean; isDefault: boolean; slack?: { name?: string; id?: string } }[];
     quietHours?: QuietHours;
     error?: string;
     notice?: string;
@@ -1469,7 +1469,11 @@ export function messagingPage(
     const slack = !w.slack
       ? ""
       : w.slack.name
-        ? `<p>Slack: ${esc(w.slack.name)}</p>`
+        ? `<div class="ac-slack"><p>Slack: ${esc(w.slack.name)}</p>${
+            w.slack.id
+              ? `<details><summary>Disconnect Slack</summary><form method="post" action="/messaging/slack/remove">${hidden("org", w.slug)}${hidden("install", w.slack.id)}<p>Messages in ${esc(w.slack.name)} stop reaching ${esc(w.name)}.</p><button type="submit" data-destructive>Disconnect</button></form></details>`
+              : ""
+          }</div>`
         : `<form method="post" action="/messaging/slack">${hidden("org", w.slug)}<button type="submit">Add to Slack</button></form>`;
     return `<li><span><label for="agent-${esc(w.slug)}">${workspaceName(w)}</label></span>${state}<form method="post" action="/messaging/route">${hidden("org", w.slug)}${select} <label><input type="checkbox" name="approvals"${w.approvals ? " checked" : ""}> Approval requests</label> <button type="submit">Save</button></form>${makeDefault}${slack}</li>`;
   };

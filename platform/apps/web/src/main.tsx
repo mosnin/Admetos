@@ -5,7 +5,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { App } from "./app";
-import { FAKE_NOW, fakeClient, type Scenario } from "./client/fake";
+import type { Scenario } from "./client/fake";
 import { httpClient } from "./client/http";
 import { collabClient, httpTransport, probeCollab } from "./client/collab";
 import { liveFeed, sseConnector, workerStreamUrl } from "./client/collab-live";
@@ -26,8 +26,10 @@ startSquircles();
 // before a surface's backend lands.
 const preview = import.meta.env.DEV || import.meta.env.MODE === "fixtures" ? new URLSearchParams(location.search) : null;
 const scenario = (preview?.get("scenario") as Scenario | null) ?? null;
-const fake = scenario ? fakeClient(scenario, { latencyMs: 280, fail: preview?.has("fail") ?? false }) : null;
-if (fake) pinClock(FAKE_NOW);
+// The fixtures are their own chunk, fetched only by a preview.
+const fixtures = scenario ? await import("./client/fake") : null;
+const fake = scenario && fixtures ? fixtures.fakeClient(scenario, { latencyMs: 280, fail: preview?.has("fail") ?? false }) : null;
+if (fixtures) pinClock(fixtures.FAKE_NOW);
 const client = fake ? (preview?.has("pending") ? composeClient(fake, null) : fake) : composeClient(httpClient(), null);
 const feed = fake ? memoryFeed() : streamFeed({ streamUrl: () => fetch("/api/realtime", { method: "POST", credentials: "same-origin" }).then((r) => (r.ok ? r.json().then((j: { url?: string }) => j.url ?? null) : null)) });
 // Collaboration: in a preview the collab service runs in the page over memory (loaded only then); in
