@@ -32,3 +32,9 @@ Until each is set, the code runs on its offline or memory adapter.
 ## Progress
 
 Each workstream appends a line here when it merges.
+
+- 2026-12-11. Collaboration: `packages/collab` merged (#3). Rooms, presence, broadcast, Yjs storage, threads, inbox, history, D1 store and Durable Object room. Not deployed yet. Dashboard wiring in progress.
+- 2026-12-11. Dashboard: `apps/web` rebuilt on Podium's shell in the logo's colours, with setup at `/welcome` ported from Chippi (#4).
+- 2026-12-11. Agent channels: Slack and Bird (SMS, WhatsApp) adapters, Photon fixes, delivery receipts (#5, ADR 0063).
+- 2026-12-11. Infrastructure: Cloudflare Terraform, Doppler config and inventory, Axiom log port, Snyk policy (#6, ADR 0065). Terraform plan not yet run.
+- 2026-12-11. Setup saves in production through Accounts (`/v1/orgs/:org/setup`, ADR 0051), and Accounts offers Add to Slack (#7).
