@@ -18,7 +18,7 @@ describe("client port", () => {
   });
 
   it("lists exactly the surfaces the http adapter calls as live", () => {
-    expect((Object.keys(SURFACES) as Surface[]).filter((s) => SURFACES[s].status === "live").sort()).toEqual(["drive", "viewer", "wallet", "work"]);
+    expect((Object.keys(SURFACES) as Surface[]).filter((s) => SURFACES[s].status === "live").sort()).toEqual(["drive", "saveSetup", "setup", "viewer", "wallet", "work"]);
   });
 
   it("votes are idempotent and multi-person approvals count down", async () => {

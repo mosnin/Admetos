@@ -1161,6 +1161,8 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "member.left": "Left",
   "organization.created": "Workspace created",
   "organization.deleted": "Workspace deleted",
+  "organization.renamed": "Workspace renamed",
+  "workspace.setup": "Workspace set up",
   "installation.created": "App installed",
   "installation.removed": "App removed",
   "operator.app_registered": "App registered",
@@ -1172,6 +1174,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "mcp_key.refused": "MCP access key refused",
   "mcp_key.revoked": "MCP access key revoked",
   "token.exchange_refused": "Gateway token refused",
+  "agent.created": "Agent made",
   "agent.revoked": "Agent revoked",
   "agent.reactivated": "Agent reactivated",
   "account.exported": "Data downloaded",
@@ -1190,7 +1193,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
 /** What an audit entry is about, for the filter: the action's first word decides. */
 export const AUDIT_KINDS = [
   { id: "sign-in", label: "Sign-in", prefixes: ["sign_in", "password", "two_factor", "session"] },
-  { id: "people", label: "People", prefixes: ["member", "organization", "team"] },
+  { id: "people", label: "People", prefixes: ["member", "organization", "team", "workspace"] },
   { id: "apps", label: "Apps", prefixes: ["installation", "consent", "operator", "token"] },
   { id: "agents", label: "Agents", prefixes: ["agent"] },
   { id: "keys", label: "Keys and data", prefixes: ["signing_key", "account"] },

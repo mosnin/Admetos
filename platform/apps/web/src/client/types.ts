@@ -1,7 +1,7 @@
 // The shapes the app renders. Each one is the platform's own record narrowed to what a screen shows:
 // ids, URNs, statuses and enums come from @admetos/contracts so the app can never draw a state the
 // platform does not have. Money is integer micro-dollars (as billing stores it) or credits; never floats.
-import type { ApprovalStatus, ObjectUrn } from "@admetos/contracts";
+import type { AiClient, ApprovalStatus, ObjectUrn, WorkspaceSetup } from "@admetos/contracts";
 
 export type Role = "owner" | "admin" | "member";
 
@@ -266,22 +266,10 @@ export interface Home {
   exceptions: { id: string; kind: "denied" | "missed_claim" | "over_budget" | "connection_failed"; text: string; at: string; href: string }[];
 }
 
-/** The AI clients setup can connect (the site kit's install rows). */
-export type AiClient = "claude" | "codex" | "grok";
-
-/** What setup knows about this workspace. Each field is read from the platform, never a stored checklist. */
-export interface SetupState {
-  /** The person finished setup, or the workspace was set up before setup existed. */
-  done: boolean;
-  workspaceName: string;
-  /** Product ids (ecosystem registry) installed in the workspace. */
-  products: string[];
-  agent: { id: string; name: string; orb: number } | null;
-  client: AiClient | null;
-  invited: number;
-  /** The workspace's one MCP address (ADR 0012). */
-  mcpUrl: string;
-}
+/** The AI clients setup can connect (the site kit's install rows), and what setup knows about this workspace:
+ * Accounts' own shape (ADR 0051), read from the platform, never a stored checklist. */
+export type { AiClient } from "@admetos/contracts";
+export type SetupState = WorkspaceSetup;
 
 export interface SetupInput {
   workspaceName: string;

@@ -8,6 +8,7 @@ import {
   CONNECTIONS_CATALOG,
   MCP_AUDIENCE,
   MCP_ORIGIN,
+  SetupIntentKey,
   MemberRole,
   MessagingChannel,
   QuietHours,
@@ -110,6 +111,7 @@ import {
   twoFactorSetupPage,
 } from "./pages.js";
 import { resolveUrn } from "./resolve.js";
+import { readSetup, saveSetup, setupCaller, SetupRefused } from "./setup.js";
 import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier, exportAccount, type EraseBlocker } from "./rights.js";
 import { guessLimits, type GuessKind } from "./security.js";
 import { AccessKeyRefused, deleteAccessKey, listAccessKeys, mintAccessKey, revokeAccessKey, scopesForPreset } from "./access-keys.js";
@@ -2677,6 +2679,45 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const found = await resolveUrn((await auth.$context).adapter, c.req.query("urn") ?? "");
     if (!found.ok) return c.json({ error: found.status === 400 ? "invalid_request" : "not_found", error_description: found.error }, found.status, headers);
     return c.json(found.resolved, 200, headers);
+  });
+
+  // ---- workspace setup as JSON, for the Admetos app's Worker (setup.ts, ADR 0051)
+
+  async function setupAs(c: Context) {
+    const bearer = /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
+    const db = (await auth.$context).adapter;
+    const jwks = createLocalJWKSet((await auth.api.getJwks()) as unknown as JSONWebKeySet);
+    return { db, caller: await setupCaller(db, bearer, jwks, issuer, c.req.param("org") ?? "") };
+  }
+
+  function setupRefusal(c: Context, err: unknown) {
+    if (!(err instanceof SetupRefused)) throw err;
+    const headers: Record<string, string> = { "cache-control": "no-store" };
+    if (err.status === 401) headers["www-authenticate"] = 'Bearer error="invalid_token"';
+    return c.json({ error: err.code, error_description: err.message }, err.status, headers);
+  }
+
+  app.get("/v1/orgs/:org/setup", async (c) => {
+    try {
+      const { db, caller } = await setupAs(c);
+      return c.json(await readSetup({ db, security: auth.security, mcpOrigin }, caller.org), 200, { "cache-control": "no-store" });
+    } catch (err) {
+      return setupRefusal(c, err);
+    }
+  });
+
+  app.post("/v1/orgs/:org/setup", async (c) => {
+    try {
+      const { db, caller } = await setupAs(c);
+      const key = SetupIntentKey.safeParse(c.req.header("idempotency-key") ?? "");
+      if (!key.success) throw new SetupRefused(400, "invalid_request", "send an Idempotency-Key");
+      const body: unknown = await c.req.json().catch(() => undefined);
+      const out = await saveSetup({ db, security: auth.security, mailer: options.mailer, issuer, mcpOrigin }, caller, body, key.data);
+      publishSoon(c);
+      return c.json(out, 200, { "cache-control": "no-store" });
+    } catch (err) {
+      return setupRefusal(c, err);
+    }
   });
 
   // Everything else (sign-in API, /oauth2/*, discovery, JWKS) is Better Auth.
