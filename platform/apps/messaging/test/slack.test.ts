@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { checkMessagingProvider } from "@admetos/conformance";
 import { installOf } from "../src/installs.js";
 import { importSealKey } from "../src/seal.js";
-import { SLACK_BOT_SCOPES, readSlackEvent, readSlackInteraction, slackBlocks, slackInstallFlow, slackProvider } from "../src/slack.js";
+import { SLACK_BOT_SCOPES, isSlackThread, readSlackEvent, readSlackInteraction, slackBlocks, slackInstallFlow, slackProvider, slackSpeaker } from "../src/slack.js";
 import { ALICE, ISS, ORG_A, ORG_B, harness, manageToken } from "./harness.js";
 import { SEAL_KEY, SLACK_SECRET, fixture, slackSign } from "./providers.js";
 
@@ -70,10 +70,43 @@ describe("the Slack adapter", () => {
     const edit = structuredClone(fixture("slack-message-im.json")) as { event: Record<string, unknown> };
     edit.event.subtype = "message_changed";
     expect(readSlackEvent(edit, NOW).messages).toEqual([]);
-    // A message in a channel without a mention is not for the bot.
+    // A message in a channel without a mention of the bot is passed on as ambient, threaded under itself.
     const chatter = structuredClone(fixture("slack-message-im.json")) as { event: Record<string, unknown> };
     chatter.event.channel_type = "channel";
+    chatter.event.channel = "C0GENERAL1";
+    expect(readSlackEvent(chatter, NOW).messages[0]).toMatchObject({ ambient: true, conversation: "C0GENERAL1:1796817600.000100" });
+    // One that mentions the bot is read once, as the app_mention Slack also sends.
+    chatter.event.text = "<@U0BOT0001> @Atlas check this";
+    expect(readSlackEvent(chatter, NOW, "U0BOT0001").messages).toEqual([]);
     expect(readSlackEvent(chatter, NOW).messages).toEqual([]);
+    chatter.event.text = "<@U0BOB0001> @Atlas check this";
+    expect(readSlackEvent(chatter, NOW, "U0BOT0001").messages[0]!.text).toBe("@Atlas check this");
+    // Direct messages are never ambient.
+    expect(readSlackEvent(fixture("slack-message-im.json"), NOW).messages[0]!.ambient).toBeUndefined();
+    expect(isSlackThread("C0GENERAL1:1796817600.000100")).toBe(true);
+    expect(isSlackThread("D0ALICE01")).toBe(false);
+  });
+
+  it("posts as the agent that speaks, and as the app where the install cannot", async () => {
+    const bodies: any[] = [];
+    let customize = true;
+    const f = (async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      bodies.push(body);
+      if (!customize && body.username) return Response.json({ ok: false, error: "missing_scope" });
+      return Response.json({ ok: true, ts: "1796817700.000100" });
+    }) as unknown as typeof fetch;
+    const provider = slackProvider({ signingSecret: SLACK_SECRET, token: async () => "xoxb-test", fetch: f });
+    const speaker = { name: "Scout <!channel>", iconUrl: "https://messaging.admetos.org/v1/faces/agt_0123456789abcdef.png?color=ember" };
+    await provider.send({ channel: "slack", to: "T0ACME001:U0ALICE01", text: "hi", key: "m1", conversation: "D0ALICE01", speaker });
+    expect(bodies[0]).toMatchObject({ username: "Scout !channel", icon_url: speaker.iconUrl });
+    expect(slackSpeaker({ name: "Scout", iconUrl: "http://example.com/x.png" })).toEqual({ username: "Scout" });
+    expect(slackSpeaker({ name: "  " })).toBeUndefined();
+    customize = false;
+    const r = await provider.send({ channel: "slack", to: "T0ACME001:U0ALICE01", text: "hi", key: "m2", conversation: "D0ALICE01", speaker });
+    expect(r.providerMessageId).toBe("D0ALICE01:1796817700.000100");
+    expect(bodies.at(-1)!.username).toBeUndefined();
+    expect(bodies).toHaveLength(3);
   });
 
   it("reads a pressed button as the reply it shows, and nothing else", () => {

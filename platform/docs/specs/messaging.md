@@ -1,6 +1,6 @@
 # Account messaging
 
-Why: ADR 0037, ADR 0063. Types: `@admetos/contracts` `messaging.ts`. Service: `apps/messaging` (`messaging.admetos.org`). Providers: Photon 2.0 (`src/photon.ts`: iMessage, WhatsApp, Telegram, SMS, email), Slack (`src/slack.ts`, app manifest `slack-app-manifest.yaml`), Bird (`src/bird.ts`: SMS, WhatsApp); the fake is `fakeMessagingProvider` in `@admetos/conformance`.
+Why: ADR 0037, ADR 0063, ADR 0066. Types: `@admetos/contracts` `messaging.ts`. Service: `apps/messaging` (`messaging.admetos.org`). Providers: Photon 2.0 (`src/photon.ts`: iMessage, WhatsApp, Telegram, SMS, email), Slack (`src/slack.ts`, app manifest `slack-app-manifest.yaml`), Bird (`src/bird.ts`: SMS, WhatsApp); the fake is `fakeMessagingProvider` in `@admetos/conformance`.
 
 ## Who calls what
 
@@ -29,7 +29,8 @@ Agent tokens are refused on the REST routes: agents send through the gateway, wh
 | `PUT /v1/manage/default` | | 204; the token's workspace, which must have a route |
 | `PUT` or `DELETE /v1/manage/grants/:sender` | sender `agent:<id>` or `app:<id>` | 204 |
 | `GET /v1/manage/installs` | | `{providers, installs: [{provider, id, name, installedAt}]}` for the token's workspace; never a credential |
-| `POST /v1/manage/installs/:provider` | owner or admin | 201 `{url}`: send them there to add the app (Slack OAuth v2, five bot scopes) |
+| `POST /v1/manage/installs/:provider` | owner or admin | 201 `{url}`: send them there to add the app (Slack OAuth v2, eight bot scopes) |
+| `PUT /v1/manage/agents/:id/color` | owner or admin; `{color}`, a palette name or null | 204; 404 when the agent has not called the service in this workspace (ADR 0066) |
 | `DELETE /v1/manage/installs/:provider/:id` | owner or admin | 204; the token is revoked at the provider |
 
 The install callback sends the admin to `<accounts>/messaging?slack=<outcome>`: `installed`, `taken` (that Slack workspace belongs to another Admetos workspace), `expired` (the state is unknown, used or older than ten minutes), `cancelled`, `failed`, `unsupported` (Enterprise Grid org-wide).
@@ -47,7 +48,9 @@ Refusal codes: `invalid_address`, `already_linked`, `too_many_handles`, `channel
 3. Anything else from an address that is not a verified handle: ignored.
 4. STOP, START, HELP.
 5. `YES` or `NO` with a nonce: an approval answer for a prompt sent to this handle. A Slack button is the same reply.
-6. Email: nothing more. Otherwise route it: a line installed for a workspace (a Slack workspace) goes to the person's route there or nowhere (ADR 0063 decision 5); any other line by ADR 0037 decision 6.
+6. Email: nothing more. Otherwise route it: a line installed for a workspace (a Slack workspace) goes to the person's route there or nowhere (ADR 0063 decision 5); any other line by ADR 0037 decision 6. Within that workspace it goes to the agent it names as `@Name`, else, on a provider with threads, to whoever started the thread it is in, else to the person's chosen destination (ADR 0066).
+
+A message marked `ambient` (a Slack channel message that does not mention the bot) skips steps 1 to 5: it is kept only from a linked person routed in the workspace when it names an agent or is in a known thread, and otherwise dropped without a record or an answer.
 
 Receipts in the same delivery are applied once each, never backwards, and published as `message.delivered`.
 
@@ -64,7 +67,7 @@ Read: Govern's `com.admetos.govern.call_approval.*` through the pull consumer `m
 
 ## Provider port
 
-`MessagingProvider`: `channels()`, `prepare({channel, address?, key}) -> {to, line?}`, `release({channel, line})`, `send({channel, to, text, key, conversation?, line?, replyTo?, actions?}) -> {providerMessageId, conversation?}`, `receive({headers, body, now}) -> InboundMessage[] | null` (null: not from the provider), and optionally `accept(...) -> {messages, receipts, answer?} | null`. `actions` are choices drawn where the channel can (Slack buttons); each is a reply the provider hands back as an inbound message. `checkMessagingProvider` in the conformance kit checks that an adapter reads a signed delivery, keeps its id across a retry, and refuses unsigned, forged, altered and stale ones; `apps/messaging/test/conformance.test.ts` runs one scenario through every adapter.
+`MessagingProvider`: `channels()`, `prepare({channel, address?, key}) -> {to, line?}`, `release({channel, line})`, `send({channel, to, text, key, conversation?, line?, replyTo?, actions?, speaker?}) -> {providerMessageId, conversation?}`, `receive({headers, body, now}) -> InboundMessage[] | null` (null: not from the provider), and optionally `accept(...) -> {messages, receipts, answer?} | null`. `actions` are choices drawn where the channel can (Slack buttons); each is a reply the provider hands back as an inbound message. `speaker` (`{name, iconUrl?}`) is who the message shows as where the channel can (Slack `username` and `icon_url`), and optional `isThread(conversation)` says a conversation is a thread that belongs to whoever started it (ADR 0066). An agent's face is served at `GET /v1/faces/<agent>.png` (or `.svg`), `?color=` for a chosen palette colour: public, deterministic, cacheable. `checkMessagingProvider` in the conformance kit checks that an adapter reads a signed delivery, keeps its id across a retry, and refuses unsigned, forged, altered and stale ones; `apps/messaging/test/conformance.test.ts` runs one scenario through every adapter.
 
 The service holds several providers in order (`MESSAGING_PROVIDERS`, default `photon,bird,slack`). A channel goes to the first that carries it; a handle stays on the provider it last wrote through.
 

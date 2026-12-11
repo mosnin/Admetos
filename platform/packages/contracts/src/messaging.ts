@@ -524,6 +524,20 @@ export interface InboundMessage {
   /** The provider's classification of the sender. Only `human` is ever taken as a person. */
   senderKind: "human" | "agent";
   at: number;
+  /**
+   * Heard in a shared space without being addressed to the app (a Slack
+   * channel message that does not mention the bot). The service takes it
+   * only when it names an agent or answers in a thread one started, and
+   * otherwise drops it unread (ADR 0066).
+   */
+  ambient?: boolean;
+}
+
+/** Who a message is shown as, where the channel can show a sender per message (Slack). */
+export interface MessageSpeaker {
+  name: string;
+  /** A picture of the sender: an https URL anyone may fetch. */
+  iconUrl?: string;
 }
 
 /**
@@ -555,7 +569,16 @@ export interface MessagingProvider {
     replyTo?: string;
     /** Choices to draw with the text where the channel can; the text always says how to answer without them. */
     actions?: readonly ReplyAction[];
+    /** Show the message as this sender where the channel can; elsewhere it is ignored. */
+    speaker?: MessageSpeaker;
   }): Promise<{ providerMessageId: string; conversation?: string }>;
+  /**
+   * Where a conversation can be a thread under one message (Slack): true for
+   * a thread. A reply in a thread goes to whoever started it, and a sender
+   * with no conversation of its own starts a new one rather than writing in
+   * someone else's thread. Absent: conversations are not threads.
+   */
+  isThread?(conversation: string): boolean;
   /** Verify a webhook delivery and read the messages in it. `null`: not from the provider, refuse it. */
   receive(req: { headers: Headers; body: string; now: number }): Promise<InboundMessage[] | null>;
   /**

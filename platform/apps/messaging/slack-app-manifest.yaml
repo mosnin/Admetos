@@ -6,6 +6,10 @@
 #   wrangler secret put SLACK_CLIENT_SECRET
 #   SLACK_APP_ID in wrangler.toml [vars]
 # Turn on public distribution so other Slack workspaces can add it.
+# Agents post under their own name and face (chat:write.customize, ADR 0066);
+# the bot hears channels it was added to only for `@AgentName` and replies in
+# agents' threads, and drops everything else unread. A workspace that added
+# the app before these scopes reinstalls it from Accounts to get them.
 display_information:
   name: Admetos
   description: Talk to your Admetos agents and answer their requests.
@@ -24,7 +28,10 @@ oauth_config:
   scopes:
     bot:
       - app_mentions:read
+      - channels:history
       - chat:write
+      - chat:write.customize
+      - groups:history
       - im:history
       - im:read
       - im:write
@@ -33,6 +40,8 @@ settings:
     request_url: https://messaging.admetos.org/v1/inbound/slack
     bot_events:
       - app_mention
+      - message.channels
+      - message.groups
       - message.im
       - app_uninstalled
       - tokens_revoked

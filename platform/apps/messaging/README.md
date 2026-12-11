@@ -1,9 +1,10 @@
 # Messaging
 
-Text your agents from Slack, iMessage, WhatsApp, Telegram, SMS or email, and answer approvals by reply (ADR 0037, ADR 0063, `docs/specs/messaging.md`).
+Text your agents from Slack, iMessage, WhatsApp, Telegram, SMS or email, and answer approvals by reply (ADR 0037, ADR 0063, ADR 0066, `docs/specs/messaging.md`). On Slack each agent posts under its own name and face, `@AgentName` reaches that agent, and a reply in a thread goes to whoever started it.
 
 - `src/service.ts`: handles and their proof, routing, consent, sending, the inbox, approval prompts, lifecycle and upkeep.
 - `src/photon.ts`, `src/slack.ts`, `src/bird.ts`: the provider adapters; `src/webhooks.ts`: their signature checks; `slack-app-manifest.yaml`: the Slack app to create.
+- `src/face.ts`: an agent's still face (PNG and SVG) for Slack's icon, served at `/v1/faces/<agent>.png`.
 - `src/installs.ts`, `src/seal.ts`: lines installed for one workspace (a Slack workspace), with their credentials sealed.
 - `src/govern.ts`: the pull consumer for Govern's approval events.
 - `src/app.ts`, `src/mcp.ts`: REST routes and the MCP endpoint. `src/index.ts` is the composition root.

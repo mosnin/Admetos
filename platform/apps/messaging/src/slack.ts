@@ -22,6 +22,11 @@ const log = createLogger("messaging");
  *   picks the bot token.
  * - Approval prompts carry buttons. Pressing one is the same as typing the
  *   reply it shows, so it arrives as a message from the member who pressed.
+ * - Each agent speaks as itself (ADR 0066): its name and face on every
+ *   message (`username`, `icon_url`, the `chat:write.customize` scope).
+ *   Channel messages the bot can read but was not mentioned in are passed on
+ *   as `ambient`: the service keeps only those that name an agent as `@Name`
+ *   or answer in a thread one started, and drops the rest unread.
  * - Requests: signed with the app's signing secret (`v0` HMAC-SHA256 of
  *   `v0:<timestamp>:<body>`), within five minutes, compared in constant time.
  *   An Events API delivery dedupes on `event_id`, which Slack keeps across
@@ -29,8 +34,12 @@ const log = createLogger("messaging");
  */
 export const SLACK_API = "https://slack.com/api";
 export const SLACK_PROVIDER = "slack";
-/** What the bot asks for (and nothing more): read and answer direct messages and mentions, open a direct message. */
-export const SLACK_BOT_SCOPES = ["app_mentions:read", "chat:write", "im:history", "im:read", "im:write"] as const;
+/**
+ * What the bot asks for (and nothing more): read and answer direct messages
+ * and mentions, open a direct message, speak as each agent, and hear the
+ * channels it was added to, for `@Name` and replies in agents' threads.
+ */
+export const SLACK_BOT_SCOPES = ["app_mentions:read", "channels:history", "chat:write", "chat:write.customize", "groups:history", "im:history", "im:read", "im:write"] as const;
 /** The action ids of the buttons the adapter draws; anything else pressed is not a reply. */
 const ACTION_PREFIX = "admetos_reply_";
 const TIMEOUT_MS = 10_000;
@@ -52,6 +61,8 @@ export interface SlackOptions {
   uninstalled?(team: string): Promise<void>;
   /** The app's id, for the link that opens a direct message with the bot. */
   appId?: string;
+  /** The bot's own member id in a Slack workspace, so a channel message that mentions it is read once, as a mention. */
+  botUser?(team: string): Promise<string | undefined>;
   baseUrl?: string;
   fetch?: typeof fetch;
 }
@@ -76,8 +87,16 @@ function plainText(text: string): string {
   return text.replace(/<@[UW][A-Z0-9]+(\|[^>]*)?>/g, " ").replace(/\s+/g, " ").trim();
 }
 
-/** Read one Events API delivery. */
-export function readSlackEvent(raw: unknown, now: number): { messages: InboundMessage[]; uninstalled?: string } {
+/** A conversation with a thread in it (`C…:<ts>`) is a thread; a direct message on its own is not. */
+export const isSlackThread = (conversation: string): boolean => conversation.includes(":");
+
+/**
+ * Read one Events API delivery. `botUser`: the bot's member id in that
+ * workspace; a channel message mentioning it also arrives as `app_mention`,
+ * which is the one read. Unknown: a channel message mentioning any member is
+ * left to `app_mention`.
+ */
+export function readSlackEvent(raw: unknown, now: number, botUser?: string): { messages: InboundMessage[]; uninstalled?: string } {
   const e = raw as { type?: unknown; event_id?: unknown; team_id?: unknown; event_time?: unknown; event?: SlackEvent };
   if (e?.type !== "event_callback" || !str(e.event_id) || !str(e.team_id) || !e.event) return { messages: [] };
   const team = e.team_id;
@@ -85,14 +104,16 @@ export function readSlackEvent(raw: unknown, now: number): { messages: InboundMe
   if (ev.type === "app_uninstalled" || ev.type === "tokens_revoked") return { messages: [], uninstalled: team };
   const mention = ev.type === "app_mention";
   const direct = ev.type === "message" && ev.channel_type === "im";
-  if (!mention && !direct) return { messages: [] };
+  const ambient = ev.type === "message" && (ev.channel_type === "channel" || ev.channel_type === "group");
+  if (!mention && !direct && !ambient) return { messages: [] };
+  if (ambient && typeof ev.text === "string" && (botUser ? ev.text.includes(`<@${botUser}`) : /<@[UW][A-Z0-9]+/.test(ev.text))) return { messages: [] };
   // Edits, joins, files and the bot's own messages are not a person speaking.
   if (ev.subtype !== undefined && ev.subtype !== "bot_message") return { messages: [] };
   if (!str(ev.channel) || !str(ev.ts) || typeof ev.text !== "string") return { messages: [] };
   const fromBot = ev.subtype === "bot_message" || ev.bot_id !== undefined;
   const from = str(ev.user) ? normalizeAddress("slack", `${team}:${ev.user}`) : undefined;
   if (!from) return { messages: [] };
-  const thread = str(ev.thread_ts) ? ev.thread_ts : mention ? ev.ts : undefined;
+  const thread = str(ev.thread_ts) ? ev.thread_ts : mention || ambient ? ev.ts : undefined;
   const at = typeof e.event_time === "number" ? e.event_time * 1000 : now;
   return {
     messages: [
@@ -106,6 +127,7 @@ export function readSlackEvent(raw: unknown, now: number): { messages: InboundMe
         text: plainText(ev.text).slice(0, 4000),
         senderKind: fromBot ? "agent" : "human",
         at,
+        ...(ambient ? { ambient: true } : {}),
       },
     ],
   };
@@ -154,6 +176,17 @@ export function readSlackInteraction(raw: unknown, now: number): InboundMessage[
  */
 export function escapeSlack(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/**
+ * Who a message shows as: the agent's name (Slack allows 80 characters, and
+ * the name is plain text, never markup) and its face, only from an https URL.
+ */
+export function slackSpeaker(speaker: { name: string; iconUrl?: string } | undefined): { username: string; icon_url?: string } | undefined {
+  const name = speaker?.name.replace(/[<>&\u0000-\u001f]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
+  if (!name) return undefined;
+  const icon = speaker?.iconUrl && /^https:\/\//.test(speaker.iconUrl) ? speaker.iconUrl : undefined;
+  return { username: name, ...(icon ? { icon_url: icon } : {}) };
 }
 
 /** Slack's Block Kit for a message with buttons. Plain text only: nothing a sender wrote is read as markup. */
@@ -215,7 +248,10 @@ export function slackProvider(opts: SlackOptions): MessagingProvider {
       return typeof challenge === "string" && challenge.length <= 200 ? { ...none, answer: { status: 200, contentType: "text/plain", body: challenge } } : none;
     }
     if (kind === "block_actions") return { ...none, messages: readSlackInteraction(raw, now) };
-    const read = readSlackEvent(raw, now);
+    const team = (raw as { team_id?: unknown }).team_id;
+    const channelMessage = ["channel", "group"].includes(String((raw as { event?: { channel_type?: unknown } }).event?.channel_type));
+    const botUser = channelMessage && str(team) && opts.botUser ? await opts.botUser(team) : undefined;
+    const read = readSlackEvent(raw, now, botUser);
     if (read.uninstalled && opts.uninstalled) await opts.uninstalled(read.uninstalled);
     return { ...none, messages: read.messages };
   }
@@ -227,7 +263,8 @@ export function slackProvider(opts: SlackOptions): MessagingProvider {
       return { to: opts.appId ? `https://slack.com/app_redirect?app=${encodeURIComponent(opts.appId)}` : "Admetos in Slack" };
     },
     async release() {},
-    async send({ to, text, conversation, line, actions }) {
+    isThread: isSlackThread,
+    async send({ to, text, conversation, line, actions, speaker }) {
       const [team, user] = to.split(":");
       const workspace = line ?? team;
       if (!workspace || !user) throw new SlackError("send", "invalid_address");
@@ -241,7 +278,7 @@ export function slackProvider(opts: SlackOptions): MessagingProvider {
         if (!channel) throw new SlackError("conversations.open", "no_channel");
         thread = undefined;
       }
-      const posted = await api<{ ok: boolean; ts?: string; channel?: string }>(token, "chat.postMessage", {
+      const message = {
         channel,
         text: escapeSlack(text),
         mrkdwn: false,
@@ -249,7 +286,16 @@ export function slackProvider(opts: SlackOptions): MessagingProvider {
         ...(actions?.length ? { blocks: slackBlocks(text, actions) } : {}),
         unfurl_links: false,
         unfurl_media: false,
-      });
+      };
+      const as = slackSpeaker(speaker);
+      const post = (body: Record<string, unknown>) => api<{ ok: boolean; ts?: string; channel?: string }>(token, "chat.postMessage", body);
+      // An install from before chat:write.customize cannot speak as anyone: it posts as the app until reinstalled.
+      const posted = as
+        ? await post({ ...message, ...as }).catch((err: unknown) => {
+            if (err instanceof SlackError && err.code === "missing_scope") return post(message);
+            throw err;
+          })
+        : await post(message);
       if (!posted.ts) throw new SlackError("chat.postMessage", "no_ts");
       return { providerMessageId: `${channel}:${posted.ts}`, conversation: thread ? `${channel}:${thread}` : channel };
     },
@@ -279,6 +325,11 @@ export interface SlackInstallOptions {
 /** The bot token of a Slack workspace the app is installed in, opened from its seal. */
 export function slackTokens(db: D1Database, sealKey: CryptoKey): (team: string) => Promise<string | undefined> {
   return async (team) => (await installOf(db, sealKey, SLACK_PROVIDER, team))?.secret;
+}
+
+/** The bot's own member id in a Slack workspace, as the install recorded it. */
+export function slackBotUsers(db: D1Database, sealKey: CryptoKey): (team: string) => Promise<string | undefined> {
+  return async (team) => (await installOf(db, sealKey, SLACK_PROVIDER, team))?.meta.botUser;
 }
 
 /**

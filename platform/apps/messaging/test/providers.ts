@@ -51,6 +51,9 @@ export interface Sent {
   text: string;
   actions?: readonly ReplyAction[] | undefined;
   conversation?: string | undefined;
+  /** Who it was shown as, where the channel shows a sender (Slack). */
+  username?: string | undefined;
+  icon?: string | undefined;
 }
 
 export interface ProviderUnderTest {
@@ -146,7 +149,7 @@ export function slackUnderTest(): ProviderUnderTest {
     if (url.endsWith("/conversations.open")) return json({ ok: true, channel: { id: `D${body.users.slice(1)}` } });
     if (url.endsWith("/chat.postMessage")) {
       const actions = body.blocks?.[1]?.elements?.map((e: { text: { text: string }; value: string }) => ({ label: e.text.text, reply: e.value }));
-      sent.push({ to: member, text: body.text, actions, conversation: body.thread_ts ? `${body.channel}:${body.thread_ts}` : body.channel });
+      sent.push({ to: member, text: body.text, actions, conversation: body.thread_ts ? `${body.channel}:${body.thread_ts}` : body.channel, username: body.username, icon: body.icon_url });
       return json({ ok: true, channel: body.channel, ts: `${++ts}.000100` });
     }
     return json({ ok: false, error: "unknown_method" });

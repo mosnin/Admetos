@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
   ACCOUNTS_APP,
+  AgentId,
   APP_ROLE,
   Destination,
   HandleId,
@@ -21,6 +22,7 @@ import {
 } from "@admetos/contracts";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { createLogger, errorFields, setSpanAttributes } from "@admetos/sdk/trace";
+import { faceSvg, faceSwatch, facePng } from "./face.js";
 import { listInstalls, type InstallFlow } from "./installs.js";
 import { handleRpc, type McpCaller } from "./mcp.js";
 import {
@@ -34,9 +36,11 @@ import {
   grantSender,
   inbox,
   manageState,
+  noteAgent,
   receive,
   removeHandle,
   send,
+  setAgentColor,
   setDefaultOrg,
   setQuietHours,
   setRoute,
@@ -206,6 +210,16 @@ export function createApp(deps: Deps) {
     if (!ADMIN_ROLES.has(c.get("claims").org.role)) throw new Refused(403, "forbidden", "an owner or admin installs apps for the workspace");
     return p;
   };
+  // The colour an agent wears on Slack and wherever its still face is drawn: a palette name, or null for its id's.
+  app.put("/v1/manage/agents/:id/color", authed, manage, async (c) => {
+    const p = admin(c);
+    const id = AgentId.safeParse(c.req.param("id"));
+    if (!id.success) throw new Refused(404, "not_found", "no such agent");
+    const b = await body(c, z.object({ color: z.string().max(20).nullable() }).strict());
+    if (!(await setAgentColor(core, p.org, id.data, b.color))) throw new Refused(404, "not_found", "that agent has not used messaging in this workspace");
+    return c.body(null, 204);
+  });
+
   app.get("/v1/manage/installs", authed, manage, async (c) => {
     const p = person(c);
     return c.json({ providers: (deps.installs ?? []).map((f) => f.provider), installs: await listInstalls(core.db, p.org) });
@@ -258,6 +272,21 @@ export function createApp(deps: Deps) {
     return c.json({ acknowledged: await acknowledge(core, c.get("claims").org.id, productSender(c), b.ids) });
   });
 
+  // ---- agents' faces (ADR 0066) -----------------------------------------------------------
+
+  // A still picture of an agent's face, for Slack's icon_url. Public, made
+  // only from the id and the colour in the URL, the same every time.
+  app.get("/v1/faces/:file", async (c) => {
+    const m = /^(.+)\.(png|svg)$/.exec(c.req.param("file") ?? "");
+    const id = m ? AgentId.safeParse(m[1]) : null;
+    if (!m || !id?.success) return c.json({ error: "not_found" }, 404);
+    const swatch = faceSwatch(id.data, c.req.query("color"));
+    const cache = { "cache-control": "public, max-age=31536000, immutable" };
+    if (m[2] === "svg") return c.body(faceSvg(swatch), 200, { ...cache, "content-type": "image/svg+xml" });
+    const png = await facePng(swatch);
+    return c.body(png.slice().buffer as ArrayBuffer, 200, { ...cache, "content-type": "image/png" });
+  });
+
   // ---- the provider's webhook ---------------------------------------------------------------
 
   // `/v1/inbound` is the first provider's (Photon's, as it always was); each provider also has its own path.
@@ -292,6 +321,8 @@ export function createApp(deps: Deps) {
     try {
       const claims = await deps.verifyAgent(token);
       caller = { orgId: claims.org.id, agent: claims.agent.id, scopes: claims.scope.split(/\s+/) };
+      // What the agent is called, so its messages carry its name and `@Name` reaches it.
+      await noteAgent(core, claims.org.id, claims.agent).catch((err: unknown) => log.warn("could not note an agent's name", errorFields(err)));
     } catch {
       let claims: AccessTokenClaims;
       try {
