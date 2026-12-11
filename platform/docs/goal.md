@@ -38,3 +38,5 @@ Each workstream appends a line here when it merges.
 - 2026-12-11. Agent channels: Slack and Bird (SMS, WhatsApp) adapters, Photon fixes, delivery receipts (#5, ADR 0063).
 - 2026-12-11. Infrastructure: Cloudflare Terraform, Doppler config and inventory, Axiom log port, Snyk policy (#6, ADR 0065). Terraform plan not yet run.
 - 2026-12-11. Setup saves in production through Accounts (`/v1/orgs/:org/setup`, ADR 0051), and Accounts offers Add to Slack (#7).
+- 2026-12-11. Collaboration in the dashboard: presence, threads with mentions, reactions, inbox (#9); live updates over Ably with polling fallback, and held calls notify the people who may decide them (#10).
+- 2026-12-11. Symbolic runs Open Factory Spec factories on Recordings (symbolic#38), gates in the shared approval queue, schedules firing from the worker, signed webhooks and agent binding (symbolic#41).
