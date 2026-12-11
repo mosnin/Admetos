@@ -1897,6 +1897,17 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const routes = new Map(state.routes.map((r) => [r.org, r]));
     const workspaces = [];
     for (const o of orgs) {
+      // Slack is added to a shared workspace by its owners and admins; a failed read only hides the control.
+      let slack: { name?: string } | undefined;
+      if (!o.personal && isManager(o.role)) {
+        try {
+          const i = await (await messagingAs(user, o)).installs();
+          const bound = i.installs.find((x) => x.provider === "slack");
+          if (bound || i.providers.includes("slack")) slack = bound ? { name: bound.name || "Slack" } : {};
+        } catch (err) {
+          log.warn("messaging installs unavailable", { error: err instanceof Error ? err.message : "failed" });
+        }
+      }
       const agents = (await listOrgAgents(db, o.id)).filter((a) => !a.revoked).map((a) => ({ id: a.agentId, name: a.name }));
       const r = routes.get(o.id);
       workspaces.push({
@@ -1907,6 +1918,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         ...(r?.destination.startsWith("agent:") ? { agent: r.destination.slice(6) } : {}),
         approvals: r?.approvals ?? false,
         isDefault: state.defaultOrg === o.id,
+        ...(slack ? { slack } : {}),
       });
     }
     return messagingPage(
@@ -1943,11 +1955,42 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     });
   }
 
+  /** Where Slack's install sends the person back (messaging slack.ts): one short line for each outcome. */
+  const SLACK_RESULT: Record<string, { error?: string; notice?: string }> = {
+    installed: { notice: "Slack added" },
+    taken: { error: "That Slack workspace is already added to another workspace" },
+    expired: { error: "That took too long. Try again." },
+    cancelled: { error: "Slack wasn't added" },
+    unsupported: { error: "Add Slack to one Slack workspace, not a whole Enterprise Grid" },
+    failed: { error: "Slack couldn't be added. Try again." },
+  };
+
   app.get("/messaging", async (c) => {
     if (!options.messaging) return c.notFound();
     const user = await verifiedUser(c, "/messaging");
     if (user instanceof Response) return user;
-    return renderMessaging(user);
+    const slack = c.req.query("slack");
+    return renderMessaging(user, slack ? (SLACK_RESULT[slack] ?? SLACK_RESULT.failed!) : {});
+  });
+
+  // Add to Slack: an owner or admin of the workspace is sent to Slack's consent page, and comes back to /messaging?slack=.
+  app.post("/messaging/slack", async (c) => {
+    if (!options.messaging) return c.notFound();
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await verifiedUser(c, "/messaging");
+    if (user instanceof Response) return user;
+    const f = await form(c);
+    const o = (await messagingOrgs(user.id)).find((x) => x.slug === f.org);
+    if (!o || o.personal || !isManager(o.role)) return renderMessaging(user, { error: MESSAGING_REFUSED.not_found, status: 403 });
+    try {
+      const url = await (await messagingAs(user, o)).startInstall("slack");
+      // Only Slack's own consent page; anything else the service answers is refused.
+      if (!url.startsWith("https://slack.com/")) throw new MessagingRefused(502, "provider_unavailable");
+      return c.redirect(url, 303);
+    } catch (err) {
+      if (err instanceof MessagingRefused) return renderMessaging(user, { error: MESSAGING_REFUSED[err.code] ?? MESSAGING_REFUSED.provider_unavailable, status: err.status >= 500 ? 503 : 400 });
+      throw err;
+    }
   });
 
   const handleId = (f: Record<string, string>) => {

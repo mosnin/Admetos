@@ -1431,7 +1431,7 @@ export function messagingPage(
     unavailable: boolean;
     channels: readonly MessagingChannel[];
     handles: readonly HandleView[];
-    workspaces: readonly { slug: string; name: string; personal: boolean; agents: readonly { id: string; name: string }[]; agent?: string; approvals: boolean; isDefault: boolean }[];
+    workspaces: readonly { slug: string; name: string; personal: boolean; agents: readonly { id: string; name: string }[]; agent?: string; approvals: boolean; isDefault: boolean; slack?: { name?: string } }[];
     quietHours?: QuietHours;
     error?: string;
     notice?: string;
@@ -1465,7 +1465,13 @@ export function messagingPage(
     const select = `<select id="agent-${esc(w.slug)}" name="agent"><option value="">Nobody</option>${w.agents.map((a) => `<option value="${esc(a.id)}"${a.id === w.agent ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>`;
     const state = routed > 1 && w.isDefault ? " <span>Default</span>" : "";
     const makeDefault = routed > 1 && w.agent && !w.isDefault ? `<form method="post" action="/messaging/default">${hidden("org", w.slug)}<button type="submit">Make default</button></form>` : "";
-    return `<li><span><label for="agent-${esc(w.slug)}">${workspaceName(w)}</label></span>${state}<form method="post" action="/messaging/route">${hidden("org", w.slug)}${select} <label><input type="checkbox" name="approvals"${w.approvals ? " checked" : ""}> Approval requests</label> <button type="submit">Save</button></form>${makeDefault}</li>`;
+    // Owners and admins only (app.ts): the Slack workspace bound here, or the way to add one.
+    const slack = !w.slack
+      ? ""
+      : w.slack.name
+        ? `<p>Slack: ${esc(w.slack.name)}</p>`
+        : `<form method="post" action="/messaging/slack">${hidden("org", w.slug)}<button type="submit">Add to Slack</button></form>`;
+    return `<li><span><label for="agent-${esc(w.slug)}">${workspaceName(w)}</label></span>${state}<form method="post" action="/messaging/route">${hidden("org", w.slug)}${select} <label><input type="checkbox" name="approvals"${w.approvals ? " checked" : ""}> Approval requests</label> <button type="submit">Save</button></form>${makeDefault}${slack}</li>`;
   };
   const q = opts.quietHours;
   const quiet = `<form method="post" action="/messaging/quiet">
