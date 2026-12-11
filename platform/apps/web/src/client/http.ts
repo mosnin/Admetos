@@ -32,6 +32,8 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     viewer: () => get("/api/session"),
     work: (filter, cursor) => get(`/api/work${q({ filter, cursor })}`),
     wallet: () => get("/api/wallet"),
+    setup: () => get("/api/setup"),
+    saveSetup: (input, key) => post("/api/setup", input, key),
     // Pending surfaces (SURFACES): the Worker answers 501 for these until their backend lands.
     home: pending("home"),
     agents: pending("agents"),
@@ -50,7 +52,5 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     drive: (folder) => get(`/api/drive${folder ? `?folder=${encodeURIComponent(folder)}` : ""}`),
     chat: pending("chat"),
     send: (agentId, text, key) => post(`/api/chat/${encodeURIComponent(agentId)}`, { text }, key),
-    setup: pending("setup"),
-    saveSetup: pending("saveSetup"),
   };
 }

@@ -2,7 +2,8 @@
 // network. Anything the platform record does not hold is left empty, never guessed.
 import type { Page } from "../src/client/port";
 import type { DriveCaller, DriveFile, DriveListing } from "@admetos/contracts";
-import type { DriveItem, Viewer, Wallet, WorkItem } from "../src/client/types";
+import type { DriveItem, SetupInput, SetupLedgerEntry, SetupState, Viewer, Wallet, WorkItem } from "../src/client/types";
+import { setupLedger } from "../src/lib/onboarding/ledger";
 import type { SessionRecord } from "./vault";
 
 const CREDIT_MICROS = 1_000;
@@ -124,4 +125,12 @@ export function toDriveItems(l: DriveListing, viewer: { id: string; name: string
     }));
   const newest = (a: DriveItem, b: DriveItem) => b.updatedAt.localeCompare(a.updatedAt);
   return [...folders.sort(newest), ...files.sort(newest)];
+}
+
+/**
+ * Setup's answer as the screen reads it (ADR 0051): Accounts' state, and the ledger of what was done.
+ * Only products Accounts actually turned on are claimed; one this deployment does not offer is left out.
+ */
+export function toSetupResult(input: SetupInput, state: SetupState): { state: SetupState; ledger: SetupLedgerEntry[] } {
+  return { state, ledger: setupLedger({ ...input, products: input.products.filter((p) => state.products.includes(p)) }, state) };
 }
