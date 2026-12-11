@@ -7,6 +7,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { LiveWork } from "../client/types";
 import { ChevronDown, ChevronLeft, ChevronRight, CheckCircle, Clock, ErrorCircle, Hourglass, type Icon, More, Play, Search, Stopped } from "./icons";
 import { LiveNumber } from "./live-number";
+import { PageHeader } from "./page";
 import { useCrumb } from "./ui";
 
 /** A section of a page: one outlined surface with a heading row (title, a quiet count line, actions). */
@@ -28,18 +29,16 @@ export function Section({ title, meta, actions, children, flush, className = "",
   );
 }
 
-/** The page's own header inside the card: title, one line under it, the actions at the right end. */
+/**
+ * A page's header: Podium's 52px view header, drawn above the card's scroll (components/page.tsx). `back` is the
+ * way up, shown before the title; `sub` is one quiet line beside it; the actions sit at the right end.
+ */
 export function PageHead({ title, sub, actions, crumb, back }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; crumb?: string; back?: ReactNode }) {
   useCrumb(crumb ?? (typeof title === "string" ? title : null));
   return (
-    <div className="ph">
-      <div className="min-w-0">
-        {back ? <div className="ph-back">{back}</div> : null}
-        <h1 className="ph-t">{title}</h1>
-        {sub ? <p className="ph-s">{sub}</p> : null}
-      </div>
-      {actions ? <div className="ph-a">{actions}</div> : null}
-    </div>
+    <PageHeader title={title} subtitle={typeof sub === "string" && !sub.trim() ? undefined : sub} lead={back ? <><span className="ph-back shrink-0">{back}</span><span className="shrink-0 text-faint" aria-hidden>/</span></> : undefined}>
+      {actions}
+    </PageHeader>
   );
 }
 
@@ -189,7 +188,7 @@ export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { 
     };
   }, [open]);
   return (
-    <span className="relative inline-flex">
+    <span className="relative inline-flex min-w-0">
       {trigger({ open, toggle: () => setOpen((o) => !o), ref: btn })}
       {open ? (
         <div ref={box} role="menu" aria-label={label} className="menu t-pop rounded-xl" data-align={align} style={{ ["--origin" as string]: align === "end" ? "top right" : "top left" }}>

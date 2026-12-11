@@ -1,12 +1,10 @@
 /*
- * The app's structural grammar: a window, the sidebar on the window itself, and every view in one inset card
- * with a 52px view header; lists are groups with sticky 36px headers over 40px rows.
+ * The grouped list inside the card: sticky 36px headers over 40px rows. The window, sidebar and card are
+ * Tailwind in shell.tsx (Podium's structure).
  * Adapted from yoji (Apache-2.0); see THIRD_PARTY_NOTICES.md. Restyled in Admetos tokens: no colour, mark or
  * name carries over. Corners name a ceiling; the squircle engine draws them (STANDARD section 6).
  */
 :root {
-  --win-inset: 8px; /* the card keeps this from the window's edges; its 8px tier is concentric with a 16px window */
-  --side-w: 236px;
   --section: hsl(var(--foreground) / 0.045); /* hover fill */
   --current: hsl(var(--foreground) / 0.075); /* current row fill */
   --row-hover: hsl(var(--foreground) / 0.022);
@@ -24,222 +22,12 @@
   --row-hover: hsl(var(--foreground) / 0.025);
   --lit-edge: rgb(255 255 255 / 0.06);
 }
-@media (max-width: 1239px) {
-  :root {
-    --side-w: 200px;
-  }
-}
-@media (max-width: 979px) {
-  :root {
-    --side-w: 84px;
-  }
-}
 
-.win {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  overflow: hidden;
-  background: hsl(var(--canvas));
-}
-.frame {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* Sidebar: on the window background, no card behind it. */
-.side {
-  width: var(--side-w);
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  padding: 0 10px 10px;
-  transition: width var(--dur-slow) var(--ease-standard), margin-left var(--dur-slow) var(--ease-standard);
-  overflow-y: auto;
-  overflow-x: hidden;
-}
-.side-hidden .side {
-  margin-left: calc(-1 * var(--side-w));
-  visibility: hidden;
-  transition: margin-left var(--dur-slow) var(--ease-standard), visibility 0s var(--dur-slow);
-}
-.side-hidden .panel {
-  margin-left: var(--win-inset);
-}
-.side-head {
-  height: 44px;
-  margin: 4px 0 8px;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 8px 0 6px;
-  flex: none;
-  text-align: left;
-}
-.side-switch:hover,
-.side-switch[aria-expanded="true"] {
-  background: var(--section);
-}
-.side-list {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.side-sec {
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: hsl(var(--faint));
-  padding: 18px 8px 6px;
-}
-.ni {
-  height: 30px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 8px;
-  color: hsl(var(--muted-foreground));
-  font-size: 0.8125rem;
-  font-weight: 500;
-  width: 100%;
-  text-align: left;
-  transition: background-color var(--dur-instant) linear, color var(--dur-instant) linear;
-}
-.ni > svg {
-  flex: 0 0 16px;
-}
-.ni:hover {
-  background: var(--section);
-  color: hsl(var(--foreground));
-}
-.ni[aria-current="page"] {
-  background: var(--current);
-  color: hsl(var(--foreground));
-}
-.ni-t {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ni .n {
-  margin-left: auto;
-  flex: none;
-  font-size: 0.75rem;
-  font-weight: 450;
-  color: hsl(var(--faint));
-}
-/* Every nav count is the same quiet number. One that needs the person keeps the shape and gains weight and
-   the accent ink: never a fill, never a dot. */
-.ni .n[data-attention] {
-  color: hsl(var(--accent));
-  font-weight: 650;
-}
-.side-foot {
-  margin-top: auto;
-  padding-top: 8px;
-}
-.side-me {
-  width: 100%;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 10px 0 6px;
-  text-align: left;
-}
-.side-me:hover {
-  background: var(--section);
-}
-
-/* The rail under 980px: glyphs only, counts as small badges on the glyph. */
-@media (max-width: 979px) {
-  .side .ni {
-    justify-content: center;
-    position: relative;
-    height: 36px;
-  }
-  .side .ni-t,
-  .side .side-sec,
-  .side .side-me-text {
-    display: none;
-  }
-  .side .ni .n {
-    position: absolute;
-    top: 2px;
-    right: 14px;
-    margin: 0;
-  }
-  .side .ni .n:not([data-attention]) {
-    display: none;
-  }
-  .side .side-me,
-  .side .side-head {
-    justify-content: center;
-    padding: 0;
-  }
-  .side .side-sec-rule {
-    display: block;
-  }
-}
-.side-sec-rule {
-  display: none;
-  height: 1px;
-  margin: 10px 14px;
-  background: hsl(var(--border));
-}
-
-/* The one inset card every view renders in. Nothing crosses it. */
-.panel {
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  margin: 0 var(--win-inset) var(--win-inset) 0;
-  background: hsl(var(--card));
-  border: 1px solid hsl(var(--border));
-  box-shadow: inset 0 1px 0 var(--lit-edge);
-  overflow: hidden;
-  transition: margin-left var(--dur-slow) var(--ease-standard);
-}
 .panel-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-}
-
-/* View header: 52px, title and subtitle, actions at the right end. */
-.vh {
-  height: 52px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 14px 0 24px;
-  border-bottom: 1px solid hsl(var(--border));
-}
-.vt {
-  font-size: 0.875rem;
-  font-weight: 560;
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-}
-.vt-sub {
-  font-size: 0.8125rem;
-  color: hsl(var(--faint));
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-@media (max-width: 979px) {
-  .vh {
-    padding: 0 10px 0 16px;
-  }
 }
 
 /* Grouped list: sticky 36px headers, collapse by grid rows. */
@@ -406,75 +194,8 @@
   }
 }
 
-/* Phone (under 640px): the card goes edge to edge and the sidebar is a drawer over it (STANDARD section 3). */
-@media (max-width: 639px) {
-  .frame {
-    padding-top: 0;
-  }
-  .panel {
-    margin: 0;
-    border: 0;
-    box-shadow: none;
-  }
-  .side {
-    position: fixed;
-    inset: 0 auto 0 0;
-    z-index: 30;
-    width: 280px;
-    background: hsl(var(--canvas));
-    box-shadow: var(--shadow-modal);
-    transform: translateX(-104%);
-    transition: transform var(--dur-slow) var(--ease-standard);
-    visibility: hidden;
-  }
-  .side[data-open] {
-    transform: none;
-    visibility: visible;
-  }
-  .side .ni {
-    justify-content: flex-start;
-    height: 40px;
-  }
-  .side .ni-t,
-  .side .side-sec,
-  .side .side-me-text {
-    display: revert;
-  }
-  .side .ni .n:not([data-attention]) {
-    display: revert;
-  }
-  .side .ni .n {
-    position: static;
-    margin-left: auto;
-  }
-  .side .side-me {
-    justify-content: flex-start;
-    padding: 0 10px 0 6px;
-  }
-  .side .side-head {
-    justify-content: flex-start;
-    padding: 0 8px 0 6px;
-    margin-top: 10px;
-  }
-  .side-sec-rule,
-  .side .side-sec-rule {
-    display: none;
-  }
-  .scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 29;
-    background: rgb(0 0 0 / 0.32);
-  }
-  .vh {
-    padding: 0 8px 0 16px;
-  }
-  .tb {
-    height: 52px;
-    padding: 0 8px;
-    border-bottom: 1px solid hsl(var(--border));
-    background: hsl(var(--card));
-  }
+/* Phone (under 768px): the card goes edge to edge, so rows and group headers take the phone gutter. */
+@media (max-width: 767px) {
   .row {
     padding: 0 16px;
   }
@@ -482,18 +203,8 @@
     padding: 0 8px 0 16px;
   }
 }
-@media (min-width: 640px) {
-  .phone-only {
-    display: none !important;
-  }
-  .scrim {
-    display: none;
-  }
-}
 
 @media (prefers-reduced-motion: reduce) {
-  .side,
-  .panel,
   .gb,
   .gh-toggle svg {
     transition: none;
