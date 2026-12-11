@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import { APIError } from "better-auth/api";
 import type { DBAdapter } from "better-auth";
 import { generateRandomString } from "better-auth/crypto";
@@ -14,8 +15,11 @@ import {
   accountsUrn,
   agentSubject,
   parseScopes,
+  type AgentColor,
+  type AgentColorState,
   type Scope,
 } from "@admetos/contracts";
+import type { Sql } from "./limits.js";
 import { appAudience, clientAppMetadata } from "./apps.js";
 import type { Security } from "./security.js";
 import { activeInstallation, findApp, findOrg, listInstallations } from "./installations.js";
@@ -123,6 +127,59 @@ export async function setAgentStatus(
     });
   }
   return true;
+}
+
+/** The colour chosen for an agent and its version; version 0 and null when none ever was. */
+export async function agentColor(db: Sql, agentId: string): Promise<{ color: AgentColor | null; version: number }> {
+  const { rows } = await sql<{ color: AgentColor | null; version: number }>`select "color", "version" from "agentColor" where "agentId" = ${agentId}`.execute(db);
+  return rows[0] ?? { color: null, version: 0 };
+}
+
+/** Why a colour change is refused. */
+export class AgentColorRefused extends Error {
+  constructor(
+    readonly status: 404 | 409,
+    readonly code: string,
+  ) {
+    super(code);
+  }
+}
+
+/**
+ * Give an agent in `org` a colour, or clear it (null: the agent wears the one
+ * its id gives). Accounts is the one record of it: a change bumps the version,
+ * is audited, and publishes `agent.updated` (the outbox also hands it to
+ * messaging, messaging.ts), so every surface that draws the agent wears the
+ * same one. Asking for the colour it already has changes nothing and
+ * publishes nothing. The caller has checked the person may (owner or admin).
+ */
+export async function setAgentColor(
+  db: Pick<DBAdapter, "findOne">,
+  security: Security,
+  org: { id: string; slug: string; name: string },
+  input: { agentId: string; color: AgentColor | null; by: string },
+): Promise<AgentColorState> {
+  const row = await db.findOne<AgentPrincipal>({ model: "agentPrincipal", where: [{ field: "agentId", value: input.agentId }] });
+  if (!row || row.organizationId !== org.id) throw new AgentColorRefused(404, "not_found");
+  if (row.status !== AGENT_STATUS.active) throw new AgentColorRefused(409, "agent_revoked");
+  const now = Date.now();
+  // One statement: two concurrent changes each get their own version, and the same colour twice writes nothing.
+  const { rows } = await sql<{ version: number }>`
+    insert into "agentColor" ("agentId", "organizationId", "color", "version", "updatedAt") values (${input.agentId}, ${org.id}, ${input.color}, 1, ${now})
+    on conflict ("agentId") do update set "color" = excluded."color", "version" = "agentColor"."version" + 1, "updatedAt" = excluded."updatedAt"
+    where "agentColor"."color" is not excluded."color"
+    returning "version"`.execute(security.db);
+  const changed = rows[0];
+  if (!changed) return { agentId: input.agentId, ...(await agentColor(security.db, input.agentId)) };
+  await security.outbox.enqueue(
+    org,
+    ACCOUNTS_EVENT_TYPES.agentUpdated,
+    accountsUrn("agent", input.agentId),
+    { org: org.id, agentId: input.agentId, color: input.color, version: changed.version, by: input.by },
+    { id: `acc_look_${input.agentId}_${changed.version}` },
+  );
+  await security.audit.record({ action: "agent.updated", actorType: "user", actorId: input.by, organizationId: org.id, ip: null, target: input.agentId, detail: { color: input.color ?? "" } });
+  return { agentId: input.agentId, color: input.color, version: changed.version };
 }
 
 const APP_AUDIENCE_PREFIX = appAudience("");

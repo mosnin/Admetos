@@ -9,6 +9,7 @@ import {
   MCP_AUDIENCE,
   MCP_ORIGIN,
   SetupIntentKey,
+  AgentColorInput,
   MemberRole,
   MessagingChannel,
   QuietHours,
@@ -33,7 +34,7 @@ import { isPasswordCompromised } from "better-auth/plugins";
 import { BREACHED_PASSWORD, TWO_FACTOR_COOKIE, breachedPasswordCheckOn, isOperator, storedTokenHash, type Auth, type AuthEnv } from "./auth.js";
 import { GOOGLE_STEP_SECONDS, GoogleRefused, codeChallenge, googleAuthorizeUrl, googleIdentity, timingSafeEqual, type GoogleConfig, type GoogleRefusal } from "./google.js";
 import { appAudience } from "./apps.js";
-import { AGENT_STATUS, listOrgAgents, setAgentStatus } from "./agents.js";
+import { AGENT_STATUS, AgentColorRefused, listOrgAgents, setAgentColor, setAgentStatus } from "./agents.js";
 import { approvalsPage, autonomyPage, consoleNotice, decisionPage, type DecisionNames } from "./approvals-pages.js";
 import { autonomyPeriod, readAutonomy, readDecision, readDecisions, type AutonomySource } from "./autonomy.js";
 import { readWallet, walletPage, type WalletSource } from "./wallet.js";
@@ -2774,6 +2775,24 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       if (!key.success) throw new SetupRefused(400, "invalid_request", "send an Idempotency-Key");
       const body: unknown = await c.req.json().catch(() => undefined);
       const out = await saveSetup({ db, security: auth.security, mailer: options.mailer, issuer, mcpOrigin }, caller, body, key.data);
+      publishSoon(c);
+      return c.json(out, 200, { "cache-control": "no-store" });
+    } catch (err) {
+      return setupRefusal(c, err);
+    }
+  });
+
+  // An agent's colour, the one record of it (agents.ts `setAgentColor`): an owner or admin, through the app's Worker.
+  app.put("/v1/orgs/:org/agents/:agent/color", async (c) => {
+    try {
+      const { db, caller } = await setupAs(c);
+      if (!isManager(caller.role)) throw new SetupRefused(403, "forbidden", "only owners and admins change an agent's colour");
+      const body = AgentColorInput.safeParse(await c.req.json().catch(() => undefined));
+      if (!body.success) throw new SetupRefused(400, "invalid_request", "color is a palette name, or null");
+      const out = await setAgentColor(db, auth.security, caller.org, { agentId: c.req.param("agent"), color: body.data.color, by: caller.userId }).catch((err) => {
+        if (err instanceof AgentColorRefused) throw new SetupRefused(err.status, err.code, err.status === 404 ? "no such agent in this workspace" : "that agent is revoked");
+        throw err;
+      });
       publishSoon(c);
       return c.json(out, 200, { "cache-control": "no-store" });
     } catch (err) {

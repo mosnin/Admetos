@@ -8,12 +8,15 @@ import {
   OrgClaim,
   WorkspaceSetup,
   WorkspaceSetupInput,
+  agentColorFor,
+  colorOrb,
   mcpAddress,
+  orbColor,
   parseScopes,
   toolsDigest,
   type AiClient,
 } from "@admetos/contracts";
-import { bindAgent, type AgentPrincipal } from "./agents.js";
+import { agentColor, bindAgent, setAgentColor, type AgentPrincipal } from "./agents.js";
 import { findApp, findOrg, install, listInstallations } from "./installations.js";
 import type { Sql } from "./limits.js";
 import { INVITATION_TTL_SECONDS, invitationMail, type Mailer } from "./mailer.js";
@@ -27,9 +30,9 @@ import type { Security } from "./security.js";
  * `ACCOUNTS_AUDIENCE`. Every part reuses what the console pages do: the
  * workspace's name, installations (`install`), the agent registry
  * (`bindAgent`), invitations (the invitation row, mail and audit the members
- * page writes). Setup itself keeps only what nothing else holds: the first
- * agent's colour, the chosen AI client and whether it finished
- * (migration 0015).
+ * page writes), and the agent's colour (`setAgentColor`, migration 0017).
+ * Setup itself keeps only what nothing else holds: which agent it made, the
+ * chosen AI client and whether it finished (migration 0015).
  *
  * A save is idempotent per (workspace, key): the key is claimed before any
  * work, the answer is stored with it, and a repeat returns that answer. The
@@ -54,7 +57,7 @@ export type SetupOrg = { id: string; slug: string; name: string; metadata?: unkn
 /** Why a setup call is refused, with the status it answers. */
 export class SetupRefused extends Error {
   constructor(
-    readonly status: 400 | 401 | 403 | 409 | 429 | 503,
+    readonly status: 400 | 401 | 403 | 404 | 409 | 429 | 503,
     readonly code: string,
     description: string,
   ) {
@@ -102,13 +105,12 @@ export async function setupCaller(db: Db, bearer: string | undefined, jwks: JWTV
 
 interface SetupRow {
   agentId: string | null;
-  orb: number | null;
   client: string | null;
   doneAt: number | null;
 }
 
 async function setupRow(db: Sql, orgId: string): Promise<SetupRow | undefined> {
-  const { rows } = await sql<SetupRow>`select "agentId", "orb", "client", "doneAt" from "workspaceSetup" where "organizationId" = ${orgId}`.execute(db);
+  const { rows } = await sql<SetupRow>`select "agentId", "client", "doneAt" from "workspaceSetup" where "organizationId" = ${orgId}`.execute(db);
   return rows[0];
 }
 
@@ -120,11 +122,12 @@ export async function readSetup(deps: Pick<SetupDeps, "db" | "security" | "mcpOr
   const agents = await deps.db.findMany<AgentPrincipal>({ model: "agentPrincipal", where: [{ field: "organizationId", value: org.id }] });
   // A workspace in use before setup existed (an app installed, an agent made) does not start setup again.
   const done = row ? row.doneAt != null : products.length > 0 || agents.length > 0;
+  const color = principal ? (await agentColor(deps.security.db, principal.agentId)).color : null;
   return WorkspaceSetup.parse({
     done,
     workspaceName: org.name,
     products,
-    agent: principal && principal.organizationId === org.id ? { id: principal.agentId, name: principal.name, orb: row?.orb ?? 0 } : null,
+    agent: principal && principal.organizationId === org.id ? { id: principal.agentId, name: principal.name, orb: colorOrb(agentColorFor(principal.agentId, color)) ?? 0 } : null,
     client: (row?.client as AiClient | null) ?? null,
     invited: (await pendingInvitations(deps.db, org.id)).length,
     mcpUrl: mcpAddress(org.slug, deps.mcpOrigin),
@@ -205,14 +208,19 @@ async function apply(deps: SetupDeps, caller: SetupCaller, input: WorkspaceSetup
   let row = await setupRow(security.db, org.id);
   if (!row) {
     await sql`insert into "workspaceSetup" ("organizationId") values (${org.id}) on conflict do nothing`.execute(security.db);
-    row = { agentId: null, orb: null, client: null, doneAt: null };
+    row = { agentId: null, client: null, doneAt: null };
   }
-  if (input.agent && !row.agentId) {
+  let agentId = row.agentId;
+  if (input.agent && !agentId) {
     // Govern vouches for agents (ADR 0011); setup reserves the first one's id in this workspace, under Govern, the way Govern's first token would.
-    const agentId = `agt_${generateRandomString(26, "a-z", "0-9")}`;
+    agentId = `agt_${generateRandomString(26, "a-z", "0-9")}`;
     await bindAgent(db, { orgId: org.id, agentId, name: input.agent.name as string, appId: AGENT_AUTHORITY_APP });
-    await sql`update "workspaceSetup" set "agentId" = ${agentId}, "orb" = ${input.agent.orb} where "organizationId" = ${org.id}`.execute(security.db);
+    await sql`update "workspaceSetup" set "agentId" = ${agentId} where "organizationId" = ${org.id}`.execute(security.db);
     await audit({ action: "agent.created", target: agentId, detail: { by: "setup" } });
+  }
+  // The colour chosen with it, once: a retry after a failure gives it, a later save does not repaint an agent recoloured since.
+  if (input.agent && agentId && (await agentColor(security.db, agentId)).version === 0) {
+    await setAgentColor(db, security, org, { agentId, color: orbColor(input.agent.orb), by });
   }
 
   for (const email of new Set(input.invites)) await invite(deps, caller, org, email);

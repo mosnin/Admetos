@@ -40,7 +40,6 @@ import {
   receive,
   removeHandle,
   send,
-  setAgentColor,
   setDefaultOrg,
   setQuietHours,
   setRoute,
@@ -210,16 +209,6 @@ export function createApp(deps: Deps) {
     if (!ADMIN_ROLES.has(c.get("claims").org.role)) throw new Refused(403, "forbidden", "an owner or admin installs apps for the workspace");
     return p;
   };
-  // The colour an agent wears on Slack and wherever its still face is drawn: a palette name, or null for its id's.
-  app.put("/v1/manage/agents/:id/color", authed, manage, async (c) => {
-    const p = admin(c);
-    const id = AgentId.safeParse(c.req.param("id"));
-    if (!id.success) throw new Refused(404, "not_found", "no such agent");
-    const b = await body(c, z.object({ color: z.string().max(20).nullable() }).strict());
-    if (!(await setAgentColor(core, p.org, id.data, b.color))) throw new Refused(404, "not_found", "that agent has not used messaging in this workspace");
-    return c.body(null, 204);
-  });
-
   app.get("/v1/manage/installs", authed, manage, async (c) => {
     const p = person(c);
     return c.json({ providers: (deps.installs ?? []).map((f) => f.provider), installs: await listInstalls(core.db, p.org) });

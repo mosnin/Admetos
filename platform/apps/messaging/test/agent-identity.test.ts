@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { MESSAGING_EVENT_TYPES } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_TYPES, MESSAGING_EVENT_TYPES } from "@admetos/contracts";
 import { FACE_SIZE, ORB_PALETTE, faceSwatch, facePixels, facePng, faceUrl } from "../src/face.js";
 import { mentionedAgent } from "../src/service.js";
-import { AGENT, ALICE, ORG_A, OTHER_AGENT, agentToken, harness, manageToken } from "./harness.js";
+import { AGENT, ALICE, ORG_A, ORG_B, OTHER_AGENT, agentToken, harness, lifecycleToken, manageToken } from "./harness.js";
 import { SLACK_TEAM, slackSign, slackUnderTest } from "./providers.js";
 
 const PUBLIC = "https://messaging.admetos.org";
@@ -53,13 +53,26 @@ describe("agents speak as themselves on Slack", () => {
     expect((await send(AGENT, "Scout", "Deploy is done", "idem-0001")).json.result.structuredContent.message.status).toBe("sent");
     expect(p.sent.at(-1)).toMatchObject({ text: "Deploy is done", username: "Scout", icon: `${PUBLIC}/v1/faces/${AGENT}.png`, conversation: "D0ALICE01" });
 
-    // An owner or admin picks its colour; the picture's address says which.
-    expect((await h.call("PUT", `/v1/manage/agents/${AGENT}/color`, manageToken({ role: "member" }), { color: "ember" })).status).toBe(403);
-    expect((await h.call("PUT", `/v1/manage/agents/${AGENT}/color`, manageToken({ role: "admin" }), { color: "neon" })).status).toBe(400);
-    expect((await h.call("PUT", `/v1/manage/agents/agt_unknown00000/color`, manageToken({ role: "admin" }), { color: "ember" })).status).toBe(404);
-    expect((await h.call("PUT", `/v1/manage/agents/${AGENT}/color`, manageToken({ role: "admin" }), { color: "ember" })).status).toBe(204);
+    // An owner or admin picks its colour in Accounts, which tells the service; the picture's address says which.
+    const look = (id: string, color: string | null, version: number, org = ORG_A) =>
+      h.call("POST", "/v1/lifecycle", lifecycleToken({ orgId: org }), { events: [{ id, type: ACCOUNTS_EVENT_TYPES.agentUpdated, orgid: org, data: { org, agentId: AGENT, color, version, by: ALICE } }] });
+    expect((await look("acc_look_0002", "ember", 2)).json.applied).toBe(1);
     await send(AGENT, "Scout", "And the docs", "idem-0002");
     expect(p.sent.at(-1)!.icon).toBe(`${PUBLIC}/v1/faces/${AGENT}.png?color=ember`);
+    // An older change delivered late, a repeat, another workspace's, or a name outside the palette changes nothing it should not.
+    expect((await look("acc_look_0001", "moss", 1)).json.applied).toBe(1);
+    expect((await look("acc_look_0002", "moss", 2)).json.applied).toBe(0);
+    expect((await look("acc_look_b001", "moss", 9, ORG_B)).json.applied).toBe(1);
+    await send(AGENT, "Scout", "Still ember", "idem-0004");
+    expect(p.sent.at(-1)!.icon).toBe(`${PUBLIC}/v1/faces/${AGENT}.png?color=ember`);
+    expect((await look("acc_look_0003", "neon", 3)).json.applied).toBe(1);
+    await send(AGENT, "Scout", "Its own colour", "idem-0005");
+    expect(p.sent.at(-1)!.icon).toBe(`${PUBLIC}/v1/faces/${AGENT}.png`);
+    // The service no longer takes a colour of its own: Accounts holds it.
+    expect((await h.call("PUT", `/v1/manage/agents/${AGENT}/color`, manageToken({ role: "admin" }), { color: "ember" })).status).toBe(404);
+    // A colour never makes an agent that has not called the service reachable by name.
+    await h.call("POST", "/v1/lifecycle", lifecycleToken({ orgId: ORG_A }), { events: [{ id: "acc_look_new1", type: ACCOUNTS_EVENT_TYPES.agentUpdated, orgid: ORG_A, data: { org: ORG_A, agentId: "agt_neverseen00000", color: "rose", version: 1, by: ALICE } }] });
+    expect(h.raw.prepare("SELECT COUNT(*) AS n FROM agents WHERE agent_id = 'agt_neverseen00000'").get()).toEqual({ n: 0 });
 
     // A renamed agent is shown by its new name the next time it speaks.
     await send(AGENT, "Scout Prime", "Renamed", "idem-0003");
