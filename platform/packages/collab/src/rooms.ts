@@ -97,6 +97,16 @@ export function roomChannel(orgId: string, roomId: string): string {
   return `org:${orgId}:collab:${roomId}`;
 }
 
+/**
+ * The channel a principal's inbox nudges on (`org:<org>:collab:inbox:<hex of the id>`). The id is hex-encoded
+ * because channel names are lowercase; an id over 90 characters is cut, so two such ids could share a channel.
+ * The channel only says "your inbox changed": the reader then fetches its own inbox, so sharing one leaks timing at most.
+ */
+export function inboxChannel(orgId: string, principalId: string): string {
+  const hex = [...new TextEncoder().encode(principalId)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 180);
+  return `org:${orgId}:collab:inbox:${hex}`;
+}
+
 /** The URN other products use to name a room (`urn:admetos:collab:room:<org>.<id>`). */
 export function roomUrn(orgId: string, roomId: string): string {
   return `urn:admetos:collab:room:${orgId}.${roomId}`;

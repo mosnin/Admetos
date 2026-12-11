@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { D1Dialect } from "kysely-d1";
-import { DRIVE_CONSUMED_EVENTS, type CardsVaultService, type DriveService, type InstallationGrant, type RemovedInstallationGrant } from "@admetos/contracts";
+import { DRIVE_CONSUMED_EVENTS, type CallApprovalReactor, type CardsVaultService, type DriveService, type InstallationGrant, type RemovedInstallationGrant } from "@admetos/contracts";
 import type { Hono } from "hono";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
@@ -9,6 +9,7 @@ import type { ActivityOptions } from "./activity.js";
 import type { AutonomySource } from "./autonomy.js";
 import type { WalletSource } from "./wallet.js";
 import { createApp } from "./app.js";
+import { applyCallApproval, type NoticeSink } from "./approval-notices.js";
 import { createAuth, type Auth } from "./auth.js";
 import { handOver, withCardVault } from "./cards.js";
 import { googleFromEnv } from "./google.js";
@@ -24,6 +25,11 @@ import { AUDIT_RETENTION_DAYS, AUDIT_RETENTION_MIN_DAYS, OUTBOX_RETENTION_DAYS, 
 const log = createLogger("accounts");
 
 export interface Env extends TracingEnv {
+  /**
+   * Service binding to collab's `CollabService` entrypoint (RPC; apps/collab, ADR 0064): Govern's held calls
+   * become inbox items for whoever may decide them (approval-notices.ts). Unset: nobody is notified there.
+   */
+  COLLAB?: NoticeSink;
   DB: D1Database;
   ISSUER: string;
   BETTER_AUTH_SECRET: string;
@@ -175,6 +181,21 @@ export class InstallationDirectory extends WorkerEntrypoint<Env> {
   /** What a removed installation granted, for the bus's one final delivery of its `installation.removed`. */
   async removedGrant(orgId: string, app: string, installationId: string): Promise<RemovedInstallationGrant | null> {
     return withQueryMeter(async () => removedInstallationGrant((await instanceFor(this.env).auth.$context).adapter, orgId, app, installationId));
+  }
+}
+
+/**
+ * The bus's hand-off of Govern's approval events, over a service binding (RPC): Accounts knows who may decide
+ * a held call, and tells them through collab's inbox. Throws when collab cannot be reached, so the bus retries.
+ */
+export class ApprovalNotices extends WorkerEntrypoint<Env> implements CallApprovalReactor {
+  async apply(orgId: string, event: { id: string; type: string; subject?: string; data?: unknown }): Promise<void> {
+    const collab = this.env.COLLAB;
+    if (!collab) return;
+    await withQueryMeter(async () => {
+      const n = await applyCallApproval(instanceFor(this.env).auth.security.db, collab, orgId, event);
+      log.info("approval notices", { orgId, type: event.type, notices: n });
+    });
   }
 }
 

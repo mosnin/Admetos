@@ -4,7 +4,9 @@
 // product put in the inbox. Imported only by tests and by previews (main.tsx loads it on demand), so the
 // production bundle never carries the service or Yjs.
 import { CollabServer, collabHandler, memoryStore, mentionToken, type Principal } from "@admetos/collab";
+import { memoryProvider } from "@admetos/sdk/realtime";
 import { type CollabTransport, roomIdFor, type Subject } from "./collab";
+import type { LiveConnector } from "./collab-live";
 import { now } from "../lib/format";
 import type { Scenario } from "./fake";
 
@@ -18,6 +20,17 @@ export interface MemoryCollab {
   principal(id: string, kind: "person" | "agent", name: string): Principal;
   /** Until seeding is done. */
   ready: Promise<void>;
+  /** The live feed for a transport: the token route, then the memory realtime channel it names. */
+  live(t: CollabTransport): LiveConnector & MemoryLiveControls;
+}
+
+export interface MemoryLiveControls {
+  /** Drop every open stream, as a network blip would. */
+  drop(): void;
+  /** While false, connecting fails (the feed backs off and retries). */
+  reachable: boolean;
+  /** Streams opened so far, reconnects included. */
+  opened(): number;
 }
 
 export function memoryCollab(opts: { me: { id: string; name: string }; scenario?: Scenario; clock?: () => number }): MemoryCollab {
@@ -25,7 +38,8 @@ export function memoryCollab(opts: { me: { id: string; name: string }; scenario?
   let back = 0;
   const clock = opts.clock ?? now;
   // Presence never lapses in a preview: the seeded people and agents stay in their rooms.
-  const server = new CollabServer({ store: memoryStore(), now: () => clock() - back + offset++, presenceTtlMs: Number.MAX_SAFE_INTEGER });
+  const realtime = memoryProvider();
+  const server = new CollabServer({ store: memoryStore(), realtime, tokens: realtime, now: () => clock() - back + offset++, presenceTtlMs: Number.MAX_SAFE_INTEGER });
   const principal = (id: string, kind: "person" | "agent", name: string): Principal => ({ orgId: ORG, id, kind, name, ...(kind === "person" ? { role: "member" as const } : {}) });
   const me: Principal = { ...principal(opts.me.id, "person", opts.me.name), role: "admin" };
   let ready: Promise<void> = Promise.resolve();
@@ -41,7 +55,36 @@ export function memoryCollab(opts: { me: { id: string; name: string }; scenario?
   };
   const at = (minutesAgo: number) => void (back = minutesAgo * 60_000);
   if (opts.scenario && opts.scenario !== "new") ready = seed({ server, principal, at }, me, opts.scenario).finally(() => at(0));
-  return { transport: as(me), server, as, principal, get ready() { return ready; } };
+  const live = (t: CollabTransport): LiveConnector & MemoryLiveControls => {
+    const errors = new Set<() => void>();
+    let count = 0;
+    const controls = {
+      reachable: true,
+      drop: () => [...errors].forEach((fn) => fn()),
+      opened: () => count,
+      async connect(target: { room: string } | { inbox: true }, on: { open(): void; message(m: unknown): void; error(): void }) {
+        if (!controls.reachable) throw new Error("unreachable");
+        const r = await t.request("POST", "room" in target ? `/v1/rooms/${target.room}/token` : "/v1/inbox/token", {});
+        // Realtime is not configured (or the room is gone): no live feed; the port polls.
+        if (r.status === 404) return null;
+        if (r.status !== 200) throw new Error(`token: ${r.status}`);
+        const channel = (r.body as { channel: string }).channel;
+        count++;
+        const off = realtime.subscribe(channel, (m) => on.message(m.data));
+        const fail = () => on.error();
+        errors.add(fail);
+        queueMicrotask(on.open);
+        return {
+          close() {
+            off();
+            errors.delete(fail);
+          },
+        };
+      },
+    };
+    return controls;
+  };
+  return { transport: as(me), server, as, principal, live, get ready() { return ready; } };
 }
 
 /** The rooms a preview opens on: people and agents already there, threads already going. */

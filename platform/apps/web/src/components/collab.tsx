@@ -1,7 +1,7 @@
 // People and agents on one record, as equals: who else is looking (an avatar stack in the view header), the
 // discussion (threads, mentions, reactions, resolve), and the inbox behind the header bell. Every piece draws
 // nothing when collab is not configured. Agents are drawn through Orb; a person's presence is the one dot.
-import { type FormEvent, useId, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { splitMentions } from "@admetos/collab/mentions";
 import { type CollabThread, type Notice, type Subject, type Who, withMentions } from "../client/collab";
@@ -44,6 +44,7 @@ export function Discussion({ subject }: { subject: Subject | null }) {
   const port = useCollab();
   const { threads, failed, reload } = useThreads(subject);
   const [showResolved, setShowResolved] = useState(false);
+  const fresh = useArrivals(subject ? `${subject.kind}:${subject.id}` : null, threads);
   if (!port || !subject) return null;
   const open = (threads ?? []).filter((t) => !t.resolved);
   const resolved = (threads ?? []).filter((t) => t.resolved);
@@ -59,14 +60,14 @@ export function Discussion({ subject }: { subject: Subject | null }) {
         </p>
       ) : null}
       {open.map((t) => (
-        <Thread key={t.id} t={t} />
+        <Thread key={t.id} t={t} fresh={fresh} />
       ))}
       {resolved.length ? (
         <>
           <button type="button" className="disc-fold press" aria-expanded={showResolved} onClick={() => setShowResolved((s) => !s)}>
             {resolved.length} resolved
           </button>
-          {showResolved ? resolved.map((t) => <Thread key={t.id} t={t} />) : null}
+          {showResolved ? resolved.map((t) => <Thread key={t.id} t={t} fresh={fresh} />) : null}
         </>
       ) : null}
       <Composer label="Comment" placeholder="Comment, or @ to mention" onSend={(body) => port.start(subject, body)} />
@@ -74,7 +75,24 @@ export function Discussion({ subject }: { subject: Subject | null }) {
   );
 }
 
-function Thread({ t }: { t: CollabThread }) {
+/**
+ * Comments that arrived while the discussion was open (live, or from a refetch), so they can enter rather than
+ * appear. Whatever was there when it first loaded is not new.
+ */
+function useArrivals(key: string | null, threads: CollabThread[] | null): ReadonlySet<string> {
+  const seen = useRef<{ key: string | null; ids: Set<string> | null }>({ key: null, ids: null });
+  const ids = useMemo(() => (threads ? threads.flatMap((t) => t.comments.map((c) => c.id)) : null), [threads]);
+  const known = seen.current.key === key ? seen.current.ids : null;
+  const fresh = useMemo(() => new Set(known && ids ? ids.filter((id) => !known.has(id)) : []), [known, ids]);
+  useEffect(() => {
+    if (!ids) return;
+    const prior = seen.current.key === key ? seen.current.ids : null;
+    seen.current = { key, ids: new Set([...(prior ?? []), ...ids]) };
+  }, [key, ids]);
+  return fresh;
+}
+
+function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
   const port = useCollab()!;
   const online = useOnline();
   const [replying, setReplying] = useState(false);
@@ -90,7 +108,7 @@ function Thread({ t }: { t: CollabThread }) {
   return (
     <article className={cx("disc-t", t.resolved && "opacity-70")}>
       {t.comments.map((c) => (
-        <div key={c.id} className="disc-c">
+        <div key={c.id} className={cx("disc-c", fresh.has(c.id) && "disc-c-new")}>
           <Face who={c.author} size={24} />
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-baseline gap-2">
@@ -279,6 +297,9 @@ function Composer({ label, placeholder, onSend, autoFocus }: { label: string; pl
 
 const NOTICE_VERB: Record<Notice["kind"], string> = { mention: "mentioned you", reply: "replied", approval: "needs your approval", other: "sent you something" };
 
+/** How a request that no longer asks anything ended. */
+const SETTLED: Record<string, string> = { approved: "Approved", denied: "Denied", expired: "Expired", withdrawn: "Withdrawn" };
+
 /** The header bell: a count of what is unread or waiting, and the inbox behind it. Absent without collab. */
 export function InboxBell() {
   const port = useCollab();
@@ -331,10 +352,11 @@ function Bellwether() {
                     {by ? <Face who={by} size={24} /> : <span className="grid size-6 place-items-center rounded-full bg-muted text-muted-foreground"><Bell size={14} /></span>}
                     <span className="min-w-0 flex-1">
                       <span className="inbox-t">
-                        {by ? by.name : "Admetos"} {NOTICE_VERB[n.kind]}
+                        {by ? by.name : "Admetos"} {n.settled ? "asked for your approval" : NOTICE_VERB[n.kind]}
                       </span>
                       {n.subject?.title ? <span className="inbox-s">{n.subject.title}</span> : null}
                     </span>
+                    {n.settled ? <span className="t-meta shrink-0 text-faint">{SETTLED[n.settled] ?? "Closed"}</span> : null}
                     <time className="t-meta shrink-0 text-faint" dateTime={n.at}>
                       {short(n.at)}
                     </time>

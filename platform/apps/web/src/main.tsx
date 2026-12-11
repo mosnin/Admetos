@@ -8,6 +8,7 @@ import { App } from "./app";
 import { FAKE_NOW, fakeClient, type Scenario } from "./client/fake";
 import { httpClient } from "./client/http";
 import { collabClient, httpTransport, probeCollab } from "./client/collab";
+import { liveFeed, sseConnector, workerStreamUrl } from "./client/collab-live";
 import { composeClient } from "./client/port";
 import { memoryFeed, streamFeed } from "./client/realtime";
 import { CollabRoot } from "./lib/collab";
@@ -35,9 +36,15 @@ const connectCollab = scenario
   ? async (me: { id: string; name: string }) => {
       if (preview?.has("pending")) return null;
       const { memoryCollab } = await import("./client/collab-memory");
-      return collabClient(memoryCollab({ me, scenario }).transport, me.id);
+      const mc = memoryCollab({ me, scenario });
+      // Screenshot scripts act as someone else in the preview (a comment arriving live); never in production.
+      (globalThis as { __previewCollab?: typeof mc }).__previewCollab = mc;
+      return collabClient(mc.transport, me.id, { live: liveFeed(mc.live(mc.transport)) });
     }
-  : (me: { id: string; name: string }) => probeCollab(httpTransport((input, init) => fetch(input, init)), me.id);
+  : (me: { id: string; name: string }) => {
+      const f: typeof fetch = (input, init) => fetch(input, init);
+      return probeCollab(httpTransport(f), me.id, { live: liveFeed(sseConnector({ streamUrl: workerStreamUrl(f) })) });
+    };
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

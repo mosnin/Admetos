@@ -61,6 +61,13 @@ binding = "ACCOUNTS"
 service = "admetos-accounts"
 entrypoint = "InstallationDirectory"
 
+# Govern's call_approval.* events, handed to Accounts (its ApprovalNotices entrypoint), which tells the
+# people who may decide a held call through collab's inbox. Unbound: nobody is notified in the app.
+[[services]]
+binding = "APPROVAL_NOTICES"
+service = "admetos-accounts"
+entrypoint = "ApprovalNotices"
+
 # Rate limits on publishing and subscription management (ADR 0023): the counters
 # live in a Durable Object per org, so every isolate shares them. RATE_LIMITS, a
 # var, raises or lowers one org's caps without a code change, as JSON:

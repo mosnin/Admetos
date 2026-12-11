@@ -20,6 +20,14 @@ Products that put several people and agents on one thing (Operate's pages, Pipes
 | 8 | **Restoring a version is a new edit.** History keeps both, and restoring again undoes it. | Rewinding would drop other people's later work silently. |
 | 9 | **Mentions use the `@[Name](id)` token** other products already use; a mention of someone who cannot read the room notifies no one. Inbox items in rooms the reader lost access to are hidden. | One grammar; no notification leaks a room. |
 
+## Amendment 1 (2026-12-11): the dashboard goes live, and held calls reach the inbox
+
+| # | Decision | Reason |
+|---|---|---|
+| 10 | **Each principal has an inbox channel** (`org:<org>:collab:inbox:<hex id>`) that only ever says "your inbox changed"; a subscribe-only token for it is the caller's own (`POST /v1/inbox/token`). | A count that moves the moment someone mentions you, without putting a notification on a channel. |
+| 11 | **The dashboard trusts the store, not the stream.** It opens the room and inbox feeds, resyncs in full on every open, reconnects with backoff, and polls when the feed is unavailable. | A dropped or partial stream costs a refetch, never a wrong screen. |
+| 12 | **Held calls notify whoever may decide them, through Accounts.** The bus hands Govern's `call_approval.*` events to Accounts (`ApprovalNotices`), which knows roles and teams and writes idempotent `$approval.requested` notices through `CollabService`; a decision, lapse or escalation settles them. | Govern's events name no approvers; Accounts is where who may decide is known, and collab stays free of membership. |
+
 ## Not built, and why
 
 Hosted AI copilots (agents are principals and join rooms through the same API), DevTools browser extension (the `inspect` route returns the same data), notification emails (Messaging owns delivery), attachments (Drive owns files), Zustand and Redux bindings, a Python SDK, and editor packages (any Yjs binding works on `client.doc`). See `specs/collab.md`.
@@ -33,4 +41,4 @@ Hosted AI copilots (agents are principals and join rooms through the same API), 
 
 ## Owner steps
 
-Create the D1 database and run `migrations/0001_collab.sql`, bind `COLLAB_ROOM`, set `ABLY_API_KEY` and `EVENTS_TOKEN` through Doppler. Until then rooms run on the memory adapter.
+Create the D1 database and run `migrations/0001_collab.sql`, bind `COLLAB_ROOM`, set `ABLY_API_KEY` and `EVENTS_TOKEN` through Doppler. Until then rooms run on the memory adapter. Deploy collab before Accounts and Accounts before the bus, so the `COLLAB` binding (Accounts) and `APPROVAL_NOTICES` binding (events) resolve; the live feed needs `ABLY_API_KEY` on collab and `REALTIME_FEED = "ably"` on the dashboard Worker.

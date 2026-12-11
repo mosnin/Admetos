@@ -161,6 +161,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 
   if (p.startsWith("/api/collab/")) {
     if (req.method !== "GET" && req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
+    if (p === "/api/collab/live") return req.method === "POST" ? collabLive(req, env, record) : json({ error: "not_found" }, 404);
     return collab(req, env, record, p.slice("/api/collab".length) + url.search);
   }
   if (req.method === "POST") {
@@ -221,6 +222,30 @@ async function collab(req: Request, env: Env, record: SessionRecord, path: strin
   try {
     const r = await env.COLLAB.request(principal, req.method, path, body);
     return json(r.body, r.status);
+  } catch {
+    return json({ error: "unavailable" }, 503);
+  }
+}
+
+/**
+ * The live feed for one room or the person's inbox (specs/collab.md, "Live path"): collab mints a
+ * subscribe-only token for that one channel, as this person, and the browser gets an SSE URL. `{url: null}`
+ * when realtime is off here or there; the page then polls. Every message is a nudge or a presence hint.
+ */
+async function collabLive(req: Request, env: Env, record: SessionRecord): Promise<Response> {
+  const principal = collabPrincipalOf(record);
+  if (!env.COLLAB || !principal) return json({ error: "pending", waitingOn: "collab service binding (ADR 0064)" }, 501);
+  if (env.REALTIME_FEED !== "ably") return json({ url: null });
+  const body = (await req.json().catch(() => null)) as { room?: unknown; inbox?: unknown } | null;
+  const room = typeof body?.room === "string" && /^[a-z0-9_-]{1,64}$/.test(body.room) ? body.room : null;
+  if (!room && body?.inbox !== true) return json({ error: "invalid" }, 400);
+  try {
+    const r = await env.COLLAB.request(principal, "POST", room ? `/v1/rooms/${room}/token` : "/v1/inbox/token", { clientId: principal.id });
+    if (r.status === 404) return json({ url: null });
+    if (r.status !== 200) return json({ error: r.status === 403 ? "forbidden" : "unavailable" }, r.status === 403 ? 403 : 503);
+    const t = r.body as { token?: unknown; channel?: unknown };
+    if (typeof t.token !== "string" || typeof t.channel !== "string" || !t.channel.startsWith(`org:${principal.orgId}:collab:`)) return json({ error: "unavailable" }, 503);
+    return json({ url: ablyBrowserFeed().url(t.token, [t.channel]) });
   } catch {
     return json({ error: "unavailable" }, 503);
   }

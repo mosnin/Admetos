@@ -1,4 +1,4 @@
-import { QuietWatch, WEBHOOK_SIGNATURE_HEADER, matchesFilter, matchesQuiet, type EventEnvelope } from "@admetos/contracts";
+import { CALL_APPROVAL_PUBLISHER, QuietWatch, WEBHOOK_SIGNATURE_HEADER, matchesFilter, matchesQuiet, type CallApprovalReactor, type EventEnvelope } from "@admetos/contracts";
 import { publishEvent, type RealtimePublisher } from "@admetos/sdk/realtime";
 import { signWebhook } from "@admetos/sdk/webhooks";
 import type { QueueMessage } from "./app.js";
@@ -61,6 +61,8 @@ export interface ConsumerDeps {
   inflightLimits?: Record<string, number>;
   /** Quiet watch timers (ADR 0039): fan-out arms the timer of each subscription a matching event reaches. */
   quietTimers?: QuietTimers;
+  /** Accounts' approval notices (`APPROVAL_NOTICES` binding): Govern's held calls become inbox items for whoever may decide. Absent: none. */
+  approvals?: CallApprovalReactor;
 }
 
 export const WEBHOOK_TIMEOUT_MS = 10_000;
@@ -85,6 +87,7 @@ export async function handleQueue(batch: { readonly messages: readonly Message<Q
 async function consume(msg: Message<QueueMessage>, d: ConsumerDeps, now: () => number): Promise<void> {
   try {
     if (msg.body.kind === "fanout") await fanout(msg.body, d);
+    else if (msg.body.kind === "approval") await approval(msg.body, d);
     else if (msg.body.kind === "deliver" && msg.body.probe) await probe(msg.body, d, now());
     else if (msg.body.kind === "deliver" && msg.body.final) {
       const m = msg.body;
@@ -170,6 +173,8 @@ export async function handleDeadLetterQueue(
       } else if (m.kind === "deliver") {
         await deadLetter(deps.db, deps.queue, m, { attempts: MAX_DELIVERY_ATTEMPTS, status: null, error: "delivery could not be processed" }, now());
         if (!m.probe) await endDelivery(deps, m, now());
+      } else if (m.kind === "approval") {
+        log.error("approval notices dead-lettered; nobody was told in the app", { orgid: m.orgid, eventId: m.id });
       } else {
         log.error("fan-out dead-lettered; no webhook was sent", { orgid: m.orgid, eventId: m.id });
       }
@@ -236,12 +241,29 @@ async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: Consum
   if (finals.length) {
     await deps.queue.sendBatch(finals.map((s) => ({ body: { kind: "deliver", orgid: m.orgid, eventId: m.id, subscriptionId: s.id, final: true } satisfies QueueMessage })));
   }
+  // Govern's approval events also go to Accounts, which notifies whoever may decide; as their own message, so a
+  // failure there retries that alone and never a webhook.
+  if (deps.approvals && isCallApproval(loaded.event, loaded.publisherApp)) await deps.queue.send({ kind: "approval", orgid: m.orgid, id: m.id } satisfies QueueMessage);
   // Realtime is a notification, never truth: its failure must not fail the event.
   try {
     await publishEvent(deps.realtime, loaded.event);
   } catch (err) {
     log.error("realtime publish failed", errorFields(err));
   }
+}
+
+/** An approval event only Govern may publish: anyone else's is ignored, whatever its type says. */
+export function isCallApproval(e: Pick<EventEnvelope, "type">, publisherApp: string): boolean {
+  return publisherApp === CALL_APPROVAL_PUBLISHER && e.type.startsWith("com.admetos.govern.call_approval.");
+}
+
+/** Hand one of Govern's approval events to Accounts. Throws (so the message retries) when Accounts does. */
+async function approval(m: Extract<QueueMessage, { kind: "approval" }>, deps: ConsumerDeps): Promise<void> {
+  if (!deps.approvals) return;
+  const loaded = await loadEvent(deps.db, m.orgid, m.id);
+  if (!loaded || !isCallApproval(loaded.event, loaded.publisherApp)) return;
+  const e = loaded.event;
+  await deps.approvals.apply(m.orgid, { id: e.id, type: e.type, ...(e.subject ? { subject: e.subject } : {}), ...(e.data === undefined ? {} : { data: e.data }) });
 }
 
 /** One attempt. Throws (so the message retries) when the key, the event store or Accounts cannot be read. */

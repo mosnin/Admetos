@@ -1,4 +1,4 @@
-import { EVENTS_AUDIENCE } from "@admetos/contracts";
+import { EVENTS_AUDIENCE, type CallApprovalReactor } from "@admetos/contracts";
 import { admetosVerifier, issuerKeys, verifyAgentToken, type IssuerKeys } from "@admetos/sdk/auth";
 import { ablyProvider, type RealtimeProvider } from "@admetos/sdk/realtime";
 import { createApp, type QueueMessage } from "./app.js";
@@ -51,6 +51,11 @@ export interface Env extends TracingEnv {
   INFLIGHT_LIMITS?: string;
   /** Durable Object namespace of `QuietTimer`. Unset: a subscription declaring `quiet` is refused with 503. */
   QUIET_TIMERS?: DurableObjectNamespace;
+  /**
+   * Service binding to Accounts' `ApprovalNotices` entrypoint (RPC): each of Govern's `call_approval.*`
+   * events, so the people who may decide a held call find it in their inbox. Unset: nobody is notified there.
+   */
+  APPROVAL_NOTICES?: CallApprovalReactor;
 }
 
 function quietTimersFor(env: Env): QuietTimers | undefined {
@@ -204,6 +209,7 @@ async function consumeBatch(batch: MessageBatch<QueueMessage>, env: Env): Promis
     installations: env.ACCOUNTS ?? unconfiguredDirectory,
     inflightLimits: inflightLimitsFor(env),
     quietTimers: quietTimersFor(env),
+    ...(env.APPROVAL_NOTICES ? { approvals: env.APPROVAL_NOTICES } : {}),
   });
 }
 

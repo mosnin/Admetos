@@ -82,3 +82,10 @@ entrypoint = "WalletConsole"
 binding = "DRIVE"
 service = "admetos-drive"
 entrypoint = "DriveStore"
+
+# Admetos collab (apps/collab, ADR 0064): approval notices for held calls land in the inbox of whoever may
+# decide them (src/approval-notices.ts). Unbound: nobody is notified there.
+[[services]]
+binding = "COLLAB"
+service = "admetos-collab"
+entrypoint = "CollabService"

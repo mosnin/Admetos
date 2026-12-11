@@ -27,6 +27,7 @@ import { CollabError, type CollabServer } from "./server.js";
  *   POST   /v1/comments/:comment/reactions    {emoji, on}
  *   GET    /v1/inbox[?limit=]                 {notifications, unread}
  *   POST   /v1/inbox/read                     {id | "all"}
+ *   POST   /v1/inbox/token                    {clientId} -> subscribe-only token for your inbox channel
  *   GET    /v1/rooms/:room/versions
  *   POST   /v1/rooms/:room/versions           {label?}
  *   GET    /v1/rooms/:room/versions/:v        the version as JSON
@@ -106,6 +107,7 @@ export function collabHandler(server: CollabServer, principal: (req: Request) =>
           const notifications = await server.inbox(p, Number.isFinite(limit) ? limit : 50);
           return json({ notifications, unread: notifications.filter((n) => n.readAt === undefined).length });
         }
+        if (id === "token" && m === "POST") return json(await server.issueInboxToken(p, String((await body()).clientId ?? p.id).slice(0, 128)));
         if (id === "read" && m === "POST") {
           const x = await body();
           return (await server.markRead(p, typeof x.id === "string" ? x.id : "all"), json({ ok: true }));

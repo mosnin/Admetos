@@ -45,7 +45,9 @@ export type ServerMessage =
   /** `update` absent: too large to inline, resync. */
   | { t: "update"; seq: number; origin: string; update?: string }
   | { t: "threads"; threadId: string }
-  | { t: "version"; versionId: string };
+  | { t: "version"; versionId: string }
+  /** On a principal's inbox channel: something in their inbox changed; fetch it. */
+  | { t: "inbox" };
 
 export type Reply =
   | { t: "joined"; others: PeerPresence[]; seq: number }

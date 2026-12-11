@@ -5,7 +5,7 @@
 // key, which is optional: without it rooms work by request and clients refetch.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Principal } from "@admetos/collab";
-import { type CollabEnv, collabWorker, forwardToRoom } from "@admetos/collab/cloudflare";
+import { type CollabEnv, collabServerFor, collabWorker, forwardToRoom } from "@admetos/collab/cloudflare";
 import { principalVerifier } from "./verify.js";
 
 export { CollabRoom } from "@admetos/collab/cloudflare";
@@ -36,6 +36,20 @@ export class CollabService extends WorkerEntrypoint<Env> {
     const req = new Request(`https://collab.internal${path}`, { method, headers: body === undefined ? {} : { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     const res = await forwardToRoom(this.env, principal, req);
     return { status: res.status, body: await res.json().catch(() => null) };
+  }
+
+  /**
+   * A product's own notification for one person (`$approval.requested`, ...). The caller vouches for the
+   * recipient. With `id` it is idempotent: the same id notifies once. Nothing of it reaches a room.
+   */
+  async notify(orgId: string, input: { recipientId: string; kind: string; id: string; data?: Record<string, string>; by?: string }): Promise<{ id: string }> {
+    const n = await collabServerFor(this.env).triggerNotification({ orgId, ...input });
+    return { id: n.id };
+  }
+
+  /** That notification no longer asks anything: marked read, with how it ended. Idempotent. */
+  async settle(orgId: string, id: string, state: string): Promise<boolean> {
+    return collabServerFor(this.env).settleNotification({ orgId, id, state });
   }
 }
 

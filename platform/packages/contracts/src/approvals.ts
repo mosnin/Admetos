@@ -180,6 +180,18 @@ export const CALL_APPROVAL_EVENT_TYPES = {
   escalated: "com.admetos.govern.call_approval.escalated",
 } as const;
 
+/** The only app whose `call_approval.*` events the platform acts on. */
+export const CALL_APPROVAL_PUBLISHER = "govern";
+
+/**
+ * Who hears that a held call waits on them (specs/collab.md, "Approval notifications"): the bus hands each
+ * of Govern's `call_approval.*` events to Accounts over a service binding, once per event, retried until
+ * it returns. Accounts knows who may decide and notifies them through collab.
+ */
+export interface CallApprovalReactor {
+  apply(orgId: string, event: { id: string; type: string; subject?: string | undefined; data?: unknown }): Promise<void>;
+}
+
 export function callApprovalUrn(handle: string): string {
   return `urn:admetos:govern:call_approval:${handle}`;
 }
