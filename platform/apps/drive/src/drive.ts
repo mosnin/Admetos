@@ -119,6 +119,7 @@ interface FileRow {
   /** Moved on by every change a person, agent or app makes; previews do not count. */
   revision: number;
   trashed_at: number | null;
+  trashed_via: string | null;
   created_by_type: "user" | "agent" | "app";
   created_by: string;
   created_at: number;
@@ -1278,11 +1279,20 @@ interface ItemState {
   revision: number;
   trashed: boolean;
 }
+/** Where a file was and how it was trashed, in full: what an undo writes back. */
+interface PriorState {
+  folderId: string | null;
+  trashedAt: number | null;
+  /** The folder whose trashing trashed it, so restoring that folder still brings it back. */
+  trashedVia: string | null;
+}
 interface PlanItem {
   file: string;
   /** The folder a move or a restore puts it in; null is the root. Unused by trash. */
   to: string | null;
   state: ItemState;
+  /** On a plan that takes another back: the state the file had before that plan changed it, written back whole. */
+  prior?: PriorState;
 }
 interface PlanRow {
   id: string;
@@ -1448,6 +1458,7 @@ export async function applyBulkPlan(d: Drive, p: Principal, input: { plan: strin
     let file: FileRow;
     try {
       file = (await fileFor(d, p, item.file, EDITOR)).file;
+      if (file.revision !== item.state.revision) throw new DriveError("conflict", "changed");
       // Only a move needs an editor on the folder it goes to, as moveFile does; a restore keeps its folder, as restore does.
       if (row.op === "move" && item.to !== null) {
         if (!folders.has(item.to)) {
@@ -1463,24 +1474,38 @@ export async function applyBulkPlan(d: Drive, p: Principal, input: { plan: strin
       }
     } catch (err) {
       if (!(err instanceof DriveError)) throw err;
-      await d.db.batch([outcome(n, item.file, "skipped", err.code, null), renew()]);
+      await d.db.batch([outcome(n, item.file, "skipped", err.message === "changed" ? "changed" : err.code, null), renew()]);
       continue;
     }
     const st = item.state;
-    // The file at the revision planned, and for a move or a restore its folder out of the trash, read in the
-    // transaction that changes it: the outcome, the audit row, the event and the change are written only while it holds.
-    const into = row.op === "trash" ? null : item.to;
+    const prior = item.prior;
+    // The file at the revision planned, and the folder it lands in out of the trash when it lands live, read in
+    // the transaction that changes it: the outcome, the audit row, the event and the change are written only while
+    // it holds. An undo that puts a file back into the trash puts it back under its folder whatever that folder is.
+    const into = prior ? (prior.trashedAt === null ? prior.folderId : null) : row.op === "trash" ? null : item.to;
     const guard: Guard = {
       when: "EXISTS (SELECT 1 FROM file WHERE id = ? AND revision = ?) AND (? IS NULL OR EXISTS (SELECT 1 FROM folder WHERE id = ? AND trashed_at IS NULL))",
       args: [file.id, st.revision, into, into],
     };
-    // What putting it back needs: where it was, and how it stands once this changes it.
-    const after: ItemState = { folderId: row.op === "trash" ? st.folderId : item.to, revision: st.revision + 1, trashed: row.op === "trash" };
-    const back: PlanItem = { file: file.id, to: st.folderId, state: after };
+    // The whole state this changes, read at the revision the guard holds it to: an undo writes all of it back.
+    const was: PriorState = { folderId: file.folder_id, trashedAt: file.trashed_at, trashedVia: file.trashed_via };
+    const next: PriorState = prior ?? (row.op === "move" ? { ...was, folderId: item.to } : row.op === "trash" ? { ...was, trashedAt: at, trashedVia: null } : { folderId: item.to, trashedAt: null, trashedVia: null });
+    const back: PlanItem = { file: file.id, to: was.folderId, state: { folderId: next.folderId, revision: st.revision + 1, trashed: next.trashedAt !== null }, prior: was };
     const subject = driveUrn("file", file.id);
     const base = { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor) };
-    const change =
-      row.op === "move"
+    const change = prior
+      ? [
+          row.op === "move"
+            ? auditStmt(d, file.org_id, actor, "file.moved", file.id, { folder: prior.folderId, plan: row.id }, guard)
+            : auditStmt(d, file.org_id, actor, row.op === "trash" ? "file.trashed" : "file.restored", file.id, { plan: row.id }, guard),
+          row.op === "move"
+            ? eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileMoved, subject, { ...base, folderId: prior.folderId }, guard)
+            : eventStmt(d, file.org_id, row.op === "trash" ? DRIVE_EVENT_TYPES.fileTrashed : DRIVE_EVENT_TYPES.fileRestored, subject, base, guard),
+          d.db
+            .prepare(`UPDATE file SET folder_id = ?, trashed_at = ?, trashed_via = ?, updated_at = CASE WHEN ? THEN ? ELSE updated_at END, revision = revision + 1 WHERE id = ? AND ${guard.when}`)
+            .bind(prior.folderId, prior.trashedAt, prior.trashedVia, row.op === "move" ? 1 : 0, at, file.id, ...guard.args),
+        ]
+      : row.op === "move"
         ? [
             auditStmt(d, file.org_id, actor, "file.moved", file.id, { folder: item.to, plan: row.id }, guard),
             eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileMoved, subject, { ...base, folderId: item.to }, guard),

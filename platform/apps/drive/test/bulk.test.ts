@@ -323,3 +323,42 @@ describe("bulk plans allow what the single tools allow, and nothing else", () =>
     expect(await both(w, carol, view, restore, { op: "restore" })).toEqual([false, false]);
   });
 });
+
+describe("taking a bulk change back", () => {
+  it("puts a file restored out of a trashed folder back under that folder, so restoring the folder brings it back", async () => {
+    const w = world();
+    const ada = person(ADA);
+    const folder = await createFolder(w.drive, ada, { parentId: null, name: "Old" });
+    const f = await writeFile(w.drive, ada, { folderId: folder.id, name: "f.txt", bytes: text("f") });
+    await trash(w.drive, ada, folder.id);
+    const plan = await planBulk(w.drive, ada, { op: "restore", files: [f.id] });
+    const done = await applyBulkPlan(w.drive, ada, { plan: plan.plan, digest: plan.digest, count: 1 });
+    expect((await getFile(w.drive, ada, f.id)).file).toMatchObject({ trashedAt: null, folderId: null });
+    expect((await applyBulkPlan(w.drive, ada, done.undo)).applied).toEqual([f.id]);
+    expect((await getFile(w.drive, ada, f.id)).file).toMatchObject({ folderId: folder.id });
+    expect((await getFile(w.drive, ada, f.id)).file.trashedAt).not.toBeNull();
+    await restore(w.drive, ada, folder.id);
+    expect((await getFile(w.drive, ada, f.id)).file).toMatchObject({ trashedAt: null, folderId: folder.id });
+  });
+
+  it("writes back the whole state for each kind: a move, a trash and a restore, and an undo of an undo", async () => {
+    const w = world();
+    const ada = person(ADA);
+    const from = await createFolder(w.drive, ada, { parentId: null, name: "From" });
+    const dest = await createFolder(w.drive, ada, { parentId: null, name: "Dest" });
+    const f = await writeFile(w.drive, ada, { folderId: from.id, name: "f.txt", bytes: text("f") });
+    const before = (await getFile(w.drive, ada, f.id)).file;
+    const pick = (x: typeof before) => ({ folderId: x.folderId, trashedAt: x.trashedAt });
+    const m = await planBulk(w.drive, ada, { op: "move", files: [f.id], folderId: dest.id });
+    const moved = await applyBulkPlan(w.drive, ada, { plan: m.plan, digest: m.digest, count: 1 });
+    const back = await applyBulkPlan(w.drive, ada, moved.undo);
+    expect(pick((await getFile(w.drive, ada, f.id)).file)).toEqual(pick(before));
+    expect((await applyBulkPlan(w.drive, ada, back.undo)).applied).toEqual([f.id]);
+    expect((await getFile(w.drive, ada, f.id)).file.folderId).toBe(dest.id);
+    const t = await planBulk(w.drive, ada, { op: "trash", files: [f.id] });
+    const trashed = await applyBulkPlan(w.drive, ada, { plan: t.plan, digest: t.digest, count: 1 });
+    await applyBulkPlan(w.drive, ada, trashed.undo);
+    expect((await getFile(w.drive, ada, f.id)).file).toMatchObject({ folderId: dest.id, trashedAt: null });
+  });
+});
+
