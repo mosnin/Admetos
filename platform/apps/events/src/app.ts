@@ -16,6 +16,7 @@ import {
   hasScope,
   matchesFilter,
   ObjectUrn,
+  UniversalKind,
   QuietWatch,
   agentIdFromSubject,
   type AccessTokenClaims,
@@ -28,6 +29,7 @@ import { appAudience } from "@admetos/sdk/auth";
 import { outboxInsert, sendOutbox } from "./outbox.js";
 import { sealSecret, secretAad } from "./secrets.js";
 import { decodeCursor, graphStatements, readLinks, readObject } from "./graph.js";
+import { MAX_DEPTH, MAX_NODES, readNeighbours, readNodeView, searchNodes } from "./node.js";
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 import { createLogger, currentTrace, errorFields, formatTraceparent, setSpanAttributes } from "@admetos/sdk/trace";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
@@ -120,6 +122,17 @@ const LinksQuery = z.object({
   direction: z.enum(["outgoing", "incoming", "both"]).default("both"),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   after: z.string().min(1).max(1024).optional(),
+});
+const NeighboursQuery = z.object({
+  urn: ObjectUrn,
+  depth: z.coerce.number().int().min(1).max(MAX_DEPTH).default(1),
+  limit: z.coerce.number().int().min(1).max(MAX_NODES).default(50),
+});
+const GraphSearchQuery = z.object({
+  is: UniversalKind.optional(),
+  app: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/).optional(),
+  q: z.string().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 const FailuresQuery = z.object({
   subscription: z.string().min(1).max(128).optional(),
@@ -505,6 +518,34 @@ export function createApp(deps: Deps) {
       next[d] = page.next;
     }
     return c.json({ ...body, next });
+  });
+
+  // ---- the Graph: the shared graph read as nodes (ADR 0067), same scope ----
+
+  app.get("/v1/graph/nodes/:urn", requires("events:read"), async (c) => {
+    const urn = ObjectUrn.safeParse(c.req.param("urn"));
+    if (!urn.success) return c.json({ error: "not an object urn" }, 400);
+    const node = await readNodeView(db, c.get("claims").org.id, urn.data);
+    if (!node) return c.json({ error: "not found" }, 404);
+    return c.json(node);
+  });
+
+  app.get("/v1/graph/neighbours", requires("events:read"), async (c) => {
+    const q = NeighboursQuery.safeParse(c.req.query());
+    if (!q.success) return c.json({ error: "invalid query", issues: q.error.issues }, 400);
+    return c.json(await readNeighbours(db, c.get("claims").org.id, q.data.urn, q.data.depth, q.data.limit));
+  });
+
+  app.get("/v1/graph/search", requires("events:read"), async (c) => {
+    const q = GraphSearchQuery.safeParse(c.req.query());
+    if (!q.success) return c.json({ error: "invalid query", issues: q.error.issues }, 400);
+    const nodes = await searchNodes(db, c.get("claims").org.id, {
+      ...(q.data.is ? { is: q.data.is } : {}),
+      ...(q.data.app ? { app: q.data.app } : {}),
+      ...(q.data.q ? { text: q.data.q } : {}),
+      limit: q.data.limit,
+    });
+    return c.json({ nodes });
   });
 
   // ---- the agent registry and holds (ADR 0055) -----------------------------

@@ -73,6 +73,7 @@ import { callFacts, type AutonomyMeters, type MeteredCall } from "./autonomy.js"
 import type { DecisionLog } from "./decisions.js";
 import { currentTrace, setSpanAttributes, startTrace } from "@admetos/sdk/trace";
 import { memoryTaintLabels, taintKey, type TaintLabels } from "./taint.js";
+import { BRIEF_DEPTH, BRIEF_NODES, assembleBrief, type GraphNeighbourhood, type GraphNodeView } from "./brief.js";
 
 /** The shape of an idempotency key a caller may pass on (the wallet's `IdempotencyKey`, which an effect key fits). */
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
@@ -166,6 +167,10 @@ export interface GraphLinks {
 export interface Graph {
   object(token: string, urn: string, signal: AbortSignal): Promise<GraphObject | null>;
   links(token: string, urn: string, q: { direction: "outgoing" | "incoming" | "both"; limit: number; after?: string }, signal: AbortSignal): Promise<GraphLinks>;
+  /** The node a record belongs to, with its recent events and open claims (`GET /v1/graph/nodes/:urn`, ADR 0067). Without it `admetos_brief` is unavailable. */
+  node?(token: string, urn: string, signal: AbortSignal): Promise<GraphNodeView | null>;
+  /** The nodes within `depth` links (`GET /v1/graph/neighbours`, ADR 0067). */
+  neighbours?(token: string, urn: string, q: { depth: number; limit: number }, signal: AbortSignal): Promise<GraphNeighbourhood>;
 }
 
 export interface GatewayDeps {
@@ -1425,7 +1430,7 @@ export function createGateway(deps: GatewayDeps) {
     return { ...(isError ? { isError: true } : {}), content: [{ type: "text", text }], structuredContent: data };
   }
 
-  // ---- the seven tools every connection gets --------------------------------
+  // ---- the eight tools every connection gets --------------------------------
 
   const openUrl = (urn: string) => `${issuer}/l/${urn}`;
 
@@ -1544,6 +1549,27 @@ export function createGateway(deps: GatewayDeps) {
     }
   }
 
+  async function brief(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
+    const urn = ObjectUrn.safeParse(args.urn);
+    if (!urn.success) return fail("urn must look like urn:admetos:<app>:<kind>:<id>.");
+    const access = await graphAccess(caller, token);
+    if ("refused" in access) return access.refused;
+    const { graph } = access;
+    if (!graph.node || !graph.neighbours) return fail("The workspace graph is not available on this connection.");
+    try {
+      const signal = AbortSignal.timeout(t.graph);
+      const [node, around] = await Promise.all([
+        graph.node(access.token, urn.data, signal),
+        graph.neighbours(access.token, urn.data, { depth: BRIEF_DEPTH, limit: BRIEF_NODES }, signal),
+      ]);
+      if (!node) return fail(`Nothing is known about ${urn.data} in this workspace.`);
+      return ok(assembleBrief(node, around, openUrl) as unknown as Record<string, unknown>);
+    } catch (err) {
+      log({ event: "mcp.graph_unavailable", org: caller.org.id, op: "brief", reason: reason(err) });
+      return fail("The workspace graph is unavailable right now.");
+    }
+  }
+
   function core(caller: Caller, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult> {
     switch (name) {
       case "admetos_search":
@@ -1554,6 +1580,8 @@ export function createGateway(deps: GatewayDeps) {
         return call(caller, token, args);
       case "admetos_object":
         return object(caller, token, args);
+      case "admetos_brief":
+        return brief(caller, token, args);
       case "admetos_approval":
         return followApproval(caller, token, args, true);
       case "admetos_undo":
@@ -1742,7 +1770,7 @@ export const ALL_SEGMENT = "all";
 export const TOOLS_PAGE_SIZE = 100;
 
 const INSTRUCTIONS =
-  "Admetos connects every product installed in this workspace. To act in one, find a tool with admetos_search (describe the intent in plain words), check its arguments with admetos_describe, then run it with admetos_call. Records in any product are named by URN (urn:admetos:<app>:<kind>:<id>): admetos_object shows one and the link to open it, admetos_related shows what it links to and what links to it. A call that needs approval is held and returns an id: follow it with admetos_approval, which runs it once it is approved. A call whose result names a journal id (com.admetos/journal) can be taken back with admetos_undo.";
+  "Admetos connects every product installed in this workspace. To act in one, find a tool with admetos_search (describe the intent in plain words), check its arguments with admetos_describe, then run it with admetos_call. Records in any product are named by URN (urn:admetos:<app>:<kind>:<id>): admetos_object shows one and the link to open it, admetos_related shows what it links to and what links to it, and admetos_brief gives all the workspace knows about it in one answer. A call that needs approval is held and returns an id: follow it with admetos_approval, which runs it once it is approved. A call whose result names a journal id (com.admetos/journal) can be taken back with admetos_undo.";
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const URN_PROPERTY = { type: "string", description: "A record's URN, urn:admetos:<app>:<kind>:<id>." };
@@ -1817,6 +1845,14 @@ export const CORE_TOOLS = [
       additionalProperties: false,
     },
     annotations: { title: "Related records", ...READ_ONLY },
+  },
+  {
+    name: "admetos_brief",
+    title: "Brief me on a record",
+    description:
+      "Everything this workspace knows about a record, in one compact answer: its card, the same record in other products, what it links to and what links to it two steps out, its recent events and the open claims about it. Use it before working on a record.",
+    inputSchema: { type: "object", properties: { urn: URN_PROPERTY }, required: ["urn"], additionalProperties: false },
+    annotations: { title: "Brief me on a record", ...READ_ONLY },
   },
   {
     name: "admetos_approval",

@@ -1,0 +1,304 @@
+import { ActivityItem, ObjectCard, parseUrn } from "@admetos/contracts";
+
+/**
+ * The Graph (ADR 0067): the shared graph's cards and links (`graph.ts`, ADR
+ * 0004's tables) read as nodes. A node is one thing however many products
+ * record it: the records joined by `same_as`, in either direction and
+ * transitively, read as one, named by a canonical URN (Govern's record when
+ * one is in the group, then the agent layer's, then the smallest URN, the
+ * same order as the agent registry). Nothing here writes or stores anything:
+ * identity, neighbours and search are derived on read from what the publish
+ * path already indexed, so the event log stays the only truth and no text
+ * beyond a card is kept.
+ *
+ * Every query is bound to one org. There is no read that takes two.
+ */
+
+/** Most records one identity reads as. A group past this is cut, and says so. */
+export const MAX_IDENTITY = 32;
+/** Deepest neighbourhood a caller may ask for. */
+export const MAX_DEPTH = 3;
+/** Most nodes a neighbourhood holds, the root included. */
+export const MAX_NODES = 200;
+/** Most link rows read per step of a walk, so one busy record cannot make a walk unbounded. */
+const ROWS_PER_STEP = 500;
+/** Most recent events and open claims a node carries. */
+export const MAX_RECENT = 10;
+export const MAX_CLAIMS = 10;
+
+export interface NodeRecord {
+  urn: string;
+  app: string;
+  kind: string;
+  card: ObjectCard;
+  time: string;
+}
+
+export interface GraphNode {
+  /** The canonical URN of the identity. */
+  id: string;
+  /** Every URN the identity reads as, sorted, the canonical one included. */
+  urns: string[];
+  /** The canonical record's card, else the newest live one. Absent when no record of the group has a live card. */
+  card?: ObjectCard;
+  /** The live records of the group, sorted by URN. */
+  records: NodeRecord[];
+  /** True when the group reached `MAX_IDENTITY` and was cut. */
+  truncated?: true;
+}
+
+export interface NodeView extends GraphNode {
+  /** The URN that was asked for. */
+  urn: string;
+  /** The newest events whose subject is any URN of the node, newest first. */
+  recent: ActivityItem[];
+  /** Open claims about any URN of the node, newest first. */
+  claims: { urn: string; card: ObjectCard; time: string }[];
+}
+
+export interface Edge {
+  from: string;
+  rel: string;
+  to: string;
+}
+
+export interface Neighbourhood {
+  root: string;
+  nodes: (GraphNode & { depth: number })[];
+  edges: Edge[];
+  /** True when a bound (nodes or rows per step) cut the walk. */
+  truncated: boolean;
+}
+
+function canonicalRank(urn: string): number {
+  const app = parseUrn(urn)?.app;
+  return app === "govern" ? 0 : app === "agents" ? 1 : 2;
+}
+
+export function canonical(urns: readonly string[]): string {
+  return [...urns].sort((a, b) => canonicalRank(a) - canonicalRank(b) || (a < b ? -1 : a > b ? 1 : 0))[0]!;
+}
+
+const placeholders = (n: number) => Array.from({ length: n }, () => "?").join(", ");
+
+/**
+ * The URNs `urn` reads as in the org: the closure of `same_as` both ways,
+ * breadth first, at most `MAX_IDENTITY`.
+ */
+export async function identity(db: D1Database, orgid: string, urn: string): Promise<{ urns: string[]; truncated: boolean }> {
+  const seen = new Set([urn]);
+  let frontier = [urn];
+  let truncated = false;
+  while (frontier.length && !truncated) {
+    const ph = placeholders(frontier.length);
+    const { results } = await db
+      .prepare(
+        `SELECT from_urn AS a, to_urn AS b FROM links WHERE orgid = ? AND rel = 'same_as' AND from_urn IN (${ph})
+         UNION SELECT from_urn AS a, to_urn AS b FROM links WHERE orgid = ? AND rel = 'same_as' AND to_urn IN (${ph})
+         LIMIT ?`,
+      )
+      .bind(orgid, ...frontier, orgid, ...frontier, ROWS_PER_STEP)
+      .all<{ a: string; b: string }>();
+    const next: string[] = [];
+    for (const r of results) {
+      for (const u of [r.a, r.b]) {
+        if (seen.has(u)) continue;
+        if (seen.size >= MAX_IDENTITY) {
+          truncated = true;
+          break;
+        }
+        seen.add(u);
+        next.push(u);
+      }
+    }
+    frontier = next;
+  }
+  return { urns: [...seen].sort(), truncated };
+}
+
+interface CardRow {
+  urn: string;
+  app: string;
+  card: string;
+  event_time: number;
+}
+
+function parseCard(raw: string): ObjectCard | null {
+  try {
+    const card = ObjectCard.safeParse(JSON.parse(raw));
+    return card.success ? card.data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function liveRecords(db: D1Database, orgid: string, urns: readonly string[]): Promise<NodeRecord[]> {
+  if (!urns.length) return [];
+  const { results } = await db
+    .prepare(`SELECT urn, app, card, event_time FROM objects WHERE orgid = ? AND deleted = 0 AND card IS NOT NULL AND urn IN (${placeholders(urns.length)}) ORDER BY urn`)
+    .bind(orgid, ...urns)
+    .all<CardRow>();
+  const out: NodeRecord[] = [];
+  for (const r of results) {
+    const card = parseCard(r.card);
+    if (card) out.push({ urn: r.urn, app: r.app, kind: parseUrn(r.urn)?.kind ?? "", card, time: new Date(r.event_time).toISOString() });
+  }
+  return out;
+}
+
+function nodeOf(urns: string[], records: NodeRecord[], truncated: boolean): GraphNode {
+  const id = canonical(urns);
+  const named = records.find((r) => r.urn === id) ?? [...records].sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : 0))[0];
+  return { id, urns, ...(named ? { card: named.card } : {}), records, ...(truncated ? { truncated: true as const } : {}) };
+}
+
+/** The node `urn` belongs to: its identity and live records. */
+export async function readNode(db: D1Database, orgid: string, urn: string): Promise<GraphNode> {
+  const { urns, truncated } = await identity(db, orgid, urn);
+  return nodeOf(urns, await liveRecords(db, orgid, urns), truncated);
+}
+
+/**
+ * The node with its recent events and the open claims about it. Null when no
+ * record of the node has a live card and no event names it: the org knows
+ * nothing about it.
+ */
+export async function readNodeView(db: D1Database, orgid: string, urn: string): Promise<NodeView | null> {
+  const node = await readNode(db, orgid, urn);
+  const ph = placeholders(node.urns.length);
+  // Summaries only, cut out in SQL as /v1/activity does: payload and actor id never leave the store here.
+  const recentRows = await db
+    .prepare(
+      `SELECT id, type, source, subject,
+              json_extract(envelope, '$.time') AS time,
+              json_extract(envelope, '$.actortype') AS actortype,
+              substr(json_extract(envelope, '$.traceparent'), 4, 32) AS traceId
+       FROM events WHERE orgid = ? AND subject IN (${ph}) ORDER BY seq DESC LIMIT ?`,
+    )
+    .bind(orgid, ...node.urns, MAX_RECENT)
+    .all<Record<string, unknown>>();
+  const recent: ActivityItem[] = [];
+  for (const r of recentRows.results) {
+    const item = ActivityItem.safeParse({ ...r, traceId: r.traceId ?? null });
+    if (item.success) recent.push(item.data);
+  }
+  if (!node.records.length && !recent.length) return null;
+
+  const claimRows = await db
+    .prepare(
+      `SELECT DISTINCT o.urn, o.card, o.event_time FROM links l
+       JOIN objects o ON o.orgid = l.orgid AND o.urn = l.from_urn
+       WHERE l.orgid = ? AND l.rel = 'about' AND l.to_urn IN (${ph})
+         AND o.deleted = 0 AND o.is_kind = 'claim' AND json_extract(o.card, '$.state') = 'open'
+       ORDER BY o.event_time DESC, o.urn LIMIT ?`,
+    )
+    .bind(orgid, ...node.urns, MAX_CLAIMS)
+    .all<{ urn: string; card: string; event_time: number }>();
+  const claims: NodeView["claims"] = [];
+  for (const r of claimRows.results) {
+    const card = parseCard(r.card);
+    if (card) claims.push({ urn: r.urn, card, time: new Date(r.event_time).toISOString() });
+  }
+  return { urn, ...node, recent, claims };
+}
+
+/**
+ * The nodes within `depth` links of `urn`, either direction, `same_as`
+ * collapsed into nodes. Breadth first, so a cut keeps the nearest. Edges are
+ * between node ids, deduplicated; an edge to a node the cut left out is left
+ * out with it.
+ */
+export async function readNeighbours(db: D1Database, orgid: string, urn: string, depth: number, maxNodes: number): Promise<Neighbourhood> {
+  const d = Math.max(1, Math.min(MAX_DEPTH, Math.floor(depth)));
+  const cap = Math.max(1, Math.min(MAX_NODES, Math.floor(maxNodes)));
+  const byUrn = new Map<string, string>(); // urn -> node id
+  const nodes = new Map<string, GraphNode & { depth: number }>();
+  const edges = new Map<string, Edge>();
+  let truncated = false;
+
+  async function admit(u: string, at: number): Promise<string | null> {
+    const known = byUrn.get(u);
+    if (known) return known;
+    if (nodes.size >= cap) {
+      truncated = true;
+      return null;
+    }
+    const node = await readNode(db, orgid, u);
+    for (const m of node.urns) byUrn.set(m, node.id);
+    if (!nodes.has(node.id)) nodes.set(node.id, { ...node, depth: at });
+    return node.id;
+  }
+
+  const root = (await admit(urn, 0))!;
+  let frontier = [root];
+  for (let level = 1; level <= d && frontier.length; level++) {
+    const urns = frontier.flatMap((id) => nodes.get(id)!.urns);
+    const ph = placeholders(urns.length);
+    const { results } = await db
+      .prepare(
+        `SELECT from_urn, rel, to_urn FROM links WHERE orgid = ? AND rel != 'same_as' AND from_urn IN (${ph})
+         UNION SELECT from_urn, rel, to_urn FROM links WHERE orgid = ? AND rel != 'same_as' AND to_urn IN (${ph})
+         ORDER BY 1, 2, 3 LIMIT ?`,
+      )
+      .bind(orgid, ...urns, orgid, ...urns, ROWS_PER_STEP + 1)
+      .all<{ from_urn: string; rel: string; to_urn: string }>();
+    if (results.length > ROWS_PER_STEP) truncated = true;
+    const next: string[] = [];
+    for (const r of results.slice(0, ROWS_PER_STEP)) {
+      const from = await admit(r.from_urn, level);
+      const to = await admit(r.to_urn, level);
+      if (!from || !to || from === to) continue;
+      edges.set(`${from} ${r.rel} ${to}`, { from, rel: r.rel, to });
+      for (const id of [from, to]) if (nodes.get(id)!.depth === level && !next.includes(id)) next.push(id);
+    }
+    frontier = next;
+  }
+  return {
+    root,
+    nodes: [...nodes.values()].sort((a, b) => a.depth - b.depth || (a.id < b.id ? -1 : 1)),
+    edges: [...edges.values()].sort((a, b) => (a.from + a.rel + a.to < b.from + b.rel + b.to ? -1 : 1)),
+    truncated,
+  };
+}
+
+/**
+ * Live records in the org by universal kind (`is`), owning app and words in
+ * the title, newest first, collapsed into nodes. Matching is on the card's
+ * title only, case-insensitive, every word required.
+ */
+export async function searchNodes(
+  db: D1Database,
+  orgid: string,
+  q: { is?: string; app?: string; text?: string; limit: number },
+): Promise<GraphNode[]> {
+  const where = ["orgid = ?", "deleted = 0", "card IS NOT NULL"];
+  const params: (string | number)[] = [orgid];
+  if (q.is) {
+    where.push("is_kind = ?");
+    params.push(q.is);
+  }
+  if (q.app) {
+    where.push("app = ?");
+    params.push(q.app);
+  }
+  for (const word of (q.text ?? "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8)) {
+    where.push("lower(json_extract(card, '$.title')) LIKE ? ESCAPE '\\'");
+    params.push(`%${word.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`);
+  }
+  // Read past the limit, because several records may collapse into one node.
+  params.push(q.limit * 3);
+  const { results } = await db
+    .prepare(`SELECT urn FROM objects WHERE ${where.join(" AND ")} ORDER BY event_time DESC, urn LIMIT ?`)
+    .bind(...params)
+    .all<{ urn: string }>();
+  const out: GraphNode[] = [];
+  const seen = new Set<string>();
+  for (const r of results) {
+    if (out.length >= q.limit) break;
+    if (seen.has(r.urn)) continue;
+    const node = await readNode(db, orgid, r.urn);
+    for (const u of node.urns) seen.add(u);
+    out.push(node);
+  }
+  return out;
+}
