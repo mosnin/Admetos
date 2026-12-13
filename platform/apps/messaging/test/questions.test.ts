@@ -292,6 +292,40 @@ describe("questions an agent asks a person", () => {
       expect(answered(h)).toHaveLength(1);
     });
 
+    it("a coded reply in the thread answers it while the send is still in flight, and the acknowledgement changes nothing", async () => {
+      const h = harness();
+      await ready(h);
+      const original = h.provider.send.bind(h.provider);
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let stalled!: () => void;
+      const inFlight = new Promise<void>((r) => (stalled = r));
+      let first = true;
+      h.provider.send = async (req) => {
+        if (first) {
+          first = false;
+          stalled();
+          await gate;
+          return { ...(await original(req)), conversation: "some-other-thread" };
+        }
+        return original(req);
+      };
+      const asking = ask(h);
+      await inFlight;
+      // The thread it is going into is known before the provider answers.
+      const before = h.raw.prepare("SELECT m.conversation FROM messages m JOIN questions q ON q.message_id = m.id WHERE q.id = ?").get(Q1) as { conversation: string | null };
+      expect(before.conversation).not.toBeNull();
+      const code = codeIn((h.raw.prepare("SELECT m.text FROM messages m JOIN questions q ON q.message_id = m.id WHERE q.id = ?").get(Q1) as { text: string }).text);
+      const say = await thread(h);
+      expect(await say(ALICE_PHONE, `${code} Acme`)).toEqual(["answer"]);
+      expect((await read(h)).json.question.answer.text).toBe("Acme");
+      release();
+      expect((await asking).json.question).toMatchObject({ status: "answered", answer: { text: "Acme" } });
+      // The acknowledgement never moves the message to another thread.
+      expect(h.raw.prepare("SELECT m.conversation FROM messages m JOIN questions q ON q.message_id = m.id WHERE q.id = ?").get(Q1)).toEqual(before);
+      expect(answered(h)).toHaveLength(1);
+    });
+
     it("an uncoded reply from the person asked, in that thread, answers it", async () => {
       const h = harness();
       await ready(h);

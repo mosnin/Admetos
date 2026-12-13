@@ -774,6 +774,9 @@ async function deliver(core: Core, id: string): Promise<SendResult> {
   const replyTo = answered?.provider_message_id;
   const conversation = await conversationFor(core, provider, handle, m, answered);
   const speaker = await speakerFor(core, m.org_id, m.party);
+  // Where it goes is recorded before the provider is called, so a reply heard in that thread while the send is still
+  // in flight can find it (a question's thread, ADR 0071).
+  if (conversation) await core.db.prepare("UPDATE messages SET conversation = ? WHERE id = ? AND conversation IS NULL").bind(conversation, id).run();
   try {
     const r = await provider.send({
       channel: handle.channel,
@@ -788,7 +791,7 @@ async function deliver(core: Core, id: string): Promise<SendResult> {
     const said = r.conversation ?? conversation ?? null;
     await core.db.batch([
       core.db
-        .prepare("UPDATE messages SET status = 'sent', reason = NULL, text = NULL, handle_id = ?, channel = ?, provider = ?, provider_message_id = ?, conversation = ? WHERE id = ?")
+        .prepare("UPDATE messages SET status = 'sent', reason = NULL, text = NULL, handle_id = ?, channel = ?, provider = ?, provider_message_id = ?, conversation = COALESCE(conversation, ?) WHERE id = ?")
         .bind(handle.id, handle.channel, provider.name, r.providerMessageId, said, id),
       ...(!provider.isThread && r.conversation && r.conversation !== handle.conversation ? [core.db.prepare("UPDATE handles SET conversation = ?, updated_at = ? WHERE id = ?").bind(r.conversation, now, handle.id)] : []),
       sentEvent(core, { id, orgId: m.org_id, personId: m.person_id, party: m.party, status: "sent", reason: null, channel: handle.channel }, now),
