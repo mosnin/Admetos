@@ -29,6 +29,8 @@ import {
 } from "../src/index.js";
 
 const ORG = "org_aaaaaaaa";
+/** The agent token the fake Govern mints for every turn: obviously fake, long enough to be scrubbed. */
+const AGENT_TOKEN = "fake-agent-token-0000000000";
 const ADA: Person = { kind: "person", sub: "usr_ada", role: "member" };
 const ADMIN: Person = { kind: "person", sub: "usr_admin", role: "admin" };
 const BOB: Person = { kind: "person", sub: "usr_bob", role: "member" };
@@ -149,7 +151,7 @@ function world() {
     floor,
     alarms,
     asks,
-    principals: { provision: async (_org, key) => ({ agentId: `agt_${key.replace(/-/g, "")}` }), token: async () => "tok" },
+    principals: { provision: async (_org, key) => ({ agentId: `agt_${key.replace(/-/g, "")}` }), token: async () => AGENT_TOKEN },
     bus: { publish: async (_org, events) => void published.push(...events) },
     prices: { "anthropic/claude-sonnet": { input: 3_000_000, output: 15_000_000 } },
     clock: () => state.now,
@@ -766,6 +768,13 @@ describe("asking a person (ADR 0071)", () => {
     w.state.now = T0 + ASK_RETRY_MS;
     await w.host.alarm(r.id);
     expect(w.prompts.at(-1)).toContain("Acme");
+  });
+
+  it("never puts the turn's agent token, or a credential shape, in a question it asks (ADR 0075)", async () => {
+    const r = await asking({}, { question: `My token is ${AGENT_TOKEN}; the key is sk_fake_0000000000000000000000. Which client?` });
+    expect(w.asked[0]!.text).toBe("My token is [redacted]; the key is [redacted]. Which client?");
+    // Parked scrubbed, so a retry sends the same text.
+    expect(JSON.stringify(await w.store.get(r.id))).not.toContain(AGENT_TOKEN);
   });
 
   it("asks again with the same id when Messaging never confirmed the question, and waits once it has it", async () => {

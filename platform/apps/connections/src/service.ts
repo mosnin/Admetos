@@ -23,8 +23,10 @@ import {
   type Grantee,
   type LifecycleDelivery,
   type ToolkitStatus,
+  knownSecrets,
+  scrubJson,
 } from "@admetos/contracts";
-import { createLogger, currentTrace, errorFields } from "@admetos/sdk/trace";
+import { createLogger, currentTrace, errorFields, setSpanAttributes } from "@admetos/sdk/trace";
 import {
   PENDING_TTL_MS,
   deleteGrant,
@@ -56,6 +58,8 @@ export interface Core {
   wallet: Wallet | null;
   /** First-party connectors for the developer platforms (ADR 0045); absent or empty, those toolkits use the provider. */
   direct?: DirectDeps;
+  /** The service's own secrets (its provider key, app secrets): never in what a tool answers (ADR 0075). */
+  secrets?: readonly string[];
   now(): number;
 }
 
@@ -113,8 +117,18 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
   let connectionId: string | undefined;
   let holdId: string | undefined;
   let creditsMicros: number | undefined;
+  // The credentials this call opened: a vendor that echoes one back never hands it to the caller (ADR 0075).
+  const opened: (string | undefined)[] = [];
 
   const finish = async (result: { ok: true; data: unknown; etag?: string } | { ok: false; code: ExecuteErrorCode; message: string }): Promise<ExecuteResult> => {
+    if (result.ok) {
+      const clean = scrubJson(result.data, knownSecrets([...opened, ...(core.secrets ?? [])]));
+      if (clean.count) {
+        setSpanAttributes({ "admetos.scrubbed": clean.count });
+        log.info("a tool's answer was scrubbed", { receipt: receiptId, orgId: ctx.orgId, tool: name, count: clean.count });
+        result = { ...result, data: clean.value };
+      }
+    }
     const now = core.now();
     const outcome = result.ok ? "ok" : result.code;
     const event: PendingEvent = {
@@ -220,6 +234,7 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
       let link;
       try {
         link = await linkOf(core.direct, chosen);
+        opened.push(link.credential?.token, link.credential?.refreshToken);
       } catch (err) {
         log.error("a direct credential could not be opened", { connection: chosen.id, ...errorFields(err) });
         return fail("provider_unavailable", "the connection's credential is not readable");
@@ -227,6 +242,7 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
       // A conditional write (ADR 0032): only a direct connector can send the tag, so only it is given one.
       const r = await connector.execute({ tool: name, arguments: req.arguments, link, ...(req.ifMatch ? { ifMatch: req.ifMatch } : {}) });
       if (r.credential) {
+        opened.push(r.credential.token, r.credential.refreshToken);
         await storeRenewed(db, core.direct, chosen, r.credential, core.now()).catch((err) => log.warn("storing a renewed credential failed", { connection: chosen.id, ...errorFields(err) }));
       }
       return r.ok ? finish({ ok: true, data: r.data ?? null, ...(r.etag ? { etag: r.etag } : {}) }) : providerError(r.error ?? "provider_error");

@@ -40,6 +40,8 @@ Refusal codes: `invalid_address`, `already_linked`, `too_many_handles`, `channel
 
 `POST /v1/messages` `{person, text (1..1600), idempotencyKey, replyTo?}` answers `{message: {id, status, reason?, sendAfter?}}`: `sent` or `deferred` (202), `refused` with `not_permitted`, `no_handle`, `opted_out` or `rate_limited`, or `failed` with `provider_unavailable`. The same key returns the same result. `GET /v1/inbox?limit=` returns unread `[{id, person, channel, senderProof, text, receivedAt}]`; `POST /v1/inbox/ack {ids}` marks them read. The MCP `inbox` tool marks what it returns as read.
 
+The text an agent or resident sends is scrubbed before it reaches a provider (ADR 0075): the org's installed channel secrets and the service's own keys (as they are, base64 and URL-encoded) and every credential shape become `[redacted]`, and the message still goes out. The count, never the value, is logged and set as `admetos.scrubbed` on the span. A message a person types is never scrubbed.
+
 ## Inbound order
 
 1. Only `human` senders; a delivery id is handled once.

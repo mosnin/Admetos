@@ -26,6 +26,8 @@ import {
   normalizeAddress,
   parseApprovalReply,
   quietHoursEnd,
+  knownSecrets,
+  scrubText,
   type Destination,
   type HandleView,
   type InboundMessage,
@@ -43,7 +45,7 @@ import {
   type SendResult,
   type Sender,
 } from "@admetos/contracts";
-import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { createLogger, errorFields, setSpanAttributes } from "@admetos/sdk/trace";
 import { faceUrl, isFaceColor } from "./face.js";
 import { eventStatement } from "./outbox.js";
 import {
@@ -81,6 +83,13 @@ export interface Core {
   accountsUrl: string;
   /** The service's own origin, where agents' faces are served (`/v1/faces`). Unset: agents speak without a picture. */
   publicUrl?: string;
+  /**
+   * The secrets the service holds that a message to this workspace must never
+   * carry (ADR 0075): the workspace's installed lines' credentials, then the
+   * service's own. Read once per send, inside this service only. Unset: only
+   * credential shapes are scrubbed.
+   */
+  secrets?: (orgId: string) => Promise<readonly string[]>;
 }
 
 export type RefusalStatus = 400 | 403 | 404 | 409 | 422 | 429 | 503;
@@ -675,6 +684,9 @@ export async function send(
   const party = senderKey(sender);
   const existing = await core.db.prepare("SELECT * FROM messages WHERE org_id = ? AND party = ? AND idempotency_key = ?").bind(orgId, party, req.idempotencyKey).first<MessageRow>();
   if (existing) return resultOf(existing);
+  // What an agent or app sends never carries a secret the service holds or anything shaped like a credential
+  // (ADR 0075). It still goes, redacted, and is stored that way; the count is recorded, never what was replaced.
+  req = { ...req, text: await scrubOutbound(core, orgId, party, req.text) };
 
   const now = core.now();
   const id = newId("msg");
@@ -725,6 +737,16 @@ export async function send(
   const raced = await record("queued", { handle });
   if (raced) return raced;
   return deliver(core, id);
+}
+
+/** An outbound message's text, scrubbed of the workspace's and the service's secrets and of credential shapes (ADR 0075). */
+async function scrubOutbound(core: Core, orgId: string, party: string, text: string): Promise<string> {
+  const r = scrubText(text, knownSecrets((await core.secrets?.(orgId)) ?? []));
+  if (r.count) {
+    setSpanAttributes({ "admetos.scrubbed": r.count });
+    log.info("an outbound message was scrubbed", { orgId, sender: party, count: r.count });
+  }
+  return r.value;
 }
 
 function sentEvent(core: Core, m: { id: string; orgId: string; personId: string; party: string; status: string; reason: string | null; channel: string | null }, now: number): D1PreparedStatement {

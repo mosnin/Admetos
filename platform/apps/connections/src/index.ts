@@ -138,6 +138,19 @@ function coreFor(env: Env, direct?: DirectDeps): Core {
       : null,
     wallet: client && env.BILLING_URL ? httpWallet({ issuer, ...client, billingUrl: env.BILLING_URL, fetch: outbound }) : null,
     ...(direct ? { direct } : {}),
+    // What no tool answer may carry (ADR 0075): the service's own keys and app secrets.
+    secrets: [
+      env.COMPOSIO_API_KEY,
+      env.CONNECTIONS_CLIENT_SECRET,
+      env.CONNECTIONS_SEAL_KEY,
+      env.GITHUB_APP_CLIENT_SECRET,
+      env.GITHUB_APP_PRIVATE_KEY,
+      env.GITHUB_APP_WEBHOOK_SECRET,
+      env.VERCEL_CLIENT_SECRET,
+      env.VERCEL_SIGNIN_CLIENT_SECRET,
+      env.CLOUDFLARE_CLIENT_SECRET,
+      env.CLOUDFLARE_WEBHOOK_KEY,
+    ].filter((v): v is string => typeof v === "string"),
     now: Date.now,
   };
 }

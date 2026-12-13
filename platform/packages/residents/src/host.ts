@@ -30,9 +30,11 @@ import {
   type TurnOutcome,
   type Wake,
   UserId,
+  knownSecrets,
+  scrubText,
 } from "@admetos/contracts";
 import { createEvent } from "@admetos/sdk/events";
-import { createLogger, errorFields, startTrace } from "@admetos/sdk/trace";
+import { createLogger, errorFields, setSpanAttributes, startTrace } from "@admetos/sdk/trace";
 import { cronMatches, nextFire, parseCron } from "./cron.js";
 import type { EffectEntry, HostDeps, ModelMessage, OpenAsk, PendingWake, ResidentRecord, ToolSpec, TurnRecord } from "./ports.js";
 
@@ -782,7 +784,7 @@ export class ResidentHost {
             }
             turn.toolCalls++;
             const key = await effectKey(r.id, turn.id, n++);
-            const asked = await this.ask(r, turn, call.arguments, key, n - 1);
+            const asked = await this.ask(r, turn, token, call.arguments, key, n - 1);
             if (asked === "asked") {
               turn.note = "it asked a person and waits for the answer";
               await this.saveMemory(r.id, turn, memory);
@@ -829,10 +831,18 @@ export class ResidentHost {
    * before it leaves, so an answer can never arrive for a question the record
    * does not know. The question id is derived from the effect key.
    */
-  private async ask(r: ResidentRecord, turn: TurnRecord, args: Record<string, unknown>, key: string, n: number): Promise<string | "asked" | "fenced" | "indeterminate"> {
+  private async ask(r: ResidentRecord, turn: TurnRecord, token: string, args: Record<string, unknown>, key: string, n: number): Promise<string | "asked" | "fenced" | "indeterminate"> {
     const prior = await this.d.store.getEffect(key);
     if (prior) return prior.state === "done" ? "asked" : prior.state === "failed" ? (prior.result ?? "") : "indeterminate";
-    const question = typeof args.question === "string" ? args.question.trim() : "";
+    const asked = typeof args.question === "string" ? args.question.trim() : "";
+    // The model's words become a message to a person: never with the agent token this host holds for the turn, or
+    // anything shaped like a credential (ADR 0075). Scrubbed before it is parked, so a retry sends the same text.
+    const scrubbed = asked ? scrubText(asked, knownSecrets([token])) : { value: asked, count: 0 };
+    if (scrubbed.count) {
+      setSpanAttributes({ "admetos.scrubbed": scrubbed.count });
+      log.info("a resident's question was scrubbed", { event: "residents.ask_scrubbed", resident: r.id, turn: turn.id, count: scrubbed.count });
+    }
+    const question = scrubbed.value;
     if (!question || question.length > MAX_QUESTION_LENGTH) return `Could not ask: the question must be 1 to ${MAX_QUESTION_LENGTH} characters.`;
     const named = typeof args.to === "string" ? args.to : undefined;
     if (named !== undefined && !UserId.safeParse(named).success) return "Could not ask: `to` must be a person's id (usr_...).";

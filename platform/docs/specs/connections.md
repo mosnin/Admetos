@@ -75,6 +75,8 @@ The service is an app with an MCP endpoint (`/mcp`, Streamable HTTP, JSON answer
 
 Every catalog tool is declared in the service's manifest (`mcp.tools`, from `connectionsToolDeclarations()`) with its effect, output trust and compensation (ADR 0025, 0026, 0030, 0032), so Govern's policy and held calls apply as to any app. A tool whose declaration changes waits for the org's admin like any other.
 
+A tool's answer is scrubbed before the caller sees it (ADR 0075): the connection's own credential, any credential renewed for the call, the service's own keys and every credential shape become `[redacted]`. The count, never the value, is logged and set as `admetos.scrubbed` on the span. No catalog tool returns a credential, so none is exempt.
+
 ## Instant
 
 Instant toolkits (first Exa, Firecrawl and Tavily) run on the provider's own accounts and are charged per call. Each catalog tool carries `maxCredits`, a trusted upper bound. A call:

@@ -536,6 +536,10 @@
                   "trusted",
                   "untrusted"
                 ]
+              },
+              "credential": {
+                "type": "boolean",
+                "const": true
               }
             },
             "required": [
