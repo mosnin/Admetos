@@ -4,6 +4,8 @@ import {
   AGENT_TOKEN_HEADER,
   APP_ROLE,
   ActivityItem,
+  FITNESS_DEFAULT_DAYS,
+  FITNESS_MAX_DAYS,
   Channel,
   EventEnvelope,
   MAX_INLINE_DATA_BYTES,
@@ -30,6 +32,7 @@ import { outboxInsert, sendOutbox } from "./outbox.js";
 import { sealSecret, secretAad } from "./secrets.js";
 import { decodeCursor, graphStatements, readLinks, readObject } from "./graph.js";
 import { MAX_DEPTH, MAX_NODES, readNeighbours, readNodeView, searchNodes } from "./node.js";
+import { MAX_RANKED, readAgentFitness, readFitnessRanking } from "./fitness.js";
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 import { createLogger, currentTrace, errorFields, formatTraceparent, setSpanAttributes } from "@admetos/sdk/trace";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
@@ -133,6 +136,10 @@ const GraphSearchQuery = z.object({
   app: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/).optional(),
   q: z.string().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+const FitnessQuery = z.object({
+  days: z.coerce.number().int().min(1).max(FITNESS_MAX_DAYS).default(FITNESS_DEFAULT_DAYS),
+  limit: z.coerce.number().int().min(1).max(MAX_RANKED).default(25),
 });
 const FailuresQuery = z.object({
   subscription: z.string().min(1).max(128).optional(),
@@ -546,6 +553,24 @@ export function createApp(deps: Deps) {
       limit: q.data.limit,
     });
     return c.json({ nodes });
+  });
+
+  // ---- the fitness ledger: each agent's track record (ADR 0068), same scope ----
+
+  app.get("/v1/fitness/agents", requires("events:read"), async (c) => {
+    const q = FitnessQuery.safeParse(c.req.query());
+    if (!q.success) return c.json({ error: "invalid query", issues: q.error.issues }, 400);
+    return c.json(await readFitnessRanking(db, c.get("claims").org.id, q.data.days, q.data.limit, clock()));
+  });
+
+  app.get("/v1/fitness/agents/:urn", requires("events:read"), async (c) => {
+    const urn = ObjectUrn.safeParse(c.req.param("urn"));
+    if (!urn.success) return c.json({ error: "not an object urn" }, 400);
+    const q = FitnessQuery.safeParse(c.req.query());
+    if (!q.success) return c.json({ error: "invalid query", issues: q.error.issues }, 400);
+    const entry = await readAgentFitness(db, c.get("claims").org.id, urn.data, q.data.days, clock());
+    if (!entry) return c.json({ error: "not found" }, 404);
+    return c.json(entry);
   });
 
   // ---- the agent registry and holds (ADR 0055) -----------------------------

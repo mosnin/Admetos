@@ -1339,6 +1339,54 @@ describe("the Graph: nodes, neighbours, search (ADR 0067)", () => {
   });
 });
 
+describe("the fitness ledger over HTTP (ADR 0068)", () => {
+  const AGT_ID = "agt_builder0001";
+  const GOV = `urn:admetos:govern:agent:${AGT_ID}`;
+  const OPS = "urn:admetos:operate:agent:a1";
+  const TASK = "urn:admetos:operate:task:t1";
+  const day = 86_400_000;
+  const reader = (org = ORG_A, scope = "events:read") => token({ app: "accounts", org, scope });
+  const get = async (path: string, org = ORG_A) => h.call("GET", path, await reader(org));
+  async function publish(app: string, e: EventEnvelope, org = ORG_A) {
+    const r = await h.call("POST", "/v1/events", await token({ app, org, scope: "events:publish" }), { events: [e] });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+  }
+  async function seed(org = ORG_A) {
+    const made = new Date(h.state.clock - 2 * day).toISOString();
+    await publish("operate", ev("operate", org.id, { type: "com.admetos.operate.agent.updated", subject: OPS, data: { object: { is: "agent", title: "Deck builder" }, links: [{ rel: "same_as", urn: GOV }] } }), org);
+    const id = "urn:admetos:operate:claim:k1";
+    const claim = { version: 1, id, subject: TASK, claimant: { kind: "agent", id: AGT_ID }, delegation: [], statement: "The deck goes out", check: { kind: "probe", probe: "operate.outcome", version: "1" }, madeAt: made, dueAt: new Date(h.state.clock + 5 * day).toISOString() };
+    const verdict = { version: 1, claim: id, outcome: "met", grader: { kind: "probe", id: "operate.outcome", version: "1" }, observed: 1, at: new Date(h.state.clock - day).toISOString() };
+    await publish("operate", ev("operate", org.id, { type: "com.admetos.operate.claim.graded", subject: id, data: { claim, verdict, object: { is: "claim", title: "The deck goes out", state: "graded", outcome: "met" }, links: [{ rel: "about", urn: TASK }] } }), org);
+  }
+
+  it("answers one agent under any of its names, and a ranked list", async () => {
+    await seed();
+    const one = await get(`/v1/fitness/agents/${OPS}`);
+    expect(one.status).toBe(200);
+    expect(one.json).toMatchObject({ id: GOV, title: "Deck builder", agentIds: [AGT_ID], claims: { made: 0, counts: { met: 1 } }, fitness: { state: "insufficient" } });
+    expect((await get(`/v1/fitness/agents/${GOV}?days=7`)).json).toMatchObject({ id: GOV, claims: { counts: { met: 1 } } });
+    const list = await get("/v1/fitness/agents?limit=5");
+    expect((list.json.agents as { id: string }[]).map((a) => a.id)).toEqual([GOV]);
+    expect(list.json.truncated).toBe(false);
+  });
+
+  it("refuses bad input, is not about non-agents, and is bound to the token's org", async () => {
+    await seed();
+    expect((await get(`/v1/fitness/agents/${TASK}`)).status).toBe(404);
+    expect((await get("/v1/fitness/agents/not-a-urn")).status).toBe(400);
+    expect((await get(`/v1/fitness/agents/${OPS}?days=0`)).status).toBe(400);
+    expect((await get(`/v1/fitness/agents/${OPS}?days=366`)).status).toBe(400);
+    expect((await get("/v1/fitness/agents?limit=101")).status).toBe(400);
+    expect((await get(`/v1/fitness/agents/${OPS}`, ORG_B)).status).toBe(404);
+    expect((await get("/v1/fitness/agents", ORG_B)).json.agents).toEqual([]);
+    for (const path of [`/v1/fitness/agents/${OPS}`, "/v1/fitness/agents"]) {
+      expect((await h.call("GET", path, await reader(ORG_A, "events:subscribe"))).status).toBe(403);
+      expect((await h.call("GET", path, null)).status).toBe(401);
+    }
+  });
+});
+
 describe("installations", () => {
   const subTok = (app = "stored", org: OrgClaim = ORG_A) => token({ app, org, scope: "events:subscribe" });
   const machine = (app: string, scope: string) => token({ app, org: { ...ORG_A, role: "app" }, scope, sub: `cl_${app}_web` });
