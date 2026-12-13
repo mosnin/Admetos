@@ -1,5 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { ADMETOS_ISSUER, DRIVE_AUDIENCE, type DriveCaller, type DriveRoomCaller, type DriveGrantee, type DriveRole, type DriveSpace } from "@admetos/contracts";
+import { ADMETOS_ISSUER, DRIVE_AUDIENCE, type DriveCaller, type DriveRequestAt, type DriveRequestInput, type DriveRoomCaller, type DriveGrantee, type DriveRole, type DriveSpace } from "@admetos/contracts";
 import { admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
 import { durableObjectLimiter, memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
@@ -135,7 +135,7 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   private service() {
     const drive = driveFor(this.env, this.ctx);
     if (!drive) throw new Error("Drive is not configured");
-    return driveService(drive);
+    return driveService(drive, { limiter: limiterFor(this.env) });
   }
   list(c: DriveCaller, at: { space: DriveSpace; folderId?: string | null; trashed?: boolean }) {
     return this.service().list(c, at);
@@ -196,6 +196,28 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   }
   contentUrl(c: DriveCaller, id: string, opts?: { download?: boolean }) {
     return this.service().contentUrl(c, id, opts);
+  }
+  requestFiles(c: DriveCaller, folderId: string, input: DriveRequestInput) {
+    return this.service().requestFiles(c, folderId, input);
+  }
+  /** A file request's holder, as the app's Worker saw them (the token and their address): ADR 0053 decision 18. */
+  fileRequest(at: DriveRequestAt) {
+    return this.service().fileRequest(at);
+  }
+  startRequestUpload(at: DriveRequestAt, input: { name: string; bytes: number; mediaType?: string }) {
+    return this.service().startRequestUpload(at, input);
+  }
+  requestPutPart(at: DriveRequestAt, uploadId: string, token: string, n: number, bytes: Uint8Array) {
+    return this.service().requestPutPart(at, uploadId, token, n, bytes);
+  }
+  requestUploadStatus(at: DriveRequestAt, uploadId: string, token: string) {
+    return this.service().requestUploadStatus(at, uploadId, token);
+  }
+  completeRequestUpload(at: DriveRequestAt, uploadId: string, token: string) {
+    return this.service().completeRequestUpload(at, uploadId, token);
+  }
+  abortRequestUpload(at: DriveRequestAt, uploadId: string, token: string) {
+    return this.service().abortRequestUpload(at, uploadId, token);
   }
   usage(c: DriveCaller) {
     return this.service().usage(c);

@@ -1,11 +1,16 @@
-import { DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, type DriveCaller, type DriveResult, type DriveRoomAuthority, type DriveService } from "@admetos/contracts";
+import { DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, type DriveCaller, type DriveRequestAt, type DriveResult, type DriveRoomAuthority, type DriveService } from "@admetos/contracts";
+import { memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { DEFAULT_REQUEST_LIMITS, takeRequest, type RequestLimits } from "./request-limits.js";
 import { THUMBNAIL_TYPE } from "./preview.js";
 import {
+  abortRequestUpload,
   abortUpload,
   applyAccountsEvent,
+  completeRequestUpload,
   completeUpload,
   createFolder,
+  fileRequest,
   DriveError,
   getFile,
   getFolder,
@@ -15,12 +20,16 @@ import {
   putPart,
   readThumbnail,
   renameFile,
+  requestFiles,
+  requestPutPart,
+  requestUploadStatus,
   restore,
   restoreVersion,
   roomAccess,
   search,
   share,
   signedUrl,
+  startRequestUpload,
   startUpload,
   trash,
   unshare,
@@ -38,7 +47,9 @@ const log = createLogger("drive");
  * the workspace; Drive checks every node against them again. A refusal comes
  * back as a result the page shows, never a throw.
  */
-export function driveService(d: Drive): DriveService & DriveRoomAuthority {
+export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLimits?: RequestLimits } = {}): DriveService & DriveRoomAuthority {
+  const limiter = opts.limiter ?? memoryLimiter({ now: d.now });
+  const requestLimits = opts.requestLimits ?? DEFAULT_REQUEST_LIMITS;
   async function result<T>(work: () => Promise<T>): Promise<DriveResult<T>> {
     try {
       return { ok: true, value: await work() };
@@ -50,6 +61,13 @@ export function driveService(d: Drive): DriveService & DriveRoomAuthority {
   }
   const person = (c: DriveCaller): Principal => ({ kind: "person", orgId: c.orgId, userId: c.userId, role: c.role, personal: c.personal, scopes: [DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE] });
   const done = () => null;
+  /** A file request's endpoints: counted against its token and the address the app saw, then answered. */
+  const asHolder = <T>(at: DriveRequestAt, work: () => Promise<T>): Promise<DriveResult<T>> =>
+    result(async () => {
+      const wait = await takeRequest(limiter, requestLimits, at.token, at.address);
+      if (wait !== null) throw new DriveError("rate_limited", `Retry after ${wait} seconds`);
+      return work();
+    });
   return {
     list: (c, at) => result(() => listFolder(d, person(c), at)),
     get: (c, id) => result(async () => {
@@ -77,6 +95,13 @@ export function driveService(d: Drive): DriveService & DriveRoomAuthority {
     unshare: (c, id) => result(() => unshare(d, person(c), id).then(done)),
     thumbnail: (c, id) => result(async () => ({ bytes: new Uint8Array(await new Response((await readThumbnail(d, person(c), id)).object.body).arrayBuffer()), mediaType: THUMBNAIL_TYPE })),
     contentUrl: (c, id, opts) => result(() => signedUrl(d, person(c), id, opts ?? {})),
+    requestFiles: (c, folderId, input) => result(() => requestFiles(d, person(c), folderId, input)),
+    fileRequest: (at) => asHolder(at, () => fileRequest(d, at.token)),
+    startRequestUpload: (at, input) => asHolder(at, () => startRequestUpload(d, at.token, input)),
+    requestPutPart: (at, id, token, n, bytes) => asHolder(at, () => requestPutPart(d, at.token, id, token, n, bytes)),
+    requestUploadStatus: (at, id, token) => asHolder(at, () => requestUploadStatus(d, at.token, id, token)),
+    completeRequestUpload: (at, id, token) => asHolder(at, () => completeRequestUpload(d, at.token, id, token)),
+    abortRequestUpload: (at, id, token) => asHolder(at, () => abortRequestUpload(d, at.token, id, token).then(done)),
     usage: (c) => usage(d, person(c)),
     // The collab service asks for a file's room (ADR 0073). Read scope only: a room never needs more of Drive.
     roomAccess: (c, id) =>

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { fakeClient } from "../src/client/fake";
 import { httpClient } from "../src/client/http";
 import { ClientError } from "../src/client/port";
-import { uploadFile } from "../src/lib/upload";
+import { uploadFile, uploadToRequest } from "../src/lib/upload";
 import { driveKey, moveFrom } from "../src/pages/drive";
 
 const MiB = 1024 * 1024;
@@ -241,3 +241,46 @@ describe("the fake Drive", () => {
     expect(after.item.sizeBytes).toBe(241_900);
   });
 });
+
+describe("file requests through the port", () => {
+  it("makes one on a folder, sends a file in through its link, and the file lands attributed to the link", async () => {
+    const c = fakeClient("org");
+    const made = await c.driveRequestFiles("fld_reports", { days: 7, note: "Receipts" });
+    expect(made.share).toMatchObject({ kind: "link", role: "upload" });
+    const token = made.linkUrl.split("/r/")[1]!;
+    expect(await c.fileRequest(token)).toMatchObject({ folder: "Reports", note: "Receipts" });
+    const sent: number[] = [];
+    expect(await uploadToRequest(c, token, blob(10 * MiB, "scan.pdf"), { onProgress: (n) => sent.push(n), sleep: noWait })).toEqual({ name: "scan.pdf", bytes: 10 * MiB, blocked: false });
+    expect(sent.at(-1)).toBe(10 * MiB);
+    expect((await c.drive({ folder: "fld_reports" })).items.find((d) => d.name === "scan.pdf")?.by).toEqual({ kind: "link", name: null });
+    await expect(c.driveRequestFiles("fld_reports", { days: 90 })).rejects.toMatchObject({ code: "invalid" });
+    await c.driveUnshare(made.share.id);
+    await expect(c.fileRequest(token)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("the http adapter sends a request's calls to its own routes", async () => {
+    const seen: string[] = [];
+    const fetcher = (async (url: string, init: RequestInit = {}) => {
+      seen.push(`${init.method ?? "GET"} ${url}`);
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as typeof fetch;
+    const c = httpClient(fetcher);
+    await c.fileRequest("dfr_t");
+    await c.requestStartUpload("dfr_t", { name: "a", bytes: 1 });
+    await c.requestSendPart("dfr_t", "h.x", 1, new Blob(["a"]));
+    await c.requestUploadStatus("dfr_t", "h.x");
+    await c.requestFinishUpload("dfr_t", "h.x");
+    await c.requestAbortUpload("dfr_t", "h.x");
+    await c.driveRequestFiles("fld_1", { days: 7 });
+    expect(seen).toEqual([
+      "GET /api/requests/dfr_t",
+      "POST /api/requests/dfr_t/uploads",
+      "POST /api/requests/dfr_t/uploads/h.x/parts/1",
+      "GET /api/requests/dfr_t/uploads/h.x",
+      "POST /api/requests/dfr_t/uploads/h.x/complete",
+      "POST /api/requests/dfr_t/uploads/h.x/abort",
+      "POST /api/drive/folders/fld_1/requests",
+    ]);
+  });
+});
+

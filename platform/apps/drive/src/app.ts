@@ -5,9 +5,12 @@ import { addressBucket, memoryLimiter, type Limit, type RateLimiter } from "@adm
 import { createLogger, errorFields, setLogFields } from "@admetos/sdk/trace";
 import { z } from "zod";
 import {
+  abortRequestUpload,
   abortUpload,
+  completeRequestUpload,
   completeUpload,
   DriveError,
+  fileRequest,
   getFile,
   purge,
   putPart,
@@ -15,7 +18,10 @@ import {
   readLink,
   readThumbnail,
   readSigned,
+  requestPutPart,
+  requestUploadStatus,
   signedUrl,
+  startRequestUpload,
   startUpload,
   trash,
   uploadStatus,
@@ -23,6 +29,7 @@ import {
   type Principal,
 } from "./drive.js";
 import { handleRpc } from "./mcp.js";
+import { DEFAULT_REQUEST_LIMITS, takeRequest, type RequestLimits } from "./request-limits.js";
 import { THUMBNAIL_TYPE } from "./preview.js";
 import { servesInline } from "./sniff.js";
 
@@ -42,6 +49,7 @@ export interface Deps {
   verifyAccess(token: string): Promise<AccessTokenClaims>;
   limiter?: RateLimiter;
   limits?: DriveLimits;
+  requestLimits?: RequestLimits;
 }
 
 /** Per minute. */
@@ -58,7 +66,7 @@ const MAX_JSON = 64 * 1024;
 /** An MCP message may carry 1 MiB of base64 content. */
 const MAX_MCP = 1_500_000;
 
-const STATUS: Record<DriveError["code"], 400 | 402 | 403 | 404 | 409 | 413 | 451 | 503> = {
+const STATUS: Record<DriveError["code"], 400 | 402 | 403 | 404 | 409 | 413 | 429 | 451 | 503> = {
   not_found: 404,
   invalid: 400,
   forbidden: 403,
@@ -70,10 +78,13 @@ const STATUS: Record<DriveError["code"], 400 | 402 | 403 | 404 | 409 | 413 | 451
   blocked: 451,
   unavailable: 503,
   idempotency_conflict: 409,
+  rate_limited: 429,
 };
 
 /** The consent a reader names to read across workspaces (ADR 0002): the id of the share that grants it. */
 export const CONSENT_HEADER = "admetos-consent";
+
+const RequestStartBody = z.object({ name: z.string().min(1).max(255), bytes: z.number().int().min(0), mediaType: z.string().max(100).optional() }).strict();
 
 const StartBody = z
   .object({
@@ -410,6 +421,96 @@ export function createApp(deps: Deps) {
       if (range) await first.object.body.cancel();
       // A version's bytes never change, so the browser may keep them for as long as the URL lives.
       return serve(c, r, range, { download: r.download, cache: `private, max-age=${Math.max(0, exp - Math.floor(d.now() / 1000))}` });
+    } catch (err) {
+      return failed(c, err);
+    }
+  });
+
+  // ---- file requests (ADR 0053 decision 18) ------------------------------------------
+  // Whoever holds a request's token may read the folder's name and the note, and upload new files into it
+  // through the same parts as any upload. Each call is counted against the token and the address first, and
+  // asks the request afresh; a bad, expired or revoked token, or an ended request, is the same 404.
+
+  /** The limit's answer to send instead, or undefined when there is room. */
+  async function holder(c: Context): Promise<Response | undefined> {
+    for (const [k, v] of Object.entries(CORS)) c.header(k, v);
+    c.header("cache-control", "no-store");
+    c.header("referrer-policy", "no-referrer");
+    const wait = await takeRequest(limiter, deps.requestLimits ?? DEFAULT_REQUEST_LIMITS, c.req.param("token") ?? "", c.req.header("cf-connecting-ip") ?? "unknown");
+    return wait === null ? undefined : tooMany(c, wait);
+  }
+
+  app.options("/r/*", (c) => c.body(null, 204, CORS));
+
+  app.get("/r/:token", async (c) => {
+    const limited = await holder(c);
+    if (limited) return limited;
+    try {
+      return c.json(await fileRequest(d, c.req.param("token")));
+    } catch (err) {
+      return failed(c, err);
+    }
+  });
+
+  app.post("/r/:token/uploads", async (c) => {
+    const limited = await holder(c);
+    if (limited) return limited;
+    try {
+      const body = RequestStartBody.safeParse(await json(c));
+      if (!body.success) throw new DriveError("invalid", "Send { name, bytes, mediaType? }");
+      return c.json(await startRequestUpload(d, c.req.param("token"), body.data), 201);
+    } catch (err) {
+      return failed(c, err);
+    }
+  });
+
+  app.put("/r/:token/uploads/:id/parts/:n", async (c) => {
+    const limited = await holder(c);
+    if (limited) return limited;
+    const token = uploadToken(c);
+    if (!token) return c.json({ error: "not_found", message: "No such upload" }, 404);
+    if (Number(c.req.header("content-length") ?? "0") > DRIVE_PART_BYTES) return c.json({ error: "too_large", message: "A part is at most 8 MiB" }, 413);
+    try {
+      const bytes = new Uint8Array(await c.req.arrayBuffer());
+      if (bytes.length > DRIVE_PART_BYTES) throw new DriveError("too_large", "A part is at most 8 MiB");
+      return c.json(await requestPutPart(d, c.req.param("token"), c.req.param("id"), token, Number(c.req.param("n")), bytes));
+    } catch (err) {
+      return failed(c, err);
+    }
+  });
+
+  app.get("/r/:token/uploads/:id", async (c) => {
+    const limited = await holder(c);
+    if (limited) return limited;
+    const token = uploadToken(c);
+    if (!token) return c.json({ error: "not_found", message: "No such upload" }, 404);
+    try {
+      return c.json(await requestUploadStatus(d, c.req.param("token"), c.req.param("id"), token));
+    } catch (err) {
+      return failed(c, err);
+    }
+  });
+
+  app.post("/r/:token/uploads/:id/complete", async (c) => {
+    const limited = await holder(c);
+    if (limited) return limited;
+    const token = uploadToken(c);
+    if (!token) return c.json({ error: "not_found", message: "No such upload" }, 404);
+    try {
+      return c.json(await completeRequestUpload(d, c.req.param("token"), c.req.param("id"), token));
+    } catch (err) {
+      return failed(c, err);
+    }
+  });
+
+  app.delete("/r/:token/uploads/:id", async (c) => {
+    const limited = await holder(c);
+    if (limited) return limited;
+    const token = uploadToken(c);
+    if (!token) return c.json({ error: "not_found", message: "No such upload" }, 404);
+    try {
+      await abortRequestUpload(d, c.req.param("token"), c.req.param("id"), token);
+      return c.body(null, 204);
     } catch (err) {
       return failed(c, err);
     }

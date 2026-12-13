@@ -28,6 +28,10 @@ Every route below except the part, link and signed routes takes `Authorization: 
 | `DELETE /v1/files/:id` | Trash it. With `?forever=1`, purge a trashed file (people and apps only). |
 | `GET /c/:file/:version?exp&d&sig` | A signed URL's bytes. |
 | `GET /l/:token` | A link's bytes. |
+| `GET /r/:token` | A file request (ADR 0053 decision 18), for whoever holds it: `{folderName, note, expiresAt}`. No sign-in. |
+| `POST /r/:token/uploads` `{name, bytes, mediaType?}` | Open an upload into the request's folder, always a new file. Answers as `POST /v1/uploads` (201), its `url` under `/r/:token`. |
+| `PUT /r/:token/uploads/:id/parts/:n`, `GET /r/:token/uploads/:id`, `DELETE /r/:token/uploads/:id` | Bearer `dut_…`, as for `/v1/uploads`; the status never names a file. |
+| `POST /r/:token/uploads/:id/complete` | Bearer `dut_…`. `{name, bytes, blocked}` and nothing else. A repeat answers the same. |
 
 Bytes are served `inline` with their type only for images other than SVG, PDF, audio, video, plain text, CSV, JSON and Markdown. Everything else is served `attachment` as `application/octet-stream`. Every response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`.
 
@@ -42,6 +46,8 @@ Limits:
 | Versions kept per file | 50 |
 | The trash keeps a file | 30 days |
 | A link | 90 days at most |
+| A file request | 30 days at most (7 by default); a note of 200 characters; 100 files (1,000 at most) and 1 GiB (10 GiB at most) by default |
+| Calls to one file request | 300 a minute per request, 600 per address |
 
 ## MCP
 
@@ -86,6 +92,8 @@ Upload parts go through the binding as well (`putPart`, `uploadStatus`, `complet
 | `POST /api/drive/uploads/:handle/parts/:n`, `GET /api/drive/uploads/:handle`, `POST …/complete`, `POST …/abort` | The parts (raw bytes, 8 MiB at most); `{state: "open", received}` or, once finished, `{state: "completed", versionId}` (finishing again answers the same file, so a page that lost the answer resends nothing); finish; give up |
 | `POST /api/drive/items/:id/{rename,move,trash,restore,purge,shares}` | Rename and move take a file; the rest a file or folder (purge a file only; a link share a file only, since a folder behind a link has no reader) |
 | `POST /api/drive/files/:id/versions/:v/restore`, `POST /api/drive/shares/:id/revoke` | Restore a version; end a share |
+| `POST /api/drive/folders/:id/requests` | `{days, note?}` (1, 7 or 30 days): a file request on the folder. Answers `{share, linkUrl}`, the link `/r/<token>` on the app, shown once |
+| `GET /api/requests/:token`, `POST /api/requests/:token/uploads`, `POST …/uploads/:handle/parts/:n`, `GET …/uploads/:handle`, `POST …/complete`, `POST …/abort` | A file request's holder, signed in or not: the folder's name and note; an upload whose handle is sealed to that request; a receipt `{name, bytes, blocked}`. Writes from this origin only; every dead token answers the same 404 |
 
 Writes are refused unless they come from the app's own origin. Drive's refusals reach the page as `not_found` (404, also for `blocked`), `invalid` (400), `forbidden` (403), `full` or `too_large` (413), `unpaid` (402), `conflict` (409) and `unavailable` (503), never with Drive's message.
 
@@ -110,7 +118,7 @@ Comments and presence on a file live in collab, in the file's room (ADR 0073); D
 | `file.unshared` | `org, fileId, space, by, shareId` |
 | `folder.created` | `org, folderId, space, by` |
 
-`by` is `{type: user | agent | app, id}`. The cron acts as `{type: "app", id: "drive"}`.
+`by` is `{type: user | agent | app | link, id}`; `link` is a file request, by its share id. The cron acts as `{type: "app", id: "drive"}`.
 
 ## Billing
 

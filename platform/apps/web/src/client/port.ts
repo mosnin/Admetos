@@ -15,6 +15,8 @@ import type {
   DriveFolderView,
   DriveGranteeInput,
   DriveItem,
+  DriveRequestReceipt,
+  DriveRequestView,
   DriveShareView,
   DriveSpaceChoice,
   DriveUploadState,
@@ -101,6 +103,16 @@ export interface AdmetosClient {
   /** A link share answers its URL once; it is never shown again. */
   driveShare(id: string, to: DriveGranteeInput, role: "viewer" | "editor"): Promise<{ share: DriveShareView; linkUrl: string | null }>;
   driveUnshare(shareId: string): Promise<void>;
+  /** A file request on a folder (ADR 0053 decision 18): its link answers once and is never shown again. */
+  driveRequestFiles(folderId: string, input: { days: number; note?: string }): Promise<{ share: DriveShareView; linkUrl: string }>;
+  /** The request a link names, for whoever holds it, signed in or not. */
+  fileRequest(token: string): Promise<DriveRequestView>;
+  /** Sending through a request: the same resumable upload, answering only a receipt. */
+  requestStartUpload(token: string, input: { name: string; bytes: number; mediaType?: string }): Promise<DriveUploadTicket>;
+  requestSendPart(token: string, handle: string, n: number, bytes: Blob): Promise<void>;
+  requestUploadStatus(token: string, handle: string): Promise<{ state: "open" | "completed"; received: number[] }>;
+  requestFinishUpload(token: string, handle: string): Promise<DriveRequestReceipt>;
+  requestAbortUpload(token: string, handle: string): Promise<void>;
   chat(agentId: string): Promise<ChatMessage[]>;
   send(agentId: string, text: string, idempotencyKey: string): Promise<ChatMessage[]>;
   /** What setup knows about the workspace: its name, installs, first agent, client and invitations. */
@@ -169,6 +181,13 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   driveRestoreVersion: { status: "live", source: "Drive service binding, DriveStore.restoreVersion (ADR 0053)" },
   driveShare: { status: "live", source: "Drive service binding, DriveStore.share (ADR 0053)" },
   driveUnshare: { status: "live", source: "Drive service binding, DriveStore.unshare (ADR 0053)" },
+  driveRequestFiles: { status: "live", source: "Drive service binding, DriveStore.requestFiles (ADR 0053 decision 18)" },
+  fileRequest: { status: "live", source: "Drive service binding, DriveStore.fileRequest (ADR 0053 decision 18)" },
+  requestStartUpload: { status: "live", source: "Drive service binding, DriveStore.startRequestUpload (ADR 0053 decision 18)" },
+  requestSendPart: { status: "live", source: "Drive service binding, DriveStore.requestPutPart (ADR 0053 decision 18)" },
+  requestUploadStatus: { status: "live", source: "Drive service binding, DriveStore.requestUploadStatus (ADR 0053 decision 18)" },
+  requestFinishUpload: { status: "live", source: "Drive service binding, DriveStore.completeRequestUpload (ADR 0053 decision 18)" },
+  requestAbortUpload: { status: "live", source: "Drive service binding, DriveStore.abortRequestUpload (ADR 0053 decision 18)" },
   chat: { status: "pending", source: "agent layer conversation (ADR 0027, 0054) with the shared OpenUI layer" },
   send: { status: "pending", source: "agent layer conversation (ADR 0027, 0054)" },
   setup: { status: "live", source: "Accounts GET /v1/orgs/:org/setup (accounts audience, org:read; ADR 0051)" },

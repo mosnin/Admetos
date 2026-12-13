@@ -44,9 +44,18 @@ export function migrationFiles(): string[] {
   return readdirSync(MIGRATIONS).filter((n) => n.endsWith(".sql")).sort();
 }
 
-/** Apply migration files to a database, the way `wrangler d1 migrations apply` does: each file once, in order. */
+/** Apply migration files to a database, the way `wrangler d1 migrations apply` does: each file once, in order, each in one transaction. */
 export function migrate(raw: DatabaseSync, files: string[]) {
-  for (const f of files) raw.exec(readFileSync(new URL(f, MIGRATIONS), "utf8"));
+  for (const f of files) {
+    raw.exec("BEGIN");
+    try {
+      raw.exec(readFileSync(new URL(f, MIGRATIONS), "utf8"));
+      raw.exec("COMMIT");
+    } catch (err) {
+      raw.exec("ROLLBACK");
+      throw err;
+    }
+  }
 }
 
 /** A database migrated from empty: every migration, or only those before `stopBefore`. */

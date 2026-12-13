@@ -1,6 +1,7 @@
 import {
   ACCOUNTS_EVENT_DATA,
   ACCOUNTS_EVENT_TYPES,
+  membershipChangeApplies,
   DRIVE_APP,
   DRIVE_APP_SCOPE,
   DRIVE_BULK_MAX_ITEMS,
@@ -17,6 +18,7 @@ import {
   DRIVE_MAX_VERSIONS,
   DRIVE_PART_BYTES,
   DRIVE_READ_SCOPE,
+  DRIVE_REQUEST,
   DRIVE_SIGNED_URL_SECONDS,
   DRIVE_TRASH_DAYS,
   DRIVE_UPLOAD_TTL_SECONDS,
@@ -29,6 +31,7 @@ import {
   type DriveGrantee,
   type DriveRole,
   type DriveShare,
+  type DriveShareRole,
   type DriveSpace,
   type DriveUploadTicket,
 } from "@admetos/contracts";
@@ -71,11 +74,12 @@ export type Principal =
   | { kind: "agent"; orgId: string; agentId: string; scopes: readonly string[] }
   | { kind: "app"; orgId: string; appId: string; personal: boolean };
 
-type Actor = { type: "user" | "agent" | "app" | "system"; id: string };
+/** `link`: a file request acting for whoever holds it, by the request's share id. */
+type Actor = { type: "user" | "agent" | "app" | "link" | "system"; id: string };
 
 export class DriveError extends Error {
   constructor(
-    readonly code: "not_found" | "invalid" | "forbidden" | "quota_exceeded" | "payment_required" | "too_large" | "conflict" | "upload_closed" | "blocked" | "unavailable" | "idempotency_conflict",
+    readonly code: "not_found" | "invalid" | "forbidden" | "quota_exceeded" | "payment_required" | "too_large" | "conflict" | "upload_closed" | "blocked" | "unavailable" | "idempotency_conflict" | "rate_limited",
     message: string,
   ) {
     super(message);
@@ -120,7 +124,7 @@ interface FileRow {
   revision: number;
   trashed_at: number | null;
   trashed_via: string | null;
-  created_by_type: "user" | "agent" | "app";
+  created_by_type: "user" | "agent" | "app" | "link";
   created_by: string;
   created_at: number;
   updated_at: number;
@@ -153,7 +157,7 @@ interface UploadRow {
   store_upload_id: string | null;
   head_hex: string | null;
   status: "open" | "completing" | "completed" | "aborted";
-  by_type: "user" | "agent" | "app";
+  by_type: "user" | "agent" | "app" | "link";
   by_id: string;
   trace_id: string | null;
   expires_at: number;
@@ -396,13 +400,34 @@ export async function startUpload(
     place = await placeFor(d, p, input.space, input.folderId ?? null);
     fileId = newId("fil");
   }
-  await reserve(d, p.orgId, input.bytes);
+  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`);
+}
+
+/**
+ * Reserve the bytes against the quota and open the upload: what every way of beginning one shares. `release`
+ * gives back anything else held for this upload (a file request's caps) when it cannot open.
+ */
+async function openUpload(
+  d: Drive,
+  orgId: string,
+  place: { kind: FileRow["space_kind"]; ref: string; folderId: string | null },
+  fileId: string,
+  input: { name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined },
+  actor: Actor,
+  urlBase: string,
+  release: D1PreparedStatement[] = [],
+): Promise<DriveUploadTicket> {
+  try {
+    await reserve(d, orgId, input.bytes);
+  } catch (err) {
+    if (release.length) await d.db.batch(release);
+    throw err;
+  }
   const id = newId("upl");
   const token = `dut_${randomText(40)}`;
   const versionId = newId("ver");
-  const key = objectKey(p.orgId, fileId, versionId);
+  const key = objectKey(orgId, fileId, versionId);
   const parts = Math.max(1, Math.ceil(input.bytes / DRIVE_PART_BYTES));
-  const actor = actorOf(p);
   let storeUpload: string | null = null;
   try {
     if (parts > 1) storeUpload = await d.blobs.createMultipart(key, "application/octet-stream");
@@ -411,16 +436,26 @@ export async function startUpload(
         `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, trace_id, created_at, expires_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)`,
       )
-      .bind(id, p.orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, name.data, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, outboundTraceparent() ?? null, d.now(), d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000)
+      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, outboundTraceparent() ?? null, d.now(), d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000)
       .run();
   } catch (err) {
-    await releaseStmt(d, p.orgId, input.bytes).run();
+    await d.db.batch([releaseStmt(d, orgId, input.bytes), ...release]);
     throw err;
   }
-  return { uploadId: id, url: `${d.publicUrl}/v1/uploads/${id}`, token, partBytes: DRIVE_PART_BYTES, parts, expiresAt: iso(d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000) };
+  return { uploadId: id, url: `${urlBase}/${id}`, token, partBytes: DRIVE_PART_BYTES, parts, expiresAt: iso(d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000) };
 }
 
+/**
+ * The upload this credential opens. One begun through a file request is reached only with the request's token
+ * too (`requestUploadFor`), so a request that has ended stops its uploads at their next call, and its
+ * credential alone never reads back the file it made.
+ */
 async function uploadFor(d: Drive, id: string, token: string): Promise<UploadRow> {
+  const row = await anyUpload(d, id, token);
+  if (row.by_type === "link") throw new DriveError("not_found", "No such upload");
+  return row;
+}
+async function anyUpload(d: Drive, id: string, token: string): Promise<UploadRow> {
   const row = /^upl_[A-Za-z0-9]{16,40}$/.test(id) ? await d.db.prepare("SELECT * FROM upload WHERE id = ?").bind(id).first<UploadRow>() : null;
   // The same answer for a wrong id and a wrong token.
   if (!row || !constantTimeEqual(row.token_hash, await sha256Hex(token))) throw new DriveError("not_found", "No such upload");
@@ -439,7 +474,11 @@ async function sha256Bytes(b: Uint8Array): Promise<string> {
 
 /** Store part `n`. Sending a part again replaces it, which is what makes an upload resumable. */
 export async function putPart(d: Drive, id: string, token: string, n: number, bytes: Uint8Array): Promise<{ n: number; bytes: number }> {
-  const u = await uploadFor(d, id, token);
+  return storePart(d, await uploadFor(d, id, token), n, bytes);
+}
+
+async function storePart(d: Drive, u: UploadRow, n: number, bytes: Uint8Array): Promise<{ n: number; bytes: number }> {
+  const id = u.id;
   if (u.status !== "open" || u.expires_at <= d.now()) throw new DriveError("upload_closed", "This upload is closed");
   if (!Number.isInteger(n) || n < 1 || n > u.parts) throw new DriveError("invalid", `Parts are numbered 1 to ${u.parts}`);
   const want = n < u.parts ? DRIVE_PART_BYTES : u.bytes - DRIVE_PART_BYTES * (u.parts - 1);
@@ -455,20 +494,26 @@ export async function putPart(d: Drive, id: string, token: string, n: number, by
 /** Where an upload stands. A completed one names its file and version: completing it again answers the same file. */
 export async function uploadStatus(d: Drive, id: string, token: string): Promise<{ status: string; parts: number; received: number[]; expiresAt: string; fileId?: string; versionId?: string }> {
   const u = await uploadFor(d, id, token);
-  const { results } = await d.db.prepare("SELECT n FROM upload_part WHERE upload_id = ? ORDER BY n").bind(id).all<{ n: number }>();
-  return { status: u.status, parts: u.parts, received: results.map((r) => r.n), expiresAt: iso(u.expires_at), ...(u.status === "completed" ? { fileId: u.file_id, versionId: u.version_id } : {}) };
+  return { ...(await statusOf(d, u)), ...(u.status === "completed" ? { fileId: u.file_id, versionId: u.version_id } : {}) };
+}
+
+async function statusOf(d: Drive, u: UploadRow): Promise<{ status: string; parts: number; received: number[]; expiresAt: string }> {
+  const { results } = await d.db.prepare("SELECT n FROM upload_part WHERE upload_id = ? ORDER BY n").bind(u.id).all<{ n: number }>();
+  return { status: u.status, parts: u.parts, received: results.map((r) => r.n), expiresAt: iso(u.expires_at) };
 }
 
 export async function abortUpload(d: Drive, id: string, token: string): Promise<void> {
   await abort(d, await uploadFor(d, id, token));
 }
 
-async function abort(d: Drive, u: UploadRow): Promise<void> {
-  const r = await d.db.prepare("UPDATE upload SET status = 'aborted' WHERE id = ? AND status = 'open'").bind(u.id).run();
+async function abort(d: Drive, u: UploadRow, from: "open" | "completing" = "open"): Promise<void> {
+  const r = await d.db.prepare("UPDATE upload SET status = 'aborted' WHERE id = ? AND status = ?").bind(u.id, from).run();
   if (!r.meta.changes) return;
-  await releaseStmt(d, u.org_id, u.bytes).run();
+  // A file request's upload gives back what it held of the request's caps, if the request is still there.
+  await d.db.batch([releaseStmt(d, u.org_id, u.bytes), ...(u.by_type === "link" ? [releaseRequestStmt(d, u.by_id, u.bytes)] : [])]);
   if (u.parts > 1 && u.store_upload_id) await d.blobs.abortMultipart(u.object_key, u.store_upload_id).catch(() => undefined);
-  else await d.blobs.delete([u.object_key]);
+  // One being completed may have put its parts together already: its object is nobody's, so it goes too.
+  if (u.parts === 1 || from === "completing") await d.blobs.delete([u.object_key]);
   await d.db.prepare("DELETE FROM upload_part WHERE upload_id = ?").bind(u.id).run();
 }
 
@@ -492,10 +537,15 @@ async function textOf(d: Drive, key: string, mediaType: string, bytes: number, m
 export async function completeUpload(d: Drive, id: string, token: string): Promise<DriveFile> {
   const u = await uploadFor(d, id, token);
   if (u.status === "completed") return fileView((await fileRow(d, u.file_id))!);
+  return finishOpen(d, u);
+}
+
+/** Win the right to finish an open upload with all its parts, then finish it. */
+async function finishOpen(d: Drive, u: UploadRow): Promise<DriveFile> {
   if (u.status !== "open" || u.expires_at <= d.now()) throw new DriveError("upload_closed", "This upload is closed");
-  const { results: parts } = await d.db.prepare("SELECT n, etag, bytes, sha256 FROM upload_part WHERE upload_id = ? ORDER BY n").bind(id).all<{ n: number; etag: string; bytes: number; sha256: string }>();
+  const { results: parts } = await d.db.prepare("SELECT n, etag, bytes, sha256 FROM upload_part WHERE upload_id = ? ORDER BY n").bind(u.id).all<{ n: number; etag: string; bytes: number; sha256: string }>();
   if (parts.length !== u.parts || parts.reduce((s, x) => s + x.bytes, 0) !== u.bytes) throw new DriveError("invalid", `Send all ${u.parts} parts first`);
-  const won = await d.db.prepare("UPDATE upload SET status = 'completing', completing_at = ? WHERE id = ? AND status = 'open'").bind(d.now(), id).run();
+  const won = await d.db.prepare("UPDATE upload SET status = 'completing', completing_at = ? WHERE id = ? AND status = 'open'").bind(d.now(), u.id).run();
   if (!won.meta.changes) throw new DriveError("conflict", "This upload is being completed");
   return finish(d, u, parts);
 }
@@ -875,7 +925,7 @@ export async function getFolder(d: Drive, p: Principal, id: string): Promise<{ f
 }
 
 async function sharesOf(d: Drive, kind: "file" | "folder", id: string): Promise<DriveShare[]> {
-  const { results } = await d.db.prepare("SELECT * FROM share WHERE target_kind = ? AND target_id = ? AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at").bind(kind, id, d.now()).all<{ id: string; target_kind: "file" | "folder"; target_id: string; grantee_kind: string; grantee_id: string; role: DriveRole; expires_at: number | null; created_at: number }>();
+  const { results } = await d.db.prepare("SELECT * FROM share WHERE target_kind = ? AND target_id = ? AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at").bind(kind, id, d.now()).all<{ id: string; target_kind: "file" | "folder"; target_id: string; grantee_kind: string; grantee_id: string; role: DriveShareRole; expires_at: number | null; created_at: number }>();
   return results.map((s) => ({
     id: s.id,
     target: { kind: s.target_kind, id: s.target_id },
@@ -1161,7 +1211,7 @@ export async function share(d: Drive, p: Principal, id: string, input: { grantee
   if (g.kind === "link") {
     if (input.role !== "viewer") throw new DriveError("invalid", "A link may only view");
     if (exp === null || exp > d.now() + DRIVE_MAX_LINK_DAYS * 86_400_000) throw new DriveError("invalid", "A link needs an end within 90 days");
-    if (p.kind === "person" && target.level < MANAGER && node.space_kind !== "workspace") throw new DriveError("forbidden", "Only the space's owner makes links to it");
+    if (!mayLink(p.kind, target.level, node.space_kind)) throw new DriveError("forbidden", "Only the space's owner makes links to it");
   }
   const actor = actorOf(p);
   const shareId = newId("shr");
@@ -1179,7 +1229,7 @@ export async function share(d: Drive, p: Principal, id: string, input: { grantee
 }
 
 export async function unshare(d: Drive, p: Principal, shareId: string): Promise<void> {
-  const s = /^shr_[A-Za-z0-9]{16,40}$/.test(shareId) ? await d.db.prepare("SELECT * FROM share WHERE id = ?").bind(shareId).first<{ id: string; org_id: string; target_kind: "file" | "folder"; target_id: string }>() : null;
+  const s = /^shr_[A-Za-z0-9]{16,40}$/.test(shareId) ? await d.db.prepare("SELECT * FROM share WHERE id = ?").bind(shareId).first<{ id: string; org_id: string; target_kind: "file" | "folder"; target_id: string; role: DriveShareRole }>() : null;
   if (!s) throw new DriveError("not_found", "No such share");
   const target = s.target_kind === "file" ? await fileFor(d, p, s.target_id, EDITOR) : await folderFor(d, p, s.target_id, EDITOR);
   const node = "folder" in target ? folderNode(target.folder) : fileNode(target.file);
@@ -1187,11 +1237,203 @@ export async function unshare(d: Drive, p: Principal, shareId: string): Promise<
   const stmts = [d.db.prepare("DELETE FROM share WHERE id = ?").bind(s.id), auditStmt(d, s.org_id, actor, `${s.target_kind}.unshared`, s.target_id, { share: s.id })];
   if (node.kind === "file") stmts.push(eventStmt(d, s.org_id, DRIVE_EVENT_TYPES.fileUnshared, driveUrn("file", node.id), { org: s.org_id, fileId: node.id, space: node.space_kind, by: evActor(actor), shareId: s.id }));
   await d.db.batch(stmts);
+  // A file request's uploads still open end with it, and give back the space they reserved now, not in a day.
+  if (s.role === "upload") await abortRequestUploads(d, [s.id]);
+}
+
+/**
+ * End the uploads still open through these file requests, giving back the space they reserved. One being
+ * completed is ended too once its completion is stranded (no answer for five minutes), claimed the way the
+ * sweep claims it; one still being completed was accepted while its request stood, and lands.
+ */
+async function abortRequestUploads(d: Drive, shareIds: string[]): Promise<void> {
+  for (const id of shareIds) {
+    const { results } = await d.db.prepare("SELECT * FROM upload WHERE by_type = 'link' AND by_id = ? AND status IN ('open', 'completing')").bind(id).all<UploadRow>();
+    for (const u of results) {
+      if (u.status === "open") await abort(d, u);
+      else if (await claimStranded(d, u)) await abort(d, u, "completing");
+    }
+  }
+}
+
+/** Claim a completion nobody has answered for five minutes, so only one caller recovers it. */
+async function claimStranded(d: Drive, u: UploadRow): Promise<boolean> {
+  const now = d.now();
+  const won = await d.db.prepare("UPDATE upload SET completing_at = ? WHERE id = ? AND status = 'completing' AND completing_at <= ?").bind(now, u.id, now - STRANDED_MS).run();
+  return won.meta.changes > 0;
+}
+const STRANDED_MS = 5 * 60_000;
+
+/**
+ * Who may put a link on a node: an editor in the workspace's space, the manager of any other space. One rule
+ * for view links and file requests, asked again of a request's maker on every call it answers.
+ */
+function mayLink(kind: Principal["kind"], level: number, space: FileRow["space_kind"]): boolean {
+  return level >= EDITOR && (kind !== "person" || level >= MANAGER || space === "workspace");
+}
+
+// ---- file requests ----------------------------------------------------------------
+
+/**
+ * A file request (ADR 0053 decision 18): a link on a folder that lets whoever holds it upload into it and
+ * learn nothing else. Only a person makes one, and only where they may make a link; an agent never does, as it
+ * never deletes, because it opens the workspace to people outside it. It ends within 30 days, its token is
+ * shown once and only its digest is kept, and its caps are reserved with compare-and-set like the quota.
+ */
+export async function requestFiles(
+  d: Drive,
+  p: Principal,
+  folderId: string,
+  input: { expiresAt?: string | undefined; note?: string | undefined; maxFiles?: number | undefined; maxBytes?: number | undefined },
+): Promise<{ shareId: string; token: string; expiresAt: string }> {
+  if (p.kind !== "person") throw new DriveError("forbidden", "Only a person makes a file request");
+  const { folder, level } = await folderFor(d, p, folderId, EDITOR);
+  if (folder.trashed_at !== null) throw new DriveError("conflict", "That folder is in the trash");
+  if (folder.space_kind === "app") throw new DriveError("forbidden", "A product's files take no file requests");
+  if (!mayLink(p.kind, level, folder.space_kind)) throw new DriveError("forbidden", "Only the space's owner makes links to it");
+  const exp = input.expiresAt === undefined ? d.now() + DRIVE_REQUEST.defaultDays * 86_400_000 : Date.parse(input.expiresAt);
+  if (!Number.isFinite(exp) || exp <= d.now() || exp > d.now() + DRIVE_REQUEST.maxDays * 86_400_000) throw new DriveError("invalid", "A file request needs an end within 30 days");
+  const note = input.note?.trim() ? input.note.trim() : null;
+  if (note !== null && (note.length > DRIVE_REQUEST.noteChars || /[\u0000-\u001f\u007f]/.test(note))) throw new DriveError("invalid", "A note is one line of at most 200 characters");
+  const maxFiles = input.maxFiles ?? DRIVE_REQUEST.files.default;
+  const maxBytes = input.maxBytes ?? DRIVE_REQUEST.bytes.default;
+  if (!Number.isSafeInteger(maxFiles) || maxFiles < 1 || maxFiles > DRIVE_REQUEST.files.max) throw new DriveError("invalid", `maxFiles is 1 to ${DRIVE_REQUEST.files.max}`);
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > DRIVE_REQUEST.bytes.max) throw new DriveError("invalid", "maxBytes is at most 10 GiB");
+  const actor = actorOf(p);
+  const shareId = newId("shr");
+  const token = `dfr_${randomText(40)}`;
+  await d.db.batch([
+    d.db
+      .prepare(
+        "INSERT INTO share (id, org_id, target_kind, target_id, grantee_kind, grantee_id, role, link_hash, expires_at, created_by_type, created_by, created_at, note, maker_role, max_files, max_bytes) VALUES (?, ?, 'folder', ?, 'link', '', 'upload', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .bind(shareId, folder.org_id, folder.id, await sha256Hex(token), exp, actor.type, actor.id, d.now(), note, p.role, maxFiles, maxBytes),
+    auditStmt(d, folder.org_id, actor, "folder.shared", folder.id, { share: shareId, grantee: "link", role: "upload" }),
+  ]);
+  return { shareId, token, expiresAt: iso(exp) };
+}
+
+interface RequestRow {
+  id: string;
+  org_id: string;
+  target_kind: string;
+  target_id: string;
+  role: string;
+  expires_at: number;
+  created_by: string;
+  maker_role: "owner" | "admin" | "member";
+  note: string | null;
+}
+
+/**
+ * The live request a token names, and its folder, asked afresh on every call: a token that is malformed,
+ * unknown, revoked or expired, a folder trashed or deleted, a workspace being deleted, and a maker who has
+ * left or may no longer make a link there all answer the same "not found".
+ */
+async function liveRequest(d: Drive, token: string): Promise<{ request: RequestRow; folder: FolderRow }> {
+  const gone = () => new DriveError("not_found", "No such request");
+  if (!/^dfr_[A-Za-z0-9]{32,64}$/.test(token)) throw gone();
+  const request = await d.db.prepare("SELECT * FROM share WHERE link_hash = ? AND role = 'upload'").bind(await sha256Hex(token)).first<RequestRow>();
+  const folder = request ? await requestStands(d, request) : null;
+  if (!request || !folder) throw gone();
+  return { request, folder };
+}
+
+/** The request's folder while the request still stands; null once anything that ends it has happened. */
+async function requestStands(d: Drive, request: RequestRow): Promise<FolderRow | null> {
+  if (request.target_kind !== "folder" || request.expires_at <= d.now()) return null;
+  const folder = await folderRow(d, request.target_id);
+  if (!folder || folder.trashed_at !== null || folder.org_id !== request.org_id || folder.space_kind === "app") return null;
+  const org = await d.db.prepare("SELECT deleting FROM org_usage WHERE org_id = ?").bind(folder.org_id).first<{ deleting: number }>();
+  if (!org || org.deleting) return null;
+  // The maker, as Drive knows them now: gone once they left, and held to the rule that let them make it. A
+  // change of role ends their requests when it lowers the role they made them under (applyAccountsEvent).
+  if (await d.db.prepare("SELECT 1 AS x FROM departed WHERE org_id = ? AND user_id = ?").bind(folder.org_id, request.created_by).first()) return null;
+  const maker: Principal = { kind: "person", orgId: folder.org_id, userId: request.created_by, role: request.maker_role, personal: false, scopes: [DRIVE_WRITE_SCOPE] };
+  if (!mayLink(maker.kind, await levelOn(d, maker, folderNode(folder)), folder.space_kind)) return null;
+  return folder;
+}
+
+/** Whether the request an upload came through still stands. Every other upload answers true. */
+async function uploadStands(d: Drive, u: UploadRow): Promise<boolean> {
+  if (u.by_type !== "link") return true;
+  const request = await d.db.prepare("SELECT * FROM share WHERE id = ? AND role = 'upload'").bind(u.by_id).first<RequestRow>();
+  return request !== null && (await requestStands(d, request)) !== null;
+}
+
+/** What a request's holder may know before uploading: the folder's name and the request's note, nothing else. */
+export async function fileRequest(d: Drive, token: string): Promise<{ folderName: string; note: string | null; expiresAt: string }> {
+  const { request, folder } = await liveRequest(d, token);
+  return { folderName: folder.name, note: request.note, expiresAt: iso(request.expires_at) };
+}
+
+function releaseRequestStmt(d: Drive, shareId: string, bytes: number): D1PreparedStatement {
+  return d.db.prepare("UPDATE share SET used_files = max(0, used_files - 1), used_bytes = max(0, used_bytes - ?) WHERE id = ? AND role = 'upload'").bind(bytes, shareId);
+}
+
+/**
+ * Begin an upload through a request: always a new file in the request's folder, attributed to the request.
+ * One file and its bytes are taken from the request's caps in one compare-and-set before the quota is asked,
+ * so uploads at once can never pass them; an upload that does not open gives them back.
+ */
+export async function startRequestUpload(d: Drive, token: string, input: { name: string; bytes: number; mediaType?: string | undefined }): Promise<DriveUploadTicket> {
+  const { request, folder } = await liveRequest(d, token);
+  const name = DriveName.safeParse(input.name);
+  if (!name.success) throw new DriveError("invalid", "A file needs a name without slashes");
+  if (!Number.isSafeInteger(input.bytes) || input.bytes < 0) throw new DriveError("invalid", "bytes must be a whole number");
+  if (input.bytes > DRIVE_MAX_FILE_BYTES) throw new DriveError("too_large", "A file may be at most 5 GiB");
+  const held = await d.db
+    .prepare("UPDATE share SET used_files = used_files + 1, used_bytes = used_bytes + ?1 WHERE id = ?2 AND role = 'upload' AND expires_at > ?3 AND used_files + 1 <= max_files AND used_bytes + ?1 <= max_bytes")
+    .bind(input.bytes, request.id, d.now())
+    .run();
+  if (!held.meta.changes) throw new DriveError("quota_exceeded", "This request takes no more files");
+  return openUpload(
+    d,
+    folder.org_id,
+    { kind: folder.space_kind, ref: folder.space_ref, folderId: folder.id },
+    newId("fil"),
+    { name: name.data, bytes: input.bytes, mediaType: input.mediaType },
+    { type: "link", id: request.id },
+    `${d.publicUrl}/r/${token}/uploads`,
+    [releaseRequestStmt(d, request.id, input.bytes)],
+  );
+}
+
+/** An upload begun through this request, while the request is live. */
+async function requestUploadFor(d: Drive, token: string, id: string, uploadToken: string): Promise<UploadRow> {
+  const { request } = await liveRequest(d, token);
+  const u = await anyUpload(d, id, uploadToken);
+  if (u.by_type !== "link" || u.by_id !== request.id) throw new DriveError("not_found", "No such upload");
+  return u;
+}
+
+export async function requestPutPart(d: Drive, token: string, id: string, uploadToken: string, n: number, bytes: Uint8Array): Promise<{ n: number; bytes: number }> {
+  return storePart(d, await requestUploadFor(d, token, id, uploadToken), n, bytes);
+}
+
+/** Which parts arrived: never the file or version an upload made. */
+export async function requestUploadStatus(d: Drive, token: string, id: string, uploadToken: string): Promise<{ status: string; parts: number; received: number[]; expiresAt: string }> {
+  return statusOf(d, await requestUploadFor(d, token, id, uploadToken));
+}
+
+/**
+ * Finish an upload through a request. The answer is what the holder sent and whether the scan refused it;
+ * never the file it made, its id, its folder or anything beside it. A repeat answers the same.
+ */
+export async function completeRequestUpload(d: Drive, token: string, id: string, uploadToken: string): Promise<{ name: string; bytes: number; blocked: boolean }> {
+  const u = await requestUploadFor(d, token, id, uploadToken);
+  if (u.status !== "completed") await finishOpen(d, u);
+  const v = await d.db.prepare("SELECT scan FROM file_version WHERE id = ?").bind(u.version_id).first<{ scan: string }>();
+  return { name: u.name, bytes: u.bytes, blocked: v?.scan === "blocked" };
+}
+
+export async function abortRequestUpload(d: Drive, token: string, id: string, uploadToken: string): Promise<void> {
+  await abort(d, await requestUploadFor(d, token, id, uploadToken));
 }
 
 /** A link's file, if the link is live. */
 export async function readLink(d: Drive, token: string, range?: { offset: number; length: number }) {
-  const s = /^dlk_[A-Za-z0-9]{32,64}$/.test(token) ? await d.db.prepare("SELECT target_kind, target_id, expires_at FROM share WHERE link_hash = ?").bind(await sha256Hex(token)).first<{ target_kind: string; target_id: string; expires_at: number }>() : null;
+  const s = /^dlk_[A-Za-z0-9]{32,64}$/.test(token) ? await d.db.prepare("SELECT target_kind, target_id, expires_at FROM share WHERE link_hash = ? AND role = 'viewer'").bind(await sha256Hex(token)).first<{ target_kind: string; target_id: string; expires_at: number }>() : null;
   if (!s || s.target_kind !== "file" || s.expires_at <= d.now()) throw new DriveError("not_found", "This link has expired");
   const file = await fileRow(d, s.target_id);
   if (!file || file.trashed_at !== null || file.scan !== "clean") throw new DriveError("not_found", "This link has expired");
@@ -1235,10 +1477,13 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
   const schema = (ACCOUNTS_EVENT_DATA as Record<string, z.ZodTypeAny>)[e.type];
   const parsed = schema?.safeParse(e.data);
   if (!parsed?.success || (parsed.data as { org?: string }).org !== e.orgid) return false;
-  const data = parsed.data as Record<string, string>;
+  const data = parsed.data as Record<string, string> & { membershipVersion?: number };
   const org = e.orgid;
   const actor: Actor = { type: "system", id: "accounts" };
   const stmts: D1PreparedStatement[] = [];
+  const endedRequests: string[] = [];
+  const markStmt = (version: number) =>
+    d.db.prepare("INSERT INTO member_mark (org_id, user_id, version) VALUES (?, ?, ?) ON CONFLICT (org_id, user_id) DO UPDATE SET version = max(version, excluded.version)").bind(org, data.userId, version);
   switch (e.type) {
     case ACCOUNTS_EVENT_TYPES.memberRemoved:
       stmts.push(
@@ -1246,7 +1491,35 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
         d.db.prepare("DELETE FROM share WHERE org_id = ? AND grantee_kind = 'person' AND grantee_id = ?").bind(org, data.userId),
         auditStmt(d, org, actor, "member.departed", data.userId!),
       );
+      if (data.membershipVersion !== undefined) stmts.push(markStmt(data.membershipVersion));
       break;
+    case ACCOUNTS_EVENT_TYPES.memberRoleChanged:
+    case ACCOUNTS_EVENT_TYPES.memberTeamsChanged: {
+      // A file request is held to the rule that let its maker make it, under their role now. Changes arrive in
+      // any order and apply newest first (`membershipChangeApplies`); one that applies moves the maker's requests
+      // to the new role, and revokes, in the same batch, those the new role could not make. Each upload checks
+      // the request again too (`requestStands`).
+      const mark = await d.db.prepare("SELECT version FROM member_mark WHERE org_id = ? AND user_id = ?").bind(org, data.userId).first<{ version: number }>();
+      if (!membershipChangeApplies(mark?.version, data.membershipVersion)) {
+        await d.db.prepare("INSERT OR IGNORE INTO received_event (source, id, received_at) VALUES ('accounts', ?, ?)").bind(e.id, d.now()).run();
+        return false;
+      }
+      if (data.membershipVersion !== undefined) stmts.push(markStmt(data.membershipVersion));
+      const role = data.role as RequestRow["maker_role"];
+      const { results: made } = await d.db.prepare("SELECT * FROM share WHERE org_id = ? AND role = 'upload' AND created_by = ?").bind(org, data.userId).all<RequestRow>();
+      for (const r of made) {
+        const folder = await folderRow(d, r.target_id);
+        const maker: Principal = { kind: "person", orgId: org, userId: r.created_by, role, personal: false, scopes: [DRIVE_WRITE_SCOPE] };
+        if (folder && mayLink(maker.kind, await levelOn(d, maker, folderNode(folder)), folder.space_kind)) {
+          if (r.maker_role !== role) stmts.push(d.db.prepare("UPDATE share SET maker_role = ? WHERE id = ?").bind(role, r.id));
+        } else {
+          stmts.push(d.db.prepare("DELETE FROM share WHERE id = ?").bind(r.id), auditStmt(d, org, actor, "folder.unshared", r.target_id, { share: r.id, reason: "role_changed" }));
+          endedRequests.push(r.id);
+        }
+      }
+      stmts.push(auditStmt(d, org, actor, "member.role_changed", data.userId!, { role }));
+      break;
+    }
     case ACCOUNTS_EVENT_TYPES.agentRevoked:
       stmts.push(d.db.prepare("DELETE FROM share WHERE org_id = ? AND grantee_kind = 'agent' AND grantee_id = ?").bind(org, data.agentId), auditStmt(d, org, actor, "agent.revoked", data.agentId!));
       break;
@@ -1264,6 +1537,7 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
   }
   stmts.push(d.db.prepare("INSERT OR IGNORE INTO received_event (source, id, received_at) VALUES ('accounts', ?, ?)").bind(e.id, d.now()));
   await d.db.batch(stmts);
+  await abortRequestUploads(d, endedRequests);
   return true;
 }
 
@@ -1572,12 +1846,13 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     await abort(d, u);
     out.aborted++;
   }
-  const { results: stuck } = await d.db.prepare("SELECT * FROM upload WHERE status = 'completing' AND completing_at <= ? LIMIT 20").bind(now - 5 * 60_000).all<UploadRow>();
+  const { results: stuck } = await d.db.prepare("SELECT * FROM upload WHERE status = 'completing' AND completing_at <= ? LIMIT 20").bind(now - STRANDED_MS).all<UploadRow>();
   for (const u of stuck) {
-    const won = await d.db.prepare("UPDATE upload SET completing_at = ? WHERE id = ? AND status = 'completing' AND completing_at <= ?").bind(now, u.id, now - 5 * 60_000).run();
-    if (!won.meta.changes) continue;
+    if (!(await claimStranded(d, u))) continue;
     const { results: parts } = await d.db.prepare("SELECT n, etag, sha256 FROM upload_part WHERE upload_id = ? ORDER BY n").bind(u.id).all<{ n: number; etag: string; sha256: string }>();
     if ((await fileRow(d, u.file_id))?.version_id === u.version_id) await d.db.prepare("UPDATE upload SET status = 'completed' WHERE id = ?").bind(u.id).run();
+    // A file request's upload is finished only while its request stands; once it has ended, the upload gives back what it held.
+    else if (!(await uploadStands(d, u))) await abort(d, u, "completing");
     else await finish(d, u, parts);
     out.finished++;
   }

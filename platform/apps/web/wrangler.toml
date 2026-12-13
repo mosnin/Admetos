@@ -4,12 +4,12 @@ compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
 # The SPA (vite build -> dist/). Unknown paths fall back to index.html so deep links load the app;
-# /api and /auth always reach the Worker first.
+# /api and /auth always reach the Worker first, and so does /r (a file request page, sent without a referrer).
 [assets]
 directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/auth/*"]
+run_worker_first = ["/api/*", "/auth/*", "/r/*"]
 
 [vars]
 ISSUER = "https://accounts.admetos.org"

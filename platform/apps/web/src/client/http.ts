@@ -75,6 +75,13 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     driveRestoreVersion: (id, version) => post(`/api/drive/files/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}/restore`, {}).then(() => undefined),
     driveShare: (id, to, role) => post(`/api/drive/items/${encodeURIComponent(id)}/shares`, { to, role }),
     driveUnshare: (id) => post(`/api/drive/shares/${encodeURIComponent(id)}/revoke`, {}).then(() => undefined),
+    driveRequestFiles: (id, input) => post(`/api/drive/folders/${encodeURIComponent(id)}/requests`, input),
+    fileRequest: (token) => get(`/api/requests/${encodeURIComponent(token)}`),
+    requestStartUpload: (token, input) => post(`/api/requests/${encodeURIComponent(token)}/uploads`, input),
+    requestSendPart: (token, handle, n, bytes) => api(`/api/requests/${encodeURIComponent(token)}/uploads/${encodeURIComponent(handle)}/parts/${n}`, { method: "POST", body: bytes, headers: { "content-type": "application/octet-stream" } }, fetcher).then(() => undefined),
+    requestUploadStatus: (token, handle) => get(`/api/requests/${encodeURIComponent(token)}/uploads/${encodeURIComponent(handle)}`),
+    requestFinishUpload: (token, handle) => post(`/api/requests/${encodeURIComponent(token)}/uploads/${encodeURIComponent(handle)}/complete`, {}),
+    requestAbortUpload: (token, handle) => post(`/api/requests/${encodeURIComponent(token)}/uploads/${encodeURIComponent(handle)}/abort`, {}).then(() => undefined),
     chat: pending("chat"),
     send: (agentId, text, key) => post(`/api/chat/${encodeURIComponent(agentId)}`, { text }, key),
   };
