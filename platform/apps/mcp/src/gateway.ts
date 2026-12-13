@@ -43,6 +43,7 @@ import {
   knownSecrets,
   returnsCredential,
   scrubJson,
+  scrubText,
   PENDING_APPROVAL_META,
   POLICY_VERSION,
   Slug,
@@ -479,6 +480,23 @@ export function createGateway(deps: GatewayDeps) {
    * whether the session was already open, so a caller knows a refusal may be
    * the app forgetting it.
    */
+  /**
+   * Open a session with `app`. An app's JSON-RPC refusal during `initialize`
+   * is forwarded to the caller and logged, so it is scrubbed of the tokens the
+   * gateway holds for this call before it leaves here (ADR 0075), exactly as a
+   * tool's own answer is.
+   */
+  async function openScrubbed(app: CatalogApp, secret: string, token: string, signal: AbortSignal): Promise<DownstreamSession> {
+    try {
+      return await openSession(downstreamFetch, app.mcp, secret, signal);
+    } catch (err) {
+      if (!(err instanceof RpcError)) throw err;
+      const known = knownSecrets([secret, token]);
+      const message = scrubText(err.message, known).value;
+      throw new RpcError(err.code, message, err.data === undefined ? undefined : scrubJson(err.data, known).value);
+    }
+  }
+
   async function downstreamSession(token: string, app: CatalogApp, signal: AbortSignal, fresh = false): Promise<{ session: DownstreamSession; scope: string; reused: boolean; secret: string }> {
     const key = sessionCacheMs > 0 ? `${await tokenDigest(token)}|${app.id}|${app.mcp}` : "";
     if (key) {
@@ -487,7 +505,7 @@ export function createGateway(deps: GatewayDeps) {
       sessions.delete(key);
     }
     const downstream = await deps.accounts.exchange(token, app.id, signal);
-    const session = await openSession(downstreamFetch, app.mcp, downstream.access_token, signal);
+    const session = await openScrubbed(app, downstream.access_token, token, signal);
     if (key) {
       const lifetime = typeof downstream.expires_in === "number" && downstream.expires_in > 0 ? downstream.expires_in * 1000 - SESSION_EXPIRY_MARGIN_MS : sessionCacheMs;
       const keep = Math.min(sessionCacheMs, lifetime);
@@ -1139,7 +1157,7 @@ export function createGateway(deps: GatewayDeps) {
     try {
       const downstream = await deps.accounts.exchange(token, app.id, signal);
       downstreamSecret = downstream.access_token;
-      session = await openSession(downstreamFetch, app.mcp, downstream.access_token, signal);
+      session = await openScrubbed(app, downstream.access_token, token, signal);
     } catch (err) {
       // Nothing reached the tool: it may be tried again on the next poll.
       await deps.waitpoints.release(handle);

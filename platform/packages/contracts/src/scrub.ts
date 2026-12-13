@@ -57,9 +57,11 @@ export interface KnownSecrets {
   readonly fail: Int32Array;
   /** @internal the longest form ending at each node (0 when none). */
   readonly longest: Int32Array;
+  /** @internal the longest form of any value: how far past a cut a match can still reach back over it. */
+  readonly reach: number;
 }
 
-const NONE: KnownSecrets = { size: 0, next: new Map(), fail: new Int32Array(1), longest: new Int32Array(1) };
+const NONE: KnownSecrets = { size: 0, next: new Map(), fail: new Int32Array(1), longest: new Int32Array(1), reach: 0 };
 const step = (node: number, code: number) => node * 0x10000 + code;
 
 function base64(value: string): string {
@@ -137,7 +139,9 @@ export function knownSecrets(values: Iterable<string | null | undefined>): Known
       queue.push(child);
     }
   }
-  return { size: kept, next, fail, longest };
+  let reach = 0;
+  for (const needle of needles) reach = Math.max(reach, needle.length);
+  return { size: kept, next, fail, longest, reach };
 }
 
 /** Escape a literal for a RegExp. */
@@ -177,8 +181,12 @@ function shapes(text: string): { text: string; count: number } {
   return { text: out, count };
 }
 
-function known(text: string, secrets: KnownSecrets): { text: string; count: number } {
-  if (!secrets.size) return { text, count: 0 };
+/**
+ * Replace known values in `text`, keeping only what lies before `limit`. The text may run up to `secrets.reach`
+ * past the limit so a value that crosses it is still recognized: it is replaced whole, and nothing after it is kept.
+ */
+function known(text: string, secrets: KnownSecrets, limit = text.length): { text: string; count: number } {
+  if (!secrets.size) return { text: text.slice(0, limit), count: 0 };
   const { next, fail, longest } = secrets;
   // One pass over the text. At each position the longest form ending there is the only one that matters: every
   // shorter form ending there lies inside it. Each such span is a `[start, end)` range to replace, and it is merged
@@ -205,15 +213,17 @@ function known(text: string, secrets: KnownSecrets): { text: string; count: numb
     starts.push(start);
     ends.push(i + 1);
   }
-  if (!starts.length) return { text, count: 0 };
   const parts: string[] = [];
   let from = 0;
-  for (let k = 0; k < starts.length; k++) {
+  let count = 0;
+  for (let k = 0; k < starts.length && starts[k]! < limit; k++) {
     parts.push(text.slice(from, starts[k]), SCRUBBED);
     from = ends[k]!;
+    count++;
   }
-  parts.push(text.slice(from));
-  return { text: parts.join(""), count: starts.length };
+  if (!count) return { text: text.slice(0, limit), count: 0 };
+  if (from < limit) parts.push(text.slice(from, limit));
+  return { text: parts.join(""), count };
 }
 
 export interface Scrubbed<T> {
@@ -222,19 +232,30 @@ export interface Scrubbed<T> {
   count: number;
 }
 
+// Characters a credential shape is made of. A cut can fall inside one, leaving a run too short for the shape
+// patterns to recognize but long enough to matter, so a cut text loses the run it ends in.
+const TOKEN_CHAR = /[A-Za-z0-9._~+/=-]/;
+
+/** Scrub at most `limit` characters of `text`. `cut` says whether anything past the limit was dropped. */
+function scrubWithin(text: string, secrets: KnownSecrets, limit: number): { text: string; count: number; cut: boolean } {
+  const cut = text.length > limit;
+  const a = cut ? known(text.slice(0, limit + secrets.reach), secrets, limit) : known(text, secrets);
+  let head = a.text;
+  if (cut) {
+    // Fail closed at the cut: a known value crossing it was replaced above; a credential shape crossing it is
+    // dropped with the token characters it ends in.
+    let end = head.length;
+    while (end > 0 && TOKEN_CHAR.test(head[end - 1]!)) end--;
+    head = head.slice(0, end);
+  }
+  const b = shapes(head);
+  return { text: b.text, count: a.count + b.count, cut };
+}
+
 /** Scrub one string: known values first (so their encoded forms are found whole), then credential shapes. */
 export function scrubText(text: string, secrets: KnownSecrets = NONE): Scrubbed<string> {
-  let head = text;
-  let count = 0;
-  let tail = "";
-  if (head.length > SCRUB_MAX_INPUT) {
-    head = head.slice(0, SCRUB_MAX_INPUT);
-    tail = SCRUB_TRUNCATED;
-    count++;
-  }
-  const a = known(head, secrets);
-  const b = shapes(a.text);
-  return { value: b.text + tail, count: count + a.count + b.count };
+  const r = scrubWithin(text, secrets, SCRUB_MAX_INPUT);
+  return r.cut ? { value: r.text + SCRUB_TRUNCATED, count: r.count + 1 } : { value: r.text, count: r.count };
 }
 
 /**
@@ -252,13 +273,11 @@ export function scrubJson<T>(value: T, secrets: KnownSecrets = NONE): Scrubbed<T
         count++;
         return SCRUB_TRUNCATED;
       }
-      const s = v.length > budget ? v.slice(0, budget) : v;
-      const cut = s.length < v.length;
-      budget -= s.length;
-      const r = scrubText(s, secrets);
-      if (cut) count++;
-      count += r.count;
-      return cut ? r.value + SCRUB_TRUNCATED : r.value;
+      const r = scrubWithin(v, secrets, budget);
+      budget -= Math.min(v.length, budget);
+      count += r.count + (r.cut ? 1 : 0);
+      if (r.cut) return r.text + SCRUB_TRUNCATED;
+      return r.count ? r.text : v;
     }
     if (v === null || typeof v !== "object") return v;
     if (depth >= SCRUB_MAX_DEPTH) {

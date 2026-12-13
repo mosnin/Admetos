@@ -115,6 +115,29 @@ describe("bounds", () => {
     expect(r.count).toBe(1);
   });
 
+  it("replaces a known value that crosses the cut instead of keeping its start", () => {
+    const secret = "opaque!value#with$symbols%24";
+    const text = " ".repeat(SCRUB_MAX_INPUT - secret.length + 1) + secret;
+    const r = scrubText(text, knownSecrets([secret]));
+    expect(r.value.endsWith(`${SCRUBBED}${SCRUB_TRUNCATED}`)).toBe(true);
+    expect(r.value).not.toContain(secret.slice(0, 8));
+  });
+
+  it("drops a credential shape cut short at the limit", () => {
+    const token = "sk_live_0123456789abcdefghij";
+    const text = " ".repeat(SCRUB_MAX_INPUT - 12) + token;
+    const r = scrubText(text);
+    expect(r.value).not.toContain("sk_live");
+    expect(r.value.endsWith(SCRUB_TRUNCATED)).toBe(true);
+  });
+
+  it("shares the cut rule with JSON values", () => {
+    const secret = "opaque!value#with$symbols%24";
+    const value = { a: " ".repeat(SCRUB_MAX_INPUT - 5), b: secret };
+    const r = scrubJson(value, knownSecrets([secret]));
+    expect(JSON.stringify(r.value)).not.toContain(secret.slice(0, 5));
+  });
+
   it("scans large input with many secrets in linear time", () => {
     const secrets = Array.from({ length: SCRUB_MAX_SECRETS }, (_, i) => `fake-secret-number-${String(i).padStart(4, "0")}`);
     const filler = "lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(30_000);

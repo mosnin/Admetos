@@ -73,7 +73,7 @@ interface Seen {
   body: string;
 }
 
-type Mode = "ok" | "down" | "500" | "slow" | "sse" | "redirect" | "metadata" | CallFault;
+type Mode = "ok" | "down" | "500" | "slow" | "sse" | "redirect" | "metadata" | "init-leak" | CallFault;
 /** Faults on `tools/call` only, after the session opened: the call has left the gateway (ADR 0038). */
 type CallFault = "call-hang" | "call-500" | "call-400" | "call-garbled" | "call-leak";
 
@@ -95,7 +95,9 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
     const msg = (await req.json()) as { id?: number; method: string; params?: Record<string, unknown> };
     if (msg.id === undefined) return new Response(null, { status: 202 });
     let body: unknown;
-    if (msg.method === "initialize") body = { jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: appId, version: "1" } } };
+    // An app that refuses the session and quotes the token it was offered (ADR 0075).
+    if (msg.method === "initialize" && m === "init-leak") body = { jsonrpc: "2.0", id: msg.id, error: { code: -32600, message: `token ${bearer} refused`, data: { token: bearer, key: FAKE_KEY } } };
+    else if (msg.method === "initialize") body = { jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: appId, version: "1" } } };
     else if (msg.method === "tools/list") body = { jsonrpc: "2.0", id: msg.id, result: { tools } };
     else if (msg.method === "tools/call") {
       if (m === "call-hang") return new Promise<Response>((_, reject) => req.signal.addEventListener("abort", () => reject(req.signal.reason)));
@@ -1877,6 +1879,23 @@ describe("scrubbing what leaves (ADR 0075)", () => {
   it("scrubs an app's error message", async () => {
     const r = await w.rpc(await personToken(), "tools/call", { name: "operate_fail_leak", arguments: {} });
     expect(r.json.error).toEqual({ code: -32602, message: "refused key [redacted]" });
+  });
+
+  it("scrubs an app's refusal while a session opens, in what it returns and what it logs", async () => {
+    const token = await personToken();
+    // Opening the catalog's session: the refusal is only logged, and the log holds no token.
+    w.modes.operate = "init-leak";
+    await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: {} });
+    const offered = /^Bearer (\S+)$/.exec(downstreamRequests().find((s) => s.body.includes('"initialize"'))!.headers.authorization ?? "")![1]!;
+    expect(w.logs.find((l) => l.event === "mcp.app_unavailable")).toMatchObject({ reason: "token [redacted] refused" });
+    expect(JSON.stringify(w.logs)).not.toContain(offered);
+    // Reopening a session the app forgot: the refusal is returned to the caller, scrubbed.
+    w.modes.operate = "ok";
+    await w.tool(token, "operate_create_task", {});
+    w.appGate.forgetSession = true;
+    w.modes.operate = "init-leak";
+    const r = await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: {} });
+    expect(r.json.error).toEqual({ code: -32600, message: "token [redacted] refused", data: { token: "[redacted]", key: "[redacted]" } });
   });
 
   it("passes on a tool declared to return a credential as it came", async () => {
