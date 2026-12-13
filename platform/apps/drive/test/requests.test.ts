@@ -5,6 +5,7 @@ import {
   abortRequestUpload,
   applyAccountsEvent,
   completeRequestUpload,
+  completeUpload,
   createFolder,
   fileRequest,
   getFile,
@@ -18,6 +19,7 @@ import {
   setQuota,
   share,
   startRequestUpload,
+  startUpload,
   sweep,
   trash,
   unshare,
@@ -173,6 +175,42 @@ describe("file requests", () => {
     const left = { id: "evt_left0002", source: "adm://accounts", type: "com.admetos.accounts.member.removed", orgid: ORG, data: { org: ORG, memberId: "mem_bob00001", userId: BOB, role: "member", reason: "removed", by: ADA } };
     expect(await applyAccountsEvent(w.drive, left)).toBe(true);
     await expect(fileRequest(w.drive, r.token)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("is ended for good by its maker leaving, and stays ended when they come back; an older removal ends nothing", async () => {
+    const w = world();
+    const ev = (id: string, type: string, data: Record<string, unknown>) => ({ id, source: "adm://accounts", type: `com.admetos.accounts.${type}`, orgid: ORG, data: { org: ORG, userId: BOB, by: ADA, ...data } });
+    const removed = (id: string, version: number) => ev(id, "member.removed", { memberId: "mem_bob00001", role: "member", reason: "removed", membershipVersion: version });
+    const role = (id: string, version: number) => ev(id, "member.role_changed", { memberId: "mem_bob00001", role: "member", previousRole: "member", membershipVersion: version });
+    const folder = await createFolder(w.drive, person(BOB), { parentId: null, name: "Inbox" });
+    const r = await requestFiles(w.drive, person(BOB), folder.id, {});
+    const open = await startRequestUpload(w.drive, r.token, { name: "a.txt", bytes: 4 });
+    const mine = await startUpload(w.drive, person(BOB), { folderId: folder.id, name: "mine.txt", bytes: 2 });
+    await putPart(w.drive, mine.uploadId, mine.token, 1, text("hi"));
+
+    // A removal older than the mark (they came back at 3 already) revokes nothing.
+    expect(await applyAccountsEvent(w.drive, role("evt_rj000001", 3))).toBe(true);
+    expect(await applyAccountsEvent(w.drive, removed("evt_rj000002", 2))).toBe(false);
+    expect((await fileRequest(w.drive, r.token)).folderName).toBe("Inbox");
+    expect(w.raw.prepare("SELECT status FROM upload WHERE id = ?").get(open.uploadId)).toEqual({ status: "open" });
+    expect(w.audit().filter((a) => a.action === "folder.unshared")).toEqual([]);
+
+    // Leaving at 4 revokes it in the same batch, recorded, and ends its open upload and their own.
+    expect(await applyAccountsEvent(w.drive, removed("evt_rj000003", 4))).toBe(true);
+    expect(w.raw.prepare("SELECT 1 FROM share WHERE id = ?").get(r.shareId)).toBeUndefined();
+    expect(w.raw.prepare("SELECT target, actor_id, detail FROM audit_log WHERE action = 'folder.unshared'").all()).toEqual([{ target: folder.id, actor_id: "accounts", detail: JSON.stringify({ share: r.shareId, reason: "member_removed" }) }]);
+    expect(w.raw.prepare("SELECT status FROM upload WHERE id IN (?, ?) ORDER BY id").all(open.uploadId, mine.uploadId)).toEqual([{ status: "aborted" }, { status: "aborted" }]);
+    expect(w.usageRow()).toMatchObject({ reserved_bytes: 0 });
+    await expect(fileRequest(w.drive, r.token)).rejects.toMatchObject({ code: "not_found" });
+
+    // Back, and a newer role change on top: the old token stays refused; a new request works.
+    expect(await applyAccountsEvent(w.drive, role("evt_rj000004", 5))).toBe(true);
+    expect(await applyAccountsEvent(w.drive, role("evt_rj000005", 6))).toBe(true);
+    await expect(fileRequest(w.drive, r.token)).rejects.toMatchObject({ code: "not_found" });
+    await expect(startRequestUpload(w.drive, r.token, { name: "b.txt", bytes: 4 })).rejects.toMatchObject({ code: "not_found" });
+    await expect(completeUpload(w.drive, mine.uploadId, mine.token)).rejects.toMatchObject({ code: "upload_closed" });
+    const again = await requestFiles(w.drive, person(BOB), folder.id, {});
+    expect((await fileRequest(w.drive, again.token)).folderName).toBe("Inbox");
   });
 
   it("ends when its maker's role no longer lets them make it, newest change first", async () => {

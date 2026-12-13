@@ -574,9 +574,11 @@ async function finishOpen(d: Drive, u: UploadRow): Promise<DriveFile> {
   const { results: parts } = await d.db.prepare("SELECT n, etag, bytes, sha256 FROM upload_part WHERE upload_id = ? ORDER BY n").bind(u.id).all<{ n: number; etag: string; bytes: number; sha256: string }>();
   if (parts.length !== u.parts || parts.reduce((s, x) => s + x.bytes, 0) !== u.bytes) throw new DriveError("invalid", `Send all ${u.parts} parts first`);
   // Nothing new lands in an archive: an upload still open when its team was deleted never finishes.
-  const won = await d.db.prepare(`UPDATE upload SET status = 'completing', completing_at = ? WHERE id = ? AND status = 'open' AND NOT ${archivedSql("upload")}`).bind(d.now(), u.id).run();
+  // Nor does one a person began before they left the workspace.
+  const closed = `(${archivedSql("upload")} OR (upload.by_type = 'user' AND EXISTS (SELECT 1 FROM departed g WHERE g.org_id = upload.org_id AND g.user_id = upload.by_id)))`;
+  const won = await d.db.prepare(`UPDATE upload SET status = 'completing', completing_at = ? WHERE id = ? AND status = 'open' AND NOT ${closed}`).bind(d.now(), u.id).run();
   if (!won.meta.changes) {
-    if (await d.db.prepare(`SELECT 1 AS x FROM upload WHERE id = ? AND ${archivedSql("upload")}`).bind(u.id).first()) {
+    if (await d.db.prepare(`SELECT 1 AS x FROM upload WHERE id = ? AND ${closed}`).bind(u.id).first()) {
       await abort(d, u);
       throw new DriveError("upload_closed", "This upload is closed");
     }
@@ -1385,9 +1387,9 @@ async function requestStands(d: Drive, request: RequestRow): Promise<FolderRow |
   if (!folder || folder.trashed_at !== null || folder.org_id !== request.org_id || folder.space_kind === "app") return null;
   const org = await d.db.prepare("SELECT deleting FROM org_usage WHERE org_id = ?").bind(folder.org_id).first<{ deleting: number }>();
   if (!org || org.deleting) return null;
-  // The maker, as Drive knows them now: gone once they left, and held to the rule that let them make it. A
-  // change of role ends their requests when it lowers the role they made them under (applyAccountsEvent).
-  if (await d.db.prepare("SELECT 1 AS x FROM departed WHERE org_id = ? AND user_id = ?").bind(folder.org_id, request.created_by).first()) return null;
+  // The maker, held to the rule that let them make it. Leaving ends their requests outright, and a change of
+  // role ends those it lowers below that rule (applyAccountsEvent), so a request that stands has a maker in the
+  // workspace.
   const maker: Principal = { kind: "person", orgId: folder.org_id, userId: request.created_by, role: request.maker_role, personal: false, scopes: [DRIVE_WRITE_SCOPE] };
   if (!mayLink(maker.kind, await levelOn(d, maker, folderNode(folder)), folder.space_kind)) return null;
   return folder;
@@ -1524,6 +1526,7 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
   const stmts: D1PreparedStatement[] = [];
   const endedRequests: string[] = [];
   const archivedUploads: UploadRow[] = [];
+  const leftUploads: UploadRow[] = [];
   const seen = () => d.db.prepare("INSERT OR IGNORE INTO received_event (source, id, received_at) VALUES ('accounts', ?, ?)").bind(e.id, d.now());
   // A person's footing (role, teams, membership) changes in any order and applies newest first
   // (`membershipChangeApplies`). The mark is moved first in the batch, and every write of the change is made
@@ -1550,14 +1553,35 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
   switch (e.type) {
     case ACCOUNTS_EVENT_TYPES.memberRemoved: {
       // Leaving ends their shares and their teams, and hands their private space to the owners and admins; a
-      // removal older than a footing already applied (they came back since) changes nothing.
+      // removal older than a footing already applied (they came back since) changes nothing. It ends their file
+      // requests for good, as a role change ends those the new role could not make: each revoked and recorded
+      // beside the change, its open uploads aborted after it. Coming back never revives one; they make a new
+      // one. Their own uploads still open end too, so a ticket held from before cannot land after they left.
       const f = await footing();
       if (!f) {
         await seen().run();
         return false;
       }
       if (f.mark) stmts.push(f.mark);
+      const theirs = "s.org_id = ? AND s.role = 'upload' AND s.created_by_type = 'user' AND s.created_by = ?";
+      const { results: open } = await d.db
+        .prepare(`SELECT DISTINCT u.by_id FROM upload u JOIN share s ON s.id = u.by_id WHERE u.by_type = 'link' AND u.status IN ('open', 'completing') AND ${theirs} LIMIT ${REQUEST_UPLOADS_SWEPT}`)
+        .bind(org, data.userId)
+        .all<{ by_id: string }>();
+      endedRequests.push(...open.map((u) => u.by_id));
+      const { results: held } = await d.db
+        .prepare(`SELECT * FROM upload WHERE org_id = ? AND by_type = 'user' AND by_id = ? AND status = 'open' LIMIT ${REQUEST_UPLOADS_SWEPT}`)
+        .bind(org, data.userId)
+        .all<UploadRow>();
+      leftUploads.push(...held);
       stmts.push(
+        d.db
+          .prepare(
+            `INSERT INTO audit_log (id, at, org_id, actor_type, actor_id, action, target, detail, trace_id)
+             SELECT 'aud_' || lower(hex(randomblob(12))), ?, ?, 'system', 'accounts', 'folder.unshared', s.target_id, json_object('share', s.id, 'reason', 'member_removed'), ? FROM share s WHERE ${theirs} AND ${f.guard.when}`,
+          )
+          .bind(d.now(), org, outboundTraceparent() ?? null, org, data.userId, ...f.guard.args),
+        d.db.prepare(`DELETE FROM share AS s WHERE ${theirs} AND ${f.guard.when}`).bind(org, data.userId, ...f.guard.args),
         d.db.prepare(`INSERT OR IGNORE INTO departed (org_id, user_id, at) SELECT ?, ?, ? WHERE ${f.guard.when}`).bind(org, data.userId, d.now(), ...f.guard.args),
         guarded(f.guard, "DELETE FROM share WHERE org_id = ? AND grantee_kind = 'person' AND grantee_id = ?", org, data.userId),
         guarded(f.guard, "DELETE FROM team_member WHERE org_id = ? AND user_id = ?", org, data.userId),
@@ -1656,6 +1680,8 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
   for (const id of new Set(endedRequests)) if (!(await d.db.prepare("SELECT 1 AS x FROM share WHERE id = ?").bind(id).first())) ended.push(id);
   await abortRequestUploads(d, ended);
   for (const u of archivedUploads) await abort(d, u);
+  // Only if the removal applied: a newer footing overtook it when they are no longer departed.
+  if (leftUploads.length && (await d.db.prepare("SELECT 1 AS x FROM departed WHERE org_id = ? AND user_id = ?").bind(org, data.userId).first())) for (const u of leftUploads) await abort(d, u);
   return true;
 }
 
