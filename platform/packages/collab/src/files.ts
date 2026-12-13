@@ -79,7 +79,7 @@ export function parseFileAnchor(anchor: string): { versionId: string; page?: num
 /** What Drive says a principal may do with a file, as the room needs it. */
 export interface FileGrant {
   role: "viewer" | "editor" | "manager";
-  /** A trashed file's room is read only: nobody posts until it is restored. */
+  /** A trashed file's room is read only: nobody posts until it is restored. Drive answers the same for a file in an archive. */
   trashed: boolean;
   /** The file's versions, so a thread can anchor to one of them. */
   versionIds: readonly string[];

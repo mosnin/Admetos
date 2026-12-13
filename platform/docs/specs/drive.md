@@ -5,7 +5,7 @@ A workspace's files: what people keep, what products attach and what agents read
 ## Names
 
 - Files: `urn:admetos:drive:file:fil_…`. Folders: `urn:admetos:drive:folder:fld_…`. Products store the URN, never a key or a URL.
-- Spaces: `{kind: "workspace"}`, `{kind: "private", userId}`, `{kind: "app", appId}`.
+- Spaces: `{kind: "workspace"}`, `{kind: "private", userId}`, `{kind: "app", appId}`, `{kind: "team", teamId}` (an Accounts team, `tem_…`; ADR 0053 decision 19). Owners and admins manage a team's space, the team's people edit it, and anyone else, agents included, reaches it only through a share; otherwise it answers "not found". A deleted team's space is a read-only archive: owners and admins read, download, trash and purge its files; nothing else changes there, and no share or link reaches it. A file's room for it is read only.
 - Audience `urn:admetos:app:drive`.
 - Scopes:
   - `drive:read` and `drive:write`, for people and agents.
@@ -55,12 +55,12 @@ Limits:
 
 | Tool | Effect | Arguments |
 |---|---|---|
-| `list_files` | read, untrusted | `folder?`, `space?` (`workspace` or `shared`) |
+| `list_files` | read, untrusted | `folder?`, `space?` (`workspace` or `shared`), `team?` (the top of a team's space) |
 | `search_files` | read, untrusted | `query` |
 | `read_file` | read, untrusted | `file`, `maxBytes?`: text files only |
 | `get_file` | read, untrusted | `file` (a file or folder), `share?`. Its details, trashed or not, and never its content: `kind`, `name`, `trashed`; a file's `versionId`; a folder's `items` (live files and folders directly in it); with `share`, that share's `role`, grantee kind and end, for an editor. What the gateway reads back before undoing a call (ADR 0032) |
-| `create_folder` | write | `name`, `parent?` |
-| `create_file` | write | `name`, `folder?`, `mediaType?`, `text` or `base64`, `idempotencyKey` |
+| `create_folder` | write | `name`, `parent?`, `team?` |
+| `create_file` | write | `name`, `folder?`, `team?`, `mediaType?`, `text` or `base64`, `idempotencyKey` |
 | `update_file` | write | `file`, `text` or `base64`, `idempotencyKey`. Answers `previousVersion` |
 | `restore_version` | write | `file`, `version` |
 | `move_file` | write | `file`, `folder?` (same space only) |
@@ -83,7 +83,7 @@ Upload parts go through the binding as well (`putPart`, `uploadStatus`, `complet
 
 | Route | Does |
 |---|---|
-| `GET /api/drive?folder=&space=private&trash=1` | One folder (or the top of the workspace or private space, or the trash): `{folder, items, path}` |
+| `GET /api/drive?folder=&space=private&trash=1` | One folder (or the top of the workspace, private or a team's space, `space=team:tem_…`, or the trash): `{folder, items, path}` |
 | `GET /api/drive/search?q=`, `GET /api/drive/usage` | Search; bytes used and the quota |
 | `GET /api/drive/files/:id`, `GET /api/drive/files/:id/open?download=1` | A file with versions and shares; a 302 to a five-minute signed URL |
 | `GET /api/drive/folders/:id` | A folder's grants, for an editor (`getFolder`): `{shares}` |

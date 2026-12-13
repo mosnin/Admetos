@@ -5,7 +5,7 @@ import { fakeClient } from "../src/client/fake";
 import { httpClient } from "../src/client/http";
 import { ClientError } from "../src/client/port";
 import { uploadFile, uploadToRequest } from "../src/lib/upload";
-import { driveKey, moveFrom } from "../src/pages/drive";
+import { driveKey, moveFrom, spaceFrom, spaceOptions } from "../src/pages/drive";
 
 const MiB = 1024 * 1024;
 const blob = (size: number, name = "big.bin") => Object.assign(new Blob([new Uint8Array(size)]), { name });
@@ -28,7 +28,8 @@ describe("the http adapter for Drive", () => {
     await c.drive({ folder: "fld_1" });
     await c.drive({ space: "private" });
     await c.drive({ trash: true });
-    expect(seen.slice(1).map((s) => s.url)).toEqual(["/api/drive?folder=fld_1", "/api/drive?space=private", "/api/drive?trash=1"]);
+    await c.drive({ space: "team:tem_0123456789abcdefghijklmnop" });
+    expect(seen.slice(1).map((s) => s.url)).toEqual(["/api/drive?folder=fld_1", "/api/drive?space=private", "/api/drive?trash=1", "/api/drive?space=team%3Atem_0123456789abcdefghijklmnop"]);
     answer = { shares: [{ id: "shr_1", kind: "person", ref: "usr_2", name: null, role: "editor", expiresAt: null }] };
     expect(await c.driveFolderShares("fld_1")).toEqual([{ id: "shr_1", kind: "person", ref: "usr_2", name: null, role: "editor", expiresAt: null }]);
     expect(seen.at(-1)!.url).toBe("/api/drive/folders/fld_1");
@@ -284,3 +285,28 @@ describe("file requests through the port", () => {
   });
 });
 
+describe("the space switcher", () => {
+  const member = (id: string, teams: string[]) => ({ id, name: id, email: `${id}@example.com`, role: "member" as const, teams, online: false });
+  const people = { members: [member("usr_me", ["tm_b", "tm_a"]), member("usr_other", ["tm_c"])], teams: [{ id: "tm_a", name: "Ops", members: 2 }, { id: "tm_b", name: "Design", members: 1 }, { id: "tm_c", name: "Growth", members: 1 }] };
+
+  it("offers the workspace's space, the viewer's own, and each team they are in, by name", () => {
+    expect(spaceOptions(people, "usr_me")).toEqual([
+      { value: "workspace", label: "Workspace" },
+      { value: "private", label: "Only me" },
+      { value: "team:tm_b", label: "Design" },
+      { value: "team:tm_a", label: "Ops" },
+    ]);
+    expect(spaceOptions(null, "usr_me").map((o) => o.value)).toEqual(["workspace", "private"]);
+  });
+
+  it("reads the space from the address, and keeps a team's listing apart in the cache", () => {
+    expect(spaceFrom("team:tm_a", false)).toBe("team:tm_a");
+    expect(spaceFrom("team:tm_a", true)).toBe("workspace");
+    expect(spaceFrom("team:../x", false)).toBe("workspace");
+    expect(spaceFrom("private", false)).toBe("private");
+    expect(driveKey({ space: "team:tm_a" })).toBe("drive:team:tm_a");
+    expect(driveKey({ space: "team:tm_a", trash: true })).toBe("drive:trash:team:tm_a");
+    expect(driveKey({ space: "private" })).toBe("drive:private");
+    expect(driveKey({})).toBe("drive");
+  });
+});

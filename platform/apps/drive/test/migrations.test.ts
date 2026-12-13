@@ -7,11 +7,11 @@ const columns = (raw: DatabaseSync, table: string) => (raw.prepare(`PRAGMA table
 describe("migrations", () => {
   it("apply from empty in order", () => {
     const files = migrationFiles();
-    expect(files).toEqual(["0001_init.sql", "0002_dedupe.sql", "0003_previews.sql", "0004_bulk_plans.sql", "0005_file_requests.sql"]);
+    expect(files).toEqual(["0001_init.sql", "0002_dedupe.sql", "0003_previews.sql", "0004_bulk_plans.sql", "0005_file_requests.sql", "0006_team_spaces.sql"]);
     const raw = new DatabaseSync(":memory:");
     migrate(raw, files);
     const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'file_text_%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
-    expect(tables).toEqual(["audit_log", "bulk_plan", "bulk_plan_item", "departed", "file", "file_text", "file_version", "folder", "idempotency", "member_mark", "org_usage", "outbox", "preview", "received_event", "share", "storage_day", "upload", "upload_part"].sort());
+    expect(tables).toEqual(["audit_log", "bulk_plan", "bulk_plan_item", "departed", "file", "file_text", "file_version", "folder", "idempotency", "member_mark", "org_usage", "outbox", "preview", "received_event", "share", "storage_day", "team", "team_member", "upload", "upload_part"].sort());
   });
 
   it("keep the audit log append-only", () => {
@@ -33,12 +33,12 @@ describe("migrations", () => {
   it("keep every row when file requests rebuild their tables, with foreign keys and the append-only log intact", () => {
     const raw = new DatabaseSync(":memory:");
     const files = migrationFiles();
-    migrate(raw, files.slice(0, -1));
+    migrate(raw, files.filter((f) => f < "0005"));
     raw.exec("PRAGMA foreign_keys = ON");
     raw.prepare("INSERT INTO folder (id, org_id, space_kind, space_ref, parent_id, name, created_by_type, created_by, created_at) VALUES ('fol_1', 'org_a', 'workspace', '', NULL, 'F', 'user', 'usr_a', 1)").run();
     raw.prepare("INSERT INTO share (id, org_id, target_kind, target_id, grantee_kind, grantee_id, role, link_hash, expires_at, created_by_type, created_by, created_at) VALUES ('shr_1', 'org_a', 'folder', 'fol_1', 'person', 'usr_b', 'viewer', NULL, NULL, 'user', 'usr_a', 1)").run();
     raw.prepare("INSERT INTO audit_log (id, at, org_id, actor_type, actor_id, action, target, detail) VALUES ('aud_1', 1, 'org_a', 'user', 'usr_a', 'x', 't', '{}')").run();
-    migrate(raw, files.slice(-1));
+    migrate(raw, ["0005_file_requests.sql"]);
     expect(raw.prepare("SELECT id, role, used_files FROM share").all()).toEqual([{ id: "shr_1", role: "viewer", used_files: 0 }]);
     expect(raw.prepare("SELECT count(*) AS n FROM audit_log").get()).toEqual({ n: 1 });
     expect(raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -48,5 +48,33 @@ describe("migrations", () => {
     expect(insert("'file', 'fil_1'", "0")).toThrow();
     expect(insert("'folder', 'fol_1'", "2")).toThrow();
     expect(insert("'folder', 'fol_1'", "1")).not.toThrow();
+  });
+
+  it("keep every row when team spaces rebuild their tables, and take a team space only under a team's id", () => {
+    const raw = new DatabaseSync(":memory:");
+    const files = migrationFiles();
+    migrate(raw, files.filter((f) => f < "0006"));
+    raw.exec("PRAGMA foreign_keys = ON");
+    raw.prepare("INSERT INTO folder (id, org_id, space_kind, space_ref, parent_id, name, created_by_type, created_by, created_at) VALUES ('fld_1', 'org_a', 'workspace', '', NULL, 'F', 'user', 'usr_a', 1)").run();
+    raw.prepare("INSERT INTO folder (id, org_id, space_kind, space_ref, parent_id, name, created_by_type, created_by, created_at) VALUES ('fld_2', 'org_a', 'private', 'usr_a', NULL, 'G', 'user', 'usr_a', 1)").run();
+    raw.prepare("INSERT INTO file (id, org_id, space_kind, space_ref, folder_id, name, version, version_id, media_type, bytes, sha256, scan, created_by_type, created_by, created_at, updated_at, thumbnail, revision) VALUES ('fil_1', 'org_a', 'workspace', '', 'fld_1', 'a.txt', 1, 'ver_1', 'text/plain', 1, 'x', 'clean', 'link', 'shr_1', 1, 2, 1, 4)").run();
+    raw.prepare("INSERT INTO file_version (id, file_id, org_id, version, object_key, bytes, counted, sha256, media_type, scan, created_by_type, created_by, created_at) VALUES ('ver_1', 'fil_1', 'org_a', 1, 'k', 1, 1, 'x', 'text/plain', 'clean', 'user', 'usr_a', 1)").run();
+    raw.prepare("INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, bytes, parts, file_id, version_id, object_key, status, by_type, by_id, created_at, expires_at) VALUES ('upl_1', 'org_a', 'h', 'workspace', '', 'fld_1', 'b.txt', 1, 1, 'fil_2', 'ver_2', 'k2', 'open', 'user', 'usr_a', 1, 9)").run();
+    raw.prepare("INSERT INTO upload_part (upload_id, n, bytes, etag, sha256) VALUES ('upl_1', 1, 1, 'e', 's')").run();
+    raw.prepare("INSERT INTO audit_log (id, at, org_id, actor_type, actor_id, action, target, detail) VALUES ('aud_1', 1, 'org_a', 'user', 'usr_a', 'x', 't', '{}')").run();
+    migrate(raw, ["0006_team_spaces.sql"]);
+    expect(raw.prepare("SELECT id, space_kind, space_ref FROM folder ORDER BY id").all()).toEqual([
+      { id: "fld_1", space_kind: "workspace", space_ref: "" },
+      { id: "fld_2", space_kind: "private", space_ref: "usr_a" },
+    ]);
+    expect(raw.prepare("SELECT id, folder_id, created_by_type, thumbnail, revision FROM file").all()).toEqual([{ id: "fil_1", folder_id: "fld_1", created_by_type: "link", thumbnail: 1, revision: 4 }]);
+    expect(raw.prepare("SELECT id, status FROM upload").all()).toEqual([{ id: "upl_1", status: "open" }]);
+    expect(raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    expect(raw.prepare("SELECT count(*) AS n FROM audit_log").get()).toEqual({ n: 1 });
+    // A team space names its team by id; nothing else is a team.
+    const folderIn = (ref: string) => () => raw.prepare(`INSERT INTO folder (id, org_id, space_kind, space_ref, parent_id, name, created_by_type, created_by, created_at) VALUES ('fld_${ref}', 'org_a', 'team', '${ref}', NULL, 'T', 'user', 'usr_a', 1)`).run();
+    expect(folderIn("usr_a")).toThrow();
+    expect(folderIn("tem_0123456789abcdefghijklmnop")).not.toThrow();
+    expect(() => raw.prepare("INSERT INTO team (org_id, team_id) VALUES ('org_a', 'usr_a')").run()).toThrow();
   });
 });

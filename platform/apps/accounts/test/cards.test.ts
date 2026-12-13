@@ -238,7 +238,7 @@ describe("lifecycle events reach the vault", () => {
     const v = vault();
     const drive: string[] = [];
     const p = handOver(withCardVault(undefined, v.service), { accountsEvent: async (e: unknown) => void drive.push((e as EventEnvelope).type) }, DRIVE_CONSUMED_EVENTS, "Drive")!;
-    await p.publish(ORG, [envelope("com.admetos.accounts.member.removed"), envelope("com.admetos.accounts.member.added"), envelope("com.admetos.accounts.member.role_changed"), envelope("com.admetos.accounts.member.teams_changed"), envelope("com.admetos.accounts.organization.deleted")]);
-    expect(drive).toEqual(["com.admetos.accounts.member.removed", "com.admetos.accounts.member.role_changed", "com.admetos.accounts.member.teams_changed", "com.admetos.accounts.organization.deleted"]);
+    await p.publish(ORG, [envelope("com.admetos.accounts.member.removed"), envelope("com.admetos.accounts.member.added"), envelope("com.admetos.accounts.member.role_changed"), envelope("com.admetos.accounts.member.teams_changed"), envelope("com.admetos.accounts.team.updated"), envelope("com.admetos.accounts.team.deleted"), envelope("com.admetos.accounts.organization.deleted")]);
+    expect(drive).toEqual(["com.admetos.accounts.member.removed", "com.admetos.accounts.member.role_changed", "com.admetos.accounts.member.teams_changed", "com.admetos.accounts.team.updated", "com.admetos.accounts.team.deleted", "com.admetos.accounts.organization.deleted"]);
   });
 });

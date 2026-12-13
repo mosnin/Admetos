@@ -108,6 +108,20 @@ describe("/api/drive", () => {
     expect((await call("GET", "/api/drive?folder=../../etc")).status).toBe(404);
   });
 
+  it("names a team's space by the team's id, and Drive decides who reaches it", async () => {
+    const TEAM = "tem_0123456789abcdefghijklmnop";
+    const { calls, DRIVE } = setup({ list: () => ok({ folder: folder({ space: { kind: "team", teamId: TEAM } }), path: [], folders: [], files: [file({ space: { kind: "team", teamId: TEAM }, folderId: FOLDER })] }) });
+    const { call } = await harness(DRIVE);
+    const r = await call("GET", `/api/drive?space=team:${TEAM}`);
+    expect(calls[0]!.args[1]).toEqual({ space: { kind: "team", teamId: TEAM }, folderId: null });
+    expect(r.body).toMatchObject({ folder: { id: FOLDER, space: `team:${TEAM}` }, items: [{ id: FILE, space: `team:${TEAM}`, folder: FOLDER }] });
+    await call("POST", "/api/drive/folders", { name: "Q4", parent: null, space: `team:${TEAM}` });
+    expect(calls.at(-1)).toEqual({ method: "createFolder", args: [CALLER, { space: { kind: "team", teamId: TEAM }, parentId: null, name: "Q4" }] });
+    // Anything that is not a team's id is the workspace's space, never passed on.
+    await call("GET", "/api/drive?space=team:../x");
+    expect(calls.at(-1)!.args[1]).toEqual({ space: { kind: "workspace" }, folderId: null });
+  });
+
   it("a personal workspace has no private space of its own: its Drive already is one", async () => {
     const { calls, DRIVE } = setup();
     const { call } = await harness(DRIVE, { ...record, org: { ...record.org!, personal: true, slug: "p-abcdefabcdef", role: "owner" } });

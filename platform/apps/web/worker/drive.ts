@@ -2,10 +2,10 @@
 // the signed-in person, so no token reaches the browser and the page talks only to this origin. Upload parts
 // pass through here too: the page sends each 8 MiB part to /api, and this Worker hands it to Drive with the
 // upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
-import type { DriveCaller, DriveGrantee, DriveResult, DriveService, DriveShare, DriveSpace } from "@admetos/contracts";
+import { TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type DriveShare, type DriveSpace } from "@admetos/contracts";
 import type { DriveFolderView, DriveGranteeInput, DriveUploadState, DriveUploadTicket } from "../src/client/types";
 import { open, seal, sealKey, sha256url } from "./seal";
-import { driveCallerOf, type PeopleNames, toDriveDetail, toDriveFileItem, toDriveFolderItem, toDriveItems, toDriveShare } from "./shapes";
+import { driveCallerOf, type PeopleNames, spaceChoice, toDriveDetail, toDriveFileItem, toDriveFolderItem, toDriveItems, toDriveShare } from "./shapes";
 import type { SessionRecord } from "./vault";
 
 /** Drive's part size (DRIVE_PART_BYTES); a body over it is refused before it is read. */
@@ -41,7 +41,13 @@ function answer<T>(r: DriveResult<T>, ok: (v: T) => unknown): Response {
   return json({ error }, status);
 }
 
-const spaceOf = (choice: unknown, c: DriveCaller): DriveSpace => (choice === "private" && !c.personal ? { kind: "private", userId: c.userId } : { kind: "workspace" });
+/** The space the page names. A personal workspace has only its own; a team space names an Accounts team, and Drive decides who reaches it. */
+function spaceOf(choice: unknown, c: DriveCaller): DriveSpace {
+  if (c.personal || typeof choice !== "string") return { kind: "workspace" };
+  if (choice === "private") return { kind: "private", userId: c.userId };
+  const team = choice.startsWith("team:") ? TeamId.safeParse(choice.slice(5)) : null;
+  return team?.success ? { kind: "team", teamId: team.data } : { kind: "workspace" };
+}
 const idOk = (id: string | undefined, prefix?: string): id is string => !!id && ID.test(id) && (!prefix || id.startsWith(prefix));
 const str = (v: unknown, max = 255) => (typeof v === "string" && v.length > 0 && v.length <= max ? v : null);
 
@@ -95,7 +101,7 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
       if (folder && !idOk(folder, "fld_")) return json({ error: "not_found" }, 404);
       const trash = url.searchParams.get("trash") === "1";
       const r = await drive.list(c, { space: spaceOf(url.searchParams.get("space"), c), folderId: folder || null, ...(trash ? { trashed: true } : {}) });
-      return answer(r, (l): DriveFolderView => ({ folder: l.folder ? { id: l.folder.id, name: l.folder.name, space: l.folder.space.kind === "private" ? "private" : "workspace" } : null, items: toDriveItems(l, viewer, { trash }), path: (l.path ?? []).map((f) => ({ id: f.id, name: f.name })) }));
+      return answer(r, (l): DriveFolderView => ({ folder: l.folder ? { id: l.folder.id, name: l.folder.name, space: l.folder.space.kind === "app" ? "workspace" : spaceChoice(l.folder.space) } : null, items: toDriveItems(l, viewer, { trash }), path: (l.path ?? []).map((f) => ({ id: f.id, name: f.name })) }));
     }
     if (seg[0] === "search" && seg.length === 1) {
       const q = (url.searchParams.get("q") ?? "").trim().slice(0, 200);

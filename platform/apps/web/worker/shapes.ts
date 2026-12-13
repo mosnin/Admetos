@@ -2,7 +2,7 @@
 // network. Anything the platform record does not hold is left empty, never guessed.
 import type { Page } from "../src/client/port";
 import type { DriveCaller, DriveFile, DriveFolder, DriveListing, DriveShare, DriveSpace, WorkspaceMembers } from "@admetos/contracts";
-import type { DriveFileDetail, DriveItem, DriveShareView, Member, SetupInput, Team, SetupLedgerEntry, SetupState, Viewer, Wallet, WorkItem } from "../src/client/types";
+import type { DriveFileDetail, DriveItem, DriveShareView, DriveSpaceChoice, Member, SetupInput, Team, SetupLedgerEntry, SetupState, Viewer, Wallet, WorkItem } from "../src/client/types";
 import { setupLedger } from "../src/lib/onboarding/ledger";
 import type { SessionRecord } from "./vault";
 
@@ -142,9 +142,14 @@ export function toDriveFileItem(f: DriveFile, viewer: { id: string; name: string
   };
 }
 
+/** A space as the page names it: the workspace's, the viewer's own, or a team's by its id. */
+export function spaceChoice(space: Exclude<DriveSpace, { kind: "app" }>): DriveSpaceChoice {
+  return space.kind === "team" ? `team:${space.teamId}` : space.kind;
+}
+
 /** Where a node lives, as the page moves it: a product's own space has no choice on the page, so it says none. */
 function where(space: DriveSpace, folder: string | null): Pick<DriveItem, "space" | "folder"> {
-  return space.kind === "app" ? { folder } : { space: space.kind === "private" ? "private" : "workspace", folder };
+  return space.kind === "app" ? { folder } : { space: spaceChoice(space), folder };
 }
 
 /**
