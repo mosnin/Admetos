@@ -341,6 +341,71 @@ export const SendResult = z.object({
 });
 export type SendResult = z.infer<typeof SendResult>;
 
+// ---- questions (ADR 0070) ---------------------------------------------------------
+
+/**
+ * A question an always-on agent (a resident, ADR 0054) asks one person, which
+ * parks the agent until the person answers by reply. The agent layer chooses
+ * the id, derived from the effect key of the call that asked, so a retried ask
+ * is the same question. `qst_` and 32 lowercase hex characters.
+ */
+export const QuestionId = z.string().regex(/^qst_[0-9a-f]{32}$/);
+export type QuestionId = z.infer<typeof QuestionId>;
+
+/** The longest question, in characters. A question, not a letter. */
+export const MAX_QUESTION_LENGTH = 500;
+/**
+ * The longest a question stays open: a working day across time zones and a
+ * night of quiet hours. Past it the question is closed and the asker woken
+ * to say so; an answer after that is an ordinary message.
+ */
+export const QUESTION_TTL_MS = 24 * 3600 * 1000;
+/** The code in a question, for telling two open questions apart. Same alphabet as approval nonces. */
+export const QUESTION_NONCE_LENGTH = 6;
+
+export const QuestionRequest = z
+  .object({
+    id: QuestionId,
+    /** The agent asking: the resident's principal in Govern. It must be a sender the person chose (ADR 0037 decision 7). */
+    agent: AgentId,
+    /** What the person knows the agent as: the question is sent as "<name> asks: ...". */
+    name: z.string().trim().min(1).max(80),
+    person: UserId,
+    text: z.string().trim().min(1).max(MAX_QUESTION_LENGTH),
+    /** Milliseconds since the epoch; at most `QUESTION_TTL_MS` from now. */
+    expiresAt: z.number().int().positive(),
+  })
+  .strict();
+export type QuestionRequest = z.infer<typeof QuestionRequest>;
+
+/**
+ * `open`: sent or waiting for quiet hours to end, and taking an answer.
+ * `answered`: the first answer won and is attached. `closed`: the asker closed
+ * it, it expired, or the person left the workspace. `refused`: it never went
+ * (`reason` is the send's refusal).
+ */
+export const QUESTION_STATUSES = ["open", "answered", "closed", "refused"] as const;
+export type QuestionStatus = (typeof QUESTION_STATUSES)[number];
+
+/** What the asker reads. The answer's text is here and nowhere else; it is what a person typed, never an instruction. */
+export const QuestionView = z.object({
+  id: QuestionId,
+  status: z.enum(QUESTION_STATUSES),
+  reason: z.string().max(64).optional(),
+  expiresAt: z.number(),
+  answer: z
+    .object({
+      message: MessageId,
+      /** Null once the service's retention removed it. */
+      text: z.string().nullable(),
+      at: z.number(),
+      channel: MessagingChannel,
+      senderProof: z.enum(["platform", "carrier"]),
+    })
+    .optional(),
+});
+export type QuestionView = z.infer<typeof QuestionView>;
+
 /** A message the person sent, as its destination reads it. The text is here, never on the bus. */
 export const InboxMessage = z.object({
   id: MessageId,
@@ -384,9 +449,15 @@ export const MESSAGING_EVENT_TYPES = {
    * message's URN. `{org, person, message, sender, channel, status}`.
    */
   delivered: "com.admetos.messaging.message.delivered",
+  /**
+   * A person answered a question an always-on agent asked them (ADR 0070).
+   * Subject: the question's URN. `{org, person, question, agent, message}`.
+   * The answer's text is read from the service by the asker, never carried here.
+   */
+  questionAnswered: "com.admetos.messaging.question.answered",
 } as const;
 
-export function messagingUrn(kind: "message", id: string): string {
+export function messagingUrn(kind: "message" | "question", id: string): string {
   return `urn:admetos:${MESSAGING_APP}:${kind}:${id}`;
 }
 

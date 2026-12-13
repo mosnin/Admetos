@@ -117,6 +117,21 @@ export interface PromptRow {
   closed_at: number | null;
 }
 
+export interface QuestionRow {
+  id: string;
+  org_id: string;
+  party: string;
+  person_id: string;
+  message_id: string | null;
+  nonce_hash: string;
+  status: "open" | "answered" | "closed" | "refused";
+  reason: string | null;
+  answer_message_id: string | null;
+  expires_at: number;
+  created_at: number;
+  settled_at: number | null;
+}
+
 export function handleView(h: HandleRow, v: VerificationRow | null, now: number): HandleView {
   return {
     id: h.id,

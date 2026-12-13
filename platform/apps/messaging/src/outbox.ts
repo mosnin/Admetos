@@ -19,10 +19,11 @@ export interface PendingEvent {
   data: Record<string, unknown>;
 }
 
-export function eventStatement(db: D1Database, e: PendingEvent, now: number): D1PreparedStatement {
-  return db
-    .prepare("INSERT INTO outbox (id, org_id, type, subject, data, traceparent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .bind(newId("evt"), e.orgId, e.type, e.subject, JSON.stringify({ org: e.orgId, ...e.data }), outboundTraceparent() ?? null, now);
+export function eventStatement(db: D1Database, e: PendingEvent, now: number, when?: { sql: string; binds: unknown[] }): D1PreparedStatement {
+  const values = [newId("evt"), e.orgId, e.type, e.subject, JSON.stringify({ org: e.orgId, ...e.data }), outboundTraceparent() ?? null, now];
+  // With `when`, written only if the condition holds inside the same batch: an event for a change that lost its race is never published.
+  if (when) return db.prepare(`INSERT INTO outbox (id, org_id, type, subject, data, traceparent, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${when.sql}`).bind(...values, ...when.binds);
+  return db.prepare("INSERT INTO outbox (id, org_id, type, subject, data, traceparent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(...values);
 }
 
 interface Row {

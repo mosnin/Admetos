@@ -1698,6 +1698,24 @@ describe("untrusted output labels the caller (ADR 0040)", () => {
     expect(later.structuredContent).toMatchObject({ reasons: [{ code: "floor.irreversible_two_agents" }] });
   });
 
+  it("records untrusted input a caller says it holds, before the check, and never lets it clear a label (ADR 0070)", async () => {
+    w.catalog[0]!.tools = tools();
+    const token = await agentToken();
+    const label = { since: new Date(1_800_000_000_000 - 60_000).toISOString(), app: "messaging", tool: "question" };
+    await w.tool(token, "operate_read_settings", {});
+    expect(w.policy.requests.at(-1)!.context.taint).toBeUndefined();
+    const sent = await w.rpc(token, "tools/call", { name: "operate_send_email", arguments: {}, _meta: { "com.admetos/untrusted-input": label } }, "acme");
+    expect((sent.json.result as { structuredContent: { reasons: { code: string }[] } }).structuredContent.reasons).toContainEqual({ code: "taint.untrusted_input" });
+    expect(w.policy.requests.at(-1)!.context.taint).toEqual(label);
+    // An older label changes nothing; a label from the future counts from now.
+    await w.rpc(token, "tools/call", { name: "operate_send_email", arguments: {}, _meta: { "com.admetos/untrusted-input": { ...label, since: new Date(0).toISOString() } } }, "acme");
+    expect(w.policy.requests.at(-1)!.context.taint).toEqual(label);
+    await w.rpc(token, "tools/call", { name: "operate_send_email", arguments: {}, _meta: { "com.admetos/untrusted-input": { ...label, since: new Date(4_000_000_000_000).toISOString() } } }, "acme");
+    expect(w.policy.requests.at(-1)!.context.taint).toEqual({ ...label, since: new Date(1_800_000_000_000).toISOString() });
+    const bad = await w.rpc(token, "tools/call", { name: "operate_send_email", arguments: {}, _meta: { "com.admetos/untrusted-input": "clean" } }, "acme");
+    expect(bad.json.error).toMatchObject({ code: -32602 });
+  });
+
   it("labels only the chain that read it", async () => {
     w.catalog[0]!.tools = tools();
     await w.tool(await personToken(), "operate_read_inbox", {});

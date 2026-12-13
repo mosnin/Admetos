@@ -1,0 +1,152 @@
+import { describe, expect, it } from "vitest";
+import { ACCOUNTS_EVENT_TYPES, MESSAGING_EVENT_TYPES, QUESTION_TTL_MS, messagingUrn } from "@admetos/contracts";
+import { AGENT, ALICE, ALICE_PHONE, BOB, BOB_PHONE, ORG_A, ORG_B, OTHER_AGENT, agentToken, harness, lifecycleToken, manageToken, productToken } from "./harness.js";
+
+/** Questions an always-on agent asks a person (ADR 0070). */
+
+const Q1 = `qst_${"1".repeat(32)}`;
+const Q2 = `qst_${"2".repeat(32)}`;
+const layer = (orgId = ORG_A) => productToken({ app: "agents", orgId });
+
+async function ready(h: ReturnType<typeof harness>, user = ALICE, phone = ALICE_PHONE, agent = AGENT) {
+  await h.linked(user, phone);
+  const r = await h.call("PUT", "/v1/manage/route", manageToken({ user }), { destination: { kind: "agent", id: agent }, approvals: false });
+  expect(r.status).toBe(204);
+}
+
+function ask(h: ReturnType<typeof harness>, o: { id?: string; person?: string; agent?: string; text?: string; token?: Promise<string> } = {}) {
+  return h.call("POST", "/v1/questions", o.token ?? layer(), { id: o.id ?? Q1, agent: o.agent ?? AGENT, name: "Triage", person: o.person ?? ALICE, text: o.text ?? "Which client did you mean?", expiresAt: h.state.clock + QUESTION_TTL_MS });
+}
+
+const read = (h: ReturnType<typeof harness>, id = Q1, agent = AGENT) => h.call("GET", `/v1/questions/${id}?agent=${agent}`, layer());
+const codeIn = (text: string) => /code ([A-Z0-9]{6})/.exec(text)![1]!;
+const answered = (h: ReturnType<typeof harness>) => h.outbox().filter((e) => e.type === MESSAGING_EVENT_TYPES.questionAnswered);
+
+describe("questions an agent asks a person", () => {
+  it("asks as one send, and the first reply on that handle is the answer, published as ids only", async () => {
+    const h = harness();
+    await ready(h);
+    const a = await ask(h);
+    expect(a.status).toBe(201);
+    expect(a.json.question).toMatchObject({ id: Q1, status: "open" });
+    expect(h.provider.textsTo(ALICE_PHONE).at(-1)).toMatch(/^Triage asks: Which client did you mean\?\nReply to answer \(code [A-Z0-9]{6}\)\.$/);
+    // A retry of the same question is the same question: nothing more is sent.
+    const sends = h.provider.textsTo(ALICE_PHONE).length;
+    expect((await ask(h)).json.question.status).toBe("open");
+    expect(h.provider.textsTo(ALICE_PHONE)).toHaveLength(sends);
+
+    expect(await h.inbound(ALICE_PHONE, "Acme, the Berlin office")).toBe(204);
+    const q = (await read(h)).json.question;
+    expect(q).toMatchObject({ status: "answered", answer: { text: "Acme, the Berlin office", channel: "imessage", senderProof: "platform" } });
+    const [e] = answered(h);
+    expect(e!.subject).toBe(messagingUrn("question", Q1));
+    expect(JSON.parse(e!.data)).toEqual({ org: ORG_A, person: ALICE, question: Q1, agent: AGENT, message: q.answer.message });
+    expect(e!.data).not.toContain("Acme");
+    // It is the question's answer, not a second copy in the agent's inbox.
+    const inbox = await h.rpc(agentToken(), "tools/call", { name: "inbox", arguments: {} });
+    expect(inbox.json.result.structuredContent.messages).toEqual([]);
+    // The next message is an ordinary one again.
+    await h.inbound(ALICE_PHONE, "Also, thanks");
+    expect(answered(h)).toHaveLength(1);
+    expect(h.outbox().filter((x) => x.type === MESSAGING_EVENT_TYPES.received)).toHaveLength(1);
+  });
+
+  it("claims once under concurrent replies: one answer wins, the other is an ordinary message", async () => {
+    const h = harness();
+    await ready(h);
+    await ask(h);
+    await Promise.all([h.inbound(ALICE_PHONE, "Acme"), h.inbound(ALICE_PHONE, "No wait, Globex")]);
+    expect(answered(h)).toHaveLength(1);
+    expect(h.outbox().filter((x) => x.type === MESSAGING_EVENT_TYPES.received)).toHaveLength(1);
+    const q = (await read(h)).json.question;
+    expect(["Acme", "No wait, Globex"]).toContain(q.answer.text);
+    // A redelivered reply is the provider's duplicate and changes nothing.
+    await h.inbound(ALICE_PHONE, "Acme", { id: "dlv_again" });
+    await h.inbound(ALICE_PHONE, "Acme", { id: "dlv_again" });
+    expect(answered(h)).toHaveLength(1);
+  });
+
+  it("ignores a reply from anyone but the person asked", async () => {
+    const h = harness();
+    await ready(h);
+    await ready(h, BOB, BOB_PHONE);
+    await ask(h);
+    await h.inbound(BOB_PHONE, "It was Globex");
+    expect(answered(h)).toHaveLength(0);
+    expect((await read(h)).json.question.status).toBe("open");
+    // A stranger is ignored outright.
+    await h.inbound("+15550100199", "Globex");
+    expect((await read(h)).json.question.status).toBe("open");
+  });
+
+  it("tells two open questions apart by their code", async () => {
+    const h = harness();
+    await ready(h);
+    await ask(h, { id: Q1, text: "Which client?" });
+    const second = await ask(h, { id: Q2, text: "Which week?", agent: AGENT });
+    expect(second.json.question.status).toBe("open");
+    const code2 = codeIn(h.provider.textsTo(ALICE_PHONE).at(-1)!);
+    await h.inbound(ALICE_PHONE, "Next week");
+    expect(h.provider.textsTo(ALICE_PHONE).at(-1)).toBe("More than one question is open. Start your answer with its code.");
+    expect(answered(h)).toHaveLength(0);
+    await h.inbound(ALICE_PHONE, `${code2.toLowerCase()}: next week`);
+    expect((await read(h, Q2)).json.question.answer.text).toBe("next week");
+    expect((await read(h, Q1)).json.question.status).toBe("open");
+  });
+
+  it("takes no answer once closed or expired, and an answer that won first stays the answer", async () => {
+    const h = harness();
+    await ready(h);
+    await ask(h);
+    const closed = await h.call("POST", `/v1/questions/${Q1}/close`, layer(), { agent: AGENT });
+    expect(closed.json.question).toMatchObject({ status: "closed", reason: "closed" });
+    await h.inbound(ALICE_PHONE, "Acme");
+    expect(answered(h)).toHaveLength(0);
+
+    await ask(h, { id: Q2 });
+    h.state.clock += QUESTION_TTL_MS;
+    expect((await read(h, Q2)).json.question).toMatchObject({ status: "closed", reason: "expired" });
+    await h.inbound(ALICE_PHONE, "Acme");
+    expect(answered(h)).toHaveLength(0);
+    expect((await h.call("POST", `/v1/questions/${Q2}/close`, layer(), { agent: AGENT })).json.question).toMatchObject({ status: "closed", reason: "expired" });
+
+    const h2 = harness();
+    await ready(h2);
+    await ask(h2);
+    await h2.inbound(ALICE_PHONE, "Acme");
+    expect((await h2.call("POST", `/v1/questions/${Q1}/close`, layer(), { agent: AGENT })).json.question).toMatchObject({ status: "answered", answer: { text: "Acme" } });
+  });
+
+  it("asks only someone who chose the agent, through the same consent as any send", async () => {
+    const h = harness();
+    await h.linked();
+    const a = await ask(h);
+    expect(a.json.question).toMatchObject({ status: "refused", reason: "not_permitted" });
+    await h.inbound(ALICE_PHONE, "Acme");
+    expect(answered(h)).toHaveLength(0);
+  });
+
+  it("is the agent layer's alone, and another agent's or workspace's question is not there", async () => {
+    const h = harness();
+    await ready(h);
+    expect((await ask(h, { token: productToken({ app: "podium" }) })).status).toBe(403);
+    expect((await h.call("POST", "/v1/questions", agentToken(), {})).status).toBe(401);
+    await ask(h);
+    expect((await read(h, Q1, OTHER_AGENT)).status).toBe(404);
+    expect((await h.call("GET", `/v1/questions/${Q1}?agent=${AGENT}`, layer(ORG_B))).status).toBe(404);
+    // The same id cannot be taken over by another agent.
+    expect((await ask(h, { agent: OTHER_AGENT })).status).toBe(409);
+    // Nor asked for longer than a day.
+    expect((await h.call("POST", "/v1/questions", layer(), { id: Q2, agent: AGENT, name: "Triage", person: ALICE, text: "?", expiresAt: h.state.clock + 2 * QUESTION_TTL_MS })).status).toBe(400);
+  });
+
+  it("closes a person's questions when they leave the workspace, and erases them with the account", async () => {
+    const h = harness();
+    await ready(h);
+    await ask(h);
+    await h.call("POST", "/v1/lifecycle", lifecycleToken(), { events: [{ id: "evt_left_0001", type: ACCOUNTS_EVENT_TYPES.memberRemoved, orgid: ORG_A, data: { org: ORG_A, memberId: "mem_00000001", userId: ALICE, role: "member", reason: "left", by: ALICE } }] });
+    expect((await read(h)).json.question).toMatchObject({ status: "closed", reason: "member_removed" });
+    await h.call("POST", "/v1/lifecycle", lifecycleToken(), { events: [{ id: "evt_gone_0001", type: ACCOUNTS_EVENT_TYPES.personErased, orgid: ORG_A, data: { org: ORG_A, userId: ALICE, by: ALICE } }] });
+    expect(h.raw.prepare("SELECT COUNT(*) AS n FROM questions").get()).toEqual({ n: 0 });
+  });
+});

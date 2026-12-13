@@ -31,6 +31,7 @@ export function messagingManifest(publicUrl: string): Record<string, unknown> {
         { type: MESSAGING_EVENT_TYPES.received, description: "A person's message reached the agent or product they chose. Ids only." },
         { type: MESSAGING_EVENT_TYPES.sent, description: "A message to a person went out, waited for quiet hours to end, or was refused. Ids only." },
         { type: MESSAGING_EVENT_TYPES.approvalAnswered, description: "A person approved or refused a held call by reply." },
+        { type: MESSAGING_EVENT_TYPES.questionAnswered, description: "A person answered a question an agent asked them. Ids only; the asker reads the answer from the service." },
         { type: MESSAGING_EVENT_TYPES.delivered, description: "A message that went out reached the person, was read, or failed after it was sent. Ids only." },
       ],
       // What the install grants. The service reads them through a pull consumer, so the endpoint never receives a push.

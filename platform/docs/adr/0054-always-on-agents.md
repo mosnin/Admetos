@@ -88,9 +88,11 @@ New: `packages/residents`, the contracts in `residents.ts`, the gateway's idempo
 4. Allow Govern's specialist provisioning (`/api/v2/specialists`) to accept keys starting `r-` from the agent layer's client.
 5. Set the price table (micro-dollars per million tokens) for the models offered on Admetos credits.
 6. Deploy `apps/mcp` (the idempotency key check).
+7. For asking a person (ADR 0070): apply messaging migration `0005_questions.sql`, give the agent layer's machine client `messaging:send` at the messaging audience, subscribe it to `com.admetos.messaging.question.answered`, and pass `messagingAsks` as the host's `asks`.
 
 ## Consequences
 
 - Admetos hosts agents. The agent layer now runs code on a schedule for every org with residents, which is a cost line: the default budget caps it per resident.
 - The gateway carries an idempotency key for any caller, which benefits agents that are not residents.
+- Amended by ADR 0070: a turn now drains every waiting wake (decision 5's "one turn at a time" is one turn per batch, not per wake), a failed turn that sent nothing runs its wakes once more, and a resident can ask a person a question and wake on the answer (wake kind `answer`).
 - What is still owed: the app's conversation surface (`chat`, `send`) on top of `summon`, and residents as members of multiplayer sessions once ADRs 0042 to 0044 land.

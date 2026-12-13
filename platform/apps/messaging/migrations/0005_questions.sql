@@ -1,0 +1,20 @@
+-- Questions an always-on agent asks one person (ADR 0070). The question's text travels as an ordinary outbound
+-- message (message_id), and is dropped once sent like any other; the answer is an ordinary inbound message
+-- (answer_message_id) kept for the inbox's retention. This row holds only ids, the nonce's hash and the state:
+-- open until the first answer claims it (status = 'answered', compare-and-set), the asker closes it, or it expires.
+CREATE TABLE questions (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL,
+  party TEXT NOT NULL,
+  person_id TEXT NOT NULL,
+  message_id TEXT,
+  nonce_hash TEXT NOT NULL,
+  status TEXT NOT NULL,
+  reason TEXT,
+  answer_message_id TEXT,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  settled_at INTEGER
+);
+CREATE INDEX questions_person ON questions (person_id, status);
+CREATE INDEX questions_party ON questions (org_id, party);

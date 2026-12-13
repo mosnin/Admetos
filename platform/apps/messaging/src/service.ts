@@ -9,6 +9,8 @@ import {
   MAX_HANDLES_PER_PERSON,
   MESSAGE_RETENTION_MS,
   MESSAGING_EVENT_TYPES,
+  QUESTION_NONCE_LENGTH,
+  QUESTION_TTL_MS,
   SEND_LIMITS,
   VERIFY_CODE_LENGTH,
   VERIFY_CODE_TTL_SECONDS,
@@ -28,11 +30,14 @@ import {
   type HandleView,
   type InboundMessage,
   type InboxMessage,
+  type MessageId,
   type DeliveryReceipt,
   type MessagingChannel,
   type ReplyAction,
   type MessagingLifecycleDelivery,
   type MessagingProvider,
+  type QuestionRequest,
+  type QuestionView,
   type QuietHours,
   type SendRequest,
   type SendResult,
@@ -55,6 +60,7 @@ import {
   type HandleRow,
   type MessageRow,
   type PromptRow,
+  type QuestionRow,
   type RouteRow,
   type VerificationRow,
 } from "./store.js";
@@ -122,6 +128,10 @@ export const COPY = {
   approveInBrowser: (link: string) => `Approve this one in your browser: ${link}`,
   noSuchPrompt: "That code doesn't match a request. It may have expired.",
   alreadyDecided: "That request is already decided.",
+  question: (name: string, text: string, nonce: string) => `${name} asks: ${text}\nReply to answer (code ${nonce}).`,
+  questionAnswered: "Thanks, passed on.",
+  questionWhich: "More than one question is open. Start your answer with its code.",
+  questionClosed: "That question is closed.",
 } as const;
 
 // ---- managing (Accounts, for the person at their Messaging page) --------------------
@@ -443,6 +453,9 @@ async function receiveOne(core: Core, m: InboundMessage, via: string | null): Pr
   // Email senders are a header anyone can write: email carries answers that refuse, never messages.
   const proof = CHANNEL_SENDER_PROOF[m.channel];
   if (proof === "none") return "ignored";
+
+  // An answer to a question an agent asked on this handle (ADR 0070) goes to that question, once.
+  if (await answerQuestion(core, here, m, now)) return "answer";
 
   const route = await routeFor(core, h, now, { provider: via, line: m.line });
   if (!route) {
@@ -934,6 +947,139 @@ export async function onGovernEvent(core: Core, orgId: string, e: { type: string
   else if (e.type === CALL_APPROVAL_EVENT_TYPES.decided || e.type === CALL_APPROVAL_EVENT_TYPES.executed) await closePrompts(core, orgId, e.subject);
 }
 
+// ---- questions (ADR 0070) -------------------------------------------------------------
+
+async function questionRow(core: Core, id: string): Promise<QuestionRow | null> {
+  return core.db.prepare("SELECT * FROM questions WHERE id = ?").bind(id).first<QuestionRow>();
+}
+
+/** What the asker reads. A question past its expiry reads as closed, whether or not anything closed it yet. */
+async function questionView(core: Core, q: QuestionRow): Promise<QuestionView> {
+  const expired = q.status === "open" && core.now() >= q.expires_at;
+  const view: QuestionView = { id: q.id as QuestionView["id"], status: expired ? "closed" : q.status, expiresAt: q.expires_at, ...(expired ? { reason: "expired" } : q.reason ? { reason: q.reason } : {}) };
+  if (q.status === "answered" && q.answer_message_id) {
+    const m = await core.db.prepare("SELECT * FROM messages WHERE id = ?").bind(q.answer_message_id).first<MessageRow>();
+    if (m?.channel) view.answer = { message: m.id as MessageId, text: m.text, at: m.created_at, channel: m.channel, senderProof: CHANNEL_SENDER_PROOF[m.channel] === "platform" ? "platform" : "carrier" };
+  }
+  return view;
+}
+
+async function ownQuestion(core: Core, orgId: string, agent: string, id: string): Promise<QuestionRow> {
+  const q = await questionRow(core, id);
+  // Another workspace's or another agent's question is not there.
+  if (!q || q.org_id !== orgId || q.party !== `agent:${agent}`) throw new Refused(404, "not_found", "no such question");
+  return q;
+}
+
+/**
+ * An agent asks a person one question (ADR 0070). It goes as one send, so
+ * consent, opt-out, limits and quiet hours apply exactly as to any message;
+ * the same id is the same question, whatever the asker retries.
+ */
+export async function askQuestion(core: Core, orgId: string, req: QuestionRequest): Promise<QuestionView> {
+  const now = core.now();
+  const party = `agent:${req.agent}`;
+  let q = await questionRow(core, req.id);
+  if (q && (q.org_id !== orgId || q.party !== party || q.person_id !== req.person)) throw new Refused(409, "conflict", "that question id is taken");
+  if (q && (q.status !== "open" || q.message_id)) return questionView(core, q);
+  if (!q && (req.expiresAt <= now || req.expiresAt > now + QUESTION_TTL_MS + MINUTE)) throw new Refused(400, "invalid_request", "a question expires within a day");
+  // The code only tells two open questions apart; the handle the answer comes from is what binds it.
+  const nonce = newCode(QUESTION_NONCE_LENGTH);
+  if (q) {
+    await core.db.prepare("UPDATE questions SET nonce_hash = ? WHERE id = ? AND message_id IS NULL").bind(await sha256(nonce), q.id).run();
+  } else {
+    await core.db
+      .prepare("INSERT OR IGNORE INTO questions (id, org_id, party, person_id, nonce_hash, status, expires_at, created_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?)")
+      .bind(req.id, orgId, party, req.person, await sha256(nonce), req.expiresAt, now)
+      .run();
+    q = (await questionRow(core, req.id))!;
+    if (q.org_id !== orgId || q.party !== party || q.person_id !== req.person) throw new Refused(409, "conflict", "that question id is taken");
+  }
+  const sent = await send(core, orgId, { kind: "agent", id: req.agent }, { person: req.person, text: COPY.question(req.name, req.text, nonce), idempotencyKey: `question:${req.id}` });
+  const refused = sent.status === "refused" || sent.status === "failed";
+  await core.db
+    .prepare("UPDATE questions SET message_id = ?, status = ?, reason = ?, settled_at = ? WHERE id = ? AND status = 'open'")
+    .bind(sent.id, refused ? "refused" : "open", refused ? (sent.reason ?? "failed") : null, refused ? now : null, req.id)
+    .run();
+  return questionView(core, (await questionRow(core, req.id))!);
+}
+
+export async function readQuestion(core: Core, orgId: string, agent: string, id: string): Promise<QuestionView> {
+  return questionView(core, await ownQuestion(core, orgId, agent, id));
+}
+
+/** The asker gives up on a question (it expired, or the agent was paused). An answer that won first stays the answer. */
+export async function closeQuestion(core: Core, orgId: string, agent: string, id: string): Promise<QuestionView> {
+  const q = await ownQuestion(core, orgId, agent, id);
+  const now = core.now();
+  await core.db
+    .prepare("UPDATE questions SET status = 'closed', reason = ?, settled_at = ? WHERE id = ? AND status = 'open'")
+    .bind(now >= q.expires_at ? "expired" : "closed", now, id)
+    .run();
+  return questionView(core, (await questionRow(core, id))!);
+}
+
+/**
+ * A person's message on the handle a question went to. A leading code names
+ * the question; without one, the only question open in this conversation is
+ * the one answered. The first answer claims it (compare-and-set, with the
+ * answer and its event in the same batch); anything after is an ordinary
+ * message, or, if it named a closed question by its code, told so.
+ */
+async function answerQuestion(core: Core, h: HandleRow, m: InboundMessage, now: number): Promise<boolean> {
+  const open = (
+    await core.db
+      .prepare(
+        "SELECT q.*, o.conversation AS conversation FROM questions q JOIN messages o ON o.id = q.message_id WHERE q.person_id = ? AND q.status = 'open' AND q.expires_at > ? AND o.handle_id = ? AND o.status = 'sent' ORDER BY q.created_at",
+      )
+      .bind(h.person_id, now, h.id)
+      .all<QuestionRow & { conversation: string | null }>()
+  ).results;
+  if (!open.length) return false;
+  let text = m.text.trim();
+  let q: (typeof open)[number] | undefined;
+  const lead = new RegExp(`^([A-Za-z0-9]{${QUESTION_NONCE_LENGTH}})(?:[\\s:,.]+|$)`).exec(text);
+  if (lead) {
+    const hash = await sha256(lead[1]!.toUpperCase());
+    q = open.find((x) => x.nonce_hash === hash);
+    if (q) text = text.slice(lead[0].length).trim() || text;
+  }
+  if (!q) {
+    const here = open.filter((x) => x.conversation === null || x.conversation === m.conversation);
+    if (here.length > 1) {
+      await reply(core, h, COPY.questionWhich, `question:${m.deliveryId}`);
+      return true;
+    }
+    q = here[0];
+  }
+  if (!q) return false;
+  const id = newId("msg");
+  const won = { sql: "EXISTS (SELECT 1 FROM questions WHERE id = ? AND answer_message_id = ?)", binds: [q.id, id] };
+  const [claimed] = await core.db.batch([
+    core.db.prepare("UPDATE questions SET status = 'answered', answer_message_id = ?, settled_at = ? WHERE id = ? AND status = 'open' AND expires_at > ?").bind(id, now, q.id, now),
+    // The answer is a message to the agent that asked, read through the question rather than the inbox.
+    core.db
+      .prepare(
+        `INSERT INTO messages (id, direction, person_id, org_id, handle_id, channel, party, text, status, provider_message_id, conversation, read_at, created_at) SELECT ?, 'in', ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ? WHERE ${won.sql}`,
+      )
+      .bind(id, h.person_id, q.org_id, h.id, m.channel, q.party, text, m.providerMessageId, m.conversation, now, now, ...won.binds),
+    eventStatement(
+      core.db,
+      { orgId: q.org_id, type: MESSAGING_EVENT_TYPES.questionAnswered, subject: messagingUrn("question", q.id), data: { person: h.person_id, question: q.id, agent: q.party.slice("agent:".length), message: id } },
+      now,
+      won,
+    ),
+  ]);
+  if (!claimed!.meta.changes) {
+    // Someone else's answer won the race. Named by its code, it is told; otherwise it is an ordinary message.
+    if (!lead || text === m.text.trim()) return false;
+    await reply(core, h, COPY.questionClosed, `question:${m.deliveryId}`);
+    return true;
+  }
+  await reply(core, h, COPY.questionAnswered, `question:${m.deliveryId}`);
+  return true;
+}
+
 // ---- lifecycle ----------------------------------------------------------------------
 
 /** Accounts' lifecycle events (ADR 0020), each once. Only events about the token's own workspace apply. */
@@ -971,6 +1117,7 @@ async function applyEffect(core: Core, effect: NonNullable<ReturnType<typeof mes
         db.prepare("DELETE FROM settings WHERE person_id = ?").bind(effect.userId),
         db.prepare("DELETE FROM consents WHERE person_id = ?").bind(effect.userId),
         db.prepare("DELETE FROM prompts WHERE person_id = ?").bind(effect.userId),
+        db.prepare("DELETE FROM questions WHERE person_id = ?").bind(effect.userId),
         db.prepare("DELETE FROM messages WHERE person_id = ?").bind(effect.userId),
         db.prepare("DELETE FROM install_states WHERE person_id = ?").bind(effect.userId),
         // An install outlives the person who made it; their id does not.
@@ -983,6 +1130,7 @@ async function applyEffect(core: Core, effect: NonNullable<ReturnType<typeof mes
         db.prepare("DELETE FROM routes WHERE person_id = ? AND org_id = ?").bind(effect.userId, effect.org),
         db.prepare("DELETE FROM grants WHERE person_id = ? AND org_id = ?").bind(effect.userId, effect.org),
         db.prepare("UPDATE prompts SET closed_at = ? WHERE person_id = ? AND org_id = ? AND closed_at IS NULL").bind(core.now(), effect.userId, effect.org),
+        db.prepare("UPDATE questions SET status = 'closed', reason = 'member_removed', settled_at = ? WHERE person_id = ? AND org_id = ? AND status = 'open'").bind(core.now(), effect.userId, effect.org),
         db.prepare("DELETE FROM messages WHERE person_id = ? AND org_id = ?").bind(effect.userId, effect.org),
         db.prepare("UPDATE settings SET default_org = NULL WHERE person_id = ? AND default_org = ?").bind(effect.userId, effect.org),
       ]);
@@ -992,6 +1140,7 @@ async function applyEffect(core: Core, effect: NonNullable<ReturnType<typeof mes
         db.prepare("DELETE FROM routes WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM grants WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM prompts WHERE org_id = ?").bind(effect.org),
+        db.prepare("DELETE FROM questions WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM messages WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM consumers WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM agents WHERE org_id = ?").bind(effect.org),
@@ -1010,6 +1159,7 @@ async function applyEffect(core: Core, effect: NonNullable<ReturnType<typeof mes
         db.prepare("DELETE FROM grants WHERE org_id = ? AND sender = ?").bind(effect.org, key),
         db.prepare("UPDATE messages SET text = NULL, read_at = COALESCE(read_at, ?) WHERE org_id = ? AND party = ? AND direction = 'in'").bind(core.now(), effect.org, key),
         db.prepare("UPDATE messages SET status = 'refused', reason = 'not_permitted', text = NULL WHERE org_id = ? AND party = ? AND status = 'deferred'").bind(effect.org, key),
+        db.prepare("UPDATE questions SET status = 'closed', reason = 'revoked', settled_at = ? WHERE org_id = ? AND party = ? AND status = 'open'").bind(core.now(), effect.org, key),
         ...(effect.kind === "agent"
           ? [db.prepare("DELETE FROM agents WHERE org_id = ? AND agent_id = ?").bind(effect.org, effect.agentId), db.prepare("DELETE FROM agent_colors WHERE org_id = ? AND agent_id = ?").bind(effect.org, effect.agentId)]
           : []),
@@ -1036,6 +1186,7 @@ export async function upkeep(core: Core): Promise<{ expired: number }> {
     core.db.prepare("DELETE FROM messages WHERE created_at < ?").bind(now - 30 * DAY),
     core.db.prepare("DELETE FROM deliveries WHERE at < ?").bind(now - 7 * DAY),
     core.db.prepare("DELETE FROM prompts WHERE expires_at < ?").bind(now - 7 * DAY),
+    core.db.prepare("DELETE FROM questions WHERE expires_at < ?").bind(now - 30 * DAY),
     core.db.prepare("DELETE FROM lifecycle_events WHERE at < ?").bind(now - 30 * DAY),
     core.db.prepare("DELETE FROM install_states WHERE expires_at < ?").bind(now),
   ]);

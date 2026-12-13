@@ -11,7 +11,10 @@ import {
   MessageId,
   MessagingChannel,
   MessagingLifecycleDelivery,
+  QuestionId,
+  QuestionRequest,
   QuietHours,
+  RESIDENTS_APP,
   SendRequest,
   isAgentToken,
   parseDestinationKey,
@@ -31,12 +34,15 @@ import {
   addHandle,
   applyLifecycle,
   applyReceipts,
+  askQuestion,
   clearRoute,
+  closeQuestion,
   confirmHandle,
   grantSender,
   inbox,
   manageState,
   noteAgent,
+  readQuestion,
   receive,
   removeHandle,
   send,
@@ -259,6 +265,36 @@ export function createApp(deps: Deps) {
   app.post("/v1/inbox/ack", authed, product("messaging:read"), async (c) => {
     const b = await body(c, z.object({ ids: z.array(MessageId).min(1).max(100) }));
     return c.json({ acknowledged: await acknowledge(core, c.get("claims").org.id, productSender(c), b.ids) });
+  });
+
+  // ---- questions: the agent layer asks a person for one of its residents (ADR 0070) -----------
+
+  /** Only the agent layer's own machine token may speak for an agent it hosts; an agent's own token goes through the gateway. */
+  const agentLayer = async (c: Context<Env>, next: () => Promise<void>) => {
+    const claims = c.get("claims");
+    if (claims.app !== RESIDENTS_APP || claims.org.role !== APP_ROLE || !claims.scope.split(/\s+/).includes("messaging:send")) {
+      return c.json({ error: "forbidden", message: "only the agent layer asks questions for its agents" }, 403);
+    }
+    await next();
+  };
+  const questionParam = (c: Context) => {
+    const id = QuestionId.safeParse(c.req.param("id"));
+    if (!id.success) throw new Refused(404, "not_found", "no such question");
+    return id.data;
+  };
+  const agentOf = (raw: unknown) => {
+    const id = AgentId.safeParse(raw);
+    if (!id.success) throw new Refused(400, "invalid_request", "agent is agt_…");
+    return id.data;
+  };
+  app.post("/v1/questions", authed, agentLayer, async (c) => {
+    const q = await askQuestion(core, c.get("claims").org.id, await body(c, QuestionRequest));
+    return c.json({ question: q }, q.status === "refused" ? 200 : 201);
+  });
+  app.get("/v1/questions/:id", authed, agentLayer, async (c) => c.json({ question: await readQuestion(core, c.get("claims").org.id, agentOf(c.req.query("agent")), questionParam(c)) }));
+  app.post("/v1/questions/:id/close", authed, agentLayer, async (c) => {
+    const b = await body(c, z.object({ agent: AgentId }));
+    return c.json({ question: await closeQuestion(core, c.get("claims").org.id, agentOf(b.agent), questionParam(c)) });
   });
 
   // ---- agents' faces (ADR 0066) -----------------------------------------------------------
