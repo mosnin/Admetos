@@ -14,11 +14,30 @@ CREATE TABLE bulk_plan (
   undoes TEXT,
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
-  -- Set once, by the one apply that claims it; a second apply answers `result`.
+  -- When the apply that holds it stops holding it. Null: never started. Past: whoever made it may resume it.
+  claimed_until INTEGER,
+  -- Set once every item has an outcome: the answer, and when it was finished.
   applied_at INTEGER,
   result TEXT
 );
 CREATE INDEX bulk_plan_expiry ON bulk_plan (expires_at);
+
+-- One row per item of a plan that has been applied, written in the same transaction as the item's change, so
+-- an apply that stops halfway leaves no changed file without its record, and a resume does only the rest.
+CREATE TABLE bulk_plan_item (
+  plan_id TEXT NOT NULL,
+  n INTEGER NOT NULL CHECK (n >= 0),
+  file_id TEXT NOT NULL,
+  outcome TEXT NOT NULL CHECK (outcome IN ('applied', 'skipped')),
+  reason TEXT,
+  -- For an applied item: the item that puts it back, JSON {file, to, state}.
+  undo TEXT,
+  PRIMARY KEY (plan_id, n)
+);
+
+-- Every change to a file moves its revision on, so a plan can tell that a file changed since it was planned
+-- even when the change was undone (trashed and restored again). Background previews do not count.
+ALTER TABLE file ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
 
 -- Whether anyone else in a workspace still holds the same bytes, asked when a file is purged.
 CREATE INDEX file_digest ON file (org_id, sha256) WHERE trashed_at IS NULL;

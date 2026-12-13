@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCompensatingCall, changedFields, DRIVE_BULK_MAX_ITEMS, DRIVE_BULK_PLAN_SECONDS, DRIVE_TOOLS, writtenFields } from "@admetos/contracts";
-import { applyBulkPlan, createFolder, DriveError, getBulkPlan, getFile, moveFile, planBulk, purge, renameFile, restore, sweep, trash, writeFile, type Drive, type Principal } from "../src/drive.js";
-import { ADA, agent, BOB, http, person, text, world } from "./harness.js";
+import { applyBulkPlan, createFolder, DriveError, getBulkPlan, getFile, moveFile, planBulk, purge, renameFile, restore, share, sweep, trash, writeFile, type Drive, type Principal } from "../src/drive.js";
+import { ADA, agent, BOB, CAROL, http, person, text, world } from "./harness.js";
 
 async function refusal(work: Promise<unknown>): Promise<string> {
   try {
@@ -225,5 +225,101 @@ describe("purging the last copy", () => {
     const a = await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("secret plan") });
     await trash(w.drive, person(ADA), a.id);
     expect(await purge(w.drive, person(ADA), a.id)).toEqual({ lastCopy: true });
+  });
+});
+
+describe("bulk plans that stop halfway", () => {
+  it("record each change with its outcome, and a resume by the maker finishes the rest exactly once", async () => {
+    const w = world();
+    const [a, b, c] = await three(w.drive);
+    const plan = await planBulk(w.drive, person(ADA), { op: "trash", files: [a!.id, b!.id, c!.id] });
+    const args = { plan: plan.plan, digest: plan.digest, count: 3 };
+    // The Worker stops while the second file's change is on its way: that batch never reaches the database.
+    const db = w.drive.db;
+    let items = 0;
+    w.drive.db = {
+      prepare: (q: string) => db.prepare(q),
+      batch: async (stmts: D1PreparedStatement[]) => {
+        if (stmts.some((st) => /UPDATE file SET trashed_at/.test((st as unknown as { sql: string }).sql)) && ++items === 2) throw new Error("worker stopped");
+        return db.batch(stmts);
+      },
+    } as unknown as D1Database;
+    await expect(applyBulkPlan(w.drive, person(ADA), args)).rejects.toThrow("worker stopped");
+    w.drive.db = db;
+    expect((await getFile(w.drive, person(ADA), a!.id)).file.trashedAt).not.toBeNull();
+    expect((await getFile(w.drive, person(ADA), b!.id)).file.trashedAt).toBeNull();
+    // Still held by the apply that stopped, until its lease runs out; then its maker resumes it, even past the plan's window.
+    expect(await refusal(applyBulkPlan(w.drive, person(ADA), args))).toBe("conflict");
+    expect(await refusal(applyBulkPlan(w.drive, person(BOB), args))).toBe("not_found");
+    w.clock.t += DRIVE_BULK_PLAN_SECONDS * 1000;
+    const done = await applyBulkPlan(w.drive, person(ADA), args);
+    expect(done).toMatchObject({ applied: [a!.id, b!.id, c!.id], skipped: [], undo: { count: 3 } });
+    expect(w.outbox().filter((e) => e.type === "com.admetos.drive.file.trashed").map((e) => e.data.fileId)).toEqual([a!.id, b!.id, c!.id]);
+    expect(w.audit().filter((r) => r.action === "file.trashed")).toHaveLength(3);
+    expect(await applyBulkPlan(w.drive, person(ADA), args)).toEqual(done);
+    expect((await applyBulkPlan(w.drive, person(ADA), done.undo)).applied).toEqual([a!.id, b!.id, c!.id]);
+    for (const f of [a!, b!, c!]) expect((await getFile(w.drive, person(ADA), f.id)).file.trashedAt).toBeNull();
+  });
+});
+
+describe("a file changed and changed back since", () => {
+  it("is skipped by a plan and by an undo: a trash and restore round trip is still a change", async () => {
+    const w = world();
+    const [a, b] = await three(w.drive);
+    const plan = await planBulk(w.drive, person(ADA), { op: "trash", files: [a!.id, b!.id] });
+    await trash(w.drive, person(BOB), b!.id);
+    await restore(w.drive, person(BOB), b!.id);
+    const done = await applyBulkPlan(w.drive, person(ADA), { plan: plan.plan, digest: plan.digest, count: 2 });
+    expect(done).toMatchObject({ applied: [a!.id], skipped: [{ file: b!.id, reason: "changed" }] });
+    // Bob restores the file the plan trashed, then trashes it again himself: taking the plan back must not undo his decision.
+    await restore(w.drive, person(BOB), a!.id);
+    await trash(w.drive, person(BOB), a!.id);
+    expect(await applyBulkPlan(w.drive, person(ADA), done.undo)).toMatchObject({ applied: [], skipped: [{ file: a!.id, reason: "changed" }] });
+    expect((await getFile(w.drive, person(ADA), a!.id)).file.trashedAt).not.toBeNull();
+  });
+});
+
+describe("bulk plans allow what the single tools allow, and nothing else", () => {
+  type Single = (d: Drive, p: Principal, id: string) => Promise<unknown>;
+  async function both(w: ReturnType<typeof world>, p: Principal, ids: [string, string], single: Single, bulk: { op: "move" | "trash" | "restore"; folderId?: string | null }): Promise<[boolean, boolean]> {
+    const one = await single(w.drive, p, ids[0]).then(
+      () => true,
+      (err: unknown) => (err instanceof DriveError ? false : Promise.reject(err)),
+    );
+    let many = false;
+    try {
+      const plan = await planBulk(w.drive, p, { op: bulk.op, files: [ids[1]], ...(bulk.folderId !== undefined ? { folderId: bulk.folderId } : {}) });
+      many = plan.count === 1 && (await applyBulkPlan(w.drive, p, { plan: plan.plan, digest: plan.digest, count: 1 })).applied.length === 1;
+    } catch (err) {
+      if (!(err instanceof DriveError)) throw err;
+    }
+    return [one, many];
+  }
+
+  it("for a person with an editor share on files in someone's private folder, and one with a viewer share", async () => {
+    const w = world();
+    const bob = person(BOB);
+    const folder = await createFolder(w.drive, bob, { space: { kind: "private", userId: BOB }, parentId: null, name: "Mine" });
+    const files: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const f = await writeFile(w.drive, bob, { folderId: folder.id, name: `f${i}.txt`, bytes: text(`f${i}`) });
+      await share(w.drive, bob, f.id, { grantee: { kind: "person", userId: CAROL }, role: i < 2 ? "editor" : "viewer" });
+      files.push(f.id);
+    }
+    const carol = person(CAROL);
+    const edit = [files[0]!, files[1]!] as [string, string];
+    const view = [files[2]!, files[3]!] as [string, string];
+    // Trash and restore need an editor on the file; a restore keeps the file in its folder without asking about the folder.
+    expect(await both(w, carol, edit, trash, { op: "trash" })).toEqual([true, true]);
+    expect(await both(w, carol, edit, restore, { op: "restore" })).toEqual([true, true]);
+    expect((await getFile(w.drive, bob, files[1]!)).file.folderId).toBe(folder.id);
+    expect(await both(w, carol, view, trash, { op: "trash" })).toEqual([false, false]);
+    // A move needs an editor on the folder it goes to: the root of Bob's space is not Carol's.
+    expect(await both(w, carol, edit, (d, p, id) => moveFile(d, p, id, folder.id), { op: "move", folderId: folder.id })).toEqual([false, false]);
+    expect(await both(w, bob, edit, (d, p, id) => moveFile(d, p, id, null), { op: "move", folderId: null })).toEqual([true, true]);
+    expect(await both(w, carol, view, (d, p, id) => moveFile(d, p, id, null), { op: "move", folderId: null })).toEqual([false, false]);
+    await trash(w.drive, bob, view[0]);
+    await trash(w.drive, bob, view[1]);
+    expect(await both(w, carol, view, restore, { op: "restore" })).toEqual([false, false]);
   });
 });

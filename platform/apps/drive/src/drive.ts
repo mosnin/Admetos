@@ -116,6 +116,8 @@ interface FileRow {
   scan: "pending" | "clean" | "blocked";
   excerpt: string | null;
   thumbnail: number;
+  /** Moved on by every change a person, agent or app makes; previews do not count. */
+  revision: number;
   trashed_at: number | null;
   created_by_type: "user" | "agent" | "app";
   created_by: string;
@@ -520,7 +522,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
         .prepare("INSERT INTO file_version (id, file_id, org_id, version, object_key, bytes, counted, sha256, media_type, scan, created_by_type, created_by, created_at) SELECT ?, id, org_id, version + 1, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM file WHERE id = ?")
         .bind(u.version_id, key, u.bytes, 1, sha256, mediaType, verdict, by.type, by.id, now, u.file_id),
       d.db
-        .prepare("UPDATE file SET version = version + 1, version_id = ?, media_type = ?, bytes = ?, sha256 = ?, scan = ?, excerpt = ?, thumbnail = 0, updated_at = ? WHERE id = ?")
+        .prepare("UPDATE file SET version = version + 1, version_id = ?, media_type = ?, bytes = ?, sha256 = ?, scan = ?, excerpt = ?, thumbnail = 0, updated_at = ?, revision = revision + 1 WHERE id = ?")
         .bind(u.version_id, mediaType, u.bytes, sha256, verdict, excerpt, now, u.file_id),
     );
   } else {
@@ -1002,7 +1004,7 @@ export async function renameFile(d: Drive, p: Principal, id: string, name: strin
   const n = DriveName.safeParse(name);
   if (!n.success) throw new DriveError("invalid", "A name without slashes");
   const { file } = await fileFor(d, p, id, EDITOR);
-  await d.db.batch([d.db.prepare("UPDATE file SET name = ?, updated_at = ? WHERE id = ?").bind(n.data, d.now(), file.id), auditStmt(d, file.org_id, actorOf(p), "file.renamed", file.id)]);
+  await d.db.batch([d.db.prepare("UPDATE file SET name = ?, updated_at = ?, revision = revision + 1 WHERE id = ?").bind(n.data, d.now(), file.id), auditStmt(d, file.org_id, actorOf(p), "file.renamed", file.id)]);
   await indexFile(d, file.id);
 }
 
@@ -1016,7 +1018,7 @@ export async function moveFile(d: Drive, p: Principal, id: string, folderId: str
   }
   const actor = actorOf(p);
   await d.db.batch([
-    d.db.prepare("UPDATE file SET folder_id = ?, updated_at = ? WHERE id = ?").bind(folderId, d.now(), file.id),
+    d.db.prepare("UPDATE file SET folder_id = ?, updated_at = ?, revision = revision + 1 WHERE id = ?").bind(folderId, d.now(), file.id),
     eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileMoved, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor), folderId }),
     auditStmt(d, file.org_id, actor, "file.moved", file.id, { folder: folderId }),
   ]);
@@ -1032,7 +1034,7 @@ export async function trash(d: Drive, p: Principal, id: string): Promise<void> {
     const sub = `WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT f.id FROM folder f JOIN t ON f.parent_id = t.id) `;
     await d.db.batch([
       d.db.prepare(`${sub}UPDATE folder SET trashed_at = ?, trashed_via = ? WHERE id IN (SELECT id FROM t) AND id <> ? AND trashed_at IS NULL`).bind(folder.id, now, folder.id, folder.id),
-      d.db.prepare(`${sub}UPDATE file SET trashed_at = ?, trashed_via = ? WHERE folder_id IN (SELECT id FROM t) AND trashed_at IS NULL`).bind(folder.id, now, folder.id),
+      d.db.prepare(`${sub}UPDATE file SET trashed_at = ?, trashed_via = ?, revision = revision + 1 WHERE folder_id IN (SELECT id FROM t) AND trashed_at IS NULL`).bind(folder.id, now, folder.id),
       d.db.prepare("UPDATE folder SET trashed_at = ? WHERE id = ?").bind(now, folder.id),
       auditStmt(d, folder.org_id, actor, "folder.trashed", folder.id),
     ]);
@@ -1041,7 +1043,7 @@ export async function trash(d: Drive, p: Principal, id: string): Promise<void> {
   const { file } = await fileFor(d, p, id, EDITOR);
   if (file.trashed_at !== null) return;
   await d.db.batch([
-    d.db.prepare("UPDATE file SET trashed_at = ?, trashed_via = NULL WHERE id = ? AND trashed_at IS NULL").bind(now, file.id),
+    d.db.prepare("UPDATE file SET trashed_at = ?, trashed_via = NULL, revision = revision + 1 WHERE id = ? AND trashed_at IS NULL").bind(now, file.id),
     eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileTrashed, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor) }),
     auditStmt(d, file.org_id, actor, "file.trashed", file.id),
   ]);
@@ -1054,7 +1056,7 @@ export async function restore(d: Drive, p: Principal, id: string): Promise<void>
     if (folder.trashed_at === null) return;
     await d.db.batch([
       d.db.prepare("UPDATE folder SET trashed_at = NULL, trashed_via = NULL WHERE id = ? OR trashed_via = ?").bind(folder.id, folder.id),
-      d.db.prepare("UPDATE file SET trashed_at = NULL, trashed_via = NULL WHERE trashed_via = ?").bind(folder.id),
+      d.db.prepare("UPDATE file SET trashed_at = NULL, trashed_via = NULL, revision = revision + 1 WHERE trashed_via = ?").bind(folder.id),
       auditStmt(d, folder.org_id, actor, "folder.restored", folder.id),
     ]);
     return;
@@ -1064,7 +1066,7 @@ export async function restore(d: Drive, p: Principal, id: string): Promise<void>
   // A file trashed with its folder comes back to the root of its space if the folder stays in the trash.
   const parentTrashed = file.folder_id ? (await folderRow(d, file.folder_id))?.trashed_at !== null : false;
   await d.db.batch([
-    d.db.prepare("UPDATE file SET trashed_at = NULL, trashed_via = NULL, folder_id = ? WHERE id = ?").bind(parentTrashed ? null : file.folder_id, file.id),
+    d.db.prepare("UPDATE file SET trashed_at = NULL, trashed_via = NULL, folder_id = ?, revision = revision + 1 WHERE id = ?").bind(parentTrashed ? null : file.folder_id, file.id),
     eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileRestored, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor) }),
     auditStmt(d, file.org_id, actor, "file.restored", file.id),
   ]);
@@ -1128,7 +1130,7 @@ export async function restoreVersion(d: Drive, p: Principal, id: string, version
       )
       .bind(newVersion, actor.type, actor.id, now, versionId, file.id),
     d.db
-      .prepare("UPDATE file SET version = version + 1, version_id = ?, media_type = ?, bytes = ?, sha256 = ?, scan = ?, updated_at = ? WHERE id = ? AND EXISTS (SELECT 1 FROM file_version WHERE id = ?)")
+      .prepare("UPDATE file SET version = version + 1, version_id = ?, media_type = ?, bytes = ?, sha256 = ?, scan = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND EXISTS (SELECT 1 FROM file_version WHERE id = ?)")
       .bind(newVersion, v.media_type, v.bytes, v.sha256, v.scan, now, file.id, newVersion),
     eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileVersioned, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor), versionId: newVersion, version: file.version + 1 }, newVersion),
     auditStmt(d, file.org_id, actor, "file.version_restored", file.id, { from: versionId, version: newVersion }, newVersion),
@@ -1267,12 +1269,13 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
 // ---- bulk changes ------------------------------------------------------------
 
 export type BulkOp = "move" | "trash" | "restore";
-/** A file as it stood when it was planned. Any difference when the plan is applied makes its item stale. */
+/**
+ * A file as it stood when it was planned. `revision` moves on with every change to the file, so any change
+ * since (even one undone again, a trash and a restore) makes the item stale.
+ */
 interface ItemState {
   folderId: string | null;
-  name: string;
-  versionId: string;
-  updatedAt: number;
+  revision: number;
   trashed: boolean;
 }
 interface PlanItem {
@@ -1290,6 +1293,7 @@ interface PlanRow {
   count: number;
   digest: string;
   expires_at: number;
+  claimed_until: number | null;
   applied_at: number | null;
   result: string | null;
 }
@@ -1316,8 +1320,10 @@ export interface BulkResult {
 }
 
 const INVERSE: Record<BulkOp, BulkOp> = { move: "move", trash: "restore", restore: "trash" };
+/** How long one apply holds a plan before whoever made it may resume it. Renewed with every item. */
+const BULK_LEASE_MS = 2 * 60_000;
 const actorKey = (p: Principal) => (p.kind === "person" ? `user:${p.userId}` : p.kind === "agent" ? `agent:${p.agentId}` : `app:${p.appId}`);
-const stateOf = (f: FileRow): ItemState => ({ folderId: f.folder_id, name: f.name, versionId: f.version_id, updatedAt: f.updated_at, trashed: f.trashed_at !== null });
+const stateOf = (f: FileRow): ItemState => ({ folderId: f.folder_id, revision: f.revision, trashed: f.trashed_at !== null });
 
 /** Store a plan; its digest covers its id, operation and every item, so a caller can only apply what it was shown. */
 async function storePlan(d: Drive, p: Principal, op: BulkOp, items: PlanItem[], ttlMs: number, undoes: string | null): Promise<{ id: string; digest: string; expiresAt: number; stmt: D1PreparedStatement }> {
@@ -1334,7 +1340,8 @@ async function storePlan(d: Drive, p: Principal, op: BulkOp, items: PlanItem[], 
 /**
  * Plan a move, trash or restore of up to DRIVE_BULK_MAX_ITEMS files. Nothing changes: the answer lists what
  * would, file by file, with what is already done and what is refused, and a plan id and digest that
- * `applyBulkPlan` takes. Each file is checked exactly as the single tool checks it.
+ * `applyBulkPlan` takes. Each file is checked exactly as its single tool (`moveFile`, `trash`, `restore`)
+ * checks it, no more and no less.
  */
 export async function planBulk(d: Drive, p: Principal, input: { op: BulkOp; files: string[]; folderId?: string | null }): Promise<BulkPlan> {
   if (!canWrite(p)) throw new DriveError("forbidden", "This token cannot write to Drive");
@@ -1344,6 +1351,7 @@ export async function planBulk(d: Drive, p: Principal, input: { op: BulkOp; file
   let target: FolderRow | null = null;
   if (input.op === "move") {
     if (input.folderId === undefined) throw new DriveError("invalid", "A move names a folder, or null for the root");
+    // As moveFile: the destination needs an editor, and must not be in the trash.
     if (input.folderId !== null) {
       target = (await folderFor(d, p, input.folderId, EDITOR)).folder;
       if (target.trashed_at !== null) throw new DriveError("conflict", "That folder is in the trash");
@@ -1362,13 +1370,8 @@ export async function planBulk(d: Drive, p: Principal, input: { op: BulkOp; file
     }
     let to: string | null = file.folder_id;
     if (input.op === "move") {
-      if (file.trashed_at !== null) {
-        out.refused.push({ file: id, reason: "trashed" });
-        continue;
-      }
-      // Moving never changes a file's space, as with move_file.
       if (target && (target.org_id !== file.org_id || target.space_kind !== file.space_kind || target.space_ref !== file.space_ref)) {
-        out.refused.push({ file: id, reason: "other_space" });
+        out.refused.push({ file: id, reason: "invalid" });
         continue;
       }
       to = target?.id ?? null;
@@ -1386,7 +1389,7 @@ export async function planBulk(d: Drive, p: Principal, input: { op: BulkOp; file
         out.unchanged.push({ file: id, reason: "not_trashed" });
         continue;
       }
-      // As restore_file: a file whose folder stays in the trash comes back to the root.
+      // As restore: a file whose folder stays in the trash comes back to the root.
       if (file.folder_id && (await folderRow(d, file.folder_id))?.trashed_at !== null) to = null;
     }
     items.push({ file: file.id, to, state: stateOf(file) });
@@ -1398,36 +1401,55 @@ export async function planBulk(d: Drive, p: Principal, input: { op: BulkOp; file
 }
 
 /**
- * Apply a plan exactly as it was made, once, by whoever made it, before it expires. Each item is checked
- * again as the single tool would check it, and changed only if the file still stands as it did when planned,
- * in the same transaction as its event and audit row: a file renamed, moved, versioned, trashed or restored
- * since is skipped and reported, never changed with what it holds now. A second apply answers the first result.
+ * Apply a plan exactly as it was made, by whoever made it, before it expires. Each item is checked again as
+ * its single tool would check it, and changed only if the file's revision is still the one planned, in the
+ * same transaction as its event, its audit row and its outcome: a file changed since is skipped and reported,
+ * never changed with what it holds now. An apply holds the plan under a lease renewed with every item; if it
+ * stops, whoever made the plan may apply it again once the lease runs out, which does only the items with no
+ * outcome yet. Once every item has one, the answer and the plan that takes it back are made from the outcomes,
+ * and a later apply answers that.
  */
 export async function applyBulkPlan(d: Drive, p: Principal, input: { plan: string; digest: string; count: number }): Promise<BulkResult> {
-  const row = /^bpl_[A-Za-z0-9]{16,40}$/.test(input.plan) ? await d.db.prepare("SELECT * FROM bulk_plan WHERE id = ?").bind(input.plan).first<PlanRow>() : null;
+  const read = () => d.db.prepare("SELECT * FROM bulk_plan WHERE id = ?").bind(input.plan).first<PlanRow>();
+  const row = /^bpl_[A-Za-z0-9]{16,40}$/.test(input.plan) ? await read() : null;
   if (!row || row.org_id !== p.orgId || row.actor !== actorKey(p)) throw new DriveError("not_found", "No such plan");
   if (!canWrite(p)) throw new DriveError("forbidden", "This token cannot write to Drive");
   if (!constantTimeEqual(row.digest, input.digest)) throw new DriveError("conflict", "That digest is not this plan's; apply the plan you were shown");
   if (row.count !== input.count) throw new DriveError("conflict", `This plan changes ${row.count} files, not ${input.count}`);
+  if (row.result) return JSON.parse(row.result) as BulkResult;
   const now = d.now();
-  const settled = (r: PlanRow | null): BulkResult => {
-    if (r?.result) return JSON.parse(r.result) as BulkResult;
-    throw new DriveError("conflict", "This plan is being applied");
-  };
-  if (row.applied_at !== null) return settled(row);
-  if (row.expires_at <= now) throw new DriveError("conflict", "This plan has expired; plan it again");
-  const claimed = await d.db.prepare("UPDATE bulk_plan SET applied_at = ? WHERE id = ? AND applied_at IS NULL AND expires_at > ?").bind(now, row.id, now).run();
-  if (!claimed.meta.changes) return settled(await d.db.prepare("SELECT * FROM bulk_plan WHERE id = ?").bind(row.id).first<PlanRow>());
+  if (row.claimed_until === null && row.expires_at <= now) throw new DriveError("conflict", "This plan has expired; plan it again");
+  // Begun, the plan is kept as long as the plan that would take it back, so it can be resumed and read back.
+  const claimed = await d.db
+    .prepare(
+      `UPDATE bulk_plan SET claimed_until = ?1, expires_at = max(expires_at, ?2)
+       WHERE id = ?3 AND result IS NULL AND ((claimed_until IS NULL AND expires_at > ?4) OR claimed_until <= ?4)`,
+    )
+    .bind(now + BULK_LEASE_MS, now + DRIVE_BULK_UNDO_DAYS * 86_400_000, row.id, now)
+    .run();
+  if (!claimed.meta.changes) {
+    const again = await read();
+    if (again?.result) return JSON.parse(again.result) as BulkResult;
+    throw new DriveError("conflict", "This plan is being applied; try again in a few minutes");
+  }
 
   const actor = actorOf(p);
-  const result: BulkResult = { plan: row.id, op: row.op, applied: [], skipped: [], undo: { plan: "", digest: "", count: 0 } };
-  const undo: PlanItem[] = [];
+  const items = JSON.parse(row.items) as PlanItem[];
+  const done = new Set((await d.db.prepare("SELECT n FROM bulk_plan_item WHERE plan_id = ?").bind(row.id).all<{ n: number }>()).results.map((r) => r.n));
+  const outcome = (n: number, file: string, what: "applied" | "skipped", reason: string | null, undo: PlanItem | null, guard?: Guard) =>
+    d.db
+      .prepare(`INSERT OR IGNORE INTO bulk_plan_item (plan_id, n, file_id, outcome, reason, undo) SELECT ?, ?, ?, ?, ?, ?${guard ? ` WHERE ${guard.when}` : ""}`)
+      .bind(row.id, n, file, what, reason, undo ? JSON.stringify(undo) : null, ...(guard?.args ?? []));
+  const renew = () => d.db.prepare("UPDATE bulk_plan SET claimed_until = ? WHERE id = ? AND result IS NULL").bind(d.now() + BULK_LEASE_MS, row.id);
   const folders = new Map<string, FolderRow | DriveError>();
-  for (const item of JSON.parse(row.items) as PlanItem[]) {
+  for (const [n, item] of items.entries()) {
+    if (done.has(n)) continue;
+    const at = d.now();
     let file: FileRow;
     try {
       file = (await fileFor(d, p, item.file, EDITOR)).file;
-      if (row.op !== "trash" && item.to !== null) {
+      // Only a move needs an editor on the folder it goes to, as moveFile does; a restore keeps its folder, as restore does.
+      if (row.op === "move" && item.to !== null) {
         if (!folders.has(item.to)) {
           const f = await folderFor(d, p, item.to, EDITOR).then(
             (r) => r.folder,
@@ -1441,53 +1463,68 @@ export async function applyBulkPlan(d: Drive, p: Principal, input: { plan: strin
       }
     } catch (err) {
       if (!(err instanceof DriveError)) throw err;
-      result.skipped.push({ file: item.file, reason: err.code });
+      await d.db.batch([outcome(n, item.file, "skipped", err.code, null), renew()]);
       continue;
     }
     const st = item.state;
-    // The file as planned, and for a move or a restore its folder still out of the trash, all read in the
-    // transaction that changes it: the audit row, the event and the change are written only while it holds.
+    // The file at the revision planned, and for a move or a restore its folder out of the trash, read in the
+    // transaction that changes it: the outcome, the audit row, the event and the change are written only while it holds.
+    const into = row.op === "trash" ? null : item.to;
     const guard: Guard = {
-      when: `EXISTS (SELECT 1 FROM file WHERE id = ? AND folder_id IS ? AND name = ? AND version_id = ? AND updated_at = ? AND (trashed_at IS NOT NULL) = ?)
-             AND (? IS NULL OR EXISTS (SELECT 1 FROM folder WHERE id = ? AND trashed_at IS NULL))`,
-      args: [file.id, st.folderId, st.name, st.versionId, st.updatedAt, st.trashed ? 1 : 0, row.op === "trash" ? null : item.to, row.op === "trash" ? null : item.to],
+      when: "EXISTS (SELECT 1 FROM file WHERE id = ? AND revision = ?) AND (? IS NULL OR EXISTS (SELECT 1 FROM folder WHERE id = ? AND trashed_at IS NULL))",
+      args: [file.id, st.revision, into, into],
     };
+    // What putting it back needs: where it was, and how it stands once this changes it.
+    const after: ItemState = { folderId: row.op === "trash" ? st.folderId : item.to, revision: st.revision + 1, trashed: row.op === "trash" };
+    const back: PlanItem = { file: file.id, to: st.folderId, state: after };
     const subject = driveUrn("file", file.id);
     const base = { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor) };
-    const stmts =
+    const change =
       row.op === "move"
         ? [
             auditStmt(d, file.org_id, actor, "file.moved", file.id, { folder: item.to, plan: row.id }, guard),
             eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileMoved, subject, { ...base, folderId: item.to }, guard),
-            d.db.prepare(`UPDATE file SET folder_id = ?, updated_at = ? WHERE id = ? AND ${guard.when}`).bind(item.to, now, file.id, ...guard.args),
+            d.db.prepare(`UPDATE file SET folder_id = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND ${guard.when}`).bind(item.to, at, file.id, ...guard.args),
           ]
         : row.op === "trash"
           ? [
               auditStmt(d, file.org_id, actor, "file.trashed", file.id, { plan: row.id }, guard),
               eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileTrashed, subject, base, guard),
-              d.db.prepare(`UPDATE file SET trashed_at = ?, trashed_via = NULL WHERE id = ? AND ${guard.when}`).bind(now, file.id, ...guard.args),
+              d.db.prepare(`UPDATE file SET trashed_at = ?, trashed_via = NULL, revision = revision + 1 WHERE id = ? AND ${guard.when}`).bind(at, file.id, ...guard.args),
             ]
           : [
               auditStmt(d, file.org_id, actor, "file.restored", file.id, { plan: row.id }, guard),
               eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileRestored, subject, base, guard),
-              d.db.prepare(`UPDATE file SET trashed_at = NULL, trashed_via = NULL, folder_id = ? WHERE id = ? AND ${guard.when}`).bind(item.to, file.id, ...guard.args),
+              d.db.prepare(`UPDATE file SET trashed_at = NULL, trashed_via = NULL, folder_id = ?, revision = revision + 1 WHERE id = ? AND ${guard.when}`).bind(item.to, file.id, ...guard.args),
             ];
-    const out = await d.db.batch(stmts);
-    if (!out[2]?.meta.changes) {
-      result.skipped.push({ file: file.id, reason: "changed" });
-      continue;
-    }
-    result.applied.push(file.id);
-    // What putting it back needs: where it was, and how it stands now that this plan changed it.
-    const after: ItemState =
-      row.op === "move" ? { ...st, folderId: item.to, updatedAt: now } : row.op === "trash" ? { ...st, trashed: true } : { ...st, folderId: item.to, trashed: false };
-    undo.push({ file: file.id, to: st.folderId, state: after });
+    // The outcome first, under the same guard: an applied item and its record commit together or not at all.
+    // If the guard fails, the second outcome records the skip; if it held, that insert is ignored.
+    await d.db.batch([outcome(n, file.id, "applied", null, back, guard), ...change, outcome(n, file.id, "skipped", "changed", null), renew()]);
   }
+  return finishPlan(d, p, row);
+}
+
+/** Make the answer and the plan that takes it back from the recorded outcomes, once; a racing finisher answers the same. */
+async function finishPlan(d: Drive, p: Principal, row: PlanRow): Promise<BulkResult> {
+  const { results } = await d.db.prepare("SELECT n, file_id, outcome, reason, undo FROM bulk_plan_item WHERE plan_id = ? ORDER BY n").bind(row.id).all<{ n: number; file_id: string; outcome: "applied" | "skipped"; reason: string | null; undo: string | null }>();
+  const undo = results.filter((r) => r.outcome === "applied").map((r) => JSON.parse(r.undo!) as PlanItem);
   const back = await storePlan(d, p, INVERSE[row.op], undo, DRIVE_BULK_UNDO_DAYS * 86_400_000, row.id);
-  result.undo = { plan: back.id, digest: back.digest, count: undo.length };
-  // An applied plan is kept as long as the plan that takes it back, so the check before an undo can read it.
-  await d.db.batch([back.stmt, d.db.prepare("UPDATE bulk_plan SET result = ?, expires_at = ? WHERE id = ?").bind(JSON.stringify(result), back.expiresAt, row.id)]);
-  return result;
+  const result: BulkResult = {
+    plan: row.id,
+    op: row.op,
+    applied: undo.map((u) => u.file),
+    skipped: results.filter((r) => r.outcome === "skipped").map((r) => ({ file: r.file_id, reason: r.reason ?? "changed" })),
+    undo: { plan: back.id, digest: back.digest, count: undo.length },
+  };
+  await d.db.batch([
+    d.db.prepare("UPDATE bulk_plan SET result = ?, applied_at = ?, expires_at = max(expires_at, ?) WHERE id = ? AND result IS NULL").bind(JSON.stringify(result), d.now(), back.expiresAt, row.id),
+    // The plan that takes it back exists only if this finisher's answer was the one kept.
+    d.db
+      .prepare("INSERT INTO bulk_plan (id, org_id, actor, op, items, count, digest, undoes, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM bulk_plan WHERE id = ? AND result = ?)")
+      .bind(back.id, p.orgId, actorKey(p), INVERSE[row.op], JSON.stringify(undo), undo.length, back.digest, row.id, d.now(), back.expiresAt, row.id, JSON.stringify(result)),
+  ]);
+  const kept = await d.db.prepare("SELECT result FROM bulk_plan WHERE id = ?").bind(row.id).first<{ result: string | null }>();
+  return kept?.result ? (JSON.parse(kept.result) as BulkResult) : result;
 }
 
 /** A plan its maker can read back: open, applied (with what it changed) or expired. What the gateway reads before an undo. */
@@ -1495,7 +1532,7 @@ export async function getBulkPlan(d: Drive, p: Principal, id: string): Promise<{
   const row = /^bpl_[A-Za-z0-9]{16,40}$/.test(id) ? await d.db.prepare("SELECT * FROM bulk_plan WHERE id = ?").bind(id).first<PlanRow>() : null;
   if (!row || row.org_id !== p.orgId || row.actor !== actorKey(p) || !canRead(p)) throw new DriveError("not_found", "No such plan");
   const done = row.result ? (JSON.parse(row.result) as BulkResult) : null;
-  const state = row.applied_at !== null ? "applied" : row.expires_at <= d.now() ? "expired" : "open";
+  const state = done ? "applied" : row.claimed_until === null && row.expires_at <= d.now() ? "expired" : "open";
   return { plan: row.id, op: row.op, count: row.count, state, expiresAt: iso(row.expires_at), applied: done?.applied ?? [], skipped: done?.skipped ?? [] };
 }
 
@@ -1537,7 +1574,10 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     .bind(now - DRIVE_TRASH_DAYS * 86_400_000)
     .run();
   // Plans past their time, applied or not: an expired plan is refused anyway.
-  await d.db.prepare("DELETE FROM bulk_plan WHERE expires_at <= ?").bind(now).run();
+  await d.db.batch([
+    d.db.prepare("DELETE FROM bulk_plan_item WHERE plan_id IN (SELECT id FROM bulk_plan WHERE expires_at <= ?)").bind(now),
+    d.db.prepare("DELETE FROM bulk_plan WHERE expires_at <= ?").bind(now),
+  ]);
   out.previews = await makePreviews(d);
   return out;
 }
