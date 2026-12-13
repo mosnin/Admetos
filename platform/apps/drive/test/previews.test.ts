@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getFile, makePreviews, purge, readContent, readThumbnail, renameFile, search, share, sweep, trash, writeFile } from "../src/drive.js";
-import { pdfText } from "../src/pdftext.js";
+import { MAX_INFLATED_BYTES, MAX_STREAM_BYTES, MAX_STRING_BYTES, type PdfStats, pdfText } from "../src/pdftext.js";
 import { PREVIEW_MAX_BYTES, previewKey, type Thumbnailer } from "../src/preview.js";
 import { ADA, BOB, http, ORG, OTHER_ORG, person, text, world } from "./harness.js";
 
@@ -94,6 +94,61 @@ describe("PDF text", () => {
       expect(t).not.toBeNull();
       expect(t!.length).toBeLessThanOrEqual(cap);
     }
+  });
+
+  describe("bounds what it holds while it reads, not only what it says", () => {
+    const stats = (): PdfStats => ({ inflated: 0, longestToken: 0 });
+    const timed = async (doc: Uint8Array, cap: number, st: PdfStats) => {
+      const started = Date.now();
+      const t = await pdfText(doc, cap, st);
+      expect(Date.now() - started).toBeLessThan(10_000);
+      if (t !== null) expect(t.length).toBeLessThanOrEqual(cap);
+      return t;
+    };
+
+    it("a small file holding a compressed 12 MiB string", async () => {
+      const doc = pdf([...page(helvetica), await deflate(`BT /F1 12 Tf (${"a".repeat(12 * 1024 * 1024)}) Tj ET`)]);
+      expect(doc.length).toBeLessThan(64 * 1024);
+      const st = stats();
+      await timed(doc, 262_144, st);
+      expect(st.inflated).toBeGreaterThan(0);
+      expect(st.inflated).toBeLessThanOrEqual(MAX_STREAM_BYTES);
+      expect(st.longestToken).toBeLessThanOrEqual(MAX_STRING_BYTES);
+    });
+
+    it("a huge hex string keeps only its first bytes", async () => {
+      const doc = pdf([...page(helvetica), await deflate(`BT /F1 12 Tf <${"41".repeat(1024 * 1024)}> Tj ET`)]);
+      const st = stats();
+      const t = await timed(doc, 262_144, st);
+      expect(st.longestToken).toBe(MAX_STRING_BYTES);
+      expect(t).toBe("A".repeat(MAX_STRING_BYTES));
+    });
+
+    it("deeply nested and very long arrays", async () => {
+      const nested = pdf([...page(helvetica), await deflate(`BT /F1 12 Tf ${"[".repeat(1_000_000)} (lost) Tj ET`)]);
+      expect(await timed(nested, 1000, stats())).toBeNull();
+      const long = pdf([...page(helvetica), await deflate(`BT /F1 12 Tf [${"(a) ".repeat(500_000)}] TJ (end) Tj ET`)]);
+      const t = await timed(long, 1_000_000, stats());
+      expect(t!.endsWith("end")).toBe(true);
+      expect(t!.length).toBeLessThan(70_000);
+    });
+
+    it("a document's streams together inflate to no more than its budget", async () => {
+      const big = await deflate(`BT /F1 12 Tf (kept) Tj ET${" ".repeat(5 * 1024 * 1024)}`);
+      const doc = pdf([
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /Contents [5 0 R 6 0 R 7 0 R] >>",
+        helvetica,
+        big,
+        big,
+        big,
+      ]);
+      const st = stats();
+      const t = await timed(doc, 1000, st);
+      expect(st.inflated).toBe(MAX_INFLATED_BYTES);
+      expect(t).toBe("kept\nkept");
+    });
   });
 
   it("stops at the limit it is given", async () => {

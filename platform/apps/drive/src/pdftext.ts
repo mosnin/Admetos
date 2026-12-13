@@ -8,14 +8,31 @@
  * scanned or damaged PDF simply has no text. Every read is bounded.
  */
 
-const MAX_STREAM_BYTES = 16 * 1024 * 1024;
-const MAX_INFLATED_BYTES = 64 * 1024 * 1024;
+/** The most one stream may inflate to; past it the stream is read as far as that and no further. */
+export const MAX_STREAM_BYTES = 4 * 1024 * 1024;
+/** The most all of a document's streams may inflate to together. */
+export const MAX_INFLATED_BYTES = 8 * 1024 * 1024;
 const MAX_PAGES = 500;
+/** How deeply arrays and dictionaries may nest; anything deeper is skipped. */
 const MAX_DEPTH = 32;
+/** The most items one array or dictionary keeps; the rest are read past. */
+const MAX_ITEMS = 1 << 16;
+/** The most bytes one string keeps; the rest of it is read past. */
+export const MAX_STRING_BYTES = 64 * 1024;
+/** The longest name, number or keyword (the standard allows 127 bytes for a name). */
+const MAX_WORD = 256;
+/** An operator never takes more operands than this. */
+const MAX_ARGS = 8;
 /** The longest text one code of a font may stand for (a ligature is a few characters; nothing real is more). */
 const MAX_MAPPED_CHARS = 16;
 /** The most codes one font's ToUnicode map may hold. */
 const MAX_MAP_ENTRIES = 1 << 18;
+
+/** What a read cost, for tests: bytes inflated, and the longest token the lexer kept. */
+export interface PdfStats {
+  inflated: number;
+  longestToken: number;
+}
 
 class Name {
   constructor(readonly n: string) {}
@@ -34,12 +51,42 @@ const WS = new Set([0, 9, 10, 12, 13, 32]);
 const DELIM = new Set(["(", ")", "<", ">", "[", "]", "{", "}", "/", "%"]);
 const isWs = (s: string, i: number) => WS.has(s.charCodeAt(i));
 
-/** Tokens and values of PDF syntax over a Latin-1 string (one character per byte). */
+const HEX = (c: number): number => (c >= 48 && c <= 57 ? c - 48 : c >= 65 && c <= 70 ? c - 55 : c >= 97 && c <= 102 ? c - 87 : -1);
+/** Bytes collected up to MAX_STRING_BYTES, growing as they come; anything past the cap is dropped. */
+class Bytes {
+  buf = new Uint8Array(64);
+  n = 0;
+  put(b: number): void {
+    if (this.n >= MAX_STRING_BYTES) return;
+    if (this.n === this.buf.length) {
+      const grown = new Uint8Array(Math.min(this.buf.length * 2, MAX_STRING_BYTES));
+      grown.set(this.buf);
+      this.buf = grown;
+    }
+    this.buf[this.n++] = b;
+  }
+  done(): Uint8Array {
+    return this.buf.slice(0, this.n);
+  }
+}
+const ESCAPES: Record<string, number> = { n: 10, r: 13, t: 9, b: 8, f: 12, "(": 40, ")": 41, "\\": 92 };
+
+/**
+ * Tokens and values of PDF syntax over a Latin-1 string (one character per
+ * byte). Every token is bounded: a string keeps at most MAX_STRING_BYTES, a
+ * word at most MAX_WORD, a container at most MAX_ITEMS items and MAX_DEPTH
+ * levels, and whatever is past a bound is read over without being kept.
+ */
 class Lexer {
   constructor(
     readonly s: string,
     public pos = 0,
+    readonly stats: PdfStats = { inflated: 0, longestToken: 0 },
   ) {}
+
+  private kept(n: number): void {
+    if (n > this.stats.longestToken) this.stats.longestToken = n;
+  }
 
   skip(): void {
     const s = this.s;
@@ -59,19 +106,15 @@ class Lexer {
     if (c === "<" && s[this.pos + 1] === "<") return ((this.pos += 2), "<<");
     if (c === ">" && s[this.pos + 1] === ">") return ((this.pos += 2), ">>");
     if (c === "(") return this.literal();
-    if (c === "<") {
-      const end = s.indexOf(">", this.pos);
-      const hex = s.slice(this.pos + 1, end < 0 ? s.length : end).replace(/[^0-9a-fA-F]/g, "");
-      this.pos = end < 0 ? s.length : end + 1;
-      const out = new Uint8Array(Math.ceil(hex.length / 2));
-      for (let i = 0; i < out.length; i++) out[i] = parseInt((hex.slice(i * 2, i * 2 + 2) + "0").slice(0, 2), 16);
-      return out;
-    }
+    if (c === "<") return this.hex();
     const start = this.pos;
     if (c === "/") this.pos++;
     while (this.pos < s.length && !isWs(s, this.pos) && !DELIM.has(s[this.pos]!)) this.pos++;
     if (this.pos === start) return (this.pos++, new Kw(c));
+    // Nothing real is this long: read past it and keep nothing.
+    if (this.pos - start > MAX_WORD) return new Kw("");
     const word = s.slice(start, this.pos);
+    this.kept(word.length);
     if (c === "/") return new Name(word.slice(1).replace(/#([0-9a-fA-F]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16))));
     if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(word)) return Number(word);
     if (word === "true" || word === "false") return word === "true";
@@ -79,9 +122,31 @@ class Lexer {
     return new Kw(word);
   }
 
+  private hex(): Uint8Array {
+    const s = this.s;
+    const out = new Bytes();
+    let half = -1;
+    this.pos++;
+    while (this.pos < s.length) {
+      const ch = s.charCodeAt(this.pos++);
+      if (ch === 62) break; // ">"
+      const v = HEX(ch);
+      if (v < 0 || out.n >= MAX_STRING_BYTES) continue;
+      if (half < 0) half = v;
+      else {
+        out.put((half << 4) | v);
+        half = -1;
+      }
+    }
+    if (half >= 0) out.put(half << 4);
+    this.kept(out.n);
+    return out.done();
+  }
+
   private literal(): Uint8Array {
     const s = this.s;
-    const out: number[] = [];
+    const out = new Bytes();
+    const put = (b: number) => out.put(b);
     let depth = 0;
     this.pos++;
     while (this.pos < s.length) {
@@ -89,48 +154,59 @@ class Lexer {
       if (c === "(") depth++;
       else if (c === ")" && depth-- === 0) break;
       if (c !== "\\") {
-        out.push(c.charCodeAt(0));
+        put(c.charCodeAt(0));
         continue;
       }
       const e = s[this.pos++] ?? "";
-      const simple: Record<string, number> = { n: 10, r: 13, t: 9, b: 8, f: 12, "(": 40, ")": 41, "\\": 92 };
-      if (e in simple) out.push(simple[e]!);
-      else if (/[0-7]/.test(e)) {
+      if (e in ESCAPES) put(ESCAPES[e]!);
+      else if (e >= "0" && e <= "7") {
         let oct = e;
-        while (oct.length < 3 && /[0-7]/.test(s[this.pos] ?? "")) oct += s[this.pos++];
-        out.push(parseInt(oct, 8) & 0xff);
+        while (oct.length < 3 && s[this.pos]! >= "0" && s[this.pos]! <= "7") oct += s[this.pos++];
+        put(parseInt(oct, 8) & 0xff);
       } else if (e === "\r") {
         if (s[this.pos] === "\n") this.pos++;
-      } else if (e !== "\n") out.push(e.charCodeAt(0));
+      } else if (e !== "\n") put(e.charCodeAt(0));
     }
-    return Uint8Array.from(out);
+    this.kept(out.n);
+    return out.done();
+  }
+
+  /** Reads to the end of a container whose opening was just read, keeping nothing. */
+  private skipContainer(): void {
+    for (let open = 1; open > 0; ) {
+      const t = this.token();
+      if (t === undefined) return;
+      if (t === "[" || t === "<<") open++;
+      else if (t === "]" || t === ">>") open--;
+    }
   }
 
   /** One value, with `n g R` read as a reference inside arrays and dictionaries. Keywords come back as Kw. */
   value(depth = 0): Tok | undefined {
     const t = this.token();
-    if (t === "[" || t === "<<") {
-      const items: Val[] = [];
-      for (;;) {
-        if (depth > MAX_DEPTH) return null;
-        const v = this.value(depth + 1);
-        if (v === undefined || v === "]" || v === ">>") break;
-        if (v instanceof Kw) {
-          if (v.k === "R" && typeof items.at(-1) === "number" && typeof items.at(-2) === "number") {
-            items.pop();
-            items.push(new Ref(items.pop() as number));
-          }
-          continue;
-        }
-        if (v === "[" || v === "<<") continue;
-        items.push(v);
-      }
-      if (t === "[") return items;
-      const d: Dict = new Map();
-      for (let i = 0; i + 1 < items.length; i += 2) if (items[i] instanceof Name) d.set((items[i] as Name).n, items[i + 1]!);
-      return d;
+    if (t !== "[" && t !== "<<") return t;
+    if (depth >= MAX_DEPTH) {
+      this.skipContainer();
+      return null;
     }
-    return t;
+    const items: Val[] = [];
+    for (;;) {
+      const v = this.value(depth + 1);
+      if (v === undefined || v === "]" || v === ">>") break;
+      if (items.length >= MAX_ITEMS) continue;
+      if (v instanceof Kw) {
+        if (v.k === "R" && typeof items.at(-1) === "number" && typeof items.at(-2) === "number") {
+          items.pop();
+          items.push(new Ref(items.pop() as number));
+        }
+        continue;
+      }
+      items.push(v as Val);
+    }
+    if (t === "[") return items;
+    const d: Dict = new Map();
+    for (let i = 0; i + 1 < items.length; i += 2) if (items[i] instanceof Name) d.set((items[i] as Name).n, items[i + 1]!);
+    return d;
   }
 }
 
@@ -140,26 +216,32 @@ const latin1 = (b: Uint8Array): string => {
   return out;
 };
 
-async function inflate(data: Uint8Array, budget: { left: number }): Promise<Uint8Array | null> {
+/**
+ * Inflates a stream as it arrives and stops at the smaller of the stream's cap
+ * and what the document has left, keeping what came before: a stream cut
+ * short is read as far as it goes, never past it.
+ */
+async function inflate(data: Uint8Array, budget: { left: number }, stats: PdfStats): Promise<Uint8Array | null> {
+  const cap = Math.min(MAX_STREAM_BYTES, budget.left);
+  if (cap <= 0) return null;
   const reader = new Blob([data as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
   try {
-    for (;;) {
+    while (total < cap) {
       const { done, value } = await reader.read();
       if (done) break;
-      total += value.length;
-      if (total > MAX_STREAM_BYTES || total > budget.left) {
-        await reader.cancel().catch(() => undefined);
-        return null;
-      }
-      chunks.push(value);
+      const kept = value.length > cap - total ? value.subarray(0, cap - total) : value;
+      chunks.push(kept);
+      total += kept.length;
     }
   } catch {
     // A stream with junk after its end still gave its text; one that gave nothing is unreadable.
-    if (!total) return null;
   }
+  await reader.cancel().catch(() => undefined);
   budget.left -= total;
+  stats.inflated += total;
+  if (!total) return null;
   const out = new Uint8Array(total);
   let at = 0;
   for (const c of chunks) {
@@ -186,8 +268,8 @@ function utf16be(b: Uint8Array): string {
 }
 const codeOf = (b: Uint8Array) => b.reduce((n, x) => n * 256 + x, 0);
 
-function parseCMap(text: string): { map: Map<number, string>; width: number } {
-  const lx = new Lexer(text);
+function parseCMap(text: string, stats: PdfStats): { map: Map<number, string>; width: number } {
+  const lx = new Lexer(text, 0, stats);
   const map = new Map<number, string>();
   let width = 0;
   let mode = "";
@@ -201,6 +283,7 @@ function parseCMap(text: string): { map: Map<number, string>; width: number } {
     }
     if (typeof t === "string") continue;
     args.push(t);
+    if (args.length > MAX_ARGS) args.shift();
     if (mode === "begincodespacerange" && args.length === 2) {
       if (!width && args[0] instanceof Uint8Array) width = args[0].length;
       args = [];
@@ -232,15 +315,15 @@ function parseCMap(text: string): { map: Map<number, string>; width: number } {
  * none to be had (not a PDF, encrypted, scanned, damaged, or text that does
  * not decode to words).
  */
-export async function pdfText(bytes: Uint8Array, maxChars: number): Promise<string | null> {
+export async function pdfText(bytes: Uint8Array, maxChars: number, stats: PdfStats = { inflated: 0, longestToken: 0 }): Promise<string | null> {
   try {
-    return await extract(bytes, maxChars);
+    return await extract(bytes, maxChars, stats);
   } catch {
     return null;
   }
 }
 
-async function extract(bytes: Uint8Array, maxChars: number): Promise<string | null> {
+async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Promise<string | null> {
   const s = latin1(bytes);
   if (!s.startsWith("%PDF-") || /\/Encrypt\s/.test(s)) return null;
   const offsets = new Map<number, number>();
@@ -255,7 +338,7 @@ async function extract(bytes: Uint8Array, maxChars: number): Promise<string | nu
     if (seen) return seen;
     const at = offsets.get(num);
     if (at === undefined) return inStreams.has(num) ? { value: inStreams.get(num)! } : undefined;
-    const lx = new Lexer(s, at);
+    const lx = new Lexer(s, at, stats);
     const v = lx.value();
     const value: Val = v === undefined || v instanceof Kw || typeof v === "string" ? null : v;
     const out: { value: Val; stream?: Uint8Array } = { value };
@@ -283,7 +366,7 @@ async function extract(bytes: Uint8Array, maxChars: number): Promise<string | nu
     const f = get(o.value.get("Filter"));
     const filters = (Array.isArray(f) ? f : f === undefined ? [] : [f]).map((x) => get(x));
     if (filters.length === 0) return o.stream;
-    if (filters.length === 1 && filters[0] instanceof Name && (filters[0].n === "FlateDecode" || filters[0].n === "Fl")) return inflate(o.stream, budget);
+    if (filters.length === 1 && filters[0] instanceof Name && (filters[0].n === "FlateDecode" || filters[0].n === "Fl")) return inflate(o.stream, budget, stats);
     return null;
   }
 
@@ -303,7 +386,7 @@ async function extract(bytes: Uint8Array, maxChars: number): Promise<string | nu
       if (typeof n !== "number" || typeof first !== "number") continue;
       const head = text.slice(0, first).trim().split(/\s+/).map(Number);
       for (let i = 0; i < n && i * 2 + 1 < head.length; i++) {
-        const v = new Lexer(text, first + head[i * 2 + 1]!).value();
+        const v = new Lexer(text, first + head[i * 2 + 1]!, stats).value();
         if (!offsets.has(head[i * 2]!) && v !== undefined && !(v instanceof Kw) && typeof v !== "string") inStreams.set(head[i * 2]!, v);
       }
     }
@@ -352,7 +435,7 @@ async function extract(bytes: Uint8Array, maxChars: number): Promise<string | nu
     const o = tu instanceof Ref ? read(tu.num) : undefined;
     const data = o && (await decoded(o));
     if (data) {
-      const c = parseCMap(latin1(data));
+      const c = parseCMap(latin1(data), stats);
       if (c.map.size) font = { map: c.map, width: c.width, opaque: false };
     }
     fonts.set(f, font);
@@ -399,12 +482,13 @@ async function extract(bytes: Uint8Array, maxChars: number): Promise<string | nu
     };
     for (const part of parts) {
       if (length >= limit) break;
-      const lx = new Lexer(latin1(part));
+      const lx = new Lexer(latin1(part), 0, stats);
       let args: Tok[] = [];
       // Parsing stops the moment the budget is spent.
       for (let t = lx.value(); t !== undefined && length < limit; t = lx.value()) {
         if (!(t instanceof Kw)) {
           args.push(t);
+          if (args.length > MAX_ARGS) args.shift();
           continue;
         }
         const last = args.at(-1);
@@ -438,9 +522,12 @@ async function extract(bytes: Uint8Array, maxChars: number): Promise<string | nu
             break;
           case "BI": {
             // An inline image: its bytes run from ID to EI and are not text.
+            // Its bytes are skipped where they lie, never copied.
             const id = lx.s.indexOf("ID", lx.pos);
-            const ei = id < 0 ? -1 : lx.s.slice(id + 3).search(/\sEI(\s|$)/);
-            lx.pos = ei < 0 ? lx.s.length : id + 3 + ei + 3;
+            const end = /\sEI(?=\s|$)/g;
+            end.lastIndex = id + 3;
+            const m = id < 0 ? null : end.exec(lx.s);
+            lx.pos = m ? m.index + m[0].length : lx.s.length;
             break;
           }
         }
