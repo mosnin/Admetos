@@ -88,8 +88,14 @@ export class DriveError extends Error {
 
 const NONE = 0;
 const VIEWER = 1;
-const EDITOR = 2;
-const MANAGER = 3;
+/**
+ * A deleted team's space is a read-only archive (ADR 0053 decision 19): its owners and admins read it and
+ * clear it out (trash, purge) and nothing else. Above a viewer so it may trash; below an editor so every other
+ * change, which asks for an editor, is refused by the same check that grants it.
+ */
+const KEEPER = 2;
+const EDITOR = 3;
+const MANAGER = 4;
 const ROLE_LEVEL: Record<DriveRole, number> = { viewer: VIEWER, editor: EDITOR };
 
 export function actorOf(p: Principal): Actor {
@@ -266,22 +272,25 @@ interface Node {
 /** What `p` may do with `node`: nothing, view, edit, or manage (share outside, empty the trash). */
 async function levelOn(d: Drive, p: Principal, node: Node): Promise<number> {
   let base = NONE;
-  if (p.orgId === node.org_id) {
+  if (node.space_kind === "team") {
+    // One read for the team: whether it was deleted, and whether `p` is in it.
+    const team = await d.db
+      .prepare("SELECT deleted_at, EXISTS (SELECT 1 FROM team_member m WHERE m.org_id = team.org_id AND m.team_id = team.team_id AND m.user_id = ?) AS member FROM team WHERE org_id = ? AND team_id = ?")
+      .bind(p.kind === "person" ? p.userId : "", node.org_id, node.space_ref)
+      .first<{ deleted_at: number | null; member: number }>();
+    // A deleted team's space is an archive: its owners and admins keep it, and nothing else reaches it, not a
+    // share or a link made before or after, so nothing can open it again.
+    if (team && team.deleted_at !== null) return p.kind === "person" && p.orgId === node.org_id && (p.role === "owner" || p.role === "admin") ? KEEPER : NONE;
+    // A team Accounts named: its owners and admins manage it, its members edit it as their newest footing
+    // says. Anyone else, and any team Drive never heard of, reaches nothing but what is shared with them.
+    if (team && p.kind === "person" && p.orgId === node.org_id) base = p.role === "owner" || p.role === "admin" ? MANAGER : team.member ? EDITOR : NONE;
+  } else if (p.orgId === node.org_id) {
     if (p.kind === "person") {
       const manager = p.role === "owner" || p.role === "admin";
       if (node.space_kind === "workspace") base = manager ? MANAGER : EDITOR;
       else if (node.space_kind === "private") {
         if (node.space_ref === p.userId) base = MANAGER;
         else if (manager && (await d.db.prepare("SELECT 1 AS x FROM departed WHERE org_id = ? AND user_id = ?").bind(node.org_id, node.space_ref).first())) base = MANAGER;
-      } else if (node.space_kind === "team") {
-        // A team Accounts named: its owners and admins manage it, deleted or not (its files stay the
-        // workspace's); its members edit it while it stands, as their newest footing says. Anyone else, and
-        // any team Drive never heard of, reaches nothing but what is shared with them.
-        const team = await d.db
-          .prepare("SELECT deleted_at, EXISTS (SELECT 1 FROM team_member m WHERE m.org_id = team.org_id AND m.team_id = team.team_id AND m.user_id = ?) AS member FROM team WHERE org_id = ? AND team_id = ?")
-          .bind(p.userId, node.org_id, node.space_ref)
-          .first<{ deleted_at: number | null; member: number }>();
-        if (team) base = manager ? MANAGER : team.deleted_at === null && team.member ? EDITOR : NONE;
       } else if (manager) base = MANAGER;
     } else if (p.kind === "agent") {
       if (node.space_kind === "workspace") base = EDITOR;
@@ -339,7 +348,6 @@ async function placeFor(d: Drive, p: Principal, space: DriveSpace | undefined, f
   if (folderId) {
     const { folder } = await folderFor(d, p, folderId, EDITOR);
     if (folder.trashed_at !== null) throw new DriveError("conflict", "That folder is in the trash");
-    if (folder.space_kind === "team" && !(await teamStands(d, folder.org_id, folder.space_ref))) throw new DriveError("conflict", "That team was deleted");
     return { kind: folder.space_kind, ref: folder.space_ref, folderId };
   }
   const s = p.kind === "app" ? ({ kind: "app", appId: p.appId } as const) : (space ?? ({ kind: "workspace" } as const));
@@ -348,14 +356,14 @@ async function placeFor(d: Drive, p: Principal, space: DriveSpace | undefined, f
   // A team's space is as hidden as anything else out of reach: one answer whether or not the team exists.
   if (key.kind === "team" && level < VIEWER) throw new DriveError("not_found", "No such space");
   if (level < EDITOR) throw new DriveError("forbidden", "You may not add files there");
-  if (key.kind === "team" && !(await teamStands(d, p.orgId, key.ref))) throw new DriveError("conflict", "That team was deleted");
   return { kind: key.kind, ref: key.ref, folderId: null };
 }
 
-/** Whether a team Accounts named still stands. A deleted team's space keeps its files and takes no new ones. */
-async function teamStands(d: Drive, orgId: string, teamId: string): Promise<boolean> {
-  return (await d.db.prepare("SELECT 1 AS x FROM team WHERE org_id = ? AND team_id = ? AND deleted_at IS NULL").bind(orgId, teamId).first()) !== null;
-}
+/**
+ * SQL true when the row aliased `t` (a file, folder or upload) lies in a deleted team's space: the same archive
+ * `levelOn` answers, for the few paths that hold no principal (a link, an upload finishing, a share listing).
+ */
+const archivedSql = (t: string) => `(${t}.space_kind = 'team' AND EXISTS (SELECT 1 FROM team a WHERE a.org_id = ${t}.org_id AND a.team_id = ${t}.space_ref AND a.deleted_at IS NOT NULL))`;
 
 // ---- folders ---------------------------------------------------------------
 
@@ -565,8 +573,15 @@ async function finishOpen(d: Drive, u: UploadRow): Promise<DriveFile> {
   if (u.status !== "open" || u.expires_at <= d.now()) throw new DriveError("upload_closed", "This upload is closed");
   const { results: parts } = await d.db.prepare("SELECT n, etag, bytes, sha256 FROM upload_part WHERE upload_id = ? ORDER BY n").bind(u.id).all<{ n: number; etag: string; bytes: number; sha256: string }>();
   if (parts.length !== u.parts || parts.reduce((s, x) => s + x.bytes, 0) !== u.bytes) throw new DriveError("invalid", `Send all ${u.parts} parts first`);
-  const won = await d.db.prepare("UPDATE upload SET status = 'completing', completing_at = ? WHERE id = ? AND status = 'open'").bind(d.now(), u.id).run();
-  if (!won.meta.changes) throw new DriveError("conflict", "This upload is being completed");
+  // Nothing new lands in an archive: an upload still open when its team was deleted never finishes.
+  const won = await d.db.prepare(`UPDATE upload SET status = 'completing', completing_at = ? WHERE id = ? AND status = 'open' AND NOT ${archivedSql("upload")}`).bind(d.now(), u.id).run();
+  if (!won.meta.changes) {
+    if (await d.db.prepare(`SELECT 1 AS x FROM upload WHERE id = ? AND ${archivedSql("upload")}`).bind(u.id).first()) {
+      await abort(d, u);
+      throw new DriveError("upload_closed", "This upload is closed");
+    }
+    throw new DriveError("conflict", "This upload is being completed");
+  }
   return finish(d, u, parts);
 }
 
@@ -930,7 +945,8 @@ export async function getFile(d: Drive, p: Principal, id: string): Promise<{ fil
 export async function roomAccess(d: Drive, p: Principal, id: string): Promise<{ role: "viewer" | "editor" | "manager"; trashed: boolean; versionIds: string[] }> {
   const { file, level } = await fileFor(d, p, id, VIEWER);
   const { results } = await d.db.prepare("SELECT id FROM file_version WHERE file_id = ? ORDER BY version DESC").bind(file.id).all<{ id: string }>();
-  return { role: level >= MANAGER ? "manager" : level >= EDITOR ? "editor" : "viewer", trashed: file.trashed_at !== null, versionIds: results.map((v) => v.id) };
+  // An archive's room is read only, as a trashed file's is: `trashed` is what the room reads that from.
+  return { role: level >= MANAGER ? "manager" : level >= EDITOR ? "editor" : "viewer", trashed: file.trashed_at !== null || level === KEEPER, versionIds: results.map((v) => v.id) };
 }
 
 /** A folder `p` may see, trashed or not, with how many live files and folders sit directly in it, and its shares for an editor. */
@@ -1050,7 +1066,7 @@ export async function sharedWith(d: Drive, p: Principal): Promise<DriveFile[]> {
   if (p.kind === "app") return [];
   const [kind, gid] = p.kind === "person" ? ["person", p.userId] : ["agent", p.agentId];
   const { results } = await d.db
-    .prepare("SELECT file.* FROM share JOIN file ON file.id = share.target_id WHERE share.target_kind = 'file' AND share.grantee_kind = ? AND share.grantee_id = ? AND share.org_id = ? AND file.trashed_at IS NULL AND (share.expires_at IS NULL OR share.expires_at > ?) ORDER BY file.name LIMIT 200")
+    .prepare(`SELECT file.* FROM share JOIN file ON file.id = share.target_id WHERE share.target_kind = 'file' AND share.grantee_kind = ? AND share.grantee_id = ? AND share.org_id = ? AND file.trashed_at IS NULL AND NOT ${archivedSql("file")} AND (share.expires_at IS NULL OR share.expires_at > ?) ORDER BY file.name LIMIT 200`)
     .bind(kind, gid, p.orgId, d.now())
     .all<FileRow>();
   return results.map(fileView);
@@ -1102,7 +1118,7 @@ export async function trash(d: Drive, p: Principal, id: string): Promise<void> {
   const actor = actorOf(p);
   const now = d.now();
   if (id.startsWith("fld_")) {
-    const { folder } = await folderFor(d, p, id, EDITOR);
+    const { folder } = await folderFor(d, p, id, KEEPER);
     if (folder.trashed_at !== null) return;
     const sub = `WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT f.id FROM folder f JOIN t ON f.parent_id = t.id) `;
     await d.db.batch([
@@ -1113,7 +1129,7 @@ export async function trash(d: Drive, p: Principal, id: string): Promise<void> {
     ]);
     return;
   }
-  const { file } = await fileFor(d, p, id, EDITOR);
+  const { file } = await fileFor(d, p, id, KEEPER);
   if (file.trashed_at !== null) return;
   await d.db.batch([
     d.db.prepare("UPDATE file SET trashed_at = ?, trashed_via = NULL, revision = revision + 1 WHERE id = ? AND trashed_at IS NULL").bind(now, file.id),
@@ -1152,7 +1168,7 @@ export async function restore(d: Drive, p: Principal, id: string): Promise<void>
  */
 export async function purge(d: Drive, p: Principal, id: string): Promise<{ lastCopy: boolean }> {
   if (p.kind === "agent") throw new DriveError("forbidden", "Only people empty the trash");
-  const { file } = await fileFor(d, p, id, EDITOR);
+  const { file } = await fileFor(d, p, id, KEEPER);
   if (file.trashed_at === null) throw new DriveError("conflict", "Move it to the trash first");
   const lastCopy = !(await sameBytesVisible(d, p, file));
   await purgeFile(d, file, actorOf(p), "purged");
@@ -1314,7 +1330,6 @@ export async function requestFiles(
   if (folder.trashed_at !== null) throw new DriveError("conflict", "That folder is in the trash");
   if (folder.space_kind === "app") throw new DriveError("forbidden", "A product's files take no file requests");
   if (!mayLink(p.kind, level, folder.space_kind)) throw new DriveError("forbidden", "Only the space's owner makes links to it");
-  if (folder.space_kind === "team" && !(await teamStands(d, folder.org_id, folder.space_ref))) throw new DriveError("conflict", "That team was deleted");
   const exp = input.expiresAt === undefined ? d.now() + DRIVE_REQUEST.defaultDays * 86_400_000 : Date.parse(input.expiresAt);
   if (!Number.isFinite(exp) || exp <= d.now() || exp > d.now() + DRIVE_REQUEST.maxDays * 86_400_000) throw new DriveError("invalid", "A file request needs an end within 30 days");
   const note = input.note?.trim() ? input.note.trim() : null;
@@ -1368,7 +1383,6 @@ async function requestStands(d: Drive, request: RequestRow): Promise<FolderRow |
   if (request.target_kind !== "folder" || request.expires_at <= d.now()) return null;
   const folder = await folderRow(d, request.target_id);
   if (!folder || folder.trashed_at !== null || folder.org_id !== request.org_id || folder.space_kind === "app") return null;
-  if (folder.space_kind === "team" && !(await teamStands(d, folder.org_id, folder.space_ref))) return null;
   const org = await d.db.prepare("SELECT deleting FROM org_usage WHERE org_id = ?").bind(folder.org_id).first<{ deleting: number }>();
   if (!org || org.deleting) return null;
   // The maker, as Drive knows them now: gone once they left, and held to the rule that let them make it. A
@@ -1462,6 +1476,8 @@ export async function readLink(d: Drive, token: string, range?: { offset: number
   if (!s || s.target_kind !== "file" || s.expires_at <= d.now()) throw new DriveError("not_found", "This link has expired");
   const file = await fileRow(d, s.target_id);
   if (!file || file.trashed_at !== null || file.scan !== "clean") throw new DriveError("not_found", "This link has expired");
+  // A link reaches no further than a share: nothing in an archive.
+  if (await d.db.prepare(`SELECT 1 AS x FROM file WHERE id = ? AND ${archivedSql("file")}`).bind(file.id).first()) throw new DriveError("not_found", "This link has expired");
   return contentOf(d, file, { range });
 }
 
@@ -1507,6 +1523,7 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
   const actor: Actor = { type: "system", id: "accounts" };
   const stmts: D1PreparedStatement[] = [];
   const endedRequests: string[] = [];
+  const archivedUploads: UploadRow[] = [];
   const seen = () => d.db.prepare("INSERT OR IGNORE INTO received_event (source, id, received_at) VALUES ('accounts', ?, ?)").bind(e.id, d.now());
   // A person's footing (role, teams, membership) changes in any order and applies newest first
   // (`membershipChangeApplies`). The mark is moved first in the batch, and every write of the change is made
@@ -1584,9 +1601,10 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
       stmts.push(d.db.prepare("INSERT OR IGNORE INTO team (org_id, team_id) VALUES (?, ?)").bind(org, data.teamId), auditStmt(d, org, actor, "team.updated", data.teamId!));
       break;
     case ACCOUNTS_EVENT_TYPES.teamDeleted: {
-      // The team's space keeps every file. From now on only the workspace's owners and admins reach it: its
-      // members' footings no longer name it, every share on its files and folders ends (file requests
-      // included, each recorded beside the change), and it takes no new files.
+      // The team's space keeps every file as a read-only archive (levelOn): only the workspace's owners and
+      // admins reach it, to read and clear it out. Its members' footings no longer name it, and every share on
+      // its files and folders ends (file requests included, each recorded beside the change); levelOn would
+      // ignore one left behind anyway.
       const space = "space_kind = 'team' AND space_ref = ? AND org_id = ?";
       const onSpace = `s.org_id = ? AND ((s.target_kind = 'file' AND s.target_id IN (SELECT id FROM file WHERE ${space})) OR (s.target_kind = 'folder' AND s.target_id IN (SELECT id FROM folder WHERE ${space})))`;
       const spaceArgs = [org, data.teamId, org, data.teamId, org];
@@ -1595,6 +1613,13 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
         .bind(org, data.teamId)
         .all<{ by_id: string }>();
       endedRequests.push(...open.map((u) => u.by_id));
+      // The space's own uploads still open can never finish now (finishOpen refuses an archive): give their
+      // space back at once. Any beyond the bound are given back when they expire.
+      const { results: mine } = await d.db
+        .prepare(`SELECT * FROM upload WHERE org_id = ? AND space_kind = 'team' AND space_ref = ? AND by_type <> 'link' AND status = 'open' LIMIT ${REQUEST_UPLOADS_SWEPT}`)
+        .bind(org, data.teamId)
+        .all<UploadRow>();
+      archivedUploads.push(...mine);
       stmts.push(
         d.db.prepare("INSERT INTO team (org_id, team_id, deleted_at) VALUES (?, ?, ?) ON CONFLICT (org_id, team_id) DO UPDATE SET deleted_at = coalesce(deleted_at, excluded.deleted_at)").bind(org, data.teamId, d.now()),
         d.db.prepare("DELETE FROM team_member WHERE org_id = ? AND team_id = ?").bind(org, data.teamId),
@@ -1630,6 +1655,7 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
   const ended: string[] = [];
   for (const id of new Set(endedRequests)) if (!(await d.db.prepare("SELECT 1 AS x FROM share WHERE id = ?").bind(id).first())) ended.push(id);
   await abortRequestUploads(d, ended);
+  for (const u of archivedUploads) await abort(d, u);
   return true;
 }
 
@@ -1744,7 +1770,8 @@ export async function planBulk(d: Drive, p: Principal, input: { op: BulkOp; file
   for (const id of ids) {
     let file: FileRow;
     try {
-      file = (await fileFor(d, p, id, EDITOR)).file;
+      // As the single tools: trashing asks what trash asks (an archive's keeper may), anything else an editor.
+      file = (await fileFor(d, p, id, input.op === "trash" ? KEEPER : EDITOR)).file;
     } catch (err) {
       if (!(err instanceof DriveError)) throw err;
       out.refused.push({ file: id, reason: err.code });
@@ -1829,7 +1856,7 @@ export async function applyBulkPlan(d: Drive, p: Principal, input: { plan: strin
     const at = d.now();
     let file: FileRow;
     try {
-      file = (await fileFor(d, p, item.file, EDITOR)).file;
+      file = (await fileFor(d, p, item.file, row.op === "trash" ? KEEPER : EDITOR)).file;
       if (file.revision !== item.state.revision) throw new DriveError("conflict", "changed");
       // Only a move needs an editor on the folder it goes to, as moveFile does; a restore keeps its folder, as restore does.
       if (row.op === "move" && item.to !== null) {
@@ -1980,4 +2007,4 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
   return out;
 }
 
-export const _test = { levelOn, MANAGER, EDITOR, VIEWER, scopes: [DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, DRIVE_APP_SCOPE] };
+export const _test = { levelOn, MANAGER, EDITOR, KEEPER, VIEWER, scopes: [DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, DRIVE_APP_SCOPE] };

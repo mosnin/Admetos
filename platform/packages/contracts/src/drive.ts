@@ -502,6 +502,7 @@ export type DriveRoomCaller = { kind: "person"; orgId: string; userId: string; r
 /** What a file's room needs to know: how far the caller reaches the file, whether it is in the trash, and its versions. */
 export interface DriveRoomAccess {
   role: "viewer" | "editor" | "manager";
+  /** The room is read only: the file is in the trash, or its space is an archive (a deleted team's, ADR 0053 decision 19). */
   trashed: boolean;
   /** Newest first. */
   versionIds: string[];

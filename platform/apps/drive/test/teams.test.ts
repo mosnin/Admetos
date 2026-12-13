@@ -19,6 +19,19 @@ import {
   share,
   startRequestUpload,
   startUpload,
+  _test,
+  purge,
+  putPart,
+  readLink,
+  readThumbnail,
+  renameFile,
+  restore,
+  restoreVersion,
+  sharedWith,
+  signedUrl,
+  completeUpload,
+  trash,
+  unshare,
   writeFile,
 } from "../src/drive.js";
 import { ADA, agent, AGENT, BOB, CAROL, http, ORG, OTHER_ORG, person, text, world, type World } from "./harness.js";
@@ -167,7 +180,9 @@ describe("team spaces", () => {
     await expect(collab.addComment(who(BOB), thread.id, "Still here?")).rejects.toMatchObject({ code: "not_found" });
     expect(await new Response((await readContent(w.drive, person(ADA, "admin"), f.id)).object.body).text()).toBe("final");
     expect((await listFolder(w.drive, person(ADA, "owner"), { space: space() })).folders.map((x) => x.id)).toEqual([folder.id]);
-    expect(await roomAccess(w.drive, person(ADA, "admin"), f.id)).toMatchObject({ role: "manager" });
+    // A read-only archive: its room takes no comments either.
+    expect(await roomAccess(w.drive, person(ADA, "admin"), f.id)).toMatchObject({ role: "viewer", trashed: true });
+    await expect(collab.addComment(who(ADA, "admin"), thread.id, "Archived")).rejects.toMatchObject({ code: "forbidden" });
     // Every share ended, each recorded with the change; the request's open upload ended and gave its space back.
     expect(w.raw.prepare("SELECT id FROM share").all()).toEqual([]);
     const unshared = w.audit().filter((a) => a.action.endsWith(".unshared"));
@@ -177,15 +192,116 @@ describe("team spaces", () => {
     expect(w.raw.prepare("SELECT status FROM upload WHERE id = ?").get(open.uploadId)).toEqual({ status: "aborted" });
     expect(w.usageRow()).toMatchObject({ reserved_bytes: 0 });
     // It takes nothing new, and a late event cannot bring the team or its members back.
-    await expect(createFolder(w.drive, person(ADA, "admin"), { space: space(), parentId: null, name: "More" })).rejects.toMatchObject({ code: "conflict" });
-    await expect(writeFile(w.drive, person(ADA, "admin"), { folderId: folder.id, name: "more.txt", bytes: text("m") })).rejects.toMatchObject({ code: "conflict" });
-    await expect(requestFiles(w.drive, person(ADA, "admin"), folder.id, {})).rejects.toMatchObject({ code: "conflict" });
+    await expect(createFolder(w.drive, person(ADA, "admin"), { space: space(), parentId: null, name: "More" })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(writeFile(w.drive, person(ADA, "admin"), { folderId: folder.id, name: "more.txt", bytes: text("m") })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(requestFiles(w.drive, person(ADA, "admin"), folder.id, {})).rejects.toMatchObject({ code: "forbidden" });
     expect(await applyAccountsEvent(w.drive, teamMade())).toBe(true);
     expect(await applyAccountsEvent(w.drive, footing(BOB, [TEAM], 5))).toBe(true);
     await expect(getFile(w.drive, person(BOB), f.id)).rejects.toMatchObject({ code: "not_found" });
-    // A file moves only within its space, so the admins keep it there, or take a copy.
+    // A file moves only within its space, and nothing moves in an archive: the admins download what they keep.
     const elsewhere = await createFolder(w.drive, person(ADA, "admin"), { parentId: null, name: "Archive" });
-    await expect(moveFile(w.drive, person(ADA, "admin"), f.id, elsewhere.id)).rejects.toMatchObject({ code: "invalid" });
+    await expect(moveFile(w.drive, person(ADA, "admin"), f.id, elsewhere.id)).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("make a deleted team's space a read-only archive: every change refused at the access check, reading and clearing out allowed", async () => {
+    const w = await withTeam();
+    const admin = person(ADA, "admin");
+    const folder = await createFolder(w.drive, person(BOB), { space: space(), parentId: null, name: "Old" });
+    const inner = await createFolder(w.drive, person(BOB), { space: space(), parentId: folder.id, name: "Inner" });
+    const f = await writeFile(w.drive, person(BOB), { folderId: folder.id, name: "old.txt", bytes: text("v1") });
+    await writeFile(w.drive, person(BOB), { name: "old.txt", bytes: text("v2"), replaceFileId: f.id });
+    const binned = await writeFile(w.drive, person(BOB), { space: space(), name: "binned.txt", bytes: text("b") });
+    await trash(w.drive, person(BOB), binned.id);
+    const g = await writeFile(w.drive, person(BOB), { space: space(), name: "keep.txt", bytes: text("k") });
+    const v1 = (await getFile(w.drive, person(BOB), f.id)).versions.at(-1)!.id;
+    const link = await share(w.drive, admin, f.id, { grantee: { kind: "link" }, role: "viewer", expiresAt: new Date(w.clock.t + 86_400_000).toISOString() });
+    const toCarol = await share(w.drive, admin, f.id, { grantee: { kind: "person", userId: CAROL }, role: "editor" });
+    const toAgent = await share(w.drive, admin, folder.id, { grantee: { kind: "agent", agentId: AGENT.id }, role: "editor" });
+    const plannedMove = await planBulk(w.drive, admin, { op: "move", files: [g.id], folderId: folder.id });
+    // An upload begun before the deletion, and one finishing as the deletion lands, before its eager abort.
+    const inflight = await startUpload(w.drive, person(BOB), { space: space(), folderId: null, name: "late.txt", bytes: 2 });
+    await putPart(w.drive, inflight.uploadId, inflight.token, 1, text("hi"));
+    const lagging = await startUpload(w.drive, person(BOB), { space: space(), folderId: null, name: "later.txt", bytes: 2 });
+    await putPart(w.drive, lagging.uploadId, lagging.token, 1, text("yo"));
+
+    w.raw.prepare("UPDATE team SET deleted_at = ? WHERE team_id = ?").run(w.clock.t, TEAM);
+    await expect(completeUpload(w.drive, lagging.uploadId, lagging.token)).rejects.toMatchObject({ code: "upload_closed" });
+    expect(w.raw.prepare("SELECT status FROM upload WHERE id = ?").get(lagging.uploadId)).toEqual({ status: "aborted" });
+    w.raw.prepare("UPDATE team SET deleted_at = NULL WHERE team_id = ?").run(TEAM);
+    expect(await applyAccountsEvent(w.drive, teamGone())).toBe(true);
+    expect(w.raw.prepare("SELECT status FROM upload WHERE id = ?").get(inflight.uploadId)).toEqual({ status: "aborted" });
+    expect(w.raw.prepare("SELECT count(*) AS n FROM file WHERE name LIKE 'late%'").get()).toEqual({ n: 0 });
+    expect(w.usageRow()).toMatchObject({ reserved_bytes: 0 });
+
+    // Shares and links grant nothing, even rows left behind: put the ended ones back to prove it.
+    const ended = w.raw.prepare("SELECT count(*) AS n FROM share").get() as { n: number };
+    expect(ended.n).toBe(0);
+    const restoreShare = (id: string, kind: string, target: string, grantee: string, gid: string, role: string, hash: string | null) =>
+      w.raw
+        .prepare("INSERT INTO share (id, org_id, target_kind, target_id, grantee_kind, grantee_id, role, link_hash, expires_at, created_by_type, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'user', ?, ?)")
+        .run(id, ORG, kind, target, grantee, gid, role, hash, w.clock.t + 86_400_000, ADA, w.clock.t);
+    const token = link.linkUrl!.split("/l/")[1]!;
+    const { sha256Hex } = await import("../src/util.js");
+    restoreShare(link.shareId, "file", f.id, "link", "", "viewer", await sha256Hex(token));
+    restoreShare(toCarol.shareId, "file", f.id, "person", CAROL, "editor", null);
+    restoreShare(toAgent.shareId, "folder", folder.id, "agent", AGENT.id, "editor", null);
+    await expect(readLink(w.drive, token)).rejects.toMatchObject({ code: "not_found" });
+    expect((await (await http(w)).req(`/l/${token}`)).status).toBe(404);
+    await expect(getFile(w.drive, person(CAROL), f.id)).rejects.toMatchObject({ code: "not_found" });
+    expect(await sharedWith(w.drive, person(CAROL))).toEqual([]);
+    expect(await search(w.drive, person(CAROL), "old")).toEqual([]);
+    await expect(getFile(w.drive, agent(), f.id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(writeFile(w.drive, agent(), { folderId: folder.id, name: "x.txt", bytes: text("x") })).rejects.toMatchObject({ code: "not_found" });
+    await expect(signedUrl(w.drive, person(CAROL), f.id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(readThumbnail(w.drive, person(CAROL), f.id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(roomAccess(w.drive, person(CAROL), f.id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(unshare(w.drive, admin, toCarol.shareId)).rejects.toMatchObject({ code: "forbidden" });
+
+    // Every change, by an admin, is refused by the access check.
+    const refused = { code: "forbidden" };
+    await expect(startUpload(w.drive, admin, { name: "old.txt", bytes: 1, replaceFileId: f.id })).rejects.toMatchObject(refused);
+    await expect(writeFile(w.drive, admin, { name: "old.txt", bytes: text("v3"), replaceFileId: f.id })).rejects.toMatchObject(refused);
+    await expect(restoreVersion(w.drive, admin, f.id, v1)).rejects.toMatchObject(refused);
+    await expect(renameFile(w.drive, admin, f.id, "new.txt")).rejects.toMatchObject(refused);
+    await expect(moveFile(w.drive, admin, f.id, inner.id)).rejects.toMatchObject(refused);
+    await expect(moveFile(w.drive, admin, f.id, null)).rejects.toMatchObject(refused);
+    await expect(createFolder(w.drive, admin, { space: space(), parentId: null, name: "New" })).rejects.toMatchObject(refused);
+    await expect(createFolder(w.drive, admin, { parentId: folder.id, name: "New" })).rejects.toMatchObject(refused);
+    await expect(writeFile(w.drive, admin, { space: space(), name: "new.txt", bytes: text("n") })).rejects.toMatchObject(refused);
+    await expect(restore(w.drive, admin, binned.id)).rejects.toMatchObject(refused);
+    await expect(share(w.drive, admin, f.id, { grantee: { kind: "link" }, role: "viewer", expiresAt: new Date(w.clock.t + 86_400_000).toISOString() })).rejects.toMatchObject(refused);
+    await expect(share(w.drive, admin, folder.id, { grantee: { kind: "person", userId: CAROL }, role: "viewer" })).rejects.toMatchObject(refused);
+    await expect(share(w.drive, admin, f.id, { grantee: { kind: "workspace", orgId: OTHER_ORG }, role: "viewer" })).rejects.toMatchObject(refused);
+    await expect(requestFiles(w.drive, admin, folder.id, {})).rejects.toMatchObject(refused);
+    // Bulk: a move or restore planned there is refused, a plan made before is skipped, and nothing lands there from outside.
+    expect((await planBulk(w.drive, admin, { op: "move", files: [f.id], folderId: null })).refused).toEqual([{ file: f.id, reason: "forbidden" }]);
+    expect((await planBulk(w.drive, admin, { op: "restore", files: [binned.id] })).refused).toEqual([{ file: binned.id, reason: "forbidden" }]);
+    const outside = await writeFile(w.drive, admin, { name: "outside.txt", bytes: text("o") });
+    await expect(planBulk(w.drive, admin, { op: "move", files: [outside.id], folderId: folder.id })).rejects.toMatchObject(refused);
+    const late = await applyBulkPlan(w.drive, admin, { plan: plannedMove.plan, digest: plannedMove.digest, count: plannedMove.count });
+    expect(late.applied).toEqual([]);
+    expect((await getFile(w.drive, admin, g.id)).file.folderId).toBeNull();
+    // The same over MCP.
+    const h = await http(w);
+    const t = await h.personToken(ADA, "admin");
+    expect((await h.tool(t, "update_file", { file: `urn:admetos:drive:file:${f.id}`, text: "v3", idempotencyKey: "key-archive-1" })).structuredContent).toMatchObject({ error: "forbidden" });
+    expect((await h.tool(t, "create_folder", { name: "x", team: TEAM })).structuredContent).toMatchObject({ error: "forbidden" });
+    expect((await h.tool(t, "share_file", { file: `urn:admetos:drive:file:${f.id}`, granteeKind: "link", role: "viewer", expiresInDays: 7 })).structuredContent).toMatchObject({ error: "forbidden" });
+    expect((await getFile(w.drive, admin, f.id)).file).toMatchObject({ name: "old.txt", version: 2, folderId: folder.id });
+
+    // Owners and admins still read it, find it, download it, and clear it out.
+    expect(await new Response((await readContent(w.drive, admin, f.id)).object.body).text()).toBe("v2");
+    expect((await search(w.drive, admin, "old")).map((x) => x.id)).toEqual([f.id]);
+    expect((await signedUrl(w.drive, admin, f.id, { download: true })).url).toContain(f.id);
+    expect((await listFolder(w.drive, person(ADA, "owner"), { space: space(), trashed: true })).files.map((x) => x.id)).toEqual([binned.id]);
+    await purge(w.drive, admin, binned.id);
+    const bin = await planBulk(w.drive, admin, { op: "trash", files: [g.id] });
+    expect((await applyBulkPlan(w.drive, admin, { plan: bin.plan, digest: bin.digest, count: bin.count })).applied).toEqual([g.id]);
+    await trash(w.drive, admin, folder.id);
+    await purge(w.drive, admin, f.id);
+    expect(w.raw.prepare("SELECT count(*) AS n FROM file WHERE space_kind = 'team' AND trashed_at IS NULL").get()).toEqual({ n: 0 });
+    // A member is no keeper.
+    await expect(trash(w.drive, person(BOB), g.id)).rejects.toMatchObject({ code: "not_found" });
   });
 
   it("charge a team space's bytes to the workspace's quota", async () => {
@@ -206,7 +322,7 @@ describe("team spaces", () => {
     expect(await search(w.drive, agent(), "spec")).toEqual([]);
     // A footing never names an agent; a share does.
     await share(w.drive, person(BOB), f.id, { grantee: { kind: "agent", agentId: AGENT.id }, role: "editor" });
-    expect((await getFile(w.drive, agent(), f.id)).level).toBe(2);
+    expect((await getFile(w.drive, agent(), f.id)).level).toBe(_test.EDITOR);
     await expect(listFolder(w.drive, agent(), { space: space() })).rejects.toMatchObject({ code: "not_found" });
     // Over MCP too: the tool names the team, and Drive answers the same.
     const h = await http(w);

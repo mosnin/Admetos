@@ -5,7 +5,7 @@ A workspace's files: what people keep, what products attach and what agents read
 ## Names
 
 - Files: `urn:admetos:drive:file:fil_…`. Folders: `urn:admetos:drive:folder:fld_…`. Products store the URN, never a key or a URL.
-- Spaces: `{kind: "workspace"}`, `{kind: "private", userId}`, `{kind: "app", appId}`, `{kind: "team", teamId}` (an Accounts team, `tem_…`; ADR 0053 decision 19). Owners and admins manage a team's space, the team's people edit it, and anyone else, agents included, reaches it only through a share; otherwise it answers "not found". A deleted team's files stay, reachable by owners and admins only, with no new bytes and no shares or file requests.
+- Spaces: `{kind: "workspace"}`, `{kind: "private", userId}`, `{kind: "app", appId}`, `{kind: "team", teamId}` (an Accounts team, `tem_…`; ADR 0053 decision 19). Owners and admins manage a team's space, the team's people edit it, and anyone else, agents included, reaches it only through a share; otherwise it answers "not found". A deleted team's space is a read-only archive: owners and admins read, download, trash and purge its files; nothing else changes there, and no share or link reaches it. A file's room for it is read only.
 - Audience `urn:admetos:app:drive`.
 - Scopes:
   - `drive:read` and `drive:write`, for people and agents.
