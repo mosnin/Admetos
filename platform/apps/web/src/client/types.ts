@@ -225,13 +225,13 @@ export interface DriveItem {
   trashedAt?: string;
   /** Set when Drive has made a thumbnail of the current version (images). */
   thumbnail?: true;
-  /** Where it lives, for moving it: the workspace's space or the viewer's own (absent for a product's own space), and its folder. */
+  /** Where it lives, for moving it: the workspace's space, the viewer's own or a team's (absent for a product's own space), and its folder. */
   space?: DriveSpaceChoice;
   folder?: string | null;
 }
 
-/** Which of the workspace's spaces a listing shows: the shared one, or the viewer's own (team workspaces). */
-export type DriveSpaceChoice = "workspace" | "private";
+/** Which of the workspace's spaces a listing shows: the shared one, the viewer's own, or one of their teams' (team workspaces). */
+export type DriveSpaceChoice = "workspace" | "private" | `team:${string}`;
 
 /** One folder listing: what is in it, and the folders above it for the breadcrumbs, outermost first. */
 export interface DriveFolderView {

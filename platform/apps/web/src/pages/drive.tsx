@@ -8,7 +8,7 @@ import { useSearchParams } from "react-router";
 import { fileAnchor } from "@admetos/collab/files";
 import type { Subject } from "../client/collab";
 import { ClientError } from "../client/port";
-import type { DriveFileDetail, DriveFolderView, DriveGranteeInput, DriveItem, DriveShareView, DriveSpaceChoice } from "../client/types";
+import type { DriveFileDetail, DriveFolderView, DriveGranteeInput, DriveItem, DriveShareView, DriveSpaceChoice, Member, Team } from "../client/types";
 import { BrandLogo } from "../components/brand-logo";
 import { Discussion, PresenceStack } from "../components/collab";
 import { Add, Bot, ChevronLeft, Code, Copy, Delete, Document, Drive as DriveIcon, Folder, Gauge, type Icon, Person, Upload } from "../components/icons";
@@ -50,8 +50,21 @@ export function driveSummary(items: DriveItem[]): string {
 
 /** The cache key of one listing, so the page, the move picker and tests agree on it. */
 export function driveKey(at: { folder?: string; space?: DriveSpaceChoice; trash?: boolean }): string {
-  const mine = at.space === "private" ? ":private" : "";
-  return at.trash ? `drive:trash${mine}` : at.folder ? `drive:${at.folder}` : at.space === "private" ? "drive:private" : "drive";
+  const mine = at.space && at.space !== "workspace" ? `:${at.space}` : "";
+  return at.trash ? `drive:trash${mine}` : at.folder ? `drive:${at.folder}` : `drive${mine}`;
+}
+
+/** The space a page address names: the workspace's unless a team workspace names the viewer's own or a team's. */
+export function spaceFrom(raw: string | null, personal: boolean): DriveSpaceChoice {
+  if (personal || !raw) return "workspace";
+  return raw === "private" || /^team:[A-Za-z0-9_]{1,64}$/.test(raw) ? (raw as DriveSpaceChoice) : "workspace";
+}
+
+/** The spaces the switcher offers: the workspace's, the viewer's own, then each team they are in, by name. */
+export function spaceOptions(people: { members: Member[]; teams: Team[] } | null, viewerId: string | undefined): { value: DriveSpaceChoice; label: string }[] {
+  const mine = new Set(people?.members.find((m) => m.id === viewerId)?.teams ?? []);
+  const teams = (people?.teams ?? []).filter((t) => mine.has(t.id)).sort((a, b) => a.name.localeCompare(b.name));
+  return [{ value: "workspace", label: "Workspace" }, { value: "private", label: "Only me" }, ...teams.map((t) => ({ value: `team:${t.id}` as const, label: t.name }))];
 }
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -129,9 +142,11 @@ export function DrivePage() {
   const folder = params.get("folder") ?? undefined;
   const trash = params.get("view") === "trash";
   const personal = viewer?.workspace.personal ?? true;
-  const space: DriveSpaceChoice = !personal && params.get("space") === "private" ? "private" : "workspace";
-  // Only me goes with every step: into folders, up the breadcrumbs, into the trash and back.
-  const own = space === "private" ? { space } : {};
+  const space = spaceFrom(params.get("space"), personal);
+  // Only me, or a team, goes with every step: into folders, up the breadcrumbs, into the trash and back.
+  const own = space !== "workspace" ? { space } : {};
+  const people = useResource(personal ? "members:none" : "members", (c) => (personal ? Promise.resolve({ members: [], teams: [] }) : c.members()));
+  const spaces = spaceOptions(people.status === "ready" ? people.data : null, viewer?.person.id);
   const at = trash ? { trash: true, ...own } : folder ? { folder } : own;
   const r = useResource(driveKey(at), (c) => c.drive(at));
   const usage = useResource("drive:usage", (c) => c.driveUsage());
@@ -160,7 +175,7 @@ export function DrivePage() {
   const view = r.status === "ready" ? r.data : null;
   // Inside a folder, its own space decides (a folder opened from search may be in either).
   const home: DriveSpaceChoice = view?.folder?.space ?? space;
-  const go = (next: Record<string, string>) => setParams(home === "private" && !personal ? { ...next, space: home } : next);
+  const go = (next: Record<string, string>) => setParams(home !== "workspace" && !personal ? { ...next, space: home } : next);
   const here = { folder: folder ?? null, space: home };
   const act = async (what: string, work: () => Promise<unknown>) => {
     setError(null);
@@ -250,7 +265,7 @@ export function DrivePage() {
         {trash ? null : (
           // Mounted once, outside the results: typing never loses focus while results swap or load.
           <div className="flex flex-wrap items-center justify-between gap-3">
-            {!personal && !folder && !searching ? <Segmented label="Space" value={space} onChange={(v) => setParams(v === "private" ? { space: v } : {})} options={[{ value: "workspace", label: "Workspace" }, { value: "private", label: "Only me" }]} /> : <span aria-hidden />}
+            {!personal && !folder && !searching ? <Segmented label="Space" value={space} onChange={(v) => setParams(v !== "workspace" ? { space: v } : {})} options={spaces} /> : <span aria-hidden />}
             <SearchField label="Search Drive" value={q} onChange={setQ} className="w-56 max-md:w-full" />
           </div>
         )}
@@ -760,7 +775,7 @@ export function moveFrom(item: DriveItem, page: { space: DriveSpaceChoice; folde
 /** Where a file goes: walk the folders of its space and move it to the one shown. */
 function MoveSheet({ item, space, start, onClose, onMove }: { item: DriveItem; space: DriveSpaceChoice; start: string | null; onClose: () => void; onMove: (to: string | null) => Promise<boolean> }) {
   const [at, setAt] = useState<string | null>(start);
-  const where = at ? { folder: at } : space === "private" ? { space } : {};
+  const where = at ? { folder: at } : space !== "workspace" ? { space } : {};
   const r = useResource(driveKey(where), (c) => c.drive(where));
   const v = r.status === "ready" ? r.data : null;
   const up = v?.path.at(-1)?.id ?? null;

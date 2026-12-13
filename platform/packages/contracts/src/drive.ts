@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AgentId } from "./ids.js";
 import type { ToolPolicyDeclaration } from "./policy.js";
 import { HELD_CALL_TTL_SECONDS } from "./approvals.js";
+import { TeamId } from "./teams.js";
 
 /**
  * Admetos Drive (ADR 0053, specs/drive.md): one place for a workspace's and
@@ -13,7 +14,10 @@ import { HELD_CALL_TTL_SECONDS } from "./approvals.js";
  *   - `private`: one member's own, seen by nobody else unless shared;
  *   - `app`: an installed product's attachments (Operate's page images), reached
  *     by that product with its machine token, and by people through the product,
- *     which is the authority on who may see what it attached.
+ *     which is the authority on who may see what it attached;
+ *   - `team`: one Accounts team's shared drive (ADR 0042), edited by the team's
+ *     members and managed by the workspace's owners and admins. Drive never makes
+ *     a team: it learns them, and who is in them, from Accounts.
  *
  * Products and agents name a file by its URN, `urn:admetos:drive:file:<id>`,
  * never by a storage URL: the bytes can move, the name cannot.
@@ -125,15 +129,16 @@ export const DRIVE_STORAGE_METER = "drive.storage";
 
 // ---- nodes -----------------------------------------------------------------
 
-export const DRIVE_SPACES = ["workspace", "private", "app"] as const;
+export const DRIVE_SPACES = ["workspace", "private", "app", "team"] as const;
 export const DriveSpaceKind = z.enum(DRIVE_SPACES);
 export type DriveSpaceKind = z.infer<typeof DriveSpaceKind>;
 
-/** Where a node lives: the workspace's shared space, one member's, or one app's. */
+/** Where a node lives: the workspace's shared space, one member's, one app's, or one team's. */
 export const DriveSpace = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("workspace") }),
   z.object({ kind: z.literal("private"), userId: PrincipalId }),
   z.object({ kind: z.literal("app"), appId: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/) }),
+  z.object({ kind: z.literal("team"), teamId: TeamId }),
 ]);
 export type DriveSpace = z.infer<typeof DriveSpace>;
 
@@ -348,11 +353,17 @@ export const DRIVE_EVENT_DATA = {
   [DRIVE_EVENT_TYPES.folderCreated]: z.object({ org: PrincipalId, folderId: DriveFolderId, space: DriveSpaceKind, by: Actor }).strict(),
 } as const;
 
-/** Accounts' lifecycle events Drive takes over its service binding (as the card vault does, ADR 0036 decision 10). */
+/**
+ * Accounts' lifecycle events Drive takes over its service binding (as the card vault does, ADR 0036 decision 10).
+ * The team events are how Drive learns which teams exist (`team.updated`) and which are gone (`team.deleted`),
+ * for team spaces (ADR 0053 decision 19); a person's teams come with their footing (`member.teams_changed`).
+ */
 export const DRIVE_CONSUMED_EVENTS = [
   "com.admetos.accounts.member.removed",
   "com.admetos.accounts.member.role_changed",
   "com.admetos.accounts.member.teams_changed",
+  "com.admetos.accounts.team.updated",
+  "com.admetos.accounts.team.deleted",
   "com.admetos.accounts.agent.revoked",
   "com.admetos.accounts.installation.removed",
   "com.admetos.accounts.organization.deleted",

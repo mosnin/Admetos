@@ -56,7 +56,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     revokeMandate: (id, key) => post(`/api/mandates/${encodeURIComponent(id)}/revoke`, {}, key),
     policies: pending("policies"),
     audit: pending("audit"),
-    drive: (at = {}) => get(`/api/drive${q({ folder: at.folder, space: at.space === "private" ? "private" : undefined, trash: at.trash ? "1" : undefined })}`),
+    drive: (at = {}) => get(`/api/drive${q({ folder: at.folder, space: at.space && at.space !== "workspace" ? at.space : undefined, trash: at.trash ? "1" : undefined })}`),
     driveSearch: (query) => get(`/api/drive/search${q({ q: query })}`),
     driveUsage: () => get("/api/drive/usage"),
     driveFile: (id) => get(`/api/drive/files/${encodeURIComponent(id)}`),

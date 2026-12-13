@@ -105,10 +105,12 @@ function canWrite(p: Principal): boolean {
 
 // ---- rows ------------------------------------------------------------------
 
+type SpaceKind = DriveSpace["kind"];
+
 interface FileRow {
   id: string;
   org_id: string;
-  space_kind: "workspace" | "private" | "app";
+  space_kind: SpaceKind;
   space_ref: string;
   folder_id: string | null;
   name: string;
@@ -132,7 +134,7 @@ interface FileRow {
 interface FolderRow {
   id: string;
   org_id: string;
-  space_kind: "workspace" | "private" | "app";
+  space_kind: SpaceKind;
   space_ref: string;
   parent_id: string | null;
   name: string;
@@ -143,7 +145,7 @@ interface UploadRow {
   id: string;
   org_id: string;
   token_hash: string;
-  space_kind: "workspace" | "private" | "app";
+  space_kind: SpaceKind;
   space_ref: string;
   folder_id: string | null;
   name: string;
@@ -165,11 +167,11 @@ interface UploadRow {
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-function spaceOf(kind: FileRow["space_kind"], ref: string): DriveSpace {
-  return kind === "workspace" ? { kind } : kind === "private" ? { kind, userId: ref } : { kind, appId: ref };
+function spaceOf(kind: SpaceKind, ref: string): DriveSpace {
+  return kind === "workspace" ? { kind } : kind === "private" ? { kind, userId: ref } : kind === "team" ? { kind, teamId: ref } : { kind, appId: ref };
 }
-function spaceKey(s: DriveSpace): { kind: DriveSpace["kind"]; ref: string } {
-  return { kind: s.kind, ref: s.kind === "workspace" ? "" : s.kind === "private" ? s.userId : s.appId };
+function spaceKey(s: DriveSpace): { kind: SpaceKind; ref: string } {
+  return { kind: s.kind, ref: s.kind === "workspace" ? "" : s.kind === "private" ? s.userId : s.kind === "team" ? s.teamId : s.appId };
 }
 
 export function fileView(r: FileRow): DriveFile {
@@ -271,6 +273,15 @@ async function levelOn(d: Drive, p: Principal, node: Node): Promise<number> {
       else if (node.space_kind === "private") {
         if (node.space_ref === p.userId) base = MANAGER;
         else if (manager && (await d.db.prepare("SELECT 1 AS x FROM departed WHERE org_id = ? AND user_id = ?").bind(node.org_id, node.space_ref).first())) base = MANAGER;
+      } else if (node.space_kind === "team") {
+        // A team Accounts named: its owners and admins manage it, deleted or not (its files stay the
+        // workspace's); its members edit it while it stands, as their newest footing says. Anyone else, and
+        // any team Drive never heard of, reaches nothing but what is shared with them.
+        const team = await d.db
+          .prepare("SELECT deleted_at, EXISTS (SELECT 1 FROM team_member m WHERE m.org_id = team.org_id AND m.team_id = team.team_id AND m.user_id = ?) AS member FROM team WHERE org_id = ? AND team_id = ?")
+          .bind(p.userId, node.org_id, node.space_ref)
+          .first<{ deleted_at: number | null; member: number }>();
+        if (team) base = manager ? MANAGER : team.deleted_at === null && team.member ? EDITOR : NONE;
       } else if (manager) base = MANAGER;
     } else if (p.kind === "agent") {
       if (node.space_kind === "workspace") base = EDITOR;
@@ -328,13 +339,22 @@ async function placeFor(d: Drive, p: Principal, space: DriveSpace | undefined, f
   if (folderId) {
     const { folder } = await folderFor(d, p, folderId, EDITOR);
     if (folder.trashed_at !== null) throw new DriveError("conflict", "That folder is in the trash");
+    if (folder.space_kind === "team" && !(await teamStands(d, folder.org_id, folder.space_ref))) throw new DriveError("conflict", "That team was deleted");
     return { kind: folder.space_kind, ref: folder.space_ref, folderId };
   }
   const s = p.kind === "app" ? ({ kind: "app", appId: p.appId } as const) : (space ?? ({ kind: "workspace" } as const));
   const key = spaceKey(s);
   const level = await levelOn(d, p, { kind: "folder", id: `root:${key.kind}:${key.ref}`, org_id: p.orgId, space_kind: key.kind, space_ref: key.ref, parent: null });
+  // A team's space is as hidden as anything else out of reach: one answer whether or not the team exists.
+  if (key.kind === "team" && level < VIEWER) throw new DriveError("not_found", "No such space");
   if (level < EDITOR) throw new DriveError("forbidden", "You may not add files there");
+  if (key.kind === "team" && !(await teamStands(d, p.orgId, key.ref))) throw new DriveError("conflict", "That team was deleted");
   return { kind: key.kind, ref: key.ref, folderId: null };
+}
+
+/** Whether a team Accounts named still stands. A deleted team's space keeps its files and takes no new ones. */
+async function teamStands(d: Drive, orgId: string, teamId: string): Promise<boolean> {
+  return (await d.db.prepare("SELECT 1 AS x FROM team WHERE org_id = ? AND team_id = ? AND deleted_at IS NULL").bind(orgId, teamId).first()) !== null;
 }
 
 // ---- folders ---------------------------------------------------------------
@@ -995,6 +1015,8 @@ export async function listFolder(d: Drive, p: Principal, at: { space?: DriveSpac
   const level = await levelOn(d, p, { kind: "folder", id: `root:${key.kind}:${key.ref}`, org_id: p.orgId, space_kind: key.kind, space_ref: key.ref, parent: null });
   // The trash lists everything trashed in the space, wherever it was.
   const where = at.trashed ? `trashed_at IS NOT NULL AND trashed_via IS NULL` : `trashed_at IS NULL AND PARENT IS NULL`;
+  // A team's space someone cannot reach is not found, the same whether or not the team exists.
+  if (level < VIEWER && key.kind === "team") throw new DriveError("not_found", "No such space");
   if (level < VIEWER) {
     // No standing in the space: only what was shared with `p` directly, at the root of their view.
     return { folder: null, folders: [], files: at.trashed ? [] : await sharedWith(d, p) };
@@ -1265,7 +1287,8 @@ async function claimStranded(d: Drive, u: UploadRow): Promise<boolean> {
 const STRANDED_MS = 5 * 60_000;
 
 /**
- * Who may put a link on a node: an editor in the workspace's space, the manager of any other space. One rule
+ * Who may put a link on a node: an editor in the workspace's space, the manager of any other space (a team's
+ * included, so a team's members share inside the workspace and its owners and admins outside it). One rule
  * for view links and file requests, asked again of a request's maker on every call it answers.
  */
 function mayLink(kind: Principal["kind"], level: number, space: FileRow["space_kind"]): boolean {
@@ -1291,6 +1314,7 @@ export async function requestFiles(
   if (folder.trashed_at !== null) throw new DriveError("conflict", "That folder is in the trash");
   if (folder.space_kind === "app") throw new DriveError("forbidden", "A product's files take no file requests");
   if (!mayLink(p.kind, level, folder.space_kind)) throw new DriveError("forbidden", "Only the space's owner makes links to it");
+  if (folder.space_kind === "team" && !(await teamStands(d, folder.org_id, folder.space_ref))) throw new DriveError("conflict", "That team was deleted");
   const exp = input.expiresAt === undefined ? d.now() + DRIVE_REQUEST.defaultDays * 86_400_000 : Date.parse(input.expiresAt);
   if (!Number.isFinite(exp) || exp <= d.now() || exp > d.now() + DRIVE_REQUEST.maxDays * 86_400_000) throw new DriveError("invalid", "A file request needs an end within 30 days");
   const note = input.note?.trim() ? input.note.trim() : null;
@@ -1344,6 +1368,7 @@ async function requestStands(d: Drive, request: RequestRow): Promise<FolderRow |
   if (request.target_kind !== "folder" || request.expires_at <= d.now()) return null;
   const folder = await folderRow(d, request.target_id);
   if (!folder || folder.trashed_at !== null || folder.org_id !== request.org_id || folder.space_kind === "app") return null;
+  if (folder.space_kind === "team" && !(await teamStands(d, folder.org_id, folder.space_ref))) return null;
   const org = await d.db.prepare("SELECT deleting FROM org_usage WHERE org_id = ?").bind(folder.org_id).first<{ deleting: number }>();
   if (!org || org.deleting) return null;
   // The maker, as Drive knows them now: gone once they left, and held to the rule that let them make it. A
@@ -1477,47 +1502,111 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
   const schema = (ACCOUNTS_EVENT_DATA as Record<string, z.ZodTypeAny>)[e.type];
   const parsed = schema?.safeParse(e.data);
   if (!parsed?.success || (parsed.data as { org?: string }).org !== e.orgid) return false;
-  const data = parsed.data as Record<string, string> & { membershipVersion?: number };
+  const data = parsed.data as Record<string, string> & { membershipVersion?: number; teams?: string[] };
   const org = e.orgid;
   const actor: Actor = { type: "system", id: "accounts" };
   const stmts: D1PreparedStatement[] = [];
   const endedRequests: string[] = [];
-  const markStmt = (version: number) =>
-    d.db.prepare("INSERT INTO member_mark (org_id, user_id, version) VALUES (?, ?, ?) ON CONFLICT (org_id, user_id) DO UPDATE SET version = max(version, excluded.version)").bind(org, data.userId, version);
+  const seen = () => d.db.prepare("INSERT OR IGNORE INTO received_event (source, id, received_at) VALUES ('accounts', ?, ?)").bind(e.id, d.now());
+  // A person's footing (role, teams, membership) changes in any order and applies newest first
+  // (`membershipChangeApplies`). The mark is moved first in the batch, and every write of the change is made
+  // only while the mark is this change's own version after that, so of two changes applied at once only the
+  // newer one's writes land, whichever read the mark first.
+  const footing = async (): Promise<{ guard: Guard; mark: D1PreparedStatement | null } | null> => {
+    const mark = await d.db.prepare("SELECT version FROM member_mark WHERE org_id = ? AND user_id = ?").bind(org, data.userId).first<{ version: number }>();
+    if (!membershipChangeApplies(mark?.version, data.membershipVersion)) return null;
+    if (data.membershipVersion === undefined) return { mark: null, guard: { when: "NOT EXISTS (SELECT 1 FROM member_mark WHERE org_id = ? AND user_id = ?)", args: [org, data.userId] } };
+    return {
+      mark: d.db.prepare("INSERT INTO member_mark (org_id, user_id, version) VALUES (?, ?, ?) ON CONFLICT (org_id, user_id) DO UPDATE SET version = max(version, excluded.version)").bind(org, data.userId, data.membershipVersion),
+      guard: { when: "(SELECT version FROM member_mark WHERE org_id = ? AND user_id = ?) = ?", args: [org, data.userId, data.membershipVersion] },
+    };
+  };
+  const guarded = (g: Guard, sql: string, ...args: unknown[]) => d.db.prepare(`${sql} AND ${g.when}`).bind(...args, ...g.args);
+  /** The person's teams, replaced whole by the footing that applied; a team it names exists. */
+  const teamsStmts = (g: Guard, teams: readonly string[]) => [
+    guarded(g, "DELETE FROM team_member WHERE org_id = ? AND user_id = ?", org, data.userId),
+    ...teams.flatMap((t) => [
+      d.db.prepare(`INSERT OR IGNORE INTO team (org_id, team_id) SELECT ?, ? WHERE ${g.when}`).bind(org, t, ...g.args),
+      d.db.prepare(`INSERT OR IGNORE INTO team_member (org_id, user_id, team_id) SELECT ?, ?, ? WHERE ${g.when}`).bind(org, data.userId, t, ...g.args),
+    ]),
+  ];
   switch (e.type) {
-    case ACCOUNTS_EVENT_TYPES.memberRemoved:
-      stmts.push(
-        d.db.prepare("INSERT OR IGNORE INTO departed (org_id, user_id, at) VALUES (?, ?, ?)").bind(org, data.userId, d.now()),
-        d.db.prepare("DELETE FROM share WHERE org_id = ? AND grantee_kind = 'person' AND grantee_id = ?").bind(org, data.userId),
-        auditStmt(d, org, actor, "member.departed", data.userId!),
-      );
-      if (data.membershipVersion !== undefined) stmts.push(markStmt(data.membershipVersion));
-      break;
-    case ACCOUNTS_EVENT_TYPES.memberRoleChanged:
-    case ACCOUNTS_EVENT_TYPES.memberTeamsChanged: {
-      // A file request is held to the rule that let its maker make it, under their role now. Changes arrive in
-      // any order and apply newest first (`membershipChangeApplies`); one that applies moves the maker's requests
-      // to the new role, and revokes, in the same batch, those the new role could not make. Each upload checks
-      // the request again too (`requestStands`).
-      const mark = await d.db.prepare("SELECT version FROM member_mark WHERE org_id = ? AND user_id = ?").bind(org, data.userId).first<{ version: number }>();
-      if (!membershipChangeApplies(mark?.version, data.membershipVersion)) {
-        await d.db.prepare("INSERT OR IGNORE INTO received_event (source, id, received_at) VALUES ('accounts', ?, ?)").bind(e.id, d.now()).run();
+    case ACCOUNTS_EVENT_TYPES.memberRemoved: {
+      // Leaving ends their shares and their teams, and hands their private space to the owners and admins; a
+      // removal older than a footing already applied (they came back since) changes nothing.
+      const f = await footing();
+      if (!f) {
+        await seen().run();
         return false;
       }
-      if (data.membershipVersion !== undefined) stmts.push(markStmt(data.membershipVersion));
+      if (f.mark) stmts.push(f.mark);
+      stmts.push(
+        d.db.prepare(`INSERT OR IGNORE INTO departed (org_id, user_id, at) SELECT ?, ?, ? WHERE ${f.guard.when}`).bind(org, data.userId, d.now(), ...f.guard.args),
+        guarded(f.guard, "DELETE FROM share WHERE org_id = ? AND grantee_kind = 'person' AND grantee_id = ?", org, data.userId),
+        guarded(f.guard, "DELETE FROM team_member WHERE org_id = ? AND user_id = ?", org, data.userId),
+        auditStmt(d, org, actor, "member.departed", data.userId!, {}, f.guard),
+      );
+      break;
+    }
+    case ACCOUNTS_EVENT_TYPES.memberRoleChanged:
+    case ACCOUNTS_EVENT_TYPES.memberTeamsChanged: {
+      // A file request is held to the rule that let its maker make it, under their role now: one that applies
+      // moves the maker's requests to the new role, and revokes, in the same batch, those the new role could not
+      // make. Each upload checks the request again too (`requestStands`). The teams it carries replace the
+      // person's whole, so a team left is out of reach on the next call; a role change from before teams
+      // carries none and leaves them as they are.
+      const f = await footing();
+      if (!f) {
+        await seen().run();
+        return false;
+      }
+      if (f.mark) stmts.push(f.mark);
+      // Someone with a footing in the workspace is in it: they came back if they had left.
+      stmts.push(guarded(f.guard, "DELETE FROM departed WHERE org_id = ? AND user_id = ?", org, data.userId));
+      if (data.teams) stmts.push(...teamsStmts(f.guard, data.teams));
       const role = data.role as RequestRow["maker_role"];
       const { results: made } = await d.db.prepare("SELECT * FROM share WHERE org_id = ? AND role = 'upload' AND created_by = ?").bind(org, data.userId).all<RequestRow>();
       for (const r of made) {
         const folder = await folderRow(d, r.target_id);
         const maker: Principal = { kind: "person", orgId: org, userId: r.created_by, role, personal: false, scopes: [DRIVE_WRITE_SCOPE] };
         if (folder && mayLink(maker.kind, await levelOn(d, maker, folderNode(folder)), folder.space_kind)) {
-          if (r.maker_role !== role) stmts.push(d.db.prepare("UPDATE share SET maker_role = ? WHERE id = ?").bind(role, r.id));
+          if (r.maker_role !== role) stmts.push(guarded(f.guard, "UPDATE share SET maker_role = ? WHERE id = ?", role, r.id));
         } else {
-          stmts.push(d.db.prepare("DELETE FROM share WHERE id = ?").bind(r.id), auditStmt(d, org, actor, "folder.unshared", r.target_id, { share: r.id, reason: "role_changed" }));
+          stmts.push(guarded(f.guard, "DELETE FROM share WHERE id = ?", r.id), auditStmt(d, org, actor, "folder.unshared", r.target_id, { share: r.id, reason: "role_changed" }, f.guard));
           endedRequests.push(r.id);
         }
       }
-      stmts.push(auditStmt(d, org, actor, "member.role_changed", data.userId!, { role }));
+      stmts.push(auditStmt(d, org, actor, "member.role_changed", data.userId!, { role }, f.guard));
+      break;
+    }
+    case ACCOUNTS_EVENT_TYPES.teamUpdated:
+      // A team exists. Drive keeps no name: the pages ask Accounts. A deleted team is never brought back.
+      stmts.push(d.db.prepare("INSERT OR IGNORE INTO team (org_id, team_id) VALUES (?, ?)").bind(org, data.teamId), auditStmt(d, org, actor, "team.updated", data.teamId!));
+      break;
+    case ACCOUNTS_EVENT_TYPES.teamDeleted: {
+      // The team's space keeps every file. From now on only the workspace's owners and admins reach it: its
+      // members' footings no longer name it, every share on its files and folders ends (file requests
+      // included, each recorded beside the change), and it takes no new files.
+      const space = "space_kind = 'team' AND space_ref = ? AND org_id = ?";
+      const onSpace = `s.org_id = ? AND ((s.target_kind = 'file' AND s.target_id IN (SELECT id FROM file WHERE ${space})) OR (s.target_kind = 'folder' AND s.target_id IN (SELECT id FROM folder WHERE ${space})))`;
+      const spaceArgs = [org, data.teamId, org, data.teamId, org];
+      const { results: open } = await d.db
+        .prepare(`SELECT DISTINCT by_id FROM upload WHERE org_id = ? AND space_kind = 'team' AND space_ref = ? AND by_type = 'link' AND status IN ('open', 'completing') LIMIT ${REQUEST_UPLOADS_SWEPT}`)
+        .bind(org, data.teamId)
+        .all<{ by_id: string }>();
+      endedRequests.push(...open.map((u) => u.by_id));
+      stmts.push(
+        d.db.prepare("INSERT INTO team (org_id, team_id, deleted_at) VALUES (?, ?, ?) ON CONFLICT (org_id, team_id) DO UPDATE SET deleted_at = coalesce(deleted_at, excluded.deleted_at)").bind(org, data.teamId, d.now()),
+        d.db.prepare("DELETE FROM team_member WHERE org_id = ? AND team_id = ?").bind(org, data.teamId),
+        d.db
+          .prepare(
+            `INSERT INTO audit_log (id, at, org_id, actor_type, actor_id, action, target, detail, trace_id)
+             SELECT 'aud_' || lower(hex(randomblob(12))), ?, ?, 'system', 'accounts', s.target_kind || '.unshared', s.target_id, json_object('share', s.id, 'reason', 'team_deleted'), ? FROM share s WHERE ${onSpace}`,
+          )
+          .bind(d.now(), org, outboundTraceparent() ?? null, ...spaceArgs),
+        d.db.prepare(`DELETE FROM share AS s WHERE ${onSpace}`).bind(...spaceArgs),
+        auditStmt(d, org, actor, "team.deleted", data.teamId!),
+      );
       break;
     }
     case ACCOUNTS_EVENT_TYPES.agentRevoked:
@@ -1532,14 +1621,23 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
       stmts.push(d.db.prepare("UPDATE org_usage SET deleting = 1 WHERE org_id = ?").bind(org), d.db.prepare("DELETE FROM share WHERE org_id = ? OR (grantee_kind = 'workspace' AND grantee_id = ?)").bind(org, org), auditStmt(d, org, actor, "organization.deleting", org));
       break;
     default:
-      await d.db.prepare("INSERT OR IGNORE INTO received_event (source, id, received_at) VALUES ('accounts', ?, ?)").bind(e.id, d.now()).run();
+      await seen().run();
       return false;
   }
-  stmts.push(d.db.prepare("INSERT OR IGNORE INTO received_event (source, id, received_at) VALUES ('accounts', ?, ?)").bind(e.id, d.now()));
+  stmts.push(seen());
   await d.db.batch(stmts);
-  await abortRequestUploads(d, endedRequests);
+  // Only the requests the batch did end: one whose revocation a newer change overtook still stands.
+  const ended: string[] = [];
+  for (const id of new Set(endedRequests)) if (!(await d.db.prepare("SELECT 1 AS x FROM share WHERE id = ?").bind(id).first())) ended.push(id);
+  await abortRequestUploads(d, ended);
   return true;
 }
+
+/**
+ * How many file requests' open uploads a team's deletion ends at once. Any beyond are refused on their next
+ * call (their request is gone) and given back when they expire.
+ */
+const REQUEST_UPLOADS_SWEPT = 200;
 
 // ---- bulk changes ------------------------------------------------------------
 
