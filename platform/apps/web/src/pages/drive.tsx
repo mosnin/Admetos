@@ -135,8 +135,11 @@ export function DrivePage() {
   const [sharing, setSharing] = useState<DriveItem | null>(null);
   const [purging, setPurging] = useState<DriveItem | null>(null);
   const [dragging, setDragging] = useState(false);
+  // Bumped when anything changes, so an open file sheet reads its versions again.
+  const [tick, setTick] = useState(0);
   const picker = useRef<HTMLInputElement>(null);
   const refresh = () => {
+    setTick((t) => t + 1);
     r.reload();
     usage.reload();
     if (query) found.reload();
@@ -291,7 +294,7 @@ export function DrivePage() {
         }}
       />
       {moving ? <MoveSheet item={moving} space={space} start={folder ?? null} onClose={() => setMoving(null)} onMove={(to) => act("Moving", () => client.driveMove(moving.id, to))} /> : null}
-      {sharing ? <ShareSheet item={sharing} solo={personal} onClose={() => setSharing(null)} /> : null}
+      {sharing ? <ShareSheet item={sharing} solo={personal} onChange={refresh} onClose={() => setSharing(null)} /> : null}
       <Sheet
         open={purging !== null}
         onClose={() => setPurging(null)}
@@ -314,7 +317,7 @@ export function DrivePage() {
       >
         <p className="px-5 py-4 text-[0.8125rem]">{purging?.name} and every version of it will be gone. This cannot be undone.</p>
       </Sheet>
-      <FileSheet onUpload={(file, replace) => uploads.add([file], { ...here, replace })} onShare={setSharing} onAct={act} />
+      <FileSheet tick={tick} onUpload={(file, replace) => uploads.add([file], { ...here, replace })} onShare={setSharing} onAct={act} />
     </div>
   );
 }
@@ -535,14 +538,14 @@ function Files({ items, title, q, setQ, trash, path, onCrumb, onFolder, onAct, o
 }
 
 /** One file, by ?item=<urn>: what it is, its versions (any can come back), and who it is shared with. */
-function FileSheet({ onUpload, onShare, onAct }: { onUpload: (file: File, replace: string) => void; onShare: (d: DriveItem) => void; onAct: (what: string, work: () => Promise<unknown>) => Promise<boolean> }) {
+function FileSheet({ tick, onUpload, onShare, onAct }: { tick: number; onUpload: (file: File, replace: string) => void; onShare: (d: DriveItem) => void; onAct: (what: string, work: () => Promise<unknown>) => Promise<boolean> }) {
   const [params, setParams] = useSearchParams();
   const urn = params.get("item");
   const id = urn && /^urn:admetos:drive:file:/.test(urn) ? urn.slice("urn:admetos:drive:file:".length) : null;
   const close = () => setParams((p) => (p.delete("item"), p), { replace: true });
   return (
     <Sheet open={id !== null} onClose={close} title={<FileTitle id={id} />} side>
-      {id ? <FileDetail id={id} onUpload={onUpload} onShare={onShare} onAct={onAct} /> : null}
+      {id ? <FileDetail key={tick} id={id} onUpload={onUpload} onShare={onShare} onAct={onAct} /> : null}
     </Sheet>
   );
 }
@@ -778,7 +781,7 @@ type ShareTo = "person" | "agent" | "workspace" | "link";
 const DAYS = ["1", "7", "30", "90"] as const;
 
 /** Share one file or folder: with a person, an agent, everyone in the workspace, or anyone holding a link. */
-function ShareSheet({ item, solo, onClose }: { item: DriveItem; solo: boolean; onClose: () => void }) {
+function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: boolean; onChange: () => void; onClose: () => void }) {
   const client = useClient();
   const isFile = item.kind !== "folder";
   const detail = useResource(`drive:file:${isFile ? item.id : ""}`, (c) => (isFile ? c.driveFile(item.id) : Promise.resolve(null)));
@@ -796,7 +799,8 @@ function ShareSheet({ item, solo, onClose }: { item: DriveItem; solo: boolean; o
   const bots = agents.status === "ready" ? agents.data.map((a) => ({ value: a.id, label: a.name })) : null;
   const choices = to === "person" ? people : to === "agent" ? bots : null;
   const grantee: DriveGranteeInput | null = to === "workspace" ? { kind: "workspace" } : to === "link" ? { kind: "link", days: Number(days) } : who.trim() ? { kind: to, id: who.trim() } : null;
-  const shares = [...(detail.status === "ready" && detail.data ? detail.data.shares : []), ...added];
+  const known = detail.status === "ready" && detail.data ? detail.data.shares : [];
+  const shares = [...known, ...added.filter((x) => !known.some((k) => k.id === x.id))];
   const share = async () => {
     if (!grantee || busy) return;
     setBusy(true);
@@ -806,6 +810,7 @@ function ShareSheet({ item, solo, onClose }: { item: DriveItem; solo: boolean; o
       setAdded((a) => [...a, r.share]);
       setLink(r.linkUrl);
       setWho("");
+      onChange();
     } catch (e) {
       setError(failed(e, "Sharing"));
     }
@@ -891,6 +896,7 @@ function ShareSheet({ item, solo, onClose }: { item: DriveItem; solo: boolean; o
                   await client.driveUnshare(s.id);
                   setAdded((a) => a.filter((x) => x.id !== s.id));
                   detail.reload();
+                  onChange();
                 } catch (e) {
                   setError(failed(e, "Removing access"));
                 }
