@@ -38,13 +38,50 @@ export const MAX_WORK = 50_000_000;
 /** The widest character code a CMap may have (the standard's limit is four bytes). */
 const MAX_CODE_BYTES = 4;
 
-/** What a read cost: bytes inflated, the longest token the lexer kept, and the work spent. */
+/**
+ * What a read may hold at once, counted by an estimate of each kept value's
+ * size: everything parsed out of the file's objects and maps (the document's
+ * budget), and the operands of one operator or one CMap entry (a window,
+ * emptied when they are used). Once a budget is spent the reader keeps
+ * nothing more from it: it reads over the rest and returns the text it has.
+ */
+export const MAX_RETAINED = 16 * 1024 * 1024;
+export const MAX_WINDOW = 1024 * 1024;
+
+/** What a read cost: bytes inflated, the longest token kept, the work spent, and what it held (now and at most). */
 export interface PdfStats {
   inflated: number;
   longestToken: number;
   steps: number;
+  retained: number;
+  peakRetained: number;
 }
-const freshStats = (): PdfStats => ({ inflated: 0, longestToken: 0, steps: 0 });
+const freshStats = (): PdfStats => ({ inflated: 0, longestToken: 0, steps: 0, retained: 0, peakRetained: 0 });
+
+/** A budget of retained bytes; `release` gives back everything taken (a window whose values were used). */
+class Mem {
+  used = 0;
+  constructor(
+    readonly cap: number,
+    readonly stats: PdfStats,
+  ) {}
+  take(n: number): boolean {
+    if (this.used + n > this.cap) {
+      this.used = this.cap + 1;
+      return false;
+    }
+    this.used += n;
+    this.stats.retained += n;
+    if (this.stats.retained > this.stats.peakRetained) this.stats.peakRetained = this.stats.retained;
+    return true;
+  }
+  release(): void {
+    this.stats.retained -= Math.min(this.used, this.cap);
+    this.used = 0;
+  }
+}
+/** A rough upper estimate of what keeping a value costs in the heap. */
+const sizeOf = (v: Val): number => (v instanceof Uint8Array ? 96 + v.length : v instanceof Name ? 48 + 2 * v.n.length : typeof v === "object" && v !== null ? 64 : 16);
 /** Spends `n` steps; false once the read has none left. */
 const spend = (st: PdfStats, n = 1): boolean => (st.steps += n) <= MAX_WORK;
 
@@ -96,7 +133,13 @@ class Lexer {
     readonly s: string,
     public pos = 0,
     readonly stats: PdfStats = freshStats(),
+    public mem: Mem = new Mem(MAX_WINDOW, stats),
   ) {}
+
+  /** Keeps `v` if the budget allows, else nothing. */
+  private keep(v: Val): Val | undefined {
+    return this.mem.take(sizeOf(v)) ? v : undefined;
+  }
 
   private kept(n: number): void {
     if (n > this.stats.longestToken) this.stats.longestToken = n;
@@ -204,11 +247,16 @@ class Lexer {
     }
   }
 
-  /** One value, with `n g R` read as a reference inside arrays and dictionaries. Keywords come back as Kw. */
+  /**
+   * One value, with `n g R` read as a reference inside arrays and dictionaries, paid for from the lexer's
+   * budget item by item. Keywords come back as Kw. Past the budget nothing more is kept: a container is read
+   * to its end, and a scalar comes back as null.
+   */
   value(depth = 0): Tok | undefined {
     const t = this.token();
-    if (t !== "[" && t !== "<<") return t;
-    if (depth >= MAX_DEPTH) {
+    if (t === undefined || t instanceof Kw || t === "]" || t === ">>") return t;
+    if (t !== "[" && t !== "<<") return this.keep(t) === undefined ? null : t;
+    if (depth >= MAX_DEPTH || !this.mem.take(64)) {
       this.skipContainer();
       return null;
     }
@@ -216,7 +264,6 @@ class Lexer {
     for (;;) {
       const v = this.value(depth + 1);
       if (v === undefined || v === "]" || v === ">>") break;
-      if (items.length >= MAX_ITEMS) continue;
       if (v instanceof Kw) {
         if (v.k === "R" && typeof items.at(-1) === "number" && typeof items.at(-2) === "number") {
           items.pop();
@@ -224,12 +271,36 @@ class Lexer {
         }
         continue;
       }
-      items.push(v as Val);
+      if (v === "[" || v === "<<") continue;
+      // Each slot is paid for; the value in it already was. Past the limits the rest is read over.
+      if (items.length < MAX_ITEMS && this.mem.take(16)) items.push(v);
     }
     if (t === "[") return items;
     const d: Dict = new Map();
-    for (let i = 0; i + 1 < items.length; i += 2) if (items[i] instanceof Name) d.set((items[i] as Name).n, items[i + 1]!);
+    for (let i = 0; i + 1 < items.length; i += 2) if (items[i] instanceof Name && this.mem.take(48)) d.set((items[i] as Name).n, items[i + 1]!);
     return d;
+  }
+
+  /**
+   * One operand of a content-stream operator. Only what the text operators use is kept: a string, a number or
+   * a name, and of an array (TJ's) only its strings and numbers, one level deep. Dictionaries and nested arrays
+   * are read over without being built.
+   */
+  operand(): Tok | undefined {
+    const t = this.token();
+    if (t === undefined || t instanceof Kw) return t;
+    if (t === "<<") return (this.skipContainer(), null);
+    if (t === "]" || t === ">>") return null;
+    if (t !== "[") return this.keep(t) === undefined ? null : t;
+    const items: Val[] = [];
+    if (!this.mem.take(64)) return (this.skipContainer(), null);
+    for (;;) {
+      const v = this.token();
+      if (v === undefined || v === "]") break;
+      if (v === "[" || v === "<<") this.skipContainer();
+      else if ((v instanceof Uint8Array || typeof v === "number") && items.length < MAX_ITEMS && this.mem.take(sizeOf(v) + 16)) items.push(v);
+    }
+    return items;
   }
 }
 
@@ -293,18 +364,22 @@ const codeOf = (b: Uint8Array) => b.reduce((n, x) => n * 256 + x, 0);
 /** A character code: one to four bytes, so its value is always a safe integer. Anything wider is not a code. */
 const isCode = (v: Val | undefined): v is Uint8Array => v instanceof Uint8Array && v.length >= 1 && v.length <= MAX_CODE_BYTES;
 
-function parseCMap(text: string, stats: PdfStats): { map: Map<number, string>; width: number } {
-  const lx = new Lexer(text, 0, stats);
+function parseCMap(text: string, stats: PdfStats, doc: Mem): { map: Map<number, string>; width: number } {
+  // One entry's operands share a window, given back each time an entry is read; the map itself is the document's.
+  const win = new Mem(MAX_WINDOW, stats);
+  const lx = new Lexer(text, 0, stats, win);
   const map = new Map<number, string>();
   let width = 0;
   let mode = "";
   let args: Val[] = [];
   let entries = 0;
-  for (let t = lx.value(); t !== undefined && entries < MAX_MAP_ENTRIES; t = lx.value()) {
+  const set = (code: number, text: string): boolean => doc.take(64 + 2 * text.length) && (map.set(code, text), true);
+  for (let t = lx.value(); t !== undefined && entries < MAX_MAP_ENTRIES && doc.used <= doc.cap; t = lx.value()) {
     if (t instanceof Kw) {
       if (t.k.startsWith("begin")) mode = t.k;
       else if (t.k.startsWith("end")) mode = "";
       args = [];
+      win.release();
       continue;
     }
     if (typeof t === "string") continue;
@@ -313,14 +388,16 @@ function parseCMap(text: string, stats: PdfStats): { map: Map<number, string>; w
     if (mode === "begincodespacerange" && args.length === 2) {
       if (!width && isCode(args[0])) width = args[0].length;
       args = [];
+      win.release();
     } else if (mode === "beginbfchar" && args.length === 2) {
       const [src, dst] = args;
       if (isCode(src) && dst instanceof Uint8Array) {
-        map.set(codeOf(src), utf16be(dst));
+        set(codeOf(src), utf16be(dst));
         if (!width) width = src.length;
         entries++;
       }
       args = [];
+      win.release();
     } else if (mode === "beginbfrange" && args.length === 3) {
       const [lo, hi, dst] = args;
       if (isCode(lo) && isCode(hi) && codeOf(lo) <= codeOf(hi)) {
@@ -331,15 +408,16 @@ function parseCMap(text: string, stats: PdfStats): { map: Map<number, string>; w
         if (dst instanceof Uint8Array && dst.length >= 2) {
           const base = utf16be(dst);
           const last = base.charCodeAt(base.length - 1);
-          for (let c = a; c <= z && entries < MAX_MAP_ENTRIES && spend(stats); c++, entries++) map.set(c, base.slice(0, -1) + String.fromCharCode(last + (c - a)));
+          for (let c = a; c <= z && entries < MAX_MAP_ENTRIES && spend(stats); c++, entries++) if (!set(c, base.slice(0, -1) + String.fromCharCode(last + (c - a)))) break;
         } else if (Array.isArray(dst)) {
           for (let i = 0; i < dst.length && a + i <= z && entries < MAX_MAP_ENTRIES && spend(stats); i++, entries++) {
             const d = dst[i];
-            if (d instanceof Uint8Array) map.set(a + i, utf16be(d));
+            if (d instanceof Uint8Array && !set(a + i, utf16be(d))) break;
           }
         }
       }
       args = [];
+      win.release();
     }
   }
   return { map, width: width || 1 };
@@ -368,7 +446,7 @@ function encrypted(s: string): boolean {
  * Where each object's body starts: every "N G obj" header, found by looking back from each "obj" over at
  * most a bounded run of whitespace and digits. Linear in the file, and each header found is paid for.
  */
-function objectHeaders(s: string, stats: PdfStats): Map<number, number> {
+function objectHeaders(s: string, stats: PdfStats, doc: Mem): Map<number, number> {
   const offsets = new Map<number, number>();
   const back = (i: number, test: (j: number) => boolean, most: number): number => {
     let n = 0;
@@ -391,7 +469,9 @@ function objectHeaders(s: string, stats: PdfStats): Map<number, number> {
     i -= w2;
     const n = back(i, (j) => isDigit(s, j), 10);
     if (n === 0 || n > 10) continue;
-    offsets.set(Number(s.slice(i - n + 1, i + 1)), at + 3);
+    const num = Number(s.slice(i - n + 1, i + 1));
+    if (!offsets.has(num) && !doc.take(48)) break;
+    offsets.set(num, at + 3);
   }
   return offsets;
 }
@@ -424,7 +504,9 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
   const s = latin1(bytes);
   // The budget pays for every byte from the start: decoding the file and the linear scans over it below.
   if (!s.startsWith("%PDF-") || !spend(stats, s.length) || encrypted(s)) return null;
-  const offsets = objectHeaders(s, stats);
+  // Everything kept from the file's objects, wherever it is kept, is paid for from one budget.
+  const doc = new Mem(MAX_RETAINED, stats);
+  const offsets = objectHeaders(s, stats, doc);
   const budget = { left: MAX_INFLATED_BYTES };
   const objects = new Map<number, { value: Val; stream?: Uint8Array }>();
   const inStreams = new Map<number, Val>();
@@ -435,7 +517,7 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
     if (seen) return seen;
     const at = offsets.get(num);
     if (at === undefined) return inStreams.has(num) ? { value: inStreams.get(num)! } : undefined;
-    const lx = new Lexer(s, at, stats);
+    const lx = new Lexer(s, at, stats, doc);
     const v = lx.value();
     const value: Val = v === undefined || v instanceof Kw || typeof v === "string" ? null : v;
     const out: { value: Val; stream?: Uint8Array } = { value };
@@ -449,7 +531,8 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
       if (end < 0) end = s.length;
       out.stream = bytes.subarray(start, end);
     }
-    objects.set(num, out);
+    // Remembered only while the budget allows; past it an object is read again when asked for (and costs work).
+    if (doc.take(64)) objects.set(num, out);
     return out;
   }
   const get = (v: Val | undefined, depth = 0): Val | undefined => (v instanceof Ref && depth < MAX_DEPTH ? get(read(v.num)?.value, depth + 1) : v);
@@ -483,10 +566,16 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
       const n = get(o.value.get("N"));
       const first = get(o.value.get("First"));
       if (typeof n !== "number" || typeof first !== "number") continue;
-      const head = text.slice(0, first).trim().split(/\s+/).map(Number);
-      for (let i = 0; i < n && i * 2 + 1 < head.length && spend(stats); i++) {
-        const v = new Lexer(text, first + head[i * 2 + 1]!, stats).value();
-        if (!offsets.has(head[i * 2]!) && v !== undefined && !(v instanceof Kw) && typeof v !== "string") inStreams.set(head[i * 2]!, v);
+      // The header is pairs of numbers (object, offset), read one pair at a time rather than split out whole.
+      const header = new Lexer(text.slice(0, first), 0, stats);
+      for (let i = 0; i < n && spend(stats); i++) {
+        const num = header.token();
+        const off = header.token();
+        if (typeof num !== "number" || typeof off !== "number") break;
+        if (offsets.has(num) || inStreams.has(num)) continue;
+        const v = new Lexer(text, first + off, stats, doc).value();
+        if (v === undefined || v instanceof Kw || typeof v === "string" || !doc.take(48)) continue;
+        inStreams.set(num, v);
       }
     }
   }
@@ -533,10 +622,10 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
     const o = tu instanceof Ref ? read(tu.num) : undefined;
     const data = o && (await decoded(o));
     if (data) {
-      const c = parseCMap(latin1(data), stats);
+      const c = parseCMap(latin1(data), stats, doc);
       if (c.map.size) font = { map: c.map, width: c.width, opaque: false };
     }
-    fonts.set(f, font);
+    if (doc.take(64)) fonts.set(f, font);
     return font;
   }
 
@@ -582,10 +671,12 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
     };
     for (const part of parts) {
       if (length >= limit) break;
-      const lx = new Lexer(latin1(part), 0, stats);
+      // One operator's operands share a window, given back once the operator has used them.
+      const win = new Mem(MAX_WINDOW, stats);
+      const lx = new Lexer(latin1(part), 0, stats, win);
       let args: Tok[] = [];
       // Parsing stops the moment the budget is spent.
-      for (let t = lx.value(); t !== undefined && length < limit; t = lx.value()) {
+      for (let t = lx.operand(); t !== undefined && length < limit; t = lx.operand()) {
         if (!(t instanceof Kw)) {
           args.push(t);
           if (args.length > MAX_ARGS) args.shift();
@@ -634,6 +725,7 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
           }
         }
         args = [];
+        win.release();
       }
     }
     emit("\n\n");

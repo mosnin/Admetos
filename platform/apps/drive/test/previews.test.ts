@@ -97,7 +97,7 @@ describe("PDF text", () => {
   });
 
   describe("bounds what it holds while it reads, not only what it says", () => {
-    const stats = (): PdfStats => ({ inflated: 0, longestToken: 0, steps: 0 });
+    const stats = (): PdfStats => ({ inflated: 0, longestToken: 0, steps: 0, retained: 0, peakRetained: 0 });
     const timed = async (doc: Uint8Array, cap: number, st: PdfStats) => {
       const started = Date.now();
       const t = await pdfText(doc, cap, st);
@@ -152,7 +152,7 @@ describe("PDF text", () => {
   });
 
   describe("bounds the work it does", () => {
-    const stats = (): PdfStats => ({ inflated: 0, longestToken: 0, steps: 0 });
+    const stats = (): PdfStats => ({ inflated: 0, longestToken: 0, steps: 0, retained: 0, peakRetained: 0 });
     const composite = (cmap: Uint8Array, content: string) => deflate(content).then((c) => pdf([...page("<< /Type /Font /Subtype /Type0 /ToUnicode 6 0 R >>"), c, cmap]));
 
     it("a range of codes wider than four bytes, which once never ended", async () => {
@@ -175,8 +175,8 @@ describe("PDF text", () => {
       const started = Date.now();
       expect(await pdfText(await composite(cmap, "BT /F1 10 Tf <00000000000000010000000200000003> Tj ET"), 1000, st)).toBe("ABCD");
       expect(Date.now() - started).toBeLessThan(5000);
-      // At most 2^18 entries, each a step, plus the reading of the file itself.
-      expect(st.steps).toBeGreaterThan(1 << 18);
+      // At most 2^18 entries (fewer once the map has used the document's memory), each a step, plus the reading of the file.
+      expect(st.steps).toBeGreaterThan(100_000);
       expect(st.steps).toBeLessThan((1 << 18) + 200_000);
     });
 
