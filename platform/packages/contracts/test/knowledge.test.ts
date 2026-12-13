@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CONNECTION_GRANT_CAP,
   CONNECTIONS_EVENT_TYPES,
   SLACK_CHANNEL_CAP,
   SLACK_HISTORY_PAGE_MAX,
@@ -228,5 +229,24 @@ describe("Slack knowledge: the links page and the history tool", () => {
     expect(parseSlackHistoryPage({ messages: [], has_more: true })).toBeUndefined();
     expect(parseSlackHistoryPage({ messages: [], has_more: false, response_metadata: { next_cursor: "../x" } })).toBeUndefined();
     expect(parseSlackHistoryPage({ messages: Array.from({ length: SLACK_HISTORY_PAGE_MAX + 1 }, (_, i) => ({ ts: `${i}.1`, text: "" })), has_more: false })).toBeUndefined();
+  });
+});
+
+describe("the bounds of channels_changed are the limits the service writes to", () => {
+  const event = (n: { selected: number; apps: number }) => ({
+    toolkit: "slack",
+    owner: { kind: "person", id: ALICE },
+    revision: 1,
+    selected: Array.from({ length: n.selected }, (_, i) => `C${String(i).padStart(8, "0")}`),
+    readable: Array.from({ length: n.selected }, (_, i) => `C${String(i).padStart(8, "0")}`),
+    apps: Array.from({ length: n.apps }, (_, i) => `product-${i}`),
+    status: "active",
+    reason: "grants",
+  });
+
+  it("accepts the most channels a choice holds and the most grants a link holds, and nothing past either", () => {
+    expect(SlackChannelsChanged.safeParse(event({ selected: SLACK_CHANNEL_CAP, apps: CONNECTION_GRANT_CAP })).success).toBe(true);
+    expect(SlackChannelsChanged.safeParse(event({ selected: SLACK_CHANNEL_CAP + 1, apps: 0 })).success).toBe(false);
+    expect(SlackChannelsChanged.safeParse(event({ selected: 0, apps: CONNECTION_GRANT_CAP + 1 })).success).toBe(false);
   });
 });

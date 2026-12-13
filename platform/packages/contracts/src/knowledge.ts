@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CONNECTIONS_EVENT_TYPES, ConnectionId, ConnectionOwner, ConnectionStatus, Grantee, connectionsUrn, mayUse, type ConnectionPrincipal, type UsableConnection } from "./connections.js";
+import { CONNECTION_GRANT_CAP, CONNECTIONS_EVENT_TYPES, ConnectionId, ConnectionOwner, ConnectionStatus, Grantee, connectionsUrn, mayUse, type ConnectionPrincipal, type UsableConnection } from "./connections.js";
 import { Slug } from "./ids.js";
 
 /**
@@ -108,7 +108,7 @@ export const SlackKnowledgeLinkView = z.object({
   toolkit: z.literal(SLACK_TOOLKIT),
   owner: ConnectionOwner,
   status: ConnectionStatus,
-  grants: z.array(Grantee).max(100),
+  grants: z.array(Grantee).max(CONNECTION_GRANT_CAP),
   selected: z.array(SlackChannelId).max(SLACK_CHANNEL_CAP),
   readable: z.array(SlackChannelId).max(SLACK_CHANNEL_CAP),
   revision: z.number().int().nonnegative(),
@@ -159,7 +159,7 @@ export const SlackChannelsChanged = z.object({
   revision: z.number().int().nonnegative(),
   selected: z.array(SlackChannelId).max(SLACK_CHANNEL_CAP),
   readable: z.array(SlackChannelId).max(SLACK_CHANNEL_CAP),
-  apps: z.array(Slug).max(100),
+  apps: z.array(Slug).max(CONNECTION_GRANT_CAP),
   status: ConnectionStatus,
   reason: z.enum(SLACK_CHOICE_REASONS),
 });

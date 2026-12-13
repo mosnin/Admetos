@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkSlackChannelsChanged } from "@admetos/conformance";
 import {
   ACCOUNTS_EVENT_TYPES,
+  CONNECTION_GRANT_CAP,
   CONNECTIONS_AUDIENCE,
   CONNECTIONS_EVENT_TYPES,
   SLACK_CHANNEL_CAP,
@@ -589,6 +590,81 @@ describe("grants and status reach consumers as channels_changed (ADR 0069)", () 
     expect(after.map((e) => e.subject)).toEqual([`urn:admetos:connections:connection:${alice}`]);
     expect(JSON.parse(after[0]!.data)).toMatchObject({ reason: "grants", revision: 3, apps: [] });
     expect(states(h, bob).map((d) => d.reason)).toEqual(["status"]);
+  });
+});
+
+describe("every list in channels_changed is bounded by the limit its write enforces", () => {
+  const events = (h: ReturnType<typeof harness>, id: string) =>
+    outbox(h).filter((e) => e.type === CONNECTIONS_EVENT_TYPES.channelsChanged && e.subject === `urn:admetos:connections:connection:${id}`);
+  const accepted = (e: { type: string; subject: string; data: string }) => {
+    const data = JSON.parse(e.data);
+    expect(SlackChannelsChanged.safeParse(data).success).toBe(true);
+    expect(checkSlackChannelsChanged({ ...e, data })).toEqual([]);
+    return SlackChannelsChanged.parse(data);
+  };
+  const grants = (id: string, grantee: string) => `/v1/manage/connections/${id}/grants/${grantee}`;
+  const app = (i: number) => `product-${i}`;
+
+  it("selected and readable: the most channels a choice may hold make an event the schema accepts", async () => {
+    const h = harness();
+    slackWorkspace(h, { total: 1000, member: () => true });
+    const id = await h.connected("slack", "person");
+    const all = Array.from({ length: SLACK_CHANNEL_CAP }, (_, i) => ID(i));
+    expect((await h.call("PUT", path(id), manageToken(), { channels: all, revision: 1 })).status).toBe(200);
+    const last = accepted(events(h, id).at(-1)!);
+    expect(last.selected).toHaveLength(SLACK_CHANNEL_CAP);
+    expect(last.readable).toHaveLength(SLACK_CHANNEL_CAP);
+  });
+
+  it("apps: a link holds at most the cap, a grant past it is refused with nothing written, and a withdrawal from the cap tells that product to forget", async () => {
+    const h = harness();
+    slackWorkspace(h);
+    const id = await h.connected("slack", "person");
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 1 });
+    for (let i = 0; i < CONNECTION_GRANT_CAP; i++) expect((await h.call("PUT", grants(id, `app:${app(i)}`), manageToken())).status).toBe(200);
+    const full = accepted(events(h, id).at(-1)!);
+    expect(full.apps).toHaveLength(CONNECTION_GRANT_CAP);
+    const revision = full.revision;
+
+    // At the cap: a further product's grant, or an agent's, is refused; nothing changes and nothing is published.
+    const before = outbox(h).length;
+    const over = await h.call("PUT", grants(id, `app:${app(CONNECTION_GRANT_CAP)}`), manageToken());
+    expect(over.status).toBe(409);
+    expect(over.json.error).toBe("too_many_grants");
+    expect((await h.call("PUT", grants(id, `agent:${AGENT}`), manageToken())).json.error).toBe("too_many_grants");
+    // A grant the link already holds is not a new one.
+    expect((await h.call("PUT", grants(id, `app:${app(0)}`), manageToken())).status).toBe(200);
+    expect(outbox(h).length).toBe(before);
+    expect(h.raw.prepare("SELECT COUNT(*) AS n FROM grants WHERE connection_id = ?").get(id)).toEqual({ n: CONNECTION_GRANT_CAP });
+    expect((h.raw.prepare("SELECT choice_revision AS r FROM connections WHERE id = ?").get(id) as { r: number }).r).toBe(revision);
+
+    // A withdrawal from the cap publishes, and the withdrawn product's forget call acts on it.
+    expect((await h.call("DELETE", grants(id, `app:${app(0)}`), manageToken())).status).toBe(200);
+    const after = outbox(h).slice(before);
+    expect(after).toHaveLength(1);
+    const withdrawn = accepted(after[0]!);
+    expect(withdrawn).toMatchObject({ reason: "grants", revision: revision + 1 });
+    expect(withdrawn.apps).toHaveLength(CONNECTION_GRANT_CAP - 1);
+    const items = [
+      { id: "k1", connectionId: id, channel: ID(3) },
+      { id: "k2", connectionId: id, channel: ID(6) },
+    ];
+    const forgotten = (a: string) => slackKnowledgeToForgetOnEvent(items, { type: after[0]!.type, subject: after[0]!.subject, data: JSON.parse(after[0]!.data) }, { app: a });
+    expect(forgotten(app(0))).toEqual(["k1", "k2"]);
+    expect(forgotten(app(1))).toEqual([]);
+    // There is room again.
+    expect((await h.call("PUT", grants(id, `app:${app(CONNECTION_GRANT_CAP)}`), manageToken())).status).toBe(200);
+  });
+
+  it("holds an org's connection to the same cap", async () => {
+    const h = harness();
+    const id = await h.connected("slack", "org");
+    const admin = manageToken({ user: ADMIN, role: "admin" });
+    for (let i = 0; i < CONNECTION_GRANT_CAP; i++) expect((await h.call("PUT", grants(id, `app:${app(i)}`), admin)).status).toBe(200);
+    const over = await h.call("PUT", grants(id, "members"), admin);
+    expect(over.status).toBe(409);
+    expect(over.json.error).toBe("too_many_grants");
+    expect(h.raw.prepare("SELECT COUNT(*) AS n FROM grants WHERE connection_id = ?").get(id)).toEqual({ n: CONNECTION_GRANT_CAP });
   });
 });
 

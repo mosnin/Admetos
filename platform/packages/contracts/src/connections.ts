@@ -67,6 +67,13 @@ export const Grantee = z.discriminatedUnion("kind", [
 ]);
 export type Grantee = z.infer<typeof Grantee>;
 
+/**
+ * The most grants one connection holds. The service refuses a grant past it
+ * (409 too_many_grants), and every list of a connection's grants or granted
+ * products, in a view or an event, is bounded by this same number.
+ */
+export const CONNECTION_GRANT_CAP = 100;
+
 export function granteeKey(g: Grantee): string {
   return g.kind === "members" ? "members" : `${g.kind}:${g.id}`;
 }
@@ -97,7 +104,7 @@ export const PersonConnection = z.object({
   createdAt: z.number(),
   /** The viewer may disconnect it and change who uses it. */
   manageable: z.boolean(),
-  grants: z.array(z.object({ grantee: Grantee, name: z.string() })),
+  grants: z.array(z.object({ grantee: Grantee, name: z.string() })).max(CONNECTION_GRANT_CAP),
 });
 export type PersonConnection = z.infer<typeof PersonConnection>;
 export const PersonConnections = z.object({ connections: z.array(PersonConnection) });

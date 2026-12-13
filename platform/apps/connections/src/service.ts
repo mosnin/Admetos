@@ -3,6 +3,7 @@ import {
   isDirectToolkit,
   providerRunnable,
   type TokenLifetime,
+  CONNECTION_GRANT_CAP,
   CONNECTIONS_CATALOG,
   CONNECTIONS_EVENT_TYPES,
   canonicalJson,
@@ -409,23 +410,48 @@ function isKnowledgeLink(c: Connection): boolean {
 async function changeGrant(core: Core, c: Connection, g: Grantee, op: "put" | "delete", by: string): Promise<void> {
   const { db } = core;
   const now = core.now();
+  const key = granteeKey(g);
+  // A new grant lands only while the link holds fewer than CONNECTION_GRANT_CAP, checked in the statement that writes
+  // it, so no interleaving of grants carries a link past the cap that every view and event of its grants is bounded by.
+  const room = { sql: "(SELECT COUNT(*) FROM grants WHERE connection_id = ?) < ?", binds: [c.id, CONNECTION_GRANT_CAP] };
   if (g.kind !== "app" || !isKnowledgeLink(c)) {
-    await (op === "put" ? putGrantStatement(db, c, g, by, now) : deleteGrantStatement(db, c, g)).run();
+    if (op === "delete") {
+      await deleteGrantStatement(db, c, g).run();
+      return;
+    }
+    const r = await db
+      .prepare(`INSERT INTO grants (connection_id, org_id, grantee, created_by, created_at) SELECT ?, ?, ?, ?, ? WHERE ${room.sql} ON CONFLICT (connection_id, grantee) DO NOTHING`)
+      .bind(c.id, c.orgId, key, by, now, ...room.binds)
+      .run();
+    if ((r.meta.changes ?? 0) === 0) await refuseIfFull(db, c.id, key);
     return;
   }
   // The grant, the revision and the event land together or not at all: the bump runs only when the grant really
-  // changes and the link is still a person's live Slack link, and the grant itself only for the batch that bumped.
+  // changes (and, for a new grant, while there is room) and the link is still a person's live Slack link, and the
+  // grant itself only for the batch that bumped.
   const writer = newId("evt");
   const held = "EXISTS (SELECT 1 FROM grants WHERE connection_id = ? AND grantee = ?)";
   const won = writerGuard(c.id, writer);
-  const key = granteeKey(g);
-  await db.batch([
-    slackBumpStatement(db, c.id, writer, now, { sql: op === "put" ? `NOT ${held}` : held, binds: [c.id, key] }),
+  const when = op === "put" ? { sql: `NOT ${held} AND ${room.sql}`, binds: [c.id, key, ...room.binds] } : { sql: held, binds: [c.id, key] };
+  const results = await db.batch([
+    slackBumpStatement(db, c.id, writer, now, when),
     op === "put"
       ? db.prepare(`INSERT INTO grants (connection_id, org_id, grantee, created_by, created_at) SELECT ?, ?, ?, ?, ? WHERE ${won.sql} ON CONFLICT (connection_id, grantee) DO NOTHING`).bind(c.id, c.orgId, key, by, now, ...won.binds)
       : db.prepare(`DELETE FROM grants WHERE connection_id = ? AND grantee = ? AND ${won.sql}`).bind(c.id, key, ...won.binds),
     slackStateEventStatement(db, c.id, writer, "grants", { type: "user", id: by }, now),
   ]);
+  if (op === "put" && ((results[0] as D1Result | undefined)?.meta.changes ?? 0) === 0) await refuseIfFull(db, c.id, key);
+}
+
+/** After a grant that wrote nothing: already held is fine, a link at the cap is refused. Nothing was written either way. */
+async function refuseIfFull(db: D1Database, id: string, key: string): Promise<void> {
+  const row = await db
+    .prepare("SELECT EXISTS (SELECT 1 FROM grants WHERE connection_id = ? AND grantee = ?) AS held, (SELECT COUNT(*) FROM grants WHERE connection_id = ?) AS n")
+    .bind(id, key, id)
+    .first<{ held: number; n: number }>();
+  if (row && row.held !== 1 && row.n >= CONNECTION_GRANT_CAP) {
+    throw new Refused(409, "too_many_grants", `a connection holds at most ${CONNECTION_GRANT_CAP} grants; withdraw one first`);
+  }
 }
 
 export async function manageState(core: Core, orgId: string, v: Viewer): Promise<{ instantEnabled: boolean; connections: ConnectionView[] }> {
