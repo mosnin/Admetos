@@ -123,9 +123,10 @@ export interface QuestionRow {
   id: string;
   org_id: string;
   party: string;
-  person_id: string;
+  /** Null on a withdrawn-before-asked row (a tombstone): it names nobody. */
+  person_id: string | null;
   message_id: string | null;
-  nonce_hash: string;
+  nonce_hash: string | null;
   nonce: string | null;
   status: "open" | "answered" | "closed" | "refused";
   reason: string | null;

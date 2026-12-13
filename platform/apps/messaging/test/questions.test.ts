@@ -251,6 +251,40 @@ describe("questions an agent asks a person", () => {
     expect(h.provider.textsTo(ALICE_PHONE)).toHaveLength(sends);
   });
 
+  it("keeps an id closed when its close arrives before its create, and the create then sends nothing", async () => {
+    const h = harness();
+    await ready(h);
+    expect((await h.call("PUT", "/v1/manage/quiet-hours", manageToken(), { start: "11:00", end: "13:00", timeZone: "UTC" })).status).toBe(204);
+    const sends = h.provider.textsTo(ALICE_PHONE).length;
+    const close = await h.call("POST", `/v1/questions/${Q1}/close`, layer(), { agent: AGENT });
+    expect(close.status).toBe(200);
+    expect(close.json.question).toMatchObject({ id: Q1, status: "closed", reason: "withdrawn" });
+    // The row names nobody and holds no code.
+    expect(h.raw.prepare("SELECT person_id, nonce_hash, nonce, message_id FROM questions WHERE id = ?").get(Q1)).toEqual({ person_id: null, nonce_hash: null, nonce: null, message_id: null });
+    const a = await ask(h);
+    expect(a.json.question).toMatchObject({ status: "closed", reason: "withdrawn" });
+    expect(h.raw.prepare("SELECT COUNT(*) AS n FROM messages WHERE direction = 'out' AND idempotency_key = ?").get(`question:${Q1}`)).toEqual({ n: 0 });
+    h.state.clock = Date.UTC(2026, 11, 8, 13, 1, 0);
+    expect(await deliverDeferred(h.core)).toBe(0);
+    expect(h.provider.textsTo(ALICE_PHONE)).toHaveLength(sends);
+    expect(answered(h)).toHaveLength(0);
+    // A reply now is an ordinary message.
+    await h.inbound(ALICE_PHONE, "Acme");
+    expect(answered(h)).toHaveLength(0);
+  });
+
+  it("never lets one agent's early close take another agent's or workspace's question id", async () => {
+    const h = harness();
+    await ready(h);
+    await ask(h);
+    expect((await h.call("POST", `/v1/questions/${Q1}/close`, layer(), { agent: OTHER_AGENT })).status).toBe(404);
+    expect((await h.call("POST", `/v1/questions/${Q1}/close`, layer(ORG_B), { agent: AGENT })).status).toBe(404);
+    expect((await read(h)).json.question.status).toBe("open");
+    // An id another agent closed first is that agent's: asking with it is a conflict, not a takeover.
+    expect((await h.call("POST", `/v1/questions/${Q2}/close`, layer(), { agent: OTHER_AGENT })).json.question.status).toBe("closed");
+    expect((await ask(h, { id: Q2 })).status).toBe(409);
+  });
+
   it("takes no answer once closed or expired, and an answer that won first stays the answer", async () => {
     const h = harness();
     await ready(h);

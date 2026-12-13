@@ -447,6 +447,7 @@ export class ResidentHost {
       return;
     }
     if (view.status === "open") {
+      if (!(await this.stillAsking(r.id, ask.id))) return this.withdraw(r, ask);
       await this.patchAsk(r.id, ask.id, (a) => {
         const { retryAt: _r, attempts: _a, ...rest } = a;
         return { ...rest, sent: true };
@@ -464,7 +465,11 @@ export class ResidentHost {
       const at = this.d.clock();
       const answer = view.status === "answered" && view.answer?.text != null
         ? { question: r.asking.question, outcome: "answered" as const, reply: view.answer.text, at: new Date(view.answer.at).toISOString() }
-        : { question: r.asking.question, outcome: view.status === "refused" ? ("unsent" as const) : view.status === "closed" && view.reason === "expired" ? ("expired" as const) : ("closed" as const) };
+        : {
+            question: r.asking.question,
+            // `withdrawn`: Messaging had no such question when it was closed, so nobody saw it.
+            outcome: view.status === "refused" || (view.status === "closed" && view.reason === "withdrawn") ? ("unsent" as const) : view.status === "closed" && view.reason === "expired" ? ("expired" as const) : ("closed" as const),
+          };
       const wake: PendingWake = { key: `ans:${question}`, kind: "answer", at, input: { type: "answer", answer } };
       const next: ResidentRecord = { ...r, version: r.version + 1 };
       delete next.asking;
@@ -490,6 +495,11 @@ export class ResidentHost {
         return;
       }
     }
+  }
+
+  /** Whether the resident still waits on this question (it was not paused, stopped or settled meanwhile). */
+  private async stillAsking(id: string, question: string): Promise<boolean> {
+    return (await this.d.store.get(id))?.asking?.id === question;
   }
 
   /** A paused or stopped resident takes no answer: the question is closed in Messaging, best effort. */
@@ -848,6 +858,9 @@ export class ResidentHost {
     await this.d.store.casEffect({ ...base, state: "done", result: "Asked; waiting for the answer.", at: this.d.clock() }, "sending");
     // Answered or closed already (a repeated ask): settle it now rather than wait.
     if (view.status !== "open") await this.settleAsk(r.id, ask.id, view);
+    // Paused or stopped while the ask was on its way: Messaging keeps a close that came first as a closed question,
+    // and this closes one that came after, so a question nobody waits for is never left open.
+    else if (!(await this.stillAsking(r.id, ask.id))) await this.withdraw(r, ask);
     else await this.patchAsk(r.id, ask.id, (a) => ({ ...a, sent: true }));
     return "asked";
   }

@@ -58,19 +58,20 @@ function world() {
   const questions = new Map<string, QuestionView>();
   const asked: QuestionRequest[] = [];
   const closed: string[] = [];
-  const messaging = { refuse: undefined as string | undefined, down: false, tries: 0 };
+  const messaging = { refuse: undefined as string | undefined, down: false, tries: 0, beforeAsk: undefined as (() => Promise<void>) | undefined, afterAsk: undefined as (() => Promise<void>) | undefined };
   const asks: AskPort = {
     async ask(_org, q) {
       messaging.tries++;
       if (messaging.down) throw new Error("messaging unreachable");
+      await messaging.beforeAsk?.();
       asked.push(q);
-      if (messaging.refuse) return { id: q.id, status: "refused", reason: messaging.refuse, expiresAt: q.expiresAt };
-      // As Messaging: a new question must expire in the future.
-      if (!questions.has(q.id) && q.expiresAt <= state.now) return { id: q.id, status: "refused", reason: "invalid_request", expiresAt: q.expiresAt };
-      const v = questions.get(q.id) ?? { id: q.id, status: "open" as const, expiresAt: q.expiresAt };
-      questions.set(q.id, v);
-      return v;
+      try {
+        return create(q);
+      } finally {
+        await messaging.afterAsk?.();
+      }
     },
+
     async read(_org, _agent, id) {
       messaging.tries++;
       if (messaging.down) throw new Error("messaging unreachable");
@@ -81,13 +82,26 @@ function world() {
       if (messaging.down) throw new Error("messaging unreachable");
       closed.push(id);
       const v = questions.get(id);
-      if (!v) return { id, status: "refused", reason: "not_found", expiresAt: 0 };
+      if (!v) {
+        // As Messaging: a close that comes before its question leaves it closed, so the create sends nothing.
+        const tomb = { id, status: "closed" as const, reason: "withdrawn", expiresAt: state.now + QUESTION_TTL_MS };
+        questions.set(id, tomb);
+        return tomb;
+      }
       if (v.status !== "open") return v;
       const next = { ...v, status: "closed" as const, reason: state.now >= v.expiresAt ? "expired" : "closed" };
       questions.set(id, next);
       return next;
     },
   };
+  function create(q: QuestionRequest): QuestionView {
+    if (messaging.refuse) return { id: q.id, status: "refused", reason: messaging.refuse, expiresAt: q.expiresAt };
+    // As Messaging: a new question must expire in the future.
+    if (!questions.has(q.id) && q.expiresAt <= state.now) return { id: q.id, status: "refused", reason: "invalid_request", expiresAt: q.expiresAt };
+    const v = questions.get(q.id) ?? { id: q.id, status: "open" as const, expiresAt: q.expiresAt };
+    questions.set(q.id, v);
+    return v;
+  }
   const answer = (id: string, text: string) =>
     questions.set(id, { ...questions.get(id)!, status: "answered", answer: { message: `msg_${"1".repeat(32)}`, text, at: state.now, channel: "sms", senderProof: "carrier" } });
   const gatewayAnswer: { next: (name: string) => GatewayOutcome | Promise<GatewayOutcome> } = { next: () => ({ kind: "ok", content: "done", isError: false }) };
@@ -700,6 +714,41 @@ describe("asking a person (ADR 0071)", () => {
     expect(w.messaging.tries).toBeLessThan(40);
     expect(w.state.now).toBeGreaterThanOrEqual(T0 + 2 * QUESTION_TTL_MS);
     expect(w.prompts.at(-1)).toContain("it expired");
+  });
+
+  it("a pause that lands while the ask is on its way leaves the question closed, whichever reaches Messaging first", async () => {
+    // The close overtakes the create: Messaging keeps the id closed, and the create finds it so.
+    const r = await active(w);
+    w.messaging.beforeAsk = async () => {
+      w.messaging.beforeAsk = undefined;
+      await w.host.transition(r.id, ORG, "pause", ADA);
+    };
+    w.script.push(reply([{ name: "ask", arguments: { question: "Which client is this for?" } }]));
+    await w.host.deliver(ORG, taskEvent());
+    await w.host.alarm(r.id);
+    const q = w.asked[0]!.id;
+    expect(w.closed).toEqual([q]);
+    expect(w.questions.get(q)).toMatchObject({ status: "closed", reason: "withdrawn" });
+    const rec = (await w.store.get(r.id))!;
+    expect(rec).toMatchObject({ state: "paused", pending: [] });
+    expect(rec.asking).toBeUndefined();
+
+    // The create lands first, then the pause, whose own close cannot reach Messaging: the host sees the resident no
+    // longer waits on it and closes it.
+    const w2 = world();
+    const r2 = await active(w2);
+    w2.messaging.afterAsk = async () => {
+      w2.messaging.afterAsk = undefined;
+      w2.messaging.down = true;
+      await w2.host.transition(r2.id, ORG, "pause", ADA);
+      w2.messaging.down = false;
+    };
+    w2.script.push(reply([{ name: "ask", arguments: { question: "Which client is this for?" } }]));
+    await w2.host.deliver(ORG, taskEvent());
+    await w2.host.alarm(r2.id);
+    const q2 = w2.asked[0]!.id;
+    expect(w2.questions.get(q2)).toMatchObject({ status: "closed" });
+    expect((await w2.store.get(r2.id))!.asking).toBeUndefined();
   });
 
   it("withdraws the question when paused or stopped, and takes no answer after", async () => {

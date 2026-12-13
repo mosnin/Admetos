@@ -1115,7 +1115,10 @@ export async function askQuestion(core: Core, orgId: string, req: QuestionReques
   const now = core.now();
   const party = `agent:${req.agent}`;
   let q = await questionRow(core, req.id);
-  if (q && (q.org_id !== orgId || q.party !== party || q.person_id !== req.person)) throw new Refused(409, "conflict", "that question id is taken");
+  if (q && (q.org_id !== orgId || q.party !== party)) throw new Refused(409, "conflict", "that question id is taken");
+  // Withdrawn before it was asked (the asker closed this id first): it stays closed, and nothing is sent.
+  if (q && q.person_id === null) return questionView(core, q);
+  if (q && q.person_id !== req.person) throw new Refused(409, "conflict", "that question id is taken");
   if (q && (q.status !== "open" || q.message_id)) return questionView(core, q);
   if (!q && (req.expiresAt <= now || req.expiresAt > now + QUESTION_TTL_MS + MINUTE)) throw new Refused(400, "invalid_request", "a question expires within a day");
   // The code only tells two open questions apart; the handle the answer comes from is what binds it. It is made
@@ -1128,7 +1131,9 @@ export async function askQuestion(core: Core, orgId: string, req: QuestionReques
       .bind(req.id, orgId, party, req.person, await sha256(fresh), fresh, req.expiresAt, now)
       .run();
     q = (await questionRow(core, req.id))!;
-    if (q.org_id !== orgId || q.party !== party || q.person_id !== req.person) throw new Refused(409, "conflict", "that question id is taken");
+    if (q.org_id !== orgId || q.party !== party) throw new Refused(409, "conflict", "that question id is taken");
+    if (q.person_id === null) return questionView(core, q);
+    if (q.person_id !== req.person) throw new Refused(409, "conflict", "that question id is taken");
     if (q.status !== "open" || q.message_id) return questionView(core, q);
   }
   if (!q.nonce) throw new Refused(409, "conflict", "that question is being sent");
@@ -1153,9 +1158,18 @@ export async function readQuestion(core: Core, orgId: string, agent: string, id:
 
 /** The asker gives up on a question (it expired, or the agent was paused). An answer that won first stays the answer. */
 export async function closeQuestion(core: Core, orgId: string, agent: string, id: string): Promise<QuestionView> {
+  const now = core.now();
+  // A close for an id not asked yet is a withdrawal that overtook its create (the asker was paused while the ask was
+  // on its way): it leaves a closed row for this workspace and agent, naming nobody, so the create finds it closed
+  // and sends nothing. Ids are the asker's own, and another agent's or workspace's id is never taken over.
+  if (!(await questionRow(core, id))) {
+    await core.db
+      .prepare("INSERT OR IGNORE INTO questions (id, org_id, party, person_id, nonce_hash, nonce, status, reason, expires_at, created_at, settled_at) VALUES (?, ?, ?, NULL, NULL, NULL, 'closed', 'withdrawn', ?, ?, ?)")
+      .bind(id, orgId, `agent:${agent}`, now + QUESTION_TTL_MS, now, now)
+      .run();
+  }
   // A question whose message never went is unsent, not closed: settle that first, so it is said once and truly.
   const q = await reconciled(core, await ownQuestion(core, orgId, agent, id));
-  const now = core.now();
   // Closing withdraws the question's message if it has not gone yet (quiet hours held it), in the same batch: a
   // question nobody may answer any more is never sent.
   const [, withdrawn] = await core.db.batch([
@@ -1164,7 +1178,7 @@ export async function closeQuestion(core: Core, orgId: string, agent: string, id
       .prepare("UPDATE messages SET status = 'refused', reason = 'withdrawn', text = NULL WHERE id = ? AND status = 'deferred' AND EXISTS (SELECT 1 FROM questions WHERE id = ? AND status <> 'open')")
       .bind(q.message_id, id),
   ]);
-  if (withdrawn!.meta.changes && q.message_id) await sentEvent(core, { id: q.message_id, orgId: q.org_id, personId: q.person_id, party: q.party, status: "refused", reason: "withdrawn", channel: null }, now).run();
+  if (withdrawn!.meta.changes && q.message_id && q.person_id) await sentEvent(core, { id: q.message_id, orgId: q.org_id, personId: q.person_id, party: q.party, status: "refused", reason: "withdrawn", channel: null }, now).run();
   return questionView(core, (await questionRow(core, id))!);
 }
 

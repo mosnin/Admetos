@@ -4,13 +4,15 @@
 -- nonce itself (nonce) is kept only until the question's message is recorded, so a retried ask resends the same
 -- code, and is cleared then:
 -- open until the first answer claims it (status = 'answered', compare-and-set), the asker closes it, or it expires.
+-- A close that arrives before its question (the asker withdrew it while the create was still on its way) leaves a
+-- closed row with no person and no code, so the create that follows finds it closed and sends nothing.
 CREATE TABLE questions (
   id TEXT PRIMARY KEY,
   org_id TEXT NOT NULL,
   party TEXT NOT NULL,
-  person_id TEXT NOT NULL,
+  person_id TEXT,
   message_id TEXT,
-  nonce_hash TEXT NOT NULL,
+  nonce_hash TEXT,
   nonce TEXT,
   status TEXT NOT NULL,
   reason TEXT,
