@@ -29,6 +29,9 @@ describe("the http adapter for Drive", () => {
     await c.drive({ space: "private" });
     await c.drive({ trash: true });
     expect(seen.slice(1).map((s) => s.url)).toEqual(["/api/drive?folder=fld_1", "/api/drive?space=private", "/api/drive?trash=1"]);
+    answer = { shares: [{ id: "shr_1", kind: "person", ref: "usr_2", name: null, role: "editor", expiresAt: null }] };
+    expect(await c.driveFolderShares("fld_1")).toEqual([{ id: "shr_1", kind: "person", ref: "usr_2", name: null, role: "editor", expiresAt: null }]);
+    expect(seen.at(-1)!.url).toBe("/api/drive/folders/fld_1");
     for (const [s, error, code] of [
       [413, "full", "full"],
       [413, "too_large", "too_large"],
@@ -52,6 +55,24 @@ describe("uploadFile", () => {
     expect(item.sizeBytes).toBe(20 * MiB);
     expect(sent.at(-1)).toBe(20 * MiB);
     expect((await c.drive()).items.map((d) => d.id)).toContain(item.id);
+  });
+
+  it("a finish that landed but whose answer was lost finishes again on retry, sends nothing, and makes one file", async () => {
+    const c = fakeClient("solo");
+    const before = (await c.drive()).items.length;
+    let handle = "";
+    // Drive finishes the upload every time; the answer never makes it back.
+    const lost = { ...c, driveFinishUpload: (h: string) => c.driveFinishUpload(h).then(() => Promise.reject(new ClientError("offline"))) };
+    await expect(uploadFile(lost, blob(10 * MiB, "deck.pdf"), { folder: null }, { onHandle: (h) => (handle = h), sleep: noWait })).rejects.toMatchObject({ code: "offline" });
+    let parts = 0;
+    const counting = { ...c, driveSendPart: (h: string, n: number, b: Blob) => (parts++, c.driveSendPart(h, n, b)) };
+    const sent: number[] = [];
+    const item = await uploadFile(counting, blob(10 * MiB, "deck.pdf"), { folder: null }, { handle, onProgress: (n) => sent.push(n), sleep: noWait });
+    expect(parts).toBe(0);
+    expect(sent.at(-1)).toBe(10 * MiB);
+    expect(item.name).toBe("deck.pdf");
+    expect(await c.driveUploadStatus(handle)).toMatchObject({ state: "completed", versionId: expect.stringMatching(/^ver_/) });
+    expect((await c.drive()).items.length).toBe(before + 1);
   });
 
   it("retries a part when the network blinks, and gives up on a refusal", async () => {
@@ -145,6 +166,16 @@ describe("the fake Drive", () => {
     expect((await c.drive({ trash: true })).items.map((d) => d.id)).not.toContain(mine.id);
     await c.driveRestore(mine.id);
     expect((await c.drive({ space: "private" })).items.map((d) => d.id)).toEqual([mine.id]);
+  });
+
+  it("lists a folder's grants, and links only files", async () => {
+    const c = fakeClient("org");
+    await expect(c.driveShare("fld_reports", { kind: "link", days: 7 }, "viewer")).rejects.toMatchObject({ code: "invalid" });
+    const r = await c.driveShare("fld_reports", { kind: "person", id: "usr_eli" }, "editor");
+    expect((await c.driveFolderShares("fld_reports")).map((s) => s.id)).toContain(r.share.id);
+    await c.driveUnshare(r.share.id);
+    expect((await c.driveFolderShares("fld_reports")).map((s) => s.id)).not.toContain(r.share.id);
+    await expect(c.driveFolderShares("fl_q4")).rejects.toMatchObject({ code: "not_found" });
   });
 
   it("a trashed folder takes what is inside with it, and lists once in the trash", async () => {

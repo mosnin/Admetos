@@ -75,10 +75,11 @@ Upload parts go through the binding as well (`putPart`, `uploadStatus`, `complet
 | `GET /api/drive?folder=&space=private&trash=1` | One folder (or the top of the workspace or private space, or the trash): `{folder, items, path}` |
 | `GET /api/drive/search?q=`, `GET /api/drive/usage` | Search; bytes used and the quota |
 | `GET /api/drive/files/:id`, `GET /api/drive/files/:id/open?download=1` | A file with versions and shares; a 302 to a five-minute signed URL |
+| `GET /api/drive/folders/:id` | A folder's grants, for an editor (`getFolder`): `{shares}` |
 | `POST /api/drive/folders` | `{name, parent, space?}` |
 | `POST /api/drive/uploads` | `{name, bytes, mediaType?, folder, space?, replace?}`: answers `{handle, parts, partBytes}`, the handle sealing the upload's id and credential to the person |
-| `POST /api/drive/uploads/:handle/parts/:n`, `GET /api/drive/uploads/:handle`, `POST …/complete`, `POST …/abort` | The parts (raw bytes, 8 MiB at most), which arrived, finish, give up |
-| `POST /api/drive/items/:id/{rename,move,trash,restore,purge,shares}` | Rename and move take a file; the rest a file or folder (purge a file only) |
+| `POST /api/drive/uploads/:handle/parts/:n`, `GET /api/drive/uploads/:handle`, `POST …/complete`, `POST …/abort` | The parts (raw bytes, 8 MiB at most); `{state: "open", received}` or, once finished, `{state: "completed", versionId}` (finishing again answers the same file, so a page that lost the answer resends nothing); finish; give up |
+| `POST /api/drive/items/:id/{rename,move,trash,restore,purge,shares}` | Rename and move take a file; the rest a file or folder (purge a file only; a link share a file only, since a folder behind a link has no reader) |
 | `POST /api/drive/files/:id/versions/:v/restore`, `POST /api/drive/shares/:id/revoke` | Restore a version; end a share |
 
 Writes are refused unless they come from the app's own origin. Drive's refusals reach the page as `not_found` (404, also for `blocked`), `invalid` (400), `forbidden` (403), `full` or `too_large` (413), `unpaid` (402), `conflict` (409) and `unavailable` (503), never with Drive's message.

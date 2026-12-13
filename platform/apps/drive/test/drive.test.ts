@@ -94,10 +94,26 @@ describe("uploads", () => {
     expect(await w.service.completeUpload(uploadId, token)).toMatchObject({ ok: false, code: "invalid" });
     await w.service.putPart(uploadId, token, 2, new Uint8Array(2));
     expect(await w.service.completeUpload(uploadId, token)).toMatchObject({ ok: true, value: { name: "big.bin", bytes: DRIVE_PART_BYTES + 2 } });
+    // A completion whose answer was lost: the status says it finished, and finishing again answers the same file.
+    const done = await w.service.uploadStatus(uploadId, token);
+    if (!done.ok) throw new Error(done.message);
+    expect(done.value).toMatchObject({ status: "completed", received: [], fileId: expect.stringMatching(/^fil_/), versionId: expect.stringMatching(/^ver_/) });
+    expect(await w.service.completeUpload(uploadId, token)).toMatchObject({ ok: true, value: { id: done.value.fileId, versionId: done.value.versionId } });
     const other = await w.service.startUpload(caller, { space: { kind: "workspace" }, folderId: null, name: "x", bytes: 3 });
     if (!other.ok) throw new Error(other.message);
     expect(await w.service.abortUpload(other.value.uploadId, other.value.token)).toEqual({ ok: true, value: null });
     expect(w.usageRow()).toMatchObject({ reserved_bytes: 0 });
+  });
+
+  it("reads a folder and its grants over the service binding, for an editor only", async () => {
+    const w = world();
+    const ada = { orgId: ORG, userId: ADA, role: "member" as const, personal: false };
+    const f = await w.service.createFolder(ada, { space: { kind: "workspace" }, parentId: null, name: "Plans" });
+    if (!f.ok) throw new Error(f.message);
+    const s = await w.service.share(ada, f.value.id, { grantee: { kind: "person", userId: BOB }, role: "editor" });
+    if (!s.ok) throw new Error(s.message);
+    expect(await w.service.getFolder(ada, f.value.id)).toMatchObject({ ok: true, value: { id: f.value.id, name: "Plans", shares: [{ id: s.value.shareId, role: "editor" }] } });
+    expect(await w.service.getFolder({ ...ada, orgId: OTHER_ORG }, f.value.id)).toMatchObject({ ok: false, code: "not_found" });
   });
 
   it("refuses a file over 5 GiB and holds writes past the free allowance while a storage charge is refused", async () => {

@@ -433,10 +433,11 @@ export async function putPart(d: Drive, id: string, token: string, n: number, by
   return { n, bytes: bytes.length };
 }
 
-export async function uploadStatus(d: Drive, id: string, token: string): Promise<{ status: string; parts: number; received: number[]; expiresAt: string }> {
+/** Where an upload stands. A completed one names its file and version: completing it again answers the same file. */
+export async function uploadStatus(d: Drive, id: string, token: string): Promise<{ status: string; parts: number; received: number[]; expiresAt: string; fileId?: string; versionId?: string }> {
   const u = await uploadFor(d, id, token);
   const { results } = await d.db.prepare("SELECT n FROM upload_part WHERE upload_id = ? ORDER BY n").bind(id).all<{ n: number }>();
-  return { status: u.status, parts: u.parts, received: results.map((r) => r.n), expiresAt: iso(u.expires_at) };
+  return { status: u.status, parts: u.parts, received: results.map((r) => r.n), expiresAt: iso(u.expires_at), ...(u.status === "completed" ? { fileId: u.file_id, versionId: u.version_id } : {}) };
 }
 
 export async function abortUpload(d: Drive, id: string, token: string): Promise<void> {

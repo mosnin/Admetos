@@ -2,6 +2,7 @@
 // the person's tokens server side and calls the platform (ADR 0050); no token, vendor SDK or platform
 // origin reaches this code. Responses are already in the app's shapes (types.ts).
 import { type AdmetosClient, ClientError, type ClientErrorCode, SURFACES, type Surface } from "./port";
+import type { DriveShareView } from "./types";
 
 const STATUS: Record<number, ClientErrorCode> = { 400: "invalid", 401: "unauthenticated", 402: "unpaid", 403: "forbidden", 404: "not_found", 409: "conflict", 413: "full" };
 
@@ -59,6 +60,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     driveSearch: (query) => get(`/api/drive/search${q({ q: query })}`),
     driveUsage: () => get("/api/drive/usage"),
     driveFile: (id) => get(`/api/drive/files/${encodeURIComponent(id)}`),
+    driveFolderShares: (id) => get<{ shares: DriveShareView[] }>(`/api/drive/folders/${encodeURIComponent(id)}`).then((r) => r.shares),
     driveNewFolder: (input) => post("/api/drive/folders", input),
     driveStartUpload: (input) => post("/api/drive/uploads", input),
     driveSendPart: (handle, n, bytes) => api(`/api/drive/uploads/${encodeURIComponent(handle)}/parts/${n}`, { method: "POST", body: bytes, headers: { "content-type": "application/octet-stream" } }, fetcher).then(() => undefined),

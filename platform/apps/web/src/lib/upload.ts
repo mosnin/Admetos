@@ -1,6 +1,7 @@
 // One file into Drive through the client port: begin, send each 8 MiB part (three at a time, each retried
 // when the network or Drive blinks), then finish. A part sent again replaces itself, so a failed upload
-// resumes from its handle by asking which parts Drive already holds and sending only the rest.
+// resumes from its handle by asking which parts Drive already holds and sending only the rest; one Drive
+// finished already (its answer lost) is finished again, which answers the same file.
 import type { AdmetosClient } from "../client/port";
 import { ClientError } from "../client/port";
 import type { DriveItem, DriveSpaceChoice } from "../client/types";
@@ -51,7 +52,13 @@ export async function uploadFile(client: AdmetosClient, file: Blob & { name: str
   opts.onHandle?.(handle);
   const partBytes = ticket?.partBytes ?? 8 * 1024 * 1024;
   const parts = ticket?.parts ?? Math.max(1, Math.ceil(file.size / partBytes));
-  const held = new Set(opts.handle ? (await retried(() => client.driveUploadStatus(handle), opts.signal, sleep)).received : []);
+  const status = opts.handle ? await retried(() => client.driveUploadStatus(handle), opts.signal, sleep) : null;
+  // Finished already, its answer lost on the way back: finishing again answers the same file, nothing resent.
+  if (status?.state === "completed") {
+    opts.onProgress?.(file.size);
+    return retried(() => client.driveFinishUpload(handle), opts.signal, sleep);
+  }
+  const held = new Set(status?.received ?? []);
   const size = (n: number) => Math.min(partBytes, file.size - (n - 1) * partBytes);
   let sent = [...held].reduce((s, n) => s + Math.max(0, size(n)), 0);
   opts.onProgress?.(sent);

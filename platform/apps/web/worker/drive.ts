@@ -3,7 +3,7 @@
 // pass through here too: the page sends each 8 MiB part to /api, and this Worker hands it to Drive with the
 // upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
 import type { DriveCaller, DriveGrantee, DriveResult, DriveService, DriveSpace } from "@admetos/contracts";
-import type { DriveFolderView, DriveGranteeInput, DriveUploadTicket } from "../src/client/types";
+import type { DriveFolderView, DriveGranteeInput, DriveUploadState, DriveUploadTicket } from "../src/client/types";
 import { open, seal, sealKey } from "./seal";
 import { driveCallerOf, toDriveDetail, toDriveFileItem, toDriveFolderItem, toDriveItems, toDriveShare } from "./shapes";
 import type { SessionRecord } from "./vault";
@@ -97,6 +97,7 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
       return json({ bytes: u.bytes, quota: u.quota });
     }
     if (seg[0] === "files" && idOk(seg[1], "fil_") && seg.length === 2) return answer(await drive.get(c, seg[1]), (f) => toDriveDetail(f, viewer, workspace));
+    if (seg[0] === "folders" && idOk(seg[1], "fld_") && seg.length === 2) return answer(await drive.getFolder(c, seg[1]), (f) => ({ shares: f.shares.map((s) => toDriveShare(s, workspace)) }));
     // Opening a file is a navigation, not a fetch: a five-minute signed URL on Drive's origin, sandboxed there.
     if (seg[0] === "files" && idOk(seg[1], "fil_") && seg[2] === "open" && seg.length === 3) {
       const r = await drive.contentUrl(c, seg[1], { download: url.searchParams.get("download") === "1" });
@@ -106,7 +107,13 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
     if (seg[0] === "uploads" && seg.length === 2) {
       const u = await openHandle(sessionKey, record.sub, seg[1]!);
       if (!u) return json({ error: "not_found" }, 404);
-      return answer(await drive.uploadStatus(u.id, u.token), (s) => ({ received: s.received }));
+      const r = await drive.uploadStatus(u.id, u.token);
+      if (!r.ok) return answer(r, () => null);
+      // Finished, its answer lost on the way back: the page finishes it again (the same file) and resends nothing.
+      if (r.value.status === "completed" && r.value.versionId) return json({ state: "completed", received: [], versionId: r.value.versionId } satisfies DriveUploadState);
+      if (r.value.status === "open") return json({ state: "open", received: r.value.received } satisfies DriveUploadState);
+      // Being finished right now: the page asks again shortly. Aborted or expired: it starts over.
+      return r.value.status === "completing" ? json({ error: "unavailable" }, 503) : json({ error: "conflict" }, 409);
     }
     return json({ error: "not_found" }, 404);
   }
@@ -173,7 +180,8 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
       case "shares": {
         const g = grantee(b.to as DriveGranteeInput | null, c);
         const role = b.role === "editor" ? "editor" : b.role === "viewer" ? "viewer" : null;
-        if (!g || !role) return json({ error: "invalid" }, 400);
+        // A link opens a file only: Drive has no reader for a folder behind one, so it would never open.
+        if (!g || !role || (g.grantee.kind === "link" && !id.startsWith("fil_"))) return json({ error: "invalid" }, 400);
         const r = await drive.share(c, id, { grantee: g.grantee, role, ...(g.expiresAt ? { expiresAt: g.expiresAt } : {}) });
         return answer(r, (v) => ({
           share: toDriveShare({ id: v.shareId, target: { kind: id.startsWith("fil_") ? "file" : "folder", id }, grantee: g.grantee, role, expiresAt: g.expiresAt ?? null, createdAt: new Date().toISOString() }, workspace),

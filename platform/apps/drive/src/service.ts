@@ -7,6 +7,7 @@ import {
   createFolder,
   DriveError,
   getFile,
+  getFolder,
   listFolder,
   moveFile,
   purge,
@@ -51,6 +52,10 @@ export function driveService(d: Drive): DriveService {
     get: (c, id) => result(async () => {
       const g = await getFile(d, person(c), id);
       return { ...g.file, versions: g.versions, shares: g.shares };
+    }),
+    getFolder: (c, id) => result(async () => {
+      const g = await getFolder(d, person(c), id);
+      return { ...g.folder, shares: g.shares };
     }),
     search: (c, q) => result(() => search(d, person(c), q)),
     createFolder: (c, input) => result(() => createFolder(d, person(c), input)),

@@ -23,6 +23,7 @@ describe("client port", () => {
       "driveAbortUpload",
       "driveFile",
       "driveFinishUpload",
+      "driveFolderShares",
       "driveMove",
       "driveNewFolder",
       "drivePurge",

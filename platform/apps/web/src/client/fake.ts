@@ -471,7 +471,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         shares: rid === "fl_q4" ? [{ id: "shr_q4team", kind: "workspace", ref: "org_northwind", name: "Northwind", role: "viewer", expiresAt: null }] : [],
       });
     }
-  const uploads = new Map<string, { input: { name: string; bytes: number; mediaType?: string; folder: string | null; space?: DriveSpaceChoice; replace?: string }; parts: number; received: Set<number>; done: boolean }>();
+  const uploads = new Map<string, { input: { name: string; bytes: number; mediaType?: string; folder: string | null; space?: DriveSpaceChoice; replace?: string }; parts: number; received: Set<number>; done: boolean; file?: string; version?: string }>();
   const need = (nid: string) => {
     const n = nodes.get(nid);
     if (!n) throw new ClientError("not_found");
@@ -509,6 +509,12 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         const cur = n.versions.find((v) => v.id === n.current)!;
         return { item: view(n), mediaType: MEDIA[n.item.kind], version: cur.version, excerpt: null, versions: [...n.versions].reverse().map((v) => ({ ...v, current: v.id === n.current })), shares: n.shares };
       }),
+    driveFolderShares: (fid: string) =>
+      wait(() => {
+        const n = need(fid);
+        if (n.item.kind !== "folder") throw new ClientError("not_found");
+        return n.shares;
+      }),
     driveNewFolder: (input: { name: string; parent: string | null; space?: DriveSpaceChoice }) =>
       wait(() => {
         const name = valid(input.name);
@@ -540,12 +546,16 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       wait(() => {
         const u = uploads.get(handle);
         if (!u) throw new ClientError("not_found");
-        return { received: [...u.received].sort((a, b) => a - b) };
+        // Finishing clears the parts, as Drive does: a finished upload says so, with its version.
+        if (u.done) return { state: "completed" as const, received: [], versionId: u.version! };
+        return { state: "open" as const, received: [...u.received].sort((a, b) => a - b) };
       }),
     driveFinishUpload: (handle: string) =>
       wait(() => {
         const u = uploads.get(handle);
-        if (!u || u.done) throw new ClientError("not_found");
+        if (!u) throw new ClientError("not_found");
+        // Finishing again answers the same file, as Drive does.
+        if (u.done) return view(need(u.file!));
         if (u.received.size !== u.parts) throw new ClientError("conflict");
         u.done = true;
         const at = clock();
@@ -555,6 +565,8 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
           const v = { id: id("ver_new"), version: Math.max(...n.versions.map((x) => x.version)) + 1, bytes: input.bytes, at };
           n.versions.push(v);
           n.current = v.id;
+          u.file = n.item.id;
+          u.version = v.id;
           n.item = { ...n.item, sizeBytes: input.bytes, updatedAt: at };
           return view(n);
         }
@@ -570,6 +582,8 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
           shares: [],
         };
         nodes.set(fid, n);
+        u.file = fid;
+        u.version = vid;
         return view(n);
       }),
     driveAbortUpload: (handle: string) =>
@@ -619,7 +633,8 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
     driveShare: (fid: string, to: { kind: "person"; id: string } | { kind: "agent"; id: string } | { kind: "workspace" } | { kind: "link"; days: number }, role: "viewer" | "editor") =>
       wait(() => {
         const n = need(fid);
-        if (to.kind === "link" && role !== "viewer") throw new ClientError("invalid");
+        // A link opens a file only: Drive has no reader for a folder behind a link.
+        if (to.kind === "link" && (role !== "viewer" || n.item.kind === "folder")) throw new ClientError("invalid");
         const share: DriveShareView = {
           id: id("shr_new"),
           kind: to.kind,

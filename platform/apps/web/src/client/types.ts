@@ -265,6 +265,9 @@ export interface DriveUploadTicket {
   partBytes: number;
 }
 
+/** An upload's state: still taking parts (and which arrived), or finished with the version it made. */
+export type DriveUploadState = { state: "open"; received: number[] } | { state: "completed"; received: number[]; versionId: string };
+
 export interface DriveUsageView {
   bytes: number;
   quota: number;

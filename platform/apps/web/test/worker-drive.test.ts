@@ -151,7 +151,7 @@ describe("/api/drive", () => {
     expect(calls[1]!.method).toBe("putPart");
     expect(calls[1]!.args.slice(0, 3)).toEqual(["upl_ffffffffffffffff", "dut_secretsecretsecretsecretsecret00", 1]);
     expect(Array.from(calls[1]!.args[3] as Uint8Array)).toEqual([1, 2, 3]);
-    expect((await call("GET", `/api/drive/uploads/${handle}`)).body).toEqual({ received: [1] });
+    expect((await call("GET", `/api/drive/uploads/${handle}`)).body).toEqual({ state: "open", received: [1] });
     expect((await call("POST", `/api/drive/uploads/${handle}/complete`)).body).toMatchObject({ id: FILE });
     expect((await call("POST", `/api/drive/uploads/${handle}/abort`)).status).toBe(200);
 
@@ -160,6 +160,18 @@ describe("/api/drive", () => {
     expect((await other.call("POST", `/api/drive/uploads/${handle}/parts/1`, new Uint8Array([1]))).status).toBe(404);
     expect((await call("POST", `/api/drive/uploads/abc.def/complete`)).status).toBe(404);
     expect(calls.filter((c) => c.method === "putPart")).toHaveLength(1);
+  });
+
+  it("says an upload finished, with its version, so a page that lost the answer finishes it again and resends nothing", async () => {
+    let status: Record<string, unknown> = { status: "completed", parts: 2, received: [], expiresAt: at, fileId: FILE, versionId: VER };
+    const { DRIVE } = setup({ uploadStatus: () => ok(status) });
+    const { call } = await harness(DRIVE);
+    const handle = (await call("POST", "/api/drive/uploads", { name: "Big.bin", bytes: 9 * 1024 * 1024 })).body!.handle as string;
+    expect(await call("GET", `/api/drive/uploads/${handle}`)).toMatchObject({ status: 200, body: { state: "completed", received: [], versionId: VER } });
+    status = { status: "completing", parts: 2, received: [], expiresAt: at };
+    expect((await call("GET", `/api/drive/uploads/${handle}`)).status).toBe(503);
+    status = { status: "aborted", parts: 2, received: [], expiresAt: at };
+    expect((await call("GET", `/api/drive/uploads/${handle}`)).status).toBe(409);
   });
 
   it("refuses a part larger than Drive's part size before it reaches Drive", async () => {
@@ -214,9 +226,19 @@ describe("/api/drive", () => {
     expect((await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "link", days: 365 }, role: "viewer" })).status).toBe(400);
     expect((await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "agent", id: "x" }, role: "viewer" })).status).toBe(400);
     expect((await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "workspace" }, role: "owner" })).status).toBe(400);
+    // A link opens a file only: a folder behind one could never be read, so none is made.
+    expect((await call("POST", `/api/drive/items/${FOLDER}/shares`, { to: { kind: "link", days: 7 }, role: "viewer" })).status).toBe(400);
     expect(calls.length).toBe(n);
     await call("POST", `/api/drive/shares/${SHARE}/revoke`, {});
     expect(calls.at(-1)).toEqual({ method: "unshare", args: [CALLER, SHARE] });
+  });
+
+  it("lists a folder's grants for the share sheet", async () => {
+    const { calls, DRIVE } = setup({ getFolder: () => ok({ ...folder(), shares: [{ id: SHARE, target: { kind: "folder", id: FOLDER }, grantee: { kind: "person", userId: "usr_2" }, role: "editor", expiresAt: null, createdAt: at }] }) });
+    const { call } = await harness(DRIVE);
+    expect(await call("GET", `/api/drive/folders/${FOLDER}`)).toMatchObject({ status: 200, body: { shares: [{ id: SHARE, kind: "person", ref: "usr_2", role: "editor" }] } });
+    expect(calls.at(-1)).toEqual({ method: "getFolder", args: [CALLER, FOLDER] });
+    expect((await call("GET", "/api/drive/folders/../x")).status).toBe(404);
   });
 
   it("answers Drive's refusals as the app's codes, never with Drive's words", async () => {

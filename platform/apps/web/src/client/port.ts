@@ -17,6 +17,7 @@ import type {
   DriveItem,
   DriveShareView,
   DriveSpaceChoice,
+  DriveUploadState,
   DriveUploadTicket,
   DriveUsageView,
   Home,
@@ -77,12 +78,15 @@ export interface AdmetosClient {
   driveUsage(): Promise<DriveUsageView>;
   /** A file with its versions and who it is shared with. */
   driveFile(id: string): Promise<DriveFileDetail>;
+  /** Who a folder is shared with (an editor sees them; others get an empty list). */
+  driveFolderShares(id: string): Promise<DriveShareView[]>;
   driveNewFolder(input: { name: string; parent: string | null; space?: DriveSpaceChoice }): Promise<DriveItem>;
   /** Begin an upload: a new file in a folder, or a new version of `replace`. Parts go next, then finish. */
   driveStartUpload(input: { name: string; bytes: number; mediaType?: string; folder: string | null; space?: DriveSpaceChoice; replace?: string }): Promise<DriveUploadTicket>;
   /** Part n (from 1). Sending a part again replaces it, which is how an upload resumes. */
   driveSendPart(handle: string, n: number, bytes: Blob): Promise<void>;
-  driveUploadStatus(handle: string): Promise<{ received: number[] }>;
+  /** Which parts Drive holds; once finished, the version it made (finishing again answers the same file). */
+  driveUploadStatus(handle: string): Promise<DriveUploadState>;
   driveFinishUpload(handle: string): Promise<DriveItem>;
   driveAbortUpload(handle: string): Promise<void>;
   driveRename(id: string, name: string): Promise<void>;
@@ -150,6 +154,7 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   driveSearch: { status: "live", source: "Drive service binding, DriveStore.search (ADR 0053)" },
   driveUsage: { status: "live", source: "Drive service binding, DriveStore.usage (ADR 0053)" },
   driveFile: { status: "live", source: "Drive service binding, DriveStore.get (ADR 0053)" },
+  driveFolderShares: { status: "live", source: "Drive service binding, DriveStore.getFolder (ADR 0053)" },
   driveNewFolder: { status: "live", source: "Drive service binding, DriveStore.createFolder (ADR 0053)" },
   driveStartUpload: { status: "live", source: "Drive service binding, DriveStore.startUpload (ADR 0053)" },
   driveSendPart: { status: "live", source: "Drive service binding, DriveStore.putPart (ADR 0053)" },

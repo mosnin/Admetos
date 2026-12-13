@@ -785,14 +785,14 @@ function MoveSheet({ item, space, start, onClose, onMove }: { item: DriveItem; s
 type ShareTo = "person" | "agent" | "workspace" | "link";
 const DAYS = ["1", "7", "30", "90"] as const;
 
-/** Share one file or folder: with a person, an agent, everyone in the workspace, or anyone holding a link. */
+/** Share one file or folder: with a person, an agent, everyone in the workspace, or (a file only) anyone holding a link. */
 function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: boolean; onChange: () => void; onClose: () => void }) {
   const client = useClient();
   const isFile = item.kind !== "folder";
-  const detail = useResource(`drive:file:${isFile ? item.id : ""}`, (c) => (isFile ? c.driveFile(item.id) : Promise.resolve(null)));
+  const detail = useResource(isFile ? `drive:file:${item.id}` : `drive:folder:${item.id}`, (c) => (isFile ? c.driveFile(item.id).then((d) => d.shares) : c.driveFolderShares(item.id)));
   const members = useResource("members", (c) => c.members());
   const agents = useResource("agents", (c) => c.agents());
-  const [to, setTo] = useState<ShareTo>(solo ? "link" : "workspace");
+  const [to, setTo] = useState<ShareTo>(solo ? (isFile ? "link" : "agent") : "workspace");
   const [who, setWho] = useState("");
   const [role, setRole] = useState<"viewer" | "editor">("viewer");
   const [days, setDays] = useState<(typeof DAYS)[number]>("7");
@@ -804,7 +804,7 @@ function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: 
   const bots = agents.status === "ready" ? agents.data.map((a) => ({ value: a.id, label: a.name })) : null;
   const choices = to === "person" ? people : to === "agent" ? bots : null;
   const grantee: DriveGranteeInput | null = to === "workspace" ? { kind: "workspace" } : to === "link" ? { kind: "link", days: Number(days) } : who.trim() ? { kind: to, id: who.trim() } : null;
-  const known = detail.status === "ready" && detail.data ? detail.data.shares : [];
+  const known = detail.status === "ready" ? detail.data : [];
   const shares = [...known, ...added.filter((x) => !known.some((k) => k.id === x.id))];
   const share = async () => {
     if (!grantee || busy) return;
@@ -821,7 +821,7 @@ function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: 
     }
     setBusy(false);
   };
-  const options: { value: ShareTo; label: string }[] = [...(solo ? [] : [{ value: "workspace" as const, label: "Workspace" }, { value: "person" as const, label: "Person" }]), { value: "agent", label: "Agent" }, { value: "link", label: "Link" }];
+  const options: { value: ShareTo; label: string }[] = [...(solo ? [] : [{ value: "workspace" as const, label: "Workspace" }, { value: "person" as const, label: "Person" }]), { value: "agent", label: "Agent" }, ...(isFile ? [{ value: "link" as const, label: "Link" }] : [])];
   return (
     <Sheet
       open
