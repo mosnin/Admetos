@@ -936,6 +936,12 @@ button.list-r:hover {
   color: hsl(var(--muted-foreground));
   background: hsl(var(--muted));
 }
+.file-tile > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+}
 .file-tile[data-kind="folder"] {
   color: hsl(var(--accent));
   background: hsl(var(--accent) / 0.12);

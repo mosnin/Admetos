@@ -30,6 +30,8 @@ export function groupByApp(items: DriveItem[]): [string, DriveItem[]][] {
 
 const authorOf = (d: DriveItem) => d.by.name ?? (d.by.kind === "agent" ? "An agent" : d.by.kind === "app" ? appName(d.app) : "A teammate");
 const openUrl = (id: string, download = false) => `/api/drive/files/${encodeURIComponent(id)}/open${download ? "?download=1" : ""}`;
+/** The version is named by when it changed, so a new version is never shown its old thumbnail. */
+const thumbUrl = (d: DriveItem) => `/api/drive/files/${encodeURIComponent(d.id)}/thumbnail?v=${encodeURIComponent(d.updatedAt)}`;
 const failed = (e: unknown, what: string) => (e instanceof ClientError && e.code !== "unavailable" ? ERROR_COPY[e.code] : `${what} did not work. Try again.`);
 
 /** The line under the title: how much, from where, and what arrived this week. */
@@ -464,7 +466,7 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, onName,
         return (
           <button type="button" className="cell-link w-full text-left" onClick={() => show(d)}>
             <span className="file-tile rounded-lg" data-kind={d.kind}>
-              <I size={16} />
+              {d.thumbnail ? <img src={thumbUrl(d)} alt="" loading="lazy" decoding="async" /> : <I size={16} />}
             </span>
             <span className="min-w-0">
               <span className="cell-t">{d.name}</span>
@@ -576,6 +578,7 @@ function FileDetail({ id, onUpload, onShare, onAct }: { id: string; onUpload: (f
     <Load r={r} rows={6}>
       {(f: DriveFileDetail) => (
         <div className="flex flex-col gap-5 px-5 py-4">
+          {f.item.thumbnail ? <img className="max-h-64 max-w-full self-start rounded-lg bg-muted" src={thumbUrl(f.item)} alt={f.item.name} decoding="async" /> : null}
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" onClick={() => window.open(openUrl(f.item.id), "_blank", "noopener")}>
               Open

@@ -9,6 +9,7 @@ import { memoryBlobStore, r2BlobStore, type BlobStore } from "./blob.js";
 import { sweep, type Drive } from "./drive.js";
 import { billStorage, httpStorageMeter } from "./meter.js";
 import { drainOutbox, httpBusPublisher, pruneOutbox } from "./outbox.js";
+import { imagesThumbnailer, type ImagesLike } from "./preview.js";
 import { d1FullText, vectorSemantic, type SemanticIndex } from "./search.js";
 import { driveService } from "./service.js";
 
@@ -18,12 +19,14 @@ const log = createLogger("drive");
 const outbound = tracedFetch((i, init) => fetch(i, init));
 
 /**
- * Composition root: the only file that names R2, Vectorize or Workers AI.
+ * Composition root: the only file that names R2, Vectorize, Workers AI or Images.
  * Without the `FILES` bucket Drive refuses everything (503) unless
  * `DRIVE_ALLOW_MEMORY=1` (local development only) runs it on the in-memory
  * store. Without `DRIVE_URL_SECRET` it refuses too: a signed URL made with
  * no key would be a URL anyone could make. Semantic search is on only with
- * both `VECTORS` and `AI` bound and `DRIVE_EMBEDDING_MODEL` named.
+ * both `VECTORS` and `AI` bound and `DRIVE_EMBEDDING_MODEL` named. Image
+ * thumbnails are on only with `IMAGES` (Cloudflare Images) bound; PDF text
+ * needs no binding.
  */
 export interface Env extends TracingEnv {
   DB: D1Database;
@@ -39,6 +42,7 @@ export interface Env extends TracingEnv {
   VECTORS?: { upsert(v: unknown[]): Promise<unknown>; deleteByIds(ids: string[]): Promise<unknown>; query(v: number[], o: unknown): Promise<{ matches: { id: string }[] }> };
   AI?: { run(model: string, input: { text: string[] }): Promise<{ data?: number[][] }> };
   DRIVE_EMBEDDING_MODEL?: string;
+  IMAGES?: ImagesLike;
   RATE_LIMITER?: DurableObjectNamespace;
 }
 
@@ -56,10 +60,21 @@ function semanticFor(env: Env): SemanticIndex | undefined {
   return vectorSemantic(env.VECTORS as never, { embed: async (text) => (await ai.run(model, { text })).data ?? [] });
 }
 
-function driveFor(env: Env): Drive | null {
+function driveFor(env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Drive | null {
   const blobs = blobsFor(env);
   if (!blobs || !env.DRIVE_URL_SECRET) return null;
-  return { db: env.DB, blobs, text: d1FullText(env.DB), semantic: semanticFor(env), publicUrl: env.PUBLIC_URL, urlSecret: env.DRIVE_URL_SECRET, now: Date.now };
+  return {
+    db: env.DB,
+    blobs,
+    text: d1FullText(env.DB),
+    semantic: semanticFor(env),
+    thumbnailer: env.IMAGES ? imagesThumbnailer(env.IMAGES) : undefined,
+    // Previews are made after the answer is sent; what this misses, the cron makes.
+    defer: ctx ? (work) => ctx.waitUntil(work) : undefined,
+    publicUrl: env.PUBLIC_URL,
+    urlSecret: env.DRIVE_URL_SECRET,
+    now: Date.now,
+  };
 }
 
 let verifier: { issuer: string; v: ReturnType<typeof admetosVerifier> } | undefined;
@@ -74,7 +89,7 @@ function limiterFor(env: Env): RateLimiter {
 }
 
 const handle = withTrace("drive", (request: Request, env: Env, ctx: ExecutionContext) => {
-  const drive = driveFor(env);
+  const drive = driveFor(env, ctx);
   if (!drive) return Response.json({ error: "unavailable", message: "Drive is not configured" }, { status: 503 });
   const app = createApp({
     drive,
@@ -93,7 +108,7 @@ function scheduled(env: Env): Promise<void> {
       const drive = driveFor(env);
       if (drive) {
         const swept = await sweep(drive);
-        if (swept.aborted || swept.finished || swept.purged) log.info("swept", swept);
+        if (swept.aborted || swept.finished || swept.purged || swept.previews) log.info("swept", swept);
       }
       const issuer = env.ISSUER || ADMETOS_ISSUER;
       if (env.DRIVE_CLIENT_ID && env.DRIVE_CLIENT_SECRET && env.BILLING_URL) {
@@ -118,7 +133,7 @@ function scheduled(env: Env): Promise<void> {
  */
 export class DriveStore extends WorkerEntrypoint<Env> {
   private service() {
-    const drive = driveFor(this.env);
+    const drive = driveFor(this.env, this.ctx);
     if (!drive) throw new Error("Drive is not configured");
     return driveService(drive);
   }
@@ -175,6 +190,9 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   }
   unshare(c: DriveCaller, shareId: string) {
     return this.service().unshare(c, shareId);
+  }
+  thumbnail(c: DriveCaller, id: string) {
+    return this.service().thumbnail(c, id);
   }
   contentUrl(c: DriveCaller, id: string, opts?: { download?: boolean }) {
     return this.service().contentUrl(c, id, opts);

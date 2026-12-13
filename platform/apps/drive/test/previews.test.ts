@@ -1,0 +1,228 @@
+import { describe, expect, it } from "vitest";
+import { getFile, makePreviews, purge, readContent, readThumbnail, renameFile, search, share, sweep, trash, writeFile } from "../src/drive.js";
+import { pdfText } from "../src/pdftext.js";
+import { PREVIEW_MAX_BYTES, previewKey, type Thumbnailer } from "../src/preview.js";
+import { ADA, BOB, http, ORG, OTHER_ORG, person, text, world } from "./harness.js";
+
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const png = (seed: number) => Uint8Array.from([...PNG, 0, 0, 0, 13, ...text("IHDR"), seed, 1, 2, 3]);
+const corruptPng = () => Uint8Array.from([...PNG, 9, 9, 9]);
+
+/** Stands in for Cloudflare Images: a tiny "thumbnail" for a PNG with a header, and the binding's error for anything else. */
+function fakeThumbnailer(calls: Uint8Array[] = []): Thumbnailer {
+  return {
+    async thumbnail(bytes) {
+      calls.push(bytes);
+      if (bytes[12] !== 0x49) throw new Error("ImagesError 9412: not an image");
+      return text(`thumb:${bytes[16]}`);
+    },
+  };
+}
+
+/** A world whose background work is collected, so a test can let it run when it chooses. */
+function previewWorld(thumbnailer: Thumbnailer = fakeThumbnailer()) {
+  const w = world();
+  const pending: Promise<unknown>[] = [];
+  w.drive.thumbnailer = thumbnailer;
+  w.drive.defer = (p) => void pending.push(p);
+  return { ...w, settle: async () => Promise.all(pending.splice(0)) };
+}
+
+async function deflate(s: string): Promise<Uint8Array> {
+  return new Uint8Array(await new Response(new Blob([text(s)]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+}
+
+/** A PDF of the given objects, numbered from 1 (null skips a number). A stream is Flate-compressed bytes, with any extra dictionary entries. */
+function pdf(objects: (string | Uint8Array | { dict: string; data: Uint8Array } | null)[]): Uint8Array {
+  const parts: Uint8Array[] = [text("%PDF-1.5\n")];
+  objects.forEach((o, i) => {
+    if (o === null) return;
+    if (typeof o === "string") return void parts.push(text(`${i + 1} 0 obj\n${o}\nendobj\n`));
+    const { dict, data } = o instanceof Uint8Array ? { dict: "", data: o } : o;
+    parts.push(text(`${i + 1} 0 obj\n<< ${dict} /Length ${data.length} /Filter /FlateDecode >>\nstream\n`), data, text("\nendstream\nendobj\n"));
+  });
+  parts.push(text("trailer\n<< /Root 1 0 R >>\n%%EOF\n"));
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) (out.set(p, at), (at += p.length));
+  return out;
+}
+const page = (font: string) => [
+  "<< /Type /Catalog /Pages 2 0 R >>",
+  "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+  "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+  font,
+];
+const helvetica = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+
+async function simplePdf(words: string): Promise<Uint8Array> {
+  return pdf([...page(helvetica), await deflate(`BT /F1 12 Tf 72 720 Td (${words}) Tj 0 -14 Td [(sec)-30(ond) -400 (line)] TJ ET`)]);
+}
+
+describe("PDF text", () => {
+  it("reads compressed page content, kerning and line moves included", async () => {
+    expect(await pdfText(await simplePdf("The zebra migration report"), 1000)).toBe("The zebra migration report\nsecond line");
+  });
+
+  it("decodes a composite font through its ToUnicode map, and finds objects packed in an object stream", async () => {
+    const cmap = await deflate("begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 2 beginbfchar <0001> <0048> <0002> <0069> endbfchar 1 beginbfrange <0010> <0012> <0061> endbfrange endcmap");
+    const content = await deflate("BT /F1 10 Tf <000100020010001100120002> Tj ET");
+    const objstm = await deflate("4 0 << /Type /Font /Subtype /Type0 /BaseFont /X /ToUnicode 6 0 R >>");
+    // Object 4, the font, lives only in the object stream (object 7).
+    const doc = pdf([...page("").slice(0, 3), null, content, cmap, { dict: "/Type /ObjStm /N 1 /First 4", data: objstm }]);
+    expect(await pdfText(doc, 1000)).toBe("Hiabci");
+  });
+
+  it("gives nothing for what is not a readable PDF", async () => {
+    expect(await pdfText(text("%PDF-1.7\nnot really a pdf at all"), 1000)).toBeNull();
+    expect(await pdfText(text("hello"), 1000)).toBeNull();
+    const encrypted = new Uint8Array([...(await simplePdf("secret words")), ...text("trailer << /Root 1 0 R /Encrypt 9 0 R >>")]);
+    expect(await pdfText(encrypted, 1000)).toBeNull();
+    // A composite font with no map gives glyph ids, not text: none rather than gibberish.
+    expect(await pdfText(pdf([...page("<< /Type /Font /Subtype /Type0 >>"), await deflate("BT /F1 10 Tf <00410042> Tj ET")]), 1000)).toBeNull();
+    // A damaged stream.
+    expect(await pdfText(pdf([...page(helvetica), Uint8Array.from([1, 2, 3, 4, 5])]), 1000)).toBeNull();
+  });
+
+  it("stops at the limit it is given", async () => {
+    expect(await pdfText(await simplePdf("abcdefghij"), 4)).toBe("abcd");
+  });
+});
+
+describe("thumbnails", () => {
+  it("are made after the upload answers, then served to the owner and to those it is shared with", async () => {
+    const w = previewWorld();
+    const f = await writeFile(w.drive, person(ADA), { space: { kind: "private", userId: ADA }, name: "cat.png", bytes: png(7) });
+    expect(f.thumbnail).toBe(false);
+    await w.settle();
+    expect((await getFile(w.drive, person(ADA), f.id)).file.thumbnail).toBe(true);
+    const t = await readThumbnail(w.drive, person(ADA), f.id);
+    expect(new TextDecoder().decode(await new Response(t.object.body).arrayBuffer())).toBe("thumb:7");
+    const s = await w.service.thumbnail({ orgId: ORG, userId: ADA, role: "member", personal: false }, f.id);
+    expect(s).toMatchObject({ ok: true, value: { mediaType: "image/webp" } });
+
+    // Bob in the same workspace, and anyone in another, are answered exactly as for the bytes: no such file.
+    for (const p of [person(BOB), person(ADA, "owner", OTHER_ORG)]) {
+      await expect(readContent(w.drive, p, f.id)).rejects.toMatchObject({ code: "not_found" });
+      await expect(readThumbnail(w.drive, p, f.id)).rejects.toMatchObject({ code: "not_found", message: "No such file" });
+    }
+    expect(await w.service.thumbnail({ orgId: OTHER_ORG, userId: ADA, role: "owner", personal: false }, f.id)).toMatchObject({ ok: false, code: "not_found" });
+    await share(w.drive, person(ADA), f.id, { grantee: { kind: "person", userId: BOB }, role: "viewer" });
+    expect((await readThumbnail(w.drive, person(BOB), f.id)).file.id).toBe(f.id);
+  });
+
+  it("answer over HTTP as the content does: the image for a reader, 404 for anyone else", async () => {
+    const w = previewWorld();
+    const h = await http(w);
+    const f = await writeFile(w.drive, person(ADA), { space: { kind: "private", userId: ADA }, name: "cat.png", bytes: png(3) });
+    await w.settle();
+    const ok = await h.req(`/v1/files/${f.id}/thumbnail`, { headers: { authorization: `Bearer ${await h.personToken(ADA)}` } });
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("content-type")).toBe("image/webp");
+    expect(ok.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(await ok.text()).toBe("thumb:3");
+    for (const token of [await h.personToken(BOB), await h.personToken(ADA, "owner", OTHER_ORG)]) {
+      const thumb = await h.req(`/v1/files/${f.id}/thumbnail`, { headers: { authorization: `Bearer ${token}` } });
+      const content = await h.req(`/v1/files/${f.id}/content`, { headers: { authorization: `Bearer ${token}` } });
+      expect(thumb.status).toBe(404);
+      expect(await thumb.json()).toEqual(await content.json());
+    }
+  });
+
+  it("never hold up or fail an upload: a slow, corrupt or oversized image just has none", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const calls: Uint8Array[] = [];
+    const slow: Thumbnailer = { thumbnail: async (b) => (await gate, fakeThumbnailer(calls).thumbnail(b)) };
+    const w = previewWorld(slow);
+    // The upload answers while the thumbnail is still being made.
+    const f = await writeFile(w.drive, person(ADA), { name: "slow.png", bytes: png(1) });
+    expect(f.scan).toBe("clean");
+    release();
+    await w.settle();
+    expect((await getFile(w.drive, person(ADA), f.id)).file.thumbnail).toBe(true);
+
+    // Corrupt: the upload stands, the attempt is retried by the cron, and after three it stops.
+    const bad = await writeFile(w.drive, person(ADA), { name: "bad.png", bytes: corruptPng() });
+    expect(bad.scan).toBe("clean");
+    await w.settle();
+    for (let i = 0; i < 3; i++) {
+      w.clock.t += 11 * 60_000;
+      await sweep(w.drive);
+    }
+    const row = w.raw.prepare("SELECT state, attempts FROM preview p JOIN file_version v ON v.object_key = p.object_key WHERE v.file_id = ?").get(bad.id);
+    expect(row).toEqual({ state: "none", attempts: 3 });
+    await expect(readThumbnail(w.drive, person(ADA), bad.id)).rejects.toMatchObject({ code: "not_found" });
+    expect(await readContent(w.drive, person(ADA), bad.id)).toBeTruthy();
+
+    // Oversized: never read for a preview.
+    const before = calls.length;
+    const big = new Uint8Array(PREVIEW_MAX_BYTES + 1);
+    big.set(png(2));
+    const large = await writeFile(w.drive, person(ADA), { name: "huge.png", bytes: big });
+    await w.settle();
+    await sweep(w.drive);
+    expect(large.bytes).toBe(PREVIEW_MAX_BYTES + 1);
+    expect(calls.length).toBe(before);
+    expect(w.raw.prepare("SELECT COUNT(*) AS n FROM preview WHERE bytes > ?").get(PREVIEW_MAX_BYTES)).toEqual({ n: 0 });
+  });
+
+  it("are shared by the same bytes and deleted with the last file that reads them", async () => {
+    const w = previewWorld();
+    const a = await writeFile(w.drive, person(ADA), { name: "a.png", bytes: png(5) });
+    await w.settle();
+    const b = await writeFile(w.drive, person(ADA), { name: "b.png", bytes: png(5) });
+    // The same bytes already have a thumbnail: the copy shows it at once.
+    expect(b.thumbnail).toBe(true);
+    const key = (w.raw.prepare("SELECT object_key FROM file_version WHERE file_id = ?").get(a.id) as { object_key: string }).object_key;
+    expect(w.blobs.objects.has(previewKey(key, "thumbnail"))).toBe(true);
+    for (const f of [a, b]) {
+      await trash(w.drive, person(ADA), f.id);
+      await purge(w.drive, person(ADA), f.id);
+    }
+    expect(w.blobs.objects.has(key)).toBe(false);
+    expect(w.blobs.objects.has(previewKey(key, "thumbnail"))).toBe(false);
+    expect(w.raw.prepare("SELECT COUNT(*) AS n FROM preview").get()).toEqual({ n: 0 });
+  });
+
+  it("are not made without a thumbnailer, and nothing is waiting for one", async () => {
+    const w = world();
+    const f = await writeFile(w.drive, person(ADA), { name: "cat.png", bytes: png(1) });
+    expect(await makePreviews(w.drive)).toBe(0);
+    expect(w.raw.prepare("SELECT COUNT(*) AS n FROM preview").get()).toEqual({ n: 0 });
+    await expect(readThumbnail(w.drive, person(ADA), f.id)).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("text inside PDFs", () => {
+  it("is found by search and read by agents, for those who may read the file and nobody else", async () => {
+    const w = world();
+    const h = await http(w);
+    const f = await writeFile(w.drive, person(ADA), { name: "report.pdf", bytes: await simplePdf("The zebra migration report") });
+    expect(f.mediaType).toBe("application/pdf");
+    expect(await search(w.drive, person(ADA), "zebra")).toEqual([]);
+    // No waitUntil here: the cron makes it.
+    expect((await sweep(w.drive)).previews).toBe(1);
+    const found = await search(w.drive, person(BOB), "zebra migration");
+    expect(found.map((x) => x.id)).toEqual([f.id]);
+    expect(found[0]!.excerpt).toBe("The zebra migration report\nsecond line");
+    expect(await search(w.drive, person(ADA, "owner", OTHER_ORG), "zebra")).toEqual([]);
+    const urn = `urn:admetos:drive:file:${f.id}`;
+    expect((await h.tool(await h.agentToken(), "read_file", { file: urn })).structuredContent).toMatchObject({ content: "The zebra migration report\nsecond line", truncated: false });
+    expect((await h.tool(await h.agentToken(), "search_files", { query: "zebra" })).structuredContent.files).toHaveLength(1);
+    expect(await h.tool(await h.agentToken(undefined, OTHER_ORG), "read_file", { file: urn })).toMatchObject({ isError: true, structuredContent: { error: "not_found" } });
+    // Renaming keeps the text searchable.
+    await renameFile(w.drive, person(ADA), f.id, "zebras.pdf");
+    expect((await search(w.drive, person(ADA), "migration")).map((x) => x.id)).toEqual([f.id]);
+  });
+
+  it("is simply absent for a damaged PDF, which still uploads and opens", async () => {
+    const w = world();
+    const f = await writeFile(w.drive, person(ADA), { name: "broken.pdf", bytes: text("%PDF-1.4\n1 0 obj << garbage") });
+    expect(f.scan).toBe("clean");
+    await sweep(w.drive);
+    expect(w.raw.prepare("SELECT state FROM preview").get()).toEqual({ state: "none" });
+    expect((await getFile(w.drive, person(ADA), f.id)).file.excerpt).toBeNull();
+    expect(await readContent(w.drive, person(ADA), f.id)).toBeTruthy();
+  });
+});

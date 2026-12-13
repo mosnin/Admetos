@@ -1,5 +1,6 @@
 import { DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, type DriveCaller, type DriveResult, type DriveService } from "@admetos/contracts";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { THUMBNAIL_TYPE } from "./preview.js";
 import {
   abortUpload,
   applyAccountsEvent,
@@ -12,6 +13,7 @@ import {
   moveFile,
   purge,
   putPart,
+  readThumbnail,
   renameFile,
   restore,
   restoreVersion,
@@ -72,6 +74,7 @@ export function driveService(d: Drive): DriveService {
     restoreVersion: (c, id, v) => result(() => restoreVersion(d, person(c), id, v).then(done)),
     share: (c, id, input) => result(() => share(d, person(c), id, input)),
     unshare: (c, id) => result(() => unshare(d, person(c), id).then(done)),
+    thumbnail: (c, id) => result(async () => ({ bytes: new Uint8Array(await new Response((await readThumbnail(d, person(c), id)).object.body).arrayBuffer()), mediaType: THUMBNAIL_TYPE })),
     contentUrl: (c, id, opts) => result(() => signedUrl(d, person(c), id, opts ?? {})),
     usage: (c) => usage(d, person(c)),
     async accountsEvent(envelope) {

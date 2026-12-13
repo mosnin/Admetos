@@ -220,6 +220,8 @@ export interface DriveItem {
   by: { kind: "user" | "agent" | "app"; name: string | null };
   /** Set only in the trash view: when it went to the trash. */
   trashedAt?: string;
+  /** Set when Drive has made a thumbnail of the current version (images). */
+  thumbnail?: true;
   /** Where it lives, for moving it: the workspace's space or the viewer's own (absent for a product's own space), and its folder. */
   space?: DriveSpaceChoice;
   folder?: string | null;

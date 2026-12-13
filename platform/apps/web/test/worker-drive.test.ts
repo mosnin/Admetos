@@ -129,6 +129,24 @@ describe("/api/drive", () => {
     expect(calls.at(-1)).toEqual({ method: "contentUrl", args: [CALLER, FILE, { download: true }] });
   });
 
+  it("serves a thumbnail's bytes from this origin, and Drive's not_found as the app's 404", async () => {
+    const webp = new Uint8Array([82, 73, 70, 70, 1, 2, 3]);
+    const { calls, DRIVE } = setup({ thumbnail: () => ok({ bytes: webp, mediaType: "image/webp" }), list: () => ok({ folder: null, folders: [], files: [file({ thumbnail: true, mediaType: "image/png" })] }) });
+    const { call, env } = await harness(DRIVE);
+    expect((await call("GET", "/api/drive")).body).toMatchObject({ items: [{ id: FILE, kind: "image", thumbnail: true }] });
+    const cookie = `${SESSION_COOKIE}=${await seal(await sealKey(KEY), SESSION_COOKIE, { sid: record.sid, sub: record.sub }, 600)}`;
+    const res = await worker.fetch(new Request(`${ORIGIN}/api/drive/files/${FILE}/thumbnail?v=1`, { headers: { cookie } }), env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/webp");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(webp);
+    expect(calls.at(-1)).toEqual({ method: "thumbnail", args: [CALLER, FILE] });
+    const { DRIVE: none } = setup({ thumbnail: () => no("not_found") });
+    const h = await harness(none);
+    expect(await h.call("GET", `/api/drive/files/${FILE}/thumbnail`)).toMatchObject({ status: 404, body: { error: "not_found" } });
+    expect((await h.call("GET", "/api/drive/files/../thumbnail")).status).toBe(404);
+  });
+
   it("refuses every write from another origin", async () => {
     const { calls, DRIVE } = setup();
     const { call } = await harness(DRIVE);

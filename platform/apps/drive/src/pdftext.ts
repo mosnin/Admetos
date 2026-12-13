@@ -1,0 +1,451 @@
+/**
+ * The text of a PDF, read in the Worker with nothing but the runtime's own
+ * `DecompressionStream` (ADR 0053 decision 9). No PDF library runs on
+ * Workers without a large bundle and browser shims, so this reads only what
+ * search needs: the text operators of each page's content, decoded through the
+ * font's ToUnicode map when it has one. It never renders, never runs
+ * anything in the file, and gives up (null) rather than guess: an encrypted,
+ * scanned or damaged PDF simply has no text. Every read is bounded.
+ */
+
+const MAX_STREAM_BYTES = 16 * 1024 * 1024;
+const MAX_INFLATED_BYTES = 64 * 1024 * 1024;
+const MAX_PAGES = 500;
+const MAX_DEPTH = 32;
+
+class Name {
+  constructor(readonly n: string) {}
+}
+class Ref {
+  constructor(readonly num: number) {}
+}
+class Kw {
+  constructor(readonly k: string) {}
+}
+type Val = number | boolean | null | Name | Ref | Uint8Array | Val[] | Dict;
+type Dict = Map<string, Val>;
+type Tok = Val | Kw | "[" | "]" | "<<" | ">>";
+
+const WS = new Set([0, 9, 10, 12, 13, 32]);
+const DELIM = new Set(["(", ")", "<", ">", "[", "]", "{", "}", "/", "%"]);
+const isWs = (s: string, i: number) => WS.has(s.charCodeAt(i));
+
+/** Tokens and values of PDF syntax over a Latin-1 string (one character per byte). */
+class Lexer {
+  constructor(
+    readonly s: string,
+    public pos = 0,
+  ) {}
+
+  skip(): void {
+    const s = this.s;
+    while (this.pos < s.length) {
+      if (isWs(s, this.pos)) this.pos++;
+      else if (s[this.pos] === "%") while (this.pos < s.length && s[this.pos] !== "\n" && s[this.pos] !== "\r") this.pos++;
+      else break;
+    }
+  }
+
+  token(): Tok | undefined {
+    this.skip();
+    const s = this.s;
+    if (this.pos >= s.length) return undefined;
+    const c = s[this.pos]!;
+    if (c === "[" || c === "]") return (this.pos++, c);
+    if (c === "<" && s[this.pos + 1] === "<") return ((this.pos += 2), "<<");
+    if (c === ">" && s[this.pos + 1] === ">") return ((this.pos += 2), ">>");
+    if (c === "(") return this.literal();
+    if (c === "<") {
+      const end = s.indexOf(">", this.pos);
+      const hex = s.slice(this.pos + 1, end < 0 ? s.length : end).replace(/[^0-9a-fA-F]/g, "");
+      this.pos = end < 0 ? s.length : end + 1;
+      const out = new Uint8Array(Math.ceil(hex.length / 2));
+      for (let i = 0; i < out.length; i++) out[i] = parseInt((hex.slice(i * 2, i * 2 + 2) + "0").slice(0, 2), 16);
+      return out;
+    }
+    const start = this.pos;
+    if (c === "/") this.pos++;
+    while (this.pos < s.length && !isWs(s, this.pos) && !DELIM.has(s[this.pos]!)) this.pos++;
+    if (this.pos === start) return (this.pos++, new Kw(c));
+    const word = s.slice(start, this.pos);
+    if (c === "/") return new Name(word.slice(1).replace(/#([0-9a-fA-F]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16))));
+    if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(word)) return Number(word);
+    if (word === "true" || word === "false") return word === "true";
+    if (word === "null") return null;
+    return new Kw(word);
+  }
+
+  private literal(): Uint8Array {
+    const s = this.s;
+    const out: number[] = [];
+    let depth = 0;
+    this.pos++;
+    while (this.pos < s.length) {
+      const c = s[this.pos++]!;
+      if (c === "(") depth++;
+      else if (c === ")" && depth-- === 0) break;
+      if (c !== "\\") {
+        out.push(c.charCodeAt(0));
+        continue;
+      }
+      const e = s[this.pos++] ?? "";
+      const simple: Record<string, number> = { n: 10, r: 13, t: 9, b: 8, f: 12, "(": 40, ")": 41, "\\": 92 };
+      if (e in simple) out.push(simple[e]!);
+      else if (/[0-7]/.test(e)) {
+        let oct = e;
+        while (oct.length < 3 && /[0-7]/.test(s[this.pos] ?? "")) oct += s[this.pos++];
+        out.push(parseInt(oct, 8) & 0xff);
+      } else if (e === "\r") {
+        if (s[this.pos] === "\n") this.pos++;
+      } else if (e !== "\n") out.push(e.charCodeAt(0));
+    }
+    return Uint8Array.from(out);
+  }
+
+  /** One value, with `n g R` read as a reference inside arrays and dictionaries. Keywords come back as Kw. */
+  value(depth = 0): Tok | undefined {
+    const t = this.token();
+    if (t === "[" || t === "<<") {
+      const items: Val[] = [];
+      for (;;) {
+        if (depth > MAX_DEPTH) return null;
+        const v = this.value(depth + 1);
+        if (v === undefined || v === "]" || v === ">>") break;
+        if (v instanceof Kw) {
+          if (v.k === "R" && typeof items.at(-1) === "number" && typeof items.at(-2) === "number") {
+            items.pop();
+            items.push(new Ref(items.pop() as number));
+          }
+          continue;
+        }
+        if (v === "[" || v === "<<") continue;
+        items.push(v);
+      }
+      if (t === "[") return items;
+      const d: Dict = new Map();
+      for (let i = 0; i + 1 < items.length; i += 2) if (items[i] instanceof Name) d.set((items[i] as Name).n, items[i + 1]!);
+      return d;
+    }
+    return t;
+  }
+}
+
+const latin1 = (b: Uint8Array): string => {
+  let out = "";
+  for (let i = 0; i < b.length; i += 8192) out += String.fromCharCode(...b.subarray(i, i + 8192));
+  return out;
+};
+
+async function inflate(data: Uint8Array, budget: { left: number }): Promise<Uint8Array | null> {
+  const reader = new Blob([data as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > MAX_STREAM_BYTES || total > budget.left) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    // A stream with junk after its end still gave its text; one that gave nothing is unreadable.
+    if (!total) return null;
+  }
+  budget.left -= total;
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
+}
+
+/** WinAnsi's printable characters in 0x80 to 0x9f, where it differs from Latin-1. */
+const WIN_ANSI: Record<number, string> = { 0x85: "…", 0x91: "‘", 0x92: "’", 0x93: "“", 0x94: "”", 0x95: "•", 0x96: "-", 0x97: "-", 0x80: "€", 0x99: "™" };
+
+interface Font {
+  map: Map<number, string> | null;
+  width: number;
+  /** A composite font with no ToUnicode map: its codes are glyph ids, not text. */
+  opaque: boolean;
+}
+
+function utf16be(b: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i + 1 < b.length; i += 2) out += String.fromCharCode((b[i]! << 8) | b[i + 1]!);
+  return out;
+}
+const codeOf = (b: Uint8Array) => b.reduce((n, x) => n * 256 + x, 0);
+
+function parseCMap(text: string): { map: Map<number, string>; width: number } {
+  const lx = new Lexer(text);
+  const map = new Map<number, string>();
+  let width = 0;
+  let mode = "";
+  let args: Val[] = [];
+  for (let t = lx.value(); t !== undefined; t = lx.value()) {
+    if (t instanceof Kw) {
+      if (t.k.startsWith("begin")) mode = t.k;
+      else if (t.k.startsWith("end")) mode = "";
+      args = [];
+      continue;
+    }
+    if (typeof t === "string") continue;
+    args.push(t);
+    if (mode === "begincodespacerange" && args.length === 2) {
+      if (!width && args[0] instanceof Uint8Array) width = args[0].length;
+      args = [];
+    } else if (mode === "beginbfchar" && args.length === 2) {
+      const [src, dst] = args;
+      if (src instanceof Uint8Array && dst instanceof Uint8Array) map.set(codeOf(src), utf16be(dst));
+      if (!width && src instanceof Uint8Array) width = src.length;
+      args = [];
+    } else if (mode === "beginbfrange" && args.length === 3) {
+      const [lo, hi, dst] = args;
+      if (lo instanceof Uint8Array && hi instanceof Uint8Array) {
+        const a = codeOf(lo);
+        const z = Math.min(codeOf(hi), a + 0xffff);
+        if (!width) width = lo.length;
+        if (dst instanceof Uint8Array && dst.length >= 2) {
+          const base = utf16be(dst);
+          const last = base.charCodeAt(base.length - 1);
+          for (let c = a; c <= z; c++) map.set(c, base.slice(0, -1) + String.fromCharCode(last + (c - a)));
+        } else if (Array.isArray(dst)) dst.forEach((d, i) => d instanceof Uint8Array && a + i <= z && map.set(a + i, utf16be(d)));
+      }
+      args = [];
+    }
+  }
+  return { map, width: width || 1 };
+}
+
+/**
+ * Plain text from a PDF, at most `maxChars` characters, or null when there is
+ * none to be had (not a PDF, encrypted, scanned, damaged, or text that does
+ * not decode to words).
+ */
+export async function pdfText(bytes: Uint8Array, maxChars: number): Promise<string | null> {
+  try {
+    return await extract(bytes, maxChars);
+  } catch {
+    return null;
+  }
+}
+
+async function extract(bytes: Uint8Array, maxChars: number): Promise<string | null> {
+  const s = latin1(bytes);
+  if (!s.startsWith("%PDF-") || /\/Encrypt\s/.test(s)) return null;
+  const offsets = new Map<number, number>();
+  for (const m of s.matchAll(/(\d+)\s+\d+\s+obj\b/g)) offsets.set(Number(m[1]), m.index + m[0].length);
+  const budget = { left: MAX_INFLATED_BYTES };
+  const objects = new Map<number, { value: Val; stream?: Uint8Array }>();
+  const inStreams = new Map<number, Val>();
+  let objStmsRead = false;
+
+  function read(num: number): { value: Val; stream?: Uint8Array } | undefined {
+    const seen = objects.get(num);
+    if (seen) return seen;
+    const at = offsets.get(num);
+    if (at === undefined) return inStreams.has(num) ? { value: inStreams.get(num)! } : undefined;
+    const lx = new Lexer(s, at);
+    const v = lx.value();
+    const value: Val = v === undefined || v instanceof Kw || typeof v === "string" ? null : v;
+    const out: { value: Val; stream?: Uint8Array } = { value };
+    lx.skip();
+    if (value instanceof Map && s.startsWith("stream", lx.pos)) {
+      let start = lx.pos + 6;
+      if (s[start] === "\r") start++;
+      if (s[start] === "\n") start++;
+      const len = value.get("Length");
+      let end = typeof len === "number" && /^\s*endstream/.test(s.slice(start + len, start + len + 20)) ? start + len : s.indexOf("endstream", start);
+      if (end < 0) end = s.length;
+      out.stream = bytes.subarray(start, end);
+    }
+    objects.set(num, out);
+    return out;
+  }
+  const get = (v: Val | undefined, depth = 0): Val | undefined => (v instanceof Ref && depth < MAX_DEPTH ? get(read(v.num)?.value, depth + 1) : v);
+  const dict = (v: Val | undefined): Dict | undefined => {
+    const r = get(v);
+    return r instanceof Map ? r : undefined;
+  };
+
+  async function decoded(o: { value: Val; stream?: Uint8Array }): Promise<Uint8Array | null> {
+    if (!o.stream || !(o.value instanceof Map)) return null;
+    const f = get(o.value.get("Filter"));
+    const filters = (Array.isArray(f) ? f : f === undefined ? [] : [f]).map((x) => get(x));
+    if (filters.length === 0) return o.stream;
+    if (filters.length === 1 && filters[0] instanceof Name && (filters[0].n === "FlateDecode" || filters[0].n === "Fl")) return inflate(o.stream, budget);
+    return null;
+  }
+
+  /** Objects packed into object streams (PDF 1.5): read once, and only when an object is not found directly. */
+  async function readObjStms(): Promise<void> {
+    if (objStmsRead) return;
+    objStmsRead = true;
+    for (const num of offsets.keys()) {
+      const at = offsets.get(num)!;
+      if (!/^\s*<<[^]*?\/Type\s*\/ObjStm/.test(s.slice(at, at + 300))) continue;
+      const o = read(num);
+      const data = o && (await decoded(o));
+      if (!data || !(o.value instanceof Map)) continue;
+      const text = latin1(data);
+      const n = get(o.value.get("N"));
+      const first = get(o.value.get("First"));
+      if (typeof n !== "number" || typeof first !== "number") continue;
+      const head = text.slice(0, first).trim().split(/\s+/).map(Number);
+      for (let i = 0; i < n && i * 2 + 1 < head.length; i++) {
+        const v = new Lexer(text, first + head[i * 2 + 1]!).value();
+        if (!offsets.has(head[i * 2]!) && v !== undefined && !(v instanceof Kw) && typeof v !== "string") inStreams.set(head[i * 2]!, v);
+      }
+    }
+  }
+  async function need(v: Val | undefined): Promise<void> {
+    if (v instanceof Ref && !offsets.has(v.num)) await readObjStms();
+  }
+
+  const roots = [...s.matchAll(/\/Root\s+(\d+)\s+\d+\s+R/g)];
+  const rootRef = roots.length ? new Ref(Number(roots.at(-1)![1])) : null;
+  if (!rootRef) return null;
+  await need(rootRef);
+  const catalog = dict(rootRef);
+  await need(catalog?.get("Pages"));
+
+  // The page tree, in order, each page with the resources it inherits.
+  const pages: { page: Dict; resources: Dict | undefined }[] = [];
+  const seen = new Set<Dict>();
+  async function walk(node: Dict | undefined, inherited: Dict | undefined, depth: number): Promise<void> {
+    if (!node || seen.has(node) || depth > MAX_DEPTH || pages.length >= MAX_PAGES) return;
+    seen.add(node);
+    await need(node.get("Resources"));
+    const resources = dict(node.get("Resources")) ?? inherited;
+    const kids = get(node.get("Kids"));
+    if (Array.isArray(kids)) {
+      for (const k of kids) {
+        await need(k);
+        await walk(dict(k), resources, depth + 1);
+      }
+    } else pages.push({ page: node, resources });
+  }
+  await walk(dict(catalog?.get("Pages")), undefined, 0);
+
+  const fonts = new Map<Dict, Font>();
+  async function fontOf(resources: Dict | undefined, name: string): Promise<Font> {
+    await need(resources?.get("Font"));
+    const table = dict(resources?.get("Font"));
+    await need(table?.get(name));
+    const f = dict(table?.get(name));
+    if (!f) return { map: null, width: 1, opaque: false };
+    const known = fonts.get(f);
+    if (known) return known;
+    let font: Font = { map: null, width: 1, opaque: get(f.get("Subtype")) instanceof Name && (get(f.get("Subtype")) as Name).n === "Type0" };
+    const tu = f.get("ToUnicode");
+    await need(tu);
+    const o = tu instanceof Ref ? read(tu.num) : undefined;
+    const data = o && (await decoded(o));
+    if (data) {
+      const c = parseCMap(latin1(data));
+      if (c.map.size) font = { map: c.map, width: c.width, opaque: false };
+    }
+    fonts.set(f, font);
+    return font;
+  }
+
+  const out: string[] = [];
+  let length = 0;
+  const emit = (t: string) => {
+    out.push(t);
+    length += t.length;
+  };
+  for (const { page, resources } of pages) {
+    if (length > maxChars * 2) break;
+    await need(page.get("Contents"));
+    const c = get(page.get("Contents"));
+    const parts: Uint8Array[] = [];
+    for (const ref of Array.isArray(c) ? c : [page.get("Contents")]) {
+      if (!(ref instanceof Ref)) continue;
+      await need(ref);
+      const o = read(ref.num);
+      const data = o && (await decoded(o));
+      if (data) parts.push(data);
+    }
+    let font: Font = { map: null, width: 1, opaque: false };
+    const show = (b: Uint8Array) => {
+      if (font.opaque) return;
+      let t = "";
+      if (font.map) {
+        for (let i = 0; i + font.width <= b.length; i += font.width) {
+          const code = codeOf(b.subarray(i, i + font.width));
+          t += font.map.get(code) ?? (font.width === 1 && code >= 32 && code < 127 ? String.fromCharCode(code) : "");
+        }
+      } else for (const x of b) t += WIN_ANSI[x] ?? (x >= 32 && x !== 127 && (x < 0x80 || x >= 0xa0) ? String.fromCharCode(x) : x === 9 ? " " : "");
+      emit(t);
+    };
+    for (const part of parts) {
+      const lx = new Lexer(latin1(part));
+      let args: Tok[] = [];
+      for (let t = lx.value(); t !== undefined; t = lx.value()) {
+        if (!(t instanceof Kw)) {
+          args.push(t);
+          continue;
+        }
+        const last = args.at(-1);
+        switch (t.k) {
+          case "Tf": {
+            const n = args.at(-2);
+            if (n instanceof Name) font = await fontOf(resources, n.n);
+            break;
+          }
+          case "Tj":
+            if (last instanceof Uint8Array) show(last);
+            break;
+          case "'":
+          case '"':
+            emit("\n");
+            if (last instanceof Uint8Array) show(last);
+            break;
+          case "TJ":
+            if (Array.isArray(last)) for (const x of last) x instanceof Uint8Array ? show(x) : typeof x === "number" && x < -200 && emit(" ");
+            break;
+          case "Td":
+          case "TD":
+            emit(args.at(-1) === 0 ? " " : "\n");
+            break;
+          case "T*":
+          case "ET":
+            emit("\n");
+            break;
+          case "Tm":
+            emit(" ");
+            break;
+          case "BI": {
+            // An inline image: its bytes run from ID to EI and are not text.
+            const id = lx.s.indexOf("ID", lx.pos);
+            const ei = id < 0 ? -1 : lx.s.slice(id + 3).search(/\sEI(\s|$)/);
+            lx.pos = ei < 0 ? lx.s.length : id + 3 + ei + 3;
+            break;
+          }
+        }
+        args = [];
+      }
+    }
+    emit("\n\n");
+  }
+
+  const text = out
+    .join("")
+    .replace(/[ \t ]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, maxChars);
+  if (!text) return null;
+  // Text that does not read as words (an unmapped font, a broken map) is worse than none.
+  const chars = [...text];
+  const readable = chars.filter((ch) => /[\p{L}\p{N}\p{P}\p{S}\s]/u.test(ch)).length;
+  return /\p{L}/u.test(text) && readable / chars.length >= 0.9 ? text : null;
+}
