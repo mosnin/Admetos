@@ -115,6 +115,8 @@ export interface PromptRow {
   answered_at: number | null;
   decision: string | null;
   closed_at: number | null;
+  title: string | null;
+  sensitive: number | null;
 }
 
 export function handleView(h: HandleRow, v: VerificationRow | null, now: number): HandleView {

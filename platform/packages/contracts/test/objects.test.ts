@@ -65,3 +65,29 @@ describe("manifest objects", () => {
     expect(AppManifest.safeParse({ ...base, objects: [{ kind: "task", is: "work", url: "https://operate.admetos.org/t/{id}/{id}" }] }).success).toBe(false);
   });
 });
+
+describe("object references", () => {
+  it("reads a bare urn and the resolver's links on admetos.org, and nothing else", async () => {
+    const { objectUrnFromReference } = await import("../src/index.js");
+    const urn = "urn:admetos:operate:task:k57a";
+    expect(objectUrnFromReference(urn)).toBe(urn);
+    expect(objectUrnFromReference(` ${urn} `)).toBe(urn);
+    expect(objectUrnFromReference(`https://accounts.admetos.org/l/${encodeURIComponent(urn)}`)).toBe(urn);
+    expect(objectUrnFromReference(`https://admetos.org/l/${urn}`)).toBe(urn);
+    expect(objectUrnFromReference(`<https://accounts.admetos.org/l/${encodeURIComponent(urn)}|a task>`)).toBe(urn);
+    for (const bad of [
+      "urn:admetos:operate:task",
+      `http://accounts.admetos.org/l/${urn}`,
+      `https://accounts.admetos.org.evil.example/l/${urn}`,
+      `https://evil-admetos.org/l/${urn}`,
+      `https://accounts.admetos.org/x/${urn}`,
+      `https://accounts.admetos.org/l/${urn}/more`,
+      `https://user@accounts.admetos.org/l/${urn}`,
+      `https://accounts.admetos.org:8443/l/${urn}`,
+      "https://accounts.admetos.org/l/%E0%A4%A",
+      "not a link",
+    ]) {
+      expect(objectUrnFromReference(bad), bad).toBeNull();
+    }
+  });
+});

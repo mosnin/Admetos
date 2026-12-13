@@ -36,10 +36,23 @@ export const SLACK_API = "https://slack.com/api";
 export const SLACK_PROVIDER = "slack";
 /**
  * What the bot asks for (and nothing more): read and answer direct messages
- * and mentions, open a direct message, speak as each agent, and hear the
- * channels it was added to, for `@Name` and replies in agents' threads.
+ * and mentions, open a direct message, speak as each agent, hear the channels
+ * it was added to, for `@Name` and replies in agents' threads, take the
+ * `/admetos` command, and see and unfurl links to Admetos records (ADR 0070).
  */
-export const SLACK_BOT_SCOPES = ["app_mentions:read", "channels:history", "chat:write", "chat:write.customize", "groups:history", "im:history", "im:read", "im:write"] as const;
+export const SLACK_BOT_SCOPES = [
+  "app_mentions:read",
+  "channels:history",
+  "chat:write",
+  "chat:write.customize",
+  "commands",
+  "groups:history",
+  "im:history",
+  "im:read",
+  "im:write",
+  "links:read",
+  "links:write",
+] as const;
 /** The action ids of the buttons the adapter draws; anything else pressed is not a reply. */
 const ACTION_PREFIX = "admetos_reply_";
 const TIMEOUT_MS = 10_000;
@@ -140,6 +153,8 @@ export function readSlackInteraction(raw: unknown, now: number): InboundMessage[
     user?: { id?: unknown; team_id?: unknown };
     team?: { id?: unknown };
     channel?: { id?: unknown };
+    container?: { type?: unknown; is_ephemeral?: unknown };
+    view?: { type?: unknown };
     message?: { ts?: unknown; thread_ts?: unknown };
     actions?: { action_id?: unknown; value?: unknown; action_ts?: unknown }[];
   };
@@ -147,10 +162,13 @@ export function readSlackInteraction(raw: unknown, now: number): InboundMessage[
   const team = str(p.team?.id) ? p.team.id : str(p.user?.team_id) ? p.user.team_id : undefined;
   const user = p.user?.id;
   const channel = p.channel?.id;
-  if (!team || !str(user) || !str(channel)) return [];
+  // A press in the App Home tab, or on an answer only the member saw (ADR 0070), has no conversation of
+  // its own to answer in: the answer goes to the member's direct message with the bot (an empty conversation).
+  const own = p.container?.type === "view" || p.view?.type === "home" || p.container?.is_ephemeral === true;
+  if (!team || !str(user) || (!own && !str(channel))) return [];
   const from = normalizeAddress("slack", `${team}:${user}`);
   if (!from) return [];
-  const thread = str(p.message?.thread_ts) ? p.message.thread_ts : undefined;
+  const thread = !own && str(p.message?.thread_ts) ? p.message.thread_ts : undefined;
   const out: InboundMessage[] = [];
   for (const a of p.actions) {
     if (!str(a.action_id) || !a.action_id.startsWith(ACTION_PREFIX) || !str(a.value) || !str(a.action_ts)) continue;
@@ -159,7 +177,7 @@ export function readSlackInteraction(raw: unknown, now: number): InboundMessage[
       providerMessageId: str(p.message?.ts) ? p.message.ts : a.action_ts,
       channel: "slack",
       from,
-      conversation: thread ? `${channel}:${thread}` : channel,
+      conversation: own ? "" : thread ? `${channel}:${thread}` : (channel as string),
       line: team,
       text: a.value.slice(0, 100),
       senderKind: "human",
@@ -206,11 +224,11 @@ export function slackBlocks(text: string, actions: readonly ReplyAction[]) {
   ];
 }
 
-export function slackProvider(opts: SlackOptions): MessagingProvider {
-  const base = (opts.baseUrl ?? SLACK_API).replace(/\/+$/, "");
-  const doFetch = opts.fetch ?? fetch;
-
-  async function api<T extends { ok?: boolean; error?: string }>(token: string, method: string, body: Record<string, unknown>): Promise<T> {
+/** One Slack Web API call with a bot token. Slack answers 200 with `ok: false` for a refusal; both throw `SlackError`. */
+export function slackWebApi(o: { baseUrl?: string | undefined; fetch?: typeof fetch | undefined } = {}) {
+  const base = (o.baseUrl ?? SLACK_API).replace(/\/+$/, "");
+  const doFetch = o.fetch ?? fetch;
+  return async function api<T extends { ok?: boolean; error?: string }>(token: string, method: string, body: Record<string, unknown>): Promise<T> {
     const res = await doFetch(`${base}/${method}`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json; charset=utf-8", accept: "application/json" },
@@ -229,7 +247,11 @@ export function slackProvider(opts: SlackOptions): MessagingProvider {
       throw new SlackError(method, String(out.error ?? "unknown").slice(0, 60));
     }
     return out;
-  }
+  };
+}
+
+export function slackProvider(opts: SlackOptions): MessagingProvider {
+  const api = slackWebApi(opts);
 
   async function accept({ headers, body, now }: { headers: Headers; body: string; now: number }): Promise<ProviderDelivery | null> {
     if (!(await verifySlackRequest(opts.signingSecret, headers, body, Math.floor(now / 1000)))) return null;

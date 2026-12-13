@@ -67,6 +67,36 @@ export function parseUrn(urn: string): ParsedUrn | null {
 }
 
 /**
+ * The record an Admetos link or a bare URN names. A link is the resolver's
+ * `https://<host>/l/<urn>` on admetos.org or one of its subdomains (Accounts
+ * serves it, ADR 0015); anything else, a lookalike host or another path,
+ * names nothing. Used wherever someone pastes or types a reference (Slack's
+ * `/admetos brief` and link unfurls, ADR 0070).
+ */
+export function objectUrnFromReference(input: string): ObjectUrn | null {
+  const raw = input.trim().replace(/^<([^|>]*)(\|[^>]*)?>$/, "$1");
+  if (raw.length > 2048) return null;
+  if (raw.startsWith("urn:")) return parseUrn(raw) ? raw : null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== "https:" || url.username || url.password || url.port || !(host === "admetos.org" || host.endsWith(".admetos.org"))) return null;
+  const m = /^\/l\/([^/]+)\/?$/.exec(url.pathname);
+  if (!m) return null;
+  let urn: string;
+  try {
+    urn = decodeURIComponent(m[1]!);
+  } catch {
+    return null;
+  }
+  return parseUrn(urn) ? urn : null;
+}
+
+/**
  * How one record relates to another. Closed for the same reason as kinds:
  * a relation nobody else understands is a private note, not a link.
  */
