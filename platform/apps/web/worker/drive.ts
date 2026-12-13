@@ -104,6 +104,12 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
       if (!r.ok) return answer(r, () => null);
       return new Response(null, { status: 302, headers: { location: r.value.url, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
     }
+    // A thumbnail is fetched, not navigated to: the bytes come through this origin, so the page's img-src stays 'self'.
+    if (seg[0] === "files" && idOk(seg[1], "fil_") && seg[2] === "thumbnail" && seg.length === 3) {
+      const r = await drive.thumbnail(c, seg[1]);
+      if (!r.ok) return answer(r, () => null);
+      return new Response(r.value.bytes, { headers: { "content-type": r.value.mediaType, "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "cache-control": "private, max-age=300" } });
+    }
     if (seg[0] === "uploads" && seg.length === 2) {
       const u = await openHandle(sessionKey, record.sub, seg[1]!);
       if (!u) return json({ error: "not_found" }, 404);

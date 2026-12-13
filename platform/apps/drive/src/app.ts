@@ -13,6 +13,7 @@ import {
   putPart,
   readContent,
   readLink,
+  readThumbnail,
   readSigned,
   signedUrl,
   startUpload,
@@ -22,6 +23,7 @@ import {
   type Principal,
 } from "./drive.js";
 import { handleRpc } from "./mcp.js";
+import { THUMBNAIL_TYPE } from "./preview.js";
 import { servesInline } from "./sniff.js";
 
 const log = createLogger("drive");
@@ -350,6 +352,20 @@ export function createApp(deps: Deps) {
       const range = parseRange(c.req.header("range"), meta.file.bytes);
       const r = await readContent(d, p, id, range ? { range } : {});
       return serve(c, r, range, { download: c.req.query("download") === "1", cache: "private, no-store" });
+    } catch (err) {
+      return failed(c, err);
+    }
+  });
+
+  /** The current version's thumbnail (WebP), under the same check as its bytes. */
+  app.get("/v1/files/:id/thumbnail", async (c) => {
+    const p = await caller(c);
+    if (p instanceof Response) return p;
+    try {
+      const t = await readThumbnail(d, p, idFrom(c.req.param("id")) ?? "");
+      return new Response(t.object.body, {
+        headers: { "content-type": THUMBNAIL_TYPE, "content-length": String(t.object.size), "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "cache-control": "private, no-store", ...CORS },
+      });
     } catch (err) {
       return failed(c, err);
     }

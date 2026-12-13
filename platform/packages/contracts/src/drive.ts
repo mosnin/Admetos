@@ -134,8 +134,10 @@ export const DriveFile = z.object({
   createdBy: z.object({ type: z.enum(["user", "agent", "app"]), id: PrincipalId }),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
-  /** A short text preview, for text files only. */
+  /** A short text preview, for text files and PDFs with text. */
   excerpt: z.string().max(500).nullable(),
+  /** Whether the current version has a thumbnail (images, once Drive has made one). Absent from older answers. */
+  thumbnail: z.boolean().optional(),
 });
 export type DriveFile = z.infer<typeof DriveFile>;
 
@@ -370,6 +372,8 @@ export interface DriveService {
   restoreVersion(caller: DriveCaller, fileId: string, versionId: string): Promise<DriveResult<null>>;
   share(caller: DriveCaller, fileId: string, input: { grantee: DriveGrantee; role: DriveRole; expiresAt?: string }): Promise<DriveResult<{ shareId: string; linkUrl?: string }>>;
   unshare(caller: DriveCaller, shareId: string): Promise<DriveResult<null>>;
+  /** A file's thumbnail (WebP), under the same check as its bytes: not_found when there is none or the caller may not read the file. */
+  thumbnail(caller: DriveCaller, fileId: string): Promise<DriveResult<{ bytes: Uint8Array; mediaType: string }>>;
   /** A short-lived URL the page can put in an `<img>` or a download link. */
   contentUrl(caller: DriveCaller, fileId: string, opts?: { download?: boolean }): Promise<DriveResult<{ url: string; expiresAt: string }>>;
   usage(caller: DriveCaller): Promise<DriveUsage>;

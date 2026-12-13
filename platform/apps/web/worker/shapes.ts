@@ -137,6 +137,7 @@ export function toDriveFileItem(f: DriveFile, viewer: { id: string; name: string
     updatedAt: f.updatedAt,
     by: { kind: f.createdBy.type, name: f.createdBy.type === "user" && f.createdBy.id === viewer.id ? viewer.name : f.createdBy.type === "app" ? f.createdBy.id : null },
     ...(trash && f.trashedAt ? { trashedAt: f.trashedAt } : {}),
+    ...(f.thumbnail ? { thumbnail: true as const } : {}),
     ...where(f.space, f.folderId),
   };
 }

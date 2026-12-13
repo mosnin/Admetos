@@ -16,6 +16,10 @@ PUBLIC_URL = "https://drive.admetos.org"
 #   EVENTS_URL           e.g. https://events.admetos.org
 #   BILLING_URL          e.g. https://billing.admetos.org
 #   DRIVE_EMBEDDING_MODEL  optional: with the VECTORS and AI bindings, semantic search is on
+#
+# Optional binding: Cloudflare Images as IMAGES turns image thumbnails on (ADR 0053 decision 9):
+#   [images]
+#   binding = "IMAGES"
 #   DRIVE_ALLOW_MEMORY   "1" only in local development (.dev.vars): bytes in memory, no bucket
 #   OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS  optional tracing (ADR 0029)
 

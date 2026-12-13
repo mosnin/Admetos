@@ -33,7 +33,10 @@ import { outboundTraceparent } from "@admetos/sdk/trace";
 import { z } from "zod";
 import { objectKey, type BlobObject, type BlobStore } from "./blob.js";
 import { builtinScanner, type Scanner } from "./scan.js";
-import { isText, sniff } from "./sniff.js";
+import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { pdfText } from "./pdftext.js";
+import { PREVIEW_MAX_BYTES, PREVIEW_TEXT_CHARS, previewKey, THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, type Thumbnailer } from "./preview.js";
+import { isImage, isText, sniff } from "./sniff.js";
 import type { FullTextIndex, SemanticIndex } from "./search.js";
 import { constantTimeEqual, hmacSha256Hex, newId, randomText, sha256Hex } from "./util.js";
 
@@ -49,6 +52,10 @@ export interface Drive {
   text: FullTextIndex;
   semantic?: SemanticIndex | undefined;
   scanner?: Scanner;
+  /** Makes image thumbnails. Without one, images have none. */
+  thumbnailer?: Thumbnailer | undefined;
+  /** Runs work after the answer is sent (the Worker's `waitUntil`). Without it, the cron does the work. */
+  defer?: ((work: Promise<unknown>) => void) | undefined;
   /** Drive's public origin: upload and content URLs are under it. */
   publicUrl: string;
   /** The key signed content URLs are made with (`DRIVE_URL_SECRET`). */
@@ -105,6 +112,7 @@ interface FileRow {
   sha256: string;
   scan: "pending" | "clean" | "blocked";
   excerpt: string | null;
+  thumbnail: number;
   trashed_at: number | null;
   created_by_type: "user" | "agent" | "app";
   created_by: string;
@@ -173,6 +181,7 @@ export function fileView(r: FileRow): DriveFile {
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
     excerpt: r.excerpt,
+    thumbnail: r.thumbnail === 1,
   };
 }
 function folderView(r: FolderRow): DriveFolder {
@@ -454,10 +463,19 @@ async function abort(d: Drive, u: UploadRow): Promise<void> {
 }
 
 async function readText(d: Drive, key: string, mediaType: string, bytes: number): Promise<string | null> {
-  if (!isText(mediaType) || bytes === 0) return bytes === 0 && isText(mediaType) ? "" : null;
-  const o = await d.blobs.get(key, { offset: 0, length: Math.min(bytes, DRIVE_INDEX_TEXT_BYTES) });
+  return (await textOf(d, key, mediaType, bytes, DRIVE_INDEX_TEXT_BYTES))?.text ?? null;
+}
+
+/**
+ * The text of the object at `key`, at most `max` bytes of it: a text file's own bytes, or the text extracted
+ * from a PDF and stored beside it. Null for anything else, and for a PDF with no text (yet).
+ */
+async function textOf(d: Drive, key: string, mediaType: string, bytes: number, max: number): Promise<{ text: string; truncated: boolean } | null> {
+  if (isText(mediaType) && bytes === 0) return { text: "", truncated: false };
+  const from = isText(mediaType) ? key : mediaType === "application/pdf" ? previewKey(key, "text") : null;
+  const o = from ? await d.blobs.get(from, { offset: 0, length: max }) : null;
   if (!o) return null;
-  return new TextDecoder().decode(await new Response(o.body).arrayBuffer());
+  return { text: new TextDecoder().decode(await new Response(o.body).arrayBuffer()), truncated: o.size > max };
 }
 
 /** Finish an upload: the file (or its new version) exists after this, scanned and indexed. A repeat answers the same file. */
@@ -495,7 +513,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
         .prepare("INSERT INTO file_version (id, file_id, org_id, version, object_key, bytes, counted, sha256, media_type, scan, created_by_type, created_by, created_at) SELECT ?, id, org_id, version + 1, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM file WHERE id = ?")
         .bind(u.version_id, key, u.bytes, 1, sha256, mediaType, verdict, by.type, by.id, now, u.file_id),
       d.db
-        .prepare("UPDATE file SET version = version + 1, version_id = ?, media_type = ?, bytes = ?, sha256 = ?, scan = ?, excerpt = ?, updated_at = ? WHERE id = ?")
+        .prepare("UPDATE file SET version = version + 1, version_id = ?, media_type = ?, bytes = ?, sha256 = ?, scan = ?, excerpt = ?, thumbnail = 0, updated_at = ? WHERE id = ?")
         .bind(u.version_id, mediaType, u.bytes, sha256, verdict, excerpt, now, u.file_id),
     );
   } else {
@@ -530,13 +548,185 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
     const same = await sameBytes(d, u, sha256);
     if (same) await shareBytes(d, u, same);
   }
-  const file = (await fileRow(d, u.file_id))!;
   if (verdict === "clean") {
-    await d.text.put(u.org_id, u.file_id, file.name, text ?? "");
-    if (d.semantic && text) await d.semantic.put(u.org_id, u.file_id, `${file.name}\n${text}`);
+    await indexFile(d, u.file_id);
+    await queuePreview(d, u.version_id);
   }
   await pruneVersions(d, u.file_id);
-  return fileView(file);
+  return fileView((await fileRow(d, u.file_id))!);
+}
+
+/**
+ * Bring what is derived from a file's current version up to date: its excerpt and thumbnail flag, and the
+ * search indexes, which find what the file says now. Run after anything changes the current version, its
+ * name, or the preview of its bytes.
+ */
+async function indexFile(d: Drive, fileId: string): Promise<void> {
+  // A pass reads the file's version and name and the preview of its bytes, and every write is made only while
+  // all of those are still what it read. Anything that changes while it runs (a newer version or name, or the
+  // preview finishing) is detected before and after each write, and the pass is made again from the newest
+  // state, so what the indexes hold always ends as the newest. Writing the same thing twice is harmless.
+  for (let pass = 0; pass < 4; pass++) {
+    const f = await fileRow(d, fileId);
+    if (!f) return;
+    const v = await d.db
+      .prepare(`SELECT v.object_key, v.media_type, v.bytes, COALESCE(p.thumbnail, 0) AS thumbnail, ${PREVIEW_STAMP} AS stamp FROM file_version v LEFT JOIN preview p ON p.object_key = v.object_key WHERE v.id = ?`)
+      .bind(f.version_id)
+      .first<{ object_key: string; media_type: string; bytes: number; thumbnail: number; stamp: string }>();
+    const same = async () => {
+      const now = await fileRow(d, fileId);
+      if (now === null || now.version_id !== f.version_id || now.name !== f.name || now.scan !== f.scan) return false;
+      return !v || (await previewStamp(d, v.object_key)) === v.stamp;
+    };
+    const body = v ? await readText(d, v.object_key, v.media_type, v.bytes) : null;
+    const r = await d.db
+      .prepare(`UPDATE file SET excerpt = ?, thumbnail = ? WHERE id = ? AND version_id = ? AND name = ? AND COALESCE((SELECT ${PREVIEW_STAMP} FROM file_version v LEFT JOIN preview p ON p.object_key = v.object_key WHERE v.id = file.version_id), '') = ?`)
+      .bind(body === null ? null : body.slice(0, 500), v?.thumbnail ?? 0, f.id, f.version_id, f.name, v?.stamp ?? "")
+      .run();
+    if (!r.meta.changes) continue;
+    if (f.scan === "clean") {
+      if (!(await same())) continue;
+      await d.text.put(f.org_id, f.id, f.name, body ?? "");
+      if (d.semantic && body) {
+        if (!(await same())) continue;
+        await d.semantic.put(f.org_id, f.id, `${f.name}\n${body}`);
+      }
+    }
+    if (await same()) return;
+  }
+}
+
+/** Everything about a preview that changes what a file's index says: its state and what it made ("" when there is none). */
+const PREVIEW_STAMP = "COALESCE(p.state || ':' || p.thumbnail || ':' || COALESCE(p.text_bytes, ''), '')";
+async function previewStamp(d: Drive, objectKey: string): Promise<string> {
+  const r = await d.db.prepare(`SELECT ${PREVIEW_STAMP} AS stamp FROM preview p WHERE p.object_key = ?`).bind(objectKey).first<{ stamp: string }>();
+  return r?.stamp ?? "";
+}
+
+// ---- previews ------------------------------------------------------------------
+
+const log = createLogger("drive");
+const PREVIEW_ATTEMPTS = 3;
+const PREVIEW_RETRY_MS = 10 * 60_000;
+
+/**
+ * Ask for a preview of a clean version's bytes: a thumbnail for an image (when a thumbnailer is bound), the
+ * text of a PDF. Made after the answer is sent, never in the upload's way; anything too big has none.
+ */
+async function queuePreview(d: Drive, versionId: string): Promise<void> {
+  const v = await d.db.prepare("SELECT org_id, object_key, media_type, bytes FROM file_version WHERE id = ?").bind(versionId).first<{ org_id: string; object_key: string; media_type: string; bytes: number }>();
+  if (!v || v.bytes === 0 || v.bytes > PREVIEW_MAX_BYTES) return;
+  if (v.media_type !== "application/pdf" && !(isImage(v.media_type) && d.thumbnailer)) return;
+  const r = await d.db
+    .prepare("INSERT OR IGNORE INTO preview (object_key, org_id, media_type, bytes, state, created_at) VALUES (?, ?, ?, ?, 'pending', ?)")
+    .bind(v.object_key, v.org_id, v.media_type, v.bytes, d.now())
+    .run();
+  if (r.meta.changes) d.defer?.(makePreviews(d, v.object_key));
+}
+
+/**
+ * Make the previews still waiting: one object's, or a bounded batch (the cron). Each is claimed first, and the
+ * claim counts the attempt in its own write before any work starts, so two runs never make the same one, and a
+ * run the Worker never finished (killed for time or memory, which no catch sees) still used up an attempt. A
+ * failure is tried again later; after three attempts, however they ended, it has none. Never throws.
+ */
+export async function makePreviews(d: Drive, objectKey?: string): Promise<number> {
+  let made = 0;
+  try {
+    const now = d.now();
+    const stale = now - PREVIEW_RETRY_MS;
+    // Spent: every attempt was claimed and none finished.
+    await d.db
+      .prepare("UPDATE preview SET state = 'none' WHERE state = 'pending' AND attempts >= ? AND (claimed_at IS NULL OR claimed_at <= ?)")
+      .bind(PREVIEW_ATTEMPTS, stale)
+      .run();
+    const { results } = objectKey
+      ? await d.db.prepare("SELECT * FROM preview WHERE object_key = ? AND state = 'pending' AND attempts < ?").bind(objectKey, PREVIEW_ATTEMPTS).all<PreviewRow>()
+      : await d.db
+          .prepare("SELECT * FROM preview WHERE state = 'pending' AND attempts < ? AND (claimed_at IS NULL OR claimed_at <= ?) ORDER BY created_at LIMIT 20")
+          .bind(PREVIEW_ATTEMPTS, stale)
+          .all<PreviewRow>();
+    for (const p of results) {
+      const won = await d.db
+        .prepare("UPDATE preview SET claimed_at = ?, attempts = attempts + 1 WHERE object_key = ? AND state = 'pending' AND attempts < ? AND (claimed_at IS NULL OR claimed_at <= ?)")
+        .bind(now, p.object_key, PREVIEW_ATTEMPTS, stale)
+        .run();
+      if (!won.meta.changes) continue;
+      try {
+        await makePreview(d, p);
+        made++;
+      } catch (err) {
+        log.warn("could not make a preview", { mediaType: p.media_type, attempt: p.attempts + 1, ...errorFields(err) });
+        if (p.attempts + 1 >= PREVIEW_ATTEMPTS) await d.db.prepare("UPDATE preview SET state = 'none' WHERE object_key = ? AND state = 'pending'").bind(p.object_key).run();
+      }
+    }
+  } catch (err) {
+    log.warn("previews failed", errorFields(err));
+  }
+  return made;
+}
+
+interface PreviewRow {
+  object_key: string;
+  org_id: string;
+  media_type: string;
+  bytes: number;
+  attempts: number;
+}
+
+async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
+  const o = await d.blobs.get(p.object_key);
+  const bytes = o && o.size <= PREVIEW_MAX_BYTES ? new Uint8Array(await new Response(o.body).arrayBuffer()) : null;
+  let thumb: Uint8Array | null = null;
+  let text: Uint8Array | null = null;
+  if (bytes && p.media_type === "application/pdf") {
+    const t = await pdfText(bytes, PREVIEW_TEXT_CHARS);
+    text = t ? new TextEncoder().encode(t) : null;
+  } else if (bytes && d.thumbnailer) {
+    thumb = await d.thumbnailer.thumbnail(bytes);
+    if (thumb && (thumb.length === 0 || thumb.length > THUMBNAIL_MAX_BYTES)) thumb = null;
+  }
+  if (thumb) await d.blobs.put(previewKey(p.object_key, "thumbnail"), thumb, THUMBNAIL_TYPE);
+  if (text) await d.blobs.put(previewKey(p.object_key, "text"), text, "text/plain; charset=utf-8");
+  // What was made is recorded while the row stays pending: indexing the files that read these bytes is part of
+  // finishing, so a failure there leaves the preview to be tried again, and only success marks it done.
+  const made = await d.db
+    .prepare("UPDATE preview SET thumbnail = ?, text_bytes = ? WHERE object_key = ? AND state = 'pending'")
+    .bind(thumb ? 1 : 0, text ? text.length : null, p.object_key)
+    .run();
+  if (!made.meta.changes) {
+    // The bytes were deleted while this ran: so is what was made from them.
+    await d.blobs.delete([previewKey(p.object_key, "thumbnail"), previewKey(p.object_key, "text")]);
+    return;
+  }
+  if (thumb || text) {
+    // Every file whose current version reads these bytes now shows them. Indexing again is idempotent.
+    const { results } = await d.db.prepare("SELECT f.id FROM file f JOIN file_version v ON v.id = f.version_id WHERE v.object_key = ?").bind(p.object_key).all<{ id: string }>();
+    for (const f of results) await indexFile(d, f.id);
+  }
+  await d.db.prepare("UPDATE preview SET state = ? WHERE object_key = ? AND state = 'pending'").bind(thumb || text ? "done" : "none", p.object_key).run();
+}
+
+/** A file's thumbnail, under exactly the check its bytes are under: someone who cannot read the file is told there is no such file. */
+export async function readThumbnail(d: Drive, p: Principal, id: string): Promise<{ file: FileRow; object: BlobObject }> {
+  const { file } = await fileFor(d, p, id, VIEWER);
+  servable(p, file);
+  const v = await d.db
+    .prepare("SELECT v.object_key FROM file_version v JOIN preview p ON p.object_key = v.object_key AND p.thumbnail = 1 WHERE v.id = ?")
+    .bind(file.version_id)
+    .first<{ object_key: string }>();
+  const object = v ? await d.blobs.get(previewKey(v.object_key, "thumbnail")) : null;
+  if (!object) throw new DriveError("not_found", "This file has no thumbnail");
+  return { file, object };
+}
+
+/** A file's text for a reader (agents' `read_file`): a text file's bytes or a PDF's extracted text, under the check its bytes are under. */
+export async function readFileText(d: Drive, p: Principal, id: string, max: number): Promise<{ file: DriveFile; text: string; truncated: boolean } | null> {
+  const { file } = await fileFor(d, p, id, VIEWER);
+  servable(p, file);
+  const v = await d.db.prepare("SELECT object_key, media_type, bytes FROM file_version WHERE id = ?").bind(file.version_id).first<{ object_key: string; media_type: string; bytes: number }>();
+  const t = v ? await textOf(d, v.object_key, v.media_type, v.bytes, max) : null;
+  return t ? { file: fileView(file), ...t } : null;
 }
 
 /**
@@ -589,7 +779,10 @@ async function releaseObjects(d: Drive, keys: string[]): Promise<void> {
     const ref = await d.db.prepare("SELECT 1 AS x FROM file_version WHERE object_key = ? LIMIT 1").bind(key).first<{ x: number }>();
     if (!ref) gone.push(key);
   }
-  if (gone.length) await d.blobs.delete(gone);
+  if (!gone.length) return;
+  // Previews go with their bytes. The rows first: a preview being made right now then sees its row gone and deletes what it wrote.
+  await d.db.batch(gone.map((k) => d.db.prepare("DELETE FROM preview WHERE object_key = ?").bind(k)));
+  await d.blobs.delete([...gone, ...gone.flatMap((k) => [previewKey(k, "thumbnail"), previewKey(k, "text")])]);
 }
 
 /**
@@ -792,8 +985,7 @@ export async function renameFile(d: Drive, p: Principal, id: string, name: strin
   if (!n.success) throw new DriveError("invalid", "A name without slashes");
   const { file } = await fileFor(d, p, id, EDITOR);
   await d.db.batch([d.db.prepare("UPDATE file SET name = ?, updated_at = ? WHERE id = ?").bind(n.data, d.now(), file.id), auditStmt(d, file.org_id, actorOf(p), "file.renamed", file.id)]);
-  const v = await d.db.prepare("SELECT object_key FROM file_version WHERE id = ?").bind(file.version_id).first<{ object_key: string }>();
-  await d.text.put(file.org_id, file.id, n.data, (v ? await readText(d, v.object_key, file.media_type, file.bytes) : null) ?? "");
+  await indexFile(d, file.id);
 }
 
 export async function moveFile(d: Drive, p: Principal, id: string, folderId: string | null): Promise<void> {
@@ -908,13 +1100,8 @@ export async function restoreVersion(d: Drive, p: Principal, id: string, version
     auditStmt(d, file.org_id, actor, "file.version_restored", file.id, { from: versionId, version: newVersion }, newVersion),
   ]);
   if (!(await d.db.prepare("SELECT 1 AS x FROM file_version WHERE id = ?").bind(newVersion).first())) throw new DriveError("not_found", "No such version");
-  // Search finds what the file says now.
-  const body = await readText(d, v.object_key, v.media_type, v.bytes);
-  await d.db.prepare("UPDATE file SET excerpt = ? WHERE id = ?").bind(body === null ? null : body.slice(0, 500), file.id).run();
-  if (v.scan === "clean") {
-    await d.text.put(file.org_id, file.id, file.name, body ?? "");
-    if (d.semantic && body) await d.semantic.put(file.org_id, file.id, `${file.name}\n${body}`);
-  }
+  await indexFile(d, file.id);
+  if (v.scan === "clean") await queuePreview(d, newVersion);
   await pruneVersions(d, file.id);
   return { version: file.version + 1, previousVersion: file.version_id };
 }
@@ -1046,9 +1233,9 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
 // ---- the cron ----------------------------------------------------------------
 
 /** Abort expired uploads, finish ones left completing, purge expired trash and deleted workspaces. Bounded per run. */
-export async function sweep(d: Drive): Promise<{ aborted: number; finished: number; purged: number }> {
+export async function sweep(d: Drive): Promise<{ aborted: number; finished: number; purged: number; previews: number }> {
   const now = d.now();
-  const out = { aborted: 0, finished: 0, purged: 0 };
+  const out = { aborted: 0, finished: 0, purged: 0, previews: 0 };
   const { results: expired } = await d.db.prepare("SELECT * FROM upload WHERE status = 'open' AND expires_at <= ? LIMIT 100").bind(now).all<UploadRow>();
   for (const u of expired) {
     await abort(d, u);
@@ -1080,6 +1267,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     )
     .bind(now - DRIVE_TRASH_DAYS * 86_400_000)
     .run();
+  out.previews = await makePreviews(d);
   return out;
 }
 

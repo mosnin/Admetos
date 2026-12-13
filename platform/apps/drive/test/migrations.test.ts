@@ -7,11 +7,11 @@ const columns = (raw: DatabaseSync, table: string) => (raw.prepare(`PRAGMA table
 describe("migrations", () => {
   it("apply from empty in order", () => {
     const files = migrationFiles();
-    expect(files).toEqual(["0001_init.sql", "0002_dedupe.sql"]);
+    expect(files).toEqual(["0001_init.sql", "0002_dedupe.sql", "0003_previews.sql"]);
     const raw = new DatabaseSync(":memory:");
     migrate(raw, files);
     const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'file_text_%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
-    expect(tables).toEqual(["audit_log", "departed", "file", "file_text", "file_version", "folder", "idempotency", "org_usage", "outbox", "received_event", "share", "storage_day", "upload", "upload_part"].sort());
+    expect(tables).toEqual(["audit_log", "departed", "file", "file_text", "file_version", "folder", "idempotency", "org_usage", "outbox", "preview", "received_event", "share", "storage_day", "upload", "upload_part"].sort());
   });
 
   it("keep the audit log append-only", () => {
