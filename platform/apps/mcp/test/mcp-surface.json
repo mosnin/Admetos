@@ -7,6 +7,13 @@
       "readOnlyHint": false,
       "title": "Follow a held call"
     },
+    "admetos_brief": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Brief me on a record"
+    },
     "admetos_call": {
       "destructiveHint": true,
       "idempotentHint": false,
@@ -79,8 +86,8 @@
     "transport": "streamable-http"
   },
   "instructions": {
-    "length": 622,
-    "sha256": "5e3dde35ee1a1a680e08076b80772d1e39b7309744d69109d02d5851e196a243"
+    "length": 694,
+    "sha256": "43ac54bdaa695c1866bb6e964972b51d4dc9e40ea0aa94af50ed8d6da881be3a"
   },
   "kind": "server-snapshot",
   "prompts": [],
@@ -106,6 +113,23 @@
         "type": "object"
       },
       "name": "admetos_approval"
+    },
+    {
+      "description": "Everything this workspace knows about a record, in one compact answer: its card, the same record in other products, what it links to and what links to it two steps out, its recent events and the open claims about it. Use it before working on a record.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "urn": {
+            "description": "A record's URN, urn:admetos:<app>:<kind>:<id>.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "urn"
+        ],
+        "type": "object"
+      },
+      "name": "admetos_brief"
     },
     {
       "description": "Run any tool found with admetos_search, in the product that owns it, as you. Returns that tool's own result.",

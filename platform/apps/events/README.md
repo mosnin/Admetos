@@ -37,6 +37,9 @@ be asked, routes answer 503 and deliveries retry.
 | `GET /v1/activity?limit=` | `events:read` | The org's newest events (1 to 100, default 50), newest first, as summaries `{id, type, subject, source, time, actortype}`: never `data`, `dataref` or `actorid`. Returns `{activity}`. |
 | `GET /v1/objects/:urn` | `events:read` | The org's newest card for a record `{urn, app, kind, card, eventId, time}`, 404 when unknown or deleted. |
 | `GET /v1/links?urn=&direction=&limit=&after=` | `events:read` | The record's links `{urn, outgoing, incoming, next}`, each with the other record's card when known; keyset-paginated per direction. |
+| `GET /v1/graph/nodes/:urn` | `events:read` | The Graph (ADR 0067): the node the record belongs to (records joined by `same_as`), its live cards, its 10 newest events as summaries and the open claims about it. |
+| `GET /v1/graph/neighbours?urn=&depth=&limit=` | `events:read` | The nodes within `depth` (1 to 3) links, breadth first, at most `limit` (1 to 200) nodes, with the edges between them. |
+| `GET /v1/graph/search?is=&app=&q=&limit=` | `events:read` | Live records by universal kind, app and title words, newest first, one per node. |
 | `POST /v1/subscriptions` `{filter, endpoint}` | `events:subscribe` | https-only, SSRF-checked webhook; the filter must lie inside the installation's grant (403 names what was granted). The signing secret is returned once and stored AES-GCM sealed. |
 | `GET /v1/subscriptions`, `DELETE /v1/subscriptions/:id` | `events:subscribe` | The calling app's subscriptions in its org: active, paused and turned off, with `status`, `disabledReason` (`uninstalled`, `not_granted`), `consecutiveFailures`, `pausedUntil` and `lag: {held, oldestHeldAt, inFlight}`. |
 | `POST /v1/subscriptions/:id/enable` | `events:subscribe` | Turn on a subscription the bus turned off (the only way back on), or resume a paused one at once. |

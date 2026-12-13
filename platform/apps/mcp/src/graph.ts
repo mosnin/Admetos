@@ -1,10 +1,12 @@
 import type { Graph, GraphLinks, GraphObject } from "./gateway.js";
+import type { GraphNeighbourhood, GraphNodeView } from "./brief.js";
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
 /**
  * The workspace's shared graph at the event bus (`GET /v1/objects/:urn`,
- * `GET /v1/links`), read with the gateway's graph token for the caller's org.
+ * `GET /v1/links`, and the Graph's `/v1/graph/nodes/:urn` and
+ * `/v1/graph/neighbours`, ADR 0067), read with the gateway's graph token for the caller's org.
  * Redirects are never followed, so the token cannot leave for another host.
  */
 export function httpGraph(opts: { eventsUrl: string; fetch?: typeof fetch }): Graph {
@@ -30,6 +32,15 @@ export function httpGraph(opts: { eventsUrl: string; fetch?: typeof fetch }): Gr
       const body = await get(`/v1/links?${params}`, token, signal);
       if (!body) throw new Error("the graph has no links endpoint");
       return body as unknown as GraphLinks;
+    },
+    async node(token, urn, signal) {
+      return (await get(`/v1/graph/nodes/${urn}`, token, signal)) as unknown as GraphNodeView | null;
+    },
+    async neighbours(token, urn, q, signal) {
+      const params = new URLSearchParams({ urn, depth: String(q.depth), limit: String(q.limit) });
+      const body = await get(`/v1/graph/neighbours?${params}`, token, signal);
+      if (!body) throw new Error("the graph has no neighbours endpoint");
+      return body as unknown as GraphNeighbourhood;
     },
   };
 }

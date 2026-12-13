@@ -80,6 +80,13 @@ const graph: Graph = {
   async links() {
     return { outgoing: [{ rel: "part_of", urn: "urn:admetos:operate:project:prj_1", time: "2026-12-07T12:00:00.000Z" }], incoming: [] };
   },
+  async node(_token, urn) {
+    return urn === TASK ? { urn, id: urn, urns: [urn], card: { is: "work", title: "Ship it", state: "open" }, recent: [], claims: [] } : null;
+  },
+  async neighbours(_token, urn) {
+    const project = "urn:admetos:operate:project:prj_1";
+    return { root: urn, nodes: [{ id: urn, urns: [urn], depth: 0 }, { id: project, urns: [project], depth: 1 }], edges: [{ from: urn, rel: "part_of", to: project }], truncated: false };
+  },
 };
 
 const gateway = createGateway({
@@ -105,6 +112,7 @@ describe("the gateway under MCPJam", () => {
         admetos_describe: { name: "operate_list_tasks" },
         admetos_object: { urn: TASK },
         admetos_related: { urn: TASK },
+        admetos_brief: { urn: TASK },
       },
       snapshot: { path: new URL("./mcp-surface.json", import.meta.url).pathname },
       // The gateway's line is the org: scopes are enforced by each app behind it (docs/specs/mcp-gateway.md).
@@ -124,6 +132,7 @@ describe("the gateway under MCPJam", () => {
         admetos_describe: { name: "operate_list_tasks" },
         admetos_object: { urn: TASK },
         admetos_related: { urn: TASK },
+        admetos_brief: { urn: TASK },
       },
       snapshot: { path: new URL("./mcp-surface-all.json", import.meta.url).pathname },
       auth: { forbidden: { token: await personToken(GLOBEX), why: "a member of another org" } },
@@ -141,6 +150,7 @@ describe("the gateway under MCPJam", () => {
       cases: [
         { id: "gw_find_tool", prompt: "Which tool would let me create a task in Operate?", expectTool: "admetos_search" },
         { id: "gw_open_record", prompt: `What is ${TASK}?`, expectTool: "admetos_object" },
+        { id: "gw_brief_record", prompt: `Before I start on ${TASK}, tell me everything around it: what it belongs to, what happened recently and any open claims.`, expectTool: "admetos_brief" },
       ],
     });
     for (const r of results ?? []) expect(r.accuracy, r.id).toBeGreaterThanOrEqual(0.66);
