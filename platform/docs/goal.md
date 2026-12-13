@@ -105,3 +105,21 @@ Wave 1 landed on 13 December 2026. Each line names the merged pull request.
 - Heat Ray: overkill-team #3, the rebuild and docs on `main` with the no-dots rule.
 
 Open before wave 2: migrations unapplied in production (events 0010, Scalar lockdown, Stored storehouses, Poggle evals, Marketer 0049, TellMe Convex); default branches of Sicarii and autocontent still point at old branches; GitHub Actions blocked by billing.
+
+Wave 2 landed on 13 December 2026, with four additions from the owner: a Drive for every account, Slack as a source of knowledge, and the agent gaps found by reading Spacebot's design (ideas only; its licence forbids copying code).
+
+- Scalar: Sicarii #116, signals on contacts and companies and BI panels.
+- Marketer: autocontent #92 (campaign plans, the Studio: generated assets, variants and grading) and #93 (Studio files through the media library, campaign budget reserved at admission; migrations 0050 and 0051).
+- Operate: Clickup #76, processes as objects and what agents finished as a panel.
+- Symbolic: symbolic #41, #42 and #43, factory steps through a runner port, gated by Poggle, run on Cadre agents.
+- Pipes: Pipes #12, the observed map and replay simulation.
+- Poggle: markdown #28, the context ledger, drift against the Graph and state verification.
+- Stored: agentwiki #138, memory types, nightly consolidation and one-step correction.
+- Heat Ray: overkill-team #4, an MCP endpoint and agent tokens, so an AI connected through Admetos acts in Heat Ray.
+- Drive: Admetos #27 (upload, folders, sharing, versions, trash and search in the Admetos app) and #28 (image thumbnails and PDF text, made in the background, with bounded parsers; ADR 0053, migration 0003).
+- Slack: Admetos #29, ADR 0069, Slack becomes knowledge only through a person's own link, with one choke point in contracts.
+- Accounts: Admetos #30, a retirement test that no longer depends on which chunk a session lands in.
+
+Next, in dependency order: Drive's share list names people (Accounts members as JSON, the `members` surface of ADR 0051); Stored screens every memory read path the same way; agents in residence use Stored for memory; batched wakes and a durable `ask`; Slack slash commands, Home tab and unfurls; a Collab room per Drive file; plan-first bulk operations; Burst as Drive's desktop sync client; folder links.
+
+Open before wave 3: migrations unapplied in production (events 0010 and 0011, Scalar lockdown and signals, Stored storehouses and consolidation, Poggle evals and ledger, Marketer 0049 to 0051, TellMe Convex, Drive 0003, Heat Ray Convex); the Slack app and its secrets; GitHub Actions blocked by billing on several repositories; burst #3 waits on a Mac build.
