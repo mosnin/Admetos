@@ -789,7 +789,7 @@ const DAYS = ["1", "7", "30", "90"] as const;
 function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: boolean; onChange: () => void; onClose: () => void }) {
   const client = useClient();
   const isFile = item.kind !== "folder";
-  const detail = useResource(isFile ? `drive:file:${item.id}` : `drive:folder:${item.id}`, (c) => (isFile ? c.driveFile(item.id).then((d) => d.shares) : c.driveFolderShares(item.id)));
+  const detail = useResource(isFile ? `drive:file-shares:${item.id}` : `drive:folder-shares:${item.id}`, (c) => (isFile ? c.driveFile(item.id).then((d) => d.shares) : c.driveFolderShares(item.id)));
   const members = useResource("members", (c) => c.members());
   const agents = useResource("agents", (c) => c.agents());
   const [to, setTo] = useState<ShareTo>(solo ? (isFile ? "link" : "agent") : "workspace");
