@@ -715,8 +715,10 @@ export class ResidentHost {
         { role: "user", content: wakesText(wakes) },
       ];
       // A person's reply it read is input the gateway never saw: every call this turn carries it as a label (ADR 0040).
-      const replied = wakes.find((w) => w.input.answer?.reply !== undefined);
-      const untrusted: TaintLabel | undefined = replied ? { since: replied.input.answer?.at ?? new Date(replied.at).toISOString(), app: "messaging", tool: "question" } : undefined;
+      // The label starts when the reply enters the model's context, now, not when Messaging received it: an answer
+      // that reached the host late must not arrive with its window already spent.
+      const replied = wakes.some((w) => w.input.answer?.reply !== undefined);
+      const untrusted: TaintLabel | undefined = replied ? { since: new Date(this.d.clock()).toISOString(), app: "messaging", tool: "question" } : undefined;
       let memory = r.memory;
       let n = 0;
       for (let step = 0; step < b.stepsPerTurn; step++) {

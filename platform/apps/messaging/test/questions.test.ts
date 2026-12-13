@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ACCOUNTS_EVENT_TYPES, MESSAGING_EVENT_TYPES, QUESTION_TTL_MS, messagingUrn } from "@admetos/contracts";
+import { deliverDeferred, receive } from "../src/service.js";
 import { AGENT, ALICE, ALICE_PHONE, BOB, BOB_PHONE, ORG_A, ORG_B, OTHER_AGENT, agentToken, harness, lifecycleToken, manageToken, productToken } from "./harness.js";
 
 /** Questions an always-on agent asks a person (ADR 0070). */
@@ -132,6 +133,35 @@ describe("questions an agent asks a person", () => {
     expect((await read(h, Q2)).json.question.status).toBe("open");
   });
 
+  it("never sends a question that closed while quiet hours held it", async () => {
+    const h = harness();
+    await ready(h);
+    // 12:00 UTC is inside 11:00 to 13:00 UTC.
+    expect((await h.call("PUT", "/v1/manage/quiet-hours", manageToken(), { start: "11:00", end: "13:00", timeZone: "UTC" })).status).toBe(204);
+    const sends = h.provider.textsTo(ALICE_PHONE).length;
+    expect((await ask(h)).json.question.status).toBe("open");
+    const msg = () => h.raw.prepare("SELECT m.status, m.reason, m.text FROM messages m JOIN questions q ON q.message_id = m.id WHERE q.id = ?").get(Q1) as { status: string; reason: string | null; text: string | null };
+    expect(msg().status).toBe("deferred");
+    // The resident is paused: the host closes its question.
+    expect((await h.call("POST", `/v1/questions/${Q1}/close`, layer(), { agent: AGENT })).json.question.status).toBe("closed");
+    expect(msg()).toEqual({ status: "refused", reason: "withdrawn", text: null });
+    h.state.clock = Date.UTC(2026, 11, 8, 13, 1, 0);
+    expect(await deliverDeferred(h.core)).toBe(0);
+    expect(h.provider.textsTo(ALICE_PHONE)).toHaveLength(sends);
+    expect(h.outbox().filter((e) => e.type === MESSAGING_EVENT_TYPES.sent).map((e) => JSON.parse(e.data).reason)).toContain("withdrawn");
+  });
+
+  it("does not send a held question that expired before quiet hours ended, even if nobody closed it", async () => {
+    const h = harness();
+    await ready(h);
+    expect((await h.call("PUT", "/v1/manage/quiet-hours", manageToken(), { start: "11:00", end: "13:00", timeZone: "UTC" })).status).toBe(204);
+    const sends = h.provider.textsTo(ALICE_PHONE).length;
+    await h.call("POST", "/v1/questions", layer(), { id: Q1, agent: AGENT, name: "Triage", person: ALICE, text: "Which client?", expiresAt: h.state.clock + 30 * 60_000 });
+    h.state.clock = Date.UTC(2026, 11, 8, 13, 1, 0);
+    expect(await deliverDeferred(h.core)).toBe(0);
+    expect(h.provider.textsTo(ALICE_PHONE)).toHaveLength(sends);
+  });
+
   it("takes no answer once closed or expired, and an answer that won first stays the answer", async () => {
     const h = harness();
     await ready(h);
@@ -186,5 +216,51 @@ describe("questions an agent asks a person", () => {
     expect((await read(h)).json.question).toMatchObject({ status: "closed", reason: "member_removed" });
     await h.call("POST", "/v1/lifecycle", lifecycleToken(), { events: [{ id: "evt_gone_0001", type: ACCOUNTS_EVENT_TYPES.personErased, orgid: ORG_A, data: { org: ORG_A, userId: ALICE, by: ALICE } }] });
     expect(h.raw.prepare("SELECT COUNT(*) AS n FROM questions").get()).toEqual({ n: 0 });
+  });
+
+  describe("in a shared thread", () => {
+    async function thread(h: ReturnType<typeof harness>) {
+      const row = h.raw.prepare("SELECT m.conversation, hd.line, hd.provider FROM messages m JOIN questions q ON q.message_id = m.id JOIN handles hd ON hd.id = m.handle_id WHERE q.id = ?").get(Q1) as { conversation: string; line: string | null; provider: string | null };
+      let n = 0;
+      return (from: string, text: string, conversation = row.conversation) =>
+        receive(h.core, [{ deliveryId: `amb_${++n}_${from}`, providerMessageId: `pm_${n}`, channel: "imessage", from, conversation, line: row.line ?? "", text, senderKind: "human", at: h.state.clock, ambient: true }], row.provider ?? undefined);
+    }
+
+    it("a coded reply in the question's thread answers it", async () => {
+      const h = harness();
+      await ready(h);
+      await ask(h);
+      const code = codeIn(h.provider.textsTo(ALICE_PHONE).at(-1)!);
+      const say = await thread(h);
+      expect(await say(ALICE_PHONE, `${code} Acme`)).toEqual(["answer"]);
+      expect((await read(h)).json.question.answer.text).toBe("Acme");
+      // The code again, now the question is closed: told so, nothing recorded.
+      expect(await say(ALICE_PHONE, `${code} Globex`)).toEqual(["answer"]);
+      expect(h.provider.textsTo(ALICE_PHONE).at(-1)).toBe("That question is closed.");
+      expect(answered(h)).toHaveLength(1);
+    });
+
+    it("an uncoded reply from the person asked, in that thread, answers it", async () => {
+      const h = harness();
+      await ready(h);
+      await ask(h);
+      const say = await thread(h);
+      // Elsewhere it is ordinary chatter.
+      expect(await say(ALICE_PHONE, "Acme", "some-other-thread")).not.toEqual(["answer"]);
+      expect((await read(h)).json.question.status).toBe("open");
+      expect(await say(ALICE_PHONE, "Acme")).toEqual(["answer"]);
+      expect((await read(h)).json.question.answer.text).toBe("Acme");
+    });
+
+    it("a reply from someone else in the thread stays ambient and leaves the question open", async () => {
+      const h = harness();
+      await ready(h);
+      await ready(h, BOB, BOB_PHONE);
+      await ask(h);
+      const say = await thread(h);
+      expect(await say(BOB_PHONE, "Acme")).not.toEqual(["answer"]);
+      expect((await read(h)).json.question.status).toBe("open");
+      expect(answered(h)).toHaveLength(0);
+    });
   });
 });

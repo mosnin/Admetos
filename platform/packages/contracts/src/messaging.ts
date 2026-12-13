@@ -327,9 +327,11 @@ export type SendStatus = (typeof SEND_STATUSES)[number];
  * Why a send did not go. `not_permitted`: the person has not chosen this
  * sender in that workspace. `no_handle`: no verified handle that is not
  * stopped. `opted_out`: they sent STOP. `rate_limited`: over `SEND_LIMITS`.
- * `provider_unavailable`: nothing to send through.
+ * `provider_unavailable`: nothing to send through. `withdrawn`: a question's
+ * message that quiet hours held, withdrawn because the question closed before
+ * it could go (ADR 0070).
  */
-export const SEND_REFUSALS = ["not_permitted", "no_handle", "opted_out", "rate_limited", "provider_unavailable"] as const;
+export const SEND_REFUSALS = ["not_permitted", "no_handle", "opted_out", "rate_limited", "provider_unavailable", "withdrawn"] as const;
 export type SendRefusal = (typeof SEND_REFUSALS)[number];
 
 export const SendResult = z.object({

@@ -21,3 +21,4 @@ CREATE TABLE questions (
 );
 CREATE INDEX questions_person ON questions (person_id, status);
 CREATE INDEX questions_party ON questions (org_id, party);
+CREATE INDEX questions_message ON questions (message_id);

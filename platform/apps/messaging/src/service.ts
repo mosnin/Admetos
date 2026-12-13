@@ -407,7 +407,12 @@ async function receiveOne(core: Core, m: InboundMessage, via: string | null): Pr
   // Only a person's own message counts; another agent's never does.
   if (m.senderKind !== "human") return "ignored";
   const now = core.now();
-  if (m.ambient) return receiveAmbient(core, m, via, now);
+  if (m.ambient) {
+    // A reply in the thread of a question this person was asked (ADR 0070) answers it, under the same sender checks
+    // as ambient chatter; anything else stays ambient.
+    if (await answerAmbient(core, m, via, now)) return "answer";
+    return receiveAmbient(core, m, via, now);
+  }
   const code = extractCode(m.text);
   if (code && (await firstLeg(core, m, code, via))) return "code";
 
@@ -528,6 +533,14 @@ async function threadOwner(core: Core, orgId: string, provider: string, conversa
  * in a thread someone started through the service. Anything else is dropped
  * without a trace and without an answer: no codes, no keywords, no help.
  */
+async function answerAmbient(core: Core, m: InboundMessage, via: string | null, now: number): Promise<boolean> {
+  if (!m.conversation || CHANNEL_SENDER_PROOF[m.channel] === "none") return false;
+  const h = await core.db.prepare("SELECT * FROM handles WHERE channel = ? AND address = ? AND status = 'verified'").bind(m.channel, m.from).first<HandleRow>();
+  if (!h || h.stopped_at) return false;
+  if (!(await routeFor(core, h, now, { provider: via, line: m.line }))) return false;
+  return answerQuestion(core, { ...h, provider: via ?? h.provider, conversation: m.conversation, line: m.line }, m, now, { thread: m.conversation });
+}
+
 async function receiveAmbient(core: Core, m: InboundMessage, via: string | null, now: number): Promise<InboundOutcome> {
   const h = await core.db.prepare("SELECT * FROM handles WHERE channel = ? AND address = ? AND status = 'verified'").bind(m.channel, m.from).first<HandleRow>();
   if (!h || h.stopped_at) return "ignored";
@@ -719,6 +732,9 @@ async function deliver(core: Core, id: string): Promise<SendResult> {
     ]);
     return { id: id as SendResult["id"], status, reason: reason as SendResult["reason"] };
   };
+  // A question's message whose question can no longer be answered (closed, expired, its asker gone) is not sent.
+  const asked = await core.db.prepare("SELECT status, expires_at FROM questions WHERE message_id = ?").bind(id).first<{ status: string; expires_at: number }>();
+  if (asked && (asked.status !== "open" || asked.expires_at <= now)) return fail("refused", "withdrawn");
   if (!(await permitted(core, m.person_id, m.org_id, m.party))) return fail("refused", "not_permitted");
   const { handle, anyVerified } = await sendingHandle(core.db, m.person_id);
   if (!handle) return fail("refused", anyVerified ? "opted_out" : "no_handle");
@@ -1014,10 +1030,15 @@ export async function readQuestion(core: Core, orgId: string, agent: string, id:
 export async function closeQuestion(core: Core, orgId: string, agent: string, id: string): Promise<QuestionView> {
   const q = await ownQuestion(core, orgId, agent, id);
   const now = core.now();
-  await core.db
-    .prepare("UPDATE questions SET status = 'closed', reason = ?, settled_at = ? WHERE id = ? AND status = 'open'")
-    .bind(now >= q.expires_at ? "expired" : "closed", now, id)
-    .run();
+  // Closing withdraws the question's message if it has not gone yet (quiet hours held it), in the same batch: a
+  // question nobody may answer any more is never sent.
+  const [, withdrawn] = await core.db.batch([
+    core.db.prepare("UPDATE questions SET status = 'closed', reason = ?, settled_at = ? WHERE id = ? AND status = 'open'").bind(now >= q.expires_at ? "expired" : "closed", now, id),
+    core.db
+      .prepare("UPDATE messages SET status = 'refused', reason = 'withdrawn', text = NULL WHERE id = ? AND status = 'deferred' AND EXISTS (SELECT 1 FROM questions WHERE id = ? AND status <> 'open')")
+      .bind(q.message_id, id),
+  ]);
+  if (withdrawn!.meta.changes && q.message_id) await sentEvent(core, { id: q.message_id, orgId: q.org_id, personId: q.person_id, party: q.party, status: "refused", reason: "withdrawn", channel: null }, now).run();
   return questionView(core, (await questionRow(core, id))!);
 }
 
@@ -1028,13 +1049,15 @@ export async function closeQuestion(core: Core, orgId: string, agent: string, id
  * answer and its event in the same batch); anything after is an ordinary
  * message, or, if it named a closed question by its code, told so.
  */
-async function answerQuestion(core: Core, h: HandleRow, m: InboundMessage, now: number): Promise<boolean> {
+async function answerQuestion(core: Core, h: HandleRow, m: InboundMessage, now: number, only?: { thread: string }): Promise<boolean> {
+  // `only.thread`: a reply heard in a shared channel counts only in the thread the question was asked in.
+  const inThread = only ? " AND o.conversation = ?" : "";
   const open = (
     await core.db
       .prepare(
-        "SELECT q.*, o.conversation AS conversation FROM questions q JOIN messages o ON o.id = q.message_id WHERE q.person_id = ? AND q.status = 'open' AND q.expires_at > ? AND o.handle_id = ? AND o.status = 'sent' ORDER BY q.created_at",
+        `SELECT q.*, o.conversation AS conversation FROM questions q JOIN messages o ON o.id = q.message_id WHERE q.person_id = ? AND q.status = 'open' AND q.expires_at > ? AND o.handle_id = ? AND o.status = 'sent'${inThread} ORDER BY q.created_at`,
       )
-      .bind(h.person_id, now, h.id)
+      .bind(h.person_id, now, h.id, ...(only ? [only.thread] : []))
       .all<QuestionRow & { conversation: string | null }>()
   ).results;
   let text = m.text.trim();
@@ -1048,8 +1071,8 @@ async function answerQuestion(core: Core, h: HandleRow, m: InboundMessage, now: 
       // A code of a question on this handle that is no longer open (answered, closed, expired): the reply was meant
       // for that one. It is told so and never falls through to another question.
       const settled = await core.db
-        .prepare("SELECT 1 AS n FROM questions q JOIN messages o ON o.id = q.message_id WHERE q.person_id = ? AND q.nonce_hash = ? AND o.handle_id = ? LIMIT 1")
-        .bind(h.person_id, hash, h.id)
+        .prepare(`SELECT 1 AS n FROM questions q JOIN messages o ON o.id = q.message_id WHERE q.person_id = ? AND q.nonce_hash = ? AND o.handle_id = ?${inThread} LIMIT 1`)
+        .bind(h.person_id, hash, h.id, ...(only ? [only.thread] : []))
         .first<{ n: number }>();
       if (settled) {
         await reply(core, h, COPY.questionClosed, `question:${m.deliveryId}`);
