@@ -653,7 +653,7 @@ async function permitted(core: Core, personId: string, orgId: string, sender: st
 }
 
 /** One send API for agents and products: consent, opt-out, limits and quiet hours, then the provider. */
-export async function send(core: Core, orgId: string, sender: Sender, req: SendRequest): Promise<SendResult> {
+export async function send(core: Core, orgId: string, sender: Sender, req: SendRequest, opts: { link?: (id: string) => D1PreparedStatement[] } = {}): Promise<SendResult> {
   const party = senderKey(sender);
   const existing = await core.db.prepare("SELECT * FROM messages WHERE org_id = ? AND party = ? AND idempotency_key = ?").bind(orgId, party, req.idempotencyKey).first<MessageRow>();
   if (existing) return resultOf(existing);
@@ -666,7 +666,8 @@ export async function send(core: Core, orgId: string, sender: Sender, req: SendR
         "INSERT INTO messages (id, direction, person_id, org_id, handle_id, channel, party, text, status, reason, idempotency_key, reply_to, send_after, created_at) VALUES (?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .bind(id, req.person, orgId, fields.handle?.id ?? null, fields.handle?.channel ?? null, party, status === "refused" ? null : req.text, status, fields.reason ?? null, req.idempotencyKey, req.replyTo ?? null, fields.sendAfter ?? null, now);
-    const stmts = [row];
+    // `link`: what else records this message in the same batch (a question's link to it, ADR 0070), before it is sent.
+    const stmts = [row, ...(opts.link?.(id) ?? [])];
     if (status === "refused") stmts.push(sentEvent(core, { id, orgId, personId: req.person, party, status, reason: fields.reason ?? null, channel: null }, now));
     try {
       await core.db.batch(stmts);
@@ -726,9 +727,24 @@ async function deliver(core: Core, id: string): Promise<SendResult> {
   const m = (await core.db.prepare("SELECT * FROM messages WHERE id = ?").bind(id).first<MessageRow>())!;
   // Whatever changed since it was accepted (STOP, a removed handle, a withdrawn choice) holds now.
   const fail = async (status: "refused" | "failed", reason: string) => {
+    // A question still open whose message could not go is settled as never sent, and its asker is told once (ADR 0070):
+    // the conditional update moves it only from open, and the event goes only with that move.
+    const settled = { sql: "EXISTS (SELECT 1 FROM questions WHERE message_id = ? AND status = 'refused' AND settled_at = ? AND reason = ?)", binds: [id, now, reason] };
+    const q = await core.db.prepare("SELECT id, person_id, party FROM questions WHERE message_id = ? AND status = 'open'").bind(id).first<{ id: string; person_id: string; party: string }>();
     await core.db.batch([
       core.db.prepare("UPDATE messages SET status = ?, reason = ?, text = NULL WHERE id = ?").bind(status, reason, id),
       sentEvent(core, { id, orgId: m.org_id, personId: m.person_id, party: m.party, status, reason, channel: m.channel }, now),
+      ...(q
+        ? [
+            core.db.prepare("UPDATE questions SET status = 'refused', reason = ?, settled_at = ? WHERE id = ? AND status = 'open'").bind(reason, now, q.id),
+            eventStatement(
+              core.db,
+              { orgId: m.org_id, type: MESSAGING_EVENT_TYPES.questionAnswered, subject: messagingUrn("question", q.id), data: { person: q.person_id, question: q.id, agent: q.party.slice("agent:".length), message: id, outcome: "unsent" } },
+              now,
+              settled,
+            ),
+          ]
+        : []),
     ]);
     return { id: id as SendResult["id"], status, reason: reason as SendResult["reason"] };
   };
@@ -1013,7 +1029,11 @@ export async function askQuestion(core: Core, orgId: string, req: QuestionReques
     if (q.status !== "open" || q.message_id) return questionView(core, q);
   }
   if (!q.nonce) throw new Refused(409, "conflict", "that question is being sent");
-  const sent = await send(core, orgId, { kind: "agent", id: req.agent }, { person: req.person, text: COPY.question(req.name, req.text, q.nonce), idempotencyKey: `question:${req.id}` });
+  // The question learns its message in the batch that records it, before the provider is called: a reply that comes
+  // back while the send is still in flight (or after it failed) can claim the question.
+  const sent = await send(core, orgId, { kind: "agent", id: req.agent }, { person: req.person, text: COPY.question(req.name, req.text, q.nonce), idempotencyKey: `question:${req.id}` }, {
+    link: (messageId) => [core.db.prepare("UPDATE questions SET message_id = ?, nonce = NULL WHERE id = ? AND message_id IS NULL").bind(messageId, req.id)],
+  });
   const refused = sent.status === "refused" || sent.status === "failed";
   await core.db
     .prepare("UPDATE questions SET message_id = ?, nonce = NULL, status = ?, reason = ?, settled_at = ? WHERE id = ? AND status = 'open'")
@@ -1055,7 +1075,7 @@ async function answerQuestion(core: Core, h: HandleRow, m: InboundMessage, now: 
   const open = (
     await core.db
       .prepare(
-        `SELECT q.*, o.conversation AS conversation FROM questions q JOIN messages o ON o.id = q.message_id WHERE q.person_id = ? AND q.status = 'open' AND q.expires_at > ? AND o.handle_id = ? AND o.status = 'sent'${inThread} ORDER BY q.created_at`,
+        `SELECT q.*, o.conversation AS conversation FROM questions q JOIN messages o ON o.id = q.message_id WHERE q.person_id = ? AND q.status = 'open' AND q.expires_at > ? AND o.handle_id = ? AND o.status IN ('sent', 'queued')${inThread} ORDER BY q.created_at`,
       )
       .bind(h.person_id, now, h.id, ...(only ? [only.thread] : []))
       .all<QuestionRow & { conversation: string | null }>()

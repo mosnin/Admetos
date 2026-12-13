@@ -452,9 +452,11 @@ export const MESSAGING_EVENT_TYPES = {
    */
   delivered: "com.admetos.messaging.message.delivered",
   /**
-   * A person answered a question an always-on agent asked them (ADR 0070).
-   * Subject: the question's URN. `{org, person, question, agent, message}`.
-   * The answer's text is read from the service by the asker, never carried here.
+   * A person answered a question an always-on agent asked them, or the
+   * question could not be sent after it was accepted (`outcome: "unsent"`,
+   * ADR 0070). Subject: the question's URN. `{org, person, question, agent,
+   * message, outcome?}`. The answer's text is read from the service by the
+   * asker, never carried here.
    */
   questionAnswered: "com.admetos.messaging.question.answered",
 } as const;

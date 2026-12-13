@@ -151,6 +151,58 @@ describe("questions an agent asks a person", () => {
     expect(h.outbox().filter((e) => e.type === MESSAGING_EVENT_TYPES.sent).map((e) => JSON.parse(e.data).reason)).toContain("withdrawn");
   });
 
+  it("links the question before the provider is called, so a reply during a stalled send answers it and the ack changes nothing", async () => {
+    const h = harness();
+    await ready(h);
+    const original = h.provider.send.bind(h.provider);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let stalled!: () => void;
+    const inFlight = new Promise<void>((r) => (stalled = r));
+    let first = true;
+    h.provider.send = async (req) => {
+      // Only the question stalls; the service's own reply to the answer goes straight through.
+      if (first) {
+        first = false;
+        stalled();
+        await gate;
+      }
+      return original(req);
+    };
+    const asking = ask(h);
+    await inFlight;
+    // The send is still with the provider; the question already knows its message.
+    expect(h.raw.prepare("SELECT message_id IS NOT NULL AS linked, nonce FROM questions WHERE id = ?").get(Q1)).toEqual({ linked: 1, nonce: null });
+    expect(await h.inbound(ALICE_PHONE, "Acme")).toBe(204);
+    expect((await read(h)).json.question).toMatchObject({ status: "answered", answer: { text: "Acme" } });
+    release();
+    expect((await asking).json.question).toMatchObject({ status: "answered", answer: { text: "Acme" } });
+    expect((await read(h)).json.question).toMatchObject({ status: "answered", answer: { text: "Acme" } });
+    expect(answered(h)).toHaveLength(1);
+  });
+
+  it("settles a held question as unsent, once, when its message cannot go after quiet hours", async () => {
+    const h = harness();
+    await ready(h);
+    expect((await h.call("PUT", "/v1/manage/quiet-hours", manageToken(), { start: "11:00", end: "13:00", timeZone: "UTC" })).status).toBe(204);
+    expect((await ask(h)).json.question.status).toBe("open");
+    const handle = h.raw.prepare("SELECT m.handle_id AS id FROM messages m JOIN questions q ON q.message_id = m.id WHERE q.id = ?").get(Q1) as { id: string };
+    expect((await h.call("DELETE", `/v1/manage/handles/${handle.id}`, manageToken())).status).toBe(204);
+    h.state.clock = Date.UTC(2026, 11, 8, 13, 1, 0);
+    await deliverDeferred(h.core);
+    const q = (await read(h)).json.question;
+    expect(q.status).toBe("refused");
+    expect(q.answer).toBeUndefined();
+    const [e, ...rest] = answered(h);
+    expect(rest).toEqual([]);
+    expect(e!.subject).toBe(messagingUrn("question", Q1));
+    expect(JSON.parse(e!.data)).toMatchObject({ org: ORG_A, person: ALICE, question: Q1, agent: AGENT, outcome: "unsent" });
+    // Running it again sends nothing and tells nobody twice.
+    await deliverDeferred(h.core);
+    expect(answered(h)).toHaveLength(1);
+    expect((await read(h)).json.question.status).toBe("refused");
+  });
+
   it("does not send a held question that expired before quiet hours ended, even if nobody closed it", async () => {
     const h = harness();
     await ready(h);
