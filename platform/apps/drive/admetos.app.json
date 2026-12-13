@@ -278,6 +278,43 @@
           "records": 1
         },
         "compensation": "manual"
+      },
+      {
+        "name": "plan_bulk",
+        "effect": "read",
+        "output": "untrusted"
+      },
+      {
+        "name": "get_bulk_plan",
+        "effect": "read",
+        "output": "untrusted"
+      },
+      {
+        "name": "apply_bulk_plan",
+        "effect": "write",
+        "cardinality": {
+          "records": {
+            "argument": "count",
+            "max": 100
+          }
+        },
+        "compensation": {
+          "tool": "apply_bulk_plan",
+          "arguments": {
+            "plan": "/result/undo/plan",
+            "digest": "/result/undo/digest",
+            "count": "/result/undo/count"
+          }
+        },
+        "observe": {
+          "tool": "get_bulk_plan",
+          "arguments": {
+            "plan": "/arguments/plan"
+          },
+          "fields": {
+            "/result/applied": "/result/applied"
+          }
+        }
       }
     ]
   },

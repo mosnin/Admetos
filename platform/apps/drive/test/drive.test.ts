@@ -286,7 +286,7 @@ describe("the same bytes, stored once", () => {
     const purgeWaits = new Promise<void>((r) => (atPurge = r));
     let release!: () => void;
     const go = new Promise<void>((r) => (release = r));
-    let purging: Promise<void> = Promise.resolve();
+    let purging: Promise<unknown> = Promise.resolve();
     before(w, SHARE, async (commit) => {
       await trash(w.drive, person(ADA), a.id);
       before(w, PURGE, async () => {
@@ -323,7 +323,7 @@ describe("the same bytes, stored once", () => {
     const purgeWaits = new Promise<void>((r) => (atPurge = r));
     let release!: () => void;
     const go = new Promise<void>((r) => (release = r));
-    let purgingB: Promise<void> = Promise.resolve();
+    let purgingB: Promise<unknown> = Promise.resolve();
     before(w, SHARE, async (commit) => {
       const bId = (w.raw.prepare("SELECT id FROM file WHERE id <> ?").get(a.id) as { id: string }).id;
       await trash(w.drive, person(BOB), bId);

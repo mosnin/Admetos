@@ -82,6 +82,18 @@ export const DRIVE_MAX_DEPTH = 32;
 export const DRIVE_SIGNED_URL_SECONDS = 300;
 /** A link share may last at most this long. */
 export const DRIVE_MAX_LINK_DAYS = 90;
+/**
+ * The most files one bulk plan names (`plan_bulk`). Planning and applying check each file as its own tool
+ * would, a few D1 queries a file, and a Worker invocation may make 1,000 queries in all.
+ */
+export const DRIVE_BULK_MAX_ITEMS = 100;
+/** A bulk plan may be applied for this long after it was made, and only by whoever made it. */
+export const DRIVE_BULK_PLAN_SECONDS = 15 * 60;
+/**
+ * The plan that takes an applied plan back lives as long as the gateway keeps the journal entry that names it
+ * (ADR 0032 decision 3), so an undo can still run it.
+ */
+export const DRIVE_BULK_UNDO_DAYS = 30;
 
 /** Default storage quota per workspace, bytes. An owner may lower it; raising past it is an operator change. */
 export const DRIVE_DEFAULT_QUOTA = { personal: 10 * 1024 ** 3, team: 100 * 1024 ** 3 } as const;
@@ -257,6 +269,20 @@ export const DRIVE_TOOLS: readonly ToolPolicyDeclaration[] = [
     observe: { tool: "get_file", arguments: { file: "/arguments/file", share: "/result/shareId" }, fields: { "/result/share/role": "/arguments/role" } },
   },
   { name: "unshare_file", effect: "write", cardinality: { records: 1 }, compensation: "manual" },
+  // Bulk changes answer a plan first and change only what the plan named. The plan is a read: it changes no
+  // file. Applying it is a write over as many files as the plan holds (`count`, checked against the plan), and
+  // it is taken back by applying the plan its answer names, which puts each file it changed back.
+  // Before an undo, the gateway reads the applied plan back (`get_bulk_plan`); the plan that puts files back
+  // then checks each file itself and skips any changed since, so an undo never overwrites later work.
+  { name: "plan_bulk", effect: "read", output: "untrusted" },
+  { name: "get_bulk_plan", effect: "read", output: "untrusted" },
+  {
+    name: "apply_bulk_plan",
+    effect: "write",
+    cardinality: { records: { argument: "count", max: DRIVE_BULK_MAX_ITEMS } },
+    compensation: { tool: "apply_bulk_plan", arguments: { plan: "/result/undo/plan", digest: "/result/undo/digest", count: "/result/undo/count" } },
+    observe: { tool: "get_bulk_plan", arguments: { plan: "/arguments/plan" }, fields: { "/result/applied": "/result/applied" } },
+  },
 ];
 
 // ---- events ----------------------------------------------------------------
@@ -367,8 +393,11 @@ export interface DriveService {
   move(caller: DriveCaller, fileId: string, folderId: string | null): Promise<DriveResult<null>>;
   trash(caller: DriveCaller, fileId: string): Promise<DriveResult<null>>;
   restore(caller: DriveCaller, fileId: string): Promise<DriveResult<null>>;
-  /** Delete forever, from the trash only. People only. */
-  purge(caller: DriveCaller, fileId: string): Promise<DriveResult<null>>;
+  /**
+   * Delete forever, from the trash only. People only. `lastCopy` is true when no other live file the caller
+   * can see in the workspace holds the same bytes (SHA-256), so this deleted the last copy they know of.
+   */
+  purge(caller: DriveCaller, fileId: string): Promise<DriveResult<{ lastCopy: boolean }>>;
   restoreVersion(caller: DriveCaller, fileId: string, versionId: string): Promise<DriveResult<null>>;
   share(caller: DriveCaller, fileId: string, input: { grantee: DriveGrantee; role: DriveRole; expiresAt?: string }): Promise<DriveResult<{ shareId: string; linkUrl?: string }>>;
   unshare(caller: DriveCaller, shareId: string): Promise<DriveResult<null>>;
