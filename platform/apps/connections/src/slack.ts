@@ -75,14 +75,20 @@ async function choiceOf(db: D1Database, id: string): Promise<SlackChoice> {
   return { selected: results.map((r) => r.channel_id), readable: results.filter((r) => r.readable === 1).map((r) => r.channel_id), revision: row?.choice_revision ?? 0 };
 }
 
-/** One page of Slack's answer, read defensively: only well-formed ids, never archived channels, bounded. */
+/**
+ * One page of Slack's answer, read defensively: only well-formed ids, never
+ * archived channels, bounded. A page longer than was asked for, or a cursor
+ * this service would not hand back, is unreadable rather than cut short:
+ * either would make a walk that stopped early look like one that reached the end.
+ */
 export function parseChannelPage(data: unknown): { channels: (SlackChannel & { readable: boolean })[]; next: string | null } | undefined {
   const obj = (x: unknown) => (x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : undefined);
   const root = obj(data);
   const body = [root, obj(root?.data), obj(root?.response_data)].find((b) => Array.isArray(b?.channels));
   if (!body) return undefined;
+  if ((body.channels as unknown[]).length > SLACK_PAGE_SIZE) return undefined;
   const channels: (SlackChannel & { readable: boolean })[] = [];
-  for (const raw of (body.channels as unknown[]).slice(0, SLACK_PAGE_SIZE)) {
+  for (const raw of body.channels as unknown[]) {
     const ch = obj(raw);
     const id = SlackChannelId.safeParse(ch?.id);
     if (!ch || !id.success || ch.is_archived === true) continue;
@@ -91,7 +97,8 @@ export function parseChannelPage(data: unknown): { channels: (SlackChannel & { r
     channels.push({ id: id.data, name, private: ch.is_private === true, readable: ch.is_member === true });
   }
   const cursor = obj(body.response_metadata)?.next_cursor;
-  return { channels, next: typeof cursor === "string" && Cursor.test(cursor) ? cursor : null };
+  if (cursor === undefined || cursor === null || cursor === "") return { channels, next: null };
+  return typeof cursor === "string" && Cursor.test(cursor) ? { channels, next: cursor } : undefined;
 }
 
 type PageAnswer = { ok: true; channels: (SlackChannel & { readable: boolean })[]; next: string | null } | { ok: false; code: ExecuteErrorCode | "unreadable_answer" };
@@ -110,33 +117,57 @@ async function askSlack(core: Core, c: Connection, cursor: string | undefined): 
 }
 
 /**
- * Walk the owner's channels until every wanted one is found or the walk runs
- * out. `complete`: Slack's whole answer was read, so a wanted channel not
- * found is not readable. `gone`: Slack says the link no longer works.
+ * What a walk over the owner's channels showed. Only `complete` and `partial`
+ * carry what was found; a link Slack called dead on any page is `gone`, and
+ * nothing found before that page counts, so no caller can read it as readable.
+ * - `complete`: every wanted channel was found, or Slack's whole answer was
+ *   read, so a wanted channel not found is not readable.
+ * - `partial`: the walk ran out of pages first; a channel not found is unknown.
+ * - `gone`: Slack says the link no longer works.
+ * - `failed`: Slack did not answer usably; nothing is known.
  */
-async function walkReadable(core: Core, c: Connection, wanted: ReadonlySet<string>): Promise<{ found: Set<string>; complete: boolean; gone: boolean; failed?: string }> {
+export type SlackWalk = { kind: "complete" | "partial"; found: Set<string> } | { kind: "gone" } | { kind: "failed"; code: string };
+
+/** Walk the owner's channels until every wanted one is found or the walk runs out. */
+async function walkReadable(core: Core, c: Connection, wanted: ReadonlySet<string>): Promise<SlackWalk> {
   const found = new Set<string>();
   let cursor: string | undefined;
   for (let page = 0; page < SLACK_WALK_PAGES; page++) {
     const a = await askSlack(core, c, cursor);
-    if (!a.ok) return a.code === "not_connected" ? { found, complete: true, gone: true } : { found, complete: false, gone: false, failed: a.code };
+    if (!a.ok) return a.code === "not_connected" ? { kind: "gone" } : { kind: "failed", code: a.code };
     for (const ch of a.channels) if (ch.readable && wanted.has(ch.id)) found.add(ch.id);
-    if (found.size === wanted.size) return { found, complete: true, gone: false };
-    if (!a.next) return { found, complete: true, gone: false };
+    if (found.size === wanted.size || !a.next) return { kind: "complete", found };
     cursor = a.next;
   }
-  return { found, complete: false, gone: false };
+  return { kind: "partial", found };
 }
 
-/** The channels the owner can read, a page at a time, with their choice. */
+/** A refusal for a walk or a page that did not answer: a dead link and a silent Slack are never a partial list. */
+function slackRefusal(code: string): Refused {
+  return code === "not_connected" ? new Refused(409, "not_connected", "Slack says this link no longer works; connect Slack again") : new Refused(503, "provider_unavailable", "Slack did not answer; try again");
+}
+
+/**
+ * The channels the owner can read, with their choice. Slack's pages are read
+ * on, within the walk's page cap, until one holds a channel the owner is in,
+ * so an empty answer means there are none left (or `next` says where to go on).
+ * A dead link, or Slack failing on any page, answers an error, never a partial list.
+ */
 export async function slackChannels(core: Core, orgId: string, v: Viewer, id: string, cursor?: string): Promise<SlackChannelsPage> {
   const c = await ownSlackLink(core, orgId, v, id);
   if (cursor !== undefined && !Cursor.test(cursor)) throw new Refused(400, "invalid_request", "cursor is not one this service answered");
-  const a = await askSlack(core, c, cursor);
-  if (!a.ok) throw new Refused(503, "provider_unavailable", "Slack did not list the channels; try again");
+  let channels: SlackChannel[] = [];
+  let next: string | null = cursor ?? null;
+  for (let page = 0; page < SLACK_WALK_PAGES; page++) {
+    const a = await askSlack(core, c, next ?? undefined);
+    if (!a.ok) throw slackRefusal(a.code);
+    channels = a.channels.filter((ch) => ch.readable).map(({ readable: _r, ...ch }) => ch);
+    next = a.next;
+    if (channels.length || !next) break;
+  }
   const choice = await choiceOf(core.db, c.id);
   const chosen = new Set(choice.selected);
-  return { ...choice, channels: a.channels.filter((ch) => ch.readable).map(({ readable: _r, ...ch }) => ({ ...ch, selected: chosen.has(ch.id) })), next: a.next };
+  return { ...choice, channels: channels.map((ch) => ({ ...ch, selected: chosen.has(ch.id) })), next };
 }
 
 /** The choice alone, without asking Slack. */
@@ -190,10 +221,13 @@ async function writeChoice(
 }
 
 /**
- * The owner chooses which channels become knowledge. Every channel must be
- * one Slack says the owner can read now; more than `SLACK_CHANNEL_CAP`, a
- * malformed id, a stale revision or a link that is not theirs is refused, and
- * nothing is written. An empty choice chooses nothing.
+ * The owner chooses which channels become knowledge. Dropping a channel is
+ * always allowed. A channel being added must be one Slack says the owner can
+ * read now; one already chosen may be kept as it is, readable or not, so a
+ * channel the owner left never blocks a save (it stays unreadable, and the
+ * recheck makes it readable again if they rejoin). More than
+ * `SLACK_CHANNEL_CAP`, a malformed id, a stale revision or a link that is not
+ * theirs is refused, and nothing is written. An empty choice chooses nothing.
  */
 export async function chooseSlackChannels(core: Core, orgId: string, v: Viewer, id: string, req: { channels: string[]; revision: number }): Promise<SlackChoice> {
   const c = await ownSlackLink(core, orgId, v, id);
@@ -202,21 +236,24 @@ export async function chooseSlackChannels(core: Core, orgId: string, v: Viewer, 
   if (!channels.every((ch) => SlackChannelId.safeParse(ch).success)) throw new Refused(400, "invalid_request", "a channel id is malformed");
   const current = await choiceOf(core.db, c.id);
   if (current.revision !== req.revision) throw new Refused(409, "stale_revision", "the choice changed since it was read");
-  if (channels.length) {
-    const walk = await walkReadable(core, c, new Set(channels));
-    if (walk.failed) throw new Refused(503, "provider_unavailable", "Slack did not answer; try again");
-    const unreadable = channels.filter((ch) => !walk.found.has(ch));
+  const kept = new Set(current.selected);
+  const wasReadable = new Set(current.readable);
+  const added = channels.filter((ch) => !kept.has(ch));
+  if (added.length) {
+    const walk = await walkReadable(core, c, new Set(added));
+    if (walk.kind === "gone" || walk.kind === "failed") throw slackRefusal(walk.kind === "gone" ? "not_connected" : walk.code);
+    const unreadable = added.filter((ch) => !walk.found.has(ch));
     if (unreadable.length) throw new Refused(400, "not_readable", `${unreadable.length} of these channels cannot be read with this link`);
   }
-  const same = channels.length === current.selected.length && channels.every((ch, i) => ch === current.selected[i]) && current.readable.length === current.selected.length;
-  if (same) return current;
-  const wrote = await writeChoice(core, c, req.revision, channels.map((ch) => ({ id: ch, readable: true })), { reason: "selected", actor: { type: "user", id: v.id } });
+  if (channels.length === current.selected.length && channels.every((ch, i) => ch === current.selected[i])) return current;
+  const rows = channels.map((ch) => ({ id: ch, readable: kept.has(ch) ? wasReadable.has(ch) : true }));
+  const wrote = await writeChoice(core, c, req.revision, rows, { reason: "selected", actor: { type: "user", id: v.id } });
   if (!wrote) {
     // Lost to a concurrent change, or the link stopped being the owner's active link meanwhile.
     await ownSlackLink(core, orgId, v, id);
     throw new Refused(409, "stale_revision", "the choice changed since it was read");
   }
-  log.info("slack channels chosen", { orgId, connection: c.id, channels: channels.length });
+  log.info("slack channels chosen", { orgId, connection: c.id, channels: channels.length, added: added.length });
   return choiceOf(core.db, c.id);
 }
 
@@ -224,8 +261,10 @@ export async function chooseSlackChannels(core: Core, orgId: string, v: Viewer, 
  * Ask Slack again, with each owner's link, which chosen channels they can
  * still read: a few links a run, the longest unchecked first. A channel the
  * owner left becomes not readable (and `channels_changed` tells consumers to
- * forget it); one they rejoined becomes readable again. A walk Slack cut short
- * changes only what it found; one that failed changes nothing and waits.
+ * forget it); one they rejoined becomes readable again. A dead link makes
+ * every chosen channel unreadable, whatever pages before it listed. A walk
+ * that ran out of pages changes only what it found; one that failed changes
+ * nothing and waits.
  */
 export async function recheckSlackChoices(core: Core, limit = 5): Promise<number> {
   const { db } = core;
@@ -245,8 +284,9 @@ export async function recheckSlackChoices(core: Core, limit = 5): Promise<number
       const choice = await choiceOf(db, c.id);
       const walk = await walkReadable(core, c, new Set(choice.selected));
       const was = new Set(choice.readable);
-      const readable = (ch: string) => walk.found.has(ch) || (!walk.complete && was.has(ch));
-      const moved = !walk.failed && choice.selected.some((ch) => readable(ch) !== was.has(ch));
+      // Gone: nothing is readable, whatever earlier pages listed. Partial: what was not reached keeps its last answer.
+      const readable = (ch: string) => (walk.kind === "complete" ? walk.found.has(ch) : walk.kind === "partial" ? walk.found.has(ch) || was.has(ch) : false);
+      const moved = walk.kind !== "failed" && choice.selected.some((ch) => readable(ch) !== was.has(ch));
       if (moved && (await writeChoice(core, c, choice.revision, choice.selected.map((ch) => ({ id: ch, readable: readable(ch) })), { reason: "readability", actor: { type: "system", id: "connections" } }))) {
         changed++;
         log.info("slack channels rechecked", { orgId: c.orgId, connection: c.id, readable: choice.selected.filter(readable).length, chosen: choice.selected.length });

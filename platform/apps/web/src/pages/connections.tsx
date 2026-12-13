@@ -322,8 +322,23 @@ function SlackChannels({ id }: { id: string }) {
       <Load r={r} rows={4}>
         {(p) => {
           const channels = [...p.channels, ...(more?.channels ?? []).filter((c) => !p.channels.some((x) => x.id === c.id))];
-          return channels.length ? (
+          // Chosen once, readable no longer: no page lists them, so they are drawn here for the owner to drop.
+          const unavailable = p.selected.filter((ch) => !p.readable.includes(ch) && !channels.some((c) => c.id === ch));
+          return channels.length || unavailable.length || next ? (
             <ul className="list" aria-label="Slack channels">
+              {unavailable.map((ch) => {
+                const on = selected.includes(ch);
+                return (
+                  <li key={ch}>
+                    <button type="button" role="checkbox" aria-checked={on} className="list-r w-full text-left" disabled={busy || !online} onClick={() => toggle(ch)}>
+                      <span className="min-w-0 flex-1">
+                        <span className="cell-t truncate text-faint">Unavailable</span>
+                      </span>
+                      {on ? <span className="shrink-0 text-faint">Selected</span> : null}
+                    </button>
+                  </li>
+                );
+              })}
               {channels.map((c) => {
                 const on = selected.includes(c.id);
                 return (

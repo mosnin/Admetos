@@ -789,7 +789,8 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
   const roster = new Set(agentsFor(scenario).map((a) => a.id));
   let mandates = scenario === "new" ? [] : MANDATES.filter((m) => roster.has(m.agent.id)).map((m) => ({ ...m }));
   const chats = new Map<string, ChatMessage[]>();
-  let slackChoice = { selected: ["C0PRODUCT", "C0INCIDNT"], revision: 3 };
+  // C0OLDTEAM was chosen, then left: still selected, no longer readable, and listed by no page.
+  let slackChoice = { selected: ["C0PRODUCT", "C0INCIDNT", "C0OLDTEAM"], readable: ["C0PRODUCT", "C0INCIDNT"], revision: 3 };
   const wait = <T>(value: () => T): Promise<T> =>
     new Promise((resolve, reject) => {
       const run = () => {
@@ -909,15 +910,18 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
         const start = cursor ? Number(cursor) : 0;
         const end = start + 5;
         const chosen = new Set(slackChoice.selected);
-        return { ...slackChoice, readable: [...slackChoice.selected], channels: SLACK_CHANNELS.slice(start, end).map((c) => ({ ...c, selected: chosen.has(c.id) })), next: end < SLACK_CHANNELS.length ? String(end) : null };
+        return { ...slackChoice, channels: SLACK_CHANNELS.slice(start, end).map((c) => ({ ...c, selected: chosen.has(c.id) })), next: end < SLACK_CHANNELS.length ? String(end) : null };
       }),
     chooseSlackChannels: (id, channels, revision) =>
       wait(() => {
         if (!connectionsFor(scenario).some((c) => c.id === id && c.toolkit === "slack" && c.owner === "me" && c.status === "active")) throw new ClientError("not_found");
         if (revision !== slackChoice.revision) throw new ClientError("conflict");
-        if (channels.length > 200 || channels.some((ch) => !SLACK_CHANNELS.some((c) => c.id === ch))) throw new ClientError("invalid");
-        slackChoice = { selected: [...new Set(channels)], revision: revision + 1 };
-        return { ...slackChoice, readable: [...slackChoice.selected] };
+        // Dropping is always allowed and a kept channel stays as it was; only an added one must be readable now.
+        const added = channels.filter((ch) => !slackChoice.selected.includes(ch));
+        if (channels.length > 200 || added.some((ch) => !SLACK_CHANNELS.some((c) => c.id === ch))) throw new ClientError("invalid");
+        const selected = [...new Set(channels)];
+        slackChoice = { selected, readable: selected.filter((ch) => slackChoice.readable.includes(ch) || added.includes(ch)), revision: revision + 1 };
+        return { ...slackChoice };
       }),
     cards: () =>
       wait((): Card[] =>

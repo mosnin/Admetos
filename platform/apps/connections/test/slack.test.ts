@@ -11,7 +11,7 @@ import {
   type ProviderExecuteInput,
 } from "@admetos/contracts";
 import { ADMIN, ALICE, BOB, ORG_A, agentToken, harness, lifecycleToken, manageToken, productPersonToken, productToken } from "./harness.js";
-import { SLACK_LIST_TOOL, SLACK_RECHECK_MS, recheckSlackChoices } from "../src/slack.js";
+import { SLACK_LIST_TOOL, SLACK_RECHECK_MS, parseChannelPage, recheckSlackChoices } from "../src/slack.js";
 
 /**
  * A Slack workspace as the fake provider answers it: 450 channels over three
@@ -174,9 +174,128 @@ describe("choosing Slack channels (ADR 0069)", () => {
     h.provider.failNext("provider_unavailable");
     expect((await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 0 })).status).toBe(503);
     h.provider.failNext("not_connected");
-    expect((await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 0 })).json.error).toBe("not_readable");
+    const dead = await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 0 });
+    expect([dead.status, dead.json.error]).toEqual([409, "not_connected"]);
     expect(chosen(h)).toEqual([]);
     expect(outbox(h).some((e) => e.type === CONNECTIONS_EVENT_TYPES.channelsChanged)).toBe(false);
+  });
+
+  it("lets the owner drop or keep a chosen channel they can no longer read, and only adds channels they can read now", async () => {
+    const h = harness();
+    const ws = slackWorkspace(h);
+    const id = await h.connected("slack", "person");
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 0 });
+    ws.member = (i) => i % 3 === 0 && i !== 6;
+    h.state.clock += SLACK_RECHECK_MS + 1;
+    expect(await recheckSlackChoices(h.core)).toBe(1);
+    expect(chosen(h)).toEqual([
+      { channel_id: ID(3), readable: 1 },
+      { channel_id: ID(6), readable: 0 },
+    ]);
+    // Keeping it while adding another: saved, and it stays unreadable.
+    const kept = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6), ID(9)], revision: 2 });
+    expect(kept.status).toBe(200);
+    expect(kept.json).toEqual({ selected: [ID(3), ID(6), ID(9)], readable: [ID(3), ID(9)], revision: 3 });
+    expect(chosen(h)).toContainEqual({ channel_id: ID(6), readable: 0 });
+    // Dropping it never asks Slack, so a silent Slack does not block it.
+    const calls = h.provider.calls.length;
+    h.provider.failNext("provider_unavailable");
+    const dropped = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(9)], revision: 3 });
+    expect(dropped.status).toBe(200);
+    expect(dropped.json).toEqual({ selected: [ID(3), ID(9)], readable: [ID(3), ID(9)], revision: 4 });
+    expect(h.provider.calls.length).toBe(calls);
+    // The primed failure was never spent: the drop did not ask Slack. Spend it.
+    expect((await h.call("GET", path(id), manageToken())).status).toBe(503);
+    // Once dropped it is an addition again, and an unreadable addition is refused.
+    const readd = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(9), ID(6)], revision: 4 });
+    expect([readd.status, readd.json.error]).toEqual([400, "not_readable"]);
+    expect(chosen(h).map((c) => c.channel_id)).toEqual([ID(3), ID(9)]);
+  });
+});
+
+describe("a link Slack calls dead partway through a walk", () => {
+  const killPageTwo = (h: ReturnType<typeof harness>) => {
+    const answer = h.provider.answers.get(SLACK_LIST_TOOL)!;
+    h.provider.answers.set(SLACK_LIST_TOOL, (input) => (typeof input.arguments.cursor === "string" ? { ok: false, error: "not_connected" } : answer(input)));
+  };
+
+  it("answers the owner an error, never the channels from page one", async () => {
+    const h = harness();
+    slackWorkspace(h, { member: (i) => i >= 200 && i % 3 === 0 });
+    const id = await h.connected("slack", "person");
+    killPageTwo(h);
+    const listed = await h.call("GET", path(id), manageToken());
+    expect([listed.status, listed.json.error]).toEqual([409, "not_connected"]);
+    expect(JSON.stringify(listed.json)).not.toContain("secret-channel-name");
+  });
+
+  it("refuses a save that needs page two", async () => {
+    const h = harness();
+    slackWorkspace(h);
+    const id = await h.connected("slack", "person");
+    killPageTwo(h);
+    const r = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(402)], revision: 0 });
+    expect([r.status, r.json.error]).toEqual([409, "not_connected"]);
+    expect(chosen(h)).toEqual([]);
+  });
+
+  it("makes every chosen channel unreadable on the cron, including those page one listed", async () => {
+    const h = harness();
+    slackWorkspace(h);
+    const id = await h.connected("slack", "person");
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(402)], revision: 0 });
+    killPageTwo(h);
+    h.state.clock += SLACK_RECHECK_MS + 1;
+    expect(await recheckSlackChoices(h.core)).toBe(1);
+    expect(chosen(h)).toEqual([
+      { channel_id: ID(3), readable: 0 },
+      { channel_id: ID(402), readable: 0 },
+    ]);
+  });
+});
+
+describe("an answer that could hide a page", () => {
+  it("is unreadable, never the end: a bad cursor or an overlong page changes nothing on the cron", async () => {
+    const h = harness();
+    slackWorkspace(h);
+    const id = await h.connected("slack", "person");
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(402)], revision: 0 });
+    expect(parseChannelPage({ channels: [], response_metadata: { next_cursor: "../not a cursor" } })).toBeUndefined();
+    expect(parseChannelPage({ channels: Array.from({ length: 201 }, (_, i) => ({ id: ID(i), is_member: true })) })).toBeUndefined();
+    expect(parseChannelPage({ channels: [], response_metadata: { next_cursor: "" } })).toEqual({ channels: [], next: null });
+    const answer = h.provider.answers.get(SLACK_LIST_TOOL)!;
+    h.provider.answers.set(SLACK_LIST_TOOL, (input) => {
+      const a = answer(input) as { ok: true; data: { channels: unknown[]; response_metadata: { next_cursor: string } } };
+      return a.data.response_metadata.next_cursor ? { ok: true, data: { ...a.data, response_metadata: { next_cursor: "../elsewhere" } } } : a;
+    });
+    h.state.clock += SLACK_RECHECK_MS + 1;
+    expect(await recheckSlackChoices(h.core)).toBe(0);
+    expect(chosen(h).every((c) => c.readable === 1)).toBe(true);
+    expect((await h.call("GET", path(id), manageToken())).status).toBe(503);
+  });
+});
+
+describe("listing channels the owner can read", () => {
+  it("reads on past pages that hold none of the owner's channels", async () => {
+    const h = harness();
+    slackWorkspace(h, { member: (i) => i >= 400 });
+    const id = await h.connected("slack", "person");
+    const r = await h.call("GET", path(id), manageToken());
+    expect(r.status).toBe(200);
+    expect(r.json.channels).toHaveLength(50);
+    expect(r.json.channels[0].id).toBe(ID(400));
+    expect(r.json.next).toBeNull();
+  });
+
+  it("answers an empty page with where to go on when the walk runs out of pages first", async () => {
+    const h = harness();
+    slackWorkspace(h, { total: 4000, member: () => false });
+    const id = await h.connected("slack", "person");
+    const r = await h.call("GET", path(id), manageToken());
+    expect(r.json.channels).toEqual([]);
+    expect(r.json.next).toBe("page_2000");
+    const end = await h.call("GET", `${path(id)}?cursor=${r.json.next}`, manageToken());
+    expect(end.json).toMatchObject({ channels: [], next: null });
   });
 });
 

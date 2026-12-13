@@ -47,8 +47,8 @@ Accounts calls the service as itself, with a five-minute token it signs (`connec
 | `DELETE /v1/manage/connections/:id` | Its owner or an admin: revoked at once, removed at the provider, grants deleted. |
 | `PUT`, `DELETE /v1/manage/connections/:id/grants/:grantee` | Its owner or an admin grants or revokes. |
 | `PUT /v1/manage/instant` | `{ enabled }`, owners and admins. |
-| `GET /v1/manage/connections/:id/slack/channels[?cursor=]` | The owner of an active Slack link only (anyone else: `not_found`): a page of at most 200 channels they can read, asked of Slack with their own link, with `selected`, `readable` and `revision` (ADR 0069). |
-| `PUT /v1/manage/connections/:id/slack/channels` | The owner only: `{ channels, revision }` replaces the choice. Refused: over 200 (`too_many_channels`), a channel they cannot read now (`not_readable`), an older revision (`stale_revision`, 409). Nothing is chosen by default. |
+| `GET /v1/manage/connections/:id/slack/channels[?cursor=]` | The owner of an active Slack link only (anyone else: `not_found`): a page of channels they can read, asked of Slack with their own link (pages with none of theirs are read past, up to ten), with `selected`, `readable`, `revision` and `next`. A link Slack calls dead is `not_connected` (409), Slack failing `provider_unavailable` (503), never a partial list (ADR 0069). |
+| `PUT /v1/manage/connections/:id/slack/channels` | The owner only: `{ channels, revision }` replaces the choice. Dropping a channel is always allowed and a kept one keeps its readability; only an added channel must be readable now. Refused: over 200 (`too_many_channels`), an added channel they cannot read (`not_readable`), an older revision (`stale_revision`, 409), a dead link (`not_connected`, 409). Nothing is chosen by default. |
 
 A pending connection the person abandons fails after an hour (`expirePending`, the cron).
 
@@ -135,7 +135,7 @@ Accounts sends its lifecycle events to `POST /v1/lifecycle` from its outbox, alo
 
 Revoked connections are removed at the provider by the cron (`removeRevoked`), then deleted with their grants. A revoke deletes a Slack link's channel choice in the same batch; consumers forget what it brought in on `connection.disconnected` (`slackKnowledgeToForgetOnEvent`).
 
-The cron also asks Slack again, with each owner's link, which chosen channels they can still read (`recheckSlackChoices`: every six hours a link, five links a run) and publishes `channels_changed` when that moved.
+The cron also asks Slack again, with each owner's link, which chosen channels they can still read (`recheckSlackChoices`: every six hours a link, five links a run) and publishes `channels_changed` when that moved. A dead link makes every chosen channel unreadable; a walk that ran out of pages changes only what it found; Slack failing changes nothing.
 
 ## Rate limits (ADR 0062)
 
