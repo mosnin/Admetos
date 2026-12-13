@@ -149,7 +149,7 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   revokeMandate: { status: "pending", source: "mandate revoke for a person token (ADR 0040, 0051)" },
   policies: { status: "pending", source: "Govern policy read (ADR 0025, 0051)" },
   audit: { status: "pending", source: "Accounts audit log JSON (console spec, ADR 0051)" },
-  members: { status: "pending", source: "Accounts members and teams JSON (ADR 0042, 0051)" },
+  members: { status: "live", source: "Accounts GET /v1/orgs/:org/members (accounts audience, org:read; ADR 0042, 0051)" },
   drive: { status: "live", source: "Drive service binding, DriveStore.list (ADR 0053)" },
   driveSearch: { status: "live", source: "Drive service binding, DriveStore.search (ADR 0053)" },
   driveUsage: { status: "live", source: "Drive service binding, DriveStore.usage (ADR 0053)" },

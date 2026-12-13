@@ -187,16 +187,19 @@ export interface AuditEntry {
   traceId: string | null;
 }
 
+/** A person in the workspace, as Accounts' members page shows them to the viewer (ADR 0042, 0051). */
 export interface Member {
+  /** The person's id (an invitation's id while invited): what Drive shares to and agents are owned by. */
   id: string;
   name: string;
   email: string;
   role: Role;
   teams: string[];
-  /** A human's presence is the one place the app draws a dot (owner's rule). */
+  /** A human's presence is the one place the app draws a dot (owner's rule). Accounts keeps no presence, so
+   * only the viewer is known to be here. */
   online: boolean;
-  lastSeenAt: string | null;
-  agents: number;
+  /** When they were last active; null when not lately. Absent when the viewer may not see it (owners and admins only). */
+  lastSeenAt?: string | null;
   /** Invited and not joined yet: no presence, no last seen. */
   invited?: boolean;
 }
@@ -238,13 +241,13 @@ export interface DriveFolderView {
   path: { id: string; name: string }[];
 }
 
-/** Who a file is shared with. Drive keeps ids: a name is shown only where the app knows it. */
+/** Who a file is shared with. Drive keeps ids; the Worker names people from Accounts' members, and the viewer's own workspace. */
 export interface DriveShareView {
   id: string;
   kind: "person" | "agent" | "workspace" | "link";
   /** The person's, agent's or workspace's id; null for a link. */
   ref: string | null;
-  /** The viewer's own workspace, said as such; otherwise null. */
+  /** A person's name ("Former member" once they left), or the viewer's own workspace; null when not known (an agent, another workspace, or Accounts did not answer). */
   name: string | null;
   role: "viewer" | "editor";
   expiresAt: string | null;

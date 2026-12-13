@@ -815,7 +815,8 @@ function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: 
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState<string | null>(null);
   const [added, setAdded] = useState<DriveShareView[]>([]);
-  const people = members.status === "ready" ? members.data.members.map((m) => ({ value: m.id, label: m.name })) : null;
+  // An invited person has no account yet, so nothing can be shared with them until they join.
+  const people = members.status === "ready" ? members.data.members.filter((m) => !m.invited).map((m) => ({ value: m.id, label: m.name })) : null;
   const bots = agents.status === "ready" ? agents.data.map((a) => ({ value: a.id, label: a.name })) : null;
   const choices = to === "person" ? people : to === "agent" ? bots : null;
   const grantee: DriveGranteeInput | null = to === "workspace" ? { kind: "workspace" } : to === "link" ? { kind: "link", days: Number(days) } : who.trim() ? { kind: to, id: who.trim() } : null;

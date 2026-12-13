@@ -2,10 +2,10 @@
 // the signed-in person, so no token reaches the browser and the page talks only to this origin. Upload parts
 // pass through here too: the page sends each 8 MiB part to /api, and this Worker hands it to Drive with the
 // upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
-import type { DriveCaller, DriveGrantee, DriveResult, DriveService, DriveSpace } from "@admetos/contracts";
+import type { DriveCaller, DriveGrantee, DriveResult, DriveService, DriveShare, DriveSpace } from "@admetos/contracts";
 import type { DriveFolderView, DriveGranteeInput, DriveUploadState, DriveUploadTicket } from "../src/client/types";
 import { open, seal, sealKey } from "./seal";
-import { driveCallerOf, toDriveDetail, toDriveFileItem, toDriveFolderItem, toDriveItems, toDriveShare } from "./shapes";
+import { driveCallerOf, type PeopleNames, toDriveDetail, toDriveFileItem, toDriveFolderItem, toDriveItems, toDriveShare } from "./shapes";
 import type { SessionRecord } from "./vault";
 
 /** Drive's part size (DRIVE_PART_BYTES); a body over it is refused before it is read. */
@@ -65,11 +65,17 @@ function grantee(to: DriveGranteeInput | null, c: DriveCaller): { grantee: Drive
   return null;
 }
 
+/** Accounts' names for the people shares name, asked only when a share names someone other than the viewer. */
+async function namesFor(shares: readonly Pick<DriveShare, "grantee">[], viewerId: string, people: () => Promise<PeopleNames>): Promise<PeopleNames> {
+  return shares.some((s) => s.grantee.kind === "person" && s.grantee.userId !== viewerId) ? people() : null;
+}
+
 /**
  * /api/drive and below. GETs read; POSTs change (the caller has already checked they came from this origin).
- * Answers null for a path this module does not own.
+ * Answers null for a path this module does not own. `people` names the people shares are to (Accounts'
+ * members); it answers null rather than failing, and then shares are drawn as before, by id.
  */
-export async function driveApi(req: Request, drive: DriveService | undefined, record: SessionRecord, url: URL, sessionKey: string): Promise<Response | null> {
+export async function driveApi(req: Request, drive: DriveService | undefined, record: SessionRecord, url: URL, sessionKey: string, people: () => Promise<PeopleNames> = async () => null): Promise<Response | null> {
   const p = url.pathname;
   if (p !== "/api/drive" && !p.startsWith("/api/drive/")) return null;
   if (!drive) return json({ error: "pending", waitingOn: "Drive service binding (ADR 0053)" }, 501);
@@ -96,8 +102,16 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
       const u = await drive.usage(c);
       return json({ bytes: u.bytes, quota: u.quota });
     }
-    if (seg[0] === "files" && idOk(seg[1], "fil_") && seg.length === 2) return answer(await drive.get(c, seg[1]), (f) => toDriveDetail(f, viewer, workspace));
-    if (seg[0] === "folders" && idOk(seg[1], "fld_") && seg.length === 2) return answer(await drive.getFolder(c, seg[1]), (f) => ({ shares: f.shares.map((s) => toDriveShare(s, workspace)) }));
+    if (seg[0] === "files" && idOk(seg[1], "fil_") && seg.length === 2) {
+      const r = await drive.get(c, seg[1]);
+      const names = r.ok ? await namesFor(r.value.shares, viewer.id, people) : null;
+      return answer(r, (f) => toDriveDetail(f, viewer, workspace, names));
+    }
+    if (seg[0] === "folders" && idOk(seg[1], "fld_") && seg.length === 2) {
+      const r = await drive.getFolder(c, seg[1]);
+      const names = r.ok ? await namesFor(r.value.shares, viewer.id, people) : null;
+      return answer(r, (f) => ({ shares: f.shares.map((s) => toDriveShare(s, workspace, names, viewer)) }));
+    }
     // Opening a file is a navigation, not a fetch: a five-minute signed URL on Drive's origin, sandboxed there.
     if (seg[0] === "files" && idOk(seg[1], "fil_") && seg[2] === "open" && seg.length === 3) {
       const r = await drive.contentUrl(c, seg[1], { download: url.searchParams.get("download") === "1" });
@@ -189,8 +203,9 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
         // A link opens a file only: Drive has no reader for a folder behind one, so it would never open.
         if (!g || !role || (g.grantee.kind === "link" && !id.startsWith("fil_"))) return json({ error: "invalid" }, 400);
         const r = await drive.share(c, id, { grantee: g.grantee, role, ...(g.expiresAt ? { expiresAt: g.expiresAt } : {}) });
+        const names = r.ok ? await namesFor([g], viewer.id, people) : null;
         return answer(r, (v) => ({
-          share: toDriveShare({ id: v.shareId, target: { kind: id.startsWith("fil_") ? "file" : "folder", id }, grantee: g.grantee, role, expiresAt: g.expiresAt ?? null, createdAt: new Date().toISOString() }, workspace),
+          share: toDriveShare({ id: v.shareId, target: { kind: id.startsWith("fil_") ? "file" : "folder", id }, grantee: g.grantee, role, expiresAt: g.expiresAt ?? null, createdAt: new Date().toISOString() }, workspace, names, viewer),
           linkUrl: v.linkUrl ?? null,
         }));
       }

@@ -373,24 +373,22 @@ const POLICIES: Policy[] = [
   { id: "pol_8", name: "Changing who has access", reading: "No agent may add people, change roles, or grant itself or another agent a connection.", decision: "deny", updatedAt: ago(60 * 24 * 90) },
 ];
 
-const MEMBER_ROWS: Member[] = [
-  { id: ME.id, name: ME.name, email: ME.email, role: "admin", teams: ["tm_platform"], online: true, lastSeenAt: ago(0), agents: 3 },
-  { id: "usr_ben", name: "Ben Ito", email: "ben@example.com", role: "owner", teams: ["tm_platform", "tm_ops"], online: true, lastSeenAt: ago(1), agents: 1 },
-  { id: "usr_cleo", name: "Cleo Park", email: "cleo@example.com", role: "member", teams: ["tm_growth"], online: false, lastSeenAt: ago(60 * 3), agents: 1 },
-  { id: "usr_dev", name: "Dev Raman", email: "dev@example.com", role: "member", teams: [], online: false, lastSeenAt: ago(60 * 24 * 2), agents: 0 },
-  { id: "usr_eli", name: "Eliana Montgomery-Vasquez de la Fuente", email: "eliana.montgomery-vasquez.delafuente@customer-success.example.com", role: "member", teams: ["tm_cs", "tm_growth", "tm_ops", "tm_platform"], online: true, lastSeenAt: ago(0), agents: 4 },
-  { id: "usr_fay", name: "Fay Okafor", email: "fay@example.com", role: "admin", teams: ["tm_ops"], online: false, lastSeenAt: ago(25), agents: 2 },
-  { id: "usr_gus", name: "Gus", email: "g@example.com", role: "member", teams: ["tm_growth"], online: false, lastSeenAt: ago(60 * 24 * 41), agents: 0 },
-  { id: "usr_hana", name: "Hana Sato", email: "hana@example.com", role: "member", teams: ["tm_cs"], online: false, lastSeenAt: null, agents: 0, invited: true },
-  { id: "usr_ivo", name: "ivo.petrov@partner-agency.example.org", email: "ivo.petrov@partner-agency.example.org", role: "member", teams: [], online: false, lastSeenAt: null, agents: 0, invited: true },
-  { id: "usr_jun", name: "Jun Wei", email: "jun@example.com", role: "member", teams: ["tm_platform"], online: true, lastSeenAt: ago(0), agents: 1 },
-  { id: "usr_kai", name: "Kai Lindqvist", email: "kai@example.com", role: "member", teams: ["tm_cs"], online: false, lastSeenAt: ago(60 * 9), agents: 0 },
-  { id: "usr_lea", name: "Léa Dubois", email: "lea@example.com", role: "member", teams: ["tm_growth"], online: false, lastSeenAt: ago(60 * 24 * 6), agents: 1 },
-  { id: "usr_mo", name: "Mohammed Al-Rashid", email: "mo@example.com", role: "member", teams: ["tm_ops"], online: false, lastSeenAt: ago(60 * 30), agents: 0 },
-  { id: "usr_nia", name: "Nia Brooks", email: "nia@example.com", role: "member", teams: ["tm_platform"], online: false, lastSeenAt: ago(60 * 5), agents: 2 },
+const MEMBERS: Member[] = [
+  { id: ME.id, name: ME.name, email: ME.email, role: "admin", teams: ["tm_platform"], online: true, lastSeenAt: ago(0) },
+  { id: "usr_ben", name: "Ben Ito", email: "ben@example.com", role: "owner", teams: ["tm_platform", "tm_ops"], online: true, lastSeenAt: ago(1) },
+  { id: "usr_cleo", name: "Cleo Park", email: "cleo@example.com", role: "member", teams: ["tm_growth"], online: false, lastSeenAt: ago(60 * 3) },
+  { id: "usr_dev", name: "Dev Raman", email: "dev@example.com", role: "member", teams: [], online: false, lastSeenAt: ago(60 * 24 * 2) },
+  { id: "usr_eli", name: "Eliana Montgomery-Vasquez de la Fuente", email: "eliana.montgomery-vasquez.delafuente@customer-success.example.com", role: "member", teams: ["tm_cs", "tm_growth", "tm_ops", "tm_platform"], online: true, lastSeenAt: ago(0) },
+  { id: "usr_fay", name: "Fay Okafor", email: "fay@example.com", role: "admin", teams: ["tm_ops"], online: false, lastSeenAt: ago(25) },
+  { id: "usr_gus", name: "Gus", email: "g@example.com", role: "member", teams: ["tm_growth"], online: false, lastSeenAt: ago(60 * 24 * 41) },
+  { id: "usr_hana", name: "Hana Sato", email: "hana@example.com", role: "member", teams: ["tm_cs"], online: false, lastSeenAt: null, invited: true },
+  { id: "usr_ivo", name: "ivo.petrov@partner-agency.example.org", email: "ivo.petrov@partner-agency.example.org", role: "member", teams: [], online: false, lastSeenAt: null, invited: true },
+  { id: "usr_jun", name: "Jun Wei", email: "jun@example.com", role: "member", teams: ["tm_platform"], online: true, lastSeenAt: ago(0) },
+  { id: "usr_kai", name: "Kai Lindqvist", email: "kai@example.com", role: "member", teams: ["tm_cs"], online: false, lastSeenAt: ago(60 * 9) },
+  { id: "usr_lea", name: "Léa Dubois", email: "lea@example.com", role: "member", teams: ["tm_growth"], online: false, lastSeenAt: ago(60 * 24 * 6) },
+  { id: "usr_mo", name: "Mohammed Al-Rashid", email: "mo@example.com", role: "member", teams: ["tm_ops"], online: false, lastSeenAt: ago(60 * 30) },
+  { id: "usr_nia", name: "Nia Brooks", email: "nia@example.com", role: "member", teams: ["tm_platform"], online: false, lastSeenAt: ago(60 * 5) },
 ];
-/** A person's agent count is what the roster says they own, so the fixtures never disagree with themselves. */
-const MEMBERS: Member[] = MEMBER_ROWS.map((m) => ({ ...m, agents: ROSTER.filter((r) => PEOPLE[r[8]].id === m.id).length }));
 const TEAMS: Team[] = [
   { id: "tm_platform", name: "Platform", members: 5 },
   { id: "tm_growth", name: "Growth", members: 4 },

@@ -25,11 +25,12 @@ export function byTeam(members: Member[], teams: { id: string; name: string }[])
   return out.filter(([, rows]) => rows.length);
 }
 
-/** Where a person is: here now, when last seen, or invited and not joined. */
+/** Where a person is: here now, when last seen, or invited and not joined. Empty when the viewer may not see it. */
 export function presence(m: Member): string {
   if (m.invited) return "Invited, not joined yet";
   if (m.online) return "Here now";
-  return m.lastSeenAt ? `Last seen ${relative(m.lastSeenAt)}` : "Never signed in";
+  if (m.lastSeenAt === undefined) return "";
+  return m.lastSeenAt ? `Last seen ${relative(m.lastSeenAt)}` : "Not seen lately";
 }
 
 /** Every count on the page, from one place. Invited people are counted apart from people who joined, and every
@@ -85,7 +86,7 @@ export function OrgPage() {
           {({ members, teams }) =>
             !alone ? (
               <>
-                <Kpis members={members} counts={counts} />
+                <Kpis members={members} counts={counts} manager={viewer?.workspace.role !== "member"} />
                 <People members={members} teams={teams} manage={manage} owns={(m) => counts.byOwner.get(m.id) ?? 0} />
                 <Teams members={members} teams={teams} manage={manage} />
               </>
@@ -101,7 +102,7 @@ export function OrgPage() {
 
 const WEEK = 7 * 86_400_000;
 
-function Kpis({ members, counts }: { members: Member[]; counts: ReturnType<typeof agentCounts> }) {
+function Kpis({ members, counts, manager }: { members: Member[]; counts: ReturnType<typeof agentCounts>; manager: boolean }) {
   const joined = members.filter((m) => !m.invited);
   const here = joined.filter((m) => m.online);
   const week = joined.filter((m) => m.online || (m.lastSeenAt && Date.parse(m.lastSeenAt) >= now() - WEEK));
@@ -123,9 +124,10 @@ function Kpis({ members, counts }: { members: Member[]; counts: ReturnType<typeo
         meter={<TickMeter value={here.length} max={Math.max(1, joined.length)} label={`${here.length} of ${joined.length} here now`} tone="success" />}
         foot={here.length ? here.map((m) => m.name.split(" ")[0]).slice(0, 3).join(", ") + (here.length > 3 ? ` and ${here.length - 3} more` : "") : "No one right now"}
       />
-      <StatTile icon={Clock} label="Around this week" value={<LiveNumber value={week.length} />} foot={joined.length - week.length ? `${joined.length - week.length} not seen in a week` : "Everyone"} />
+      {/* Last activity and invitations are for owners and admins (Accounts' members page): a member is not shown counts built without them. */}
+      {manager ? <StatTile icon={Clock} label="Around this week" value={<LiveNumber value={week.length} />} foot={joined.length - week.length ? `${joined.length - week.length} not seen in a week` : "Everyone"} /> : null}
       <StatTile icon={Agents} label="Agents they own" value={<LiveNumber value={counts.owned} />} foot={top ? `${owners.length} ${owners.length === 1 ? "person owns" : "people own"} them, most ${top.name.split(" ")[0]} with ${owns(top)}` : "No one owns an agent yet"} />
-      <StatTile icon={Mail} label="Invitations waiting" tone={invited.length ? "attention" : undefined} value={<LiveNumber value={invited.length} />} foot={invited.length ? "Resend or cancel them in Accounts" : "Everyone invited has joined"} />
+      {manager ? <StatTile icon={Mail} label="Invitations waiting" tone={invited.length ? "attention" : undefined} value={<LiveNumber value={invited.length} />} foot={invited.length ? "Resend or cancel them in Accounts" : "Everyone invited has joined"} /> : null}
     </div>
   );
 }
@@ -235,7 +237,7 @@ function MemberSheet({ m, names, manage, onClose }: { m: Member | null; names: M
             rows={[
               ["Email", <span key="e" className="break-all">{m.email}</span>],
               ["Role", ROLE[m.role]],
-              ["Around", presence(m)],
+              ...(presence(m) ? ([["Around", presence(m)]] as [string, string][]) : []),
               ...(m.lastSeenAt && !m.online ? ([["Last seen", stamp(m.lastSeenAt)]] as [string, string][]) : []),
               ["Teams", m.teams.length ? m.teams.map((t) => names.get(t) ?? "A removed team").join(", ") : "No team"],
             ]}

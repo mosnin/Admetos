@@ -34,7 +34,7 @@ The Admetos app shows what every service holds: agents, held calls, activity, co
 | `connections` | pending | Connections: `GET /v1/connections` for a person token with `connections:read` (the scope is already in the manifest; ADRs 0035, 0045, 0046). |
 | `cards` | pending | Card vault: a person-token read of cards and their agent grants, never the number (ADR 0036). |
 | `audit` | pending | Accounts: the audit log as JSON for owners and admins (the console agent's surface). |
-| `members` | pending | Accounts: members, roles, teams and presence as JSON (ADR 0042, the multiplayer agent's surface). |
+| `members` | live: Accounts `GET /v1/orgs/:org/members` with a person's token at `urn:admetos:accounts` (`org:read`) | Accounts: presence. The answer mirrors the members page: every member sees names, emails, roles and teams; last activity and pending invitations are for owners and admins only; a personal workspace has no teams. Accounts keeps no presence, so only the viewer reads as here now. The Worker also names the people Drive shares are to from it ("Former member" for someone no longer in the workspace), and draws shares by id as before when Accounts does not answer. |
 | `drive` | pending | Admetos Drive (ADR 0053). |
 | `chat`, `send` | pending | The agent layer: a person's conversation with an agent (ADRs 0027, 0054), messages in the GENUI wire shape. |
 
@@ -53,6 +53,7 @@ The Admetos app shows what every service holds: agents, held calls, activity, co
 - Activity becomes work without claiming to know who acted; budgets in credits become micro-dollars; unlimited budgets are left out (`test/worker.test.ts`).
 - Every screen renders from the fake in each account shape; loading, error, pending and stale states render through the shared primitives (`test/screens.test.tsx`).
 - The manifest parses and has no problems as a first-party app (`test/worker.test.ts`).
+- Members: Accounts answers any member and nobody else, with manager-only facts left out for members and no teams in a personal workspace (accounts `test/setup.test.ts`); the Worker maps it, asks it once per request, names shares from it and never fails Drive when it does not answer (`test/worker-members.test.ts`, `test/worker-drive.test.ts`).
 
 ## Owner steps
 
