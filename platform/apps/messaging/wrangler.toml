@@ -7,7 +7,7 @@ compatibility_flags = ["nodejs_compat"]
 ISSUER = "https://accounts.admetos.org"
 ACCOUNTS_URL = "https://accounts.admetos.org"
 PUBLIC_URL = "https://messaging.admetos.org"
-# EVENTS_URL = "https://events.admetos.org"   # unset: events wait in the outbox and no approval prompts go out
+# EVENTS_URL = "https://events.admetos.org"   # unset: events wait in the outbox, no approval prompts go out, and Slack briefs and unfurls are off
 # PHOTON_IMESSAGE = "true"                     # the Photon project has shared iMessage lines
 # PHOTON_BASE_URL defaults to https://api.photon.codes
 # SLACK_APP_ID = "A0..."                       # opens a direct message with the bot from the Messaging page
@@ -31,7 +31,7 @@ PUBLIC_URL = "https://messaging.admetos.org"
 #   BIRD_WORKSPACE_ID       the Bird workspace
 #   BIRD_SIGNING_KEY        the signing key of the webhook subscription posting to <PUBLIC_URL>/v1/inbound/bird
 #   BIRD_CHANNELS           JSON, '{"sms":{"channelId":"<uuid>","address":"+1..."},"whatsapp":{"channelId":"<uuid>","address":"+1..."}}'
-#   MESSAGING_CLIENT_ID     the service's own first-party client: bus events and Govern's approval events
+#   MESSAGING_CLIENT_ID     the service's own first-party client: bus events, Govern's approval events and the Graph's reads
 #   MESSAGING_CLIENT_SECRET
 #   OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS  optional (ADR 0029)
 

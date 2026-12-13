@@ -121,6 +121,7 @@ export const COPY = {
   recorded: (decision: "approve" | "deny") => (decision === "approve" ? "Approved." : "Refused."),
   approveInBrowser: (link: string) => `Approve this one in your browser: ${link}`,
   noSuchPrompt: "That code doesn't match a request. It may have expired.",
+  linkFirst: (accounts: string) => `Link your Slack account to Admetos first: ${accounts}/messaging`,
   alreadyDecided: "That request is already decided.",
 } as const;
 
@@ -251,6 +252,7 @@ async function dropHandles(core: Core, handles: HandleRow[]): Promise<void> {
   await core.db.batch([
     core.db.prepare(`DELETE FROM verifications WHERE handle_id IN (${marks})`).bind(...ids),
     core.db.prepare(`DELETE FROM prompts WHERE handle_id IN (${marks})`).bind(...ids),
+    core.db.prepare(`DELETE FROM prompt_keys WHERE handle_id IN (${marks})`).bind(...ids),
     core.db.prepare(`DELETE FROM handles WHERE id IN (${marks})`).bind(...ids),
   ]);
   for (const h of handles) {
@@ -577,12 +579,22 @@ async function routeFor(core: Core, h: HandleRow, now: number, at: { provider: s
 async function answerPrompt(core: Core, h: HandleRow, m: InboundMessage, answer: { decision: "approve" | "deny"; nonce: string }): Promise<void> {
   const now = core.now();
   // Bound to the handle: a nonce quoted from any other handle matches nothing.
-  const p = await core.db.prepare("SELECT * FROM prompts WHERE handle_id = ? AND nonce_hash = ?").bind(h.id, await sha256(answer.nonce)).first<PromptRow>();
+  // A prompt's own nonce, or one a Slack list drew for this handle (prompt_keys): either answers the prompt once.
+  const hash = await sha256(answer.nonce);
+  const own = await core.db.prepare("SELECT * FROM prompts WHERE handle_id = ? AND nonce_hash = ?").bind(h.id, hash).first<PromptRow>();
+  const drawn = own
+    ? null
+    : await core.db
+        .prepare("SELECT p.*, k.may_approve AS key_may_approve, k.expires_at AS key_expires_at FROM prompt_keys k JOIN prompts p ON p.id = k.prompt_id WHERE k.handle_id = ? AND k.nonce_hash = ?")
+        .bind(h.id, hash)
+        .first<PromptRow & { key_may_approve: number; key_expires_at: number }>();
+  const p = own ?? drawn;
   const key = `answer:${m.deliveryId}`;
-  if (!p || p.expires_at <= now) return reply(core, h, COPY.noSuchPrompt, key);
+  if (!p || p.expires_at <= now || (drawn && drawn.key_expires_at <= now)) return reply(core, h, COPY.noSuchPrompt, key);
   if (p.answered_at || p.closed_at) return reply(core, h, COPY.alreadyDecided, key);
   const link = `${core.accountsUrl}/l/${encodeURIComponent(callApprovalUrn(p.approval))}`;
-  if (answer.decision === "approve" && p.may_approve !== 1) return reply(core, h, COPY.approveInBrowser(link), key);
+  const may = drawn ? drawn.key_may_approve : p.may_approve;
+  if (answer.decision === "approve" && may !== 1) return reply(core, h, COPY.approveInBrowser(link), key);
   const claimed = await core.db.prepare("UPDATE prompts SET answered_at = ?, decision = ? WHERE id = ? AND answered_at IS NULL AND closed_at IS NULL").bind(now, answer.decision, p.id).run();
   if (!claimed.meta.changes) return reply(core, h, COPY.alreadyDecided, key);
   await core.db.batch([
@@ -905,20 +917,68 @@ export async function promptForApproval(core: Core, orgId: string, event: { subj
     const may = mayApproveByReply({ channel: h.channel, verifiedAt: h.verified_at }, approval, now);
     const id = newId("ask");
     const inserted = await core.db
-      .prepare("INSERT OR IGNORE INTO prompts (id, person_id, org_id, handle_id, approval, nonce_hash, may_approve, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, r.person_id, orgId, h.id, approvalId, await sha256(nonce), may ? 1 : 0, Math.min(due, now + APPROVAL_NONCE_TTL_SECONDS * 1000), now)
+      .prepare("INSERT OR IGNORE INTO prompts (id, person_id, org_id, handle_id, approval, nonce_hash, may_approve, expires_at, created_at, title, sensitive) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, r.person_id, orgId, h.id, approvalId, await sha256(nonce), may ? 1 : 0, Math.min(due, now + APPROVAL_NONCE_TTL_SECONDS * 1000), now, approval.object.title, approval.sensitive === false ? 0 : 1)
       .run();
     if (!inserted.meta.changes) continue;
-    const text = may ? COPY.promptApprove(approval.object.title, nonce) : COPY.promptLink(approval.object.title, link, nonce);
-    // Where the channel draws buttons, each one is the same reply typed out.
-    const actions: ReplyAction[] = [
-      ...(may ? [{ label: "Approve", reply: `YES ${nonce}`, style: "primary" as const }] : []),
-      { label: "Refuse", reply: `NO ${nonce}`, style: "danger" as const },
-    ];
+    const { text, actions } = promptLines(approval.object.title, link, nonce, may);
     await reply(core, h, text, `prompt:${id}`, { actions, private: true });
     sent++;
   }
   return sent;
+}
+
+/** What a prompt says, and its buttons: where the channel draws them, each one is the same reply typed out. */
+function promptLines(title: string, link: string, nonce: string, may: boolean): { text: string; actions: ReplyAction[] } {
+  return {
+    text: may ? COPY.promptApprove(title, nonce) : COPY.promptLink(title, link, nonce),
+    actions: [...(may ? [{ label: "Approve", reply: `YES ${nonce}`, style: "primary" as const }] : []), { label: "Refuse", reply: `NO ${nonce}`, style: "danger" as const }],
+  };
+}
+
+/** Most requests one list draws, and most live keys one handle holds for one prompt. */
+export const HELD_LIST_MAX = 10;
+const KEYS_PER_PROMPT = 10;
+
+export interface HeldApproval {
+  approval: string;
+  title: string;
+  text: string;
+  actions: ReplyAction[];
+}
+
+/**
+ * The requests that still wait on a person in a workspace (ADR 0070): every
+ * prompt the service sent them there that is open, unanswered and not past
+ * its time, newest first. Each comes with a fresh nonce bound to the handle
+ * that asked, so its buttons are that handle's replies and nobody else's. A
+ * request may be approved from it only as the prompt itself allows it: Govern
+ * marked it not sensitive and the handle may approve by reply.
+ */
+export async function heldApprovals(core: Core, personId: string, orgId: string, h: HandleRow): Promise<HeldApproval[]> {
+  const now = core.now();
+  const { results } = await core.db
+    .prepare("SELECT * FROM prompts WHERE person_id = ? AND org_id = ? AND answered_at IS NULL AND closed_at IS NULL AND expires_at > ? ORDER BY created_at DESC, rowid DESC LIMIT ?")
+    .bind(personId, orgId, now, HELD_LIST_MAX)
+    .all<PromptRow>();
+  const out: HeldApproval[] = [];
+  for (const p of results) {
+    const nonce = newCode(APPROVAL_NONCE_LENGTH);
+    const may = mayApproveByReply({ channel: h.channel, verifiedAt: h.verified_at }, p.sensitive === 0 ? { sensitive: false } : {}, now);
+    await core.db.batch([
+      core.db
+        .prepare("INSERT INTO prompt_keys (prompt_id, person_id, org_id, handle_id, nonce_hash, may_approve, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(p.id, personId, orgId, h.id, await sha256(nonce), may ? 1 : 0, p.expires_at, now),
+      // A handle that keeps asking keeps only its newest few keys for a prompt.
+      core.db
+        .prepare("DELETE FROM prompt_keys WHERE prompt_id = ? AND handle_id = ? AND rowid NOT IN (SELECT rowid FROM prompt_keys WHERE prompt_id = ? AND handle_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)")
+        .bind(p.id, h.id, p.id, h.id, KEYS_PER_PROMPT),
+    ]);
+    const title = p.title ?? "A request";
+    const link = `${core.accountsUrl}/l/${encodeURIComponent(callApprovalUrn(p.approval))}`;
+    out.push({ approval: p.approval, title, ...promptLines(title, link, nonce, may) });
+  }
+  return out;
 }
 
 /** Govern decided, or the call ran: prompts for it stop taking answers. */
@@ -971,6 +1031,7 @@ async function applyEffect(core: Core, effect: NonNullable<ReturnType<typeof mes
         db.prepare("DELETE FROM settings WHERE person_id = ?").bind(effect.userId),
         db.prepare("DELETE FROM consents WHERE person_id = ?").bind(effect.userId),
         db.prepare("DELETE FROM prompts WHERE person_id = ?").bind(effect.userId),
+        db.prepare("DELETE FROM prompt_keys WHERE person_id = ?").bind(effect.userId),
         db.prepare("DELETE FROM messages WHERE person_id = ?").bind(effect.userId),
         db.prepare("DELETE FROM install_states WHERE person_id = ?").bind(effect.userId),
         // An install outlives the person who made it; their id does not.
@@ -983,6 +1044,7 @@ async function applyEffect(core: Core, effect: NonNullable<ReturnType<typeof mes
         db.prepare("DELETE FROM routes WHERE person_id = ? AND org_id = ?").bind(effect.userId, effect.org),
         db.prepare("DELETE FROM grants WHERE person_id = ? AND org_id = ?").bind(effect.userId, effect.org),
         db.prepare("UPDATE prompts SET closed_at = ? WHERE person_id = ? AND org_id = ? AND closed_at IS NULL").bind(core.now(), effect.userId, effect.org),
+        db.prepare("DELETE FROM prompt_keys WHERE person_id = ? AND org_id = ?").bind(effect.userId, effect.org),
         db.prepare("DELETE FROM messages WHERE person_id = ? AND org_id = ?").bind(effect.userId, effect.org),
         db.prepare("UPDATE settings SET default_org = NULL WHERE person_id = ? AND default_org = ?").bind(effect.userId, effect.org),
       ]);
@@ -992,6 +1054,7 @@ async function applyEffect(core: Core, effect: NonNullable<ReturnType<typeof mes
         db.prepare("DELETE FROM routes WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM grants WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM prompts WHERE org_id = ?").bind(effect.org),
+        db.prepare("DELETE FROM prompt_keys WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM messages WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM consumers WHERE org_id = ?").bind(effect.org),
         db.prepare("DELETE FROM agents WHERE org_id = ?").bind(effect.org),
@@ -1036,6 +1099,7 @@ export async function upkeep(core: Core): Promise<{ expired: number }> {
     core.db.prepare("DELETE FROM messages WHERE created_at < ?").bind(now - 30 * DAY),
     core.db.prepare("DELETE FROM deliveries WHERE at < ?").bind(now - 7 * DAY),
     core.db.prepare("DELETE FROM prompts WHERE expires_at < ?").bind(now - 7 * DAY),
+    core.db.prepare("DELETE FROM prompt_keys WHERE expires_at < ?").bind(now),
     core.db.prepare("DELETE FROM lifecycle_events WHERE at < ?").bind(now - 30 * DAY),
     core.db.prepare("DELETE FROM install_states WHERE expires_at < ?").bind(now),
   ]);

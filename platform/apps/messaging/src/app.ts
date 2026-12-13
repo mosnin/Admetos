@@ -25,6 +25,8 @@ import { createLogger, errorFields, setSpanAttributes } from "@admetos/sdk/trace
 import { faceSvg, faceSwatch, facePng } from "./face.js";
 import { listInstalls, type InstallFlow } from "./installs.js";
 import { handleRpc, type McpCaller } from "./mcp.js";
+import { SLACK_PROVIDER } from "./slack.js";
+import type { SlackSurfaces } from "./slack-surfaces.js";
 import {
   Refused,
   acknowledge,
@@ -60,6 +62,10 @@ export interface Deps {
   manifest: Record<string, unknown>;
   /** Providers whose app an admin adds to a workspace's own account (Slack). */
   installs?: readonly InstallFlow[];
+  /** Slack's command, Home tab and unfurls (ADR 0070), when Slack is on. */
+  slack?: SlackSurfaces;
+  /** Runs work after the answer went (a Worker's `waitUntil`). Unset: the work runs before answering. */
+  defer?: (work: Promise<void>) => void;
 }
 
 type Env = { Variables: { claims: AccessTokenClaims } };
@@ -284,6 +290,18 @@ export function createApp(deps: Deps) {
     const text = await c.req.text();
     if (text.length > 256 * 1024) return c.json({ error: "too_large" }, 413);
     const req = { headers: c.req.raw.headers, body: text, now: core.now() };
+    // Slack's own surfaces answer for themselves, within the three seconds Slack waits; slow work follows.
+    if (provider.name === SLACK_PROVIDER && deps.slack) {
+      const surface = await deps.slack.accept(req);
+      if (surface) {
+        if (surface.later) {
+          const work = surface.later().catch((err: unknown) => log.warn("slack follow-up failed", errorFields(err)));
+          if (deps.defer) deps.defer(work);
+          else await work;
+        }
+        return c.body(surface.answer.body, surface.answer.status, { "content-type": surface.answer.contentType });
+      }
+    }
     const delivery: ProviderDelivery | null = provider.accept ? await provider.accept(req) : await provider.receive(req).then((messages) => (messages ? { messages, receipts: [] } : null));
     // Not from the provider: refuse without saying why.
     if (!delivery) return c.json({ error: "unauthorized" }, 401);

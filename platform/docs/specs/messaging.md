@@ -1,6 +1,6 @@
 # Account messaging
 
-Why: ADR 0037, ADR 0063, ADR 0066. Types: `@admetos/contracts` `messaging.ts`. Service: `apps/messaging` (`messaging.admetos.org`). Providers: Photon 2.0 (`src/photon.ts`: iMessage, WhatsApp, Telegram, SMS, email), Slack (`src/slack.ts`, app manifest `slack-app-manifest.yaml`), Bird (`src/bird.ts`: SMS, WhatsApp); the fake is `fakeMessagingProvider` in `@admetos/conformance`.
+Why: ADR 0037, ADR 0063, ADR 0066, ADR 0070. Types: `@admetos/contracts` `messaging.ts`. Service: `apps/messaging` (`messaging.admetos.org`). Providers: Photon 2.0 (`src/photon.ts`: iMessage, WhatsApp, Telegram, SMS, email), Slack (`src/slack.ts`, app manifest `slack-app-manifest.yaml`), Bird (`src/bird.ts`: SMS, WhatsApp); the fake is `fakeMessagingProvider` in `@admetos/conformance`.
 
 ## Who calls what
 
@@ -29,7 +29,7 @@ Agent tokens are refused on the REST routes: agents send through the gateway, wh
 | `PUT /v1/manage/default` | | 204; the token's workspace, which must have a route |
 | `PUT` or `DELETE /v1/manage/grants/:sender` | sender `agent:<id>` or `app:<id>` | 204 |
 | `GET /v1/manage/installs` | | `{providers, installs: [{provider, id, name, installedAt}]}` for the token's workspace; never a credential |
-| `POST /v1/manage/installs/:provider` | owner or admin | 201 `{url}`: send them there to add the app (Slack OAuth v2, eight bot scopes) |
+| `POST /v1/manage/installs/:provider` | owner or admin | 201 `{url}`: send them there to add the app (Slack OAuth v2, eleven bot scopes) |
 | `DELETE /v1/manage/installs/:provider/:id` | owner or admin | 204; the token is revoked at the provider |
 
 The install callback sends the admin to `<accounts>/messaging?slack=<outcome>`: `installed`, `taken` (that Slack workspace belongs to another Admetos workspace), `expired` (the state is unknown, used or older than ten minutes), `cancelled`, `failed`, `unsupported` (Enterprise Grid org-wide).
@@ -52,6 +52,21 @@ Refusal codes: `invalid_address`, `already_linked`, `too_many_handles`, `channel
 A message marked `ambient` (a Slack channel message that does not mention the bot) skips steps 1 to 5: it is kept only from a linked person routed in the workspace when it names an agent or is in a known thread, and otherwise dropped without a record or an answer.
 
 Nothing the Slack bot receives becomes knowledge: Slack reaches search and memory only through a person's own Connections link (ADR 0069).
+
+## Slack surfaces
+
+ADR 0070. Served from `src/slack-surfaces.ts` on `POST /v1/inbound/slack`, after the same signature check as every Slack request; anything that is not one of them goes to the adapter. Each acts for one member: the Slack workspace's install picks the Admetos workspace, the member's verified Slack handle picks the person, and the person's route in that workspace proves membership.
+
+| surface | Slack sends | unlinked member | linked, no route there | linked and routed |
+|---|---|---|---|---|
+| `/admetos help` (or nothing, or anything unknown) | a command | the help lines | same | same |
+| `/admetos ask <agent> <question>`, `/admetos @Agent question` | a command | the link prompt | the unrouted line | recorded as a mention of that agent (inbound order step 6), answered in the member's direct message; `No agent here goes by that name.` otherwise |
+| `/admetos brief <urn or admetos.org /l/ link>` | a command | the link prompt | the unrouted line | an empty acknowledgement, then the card through `response_url` (`hooks.slack.com` only); missing, another workspace's and unreadable records all answer `Nothing to show for that.` |
+| `/admetos approvals` | a command | the link prompt | the unrouted line | the open prompts for the person there, each with a fresh nonce bound to this handle |
+| Home tab | `app_home_opened` (tab `home`) | the link prompt | the unrouted line | what waits on them, and the workspace's agents with status |
+| unfurl | `link_shared` | nothing | nothing | each admetos.org record link whose record has a card in the workspace, through `chat.unfurl` |
+
+Home and unfurl deliveries are acknowledged at once and handled once per `event_id` (`delivery` id `surface:<event_id>`). Briefs and unfurls read the Graph (`/v1/graph/nodes/:urn`, `/v1/graph/search?is=agent`) with the installation token's `events:read`, bound to the install's workspace. A button press in the Home tab or on a command's private answer is a reply like any other, answered in the member's direct message. Nothing a surface reads is stored.
 
 Receipts in the same delivery are applied once each, never backwards, and published as `message.delivered`.
 

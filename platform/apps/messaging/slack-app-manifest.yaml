@@ -16,12 +16,21 @@ display_information:
   background_color: "#111111"
 features:
   app_home:
-    home_tab_enabled: false
+    home_tab_enabled: true
     messages_tab_enabled: true
     messages_tab_read_only_enabled: false
   bot_user:
     display_name: Admetos
     always_online: false
+  slash_commands:
+    - command: /admetos
+      url: https://messaging.admetos.org/v1/inbound/slack
+      description: Ask an agent, see a record, or answer what waits on you.
+      usage_hint: ask <agent> <question> | brief <link> | approvals | help
+      should_escape: false
+  unfurl_domains:
+    - admetos.org
+    - accounts.admetos.org
 oauth_config:
   redirect_urls:
     - https://messaging.admetos.org/v1/installs/slack/callback
@@ -31,10 +40,13 @@ oauth_config:
       - channels:history
       - chat:write
       - chat:write.customize
+      - commands
       - groups:history
       - im:history
       - im:read
       - im:write
+      - links:read
+      - links:write
 settings:
   event_subscriptions:
     request_url: https://messaging.admetos.org/v1/inbound/slack
@@ -43,6 +55,8 @@ settings:
       - message.channels
       - message.groups
       - message.im
+      - app_home_opened
+      - link_shared
       - app_uninstalled
       - tokens_revoked
   interactivity:
