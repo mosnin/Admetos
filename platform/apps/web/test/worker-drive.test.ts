@@ -1,0 +1,310 @@
+// The Worker's /api/drive routes: every call reaches Drive over the service binding as the signed-in person,
+// writes come only from this origin, an upload's credential never leaves the Worker (the page holds a sealed
+// handle bound to the person), and Drive's refusals reach the page as the app's closed set of codes.
+import type { DriveFile, DriveFolder, DriveResult, DriveService } from "@admetos/contracts";
+import { describe, expect, it } from "vitest";
+import worker, { type Env, SESSION_COOKIE } from "../worker/index";
+import { seal, sealKey } from "../worker/seal";
+import { toDriveDetail, toDriveItems, toDriveShare } from "../worker/shapes";
+import { memoryStorage, type SessionRecord, Vault } from "../worker/vault";
+
+const KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
+const ORIGIN = "https://app.admetos.test";
+const record: SessionRecord = { sub: "usr_1", sid: "sid_1", name: "Ada", email: "ada@example.com", org: { id: "org_1", slug: "northwind", name: "Northwind", role: "admin", personal: false }, refreshToken: "rt_0", createdAt: 0 };
+const FILE = "fil_aaaaaaaaaaaaaaaa";
+const FOLDER = "fld_bbbbbbbbbbbbbbbb";
+const SHARE = "shr_cccccccccccccccc";
+const VER = "ver_dddddddddddddddd";
+const ok = <T>(value: T): DriveResult<T> => ({ ok: true, value });
+const no = (code: string): DriveResult<never> => ({ ok: false, code, message: "Drive's own words, never shown" });
+
+const at = "2026-12-08T15:00:00.000Z";
+const file = (over: Partial<DriveFile> = {}): DriveFile =>
+  ({
+    id: FILE,
+    urn: `urn:admetos:drive:file:${FILE}`,
+    space: { kind: "workspace" },
+    folderId: null,
+    name: "Plan.md",
+    mediaType: "text/markdown",
+    bytes: 12,
+    sha256: "x",
+    version: 2,
+    versionId: VER,
+    scan: "clean",
+    excerpt: null,
+    createdBy: { type: "user", id: "usr_1" },
+    createdAt: at,
+    updatedAt: at,
+    trashedAt: null,
+    ...over,
+  }) as DriveFile;
+const folder = (over: Partial<DriveFolder> = {}): DriveFolder => ({ id: FOLDER, urn: `urn:admetos:drive:folder:${FOLDER}`, space: { kind: "workspace" }, parentId: null, name: "Reports", createdAt: at, trashedAt: null, ...over }) as DriveFolder;
+
+function setup(over: Partial<Record<keyof DriveService, (...a: never[]) => unknown>> = {}) {
+  const calls: { method: string; args: unknown[] }[] = [];
+  const base: Partial<Record<keyof DriveService, (...a: never[]) => unknown>> = {
+    list: () => ok({ folder: folder(), path: [folder({ id: "fld_eeeeeeeeeeeeeeee", name: "Top" })], folders: [], files: [file()] }),
+    search: () => ok([file()]),
+    usage: () => ({ bytes: 12, quota: 100, freeBytes: 0 }),
+    get: () => ok({ ...file(), versions: [{ id: VER, version: 2, bytes: 12, createdAt: at }], shares: [] }),
+    createFolder: () => ok(folder()),
+    startUpload: () => ok({ uploadId: "upl_ffffffffffffffff", url: "https://drive.example/v1/uploads/upl_ffffffffffffffff", token: "dut_secretsecretsecretsecretsecret00", partBytes: 8 * 1024 * 1024, parts: 2, expiresAt: at }),
+    putPart: (_id: never, _t: never, n: never, bytes: never) => ok({ n, bytes: (bytes as Uint8Array).length }),
+    uploadStatus: () => ok({ status: "open", parts: 2, received: [1], expiresAt: at }),
+    completeUpload: () => ok(file()),
+    abortUpload: () => ok(null),
+    rename: () => ok(null),
+    move: () => ok(null),
+    trash: () => ok(null),
+    restore: () => ok(null),
+    purge: () => ok(null),
+    restoreVersion: () => ok(null),
+    share: () => ok({ shareId: SHARE, linkUrl: "https://drive.example/l/dlk_x" }),
+    unshare: () => ok(null),
+    contentUrl: () => ok({ url: "https://drive.example/c/signed", expiresAt: at }),
+    ...over,
+  };
+  const DRIVE = new Proxy({} as DriveService, {
+    get: (_t, method: string) =>
+      async (...args: unknown[]) => {
+        calls.push({ method, args });
+        return (base[method as keyof DriveService] as (...a: unknown[]) => unknown)(...args);
+      },
+  });
+  return { calls, DRIVE };
+}
+
+async function harness(drive: DriveService, r: SessionRecord = record) {
+  const vault = new Vault(memoryStorage(), async () => ({ accessToken: "at", expiresIn: 300, refreshToken: null }));
+  await vault.create(r);
+  const env = { APP_ORIGIN: ORIGIN, SESSION_KEY: KEY, VAULT: { idFromName: (s: string) => s, get: () => vault }, DRIVE: drive } as unknown as Env;
+  const cookie = `${SESSION_COOKIE}=${await seal(await sealKey(KEY), SESSION_COOKIE, { sid: r.sid, sub: r.sub }, 600)}`;
+  const call = async (method: string, path: string, body?: BodyInit | object, origin = ORIGIN) => {
+    const raw = body instanceof Uint8Array || typeof body === "string" ? body : body ? JSON.stringify(body) : undefined;
+    const res = await worker.fetch(new Request(`${ORIGIN}${path}`, { method, headers: { cookie, origin, ...(raw && !(body instanceof Uint8Array) ? { "content-type": "application/json" } : {}) }, body: raw as BodyInit | undefined, redirect: "manual" }), env);
+    const text = await res.text();
+    return { status: res.status, body: text ? (JSON.parse(text) as Record<string, unknown>) : null, headers: res.headers };
+  };
+  return { call, env };
+}
+
+const CALLER = { orgId: "org_1", userId: "usr_1", role: "admin", personal: false };
+
+describe("/api/drive", () => {
+  it("lists a folder as the person, with the folder's name and the folders above it", async () => {
+    const { calls, DRIVE } = setup();
+    const { call } = await harness(DRIVE);
+    const r = await call("GET", `/api/drive?folder=${FOLDER}`);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ folder: { id: FOLDER, name: "Reports", space: "workspace" }, path: [{ id: "fld_eeeeeeeeeeeeeeee", name: "Top" }], items: [{ id: FILE, name: "Plan.md" }] });
+    expect(calls[0]).toEqual({ method: "list", args: [CALLER, { space: { kind: "workspace" }, folderId: FOLDER }] });
+    await call("GET", "/api/drive?space=private");
+    expect(calls[1]!.args[1]).toEqual({ space: { kind: "private", userId: "usr_1" }, folderId: null });
+    await call("GET", "/api/drive?trash=1");
+    expect(calls[2]!.args[1]).toEqual({ space: { kind: "workspace" }, folderId: null, trashed: true });
+    await call("GET", "/api/drive?trash=1&space=private");
+    expect(calls[3]!.args[1]).toEqual({ space: { kind: "private", userId: "usr_1" }, folderId: null, trashed: true });
+    expect((await call("GET", "/api/drive?folder=../../etc")).status).toBe(404);
+  });
+
+  it("a personal workspace has no private space of its own: its Drive already is one", async () => {
+    const { calls, DRIVE } = setup();
+    const { call } = await harness(DRIVE, { ...record, org: { ...record.org!, personal: true, slug: "p-abcdefabcdef", role: "owner" } });
+    await call("GET", "/api/drive?space=private");
+    expect(calls[0]!.args[1]).toEqual({ space: { kind: "workspace" }, folderId: null });
+  });
+
+  it("searches, reads usage, a file's detail, and opens a file by a signed redirect", async () => {
+    const { calls, DRIVE } = setup();
+    const { call } = await harness(DRIVE);
+    expect((await call("GET", "/api/drive/search?q=plan")).body).toMatchObject([{ id: FILE }]);
+    expect(calls.at(-1)).toEqual({ method: "search", args: [CALLER, "plan"] });
+    expect((await call("GET", "/api/drive/search?q=")).body).toEqual([]);
+    expect((await call("GET", "/api/drive/usage")).body).toEqual({ bytes: 12, quota: 100 });
+    expect((await call("GET", `/api/drive/files/${FILE}`)).body).toMatchObject({ version: 2, versions: [{ id: VER, current: true }] });
+    const open = await call("GET", `/api/drive/files/${FILE}/open?download=1`);
+    expect(open.status).toBe(302);
+    expect(open.headers.get("location")).toBe("https://drive.example/c/signed");
+    expect(calls.at(-1)).toEqual({ method: "contentUrl", args: [CALLER, FILE, { download: true }] });
+  });
+
+  it("refuses every write from another origin", async () => {
+    const { calls, DRIVE } = setup();
+    const { call } = await harness(DRIVE);
+    expect((await call("POST", `/api/drive/items/${FILE}/trash`, {}, "https://evil.example")).status).toBe(403);
+    expect((await call("POST", "/api/drive/folders", { name: "x", parent: null }, "https://evil.example")).status).toBe(403);
+    expect(calls).toEqual([]);
+  });
+
+  it("an upload's credential stays in the Worker: the page gets a sealed handle bound to the person", async () => {
+    const { calls, DRIVE } = setup();
+    const { call } = await harness(DRIVE);
+    const start = await call("POST", "/api/drive/uploads", { name: "Big.bin", bytes: 9 * 1024 * 1024, folder: FOLDER });
+    expect(start.status).toBe(201);
+    expect(start.body).toMatchObject({ parts: 2, partBytes: 8 * 1024 * 1024 });
+    expect(JSON.stringify(start.body)).not.toMatch(/dut_|upl_|drive\.example/);
+    expect(calls[0]).toEqual({ method: "startUpload", args: [CALLER, { space: { kind: "workspace" }, folderId: FOLDER, name: "Big.bin", bytes: 9 * 1024 * 1024 }] });
+    const handle = start.body!.handle as string;
+    const part = await call("POST", `/api/drive/uploads/${handle}/parts/1`, new Uint8Array([1, 2, 3]));
+    expect(part).toMatchObject({ status: 200, body: { n: 1 } });
+    expect(calls[1]!.method).toBe("putPart");
+    expect(calls[1]!.args.slice(0, 3)).toEqual(["upl_ffffffffffffffff", "dut_secretsecretsecretsecretsecret00", 1]);
+    expect(Array.from(calls[1]!.args[3] as Uint8Array)).toEqual([1, 2, 3]);
+    expect((await call("GET", `/api/drive/uploads/${handle}`)).body).toEqual({ state: "open", received: [1] });
+    expect((await call("POST", `/api/drive/uploads/${handle}/complete`)).body).toMatchObject({ id: FILE });
+    expect((await call("POST", `/api/drive/uploads/${handle}/abort`)).status).toBe(200);
+
+    // Another person holding the handle reaches nothing; nor does a forged one.
+    const other = await harness(DRIVE, { ...record, sub: "usr_2", sid: "sid_2" });
+    expect((await other.call("POST", `/api/drive/uploads/${handle}/parts/1`, new Uint8Array([1]))).status).toBe(404);
+    expect((await call("POST", `/api/drive/uploads/abc.def/complete`)).status).toBe(404);
+    expect(calls.filter((c) => c.method === "putPart")).toHaveLength(1);
+  });
+
+  it("says an upload finished, with its version, so a page that lost the answer finishes it again and resends nothing", async () => {
+    let status: Record<string, unknown> = { status: "completed", parts: 2, received: [], expiresAt: at, fileId: FILE, versionId: VER };
+    const { DRIVE } = setup({ uploadStatus: () => ok(status) });
+    const { call } = await harness(DRIVE);
+    const handle = (await call("POST", "/api/drive/uploads", { name: "Big.bin", bytes: 9 * 1024 * 1024 })).body!.handle as string;
+    expect(await call("GET", `/api/drive/uploads/${handle}`)).toMatchObject({ status: 200, body: { state: "completed", received: [], versionId: VER } });
+    status = { status: "completing", parts: 2, received: [], expiresAt: at };
+    expect((await call("GET", `/api/drive/uploads/${handle}`)).status).toBe(503);
+    status = { status: "aborted", parts: 2, received: [], expiresAt: at };
+    expect((await call("GET", `/api/drive/uploads/${handle}`)).status).toBe(409);
+  });
+
+  it("refuses a part larger than Drive's part size before it reaches Drive", async () => {
+    const { calls, DRIVE } = setup();
+    const { call } = await harness(DRIVE);
+    const handle = (await call("POST", "/api/drive/uploads", { name: "a", bytes: 1, folder: null })).body!.handle as string;
+    const big = await call("POST", `/api/drive/uploads/${handle}/parts/1`, new Uint8Array(8 * 1024 * 1024 + 1));
+    expect(big).toMatchObject({ status: 413, body: { error: "too_large" } });
+    expect(calls.map((c) => c.method)).toEqual(["startUpload"]);
+  });
+
+  it("renames, moves, trashes, restores, purges and restores a version, checking each id's shape", async () => {
+    const { calls, DRIVE } = setup();
+    const { call } = await harness(DRIVE);
+    expect((await call("POST", "/api/drive/folders", { name: "Q4", parent: FOLDER })).body).toMatchObject({ id: FOLDER, kind: "folder" });
+    expect(calls.at(-1)).toEqual({ method: "createFolder", args: [CALLER, { space: { kind: "workspace" }, parentId: FOLDER, name: "Q4" }] });
+    await call("POST", `/api/drive/items/${FILE}/rename`, { name: "New.md" });
+    expect(calls.at(-1)).toEqual({ method: "rename", args: [CALLER, FILE, "New.md"] });
+    await call("POST", `/api/drive/items/${FILE}/move`, { folder: null });
+    expect(calls.at(-1)).toEqual({ method: "move", args: [CALLER, FILE, null] });
+    await call("POST", `/api/drive/items/${FOLDER}/trash`, {});
+    expect(calls.at(-1)).toEqual({ method: "trash", args: [CALLER, FOLDER] });
+    await call("POST", `/api/drive/items/${FOLDER}/restore`, {});
+    await call("POST", `/api/drive/items/${FILE}/purge`, {});
+    expect(calls.at(-1)).toEqual({ method: "purge", args: [CALLER, FILE] });
+    await call("POST", `/api/drive/files/${FILE}/versions/${VER}/restore`, {});
+    expect(calls.at(-1)).toEqual({ method: "restoreVersion", args: [CALLER, FILE, VER] });
+    const n = calls.length;
+    expect((await call("POST", `/api/drive/items/${FOLDER}/rename`, { name: "x" })).status).toBe(400);
+    expect((await call("POST", `/api/drive/items/${FOLDER}/purge`, {})).status).toBe(404);
+    expect((await call("POST", `/api/drive/items/${FILE}/move`, { folder: "nope" })).status).toBe(400);
+    expect((await call("POST", `/api/drive/items/${FILE}/move`, {})).status).toBe(400);
+    expect((await call("POST", `/api/drive/items/${FILE}/rename`, { name: "" })).status).toBe(400);
+    expect(calls.length).toBe(n);
+  });
+
+  it("shares with a person, an agent, the workspace and a link that ends, and revokes", async () => {
+    const { calls, DRIVE } = setup();
+    const { call } = await harness(DRIVE);
+    await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "person", id: "usr_2" }, role: "editor" });
+    expect(calls.at(-1)!.args[2]).toEqual({ grantee: { kind: "person", userId: "usr_2" }, role: "editor" });
+    await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "agent", id: "agt_01scout00" }, role: "viewer" });
+    expect(calls.at(-1)!.args[2]).toEqual({ grantee: { kind: "agent", agentId: "agt_01scout00" }, role: "viewer" });
+    const ws = await call("POST", `/api/drive/items/${FOLDER}/shares`, { to: { kind: "workspace" }, role: "viewer" });
+    expect(calls.at(-1)!.args[2]).toEqual({ grantee: { kind: "workspace", orgId: "org_1" }, role: "viewer" });
+    expect(ws.body).toMatchObject({ share: { id: SHARE, kind: "workspace", name: "Northwind" } });
+    const link = await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "link", days: 7 }, role: "viewer" });
+    expect(link.body).toMatchObject({ linkUrl: "https://drive.example/l/dlk_x", share: { kind: "link", ref: null } });
+    const expiresAt = (calls.at(-1)!.args[2] as { expiresAt: string }).expiresAt;
+    expect(Date.parse(expiresAt) - Date.now()).toBeGreaterThan(6.9 * 86_400_000);
+    const n = calls.length;
+    expect((await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "link", days: 365 }, role: "viewer" })).status).toBe(400);
+    expect((await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "agent", id: "x" }, role: "viewer" })).status).toBe(400);
+    expect((await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "workspace" }, role: "owner" })).status).toBe(400);
+    // A link opens a file only: a folder behind one could never be read, so none is made.
+    expect((await call("POST", `/api/drive/items/${FOLDER}/shares`, { to: { kind: "link", days: 7 }, role: "viewer" })).status).toBe(400);
+    expect(calls.length).toBe(n);
+    await call("POST", `/api/drive/shares/${SHARE}/revoke`, {});
+    expect(calls.at(-1)).toEqual({ method: "unshare", args: [CALLER, SHARE] });
+  });
+
+  it("says where each search result lives, so Move opens in its space and folder", async () => {
+    const { DRIVE } = setup({ search: () => ok([file({ space: { kind: "private", userId: "usr_1" }, folderId: FOLDER }), file({ id: "fil_bbbbbbbbbbbbbbbb", space: { kind: "app", appId: "operate" } })]) });
+    const { call } = await harness(DRIVE);
+    const r = await call("GET", "/api/drive/search?q=plan");
+    expect(r.body).toMatchObject([{ id: FILE, space: "private", folder: FOLDER }, { id: "fil_bbbbbbbbbbbbbbbb", folder: null }]);
+    expect((r.body as unknown as Record<string, unknown>[])[1]).not.toHaveProperty("space");
+  });
+
+  it("lists a folder's grants for the share sheet", async () => {
+    const { calls, DRIVE } = setup({ getFolder: () => ok({ ...folder(), shares: [{ id: SHARE, target: { kind: "folder", id: FOLDER }, grantee: { kind: "person", userId: "usr_2" }, role: "editor", expiresAt: null, createdAt: at }] }) });
+    const { call } = await harness(DRIVE);
+    expect(await call("GET", `/api/drive/folders/${FOLDER}`)).toMatchObject({ status: 200, body: { shares: [{ id: SHARE, kind: "person", ref: "usr_2", role: "editor" }] } });
+    expect(calls.at(-1)).toEqual({ method: "getFolder", args: [CALLER, FOLDER] });
+    expect((await call("GET", "/api/drive/folders/../x")).status).toBe(404);
+  });
+
+  it("answers Drive's refusals as the app's codes, never with Drive's words", async () => {
+    const codes: [string, number, string][] = [
+      ["not_found", 404, "not_found"],
+      ["blocked", 404, "not_found"],
+      ["invalid", 400, "invalid"],
+      ["forbidden", 403, "forbidden"],
+      ["quota_exceeded", 413, "full"],
+      ["too_large", 413, "too_large"],
+      ["payment_required", 402, "unpaid"],
+      ["upload_closed", 409, "conflict"],
+      ["unavailable", 503, "unavailable"],
+    ];
+    for (const [code, status, error] of codes) {
+      const { DRIVE } = setup({ rename: () => no(code) });
+      const { call } = await harness(DRIVE);
+      const r = await call("POST", `/api/drive/items/${FILE}/rename`, { name: "x" });
+      expect({ status: r.status, body: r.body }).toEqual({ status, body: { error } });
+    }
+  });
+
+  it("answers pending when Drive is not bound", async () => {
+    const { call } = await harness(undefined as unknown as DriveService);
+    expect((await call("GET", "/api/drive")).status).toBe(501);
+  });
+});
+
+describe("Drive's shapes for the page", () => {
+  const viewer = { id: "usr_1", name: "Ada" };
+  it("the trash keeps only what is trashed, newest first; every other view drops it and blocked files", () => {
+    const l = {
+      folder: null,
+      folders: [folder(), folder({ id: "fld_gone000000000000", name: "Old", trashedAt: "2026-12-07T00:00:00.000Z" })],
+      files: [file(), file({ id: "fil_bin0000000000000", trashedAt: "2026-12-08T00:00:00.000Z" }), file({ id: "fil_bad0000000000000", scan: "blocked" })],
+    };
+    expect(toDriveItems(l, viewer).map((d) => d.id)).toEqual([FOLDER, FILE]);
+    const trash = toDriveItems(l, viewer, { trash: true });
+    expect(trash.map((d) => [d.id, d.trashedAt])).toEqual([
+      ["fld_gone000000000000", "2026-12-07T00:00:00.000Z"],
+      ["fil_bin0000000000000", "2026-12-08T00:00:00.000Z"],
+    ]);
+  });
+
+  it("names the viewer's own workspace on a share, and only that", () => {
+    const ws = { id: "org_1", name: "Northwind" };
+    const base = { id: SHARE, target: { kind: "file" as const, id: FILE }, role: "viewer" as const, expiresAt: null, createdAt: at };
+    expect(toDriveShare({ ...base, grantee: { kind: "workspace", orgId: "org_1" } }, ws)).toMatchObject({ kind: "workspace", ref: "org_1", name: "Northwind" });
+    expect(toDriveShare({ ...base, grantee: { kind: "workspace", orgId: "org_2" } }, ws)).toMatchObject({ ref: "org_2", name: null });
+    expect(toDriveShare({ ...base, grantee: { kind: "link" } }, ws)).toMatchObject({ kind: "link", ref: null });
+  });
+
+  it("a file's detail marks its current version", () => {
+    const d = toDriveDetail({ ...file(), versions: [{ id: VER, version: 2, bytes: 12, createdAt: at }, { id: "ver_old0000000000000", version: 1, bytes: 4, createdAt: at }], shares: [] }, viewer, { id: "org_1", name: "Northwind" });
+    expect(d.versions.map((v) => [v.version, v.current])).toEqual([
+      [2, true],
+      [1, false],
+    ]);
+    expect(d.item.by.name).toBe("Ada");
+  });
+});

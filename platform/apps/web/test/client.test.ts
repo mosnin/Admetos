@@ -18,7 +18,33 @@ describe("client port", () => {
   });
 
   it("lists exactly the surfaces the http adapter calls as live", () => {
-    expect((Object.keys(SURFACES) as Surface[]).filter((s) => SURFACES[s].status === "live").sort()).toEqual(["drive", "saveSetup", "setAgentColor", "setup", "viewer", "wallet", "work"]);
+    expect((Object.keys(SURFACES) as Surface[]).filter((s) => SURFACES[s].status === "live").sort()).toEqual([
+      "drive",
+      "driveAbortUpload",
+      "driveFile",
+      "driveFinishUpload",
+      "driveFolderShares",
+      "driveMove",
+      "driveNewFolder",
+      "drivePurge",
+      "driveRename",
+      "driveRestore",
+      "driveRestoreVersion",
+      "driveSearch",
+      "driveSendPart",
+      "driveShare",
+      "driveStartUpload",
+      "driveTrash",
+      "driveUnshare",
+      "driveUploadStatus",
+      "driveUsage",
+      "saveSetup",
+      "setAgentColor",
+      "setup",
+      "viewer",
+      "wallet",
+      "work",
+    ]);
   });
 
   it("votes are idempotent and multi-person approvals count down", async () => {

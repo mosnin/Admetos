@@ -128,6 +128,9 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   get(c: DriveCaller, id: string) {
     return this.service().get(c, id);
   }
+  getFolder(c: DriveCaller, id: string) {
+    return this.service().getFolder(c, id);
+  }
   search(c: DriveCaller, q: string) {
     return this.service().search(c, q);
   }
@@ -136,6 +139,18 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   }
   startUpload(c: DriveCaller, input: { space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string }) {
     return this.service().startUpload(c, input);
+  }
+  putPart(uploadId: string, token: string, n: number, bytes: Uint8Array) {
+    return this.service().putPart(uploadId, token, n, bytes);
+  }
+  uploadStatus(uploadId: string, token: string) {
+    return this.service().uploadStatus(uploadId, token);
+  }
+  completeUpload(uploadId: string, token: string) {
+    return this.service().completeUpload(uploadId, token);
+  }
+  abortUpload(uploadId: string, token: string) {
+    return this.service().abortUpload(uploadId, token);
   }
   rename(c: DriveCaller, id: string, name: string) {
     return this.service().rename(c, id, name);

@@ -153,11 +153,15 @@ export function SkeletonRows({ rows = 5, label = "Loading" }: { rows?: number; l
   );
 }
 
-const ERROR_COPY: Record<ClientError["code"], string> = {
+export const ERROR_COPY: Record<ClientError["code"], string> = {
   unauthenticated: "Your session ended. Sign in again to continue.",
   forbidden: "Your role in this workspace does not include this.",
   not_found: "This no longer exists, or it belongs to another workspace.",
   conflict: "Someone changed this while you were looking. Reload to see it.",
+  invalid: "That was not accepted. Check the name and try again.",
+  full: "Your workspace is out of storage. Free some space or raise the limit.",
+  too_large: "That file is larger than Drive takes.",
+  unpaid: "Your workspace needs credit to store more.",
   offline: "You are offline. This will load when you are back.",
   unavailable: "This could not load. Try again in a moment.",
   pending: "Not connected yet.",

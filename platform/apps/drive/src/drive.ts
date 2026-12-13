@@ -181,15 +181,22 @@ function folderView(r: FolderRow): DriveFolder {
 
 // ---- statements ------------------------------------------------------------
 
-function eventStmt(d: Drive, orgId: string, type: DriveEventType, subject: string, data: Record<string, unknown>): D1PreparedStatement {
+/** `ifVersion`: written only when that version row exists by then in the same batch. */
+function eventStmt(d: Drive, orgId: string, type: DriveEventType, subject: string, data: Record<string, unknown>, ifVersion?: string): D1PreparedStatement {
   // The schema is strict: a name, a type, a size or content cannot reach the bus.
   const parsed = DRIVE_EVENT_DATA[type].parse(data);
-  return d.db.prepare("INSERT INTO outbox (id, org_id, type, subject, data, trace_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(newId("dev"), orgId, type, subject, JSON.stringify(parsed), outboundTraceparent() ?? null, d.now());
+  const values = [newId("dev"), orgId, type, subject, JSON.stringify(parsed), outboundTraceparent() ?? null, d.now()];
+  return ifVersion === undefined
+    ? d.db.prepare("INSERT INTO outbox (id, org_id, type, subject, data, trace_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(...values)
+    : d.db.prepare("INSERT INTO outbox (id, org_id, type, subject, data, trace_id, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM file_version WHERE id = ?)").bind(...values, ifVersion);
 }
-function auditStmt(d: Drive, orgId: string, actor: Actor, action: string, target: string, detail: Record<string, string | number | null> = {}): D1PreparedStatement {
-  return d.db
-    .prepare("INSERT INTO audit_log (id, at, org_id, actor_type, actor_id, action, target, detail, trace_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(newId("aud"), d.now(), orgId, actor.type, actor.id, action, target, JSON.stringify(detail), outboundTraceparent() ?? null);
+/** `ifVersion`: written only when that version row exists by then (and, given a key, reads that object). */
+function auditStmt(d: Drive, orgId: string, actor: Actor, action: string, target: string, detail: Record<string, string | number | null> = {}, ifVersion?: string | { id: string; key: string }): D1PreparedStatement {
+  const values = [newId("aud"), d.now(), orgId, actor.type, actor.id, action, target, JSON.stringify(detail), outboundTraceparent() ?? null];
+  const insert = "INSERT INTO audit_log (id, at, org_id, actor_type, actor_id, action, target, detail, trace_id)";
+  if (ifVersion === undefined) return d.db.prepare(`${insert} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(...values);
+  if (typeof ifVersion === "string") return d.db.prepare(`${insert} SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM file_version WHERE id = ?)`).bind(...values, ifVersion);
+  return d.db.prepare(`${insert} SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM file_version WHERE id = ? AND object_key = ?)`).bind(...values, ifVersion.id, ifVersion.key);
 }
 const evActor = (a: Actor) => ({ type: a.type === "system" ? ("app" as const) : a.type, id: a.id });
 
@@ -426,10 +433,11 @@ export async function putPart(d: Drive, id: string, token: string, n: number, by
   return { n, bytes: bytes.length };
 }
 
-export async function uploadStatus(d: Drive, id: string, token: string): Promise<{ status: string; parts: number; received: number[]; expiresAt: string }> {
+/** Where an upload stands. A completed one names its file and version: completing it again answers the same file. */
+export async function uploadStatus(d: Drive, id: string, token: string): Promise<{ status: string; parts: number; received: number[]; expiresAt: string; fileId?: string; versionId?: string }> {
   const u = await uploadFor(d, id, token);
   const { results } = await d.db.prepare("SELECT n FROM upload_part WHERE upload_id = ? ORDER BY n").bind(id).all<{ n: number }>();
-  return { status: u.status, parts: u.parts, received: results.map((r) => r.n), expiresAt: iso(u.expires_at) };
+  return { status: u.status, parts: u.parts, received: results.map((r) => r.n), expiresAt: iso(u.expires_at), ...(u.status === "completed" ? { fileId: u.file_id, versionId: u.version_id } : {}) };
 }
 
 export async function abortUpload(d: Drive, id: string, token: string): Promise<void> {
@@ -479,12 +487,13 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   const by: Actor = { type: u.by_type, id: u.by_id };
   const now = d.now();
   const replacing = u.replace_file_id !== null;
+  const key = u.object_key;
   const stmts: D1PreparedStatement[] = [];
   if (replacing) {
     stmts.push(
       d.db
-        .prepare("INSERT INTO file_version (id, file_id, org_id, version, object_key, bytes, counted, sha256, media_type, scan, created_by_type, created_by, created_at) SELECT ?, id, org_id, version + 1, ?, ?, 1, ?, ?, ?, ?, ?, ? FROM file WHERE id = ?")
-        .bind(u.version_id, u.object_key, u.bytes, sha256, mediaType, verdict, by.type, by.id, now, u.file_id),
+        .prepare("INSERT INTO file_version (id, file_id, org_id, version, object_key, bytes, counted, sha256, media_type, scan, created_by_type, created_by, created_at) SELECT ?, id, org_id, version + 1, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM file WHERE id = ?")
+        .bind(u.version_id, key, u.bytes, 1, sha256, mediaType, verdict, by.type, by.id, now, u.file_id),
       d.db
         .prepare("UPDATE file SET version = version + 1, version_id = ?, media_type = ?, bytes = ?, sha256 = ?, scan = ?, excerpt = ?, updated_at = ? WHERE id = ?")
         .bind(u.version_id, mediaType, u.bytes, sha256, verdict, excerpt, now, u.file_id),
@@ -497,12 +506,12 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
         )
         .bind(u.file_id, u.org_id, u.space_kind, u.space_ref, u.folder_id, u.name, u.version_id, mediaType, u.bytes, sha256, verdict, excerpt, by.type, by.id, now, now),
       d.db
-        .prepare("INSERT INTO file_version (id, file_id, org_id, version, object_key, bytes, counted, sha256, media_type, scan, created_by_type, created_by, created_at) VALUES (?, ?, ?, 1, ?, ?, 1, ?, ?, ?, ?, ?, ?)")
-        .bind(u.version_id, u.file_id, u.org_id, u.object_key, u.bytes, sha256, mediaType, verdict, by.type, by.id, now),
+        .prepare("INSERT INTO file_version (id, file_id, org_id, version, object_key, bytes, counted, sha256, media_type, scan, created_by_type, created_by, created_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(u.version_id, u.file_id, u.org_id, key, u.bytes, 1, sha256, mediaType, verdict, by.type, by.id, now),
     );
   }
   stmts.push(
-    d.db.prepare("UPDATE org_usage SET reserved_bytes = max(0, reserved_bytes - ?1), used_bytes = used_bytes + ?1 WHERE org_id = ?2").bind(u.bytes, u.org_id),
+    d.db.prepare("UPDATE org_usage SET reserved_bytes = max(0, reserved_bytes - ?1), used_bytes = used_bytes + ?2 WHERE org_id = ?3").bind(u.bytes, u.bytes, u.org_id),
     peakStmt(d, u.org_id),
     d.db.prepare("UPDATE upload SET status = 'completed' WHERE id = ?").bind(u.id),
     d.db.prepare("DELETE FROM upload_part WHERE upload_id = ?").bind(u.id),
@@ -516,6 +525,11 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
     stmts.push(eventStmt(d, u.org_id, replacing ? DRIVE_EVENT_TYPES.fileVersioned : DRIVE_EVENT_TYPES.fileCreated, subject, { ...base, versionId: u.version_id, version }));
   }
   await d.db.batch(stmts);
+  // The same bytes already live in this space: point the version at that object and let the copy go.
+  if (verdict === "clean") {
+    const same = await sameBytes(d, u, sha256);
+    if (same) await shareBytes(d, u, same);
+  }
   const file = (await fileRow(d, u.file_id))!;
   if (verdict === "clean") {
     await d.text.put(u.org_id, u.file_id, file.name, text ?? "");
@@ -525,24 +539,98 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   return fileView(file);
 }
 
+/**
+ * The object of a live, clean file in the upload's own space whose current version has the same digest and
+ * size, if any. A candidate only: shareBytes checks it again inside its own transaction.
+ * The space is the boundary: bytes are never shared across spaces or workspaces.
+ */
+async function sameBytes(d: Drive, u: UploadRow, sha256: string): Promise<string | null> {
+  const r = await d.db
+    .prepare(
+      `SELECT v.object_key FROM file f JOIN file_version v ON v.id = f.version_id
+       WHERE f.org_id = ? AND f.space_kind = ? AND f.space_ref = ? AND f.sha256 = ? AND f.bytes = ? AND f.trashed_at IS NULL AND f.scan = 'clean' AND v.object_key <> ?
+       LIMIT 1`,
+    )
+    .bind(u.org_id, u.space_kind, u.space_ref, sha256, u.bytes, u.object_key)
+    .first<{ object_key: string }>();
+  return r?.object_key ?? null;
+}
+
+/**
+ * Point the upload's version, already committed reading its own copy, at an object with the same bytes, then
+ * let the copy go. One transaction moves the reference and the count, and only if the other object is still
+ * read by a version that counts its bytes and nothing else has started reading the copy. If the other object
+ * was purged in the meantime, nothing moves and the copy stays: a file is never pointed at an object that is
+ * gone, and the copy is deleted only once no version reads it.
+ */
+async function shareBytes(d: Drive, u: UploadRow, same: string): Promise<void> {
+  await d.db.batch([
+    d.db
+      .prepare(
+        `UPDATE file_version SET object_key = ?1, counted = 0 WHERE id = ?2 AND object_key = ?3
+         AND EXISTS (SELECT 1 FROM file_version WHERE object_key = ?1 AND counted = 1)
+         AND NOT EXISTS (SELECT 1 FROM file_version WHERE object_key = ?3 AND id <> ?2)`,
+      )
+      .bind(same, u.version_id, u.object_key),
+    d.db.prepare("UPDATE org_usage SET used_bytes = max(0, used_bytes - ?1) WHERE org_id = ?2 AND EXISTS (SELECT 1 FROM file_version WHERE id = ?3 AND object_key = ?4)").bind(u.bytes, u.org_id, u.version_id, same),
+    auditStmt(d, u.org_id, { type: u.by_type, id: u.by_id }, "file.deduplicated", u.file_id, { version: u.version_id }, { id: u.version_id, key: same }),
+  ]);
+  await releaseObjects(d, [u.object_key]);
+}
+
+/**
+ * Delete the objects no version reads any more. Safe after the check: a reference is only ever copied from a
+ * row that exists inside the same transaction (a restore, a shared upload), so an object nothing reads can
+ * never be read again.
+ */
+async function releaseObjects(d: Drive, keys: string[]): Promise<void> {
+  const gone: string[] = [];
+  for (const key of keys) {
+    const ref = await d.db.prepare("SELECT 1 AS x FROM file_version WHERE object_key = ? LIMIT 1").bind(key).first<{ x: number }>();
+    if (!ref) gone.push(key);
+  }
+  if (gone.length) await d.blobs.delete(gone);
+}
+
+/**
+ * Forget the versions matched by `mine` (one version, or one file) inside the batch that deletes them, with
+ * every object key read from their rows in that same transaction, never from a read made before it, so a
+ * version that moved to other bytes a moment ago is forgotten where it now points. In order: the keys they
+ * read (for the clean-up after commit); the bytes of every key they count that nothing else reads, out of the
+ * count; and, for a key another version still reads, the oldest of those now carries its bytes. One version
+ * per key counts its bytes, so summing the counted rows counts each key once.
+ */
+function forgetStmts(d: Drive, orgId: string, mine: { col: "id" | "file_id"; value: string }): D1PreparedStatement[] {
+  const c = mine.col;
+  return [
+    d.db.prepare(`SELECT DISTINCT object_key FROM file_version WHERE ${c} = ?1`).bind(mine.value),
+    d.db
+      .prepare(
+        `UPDATE org_usage SET used_bytes = max(0, used_bytes - (SELECT COALESCE(SUM(v.bytes), 0) FROM file_version v WHERE v.${c} = ?1 AND v.counted = 1
+           AND NOT EXISTS (SELECT 1 FROM file_version o WHERE o.object_key = v.object_key AND o.${c} <> ?1))) WHERE org_id = ?2`,
+      )
+      .bind(mine.value, orgId),
+    d.db
+      .prepare(
+        `UPDATE file_version SET counted = 1 WHERE id IN (SELECT (SELECT o.id FROM file_version o WHERE o.object_key = v.object_key AND o.${c} <> ?1 ORDER BY o.created_at, o.id LIMIT 1)
+           FROM file_version v WHERE v.${c} = ?1 AND v.counted = 1)`,
+      )
+      .bind(mine.value),
+  ];
+}
+
+/** The keys the first statement of `forgetStmts` read, from a batch's results. */
+const forgottenKeys = (out: D1Result[]): string[] => (out[0]?.results as { object_key: string }[] | undefined ?? []).map((r) => r.object_key);
+
 /** Keep at most DRIVE_MAX_VERSIONS versions; older ones go, with their objects when nothing else points at them. */
 async function pruneVersions(d: Drive, fileId: string): Promise<void> {
   const { results } = await d.db.prepare("SELECT id, object_key, bytes, counted, org_id FROM file_version WHERE file_id = ? ORDER BY version DESC LIMIT -1 OFFSET ?").bind(fileId, DRIVE_MAX_VERSIONS).all<{ id: string; object_key: string; bytes: number; counted: number; org_id: string }>();
   for (const v of results) await dropVersion(d, v);
 }
 
-async function dropVersion(d: Drive, v: { id: string; object_key: string; bytes: number; counted: number; org_id: string }): Promise<void> {
-  const others = await d.db.prepare("SELECT id, counted FROM file_version WHERE object_key = ? AND id <> ? ORDER BY version").bind(v.object_key, v.id).all<{ id: string; counted: number }>();
-  const stmts = [d.db.prepare("DELETE FROM file_version WHERE id = ?").bind(v.id)];
-  if (others.results.length === 0) {
-    if (v.counted) stmts.push(d.db.prepare("UPDATE org_usage SET used_bytes = max(0, used_bytes - ?) WHERE org_id = ?").bind(v.bytes, v.org_id));
-    await d.db.batch(stmts);
-    await d.blobs.delete([v.object_key]);
-  } else {
-    // Another version shares the object: it now carries the bytes.
-    if (v.counted && !others.results.some((o) => o.counted)) stmts.push(d.db.prepare("UPDATE file_version SET counted = 1 WHERE id = ?").bind(others.results[0]!.id));
-    await d.db.batch(stmts);
-  }
+async function dropVersion(d: Drive, v: { id: string; org_id: string }): Promise<void> {
+  const out = await d.db.batch([...forgetStmts(d, v.org_id, { col: "id", value: v.id }), d.db.prepare("DELETE FROM file_version WHERE id = ?").bind(v.id)]);
+  await releaseObjects(d, forgottenKeys(out));
 }
 
 /** One call for small content (agents' `create_file`, products' attachments): start, one part, complete. */
@@ -626,7 +714,7 @@ export async function readSigned(d: Drive, fileId: string, versionId: string, ex
   return { ...(await contentOf(d, file, { versionId, range })), download: disp === "a" };
 }
 
-export async function listFolder(d: Drive, p: Principal, at: { space?: DriveSpace; folderId?: string | null; trashed?: boolean }): Promise<{ folder: DriveFolder | null; folders: DriveFolder[]; files: DriveFile[] }> {
+export async function listFolder(d: Drive, p: Principal, at: { space?: DriveSpace; folderId?: string | null; trashed?: boolean }): Promise<{ folder: DriveFolder | null; path?: DriveFolder[]; folders: DriveFolder[]; files: DriveFile[] }> {
   if (!canRead(p)) throw new DriveError("not_found", "No such folder");
   await ensureOrg(d, p.orgId, p.kind !== "agent" && p.personal);
   const trashed = at.trashed ? "IS NOT NULL" : "IS NULL";
@@ -636,7 +724,7 @@ export async function listFolder(d: Drive, p: Principal, at: { space?: DriveSpac
       d.db.prepare(`SELECT * FROM folder WHERE parent_id = ? AND trashed_at ${trashed} ORDER BY name`).bind(folder.id).all<FolderRow>(),
       d.db.prepare(`SELECT * FROM file WHERE folder_id = ? AND trashed_at ${trashed} ORDER BY name`).bind(folder.id).all<FileRow>(),
     ]);
-    return { folder: folderView(folder), folders: fo.results.map(folderView), files: fi.results.map(fileView) };
+    return { folder: folderView(folder), path: await pathTo(d, p, folder), folders: fo.results.map(folderView), files: fi.results.map(fileView) };
   }
   const s = p.kind === "app" ? ({ kind: "app", appId: p.appId } as const) : (at.space ?? ({ kind: "workspace" } as const));
   const key = spaceKey(s);
@@ -652,6 +740,23 @@ export async function listFolder(d: Drive, p: Principal, at: { space?: DriveSpac
     d.db.prepare(`SELECT * FROM file WHERE org_id = ? AND space_kind = ? AND space_ref = ? AND ${where.replace("PARENT", "folder_id")} ORDER BY name`).bind(p.orgId, key.kind, key.ref).all<FileRow>(),
   ]);
   return { folder: null, folders: fo.results.map(folderView), files: fi.results.map(fileView) };
+}
+
+/**
+ * The folders above `folder`, outermost first, as far up as `p` may see: a member of the space sees the whole
+ * chain, someone reaching a folder only through a share sees it from the shared folder down.
+ */
+async function pathTo(d: Drive, p: Principal, folder: FolderRow): Promise<DriveFolder[]> {
+  const chain = await ancestors(d, folder.parent_id);
+  if (!chain.length) return [];
+  const root: Node = { kind: "folder", id: `root:${folder.space_kind}:${folder.space_ref}`, org_id: folder.org_id, space_kind: folder.space_kind, space_ref: folder.space_ref, parent: null };
+  const seen: FolderRow[] = [];
+  if ((await levelOn(d, p, root)) >= VIEWER) seen.push(...chain);
+  else for (const f of chain) {
+    if ((await levelOn(d, p, folderNode(f))) < VIEWER) break;
+    seen.push(f);
+  }
+  return seen.reverse().map(folderView);
 }
 
 /** Files shared with this person or agent directly (the "Shared with me" view). */
@@ -687,7 +792,8 @@ export async function renameFile(d: Drive, p: Principal, id: string, name: strin
   if (!n.success) throw new DriveError("invalid", "A name without slashes");
   const { file } = await fileFor(d, p, id, EDITOR);
   await d.db.batch([d.db.prepare("UPDATE file SET name = ?, updated_at = ? WHERE id = ?").bind(n.data, d.now(), file.id), auditStmt(d, file.org_id, actorOf(p), "file.renamed", file.id)]);
-  await d.text.put(file.org_id, file.id, n.data, (await readText(d, objectKey(file.org_id, file.id, file.version_id), file.media_type, file.bytes)) ?? "");
+  const v = await d.db.prepare("SELECT object_key FROM file_version WHERE id = ?").bind(file.version_id).first<{ object_key: string }>();
+  await d.text.put(file.org_id, file.id, n.data, (v ? await readText(d, v.object_key, file.media_type, file.bytes) : null) ?? "");
 }
 
 export async function moveFile(d: Drive, p: Principal, id: string, folderId: string | null): Promise<void> {
@@ -763,17 +869,17 @@ export async function purge(d: Drive, p: Principal, id: string): Promise<void> {
 }
 
 async function purgeFile(d: Drive, file: FileRow, actor: Actor, reason: "purged" | "trash_expired" | "organization_deleted"): Promise<void> {
-  const { results } = await d.db.prepare("SELECT object_key, bytes, counted FROM file_version WHERE file_id = ?").bind(file.id).all<{ object_key: string; bytes: number; counted: number }>();
-  const freed = results.reduce((s, v) => s + (v.counted ? v.bytes : 0), 0);
-  await d.db.batch([
+  // An object another file's version still reads (same bytes, stored once) stays, and that version now carries
+  // its bytes. Decided in the same transaction as the delete, from the rows as they stand then.
+  const out = await d.db.batch([
+    ...forgetStmts(d, file.org_id, { col: "file_id", value: file.id }),
     d.db.prepare("DELETE FROM share WHERE target_kind = 'file' AND target_id = ?").bind(file.id),
     d.db.prepare("DELETE FROM file_version WHERE file_id = ?").bind(file.id),
     d.db.prepare("DELETE FROM file WHERE id = ?").bind(file.id),
-    d.db.prepare("UPDATE org_usage SET used_bytes = max(0, used_bytes - ?) WHERE org_id = ?").bind(freed, file.org_id),
     eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileDeleted, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor), reason }),
     auditStmt(d, file.org_id, actor, "file.deleted", file.id, { reason }),
   ]);
-  await d.blobs.delete([...new Set(results.map((v) => v.object_key))]);
+  await releaseObjects(d, forgottenKeys(out));
   await d.text.remove([file.id]);
   if (d.semantic) await d.semantic.remove(file.org_id, [file.id]);
 }
@@ -786,14 +892,22 @@ export async function restoreVersion(d: Drive, p: Principal, id: string, version
   const actor = actorOf(p);
   const newVersion = newId("ver");
   const now = d.now();
+  // The new version copies its object from the old version's row inside the transaction: if that version was
+  // pruned a moment ago, nothing is written and nothing ever reads an object that may be gone.
   await d.db.batch([
     d.db
-      .prepare("INSERT INTO file_version (id, file_id, org_id, version, object_key, bytes, counted, sha256, media_type, scan, created_by_type, created_by, created_at) SELECT ?, id, org_id, version + 1, ?, ?, 0, ?, ?, ?, ?, ?, ? FROM file WHERE id = ?")
-      .bind(newVersion, v.object_key, v.bytes, v.sha256, v.media_type, v.scan, actor.type, actor.id, now, file.id),
-    d.db.prepare("UPDATE file SET version = version + 1, version_id = ?, media_type = ?, bytes = ?, sha256 = ?, scan = ?, updated_at = ? WHERE id = ?").bind(newVersion, v.media_type, v.bytes, v.sha256, v.scan, now, file.id),
-    eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileVersioned, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor), versionId: newVersion, version: file.version + 1 }),
-    auditStmt(d, file.org_id, actor, "file.version_restored", file.id, { from: versionId, version: newVersion }),
+      .prepare(
+        `INSERT INTO file_version (id, file_id, org_id, version, object_key, bytes, counted, sha256, media_type, scan, created_by_type, created_by, created_at)
+         SELECT ?, f.id, f.org_id, f.version + 1, v.object_key, v.bytes, 0, v.sha256, v.media_type, v.scan, ?, ?, ? FROM file f JOIN file_version v ON v.id = ? AND v.file_id = f.id WHERE f.id = ?`,
+      )
+      .bind(newVersion, actor.type, actor.id, now, versionId, file.id),
+    d.db
+      .prepare("UPDATE file SET version = version + 1, version_id = ?, media_type = ?, bytes = ?, sha256 = ?, scan = ?, updated_at = ? WHERE id = ? AND EXISTS (SELECT 1 FROM file_version WHERE id = ?)")
+      .bind(newVersion, v.media_type, v.bytes, v.sha256, v.scan, now, file.id, newVersion),
+    eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileVersioned, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor), versionId: newVersion, version: file.version + 1 }, newVersion),
+    auditStmt(d, file.org_id, actor, "file.version_restored", file.id, { from: versionId, version: newVersion }, newVersion),
   ]);
+  if (!(await d.db.prepare("SELECT 1 AS x FROM file_version WHERE id = ?").bind(newVersion).first())) throw new DriveError("not_found", "No such version");
   // Search finds what the file says now.
   const body = await readText(d, v.object_key, v.media_type, v.bytes);
   await d.db.prepare("UPDATE file SET excerpt = ? WHERE id = ?").bind(body === null ? null : body.slice(0, 500), file.id).run();

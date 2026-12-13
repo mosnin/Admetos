@@ -4,7 +4,7 @@
 // what the next read returns, the way the real service would.
 import { type AdmetosClient, ClientError, type Page, type WorkFilter } from "./port";
 import { setupLedger } from "../lib/onboarding/ledger";
-import type { Agent, AgentRun, AuditEntry, Home, LiveWork, Approval, Card, ChatMessage, Connection, DriveItem, Mandate, Member, Policy, SetupLedgerEntry, SetupState, Team, Viewer, Wallet, WorkItem } from "./types";
+import type { Agent, AgentRun, AuditEntry, Home, LiveWork, Approval, Card, ChatMessage, Connection, DriveItem, DriveShareView, DriveSpaceChoice, Mandate, Member, Policy, SetupLedgerEntry, SetupState, Team, Viewer, Wallet, WorkItem } from "./types";
 
 export type Scenario = "new" | "solo" | "org";
 
@@ -429,18 +429,228 @@ const DRIVE_ROWS: F[] = [
   ["fl_c2", "Weekly planning call, recording.mp4", "other", 412_000_000, "podium", 60 * 3, "agent", "Harbor", "fld_calls"],
 ];
 const ORG_ONLY = new Set(["Ben Ito", "Harbor", "Quarterly revenue reconciliation and close assistant", "Inbox triage for support@northwind.dev", "Sable", "Beacon", "Quill", "Mercer", "Juniper"]);
-function driveFor(scenario: Scenario, folder?: string): DriveItem[] {
-  if (scenario === "new") return [];
-  return DRIVE_ROWS.filter(([, , , , , , , who, f]) => (f ?? null) === (folder ?? null) && (scenario === "org" || !who || !ORG_ONLY.has(who))).map(([id, name, kind, sizeBytes, app, min, by, who]) => ({
-    id,
-    urn: `urn:admetos:drive:${kind === "folder" ? "folder" : "file"}:${id}` as DriveItem["urn"],
-    name,
-    kind,
-    sizeBytes,
-    app,
-    updatedAt: ago(min),
-    by: { kind: by, name: who },
-  }));
+interface DriveNode {
+  item: DriveItem;
+  parent: string | null;
+  space: DriveSpaceChoice;
+  trashedAt: string | null;
+  versions: { id: string; version: number; bytes: number; at: string }[];
+  current: string | null;
+  shares: DriveShareView[];
+}
+
+const MEDIA: Record<DriveItem["kind"], string> = { folder: "", document: "text/markdown", image: "image/png", data: "text/csv", code: "text/plain", other: "application/octet-stream" };
+const kindOf = (name: string, type: string): DriveItem["kind"] => {
+  const t = `${type} ${name}`.toLowerCase();
+  if (/image\/|\.(png|jpe?g|gif|webp|svg)$/.test(t)) return "image";
+  if (/csv|json|spreadsheet|excel|\.(xlsx|tsv|parquet)$/.test(t)) return "data";
+  if (/javascript|typescript|\.(ts|tsx|js|py|sh|sql|ya?ml|toml|rs|go)$/.test(t)) return "code";
+  if (/text\/|pdf|word|\.(md|txt|pdf|docx?)$/.test(t)) return "document";
+  return "other";
+};
+
+/**
+ * Drive in memory: the fixture rows as a tree that uploads, folders, renames, moves, the trash, versions and
+ * shares change, so previews and tests drive the page the way Drive would answer it.
+ */
+function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) {
+  const nodes = new Map<string, DriveNode>();
+  let seq = 0;
+  const id = (prefix: string) => `${prefix}${String(++seq).padStart(4, "0")}`;
+  if (scenario !== "new")
+    for (const [rid, name, kind, sizeBytes, app, min, by, who, folder] of DRIVE_ROWS) {
+      if (scenario !== "org" && who && ORG_ONLY.has(who)) continue;
+      const at = ago(min);
+      nodes.set(rid, {
+        item: { id: rid, urn: `urn:admetos:drive:${kind === "folder" ? "folder" : "file"}:${rid}` as DriveItem["urn"], name, kind, sizeBytes, app, updatedAt: at, by: { kind: by, name: who } },
+        parent: folder ?? null,
+        space: "workspace",
+        trashedAt: null,
+        versions: kind === "folder" ? [] : [{ id: `ver_${rid}1`, version: 1, bytes: sizeBytes ?? 0, at }],
+        current: kind === "folder" ? null : `ver_${rid}1`,
+        shares: rid === "fl_q4" ? [{ id: "shr_q4team", kind: "workspace", ref: "org_northwind", name: "Northwind", role: "viewer", expiresAt: null }] : [],
+      });
+    }
+  const uploads = new Map<string, { input: { name: string; bytes: number; mediaType?: string; folder: string | null; space?: DriveSpaceChoice; replace?: string }; parts: number; received: Set<number>; done: boolean; file?: string; version?: string }>();
+  const need = (nid: string) => {
+    const n = nodes.get(nid);
+    if (!n) throw new ClientError("not_found");
+    return n;
+  };
+  /** Gone from view: in the trash itself, or inside a folder that is. */
+  const hidden = (n: DriveNode): boolean => Boolean(n.trashedAt) || (n.parent !== null && hidden(need(n.parent)));
+  const view = (n: DriveNode): DriveItem => ({ ...n.item, ...(n.trashedAt ? { trashedAt: n.trashedAt } : {}), space: n.space, folder: n.parent });
+  const newest = (a: DriveItem, b: DriveItem) => (a.kind === "folder") !== (b.kind === "folder") ? (a.kind === "folder" ? -1 : 1) : (b.trashedAt ?? b.updatedAt).localeCompare(a.trashedAt ?? a.updatedAt);
+  const valid = (name: string) => {
+    if (!name.trim() || name.length > 255 || /[/\\]/.test(name)) throw new ClientError("invalid");
+    return name.trim();
+  };
+  const clock = () => new Date(FAKE_NOW + seq * 1000).toISOString();
+  return {
+    drive: ({ folder, space = "workspace", trash = false }: { folder?: string; space?: DriveSpaceChoice; trash?: boolean } = {}) =>
+      wait(() => {
+        if (trash) return { folder: null, items: [...nodes.values()].filter((n) => n.trashedAt && n.space === space && (n.parent === null || !hidden(need(n.parent)))).map(view).sort(newest), path: [] };
+        if (folder && (hidden(need(folder)) || need(folder).item.kind !== "folder")) throw new ClientError("not_found");
+        const items = [...nodes.values()].filter((n) => n.parent === (folder ?? null) && n.space === (folder ? need(folder).space : space) && !n.trashedAt).map(view).sort(newest);
+        const path: { id: string; name: string }[] = [];
+        for (let at = folder ? need(folder).parent : null; at; at = need(at).parent) path.unshift({ id: at, name: need(at).item.name });
+        return { folder: folder ? { id: folder, name: need(folder).item.name, space: need(folder).space } : null, items, path };
+      }),
+    driveSearch: (q: string) =>
+      wait(() => {
+        const t = q.trim().toLowerCase();
+        return t ? [...nodes.values()].filter((n) => n.item.kind !== "folder" && !hidden(n) && n.item.name.toLowerCase().includes(t)).map(view).sort(newest) : [];
+      }),
+    driveUsage: () => wait(() => ({ bytes: [...nodes.values()].reduce((s, n) => s + n.versions.reduce((v, x) => v + x.bytes, 0), 0), quota: (scenario === "org" ? 100 : 10) * 1024 ** 3 })),
+    driveFile: (fid: string) =>
+      wait(() => {
+        const n = need(fid);
+        if (n.item.kind === "folder") throw new ClientError("not_found");
+        const cur = n.versions.find((v) => v.id === n.current)!;
+        return { item: view(n), mediaType: MEDIA[n.item.kind], version: cur.version, excerpt: null, versions: [...n.versions].reverse().map((v) => ({ ...v, current: v.id === n.current })), shares: n.shares };
+      }),
+    driveFolderShares: (fid: string) =>
+      wait(() => {
+        const n = need(fid);
+        if (n.item.kind !== "folder") throw new ClientError("not_found");
+        return n.shares;
+      }),
+    driveNewFolder: (input: { name: string; parent: string | null; space?: DriveSpaceChoice }) =>
+      wait(() => {
+        const name = valid(input.name);
+        if (input.parent) need(input.parent);
+        const fid = id("fld_new");
+        const n: DriveNode = { item: { id: fid, urn: `urn:admetos:drive:folder:${fid}` as DriveItem["urn"], name, kind: "folder", sizeBytes: null, app: "drive", updatedAt: clock(), by: { kind: "user", name: ME.name } }, parent: input.parent, space: input.parent ? need(input.parent).space : (input.space ?? "workspace"), trashedAt: null, versions: [], current: null, shares: [] };
+        nodes.set(fid, n);
+        return view(n);
+      }),
+    driveStartUpload: (input: { name: string; bytes: number; mediaType?: string; folder: string | null; space?: DriveSpaceChoice; replace?: string }) =>
+      wait(() => {
+        valid(input.name);
+        if (input.bytes > 5 * 1024 ** 3) throw new ClientError("too_large");
+        if (input.replace) need(input.replace);
+        const partBytes = 8 * 1024 * 1024;
+        const parts = Math.max(1, Math.ceil(input.bytes / partBytes));
+        const handle = id("upl_");
+        uploads.set(handle, { input, parts, received: new Set(), done: false });
+        return { handle, parts, partBytes };
+      }),
+    driveSendPart: (handle: string, n: number) =>
+      wait(() => {
+        const u = uploads.get(handle);
+        if (!u || u.done) throw new ClientError("not_found");
+        if (n < 1 || n > u.parts) throw new ClientError("invalid");
+        u.received.add(n);
+      }),
+    driveUploadStatus: (handle: string) =>
+      wait(() => {
+        const u = uploads.get(handle);
+        if (!u) throw new ClientError("not_found");
+        // Finishing clears the parts, as Drive does: a finished upload says so, with its version.
+        if (u.done) return { state: "completed" as const, received: [], versionId: u.version! };
+        return { state: "open" as const, received: [...u.received].sort((a, b) => a - b) };
+      }),
+    driveFinishUpload: (handle: string) =>
+      wait(() => {
+        const u = uploads.get(handle);
+        if (!u) throw new ClientError("not_found");
+        // Finishing again answers the same file, as Drive does.
+        if (u.done) return view(need(u.file!));
+        if (u.received.size !== u.parts) throw new ClientError("conflict");
+        u.done = true;
+        const at = clock();
+        const { input } = u;
+        if (input.replace) {
+          const n = need(input.replace);
+          const v = { id: id("ver_new"), version: Math.max(...n.versions.map((x) => x.version)) + 1, bytes: input.bytes, at };
+          n.versions.push(v);
+          n.current = v.id;
+          u.file = n.item.id;
+          u.version = v.id;
+          n.item = { ...n.item, sizeBytes: input.bytes, updatedAt: at };
+          return view(n);
+        }
+        const fid = id("fl_new");
+        const vid = id("ver_new");
+        const n: DriveNode = {
+          item: { id: fid, urn: `urn:admetos:drive:file:${fid}` as DriveItem["urn"], name: input.name.trim(), kind: kindOf(input.name, input.mediaType ?? ""), sizeBytes: input.bytes, app: "drive", updatedAt: at, by: { kind: "user", name: ME.name } },
+          parent: input.folder,
+          space: input.folder ? need(input.folder).space : (input.space ?? "workspace"),
+          trashedAt: null,
+          versions: [{ id: vid, version: 1, bytes: input.bytes, at }],
+          current: vid,
+          shares: [],
+        };
+        nodes.set(fid, n);
+        u.file = fid;
+        u.version = vid;
+        return view(n);
+      }),
+    driveAbortUpload: (handle: string) =>
+      wait(() => {
+        uploads.delete(handle);
+      }),
+    driveRename: (fid: string, name: string) =>
+      wait(() => {
+        const n = need(fid);
+        if (n.item.kind === "folder") throw new ClientError("not_found");
+        n.item = { ...n.item, name: valid(name), updatedAt: clock() };
+      }),
+    driveMove: (fid: string, folder: string | null) =>
+      wait(() => {
+        const n = need(fid);
+        if (n.item.kind === "folder" || (folder && need(folder).item.kind !== "folder")) throw new ClientError("not_found");
+        n.parent = folder;
+        if (folder) n.space = need(folder).space;
+      }),
+    driveTrash: (fid: string) =>
+      wait(() => {
+        need(fid).trashedAt = clock();
+      }),
+    driveRestore: (fid: string) =>
+      wait(() => {
+        const n = need(fid);
+        n.trashedAt = null;
+        // Back where it was, or at the top when that folder is gone.
+        if (n.parent && hidden(need(n.parent))) n.parent = null;
+      }),
+    drivePurge: (fid: string) =>
+      wait(() => {
+        const n = need(fid);
+        if (!n.trashedAt || n.item.kind === "folder") throw new ClientError("conflict");
+        nodes.delete(fid);
+      }),
+    driveRestoreVersion: (fid: string, vid: string) =>
+      wait(() => {
+        const n = need(fid);
+        const v = n.versions.find((x) => x.id === vid);
+        if (!v) throw new ClientError("not_found");
+        const copy = { id: id("ver_new"), version: Math.max(...n.versions.map((x) => x.version)) + 1, bytes: v.bytes, at: clock() };
+        n.versions.push(copy);
+        n.current = copy.id;
+        n.item = { ...n.item, sizeBytes: v.bytes, updatedAt: copy.at };
+      }),
+    driveShare: (fid: string, to: { kind: "person"; id: string } | { kind: "agent"; id: string } | { kind: "workspace" } | { kind: "link"; days: number }, role: "viewer" | "editor") =>
+      wait(() => {
+        const n = need(fid);
+        // A link opens a file only: Drive has no reader for a folder behind a link.
+        if (to.kind === "link" && (role !== "viewer" || n.item.kind === "folder")) throw new ClientError("invalid");
+        const share: DriveShareView = {
+          id: id("shr_new"),
+          kind: to.kind,
+          ref: to.kind === "person" || to.kind === "agent" ? to.id : to.kind === "workspace" ? "org_northwind" : null,
+          name: to.kind === "workspace" ? (scenario === "org" ? "Northwind" : "Personal") : null,
+          role,
+          expiresAt: to.kind === "link" ? new Date(FAKE_NOW + to.days * 86_400_000).toISOString() : null,
+        };
+        n.shares = [...n.shares, share];
+        return { share, linkUrl: to.kind === "link" ? `https://drive.example.com/l/dlk_${share.id.slice(4)}` : null };
+      }),
+    driveUnshare: (sid: string) =>
+      wait(() => {
+        for (const n of nodes.values()) n.shares = n.shares.filter((x) => x.id !== sid);
+      }),
+  };
 }
 
 type A = [min: number, action: string, kind: AuditEntry["actor"]["kind"], name: string | null, target: string | null, ok: boolean, trace: string | null];
@@ -493,7 +703,14 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
   const chats = new Map<string, ChatMessage[]>();
   const wait = <T>(value: () => T): Promise<T> =>
     new Promise((resolve, reject) => {
-      const run = () => (opts.fail ? reject(new ClientError("unavailable")) : resolve(value()));
+      const run = () => {
+        if (opts.fail) return reject(new ClientError("unavailable"));
+        try {
+          resolve(value());
+        } catch (e) {
+          reject(e);
+        }
+      };
       if (opts.latencyMs) setTimeout(run, opts.latencyMs);
       else queueMicrotask(run);
     });
@@ -632,7 +849,7 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
     policies: () => wait(() => (scenario === "new" ? POLICIES.slice(1, 3) : POLICIES)),
     audit: (cursor) => wait(() => page(scenario === "new" ? auditFor(scenario).slice(-1) : auditFor(scenario), cursor, 25)),
     members: () => wait(() => (scenario === "org" ? { members: MEMBERS, teams: TEAMS } : { members: [{ ...MEMBERS[0]!, role: "owner" as const, teams: [] }], teams: [] })),
-    drive: (folder) => wait(() => driveFor(scenario, folder)),
+    ...fakeDrive(scenario, wait),
     chat: (agentId) => wait(() => chats.get(agentId) ?? seedFor(agentId, scenario)),
     setup: () => wait(() => setupState),
     saveSetup: (input, key) =>

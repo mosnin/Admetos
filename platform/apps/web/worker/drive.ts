@@ -1,0 +1,199 @@
+// Drive's routes for the app's pages (ADR 0053, 0050): every call goes over the `DriveStore` service binding as
+// the signed-in person, so no token reaches the browser and the page talks only to this origin. Upload parts
+// pass through here too: the page sends each 8 MiB part to /api, and this Worker hands it to Drive with the
+// upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
+import type { DriveCaller, DriveGrantee, DriveResult, DriveService, DriveSpace } from "@admetos/contracts";
+import type { DriveFolderView, DriveGranteeInput, DriveUploadState, DriveUploadTicket } from "../src/client/types";
+import { open, seal, sealKey } from "./seal";
+import { driveCallerOf, toDriveDetail, toDriveFileItem, toDriveFolderItem, toDriveItems, toDriveShare } from "./shapes";
+import type { SessionRecord } from "./vault";
+
+/** Drive's part size (DRIVE_PART_BYTES); a body over it is refused before it is read. */
+const PART_BYTES = 8 * 1024 * 1024;
+/** An upload ticket lives 24 hours in Drive (DRIVE_UPLOAD_TTL_SECONDS); its handle no longer. */
+const HANDLE_TTL_S = 24 * 3600;
+const LINK_DAYS = [1, 7, 30, 90];
+const ID = /^(fil|fld|ver|shr)_[A-Za-z0-9]{16,40}$/;
+
+const json = (body: unknown, status = 200, headers: HeadersInit = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
+
+/** Drive's refusal codes as the app's closed set (src/client/http.ts reads the status). Drive's message never leaves. */
+const STATUS: Record<string, [number, string]> = {
+  not_found: [404, "not_found"],
+  blocked: [404, "not_found"],
+  invalid: [400, "invalid"],
+  forbidden: [403, "forbidden"],
+  quota_exceeded: [413, "full"],
+  too_large: [413, "too_large"],
+  payment_required: [402, "unpaid"],
+  conflict: [409, "conflict"],
+  upload_closed: [409, "conflict"],
+  idempotency_conflict: [409, "conflict"],
+};
+
+function answer<T>(r: DriveResult<T>, ok: (v: T) => unknown): Response {
+  if (r.ok) return json(ok(r.value));
+  const [status, error] = STATUS[r.code] ?? [503, "unavailable"];
+  return json({ error }, status);
+}
+
+const spaceOf = (choice: unknown, c: DriveCaller): DriveSpace => (choice === "private" && !c.personal ? { kind: "private", userId: c.userId } : { kind: "workspace" });
+const idOk = (id: string | undefined, prefix?: string): id is string => !!id && ID.test(id) && (!prefix || id.startsWith(prefix));
+const str = (v: unknown, max = 255) => (typeof v === "string" && v.length > 0 && v.length <= max ? v : null);
+
+async function body(req: Request): Promise<Record<string, unknown> | null> {
+  if (Number(req.headers.get("content-length") ?? "0") > 16_000) return null;
+  const v = (await req.json().catch(() => null)) as unknown;
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+/** The handle the page names an upload by: the upload's id and credential, sealed and bound to this person. */
+async function sealHandle(secret: string, sub: string, upload: { id: string; token: string }): Promise<string> {
+  return seal(await sealKey(secret), `drive-upload:${sub}`, upload, HANDLE_TTL_S);
+}
+async function openHandle(secret: string, sub: string, handle: string): Promise<{ id: string; token: string } | null> {
+  if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(handle) || handle.length > 1024) return null;
+  return open<{ id: string; token: string }>(await sealKey(secret), `drive-upload:${sub}`, handle);
+}
+
+function grantee(to: DriveGranteeInput | null, c: DriveCaller): { grantee: DriveGrantee; expiresAt?: string } | null {
+  if (!to || typeof to !== "object") return null;
+  if (to.kind === "person" && str(to.id, 200)) return { grantee: { kind: "person", userId: to.id } };
+  if (to.kind === "agent" && typeof to.id === "string" && /^agt_[A-Za-z0-9_]{8,64}$/.test(to.id)) return { grantee: { kind: "agent", agentId: to.id } };
+  if (to.kind === "workspace") return { grantee: { kind: "workspace", orgId: c.orgId } };
+  if (to.kind === "link" && LINK_DAYS.includes(to.days)) return { grantee: { kind: "link" }, expiresAt: new Date(Date.now() + to.days * 86_400_000).toISOString() };
+  return null;
+}
+
+/**
+ * /api/drive and below. GETs read; POSTs change (the caller has already checked they came from this origin).
+ * Answers null for a path this module does not own.
+ */
+export async function driveApi(req: Request, drive: DriveService | undefined, record: SessionRecord, url: URL, sessionKey: string): Promise<Response | null> {
+  const p = url.pathname;
+  if (p !== "/api/drive" && !p.startsWith("/api/drive/")) return null;
+  if (!drive) return json({ error: "pending", waitingOn: "Drive service binding (ADR 0053)" }, 501);
+  const c = driveCallerOf(record);
+  if (!c) return req.method === "GET" && p === "/api/drive" ? json({ folder: null, items: [], path: [] } satisfies DriveFolderView) : json({ error: "not_found" }, 404);
+  const viewer = { id: record.sub, name: record.name };
+  const workspace = { id: c.orgId, name: record.org?.name ?? "" };
+  const seg = p.slice("/api/drive".length).split("/").filter(Boolean).map(decodeURIComponent);
+
+  if (req.method === "GET") {
+    if (seg.length === 0) {
+      const folder = url.searchParams.get("folder");
+      if (folder && !idOk(folder, "fld_")) return json({ error: "not_found" }, 404);
+      const trash = url.searchParams.get("trash") === "1";
+      const r = await drive.list(c, { space: spaceOf(url.searchParams.get("space"), c), folderId: folder || null, ...(trash ? { trashed: true } : {}) });
+      return answer(r, (l): DriveFolderView => ({ folder: l.folder ? { id: l.folder.id, name: l.folder.name, space: l.folder.space.kind === "private" ? "private" : "workspace" } : null, items: toDriveItems(l, viewer, { trash }), path: (l.path ?? []).map((f) => ({ id: f.id, name: f.name })) }));
+    }
+    if (seg[0] === "search" && seg.length === 1) {
+      const q = (url.searchParams.get("q") ?? "").trim().slice(0, 200);
+      if (!q) return json([]);
+      return answer(await drive.search(c, q), (files) => files.map((f) => toDriveFileItem(f, viewer)));
+    }
+    if (seg[0] === "usage" && seg.length === 1) {
+      const u = await drive.usage(c);
+      return json({ bytes: u.bytes, quota: u.quota });
+    }
+    if (seg[0] === "files" && idOk(seg[1], "fil_") && seg.length === 2) return answer(await drive.get(c, seg[1]), (f) => toDriveDetail(f, viewer, workspace));
+    if (seg[0] === "folders" && idOk(seg[1], "fld_") && seg.length === 2) return answer(await drive.getFolder(c, seg[1]), (f) => ({ shares: f.shares.map((s) => toDriveShare(s, workspace)) }));
+    // Opening a file is a navigation, not a fetch: a five-minute signed URL on Drive's origin, sandboxed there.
+    if (seg[0] === "files" && idOk(seg[1], "fil_") && seg[2] === "open" && seg.length === 3) {
+      const r = await drive.contentUrl(c, seg[1], { download: url.searchParams.get("download") === "1" });
+      if (!r.ok) return answer(r, () => null);
+      return new Response(null, { status: 302, headers: { location: r.value.url, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+    }
+    if (seg[0] === "uploads" && seg.length === 2) {
+      const u = await openHandle(sessionKey, record.sub, seg[1]!);
+      if (!u) return json({ error: "not_found" }, 404);
+      const r = await drive.uploadStatus(u.id, u.token);
+      if (!r.ok) return answer(r, () => null);
+      // Finished, its answer lost on the way back: the page finishes it again (the same file) and resends nothing.
+      if (r.value.status === "completed" && r.value.versionId) return json({ state: "completed", received: [], versionId: r.value.versionId } satisfies DriveUploadState);
+      if (r.value.status === "open") return json({ state: "open", received: r.value.received } satisfies DriveUploadState);
+      // Being finished right now: the page asks again shortly. Aborted or expired: it starts over.
+      return r.value.status === "completing" ? json({ error: "unavailable" }, 503) : json({ error: "conflict" }, 409);
+    }
+    return json({ error: "not_found" }, 404);
+  }
+
+  if (req.method !== "POST") return json({ error: "not_found" }, 404);
+
+  // An upload's parts carry bytes, not JSON.
+  if (seg[0] === "uploads" && seg.length === 4 && seg[2] === "parts") {
+    const u = await openHandle(sessionKey, record.sub, seg[1]!);
+    const n = Number(seg[3]);
+    if (!u || !Number.isInteger(n) || n < 1) return json({ error: "not_found" }, 404);
+    if (Number(req.headers.get("content-length") ?? "0") > PART_BYTES) return json({ error: "too_large" }, 413);
+    const bytes = new Uint8Array(await req.arrayBuffer());
+    if (bytes.length > PART_BYTES) return json({ error: "too_large" }, 413);
+    return answer(await drive.putPart(u.id, u.token, n, bytes), (r) => ({ n: r.n }));
+  }
+  if (seg[0] === "uploads" && seg.length === 3 && (seg[2] === "complete" || seg[2] === "abort")) {
+    const u = await openHandle(sessionKey, record.sub, seg[1]!);
+    if (!u) return json({ error: "not_found" }, 404);
+    if (seg[2] === "abort") return answer(await drive.abortUpload(u.id, u.token), () => ({}));
+    return answer(await drive.completeUpload(u.id, u.token), (f) => toDriveFileItem(f, viewer));
+  }
+
+  const b = await body(req);
+  if (!b) return json({ error: "invalid" }, 400);
+
+  if (seg[0] === "uploads" && seg.length === 1) {
+    const name = str(b.name);
+    const bytes = b.bytes;
+    const folder = b.folder === null || b.folder === undefined ? null : str(b.folder, 64);
+    const replace = b.replace === undefined || b.replace === null ? undefined : str(b.replace, 64);
+    if (!name || typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0 || (folder !== null && !idOk(folder, "fld_")) || (replace !== undefined && !idOk(replace ?? undefined, "fil_"))) return json({ error: "invalid" }, 400);
+    const r = await drive.startUpload(c, { space: spaceOf(b.space, c), folderId: folder, name, bytes, ...(typeof b.mediaType === "string" && b.mediaType ? { mediaType: b.mediaType.slice(0, 100) } : {}), ...(replace ? { replaceFileId: replace } : {}) });
+    if (!r.ok) return answer(r, () => null);
+    const ticket: DriveUploadTicket = { handle: await sealHandle(sessionKey, record.sub, { id: r.value.uploadId, token: r.value.token }), parts: r.value.parts, partBytes: r.value.partBytes };
+    return json(ticket, 201);
+  }
+  if (seg[0] === "folders" && seg.length === 1) {
+    const name = str(b.name);
+    const parent = b.parent === null || b.parent === undefined ? null : str(b.parent, 64);
+    if (!name || (parent !== null && !idOk(parent, "fld_"))) return json({ error: "invalid" }, 400);
+    return answer(await drive.createFolder(c, { space: spaceOf(b.space, c), parentId: parent, name }), (f) => toDriveFolderItem(f));
+  }
+  if (seg[0] === "items" && idOk(seg[1]) && seg.length === 3) {
+    const id = seg[1];
+    if (!id.startsWith("fil_") && !id.startsWith("fld_")) return json({ error: "not_found" }, 404);
+    switch (seg[2]) {
+      case "trash":
+        return answer(await drive.trash(c, id), () => ({}));
+      case "restore":
+        return answer(await drive.restore(c, id), () => ({}));
+      case "purge":
+        return id.startsWith("fil_") ? answer(await drive.purge(c, id), () => ({})) : json({ error: "not_found" }, 404);
+      case "rename": {
+        const name = str(b.name);
+        if (!name || !id.startsWith("fil_")) return json({ error: "invalid" }, 400);
+        return answer(await drive.rename(c, id, name), () => ({}));
+      }
+      case "move": {
+        const folder = b.folder === null ? null : str(b.folder, 64);
+        if (!id.startsWith("fil_") || (folder !== null && !idOk(folder, "fld_")) || (folder === null && b.folder !== null)) return json({ error: "invalid" }, 400);
+        return answer(await drive.move(c, id, folder), () => ({}));
+      }
+      case "shares": {
+        const g = grantee(b.to as DriveGranteeInput | null, c);
+        const role = b.role === "editor" ? "editor" : b.role === "viewer" ? "viewer" : null;
+        // A link opens a file only: Drive has no reader for a folder behind one, so it would never open.
+        if (!g || !role || (g.grantee.kind === "link" && !id.startsWith("fil_"))) return json({ error: "invalid" }, 400);
+        const r = await drive.share(c, id, { grantee: g.grantee, role, ...(g.expiresAt ? { expiresAt: g.expiresAt } : {}) });
+        return answer(r, (v) => ({
+          share: toDriveShare({ id: v.shareId, target: { kind: id.startsWith("fil_") ? "file" : "folder", id }, grantee: g.grantee, role, expiresAt: g.expiresAt ?? null, createdAt: new Date().toISOString() }, workspace),
+          linkUrl: v.linkUrl ?? null,
+        }));
+      }
+    }
+    return json({ error: "not_found" }, 404);
+  }
+  if (seg[0] === "files" && idOk(seg[1], "fil_") && seg[2] === "versions" && idOk(seg[3], "ver_") && seg[4] === "restore" && seg.length === 5) {
+    return answer(await drive.restoreVersion(c, seg[1], seg[3]), () => ({}));
+  }
+  if (seg[0] === "shares" && idOk(seg[1], "shr_") && seg[2] === "revoke" && seg.length === 3) return answer(await drive.unshare(c, seg[1]), () => ({}));
+  return json({ error: "not_found" }, 404);
+}

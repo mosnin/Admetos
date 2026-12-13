@@ -7,7 +7,7 @@ const columns = (raw: DatabaseSync, table: string) => (raw.prepare(`PRAGMA table
 describe("migrations", () => {
   it("apply from empty in order", () => {
     const files = migrationFiles();
-    expect(files).toEqual(["0001_init.sql"]);
+    expect(files).toEqual(["0001_init.sql", "0002_dedupe.sql"]);
     const raw = new DatabaseSync(":memory:");
     migrate(raw, files);
     const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'file_text_%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);

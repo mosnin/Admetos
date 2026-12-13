@@ -12,6 +12,7 @@ import {
   readContent,
   readLink,
   readSigned,
+  renameFile,
   restore,
   restoreVersion,
   search,
@@ -79,6 +80,40 @@ describe("uploads", () => {
     await expect(putPart(w.drive, a.uploadId, a.token, 1, new Uint8Array(60))).rejects.toMatchObject({ code: "upload_closed" });
     await startUpload(w.drive, p, { name: "b", bytes: 60 });
     await expect(setQuota(w.drive, p, 10)).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  it("takes an upload's parts over the app's service binding, with the ticket's credential and nothing else", async () => {
+    const w = world();
+    const caller = { orgId: ORG, userId: ADA, role: "member" as const, personal: false };
+    const t = await w.service.startUpload(caller, { space: { kind: "workspace" }, folderId: null, name: "big.bin", bytes: DRIVE_PART_BYTES + 2 });
+    if (!t.ok) throw new Error(t.message);
+    const { uploadId, token } = t.value;
+    expect(await w.service.putPart(uploadId, "dut_" + "x".repeat(40), 1, new Uint8Array(DRIVE_PART_BYTES))).toMatchObject({ ok: false, code: "not_found" });
+    expect(await w.service.putPart(uploadId, token, 1, new Uint8Array(DRIVE_PART_BYTES))).toEqual({ ok: true, value: { n: 1, bytes: DRIVE_PART_BYTES } });
+    expect(await w.service.uploadStatus(uploadId, token)).toMatchObject({ ok: true, value: { parts: 2, received: [1] } });
+    expect(await w.service.completeUpload(uploadId, token)).toMatchObject({ ok: false, code: "invalid" });
+    await w.service.putPart(uploadId, token, 2, new Uint8Array(2));
+    expect(await w.service.completeUpload(uploadId, token)).toMatchObject({ ok: true, value: { name: "big.bin", bytes: DRIVE_PART_BYTES + 2 } });
+    // A completion whose answer was lost: the status says it finished, and finishing again answers the same file.
+    const done = await w.service.uploadStatus(uploadId, token);
+    if (!done.ok) throw new Error(done.message);
+    expect(done.value).toMatchObject({ status: "completed", received: [], fileId: expect.stringMatching(/^fil_/), versionId: expect.stringMatching(/^ver_/) });
+    expect(await w.service.completeUpload(uploadId, token)).toMatchObject({ ok: true, value: { id: done.value.fileId, versionId: done.value.versionId } });
+    const other = await w.service.startUpload(caller, { space: { kind: "workspace" }, folderId: null, name: "x", bytes: 3 });
+    if (!other.ok) throw new Error(other.message);
+    expect(await w.service.abortUpload(other.value.uploadId, other.value.token)).toEqual({ ok: true, value: null });
+    expect(w.usageRow()).toMatchObject({ reserved_bytes: 0 });
+  });
+
+  it("reads a folder and its grants over the service binding, for an editor only", async () => {
+    const w = world();
+    const ada = { orgId: ORG, userId: ADA, role: "member" as const, personal: false };
+    const f = await w.service.createFolder(ada, { space: { kind: "workspace" }, parentId: null, name: "Plans" });
+    if (!f.ok) throw new Error(f.message);
+    const s = await w.service.share(ada, f.value.id, { grantee: { kind: "person", userId: BOB }, role: "editor" });
+    if (!s.ok) throw new Error(s.message);
+    expect(await w.service.getFolder(ada, f.value.id)).toMatchObject({ ok: true, value: { id: f.value.id, name: "Plans", shares: [{ id: s.value.shareId, role: "editor" }] } });
+    expect(await w.service.getFolder({ ...ada, orgId: OTHER_ORG }, f.value.id)).toMatchObject({ ok: false, code: "not_found" });
   });
 
   it("refuses a file over 5 GiB and holds writes past the free allowance while a storage charge is refused", async () => {
@@ -158,6 +193,17 @@ describe("versions and the trash", () => {
     expect(w.outbox().at(-1)).toMatchObject({ type: "com.admetos.drive.file.deleted", data: { reason: "trash_expired", by: { type: "app", id: "drive" } } });
   });
 
+  it("names the folders above a folder, outermost first, only as far up as the reader may see", async () => {
+    const w = world();
+    const a = await createFolder(w.drive, person(ADA), { space: { kind: "private", userId: ADA }, parentId: null, name: "A" });
+    const b = await createFolder(w.drive, person(ADA), { parentId: a.id, name: "B" });
+    const c = await createFolder(w.drive, person(ADA), { parentId: b.id, name: "C" });
+    expect((await listFolder(w.drive, person(ADA), { folderId: c.id })).path!.map((f) => f.name)).toEqual(["A", "B"]);
+    expect((await listFolder(w.drive, person(ADA), { folderId: a.id })).path).toEqual([]);
+    await share(w.drive, person(ADA), b.id, { grantee: { kind: "person", userId: BOB }, role: "viewer" });
+    expect((await listFolder(w.drive, person(BOB), { folderId: c.id })).path!.map((f) => f.name)).toEqual(["B"]);
+  });
+
   it("moves a file only within its own space", async () => {
     const w = world();
     const mine = await createFolder(w.drive, person(ADA), { space: { kind: "private", userId: ADA }, parentId: null, name: "Mine" });
@@ -166,6 +212,180 @@ describe("versions and the trash", () => {
     await expect(moveFile(w.drive, person(ADA), f.id, mine.id)).rejects.toMatchObject({ code: "invalid" });
     await moveFile(w.drive, person(ADA), f.id, shared.id);
     expect((await getFile(w.drive, person(ADA), f.id)).file.folderId).toBe(shared.id);
+  });
+});
+
+describe("the same bytes, stored once", () => {
+  it("keeps one object for identical uploads in a space, counts it once, and frees it only with the last file", async () => {
+    const w = world();
+    const a = await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("the same words") });
+    const b = await writeFile(w.drive, person(BOB), { name: "b.txt", bytes: text("the same words") });
+    expect(b.sha256).toBe(a.sha256);
+    expect(w.blobs.objects.size).toBe(1);
+    expect(w.usageRow()).toMatchObject({ used_bytes: 14, reserved_bytes: 0 });
+    expect(await body(await readContent(w.drive, person(BOB), b.id))).toBe("the same words");
+    expect(w.raw.prepare("SELECT detail FROM audit_log WHERE target = ? AND action = 'file.deduplicated'").get(b.id)).toBeTruthy();
+    // Purging the file that brought the bytes hands them to the one still reading them.
+    await trash(w.drive, person(ADA), a.id);
+    await purge(w.drive, person(ADA), a.id);
+    expect(w.blobs.objects.size).toBe(1);
+    expect(w.usageRow()).toMatchObject({ used_bytes: 14 });
+    expect(await body(await readContent(w.drive, person(BOB), b.id))).toBe("the same words");
+    await trash(w.drive, person(BOB), b.id);
+    await purge(w.drive, person(BOB), b.id);
+    expect(w.blobs.objects.size).toBe(0);
+    expect(w.usageRow()).toMatchObject({ used_bytes: 0 });
+  });
+
+  /** Run `step` just before the first batch holding a statement that matches `sql`. */
+  function before(w: ReturnType<typeof world>, sql: RegExp, step: (commit: () => Promise<unknown>) => Promise<unknown>): void {
+    const db = w.drive.db;
+    let fired = false;
+    w.drive.db = {
+      prepare: (q: string) => db.prepare(q),
+      batch: async (stmts: D1PreparedStatement[]) => {
+        if (fired || !stmts.some((s) => sql.test((s as unknown as { sql: string }).sql))) return db.batch(stmts);
+        fired = true;
+        let out: unknown;
+        await step(async () => (out = await db.batch(stmts)));
+        return out ?? db.batch(stmts);
+      },
+    } as unknown as D1Database;
+  }
+  const SHARE = /SET object_key = \?1, counted = 0/;
+  const PURGE = /DELETE FROM file WHERE id/;
+  const counted = (w: ReturnType<typeof world>, id: string) => w.raw.prepare("SELECT v.counted, v.object_key FROM file f JOIN file_version v ON v.id = f.version_id WHERE f.id = ?").get(id) as { counted: number; object_key: string };
+
+  it("keeps the new copy when the file it matched is purged before the version moves to its bytes", async () => {
+    const w = world();
+    const a = await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("the same words") });
+    const aKey = counted(w, a.id).object_key;
+    before(w, SHARE, async () => {
+      await trash(w.drive, person(ADA), a.id);
+      await purge(w.drive, person(ADA), a.id);
+    });
+    const b = await writeFile(w.drive, person(BOB), { name: "b.txt", bytes: text("the same words") });
+    expect(await body(await readContent(w.drive, person(BOB), b.id))).toBe("the same words");
+    expect(w.blobs.objects.size).toBe(1);
+    expect(w.blobs.objects.has(aKey)).toBe(false);
+    expect(counted(w, b.id).counted).toBe(1);
+    expect(w.usageRow()).toMatchObject({ used_bytes: 14 });
+    await trash(w.drive, person(BOB), b.id);
+    await purge(w.drive, person(BOB), b.id);
+    expect(w.blobs.objects.size).toBe(0);
+    expect(w.usageRow()).toMatchObject({ used_bytes: 0 });
+  });
+
+  it("keeps the object a purge was about to delete when a new version started reading it first", async () => {
+    const w = world();
+    const a = await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("the same words") });
+    const aKey = counted(w, a.id).object_key;
+    // The upload has matched A's bytes; A is trashed and its purge has read its versions; then the upload's
+    // version moves to A's object; then the purge commits.
+    let atPurge!: () => void;
+    const purgeWaits = new Promise<void>((r) => (atPurge = r));
+    let release!: () => void;
+    const go = new Promise<void>((r) => (release = r));
+    let purging: Promise<void> = Promise.resolve();
+    before(w, SHARE, async (commit) => {
+      await trash(w.drive, person(ADA), a.id);
+      before(w, PURGE, async () => {
+        atPurge();
+        await go;
+      });
+      purging = purge(w.drive, person(ADA), a.id);
+      await purgeWaits;
+      await commit();
+      release();
+      await purging;
+    });
+    const b = await writeFile(w.drive, person(BOB), { name: "b.txt", bytes: text("the same words") });
+    await purging;
+    expect(w.raw.prepare("SELECT id FROM file WHERE id = ?").get(a.id)).toBeUndefined();
+    expect(await body(await readContent(w.drive, person(BOB), b.id))).toBe("the same words");
+    expect(w.blobs.objects.size).toBe(1);
+    expect(counted(w, b.id)).toEqual({ counted: 1, object_key: aKey });
+    expect([...w.blobs.objects.keys()]).toEqual([aKey]);
+    expect(w.usageRow()).toMatchObject({ used_bytes: 14 });
+    await trash(w.drive, person(BOB), b.id);
+    await purge(w.drive, person(BOB), b.id);
+    expect(w.blobs.objects.size).toBe(0);
+    expect(w.usageRow()).toMatchObject({ used_bytes: 0 });
+  });
+
+  it("counts nothing and leaves no object when a purge's file moved to other bytes before it committed", async () => {
+    const w = world();
+    const a = await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("the same words") });
+    const aKey = counted(w, a.id).object_key;
+    // B's purge reaches its batch while B still reads its own copy X; then B moves to A's object Y; then A is
+    // purged; then B's purge commits.
+    let atPurge!: () => void;
+    const purgeWaits = new Promise<void>((r) => (atPurge = r));
+    let release!: () => void;
+    const go = new Promise<void>((r) => (release = r));
+    let purgingB: Promise<void> = Promise.resolve();
+    before(w, SHARE, async (commit) => {
+      const bId = (w.raw.prepare("SELECT id FROM file WHERE id <> ?").get(a.id) as { id: string }).id;
+      await trash(w.drive, person(BOB), bId);
+      before(w, PURGE, async () => {
+        atPurge();
+        await go;
+      });
+      purgingB = purge(w.drive, person(BOB), bId);
+      await purgeWaits;
+      await commit();
+      expect(counted(w, bId).object_key).toBe(aKey);
+      await trash(w.drive, person(ADA), a.id);
+      await purge(w.drive, person(ADA), a.id);
+    });
+    await writeFile(w.drive, person(BOB), { name: "b.txt", bytes: text("the same words") });
+    release();
+    await purgingB;
+    expect(w.raw.prepare("SELECT count(*) AS n FROM file_version").get()).toMatchObject({ n: 0 });
+    expect(w.usageRow()).toMatchObject({ used_bytes: 0 });
+    expect(w.blobs.objects.size).toBe(0);
+  });
+
+  it("writes nothing when the version being restored was pruned a moment before", async () => {
+    const w = world();
+    const v1 = await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("one") });
+    await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("two"), replaceFileId: v1.id });
+    before(w, /JOIN file_version v ON v.id = \?/, async () => {
+      w.raw.prepare("DELETE FROM file_version WHERE id = ?").run(v1.versionId);
+    });
+    await expect(restoreVersion(w.drive, person(ADA), v1.id, v1.versionId)).rejects.toMatchObject({ code: "not_found" });
+    expect((await getFile(w.drive, person(ADA), v1.id)).file.version).toBe(2);
+    expect(await body(await readContent(w.drive, person(ADA), v1.id))).toBe("two");
+    expect(w.raw.prepare("SELECT count(*) AS n FROM audit_log WHERE action = 'file.version_restored'").get()).toMatchObject({ n: 0 });
+  });
+
+  it("matches multi-part files by their part digest, and a new version with unchanged bytes stores nothing", async () => {
+    const w = world();
+    const big = new Uint8Array(DRIVE_PART_BYTES + 5).fill(3);
+    const a = await writeFile(w.drive, person(ADA), { name: "a.bin", bytes: big });
+    const b = await writeFile(w.drive, person(ADA), { name: "b.bin", bytes: big });
+    expect(w.blobs.objects.size).toBe(1);
+    expect(w.usageRow()).toMatchObject({ used_bytes: big.length });
+    const again = await writeFile(w.drive, person(ADA), { name: "a.bin", bytes: big, replaceFileId: a.id });
+    expect(again.version).toBe(2);
+    expect(w.blobs.objects.size).toBe(1);
+    expect(w.usageRow()).toMatchObject({ used_bytes: big.length });
+    // Renaming reads the current version's own object, wherever it lives.
+    await renameFile(w.drive, person(ADA), b.id, "renamed.bin");
+    expect((await getFile(w.drive, person(ADA), b.id)).file.name).toBe("renamed.bin");
+  });
+
+  it("never shares bytes across spaces or workspaces, nor with a trashed or blocked file", async () => {
+    const w = world();
+    const words = text("private words");
+    await writeFile(w.drive, person(ADA), { name: "shared.txt", bytes: words });
+    await writeFile(w.drive, person(ADA), { space: { kind: "private", userId: ADA }, name: "mine.txt", bytes: words });
+    await writeFile(w.drive, person(ADA, "member", OTHER_ORG), { name: "elsewhere.txt", bytes: words });
+    expect(w.blobs.objects.size).toBe(3);
+    const t = await writeFile(w.drive, person(ADA), { name: "t.txt", bytes: text("gone soon") });
+    await trash(w.drive, person(ADA), t.id);
+    await writeFile(w.drive, person(ADA), { name: "t2.txt", bytes: text("gone soon") });
+    expect(w.blobs.objects.size).toBe(5);
   });
 });
 

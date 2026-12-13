@@ -1,8 +1,8 @@
 // Platform records to the app's shapes (src/client/types.ts). Pure, so the mapping is tested without a
 // network. Anything the platform record does not hold is left empty, never guessed.
 import type { Page } from "../src/client/port";
-import type { DriveCaller, DriveFile, DriveListing } from "@admetos/contracts";
-import type { DriveItem, SetupInput, SetupLedgerEntry, SetupState, Viewer, Wallet, WorkItem } from "../src/client/types";
+import type { DriveCaller, DriveFile, DriveFolder, DriveListing, DriveShare, DriveSpace } from "@admetos/contracts";
+import type { DriveFileDetail, DriveItem, DriveShareView, SetupInput, SetupLedgerEntry, SetupState, Viewer, Wallet, WorkItem } from "../src/client/types";
 import { setupLedger } from "../src/lib/onboarding/ledger";
 import type { SessionRecord } from "./vault";
 
@@ -120,26 +120,60 @@ export function driveKind(mediaType: string): DriveItem["kind"] {
   return "other";
 }
 
-/** A Drive listing in the app's shape: folders first, then files, newest first within each. */
-export function toDriveItems(l: DriveListing, viewer: { id: string; name: string }): DriveItem[] {
-  const appOfSpace = (space: DriveFile["space"]) => (space.kind === "app" ? space.appId : "drive");
-  const folders: DriveItem[] = l.folders
-    .filter((f) => !f.trashedAt)
-    .map((f) => ({ id: f.id, urn: f.urn as DriveItem["urn"], name: f.name, kind: "folder", sizeBytes: null, app: appOfSpace(f.space), updatedAt: f.createdAt, by: { kind: "user", name: null } }));
-  const files: DriveItem[] = l.files
-    .filter((f) => !f.trashedAt && f.scan !== "blocked")
-    .map((f) => ({
-      id: f.id,
-      urn: f.urn as DriveItem["urn"],
-      name: f.name,
-      kind: driveKind(f.mediaType),
-      sizeBytes: f.bytes,
-      app: appOfSpace(f.space),
-      updatedAt: f.updatedAt,
-      by: { kind: f.createdBy.type, name: f.createdBy.type === "user" && f.createdBy.id === viewer.id ? viewer.name : f.createdBy.type === "app" ? f.createdBy.id : null },
-    }));
-  const newest = (a: DriveItem, b: DriveItem) => b.updatedAt.localeCompare(a.updatedAt);
+const appOfSpace = (space: DriveFile["space"]) => (space.kind === "app" ? space.appId : "drive");
+
+export function toDriveFolderItem(f: DriveFolder, trash = false): DriveItem {
+  return { id: f.id, urn: f.urn as DriveItem["urn"], name: f.name, kind: "folder", sizeBytes: null, app: appOfSpace(f.space), updatedAt: f.createdAt, by: { kind: "user", name: null }, ...(trash && f.trashedAt ? { trashedAt: f.trashedAt } : {}), ...where(f.space, f.parentId) };
+}
+
+export function toDriveFileItem(f: DriveFile, viewer: { id: string; name: string }, trash = false): DriveItem {
+  return {
+    id: f.id,
+    urn: f.urn as DriveItem["urn"],
+    name: f.name,
+    kind: driveKind(f.mediaType),
+    sizeBytes: f.bytes,
+    app: appOfSpace(f.space),
+    updatedAt: f.updatedAt,
+    by: { kind: f.createdBy.type, name: f.createdBy.type === "user" && f.createdBy.id === viewer.id ? viewer.name : f.createdBy.type === "app" ? f.createdBy.id : null },
+    ...(trash && f.trashedAt ? { trashedAt: f.trashedAt } : {}),
+    ...where(f.space, f.folderId),
+  };
+}
+
+/** Where a node lives, as the page moves it: a product's own space has no choice on the page, so it says none. */
+function where(space: DriveSpace, folder: string | null): Pick<DriveItem, "space" | "folder"> {
+  return space.kind === "app" ? { folder } : { space: space.kind === "private" ? "private" : "workspace", folder };
+}
+
+/**
+ * A Drive listing in the app's shape: folders first, then files, newest first within each. The trash view
+ * keeps what is trashed (and only that); every other view drops it. A blocked file is never listed.
+ */
+export function toDriveItems(l: DriveListing, viewer: { id: string; name: string }, opts: { trash?: boolean } = {}): DriveItem[] {
+  const trash = opts.trash === true;
+  const folders = l.folders.filter((f) => Boolean(f.trashedAt) === trash).map((f) => toDriveFolderItem(f, trash));
+  const files = l.files.filter((f) => Boolean(f.trashedAt) === trash && f.scan !== "blocked").map((f) => toDriveFileItem(f, viewer, trash));
+  const newest = (a: DriveItem, b: DriveItem) => (trash ? (b.trashedAt ?? "").localeCompare(a.trashedAt ?? "") : b.updatedAt.localeCompare(a.updatedAt));
   return [...folders.sort(newest), ...files.sort(newest)];
+}
+
+/** A share as the sheet draws it: the viewer's own workspace by name, anyone else by id, a link by its end. */
+export function toDriveShare(s: DriveShare, workspace: { id: string; name: string }): DriveShareView {
+  const g = s.grantee;
+  const ref = g.kind === "person" ? g.userId : g.kind === "agent" ? g.agentId : g.kind === "workspace" ? g.orgId : null;
+  return { id: s.id, kind: g.kind, ref, name: g.kind === "workspace" && g.orgId === workspace.id ? workspace.name : null, role: s.role, expiresAt: s.expiresAt };
+}
+
+export function toDriveDetail(f: DriveFile & { versions: { id: string; version: number; bytes: number; createdAt: string }[]; shares: DriveShare[] }, viewer: { id: string; name: string }, workspace: { id: string; name: string }): DriveFileDetail {
+  return {
+    item: toDriveFileItem(f, viewer, true),
+    mediaType: f.mediaType,
+    version: f.version,
+    excerpt: f.excerpt,
+    versions: f.versions.map((v) => ({ id: v.id, version: v.version, bytes: v.bytes, at: v.createdAt, current: v.id === f.versionId })),
+    shares: f.shares.map((s) => toDriveShare(s, workspace)),
+  };
 }
 
 /**

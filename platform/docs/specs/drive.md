@@ -68,6 +68,24 @@ Every write with an inverse declares `observe` through `get_file`, on the one fi
 
 `DriveService` in `@admetos/contracts`, over the `DriveStore` service binding. Each method takes a `DriveCaller {orgId, userId, role, personal}` the app verified and answers `{ok: true, value}` or `{ok: false, code, message}`.
 
+Upload parts go through the binding as well (`putPart`, `uploadStatus`, `completeUpload`, `abortUpload`, each with the ticket's id and credential). The app's Worker exposes them to its page under `/api/drive` (`apps/web/worker/drive.ts`):
+
+| Route | Does |
+|---|---|
+| `GET /api/drive?folder=&space=private&trash=1` | One folder (or the top of the workspace or private space, or the trash): `{folder, items, path}` |
+| `GET /api/drive/search?q=`, `GET /api/drive/usage` | Search; bytes used and the quota |
+| `GET /api/drive/files/:id`, `GET /api/drive/files/:id/open?download=1` | A file with versions and shares; a 302 to a five-minute signed URL |
+| `GET /api/drive/folders/:id` | A folder's grants, for an editor (`getFolder`): `{shares}` |
+| `POST /api/drive/folders` | `{name, parent, space?}` |
+| `POST /api/drive/uploads` | `{name, bytes, mediaType?, folder, space?, replace?}`: answers `{handle, parts, partBytes}`, the handle sealing the upload's id and credential to the person |
+| `POST /api/drive/uploads/:handle/parts/:n`, `GET /api/drive/uploads/:handle`, `POST …/complete`, `POST …/abort` | The parts (raw bytes, 8 MiB at most); `{state: "open", received}` or, once finished, `{state: "completed", versionId}` (finishing again answers the same file, so a page that lost the answer resends nothing); finish; give up |
+| `POST /api/drive/items/:id/{rename,move,trash,restore,purge,shares}` | Rename and move take a file; the rest a file or folder (purge a file only; a link share a file only, since a folder behind a link has no reader) |
+| `POST /api/drive/files/:id/versions/:v/restore`, `POST /api/drive/shares/:id/revoke` | Restore a version; end a share |
+
+Writes are refused unless they come from the app's own origin. Drive's refusals reach the page as `not_found` (404, also for `blocked`), `invalid` (400), `forbidden` (403), `full` or `too_large` (413), `unpaid` (402), `conflict` (409) and `unavailable` (503), never with Drive's message.
+
+Identical bytes in one space are stored once (ADR 0053 decision 16).
+
 ## Events
 
 `com.admetos.drive.*`, published as a platform publisher with `subject` the file's or folder's URN. The `data` schemas are `DRIVE_EVENT_DATA`, which is strict and holds ids only.

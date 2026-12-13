@@ -22,7 +22,10 @@ async function seedFor(scenario: Scenario): Promise<Map<string, unknown>> {
     ["records", await c.records()],
     ["connections", await c.connections()],
     ["drive", await c.drive()],
-    ["drive:fld_reports", await c.drive("fld_reports")],
+    ["drive:trash", await c.drive({ trash: true })],
+    ["drive:usage", await c.driveUsage()],
+    ["drive:search:", []],
+    ...(scenario === "new" ? [] : ([["drive:fld_reports", await c.drive({ folder: "fld_reports" })], ["drive:file:fl_q4", await c.driveFile("fl_q4")]] as [string, unknown][])),
     ["wallet", await c.wallet()],
     ["cards", await c.cards()],
     ["mandates", await c.mandates()],
@@ -30,6 +33,11 @@ async function seedFor(scenario: Scenario): Promise<Map<string, unknown>> {
     ["audit", await c.audit()],
     ["members", await c.members()],
   ]);
+  if (scenario === "org") {
+    const kept = await c.driveNewFolder({ name: "Kept for me", parent: null, space: "private" });
+    await c.driveTrash(kept.id);
+    seed.set("drive:trash:private", await c.drive({ trash: true, space: "private" }));
+  }
   for (const a of agents) {
     seed.set(`agent:${a.id}`, await c.agent(a.id));
     seed.set(`chat:${a.id}`, await c.chat(a.id));
@@ -103,6 +111,12 @@ describe("screens", () => {
     ["/drive", "Drive"],
     ["/drive", "Every file"],
     ["/drive?folder=fld_reports", "November close"],
+    ["/drive", "New folder"],
+    ["/drive", "Space used"],
+    ["/drive?view=trash", "The trash is empty"],
+    ["/drive?view=trash&space=private", "Kept for me"],
+    ["/drive?item=urn:admetos:drive:file:fl_q4", "Everyone in Northwind"],
+    ["/drive?item=urn:admetos:drive:file:fl_q4", "Version 1"],
     ["/org?member=usr_eli", "Agents they own"],
     ["/chat", "Conversations"],
     ["/chat/agt_09close", "This ask has closed"],

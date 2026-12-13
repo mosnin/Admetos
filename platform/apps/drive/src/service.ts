@@ -1,13 +1,17 @@
 import { DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, type DriveCaller, type DriveResult, type DriveService } from "@admetos/contracts";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 import {
+  abortUpload,
   applyAccountsEvent,
+  completeUpload,
   createFolder,
   DriveError,
   getFile,
+  getFolder,
   listFolder,
   moveFile,
   purge,
+  putPart,
   renameFile,
   restore,
   restoreVersion,
@@ -17,6 +21,7 @@ import {
   startUpload,
   trash,
   unshare,
+  uploadStatus,
   usage,
   type Drive,
   type Principal,
@@ -48,9 +53,17 @@ export function driveService(d: Drive): DriveService {
       const g = await getFile(d, person(c), id);
       return { ...g.file, versions: g.versions, shares: g.shares };
     }),
+    getFolder: (c, id) => result(async () => {
+      const g = await getFolder(d, person(c), id);
+      return { ...g.folder, shares: g.shares };
+    }),
     search: (c, q) => result(() => search(d, person(c), q)),
     createFolder: (c, input) => result(() => createFolder(d, person(c), input)),
     startUpload: (c, input) => result(() => startUpload(d, person(c), { ...input, replaceFileId: input.replaceFileId })),
+    putPart: (id, token, n, bytes) => result(() => putPart(d, id, token, n, bytes)),
+    uploadStatus: (id, token) => result(() => uploadStatus(d, id, token)),
+    completeUpload: (id, token) => result(() => completeUpload(d, id, token)),
+    abortUpload: (id, token) => result(() => abortUpload(d, id, token).then(done)),
     rename: (c, id, name) => result(() => renameFile(d, person(c), id, name).then(done)),
     move: (c, id, folderId) => result(() => moveFile(d, person(c), id, folderId).then(done)),
     trash: (c, id) => result(() => trash(d, person(c), id).then(done)),
