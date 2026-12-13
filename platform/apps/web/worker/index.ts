@@ -6,11 +6,11 @@ import { DurableObject } from "cloudflare:workers";
 import { type Client, discover, exchangeCode, refresher, revoke, verifyIdToken, verifyLogoutToken } from "./oidc";
 import { cookie, open, randomToken, readCookie, seal, sealKey, sha256url } from "./seal";
 import { type SessionRecord, Vault, type VaultStorage } from "./vault";
-import { ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, orbColor, orgEventsChannel, WorkspaceMembers } from "@admetos/contracts";
+import { ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, orbColor, orgEventsChannel, PersonConnections, SlackChannelsPageView, SlackChoiceView, WorkspaceMembers } from "@admetos/contracts";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { returnPath } from "./paths";
 import { driveApi, requestApi } from "./drive";
-import { type CollabPrincipal, collabPrincipalOf, peopleNames, toMembers, toSetupResult, toWallet, toWorkPage, viewerOf } from "./shapes";
+import { type CollabPrincipal, collabPrincipalOf, peopleNames, toConnections, toMembers, toSetupResult, toWallet, toWorkPage, viewerOf } from "./shapes";
 import type { SetupInput, SetupState } from "../src/client/types";
 
 export interface Env {
@@ -50,7 +50,6 @@ const PENDING: [RegExp, string][] = [
   [/^\/api\/approvals\/[^/]+\/votes$/, "Govern vote for a person token (ADR 0026, 0051)"],
   [/^\/api\/mandates\/[^/]+\/revoke$/, "mandate revoke for a person token (ADR 0040, 0051)"],
   [/^\/api\/chat\/[^/]+$/, "agent layer conversation (ADR 0027, 0054)"],
-  [/^\/api\/connections\/[^/]+\/slack\/channels$/, "connections Slack channel choice through Accounts for a person (ADR 0069, 0051)"],
 ];
 
 const client = (env: Env): Client => ({ issuer: env.ISSUER, clientId: env.CLIENT_ID, clientSecret: env.CLIENT_SECRET });
@@ -194,6 +193,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (files) return files;
     if (p === "/api/realtime") return realtime(env, vault, record.org?.id);
     if (p === "/api/setup") return saveSetup(req, env, vault, record.org?.id);
+    const slack = /^\/api\/connections\/([^/]+)\/slack\/channels$/.exec(p);
+    if (slack) return CONNECTION_ID.test(slack[1]!) ? chooseSlackChannels(req, env, vault, record.org?.id, slack[1]!) : json({ error: "not_found" }, 404);
     const colour = /^\/api\/agents\/([^/]+)\/color$/.exec(p);
     if (colour) return setAgentColor(req, env, vault, record.org?.id, decodeURIComponent(colour[1]!));
     for (const [re, waitingOn] of PENDING) if (re.test(p)) return json({ error: "pending", waitingOn }, 501);
@@ -214,6 +215,21 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
   const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people);
   if (files) return files;
+  if (p === "/api/connections") {
+    const r = await accountsConnections(env, vault, record.org?.id, "GET", "");
+    if (r instanceof Response) return r;
+    const parsed = PersonConnections.safeParse(r);
+    return parsed.success ? json(toConnections(parsed.data)) : json({ error: "unavailable" }, 503);
+  }
+  const channels = /^\/api\/connections\/([^/]+)\/slack\/channels$/.exec(p);
+  if (channels) {
+    if (!CONNECTION_ID.test(channels[1]!)) return json({ error: "not_found" }, 404);
+    const cursor = url.searchParams.get("cursor");
+    const r = await accountsConnections(env, vault, record.org?.id, "GET", `/${channels[1]}/slack/channels${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
+    if (r instanceof Response) return r;
+    const parsed = SlackChannelsPageView.safeParse(r);
+    return parsed.success ? json(parsed.data) : json({ error: "unavailable" }, 503);
+  }
   if (p === "/api/members") {
     const m = await membersNow();
     return m instanceof Response ? m : json(toMembers(m, record.sub));
@@ -333,6 +349,90 @@ async function workspaceMembers(env: Env, vault: VaultStub, orgId: string | unde
   } catch {
     return json({ error: "unavailable" }, 503);
   }
+}
+
+const CONNECTION_ID = /^con_[0-9a-z]{26}$/;
+
+/** The most of a body this Worker reads, in either direction, for the connections routes. */
+const CONNECTIONS_MAX_BYTES = 256 * 1024;
+
+/** A body as text, or undefined once it passes `max` bytes, declared or read. */
+async function readCapped(r: Pick<Request, "headers" | "body">, max: number): Promise<string | undefined> {
+  if (Number(r.headers.get("content-length") ?? "0") > max) {
+    await r.body?.cancel().catch(() => undefined);
+    return undefined;
+  }
+  if (!r.body) return "";
+  const reader = r.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
+/**
+ * One call to Accounts' connections JSON as this person (ADR 0035, 0051, 0069). Accounts calls the
+ * connections service with its own credential, for the person its token names; this Worker never calls
+ * the service. The answer, or the app's closed set of errors as a Response, never upstream text.
+ */
+async function accountsConnections(env: Env, vault: VaultStub, orgId: string | undefined, method: "GET" | "PUT", path: string, body?: unknown): Promise<unknown> {
+  if (!orgId) return json({ error: "not_found" }, 404);
+  const grant = await vault.token(AUDIENCE.accounts);
+  if (!grant) return json({ error: "unauthenticated" }, 401);
+  const r = await fetch(`${env.ISSUER}/v1/orgs/${encodeURIComponent(orgId)}/connections${path}`, {
+    method,
+    headers: { authorization: `Bearer ${grant.token}`, accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(15_000),
+    redirect: "error",
+  }).catch(() => null);
+  if (!r) return json({ error: "unavailable" }, 503);
+  if (!r.ok) {
+    await r.body?.cancel().catch(() => undefined);
+    return json({ error: upstreamError(r.status) }, r.status === 400 || r.status === 403 || r.status === 404 || r.status === 409 ? r.status : 503);
+  }
+  const text = await readCapped(r, CONNECTIONS_MAX_BYTES).catch(() => undefined);
+  if (text === undefined) return json({ error: "unavailable" }, 503);
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return json({ error: "unavailable" }, 503);
+  }
+}
+
+/** The person's Slack channel choice, saved through Accounts; the revision they saw goes through unchanged. */
+async function chooseSlackChannels(req: Request, env: Env, vault: VaultStub, orgId: string | undefined, id: string): Promise<Response> {
+  const text = await readCapped(req, CONNECTIONS_MAX_BYTES);
+  if (text === undefined) return json({ error: "too_large" }, 413);
+  const input = ((): { channels?: unknown; revision?: unknown } | null => {
+    try {
+      return JSON.parse(text) as { channels?: unknown; revision?: unknown } | null;
+    } catch {
+      return null;
+    }
+  })();
+  const channels = input?.channels;
+  const revision = input?.revision;
+  if (!Array.isArray(channels) || !channels.every((c) => typeof c === "string") || typeof revision !== "number") return json({ error: "invalid_request" }, 400);
+  const r = await accountsConnections(env, vault, orgId, "PUT", `/${id}/slack/channels`, { channels, revision });
+  if (r instanceof Response) return r;
+  const parsed = SlackChoiceView.safeParse(r);
+  return parsed.success ? json(parsed.data) : json({ error: "unavailable" }, 503);
 }
 
 const upstreamError = (status: number) => (status === 400 ? "invalid_request" : status === 403 ? "forbidden" : status === 404 ? "not_found" : status === 409 ? "conflict" : "unavailable");

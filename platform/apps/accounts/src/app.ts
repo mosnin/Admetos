@@ -19,7 +19,10 @@ import {
   grantAllowed,
   granteeKey,
   parseGranteeKey,
+  scrubText,
   toolsDigest,
+  PersonConnections,
+  SlackChoiceInput,
   acceptableOrigin,
   type CardsVaultService,
   type Grantee,
@@ -65,7 +68,7 @@ import {
   type Role,
   workspaceMembers,
 } from "./members.js";
-import { defaultManifestFetcher, fetchManifestFrom, manifestSummary, type ManifestFetcher } from "./operator.js";
+import { defaultManifestFetcher, fetchManifestFrom, manifestSummary, readCapped, type ManifestFetcher } from "./operator.js";
 import { findOrgClaim, isPersonal, listUserOrgs, namePersonalSpace, resolveOrgHint } from "./org.js";
 import {
   accountDeletedPage,
@@ -2157,8 +2160,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   // ---- connections: apps connected once for the account (connections.ts, ADR 0035)
 
+  /** Who a connections call is for: the person at the page, or the person a JSON route's token names. */
+  type ConnectionsViewer = { db: Viewer["db"]; user: { id: string }; org: { id: string; slug: string; name: string }; role: Role };
+
   /** The service's manage API as the viewer: a token signed here, naming them and their role. */
-  async function connectionsFor(v: Viewer) {
+  async function connectionsFor(v: ConnectionsViewer) {
     const { token } = await auth.api.connectionsToken({
       body: { org: { id: v.org.id, slug: v.org.slug, name: v.org.name }, person: { id: v.user.id, role: v.role } },
     });
@@ -2177,7 +2183,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
    * The connections the viewer may see, in words, or undefined when the service cannot be read.
    * Every name comes from here (people, installed apps, the org's agents); ids never show.
    */
-  async function connectionRows(v: Viewer): Promise<{ instantEnabled: boolean; rows: ConnectionRow[] } | undefined> {
+  async function connectionRows(v: ConnectionsViewer): Promise<{ instantEnabled: boolean; rows: ConnectionRow[] } | undefined> {
     let state;
     try {
       state = await (await connectionsFor(v)).state();
@@ -2215,6 +2221,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
           name: catalogToolkit(x.toolkit)?.name ?? x.toolkit,
           ...(x.label ? { account: x.label } : {}),
           owner: x.owner.kind === "org" ? "Workspace" : mine ? "You" : (people.get(x.owner.id) ?? "Former member"),
+          ownerKind: x.owner.kind === "org" ? "workspace" : mine ? "me" : "member",
+          direct: x.direct === true,
+          createdAt: x.createdAt,
           status: x.status,
           token: x.token ?? "provider",
           ...(x.lastUsedAt !== undefined ? { lastUsedAt: x.lastUsedAt } : {}),
@@ -2827,6 +2836,113 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       return c.json(out, 200, { "cache-control": "no-store" });
     } catch (err) {
       return setupRefusal(c, err);
+    }
+  });
+
+  // ---- a person's connections as JSON, for the Admetos app's Worker (connections.ts, ADR 0035, 0051, 0069)
+  //
+  // The same calls the Connections page makes, as the person the accounts token names (an agent or an
+  // app is refused by `setupCaller`), with Accounts' own manage token: the service decides what they may
+  // see and change, exactly as it does for the page. The person comes from the token, never the request.
+
+  const CONNECTIONS_JSON_MAX_BYTES = 256 * 1024;
+
+  /** The person behind the token, as the page's viewer, or the refusal. */
+  async function connectionsCaller(c: Context): Promise<ConnectionsViewer> {
+    if (!options.connections) throw new SetupRefused(404, "not_found", "connections are not configured here");
+    const { db, caller } = await setupAs(c);
+    return { db, user: { id: caller.userId }, org: { id: caller.org.id, slug: caller.org.slug, name: caller.org.name }, role: caller.role };
+  }
+
+  /**
+   * A refusal as JSON. The service's own code and words go through scrubbed; anything it did not
+   * answer cleanly (down, too long, unreadable, or refusing Accounts' own token) is `unavailable`.
+   */
+  function connectionsRefusal(c: Context, err: unknown) {
+    if (err instanceof SetupRefused) return setupRefusal(c, err);
+    const headers = { "cache-control": "no-store" };
+    if (err instanceof ConnectionsRefused && [400, 403, 404, 409].includes(err.status)) {
+      const code = /^[a-z_]{1,64}$/.test(err.code) ? err.code : "failed";
+      return c.json({ error: code, ...(err.description ? { error_description: scrubText(err.description.slice(0, 500)).value } : {}) }, err.status as 400 | 403 | 404 | 409, headers);
+    }
+    log.warn("connections unavailable", { error: err instanceof ConnectionsRefused ? `${err.status} ${err.code}` : err instanceof Error ? err.name : "failed" });
+    return c.json({ error: "unavailable" }, 503, headers);
+  }
+
+  const connectionIdParam = (c: Context) => {
+    const id = c.req.param("id") ?? "";
+    if (!/^con_[0-9a-z]{26}$/.test(id)) throw new ConnectionsRefused(404, "not_found");
+    return id;
+  };
+
+  app.get("/v1/orgs/:org/connections", async (c) => {
+    try {
+      const v = await connectionsCaller(c);
+      const read = await connectionRows(v);
+      if (!read) throw new ConnectionsRefused(503, "unavailable");
+      const body = PersonConnections.parse({
+        connections: read.rows.map((r) => ({
+          id: r.id,
+          toolkit: r.toolkit,
+          name: r.name,
+          ...(r.account ? { account: r.account } : {}),
+          owner: r.ownerKind,
+          ownerName: r.owner,
+          direct: r.direct,
+          status: r.status,
+          createdAt: r.createdAt,
+          manageable: r.manageable,
+          grants: r.grants.flatMap((g) => {
+            const grantee = parseGranteeKey(g.key);
+            return grantee ? [{ grantee, name: g.label }] : [];
+          }),
+        })),
+      });
+      return c.json(body, 200, { "cache-control": "no-store" });
+    } catch (err) {
+      return connectionsRefusal(c, err);
+    }
+  });
+
+  app.delete("/v1/orgs/:org/connections/:id", async (c) => {
+    try {
+      const v = await connectionsCaller(c);
+      await (await connectionsFor(v)).disconnect(connectionIdParam(c));
+      return c.body(null, 204, { "cache-control": "no-store" });
+    } catch (err) {
+      return connectionsRefusal(c, err);
+    }
+  });
+
+  app.get("/v1/orgs/:org/connections/:id/slack/channels", async (c) => {
+    try {
+      const v = await connectionsCaller(c);
+      const cursor = c.req.query("cursor");
+      if (cursor !== undefined && cursor.length > 512) throw new ConnectionsRefused(400, "invalid_request");
+      return c.json(await (await connectionsFor(v)).slackChannels(connectionIdParam(c), cursor), 200, { "cache-control": "no-store" });
+    } catch (err) {
+      return connectionsRefusal(c, err);
+    }
+  });
+
+  app.put("/v1/orgs/:org/connections/:id/slack/channels", async (c) => {
+    try {
+      const v = await connectionsCaller(c);
+      const id = connectionIdParam(c);
+      const text = await readCapped(c.req.raw, CONNECTIONS_JSON_MAX_BYTES);
+      if (text === undefined) throw new ConnectionsRefused(400, "invalid_request");
+      let raw: unknown;
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        throw new ConnectionsRefused(400, "invalid_request");
+      }
+      const input = SlackChoiceInput.safeParse(raw);
+      if (!input.success) throw new ConnectionsRefused(400, "invalid_request");
+      // The revision goes through as the person sent it: the service refuses an older one as a conflict.
+      return c.json(await (await connectionsFor(v)).chooseSlackChannels(id, input.data), 200, { "cache-control": "no-store" });
+    } catch (err) {
+      return connectionsRefusal(c, err);
     }
   });
 

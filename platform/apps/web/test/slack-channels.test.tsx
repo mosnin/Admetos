@@ -104,16 +104,23 @@ describe("Slack channel choice", () => {
     await expect(c.slackChannels("con_07slack")).rejects.toEqual(new ClientError("not_found"));
   });
 
-  it("is pending in production until Accounts reaches it for a person, and a save goes through the app's own /api", async () => {
-    expect(SURFACES.slackChannels.status).toBe("pending");
-    expect(SURFACES.chooseSlackChannels.status).toBe("pending");
-    await expect(composeClient(httpClient(), null).slackChannels("con_10slack")).rejects.toMatchObject({ code: "pending" });
-    const calls: { url: string; body: unknown }[] = [];
+  it("is live in production through the app's own /api, and a save carries the revision it was made on", async () => {
+    expect(SURFACES.connections.status).toBe("live");
+    expect(SURFACES.slackChannels.status).toBe("live");
+    expect(SURFACES.chooseSlackChannels.status).toBe("live");
+    const calls: { url: string; method: string; body: unknown }[] = [];
     const fetcher = (async (url: string, init: RequestInit = {}) => {
-      calls.push({ url, body: init.body ? JSON.parse(init.body as string) : null });
-      return new Response(JSON.stringify({ selected: [], readable: [], revision: 4 }), { status: 200 });
+      calls.push({ url, method: init.method ?? "GET", body: init.body ? JSON.parse(init.body as string) : null });
+      return new Response(JSON.stringify(url === "/api/connections" ? [] : { selected: [], readable: [], revision: 4, channels: [], next: null }), { status: 200 });
     }) as typeof fetch;
-    await httpClient(fetcher).chooseSlackChannels("con_10slack", [], 3);
-    expect(calls).toEqual([{ url: "/api/connections/con_10slack/slack/channels", body: { channels: [], revision: 3 } }]);
+    const client = composeClient(httpClient(fetcher), null);
+    await client.connections();
+    await client.slackChannels("con_10slack", "dGVhbTpDMDE=");
+    await client.chooseSlackChannels("con_10slack", [], 3);
+    expect(calls).toEqual([
+      { url: "/api/connections", method: "GET", body: null },
+      { url: "/api/connections/con_10slack/slack/channels?cursor=dGVhbTpDMDE%3D", method: "GET", body: null },
+      { url: "/api/connections/con_10slack/slack/channels", method: "POST", body: { channels: [], revision: 3 } },
+    ]);
   });
 });

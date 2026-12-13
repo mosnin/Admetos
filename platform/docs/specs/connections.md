@@ -52,6 +52,18 @@ Accounts calls the service as itself, with a five-minute token it signs (`connec
 
 A pending connection the person abandons fails after an hour (`expirePending`, the cron).
 
+### The Admetos app
+
+The app's Connections screen (`apps/web`) is live through Accounts, never the service: its Worker calls these Accounts routes with the person's own accounts token (`urn:admetos:accounts`, `org:read`; ADR 0051), and Accounts calls the manage API above with its own token for the person that token names. The person always comes from the token; an agent's token and a product's are refused, and so is a workspace the token is not for.
+
+| Route (Accounts) | |
+|---|---|
+| `GET /v1/orgs/:org/connections` | The rows the Accounts page shows that person (`PersonConnections`): their own, the workspace's, and for an owner or admin the members' own, each with names and whether they may manage it. |
+| `DELETE /v1/orgs/:org/connections/:id` | Disconnect, as the page does: its owner or an admin. |
+| `GET`, `PUT /v1/orgs/:org/connections/:id/slack/channels` | The person's own Slack link only, relayed (`SlackChannelsPageView`, `SlackChoiceView`); the revision goes through unchanged, so an older one is `stale_revision` (409). |
+
+A refusal from the service comes through with its code and its words scrubbed (`scrubText`); the service down, an unreadable answer or one over 1 MiB is `unavailable` (503). Bodies are read up to 256 KiB. The screen lists the viewer's own and the workspace's connections; a member's own connection, which an owner or admin sees on the Accounts page, is not on it, since the screen names no other owner.
+
 ## Using: products
 
 Products call the service with a token at `urn:admetos:connections` and scopes `connections:read` and `connections:use` from their manifest (see specs/tokens.md, "Connections tokens"): a machine token by client credentials, or a person's token from a refresh token. Agent tokens are refused here; agents use the gateway.

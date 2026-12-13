@@ -730,6 +730,11 @@ export interface ConnectionRow {
   account?: string;
   /** "Workspace", "You", or the member's name. */
   owner: string;
+  /** Whose it is, for the Admetos app's Worker: the viewer's, the workspace's, or a member's. */
+  ownerKind: "me" | "workspace" | "member";
+  /** Linked directly with the platform rather than through the provider. */
+  direct: boolean;
+  createdAt: number;
   status: "pending" | "active" | "failed" | "revoked";
   /** What an agent's call through it carries (contracts `TokenLifetime`). */
   token: "per_call" | "renewing" | "long_lived" | "provider";

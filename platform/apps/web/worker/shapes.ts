@@ -1,8 +1,8 @@
 // Platform records to the app's shapes (src/client/types.ts). Pure, so the mapping is tested without a
 // network. Anything the platform record does not hold is left empty, never guessed.
 import type { Page } from "../src/client/port";
-import type { DriveCaller, DriveFile, DriveFolder, DriveListing, DriveShare, DriveSpace, WorkspaceMembers } from "@admetos/contracts";
-import type { DriveFileDetail, DriveItem, DriveShareView, DriveSpaceChoice, Member, SetupInput, Team, SetupLedgerEntry, SetupState, Viewer, Wallet, WorkItem } from "../src/client/types";
+import type { DriveCaller, DriveFile, DriveFolder, DriveListing, DriveShare, DriveSpace, PersonConnections, WorkspaceMembers } from "@admetos/contracts";
+import type { Connection, ConnectionProvider, DriveFileDetail, DriveItem, DriveShareView, DriveSpaceChoice, Member, SetupInput, Team, SetupLedgerEntry, SetupState, Viewer, Wallet, WorkItem } from "../src/client/types";
 import { setupLedger } from "../src/lib/onboarding/ledger";
 import type { SessionRecord } from "./vault";
 
@@ -233,4 +233,30 @@ export function toDriveDetail(f: DriveFile & { versions: { id: string; version: 
  */
 export function toSetupResult(input: SetupInput, state: SetupState): { state: SetupState; ledger: SetupLedgerEntry[] } {
   return { state, ledger: setupLedger({ ...input, products: input.products.filter((p) => state.products.includes(p)) }, state) };
+}
+
+const DIRECT: ReadonlySet<string> = new Set<ConnectionProvider>(["github", "vercel", "cloudflare"]);
+
+/**
+ * The person's connections from Accounts (ADR 0035, 0051), as the screen draws them. A member's own
+ * connection, which an owner or admin sees on Accounts' page, is left out: this screen says only
+ * "you" or "the workspace", and naming the wrong owner would be worse than not listing it.
+ */
+export function toConnections(body: PersonConnections): Connection[] {
+  return body.connections.flatMap((c): Connection[] => {
+    if (c.owner === "member") return [];
+    return [
+      {
+        id: c.id,
+        provider: c.direct && DIRECT.has(c.toolkit) ? (c.toolkit as ConnectionProvider) : "composio",
+        toolkit: c.toolkit,
+        label: c.name,
+        account: c.account ?? null,
+        owner: c.owner === "me" ? "me" : "workspace",
+        status: c.status,
+        grants: c.grants.map((g) => ({ kind: g.grantee.kind, id: g.grantee.kind === "members" ? "members" : g.grantee.id, name: g.name })),
+        connectedAt: new Date(c.createdAt).toISOString(),
+      },
+    ];
+  });
 }

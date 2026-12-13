@@ -1,6 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
-import { ACCOUNTS_EVENT_TYPES, CONNECTIONS_APP, CONNECTIONS_AUDIENCE, mayUse, type EventEnvelope } from "@admetos/contracts";
+import {
+  ACCOUNTS_AUDIENCE,
+  ACCOUNTS_EVENT_TYPES,
+  AGENT_TOKEN_GRANT,
+  CONNECTIONS_APP,
+  CONNECTIONS_AUDIENCE,
+  PersonConnections,
+  SlackChannelsPageView,
+  WEB_APP,
+  mayUse,
+  type EventEnvelope,
+  type ProviderExecuteInput,
+} from "@admetos/contracts";
+import { signJWT } from "better-auth/plugins";
+import { SLACK_LIST_TOOL } from "../../connections/src/slack.js";
+import { JWKS_OPTIONS } from "../src/keys.js";
+import { installFirstPartyApp, type RegisteredApp } from "../src/clients.js";
 import { admetosVerifier, appAudience } from "@admetos/sdk/auth";
 import { fakeConnectionsProvider, fakeDirectConnector } from "../../../packages/conformance/src/connections.js";
 import { aesSealer } from "../../connections/src/crypto.js";
@@ -12,7 +28,7 @@ import { testD1 } from "../../connections/test/d1.js";
 import { linkCookie, linkParams, readLinkCookie, withConnectionsLifecycle } from "../src/connections.js";
 import { install } from "../src/installations.js";
 import type { BusPublisher } from "../src/outbox.js";
-import { ISSUER, manifest, org, register, setup, type Env } from "./helpers.js";
+import { Browser, ISSUER, follow, location, manifest, org, person, queryOf, register, setup, startAuthorize, tokenRequest, type Env } from "./helpers.js";
 
 const CONNECTIONS_URL = "https://connections.test";
 
@@ -22,7 +38,7 @@ const CONNECTIONS_URL = "https://connections.test";
  * verifier with Accounts' JWKS, as in production.
  */
 async function world(opts: { configured?: boolean; direct?: boolean } = {}) {
-  const ref: { env?: Env; down?: boolean } = {};
+  const ref: { env?: Env; down?: boolean; answer?: (path: string) => Response | undefined } = {};
   const provider = fakeConnectionsProvider();
   const { d1 } = testD1();
   const fakes = { github: fakeDirectConnector("github"), vercel: fakeDirectConnector("vercel"), cloudflare: fakeDirectConnector("cloudflare") };
@@ -34,6 +50,8 @@ async function world(opts: { configured?: boolean; direct?: boolean } = {}) {
     const url = new URL(String(input));
     if (url.origin !== CONNECTIONS_URL) throw new Error(`unexpected fetch ${url}`);
     if (ref.down) return Response.json({ error: "internal" }, { status: 500 });
+    const answered = ref.answer?.(url.pathname);
+    if (answered) return answered;
     if (!service) {
       const jwks = createLocalJWKSet((await (await ref.env!.app.request(`${ISSUER}/.well-known/jwks.json`)).json()) as JSONWebKeySet);
       const v = admetosVerifier({ issuer: ISSUER, audience: CONNECTIONS_AUDIENCE, jwks });
@@ -382,5 +400,225 @@ describe("lifecycle delivery", () => {
     expect(posts).toEqual([]);
     // A refusal throws, so the outbox keeps the event and sends it again.
     await expect(composite.publish({ id: "org_x", slug: "x", name: "X" }, [envelope(ACCOUNTS_EVENT_TYPES.agentRevoked)])).rejects.toThrow("HTTP 500");
+  });
+});
+
+describe("a person's connections as JSON, for the Admetos app (ADR 0035, 0051, 0069)", () => {
+  const WEB_SCOPES = ["openid", "profile", "email", "offline_access", "org:read"];
+  const CHANNEL = (i: number) => `C${String(i).padStart(8, "0")}`;
+
+  async function jsonWorld() {
+    const w = await world();
+    const web = await register(w.env, manifest({ id: WEB_APP, firstParty: true, scopes: WEB_SCOPES }));
+    // Slack as the fake provider answers it: one page of four channels, the person is in the even ones.
+    w.provider.answers.set(SLACK_LIST_TOOL, (_: ProviderExecuteInput) => ({
+      ok: true,
+      data: { channels: [0, 1, 2, 3].map((i) => ({ id: CHANNEL(i), name: `channel-${i}`, is_private: false, is_member: i % 2 === 0, is_archived: false })), response_metadata: { next_cursor: "" } },
+    }));
+    return { ...w, web };
+  }
+  type JsonWorld = Awaited<ReturnType<typeof jsonWorld>>;
+
+  /** Sign `who` in to the Admetos app and trade the refresh token for an accounts token, as its Worker does. */
+  async function accountsToken(w: JsonWorld, who: { browser: Browser }, app: RegisteredApp = w.web, scopes = WEB_SCOPES, resource = ACCOUNTS_AUDIENCE): Promise<string> {
+    const pending = await startAuthorize(app, { scopes, orgHint: "acme" });
+    let step = await follow(who.browser, pending.url);
+    if (new URL(step.url).pathname.startsWith("/select-org")) {
+      step = await follow(who.browser, location(await who.browser.post("/select-org", { organizationId: w.acme.id, oauth_query: queryOf(step.url) })));
+    }
+    const code = new URL(step.url).searchParams.get("code")!;
+    const tokens = await tokenRequest(w.env, app, new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: pending.verifier, redirect_uri: `https://${app.appId}.example.com/callback` }));
+    const res = await tokenRequest(w.env, app, new URLSearchParams({ grant_type: "refresh_token", refresh_token: tokens.json.refresh_token as string, resource }));
+    expect(res.status, JSON.stringify(res.json)).toBe(200);
+    return res.json.access_token as string;
+  }
+
+  function call(env: Env, method: string, path: string, token: string | undefined, body?: unknown, headers: Record<string, string> = {}) {
+    return env.app.request(`${ISSUER}${path}`, {
+      method,
+      headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
+      ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }),
+    });
+  }
+
+  /** A connection made on the Connections page by `who`, finished at the provider; its id. */
+  async function connected(w: JsonWorld, who: { browser: Browser }, toolkit: string, owner: "person" | "org"): Promise<string> {
+    const before = new Set(w.provider.accounts.keys());
+    await who.browser.post("/orgs/acme/connections/connect", { toolkit, owner });
+    w.provider.complete([...w.provider.accounts.keys()].find((k) => !before.has(k))!);
+    // Back from the provider: the page reads the connection again, which makes it active.
+    await who.browser.fetch("/orgs/acme/connections");
+    const rows = await listConnections(w.core.db, w.acme.id);
+    return rows.filter((c) => c.toolkit === toolkit).sort((a, b) => b.createdAt - a.createdAt)[0]!.id;
+  }
+
+  const channelsPath = (id: string) => `/v1/orgs/acme/connections/${id}/slack/channels`;
+
+  it("lists what the Connections page shows the person, with names and who may manage each", async () => {
+    const w = await jsonWorld();
+    const mine = await connected(w, w.acme.member, "slack", "person");
+    const shared = await connected(w, w.acme.owner, "gmail", "org");
+    await w.acme.owner.browser.post("/orgs/acme/connections/grant", { connection: shared, grantee: "members" });
+
+    const member = await call(w.env, "GET", "/v1/orgs/acme/connections", await accountsToken(w, w.acme.member));
+    expect(member.status, await member.clone().text()).toBe(200);
+    const rows = PersonConnections.parse(await member.json()).connections;
+    expect(rows.map((r) => [r.id, r.toolkit, r.owner, r.ownerName, r.manageable, r.grants])).toEqual(
+      expect.arrayContaining([
+        [mine, "slack", "me", "You", true, []],
+        [shared, "gmail", "workspace", "Workspace", false, [{ grantee: { kind: "members" }, name: "Everyone in the workspace" }]],
+      ]),
+    );
+    expect(rows).toHaveLength(2);
+
+    // An owner sees the member's own connection by the member's name and may manage it, as on the page.
+    const owner = PersonConnections.parse(await (await call(w.env, "GET", "/v1/orgs/acme/connections", await accountsToken(w, w.acme.owner))).json()).connections;
+    expect(owner.find((r) => r.id === mine)).toMatchObject({ owner: "member", ownerName: "member", manageable: true });
+    expect(owner.find((r) => r.id === shared)).toMatchObject({ owner: "workspace", manageable: true });
+  });
+
+  it("lets the owner read and save their Slack choice, passing the revision through; a stale one is a conflict", async () => {
+    const w = await jsonWorld();
+    const id = await connected(w, w.acme.member, "slack", "person");
+    const token = await accountsToken(w, w.acme.member);
+    const read = await call(w.env, "GET", channelsPath(id), token);
+    expect(read.status, await read.clone().text()).toBe(200);
+    const page = SlackChannelsPageView.parse(await read.json());
+    expect(page).toEqual({ selected: [], readable: [], revision: 0, next: null, channels: [0, 2].map((i) => ({ id: CHANNEL(i), name: `channel-${i}`, private: false, selected: false })) });
+
+    const saved = await call(w.env, "PUT", channelsPath(id), token, { channels: [CHANNEL(2)], revision: 0 });
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    expect(await saved.json()).toEqual({ selected: [CHANNEL(2)], readable: [CHANNEL(2)], revision: 1 });
+
+    const stale = await call(w.env, "PUT", channelsPath(id), token, { channels: [], revision: 0 });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({ error: "stale_revision", error_description: "the choice changed since it was read" });
+    expect(SlackChannelsPageView.parse(await (await call(w.env, "GET", channelsPath(id), token)).json()).selected).toEqual([CHANNEL(2)]);
+  });
+
+  it("answers anyone but the link's owner not_found, whoever the request names", async () => {
+    const w = await jsonWorld();
+    const id = await connected(w, w.acme.member, "slack", "person");
+    const memberToken = await accountsToken(w, w.acme.member);
+    await call(w.env, "PUT", channelsPath(id), memberToken, { channels: [CHANNEL(0)], revision: 0 });
+    const owner = await accountsToken(w, w.acme.owner);
+    // The person is the token's, never the request's: naming the owner of the link changes nothing.
+    const named = `?person=${w.acme.member.id}&user=${w.acme.member.id}&sub=${w.acme.member.id}`;
+    const as = { "x-admetos-person": w.acme.member.id, "x-admetos-user": w.acme.member.id };
+    for (const [method, path, body] of [
+      ["GET", channelsPath(id), undefined],
+      ["GET", channelsPath(id) + named, undefined],
+      ["PUT", channelsPath(id), { channels: [], revision: 1 }],
+      ["PUT", channelsPath(id) + named, { channels: [], revision: 1, person: w.acme.member.id }],
+    ] as const) {
+      const res = await call(w.env, method, path, owner, body, as);
+      expect(res.status, `${method} ${path}`).toBe(404);
+      expect(await res.json()).toMatchObject({ error: "not_found" });
+    }
+    // A second member of the workspace, too.
+    const other = await (async () => {
+      const ben = await person(w.env, "ben@acme.example");
+      await w.env.auth.api.addMember({ body: { userId: ben.id, organizationId: w.acme.id, role: "member" } });
+      return accountsToken(w, ben);
+    })();
+    expect((await call(w.env, "GET", channelsPath(id) + named, other)).status).toBe(404);
+    // Nothing changed for the owner of the link.
+    expect(SlackChannelsPageView.parse(await (await call(w.env, "GET", channelsPath(id), memberToken)).json()).selected).toEqual([CHANNEL(0)]);
+  });
+
+  it("disconnects only what the page lets the person disconnect", async () => {
+    const w = await jsonWorld();
+    const mine = await connected(w, w.acme.member, "gmail", "person");
+    const shared = await connected(w, w.acme.owner, "notion", "org");
+    const member = await accountsToken(w, w.acme.member);
+    const refused = await call(w.env, "DELETE", `/v1/orgs/acme/connections/${shared}`, member);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ error: "forbidden" });
+    expect((await call(w.env, "DELETE", "/v1/orgs/acme/connections/not-a-connection", member)).status).toBe(404);
+    expect((await call(w.env, "DELETE", `/v1/orgs/acme/connections/${mine}`, member)).status).toBe(204);
+    expect((await listConnections(w.core.db, w.acme.id)).map((c) => c.id)).toEqual([shared]);
+    expect((await call(w.env, "DELETE", `/v1/orgs/acme/connections/${mine}`, member)).status).toBe(404);
+    expect((await call(w.env, "DELETE", `/v1/orgs/acme/connections/${shared}`, await accountsToken(w, w.acme.owner))).status).toBe(204);
+  });
+
+  it("refuses no token, an agent, a product's token and another workspace", async () => {
+    const w = await jsonWorld();
+    const id = await connected(w, w.acme.member, "slack", "person");
+    const paths = ["/v1/orgs/acme/connections", channelsPath(id)];
+    for (const path of paths) expect((await call(w.env, "GET", path, undefined)).status).toBe(401);
+
+    // An agent token signed by this issuer for the accounts audience: refused as an agent.
+    const ctx = { context: await w.env.auth.$context } as unknown as Parameters<typeof signJWT>[0];
+    const now = Math.floor(Date.now() / 1000);
+    const agent = await signJWT(ctx, {
+      options: { jwks: JWKS_OPTIONS, jwt: { issuer: ISSUER } },
+      header: { typ: "at+jwt" },
+      payload: { iss: ISSUER, aud: ACCOUNTS_AUDIENCE, sub: "agent:agt_0123456789abcdef", agent: { id: "agt_0123456789abcdef", name: "Scout" }, scope: "org:read", org: { id: w.acme.id, slug: "acme", name: "ACME", role: "agent" }, iat: now, exp: now + 300 },
+    });
+    for (const path of paths) {
+      const res = await call(w.env, "GET", path, agent);
+      expect(res.status, path).toBe(403);
+    }
+    expect((await call(w.env, "PUT", channelsPath(id), agent, { channels: [], revision: 0 })).status).toBe(403);
+    // An agent cannot be issued an accounts token at all.
+    const govern = await register(w.env, manifest({ id: "govern", firstParty: true, scopes: ["openid", "org:read", "events:publish", "agents:read", "agents:act"] }));
+    await register(w.env, manifest({ id: "operate", firstParty: true, scopes: ["openid", "org:read", "context:read"], agentScopes: ["org:read", "context:read"] }));
+    await installFirstPartyApp(w.env.auth, w.env.config, { org: "acme", appId: "govern" }, { headers: w.env.operator });
+    await installFirstPartyApp(w.env.auth, w.env.config, { org: "acme", appId: "operate" }, { headers: w.env.operator });
+    const minted = await tokenRequest(w.env, govern, new URLSearchParams({ grant_type: AGENT_TOKEN_GRANT, org: "acme", agent_id: "agt_live_abc12345", agent_name: "Scout", resource: ACCOUNTS_AUDIENCE }));
+    expect(minted.status).toBe(400);
+    const agentForOperate = await tokenRequest(w.env, govern, new URLSearchParams({ grant_type: AGENT_TOKEN_GRANT, org: "acme", agent_id: "agt_live_abc12345", agent_name: "Scout", resource: appAudience("operate") }));
+    expect(agentForOperate.status).toBe(200);
+    for (const path of paths) expect((await call(w.env, "GET", path, agentForOperate.json.access_token as string)).status).toBe(401);
+
+    // A product's token for the same person (its own audience): refused.
+    const product = await register(w.env, manifest({ id: "ledger", firstParty: true, scopes: WEB_SCOPES }));
+    const productToken = await accountsToken(w, w.acme.member, product, WEB_SCOPES, appAudience("ledger"));
+    for (const path of paths) expect((await call(w.env, "GET", path, productToken)).status).toBe(401);
+
+    // The member's own token, aimed at another workspace: refused.
+    const globex = await org(w.env, "globex");
+    expect((await call(w.env, "GET", `/v1/orgs/${globex.id}/connections`, await accountsToken(w, w.acme.member))).status).toBe(403);
+  });
+
+  it("answers unavailable when Connections is down or answers badly, and relays a refusal's words scrubbed", async () => {
+    const w = await jsonWorld();
+    const id = await connected(w, w.acme.member, "slack", "person");
+    const token = await accountsToken(w, w.acme.member);
+    w.ref.down = true;
+    for (const [method, path, body] of [
+      ["GET", "/v1/orgs/acme/connections", undefined],
+      ["GET", channelsPath(id), undefined],
+      ["PUT", channelsPath(id), { channels: [], revision: 0 }],
+      ["DELETE", `/v1/orgs/acme/connections/${id}`, undefined],
+    ] as const) {
+      const res = await call(w.env, method, path, token, body);
+      expect(res.status, `${method} ${path}`).toBe(503);
+      expect(await res.json()).toEqual({ error: "unavailable" });
+    }
+    w.ref.down = false;
+    // Too long an answer is never read; an unreadable one is unavailable.
+    w.ref.answer = () => new Response("x".repeat(1024 * 1024 + 1), { status: 200, headers: { "content-type": "application/json" } });
+    expect(await (await call(w.env, "GET", channelsPath(id), token)).json()).toEqual({ error: "unavailable" });
+    w.ref.answer = () => Response.json({ selected: "all", channels: [] });
+    expect(await (await call(w.env, "GET", channelsPath(id), token)).json()).toEqual({ error: "unavailable" });
+    // A refusal's words come through with credentials taken out.
+    w.ref.answer = () => Response.json({ error: "invalid_request", message: "header was Bearer abcdefgh12345678XYZ" }, { status: 400 });
+    const refused = await call(w.env, "GET", channelsPath(id), token);
+    expect(refused.status).toBe(400);
+    const body = (await refused.json()) as { error: string; error_description: string };
+    expect(body.error).toBe("invalid_request");
+    expect(body.error_description).not.toContain("abcdefgh12345678XYZ");
+    w.ref.answer = undefined;
+    // A body past the bound is refused before it reaches Connections.
+    const big = await call(w.env, "PUT", channelsPath(id), token, JSON.stringify({ channels: ["C".repeat(300 * 1024)], revision: 0 }));
+    expect(big.status).toBe(400);
+  });
+
+  it("is not there when the service is not configured", async () => {
+    const off = await world({ configured: false });
+    const web = await register(off.env, manifest({ id: WEB_APP, firstParty: true, scopes: WEB_SCOPES }));
+    const token = await accountsToken({ ...off, web } as unknown as JsonWorld, off.acme.member);
+    expect((await call(off.env, "GET", "/v1/orgs/acme/connections", token)).status).toBe(404);
   });
 });

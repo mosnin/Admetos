@@ -72,7 +72,7 @@ export async function fetchManifestFrom(origin: string, net: ManifestFetcher): P
 }
 
 /** The body as text, or undefined once it passes `max` bytes (declared or read). */
-async function readCapped(res: Response, max: number): Promise<string | undefined> {
+export async function readCapped(res: Pick<Response, "headers" | "body">, max: number): Promise<string | undefined> {
   const declared = Number(res.headers.get("content-length") ?? "0");
   if (declared > max) {
     await res.body?.cancel();

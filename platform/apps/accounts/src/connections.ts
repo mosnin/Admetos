@@ -9,11 +9,14 @@ import {
   ConnectionOwner,
   ConnectionStatus,
   Grantee,
+  SlackChannelsPageView,
+  SlackChoiceView,
   TOKEN_LIFETIMES,
   granteeKey,
   type EventEnvelope,
 } from "@admetos/contracts";
 import { list } from "./installations.js";
+import { readCapped } from "./operator.js";
 import type { Db } from "./org.js";
 import type { BusPublisher, OutboxOrg } from "./outbox.js";
 import { onAppHost } from "./resolve.js";
@@ -37,6 +40,8 @@ export interface ConnectionsOptions {
 }
 
 const TIMEOUT_MS = 8000;
+/** The most of an answer from the service this reads; a longer one is refused unread. */
+const MAX_ANSWER_BYTES = 1024 * 1024;
 
 function claims(issuer: string, org: OutboxOrg, sub: string, role: string, scope: string, jti: string) {
   const iat = Math.floor(Date.now() / 1000);
@@ -138,6 +143,8 @@ export class ConnectionsRefused extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /** The service's own words, when it gave any. Relayed only scrubbed (app.ts, the JSON routes). */
+    readonly description?: string,
   ) {
     super(`connections ${status} ${code}`);
   }
@@ -154,8 +161,15 @@ export function connectionsManager(opts: ConnectionsOptions, token: string) {
       redirect: "error",
     });
     if (res.status === 204) return undefined;
-    const json = (await res.json().catch(() => ({}))) as { error?: unknown };
-    if (!res.ok) throw new ConnectionsRefused(res.status, typeof json.error === "string" ? json.error : "failed");
+    const text = await readCapped(res, MAX_ANSWER_BYTES);
+    if (text === undefined) throw new ConnectionsRefused(502, "too_large");
+    let json: { error?: unknown; message?: unknown } = {};
+    try {
+      json = text ? (JSON.parse(text) as typeof json) : {};
+    } catch {
+      json = {};
+    }
+    if (!res.ok) throw new ConnectionsRefused(res.status, typeof json.error === "string" ? json.error : "failed", typeof json.message === "string" ? json.message : undefined);
     return json;
   };
   const one = (r: unknown) => z.object({ connection: ConnectionView }).parse(r).connection;
@@ -173,6 +187,12 @@ export function connectionsManager(opts: ConnectionsOptions, token: string) {
     grant: async (id: string, g: Grantee) => one(await call("PUT", grantPath(id, g))),
     ungrant: async (id: string, g: Grantee) => one(await call("DELETE", grantPath(id, g))),
     setInstant: async (enabled: boolean) => void (await call("PUT", "/v1/manage/instant", { enabled })),
+    /** A page of the channels the person's own Slack link can read, with their choice (ADR 0069). Its owner only. */
+    slackChannels: async (id: string, cursor?: string) =>
+      SlackChannelsPageView.parse(await call("GET", `/v1/manage/connections/${encodeURIComponent(id)}/slack/channels${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`)),
+    /** Replace the choice, made on `revision`; the revision goes through as it came. */
+    chooseSlackChannels: async (id: string, req: { channels: string[]; revision: number }) =>
+      SlackChoiceView.parse(await call("PUT", `/v1/manage/connections/${encodeURIComponent(id)}/slack/channels`, req)),
   };
 }
 
