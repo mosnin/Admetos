@@ -324,9 +324,10 @@ describe("retiring a key on a large deployment", () => {
     });
     const startedAt = Date.now();
     await expect(driveRetirements(crashing, env.auth.security, { endSessions: env.auth.endSessions, bus, now: startedAt })).rejects.toThrow("isolate gone");
-    // Two chunks of 50 are gone; the third chunk's logouts went out (only the operator's session owes none), its rows stayed.
+    // Two chunks of 50 are gone; the third chunk's logouts went out, its rows stayed. Sessions that owe no logout
+    // (the operator's, signed in to no app) can land in any chunk, so the floor allows for every one of them.
     expect(await retirementProgress(adapter, env.auth.security)).toEqual([{ kid: oldKid, sessions: total, ended: 100, done: false }]);
-    expect(env.deliveries.length).toBeGreaterThanOrEqual(149);
+    expect(env.deliveries.length).toBeGreaterThanOrEqual(3 * RETIRE_STEP_ROWS - (total - owed.size));
     const { leaseUntil } = env.sqlite.prepare(`select "leaseUntil" from "signingKeyRetirement"`).get() as { leaseUntil: number };
     expect(leaseUntil).toBeGreaterThan(startedAt + RETIRE_LEASE_MS / 2);
 
