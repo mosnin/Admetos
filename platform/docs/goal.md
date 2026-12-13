@@ -44,3 +44,49 @@ Each workstream appends a line here when it merges.
 - 2026-12-11. Dashboard polish: screens load on demand (entry chunk 656 kB to 40 kB), owners can disconnect Slack in Accounts, live-room route tested, an escalated call never asks its requester (#12, migration 0016).
 - 2026-12-11. Agents speak as themselves on Slack: own name and face, thread replies routed to the agent that started them, `@AgentName` routing (#16, ADR 0066, messaging migration 0003). Faces: a 96px live face on each agent's page (#15), Company OS stamps seeded by the agent key (company-os-web#100), paused faces on pending AgentID approvals (agentid#15), and the native face on Cadre mobile (cadre#86).
 - 2026-12-11. One colour per agent, held by Accounts and worn on the dashboard, in setup and on Slack faces (#18, Accounts migration 0017, messaging migration 0004). Symbolic executes factory steps through a runner port: claimed once, streamed into the recording, retried with backoff, recovered after crashes, paused at gates for a person; webhook and local dev adapters (symbolic#42).
+
+# Goal 2: one organism
+
+Set 2026-12-13. The products stop being a bundle and work as one body: one graph of every record, agents graded on outcomes and given autonomy by results, memory that consolidates, and every consequential act verified. Build order is by dependency, not by date.
+
+## Rules for this goal
+
+- Repurpose before writing. Each workstream first searches the ecosystem for code that already does the job (Operate's tool policy and calibration, the conformance kit, Symbolic's runner port, the outbox and inbound patterns already in five products) and lifts it, with tests, rather than writing a second copy.
+- No regressions: a product's existing tests, typecheck and build pass before and after, and nothing a person uses today changes meaning.
+- Each product owns one job; nothing is built in a product that another product owns.
+
+## Ownership
+
+| Product | Owns |
+|---|---|
+| Platform | identity, orgs, bus, the Graph, wallet, gateway, connections, messaging |
+| Marketer | all autonomous marketing: campaigns, content, ads, creative, attribution |
+| Scalar | business intelligence and all outbound: signals, sequences, deals, forecasts |
+| Operate | all operations: work, processes, the ops desk, money ops |
+| Symbolic | the software factory: cloud and local runners, build records, ship verification |
+| Poggle | verification gates and evals: context and state truth for every agent |
+| Pipes | the map of all systems, reusable system graphs, system evals |
+| Stored | the brain: many storehouses, a memory per agent, consolidation |
+| Burst | the local body: the Mac app, local runner, governed computer use |
+| Heat Ray | where the people of a hybrid organization work with their agents |
+| Cadre | the cloud body: workspaces, sandboxes, computers |
+
+## Wave 1: foundations
+
+- The Graph: a per-org read model of every record and link from the bus, and `brief(urn)` at the gateway.
+- Every product declares its MCP tools with effects (Cadre, TellMe, Stored, Poggle, Heat Ray).
+- Scalar: database lockdown (deny the anon and authenticated roles).
+- Stored: many storehouses and a memory per agent.
+- Poggle: the `verify(urn, suite)` gate.
+- Marketer: outbound events through an outbox.
+- Burst and Heat Ray land on `main`.
+
+## Wave 2: each product's core
+
+Scalar signals and BI; Marketer campaigns and Studio port; Operate processes and ops desk; Symbolic Cadre and Burst runners gated by Poggle; Pipes observed map and replay; Poggle context ledger and state verifier; Stored consolidation; the fitness ledger.
+
+## Wave 3: the loops close
+
+Cross-channel outbound, budget allocation by return, agent tournaments, product genesis, the agent release gate, policy learned from corrections, the systems view, Burst as the native shell, Heat Ray's hybrid org chart and home of finished work.
+
+## Progress (goal 2)
