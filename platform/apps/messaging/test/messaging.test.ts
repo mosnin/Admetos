@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AppManifest, ACCOUNTS_EVENT_TYPES, CALL_APPROVAL_EVENT_TYPES, MESSAGING_EVENT_TYPES, SEND_LIMITS, callApprovalUrn, manifestProblems } from "@admetos/contracts";
 import { deliverDeferred, onGovernEvent, upkeep } from "../src/service.js";
 import { pumpApprovals, type ApprovalFeed } from "../src/govern.js";
 import { messagingManifest } from "../src/manifest.js";
+import { installSecrets, saveInstall } from "../src/installs.js";
+import { importSealKey } from "../src/seal.js";
+import { SEAL_KEY } from "./providers.js";
 import { AGENT, ALICE, ALICE_PHONE, BOB, BOB_PHONE, FAKE_LINES, ORG_A, ORG_B, OTHER_AGENT, agentToken, gatewayPersonToken, harness, lifecycleToken, manageToken, productToken } from "./harness.js";
 
 const APR = "apr_01jx0000000000000000000001";
@@ -439,5 +442,59 @@ describe("upkeep", () => {
     expect((await upkeep(h.core)).expired).toBe(1);
     expect(h.raw.prepare("SELECT COUNT(*) AS n FROM handles").get()).toEqual({ n: 1 });
     expect(h.raw.prepare("SELECT COUNT(*) AS n FROM messages WHERE text IS NOT NULL").get()).toEqual({ n: 0 });
+  });
+});
+
+describe("scrubbing what agents send (ADR 0075)", () => {
+  // Obviously fake: the sealed credential of a line the workspace installed, and a credential-shaped value.
+  const BOT_TOKEN = "fake-bot-token-0000-1111-2222";
+  const SHAPED = "sk_fake_0000000000000000000000";
+
+  async function installed() {
+    const h = harness();
+    const key = await importSealKey(SEAL_KEY);
+    await saveInstall(h.d1, key, { provider: "slack", line: "T0FAKE01", org: ORG_A, name: "Acme", secret: BOT_TOKEN, meta: {}, by: ALICE }, h.state.clock);
+    await saveInstall(h.d1, key, { provider: "slack", line: "T0FAKE02", org: ORG_B, name: "Globex", secret: "fake-other-workspace-token-9999", meta: {}, by: BOB }, h.state.clock);
+    h.core.secrets = (orgId) => installSecrets(h.d1, key, orgId);
+    await h.linked();
+    await routed(h);
+    return h;
+  }
+
+  it("opens only the asking workspace's installed credentials", async () => {
+    const h = await installed();
+    expect(await h.core.secrets!(ORG_A)).toEqual([BOT_TOKEN]);
+  });
+
+  it("sends an agent's message with a known secret, in any form, and a credential shape redacted, and counts it without the value", async () => {
+    const h = await installed();
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => void lines.push(String(line)));
+    try {
+      const text = `the bot token is ${BOT_TOKEN}, encoded ${btoa(BOT_TOKEN)}, and the key ${SHAPED}`;
+      const r = await h.rpc(agentToken(), "tools/call", { name: "send", arguments: { person: ALICE, text, idempotencyKey: "scrub-0001" } });
+      expect(r.json.result.structuredContent.message.status).toBe("sent");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(h.provider.textsTo(ALICE_PHONE)).toContain("the bot token is [redacted], encoded [redacted], and the key [redacted]");
+    const said = lines.find((l) => l.includes("an outbound message was scrubbed"))!;
+    expect(JSON.parse(said)).toMatchObject({ count: 3, orgId: ORG_A, sender: `agent:${AGENT}` });
+    expect(lines.join("\n")).not.toContain(BOT_TOKEN);
+  });
+
+  it("stores a deferred message already scrubbed", async () => {
+    const h = await installed();
+    expect((await h.call("PUT", "/v1/manage/quiet-hours", manageToken(), { start: "11:00", end: "13:00", timeZone: "UTC" })).status).toBe(204);
+    const r = await h.rpc(agentToken(), "tools/call", { name: "send", arguments: { person: ALICE, text: `later: ${BOT_TOKEN}`, idempotencyKey: "scrub-0002" } });
+    expect(r.json.result.structuredContent.message.status).toBe("deferred");
+    expect(JSON.stringify(h.raw.prepare("SELECT text FROM messages WHERE direction = 'out'").all())).not.toContain(BOT_TOKEN);
+  });
+
+  it("leaves a person's own typed message as they typed it", async () => {
+    const h = await installed();
+    await h.inbound(ALICE_PHONE, `my token is ${BOT_TOKEN} and ${SHAPED}`);
+    const inbox = await h.rpc(agentToken(), "tools/call", { name: "inbox", arguments: {} });
+    expect(inbox.json.result.structuredContent.messages[0].text).toBe(`my token is ${BOT_TOKEN} and ${SHAPED}`);
   });
 });

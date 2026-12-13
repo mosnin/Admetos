@@ -35,6 +35,8 @@ export const SPAN_ATTRIBUTES = [
   "admetos.event.type",
   "admetos.event.id",
   "admetos.delivery.attempt",
+  /** How many spans of an outbound answer or message were scrubbed (ADR 0075): a count, never what they were. */
+  "admetos.scrubbed",
   "http.request.method",
   "http.response.status_code",
   "url.path",

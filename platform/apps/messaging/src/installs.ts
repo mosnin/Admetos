@@ -94,3 +94,21 @@ export async function deleteInstall(db: D1Database, provider: string, line: stri
     : await db.prepare("DELETE FROM installs WHERE provider = ? AND line = ?").bind(provider, line).run();
   return r.meta.changes > 0;
 }
+
+/**
+ * The credentials of every line a workspace installed, opened, for scrubbing
+ * what is sent to it (ADR 0075). Never returned, logged or sent anywhere: it
+ * stays inside this service. A row that cannot be opened is skipped.
+ */
+export async function installSecrets(db: D1Database, key: CryptoKey, org: string): Promise<string[]> {
+  const { results } = await db.prepare("SELECT provider, line, secret FROM installs WHERE org_id = ?").bind(org).all<{ provider: string; line: string; secret: string }>();
+  const out: string[] = [];
+  for (const r of results) {
+    try {
+      out.push(await open(key, r.secret, aad(r.provider, r.line)));
+    } catch {
+      // A credential sealed under another key cannot be echoed by this service either.
+    }
+  }
+  return out;
+}

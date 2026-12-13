@@ -30,6 +30,7 @@
         "name": "pay",
         "effect": "external",
         "areas": ["billing"],
+        "credential": true,
         "cardinality": { "records": 1, "recipients": 1 },
         "facts": [
           { "name": "amount", "argument": "amount", "type": "amount" },

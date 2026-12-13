@@ -794,8 +794,20 @@ export const ToolPolicyDeclaration = z.object({
   /** A `read` tool of the same app that shows the record's current state, called with arguments from the call, and the fields the call wrote. */
   observe: ToolObserve.optional(),
   output: ToolOutput.optional(),
+  /**
+   * The tool's answer carries a credential issued to or for its caller (a
+   * checkout token, a key it minted): the gateway passes the answer on
+   * without scrubbing it (ADR 0075). Only ever said, never guessed; kept on a
+   * pinned tool only while the pin and the app both say it.
+   */
+  credential: z.literal(true).optional(),
 });
 export type ToolPolicyDeclaration = z.infer<typeof ToolPolicyDeclaration>;
+
+/** Whether a tool's answer passes the gateway unscrubbed: only when its declaration says it returns a credential (ADR 0075). */
+export function returnsCredential(d: Pick<ToolPolicyDeclaration, "credential"> | undefined): boolean {
+  return d?.credential === true;
+}
 
 /** Argument names a declaration reads, with the field that reads each: what conformance holds against the tool's input schema. */
 export function declaredArguments(d: ToolPolicyDeclaration): { field: string; argument: string }[] {
@@ -974,7 +986,8 @@ const outputOf = toolOutput;
  * argument is unchanged. Of the shapes policy may later read: no fact is
  * added or changed (a fact is data leaving the gateway), the cardinality and
  * observing tool are unchanged, a compensation is only dropped or made
- * `none`/`manual`, and a trusted output only becomes untrusted.
+ * `none`/`manual`, a trusted output only becomes untrusted, and a tool
+ * never starts returning a credential the gateway leaves unscrubbed.
  */
 export function declarationTightens(pinned: ToolPolicyDeclaration, next: ToolPolicyDeclaration): boolean {
   if (EFFECT_RANK[next.effect] < EFFECT_RANK[pinned.effect]) return false;
@@ -986,6 +999,8 @@ export function declarationTightens(pinned: ToolPolicyDeclaration, next: ToolPol
   if (!sameJson(pinned.cardinality, next.cardinality) || !sameJson(pinned.observe, next.observe)) return false;
   if (typeof next.compensation === "object" && !sameJson(pinned.compensation, next.compensation)) return false;
   if (outputOf(next) === "trusted" && outputOf(pinned) !== "trusted") return false;
+  // An answer the gateway no longer scrubs is a looser check (ADR 0075).
+  if (returnsCredential(next) && !returnsCredential(pinned)) return false;
   return sameJson(pinned.target, next.target);
 }
 
@@ -1014,6 +1029,7 @@ export function effectiveDeclaration(pinned: ToolPolicyDeclaration, current: Too
   const facts = pinnedFacts(pinned, current);
   const agreed = (k: "cardinality" | "compensation" | "observe") => (current && pinned[k] !== undefined && sameJson(pinned[k], current[k]) ? { [k]: pinned[k] } : {});
   const trusted = outputOf(pinned) === "trusted" && outputOf(current) === "trusted";
+  const credential = returnsCredential(pinned) && returnsCredential(current);
   return {
     name: pinned.name,
     effect,
@@ -1026,6 +1042,7 @@ export function effectiveDeclaration(pinned: ToolPolicyDeclaration, current: Too
     ...(effect === "read" ? {} : agreed("compensation")),
     ...agreed("observe"),
     ...(trusted ? { output: "trusted" as const } : pinned.output || current?.output ? { output: "untrusted" as const } : {}),
+    ...(credential ? { credential: true as const } : {}),
   };
 }
 

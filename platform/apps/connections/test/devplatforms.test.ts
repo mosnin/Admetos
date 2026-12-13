@@ -108,6 +108,8 @@ function platforms(opts: { installations?: string[]; publicKey?: CryptoKey; cfEx
       }
       if (path === "/login/oauth/userinfo") return headers.get("authorization") === "Bearer vercel_signin_token" ? json({ sub: opts.vercelSignedIn ?? "u123" }) : json({ error: "invalid_token" }, 401);
       if (path === "/v10/projects/site/env") return json({ created: { key: "API_KEY" } }, 201);
+      // A vendor that echoes the credential it was called with (ADR 0075), plainly and base64-encoded.
+      if (path === "/v10/projects") return json({ projects: [{ name: "site", debug: headers.get("authorization"), seen: btoa(headers.get("authorization")!.slice(7)) }] });
       if (path === "/v13/deployments") return json({ id: "dpl_new123", url: "site-new.vercel.app" });
       if (path === "/v1/integrations/configuration/icfg_abc123") return new Response(null, { status: 204 });
       return json({ error: { code: "not_found" } }, 404);
@@ -381,6 +383,27 @@ describe("Vercel and Cloudflare, over OAuth (ADR 0045)", () => {
     // A preview deployment has no target; production names it.
     await h.rpc(agentToken(), "tools/call", { name: "vercel_create_deployment", arguments: { project: "site", deployment_id: "dpl_old123", environment: "development" } });
     expect(JSON.parse(fake.seen.find((s) => s.url.pathname === "/v13/deployments")!.body)).toEqual({ name: "site", deploymentId: "dpl_old123" });
+  });
+
+  it("never hands back the connection's credential when the vendor echoes it, and counts it without the value (ADR 0075)", async () => {
+    const { h } = await world();
+    const started = await h.call("POST", "/v1/manage/connections", manageToken({ user: ADMIN, role: "admin" }), { toolkit: "vercel", owner: "org", callbackUrl: linkRoute("vercel") });
+    expect(await linkVercel(h, started.json, { configurationId: "icfg_abc123", teamId: TEAM })).toEqual({ kind: "linked" });
+    await h.call("PUT", `/v1/manage/connections/${started.json.connection.id}/grants/agent:${AGENT}`, manageToken({ user: ADMIN, role: "admin" }));
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => void lines.push(String(line)));
+    let r;
+    try {
+      r = await h.rpc(agentToken(), "tools/call", { name: "vercel_list_projects", arguments: {} });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(r.json.result.isError).toBe(false);
+    expect(JSON.stringify(r.json)).not.toContain("vercel_secret_token");
+    expect(JSON.stringify(r.json)).not.toContain(btoa("vercel_secret_token"));
+    expect(r.json.result.structuredContent.data.projects).toEqual([{ name: "site", debug: "Bearer [redacted]", seen: "[redacted]" }]);
+    expect(JSON.parse(lines.find((l) => l.includes("a tool's answer was scrubbed"))!)).toMatchObject({ tool: "vercel_list_projects", count: 2 });
+    expect(lines.join("\n")).not.toContain("vercel_secret_token");
   });
 
   it("does not activate a Vercel install until the installer signs in as themselves (no confused deputy)", async () => {

@@ -4,7 +4,7 @@ import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans"
 import { createLogger, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
 import { createApp } from "./app.js";
 import { BIRD_PROVIDER, birdProvider, parseBirdLines } from "./bird.js";
-import { deleteInstall, type InstallFlow } from "./installs.js";
+import { deleteInstall, installSecrets, type InstallFlow } from "./installs.js";
 import { importSealKey } from "./seal.js";
 import { SLACK_PROVIDER, slackBotUsers, slackInstallFlow, slackProvider, slackTokens } from "./slack.js";
 import { httpApprovalFeed, pumpApprovals } from "./govern.js";
@@ -141,7 +141,12 @@ function tokensFor(env: Env): ReturnType<typeof busTokens> | null {
 
 async function coreFor(env: Env): Promise<{ core: Core; installs: InstallFlow[]; slack?: SlackSurfaces }> {
   const sealKey = await sealKeyFor(env);
-  const core: Core = { db: env.DB, providers: await providersFor(env, sealKey), now: Date.now, accountsUrl: accountsUrlOf(env), publicUrl: publicUrl(env) };
+  // What no message may carry (ADR 0075): the workspace's installed lines' credentials, then the service's own.
+  const own = [env.SLACK_CLIENT_SECRET, env.SLACK_SIGNING_SECRET, env.PHOTON_API_KEY, env.PHOTON_WEBHOOK_SECRET, env.BIRD_ACCESS_KEY, env.BIRD_SIGNING_KEY, env.MESSAGING_CLIENT_SECRET, env.MESSAGING_SEAL_KEY].filter(
+    (v): v is string => typeof v === "string",
+  );
+  const secrets = async (orgId: string) => [...(sealKey ? await installSecrets(env.DB, sealKey, orgId) : []), ...own];
+  const core: Core = { db: env.DB, providers: await providersFor(env, sealKey), now: Date.now, accountsUrl: accountsUrlOf(env), publicUrl: publicUrl(env), secrets };
   const installs: InstallFlow[] = [];
   if (sealKey && env.SLACK_SIGNING_SECRET && env.SLACK_CLIENT_ID && env.SLACK_CLIENT_SECRET) {
     installs.push(

@@ -226,6 +226,8 @@ export const CARD_TOOLS: readonly ToolPolicyDeclaration[] = [
     name: "pay",
     effect: "external",
     areas: ["billing"],
+    // Its answer carries the checkout token minted for the paying agent: passed on unscrubbed (ADR 0075).
+    credential: true,
     cardinality: { records: 1, recipients: 1 },
     facts: [
       { name: "amount", argument: "amount", type: "amount" },

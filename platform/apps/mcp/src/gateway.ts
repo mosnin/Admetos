@@ -40,6 +40,9 @@ import {
   MCP_TOOL_SCOPES_META,
   MemberRole,
   ObjectUrn,
+  knownSecrets,
+  returnsCredential,
+  scrubJson,
   PENDING_APPROVAL_META,
   POLICY_VERSION,
   Slug,
@@ -312,14 +315,17 @@ type Tool = Record<string, unknown> & { name: string };
 export function createGateway(deps: GatewayDeps) {
   const origin = new URL(deps.origin).origin;
   const now = deps.now ?? Date.now;
-  const log = deps.log ?? ((entry) => console.log(JSON.stringify(entry)));
+  const rawLog = deps.log ?? ((entry) => console.log(JSON.stringify(entry)));
+  // Every line the gateway logs is scrubbed of credential shapes (ADR 0075): a reason can quote an app's answer.
+  const log: (entry: Record<string, unknown>) => void = (entry) => rawLog(scrubJson(entry).value);
   const t = { accounts: 5000, list: 8000, call: 30000, graph: 5000, policy: 1500, approvals: 3000, ...deps.timeouts };
   const newHandle = deps.newHandle ?? randomHandle;
   const heldTtlMs = (deps.heldCallTtlSeconds ?? HELD_CALL_TTL_SECONDS) * 1000;
   const listCacheMs = deps.listCacheMs ?? 30_000;
   const lists = new Map<string, { expires: number; tools: Tool[] }>();
   const sessionCacheMs = deps.sessionCacheMs ?? SESSION_CACHE_MS;
-  const sessions = new Map<string, { expires: number; session: DownstreamSession; scope: string }>();
+  // `secret`: the downstream token the session speaks with, kept beside it so an answer that echoes it is scrubbed (ADR 0075).
+  const sessions = new Map<string, { expires: number; session: DownstreamSession; scope: string; secret: string }>();
   const limiter = deps.limiter ?? memoryLimiter({ now });
   const decisions = decisionCache({ now });
   const taint = deps.taint ?? memoryTaintLabels({ now });
@@ -473,11 +479,11 @@ export function createGateway(deps: GatewayDeps) {
    * whether the session was already open, so a caller knows a refusal may be
    * the app forgetting it.
    */
-  async function downstreamSession(token: string, app: CatalogApp, signal: AbortSignal, fresh = false): Promise<{ session: DownstreamSession; scope: string; reused: boolean }> {
+  async function downstreamSession(token: string, app: CatalogApp, signal: AbortSignal, fresh = false): Promise<{ session: DownstreamSession; scope: string; reused: boolean; secret: string }> {
     const key = sessionCacheMs > 0 ? `${await tokenDigest(token)}|${app.id}|${app.mcp}` : "";
     if (key) {
       const hit = sessions.get(key);
-      if (hit && !fresh && hit.expires > now()) return { session: hit.session, scope: hit.scope, reused: true };
+      if (hit && !fresh && hit.expires > now()) return { session: hit.session, scope: hit.scope, reused: true, secret: hit.secret };
       sessions.delete(key);
     }
     const downstream = await deps.accounts.exchange(token, app.id, signal);
@@ -487,10 +493,10 @@ export function createGateway(deps: GatewayDeps) {
       const keep = Math.min(sessionCacheMs, lifetime);
       if (keep > 0) {
         if (sessions.size >= MAX_SESSIONS) sessions.delete(sessions.keys().next().value!);
-        sessions.set(key, { expires: now() + keep, session, scope: downstream.scope });
+        sessions.set(key, { expires: now() + keep, session, scope: downstream.scope, secret: downstream.access_token });
       }
     }
-    return { session, scope: downstream.scope, reused: false };
+    return { session, scope: downstream.scope, reused: false, secret: downstream.access_token };
   }
 
   async function forgetSession(token: string, app: CatalogApp): Promise<void> {
@@ -579,6 +585,24 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   /**
+   * An app's answer on its way to the caller, scrubbed (ADR 0075): the
+   * downstream token the gateway called it with and the caller's own token
+   * (`known`, the only secrets the gateway holds), then credential shapes. A
+   * tool whose declaration says it returns a credential is passed on as it
+   * came. A scrub that changed anything is counted on the span and logged,
+   * never with what it replaced.
+   */
+  function scrubbed(caller: Caller, app: CatalogApp, tool: string, outcome: CallOutcome, known: (string | undefined)[]): CallOutcome {
+    if (returnsCredential(declaration(app, tool))) return outcome;
+    const r = scrubJson(outcome, knownSecrets(known));
+    if (r.count) {
+      setSpanAttributes({ "admetos.scrubbed": r.count });
+      log({ event: "mcp.result_scrubbed", org: caller.org.id, app: app.id, tool, principal: caller.kind, count: r.count });
+    }
+    return r.value;
+  }
+
+  /**
    * The receipt header on a call the decision point let through (ADR 0025,
    * `RECEIPT_ID_HEADER`): a reference the app may record, never a credential.
    * A receipt id of any other shape is not sent.
@@ -638,10 +662,11 @@ export function createGateway(deps: GatewayDeps) {
       }
       if (quiet) return { result };
       result = await compensated(caller, app, tool, args, result, served ?? (await servedTo(caller, token, app)), receipt?.id);
-      return (await labelled(caller, app, tool)) ?? { result };
+      return (await labelled(caller, app, tool)) ?? scrubbed(caller, app, tool, { result }, [opened.secret, token]);
     } catch (err) {
       if (err instanceof RpcError && quiet) return { error: { code: err.code, message: err.message } };
-      if (err instanceof RpcError) return (await labelled(caller, app, tool)) ?? { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
+      if (err instanceof RpcError)
+        return (await labelled(caller, app, tool)) ?? scrubbed(caller, app, tool, { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } }, [opened.secret, token]);
       // A session that failed at the transport is not offered to the next call.
       await forgetSession(token, app);
       const maybeDelivered = !(err instanceof DownstreamError) || err.maybeDelivered;
@@ -1110,8 +1135,10 @@ export function createGateway(deps: GatewayDeps) {
     let withheld: CallOutcome | undefined;
     const signal = AbortSignal.timeout(t.call);
     let session: Awaited<ReturnType<typeof openSession>>;
+    let downstreamSecret: string;
     try {
       const downstream = await deps.accounts.exchange(token, app.id, signal);
+      downstreamSecret = downstream.access_token;
       session = await openSession(downstreamFetch, app.mcp, downstream.access_token, signal);
     } catch (err) {
       // Nothing reached the tool: it may be tried again on the next poll.
@@ -1136,6 +1163,8 @@ export function createGateway(deps: GatewayDeps) {
           ? { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } }
           : { error: { code: -32603, message: "interrupted" } };
     }
+    // Scrubbed before it is kept, so a follower reading the stored result later sees the same (ADR 0075).
+    outcome = scrubbed(caller, app, held.tool, outcome, [downstreamSecret, token]);
     const heldEffect = declaration(app, held.tool)?.effect ?? "destructive";
     const result =
       outcome.result ??
