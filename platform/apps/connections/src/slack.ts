@@ -1,19 +1,17 @@
 import {
-  CONNECTIONS_EVENT_TYPES,
   SLACK_CHANNEL_CAP,
+  SLACK_LINKS_PAGE_MAX,
   SLACK_TOOLKIT,
   SlackChannelId,
-  connectionsUrn,
-  mayUse,
-  type ConnectionPrincipal,
+  granteeKey,
+  type ConnectionActor,
   type ExecuteErrorCode,
   type SlackChannelsChanged,
-  type SlackKnowledgeLinkView,
+  type SlackKnowledgeLinksPage,
 } from "@admetos/contracts";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 import { Refused, executeTool, type Core, type Viewer } from "./service.js";
-import { getConnection, listConnections, newId, type Connection } from "./store.js";
-import { eventStatement, type EventGuard } from "./outbox.js";
+import { getConnection, newId, slackChoiceOf, slackStateEventStatement, type Connection } from "./store.js";
 
 const log = createLogger("connections");
 
@@ -66,14 +64,7 @@ async function ownSlackLink(core: Core, orgId: string, v: Viewer, id: string): P
   return c;
 }
 
-async function choiceOf(db: D1Database, id: string): Promise<SlackChoice> {
-  const row = await db.prepare("SELECT choice_revision FROM connections WHERE id = ?").bind(id).first<{ choice_revision: number }>();
-  const { results } = await db
-    .prepare("SELECT channel_id, readable FROM slack_channels WHERE connection_id = ? ORDER BY chosen_at, channel_id LIMIT ?")
-    .bind(id, SLACK_CHANNEL_CAP)
-    .all<{ channel_id: string; readable: number }>();
-  return { selected: results.map((r) => r.channel_id), readable: results.filter((r) => r.readable === 1).map((r) => r.channel_id), revision: row?.choice_revision ?? 0 };
-}
+const choiceOf = slackChoiceOf;
 
 /**
  * One page of Slack's answer, read defensively: only well-formed ids, never
@@ -196,15 +187,7 @@ async function writeChoice(
   const now = core.now();
   const writer = newId("evt");
   const owner = c.owner.kind === "person" ? c.owner.id : "";
-  const guard: EventGuard = { sql: "EXISTS (SELECT 1 FROM connections WHERE id = ? AND choice_writer = ?)", binds: [c.id, writer] };
-  const data: SlackChannelsChanged = {
-    toolkit: SLACK_TOOLKIT,
-    owner: c.owner,
-    revision: revision + 1,
-    selected: rows.map((r) => r.id),
-    readable: rows.filter((r) => r.readable).map((r) => r.id),
-    reason: event.reason,
-  };
+  const guard = { sql: "EXISTS (SELECT 1 FROM connections WHERE id = ? AND choice_writer = ?)", binds: [c.id, writer] };
   const results = await db.batch([
     db
       .prepare(
@@ -217,7 +200,8 @@ async function writeChoice(
         `INSERT INTO slack_channels (connection_id, org_id, channel_id, readable, chosen_at) SELECT ?, ?, json_extract(value, '$[0]'), json_extract(value, '$[1]'), ? + key FROM json_each(?) WHERE ${guard.sql}`,
       )
       .bind(c.id, c.orgId, now, JSON.stringify(rows.map((r) => [r.id, r.readable ? 1 : 0])), ...guard.binds),
-    eventStatement(db, { orgId: c.orgId, type: CONNECTIONS_EVENT_TYPES.channelsChanged, subject: connectionsUrn("connection", c.id), data, actor: event.actor }, now, undefined, guard),
+    // The event is read from the rows just written, so it carries the grants and status as they are at this revision too.
+    slackStateEventStatement(db, c.id, writer, event.reason, event.actor, now),
   ]);
   return ((results[0] as D1Result | undefined)?.meta.changes ?? 0) > 0;
 }
@@ -307,14 +291,57 @@ export async function recheckSlackChoices(core: Core, limit = 5): Promise<number
   return changed;
 }
 
+/** A page cursor for `slackLinks`: where the last page ended, opaque to products. */
+function linksCursor(createdAt: number, id: string): string {
+  return btoa(`${createdAt}.${id}`).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function readLinksCursor(cursor: string): { createdAt: number; id: string } {
+  const bad = () => new Refused(400, "invalid_request", "cursor is not one this service answered");
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(cursor)) throw bad();
+  let text: string;
+  try {
+    text = atob(cursor.replace(/-/g, "+").replace(/_/g, "/"));
+  } catch {
+    throw bad();
+  }
+  const m = /^(\d{1,15})\.(con_[0-9a-z]{26})$/.exec(text);
+  if (!m) throw bad();
+  return { createdAt: Number(m[1]), id: m[2]! };
+}
+
 /**
- * A product's view of the Slack links it may use for this principal, each
- * with its choice, in the shape the ADR 0069 functions take. Only active
- * links owned by a person; an org's Slack connection is never knowledge.
+ * A product's view of the Slack links it may read, each with its choice, in
+ * the shape the ADR 0069 functions take: only active links owned by a person
+ * and granted to the product (an org's Slack connection is never knowledge).
+ * With an actor, only the links that person owns, the ones the product may use
+ * on their behalf (`mayUse`); an agent actor has none, since a person's link
+ * is used only on that person's behalf. With no actor (the product's own
+ * token), every such link in the org, so a product can find the links it was
+ * granted without knowing whose they are. A page at a time, oldest first, at
+ * most `SLACK_LINKS_PAGE_MAX`; the walk is one indexed query a page, so it is
+ * bounded whatever the org holds.
  */
-export async function slackLinks(core: Core, orgId: string, p: ConnectionPrincipal): Promise<SlackKnowledgeLinkView[]> {
-  const links = (await listConnections(core.db, orgId, SLACK_TOOLKIT)).filter((c) => c.owner.kind === "person" && c.status === "active" && mayUse(c, p));
-  const out: SlackKnowledgeLinkView[] = [];
-  for (const c of links.slice(0, 50)) out.push({ id: c.id, toolkit: SLACK_TOOLKIT, owner: c.owner, status: c.status, grants: [...c.grants], ...(await choiceOf(core.db, c.id)) });
-  return out;
+export async function slackLinks(core: Core, orgId: string, app: string, actor: ConnectionActor | undefined, page: { cursor?: string; limit?: number } = {}): Promise<SlackKnowledgeLinksPage> {
+  const limit = page.limit ?? SLACK_LINKS_PAGE_MAX;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > SLACK_LINKS_PAGE_MAX) throw new Refused(400, "invalid_request", `limit is 1 to ${SLACK_LINKS_PAGE_MAX}`);
+  const after = page.cursor !== undefined ? readLinksCursor(page.cursor) : undefined;
+  if (actor && actor.kind !== "person") return { links: [], next: null };
+  const { results } = await core.db
+    .prepare(
+      `SELECT id, created_at FROM connections WHERE org_id = ? AND toolkit = ? AND owner_kind = 'person' AND status = 'active'
+       AND EXISTS (SELECT 1 FROM grants WHERE grants.connection_id = connections.id AND grantee = ?)
+       AND (? IS NULL OR owner_id = ?) AND (? IS NULL OR created_at > ? OR (created_at = ? AND id > ?))
+       ORDER BY created_at, id LIMIT ?`,
+    )
+    .bind(orgId, SLACK_TOOLKIT, granteeKey({ kind: "app", id: app }), actor?.id ?? null, actor?.id ?? null, after?.createdAt ?? null, after?.createdAt ?? null, after?.createdAt ?? null, after?.id ?? null, limit + 1)
+    .all<{ id: string; created_at: number }>();
+  const links: SlackKnowledgeLinksPage["links"] = [];
+  for (const r of results.slice(0, limit)) {
+    const c = await getConnection(core.db, orgId, r.id);
+    if (!c || c.owner.kind !== "person") continue;
+    links.push({ id: c.id, toolkit: SLACK_TOOLKIT, owner: c.owner, status: c.status, grants: [...c.grants], ...(await choiceOf(core.db, c.id)) });
+  }
+  const last = results.length > limit ? results[limit - 1] : undefined;
+  return { links, next: last ? linksCursor(last.created_at, last.id) : null };
 }

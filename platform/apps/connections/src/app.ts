@@ -9,7 +9,9 @@ import {
   ConnectionId,
   ExecuteRequest,
   LifecycleDelivery,
+  SLACK_HISTORY_TOOL,
   catalogToolkit,
+  slackHistoryInputSchema,
   hasScope,
   isAgentToken,
   parseGranteeKey,
@@ -359,15 +361,22 @@ export function createApp(deps: Deps) {
       });
       // An Instant toolkit offers only its catalog tools: those carry the bound a wallet hold needs.
       const names = new Set(k.tools.map((t) => t.name.toUpperCase()));
-      tools.push(...(k.kind === "instant" ? listed.filter((t) => names.has(t.slug)) : listed));
+      // A tool whose arguments Admetos pins is listed with exactly what it accepts (ADR 0069).
+      const pinned = listed.map((t) => (t.slug === SLACK_HISTORY_TOOL ? { ...t, inputSchema: slackHistoryInputSchema() } : t));
+      tools.push(...(k.kind === "instant" ? pinned.filter((t) => names.has(t.slug)) : pinned));
     }
     return c.json({ tools });
   });
 
-  // The Slack links this product may use for the actor, each with its channel choice, for slackKnowledgeRefusal and the rest (ADR 0069).
+  // The Slack links this product may read, each with its channel choice, for slackKnowledgeRefusal and the rest (ADR 0069):
+  // for the actor, or with the product's own token and no actor, every link in the org granted to it. Paged.
   app.get("/v1/slack/links", authed, requires("connections:read"), async (c) => {
     const p = productPrincipal(c, actorQuery(c));
-    return c.json({ links: await slackLinks(core, c.get("claims").org.id, p) });
+    if (p.kind !== "app") throw new Refused(403, "forbidden", "a product token is required");
+    const limit = c.req.query("limit");
+    if (limit !== undefined && !/^\d{1,3}$/.test(limit)) throw new Refused(400, "invalid_request", "limit is a number");
+    const cursor = c.req.query("cursor");
+    return c.json(await slackLinks(core, c.get("claims").org.id, p.id, p.actor, { ...(cursor !== undefined ? { cursor } : {}), ...(limit !== undefined ? { limit: Number(limit) } : {}) }));
   });
 
   app.post("/v1/execute", authed, requires("connections:use"), async (c) => {

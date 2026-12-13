@@ -25,11 +25,16 @@ import {
   type ToolkitStatus,
   knownSecrets,
   scrubJson,
+  SLACK_HISTORY_TOOL,
+  SLACK_TOOLKIT,
+  SlackHistoryArguments,
+  parseSlackHistoryPage,
+  slackKnowledgeRefusal,
 } from "@admetos/contracts";
 import { createLogger, currentTrace, errorFields, setSpanAttributes } from "@admetos/sdk/trace";
 import {
   PENDING_TTL_MS,
-  deleteGrant,
+  deleteGrantStatement,
   forgetChoicesStatement,
   getConnection,
   insertConnection,
@@ -37,11 +42,14 @@ import {
   listConnections,
   newId,
   providerUserId,
-  putGrant,
+  putGrantStatement,
   receiptStatement,
   revokeStatement,
   setInstantStatement,
-  setStatus,
+  setStatusStatement,
+  slackBumpStatement,
+  slackChoiceOf,
+  slackStateEventStatement,
   type Connection,
 } from "./store.js";
 import { eventStatement, type PendingEvent } from "./outbox.js";
@@ -202,6 +210,11 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
 
   if (!toolkit || (ctx.catalogOnly && !declared)) return fail("unknown_tool", `no tool ${name} in the catalog`);
   const slug = providerToolSlug(name);
+  // Reading a Slack conversation has a pinned shape (ADR 0069): only the arguments Admetos accepts go on, and the
+  // answer is the history page, whatever the provider's envelope.
+  const history = slug === SLACK_HISTORY_TOOL ? SlackHistoryArguments.safeParse(req.arguments) : undefined;
+  if (history && !history.success) return fail("invalid_arguments", "the arguments do not match the tool's schema");
+  const args: Record<string, unknown> = history?.success ? history.data : req.arguments;
 
   if (toolkit.kind === "connect") {
     // Nothing could run it: no provider, and no direct connector for this toolkit.
@@ -226,6 +239,11 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
     }
     source = "connection";
     connectionId = chosen.id;
+    // A product reads a person's Slack link only in a channel its owner chose and can read: the one rule (ADR 0069).
+    if (history?.success && ctx.principal.kind === "app" && chosen.owner.kind === "person") {
+      const refusal = slackKnowledgeRefusal({ via: "link", connectionId: chosen.id }, history.data.channel, { ...chosen, ...(await slackChoiceOf(db, chosen.id)) });
+      if (refusal) return fail("not_permitted", "a product reads only a channel the link's owner chose and can read");
+    }
     if (isDirectConnection(chosen)) {
       // A direct connection runs only declared tools, with arguments its own schema allows (ADR 0045).
       const connector = connectorFor(core.direct, chosen.toolkit);
@@ -249,8 +267,13 @@ export async function executeTool(core: Core, ctx: CallContext, req: { tool: str
       return r.ok ? finish({ ok: true, data: r.data ?? null, ...(r.etag ? { etag: r.etag } : {}) }) : providerError(r.error ?? "provider_error");
     }
     if (!core.provider) return fail("provider_unavailable", "no provider is configured");
-    const r = await core.provider.execute({ tool: slug, arguments: req.arguments, userId: chosen.providerUserId, account: { kind: "connected", id: chosen.providerAccountId } });
-    return r.ok ? finish({ ok: true, data: r.data ?? null }) : providerError(r.error ?? "provider_error");
+    const r = await core.provider.execute({ tool: slug, arguments: args, userId: chosen.providerUserId, account: { kind: "connected", id: chosen.providerAccountId } });
+    if (!r.ok) return providerError(r.error ?? "provider_error");
+    if (history) {
+      const page = parseSlackHistoryPage(r.data);
+      return page ? finish({ ok: true, data: page }) : fail("provider_error", "the tool's answer was not a history page");
+    }
+    return finish({ ok: true, data: r.data ?? null });
   }
 
   if (!core.provider) return fail("provider_unavailable", "no provider is configured");
@@ -351,9 +374,16 @@ async function refreshPending(core: Core, connections: Connection[]): Promise<vo
       const a = await core.provider.account(c.providerAccountId);
       const status = !a ? "failed" : a.status;
       if (status !== "pending") {
-        await setStatus(core.db, c.id, status, now);
+        // A person's Slack link publishes its new status with its knowledge state, in the change's own batch (ADR 0069).
+        const writer = newId("evt");
+        const knowledge = isKnowledgeLink(c);
+        await core.db.batch([
+          ...(knowledge ? [slackBumpStatement(core.db, c.id, writer, now, { sql: "status = 'pending'", binds: [] })] : []),
+          setStatusStatement(core.db, c.id, status, now),
+          ...(status === "active" ? [eventStatement(core.db, { orgId: c.orgId, type: CONNECTIONS_EVENT_TYPES.connected, subject: connectionsUrn("connection", c.id), data: { toolkit: c.toolkit, owner: c.owner }, actor: { type: "system", id: "connections" } }, now)] : []),
+          ...(knowledge ? [slackStateEventStatement(core.db, c.id, writer, "status", { type: "system", id: "connections" }, now)] : []),
+        ]);
         c.status = status;
-        if (status === "active") await emit(core, { orgId: c.orgId, type: CONNECTIONS_EVENT_TYPES.connected, subject: connectionsUrn("connection", c.id), data: { toolkit: c.toolkit, owner: c.owner }, actor: { type: "system", id: "connections" } });
       }
     } catch (err) {
       log.warn("refreshing a pending connection failed", { connection: c.id, ...errorFields(err) });
@@ -361,8 +391,32 @@ async function refreshPending(core: Core, connections: Connection[]): Promise<vo
   }
 }
 
-async function emit(core: Core, e: PendingEvent): Promise<void> {
-  await eventStatement(core.db, e, core.now()).run();
+/** A person's own Slack link, until it is revoked: the links whose knowledge state `channels_changed` carries (ADR 0069). */
+function isKnowledgeLink(c: Connection): boolean {
+  return c.toolkit === SLACK_TOOLKIT && c.owner.kind === "person" && c.status !== "revoked";
+}
+
+/**
+ * Grant or withdraw a connection. On a person's Slack link a product's grant
+ * is part of its knowledge state, so the change moves the link's revision and
+ * publishes `channels_changed` in the same batch, once, and only when the
+ * grant really changed.
+ */
+async function changeGrant(core: Core, c: Connection, g: Grantee, op: "put" | "delete", by: string): Promise<void> {
+  const { db } = core;
+  const now = core.now();
+  const stmt = op === "put" ? putGrantStatement(db, c, g, by, now) : deleteGrantStatement(db, c, g);
+  if (g.kind !== "app" || !isKnowledgeLink(c)) {
+    await stmt.run();
+    return;
+  }
+  const writer = newId("evt");
+  const held = "EXISTS (SELECT 1 FROM grants WHERE connection_id = ? AND grantee = ?)";
+  await db.batch([
+    slackBumpStatement(db, c.id, writer, now, { sql: op === "put" ? `NOT ${held}` : held, binds: [c.id, granteeKey(g)] }),
+    stmt,
+    slackStateEventStatement(db, c.id, writer, "grants", { type: "user", id: by }, now),
+  ]);
 }
 
 export async function manageState(core: Core, orgId: string, v: Viewer): Promise<{ instantEnabled: boolean; connections: ConnectionView[] }> {
@@ -437,7 +491,7 @@ export async function grant(core: Core, orgId: string, v: Viewer, id: string, g:
   if (!c || c.status === "revoked") throw new Refused(404, "not_found", "no such connection");
   if (!manages(c, v)) throw new Refused(403, "forbidden", "only its owner or an admin grants it");
   if (!grantAllowed(c.owner, g)) throw new Refused(400, "invalid_grant", "a person's connection is granted to a product or an agent, never to other people");
-  await putGrant(core.db, c, g, v.id, core.now());
+  await changeGrant(core, c, g, "put", v.id);
   return view((await getConnection(core.db, orgId, id))!);
 }
 
@@ -445,7 +499,7 @@ export async function ungrant(core: Core, orgId: string, v: Viewer, id: string, 
   const c = await getConnection(core.db, orgId, id);
   if (!c) throw new Refused(404, "not_found", "no such connection");
   if (!manages(c, v)) throw new Refused(403, "forbidden", "only its owner or an admin revokes a grant");
-  await deleteGrant(core.db, c, g);
+  await changeGrant(core, c, g, "delete", v.id);
   return view((await getConnection(core.db, orgId, id))!);
 }
 
@@ -498,9 +552,19 @@ export async function applyLifecycle(core: Core, orgId: string, delivery: Lifecy
       case "agent":
         stmts.push(db.prepare("DELETE FROM grants WHERE org_id = ? AND grantee = ?").bind(orgId, granteeKey({ kind: "agent", id: effect.agentId })));
         break;
-      case "app":
-        stmts.push(db.prepare("DELETE FROM grants WHERE org_id = ? AND grantee = ?").bind(orgId, granteeKey({ kind: "app", id: effect.appId })));
+      case "app": {
+        // A person's Slack link that loses the product publishes its new state, so the product forgets it (ADR 0069).
+        const key = granteeKey({ kind: "app", id: effect.appId });
+        const { results } = await db
+          .prepare("SELECT c.id FROM grants g JOIN connections c ON c.id = g.connection_id WHERE g.org_id = ? AND g.grantee = ? AND c.toolkit = ? AND c.owner_kind = 'person' AND c.status != 'revoked'")
+          .bind(orgId, key, SLACK_TOOLKIT)
+          .all<{ id: string }>();
+        const writer = newId("evt");
+        for (const r of results) stmts.push(slackBumpStatement(db, r.id, writer, now, { sql: "EXISTS (SELECT 1 FROM grants WHERE connection_id = ? AND grantee = ?)", binds: [r.id, key] }));
+        stmts.push(db.prepare("DELETE FROM grants WHERE org_id = ? AND grantee = ?").bind(orgId, key));
+        for (const r of results) stmts.push(slackStateEventStatement(db, r.id, writer, "grants", { type: "system", id: "accounts" }, now));
         break;
+      }
     }
     await db.batch(stmts);
     log.info("lifecycle applied", { orgId, event: e.id, type: e.type, effect: effect.kind });

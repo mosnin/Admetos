@@ -6,6 +6,8 @@ import {
   MCP_TOOL_SCOPES_META,
   mayUse,
   providerToolSlug,
+  SLACK_HISTORY_TOOL,
+  slackHistoryInputSchema,
   type CatalogTool,
   type ConnectionPrincipal,
   type ToolSchema,
@@ -76,7 +78,9 @@ export async function listTools(core: Core, caller: McpCaller): Promise<Json[]> 
     const direct = k.via === "direct" && !!connectorFor(core.direct, k.slug);
     const provided = direct ? new Map<string, ToolSchema>() : await schemasFor(core, k.slug);
     for (const t of k.tools) {
-      const schema = (direct ? t.inputSchema : undefined) ?? provided.get(providerToolSlug(t.name))?.inputSchema ?? { type: "object" };
+      const slug = providerToolSlug(t.name);
+      // A tool whose arguments Admetos pins advertises exactly what it accepts (ADR 0069), never the provider's wider schema.
+      const schema = (slug === SLACK_HISTORY_TOOL ? slackHistoryInputSchema() : undefined) ?? (direct ? t.inputSchema : undefined) ?? provided.get(slug)?.inputSchema ?? { type: "object" };
       out.push({
         name: t.name,
         title: `${k.name}: ${t.description.replace(/\.$/, "")}`,

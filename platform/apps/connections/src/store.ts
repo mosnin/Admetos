@@ -1,11 +1,17 @@
 import {
+  CONNECTIONS_EVENT_TYPES,
+  SLACK_CHANNEL_CAP,
+  SLACK_TOOLKIT,
+  connectionsUrn,
   granteeKey,
   parseGranteeKey,
   type ConnectionOwner,
   type ConnectionStatus,
   type Grantee,
+  type SlackChannelsChanged,
   type UsableConnection,
 } from "@admetos/contracts";
+import { outboundTraceparent } from "@admetos/sdk/trace";
 
 /** A connection as the service holds it. */
 export interface Connection extends UsableConnection {
@@ -114,20 +120,18 @@ export async function listConnections(db: D1Database, orgId: string, toolkit?: s
   return withGrants(db, results);
 }
 
-export async function setStatus(db: D1Database, id: string, status: ConnectionStatus, now: number): Promise<void> {
-  await db.prepare("UPDATE connections SET status = ?, updated_at = ? WHERE id = ? AND status != 'revoked'").bind(status, now, id).run();
+export function setStatusStatement(db: D1Database, id: string, status: ConnectionStatus, now: number): D1PreparedStatement {
+  return db.prepare("UPDATE connections SET status = ?, updated_at = ? WHERE id = ? AND status != 'revoked'").bind(status, now, id);
 }
 
-export async function putGrant(db: D1Database, c: Connection, g: Grantee, by: string, now: number): Promise<void> {
-  await db
+export function putGrantStatement(db: D1Database, c: Connection, g: Grantee, by: string, now: number): D1PreparedStatement {
+  return db
     .prepare("INSERT INTO grants (connection_id, org_id, grantee, created_by, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (connection_id, grantee) DO NOTHING")
-    .bind(c.id, c.orgId, granteeKey(g), by, now)
-    .run();
+    .bind(c.id, c.orgId, granteeKey(g), by, now);
 }
 
-export async function deleteGrant(db: D1Database, c: Connection, g: Grantee): Promise<boolean> {
-  const r = await db.prepare("DELETE FROM grants WHERE connection_id = ? AND grantee = ?").bind(c.id, granteeKey(g)).run();
-  return (r.meta.changes ?? 0) > 0;
+export function deleteGrantStatement(db: D1Database, c: Connection, g: Grantee): D1PreparedStatement {
+  return db.prepare("DELETE FROM grants WHERE connection_id = ? AND grantee = ?").bind(c.id, granteeKey(g));
 }
 
 export async function instantEnabled(db: D1Database, orgId: string): Promise<boolean> {
@@ -199,3 +203,52 @@ export function receiptStatement(db: D1Database, r: Receipt): D1PreparedStatemen
 
 /** Pending connections older than this are failed and removed at the provider. */
 export const PENDING_TTL_MS = 60 * 60 * 1000;
+
+// ---- a person's Slack link as knowledge (ADR 0069) ------------------------------------------
+
+/** The chosen channels of a link, oldest choice first, which of them its owner can read, and the link's revision. */
+export async function slackChoiceOf(db: D1Database, id: string): Promise<{ selected: string[]; readable: string[]; revision: number }> {
+  const row = await db.prepare("SELECT choice_revision FROM connections WHERE id = ?").bind(id).first<{ choice_revision: number }>();
+  const { results } = await db
+    .prepare("SELECT channel_id, readable FROM slack_channels WHERE connection_id = ? ORDER BY chosen_at, channel_id LIMIT ?")
+    .bind(id, SLACK_CHANNEL_CAP)
+    .all<{ channel_id: string; readable: number }>();
+  return { selected: results.map((r) => r.channel_id), readable: results.filter((r) => r.readable === 1).map((r) => r.channel_id), revision: row?.choice_revision ?? 0 };
+}
+
+/** The links whose knowledge state `channels_changed` carries: a person's own Slack link, until it is revoked. */
+const KNOWLEDGE_LINK = `toolkit = '${SLACK_TOOLKIT}' AND owner_kind = 'person' AND status != 'revoked'`;
+
+/**
+ * Move a person's Slack link to its next revision and mark `writer` as the
+ * batch that did, only while `when` holds (a boolean SQL expression over the
+ * row) and the link is still a person's Slack link that is not revoked. The
+ * statements after it in the batch that must land only with it are guarded on
+ * `choice_writer = writer`.
+ */
+export function slackBumpStatement(db: D1Database, id: string, writer: string, now: number, when: { sql: string; binds: unknown[] } = { sql: "1", binds: [] }): D1PreparedStatement {
+  return db
+    .prepare(`UPDATE connections SET choice_revision = choice_revision + 1, choice_writer = ?, updated_at = ? WHERE id = ? AND ${KNOWLEDGE_LINK} AND (${when.sql})`)
+    .bind(writer, now, id, ...when.binds);
+}
+
+/**
+ * `channels_changed` for a link whose revision `writer` moved, in the same
+ * batch: its whole knowledge state as it stands when the statement runs,
+ * read by SQL from the rows the batch just wrote, so the event can never
+ * disagree with the revision it names. Ids only: the choice, what is
+ * readable, the products granted and the status. Nothing is written when the
+ * batch did not win the revision.
+ */
+export function slackStateEventStatement(db: D1Database, id: string, writer: string, reason: SlackChannelsChanged["reason"], actor: { type: "user" | "system"; id: string }, now: number): D1PreparedStatement {
+  const channels = (readable: boolean) =>
+    `json((SELECT json_group_array(channel_id) FROM (SELECT channel_id FROM slack_channels WHERE connection_id = c.id${readable ? " AND readable = 1" : ""} ORDER BY chosen_at, channel_id)))`;
+  const apps = "json((SELECT json_group_array(substr(grantee, 5)) FROM (SELECT grantee FROM grants WHERE connection_id = c.id AND substr(grantee, 1, 4) = 'app:' ORDER BY created_at, grantee)))";
+  const data = `json_object('toolkit', c.toolkit, 'owner', json_object('kind', 'person', 'id', c.owner_id), 'revision', c.choice_revision, 'selected', ${channels(false)}, 'readable', ${channels(true)}, 'apps', ${apps}, 'status', c.status, 'reason', ?)`;
+  return db
+    .prepare(
+      `INSERT INTO outbox (id, org_id, type, subject, data, actor_type, actor_id, traceparent, created_at)
+       SELECT ?, c.org_id, ?, ?, ${data}, ?, ?, ?, ? FROM connections c WHERE c.id = ? AND c.choice_writer = ? ON CONFLICT (id) DO NOTHING`,
+    )
+    .bind(newId("evt"), CONNECTIONS_EVENT_TYPES.channelsChanged, connectionsUrn("connection", id), reason, actor.type, actor.id, outboundTraceparent() ?? null, now, id, writer);
+}

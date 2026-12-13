@@ -484,13 +484,13 @@ describe("a person's connections as JSON, for the Admetos app (ADR 0035, 0051, 0
     const read = await call(w.env, "GET", channelsPath(id), token);
     expect(read.status, await read.clone().text()).toBe(200);
     const page = SlackChannelsPageView.parse(await read.json());
-    expect(page).toEqual({ selected: [], readable: [], revision: 0, next: null, channels: [0, 2].map((i) => ({ id: CHANNEL(i), name: `channel-${i}`, private: false, selected: false })) });
+    expect(page).toEqual({ selected: [], readable: [], revision: 1, next: null, channels: [0, 2].map((i) => ({ id: CHANNEL(i), name: `channel-${i}`, private: false, selected: false })) });
 
-    const saved = await call(w.env, "PUT", channelsPath(id), token, { channels: [CHANNEL(2)], revision: 0 });
+    const saved = await call(w.env, "PUT", channelsPath(id), token, { channels: [CHANNEL(2)], revision: 1 });
     expect(saved.status, await saved.clone().text()).toBe(200);
-    expect(await saved.json()).toEqual({ selected: [CHANNEL(2)], readable: [CHANNEL(2)], revision: 1 });
+    expect(await saved.json()).toEqual({ selected: [CHANNEL(2)], readable: [CHANNEL(2)], revision: 2 });
 
-    const stale = await call(w.env, "PUT", channelsPath(id), token, { channels: [], revision: 0 });
+    const stale = await call(w.env, "PUT", channelsPath(id), token, { channels: [], revision: 1 });
     expect(stale.status).toBe(409);
     expect(await stale.json()).toEqual({ error: "stale_revision", error_description: "the choice changed since it was read" });
     expect(SlackChannelsPageView.parse(await (await call(w.env, "GET", channelsPath(id), token)).json()).selected).toEqual([CHANNEL(2)]);
@@ -500,7 +500,7 @@ describe("a person's connections as JSON, for the Admetos app (ADR 0035, 0051, 0
     const w = await jsonWorld();
     const id = await connected(w, w.acme.member, "slack", "person");
     const memberToken = await accountsToken(w, w.acme.member);
-    await call(w.env, "PUT", channelsPath(id), memberToken, { channels: [CHANNEL(0)], revision: 0 });
+    await call(w.env, "PUT", channelsPath(id), memberToken, { channels: [CHANNEL(0)], revision: 1 });
     const owner = await accountsToken(w, w.acme.owner);
     // The person is the token's, never the request's: naming the owner of the link changes nothing.
     const named = `?person=${w.acme.member.id}&user=${w.acme.member.id}&sub=${w.acme.member.id}`;
@@ -508,8 +508,8 @@ describe("a person's connections as JSON, for the Admetos app (ADR 0035, 0051, 0
     for (const [method, path, body] of [
       ["GET", channelsPath(id), undefined],
       ["GET", channelsPath(id) + named, undefined],
-      ["PUT", channelsPath(id), { channels: [], revision: 1 }],
-      ["PUT", channelsPath(id) + named, { channels: [], revision: 1, person: w.acme.member.id }],
+      ["PUT", channelsPath(id), { channels: [], revision: 2 }],
+      ["PUT", channelsPath(id) + named, { channels: [], revision: 2, person: w.acme.member.id }],
     ] as const) {
       const res = await call(w.env, method, path, owner, body, as);
       expect(res.status, `${method} ${path}`).toBe(404);

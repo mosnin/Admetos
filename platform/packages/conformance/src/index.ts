@@ -31,7 +31,7 @@ export { agentHoldNotice, CONFORMANCE_TEAMS, ENDING_ORGS, GOVERN_AGENT_STATUS_CH
 export { RUNTIME_WORDS, touchesRuntime } from "./policy.js";
 export { rateLimitedResponseProblems } from "./ratelimit.js";
 export { authorizationResponseProblems, checkMcpClient, CLIENT_PROFILES, MODERN_PROTOCOL_VERSION, MODERN_UNSUPPORTED_VERSION_CODE, type ClientProfileId, type McpClientProfile, type McpEndpoint } from "./clients.js";
-export { checkConnectionsProvider, checkDeveloperEvent, fakeConnectionsProvider, fakeDirectConnector, type FakeConnectionsProvider, type FakeDirectConnector, type ProviderCheckResult, type ProviderUnderTest } from "./connections.js";
+export { checkConnectionsProvider, checkDeveloperEvent, checkSlackChannelsChanged, fakeConnectionsProvider, fakeDirectConnector, type FakeConnectionsProvider, type FakeDirectConnector, type ProviderCheckResult, type ProviderUnderTest } from "./connections.js";
 export { checkMessagingProvider, fakeMessagingProvider, FAKE_LINES, FAKE_MESSAGING_SECRET, type FakeMessagingProvider, type FakeSend, type MessagingCheckResult, type MessagingProviderUnderTest } from "./messaging.js";
 export { checkDelivery, DELIVERY_RULES, type DeliveryRule, type DeliveryUnderTest, type PublisherUnderTest } from "./delivery.js";
 export { claimDelivery, DEFAULT_DELIVERY_POLICY, DeadLetter, isDue, newDelivery, publishVerdict, redriveDelivery, retryDelayMs, settleDelivery, type DeliveryPolicy, type DeliveryState, type OutboxStatus, type PublishVerdict } from "@admetos/contracts";

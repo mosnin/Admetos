@@ -1,16 +1,20 @@
 import { describe, expect, it } from "vitest";
+import { checkSlackChannelsChanged } from "@admetos/conformance";
 import {
   ACCOUNTS_EVENT_TYPES,
   CONNECTIONS_AUDIENCE,
   CONNECTIONS_EVENT_TYPES,
   SLACK_CHANNEL_CAP,
+  SLACK_HISTORY_TOOL,
   SlackChannelsChanged,
+  SlackHistoryPage,
   SlackKnowledgeLinkView,
+  SlackKnowledgeLinksPage,
   slackKnowledgeRefusal,
   slackKnowledgeToForgetOnEvent,
   type ProviderExecuteInput,
 } from "@admetos/contracts";
-import { ADMIN, ALICE, BOB, ORG_A, agentToken, harness, lifecycleToken, manageToken, productPersonToken, productToken } from "./harness.js";
+import { ADMIN, AGENT, ALICE, BOB, CALLBACK, ORG_A, ORG_B, agentToken, gatewayPersonToken, harness, lifecycleToken, manageToken, productPersonToken, productToken } from "./harness.js";
 import { SLACK_LIST_TOOL, SLACK_RECHECK_MS, parseChannelPage, recheckSlackChoices } from "../src/slack.js";
 
 /**
@@ -48,7 +52,7 @@ describe("choosing Slack channels (ADR 0069)", () => {
     const id = await h.connected("slack", "person");
     const first = await h.call("GET", path(id), manageToken());
     expect(first.status).toBe(200);
-    expect(first.json).toMatchObject({ selected: [], readable: [], revision: 0, next: "page_200" });
+    expect(first.json).toMatchObject({ selected: [], readable: [], revision: 1, next: "page_200" });
     expect(first.json.channels).toHaveLength(67);
     expect(first.json.channels[0]).toEqual({ id: ID(0), name: NAME(0), private: false, selected: false });
     const last = await h.call("GET", `${path(id)}?cursor=${first.json.next}`, manageToken());
@@ -62,22 +66,23 @@ describe("choosing Slack channels (ADR 0069)", () => {
     const h = harness();
     slackWorkspace(h);
     const id = await h.connected("slack", "person");
-    const r = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(402), ID(3)], revision: 0 });
+    const r = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(402), ID(3)], revision: 1 });
     expect(r.status).toBe(200);
-    expect(r.json).toEqual({ selected: [ID(3), ID(402)], readable: [ID(3), ID(402)], revision: 1 });
+    expect(r.json).toEqual({ selected: [ID(3), ID(402)], readable: [ID(3), ID(402)], revision: 2 });
     expect(chosen(h)).toEqual([
       { channel_id: ID(3), readable: 1 },
       { channel_id: ID(402), readable: 1 },
     ]);
     const changed = outbox(h).filter((e) => e.type === CONNECTIONS_EVENT_TYPES.channelsChanged);
-    expect(changed).toHaveLength(1);
-    expect(changed[0]!.subject).toBe(`urn:admetos:connections:connection:${id}`);
-    expect(SlackChannelsChanged.parse(JSON.parse(changed[0]!.data))).toEqual({ toolkit: "slack", owner: { kind: "person", id: ALICE }, revision: 1, selected: [ID(3), ID(402)], readable: [ID(3), ID(402)], reason: "selected" });
+    // One when the link finished connecting, one for the choice.
+    expect(changed.map((e) => JSON.parse(e.data).reason)).toEqual(["status", "selected"]);
+    expect(changed[1]!.subject).toBe(`urn:admetos:connections:connection:${id}`);
+    expect(SlackChannelsChanged.parse(JSON.parse(changed[1]!.data))).toEqual({ toolkit: "slack", owner: { kind: "person", id: ALICE }, revision: 2, selected: [ID(3), ID(402)], readable: [ID(3), ID(402)], apps: [], status: "active", reason: "selected" });
     expect(JSON.stringify(h.raw.prepare("SELECT * FROM outbox").all())).not.toContain("secret-channel-name");
     expect(JSON.stringify(h.raw.prepare("SELECT * FROM slack_channels").all())).not.toContain("secret-channel-name");
     // Choosing nothing again empties it.
-    const none = await h.call("PUT", path(id), manageToken(), { channels: [], revision: 1 });
-    expect(none.json).toEqual({ selected: [], readable: [], revision: 2 });
+    const none = await h.call("PUT", path(id), manageToken(), { channels: [], revision: 2 });
+    expect(none.json).toEqual({ selected: [], readable: [], revision: 3 });
     expect(chosen(h)).toEqual([]);
   });
 
@@ -85,16 +90,16 @@ describe("choosing Slack channels (ADR 0069)", () => {
     const h = harness();
     slackWorkspace(h);
     const id = await h.connected("slack", "person");
-    await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 0 });
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 1 });
     const calls = h.provider.calls.length;
     for (const who of [manageToken({ user: BOB }), manageToken({ user: ADMIN, role: "admin" }), manageToken({ user: ADMIN, role: "owner" })]) {
       expect((await h.call("GET", path(id), who)).json.error).toBe("not_found");
-      expect((await h.call("PUT", path(id), who, { channels: [], revision: 1 })).json.error).toBe("not_found");
+      expect((await h.call("PUT", path(id), who, { channels: [], revision: 2 })).json.error).toBe("not_found");
     }
     // Agents and products never reach the management API at all.
     expect((await h.call("GET", path(id), agentToken({ aud: CONNECTIONS_AUDIENCE }))).status).toBe(401);
-    expect((await h.call("PUT", path(id), agentToken(), { channels: [], revision: 1 })).status).toBe(401);
-    expect((await h.call("PUT", path(id), productPersonToken(), { channels: [], revision: 1 })).status).toBe(403);
+    expect((await h.call("PUT", path(id), agentToken(), { channels: [], revision: 2 })).status).toBe(401);
+    expect((await h.call("PUT", path(id), productPersonToken(), { channels: [], revision: 2 })).status).toBe(403);
     // The owner in another workspace is someone else.
     expect((await h.call("GET", path(id), manageToken({ orgId: "org_bbbbbbbb" }))).json.error).toBe("not_found");
     expect(h.provider.calls.length).toBe(calls);
@@ -107,9 +112,9 @@ describe("choosing Slack channels (ADR 0069)", () => {
     const org = await h.connected("slack", "org");
     const admin = manageToken({ user: ADMIN, role: "admin" });
     expect((await h.call("GET", path(org), admin)).json.error).toBe("not_found");
-    expect((await h.call("PUT", path(org), admin, { channels: [ID(3)], revision: 0 })).json.error).toBe("not_found");
+    expect((await h.call("PUT", path(org), admin, { channels: [ID(3)], revision: 1 })).json.error).toBe("not_found");
     const gmail = await h.connected("gmail", "person");
-    expect((await h.call("PUT", path(gmail), manageToken(), { channels: [ID(3)], revision: 0 })).json.error).toBe("not_found");
+    expect((await h.call("PUT", path(gmail), manageToken(), { channels: [ID(3)], revision: 1 })).json.error).toBe("not_found");
     expect(chosen(h)).toEqual([]);
   });
 
@@ -117,23 +122,23 @@ describe("choosing Slack channels (ADR 0069)", () => {
     const h = harness();
     slackWorkspace(h);
     const pending = await h.call("POST", "/v1/manage/connections", manageToken(), { toolkit: "slack", owner: "person", callbackUrl: "https://accounts.admetos.org/orgs/acme/connections/return" });
-    expect((await h.call("PUT", path(pending.json.connection.id), manageToken(), { channels: [], revision: 0 })).json.error).toBe("not_found");
+    expect((await h.call("PUT", path(pending.json.connection.id), manageToken(), { channels: [], revision: 1 })).json.error).toBe("not_found");
     const id = await h.connected("slack", "person");
-    await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 0 });
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 1 });
     h.provider.down = true; // the provider removal waits, so the revoked row stays
     expect((await h.call("DELETE", `/v1/manage/connections/${id}`, manageToken())).status).toBe(204);
     h.provider.down = false;
     expect(chosen(h)).toEqual([]);
     expect((await h.call("GET", path(id), manageToken())).json.error).toBe("not_found");
-    expect((await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 1 })).json.error).toBe("not_found");
+    expect((await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 2 })).json.error).toBe("not_found");
   });
 
   it("refuses a stale revision, and a choice that lost a race, without writing anything", async () => {
     const h = harness();
     const ws = slackWorkspace(h);
     const id = await h.connected("slack", "person");
-    await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 0 });
-    const stale = await h.call("PUT", path(id), manageToken(), { channels: [ID(6)], revision: 0 });
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 1 });
+    const stale = await h.call("PUT", path(id), manageToken(), { channels: [ID(6)], revision: 1 });
     expect(stale.status).toBe(409);
     expect(stale.json.error).toBe("stale_revision");
     // Another change lands while Slack is being asked: the write is refused whole.
@@ -142,7 +147,7 @@ describe("choosing Slack channels (ADR 0069)", () => {
       ws.during = undefined;
     };
     const events = outbox(h).length;
-    const raced = await h.call("PUT", path(id), manageToken(), { channels: [ID(6)], revision: 1 });
+    const raced = await h.call("PUT", path(id), manageToken(), { channels: [ID(6)], revision: 2 });
     expect(raced.status).toBe(409);
     expect(chosen(h)).toEqual([{ channel_id: ID(3), readable: 1 }]);
     expect(outbox(h).length).toBe(events + 1); // only the call's receipt event
@@ -153,38 +158,38 @@ describe("choosing Slack channels (ADR 0069)", () => {
     slackWorkspace(h, { total: 1000, member: () => true });
     const id = await h.connected("slack", "person");
     const calls = h.provider.calls.length;
-    const over = await h.call("PUT", path(id), manageToken(), { channels: Array.from({ length: SLACK_CHANNEL_CAP + 1 }, (_, i) => ID(i)), revision: 0 });
+    const over = await h.call("PUT", path(id), manageToken(), { channels: Array.from({ length: SLACK_CHANNEL_CAP + 1 }, (_, i) => ID(i)), revision: 1 });
     expect(over.status).toBe(400);
     expect(over.json.error).toBe("too_many_channels");
     expect(h.provider.calls.length).toBe(calls);
-    const at = await h.call("PUT", path(id), manageToken(), { channels: Array.from({ length: SLACK_CHANNEL_CAP }, (_, i) => ID(i)), revision: 0 });
+    const at = await h.call("PUT", path(id), manageToken(), { channels: Array.from({ length: SLACK_CHANNEL_CAP }, (_, i) => ID(i)), revision: 1 });
     expect(at.json.selected).toHaveLength(SLACK_CHANNEL_CAP);
-    expect((await h.call("PUT", path(id), manageToken(), { channels: ["#general"], revision: 1 })).status).toBe(400);
-    expect((await h.call("PUT", path(id), manageToken(), { channels: ["D00000001"], revision: 1 })).status).toBe(400);
+    expect((await h.call("PUT", path(id), manageToken(), { channels: ["#general"], revision: 2 })).status).toBe(400);
+    expect((await h.call("PUT", path(id), manageToken(), { channels: ["D00000001"], revision: 2 })).status).toBe(400);
   });
 
   it("refuses a channel the owner cannot read, and fails closed when Slack does not answer", async () => {
     const h = harness();
     slackWorkspace(h);
     const id = await h.connected("slack", "person");
-    const notMember = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(4)], revision: 0 });
+    const notMember = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(4)], revision: 1 });
     expect(notMember.status).toBe(400);
     expect(notMember.json.error).toBe("not_readable");
-    expect((await h.call("PUT", path(id), manageToken(), { channels: ["C99999999"], revision: 0 })).json.error).toBe("not_readable");
+    expect((await h.call("PUT", path(id), manageToken(), { channels: ["C99999999"], revision: 1 })).json.error).toBe("not_readable");
     h.provider.failNext("provider_unavailable");
-    expect((await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 0 })).status).toBe(503);
+    expect((await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 1 })).status).toBe(503);
     h.provider.failNext("not_connected");
-    const dead = await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 0 });
+    const dead = await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 1 });
     expect([dead.status, dead.json.error]).toEqual([409, "not_connected"]);
     expect(chosen(h)).toEqual([]);
-    expect(outbox(h).some((e) => e.type === CONNECTIONS_EVENT_TYPES.channelsChanged)).toBe(false);
+    expect(outbox(h).some((e) => e.type === CONNECTIONS_EVENT_TYPES.channelsChanged && JSON.parse(e.data).reason !== "status")).toBe(false);
   });
 
   it("lets the owner drop or keep a chosen channel they can no longer read, and only adds channels they can read now", async () => {
     const h = harness();
     const ws = slackWorkspace(h);
     const id = await h.connected("slack", "person");
-    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 0 });
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 1 });
     ws.member = (i) => i % 3 === 0 && i !== 6;
     h.state.clock += SLACK_RECHECK_MS + 1;
     expect(await recheckSlackChoices(h.core)).toBe(1);
@@ -193,21 +198,21 @@ describe("choosing Slack channels (ADR 0069)", () => {
       { channel_id: ID(6), readable: 0 },
     ]);
     // Keeping it while adding another: saved, and it stays unreadable.
-    const kept = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6), ID(9)], revision: 2 });
+    const kept = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6), ID(9)], revision: 3 });
     expect(kept.status).toBe(200);
-    expect(kept.json).toEqual({ selected: [ID(3), ID(6), ID(9)], readable: [ID(3), ID(9)], revision: 3 });
+    expect(kept.json).toEqual({ selected: [ID(3), ID(6), ID(9)], readable: [ID(3), ID(9)], revision: 4 });
     expect(chosen(h)).toContainEqual({ channel_id: ID(6), readable: 0 });
     // Dropping it never asks Slack, so a silent Slack does not block it.
     const calls = h.provider.calls.length;
     h.provider.failNext("provider_unavailable");
-    const dropped = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(9)], revision: 3 });
+    const dropped = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(9)], revision: 4 });
     expect(dropped.status).toBe(200);
-    expect(dropped.json).toEqual({ selected: [ID(3), ID(9)], readable: [ID(3), ID(9)], revision: 4 });
+    expect(dropped.json).toEqual({ selected: [ID(3), ID(9)], readable: [ID(3), ID(9)], revision: 5 });
     expect(h.provider.calls.length).toBe(calls);
     // The primed failure was never spent: the drop did not ask Slack. Spend it.
     expect((await h.call("GET", path(id), manageToken())).status).toBe(503);
     // Once dropped it is an addition again, and an unreadable addition is refused.
-    const readd = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(9), ID(6)], revision: 4 });
+    const readd = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(9), ID(6)], revision: 5 });
     expect([readd.status, readd.json.error]).toEqual([400, "not_readable"]);
     expect(chosen(h).map((c) => c.channel_id)).toEqual([ID(3), ID(9)]);
   });
@@ -234,7 +239,7 @@ describe("a link Slack calls dead partway through a walk", () => {
     slackWorkspace(h);
     const id = await h.connected("slack", "person");
     killPageTwo(h);
-    const r = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(402)], revision: 0 });
+    const r = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(402)], revision: 1 });
     expect([r.status, r.json.error]).toEqual([409, "not_connected"]);
     expect(chosen(h)).toEqual([]);
   });
@@ -243,7 +248,7 @@ describe("a link Slack calls dead partway through a walk", () => {
     const h = harness();
     slackWorkspace(h);
     const id = await h.connected("slack", "person");
-    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(402)], revision: 0 });
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(402)], revision: 1 });
     killPageTwo(h);
     h.state.clock += SLACK_RECHECK_MS + 1;
     expect(await recheckSlackChoices(h.core)).toBe(1);
@@ -260,14 +265,14 @@ describe("what keeps the recheck honest", () => {
     const ws = slackWorkspace(h);
     const id = await h.connected("slack", "person");
     const checked = () => (h.raw.prepare("SELECT choice_checked_at AS at FROM connections WHERE id = ?").get(id) as { at: number | null }).at;
-    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 0 });
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 1 });
     expect(checked()).toBeNull();
     await recheckSlackChoices(h.core);
     const first = checked();
     expect(first).toBe(h.state.clock);
     ws.member = (i) => i % 3 === 0 && i !== 6;
     // Save over and over, past the interval, each save keeping the channel they left.
-    let revision = 1;
+    let revision = 2;
     for (const extra of [ID(9), ID(12), ID(15)]) {
       h.state.clock += SLACK_RECHECK_MS + 1;
       const r = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6), extra], revision });
@@ -284,7 +289,7 @@ describe("what keeps the recheck honest", () => {
     const h = harness();
     const ws = slackWorkspace(h);
     const id = await h.connected("slack", "person");
-    await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 0 });
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 1 });
     let once = true;
     ws.during = () => {
       if (!once) return;
@@ -301,7 +306,7 @@ describe("an answer that could hide a page", () => {
     const h = harness();
     slackWorkspace(h);
     const id = await h.connected("slack", "person");
-    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(402)], revision: 0 });
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(402)], revision: 1 });
     expect(parseChannelPage({ channels: [], response_metadata: { next_cursor: "../not a cursor" } })).toBeUndefined();
     expect(parseChannelPage({ channels: Array.from({ length: 201 }, (_, i) => ({ id: ID(i), is_member: true })) })).toBeUndefined();
     expect(parseChannelPage({ channels: [], response_metadata: { next_cursor: "" } })).toEqual({ channels: [], next: null });
@@ -346,23 +351,27 @@ describe("when a link or what its owner can read changes", () => {
     { id: "k1", connectionId: id, channel: ID(3) },
     { id: "k2", connectionId: id, channel: ID(6) },
   ];
-  const forgottenBy = (h: ReturnType<typeof harness>, id: string) => outbox(h).flatMap((e) => slackKnowledgeToForgetOnEvent(items(id), { type: e.type, subject: e.subject, data: JSON.parse(e.data) }));
+  // What a consumer holding these items forgets from the events published after it stored them (the `from`th event on).
+  const forgottenBy = (h: ReturnType<typeof harness>, id: string, from: number) =>
+    outbox(h)
+      .slice(from)
+      .flatMap((e) => slackKnowledgeToForgetOnEvent(items(id), { type: e.type, subject: e.subject, data: JSON.parse(e.data) }));
 
   it("tells consumers to forget a deselected channel", async () => {
     const h = harness();
     slackWorkspace(h);
     const id = await h.connected("slack", "person");
-    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 0 });
-    expect(forgottenBy(h, id)).toEqual([]);
-    await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 1 });
-    expect(forgottenBy(h, id)).toEqual(["k2"]);
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 1 });
+    const from = outbox(h).length;
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 2 });
+    expect(forgottenBy(h, id, from)).toEqual(["k2"]);
   });
 
   it("asks Slack again on the cron: a channel the owner left is no longer readable, and one they rejoined is again", async () => {
     const h = harness();
     const ws = slackWorkspace(h);
     const id = await h.connected("slack", "person");
-    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 0 });
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 1 });
     expect(await recheckSlackChoices(h.core)).toBe(0); // a new choice is due at once; nothing moved
     expect(await recheckSlackChoices(h.core)).toBe(0); // and is now checked, so not due again yet
     ws.member = (i) => i % 3 === 0 && i !== 6;
@@ -373,8 +382,8 @@ describe("when a link or what its owner can read changes", () => {
       { channel_id: ID(6), readable: 0 },
     ]);
     const last = outbox(h).filter((e) => e.type === CONNECTIONS_EVENT_TYPES.channelsChanged).at(-1)!;
-    expect(JSON.parse(last.data)).toMatchObject({ reason: "readability", revision: 2, selected: [ID(3), ID(6)], readable: [ID(3)] });
-    expect(forgottenBy(h, id)).toContain("k2");
+    expect(JSON.parse(last.data)).toMatchObject({ reason: "readability", revision: 3, selected: [ID(3), ID(6)], readable: [ID(3)] });
+    expect(forgottenBy(h, id, 0)).toContain("k2");
     // Nothing moved: no event, only the check's time.
     h.state.clock += SLACK_RECHECK_MS + 1;
     const before = outbox(h).filter((e) => e.type === CONNECTIONS_EVENT_TYPES.channelsChanged).length;
@@ -403,13 +412,14 @@ describe("when a link or what its owner can read changes", () => {
       const h = harness();
       slackWorkspace(h);
       const id = await h.connected("slack", "person");
-      await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 0 });
+      await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 1 });
+      const from = outbox(h).length;
       const r = await h.call("POST", "/v1/lifecycle", lifecycleToken(), { events: [{ id: `evt_${type}`, type, orgid: ORG_A, data: { org: ORG_A, ...data } }] });
       expect(r.json.applied, type).toBe(1);
       expect(chosen(h), type).toEqual([]);
       const ended = outbox(h).find((e) => e.type === CONNECTIONS_EVENT_TYPES.disconnected)!;
       expect(JSON.parse(ended.data).reason, type).toBe(type);
-      expect(forgottenBy(h, id).sort(), type).toEqual(["k1", "k2"]);
+      expect(forgottenBy(h, id, from).sort(), type).toEqual(["k1", "k2"]);
     }
   });
 });
@@ -421,18 +431,280 @@ describe("the choice as products read it", () => {
     const id = await h.connected("slack", "person");
     await h.connected("slack", "org");
     await h.call("PUT", `/v1/manage/connections/${id}/grants/app:stored`, manageToken());
-    await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 0 });
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 2 });
     const asAlice = await h.call("GET", `/v1/slack/links?actor=person:${ALICE}`, productToken({ app: "stored" }));
     expect(asAlice.status).toBe(200);
     expect(asAlice.json.links).toHaveLength(1);
     const link = SlackKnowledgeLinkView.parse(asAlice.json.links[0]);
-    expect(link).toMatchObject({ id, owner: { kind: "person", id: ALICE }, selected: [ID(3)], readable: [ID(3)], revision: 1 });
+    expect(link).toMatchObject({ id, owner: { kind: "person", id: ALICE }, selected: [ID(3)], readable: [ID(3)], revision: 3 });
     expect(slackKnowledgeRefusal({ via: "link", connectionId: id }, ID(3), link)).toBeUndefined();
     expect(slackKnowledgeRefusal({ via: "link", connectionId: id }, ID(6), link)).toBe("not_selected");
-    // No actor, another person, another product: nothing.
-    expect((await h.call("GET", "/v1/slack/links", productToken({ app: "stored" }))).json.links).toEqual([]);
+    // Another person, another product: nothing.
     expect((await h.call("GET", `/v1/slack/links?actor=person:${BOB}`, productToken({ app: "stored" }))).json.links).toEqual([]);
     expect((await h.call("GET", `/v1/slack/links?actor=person:${ALICE}`, productToken({ app: "podium" }))).json.links).toEqual([]);
     expect((await h.call("GET", "/v1/slack/links", productToken({ app: "stored", scope: "connections:use" }))).status).toBe(403);
+  });
+});
+
+describe("grants and status reach consumers as channels_changed (ADR 0069)", () => {
+  const states = (h: ReturnType<typeof harness>, id: string) =>
+    outbox(h)
+      .filter((e) => e.type === CONNECTIONS_EVENT_TYPES.channelsChanged && e.subject === `urn:admetos:connections:connection:${id}`)
+      .map((e) => SlackChannelsChanged.parse(JSON.parse(e.data)));
+  const grants = (id: string, grantee: string) => `/v1/manage/connections/${id}/grants/${grantee}`;
+  const stored = (id: string) => [
+    { id: "k1", connectionId: id, channel: ID(3) },
+    { id: "k2", connectionId: id, channel: ID(6) },
+  ];
+
+  it("publishes a grant and a withdrawal each exactly once, with the next revision and the products granted", async () => {
+    const h = harness();
+    slackWorkspace(h);
+    const id = await h.connected("slack", "person");
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 1 });
+    expect((await h.call("PUT", grants(id, "app:stored"), manageToken())).status).toBe(200);
+    // Granting again changes nothing, so publishes nothing; an agent's grant is not a product's.
+    await h.call("PUT", grants(id, "app:stored"), manageToken());
+    await h.call("PUT", grants(id, `agent:${AGENT}`), manageToken());
+    let all = states(h, id);
+    expect(all.map((d) => [d.reason, d.revision])).toEqual([
+      ["status", 1],
+      ["selected", 2],
+      ["grants", 3],
+    ]);
+    expect(all.at(-1)).toEqual({ toolkit: "slack", owner: { kind: "person", id: ALICE }, revision: 3, selected: [ID(3), ID(6)], readable: [ID(3), ID(6)], apps: ["stored"], status: "active", reason: "grants" });
+    await h.call("PUT", grants(id, "app:podium"), manageToken());
+    expect((await h.call("DELETE", grants(id, "app:stored"), manageToken())).status).toBe(200);
+    await h.call("DELETE", grants(id, "app:stored"), manageToken());
+    all = states(h, id);
+    expect(all.slice(3).map((d) => [d.reason, d.revision, d.apps])).toEqual([
+      ["grants", 4, ["podium", "stored"]],
+      ["grants", 5, ["podium"]],
+    ]);
+    // The revision moved with it: a choice made on the old one is refused.
+    expect((await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 2 })).json.error).toBe("stale_revision");
+    expect(JSON.stringify(outbox(h))).not.toContain("secret-channel-name");
+    // Every one holds to the conformance kit's rule for the event.
+    for (const e of outbox(h).filter((x) => x.type === CONNECTIONS_EVENT_TYPES.channelsChanged)) expect(checkSlackChannelsChanged({ ...e, data: JSON.parse(e.data) })).toEqual([]);
+  });
+
+  it("tells a product that lost its grant to forget everything from the link, and one that kept it nothing", async () => {
+    const h = harness();
+    slackWorkspace(h);
+    const id = await h.connected("slack", "person");
+    await h.call("PUT", grants(id, "app:stored"), manageToken());
+    await h.call("PUT", grants(id, "app:podium"), manageToken());
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 3 });
+    const from = outbox(h).length;
+    await h.call("DELETE", grants(id, "app:stored"), manageToken());
+    const events = outbox(h).slice(from);
+    const forgotten = (app: string) => events.flatMap((e) => slackKnowledgeToForgetOnEvent(stored(id), { type: e.type, subject: e.subject, data: JSON.parse(e.data) }, { app }));
+    expect(forgotten("stored")).toEqual(["k1", "k2"]);
+    expect(forgotten("podium")).toEqual([]);
+  });
+
+  it("publishes a status change once: a link that finishes connecting, and one that fails", async () => {
+    const h = harness();
+    const id = await h.connected("slack", "person");
+    expect(states(h, id)).toEqual([{ toolkit: "slack", owner: { kind: "person", id: ALICE }, revision: 1, selected: [], readable: [], apps: [], status: "active", reason: "status" }]);
+    // Refreshing an active link changes nothing.
+    await h.call("POST", `/v1/manage/connections/${id}/refresh`, manageToken());
+    expect(states(h, id)).toHaveLength(1);
+    const started = await h.call("POST", "/v1/manage/connections", manageToken(), { toolkit: "slack", owner: "person", callbackUrl: CALLBACK });
+    const failing = started.json.connection.id as string;
+    h.provider.fail([...h.provider.accounts.values()].at(-1)!.id);
+    await h.call("POST", `/v1/manage/connections/${failing}/refresh`, manageToken());
+    await h.call("POST", `/v1/manage/connections/${failing}/refresh`, manageToken());
+    const failed = states(h, failing);
+    expect(failed.map((d) => [d.status, d.revision, d.reason])).toEqual([["failed", 1, "status"]]);
+    expect(slackKnowledgeToForgetOnEvent([{ id: "k1", connectionId: failing, channel: ID(3) }], { type: CONNECTIONS_EVENT_TYPES.channelsChanged, subject: `urn:admetos:connections:connection:${failing}`, data: failed[0] })).toEqual(["k1"]);
+  });
+
+  it("publishes for every person's link a removed product held, and never for an org's link or another toolkit", async () => {
+    const h = harness();
+    slackWorkspace(h);
+    const alice = await h.connected("slack", "person");
+    const bob = await h.connected("slack", "person", { user: BOB });
+    const org = await h.connected("slack", "org");
+    const gmail = await h.connected("gmail", "person");
+    const admin = manageToken({ user: ADMIN, role: "admin" });
+    for (const id of [alice, org, gmail]) await h.call("PUT", grants(id, "app:stored"), admin);
+    expect(states(h, org)).toEqual([]);
+    expect(states(h, gmail)).toEqual([]);
+    const from = outbox(h).length;
+    const r = await h.call("POST", "/v1/lifecycle", lifecycleToken(), { events: [{ id: "evt_uninstall_stored", type: ACCOUNTS_EVENT_TYPES.installationRemoved, orgid: ORG_A, data: { org: ORG_A, appId: "stored" } }] });
+    expect(r.json.applied).toBe(1);
+    const after = outbox(h).slice(from).filter((e) => e.type === CONNECTIONS_EVENT_TYPES.channelsChanged);
+    expect(after.map((e) => e.subject)).toEqual([`urn:admetos:connections:connection:${alice}`]);
+    expect(JSON.parse(after[0]!.data)).toMatchObject({ reason: "grants", revision: 3, apps: [] });
+    expect(states(h, bob).map((d) => d.reason)).toEqual(["status"]);
+  });
+});
+
+describe("a product listing the org's links granted to it (ADR 0069)", () => {
+  const list = (h: ReturnType<typeof harness>, query: string, token: string | Promise<string> = productToken({ app: "stored" })) => h.call("GET", `/v1/slack/links${query}`, token);
+
+  it("answers every person's link granted to it in its own org, and nothing else", async () => {
+    const h = harness();
+    const alice = await h.connected("slack", "person");
+    const bob = await h.connected("slack", "person", { user: BOB });
+    const ungranted = await h.connected("slack", "person", { user: BOB });
+    const org = await h.connected("slack", "org");
+    const other = await h.connected("slack", "person", { orgId: ORG_B });
+    await h.call("PUT", `/v1/manage/connections/${alice}/grants/app:stored`, manageToken());
+    await h.call("PUT", `/v1/manage/connections/${bob}/grants/app:stored`, manageToken({ user: BOB }));
+    await h.call("PUT", `/v1/manage/connections/${bob}/grants/app:podium`, manageToken({ user: BOB }));
+    await h.call("PUT", `/v1/manage/connections/${org}/grants/app:stored`, manageToken({ user: ADMIN, role: "admin" }));
+    await h.call("PUT", `/v1/manage/connections/${other}/grants/app:stored`, manageToken({ orgId: ORG_B }));
+    const r = await list(h, "");
+    expect(r.status).toBe(200);
+    const page = SlackKnowledgeLinksPage.parse(r.json);
+    expect(page.links.map((l) => l.id).sort()).toEqual([alice, bob].sort());
+    expect(page.next).toBeNull();
+    expect(page.links.map((l) => l.id)).not.toContain(ungranted);
+    // The other org's product sees only its own org's link; podium sees only Bob's.
+    expect((await list(h, "", productToken({ app: "stored", orgId: ORG_B }))).json.links.map((l: { id: string }) => l.id)).toEqual([other]);
+    expect((await list(h, "", productToken({ app: "podium" }))).json.links.map((l: { id: string }) => l.id)).toEqual([bob]);
+    // A revoked link drops out.
+    await h.call("DELETE", `/v1/manage/connections/${alice}`, manageToken());
+    expect((await list(h, "")).json.links.map((l: { id: string }) => l.id)).toEqual([bob]);
+  });
+
+  it("pages oldest first with an opaque cursor, completely and stably", async () => {
+    const h = harness();
+    const ids: string[] = [];
+    for (let i = 0; i < 7; i++) {
+      // Two links share each instant, so the order falls back to the id.
+      if (i % 2 === 0) h.state.clock += 1000;
+      const id = await h.connected("slack", "person", { user: i % 2 ? BOB : ALICE });
+      await h.call("PUT", `/v1/manage/connections/${id}/grants/app:stored`, manageToken({ user: i % 2 ? BOB : ALICE }));
+      ids.push(id);
+    }
+    const seen: string[] = [];
+    const cursors: (string | null)[] = [];
+    let next: string | null = null;
+    do {
+      const r = await list(h, `?limit=3${next ? `&cursor=${next}` : ""}`);
+      expect(r.status).toBe(200);
+      const page = SlackKnowledgeLinksPage.parse(r.json);
+      expect(page.links.length).toBeLessThanOrEqual(3);
+      seen.push(...page.links.map((l) => l.id));
+      next = page.next;
+      cursors.push(next);
+    } while (next && seen.length < 20);
+    expect(seen).toHaveLength(7);
+    expect(new Set(seen).size).toBe(7);
+    expect(seen.sort()).toEqual([...ids].sort());
+    expect(cursors.at(-1)).toBeNull();
+    // The same cursor answers the same page.
+    const again = await list(h, `?limit=3&cursor=${cursors[0]}`);
+    const twice = await list(h, `?limit=3&cursor=${cursors[0]}`);
+    expect(again.json).toEqual(twice.json);
+    // The default page is at most 50; anything outside 1 to 50, or a cursor it did not answer, is refused.
+    expect((await list(h, "")).json.links).toHaveLength(7);
+    for (const q of ["?limit=51", "?limit=0", "?limit=x", "?cursor=../x", `?cursor=${btoa("1.nope")}`]) expect((await list(h, q)).status, q).toBe(400);
+  });
+
+  it("refuses agents, and has nothing for an agent actor", async () => {
+    const h = harness();
+    const id = await h.connected("slack", "person");
+    await h.call("PUT", `/v1/manage/connections/${id}/grants/app:stored`, manageToken());
+    await h.call("PUT", `/v1/manage/connections/${id}/grants/agent:${AGENT}`, manageToken());
+    expect((await list(h, "", agentToken({ aud: CONNECTIONS_AUDIENCE }))).status).toBe(401);
+    expect((await list(h, "", agentToken())).status).toBe(401);
+    expect((await list(h, `?actor=agent:${AGENT}`)).json).toEqual({ links: [], next: null });
+    // A person's own token through a product lists only that person's links.
+    expect((await list(h, "", productPersonToken({ app: "stored", user: BOB }))).json.links).toEqual([]);
+    expect((await list(h, "", productPersonToken({ app: "stored" }))).json.links.map((l: { id: string }) => l.id)).toEqual([id]);
+  });
+});
+
+describe("reading a channel's history (ADR 0069)", () => {
+  const execute = (h: ReturnType<typeof harness>, args: Record<string, unknown>, opts: { app?: string; actor?: string } = {}) =>
+    h.call("POST", "/v1/execute", productToken({ app: opts.app ?? "stored" }), { tool: SLACK_HISTORY_TOOL, arguments: args, actor: { kind: "person", id: opts.actor ?? ALICE } });
+  const historyCalls = (h: ReturnType<typeof harness>) => h.provider.calls.filter((c) => c.tool === SLACK_HISTORY_TOOL);
+
+  async function ready() {
+    const h = harness();
+    const ws = slackWorkspace(h);
+    const id = await h.connected("slack", "person");
+    await h.call("PUT", `/v1/manage/connections/${id}/grants/app:stored`, manageToken());
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 2 });
+    h.provider.answers.set(SLACK_HISTORY_TOOL, () => ({
+      ok: true,
+      data: {
+        successful: true,
+        data: {
+          ok: true,
+          messages: [
+            { type: "message", ts: "1765000000.000200", user: "U0123ABC", text: "shipping today", reactions: [{ name: "tada" }], blocks: [{}], thread_ts: "1765000000.000200" },
+            { type: "message", ts: "1765000000.000100", bot_id: "B0123ABC", subtype: "bot_message", text: "deploy done", user: "not a user id" },
+            { type: "message", text: "no ts, no id" },
+          ],
+          has_more: true,
+          response_metadata: { next_cursor: "bmV4dF90czoxNzY1" },
+        },
+      },
+    }));
+    return { h, id, ws };
+  }
+
+  it("reads a chosen, readable channel and answers the pinned page", async () => {
+    const { h } = await ready();
+    const r = await execute(h, { channel: ID(3), oldest: "1764000000.000000", inclusive: true, limit: 200 });
+    expect(r.json.ok).toBe(true);
+    expect(SlackHistoryPage.parse(r.json.data)).toEqual({
+      messages: [
+        { ts: "1765000000.000200", user: "U0123ABC", text: "shipping today", thread_ts: "1765000000.000200" },
+        { ts: "1765000000.000100", bot_id: "B0123ABC", text: "deploy done", subtype: "bot_message" },
+      ],
+      has_more: true,
+      next_cursor: "bmV4dF90czoxNzY1",
+    });
+    expect(historyCalls(h).at(-1)!.arguments).toEqual({ channel: ID(3), oldest: "1764000000.000000", inclusive: true, limit: 200 });
+  });
+
+  it("refuses a channel its owner did not choose, or chose and can no longer read, without asking Slack", async () => {
+    const { h, ws } = await ready();
+    const unchosen = await execute(h, { channel: ID(9) });
+    expect([unchosen.json.ok, unchosen.json.error.code]).toEqual([false, "not_permitted"]);
+    expect((await execute(h, { channel: "D0123ABCD" })).json.error.code).toBe("not_permitted");
+    ws.member = (i) => i % 3 === 0 && i !== 6;
+    h.state.clock += SLACK_RECHECK_MS + 1;
+    expect(await recheckSlackChoices(h.core)).toBe(1);
+    expect((await execute(h, { channel: ID(6) })).json.error.code).toBe("not_permitted");
+    // Another person's actor never reaches Alice's link at all.
+    expect((await execute(h, { channel: ID(3) }, { actor: BOB })).json.error.code).toBe("not_connected");
+    expect(historyCalls(h)).toEqual([]);
+    // Every refusal still left its receipt.
+    expect((h.raw.prepare("SELECT COUNT(*) AS n FROM calls WHERE tool = ? AND outcome = 'not_permitted'").get("slack_fetch_conversation_history") as { n: number }).n).toBe(3);
+  });
+
+  it("refuses arguments Admetos does not accept", async () => {
+    const { h } = await ready();
+    for (const args of [{}, { channel: "#general" }, { channel: ID(3), limit: 201 }, { channel: ID(3), limit: 0 }, { channel: ID(3), oldest: "yesterday" }, { channel: ID(3), latest: "1765000000.000000" }, { channel: ID(3), cursor: "../x" }]) {
+      const r = await execute(h, args);
+      expect(r.json.error?.code, JSON.stringify(args)).toBe("invalid_arguments");
+    }
+    expect(historyCalls(h)).toEqual([]);
+  });
+
+  it("answers an unreadable page as an error, never a short one", async () => {
+    const { h } = await ready();
+    h.provider.answers.set(SLACK_HISTORY_TOOL, () => ({ ok: true, data: { messages: [], has_more: true, response_metadata: { next_cursor: "" } } }));
+    expect((await execute(h, { channel: ID(3) })).json.error.code).toBe("provider_error");
+    h.provider.answers.set(SLACK_HISTORY_TOOL, () => ({ ok: true, data: { ok: false } }));
+    expect((await execute(h, { channel: ID(3) })).json.error.code).toBe("provider_error");
+  });
+
+  it("leaves a person's own reading through the gateway to their grants, and advertises the pinned arguments", async () => {
+    const { h } = await ready();
+    const r = await h.rpc(gatewayPersonToken(), "tools/call", { name: "slack_fetch_conversation_history", arguments: { channel: ID(9) } });
+    expect(r.json.result.isError).not.toBe(true);
+    const listed = (await h.rpc(gatewayPersonToken(), "tools/list")).json.result.tools.find((t: { name: string }) => t.name === "slack_fetch_conversation_history");
+    expect(listed.inputSchema).toMatchObject({ type: "object", additionalProperties: false, required: ["channel"] });
+    expect(Object.keys(listed.inputSchema.properties).sort()).toEqual(["channel", "cursor", "inclusive", "limit", "oldest"]);
+    const tools = await h.call("GET", "/v1/tools?toolkits=slack", productPersonToken({ app: "stored" }));
+    expect(tools.json.tools.find((t: { slug: string }) => t.slug === SLACK_HISTORY_TOOL).inputSchema).toEqual(listed.inputSchema);
   });
 });

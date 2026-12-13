@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CONNECTIONS_EVENT_TYPES, ConnectionId, ConnectionOwner, ConnectionStatus, Grantee, connectionsUrn, mayUse, type ConnectionPrincipal, type UsableConnection } from "./connections.js";
+import { Slug } from "./ids.js";
 
 /**
  * Slack as knowledge (ADR 0069). Slack content becomes Admetos knowledge
@@ -98,7 +99,9 @@ export const SlackChannelId = z.string().regex(/^[CG][A-Z0-9]{2,31}$/);
  * A Slack link as the connections service answers it to a product (`GET
  * /v1/slack/links`): exactly what `slackKnowledgeRefusal`,
  * `slackKnowledgeToForget` and `mayReadSlackKnowledge` take. `revision`
- * counts every change to the choice or to what the owner can read.
+ * counts every change to the choice, to what the owner can read, to the
+ * products it is granted to, and to its status; `channels_changed` carries
+ * each one, so a consumer applies only a revision newer than the one it holds.
  */
 export const SlackKnowledgeLinkView = z.object({
   id: ConnectionId,
@@ -133,13 +136,22 @@ export type SlackChannelsPageView = z.infer<typeof SlackChannelsPageView>;
 export const SlackChoiceInput = z.object({ channels: z.array(z.string().max(64)).max(1000), revision: z.number().int().nonnegative() });
 export type SlackChoiceInput = z.infer<typeof SlackChoiceInput>;
 
-/** Why a link's choice changed: its owner chose again, or Slack answered differently about what they can read. */
-export const SLACK_CHOICE_REASONS = ["selected", "readability"] as const;
+/**
+ * Why a link's knowledge state changed: its owner chose again (`selected`),
+ * Slack answered differently about what they can read (`readability`), a
+ * product was granted the link or lost it (`grants`), or the link's status
+ * moved (`status`: it finished connecting or failed; ending it is
+ * `connection.disconnected`).
+ */
+export const SLACK_CHOICE_REASONS = ["selected", "readability", "grants", "status"] as const;
 
 /**
  * The data of `com.admetos.connections.connection.channels_changed`, whose
- * subject is the link's URN. Ids only: never a channel's name or a message.
- * `readable` is the chosen channels the owner can read, as Slack last answered.
+ * subject is the link's URN and whose `orgid` is the link's org: the whole
+ * knowledge state of a person's Slack link at `revision`, published on every
+ * change to it, once. Ids only: never a channel's name or a message.
+ * `readable` is the chosen channels the owner can read, as Slack last
+ * answered; `apps` the products the link is granted to now.
  */
 export const SlackChannelsChanged = z.object({
   toolkit: z.literal(SLACK_TOOLKIT),
@@ -147,6 +159,8 @@ export const SlackChannelsChanged = z.object({
   revision: z.number().int().nonnegative(),
   selected: z.array(SlackChannelId).max(SLACK_CHANNEL_CAP),
   readable: z.array(SlackChannelId).max(SLACK_CHANNEL_CAP),
+  apps: z.array(Slug).max(100),
+  status: ConnectionStatus,
   reason: z.enum(SLACK_CHOICE_REASONS),
 });
 export type SlackChannelsChanged = z.infer<typeof SlackChannelsChanged>;
@@ -164,12 +178,14 @@ function connectionOf(subject: string): string | undefined {
  * `slackKnowledgeToForget` itself: every item of a link that was disconnected
  * (by its owner, an admin, `member.removed`, `person.erased`,
  * `organization.deleted` or removing Connections), and every item of a link
- * whose choice changed that is no longer in a chosen, readable channel. Items
- * of other links are never touched. An event of another type, or one whose
- * data does not parse, forgets nothing: the next read still refuses through
+ * whose state changed that is no longer in a chosen, readable channel of an
+ * active link. A product that names itself (`opts.app`, its manifest id)
+ * also forgets everything from a link no longer granted to it. Items of other
+ * links are never touched. An event of another type, or one whose data does
+ * not parse, forgets nothing: the next read still refuses through
  * `mayReadSlackKnowledge`.
  */
-export function slackKnowledgeToForgetOnEvent(items: readonly SlackKnowledgeItem[], event: { type: string; subject?: string | undefined; data?: unknown }): string[] {
+export function slackKnowledgeToForgetOnEvent(items: readonly SlackKnowledgeItem[], event: { type: string; subject?: string | undefined; data?: unknown }, opts: { app?: string } = {}): string[] {
   const id = event.subject ? connectionOf(event.subject) : undefined;
   if (!id) return [];
   const mine = items.filter((i) => i.connectionId === id);
@@ -177,6 +193,126 @@ export function slackKnowledgeToForgetOnEvent(items: readonly SlackKnowledgeItem
   if (event.type !== CONNECTIONS_EVENT_TYPES.channelsChanged) return [];
   const d = SlackChannelsChanged.safeParse(event.data);
   if (!d.success) return [];
-  // Forgetting reads only the link's id, owner, status and choice; grants decide reads, not deletions.
-  return slackKnowledgeToForget(mine, [{ id, toolkit: SLACK_TOOLKIT, owner: d.data.owner, status: "active", grants: [], selected: d.data.selected, readable: d.data.readable }]);
+  // A product that lost its grant keeps nothing from the link, whatever the choice says.
+  if (opts.app !== undefined && !d.data.apps.includes(opts.app)) return slackKnowledgeToForget(mine, []);
+  // Otherwise forgetting reads the link's id, owner, status and choice; grants to agents decide reads, not deletions.
+  return slackKnowledgeToForget(mine, [{ id, toolkit: SLACK_TOOLKIT, owner: d.data.owner, status: d.data.status, grants: [], selected: d.data.selected, readable: d.data.readable }]);
+}
+
+// ---- the links a product may read ----------------------------------------------------
+
+/** The most links one page of `GET /v1/slack/links` answers. */
+export const SLACK_LINKS_PAGE_MAX = 50;
+
+/**
+ * One page of `GET /v1/slack/links`. With an actor (or a person's token) it
+ * holds the links the product may use for that person; with the product's own
+ * token and no actor, every link in the org granted to the product. Pages run
+ * oldest link first; `next` is opaque, null on the last page.
+ */
+export const SlackKnowledgeLinksPage = z.object({
+  links: z.array(SlackKnowledgeLinkView).max(SLACK_LINKS_PAGE_MAX),
+  next: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).nullable(),
+});
+export type SlackKnowledgeLinksPage = z.infer<typeof SlackKnowledgeLinksPage>;
+
+// ---- reading a channel's history ----------------------------------------------------
+
+/** The provider tool that reads a conversation's messages, as `POST /v1/execute` names it. */
+export const SLACK_HISTORY_TOOL = "SLACK_FETCH_CONVERSATION_HISTORY";
+/** The most messages one history page asks for or answers. */
+export const SLACK_HISTORY_PAGE_MAX = 200;
+
+/** A Slack timestamp: seconds, then optionally a dot and the sequence within that second. A message's id within its conversation. */
+export const SlackTs = z.string().regex(/^\d{1,12}(\.\d{1,9})?$/);
+/** A conversation the history tool reads: a channel (`C…`, `G…`) or a direct message (`D…`). Only a channel ever becomes knowledge. */
+export const SlackConversationId = z.string().regex(/^[CGD][A-Z0-9]{2,31}$/);
+const SlackCursor = z.string().regex(/^[A-Za-z0-9+/=_:-]{1,512}$/);
+
+/**
+ * The arguments Admetos accepts for `SLACK_FETCH_CONVERSATION_HISTORY`, and
+ * nothing else: an unknown key is refused (`invalid_arguments`). A product
+ * reading a person's link may read only a channel that person chose and can
+ * read (`slackKnowledgeRefusal`), or the call is refused (`not_permitted`).
+ */
+export const SlackHistoryArguments = z.strictObject({
+  channel: SlackConversationId,
+  /** Only messages at or after this ts (after it, unless `inclusive`). */
+  oldest: SlackTs.optional(),
+  inclusive: z.boolean().optional(),
+  limit: z.number().int().min(1).max(SLACK_HISTORY_PAGE_MAX).optional(),
+  /** The previous page's `next_cursor`. */
+  cursor: SlackCursor.optional(),
+});
+export type SlackHistoryArguments = z.infer<typeof SlackHistoryArguments>;
+
+/** One message as the history page answers it: who wrote it, by id, and its plain text. */
+export const SlackHistoryMessage = z.object({
+  ts: SlackTs,
+  /** The person who wrote it, when a person did. */
+  user: z.string().regex(/^[UW][A-Z0-9]{2,31}$/).optional(),
+  /** The bot that wrote it, when a bot did. */
+  bot_id: z.string().regex(/^B[A-Z0-9]{2,31}$/).optional(),
+  text: z.string(),
+  /** Slack's subtype (`bot_message`, `channel_join`, ...); absent on an ordinary message. */
+  subtype: z.string().regex(/^[a-z0-9_]{1,64}$/).optional(),
+  /** The thread it belongs to; equal to `ts` on a thread's first message. */
+  thread_ts: SlackTs.optional(),
+});
+export type SlackHistoryMessage = z.infer<typeof SlackHistoryMessage>;
+
+/**
+ * What `SLACK_FETCH_CONVERSATION_HISTORY` answers in `data`, whatever the
+ * provider's own envelope: newest first, as Slack orders them. `has_more`
+ * with `next_cursor` says where the next page starts; `next_cursor` is null
+ * on the last page.
+ */
+export const SlackHistoryPage = z.object({
+  messages: z.array(SlackHistoryMessage).max(SLACK_HISTORY_PAGE_MAX),
+  has_more: z.boolean(),
+  next_cursor: SlackCursor.nullable(),
+});
+export type SlackHistoryPage = z.infer<typeof SlackHistoryPage>;
+
+/** The JSON Schema of `SlackHistoryArguments`, as the tool is advertised to products and agents. */
+export function slackHistoryInputSchema(): Record<string, unknown> {
+  return z.toJSONSchema(SlackHistoryArguments) as Record<string, unknown>;
+}
+
+/**
+ * Read the provider's answer into a `SlackHistoryPage`, or undefined when it
+ * is not one. A message without a well-formed ts is left out (it has no id);
+ * a malformed optional field is dropped. A page longer than the most that may
+ * be asked for, or one that says there is more without a cursor this service
+ * would hand back, is unreadable rather than cut short: either would make a
+ * walk that stopped early look like one that reached the end.
+ */
+export function parseSlackHistoryPage(data: unknown): SlackHistoryPage | undefined {
+  const obj = (x: unknown) => (x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : undefined);
+  const root = obj(data);
+  const body = [root, obj(root?.data), obj(root?.response_data)].find((b) => Array.isArray(b?.messages));
+  if (!body) return undefined;
+  const raw = body.messages as unknown[];
+  if (raw.length > SLACK_HISTORY_PAGE_MAX) return undefined;
+  const messages: SlackHistoryMessage[] = [];
+  for (const m of raw) {
+    const o = obj(m);
+    const ts = SlackTs.safeParse(o?.ts);
+    if (!o || !ts.success) continue;
+    const field = <T>(schema: z.ZodType<T>, v: unknown) => {
+      const r = schema.safeParse(v);
+      return r.success ? r.data : undefined;
+    };
+    const user = field(SlackHistoryMessage.shape.user, o.user);
+    const bot = field(SlackHistoryMessage.shape.bot_id, o.bot_id);
+    const subtype = field(SlackHistoryMessage.shape.subtype, o.subtype);
+    const thread = field(SlackHistoryMessage.shape.thread_ts, o.thread_ts);
+    messages.push({ ts: ts.data, ...(user ? { user } : {}), ...(bot ? { bot_id: bot } : {}), text: typeof o.text === "string" ? o.text : "", ...(subtype ? { subtype } : {}), ...(thread ? { thread_ts: thread } : {}) });
+  }
+  const rawCursor = obj(body.response_metadata)?.next_cursor ?? body.next_cursor;
+  const cursor = rawCursor === undefined || rawCursor === null || rawCursor === "" ? null : SlackCursor.safeParse(rawCursor).success ? (rawCursor as string) : undefined;
+  if (cursor === undefined) return undefined;
+  const hasMore = body.has_more === true;
+  if (hasMore && cursor === null) return undefined;
+  return { messages, has_more: hasMore, next_cursor: cursor };
 }
