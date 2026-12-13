@@ -1,5 +1,7 @@
 import {
   CONNECTIONS_CATALOG,
+  CONNECTIONS_EVENT_TYPES,
+  SlackChannelsChanged,
   DEVELOPER_EVENT_TYPES,
   developerEventData,
   type DirectConnector,
@@ -250,6 +252,25 @@ export function checkDeveloperEvent(type: string, data: unknown): string[] {
   walk(data, "data.");
   const urn = (data as { connection?: unknown } | null)?.connection;
   if (typeof urn !== "string" || !urn.startsWith("urn:admetos:connections:connection:")) problems.push(`${type}: data.connection names no connection`);
+  return problems;
+}
+
+/**
+ * What `channels_changed` must hold to (ADR 0069): the whole knowledge state
+ * of a person's Slack link, as ids only. Its subject is the link's URN, its
+ * data parses as `SlackChannelsChanged` with nothing beyond it, and nothing in
+ * it is a channel's name, a message or a person's details. Problems as text;
+ * empty when it conforms.
+ */
+export function checkSlackChannelsChanged(event: { type: string; subject?: string | undefined; data?: unknown }): string[] {
+  if (event.type !== CONNECTIONS_EVENT_TYPES.channelsChanged) return [`${event.type}: not channels_changed`];
+  const problems: string[] = [];
+  if (!event.subject || !/^urn:admetos:connections:connection:con_[0-9a-z]{26}$/.test(event.subject)) problems.push("subject names no connection");
+  const parsed = SlackChannelsChanged.safeParse(event.data);
+  if (!parsed.success) problems.push("data does not hold to SlackChannelsChanged");
+  const allowed = new Set(Object.keys(SlackChannelsChanged.shape));
+  for (const k of Object.keys((event.data ?? {}) as Record<string, unknown>)) if (!allowed.has(k)) problems.push(`data.${k}: not part of the link's state; ids only go on the bus`);
+  if (parsed.success && parsed.data.owner.kind !== "person") problems.push("only a person's Slack link is knowledge");
   return problems;
 }
 

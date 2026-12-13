@@ -28,7 +28,7 @@ export function connectionsManifest(publicUrl: string): Record<string, unknown> 
         { type: CONNECTIONS_EVENT_TYPES.connected, description: "A connection finished connecting." },
         { type: CONNECTIONS_EVENT_TYPES.disconnected, description: "A connection was disconnected or revoked." },
         { type: CONNECTIONS_EVENT_TYPES.called, description: "A connected or Instant tool was called. Ids only." },
-        { type: CONNECTIONS_EVENT_TYPES.channelsChanged, description: "A person's Slack link changed which channels become knowledge, or which of them they can read. Channel ids only." },
+        { type: CONNECTIONS_EVENT_TYPES.channelsChanged, description: "A person's Slack link changed which channels become knowledge, which of them they can read, which products it is granted to, or its status. Its whole state at a new revision, ids only." },
         // Provider webhooks of org connections, normalized (ADR 0046). Ids, refs and hosts only.
         { type: DEVELOPER_EVENT_TYPES.githubPush, description: "A branch or tag was pushed in a connected GitHub repository." },
         { type: DEVELOPER_EVENT_TYPES.githubPullRequest, description: "A pull request was opened, updated, closed or merged." },

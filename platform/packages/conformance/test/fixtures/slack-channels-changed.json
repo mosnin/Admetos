@@ -1,0 +1,14 @@
+{
+  "type": "com.admetos.connections.connection.channels_changed",
+  "subject": "urn:admetos:connections:connection:con_0123456789abcdefghijklmnop",
+  "data": {
+    "toolkit": "slack",
+    "owner": { "kind": "person", "id": "usr_alice0001" },
+    "revision": 4,
+    "selected": ["C0123ABCD", "G0456EFGH"],
+    "readable": ["C0123ABCD"],
+    "apps": ["stored"],
+    "status": "active",
+    "reason": "grants"
+  }
+}
