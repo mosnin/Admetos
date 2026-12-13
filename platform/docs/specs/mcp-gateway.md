@@ -6,7 +6,7 @@ One MCP address per org: `https://mcp.admetos.org/<org slug>`. Every app install
 
 | Request | Answer |
 |---|---|
-| `POST /<slug>` | Streamable HTTP MCP, JSON-RPC 2.0, answered with `application/json`. Lists the eight core tools (see Tools) |
+| `POST /<slug>` | Streamable HTTP MCP, JSON-RPC 2.0, answered with `application/json`. Lists the nine core tools (see Tools) |
 | `POST /<slug>/all` | The same, listing every federated tool as well, paginated (see Tools) |
 | `GET /<slug>` | 405 (no server-initiated stream in v1) |
 | `GET /.well-known/oauth-protected-resource/<slug>[/all]` | RFC 9728 metadata: `resource` = the address, `authorization_servers` = [Accounts' issuer], `scopes_supported` = `MCP_CLIENT_SCOPES`, `bearer_methods_supported` = `["header"]` |
@@ -65,7 +65,7 @@ SDK: `exchangeToken()` in `@admetos/sdk/auth`.
 
 ## Tools
 
-Every installed product together offers hundreds of tools, more than any model chooses well from in one list. So one connection gets eight tools that work with every product, whatever is installed:
+Every installed product together offers hundreds of tools, more than any model chooses well from in one list. So one connection gets nine tools that work with every product, whatever is installed:
 
 | tool | what |
 |---|---|
@@ -75,12 +75,13 @@ Every installed product together offers hundreds of tools, more than any model c
 | `admetos_object` `{urn}` | The record's card from the shared graph: `{urn, app, kind, card, url, updated}`, `url` = `<issuer>/l/<urn>`. |
 | `admetos_related` `{urn, direction?, limit?, cursor?}` | The record's outgoing and incoming links, each `{rel, urn, card or is/title, url}`, with `next` cursors (`o.…`, `i.…`) that continue one direction. |
 | `admetos_brief` `{urn}` | Everything the workspace knows about a record (ADR 0067), from the Graph: `{urn, id, url, card, alsoKnownAs, neighbours: [{urn, depth, card, url}], links: [[from, rel, to]], recent: [{type, time, actor}], openClaims: [{urn, title, due?}], truncated?}`. `id` is the record's node: the canonical URN of the records joined by `same_as`. Neighbours go two links out, at most 60. The answer is held under 16,000 characters of JSON by dropping the farthest neighbours first, then the oldest events; the record, its other names and its open claims always stay, and `truncated` says something was left out. Annotated read-only. |
+| `admetos_fitness` `{urn?, days?, limit?}` | An agent's track record from the fitness ledger (ADR 0068). With `urn` (any record of the agent): the bus's `AgentFitness` entry plus `url`; not an agent answers so. Without: `{days, agents: [{id, title, url, score, state, graded, calibration, claims, verification, spend, costPerHeld}], truncated?}`, ranked, `limit` 1 to 50 (default 10). `days` 1 to 365 (default 30). Annotated read-only. |
 | `admetos_approval` `{id}` | A call held for approval (see "Approvals"), followed by its handle: where it stands, and once it is approved, its one run and result. |
 | `admetos_undo` `{call}` | Takes back a call by the journal id its result named (see "Journal and undo"): the caller's own, or an agent's for an org owner or admin or the agent's owner. Reads the record back first and refuses if it changed; otherwise runs the inverse once, through policy and approval, or says why a person must. |
 
-Results carry `structuredContent` and the same JSON as text. `initialize` returns `instructions` saying how the eight fit together. A client that wants everything connects to `/<slug>/all`: its `tools/list` is the eight core tools then every federated tool, 100 per page with `nextCursor` (MCP pagination). At either address `tools/call` takes a core tool or any `<app>_<tool>`. The same token works at both: Accounts maps any resource on the gateway's origin to `MCP_AUDIENCE` and the first path segment to the org.
+Results carry `structuredContent` and the same JSON as text. `initialize` returns `instructions` saying how the nine fit together. A client that wants everything connects to `/<slug>/all`: its `tools/list` is the nine core tools then every federated tool, 100 per page with `nextCursor` (MCP pagination). At either address `tools/call` takes a core tool or any `<app>_<tool>`. The same token works at both: Accounts maps any resource on the gateway's origin to `MCP_AUDIENCE` and the first path segment to the org.
 
-**The graph.** `admetos_object`, `admetos_related` and `admetos_brief` read the event bus's shared graph (`specs/events.md`, "Shared graph"), configured by `EVENTS_URL`. For each call the gateway exchanges the caller's token at Accounts with `resource=urn:admetos:events` (see Token exchange) for a 5-minute token that speaks for the gateway (`sub` and `app` `mcp`, `org.role` `app`) with `events:read` alone, issued only when the caller's own token holds `events:read`. A person's MCP client normally does; an agent does when an installed app grants agents `events:read`. Without it the tools answer that the connection may not read the graph. The caller's token still goes only to Accounts.
+**The graph.** `admetos_object`, `admetos_related`, `admetos_brief` and `admetos_fitness` read the event bus's shared graph (`specs/events.md`, "Shared graph"), configured by `EVENTS_URL`. For each call the gateway exchanges the caller's token at Accounts with `resource=urn:admetos:events` (see Token exchange) for a 5-minute token that speaks for the gateway (`sub` and `app` `mcp`, `org.role` `app`) with `events:read` alone, issued only when the caller's own token holds `events:read`. A person's MCP client normally does; an agent does when an installed app grants agents `events:read`. Without it the tools answer that the connection may not read the graph. The caller's token still goes only to Accounts.
 
 ## Federation
 

@@ -83,6 +83,9 @@ const graph: Graph = {
   async node(_token, urn) {
     return urn === TASK ? { urn, id: urn, urns: [urn], card: { is: "work", title: "Ship it", state: "open" }, recent: [], claims: [] } : null;
   },
+  async fitness() {
+    return { agents: [], truncated: false };
+  },
   async neighbours(_token, urn) {
     const project = "urn:admetos:operate:project:prj_1";
     return { root: urn, nodes: [{ id: urn, urns: [urn], depth: 0 }, { id: project, urns: [project], depth: 1 }], edges: [{ from: urn, rel: "part_of", to: project }], truncated: false };
@@ -113,6 +116,7 @@ describe("the gateway under MCPJam", () => {
         admetos_object: { urn: TASK },
         admetos_related: { urn: TASK },
         admetos_brief: { urn: TASK },
+        admetos_fitness: {},
       },
       snapshot: { path: new URL("./mcp-surface.json", import.meta.url).pathname },
       // The gateway's line is the org: scopes are enforced by each app behind it (docs/specs/mcp-gateway.md).
@@ -133,6 +137,7 @@ describe("the gateway under MCPJam", () => {
         admetos_object: { urn: TASK },
         admetos_related: { urn: TASK },
         admetos_brief: { urn: TASK },
+        admetos_fitness: {},
       },
       snapshot: { path: new URL("./mcp-surface-all.json", import.meta.url).pathname },
       auth: { forbidden: { token: await personToken(GLOBEX), why: "a member of another org" } },

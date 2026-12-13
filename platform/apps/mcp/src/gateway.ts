@@ -74,6 +74,7 @@ import type { DecisionLog } from "./decisions.js";
 import { currentTrace, setSpanAttributes, startTrace } from "@admetos/sdk/trace";
 import { memoryTaintLabels, taintKey, type TaintLabels } from "./taint.js";
 import { BRIEF_DEPTH, BRIEF_NODES, assembleBrief, type GraphNeighbourhood, type GraphNodeView } from "./brief.js";
+import { FITNESS_LIST_DEFAULT, FITNESS_LIST_MAX, fitnessRow, type FitnessEntryView } from "./fitness.js";
 
 /** The shape of an idempotency key a caller may pass on (the wallet's `IdempotencyKey`, which an effect key fits). */
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
@@ -171,6 +172,8 @@ export interface Graph {
   node?(token: string, urn: string, signal: AbortSignal): Promise<GraphNodeView | null>;
   /** The nodes within `depth` links (`GET /v1/graph/neighbours`, ADR 0067). */
   neighbours?(token: string, urn: string, q: { depth: number; limit: number }, signal: AbortSignal): Promise<GraphNeighbourhood>;
+  /** The fitness ledger (ADR 0068): one agent's entry (`GET /v1/fitness/agents/:urn`, null when it is not an agent) or the ranked list. Without it `admetos_fitness` is unavailable. */
+  fitness?(token: string, q: { urn?: string; days: number; limit: number }, signal: AbortSignal): Promise<FitnessEntryView | { agents: FitnessEntryView[]; truncated: boolean } | null>;
 }
 
 export interface GatewayDeps {
@@ -1430,7 +1433,7 @@ export function createGateway(deps: GatewayDeps) {
     return { ...(isError ? { isError: true } : {}), content: [{ type: "text", text }], structuredContent: data };
   }
 
-  // ---- the eight tools every connection gets --------------------------------
+  // ---- the nine tools every connection gets --------------------------------
 
   const openUrl = (urn: string) => `${issuer}/l/${urn}`;
 
@@ -1570,6 +1573,35 @@ export function createGateway(deps: GatewayDeps) {
     }
   }
 
+  async function fitness(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
+    const urn = args.urn === undefined ? null : ObjectUrn.safeParse(args.urn);
+    if (urn && !urn.success) return fail("urn must look like urn:admetos:<app>:<kind>:<id>.");
+    const days = clampInt(args.days, 1, 365, 30);
+    const limit = clampInt(args.limit, 1, FITNESS_LIST_MAX, FITNESS_LIST_DEFAULT);
+    const access = await graphAccess(caller, token);
+    if ("refused" in access) return access.refused;
+    const { graph } = access;
+    if (!graph.fitness) return fail("The workspace graph is not available on this connection.");
+    try {
+      const signal = AbortSignal.timeout(t.graph);
+      if (urn) {
+        const entry = (await graph.fitness(access.token, { urn: urn.data, days, limit }, signal)) as FitnessEntryView | null;
+        if (!entry) return fail(`${urn.data} is not an agent this workspace has a record of.`);
+        return ok({ ...entry, url: openUrl(entry.id) });
+      }
+      const list = (await graph.fitness(access.token, { days, limit }, signal)) as { agents: FitnessEntryView[]; truncated: boolean } | null;
+      const agents = list?.agents ?? [];
+      return ok({
+        days,
+        agents: agents.map((a) => fitnessRow(a, openUrl(a.id))),
+        ...(list?.truncated ? { truncated: true } : {}),
+      });
+    } catch (err) {
+      log({ event: "mcp.graph_unavailable", org: caller.org.id, op: "fitness", reason: reason(err) });
+      return fail("The workspace graph is unavailable right now.");
+    }
+  }
+
   function core(caller: Caller, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult> {
     switch (name) {
       case "admetos_search":
@@ -1582,6 +1614,8 @@ export function createGateway(deps: GatewayDeps) {
         return object(caller, token, args);
       case "admetos_brief":
         return brief(caller, token, args);
+      case "admetos_fitness":
+        return fitness(caller, token, args);
       case "admetos_approval":
         return followApproval(caller, token, args, true);
       case "admetos_undo":
@@ -1770,7 +1804,7 @@ export const ALL_SEGMENT = "all";
 export const TOOLS_PAGE_SIZE = 100;
 
 const INSTRUCTIONS =
-  "Admetos connects every product installed in this workspace. To act in one, find a tool with admetos_search (describe the intent in plain words), check its arguments with admetos_describe, then run it with admetos_call. Records in any product are named by URN (urn:admetos:<app>:<kind>:<id>): admetos_object shows one and the link to open it, admetos_related shows what it links to and what links to it, and admetos_brief gives all the workspace knows about it in one answer. A call that needs approval is held and returns an id: follow it with admetos_approval, which runs it once it is approved. A call whose result names a journal id (com.admetos/journal) can be taken back with admetos_undo.";
+  "Admetos connects every product installed in this workspace. To act in one, find a tool with admetos_search (describe the intent in plain words), check its arguments with admetos_describe, then run it with admetos_call. Records in any product are named by URN (urn:admetos:<app>:<kind>:<id>): admetos_object shows one and the link to open it, admetos_related shows what it links to and what links to it, and admetos_brief gives all the workspace knows about it in one answer. admetos_fitness shows an agent's track record, or the workspace's agents ranked by it. A call that needs approval is held and returns an id: follow it with admetos_approval, which runs it once it is approved. A call whose result names a journal id (com.admetos/journal) can be taken back with admetos_undo.";
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const URN_PROPERTY = { type: "string", description: "A record's URN, urn:admetos:<app>:<kind>:<id>." };
@@ -1853,6 +1887,22 @@ export const CORE_TOOLS = [
       "Everything this workspace knows about a record, in one compact answer: its card, the same record in other products, what it links to and what links to it two steps out, its recent events and the open claims about it. Use it before working on a record.",
     inputSchema: { type: "object", properties: { urn: URN_PROPERTY }, required: ["urn"], additionalProperties: false },
     annotations: { title: "Brief me on a record", ...READ_ONLY },
+  },
+  {
+    name: "admetos_fitness",
+    title: "Agent track record",
+    description:
+      "How an agent's work has turned out in this workspace: its claims and how they were graded (met, missed, refuted, unevaluable), verification gates passed and failed, spend, and a fitness score with how much evidence stands behind it. Pass urn for one agent by any of its records; without it, lists the agents ranked by fitness.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        urn: { type: "string", description: "Any record of the agent, urn:admetos:<app>:<kind>:<id>. Omit to rank every agent." },
+        days: { type: "integer", minimum: 1, maximum: 365, description: "The window, in days back from now. Default 30." },
+        limit: { type: "integer", minimum: 1, maximum: FITNESS_LIST_MAX, description: "Most agents to list. Default 10." },
+      },
+      additionalProperties: false,
+    },
+    annotations: { title: "Agent track record", ...READ_ONLY },
   },
   {
     name: "admetos_approval",

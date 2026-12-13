@@ -148,6 +148,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
   const graphTokens: string[] = [];
   const keyTrades: string[] = [];
   const graphState = { down: false };
+  const fitnessAsked: string[] = [];
   const appGate: { call?: Promise<void>; forgetSession?: boolean } = {};
 
   const apps: Record<string, (req: Request) => Promise<Response>> = {
@@ -279,6 +280,14 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
         truncated: false,
       });
     }
+    // The fitness ledger (ADR 0068): the fixture's one agent, read back as the bus answers it.
+    if (url.pathname.startsWith("/v1/fitness/agents")) {
+      fitnessAsked.push(url.pathname + url.search);
+      const entry = GRAPH[org]?.fitness;
+      if (url.pathname === "/v1/fitness/agents") return Response.json({ agents: entry ? [entry] : [], truncated: false });
+      const urn = url.pathname.slice("/v1/fitness/agents/".length);
+      return entry && (entry.urns as string[]).includes(urn) ? Response.json(entry) : Response.json({ error: "not found" }, { status: 404 });
+    }
     return Response.json({ error: "not found" }, { status: 404 });
   }
 
@@ -352,7 +361,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
     return autonomyReport(d1MeterStore(meterDb.db), ACME.id, 1, { now: clock });
   }
 
-  return { gateway, rpc, tool, seen, logs, dns, connected, modes, appGate, exchanges, graphTokens, keyTrades, graphState, policy, catalog, waitpoints, approvals, taint, net, meters, meterDb, report, decisions, advance: (ms: number) => (clock += ms) };
+  return { gateway, rpc, tool, seen, logs, dns, connected, modes, appGate, exchanges, graphTokens, keyTrades, graphState, fitnessAsked, policy, catalog, waitpoints, approvals, taint, net, meters, meterDb, report, decisions, advance: (ms: number) => (clock += ms) };
 }
 
 let w: ReturnType<typeof world>;
@@ -368,12 +377,15 @@ const toolNames = (r: { result?: Record<string, unknown> }) =>
 const TASK = "urn:admetos:operate:task:t1";
 const CALL = "urn:admetos:podium:call:c1";
 const CONTACT = "urn:admetos:scalar:contact:p1";
+const GOV_AGENT = "urn:admetos:govern:agent:agt_builder0001";
+const OPS_AGENT = "urn:admetos:operate:agent:a1";
 const GRAPH: Record<
   string,
   {
     objects: Record<string, Record<string, unknown>>;
     links: { from: string; rel: string; to: string; is?: string; title?: string }[];
     claims?: Record<string, { urn: string; card: Record<string, unknown>; time: string }[]>;
+    fitness?: Record<string, unknown>;
   }
 > = {
   [ACME.id]: {
@@ -386,6 +398,23 @@ const GRAPH: Record<
       { from: TASK, rel: "about", to: CONTACT, is: "person", title: "Ada" },
     ],
     claims: { [TASK]: [{ urn: "urn:admetos:operate:claim:k1", card: { is: "claim", title: "The deck goes out by Friday", state: "open" }, time: "2026-12-07T12:00:00.000Z" }] },
+    fitness: {
+      version: 1,
+      id: GOV_AGENT,
+      title: "Deck builder",
+      urns: [GOV_AGENT, OPS_AGENT],
+      agentIds: ["agt_builder0001"],
+      window: { from: "2026-11-07T12:00:00.000Z", to: "2026-12-07T12:00:00.000Z" },
+      claims: { made: 12, open: 1, counts: { met: 9, missed: 1, refuted: 1, unevaluable: 1 } },
+      calibration: { graded: 11, trials: 12, rate: 0.75, lower: 0.4677, upper: 0.9111 },
+      verification: { passed: 1, failed: 1, rate: { graded: 2, trials: 2, rate: 0.5, lower: 0.0945, upper: 0.9055 } },
+      spend: { window: { currency: "USD", micros: 4000000 }, month: { period: "2026-12", amounts: [] } },
+      costPerHeld: 400000,
+      fitness: { score: 0.4813, state: "scored", evidence: { graded: 13, trials: 14, rate: 0.7143, lower: 0.4813, upper: 0.8836 } },
+      niches: [],
+      suites: [],
+      truncated: false,
+    },
   },
 };
 
@@ -676,7 +705,7 @@ describe("one connection for every product", () => {
   it("lists eight tools at the default address, whatever is installed, without asking any app", async () => {
     const { json } = await w.rpc(await personToken(), "tools/list", {}, "acme");
     const tools = json.result?.tools as { name: string; inputSchema: { type: string }; annotations?: Record<string, unknown> }[];
-    expect(tools.map((t) => t.name)).toEqual(["admetos_search", "admetos_describe", "admetos_call", "admetos_object", "admetos_related", "admetos_brief", "admetos_approval", "admetos_undo"]);
+    expect(tools.map((t) => t.name)).toEqual(["admetos_search", "admetos_describe", "admetos_call", "admetos_object", "admetos_related", "admetos_brief", "admetos_fitness", "admetos_approval", "admetos_undo"]);
     for (const t of tools) expect(t.inputSchema.type).toBe("object");
     expect(tools.find((t) => t.name === "admetos_search")!.annotations?.readOnlyHint).toBe(true);
     expect(json.result?.nextCursor).toBeUndefined();
@@ -806,6 +835,40 @@ describe("one connection for every product", () => {
     w.graphState.down = true;
     expect((await w.tool(token, "admetos_brief", { urn: TASK })).content[0]!.text).toBe("The workspace graph is unavailable right now.");
     expect(w.logs.some((l) => l.event === "mcp.graph_unavailable" && l.op === "brief")).toBe(true);
+  });
+
+  it("reads an agent's track record from the fitness ledger, or ranks the agents", async () => {
+    const token = await personToken(ACME, "openid org:read context:read events:read");
+    const one = await w.tool(token, "admetos_fitness", { urn: OPS_AGENT, days: 7 });
+    expect(one.isError).toBeFalsy();
+    expect(one.structuredContent).toMatchObject({ id: GOV_AGENT, title: "Deck builder", url: `${ISSUER}/l/${GOV_AGENT}`, fitness: { score: 0.4813, state: "scored" } });
+    const list = await w.tool(token, "admetos_fitness", { limit: 500 });
+    expect(list.structuredContent).toEqual({
+      days: 30,
+      agents: [
+        {
+          id: GOV_AGENT,
+          title: "Deck builder",
+          url: `${ISSUER}/l/${GOV_AGENT}`,
+          score: 0.4813,
+          state: "scored",
+          graded: 13,
+          calibration: 0.75,
+          claims: { met: 9, missed: 1, refuted: 1, unevaluable: 1, open: 1 },
+          verification: { passed: 1, failed: 1 },
+          spend: { currency: "USD", micros: 4000000 },
+          costPerHeld: 400000,
+        },
+      ],
+    });
+    // The window and the cap travel to the bus, clamped; the URN goes in the path.
+    expect(w.fitnessAsked).toEqual([`/v1/fitness/agents/${OPS_AGENT}?days=7`, "/v1/fitness/agents?days=30&limit=50"]);
+    expect((await w.tool(token, "admetos_fitness", { urn: TASK })).content[0]!.text).toContain("is not an agent");
+    expect((await w.tool(token, "admetos_fitness", { urn: "agent-1" })).isError).toBe(true);
+    expect((await w.tool(await agentToken(), "admetos_fitness", {})).content[0]!.text).toContain("events:read");
+    w.graphState.down = true;
+    expect((await w.tool(token, "admetos_fitness", {})).content[0]!.text).toBe("The workspace graph is unavailable right now.");
+    expect(w.logs.some((l) => l.event === "mcp.graph_unavailable" && l.op === "fitness")).toBe(true);
   });
 
   it("says the graph is unavailable, and logs it, when the bus fails", async () => {

@@ -116,6 +116,74 @@ export async function identity(db: D1Database, orgid: string, urn: string): Prom
   return { urns: [...seen].sort(), truncated };
 }
 
+/** Most URNs `identities` reads in one call, all groups together. Past this the groups are cut, and say so. */
+export const MAX_GROUPED = 4000;
+
+/**
+ * `identity` for many URNs at once: the `same_as` closure of each, both ways,
+ * as groups that partition every URN reached. One query per step of the walk
+ * whatever the number of URNs (the frontier goes in as one JSON array), so a
+ * reader that groups hundreds of agents stays a handful of queries. A group
+ * may be larger than `MAX_IDENTITY` here; the walk as a whole stops at
+ * `MAX_GROUPED` URNs or `MAX_IDENTITY` steps, and says so.
+ */
+export async function identities(db: D1Database, orgid: string, urns: readonly string[]): Promise<{ groups: string[][]; truncated: boolean }> {
+  const parent = new Map<string, string>();
+  const find = (x: string): string => {
+    let r = x;
+    while (parent.get(r)! !== r) r = parent.get(r)!;
+    for (let c = x; c !== r; ) {
+      const n = parent.get(c)!;
+      parent.set(c, r);
+      c = n;
+    }
+    return r;
+  };
+  const union = (a: string, b: string) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(ra < rb ? rb : ra, ra < rb ? ra : rb);
+  };
+  let frontier = [...new Set(urns)];
+  for (const u of frontier) parent.set(u, u);
+  let truncated = false;
+  const step = MAX_GROUPED + 1;
+  for (let level = 0; frontier.length && level < MAX_IDENTITY; level++) {
+    const { results } = await db
+      .prepare(
+        `SELECT from_urn AS a, to_urn AS b FROM links WHERE orgid = ?1 AND rel = 'same_as' AND from_urn IN (SELECT value FROM json_each(?2))
+         UNION SELECT from_urn AS a, to_urn AS b FROM links WHERE orgid = ?1 AND rel = 'same_as' AND to_urn IN (SELECT value FROM json_each(?2))
+         LIMIT ?3`,
+      )
+      .bind(orgid, JSON.stringify(frontier), step)
+      .all<{ a: string; b: string }>();
+    if (results.length >= step) truncated = true;
+    const next: string[] = [];
+    for (const r of results.slice(0, MAX_GROUPED)) {
+      for (const u of [r.a, r.b]) {
+        if (parent.has(u)) continue;
+        if (parent.size >= MAX_GROUPED) {
+          truncated = true;
+          continue;
+        }
+        parent.set(u, u);
+        next.push(u);
+      }
+      if (parent.has(r.a) && parent.has(r.b)) union(r.a, r.b);
+    }
+    frontier = next;
+    if (level === MAX_IDENTITY - 1 && frontier.length) truncated = true;
+  }
+  const byRoot = new Map<string, string[]>();
+  for (const u of parent.keys()) {
+    const r = find(u);
+    const g = byRoot.get(r);
+    if (g) g.push(u);
+    else byRoot.set(r, [u]);
+  }
+  return { groups: [...byRoot.values()].map((g) => g.sort()), truncated };
+}
+
 interface CardRow {
   urn: string;
   app: string;
@@ -132,11 +200,12 @@ function parseCard(raw: string): ObjectCard | null {
   }
 }
 
-async function liveRecords(db: D1Database, orgid: string, urns: readonly string[]): Promise<NodeRecord[]> {
+/** The live records among `urns`, sorted by URN. The URNs go in as one JSON array, so any number stays one parameter. */
+export async function liveRecords(db: D1Database, orgid: string, urns: readonly string[]): Promise<NodeRecord[]> {
   if (!urns.length) return [];
   const { results } = await db
-    .prepare(`SELECT urn, app, card, event_time FROM objects WHERE orgid = ? AND deleted = 0 AND card IS NOT NULL AND urn IN (${placeholders(urns.length)}) ORDER BY urn`)
-    .bind(orgid, ...urns)
+    .prepare(`SELECT urn, app, card, event_time FROM objects WHERE orgid = ? AND deleted = 0 AND card IS NOT NULL AND urn IN (SELECT value FROM json_each(?)) ORDER BY urn`)
+    .bind(orgid, JSON.stringify(urns))
     .all<CardRow>();
   const out: NodeRecord[] = [];
   for (const r of results) {

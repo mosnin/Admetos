@@ -28,6 +28,13 @@
       "readOnlyHint": true,
       "title": "Describe a tool"
     },
+    "admetos_fitness": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Agent track record"
+    },
     "admetos_object": {
       "destructiveHint": false,
       "idempotentHint": true,
@@ -88,8 +95,8 @@
     "transport": "streamable-http"
   },
   "instructions": {
-    "length": 694,
-    "sha256": "43ac54bdaa695c1866bb6e964972b51d4dc9e40ea0aa94af50ed8d6da881be3a"
+    "length": 781,
+    "sha256": "1f67ec406db66818be6e023435b2e7fa6b155e2bebbc77349b9275979b48fc0b"
   },
   "kind": "server-snapshot",
   "prompts": [],
@@ -175,6 +182,32 @@
         "type": "object"
       },
       "name": "admetos_describe"
+    },
+    {
+      "description": "How an agent's work has turned out in this workspace: its claims and how they were graded (met, missed, refuted, unevaluable), verification gates passed and failed, spend, and a fitness score with how much evidence stands behind it. Pass urn for one agent by any of its records; without it, lists the agents ranked by fitness.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "description": "The window, in days back from now. Default 30.",
+            "maximum": 365,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "limit": {
+            "description": "Most agents to list. Default 10.",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "urn": {
+            "description": "Any record of the agent, urn:admetos:<app>:<kind>:<id>. Omit to rank every agent.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "admetos_fitness"
     },
     {
       "description": "What any product in this workspace last said about a record: its kind, title and state, and the link that opens it.",

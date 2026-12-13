@@ -5,8 +5,8 @@ const MAX_BODY_BYTES = 1024 * 1024;
 
 /**
  * The workspace's shared graph at the event bus (`GET /v1/objects/:urn`,
- * `GET /v1/links`, and the Graph's `/v1/graph/nodes/:urn` and
- * `/v1/graph/neighbours`, ADR 0067), read with the gateway's graph token for the caller's org.
+ * `GET /v1/links`, the Graph's `/v1/graph/nodes/:urn` and
+ * `/v1/graph/neighbours`, ADR 0067, and the fitness ledger, ADR 0068), read with the gateway's graph token for the caller's org.
  * Redirects are never followed, so the token cannot leave for another host.
  */
 export function httpGraph(opts: { eventsUrl: string; fetch?: typeof fetch }): Graph {
@@ -35,6 +35,14 @@ export function httpGraph(opts: { eventsUrl: string; fetch?: typeof fetch }): Gr
     },
     async node(token, urn, signal) {
       return (await get(`/v1/graph/nodes/${urn}`, token, signal)) as unknown as GraphNodeView | null;
+    },
+    async fitness(token, q, signal) {
+      const params = new URLSearchParams({ days: String(q.days) });
+      if (q.urn) return (await get(`/v1/fitness/agents/${q.urn}?${params}`, token, signal)) as never;
+      params.set("limit", String(q.limit));
+      const body = await get(`/v1/fitness/agents?${params}`, token, signal);
+      if (!body) throw new Error("the graph has no fitness endpoint");
+      return body as never;
     },
     async neighbours(token, urn, q, signal) {
       const params = new URLSearchParams({ urn, depth: String(q.depth), limit: String(q.limit) });

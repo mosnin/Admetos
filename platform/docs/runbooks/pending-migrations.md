@@ -154,9 +154,17 @@ events, mcp or research were ever deployed: every `database_id` is
 | `admetos-cards` | `apps/cards` | `0001` |
 | `admetos-connections` | `apps/connections` | `0001`, `0002` |
 | `admetos-drive`, `admetos-drive-preview` (`--env preview`) | `apps/drive` | `0001` |
-| `admetos-events` | `apps/events` | `0001` to `0009` |
+| `admetos-events` | `apps/events` | `0001` to `0011` |
 | `admetos-mcp` (binding `METERS`) | `apps/mcp` | `0001`, `0002` |
 | `admetos-research` | `apps/research` | `0001` |
+
+The two newest events migrations only add indexes: `0010_graph_reads` (the
+Graph's search, ADR 0067) and `0011_fitness_evidence` (a partial index on
+`events (orgid, received_at)` covering only claim, verification and billing
+spend events, for the fitness ledger, ADR 0068). Check either with
+`npx wrangler d1 execute admetos-events --remote --command "select name from sqlite_master where name in ('objects_kind', 'events_evidence')"`
+(two rows); undo with `drop index objects_kind` or `drop index events_evidence`
+(the reads still answer, scanning instead).
 
 For each: `npx wrangler d1 create <name>`, write the id into the app's
 `wrangler.toml`, `npx wrangler d1 migrations apply <name> --remote`, then
