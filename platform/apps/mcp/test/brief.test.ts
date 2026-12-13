@@ -42,4 +42,13 @@ describe("admetos_brief's shape", () => {
   it("says when the Graph itself cut the walk", () => {
     expect(assembleBrief(node(), { ...around(1, () => 1), truncated: true }, open).truncated).toBe(true);
   });
+
+  it("never exceeds its ceiling, even when the record and its claims alone would", () => {
+    const loud = "\u0001".repeat(200);
+    const claims = Array.from({ length: 10 }, (_, i) => ({ urn: `urn:admetos:operate:claim:k${i}`, card: { is: "claim", title: loud, state: "open" }, time: "2026-12-07T12:00:00.000Z" }));
+    const b = assembleBrief(node({ card: { is: "document", title: loud, excerpt: "\u0001".repeat(500) }, claims }), null, open);
+    expect(JSON.stringify(b).length).toBeLessThanOrEqual(MAX_BRIEF_CHARS);
+    expect(b.truncated).toBe(true);
+    expect(b.card).toMatchObject({ is: "document" });
+  });
 });

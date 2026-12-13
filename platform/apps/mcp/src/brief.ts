@@ -51,8 +51,9 @@ export const BRIEF_NODES = 60;
 /**
  * Shape a node and its neighbourhood into a brief no longer than `max`
  * characters of JSON. When it is too long, the farthest neighbours go first
- * (and the links that name them), then the oldest events; the record itself,
- * its other names and its open claims always stay.
+ * (and the links that name them), then the oldest events, then open claims,
+ * then other names; if the record's own card is still too long it is cut to
+ * its kind and a short title. The result never exceeds `max`.
  */
 export function assembleBrief(node: GraphNodeView, around: GraphNeighbourhood | null, openUrl: (urn: string) => string, max = MAX_BRIEF_CHARS): Brief {
   const neighbours = (around?.nodes ?? [])
@@ -84,6 +85,26 @@ export function assembleBrief(node: GraphNodeView, around: GraphNeighbourhood | 
   }
   while (size() > max && brief.recent.length) {
     brief.recent.pop();
+    brief.truncated = true;
+  }
+  while (size() > max && brief.openClaims.length) {
+    brief.openClaims.pop();
+    brief.truncated = true;
+  }
+  while (size() > max && brief.alsoKnownAs.length) {
+    brief.alsoKnownAs.pop();
+    brief.truncated = true;
+  }
+  if (size() > max && brief.card) {
+    const { is, title } = brief.card;
+    brief.card = {
+      ...(typeof is === "string" ? { is } : {}),
+      ...(typeof title === "string" ? { title: title.slice(0, 120) } : {}),
+    };
+    brief.truncated = true;
+  }
+  if (size() > max) {
+    brief.card = null;
     brief.truncated = true;
   }
   return brief;
