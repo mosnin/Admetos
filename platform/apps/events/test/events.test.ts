@@ -1200,6 +1200,145 @@ describe("the shared graph", () => {
   });
 });
 
+describe("the Graph: nodes, neighbours, search (ADR 0067)", () => {
+  const TASK = "urn:admetos:operate:task:t1";
+  const PROJECT = "urn:admetos:operate:project:p1";
+  const CALL = "urn:admetos:podium:call:c1";
+  const CONTACT = "urn:admetos:scalar:contact:ada";
+  const MEMBER = "urn:admetos:podium:person:ada";
+  const GOV = "urn:admetos:govern:agent:agt_1";
+  const OPS_AGENT = "urn:admetos:operate:agent:a1";
+  const CLAIM = "urn:admetos:operate:claim:k1";
+  const GRADED = "urn:admetos:operate:claim:k2";
+  const at = (s: number) => new Date(Date.UTC(2026, 11, 7, 12, 0, s)).toISOString();
+
+  const objEvent = (app: string, subject: string, type: string, time: string, data: unknown, orgid = ORG_A.id) =>
+    ev(app, orgid, { type: `com.admetos.${app}.${type}`, subject, time, data: data as Record<string, unknown> });
+  const pub = (app: string, org = ORG_A) => token({ app, org, scope: "events:publish" });
+  const reader = (org = ORG_A, scope = "events:read") => token({ app: "accounts", org, scope });
+  async function publish(app: string, e: EventEnvelope, org = ORG_A) {
+    const r = await h.call("POST", "/v1/events", await pub(app, org), { events: [e] });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+  }
+  const get = async (path: string, org = ORG_A) => h.call("GET", path, await reader(org));
+
+  /** A task in a project, made from a call, about Ada, who Podium also knows; a claim about the task. */
+  async function seed(org = ORG_A) {
+    const o = org.id;
+    await publish("operate", objEvent("operate", PROJECT, "project.created", at(1), { object: { is: "work", title: "Launch", state: "active" } }, o), org);
+    await publish("podium", objEvent("podium", CALL, "call.ended", at(1), { object: { is: "meeting", title: "Weekly sync" } }, o), org);
+    await publish("podium", objEvent("podium", MEMBER, "person.updated", at(1), { object: { is: "person", title: "Ada L." } }, o), org);
+    await publish("scalar", objEvent("scalar", CONTACT, "contact.updated", at(2), { object: { is: "person", title: "Ada Lovelace" }, links: [{ rel: "same_as", urn: MEMBER }] }, o), org);
+    await publish("operate", objEvent("operate", TASK, "task.created", at(3), {
+      object: { is: "work", title: "Send the deck", state: "open" },
+      links: [{ rel: "part_of", urn: PROJECT }, { rel: "from", urn: CALL }, { rel: "about", urn: MEMBER }],
+    }, o), org);
+    await publish("operate", objEvent("operate", CLAIM, "claim.made", at(4), { object: { is: "claim", title: "The deck goes out by Friday", state: "open" }, links: [{ rel: "about", urn: TASK }] }, o), org);
+    await publish("operate", objEvent("operate", GRADED, "claim.graded", at(5), { object: { is: "claim", title: "Old claim", state: "graded", outcome: "met" }, links: [{ rel: "about", urn: TASK }] }, o), org);
+  }
+
+  it("reads a node with its recent events and open claims", async () => {
+    await seed();
+    const r = await get(`/v1/graph/nodes/${TASK}`);
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ urn: TASK, id: TASK, urns: [TASK], card: { is: "work", title: "Send the deck", state: "open" } });
+    expect((r.json.recent as { type: string; subject: string }[]).map((e) => e.type)).toEqual(["com.admetos.operate.task.created"]);
+    // Summaries only: no payload leaves on this route.
+    expect(JSON.stringify(r.json.recent)).not.toContain("Send the deck");
+    expect(r.json.claims).toEqual([{ urn: CLAIM, card: { is: "claim", title: "The deck goes out by Friday", state: "open" }, time: at(4) }]);
+    expect((await get(`/v1/graph/nodes/urn:admetos:operate:task:nope`)).status).toBe(404);
+    expect((await get(`/v1/graph/nodes/not-a-urn`)).status).toBe(400);
+  });
+
+  it("reads records joined by same_as, either direction and transitively, as one node", async () => {
+    await seed();
+    // Operate's agent says it is Govern's; Govern's says nothing back. Still one node, named by Govern's record.
+    await publish("govern", objEvent("govern", GOV, "agent.updated", at(1), { object: { is: "agent", title: "Helper", status: "active" } }));
+    await publish("operate", objEvent("operate", OPS_AGENT, "agent.updated", at(2), { object: { is: "agent", title: "Ops helper" }, links: [{ rel: "same_as", urn: GOV }] }));
+    for (const u of [GOV, OPS_AGENT]) {
+      const r = await get(`/v1/graph/nodes/${u}`);
+      expect(r.json).toMatchObject({ id: GOV, urns: [GOV, OPS_AGENT].sort(), card: { title: "Helper" } });
+      expect((r.json.records as unknown[]).length).toBe(2);
+    }
+    // Ada via Podium or Scalar is one node, named by the smaller URN; the task that names Podium's record reaches her from either.
+    const ada = await get(`/v1/graph/nodes/${CONTACT}`);
+    expect(ada.json).toMatchObject({ urn: CONTACT, id: MEMBER, urns: [MEMBER, CONTACT], card: { title: "Ada L." } });
+    const around = await get(`/v1/graph/neighbours?urn=${CONTACT}`);
+    expect(around.json).toMatchObject({ root: MEMBER, truncated: false });
+    expect(around.json.edges).toEqual([{ from: TASK, rel: "about", to: MEMBER }]);
+  });
+
+  it("walks neighbours breadth first, to the depth asked and no further", async () => {
+    await seed();
+    const one = await get(`/v1/graph/neighbours?urn=${PROJECT}`);
+    expect((one.json.nodes as { id: string; depth: number }[]).map((n) => [n.id, n.depth])).toEqual([[PROJECT, 0], [TASK, 1]]);
+    const two = await get(`/v1/graph/neighbours?urn=${PROJECT}&depth=2`);
+    const ids = (two.json.nodes as { id: string; depth: number }[]).map((n) => [n.id, n.depth]);
+    expect(ids).toEqual([[PROJECT, 0], [TASK, 1], [MEMBER, 2], [CALL, 2], [CLAIM, 2], [GRADED, 2]].sort((a, b) => (a[1] as number) - (b[1] as number) || (a[0]! < b[0]! ? -1 : 1)));
+    expect(two.json.edges).toEqual(
+      expect.arrayContaining([
+        { from: TASK, rel: "part_of", to: PROJECT },
+        { from: TASK, rel: "about", to: MEMBER },
+        { from: CLAIM, rel: "about", to: TASK },
+      ]),
+    );
+    // A node cap cuts the walk, keeps the nearest, and says so.
+    const capped = await get(`/v1/graph/neighbours?urn=${PROJECT}&depth=2&limit=2`);
+    expect(capped.json).toMatchObject({ truncated: true });
+    expect((capped.json.nodes as { id: string }[]).map((n) => n.id)).toEqual([PROJECT, TASK]);
+    for (const e of capped.json.edges as { from: string; to: string }[]) expect([PROJECT, TASK]).toEqual(expect.arrayContaining([e.from, e.to]));
+    expect((await get(`/v1/graph/neighbours?urn=${PROJECT}&depth=4`)).status).toBe(400);
+    expect((await get(`/v1/graph/neighbours?urn=${PROJECT}&limit=201`)).status).toBe(400);
+  });
+
+  it("searches by kind, app and title words, one result per node", async () => {
+    await seed();
+    const people = await get("/v1/graph/search?is=person");
+    expect((people.json.nodes as { id: string; urns: string[] }[]).map((n) => [n.id, n.urns])).toEqual([[MEMBER, [MEMBER, CONTACT]]]);
+    const deck = await get("/v1/graph/search?q=DECK%20send");
+    expect((deck.json.nodes as { id: string }[]).map((n) => n.id)).toEqual([TASK]);
+    expect((await get("/v1/graph/search?q=100%25")).json.nodes).toEqual([]);
+    const podium = await get("/v1/graph/search?app=podium");
+    expect((podium.json.nodes as { id: string }[]).map((n) => n.id).sort()).toEqual([CALL, MEMBER].sort());
+    expect((await get("/v1/graph/search?is=planet")).status).toBe(400);
+  });
+
+  it("never crosses orgs", async () => {
+    await seed(ORG_A);
+    // Globex has its own Ada under the same URN, linked to nothing, and a same_as Acme cannot see.
+    await publish("scalar", objEvent("scalar", CONTACT, "contact.updated", at(9), { object: { is: "person", title: "Globex Ada" }, links: [{ rel: "same_as", urn: "urn:admetos:scalar:contact:other" }] }, ORG_B.id), ORG_B);
+    expect((await get(`/v1/graph/nodes/${TASK}`, ORG_B)).status).toBe(404);
+    const b = await get(`/v1/graph/nodes/${CONTACT}`, ORG_B);
+    expect(b.json).toMatchObject({ card: { title: "Globex Ada" }, urns: [CONTACT, "urn:admetos:scalar:contact:other"] });
+    expect(b.json.claims).toEqual([]);
+    expect((await get(`/v1/graph/neighbours?urn=${CONTACT}&depth=3`, ORG_B)).json).toMatchObject({ edges: [], nodes: [{ id: CONTACT }] });
+    expect((await get("/v1/graph/search?q=deck", ORG_B)).json.nodes).toEqual([]);
+    const a = await get(`/v1/graph/nodes/${CONTACT}`);
+    expect(a.json).toMatchObject({ card: { title: "Ada L." }, urns: [MEMBER, CONTACT] });
+  });
+
+  it("replaying the same event changes nothing", async () => {
+    await seed();
+    const before = [await get(`/v1/graph/nodes/${TASK}`), await get(`/v1/graph/neighbours?urn=${TASK}&depth=2`)].map((r) => r.json);
+    const again = objEvent("operate", TASK, "task.created", at(3), { object: { is: "work", title: "Send the deck", state: "open" }, links: [{ rel: "part_of", urn: PROJECT }] });
+    await publish("operate", again);
+    await publish("operate", again);
+    const after = [await get(`/v1/graph/nodes/${TASK}`), await get(`/v1/graph/neighbours?urn=${TASK}&depth=2`)].map((r) => r.json);
+    expect(after[1]).toEqual(before[1]);
+    // Only the replayed event itself, accepted once, is new history.
+    expect((after[0]!.recent as unknown[]).length).toBe((before[0]!.recent as unknown[]).length + 1);
+    expect({ ...after[0], recent: [] }).toEqual({ ...before[0], recent: [] });
+  });
+
+  it("is read with events:read only", async () => {
+    await seed();
+    for (const path of [`/v1/graph/nodes/${TASK}`, `/v1/graph/neighbours?urn=${TASK}`, "/v1/graph/search"]) {
+      expect((await h.call("GET", path, await reader(ORG_A, "events:subscribe"))).status).toBe(403);
+      expect((await h.call("GET", path, null)).status).toBe(401);
+    }
+  });
+});
+
 describe("installations", () => {
   const subTok = (app = "stored", org: OrgClaim = ORG_A) => token({ app, org, scope: "events:subscribe" });
   const machine = (app: string, scope: string) => token({ app, org: { ...ORG_A, role: "app" }, scope, sub: `cl_${app}_web` });

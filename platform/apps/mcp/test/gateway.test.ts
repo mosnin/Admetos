@@ -253,6 +253,32 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
         next: { ...(dir !== "incoming" ? { outgoing: out.next } : {}), ...(dir !== "outgoing" ? { incoming: inc.next } : {}) },
       });
     }
+    // The Graph (ADR 0067), as plain as the fake allows: one record per node, one step of links.
+    if (url.pathname.startsWith("/v1/graph/nodes/")) {
+      const urn = url.pathname.slice("/v1/graph/nodes/".length);
+      const card = objects[urn];
+      if (!card) return Response.json({ error: "not found" }, { status: 404 });
+      return Response.json({
+        urn,
+        id: urn,
+        urns: [urn],
+        card,
+        records: [{ urn, app: urn.split(":")[2], kind: urn.split(":")[3], card, time: "2026-12-07T12:00:00.000Z" }],
+        recent: [{ id: "e1", type: "com.admetos.operate.task.created", source: "adm://operate", subject: urn, time: "2026-12-07T12:00:00.000Z", actortype: "user", traceId: null }],
+        claims: GRAPH[org]?.claims?.[urn] ?? [],
+      });
+    }
+    if (url.pathname === "/v1/graph/neighbours") {
+      const urn = url.searchParams.get("urn")!;
+      const edges = (GRAPH[org]?.links ?? []).filter((l) => l.from === urn || l.to === urn).map((l) => ({ from: l.from, rel: l.rel, to: l.to }));
+      const ids = [...new Set(edges.flatMap((e) => [e.from, e.to]).filter((u) => u !== urn))].sort();
+      return Response.json({
+        root: urn,
+        nodes: [{ id: urn, urns: [urn], card: objects[urn], depth: 0 }, ...ids.map((id) => ({ id, urns: [id], ...(objects[id] ? { card: objects[id] } : {}), depth: 1 }))],
+        edges,
+        truncated: false,
+      });
+    }
     return Response.json({ error: "not found" }, { status: 404 });
   }
 
@@ -342,7 +368,14 @@ const toolNames = (r: { result?: Record<string, unknown> }) =>
 const TASK = "urn:admetos:operate:task:t1";
 const CALL = "urn:admetos:podium:call:c1";
 const CONTACT = "urn:admetos:scalar:contact:p1";
-const GRAPH: Record<string, { objects: Record<string, Record<string, unknown>>; links: { from: string; rel: string; to: string; is?: string; title?: string }[] }> = {
+const GRAPH: Record<
+  string,
+  {
+    objects: Record<string, Record<string, unknown>>;
+    links: { from: string; rel: string; to: string; is?: string; title?: string }[];
+    claims?: Record<string, { urn: string; card: Record<string, unknown>; time: string }[]>;
+  }
+> = {
   [ACME.id]: {
     objects: {
       [TASK]: { is: "work", title: "Send the deck", state: "open" },
@@ -352,6 +385,7 @@ const GRAPH: Record<string, { objects: Record<string, Record<string, unknown>>; 
       { from: TASK, rel: "from", to: CALL },
       { from: TASK, rel: "about", to: CONTACT, is: "person", title: "Ada" },
     ],
+    claims: { [TASK]: [{ urn: "urn:admetos:operate:claim:k1", card: { is: "claim", title: "The deck goes out by Friday", state: "open" }, time: "2026-12-07T12:00:00.000Z" }] },
   },
 };
 
@@ -639,10 +673,10 @@ describe("federation", () => {
 });
 
 describe("one connection for every product", () => {
-  it("lists seven tools at the default address, whatever is installed, without asking any app", async () => {
+  it("lists eight tools at the default address, whatever is installed, without asking any app", async () => {
     const { json } = await w.rpc(await personToken(), "tools/list", {}, "acme");
     const tools = json.result?.tools as { name: string; inputSchema: { type: string }; annotations?: Record<string, unknown> }[];
-    expect(tools.map((t) => t.name)).toEqual(["admetos_search", "admetos_describe", "admetos_call", "admetos_object", "admetos_related", "admetos_approval", "admetos_undo"]);
+    expect(tools.map((t) => t.name)).toEqual(["admetos_search", "admetos_describe", "admetos_call", "admetos_object", "admetos_related", "admetos_brief", "admetos_approval", "admetos_undo"]);
     for (const t of tools) expect(t.inputSchema.type).toBe("object");
     expect(tools.find((t) => t.name === "admetos_search")!.annotations?.readOnlyHint).toBe(true);
     expect(json.result?.nextCursor).toBeUndefined();
@@ -742,6 +776,36 @@ describe("one connection for every product", () => {
     expect((second.structuredContent!.outgoing as { urn: string }[]).map((l) => l.urn)).toEqual([CONTACT]);
     expect(second.structuredContent!.next).toBeUndefined();
     expect((await w.tool(token, "admetos_related", { urn: TASK, cursor: "nope" })).isError).toBe(true);
+  });
+
+  it("briefs on a record in one answer: card, neighbours, recent events and open claims", async () => {
+    const token = await personToken(ACME, "openid org:read context:read events:read");
+    const b = await w.tool(token, "admetos_brief", { urn: TASK });
+    expect(b.isError).toBeFalsy();
+    expect(b.structuredContent).toEqual({
+      urn: TASK,
+      id: TASK,
+      url: `${ISSUER}/l/${TASK}`,
+      card: { is: "work", title: "Send the deck", state: "open" },
+      alsoKnownAs: [],
+      neighbours: [
+        { urn: CALL, depth: 1, card: { is: "meeting", title: "Weekly sync" }, url: `${ISSUER}/l/${CALL}` },
+        { urn: CONTACT, depth: 1, card: null, url: `${ISSUER}/l/${CONTACT}` },
+      ],
+      links: [
+        [TASK, "from", CALL],
+        [TASK, "about", CONTACT],
+      ],
+      recent: [{ type: "com.admetos.operate.task.created", time: "2026-12-07T12:00:00.000Z", actor: "user" }],
+      openClaims: [{ urn: "urn:admetos:operate:claim:k1", title: "The deck goes out by Friday" }],
+    });
+    // Unknown, malformed, or without events:read: refused. Another org's token never reaches this address.
+    expect((await w.tool(token, "admetos_brief", { urn: CONTACT })).content[0]!.text).toContain("Nothing is known");
+    expect((await w.tool(token, "admetos_brief", { urn: "task-1" })).isError).toBe(true);
+    expect((await w.tool(await agentToken(), "admetos_brief", { urn: TASK })).content[0]!.text).toContain("events:read");
+    w.graphState.down = true;
+    expect((await w.tool(token, "admetos_brief", { urn: TASK })).content[0]!.text).toBe("The workspace graph is unavailable right now.");
+    expect(w.logs.some((l) => l.event === "mcp.graph_unavailable" && l.op === "brief")).toBe(true);
   });
 
   it("says the graph is unavailable, and logs it, when the bus fails", async () => {

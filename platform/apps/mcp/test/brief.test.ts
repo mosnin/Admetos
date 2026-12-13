@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { MAX_BRIEF_CHARS, assembleBrief, type GraphNeighbourhood, type GraphNodeView } from "../src/brief.js";
+
+const open = (urn: string) => `https://accounts.test/l/${urn}`;
+const ROOT = "urn:admetos:operate:task:t1";
+
+function node(extra: Partial<GraphNodeView> = {}): GraphNodeView {
+  return { urn: ROOT, id: ROOT, urns: [ROOT], card: { is: "work", title: "Send the deck", state: "open" }, recent: [], claims: [], ...extra };
+}
+
+function around(n: number, depth: (i: number) => number): GraphNeighbourhood {
+  const ids = Array.from({ length: n }, (_, i) => `urn:admetos:operate:task:n${String(i).padStart(3, "0")}`);
+  return {
+    root: ROOT,
+    nodes: [{ id: ROOT, urns: [ROOT], depth: 0 }, ...ids.map((id, i) => ({ id, urns: [id], depth: depth(i), card: { is: "work", title: "x".repeat(180), state: "open" } }))],
+    edges: ids.map((id) => ({ from: id, rel: "part_of", to: ROOT })),
+    truncated: false,
+  };
+}
+
+describe("admetos_brief's shape", () => {
+  it("names the node by its canonical URN and lists the others it is known as", () => {
+    const b = assembleBrief(node({ urn: "urn:admetos:scalar:contact:ada", id: "urn:admetos:podium:person:ada", urns: ["urn:admetos:podium:person:ada", "urn:admetos:scalar:contact:ada"] }), null, open);
+    expect(b).toMatchObject({ urn: "urn:admetos:scalar:contact:ada", id: "urn:admetos:podium:person:ada", alsoKnownAs: ["urn:admetos:scalar:contact:ada"], neighbours: [], links: [] });
+    expect(b.truncated).toBeUndefined();
+  });
+
+  it("stays under its ceiling by dropping the farthest neighbours first, and their links with them", () => {
+    const claims = [{ urn: "urn:admetos:operate:claim:k1", card: { is: "claim", title: "Out by Friday", state: "open", due: "2026-12-18T00:00:00.000Z" }, time: "2026-12-07T12:00:00.000Z" }];
+    const b = assembleBrief(node({ claims }), around(300, (i) => (i < 20 ? 1 : 2)), open);
+    expect(JSON.stringify(b).length).toBeLessThanOrEqual(MAX_BRIEF_CHARS);
+    expect(b.truncated).toBe(true);
+    // Every depth-1 neighbour survives before any depth-2 one, and no link names a neighbour that was dropped.
+    expect(b.neighbours.slice(0, 20).every((n) => n.depth === 1)).toBe(true);
+    const kept = new Set([ROOT, ...b.neighbours.map((n) => n.urn)]);
+    for (const [f, , t] of b.links) expect(kept.has(f) && kept.has(t)).toBe(true);
+    // The record and its open claims always stay.
+    expect(b.card).toMatchObject({ title: "Send the deck" });
+    expect(b.openClaims).toEqual([{ urn: "urn:admetos:operate:claim:k1", title: "Out by Friday", due: "2026-12-18T00:00:00.000Z" }]);
+  });
+
+  it("says when the Graph itself cut the walk", () => {
+    expect(assembleBrief(node(), { ...around(1, () => 1), truncated: true }, open).truncated).toBe(true);
+  });
+});
