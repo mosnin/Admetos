@@ -19,6 +19,8 @@ describe("client port", () => {
 
   it("lists exactly the surfaces the http adapter calls as live", () => {
     expect((Object.keys(SURFACES) as Surface[]).filter((s) => SURFACES[s].status === "live").sort()).toEqual([
+      "chooseSlackChannels",
+      "connections",
       "drive",
       "driveAbortUpload",
       "driveFile",
@@ -49,6 +51,7 @@ describe("client port", () => {
       "saveSetup",
       "setAgentColor",
       "setup",
+      "slackChannels",
       "viewer",
       "wallet",
       "work",

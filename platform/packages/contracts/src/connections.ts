@@ -79,6 +79,30 @@ export function parseGranteeKey(key: string): Grantee | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
+/**
+ * A connection as the Connections page in Accounts shows it to the person at it, as JSON for the Admetos
+ * app's Worker (`GET /v1/orgs/:org/connections`, accounts audience; ADR 0035, 0051). The same rows,
+ * names included: `owner` is the viewer's own, the workspace's, or (seen by an owner or admin) a member's.
+ */
+export const PersonConnection = z.object({
+  id: ConnectionId,
+  toolkit: z.string(),
+  name: z.string(),
+  account: z.string().optional(),
+  owner: z.enum(["me", "workspace", "member"]),
+  ownerName: z.string(),
+  /** Linked directly with the platform (GitHub, Vercel, Cloudflare), not through the provider. */
+  direct: z.boolean(),
+  status: ConnectionStatus,
+  createdAt: z.number(),
+  /** The viewer may disconnect it and change who uses it. */
+  manageable: z.boolean(),
+  grants: z.array(z.object({ grantee: Grantee, name: z.string() })),
+});
+export type PersonConnection = z.infer<typeof PersonConnection>;
+export const PersonConnections = z.object({ connections: z.array(PersonConnection) });
+export type PersonConnections = z.infer<typeof PersonConnections>;
+
 /** Whether a grantee may be given a connection with this owner. */
 export function grantAllowed(owner: ConnectionOwner, g: Grantee): boolean {
   return owner.kind === "org" || g.kind === "app" || g.kind === "agent";

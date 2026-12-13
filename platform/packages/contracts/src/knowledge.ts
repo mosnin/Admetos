@@ -112,6 +112,27 @@ export const SlackKnowledgeLinkView = z.object({
 });
 export type SlackKnowledgeLinkView = z.infer<typeof SlackKnowledgeLinkView>;
 
+/**
+ * A person's own Slack link as Accounts relays it to the Admetos app (`/v1/orgs/:org/connections/:id/slack/channels`,
+ * accounts audience; ADR 0069, 0051): the choice, and with a read a page of the channels the person can read.
+ * Only the link's owner is answered; anyone else gets not_found.
+ */
+export const SlackChoiceView = z.object({
+  selected: z.array(SlackChannelId).max(SLACK_CHANNEL_CAP),
+  readable: z.array(SlackChannelId).max(SLACK_CHANNEL_CAP),
+  revision: z.number().int().nonnegative(),
+});
+export type SlackChoiceView = z.infer<typeof SlackChoiceView>;
+export const SlackChannelsPageView = SlackChoiceView.extend({
+  channels: z.array(z.object({ id: SlackChannelId, name: z.string(), private: z.boolean(), selected: z.boolean() })).max(200),
+  /** Opaque; null on the last page. */
+  next: z.string().regex(/^[A-Za-z0-9+/=_:-]{1,512}$/).nullable(),
+});
+export type SlackChannelsPageView = z.infer<typeof SlackChannelsPageView>;
+/** A new choice, made on `revision`; an older one is refused as a conflict. */
+export const SlackChoiceInput = z.object({ channels: z.array(z.string().max(64)).max(1000), revision: z.number().int().nonnegative() });
+export type SlackChoiceInput = z.infer<typeof SlackChoiceInput>;
+
 /** Why a link's choice changed: its owner chose again, or Slack answered differently about what they can read. */
 export const SLACK_CHOICE_REASONS = ["selected", "readability"] as const;
 
