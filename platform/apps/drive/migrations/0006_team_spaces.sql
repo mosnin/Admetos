@@ -96,6 +96,9 @@ CREATE TABLE upload (
   -- 'link': begun through a file request, whose share id is by_id. It never replaces a file.
   by_type TEXT NOT NULL CHECK (by_type IN ('user', 'agent', 'app', 'link')),
   by_id TEXT NOT NULL,
+  -- A person's role as Drive last heard it, kept to the role changes Accounts hands over, so completing the
+  -- upload asks their access as it is then (ADR 0053 decision 19). Unset for anyone else.
+  by_role TEXT CHECK (by_role IS NULL OR by_role IN ('owner', 'admin', 'member')),
   trace_id TEXT,
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,

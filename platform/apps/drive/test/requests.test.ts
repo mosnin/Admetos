@@ -3,6 +3,7 @@ import { DRIVE_EVENT_DATA, DRIVE_PART_BYTES, DRIVE_REQUEST } from "@admetos/cont
 import { memoryLimiter } from "@admetos/sdk/ratelimit";
 import {
   abortRequestUpload,
+  _test,
   applyAccountsEvent,
   completeRequestUpload,
   completeUpload,
@@ -29,7 +30,7 @@ import {
 } from "../src/drive.js";
 import { createApp } from "../src/app.js";
 import { driveService } from "../src/service.js";
-import { ADA, agent, BOB, CAROL, ORG, person, text, world, type World } from "./harness.js";
+import { ADA, agent, appP, BOB, CAROL, ORG, person, text, world, type World } from "./harness.js";
 
 const DAY = 86_400_000;
 
@@ -211,6 +212,37 @@ describe("file requests", () => {
     await expect(completeUpload(w.drive, mine.uploadId, mine.token)).rejects.toMatchObject({ code: "upload_closed" });
     const again = await requestFiles(w.drive, person(BOB), folder.id, {});
     expect((await fileRequest(w.drive, again.token)).folderName).toBe("Inbox");
+  });
+
+  it("revokes on a role change by the same rule a request is made by, for every kind of space and role", async () => {
+    const w = world();
+    const ev = (id: string, type: string, data: Record<string, unknown>) => ({ id, source: "adm://accounts", type: `com.admetos.accounts.${type}`, orgid: ORG, data: { org: ORG, by: ADA, ...data } });
+    const TEAM = "tem_0123456789abcdefghijklmnop";
+    const GONE = "tem_zyxwvutsrqponmlkjihgfedcba";
+    expect(await applyAccountsEvent(w.drive, ev("evt_grid0001", "team.updated", { teamId: TEAM, name: "A" }))).toBe(true);
+    expect(await applyAccountsEvent(w.drive, ev("evt_grid0002", "team.updated", { teamId: GONE, name: "B" }))).toBe(true);
+    expect(await applyAccountsEvent(w.drive, ev("evt_grid0003", "member.teams_changed", { userId: BOB, role: "member", teams: [GONE, TEAM].sort(), membershipVersion: 1 }))).toBe(true);
+    const folders = [
+      await createFolder(w.drive, person(BOB), { parentId: null, name: "workspace" }),
+      await createFolder(w.drive, person(BOB), { space: { kind: "private", userId: BOB }, parentId: null, name: "own" }),
+      await createFolder(w.drive, person(CAROL), { space: { kind: "private", userId: CAROL }, parentId: null, name: "carol" }),
+      await createFolder(w.drive, person(ADA), { space: { kind: "private", userId: ADA }, parentId: null, name: "ada, departed" }),
+      await createFolder(w.drive, person(BOB), { space: { kind: "team", teamId: TEAM }, parentId: null, name: "team" }),
+      await createFolder(w.drive, person(BOB), { space: { kind: "team", teamId: GONE }, parentId: null, name: "deleted team" }),
+      await createFolder(w.drive, appP(), { parentId: null, name: "app" }),
+    ];
+    // Shared with Bob as an editor everywhere: a share never makes anyone a manager.
+    for (const f of folders.slice(2)) w.raw.prepare("INSERT INTO share (id, org_id, target_kind, target_id, grantee_kind, grantee_id, role, created_by_type, created_by, created_at) VALUES (?, ?, 'folder', ?, 'person', ?, 'editor', 'user', ?, ?)").run(`shr_grid${f.id.slice(4, 20)}`, ORG, f.id, BOB, ADA, w.clock.t);
+    expect(await applyAccountsEvent(w.drive, ev("evt_grid0004", "member.removed", { userId: ADA, memberId: "mem_ada00001", role: "member", reason: "left" }))).toBe(true);
+    expect(await applyAccountsEvent(w.drive, ev("evt_grid0005", "team.deleted", { teamId: GONE }))).toBe(true);
+    for (const role of ["member", "admin", "owner"] as const) {
+      for (const f of folders) {
+        const node = { kind: "folder" as const, id: f.id, org_id: ORG, space_kind: f.space.kind, space_ref: "userId" in f.space ? f.space.userId : "teamId" in f.space ? f.space.teamId : "appId" in f.space ? f.space.appId : "", parent: null };
+        const may = _test.mayLink("person", await _test.levelOn(w.drive, person(BOB, role), node), f.space.kind);
+        const lost = w.raw.prepare(`SELECT ${_test.requestsLostSql(role !== "member")} AS lost FROM (SELECT ? AS target_id, ? AS created_by) s`).get(f.id, BOB) as { lost: number };
+        expect([role, f.name, lost.lost === 0]).toEqual([role, f.name, may]);
+      }
+    }
   });
 
   it("ends when its maker's role no longer lets them make it, newest change first", async () => {

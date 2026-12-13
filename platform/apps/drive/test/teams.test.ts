@@ -30,6 +30,7 @@ import {
   sharedWith,
   signedUrl,
   completeUpload,
+  sweep,
   trash,
   unshare,
   writeFile,
@@ -225,7 +226,7 @@ describe("team spaces", () => {
     await putPart(w.drive, lagging.uploadId, lagging.token, 1, text("yo"));
 
     w.raw.prepare("UPDATE team SET deleted_at = ? WHERE team_id = ?").run(w.clock.t, TEAM);
-    await expect(completeUpload(w.drive, lagging.uploadId, lagging.token)).rejects.toMatchObject({ code: "upload_closed" });
+    await expect(completeUpload(w.drive, lagging.uploadId, lagging.token)).rejects.toMatchObject({ code: "forbidden" });
     expect(w.raw.prepare("SELECT status FROM upload WHERE id = ?").get(lagging.uploadId)).toEqual({ status: "aborted" });
     w.raw.prepare("UPDATE team SET deleted_at = NULL WHERE team_id = ?").run(TEAM);
     expect(await applyAccountsEvent(w.drive, teamGone())).toBe(true);
@@ -302,6 +303,67 @@ describe("team spaces", () => {
     expect(w.raw.prepare("SELECT count(*) AS n FROM file WHERE space_kind = 'team' AND trashed_at IS NULL").get()).toEqual({ n: 0 });
     // A member is no keeper.
     await expect(trash(w.drive, person(BOB), g.id)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("ask the uploader's access again when an upload is completed, and end it if they lost it", async () => {
+    const w = await withTeam();
+    const begin = async (p: Parameters<typeof startUpload>[1], input: Parameters<typeof startUpload>[2], body: string) => {
+      const t = await startUpload(w.drive, p, input);
+      await putPart(w.drive, t.uploadId, t.token, 1, text(body));
+      return { ...t, key: (w.raw.prepare("SELECT object_key FROM upload WHERE id = ?").get(t.uploadId) as { object_key: string }).object_key };
+    };
+    const expectEnded = (t: { uploadId: string; key: string }) => {
+      expect(w.raw.prepare("SELECT status FROM upload WHERE id = ?").get(t.uploadId)).toEqual({ status: "aborted" });
+      expect(w.blobs.objects.has(t.key)).toBe(false);
+    };
+    const doc = await writeFile(w.drive, person(BOB), { space: space(), name: "doc.txt", bytes: text("v1") });
+    const used = w.usageRow()!.used_bytes;
+
+    // Taken out of the team while a replacement and a new file are under way: neither lands.
+    const replacing = await begin(person(BOB), { name: "doc.txt", bytes: 2, replaceFileId: doc.id }, "v2");
+    const adding = await begin(person(BOB), { space: space(), folderId: null, name: "new.txt", bytes: 3 }, "new");
+    expect(await applyAccountsEvent(w.drive, footing(BOB, [], 2))).toBe(true);
+    await expect(completeUpload(w.drive, replacing.uploadId, replacing.token)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(completeUpload(w.drive, adding.uploadId, adding.token)).rejects.toMatchObject({ code: "forbidden" });
+    expectEnded(replacing);
+    expectEnded(adding);
+    expect(w.usageRow()).toMatchObject({ used_bytes: used, reserved_bytes: 0 });
+    expect((await getFile(w.drive, person(ADA, "admin"), doc.id)).file.version).toBe(1);
+
+    // A share revoked under a ticket, and a share lowered to view.
+    const viaShare = await share(w.drive, person(ADA, "admin"), doc.id, { grantee: { kind: "person", userId: CAROL }, role: "editor" });
+    const carol = await begin(person(CAROL), { name: "doc.txt", bytes: 2, replaceFileId: doc.id }, "c2");
+    await unshare(w.drive, person(ADA, "admin"), viaShare.shareId);
+    await expect(completeUpload(w.drive, carol.uploadId, carol.token)).rejects.toMatchObject({ code: "forbidden" });
+    expectEnded(carol);
+    const editing = await share(w.drive, person(ADA, "admin"), doc.id, { grantee: { kind: "person", userId: CAROL }, role: "editor" });
+    const lowered = await begin(person(CAROL), { name: "doc.txt", bytes: 2, replaceFileId: doc.id }, "c3");
+    await unshare(w.drive, person(ADA, "admin"), editing.shareId);
+    await share(w.drive, person(ADA, "admin"), doc.id, { grantee: { kind: "person", userId: CAROL }, role: "viewer" });
+    await expect(completeUpload(w.drive, lowered.uploadId, lowered.token)).rejects.toMatchObject({ code: "forbidden" });
+    expectEnded(lowered);
+
+    // The cron asks the same of a completion a crash left behind.
+    expect(await applyAccountsEvent(w.drive, footing(BOB, [TEAM], 3))).toBe(true);
+    const stranded = await begin(person(BOB), { name: "doc.txt", bytes: 2, replaceFileId: doc.id }, "v9");
+    w.raw.prepare("UPDATE upload SET status = 'completing', completing_at = ? WHERE id = ?").run(w.clock.t, stranded.uploadId);
+    expect(await applyAccountsEvent(w.drive, footing(BOB, [], 4))).toBe(true);
+    w.clock.t += 6 * 60_000;
+    await sweep(w.drive);
+    expectEnded(stranded);
+    expect((await getFile(w.drive, person(ADA, "admin"), doc.id)).file.version).toBe(1);
+    expect(w.usageRow()).toMatchObject({ used_bytes: used, reserved_bytes: 0 });
+
+    // An admin made a member while uploading into a team they are not in: their role as it is now decides.
+    const admin = await begin(person(ADA, "admin"), { space: space(), folderId: null, name: "admin.txt", bytes: 2 }, "ad");
+    expect(await applyAccountsEvent(w.drive, envelope("member.role_changed", { memberId: "mem_ada00001", userId: ADA, role: "member", previousRole: "admin", membershipVersion: 7 }))).toBe(true);
+    await expect(completeUpload(w.drive, admin.uploadId, admin.token)).rejects.toMatchObject({ code: "forbidden" });
+    expectEnded(admin);
+
+    // Still in reach, it lands.
+    expect(await applyAccountsEvent(w.drive, footing(BOB, [TEAM], 5))).toBe(true);
+    const fine = await begin(person(BOB), { name: "doc.txt", bytes: 2, replaceFileId: doc.id }, "ok");
+    expect((await completeUpload(w.drive, fine.uploadId, fine.token)).version).toBe(2);
   });
 
   it("charge a team space's bytes to the workspace's quota", async () => {

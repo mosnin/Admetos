@@ -167,6 +167,7 @@ interface UploadRow {
   status: "open" | "completing" | "completed" | "aborted";
   by_type: "user" | "agent" | "app" | "link";
   by_id: string;
+  by_role: "owner" | "admin" | "member" | null;
   trace_id: string | null;
   expires_at: number;
 }
@@ -428,7 +429,7 @@ export async function startUpload(
     place = await placeFor(d, p, input.space, input.folderId ?? null);
     fileId = newId("fil");
   }
-  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`);
+  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, [], p.kind === "person" ? p.role : null);
 }
 
 /**
@@ -444,6 +445,7 @@ async function openUpload(
   actor: Actor,
   urlBase: string,
   release: D1PreparedStatement[] = [],
+  role: "owner" | "admin" | "member" | null = null,
 ): Promise<DriveUploadTicket> {
   try {
     await reserve(d, orgId, input.bytes);
@@ -461,10 +463,10 @@ async function openUpload(
     if (parts > 1) storeUpload = await d.blobs.createMultipart(key, "application/octet-stream");
     await d.db
       .prepare(
-        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, trace_id, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)`,
+        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, outboundTraceparent() ?? null, d.now(), d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000)
+      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000)
       .run();
   } catch (err) {
     await d.db.batch([releaseStmt(d, orgId, input.bytes), ...release]);
@@ -573,18 +575,41 @@ async function finishOpen(d: Drive, u: UploadRow): Promise<DriveFile> {
   if (u.status !== "open" || u.expires_at <= d.now()) throw new DriveError("upload_closed", "This upload is closed");
   const { results: parts } = await d.db.prepare("SELECT n, etag, bytes, sha256 FROM upload_part WHERE upload_id = ? ORDER BY n").bind(u.id).all<{ n: number; etag: string; bytes: number; sha256: string }>();
   if (parts.length !== u.parts || parts.reduce((s, x) => s + x.bytes, 0) !== u.bytes) throw new DriveError("invalid", `Send all ${u.parts} parts first`);
-  // Nothing new lands in an archive: an upload still open when its team was deleted never finishes.
-  // Nor does one a person began before they left the workspace.
-  const closed = `(${archivedSql("upload")} OR (upload.by_type = 'user' AND EXISTS (SELECT 1 FROM departed g WHERE g.org_id = upload.org_id AND g.user_id = upload.by_id)))`;
-  const won = await d.db.prepare(`UPDATE upload SET status = 'completing', completing_at = ? WHERE id = ? AND status = 'open' AND NOT ${closed}`).bind(d.now(), u.id).run();
-  if (!won.meta.changes) {
-    if (await d.db.prepare(`SELECT 1 AS x FROM upload WHERE id = ? AND ${closed}`).bind(u.id).first()) {
-      await abort(d, u);
-      throw new DriveError("upload_closed", "This upload is closed");
-    }
-    throw new DriveError("conflict", "This upload is being completed");
+  // Access is asked again as it is now, before the claim: an upload whose uploader may no longer write there
+  // is ended, its space given back and its bytes deleted.
+  if (!(await mayFinish(d, u))) {
+    await abort(d, u);
+    throw u.by_type === "link" ? new DriveError("not_found", "No such upload") : new DriveError("forbidden", "You may no longer add this file there");
   }
+  const won = await d.db.prepare("UPDATE upload SET status = 'completing', completing_at = ? WHERE id = ? AND status = 'open'").bind(d.now(), u.id).run();
+  if (!won.meta.changes) throw new DriveError("conflict", "This upload is being completed");
   return finish(d, u, parts);
+}
+
+/**
+ * Whether the upload may land now: its uploader, as Drive knows them now, still reaches its target at editor
+ * or better through `levelOn` (the file a replacement versions, else the folder or the space's top it goes
+ * into). A person is held to the role Accounts last handed over and reaches nothing once they left; an upload
+ * through a file request has no principal and lands while its request stands. Asked when an upload is
+ * completed and when the cron finishes one a crash left.
+ */
+async function mayFinish(d: Drive, u: UploadRow): Promise<boolean> {
+  if (u.by_type === "link") return uploadStands(d, u);
+  let p: Principal;
+  if (u.by_type === "user") {
+    if (await d.db.prepare("SELECT 1 AS x FROM departed WHERE org_id = ? AND user_id = ?").bind(u.org_id, u.by_id).first()) return false;
+    p = { kind: "person", orgId: u.org_id, userId: u.by_id, role: u.by_role ?? "member", personal: false, scopes: [DRIVE_WRITE_SCOPE] };
+  } else if (u.by_type === "agent") p = { kind: "agent", orgId: u.org_id, agentId: u.by_id, scopes: [DRIVE_WRITE_SCOPE] };
+  else p = { kind: "app", orgId: u.org_id, appId: u.by_id, personal: false };
+  let node: Node | null;
+  if (u.replace_file_id) {
+    const file = await fileRow(d, u.replace_file_id);
+    node = file ? fileNode(file) : null;
+  } else if (u.folder_id) {
+    const folder = await folderRow(d, u.folder_id);
+    node = folder ? folderNode(folder) : null;
+  } else node = { kind: "folder", id: `root:${u.space_kind}:${u.space_ref}`, org_id: u.org_id, space_kind: u.space_kind, space_ref: u.space_ref, parent: null };
+  return node !== null && (await levelOn(d, p, node)) >= EDITOR;
 }
 
 async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; sha256: string }[]): Promise<DriveFile> {
@@ -1316,6 +1341,22 @@ function mayLink(kind: Principal["kind"], level: number, space: FileRow["space_k
 // ---- file requests ----------------------------------------------------------------
 
 /**
+ * SQL true when the file request `s` is one its maker could not make with a role that is (or is not) an owner's
+ * or admin's: `mayLink` over `levelOn`, written for a whole set. A person may link where they manage (their own
+ * private space, a departed member's as an owner or admin, a standing team's or an app's as an owner or admin)
+ * and anywhere in the workspace's space; a share never raises anyone to manager, and an archive never links.
+ * `tests/requests.test.ts` holds it to `mayLink(levelOn(...))` over every kind of space and role.
+ */
+function requestsLostSql(manager: boolean): string {
+  const m = manager ? "1" : "0";
+  return `NOT EXISTS (SELECT 1 FROM folder lf WHERE lf.id = s.target_id AND (
+    lf.space_kind = 'workspace'
+    OR (lf.space_kind = 'private' AND (lf.space_ref = s.created_by OR (${m} AND EXISTS (SELECT 1 FROM departed ld WHERE ld.org_id = lf.org_id AND ld.user_id = lf.space_ref))))
+    OR (lf.space_kind = 'team' AND ${m} AND EXISTS (SELECT 1 FROM team lt WHERE lt.org_id = lf.org_id AND lt.team_id = lf.space_ref AND lt.deleted_at IS NULL))
+    OR (lf.space_kind = 'app' AND ${m})))`;
+}
+
+/**
  * A file request (ADR 0053 decision 18): a link on a folder that lets whoever holds it upload into it and
  * learn nothing else. Only a person makes one, and only where they may make a link; an agent never does, as it
  * never deletes, because it opens the workspace to people outside it. It ends within 30 days, its token is
@@ -1606,17 +1647,28 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
       stmts.push(guarded(f.guard, "DELETE FROM departed WHERE org_id = ? AND user_id = ?", org, data.userId));
       if (data.teams) stmts.push(...teamsStmts(f.guard, data.teams));
       const role = data.role as RequestRow["maker_role"];
-      const { results: made } = await d.db.prepare("SELECT * FROM share WHERE org_id = ? AND role = 'upload' AND created_by = ?").bind(org, data.userId).all<RequestRow>();
-      for (const r of made) {
-        const folder = await folderRow(d, r.target_id);
-        const maker: Principal = { kind: "person", orgId: org, userId: r.created_by, role, personal: false, scopes: [DRIVE_WRITE_SCOPE] };
-        if (folder && mayLink(maker.kind, await levelOn(d, maker, folderNode(folder)), folder.space_kind)) {
-          if (r.maker_role !== role) stmts.push(guarded(f.guard, "UPDATE share SET maker_role = ? WHERE id = ?", role, r.id));
-        } else {
-          stmts.push(guarded(f.guard, "DELETE FROM share WHERE id = ?", r.id), auditStmt(d, org, actor, "folder.unshared", r.target_id, { share: r.id, reason: "role_changed" }, f.guard));
-          endedRequests.push(r.id);
-        }
-      }
+      // The whole set at once: the requests the new role could not have made are recorded and revoked by the
+      // same selection, the rest move to the new role. Their open uploads end after the batch.
+      const lost = requestsLostSql(role === "owner" || role === "admin");
+      const sel = `s.org_id = ? AND s.role = 'upload' AND s.created_by_type = 'user' AND s.created_by = ? AND ${lost} AND ${f.guard.when}`;
+      const selArgs = [org, data.userId, ...f.guard.args];
+      const { results: open } = await d.db
+        .prepare(`SELECT DISTINCT u.by_id FROM upload u JOIN share s ON s.id = u.by_id WHERE u.by_type = 'link' AND u.status IN ('open', 'completing') AND s.org_id = ? AND s.role = 'upload' AND s.created_by_type = 'user' AND s.created_by = ? AND ${lost} LIMIT ${REQUEST_UPLOADS_SWEPT}`)
+        .bind(org, data.userId)
+        .all<{ by_id: string }>();
+      endedRequests.push(...open.map((u) => u.by_id));
+      stmts.push(
+        d.db
+          .prepare(
+            `INSERT INTO audit_log (id, at, org_id, actor_type, actor_id, action, target, detail, trace_id)
+             SELECT 'aud_' || lower(hex(randomblob(12))), ?, ?, 'system', 'accounts', 'folder.unshared', s.target_id, json_object('share', s.id, 'reason', 'role_changed'), ? FROM share s WHERE ${sel}`,
+          )
+          .bind(d.now(), org, outboundTraceparent() ?? null, ...selArgs),
+        d.db.prepare(`DELETE FROM share AS s WHERE ${sel}`).bind(...selArgs),
+        guarded(f.guard, "UPDATE share SET maker_role = ? WHERE org_id = ? AND role = 'upload' AND created_by_type = 'user' AND created_by = ? AND maker_role <> ?", role, org, data.userId, role),
+        // Their uploads still unfinished are completed under the role they hold now.
+        guarded(f.guard, "UPDATE upload SET by_role = ? WHERE org_id = ? AND by_type = 'user' AND by_id = ? AND status IN ('open', 'completing')", role, org, data.userId),
+      );
       stmts.push(auditStmt(d, org, actor, "member.role_changed", data.userId!, { role }, f.guard));
       break;
     }
@@ -2002,8 +2054,8 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     if (!(await claimStranded(d, u))) continue;
     const { results: parts } = await d.db.prepare("SELECT n, etag, sha256 FROM upload_part WHERE upload_id = ? ORDER BY n").bind(u.id).all<{ n: number; etag: string; sha256: string }>();
     if ((await fileRow(d, u.file_id))?.version_id === u.version_id) await d.db.prepare("UPDATE upload SET status = 'completed' WHERE id = ?").bind(u.id).run();
-    // A file request's upload is finished only while its request stands; once it has ended, the upload gives back what it held.
-    else if (!(await uploadStands(d, u))) await abort(d, u, "completing");
+    // Finished only while its uploader may still write there (a file request's, while its request stands), as on completion; otherwise it gives back what it held.
+    else if (!(await mayFinish(d, u))) await abort(d, u, "completing");
     else await finish(d, u, parts);
     out.finished++;
   }
@@ -2033,4 +2085,4 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
   return out;
 }
 
-export const _test = { levelOn, MANAGER, EDITOR, KEEPER, VIEWER, scopes: [DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, DRIVE_APP_SCOPE] };
+export const _test = { levelOn, mayLink, requestsLostSql, MANAGER, EDITOR, KEEPER, VIEWER, scopes: [DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, DRIVE_APP_SCOPE] };
