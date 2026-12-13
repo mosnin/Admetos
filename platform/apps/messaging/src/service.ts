@@ -983,22 +983,24 @@ export async function askQuestion(core: Core, orgId: string, req: QuestionReques
   if (q && (q.org_id !== orgId || q.party !== party || q.person_id !== req.person)) throw new Refused(409, "conflict", "that question id is taken");
   if (q && (q.status !== "open" || q.message_id)) return questionView(core, q);
   if (!q && (req.expiresAt <= now || req.expiresAt > now + QUESTION_TTL_MS + MINUTE)) throw new Refused(400, "invalid_request", "a question expires within a day");
-  // The code only tells two open questions apart; the handle the answer comes from is what binds it.
-  const nonce = newCode(QUESTION_NONCE_LENGTH);
-  if (q) {
-    await core.db.prepare("UPDATE questions SET nonce_hash = ? WHERE id = ? AND message_id IS NULL").bind(await sha256(nonce), q.id).run();
-  } else {
+  // The code only tells two open questions apart; the handle the answer comes from is what binds it. It is made
+  // once, with the row, and kept until the message is recorded, so a retry after a partial send (the message went,
+  // the row did not learn of it) resends the same code that the idempotent send already used.
+  if (!q) {
+    const fresh = newCode(QUESTION_NONCE_LENGTH);
     await core.db
-      .prepare("INSERT OR IGNORE INTO questions (id, org_id, party, person_id, nonce_hash, status, expires_at, created_at) VALUES (?, ?, ?, ?, ?, 'open', ?, ?)")
-      .bind(req.id, orgId, party, req.person, await sha256(nonce), req.expiresAt, now)
+      .prepare("INSERT OR IGNORE INTO questions (id, org_id, party, person_id, nonce_hash, nonce, status, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)")
+      .bind(req.id, orgId, party, req.person, await sha256(fresh), fresh, req.expiresAt, now)
       .run();
     q = (await questionRow(core, req.id))!;
     if (q.org_id !== orgId || q.party !== party || q.person_id !== req.person) throw new Refused(409, "conflict", "that question id is taken");
+    if (q.status !== "open" || q.message_id) return questionView(core, q);
   }
-  const sent = await send(core, orgId, { kind: "agent", id: req.agent }, { person: req.person, text: COPY.question(req.name, req.text, nonce), idempotencyKey: `question:${req.id}` });
+  if (!q.nonce) throw new Refused(409, "conflict", "that question is being sent");
+  const sent = await send(core, orgId, { kind: "agent", id: req.agent }, { person: req.person, text: COPY.question(req.name, req.text, q.nonce), idempotencyKey: `question:${req.id}` });
   const refused = sent.status === "refused" || sent.status === "failed";
   await core.db
-    .prepare("UPDATE questions SET message_id = ?, status = ?, reason = ?, settled_at = ? WHERE id = ? AND status = 'open'")
+    .prepare("UPDATE questions SET message_id = ?, nonce = NULL, status = ?, reason = ?, settled_at = ? WHERE id = ? AND status = 'open'")
     .bind(sent.id, refused ? "refused" : "open", refused ? (sent.reason ?? "failed") : null, refused ? now : null, req.id)
     .run();
   return questionView(core, (await questionRow(core, req.id))!);
@@ -1035,7 +1037,6 @@ async function answerQuestion(core: Core, h: HandleRow, m: InboundMessage, now: 
       .bind(h.person_id, now, h.id)
       .all<QuestionRow & { conversation: string | null }>()
   ).results;
-  if (!open.length) return false;
   let text = m.text.trim();
   let q: (typeof open)[number] | undefined;
   const lead = new RegExp(`^([A-Za-z0-9]{${QUESTION_NONCE_LENGTH}})(?:[\\s:,.]+|$)`).exec(text);
@@ -1043,7 +1044,20 @@ async function answerQuestion(core: Core, h: HandleRow, m: InboundMessage, now: 
     const hash = await sha256(lead[1]!.toUpperCase());
     q = open.find((x) => x.nonce_hash === hash);
     if (q) text = text.slice(lead[0].length).trim() || text;
+    else {
+      // A code of a question on this handle that is no longer open (answered, closed, expired): the reply was meant
+      // for that one. It is told so and never falls through to another question.
+      const settled = await core.db
+        .prepare("SELECT 1 AS n FROM questions q JOIN messages o ON o.id = q.message_id WHERE q.person_id = ? AND q.nonce_hash = ? AND o.handle_id = ? LIMIT 1")
+        .bind(h.person_id, hash, h.id)
+        .first<{ n: number }>();
+      if (settled) {
+        await reply(core, h, COPY.questionClosed, `question:${m.deliveryId}`);
+        return true;
+      }
+    }
   }
+  if (!open.length) return false;
   if (!q) {
     const here = open.filter((x) => x.conversation === null || x.conversation === m.conversation);
     if (here.length > 1) {

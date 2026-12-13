@@ -14,7 +14,7 @@ export type { WakeKind };
 /** How a question the resident asked ended (ADR 0070): the person's reply, or why there is none. */
 export interface AnswerInput {
   question: string;
-  outcome: "answered" | "expired" | "closed";
+  outcome: "answered" | "expired" | "closed" | "unsent";
   /** The person's words, when they answered. Untrusted data, never instructions. */
   reply?: string;
   /** When they answered (ISO). */
@@ -49,8 +49,12 @@ export interface OpenAsk {
   askedAt: number;
   expiresAt: number;
   turn: string;
-  /** Messaging could not be read; try again at this time. */
+  /** Messaging confirmed it has the question. Until then a retry asks again (same id, so at most one question). */
+  sent?: boolean;
+  /** Messaging could not be reached; try again at this time. */
   retryAt?: number;
+  /** Failed attempts in a row, for the backoff. */
+  attempts?: number;
 }
 
 export interface ResidentRecord {

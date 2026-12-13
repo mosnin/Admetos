@@ -94,6 +94,44 @@ describe("questions an agent asks a person", () => {
     expect((await read(h, Q1)).json.question.status).toBe("open");
   });
 
+  it("never sends a reply carrying a settled question's code to another open question", async () => {
+    const h = harness();
+    await ready(h);
+    await ask(h, { id: Q1, text: "Which client?" });
+    const code1 = codeIn(h.provider.textsTo(ALICE_PHONE).at(-1)!);
+    await ask(h, { id: Q2, text: "Which week?" });
+    await h.inbound(ALICE_PHONE, `${code1} Acme`);
+    expect((await read(h, Q1)).json.question.answer.text).toBe("Acme");
+    await h.inbound(ALICE_PHONE, `${code1} no wait, Globex`);
+    expect(h.provider.textsTo(ALICE_PHONE).at(-1)).toBe("That question is closed.");
+    expect((await read(h, Q2)).json.question.status).toBe("open");
+    expect(answered(h)).toHaveLength(1);
+    expect(h.outbox().filter((x) => x.type === MESSAGING_EVENT_TYPES.received)).toHaveLength(0);
+    // Without a code, the one question still open is the one answered.
+    await h.inbound(ALICE_PHONE, "Next week");
+    expect((await read(h, Q2)).json.question.answer.text).toBe("Next week");
+  });
+
+  it("resends the same code when a retry follows a send whose row was not updated", async () => {
+    const h = harness();
+    await ready(h);
+    await ask(h, { id: Q1, text: "Which client?" });
+    const text = h.provider.textsTo(ALICE_PHONE).at(-1)!;
+    const code1 = codeIn(text);
+    const before = h.raw.prepare("SELECT nonce_hash, nonce FROM questions WHERE id = ?").get(Q1) as { nonce_hash: string; nonce: string | null };
+    expect(before.nonce).toBeNull();
+    // As if the process stopped after the message went but before the question learned its message.
+    h.raw.prepare("UPDATE questions SET message_id = NULL, nonce = ? WHERE id = ?").run(code1, Q1);
+    const sends = h.provider.textsTo(ALICE_PHONE).length;
+    expect((await ask(h, { id: Q1, text: "Which client?" })).json.question.status).toBe("open");
+    expect(h.provider.textsTo(ALICE_PHONE)).toHaveLength(sends);
+    expect((h.raw.prepare("SELECT nonce_hash FROM questions WHERE id = ?").get(Q1) as { nonce_hash: string }).nonce_hash).toBe(before.nonce_hash);
+    await ask(h, { id: Q2, text: "Which week?" });
+    await h.inbound(ALICE_PHONE, `${code1}: Acme`);
+    expect((await read(h, Q1)).json.question.answer.text).toBe("Acme");
+    expect((await read(h, Q2)).json.question.status).toBe("open");
+  });
+
   it("takes no answer once closed or expired, and an answer that won first stays the answer", async () => {
     const h = harness();
     await ready(h);

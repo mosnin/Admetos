@@ -1,6 +1,8 @@
 -- Questions an always-on agent asks one person (ADR 0070). The question's text travels as an ordinary outbound
 -- message (message_id), and is dropped once sent like any other; the answer is an ordinary inbound message
--- (answer_message_id) kept for the inbox's retention. This row holds only ids, the nonce's hash and the state:
+-- (answer_message_id) kept for the inbox's retention. This row holds ids, the nonce's hash and the state; the
+-- nonce itself (nonce) is kept only until the question's message is recorded, so a retried ask resends the same
+-- code, and is cleared then:
 -- open until the first answer claims it (status = 'answered', compare-and-set), the asker closes it, or it expires.
 CREATE TABLE questions (
   id TEXT PRIMARY KEY,
@@ -9,6 +11,7 @@ CREATE TABLE questions (
   person_id TEXT NOT NULL,
   message_id TEXT,
   nonce_hash TEXT NOT NULL,
+  nonce TEXT,
   status TEXT NOT NULL,
   reason TEXT,
   answer_message_id TEXT,

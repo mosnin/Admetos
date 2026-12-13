@@ -213,6 +213,7 @@ export function messagingAsks(o: { url: string; token: (org: string) => Promise<
       redirect: "manual",
       signal,
     });
+  const gone = (id: string): QuestionView => ({ id: id as QuestionView["id"], status: "refused", reason: "not_found", expiresAt: 0 });
   const view = async (res: Response): Promise<QuestionView> => {
     if (!res.ok) throw new Error(`messaging answered ${res.status}`);
     return QuestionView.parse(((await res.json()) as { question?: unknown }).question);
@@ -223,11 +224,14 @@ export function messagingAsks(o: { url: string; token: (org: string) => Promise<
       if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) return { id: question.id, status: "refused", reason: `messaging answered ${res.status}`, expiresAt: question.expiresAt };
       return view(res);
     },
+    // Not found is its own answer: the question never reached Messaging, or is gone. It ends, it is not retried.
     async read(org, agent, id, signal) {
-      return view(await call(org, "GET", `/v1/questions/${encodeURIComponent(id)}?agent=${encodeURIComponent(agent)}`, undefined, signal));
+      const res = await call(org, "GET", `/v1/questions/${encodeURIComponent(id)}?agent=${encodeURIComponent(agent)}`, undefined, signal);
+      return res.status === 404 ? gone(id) : view(res);
     },
     async close(org, agent, id, signal) {
-      return view(await call(org, "POST", `/v1/questions/${encodeURIComponent(id)}/close`, { agent }, signal));
+      const res = await call(org, "POST", `/v1/questions/${encodeURIComponent(id)}/close`, { agent }, signal);
+      return res.status === 404 ? gone(id) : view(res);
     },
   };
 }

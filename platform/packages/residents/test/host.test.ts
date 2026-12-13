@@ -58,24 +58,30 @@ function world() {
   const questions = new Map<string, QuestionView>();
   const asked: QuestionRequest[] = [];
   const closed: string[] = [];
-  const messaging = { refuse: undefined as string | undefined, down: false };
+  const messaging = { refuse: undefined as string | undefined, down: false, tries: 0 };
   const asks: AskPort = {
     async ask(_org, q) {
+      messaging.tries++;
       if (messaging.down) throw new Error("messaging unreachable");
       asked.push(q);
       if (messaging.refuse) return { id: q.id, status: "refused", reason: messaging.refuse, expiresAt: q.expiresAt };
+      // As Messaging: a new question must expire in the future.
+      if (!questions.has(q.id) && q.expiresAt <= state.now) return { id: q.id, status: "refused", reason: "invalid_request", expiresAt: q.expiresAt };
       const v = questions.get(q.id) ?? { id: q.id, status: "open" as const, expiresAt: q.expiresAt };
       questions.set(q.id, v);
       return v;
     },
     async read(_org, _agent, id) {
+      messaging.tries++;
       if (messaging.down) throw new Error("messaging unreachable");
-      return questions.get(id)!;
+      return questions.get(id) ?? { id, status: "refused", reason: "not_found", expiresAt: 0 };
     },
     async close(_org, _agent, id) {
+      messaging.tries++;
       if (messaging.down) throw new Error("messaging unreachable");
       closed.push(id);
-      const v = questions.get(id)!;
+      const v = questions.get(id);
+      if (!v) return { id, status: "refused", reason: "not_found", expiresAt: 0 };
       if (v.status !== "open") return v;
       const next = { ...v, status: "closed" as const, reason: state.now >= v.expiresAt ? "expired" : "closed" };
       questions.set(id, next);
@@ -607,6 +613,66 @@ describe("asking a person (ADR 0070)", () => {
     expect(w.prompts.at(-1)).toContain("Acme");
   });
 
+  it("asks again with the same id when Messaging never confirmed the question, and waits once it has it", async () => {
+    const r = await active(w);
+    w.messaging.down = true;
+    w.script.push(reply([{ name: "ask", arguments: { question: "Which client?" } }]));
+    await w.host.deliver(ORG, taskEvent());
+    await w.host.alarm(r.id);
+    expect(w.asked).toEqual([]);
+    w.messaging.down = false;
+    w.state.now = T0 + ASK_RETRY_MS;
+    await w.host.alarm(r.id);
+    expect(w.asked).toHaveLength(1);
+    const rec = (await w.store.get(r.id))!;
+    expect(rec.asking).toMatchObject({ id: w.asked[0]!.id, sent: true });
+    expect(rec.asking!.retryAt).toBeUndefined();
+    expect(w.alarms.at(r.id)).toBe(T0 + QUESTION_TTL_MS);
+  });
+
+  it("a question that never reached Messaging ends as unsent once it has expired, and what waited runs", async () => {
+    const r = await active(w);
+    w.messaging.down = true;
+    w.script.push(reply([{ name: "ask", arguments: { question: "Which client?" } }]));
+    await w.host.deliver(ORG, taskEvent());
+    await w.host.alarm(r.id);
+    await w.host.deliver(ORG, taskEvent());
+    w.messaging.down = false;
+    w.state.now = T0 + QUESTION_TTL_MS + 1;
+    // Its retry was due long ago: the alarm asks again, Messaging refuses an expired question, and it settles.
+    await w.host.alarm(r.id);
+    expect((await w.store.get(r.id))!.asking).toBeUndefined();
+    expect(w.prompts.at(-1)).toContain("could not be delivered");
+    expect(w.prompts.at(-1)).toContain("Wakes (2)");
+  });
+
+  it("a question Messaging no longer has ends rather than waiting forever", async () => {
+    const r = await asking();
+    w.questions.clear();
+    w.state.now = T0 + QUESTION_TTL_MS;
+    await w.host.alarm(r.id);
+    expect((await w.store.get(r.id))!.asking).toBeUndefined();
+    expect(w.prompts.at(-1)).toContain("could not be delivered");
+  });
+
+  it("backs off while Messaging is down past the expiry, never re-arms in the past, and gives up after a day", async () => {
+    const r = await asking();
+    w.messaging.down = true;
+    w.messaging.tries = 0;
+    w.state.now = T0 + QUESTION_TTL_MS;
+    for (let i = 0; i < 200; i++) {
+      await w.host.alarm(r.id);
+      const next = w.alarms.at(r.id);
+      if (!(await w.store.get(r.id))!.asking) break;
+      expect(next).toBeGreaterThan(w.state.now);
+      w.state.now = next!;
+    }
+    expect((await w.store.get(r.id))!.asking).toBeUndefined();
+    expect(w.messaging.tries).toBeLessThan(40);
+    expect(w.state.now).toBeGreaterThanOrEqual(T0 + 2 * QUESTION_TTL_MS);
+    expect(w.prompts.at(-1)).toContain("it expired");
+  });
+
   it("withdraws the question when paused or stopped, and takes no answer after", async () => {
     const r = await asking();
     const q = w.asked[0]!.id;
@@ -840,9 +906,11 @@ describe("the messaging adapter", () => {
     expect(seen.every((s) => s.auth === "Bearer mtok")).toBe(true);
   });
 
-  it("reads a 4xx on asking as a refusal and anything else as possibly sent", async () => {
+  it("reads a 4xx on asking as a refusal, a missing question as gone, and anything else as unknown", async () => {
     expect(await fake(409, { error: "conflict" }).asks.ask(ORG, q, signal())).toMatchObject({ status: "refused", reason: "messaging answered 409" });
     await expect(fake(503, {}).asks.ask(ORG, q, signal())).rejects.toThrow();
-    await expect(fake(404, {}).asks.read(ORG, q.agent, q.id, signal())).rejects.toThrow();
+    expect(await fake(404, {}).asks.read(ORG, q.agent, q.id, signal())).toMatchObject({ status: "refused", reason: "not_found" });
+    expect(await fake(404, {}).asks.close(ORG, q.agent, q.id, signal())).toMatchObject({ status: "refused", reason: "not_found" });
+    await expect(fake(500, {}).asks.read(ORG, q.agent, q.id, signal())).rejects.toThrow();
   });
 });

@@ -124,6 +124,7 @@ export interface QuestionRow {
   person_id: string;
   message_id: string | null;
   nonce_hash: string;
+  nonce: string | null;
   status: "open" | "answered" | "closed" | "refused";
   reason: string | null;
   answer_message_id: string | null;
