@@ -42,17 +42,19 @@ export const SCRUB_MAX_SECRETS = 256;
 /** Shorter values are ignored: a short value matches ordinary text. */
 export const SCRUB_MIN_SECRET_LENGTH = 12;
 /** Longer values are ignored: no credential is this long, and a value this long is not echoed by accident. */
-export const SCRUB_MAX_SECRET_LENGTH = 16 * 1024;
+export const SCRUB_MAX_SECRET_LENGTH = 8 * 1024;
 /** Most characters in all the forms of all the values together (`secretForms`); values past it are ignored. */
-export const SCRUB_MAX_NEEDLE_CHARS = 512 * 1024;
+export const SCRUB_MAX_NEEDLE_CHARS = 256 * 1024;
 /** Deepest JSON nesting walked; anything deeper is replaced whole. */
 export const SCRUB_MAX_DEPTH = 64;
 
 /** Known values prepared for matching (`knownSecrets`). Opaque: it holds the values, so never log it. */
 export interface KnownSecrets {
   readonly size: number;
-  /** @internal the automaton's transitions, keyed `node * 0x10000 + charCode`. */
-  readonly next: ReadonlyMap<number, number>;
+  /** @internal the automaton's transitions: an open-addressed table keyed `node * 0x10000 + charCode` (-1 empty). */
+  readonly keys: Float64Array;
+  /** @internal the node each key leads to. */
+  readonly values: Int32Array;
   /** @internal each node's failure link. */
   readonly fail: Int32Array;
   /** @internal the longest form ending at each node (0 when none). */
@@ -61,8 +63,19 @@ export interface KnownSecrets {
   readonly reach: number;
 }
 
-const NONE: KnownSecrets = { size: 0, next: new Map(), fail: new Int32Array(1), longest: new Int32Array(1), reach: 0 };
-const step = (node: number, code: number) => node * 0x10000 + code;
+const NONE: KnownSecrets = { size: 0, keys: new Float64Array([-1]), values: new Int32Array(1), fail: new Int32Array(1), longest: new Int32Array(1), reach: 0 };
+const slot = (node: number, code: number, mask: number) => (Math.imul(node, 0x9e3779b1) ^ Math.imul(code + 1, 0x85ebca6b)) & mask;
+
+/** The node `node` moves to on `code`, or -1. */
+function go(keys: Float64Array, values: Int32Array, node: number, code: number): number {
+  const mask = keys.length - 1;
+  const key = node * 0x10000 + code;
+  for (let i = slot(node, code, mask); ; i = (i + 1) & mask) {
+    const k = keys[i]!;
+    if (k === key) return values[i]!;
+    if (k === -1) return -1;
+  }
+}
 
 function base64(value: string): string {
   const bytes = new TextEncoder().encode(value);
@@ -101,47 +114,64 @@ export function knownSecrets(values: Iterable<string | null | undefined>): Known
     if (++kept >= SCRUB_MAX_SECRETS) break;
   }
   if (!kept) return NONE;
-  // The trie: one node per distinct prefix, so at most `chars + 1` nodes.
-  const next = new Map<number, number>();
-  const depthOf: number[] = [0];
-  const terminal: number[] = [0];
+  // The trie: one node per distinct prefix, so at most `chars + 1` nodes. Every table is a typed array sized
+  // from `chars` before anything is built, so memory is fixed by SCRUB_MAX_NEEDLE_CHARS: about 30 bytes a
+  // character, nothing per node or per edge beyond that.
+  const most = chars + 1;
+  let capacity = 2;
+  while (capacity < most * 2) capacity *= 2;
+  const mask = capacity - 1;
+  const keys = new Float64Array(capacity).fill(-1);
+  const targets = new Int32Array(capacity);
+  const parent = new Int32Array(most);
+  const code = new Uint16Array(most);
+  const depth = new Int32Array(most);
+  const terminal = new Int32Array(most);
+  let count = 1;
+  let reach = 0;
   for (const needle of needles) {
+    reach = Math.max(reach, needle.length);
     let node = 0;
     for (let i = 0; i < needle.length; i++) {
-      const key = step(node, needle.charCodeAt(i));
-      let child = next.get(key);
-      if (child === undefined) {
-        child = depthOf.length;
-        depthOf.push(i + 1);
-        terminal.push(0);
-        next.set(key, child);
+      const c = needle.charCodeAt(i);
+      let child = go(keys, targets, node, c);
+      if (child === -1) {
+        child = count++;
+        parent[child] = node;
+        code[child] = c;
+        depth[child] = i + 1;
+        let at = slot(node, c, mask);
+        while (keys[at] !== -1) at = (at + 1) & mask;
+        keys[at] = node * 0x10000 + c;
+        targets[at] = child;
       }
       node = child;
     }
     terminal[node] = needle.length;
   }
-  const count = depthOf.length;
+  // Failure links, shallowest nodes first: a node's link and longest form depend only on shallower nodes.
+  // Ordering by depth is a counting sort, so no queue or child lists are built.
+  const byDepth = new Int32Array(reach + 2);
+  for (let n = 1; n < count; n++) byDepth[depth[n]! + 1]!++;
+  for (let d = 1; d < byDepth.length; d++) byDepth[d]! += byDepth[d - 1]!;
+  const order = new Int32Array(count - 1);
+  for (let n = 1; n < count; n++) order[byDepth[depth[n]!]!++] = n;
   const fail = new Int32Array(count);
   const longest = new Int32Array(count);
-  // Children by parent, for the breadth-first pass that sets failure links.
-  const children: [number, number][][] = Array.from({ length: count }, () => []);
-  for (const [key, child] of next) children[Math.floor(key / 0x10000)]!.push([key % 0x10000, child]);
-  const queue: number[] = [];
-  for (const [, child] of children[0]!) queue.push(child);
-  for (let q = 0; q < queue.length; q++) {
-    const node = queue[q]!;
-    longest[node] = Math.max(terminal[node]!, longest[fail[node]!]!);
-    for (const [code, child] of children[node]!) {
-      let f = fail[node]!;
-      while (f !== 0 && !next.has(step(f, code))) f = fail[f]!;
-      const to = next.get(step(f, code));
-      fail[child] = to !== undefined && to !== child ? to : 0;
-      queue.push(child);
+  for (const node of order) {
+    if (depth[node]! > 1) {
+      const c = code[node]!;
+      let f = fail[parent[node]!]!;
+      let to = go(keys, targets, f, c);
+      while (to === -1 && f !== 0) {
+        f = fail[f]!;
+        to = go(keys, targets, f, c);
+      }
+      fail[node] = to === -1 || to === node ? 0 : to;
     }
+    longest[node] = Math.max(terminal[node]!, longest[fail[node]!]!);
   }
-  let reach = 0;
-  for (const needle of needles) reach = Math.max(reach, needle.length);
-  return { size: kept, next, fail, longest, reach };
+  return { size: kept, keys, values: targets, fail, longest, reach };
 }
 
 /** Escape a literal for a RegExp. */
@@ -187,7 +217,7 @@ function shapes(text: string): { text: string; count: number } {
  */
 function known(text: string, secrets: KnownSecrets, limit = text.length): { text: string; count: number } {
   if (!secrets.size) return { text: text.slice(0, limit), count: 0 };
-  const { next, fail, longest } = secrets;
+  const { keys, values, fail, longest } = secrets;
   // One pass over the text. At each position the longest form ending there is the only one that matters: every
   // shorter form ending there lies inside it. Each such span is a `[start, end)` range to replace, and it is merged
   // into the ranges already found as it is read, so memory is one pair of numbers per separate replacement, never
@@ -197,12 +227,12 @@ function known(text: string, secrets: KnownSecrets, limit = text.length): { text
   let node = 0;
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
-    let to = next.get(step(node, code));
-    while (to === undefined && node !== 0) {
+    let to = go(keys, values, node, code);
+    while (to === -1 && node !== 0) {
       node = fail[node]!;
-      to = next.get(step(node, code));
+      to = go(keys, values, node, code);
     }
-    node = to ?? 0;
+    node = to === -1 ? 0 : to;
     const length = longest[node]!;
     if (!length) continue;
     let start = i + 1 - length;

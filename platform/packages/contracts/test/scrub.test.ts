@@ -4,6 +4,7 @@ import {
   SCRUB_MAX_DEPTH,
   SCRUB_MAX_INPUT,
   SCRUB_MAX_NEEDLE_CHARS,
+  SCRUB_MAX_SECRET_LENGTH,
   SCRUB_MAX_SECRETS,
   SCRUB_TRUNCATED,
   ToolPolicyDeclaration,
@@ -150,9 +151,9 @@ describe("bounds", () => {
   });
 
   it("is not slowed by secrets that share a long prefix with the text", () => {
-    // Each value shares 16,000 characters with the text; a matcher that compares every candidate from every
+    // Each value shares 8,000 characters with the text; a matcher that compares every candidate from every
     // position does billions of comparisons here.
-    const four = Array.from({ length: 4 }, (_, i) => `${"a".repeat(16_000)}${i}`);
+    const four = Array.from({ length: 4 }, (_, i) => `${"a".repeat(8_000)}${i}`);
     let started = performance.now();
     let r = scrubText("a".repeat(20_000), knownSecrets(four));
     expect(performance.now() - started).toBeLessThan(1000);
@@ -167,13 +168,34 @@ describe("bounds", () => {
   });
 
   it("ignores values once their forms pass SCRUB_MAX_NEEDLE_CHARS, keeping the ones before", () => {
-    const big = Array.from({ length: 64 }, (_, i) => `${String(i).padStart(4, "0")}${"x".repeat(16_000)}`);
+    const big = Array.from({ length: 64 }, (_, i) => `${String(i).padStart(4, "0")}${"x".repeat(SCRUB_MAX_SECRET_LENGTH - 4)}`);
     const k = knownSecrets(big);
     expect(k.size).toBeGreaterThan(0);
     expect(k.size).toBeLessThan(64);
     expect(scrubText(big[0]!, k).value).toBe(SCRUBBED);
     expect(scrubText(big[63]!, k).value).toBe(big[63]);
-    expect(SCRUB_MAX_NEEDLE_CHARS).toBeGreaterThan(16_000 * 5);
+    expect(SCRUB_MAX_NEEDLE_CHARS).toBeGreaterThan(SCRUB_MAX_SECRET_LENGTH * 5);
+  });
+
+  it("always has room for one value of the longest length, in any script", () => {
+    const wide = "\u{1F511}".repeat(SCRUB_MAX_SECRET_LENGTH / 2);
+    const k = knownSecrets([wide]);
+    expect(k.size).toBe(1);
+    expect(scrubText(`x ${wide} y`, k).value).toBe(`x ${SCRUBBED} y`);
+  });
+
+  it("keeps memory bounded while it builds the matcher for values with many distinct prefixes", () => {
+    let seed = 7;
+    const printable = () => String.fromCharCode(33 + ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 94));
+    const values = Array.from({ length: 64 }, () => Array.from({ length: SCRUB_MAX_SECRET_LENGTH }, printable).join(""));
+    // Typed arrays live outside the JS heap, so both are counted.
+    const used = () => process.memoryUsage().heapUsed + process.memoryUsage().arrayBuffers;
+    const before = used();
+    const k = knownSecrets(values);
+    const grew = used() - before;
+    expect(k.size).toBeGreaterThan(0);
+    expect(grew).toBeLessThan(48 * 1024 * 1024);
+    expect(scrubText(values[0]!, k).value).toBe(SCRUBBED);
   });
 
   it("keeps memory bounded when a value matches at every position", () => {
