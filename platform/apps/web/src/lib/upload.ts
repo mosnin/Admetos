@@ -49,6 +49,12 @@ export async function uploadFile(client: AdmetosClient, file: Blob & { name: str
     ? null
     : await client.driveStartUpload({ name: file.name, bytes: file.size, ...(file.type ? { mediaType: file.type } : {}), folder: target.folder, ...(target.space ? { space: target.space } : {}), ...(target.replace ? { replace: target.replace } : {}) });
   const handle = opts.handle ?? ticket!.handle;
+  // Cancelled while Drive was beginning it: nobody holds this handle to give it up, so give it up here and
+  // free the space it reserved now, not when it expires. Best effort.
+  if (ticket && opts.signal?.aborted) {
+    await client.driveAbortUpload(handle).catch(() => undefined);
+    throw stopped();
+  }
   opts.onHandle?.(handle);
   const partBytes = ticket?.partBytes ?? 8 * 1024 * 1024;
   const parts = ticket?.parts ?? Math.max(1, Math.ceil(file.size / partBytes));

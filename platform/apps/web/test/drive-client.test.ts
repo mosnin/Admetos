@@ -75,6 +75,30 @@ describe("uploadFile", () => {
     expect((await c.drive()).items.length).toBe(before + 1);
   });
 
+  it("gives up an upload cancelled before Drive answered its start, so its space is not held", async () => {
+    const c = fakeClient("solo");
+    let begin!: () => void;
+    const started = new Promise<void>((r) => (begin = r));
+    const aborted: string[] = [];
+    let handle = "";
+    const slow = {
+      ...c,
+      driveStartUpload: (input: Parameters<typeof c.driveStartUpload>[0]) => started.then(() => c.driveStartUpload(input)).then((t) => ((handle = t.handle), t)),
+      driveAbortUpload: (h: string) => (aborted.push(h), c.driveAbortUpload(h)),
+      driveSendPart: () => Promise.reject(new Error("no part may be sent")),
+    };
+    const stop = new AbortController();
+    const seen: string[] = [];
+    const run = uploadFile(slow, blob(10, "late.txt"), { folder: null }, { signal: stop.signal, onHandle: (h) => seen.push(h), sleep: noWait });
+    stop.abort();
+    begin();
+    await expect(run).rejects.toMatchObject({ name: "AbortError" });
+    expect(handle).not.toBe("");
+    expect(aborted).toEqual([handle]);
+    expect(seen).toEqual([]);
+    await expect(c.driveUploadStatus(handle)).rejects.toMatchObject({ code: "not_found" });
+  });
+
   it("retries a part when the network blinks, and gives up on a refusal", async () => {
     const c = fakeClient("solo");
     let blinks = 2;
