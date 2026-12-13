@@ -181,8 +181,11 @@ function known(text: string, secrets: KnownSecrets): { text: string; count: numb
   if (!secrets.size) return { text, count: 0 };
   const { next, fail, longest } = secrets;
   // One pass over the text. At each position the longest form ending there is the only one that matters: every
-  // shorter form ending there lies inside it. Each such span is a `[start, end)` range to replace.
-  const spans: [number, number][] = [];
+  // shorter form ending there lies inside it. Each such span is a `[start, end)` range to replace, and it is merged
+  // into the ranges already found as it is read, so memory is one pair of numbers per separate replacement, never
+  // one per matching position. Ends only grow, so a new span can only reach back over the last ranges kept.
+  const starts: number[] = [];
+  const ends: number[] = [];
   let node = 0;
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
@@ -192,29 +195,25 @@ function known(text: string, secrets: KnownSecrets): { text: string; count: numb
       to = next.get(step(node, code));
     }
     node = to ?? 0;
-    const length = longest[node];
-    if (length) spans.push([i + 1 - length, i + 1]);
-  }
-  if (!spans.length) return { text, count: 0 };
-  // Overlapping spans become one replacement. Starts are not in order (a longer form can end later and start
-  // earlier), so sort them; there is at most one span per position.
-  spans.sort((a, b) => a[0] - b[0]);
-  let count = 0;
-  let out = "";
-  let from = 0;
-  let [start, end] = spans[0]!;
-  for (let k = 1; k <= spans.length; k++) {
-    const span = spans[k];
-    if (span && span[0] < end) {
-      end = Math.max(end, span[1]);
-      continue;
+    const length = longest[node]!;
+    if (!length) continue;
+    let start = i + 1 - length;
+    while (starts.length && start < ends[ends.length - 1]!) {
+      start = Math.min(start, starts.pop()!);
+      ends.pop();
     }
-    out += text.slice(from, start) + SCRUBBED;
-    count++;
-    from = end;
-    if (span) [start, end] = span;
+    starts.push(start);
+    ends.push(i + 1);
   }
-  return { text: out + text.slice(from), count };
+  if (!starts.length) return { text, count: 0 };
+  const parts: string[] = [];
+  let from = 0;
+  for (let k = 0; k < starts.length; k++) {
+    parts.push(text.slice(from, starts[k]), SCRUBBED);
+    from = ends[k]!;
+  }
+  parts.push(text.slice(from));
+  return { text: parts.join(""), count: starts.length };
 }
 
 export interface Scrubbed<T> {

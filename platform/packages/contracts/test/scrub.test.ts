@@ -153,6 +153,16 @@ describe("bounds", () => {
     expect(SCRUB_MAX_NEEDLE_CHARS).toBeGreaterThan(16_000 * 5);
   });
 
+  it("keeps memory bounded when a value matches at every position", () => {
+    const k = knownSecrets(["a".repeat(12)]);
+    const before = process.memoryUsage().heapUsed;
+    const out = scrubText("a".repeat(SCRUB_MAX_INPUT), k);
+    const grew = process.memoryUsage().heapUsed - before;
+    expect(out.value).toBe(SCRUBBED);
+    expect(out.count).toBe(1);
+    expect(grew).toBeLessThan(64 * 1024 * 1024);
+  });
+
   it("replaces overlapping values once, and a value inside another", () => {
     const outer = "fake-outer-0123-fake-inner-4567";
     const inner = "fake-inner-4567";
