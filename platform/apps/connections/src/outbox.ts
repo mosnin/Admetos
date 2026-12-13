@@ -20,11 +20,22 @@ export interface PendingEvent {
   actor: { type: ActorType; id: string };
 }
 
-/** `id`: a fixed event id (a provider delivery's), so writing the same event twice keeps one row. */
-export function eventStatement(db: D1Database, e: PendingEvent, now: number, id?: string): D1PreparedStatement {
-  return db
-    .prepare("INSERT INTO outbox (id, org_id, type, subject, data, actor_type, actor_id, traceparent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING")
-    .bind(id ?? newId("evt"), e.orgId, e.type, e.subject, JSON.stringify(e.data), e.actor.type, e.actor.id, outboundTraceparent() ?? null, now);
+/** A condition an event row is written under, inside the same batch: `sql` is a boolean SQL expression. */
+export interface EventGuard {
+  sql: string;
+  binds: unknown[];
+}
+
+/**
+ * `id`: a fixed event id (a provider delivery's), so writing the same event twice keeps one row.
+ * `guard`: write the row only if the condition holds when the statement runs, so an event never
+ * outlives a change its batch's own conditional write refused.
+ */
+export function eventStatement(db: D1Database, e: PendingEvent, now: number, id?: string, guard?: EventGuard): D1PreparedStatement {
+  const values = [id ?? newId("evt"), e.orgId, e.type, e.subject, JSON.stringify(e.data), e.actor.type, e.actor.id, outboundTraceparent() ?? null, now];
+  const columns = "INSERT INTO outbox (id, org_id, type, subject, data, actor_type, actor_id, traceparent, created_at)";
+  if (guard) return db.prepare(`${columns} SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql} ON CONFLICT (id) DO NOTHING`).bind(...values, ...guard.binds);
+  return db.prepare(`${columns} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`).bind(...values);
 }
 
 interface Row {

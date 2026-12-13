@@ -50,6 +50,7 @@ const PENDING: [RegExp, string][] = [
   [/^\/api\/approvals\/[^/]+\/votes$/, "Govern vote for a person token (ADR 0026, 0051)"],
   [/^\/api\/mandates\/[^/]+\/revoke$/, "mandate revoke for a person token (ADR 0040, 0051)"],
   [/^\/api\/chat\/[^/]+$/, "agent layer conversation (ADR 0027, 0054)"],
+  [/^\/api\/connections\/[^/]+\/slack\/channels$/, "connections Slack channel choice through Accounts for a person (ADR 0069, 0051)"],
 ];
 
 const client = (env: Env): Client => ({ issuer: env.ISSUER, clientId: env.CLIENT_ID, clientSecret: env.CLIENT_SECRET });

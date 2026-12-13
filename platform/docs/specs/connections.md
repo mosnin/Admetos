@@ -47,6 +47,8 @@ Accounts calls the service as itself, with a five-minute token it signs (`connec
 | `DELETE /v1/manage/connections/:id` | Its owner or an admin: revoked at once, removed at the provider, grants deleted. |
 | `PUT`, `DELETE /v1/manage/connections/:id/grants/:grantee` | Its owner or an admin grants or revokes. |
 | `PUT /v1/manage/instant` | `{ enabled }`, owners and admins. |
+| `GET /v1/manage/connections/:id/slack/channels[?cursor=]` | The owner of an active Slack link only (anyone else: `not_found`): a page of at most 200 channels they can read, asked of Slack with their own link, with `selected`, `readable` and `revision` (ADR 0069). |
+| `PUT /v1/manage/connections/:id/slack/channels` | The owner only: `{ channels, revision }` replaces the choice. Refused: over 200 (`too_many_channels`), a channel they cannot read now (`not_readable`), an older revision (`stale_revision`, 409). Nothing is chosen by default. |
 
 A pending connection the person abandons fails after an hour (`expirePending`, the cron).
 
@@ -58,6 +60,7 @@ Products call the service with a token at `urn:admetos:connections` and scopes `
 |---|---|---|
 | `GET /v1/toolkits[?actor=person:<id>\|agent:<id>]` | `connections:read` | Every catalog toolkit with `usable` for this caller. |
 | `GET /v1/tools?toolkits=gmail,slack` | `connections:read` | The provider's tool schemas for usable toolkits (Instant toolkits: catalog tools only). |
+| `GET /v1/slack/links[?actor=person:<id>]` | `connections:read` | The person-owned active Slack links the product may use for the actor, each with its channel choice, as `SlackKnowledgeLinkView` (ADR 0069). |
 | `POST /v1/execute` | `connections:use` | `{ tool, arguments, actor?, connection? }` answers `{ ok, data?, error?: { code, message }, receipt, source, connection?, credits?, traceId? }`. |
 
 Error codes are a closed set a product can branch on (`EXECUTE_ERRORS`): `unknown_tool`, `not_connected`, `not_permitted`, `instant_off`, `wallet_unavailable`, `payment_required`, `invalid_arguments`, `provider_error`, `provider_unavailable`. Provider text never reaches a client. A product may call any tool of a toolkit it may use (its own policy applies); only the gateway restricts callers to the declared catalog tools.
@@ -96,6 +99,7 @@ Published as the platform publisher `connections` through an outbox, ids only (n
 | `com.admetos.connections.connection.connected` | the connection's URN | `toolkit`, `owner` |
 | `com.admetos.connections.connection.disconnected` | the connection's URN | `toolkit`, `owner`, `reason` |
 | `com.admetos.connections.tool.called` | the call's URN | `toolkit`, `tool`, `outcome`, `source`, `principal`, `credits?` |
+| `com.admetos.connections.connection.channels_changed` | the connection's URN | `toolkit`, `owner`, `revision`, `selected`, `readable`, `reason` (`selected` or `readability`): channel ids, never names |
 
 Each carries the W3C `traceparent` of the request that caused it.
 
@@ -129,7 +133,9 @@ Accounts sends its lifecycle events to `POST /v1/lifecycle` from its outbox, alo
 | `installation.removed` | Grants to the app are deleted; removing Connections itself revokes every connection in the org and turns Instant off. |
 | `organization.deleted` | Every connection in the org is revoked and Instant turned off. |
 
-Revoked connections are removed at the provider by the cron (`removeRevoked`), then deleted with their grants.
+Revoked connections are removed at the provider by the cron (`removeRevoked`), then deleted with their grants. A revoke deletes a Slack link's channel choice in the same batch; consumers forget what it brought in on `connection.disconnected` (`slackKnowledgeToForgetOnEvent`).
+
+The cron also asks Slack again, with each owner's link, which chosen channels they can still read (`recheckSlackChoices`: every six hours a link, five links a run) and publishes `channels_changed` when that moved.
 
 ## Rate limits (ADR 0062)
 

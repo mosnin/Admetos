@@ -32,9 +32,19 @@ Allowed: a person links Slack in Connections, chooses channels, and a product or
 
 Not allowed: ingesting from the bot's events or token; ingesting from an org-owned Slack connection; ingesting a channel nobody chose, or one the person can no longer read; letting a member read Slack knowledge from someone else's link; keeping content after its link or channel choice is gone.
 
+## Built
+
+The Admetos side of the choice (2026-12-13):
+
+- **Stored in the connections service** (`apps/connections/src/slack.ts`, migration `0003_slack_channels.sql`): one `slack_channels` row per chosen channel of a person's own active Slack link, ids only, with whether its owner can read it. Nothing is chosen by default; at most `SLACK_CHANNEL_CAP` (200). Each change moves `choice_revision`, and a write is refused unless it names the revision it was made on; the write and its event go in one batch that lands only if that conditional write did.
+- **Only the owner sees or changes it**: `GET` and `PUT /v1/manage/connections/:id/slack/channels`, through Accounts' manage token. Anyone else, an admin included, and any org-owned, unfinished or revoked link, is answered `not_found`; agents and products never reach the manage API. The list is Slack's own answer to the owner's link (`SLACK_LIST_ALL_CHANNELS` through `executeTool`, a receipt per page), a page of at most 200 at a time, readable meaning the owner is in the channel. Every chosen channel is checked readable when chosen (up to ten pages walked); the cron asks again every six hours, a few links a run.
+- **Events, ids only**: `com.admetos.connections.connection.channels_changed` (`SlackChannelsChanged`: the selection, which of it is readable, the revision and whether the owner chose or Slack answered differently) on every change; `connection.disconnected` when the link ends, by its owner, an admin, `member.removed`, `person.erased`, `organization.deleted` or removing Connections, which also deletes the choice. `slackKnowledgeToForgetOnEvent` in `knowledge.ts` turns either event into the items to delete, through `slackKnowledgeToForget`.
+- **Products read the choice** at `GET /v1/slack/links?actor=person:<id>` (`connections:read`): the links they may use for that person, in `SlackKnowledgeLinkView`, which is what `slackKnowledgeRefusal` and `mayReadSlackKnowledge` take.
+- **The screen**: the connection sheet in `apps/web` (Connections) lists the channels on the viewer's own active Slack link and saves the choice. Its two surfaces are pending in production until Accounts reaches the routes for a person, like the rest of that screen (ADR 0051).
+
 ## Not built yet
 
-Storing the channel choice on the connection, the screen to choose channels, and an ingester. Whoever builds them stores the choice in the connections service (it already owns the link and its lifecycle), passes it to these functions, and deletes on `connection.disconnected` and on every choice change.
+An ingester. It reads the links from `GET /v1/slack/links`, fetches history with the owner's link through `execute`, asks `slackKnowledgeRefusal` before keeping anything, and deletes what `slackKnowledgeToForgetOnEvent` names on every `channels_changed` and `connection.disconnected`.
 
 ## Rejected
 

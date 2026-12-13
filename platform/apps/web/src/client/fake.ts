@@ -4,7 +4,7 @@
 // what the next read returns, the way the real service would.
 import { type AdmetosClient, ClientError, type Page, type WorkFilter } from "./port";
 import { setupLedger } from "../lib/onboarding/ledger";
-import type { Agent, AgentRun, AuditEntry, Home, LiveWork, Approval, Card, ChatMessage, Connection, DriveItem, DriveShareView, DriveSpaceChoice, Mandate, Member, Policy, SetupLedgerEntry, SetupState, Team, Viewer, Wallet, WorkItem } from "./types";
+import type { Agent, AgentRun, AuditEntry, Home, LiveWork, Approval, Card, ChatMessage, Connection, DriveItem, DriveShareView, DriveSpaceChoice, Mandate, Member, Policy, SetupLedgerEntry, SetupState, SlackChannelsPage, Team, Viewer, Wallet, WorkItem } from "./types";
 
 export type Scenario = "new" | "solo" | "org";
 
@@ -300,9 +300,22 @@ function connectionsFor(scenario: Scenario): Connection[] {
       },
       { id: "con_08stripe", provider: "composio", toolkit: "stripe", label: "Stripe", account: "acct_1NorthwindLiveMode", owner: "workspace", status: "active", grants: [{ kind: "agent", id: "agt_09close", name: "Quarterly revenue reconciliation and close assistant" }], connectedAt: ago(60 * 24 * 14) },
       { id: "con_09gmail", provider: "composio", toolkit: "gmail", label: "Gmail", account: "support@northwind.dev", owner: "workspace", status: "active", grants: [{ kind: "agent", id: "agt_08triage", name: "Inbox triage for support@northwind.dev" }], connectedAt: ago(60 * 24 * 30) },
+      { id: "con_10slack", provider: "composio", toolkit: "slack", label: "Slack", account: "ada@northwind.dev", owner: "me", status: "active", grants: [{ kind: "app", id: "stored", name: "Stored" }], connectedAt: ago(60 * 24 * 5) },
     );
   return list;
 }
+
+/** The channels the viewer can read in Slack, for the channel choice (ADR 0069). Ids are Slack's shape. */
+const SLACK_CHANNELS: SlackChannelsPage["channels"] = [
+  ["C0PRODUCT", "product", false],
+  ["C0ROADMAP", "roadmap", false],
+  ["C0DESIGNS", "design-reviews", false],
+  ["G0LEADERS", "leadership", true],
+  ["C0INCIDNT", "incidents", false],
+  ["C0RELEASE", "releases-and-deploys-for-the-northwind-web-and-mobile-apps", false],
+  ["C0SUPPORT", "support-escalations", false],
+  ["G0HIRING1", "hiring-panel", true],
+].map(([id, name, priv]) => ({ id: id as string, name: name as string, private: priv as boolean, selected: false }));
 
 function walletFor(scenario: Scenario): Wallet {
   if (scenario === "new") return { balanceMicros: 0, periodSpendMicros: 0, periodStart: ago(60 * 24 * 7), byAgent: [], budgets: [], ledger: [] };
@@ -776,6 +789,7 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
   const roster = new Set(agentsFor(scenario).map((a) => a.id));
   let mandates = scenario === "new" ? [] : MANDATES.filter((m) => roster.has(m.agent.id)).map((m) => ({ ...m }));
   const chats = new Map<string, ChatMessage[]>();
+  let slackChoice = { selected: ["C0PRODUCT", "C0INCIDNT"], revision: 3 };
   const wait = <T>(value: () => T): Promise<T> =>
     new Promise((resolve, reject) => {
       const run = () => {
@@ -889,6 +903,22 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
       wait(() => page(filter === "everything" ? work : filter === "agents" ? work.filter((w) => w.actor.kind === "agent") : work.filter((w) => w.actor.name === ME.name), cursor)),
     records: () => wait(() => workTableFor(scenario)),
     connections: () => wait(() => connectionsFor(scenario)),
+    slackChannels: (id, cursor) =>
+      wait(() => {
+        if (!connectionsFor(scenario).some((c) => c.id === id && c.toolkit === "slack" && c.owner === "me" && c.status === "active")) throw new ClientError("not_found");
+        const start = cursor ? Number(cursor) : 0;
+        const end = start + 5;
+        const chosen = new Set(slackChoice.selected);
+        return { ...slackChoice, readable: [...slackChoice.selected], channels: SLACK_CHANNELS.slice(start, end).map((c) => ({ ...c, selected: chosen.has(c.id) })), next: end < SLACK_CHANNELS.length ? String(end) : null };
+      }),
+    chooseSlackChannels: (id, channels, revision) =>
+      wait(() => {
+        if (!connectionsFor(scenario).some((c) => c.id === id && c.toolkit === "slack" && c.owner === "me" && c.status === "active")) throw new ClientError("not_found");
+        if (revision !== slackChoice.revision) throw new ClientError("conflict");
+        if (channels.length > 200 || channels.some((ch) => !SLACK_CHANNELS.some((c) => c.id === ch))) throw new ClientError("invalid");
+        slackChoice = { selected: [...new Set(channels)], revision: revision + 1 };
+        return { ...slackChoice, readable: [...slackChoice.selected] };
+      }),
     cards: () =>
       wait((): Card[] =>
         scenario === "new"

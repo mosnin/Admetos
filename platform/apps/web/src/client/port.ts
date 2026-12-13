@@ -30,6 +30,8 @@ import type {
   SetupInput,
   SetupLedgerEntry,
   SetupState,
+  SlackChannelsPage,
+  SlackChoice,
   Team,
   Viewer,
   Wallet,
@@ -66,6 +68,10 @@ export interface AdmetosClient {
   /** Every piece of work the viewer's agents are doing or did, across products, newest first. */
   records(): Promise<LiveWork[]>;
   connections(): Promise<Connection[]>;
+  /** The viewer's own active Slack link only: a page of the channels they can read, with their choice (ADR 0069). */
+  slackChannels(connectionId: string, cursor?: string): Promise<SlackChannelsPage>;
+  /** Replace the choice. `revision` is the one the viewer saw; an older one answers `conflict`. */
+  chooseSlackChannels(connectionId: string, channels: string[], revision: number): Promise<SlackChoice>;
   cards(): Promise<Card[]>;
   wallet(): Promise<Wallet>;
   mandates(): Promise<Mandate[]>;
@@ -155,6 +161,8 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   work: { status: "live", source: "events GET /v1/activity (events:read) and /v1/links cards" },
   records: { status: "pending", source: "run cards across products from the links graph, by agent (ADR 0029, 0051)" },
   connections: { status: "pending", source: "connections person read (ADR 0035 decision 7, 0045, 0046, 0051)" },
+  slackChannels: { status: "pending", source: "connections GET /v1/manage/connections/:id/slack/channels, reached through Accounts for a person (ADR 0069, 0051)" },
+  chooseSlackChannels: { status: "pending", source: "connections PUT /v1/manage/connections/:id/slack/channels, reached through Accounts for a person (ADR 0069, 0051)" },
   cards: { status: "pending", source: "card vault person read (ADR 0036, 0051)" },
   wallet: { status: "live", source: "billing GET /v1/wallet, /v1/ledger, /v1/budgets (wallet:read)" },
   mandates: { status: "pending", source: "mandate store person read (ADR 0031, 0040, 0051)" },

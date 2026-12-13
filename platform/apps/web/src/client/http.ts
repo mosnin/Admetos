@@ -51,6 +51,8 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     decide: (handle, vote, key) => post(`/api/approvals/${encodeURIComponent(handle)}/votes`, { vote }, key),
     records: pending("records"),
     connections: pending("connections"),
+    slackChannels: pending("slackChannels"),
+    chooseSlackChannels: (id, channels, revision) => post(`/api/connections/${encodeURIComponent(id)}/slack/channels`, { channels, revision }),
     cards: pending("cards"),
     mandates: pending("mandates"),
     revokeMandate: (id, key) => post(`/api/mandates/${encodeURIComponent(id)}/revoke`, {}, key),

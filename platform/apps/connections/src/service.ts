@@ -30,6 +30,7 @@ import { createLogger, currentTrace, errorFields, setSpanAttributes } from "@adm
 import {
   PENDING_TTL_MS,
   deleteGrant,
+  forgetChoicesStatement,
   getConnection,
   insertConnection,
   instantEnabled,
@@ -424,6 +425,7 @@ export async function disconnect(core: Core, orgId: string, v: Viewer, id: strin
   if (!manages(c, v)) throw new Refused(403, "forbidden", "only its owner or an admin disconnects it");
   const now = core.now();
   await core.db.batch([
+    forgetChoicesStatement(core.db, "id = ?", c.id),
     revokeStatement(core.db, "id = ?", now, c.id),
     eventStatement(core.db, { orgId, type: CONNECTIONS_EVENT_TYPES.disconnected, subject: connectionsUrn("connection", c.id), data: { toolkit: c.toolkit, owner: c.owner, reason: "disconnected" }, actor: { type: "user", id: v.id } }, now),
   ]);
@@ -473,6 +475,7 @@ export async function applyLifecycle(core: Core, orgId: string, delivery: Lifecy
           eventStatement(db, { orgId, type: CONNECTIONS_EVENT_TYPES.disconnected, subject: connectionsUrn("connection", r.id), data: { toolkit: r.toolkit, owner: r.owner_kind === "org" ? { kind: "org" } : { kind: "person", id: r.owner_id }, reason: e.type }, actor: { type: "system", id: "accounts" } }, now),
         );
       }
+      stmts.push(forgetChoicesStatement(db, where, ...binds));
       stmts.push(revokeStatement(db, where, now, ...binds));
     };
     switch (effect.kind) {
@@ -533,7 +536,11 @@ export async function removeRevoked(core: Core, orgId?: string, limit = 50): Pro
         if (!core.provider) continue;
         await core.provider.remove(r.provider_account_id);
       }
-      await core.db.batch([core.db.prepare("DELETE FROM grants WHERE connection_id = ?").bind(r.id), core.db.prepare("DELETE FROM connections WHERE id = ?").bind(r.id)]);
+      await core.db.batch([
+        core.db.prepare("DELETE FROM slack_channels WHERE connection_id = ?").bind(r.id),
+        core.db.prepare("DELETE FROM grants WHERE connection_id = ?").bind(r.id),
+        core.db.prepare("DELETE FROM connections WHERE id = ?").bind(r.id),
+      ]);
       removed++;
     } catch (err) {
       log.warn("provider removal failed; retried later", { connection: r.id, ...errorFields(err) });

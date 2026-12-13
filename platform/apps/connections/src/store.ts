@@ -148,6 +148,11 @@ export function revokeStatement(db: D1Database, where: string, ...binds: unknown
   return db.prepare(`UPDATE connections SET status = 'revoked', updated_at = ? WHERE status != 'revoked' AND ${where}`).bind(...binds);
 }
 
+/** Delete the Slack channel choices (ADR 0069) of the links a revoke is about to end: in the revoke's own batch, before it. */
+export function forgetChoicesStatement(db: D1Database, where: string, ...binds: unknown[]): D1PreparedStatement {
+  return db.prepare(`DELETE FROM slack_channels WHERE connection_id IN (SELECT id FROM connections WHERE status != 'revoked' AND ${where})`).bind(...binds);
+}
+
 export interface Receipt {
   id: string;
   orgId: string;

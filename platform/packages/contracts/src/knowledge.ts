@@ -1,4 +1,5 @@
-import { mayUse, type ConnectionPrincipal, type UsableConnection } from "./connections.js";
+import { z } from "zod";
+import { CONNECTIONS_EVENT_TYPES, ConnectionId, ConnectionOwner, ConnectionStatus, Grantee, connectionsUrn, mayUse, type ConnectionPrincipal, type UsableConnection } from "./connections.js";
 
 /**
  * Slack as knowledge (ADR 0069). Slack content becomes Admetos knowledge
@@ -83,4 +84,78 @@ export function slackKnowledgeToForget(items: readonly SlackKnowledgeItem[], lin
 export function mayReadSlackKnowledge(item: SlackKnowledgeItem, links: readonly SlackKnowledgeLink[], reader: ConnectionPrincipal): boolean {
   const link = kept(item, links);
   return link !== undefined && mayUse(link, reader);
+}
+
+// ---- the stored choice -------------------------------------------------------------
+
+/** The most channels one Slack link may choose. A choice over it is refused, never cut short. */
+export const SLACK_CHANNEL_CAP = 200;
+
+/** A Slack channel id: a public (`C…`) or private (`G…`, or `C…` on newer workspaces) conversation. Never a direct message. */
+export const SlackChannelId = z.string().regex(/^[CG][A-Z0-9]{2,31}$/);
+
+/**
+ * A Slack link as the connections service answers it to a product (`GET
+ * /v1/slack/links`): exactly what `slackKnowledgeRefusal`,
+ * `slackKnowledgeToForget` and `mayReadSlackKnowledge` take. `revision`
+ * counts every change to the choice or to what the owner can read.
+ */
+export const SlackKnowledgeLinkView = z.object({
+  id: ConnectionId,
+  toolkit: z.literal(SLACK_TOOLKIT),
+  owner: ConnectionOwner,
+  status: ConnectionStatus,
+  grants: z.array(Grantee).max(100),
+  selected: z.array(SlackChannelId).max(SLACK_CHANNEL_CAP),
+  readable: z.array(SlackChannelId).max(SLACK_CHANNEL_CAP),
+  revision: z.number().int().nonnegative(),
+});
+export type SlackKnowledgeLinkView = z.infer<typeof SlackKnowledgeLinkView>;
+
+/** Why a link's choice changed: its owner chose again, or Slack answered differently about what they can read. */
+export const SLACK_CHOICE_REASONS = ["selected", "readability"] as const;
+
+/**
+ * The data of `com.admetos.connections.connection.channels_changed`, whose
+ * subject is the link's URN. Ids only: never a channel's name or a message.
+ * `readable` is the chosen channels the owner can read, as Slack last answered.
+ */
+export const SlackChannelsChanged = z.object({
+  toolkit: z.literal(SLACK_TOOLKIT),
+  owner: ConnectionOwner,
+  revision: z.number().int().nonnegative(),
+  selected: z.array(SlackChannelId).max(SLACK_CHANNEL_CAP),
+  readable: z.array(SlackChannelId).max(SLACK_CHANNEL_CAP),
+  reason: z.enum(SLACK_CHOICE_REASONS),
+});
+export type SlackChannelsChanged = z.infer<typeof SlackChannelsChanged>;
+
+/** The connection id a connections event is about, from its subject. */
+function connectionOf(subject: string): string | undefined {
+  const prefix = connectionsUrn("connection", "");
+  if (!subject.startsWith(prefix)) return undefined;
+  const id = ConnectionId.safeParse(subject.slice(prefix.length));
+  return id.success ? id.data : undefined;
+}
+
+/**
+ * The ids of stored items to delete when a connections event arrives, using
+ * `slackKnowledgeToForget` itself: every item of a link that was disconnected
+ * (by its owner, an admin, `member.removed`, `person.erased`,
+ * `organization.deleted` or removing Connections), and every item of a link
+ * whose choice changed that is no longer in a chosen, readable channel. Items
+ * of other links are never touched. An event of another type, or one whose
+ * data does not parse, forgets nothing: the next read still refuses through
+ * `mayReadSlackKnowledge`.
+ */
+export function slackKnowledgeToForgetOnEvent(items: readonly SlackKnowledgeItem[], event: { type: string; subject?: string | undefined; data?: unknown }): string[] {
+  const id = event.subject ? connectionOf(event.subject) : undefined;
+  if (!id) return [];
+  const mine = items.filter((i) => i.connectionId === id);
+  if (event.type === CONNECTIONS_EVENT_TYPES.disconnected) return slackKnowledgeToForget(mine, []);
+  if (event.type !== CONNECTIONS_EVENT_TYPES.channelsChanged) return [];
+  const d = SlackChannelsChanged.safeParse(event.data);
+  if (!d.success) return [];
+  // Forgetting reads only the link's id, owner, status and choice; grants decide reads, not deletions.
+  return slackKnowledgeToForget(mine, [{ id, toolkit: SLACK_TOOLKIT, owner: d.data.owner, status: "active", grants: [], selected: d.data.selected, readable: d.data.readable }]);
 }

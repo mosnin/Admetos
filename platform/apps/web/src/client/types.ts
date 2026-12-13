@@ -139,6 +139,21 @@ export interface Connection {
   connectedAt: string;
 }
 
+/** A person's own Slack link: the channels they can read, and which of them they chose to make knowledge (ADR 0069). */
+export interface SlackChoice {
+  selected: string[];
+  /** The chosen channels the person can still read. */
+  readable: string[];
+  /** Sent back with a change; a change made on an older one is refused as a conflict. */
+  revision: number;
+}
+
+export interface SlackChannelsPage extends SlackChoice {
+  channels: { id: string; name: string; private: boolean; selected: boolean }[];
+  /** Opaque; null on the last page. */
+  next: string | null;
+}
+
 export interface Card {
   id: string;
   brand: string;
