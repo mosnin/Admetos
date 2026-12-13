@@ -5,6 +5,7 @@ import { fakeClient } from "../src/client/fake";
 import { httpClient } from "../src/client/http";
 import { ClientError } from "../src/client/port";
 import { uploadFile } from "../src/lib/upload";
+import { driveKey } from "../src/pages/drive";
 
 const MiB = 1024 * 1024;
 const blob = (size: number, name = "big.bin") => Object.assign(new Blob([new Uint8Array(size)]), { name });
@@ -99,6 +100,16 @@ describe("uploadFile", () => {
   });
 });
 
+describe("the Drive page's cache keys", () => {
+  it("keeps each space's root and trash apart", () => {
+    expect(driveKey({})).toBe("drive");
+    expect(driveKey({ space: "private" })).toBe("drive:private");
+    expect(driveKey({ trash: true })).toBe("drive:trash");
+    expect(driveKey({ trash: true, space: "private" })).toBe("drive:trash:private");
+    expect(driveKey({ folder: "fld_1" })).toBe("drive:fld_1");
+  });
+});
+
 describe("the fake Drive", () => {
   it("makes folders, names the path above, and moves files into them", async () => {
     const c = fakeClient("solo");
@@ -122,6 +133,18 @@ describe("the fake Drive", () => {
     await c.driveTrash("fl_q4");
     await c.drivePurge("fl_q4");
     expect((await c.drive({ trash: true })).items).toEqual([]);
+  });
+
+  it("keeps Only me apart: its folders say so, and its trash is its own", async () => {
+    const c = fakeClient("org");
+    const mine = await c.driveNewFolder({ name: "Mine", parent: null, space: "private" });
+    expect((await c.drive({ folder: mine.id })).folder).toMatchObject({ name: "Mine", space: "private" });
+    expect((await c.drive({ folder: "fld_reports" })).folder).toMatchObject({ space: "workspace" });
+    await c.driveTrash(mine.id);
+    expect((await c.drive({ trash: true, space: "private" })).items.map((d) => d.id)).toEqual([mine.id]);
+    expect((await c.drive({ trash: true })).items.map((d) => d.id)).not.toContain(mine.id);
+    await c.driveRestore(mine.id);
+    expect((await c.drive({ space: "private" })).items.map((d) => d.id)).toEqual([mine.id]);
   });
 
   it("a trashed folder takes what is inside with it, and lists once in the trash", async () => {

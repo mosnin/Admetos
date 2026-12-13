@@ -489,12 +489,12 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
   return {
     drive: ({ folder, space = "workspace", trash = false }: { folder?: string; space?: DriveSpaceChoice; trash?: boolean } = {}) =>
       wait(() => {
-        if (trash) return { folder: null, items: [...nodes.values()].filter((n) => n.trashedAt && (n.parent === null || !hidden(need(n.parent)))).map(view).sort(newest), path: [] };
+        if (trash) return { folder: null, items: [...nodes.values()].filter((n) => n.trashedAt && n.space === space && (n.parent === null || !hidden(need(n.parent)))).map(view).sort(newest), path: [] };
         if (folder && (hidden(need(folder)) || need(folder).item.kind !== "folder")) throw new ClientError("not_found");
         const items = [...nodes.values()].filter((n) => n.parent === (folder ?? null) && n.space === (folder ? need(folder).space : space) && !n.trashedAt).map(view).sort(newest);
         const path: { id: string; name: string }[] = [];
         for (let at = folder ? need(folder).parent : null; at; at = need(at).parent) path.unshift({ id: at, name: need(at).item.name });
-        return { folder: folder ? { id: folder, name: need(folder).item.name } : null, items, path };
+        return { folder: folder ? { id: folder, name: need(folder).item.name, space: need(folder).space } : null, items, path };
       }),
     driveSearch: (q: string) =>
       wait(() => {

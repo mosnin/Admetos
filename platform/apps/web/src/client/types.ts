@@ -228,7 +228,7 @@ export type DriveSpaceChoice = "workspace" | "private";
 /** One folder listing: what is in it, and the folders above it for the breadcrumbs, outermost first. */
 export interface DriveFolderView {
   /** The folder being listed; null at the top of a space and in the trash. */
-  folder: { id: string; name: string } | null;
+  folder: { id: string; name: string; space: DriveSpaceChoice } | null;
   items: DriveItem[];
   path: { id: string; name: string }[];
 }

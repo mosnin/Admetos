@@ -85,7 +85,7 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
       if (folder && !idOk(folder, "fld_")) return json({ error: "not_found" }, 404);
       const trash = url.searchParams.get("trash") === "1";
       const r = await drive.list(c, { space: spaceOf(url.searchParams.get("space"), c), folderId: folder || null, ...(trash ? { trashed: true } : {}) });
-      return answer(r, (l): DriveFolderView => ({ folder: l.folder ? { id: l.folder.id, name: l.folder.name } : null, items: toDriveItems(l, viewer, { trash }), path: (l.path ?? []).map((f) => ({ id: f.id, name: f.name })) }));
+      return answer(r, (l): DriveFolderView => ({ folder: l.folder ? { id: l.folder.id, name: l.folder.name, space: l.folder.space.kind === "private" ? "private" : "workspace" } : null, items: toDriveItems(l, viewer, { trash }), path: (l.path ?? []).map((f) => ({ id: f.id, name: f.name })) }));
     }
     if (seg[0] === "search" && seg.length === 1) {
       const q = (url.searchParams.get("q") ?? "").trim().slice(0, 200);

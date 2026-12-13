@@ -44,7 +44,8 @@ export function driveSummary(items: DriveItem[]): string {
 
 /** The cache key of one listing, so the page, the move picker and tests agree on it. */
 export function driveKey(at: { folder?: string; space?: DriveSpaceChoice; trash?: boolean }): string {
-  return at.trash ? "drive:trash" : at.folder ? `drive:${at.folder}` : at.space === "private" ? "drive:private" : "drive";
+  const mine = at.space === "private" ? ":private" : "";
+  return at.trash ? `drive:trash${mine}` : at.folder ? `drive:${at.folder}` : at.space === "private" ? "drive:private" : "drive";
 }
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -123,7 +124,9 @@ export function DrivePage() {
   const trash = params.get("view") === "trash";
   const personal = viewer?.workspace.personal ?? true;
   const space: DriveSpaceChoice = !personal && params.get("space") === "private" ? "private" : "workspace";
-  const at = trash ? { trash: true } : folder ? { folder } : space === "private" ? { space } : {};
+  // Only me goes with every step: into folders, up the breadcrumbs, into the trash and back.
+  const own = space === "private" ? { space } : {};
+  const at = trash ? { trash: true, ...own } : folder ? { folder } : own;
   const r = useResource(driveKey(at), (c) => c.drive(at));
   const usage = useResource("drive:usage", (c) => c.driveUsage());
   const [q, setQ] = useState("");
@@ -145,8 +148,11 @@ export function DrivePage() {
     if (query) found.reload();
   };
   const uploads = useUploads(refresh);
-  const go = (next: Record<string, string>) => setParams(next);
-  const here = { folder: folder ?? null, space };
+  const view = r.status === "ready" ? r.data : null;
+  // Inside a folder, its own space decides (a folder opened from search may be in either).
+  const home: DriveSpaceChoice = view?.folder?.space ?? space;
+  const go = (next: Record<string, string>) => setParams(home === "private" && !personal ? { ...next, space: home } : next);
+  const here = { folder: folder ?? null, space: home };
   const act = async (what: string, work: () => Promise<unknown>) => {
     setError(null);
     try {
@@ -158,10 +164,9 @@ export function DrivePage() {
       return false;
     }
   };
-  const view = r.status === "ready" ? r.data : null;
   const title = trash ? "Trash" : (view?.folder?.name ?? (folder ? "Folder" : "Drive"));
   const parent = view?.path.at(-1);
-  const up = trash || folder ? () => go(parent ? { folder: parent.id } : space === "private" ? { space } : {}) : null;
+  const up = trash || folder ? () => go(parent ? { folder: parent.id } : {}) : null;
   const searching = query.length > 0 && !trash;
   const onFiles = (list: FileList | null) => {
     if (!list?.length || trash) return;
@@ -235,7 +240,7 @@ export function DrivePage() {
         {uploads.rows.length ? <Uploads u={uploads} /> : null}
         {!personal && !trash && !folder && !searching ? (
           <div>
-            <Segmented label="Space" value={space} onChange={(v) => go(v === "private" ? { space: v } : {})} options={[{ value: "workspace", label: "Workspace" }, { value: "private", label: "Only me" }]} />
+            <Segmented label="Space" value={space} onChange={(v) => setParams(v === "private" ? { space: v } : {})} options={[{ value: "workspace", label: "Workspace" }, { value: "private", label: "Only me" }]} />
           </div>
         ) : null}
         {searching ? (
@@ -255,7 +260,7 @@ export function DrivePage() {
                     setQ={setQ}
                     trash={trash}
                     path={folder ? v : null}
-                    onCrumb={(id) => go(id ? { folder: id } : space === "private" ? { space } : {})}
+                    onCrumb={(id) => go(id ? { folder: id } : {})}
                     onFolder={(id) => go({ folder: id })}
                     onAct={act}
                     onName={(item) => setNaming({ kind: "rename", item })}
@@ -284,7 +289,7 @@ export function DrivePage() {
           const n = naming;
           if (!n) return null;
           try {
-            if (n.kind === "folder") await client.driveNewFolder({ name, parent: folder ?? null, ...(folder ? {} : { space }) });
+            if (n.kind === "folder") await client.driveNewFolder({ name, parent: folder ?? null, ...(folder ? {} : { space: home }) });
             else await client.driveRename(n.item.id, name);
             refresh();
             return null;
@@ -293,7 +298,7 @@ export function DrivePage() {
           }
         }}
       />
-      {moving ? <MoveSheet item={moving} space={space} start={folder ?? null} onClose={() => setMoving(null)} onMove={(to) => act("Moving", () => client.driveMove(moving.id, to))} /> : null}
+      {moving ? <MoveSheet item={moving} space={home} start={folder ?? null} onClose={() => setMoving(null)} onMove={(to) => act("Moving", () => client.driveMove(moving.id, to))} /> : null}
       {sharing ? <ShareSheet item={sharing} solo={personal} onChange={refresh} onClose={() => setSharing(null)} /> : null}
       <Sheet
         open={purging !== null}

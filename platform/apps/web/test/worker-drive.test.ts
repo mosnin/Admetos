@@ -97,12 +97,14 @@ describe("/api/drive", () => {
     const { call } = await harness(DRIVE);
     const r = await call("GET", `/api/drive?folder=${FOLDER}`);
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ folder: { id: FOLDER, name: "Reports" }, path: [{ id: "fld_eeeeeeeeeeeeeeee", name: "Top" }], items: [{ id: FILE, name: "Plan.md" }] });
+    expect(r.body).toMatchObject({ folder: { id: FOLDER, name: "Reports", space: "workspace" }, path: [{ id: "fld_eeeeeeeeeeeeeeee", name: "Top" }], items: [{ id: FILE, name: "Plan.md" }] });
     expect(calls[0]).toEqual({ method: "list", args: [CALLER, { space: { kind: "workspace" }, folderId: FOLDER }] });
     await call("GET", "/api/drive?space=private");
     expect(calls[1]!.args[1]).toEqual({ space: { kind: "private", userId: "usr_1" }, folderId: null });
     await call("GET", "/api/drive?trash=1");
     expect(calls[2]!.args[1]).toEqual({ space: { kind: "workspace" }, folderId: null, trashed: true });
+    await call("GET", "/api/drive?trash=1&space=private");
+    expect(calls[3]!.args[1]).toEqual({ space: { kind: "private", userId: "usr_1" }, folderId: null, trashed: true });
     expect((await call("GET", "/api/drive?folder=../../etc")).status).toBe(404);
   });
 

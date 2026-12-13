@@ -208,7 +208,7 @@ describe("the same bytes, stored once", () => {
     expect(w.blobs.objects.size).toBe(1);
     expect(w.usageRow()).toMatchObject({ used_bytes: 14, reserved_bytes: 0 });
     expect(await body(await readContent(w.drive, person(BOB), b.id))).toBe("the same words");
-    expect(w.raw.prepare("SELECT detail FROM audit_log WHERE target = ? AND action = 'file.created'").get(b.id)).toMatchObject({ detail: expect.stringContaining("deduplicated") });
+    expect(w.raw.prepare("SELECT detail FROM audit_log WHERE target = ? AND action = 'file.deduplicated'").get(b.id)).toBeTruthy();
     // Purging the file that brought the bytes hands them to the one still reading them.
     await trash(w.drive, person(ADA), a.id);
     await purge(w.drive, person(ADA), a.id);
@@ -219,6 +219,95 @@ describe("the same bytes, stored once", () => {
     await purge(w.drive, person(BOB), b.id);
     expect(w.blobs.objects.size).toBe(0);
     expect(w.usageRow()).toMatchObject({ used_bytes: 0 });
+  });
+
+  /** Run `step` just before the first batch holding a statement that matches `sql`. */
+  function before(w: ReturnType<typeof world>, sql: RegExp, step: (commit: () => Promise<unknown>) => Promise<unknown>): void {
+    const db = w.drive.db;
+    let fired = false;
+    w.drive.db = {
+      prepare: (q: string) => db.prepare(q),
+      batch: async (stmts: D1PreparedStatement[]) => {
+        if (fired || !stmts.some((s) => sql.test((s as unknown as { sql: string }).sql))) return db.batch(stmts);
+        fired = true;
+        let out: unknown;
+        await step(async () => (out = await db.batch(stmts)));
+        return out ?? db.batch(stmts);
+      },
+    } as unknown as D1Database;
+  }
+  const SHARE = /SET object_key = \?1, counted = 0/;
+  const PURGE = /DELETE FROM file WHERE id/;
+  const counted = (w: ReturnType<typeof world>, id: string) => w.raw.prepare("SELECT v.counted, v.object_key FROM file f JOIN file_version v ON v.id = f.version_id WHERE f.id = ?").get(id) as { counted: number; object_key: string };
+
+  it("keeps the new copy when the file it matched is purged before the version moves to its bytes", async () => {
+    const w = world();
+    const a = await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("the same words") });
+    const aKey = counted(w, a.id).object_key;
+    before(w, SHARE, async () => {
+      await trash(w.drive, person(ADA), a.id);
+      await purge(w.drive, person(ADA), a.id);
+    });
+    const b = await writeFile(w.drive, person(BOB), { name: "b.txt", bytes: text("the same words") });
+    expect(await body(await readContent(w.drive, person(BOB), b.id))).toBe("the same words");
+    expect(w.blobs.objects.size).toBe(1);
+    expect(w.blobs.objects.has(aKey)).toBe(false);
+    expect(counted(w, b.id).counted).toBe(1);
+    expect(w.usageRow()).toMatchObject({ used_bytes: 14 });
+    await trash(w.drive, person(BOB), b.id);
+    await purge(w.drive, person(BOB), b.id);
+    expect(w.blobs.objects.size).toBe(0);
+    expect(w.usageRow()).toMatchObject({ used_bytes: 0 });
+  });
+
+  it("keeps the object a purge was about to delete when a new version started reading it first", async () => {
+    const w = world();
+    const a = await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("the same words") });
+    const aKey = counted(w, a.id).object_key;
+    // The upload has matched A's bytes; A is trashed and its purge has read its versions; then the upload's
+    // version moves to A's object; then the purge commits.
+    let atPurge!: () => void;
+    const purgeWaits = new Promise<void>((r) => (atPurge = r));
+    let release!: () => void;
+    const go = new Promise<void>((r) => (release = r));
+    let purging: Promise<void> = Promise.resolve();
+    before(w, SHARE, async (commit) => {
+      await trash(w.drive, person(ADA), a.id);
+      before(w, PURGE, async () => {
+        atPurge();
+        await go;
+      });
+      purging = purge(w.drive, person(ADA), a.id);
+      await purgeWaits;
+      await commit();
+      release();
+      await purging;
+    });
+    const b = await writeFile(w.drive, person(BOB), { name: "b.txt", bytes: text("the same words") });
+    await purging;
+    expect(w.raw.prepare("SELECT id FROM file WHERE id = ?").get(a.id)).toBeUndefined();
+    expect(await body(await readContent(w.drive, person(BOB), b.id))).toBe("the same words");
+    expect(w.blobs.objects.size).toBe(1);
+    expect(counted(w, b.id)).toEqual({ counted: 1, object_key: aKey });
+    expect([...w.blobs.objects.keys()]).toEqual([aKey]);
+    expect(w.usageRow()).toMatchObject({ used_bytes: 14 });
+    await trash(w.drive, person(BOB), b.id);
+    await purge(w.drive, person(BOB), b.id);
+    expect(w.blobs.objects.size).toBe(0);
+    expect(w.usageRow()).toMatchObject({ used_bytes: 0 });
+  });
+
+  it("writes nothing when the version being restored was pruned a moment before", async () => {
+    const w = world();
+    const v1 = await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("one") });
+    await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("two"), replaceFileId: v1.id });
+    before(w, /JOIN file_version v ON v.id = \?/, async () => {
+      w.raw.prepare("DELETE FROM file_version WHERE id = ?").run(v1.versionId);
+    });
+    await expect(restoreVersion(w.drive, person(ADA), v1.id, v1.versionId)).rejects.toMatchObject({ code: "not_found" });
+    expect((await getFile(w.drive, person(ADA), v1.id)).file.version).toBe(2);
+    expect(await body(await readContent(w.drive, person(ADA), v1.id))).toBe("two");
+    expect(w.raw.prepare("SELECT count(*) AS n FROM audit_log WHERE action = 'file.version_restored'").get()).toMatchObject({ n: 0 });
   });
 
   it("matches multi-part files by their part digest, and a new version with unchanged bytes stores nothing", async () => {
