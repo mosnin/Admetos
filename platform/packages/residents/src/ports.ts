@@ -101,6 +101,12 @@ export interface ResidentRecord {
   nextAlarm?: number;
   /** The question it is waiting on, if any. */
   asking?: OpenAsk;
+  /**
+   * When it last read input the gateway never saw (a person's reply, ADR 0071), as the clock of the turn that read
+   * it. Every later call carries it as a taint label, because the reply can live on in memory; the gateway measures
+   * its age against the workspace's window. It only ever moves forward.
+   */
+  untrustedAt?: number;
 }
 
 export type EffectState = "sending" | "done" | "failed" | "indeterminate" | "proposed";

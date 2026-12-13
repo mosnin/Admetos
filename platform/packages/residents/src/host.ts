@@ -714,11 +714,19 @@ export class ResidentHost {
         { role: "system", content: systemPrompt(r) },
         { role: "user", content: wakesText(wakes) },
       ];
-      // A person's reply it read is input the gateway never saw: every call this turn carries it as a label (ADR 0040).
+      // A person's reply it read is input the gateway never saw: every call carries it as a label (ADR 0040, 0071).
       // The label starts when the reply enters the model's context, now, not when Messaging received it: an answer
-      // that reached the host late must not arrive with its window already spent.
+      // that reached the host late must not arrive with its window already spent. It is kept on the record before the
+      // model reads the reply, so a turn that only remembers it still taints the turns after it; the gateway decides
+      // when the label is too old to matter.
       const replied = wakes.some((w) => w.input.answer?.reply !== undefined);
-      const untrusted: TaintLabel | undefined = replied ? { since: new Date(this.d.clock()).toISOString(), app: "messaging", tool: "question" } : undefined;
+      let untrustedAt = r.untrustedAt;
+      if (replied) {
+        const at = this.d.clock();
+        untrustedAt = Math.max(untrustedAt ?? at, at);
+        await this.stampUntrusted(r.id, at);
+      }
+      const untrusted: TaintLabel | undefined = untrustedAt !== undefined ? { since: new Date(untrustedAt).toISOString(), app: "messaging", tool: "question" } : undefined;
       let memory = r.memory;
       let n = 0;
       for (let step = 0; step < b.stepsPerTurn; step++) {
@@ -899,6 +907,16 @@ export class ResidentHost {
     const result = (out.kind === "ok" ? out.content : `Refused: ${out.message}`).slice(0, MAX_RESULT);
     await this.d.store.casEffect({ ...base, state: out.kind === "ok" && !out.isError ? "done" : "failed", result, at: this.d.clock() }, "sending");
     return result;
+  }
+
+  /** Record that it read untrusted input at `at`. Forward only, and whatever became of the turn: a label is never lost. */
+  private async stampUntrusted(id: string, at: number): Promise<void> {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const r = await this.d.store.get(id);
+      if (!r || (r.untrustedAt ?? -Infinity) >= at) return;
+      if (await this.d.store.put({ ...r, untrustedAt: at, version: r.version + 1 }, r.version)) return;
+    }
+    throw new Error("could not record the reply's taint");
   }
 
   private async saveMemory(id: string, turn: TurnRecord, memory: string): Promise<void> {

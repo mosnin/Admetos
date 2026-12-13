@@ -1716,6 +1716,19 @@ describe("untrusted output labels the caller (ADR 0040)", () => {
     expect(bad.json.error).toMatchObject({ code: -32602 });
   });
 
+  it("holds a call carrying a label from an earlier turn while the window lasts, and not after (ADR 0071)", async () => {
+    w.catalog[0]!.tools = tools();
+    const token = await agentToken();
+    // The reply was read ten minutes ago, in a turn that only remembered it; this turn carries the stamp.
+    const label = { since: new Date(1_800_000_000_000 - 10 * 60_000).toISOString(), app: "messaging", tool: "question" };
+    const held = await w.rpc(token, "tools/call", { name: "operate_send_email", arguments: {}, _meta: { "com.admetos/untrusted-input": label } }, "acme");
+    expect((held.json.result as { structuredContent: { status: string; reasons: { code: string }[] } }).structuredContent).toMatchObject({ status: "pending_approval", reasons: expect.arrayContaining([{ code: "taint.untrusted_input" }]) });
+    // Six minutes on, the same stamp is past the fifteen-minute window: the reply no longer holds the call.
+    w.advance(6 * 60_000);
+    const later = await w.rpc(token, "tools/call", { name: "operate_send_email", arguments: { n: 2 }, _meta: { "com.admetos/untrusted-input": label } }, "acme");
+    expect((later.json.result as { structuredContent: { reasons: { code: string }[] } }).structuredContent.reasons).not.toContainEqual({ code: "taint.untrusted_input" });
+  });
+
   it("labels only the chain that read it", async () => {
     w.catalog[0]!.tools = tools();
     await w.tool(await personToken(), "operate_read_inbox", {});
