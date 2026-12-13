@@ -25,6 +25,20 @@ export const ASSET_SOURCES = "style-src 'self'; font-src 'self'; img-src 'self'"
 
 const CSP = `default-src 'none'; ${ASSET_SOURCES}; base-uri 'none'; frame-ancestors 'none'`;
 
+/** A sign-in form's check that a person is there (turnstile.ts): its markup, and the origins it loads from. */
+export interface HumanCheckView {
+  head: string;
+  body: string;
+  origins: readonly string[];
+}
+
+/** The auth policy, plus the check's script and frame when a form carries one. */
+function checkedPage(title: string, body: string, status: number, check: HumanCheckView | undefined): Response {
+  if (!check) return page(title, body, status);
+  const from = check.origins.join(" ");
+  return page(title, body, status, { head: check.head, csp: `default-src 'none'; ${ASSET_SOURCES}; script-src ${from}; frame-src ${from}; base-uri 'none'; frame-ancestors 'none'` });
+}
+
 /**
  * The signed-in pages also run the squircle engine (/assets/squircles.js, STANDARD.md section 6): Chromium draws the
  * corner natively, Safari and Firefox get it painted as an SVG through border-image, which is a data: image. With
@@ -133,20 +147,28 @@ function codeInput(id: string, name: string, label: string, err?: string): strin
 
 /** Email first: one field. What happens next is the same whether or not the address has an account. */
 export function loginPage(
-  opts: Resume & { appName?: string | undefined; email?: string; error?: string; google?: boolean; /** The error is not about the address (Google, an expired step). */ emailValid?: boolean },
+  opts: Resume & {
+    appName?: string | undefined;
+    email?: string;
+    error?: string;
+    google?: boolean;
+    /** The error is not about the address (Google, an expired step). */ emailValid?: boolean;
+    humanCheck?: HumanCheckView | undefined;
+  },
   status = 200,
 ): Response {
-  return page(
+  return checkedPage(
     "Sign in with Admetos",
     `<h1>Sign in with Admetos</h1>
 ${opts.appName ? `<p>to continue to ${esc(opts.appName)}</p>` : ""}
 ${error(opts.error)}
 <form method="post" action="/login">${resumeFields(opts)}
 <p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" value="${esc(opts.email ?? "")}"${invalid(opts.emailValid ? undefined : opts.error)} required></p>
-<p><button type="submit">Continue</button></p>
+${opts.humanCheck?.body ?? ""}<p><button type="submit">Continue</button></p>
 </form>${opts.google ? `
 <form method="post" action="/login/google">${resumeFields(opts)}<button type="submit">Continue with Google</button></form>` : ""}`,
     status,
+    opts.humanCheck,
   );
 }
 
@@ -172,18 +194,19 @@ ${codeInput("code", "code", "Code", opts.error)}
 }
 
 /** For accounts that have a password. Wrong address and wrong password read the same. */
-export function passwordPage(opts: Resume & { email: string; error?: string }, status = 200): Response {
-  return page(
+export function passwordPage(opts: Resume & { email: string; error?: string; humanCheck?: HumanCheckView | undefined }, status = 200): Response {
+  return checkedPage(
     "Sign in with Admetos",
     `<h1>Sign in with Admetos</h1>
 ${error(opts.error)}
 <form method="post" action="/login/password">${resumeFields(opts)}
 <p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="username" value="${esc(opts.email)}" required></p>
 <p><label for="password">Password</label><br><input id="password" name="password" type="password" autocomplete="current-password"${invalid(opts.error)} required></p>
-<p><button type="submit">Sign in</button></p>
+${opts.humanCheck?.body ?? ""}<p><button type="submit">Sign in</button></p>
 </form>
 <p><a href="/forgot">Forgot password?</a></p>`,
     status,
+    opts.humanCheck,
   );
 }
 

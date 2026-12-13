@@ -36,7 +36,7 @@ setup:
     path: apps/web/
   - project: admetos-collab
     config: dev
-    path: packages/collab/
+    path: apps/collab/
   - project: admetos-infra
     config: prd
     path: infra/cloudflare/

@@ -32,6 +32,7 @@ import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivit
 import { checkManifest } from "@admetos/sdk/manifest";
 import { isPasswordCompromised } from "better-auth/plugins";
 import { BREACHED_PASSWORD, TWO_FACTOR_COOKIE, breachedPasswordCheckOn, isOperator, storedTokenHash, type Auth, type AuthEnv } from "./auth.js";
+import type { HumanCheck } from "./turnstile.js";
 import { GOOGLE_STEP_SECONDS, GoogleRefused, codeChallenge, googleAuthorizeUrl, googleIdentity, timingSafeEqual, type GoogleConfig, type GoogleRefusal } from "./google.js";
 import { appAudience } from "./apps.js";
 import { AGENT_STATUS, AgentColorRefused, listOrgAgents, setAgentColor, setAgentStatus } from "./agents.js";
@@ -102,7 +103,7 @@ import {
   operatorReviewPage,
   orgPage,
   MEMBERS_SCRIPT,
-  passwordPage,
+  passwordPage as passwordPageView,
   resetDonePage,
   resetLinkGonePage,
   resetPage,
@@ -249,6 +250,11 @@ export interface AppOptions {
   bus?: BusPublisher;
   /** Sign in with Google (google.ts, ADR 0018). Absent: no button, and its routes answer 404. */
   google?: GoogleConfig;
+  /**
+   * A check that a person is signing in (turnstile.ts). Absent: the sign-in pages carry no widget and
+   * nothing is verified. Present: the email and password steps need a token it passes.
+   */
+  humanCheck?: HumanCheck;
   /** The connections service (connections.ts, ADR 0035). Absent: no Connections page, and its routes answer 404. */
   connections?: ConnectionsOptions;
   /** The messaging service (messaging.ts, ADR 0037). Absent: no Messaging page, and its routes answer 404. */
@@ -275,6 +281,7 @@ const CODE_NOT_SENT = "The code could not be sent. Try again.";
 const WAIT_TO_RESEND = "Wait a minute before sending another";
 const START_AGAIN = "That took too long. Start again.";
 const GOOGLE_FAILED = "Google sign-in didn't work. Try again.";
+const HUMAN_CHECK_FAILED = "We couldn't confirm you're a person. Try again.";
 const GOOGLE_UNVERIFIED = "Google hasn't verified that email. Continue with email instead.";
 /** Starts of a Google sign-in per network address, per window: each one writes a row. */
 const GOOGLE_STARTS_MAX = 30;
@@ -364,7 +371,16 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   const log = createLogger("accounts");
   const google = options.google;
   /** The sign-in page, with "Continue with Google" when Google is configured. */
-  const loginPage = (opts: Parameters<typeof loginPageView>[0], status?: number) => loginPageView({ ...opts, google: Boolean(google) }, status);
+  const humanCheck = options.humanCheck;
+  const loginPage = (opts: Parameters<typeof loginPageView>[0], status?: number) =>
+    loginPageView({ ...opts, google: Boolean(google), humanCheck: humanCheck?.widget }, status);
+  const passwordPage = (opts: Parameters<typeof passwordPageView>[0], status?: number) => passwordPageView({ ...opts, humanCheck: humanCheck?.widget }, status);
+
+  /** With a check configured, whether this form carries a token it passes. Without one, always. */
+  async function passedHumanCheck(c: Context, f: Record<string, string | undefined>): Promise<boolean> {
+    if (!humanCheck) return true;
+    return humanCheck.verify(f[humanCheck.field] || undefined, ipOf(c));
+  }
 
   /** Count an action under `key`; false once `max` were counted in the window (limits.ts, durable in D1). */
   function allow(key: string, max: number, windowSeconds: number): Promise<boolean> {
@@ -641,6 +657,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const r = resumeOf(f);
     const email = normalEmail(f.email);
     if (!email) return loginPage({ ...r, ...(f.email ? { email: f.email } : {}), error: "Enter a valid email" }, 400);
+    if (!(await passedHumanCheck(c, f))) return loginPage({ ...r, email, error: HUMAN_CHECK_FAILED, emailValid: true }, 400);
     const sent = await sendCode(c, email, "sign-in");
     if (sent === "limited") return tooManyPage();
     if (sent === "failed") return loginPage({ ...r, email, error: CODE_NOT_SENT }, 502);
@@ -690,6 +707,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const r = resumeOf(f);
     const email = (f.email ?? "").trim();
     const account = email.toLowerCase();
+    if (!(await passedHumanCheck(c, f))) return passwordPage({ ...r, email, error: HUMAN_CHECK_FAILED }, 400);
     // Locked out reads the same for every address, with an account or without.
     if (await guessesExhausted(c, "password", account, await userIdFor(account))) return tooManyPage();
     const result = await callAuth(c, "/sign-in/email", { email, password: f.password ?? "" });

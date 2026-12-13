@@ -17,7 +17,7 @@ Everything Cloudflare does for the Admetos products is in `platform/infra/cloudf
 | Cache | Sign-in, API, MCP and webhook paths never cached; `/_next/static/`, `/assets/`, `/_astro/` cached a year at the edge; fonts and images follow the origin | all |
 | Headers | Fill a missing HSTS (2 years, subdomains, preload), `nosniff`, `Referrer-Policy`; remove `X-Powered-By`. Never a CSP or Permissions-Policy (ADR 0021) | all |
 
-Account-wide: Turnstile widgets (one per product, covering its sign-in hosts), R2 buckets (`admetos-drive`, `admetos-drive-preview`, `admetos-collab`), and Workers custom domains for the platform Workers on `admetos.org`.
+Account-wide: Turnstile widgets (one per product, covering its sign-in hosts), R2 buckets (`admetos-drive`, `admetos-drive-preview`), and Workers custom domains for the platform Workers on `admetos.org`.
 
 Domains come from the repositories (`domains.auto.tfvars`): admetos.org, operate.to, companyos.sh, govern.sh, glove.so, symbolic.sh, stored.to, tellme.sh, marketer.sh, cadre.to, tryscalar.xyz, poggle.xyz. Podium and Pipes have no domain in their repositories yet.
 
@@ -45,8 +45,8 @@ For a zone that already exists, keep `manage_zone = false` (the default) so the 
 ## After the apply
 
 - Registrars: set the name servers from `terraform output zones` for every zone that was created here.
-- Turnstile: `terraform output turnstile_site_keys` gives each product's public key; `terraform output -json turnstile_secrets` gives the secrets. Put each secret in that product's Doppler project as `TURNSTILE_SECRET_KEY` and the site key as the product's public variable (`NEXT_PUBLIC_TURNSTILE_SITE_KEY` on Next.js, `TURNSTILE_SITE_KEY` on Workers). The products verify the token server-side on sign-in.
-- R2: bind `admetos-collab` as `COLLAB_FILES` where `@admetos/collab` is deployed; Drive's buckets are already named in `apps/drive/wrangler.toml`.
+- Turnstile: `terraform output turnstile_site_keys` gives each product's public key; `terraform output -json turnstile_secrets` gives the secrets. Put each secret in that product's Doppler project as `TURNSTILE_SECRET_KEY` and the site key as the product's public variable (`NEXT_PUBLIC_TURNSTILE_SITE_KEY` on Next.js, `TURNSTILE_SITE_KEY` on Workers). The products verify the token server-side on sign-in; Accounts does once both are set (`docs/specs/sign-in.md`, "Turnstile").
+- R2: Drive's buckets are already named in `apps/drive/wrangler.toml`. Collab keeps no files (a comment links a Drive file by its URN), so it has no bucket.
 - Check one host of each zone: `curl -sI https://<host>/` shows `strict-transport-security` and no `x-powered-by`; `curl -s -o /dev/null -w '%{http_code}' https://<host>/.env` answers 403 on a proxied host.
 
 ## Changing it

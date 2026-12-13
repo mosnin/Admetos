@@ -31,6 +31,8 @@ jobs:
     steps:
       - name: Skip without a token
         if: env.SNYK_TOKEN == ''
+        # Before checkout, platform/ does not exist yet: run in the workspace root.
+        working-directory: .
         run: echo "SNYK_TOKEN is not set; skipping."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.SNYK_TOKEN != ''
