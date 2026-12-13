@@ -1,5 +1,6 @@
 import { ablyProvider } from "@admetos/sdk/realtime";
 import { eventsClient } from "@admetos/sdk/events";
+import { driveFileRooms, type DriveRoomBinding } from "./files.js";
 import { collabHandler } from "./http.js";
 import { ROOM_ID_PATTERN, type Principal, type RoomRecord } from "./rooms.js";
 import { CollabServer, type EventSink } from "./server.js";
@@ -108,6 +109,8 @@ export interface CollabEnv {
   /** Optional: room webhooks on the bus. Both unset: no events. */
   EVENTS_URL?: string;
   EVENTS_TOKEN?: string;
+  /** Optional: Drive's `DriveStore` (a service binding), for file rooms (ADR 0073). Unbound, file rooms answer as missing. */
+  DRIVE?: DriveRoomBinding;
 }
 
 /**
@@ -122,6 +125,7 @@ export function collabServerFor(env: CollabEnv): CollabServer {
     realtime,
     tokens: realtime,
     events,
+    files: env.DRIVE ? driveFileRooms(env.DRIVE) : undefined,
     onError: (what, err) => console.warn(`collab: ${what} failed`, err instanceof Error ? err.message : "unknown"),
   });
 }

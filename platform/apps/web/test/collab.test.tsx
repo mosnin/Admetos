@@ -24,6 +24,22 @@ describe("collab port", () => {
     expect(roomIdFor({ kind: "work", id: "urn:admetos:operate:task:tk_9913" })).not.toBe(work);
   });
 
+  it("puts a Drive file in the file's own room, and a thread on the version it was started on", async () => {
+    const file: Subject = { kind: "file", id: "fil_Q4updateAbCdEf0123", title: "Q4 update.md", anchor: "version:ver_V1aaaaaaaaaaaaaaaa" };
+    expect(roomIdFor(file)).toBe("file-q4updateabcdef0123-10510");
+    let readers = 0;
+    const m = memoryCollab({ me: ME, clock, files: { access: async () => (readers++, { role: "viewer", trashed: false, versionIds: ["ver_V1aaaaaaaaaaaaaaaa", "ver_V2aaaaaaaaaaaaaaaa"] }) } });
+    const port = collabClient(m.transport, ME.id);
+    await port.start(file, "Second paragraph is stale");
+    const [t] = await port.threads({ ...file, anchor: "version:ver_V2aaaaaaaaaaaaaaaa" });
+    expect(t!.anchor).toBe("version:ver_V1aaaaaaaaaaaaaaaa");
+    expect(readers).toBeGreaterThan(0);
+    // The inbox takes a mention on a file back to the file.
+    const bo = collabClient(m.as(m.principal("usr_bo", "person", "Bo")), "usr_bo");
+    await bo.reply(t!.id, "@[Ada Okafor](usr_ada) fixed");
+    expect((await port.inbox()).items[0]).toMatchObject({ kind: "mention", subject: { kind: "file", id: file.id } });
+  });
+
   it("turns picked names into mention tokens and leaves typed ones as text", () => {
     const body = withMentions("@Scout and @Ben Ito, and @Nobody", [
       { id: "agt_01scout", kind: "agent", name: "Scout" },

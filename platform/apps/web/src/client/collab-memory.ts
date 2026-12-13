@@ -3,7 +3,7 @@
 // agents in the same rooms, a thread that mentions the viewer, one that mentions an agent, and an approval a
 // product put in the inbox. Imported only by tests and by previews (main.tsx loads it on demand), so the
 // production bundle never carries the service or Yjs.
-import { CollabServer, collabHandler, memoryStore, mentionToken, type Principal } from "@admetos/collab";
+import { CollabServer, collabHandler, type FileRoomAuthority, memoryStore, mentionToken, type Principal } from "@admetos/collab";
 import { memoryProvider } from "@admetos/sdk/realtime";
 import { type CollabTransport, roomIdFor, type Subject } from "./collab";
 import type { LiveConnector } from "./collab-live";
@@ -33,13 +33,16 @@ export interface MemoryLiveControls {
   opened(): number;
 }
 
-export function memoryCollab(opts: { me: { id: string; name: string }; scenario?: Scenario; clock?: () => number }): MemoryCollab {
+/** A preview has no Drive: everyone in it reads every sample file, so a file's discussion can be tried. */
+const PREVIEW_FILES: FileRoomAuthority = { access: async (p) => (p.orgId === ORG ? { role: "viewer", trashed: false, versionIds: [] } : null) };
+
+export function memoryCollab(opts: { me: { id: string; name: string }; scenario?: Scenario; clock?: () => number; files?: FileRoomAuthority }): MemoryCollab {
   let offset = 0;
   let back = 0;
   const clock = opts.clock ?? now;
   // Presence never lapses in a preview: the seeded people and agents stay in their rooms.
   const realtime = memoryProvider();
-  const server = new CollabServer({ store: memoryStore(), realtime, tokens: realtime, now: () => clock() - back + offset++, presenceTtlMs: Number.MAX_SAFE_INTEGER });
+  const server = new CollabServer({ store: memoryStore(), realtime, tokens: realtime, now: () => clock() - back + offset++, presenceTtlMs: Number.MAX_SAFE_INTEGER, files: opts.files ?? PREVIEW_FILES });
   const principal = (id: string, kind: "person" | "agent", name: string): Principal => ({ orgId: ORG, id, kind, name, ...(kind === "person" ? { role: "member" as const } : {}) });
   const me: Principal = { ...principal(opts.me.id, "person", opts.me.name), role: "admin" };
   let ready: Promise<void> = Promise.resolve();

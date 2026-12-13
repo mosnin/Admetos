@@ -379,3 +379,29 @@ export interface DriveService {
   usage(caller: DriveCaller): Promise<DriveUsage>;
   accountsEvent(envelope: unknown): Promise<{ applied: boolean }>;
 }
+
+// ---- a file's room -------------------------------------------------------------
+
+/**
+ * Who opens a file's room (ADR 0073): a person or an agent the collab service verified, asked about as
+ * themselves. An agent reaches what the file gives it (the workspace space, or a share to it), never what the
+ * person who mentioned it could.
+ */
+export type DriveRoomCaller = { kind: "person"; orgId: string; userId: string; role: "owner" | "admin" | "member" } | { kind: "agent"; orgId: string; agentId: string };
+
+/** What a file's room needs to know: how far the caller reaches the file, whether it is in the trash, and its versions. */
+export interface DriveRoomAccess {
+  role: "viewer" | "editor" | "manager";
+  trashed: boolean;
+  /** Newest first. */
+  versionIds: string[];
+}
+
+/**
+ * Drive's answer for the collab service (`DriveStore.roomAccess`, over a service binding). `not_found` when the
+ * file is gone or the caller cannot read it. Asked on every join and every write, so a share ended reaches the
+ * room within the service's short cache.
+ */
+export interface DriveRoomAuthority {
+  roomAccess(caller: DriveRoomCaller, fileId: string): Promise<DriveResult<DriveRoomAccess>>;
+}

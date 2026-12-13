@@ -1,12 +1,16 @@
 // Screen: a person keeps their files in Admetos and finds the ones their agents made. Primary: upload.
 // One folder at a time (breadcrumbs above, folders first), the whole Drive by search, and the trash. Each file
-// opens a sheet (deep linked by ?item=<urn>) with its versions and who it is shared with; the row menu renames,
+// opens a sheet (deep linked by ?item=<urn>) with its versions, who it is shared with, who else has it open and
+// its discussion (the file's collab room, ADR 0073); the row menu renames,
 // moves, shares and trashes. Files dropped on the page upload into the folder being shown.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
+import { fileAnchor } from "@admetos/collab/files";
+import type { Subject } from "../client/collab";
 import { ClientError } from "../client/port";
 import type { DriveFileDetail, DriveFolderView, DriveGranteeInput, DriveItem, DriveShareView, DriveSpaceChoice } from "../client/types";
 import { BrandLogo } from "../components/brand-logo";
+import { Discussion, PresenceStack } from "../components/collab";
 import { Add, Bot, ChevronLeft, Code, Copy, Delete, Document, Drive as DriveIcon, Folder, Gauge, type Icon, Person, Upload } from "../components/icons";
 import { type Column, DataTable, Facts, FilterMenu, type MenuItem, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
 import { LiveNumber } from "../components/live-number";
@@ -558,10 +562,15 @@ function FileSheet({ tick, onUpload, onShare, onAct }: { tick: number; onUpload:
   const id = urn && /^urn:admetos:drive:file:/.test(urn) ? urn.slice("urn:admetos:drive:file:".length) : null;
   const close = () => setParams((p) => (p.delete("item"), p), { replace: true });
   return (
-    <Sheet open={id !== null} onClose={close} title={<FileTitle id={id} />} side>
+    <Sheet open={id !== null} onClose={close} title={<FileTitle id={id} />} aside={<FilePresence id={id} />} side>
       {id ? <FileDetail key={tick} id={id} onUpload={onUpload} onShare={onShare} onAct={onAct} /> : null}
     </Sheet>
   );
+}
+
+/** Who else has this file open (ADR 0073): the file's room, which Drive's sharing opens. */
+function FilePresence({ id }: { id: string | null }) {
+  return <PresenceStack subject={id ? { kind: "file", id, title: "" } : null} />;
 }
 
 function FileTitle({ id }: { id: string | null }) {
@@ -641,10 +650,23 @@ function FileDetail({ id, onUpload, onShare, onAct }: { id: string; onUpload: (f
             <h3 className="t-meta mb-1.5 text-faint">Shared with</h3>
             {f.shares.length ? <Shares shares={f.shares} onRemove={(s) => after("Removing access", () => client.driveUnshare(s.id))} /> : <p className="text-[0.8125rem] text-muted-foreground">Only people with access to this folder.</p>}
           </div>
+          <Discussion subject={fileSubject(f)} />
         </div>
       )}
     </Load>
   );
+}
+
+/** A file's discussion: new threads attach to the version on screen, so they stay with it when a new one comes. */
+export function fileSubject(f: DriveFileDetail): Subject {
+  const current = f.versions.find((v) => v.current);
+  let anchor: string | undefined;
+  try {
+    anchor = current ? fileAnchor(current.id) : undefined;
+  } catch {
+    // Not a Drive version id (a preview's sample file): the thread is on the file as a whole.
+  }
+  return { kind: "file", id: f.item.id, title: f.item.name, ...(anchor ? { anchor } : {}) };
 }
 
 export function shareLabel(s: DriveShareView): string {

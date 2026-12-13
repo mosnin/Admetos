@@ -9,4 +9,5 @@ export * from "./store.js";
 export * from "./server.js";
 export * from "./client.js";
 export * from "./http.js";
+export * from "./files.js";
 export { docJSON, restoreInto, topLevelTypes, type TopKind } from "./doc.js";

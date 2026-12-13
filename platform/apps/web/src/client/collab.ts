@@ -4,14 +4,20 @@
 // the person's token and calls the collab Worker over its service binding), and the memory transport in
 // `collab-memory.ts` runs the same service in process for previews and tests. When collab is not
 // configured the port is absent and nothing collaborative is drawn.
+import { fileRoomId } from "@admetos/collab/files";
 import { mentionToken } from "@admetos/collab/mentions";
 import type { LiveFeed, LiveHandlers, LiveMessage, LiveTarget } from "./collab-live";
 
-/** A record people and agents can gather on. `id` is the record's own id (an approval handle, a work URN, an agent id). */
+/**
+ * A record people and agents can gather on. `id` is the record's own id (an approval handle, a work URN, an
+ * agent id, a Drive file id). A file's room is Drive's to open (ADR 0073): whoever may read the file is in it.
+ */
 export interface Subject {
-  kind: "approval" | "work" | "agent";
+  kind: "approval" | "work" | "agent" | "file";
   id: string;
   title: string;
+  /** Where a new thread attaches: on a file, the version on screen (`fileAnchor`), so it stays with that version. */
+  anchor?: string;
 }
 
 export interface Who {
@@ -33,6 +39,8 @@ export interface CollabComment {
 export interface CollabThread {
   id: string;
   resolved: boolean;
+  /** What the thread is attached to, when it was started on one (a file's version). */
+  anchor: string | null;
   comments: CollabComment[];
 }
 
@@ -113,6 +121,10 @@ export async function probeCollab(t: CollabTransport, me: string, opts: { live?:
 
 /** A room id from a record: readable when the record's id already is one, otherwise a stable hash of it. */
 export function roomIdFor(s: Pick<Subject, "kind" | "id">): string {
+  if (s.kind === "file") {
+    const room = fileRoomId(s.id);
+    if (room) return room;
+  }
   const clean = s.id.toLowerCase();
   const id = `${s.kind}-${clean}`;
   if (clean === s.id && /^[a-z0-9_-]+$/.test(clean) && id.length <= 64) return id;
@@ -150,6 +162,7 @@ interface RawComment {
 interface RawThread {
   id: string;
   resolved: boolean;
+  anchor?: string;
   comments: RawComment[];
 }
 interface RawNotification {
@@ -179,6 +192,7 @@ export function toThreads(raw: RawThread[], me: string): CollabThread[] {
   return raw.map((t) => ({
     id: t.id,
     resolved: t.resolved,
+    anchor: t.anchor ?? null,
     comments: t.comments.map((c) => ({
       id: c.id,
       author: { id: c.authorId, kind: c.authorKind, name: c.authorName ?? "Someone" },
@@ -191,7 +205,7 @@ export function toThreads(raw: RawThread[], me: string): CollabThread[] {
   }));
 }
 
-const KINDS = new Set<Subject["kind"]>(["approval", "work", "agent"]);
+const KINDS = new Set<Subject["kind"]>(["approval", "work", "agent", "file"]);
 function subjectOf(meta: Record<string, string> | undefined): Subject | null {
   if (!meta || !KINDS.has(meta.kind as Subject["kind"]) || !meta.ref) return null;
   return { kind: meta.kind as Subject["kind"], id: meta.ref, title: meta.title ?? "" };
@@ -370,7 +384,7 @@ export function collabClient(t: CollabTransport, me: string, opts: { live?: Live
     },
     async start(subject, body) {
       const room = await ensure(subject);
-      await ok("POST", `/v1/rooms/${room}/threads`, { body });
+      await ok("POST", `/v1/rooms/${room}/threads`, subject.anchor ? { body, anchor: subject.anchor } : { body });
       changed();
     },
     async reply(threadId, body) {
