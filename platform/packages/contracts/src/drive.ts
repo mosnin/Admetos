@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AgentId } from "./ids.js";
 import type { ToolPolicyDeclaration } from "./policy.js";
+import { HELD_CALL_TTL_SECONDS } from "./approvals.js";
 
 /**
  * Admetos Drive (ADR 0053, specs/drive.md): one place for a workspace's and
@@ -87,8 +88,12 @@ export const DRIVE_MAX_LINK_DAYS = 90;
  * would, a few D1 queries a file, and a Worker invocation may make 1,000 queries in all.
  */
 export const DRIVE_BULK_MAX_ITEMS = 100;
-/** A bulk plan may be applied for this long after it was made, and only by whoever made it. */
-export const DRIVE_BULK_PLAN_SECONDS = 15 * 60;
+/**
+ * A bulk plan may be applied for this long after it was made, and only by whoever made it. It matches how long a
+ * held call waits for approval (ADR 0026), so an apply that waits on people still finds its plan; every file is
+ * checked again when it is applied, so the wait never lets a plan act on a file changed since.
+ */
+export const DRIVE_BULK_PLAN_SECONDS = HELD_CALL_TTL_SECONDS;
 /**
  * The plan that takes an applied plan back lives as long as the gateway keeps the journal entry that names it
  * (ADR 0032 decision 3), so an undo can still run it.
