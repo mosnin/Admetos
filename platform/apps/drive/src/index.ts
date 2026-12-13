@@ -1,5 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { ADMETOS_ISSUER, DRIVE_AUDIENCE, type DriveCaller, type DriveGrantee, type DriveRole, type DriveSpace } from "@admetos/contracts";
+import { ADMETOS_ISSUER, DRIVE_AUDIENCE, type DriveCaller, type DriveRoomCaller, type DriveGrantee, type DriveRole, type DriveSpace } from "@admetos/contracts";
 import { admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
 import { durableObjectLimiter, memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
@@ -127,7 +127,7 @@ function scheduled(env: Env): Promise<void> {
 }
 
 /**
- * Drive for the Admetos app and for Accounts, over service bindings (RPC). A
+ * Drive for the Admetos app, Accounts and the collab service, over service bindings (RPC). A
  * named entrypoint with no URL: only a Worker bound to it can call, and that
  * Worker has verified the person first.
  */
@@ -199,6 +199,10 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   }
   usage(c: DriveCaller) {
     return this.service().usage(c);
+  }
+  /** For the collab service's file rooms (ADR 0073): how far a person or agent reaches one file. */
+  roomAccess(c: DriveRoomCaller, id: string) {
+    return this.service().roomAccess(c, id);
   }
   async accountsEvent(envelope: unknown) {
     try {

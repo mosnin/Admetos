@@ -1,4 +1,4 @@
-import { DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, type DriveCaller, type DriveResult, type DriveService } from "@admetos/contracts";
+import { DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, type DriveCaller, type DriveResult, type DriveRoomAuthority, type DriveService } from "@admetos/contracts";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 import { THUMBNAIL_TYPE } from "./preview.js";
 import {
@@ -17,6 +17,7 @@ import {
   renameFile,
   restore,
   restoreVersion,
+  roomAccess,
   search,
   share,
   signedUrl,
@@ -37,7 +38,7 @@ const log = createLogger("drive");
  * the workspace; Drive checks every node against them again. A refusal comes
  * back as a result the page shows, never a throw.
  */
-export function driveService(d: Drive): DriveService {
+export function driveService(d: Drive): DriveService & DriveRoomAuthority {
   async function result<T>(work: () => Promise<T>): Promise<DriveResult<T>> {
     try {
       return { ok: true, value: await work() };
@@ -77,6 +78,9 @@ export function driveService(d: Drive): DriveService {
     thumbnail: (c, id) => result(async () => ({ bytes: new Uint8Array(await new Response((await readThumbnail(d, person(c), id)).object.body).arrayBuffer()), mediaType: THUMBNAIL_TYPE })),
     contentUrl: (c, id, opts) => result(() => signedUrl(d, person(c), id, opts ?? {})),
     usage: (c) => usage(d, person(c)),
+    // The collab service asks for a file's room (ADR 0073). Read scope only: a room never needs more of Drive.
+    roomAccess: (c, id) =>
+      result(() => roomAccess(d, c.kind === "agent" ? { kind: "agent", orgId: c.orgId, agentId: c.agentId, scopes: [DRIVE_READ_SCOPE] } : { kind: "person", orgId: c.orgId, userId: c.userId, role: c.role, personal: false, scopes: [DRIVE_READ_SCOPE] }, id)),
     async accountsEvent(envelope) {
       return { applied: await applyAccountsEvent(d, envelope) };
     },

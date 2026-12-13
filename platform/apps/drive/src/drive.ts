@@ -842,6 +842,17 @@ export async function getFile(d: Drive, p: Principal, id: string): Promise<{ fil
   return { file: fileView(file), level, versions: versions.map((v) => ({ id: v.id, version: v.version, bytes: v.bytes, createdAt: iso(v.created_at) })), shares };
 }
 
+/**
+ * How far `p` reaches a file, for its room in the collab service (ADR 0073): the same check as reading it,
+ * whether it is in the trash (its room then takes no new comments), and its versions newest first (a comment
+ * anchors to one). A file `p` cannot read is "not found", as everywhere else.
+ */
+export async function roomAccess(d: Drive, p: Principal, id: string): Promise<{ role: "viewer" | "editor" | "manager"; trashed: boolean; versionIds: string[] }> {
+  const { file, level } = await fileFor(d, p, id, VIEWER);
+  const { results } = await d.db.prepare("SELECT id FROM file_version WHERE file_id = ? ORDER BY version DESC").bind(file.id).all<{ id: string }>();
+  return { role: level >= MANAGER ? "manager" : level >= EDITOR ? "editor" : "viewer", trashed: file.trashed_at !== null, versionIds: results.map((v) => v.id) };
+}
+
 /** A folder `p` may see, trashed or not, with how many live files and folders sit directly in it, and its shares for an editor. */
 export async function getFolder(d: Drive, p: Principal, id: string): Promise<{ folder: DriveFolder; level: number; items: number; shares: DriveShare[] }> {
   const { folder, level } = await folderFor(d, p, id, VIEWER);

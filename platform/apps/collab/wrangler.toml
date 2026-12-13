@@ -30,8 +30,16 @@ new_sqlite_classes = ["CollabRoom"]
 
 # No R2 bucket: comments carry no attachments; files belong to Drive (ADR 0053) and are linked by URN.
 
+# Drive, over RPC, for a file's room (ADR 0073): whoever may read the file may join and comment, asked again on
+# every join and write. Without it file rooms answer as missing; every other room is unaffected.
+[[services]]
+binding = "DRIVE"
+service = "admetos-drive"
+entrypoint = "DriveStore"
+
 [env.preview]
 name = "admetos-collab-preview"
 vars = { ISSUER = "https://accounts.preview.admetos.org", EVENTS_URL = "https://events.preview.admetos.org" }
 d1_databases = [{ binding = "COLLAB_DB", database_name = "admetos-collab-preview", database_id = "REPLACE_WITH_D1_ID", migrations_dir = "../../packages/collab/migrations" }]
 durable_objects.bindings = [{ name = "COLLAB_ROOM", class_name = "CollabRoom" }]
+services = [{ binding = "DRIVE", service = "admetos-drive-preview", entrypoint = "DriveStore" }]

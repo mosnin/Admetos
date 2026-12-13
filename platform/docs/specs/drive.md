@@ -86,6 +86,10 @@ Writes are refused unless they come from the app's own origin. Drive's refusals 
 
 Identical bytes in one space are stored once (ADR 0053 decision 16).
 
+## A file's room
+
+Comments and presence on a file live in collab, in the file's room (ADR 0073); Drive only answers who may be there. `roomAccess(caller, fileId)` on the `DriveStore` binding (`DriveRoomAuthority` in `@admetos/contracts`) takes a person `{kind: "person", orgId, userId, role}` or an agent `{kind: "agent", orgId, agentId}` as collab verified them, checks the file exactly as a read, and answers `{role, trashed, versionIds}` (newest first), or `not_found`. It is read only, and the caller is asked as itself: an agent reaches the workspace space and files shared with it.
+
 ## Events
 
 `com.admetos.drive.*`, published as a platform publisher with `subject` the file's or folder's URN. The `data` schemas are `DRIVE_EVENT_DATA`, which is strict and holds ids only.

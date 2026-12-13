@@ -26,6 +26,14 @@ Package: `@admetos/collab` (`packages/collab`). Decision: ADR 0064.
 3. Each local edit is one `update`; the room stores it, bumps `seq`, and fans it out. A client that sees a gap, or an update announced without bytes (over 48 KB), syncs again.
 4. Presence is sent on change and every 20 s; the room forgets it after 60 s. Broadcast events are fan-out only.
 
+## File rooms
+
+A Drive file's discussion and presence (ADR 0073). The room id comes from the file id (`fileRoomId`, `fileIdOfRoom` in `@admetos/collab/files`, which a browser bundle can import); ids of that shape are reserved and nobody creates one. The room is made the first time someone who may read the file opens it.
+
+Access is Drive's: collab asks `DriveStore.roomAccess` (its `DRIVE` binding, through `driveFileRooms`) with the caller as themselves, on every join and every write, and reuses the answer for reads for at most 10 seconds. Reading the file gives `comment` on the room; a trashed file gives `read`; nothing gives `write`, so the room has no document or versions. A file the caller cannot read, or any file room without the binding, is a missing room. The room's settings cannot be changed and it cannot be deleted. A mention reaches only whoever Drive lets read the file.
+
+A thread's `anchor` is `version:<ver_id>` or `version:<ver_id>/page:<n>` (`fileAnchor`), and must name one of the file's versions; later versions leave it where it is. The room's events carry the file's URN as `subject`.
+
 ## Bus events
 
 `com.admetos.collab.room.{created,updated,deleted,entered,left}`, `storage.updated` (one per room per minute), `thread.{created,resolved,reopened,deleted}`, `comment.{created,edited,deleted}`, `notification.created`, `version.{created,restored}`. Subject is the room URN (`urn:admetos:collab:room:<org>.<room>`) or the thread URN. Data holds ids and counts only.
@@ -36,7 +44,7 @@ A comment that mentions an agent the room lets in (`@[Name](agt_â€¦)` or `res_â€
 
 ## In the dashboard
 
-`apps/web` reaches collab through one port (`src/client/collab.ts`): presence on the approval, work item and agent sheets, a discussion on each (threads, mentions of people and agents, reactions, resolve), and the inbox behind the header bell, which adds approvals that wait on the person. Production calls `/api/collab/v1/...` on the app's Worker, which runs the route as the signed-in person over the `COLLAB` service binding (`CollabService` in `apps/collab`); without the binding the Worker answers 501 and the app draws nothing collaborative. Previews and tests run the real service in memory (`src/client/collab-memory.ts`).
+`apps/web` reaches collab through one port (`src/client/collab.ts`): presence on the approval, work item, agent and Drive file sheets, a discussion on each (threads, mentions of people and agents, reactions, resolve), and the inbox behind the header bell, which adds approvals that wait on the person. Production calls `/api/collab/v1/...` on the app's Worker, which runs the route as the signed-in person over the `COLLAB` service binding (`CollabService` in `apps/collab`); without the binding the Worker answers 501 and the app draws nothing collaborative. Previews and tests run the real service in memory (`src/client/collab-memory.ts`).
 
 The dashboard opens the live feed (`src/client/collab-live.ts`) for every open sheet and for the inbox: `POST /api/collab/live` with `{room}` or `{inbox: true}` has collab mint the token as the person and answers an SSE URL for that one channel, or `{url: null}` when realtime is off (`REALTIME_FEED` is not `ably`, or collab has no `ABLY_API_KEY`). One stream per room is shared by presence and the discussion. Presence and `left` messages move the avatar stack at once; `threads` refetches the discussion; `inbox` refetches the bell's count. Messages are nudges and presence hints: every open, first or after a drop, is followed by a full resync (a join for presence, a refetch of threads and inbox), and nothing is drawn from the stream alone. A drop reconnects after 1, 2, 4, 8, 16, then every 30 seconds, with a fresh token. While the feed is down or unavailable the dashboard polls as it did before it had one: presence every 15 seconds (it does so live too, to stay present), the discussion every 15, the inbox every 30. A comment that arrives while a discussion is open rises in; under reduced motion it only fades.
 
@@ -73,6 +81,7 @@ Liveblocks' site could not be fetched from the build session, so this list is fr
 | Resolve threads | Built | Filter by resolved |
 | Thread subscriptions | Built | Writing or being mentioned subscribes; unsubscribing sticks |
 | Attachments on comments | Not built | Files belong to Drive (ADR 0053); link them in the body |
+| Comments on a file | Built | A Drive file's room, access from Drive (ADR 0073) |
 | Notifications inbox, unread count, mark read | Built | One item per thread per recipient, hidden when access goes |
 | Custom notifications | Built | `triggerNotification` with `$kind`; an `id` makes it idempotent; `settleNotification` closes one |
 | Notification emails | Not built | Messaging (`apps/messaging`) delivers; it can subscribe to `collab.notification.created` |
@@ -91,4 +100,4 @@ Liveblocks' site could not be fetched from the build session, so this list is fr
 
 ## Operations
 
-The deployable Worker is `apps/collab`: the public REST routes for person and agent tokens (audience `urn:admetos:collab`) and the `CollabService` entrypoint for bound Workers. D1 schema: `migrations/0001_collab.sql`. Durable Object class `CollabRoom`. Env: `COLLAB_DB`, `COLLAB_ROOM`, optional `ABLY_API_KEY`, `EVENTS_URL`, `EVENTS_TOKEN`. Without Ably the room still works by request; clients poll `sync`.
+The deployable Worker is `apps/collab`: the public REST routes for person and agent tokens (audience `urn:admetos:collab`) and the `CollabService` entrypoint for bound Workers. D1 schema: `migrations/0001_collab.sql`. Durable Object class `CollabRoom`. Env: `COLLAB_DB`, `COLLAB_ROOM`, optional `ABLY_API_KEY`, `EVENTS_URL`, `EVENTS_TOKEN`, and the `DRIVE` service binding for file rooms. Without Ably the room still works by request; clients poll `sync`.

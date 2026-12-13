@@ -185,6 +185,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@admetos/collab':
+        specifier: workspace:*
+        version: link:../../packages/collab
       '@admetos/conformance':
         specifier: workspace:*
         version: link:../../packages/conformance

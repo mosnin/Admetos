@@ -5,6 +5,7 @@ import type { RealtimePublisher, RealtimeTokenIssuer } from "@admetos/sdk/realti
 import { ClientMessage, CommentBody, Emoji, INLINE_UPDATE_LIMIT, fromBase64, parseMentions, toBase64, type PeerPresence, type Reply, type ServerMessage } from "./protocol.js";
 import { RoomId, RoomMetadata, RoomPermissions, accessFor, atLeast, inboxChannel, principalUrn, roomChannel, roomUrn, type Access, type Principal, type RoomRecord } from "./rooms.js";
 import { docJSON, restoreInto } from "./doc.js";
+import { fileIdOfRoom, fileUrnOf, parseFileAnchor, type FileGrant, type FileRoomAuthority } from "./files.js";
 import type { CollabStore, CommentRecord, NotificationRecord, ThreadRecord, VersionRecord } from "./store.js";
 
 export class CollabError extends Error {
@@ -40,6 +41,13 @@ export interface CollabServerOptions {
   compactEvery?: number;
   /** A failed fan-out or webhook never fails the write; it is reported here. */
   onError?: (what: string, err: unknown) => void;
+  /**
+   * Drive, for file rooms (ADR 0073): who may read and post in the room for a file is whoever Drive lets read
+   * it. Absent: file rooms answer as missing.
+   */
+  files?: FileRoomAuthority | undefined;
+  /** How long Drive's answer is reused for reads. Joins and writes always ask again. Default 10 s. */
+  fileGrantTtlMs?: number;
 }
 
 interface LiveRoom {
@@ -73,19 +81,27 @@ export class CollabServer {
   private readonly newId: (prefix: string) => string;
   private readonly ttl: number;
   private readonly compactEvery: number;
+  private readonly grantTtl: number;
+  private readonly grants = new Map<string, { at: number; grant: FileGrant | null }>();
 
   constructor(private readonly opts: CollabServerOptions) {
     this.now = opts.now ?? Date.now;
     this.newId = opts.newId ?? defaultId;
     this.ttl = opts.presenceTtlMs ?? 60_000;
     this.compactEvery = opts.compactEvery ?? 200;
+    this.grantTtl = opts.fileGrantTtlMs ?? 10_000;
   }
 
   // Rooms ------------------------------------------------------------------
 
   async createRoom(p: Principal, input: { id: string; permissions?: unknown; metadata?: unknown }): Promise<RoomRecord> {
-    if (p.kind !== "person") throw new CollabError("forbidden", "only a person creates a room");
     const id = parse(RoomId, input.id);
+    // A file's room opens itself for whoever may read the file; nobody makes one by hand.
+    if (fileIdOfRoom(id)) {
+      await this.require(p, id, "read", true);
+      throw new CollabError("conflict", "room exists");
+    }
+    if (p.kind !== "person") throw new CollabError("forbidden", "only a person creates a room");
     if (await this.opts.store.getRoom(p.orgId, id)) throw new CollabError("conflict", "room exists");
     const room: RoomRecord = {
       orgId: p.orgId,
@@ -96,7 +112,7 @@ export class CollabServer {
       createdBy: p.id,
     };
     await this.opts.store.putRoom(room);
-    await this.emit(p, "room", "created", roomUrn(p.orgId, id), { room: id });
+    await this.emit(p, "room", "created", this.about(p.orgId, id), { room: id });
     return room;
   }
 
@@ -107,7 +123,8 @@ export class CollabServer {
 
   async listRooms(p: Principal): Promise<(RoomRecord & { access: Access })[]> {
     const rooms = await this.opts.store.listRooms(p.orgId);
-    return rooms.map((r) => ({ ...r, access: accessFor(p, r) })).filter((r) => r.access !== "none");
+    const out = await Promise.all(rooms.map(async (r) => ({ ...r, access: await this.accessOn(p, r) })));
+    return out.filter((r) => r.access !== "none");
   }
 
   /** Settings belong to the room's creator and the workspace's owners and admins. */
@@ -129,10 +146,12 @@ export class CollabServer {
 
   /** A subscribe-only token for the room's channel (ADR 0007). */
   async issueToken(p: Principal, roomId: string, clientId: string): Promise<{ token: string; expiresAt: number; channel: string }> {
-    await this.require(p, roomId, "read");
+    await this.require(p, roomId, "read", true);
     if (!this.opts.tokens) throw new CollabError("not_found", "realtime is not configured");
     const channel = roomChannel(p.orgId, roomId);
-    const t = await this.opts.tokens.issueSubscribeToken({ orgId: p.orgId, clientId, channels: [channel], ttlSeconds: 3600 });
+    // A file's room follows Drive's sharing, so its feed is renewed (and asked about again) every two minutes.
+    const ttlSeconds = fileIdOfRoom(roomId) ? 120 : 3600;
+    const t = await this.opts.tokens.issueSubscribeToken({ orgId: p.orgId, clientId, channels: [channel], ttlSeconds });
     return { ...t, channel };
   }
 
@@ -149,7 +168,7 @@ export class CollabServer {
   async message(p: Principal, roomId: string, raw: unknown): Promise<Reply> {
     const msg = parse(ClientMessage, raw);
     const need: Access = msg.t === "update" ? "write" : "read";
-    await this.require(p, roomId, need);
+    await this.require(p, roomId, need, msg.t === "join");
     const live = await this.load(p.orgId, roomId);
     this.prune(live);
     const channel = roomChannel(p.orgId, roomId);
@@ -162,7 +181,7 @@ export class CollabServer {
         live.presence.set(msg.connectionId, peer);
         await this.fanout(channel, { t: "presence", ...peer });
         if (msg.t === "join") {
-          if (!prior) await this.emit(p, "room", "entered", roomUrn(p.orgId, roomId), { room: roomId });
+          if (!prior) await this.emit(p, "room", "entered", this.about(p.orgId, roomId), { room: roomId });
           return { t: "joined", others: [...live.presence.values()].filter((x) => x.connectionId !== msg.connectionId), seq: live.seq };
         }
         return { t: "ok" };
@@ -172,7 +191,7 @@ export class CollabServer {
         if (prior && prior.principalId === p.id) {
           live.presence.delete(msg.connectionId);
           await this.fanout(channel, { t: "left", connectionId: msg.connectionId });
-          await this.emit(p, "room", "left", roomUrn(p.orgId, roomId), { room: roomId });
+          await this.emit(p, "room", "left", this.about(p.orgId, roomId), { room: roomId });
         }
         return { t: "ok" };
       }
@@ -231,7 +250,12 @@ export class CollabServer {
   // Comments and threads ---------------------------------------------------
 
   async createThread(p: Principal, roomId: string, input: { body: string; anchor?: string; metadata?: unknown }): Promise<ThreadView> {
-    await this.require(p, roomId, "comment");
+    const { file } = await this.require(p, roomId, "comment");
+    // On a file, a thread anchors to one of its versions (and a page of it), so it stays with that version.
+    if (file && input.anchor !== undefined) {
+      const a = parseFileAnchor(String(input.anchor));
+      if (!a || !file.versionIds.includes(a.versionId)) throw new CollabError("invalid", "anchor a file's thread to one of its versions");
+    }
     const at = this.now();
     const thread: ThreadRecord = {
       orgId: p.orgId,
@@ -247,7 +271,7 @@ export class CollabServer {
       updatedAt: at,
     };
     await this.opts.store.putThread(thread);
-    await this.emit(p, "thread", "created", threadUrn(p.orgId, thread.id), { room: roomId, thread: thread.id });
+    await this.emit(p, "thread", "created", this.about(p.orgId, roomId, threadUrn(p.orgId, thread.id)), { room: roomId, thread: thread.id });
     const comment = await this.writeComment(p, thread, input.body);
     return { ...thread, subscribers: (await this.opts.store.getThread(p.orgId, thread.id))!.subscribers, comments: [comment] };
   }
@@ -344,7 +368,7 @@ export class CollabServer {
     if (t.createdBy !== p.id && !admin) throw new CollabError("forbidden", "only the thread's author or an admin deletes it");
     await this.opts.store.deleteThread(p.orgId, threadId);
     await this.fanout(roomChannel(p.orgId, t.roomId), { t: "threads", threadId });
-    await this.emit(p, "thread", "deleted", threadUrn(p.orgId, threadId), { room: t.roomId, thread: threadId });
+    await this.emit(p, "thread", "deleted", this.about(p.orgId, t.roomId, threadUrn(p.orgId, threadId)), { room: t.roomId, thread: threadId });
   }
 
   // Notifications inbox ----------------------------------------------------
@@ -358,7 +382,7 @@ export class CollabServer {
       if (n.roomId) {
         if (!readable.has(n.roomId)) {
           const room = await this.opts.store.getRoom(p.orgId, n.roomId);
-          readable.set(n.roomId, !!room && atLeast(accessFor(p, room), "read"));
+          readable.set(n.roomId, !!room && atLeast(await this.accessOn(p, room), "read"));
         }
         if (!readable.get(n.roomId)) continue;
       }
@@ -495,8 +519,10 @@ export class CollabServer {
 
   // Internals --------------------------------------------------------------
 
-  private async require(p: Principal, roomId: string, need: Access): Promise<{ room: RoomRecord; access: Access }> {
+  private async require(p: Principal, roomId: string, need: Access, fresh = false): Promise<{ room: RoomRecord; access: Access; file?: FileGrant }> {
     if (!RoomId.safeParse(roomId).success) throw new CollabError("not_found", "no such room");
+    const fileId = fileIdOfRoom(roomId);
+    if (fileId) return this.requireFile(p, roomId, fileId, need, fresh);
     const room = await this.opts.store.getRoom(p.orgId, roomId);
     // A room the caller cannot read answers as missing: existence is information.
     const access = room ? accessFor(p, room) : "none";
@@ -505,7 +531,65 @@ export class CollabServer {
     return { room, access };
   }
 
+  /**
+   * A file's room (ADR 0073): access is Drive's, asked again on every join and every write, and reused for
+   * reads only while fresh. A file the caller cannot read is a missing room; a trashed one is read only. The
+   * room is made the first time someone who may read the file opens it, and its stored permissions are never
+   * read: they say nobody, so nothing that reads them alone can open it either.
+   */
+  private async requireFile(p: Principal, roomId: string, fileId: string, need: Access, fresh: boolean): Promise<{ room: RoomRecord; access: Access; file: FileGrant }> {
+    const grant = await this.fileGrant(p, fileId, fresh || need !== "read");
+    if (!grant) throw new CollabError("not_found", "no such room");
+    const access = fileAccess(grant);
+    if (!atLeast(access, need)) throw new CollabError("forbidden", grant.trashed && need === "comment" ? "the file is in the trash" : `needs ${need} access`);
+    let room = await this.opts.store.getRoom(p.orgId, roomId);
+    if (!room) {
+      room = {
+        orgId: p.orgId,
+        id: roomId,
+        permissions: RoomPermissions.parse({ defaultAccess: "none", agentCeiling: "none" }),
+        metadata: { kind: "file", ref: fileId },
+        createdAt: this.now(),
+        createdBy: p.id,
+      };
+      await this.opts.store.putRoom(room);
+      await this.emit(p, "room", "created", fileUrnOf(fileId), { room: roomId });
+    }
+    return { room, access, file: grant };
+  }
+
+  /** Drive's answer for one principal and file, reused for reads for a few seconds. */
+  private async fileGrant(p: Principal, fileId: string, fresh: boolean): Promise<FileGrant | null> {
+    if (!this.opts.files) return null;
+    const k = `${p.orgId}\u0000${p.kind}\u0000${p.id}\u0000${p.role ?? ""}\u0000${fileId}`;
+    const hit = this.grants.get(k);
+    if (!fresh && hit && this.now() - hit.at < this.grantTtl) return hit.grant;
+    const grant = await this.opts.files.access({ orgId: p.orgId, id: p.id, kind: p.kind, role: p.role }, fileId);
+    if (this.grants.size > 1000) this.grants.clear();
+    this.grants.set(k, { at: this.now(), grant });
+    return grant;
+  }
+
+  /** The caller's access on a room it already has: Drive's for a file room, the room's own otherwise. */
+  private async accessOn(p: Principal, room: RoomRecord): Promise<Access> {
+    const fileId = fileIdOfRoom(room.id);
+    if (!fileId) return accessFor(p, room);
+    if (p.orgId !== room.orgId) return "none";
+    const grant = await this.fileGrant(p, fileId, false).catch(() => null);
+    return grant ? fileAccess(grant) : "none";
+  }
+
+  /** What a room's events are about: a file room's are about the file, so the Graph puts the discussion on it. */
+  private about(orgId: string, roomId: string, otherwise = roomUrn(orgId, roomId)): string {
+    const fileId = fileIdOfRoom(roomId);
+    return fileId ? fileUrnOf(fileId) : otherwise;
+  }
+
   private async requireManager(p: Principal, roomId: string): Promise<RoomRecord> {
+    if (fileIdOfRoom(roomId)) {
+      await this.require(p, roomId, "read");
+      throw new CollabError("forbidden", "a file's room follows the file's sharing");
+    }
     const { room } = await this.require(p, roomId, "read");
     const admin = p.kind === "person" && (p.role === "owner" || p.role === "admin");
     if (!admin && !(p.kind === "person" && room.createdBy === p.id)) throw new CollabError("forbidden", "only the room's creator or an admin changes it");
@@ -549,7 +633,7 @@ export class CollabServer {
     await this.opts.store.putComment(c);
     const reached = await this.notifyThread(p, thread, c, c.mentions, true);
     const links = mentionLinks(reached);
-    await this.emit(p, "comment", "created", threadUrn(p.orgId, thread.id), { room: thread.roomId, thread: thread.id, comment: c.id, mentions: c.mentions.length, ...(links.length ? { links } : {}) });
+    await this.emit(p, "comment", "created", this.about(p.orgId, thread.roomId, threadUrn(p.orgId, thread.id)), { room: thread.roomId, thread: thread.id, comment: c.id, mentions: c.mentions.length, ...(links.length ? { links } : {}) });
     await this.fanout(roomChannel(p.orgId, thread.roomId), { t: "threads", threadId: thread.id });
     return c;
   }
@@ -567,7 +651,7 @@ export class CollabServer {
     for (const id of mentioned) {
       if (id === p.id || thread.unsubscribed.includes(id)) continue;
       // Mentions name a principal of the same workspace; kind is unknown here, so check as a person and as an agent.
-      const reach = atLeast(accessFor({ orgId: p.orgId, id, kind: id.startsWith("agt_") ? "agent" : "person" }, room), "read");
+      const reach = await this.mayRead(p.orgId, id, room);
       if (reach) reasons.set(id, "mention");
     }
     if (replies) for (const id of thread.subscribers) if (id !== p.id && !reasons.has(id)) reasons.set(id, "reply");
@@ -581,7 +665,7 @@ export class CollabServer {
       n.readAt = undefined;
       await this.opts.store.putNotification(n);
       await this.fanout(inboxChannel(p.orgId, recipient), { t: "inbox" });
-      await this.emit(p, "notification", "created", threadUrn(p.orgId, thread.id), { room: thread.roomId, thread: thread.id, recipient, reason }, `notification:${nid}:${c.id}`);
+      await this.emit(p, "notification", "created", this.about(p.orgId, thread.roomId, threadUrn(p.orgId, thread.id)), { room: thread.roomId, thread: thread.id, recipient, reason }, `notification:${nid}:${c.id}`);
     }
     // Writing in a thread, or being mentioned in it, subscribes you (unless you opted out).
     const join = [p.id, ...[...reasons.entries()].filter(([, r]) => r === "mention").map(([id]) => id)];
@@ -602,7 +686,18 @@ export class CollabServer {
     await this.opts.store.putThread(t);
     await this.fanout(roomChannel(p.orgId, t.roomId), { t: "threads", threadId: t.id });
     const entity = commentId ? "comment" : "thread";
-    await this.emit(p, entity, verb, threadUrn(p.orgId, t.id), { room: t.roomId, thread: t.id, ...(commentId ? { comment: commentId } : {}), ...(links.length ? { links } : {}) });
+    await this.emit(p, entity, verb, this.about(p.orgId, t.roomId, threadUrn(p.orgId, t.id)), { room: t.roomId, thread: t.id, ...(commentId ? { comment: commentId } : {}), ...(links.length ? { links } : {}) });
+  }
+
+  /**
+   * Whether a mentioned id reads the room. On a file, Drive answers for the id as a member or an agent: a
+   * resident (`res_`) is not a Drive principal, so a file's mention reaches it only through its agent.
+   */
+  private async mayRead(orgId: string, id: string, room: RoomRecord): Promise<boolean> {
+    const kind = id.startsWith("agt_") ? "agent" : "person";
+    if (!fileIdOfRoom(room.id)) return atLeast(accessFor({ orgId, id, kind }, room), "read");
+    if (id.startsWith("res_")) return false;
+    return atLeast(await this.accessOn({ orgId, id, kind, ...(kind === "person" ? { role: "member" as const } : {}) }, room), "read");
   }
 
   private load(orgId: string, roomId: string): Promise<LiveRoom> {
@@ -684,6 +779,11 @@ function mentionLinks(reached: string[]): MentionLink[] {
 
 export function threadUrn(orgId: string, threadId: string): string {
   return `urn:admetos:collab:thread:${orgId}.${threadId}`;
+}
+
+/** Reading a file reaches its room to comment; a trashed file's room is read only. Nobody edits a file through its room. */
+function fileAccess(g: FileGrant): Access {
+  return g.trashed ? "read" : "comment";
 }
 
 function key(orgId: string, roomId: string) {
