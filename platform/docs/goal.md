@@ -90,3 +90,18 @@ Scalar signals and BI; Marketer campaigns and Studio port; Operate processes and
 Cross-channel outbound, budget allocation by return, agent tournaments, product genesis, the agent release gate, policy learned from corrections, the systems view, Burst as the native shell, Heat Ray's hybrid org chart and home of finished work.
 
 ## Progress (goal 2)
+
+Wave 1 landed on 13 December 2026. Each line names the merged pull request.
+
+- The Graph and `admetos_brief`: Admetos #22 (node reads with `same_as` closure, neighbours, search; migration events 0010).
+- Platform hardening: Admetos #23 (drive and collab reserved, Turnstile on Accounts sign-in, CI and runbook fixes).
+- Declared MCP tools: Cadre #87 (19 tools), TellMe agentform #20 (10), Stored agentwiki #137 (37), Poggle markdown #27 (29).
+- Scalar: Sicarii #115, Supabase lockdown generated from the schema.
+- Stored: agentwiki #137, many storehouses per org and a private storehouse per agent.
+- Poggle: markdown #27, eval suites, graders and `verify(urn, suite)` with verification events.
+- Marketer: autocontent #91, outbox with campaign and asset events. Lead qualified is not published: Marketer has no qualification signal.
+- TellMe: agentform #19 and #21, auth config and a durable outbox.
+- Burst: burst #1 and #2 on `main`; burst #3 (Sign in with Admetos) is open until it is built on a Mac.
+- Heat Ray: overkill-team #3, the rebuild and docs on `main` with the no-dots rule.
+
+Open before wave 2: migrations unapplied in production (events 0010, Scalar lockdown, Stored storehouses, Poggle evals, Marketer 0049, TellMe Convex); default branches of Sicarii and autocontent still point at old branches; GitHub Actions blocked by billing.
