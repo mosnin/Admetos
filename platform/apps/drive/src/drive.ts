@@ -613,20 +613,31 @@ async function queuePreview(d: Drive, versionId: string): Promise<void> {
 }
 
 /**
- * Make the previews still waiting: one object's, or a bounded batch (the cron). Each is claimed first, so
- * two runs never make the same one; a failure is tried again later, and after three it has none. Never throws.
+ * Make the previews still waiting: one object's, or a bounded batch (the cron). Each is claimed first, and the
+ * claim counts the attempt in its own write before any work starts, so two runs never make the same one, and a
+ * run the Worker never finished (killed for time or memory, which no catch sees) still used up an attempt. A
+ * failure is tried again later; after three attempts, however they ended, it has none. Never throws.
  */
 export async function makePreviews(d: Drive, objectKey?: string): Promise<number> {
   let made = 0;
   try {
     const now = d.now();
+    const stale = now - PREVIEW_RETRY_MS;
+    // Spent: every attempt was claimed and none finished.
+    await d.db
+      .prepare("UPDATE preview SET state = 'none' WHERE state = 'pending' AND attempts >= ? AND (claimed_at IS NULL OR claimed_at <= ?)")
+      .bind(PREVIEW_ATTEMPTS, stale)
+      .run();
     const { results } = objectKey
-      ? await d.db.prepare("SELECT * FROM preview WHERE object_key = ? AND state = 'pending'").bind(objectKey).all<PreviewRow>()
-      : await d.db.prepare("SELECT * FROM preview WHERE state = 'pending' AND (claimed_at IS NULL OR claimed_at <= ?) ORDER BY created_at LIMIT 20").bind(now - PREVIEW_RETRY_MS).all<PreviewRow>();
+      ? await d.db.prepare("SELECT * FROM preview WHERE object_key = ? AND state = 'pending' AND attempts < ?").bind(objectKey, PREVIEW_ATTEMPTS).all<PreviewRow>()
+      : await d.db
+          .prepare("SELECT * FROM preview WHERE state = 'pending' AND attempts < ? AND (claimed_at IS NULL OR claimed_at <= ?) ORDER BY created_at LIMIT 20")
+          .bind(PREVIEW_ATTEMPTS, stale)
+          .all<PreviewRow>();
     for (const p of results) {
       const won = await d.db
-        .prepare("UPDATE preview SET claimed_at = ?, attempts = attempts + 1 WHERE object_key = ? AND state = 'pending' AND (claimed_at IS NULL OR claimed_at <= ?)")
-        .bind(now, p.object_key, now - PREVIEW_RETRY_MS)
+        .prepare("UPDATE preview SET claimed_at = ?, attempts = attempts + 1 WHERE object_key = ? AND state = 'pending' AND attempts < ? AND (claimed_at IS NULL OR claimed_at <= ?)")
+        .bind(now, p.object_key, PREVIEW_ATTEMPTS, stale)
         .run();
       if (!won.meta.changes) continue;
       try {

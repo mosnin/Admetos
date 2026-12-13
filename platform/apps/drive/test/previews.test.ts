@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { getFile, makePreviews, purge, readContent, readThumbnail, renameFile, search, share, sweep, trash, writeFile } from "../src/drive.js";
-import { MAX_INFLATED_BYTES, MAX_STREAM_BYTES, MAX_STRING_BYTES, type PdfStats, pdfText } from "../src/pdftext.js";
+import { MAX_INFLATED_BYTES, MAX_STREAM_BYTES, MAX_STRING_BYTES, MAX_WORK, type PdfStats, pdfText } from "../src/pdftext.js";
 import { PREVIEW_MAX_BYTES, previewKey, type Thumbnailer } from "../src/preview.js";
 import { ADA, BOB, http, ORG, OTHER_ORG, person, text, world } from "./harness.js";
 
@@ -97,7 +97,7 @@ describe("PDF text", () => {
   });
 
   describe("bounds what it holds while it reads, not only what it says", () => {
-    const stats = (): PdfStats => ({ inflated: 0, longestToken: 0 });
+    const stats = (): PdfStats => ({ inflated: 0, longestToken: 0, steps: 0 });
     const timed = async (doc: Uint8Array, cap: number, st: PdfStats) => {
       const started = Date.now();
       const t = await pdfText(doc, cap, st);
@@ -151,6 +151,55 @@ describe("PDF text", () => {
     });
   });
 
+  describe("bounds the work it does", () => {
+    const stats = (): PdfStats => ({ inflated: 0, longestToken: 0, steps: 0 });
+    const composite = (cmap: Uint8Array, content: string) => deflate(content).then((c) => pdf([...page("<< /Type /Font /Subtype /Type0 /ToUnicode 6 0 R >>"), c, cmap]));
+
+    it("a range of codes wider than four bytes, which once never ended", async () => {
+      // A 7-byte code reaches 2^53, where counting up stops moving.
+      const cmap = text("begincmap 1 beginbfrange <20000000000000> <20000000000010> <0041> endbfrange endcmap");
+      const doc = pdf([...page("<< /Type /Font /Subtype /Type0 /ToUnicode 6 0 R >>"), await deflate("BT /F1 10 Tf <20000000000000> Tj ET"), { dict: "", data: await deflate(new TextDecoder().decode(cmap)) }]);
+      expect(doc.length).toBeLessThan(1024);
+      const st = stats();
+      const started = Date.now();
+      expect(await pdfText(doc, 1000, st)).toBeNull();
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(st.steps).toBeGreaterThan(0);
+      expect(st.steps).toBeLessThan(10_000);
+    });
+
+    it("ranges whose spans are huge, or run backwards, cost no more than the map may hold", async () => {
+      const ranges = "<00000000> <FFFFFFFF> <0041>\n".repeat(1000) + "<0000FFFF> <00000000> <0041>\n";
+      const cmap = await deflate(`begincmap 1 begincodespacerange <00000000> <FFFFFFFF> endcodespacerange 1001 beginbfrange ${ranges} endbfrange endcmap`);
+      const st = stats();
+      const started = Date.now();
+      expect(await pdfText(await composite(cmap, "BT /F1 10 Tf <00000000000000010000000200000003> Tj ET"), 1000, st)).toBe("ABCD");
+      expect(Date.now() - started).toBeLessThan(5000);
+      // At most 2^18 entries, each a step, plus the reading of the file itself.
+      expect(st.steps).toBeGreaterThan(1 << 18);
+      expect(st.steps).toBeLessThan((1 << 18) + 200_000);
+    });
+
+    it("a stream that says nothing, shared by every page, runs out of work rather than on forever", async () => {
+      const raw = `${"x".repeat(200)} `.repeat(10_000);
+      const contents = Array.from({ length: 5000 }, () => "5 0 R").join(" ");
+      const doc = pdf([
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        `<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /Contents [${contents}] >>`,
+        helvetica,
+        `<< /Length ${raw.length} >>\nstream\n${raw}\nendstream`,
+      ]);
+      const st = stats();
+      const started = Date.now();
+      expect(await pdfText(doc, 1000, st)).toBeNull();
+      expect(Date.now() - started).toBeLessThan(10_000);
+      // Without a budget this is 5,000 readings of 2 MB; the read stops once it has spent its work.
+      expect(st.steps).toBeGreaterThan(MAX_WORK);
+      expect(st.steps).toBeLessThan(MAX_WORK + 2 * raw.length + 1000);
+    });
+  });
+
   it("stops at the limit it is given", async () => {
     expect(await pdfText(await simplePdf("abcdefghij"), 4)).toBe("abcd");
   });
@@ -194,6 +243,24 @@ describe("thumbnails", () => {
       expect(thumb.status).toBe(404);
       expect(await thumb.json()).toEqual(await content.json());
     }
+  });
+
+  it("count each attempt before it starts, so one the Worker never finished still stops after three", async () => {
+    // A run killed for time or memory never reaches a catch: here the thumbnailer simply never answers.
+    const calls: Uint8Array[] = [];
+    const hangs: Thumbnailer = { thumbnail: (b) => (calls.push(b), new Promise<Uint8Array>(() => undefined)) };
+    const w = previewWorld(hangs);
+    const f = await writeFile(w.drive, person(ADA), { name: "crash.png", bytes: png(3) });
+    await vi.waitFor(() => expect(calls.length).toBe(1));
+    for (let i = 2; i <= 5; i++) {
+      w.clock.t += 11 * 60_000;
+      void makePreviews(w.drive);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(calls.length).toBe(Math.min(i, 3));
+    }
+    const row = w.raw.prepare("SELECT state, attempts FROM preview p JOIN file_version v ON v.object_key = p.object_key WHERE v.file_id = ?").get(f.id);
+    expect(row).toEqual({ state: "none", attempts: 3 });
+    await expect(readThumbnail(w.drive, person(ADA), f.id)).rejects.toMatchObject({ code: "not_found" });
   });
 
   it("never hold up or fail an upload: a slow, corrupt or oversized image just has none", async () => {

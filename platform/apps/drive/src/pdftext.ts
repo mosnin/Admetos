@@ -28,11 +28,25 @@ const MAX_MAPPED_CHARS = 16;
 /** The most codes one font's ToUnicode map may hold. */
 const MAX_MAP_ENTRIES = 1 << 18;
 
-/** What a read cost, for tests: bytes inflated, and the longest token the lexer kept. */
+/**
+ * The work one read may do: every loop of the reader (the lexer, page content,
+ * ToUnicode ranges, the object scan, the page tree) spends from it, so no file
+ * can keep the Worker busy for longer than this costs. When it runs out the
+ * read stops and keeps what it had.
+ */
+export const MAX_WORK = 50_000_000;
+/** The widest character code a CMap may have (the standard's limit is four bytes). */
+const MAX_CODE_BYTES = 4;
+
+/** What a read cost: bytes inflated, the longest token the lexer kept, and the work spent. */
 export interface PdfStats {
   inflated: number;
   longestToken: number;
+  steps: number;
 }
+const freshStats = (): PdfStats => ({ inflated: 0, longestToken: 0, steps: 0 });
+/** Spends `n` steps; false once the read has none left. */
+const spend = (st: PdfStats, n = 1): boolean => (st.steps += n) <= MAX_WORK;
 
 class Name {
   constructor(readonly n: string) {}
@@ -81,7 +95,7 @@ class Lexer {
   constructor(
     readonly s: string,
     public pos = 0,
-    readonly stats: PdfStats = { inflated: 0, longestToken: 0 },
+    readonly stats: PdfStats = freshStats(),
   ) {}
 
   private kept(n: number): void {
@@ -97,7 +111,16 @@ class Lexer {
     }
   }
 
+  /** The next token, paid for by the characters it read; nothing once the read's work is spent. */
   token(): Tok | undefined {
+    if (this.stats.steps > MAX_WORK) return undefined;
+    const from = this.pos;
+    const t = this.next();
+    this.stats.steps += this.pos - from + 1;
+    return t;
+  }
+
+  private next(): Tok | undefined {
     this.skip();
     const s = this.s;
     if (this.pos >= s.length) return undefined;
@@ -267,6 +290,8 @@ function utf16be(b: Uint8Array): string {
   return out;
 }
 const codeOf = (b: Uint8Array) => b.reduce((n, x) => n * 256 + x, 0);
+/** A character code: one to four bytes, so its value is always a safe integer. Anything wider is not a code. */
+const isCode = (v: Val | undefined): v is Uint8Array => v instanceof Uint8Array && v.length >= 1 && v.length <= MAX_CODE_BYTES;
 
 function parseCMap(text: string, stats: PdfStats): { map: Map<number, string>; width: number } {
   const lx = new Lexer(text, 0, stats);
@@ -274,7 +299,8 @@ function parseCMap(text: string, stats: PdfStats): { map: Map<number, string>; w
   let width = 0;
   let mode = "";
   let args: Val[] = [];
-  for (let t = lx.value(); t !== undefined && map.size < MAX_MAP_ENTRIES; t = lx.value()) {
+  let entries = 0;
+  for (let t = lx.value(); t !== undefined && entries < MAX_MAP_ENTRIES; t = lx.value()) {
     if (t instanceof Kw) {
       if (t.k.startsWith("begin")) mode = t.k;
       else if (t.k.startsWith("end")) mode = "";
@@ -285,24 +311,33 @@ function parseCMap(text: string, stats: PdfStats): { map: Map<number, string>; w
     args.push(t);
     if (args.length > MAX_ARGS) args.shift();
     if (mode === "begincodespacerange" && args.length === 2) {
-      if (!width && args[0] instanceof Uint8Array) width = args[0].length;
+      if (!width && isCode(args[0])) width = args[0].length;
       args = [];
     } else if (mode === "beginbfchar" && args.length === 2) {
       const [src, dst] = args;
-      if (src instanceof Uint8Array && dst instanceof Uint8Array) map.set(codeOf(src), utf16be(dst));
-      if (!width && src instanceof Uint8Array) width = src.length;
+      if (isCode(src) && dst instanceof Uint8Array) {
+        map.set(codeOf(src), utf16be(dst));
+        if (!width) width = src.length;
+        entries++;
+      }
       args = [];
     } else if (mode === "beginbfrange" && args.length === 3) {
       const [lo, hi, dst] = args;
-      if (lo instanceof Uint8Array && hi instanceof Uint8Array) {
+      if (isCode(lo) && isCode(hi) && codeOf(lo) <= codeOf(hi)) {
         const a = codeOf(lo);
+        // A range spans at most 65,536 codes, and every step of it counts against the map's size and the read's work.
         const z = Math.min(codeOf(hi), a + 0xffff);
         if (!width) width = lo.length;
         if (dst instanceof Uint8Array && dst.length >= 2) {
           const base = utf16be(dst);
           const last = base.charCodeAt(base.length - 1);
-          for (let c = a; c <= z && map.size < MAX_MAP_ENTRIES; c++) map.set(c, base.slice(0, -1) + String.fromCharCode(last + (c - a)));
-        } else if (Array.isArray(dst)) dst.forEach((d, i) => d instanceof Uint8Array && a + i <= z && map.set(a + i, utf16be(d)));
+          for (let c = a; c <= z && entries < MAX_MAP_ENTRIES && spend(stats); c++, entries++) map.set(c, base.slice(0, -1) + String.fromCharCode(last + (c - a)));
+        } else if (Array.isArray(dst)) {
+          for (let i = 0; i < dst.length && a + i <= z && entries < MAX_MAP_ENTRIES && spend(stats); i++, entries++) {
+            const d = dst[i];
+            if (d instanceof Uint8Array) map.set(a + i, utf16be(d));
+          }
+        }
       }
       args = [];
     }
@@ -315,7 +350,7 @@ function parseCMap(text: string, stats: PdfStats): { map: Map<number, string>; w
  * none to be had (not a PDF, encrypted, scanned, damaged, or text that does
  * not decode to words).
  */
-export async function pdfText(bytes: Uint8Array, maxChars: number, stats: PdfStats = { inflated: 0, longestToken: 0 }): Promise<string | null> {
+export async function pdfText(bytes: Uint8Array, maxChars: number, stats: PdfStats = freshStats()): Promise<string | null> {
   try {
     return await extract(bytes, maxChars, stats);
   } catch {
@@ -327,7 +362,10 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
   const s = latin1(bytes);
   if (!s.startsWith("%PDF-") || /\/Encrypt\s/.test(s)) return null;
   const offsets = new Map<number, number>();
-  for (const m of s.matchAll(/(\d+)\s+\d+\s+obj\b/g)) offsets.set(Number(m[1]), m.index + m[0].length);
+  for (const m of s.matchAll(/(\d+)\s+\d+\s+obj\b/g)) {
+    if (!spend(stats)) break;
+    offsets.set(Number(m[1]), m.index + m[0].length);
+  }
   const budget = { left: MAX_INFLATED_BYTES };
   const objects = new Map<number, { value: Val; stream?: Uint8Array }>();
   const inStreams = new Map<number, Val>();
@@ -375,6 +413,7 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
     if (objStmsRead) return;
     objStmsRead = true;
     for (const num of offsets.keys()) {
+      if (!spend(stats, 300)) return;
       const at = offsets.get(num)!;
       if (!/^\s*<<[^]*?\/Type\s*\/ObjStm/.test(s.slice(at, at + 300))) continue;
       const o = read(num);
@@ -385,7 +424,7 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
       const first = get(o.value.get("First"));
       if (typeof n !== "number" || typeof first !== "number") continue;
       const head = text.slice(0, first).trim().split(/\s+/).map(Number);
-      for (let i = 0; i < n && i * 2 + 1 < head.length; i++) {
+      for (let i = 0; i < n && i * 2 + 1 < head.length && spend(stats); i++) {
         const v = new Lexer(text, first + head[i * 2 + 1]!, stats).value();
         if (!offsets.has(head[i * 2]!) && v !== undefined && !(v instanceof Kw) && typeof v !== "string") inStreams.set(head[i * 2]!, v);
       }
@@ -406,7 +445,7 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
   const pages: { page: Dict; resources: Dict | undefined }[] = [];
   const seen = new Set<Dict>();
   async function walk(node: Dict | undefined, inherited: Dict | undefined, depth: number): Promise<void> {
-    if (!node || seen.has(node) || depth > MAX_DEPTH || pages.length >= MAX_PAGES) return;
+    if (!node || seen.has(node) || depth > MAX_DEPTH || pages.length >= MAX_PAGES || !spend(stats)) return;
     seen.add(node);
     await need(node.get("Resources"));
     const resources = dict(node.get("Resources")) ?? inherited;
@@ -453,20 +492,22 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
     length += kept.length;
   };
   for (const { page, resources } of pages) {
-    if (length >= limit) break;
+    if (length >= limit || stats.steps > MAX_WORK) break;
     await need(page.get("Contents"));
     const c = get(page.get("Contents"));
     const parts: Uint8Array[] = [];
     for (const ref of Array.isArray(c) ? c : [page.get("Contents")]) {
+      if (!spend(stats)) break;
       if (!(ref instanceof Ref)) continue;
       await need(ref);
       const o = read(ref.num);
       const data = o && (await decoded(o));
-      if (data) parts.push(data);
+      // Reading a stream costs its length, however many pages share it.
+      if (data && spend(stats, data.length)) parts.push(data);
     }
     let font: Font = { map: null, width: 1, opaque: false };
     const show = (b: Uint8Array) => {
-      if (font.opaque) return;
+      if (font.opaque || !spend(stats, b.length)) return;
       let t = "";
       const room = limit - length;
       if (font.map) {
@@ -527,7 +568,9 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
             const end = /\sEI(?=\s|$)/g;
             end.lastIndex = id + 3;
             const m = id < 0 ? null : end.exec(lx.s);
-            lx.pos = m ? m.index + m[0].length : lx.s.length;
+            const to = m ? m.index + m[0].length : lx.s.length;
+            spend(stats, to - lx.pos);
+            lx.pos = to;
             break;
           }
         }
