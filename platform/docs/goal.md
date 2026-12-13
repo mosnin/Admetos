@@ -119,7 +119,8 @@ Wave 2 landed on 13 December 2026, with four additions from the owner: a Drive f
 - Drive: Admetos #27 (upload, folders, sharing, versions, trash and search in the Admetos app) and #28 (image thumbnails and PDF text, made in the background, with bounded parsers; ADR 0053, migration 0003).
 - Slack: Admetos #29, ADR 0069, Slack becomes knowledge only through a person's own link, with one choke point in contracts.
 - Accounts: Admetos #30, a retirement test that no longer depends on which chunk a session lands in.
+- Members: Admetos #32, Accounts answers members, roles and teams as JSON (the `members` surface of ADR 0051), and Drive's share list names people.
 
-Next, in dependency order: Drive's share list names people (Accounts members as JSON, the `members` surface of ADR 0051); Stored screens every memory read path the same way; agents in residence use Stored for memory; batched wakes and a durable `ask`; Slack slash commands, Home tab and unfurls; a Collab room per Drive file; plan-first bulk operations; Burst as Drive's desktop sync client; folder links.
+Next, in dependency order: Stored screens every memory read path the same way; agents in residence use Stored for memory; batched wakes and a durable `ask`; Slack slash commands, Home tab and unfurls; a Collab room per Drive file; plan-first bulk operations; Burst as Drive's desktop sync client; folder links.
 
 Open before wave 3: migrations unapplied in production (events 0010 and 0011, Scalar lockdown and signals, Stored storehouses and consolidation, Poggle evals and ledger, Marketer 0049 to 0051, TellMe Convex, Drive 0003, Heat Ray Convex); the Slack app and its secrets; GitHub Actions blocked by billing on several repositories; burst #3 waits on a Mac build.

@@ -35,7 +35,7 @@ The Admetos app shows what every service holds: agents, held calls, activity, co
 | `cards` | pending | Card vault: a person-token read of cards and their agent grants, never the number (ADR 0036). |
 | `audit` | pending | Accounts: the audit log as JSON for owners and admins (the console agent's surface). |
 | `members` | live: Accounts `GET /v1/orgs/:org/members` with a person's token at `urn:admetos:accounts` (`org:read`) | Accounts: presence. The answer mirrors the members page: every member sees names, emails, roles and teams; last activity and pending invitations are for owners and admins only; a personal workspace has no teams. Accounts keeps no presence, so only the viewer reads as here now. The Worker also names the people Drive shares are to from it ("Former member" for someone no longer in the workspace), and draws shares by id as before when Accounts does not answer. |
-| `drive` | pending | Admetos Drive (ADR 0053). |
+| `drive` | live: the Worker's `/api/drive` over the Drive service binding (ADR 0053) | Nothing for listing, upload, sharing, versions, trash, search, thumbnails and PDF text. |
 | `chat`, `send` | pending | The agent layer: a person's conversation with an agent (ADRs 0027, 0054), messages in the GENUI wire shape. |
 
 ## Rejected
