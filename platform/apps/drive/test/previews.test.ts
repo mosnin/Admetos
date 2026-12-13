@@ -180,6 +180,26 @@ describe("PDF text", () => {
       expect(st.steps).toBeLessThan((1 << 18) + 200_000);
     });
 
+    it("pays for every byte from the start, and no scan over the file can run past linear time", async () => {
+      const shapes: Record<string, string> = {
+        digits: "7".repeat(100_000),
+        spaces: `1${" ".repeat(100_000)}2${" ".repeat(100_000)}obj`,
+        "obj fragments": "1 0 objobj 0 obj1 obj ".repeat(10_000),
+        "dictionary openings": `1 0 obj\n${"<<".repeat(100_000)}`,
+        "root references": `/Root ${"9".repeat(50)} `.repeat(5_000),
+        "encrypt names": "/EncryptX".repeat(20_000),
+        "object streams": `1 0 obj << /Type /ObjStm ${"/Type ".repeat(60)}`.repeat(2_000) + "trailer << /Root 99 0 R >>",
+      };
+      for (const [shape, body] of Object.entries(shapes)) {
+        const doc = text(`%PDF-1.4\n${body}`);
+        const st = stats();
+        const started = Date.now();
+        expect(await pdfText(doc, 1000, st), shape).toBeNull();
+        expect(Date.now() - started, shape).toBeLessThan(1000);
+        expect(st.steps, shape).toBeGreaterThanOrEqual(doc.length);
+      }
+    });
+
     it("a stream that says nothing, shared by every page, runs out of work rather than on forever", async () => {
       const raw = `${"x".repeat(200)} `.repeat(10_000);
       const contents = Array.from({ length: 5000 }, () => "5 0 R").join(" ");
@@ -395,6 +415,39 @@ describe("text inside PDFs", () => {
     expect((await search(w.drive, person(ADA), "omega")).map((x) => x.id)).toEqual([f.id]);
     expect(await search(w.drive, person(ADA), "alpha")).toEqual([]);
     expect((await getFile(w.drive, person(ADA), f.id)).file.excerpt).toBe("omega replacement words");
+  });
+
+  it("is not cleared by a rename that read the file before its preview finished", async () => {
+    const w = previewWorld();
+    const f = await writeFile(w.drive, person(ADA), { name: "report.pdf", bytes: await simplePdf("The narwhal census") });
+    const key = (w.raw.prepare("SELECT object_key FROM file_version WHERE file_id = ?").get(f.id) as { object_key: string }).object_key;
+    // The rename reads no text (none has been made yet) and waits; meanwhile the preview is made and indexed.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let reading!: () => void;
+    const started = new Promise<void>((r) => (reading = r));
+    const get = w.drive.blobs.get.bind(w.drive.blobs);
+    let first = true;
+    let sawText: boolean | undefined;
+    w.drive.blobs.get = async (k, range) => {
+      const out = await get(k, range);
+      if (k === previewKey(key, "text") && first) {
+        first = false;
+        sawText = out !== null;
+        reading();
+        await gate;
+      }
+      return out;
+    };
+    const stale = renameFile(w.drive, person(ADA), f.id, "census.pdf");
+    await started;
+    expect(sawText).toBe(false);
+    await w.settle();
+    expect(w.raw.prepare("SELECT state FROM preview").get()).toEqual({ state: "done" });
+    release();
+    await stale;
+    expect((await getFile(w.drive, person(ADA), f.id)).file).toMatchObject({ name: "census.pdf", excerpt: "The narwhal census\nsecond line" });
+    expect((await search(w.drive, person(ADA), "narwhal")).map((x) => x.id)).toEqual([f.id]);
   });
 
   it("is simply absent for a damaged PDF, which still uploads and opens", async () => {

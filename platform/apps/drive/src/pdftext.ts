@@ -345,6 +345,68 @@ function parseCMap(text: string, stats: PdfStats): { map: Map<number, string>; w
   return { map, width: width || 1 };
 }
 
+/*
+ * No regular expression in this reader can backtrack past linear time. The scans over the whole file are
+ * written by hand below. What remains runs only on bounded input: a name's #xx escapes and the number test
+ * (one word, at most MAX_WORD), the endstream check (20 characters), the object stream's header split (one
+ * linear split), the EI search (one forward pass, resumed where the last ended) and the final tidy and
+ * readability tests (at most twice maxChars, with runs of spaces collapsed first).
+ */
+
+const isDigit = (s: string, i: number) => {
+  const c = s.charCodeAt(i);
+  return c >= 48 && c <= 57;
+};
+
+/** Whether the file names an Encrypt entry: "/Encrypt" followed by whitespace. One forward pass. */
+function encrypted(s: string): boolean {
+  for (let at = s.indexOf("/Encrypt"); at >= 0; at = s.indexOf("/Encrypt", at + 8)) if (isWs(s, at + 8)) return true;
+  return false;
+}
+
+/**
+ * Where each object's body starts: every "N G obj" header, found by looking back from each "obj" over at
+ * most a bounded run of whitespace and digits. Linear in the file, and each header found is paid for.
+ */
+function objectHeaders(s: string, stats: PdfStats): Map<number, number> {
+  const offsets = new Map<number, number>();
+  const back = (i: number, test: (j: number) => boolean, most: number): number => {
+    let n = 0;
+    while (i - n >= 0 && n <= most && test(i - n)) n++;
+    return n;
+  };
+  for (let at = s.indexOf("obj"); at >= 0; at = s.indexOf("obj", at + 3)) {
+    if (!spend(stats)) break;
+    const next = s.charCodeAt(at + 3);
+    if (at + 3 < s.length && ((next >= 48 && next <= 57) || (next >= 65 && next <= 90) || (next >= 97 && next <= 122) || next === 95)) continue;
+    let i = at - 1;
+    const w1 = back(i, (j) => isWs(s, j), 32);
+    if (w1 === 0 || w1 > 32) continue;
+    i -= w1;
+    const g = back(i, (j) => isDigit(s, j), 5);
+    if (g === 0 || g > 5) continue;
+    i -= g;
+    const w2 = back(i, (j) => isWs(s, j), 32);
+    if (w2 === 0 || w2 > 32) continue;
+    i -= w2;
+    const n = back(i, (j) => isDigit(s, j), 10);
+    if (n === 0 || n > 10) continue;
+    offsets.set(Number(s.slice(i - n + 1, i + 1)), at + 3);
+  }
+  return offsets;
+}
+
+/** The last "/Root N G R" in the file, read with the lexer from each "/Root" backwards. */
+function lastRoot(s: string, stats: PdfStats): Ref | null {
+  for (let at = s.lastIndexOf("/Root"); at >= 0; at = at > 0 ? s.lastIndexOf("/Root", at - 1) : -1) {
+    if (!spend(stats)) return null;
+    const lx = new Lexer(s, at + 5, stats);
+    const [num, gen, r] = [lx.token(), lx.token(), lx.token()];
+    if (typeof num === "number" && Number.isInteger(num) && typeof gen === "number" && r instanceof Kw && r.k === "R") return new Ref(num);
+  }
+  return null;
+}
+
 /**
  * Plain text from a PDF, at most `maxChars` characters, or null when there is
  * none to be had (not a PDF, encrypted, scanned, damaged, or text that does
@@ -360,12 +422,9 @@ export async function pdfText(bytes: Uint8Array, maxChars: number, stats: PdfSta
 
 async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Promise<string | null> {
   const s = latin1(bytes);
-  if (!s.startsWith("%PDF-") || /\/Encrypt\s/.test(s)) return null;
-  const offsets = new Map<number, number>();
-  for (const m of s.matchAll(/(\d+)\s+\d+\s+obj\b/g)) {
-    if (!spend(stats)) break;
-    offsets.set(Number(m[1]), m.index + m[0].length);
-  }
+  // The budget pays for every byte from the start: decoding the file and the linear scans over it below.
+  if (!s.startsWith("%PDF-") || !spend(stats, s.length) || encrypted(s)) return null;
+  const offsets = objectHeaders(s, stats);
   const budget = { left: MAX_INFLATED_BYTES };
   const objects = new Map<number, { value: Val; stream?: Uint8Array }>();
   const inStreams = new Map<number, Val>();
@@ -415,10 +474,11 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
     for (const num of offsets.keys()) {
       if (!spend(stats, 300)) return;
       const at = offsets.get(num)!;
-      if (!/^\s*<<[^]*?\/Type\s*\/ObjStm/.test(s.slice(at, at + 300))) continue;
+      if (!s.slice(at, at + 300).includes("/ObjStm")) continue;
       const o = read(num);
-      const data = o && (await decoded(o));
-      if (!data || !(o.value instanceof Map)) continue;
+      if (!(o?.value instanceof Map) || !(get(o.value.get("Type")) instanceof Name) || (get(o.value.get("Type")) as Name).n !== "ObjStm") continue;
+      const data = await decoded(o);
+      if (!data) continue;
       const text = latin1(data);
       const n = get(o.value.get("N"));
       const first = get(o.value.get("First"));
@@ -434,8 +494,7 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
     if (v instanceof Ref && !offsets.has(v.num)) await readObjStms();
   }
 
-  const roots = [...s.matchAll(/\/Root\s+(\d+)\s+\d+\s+R/g)];
-  const rootRef = roots.length ? new Ref(Number(roots.at(-1)![1])) : null;
+  const rootRef = lastRoot(s, stats);
   if (!rootRef) return null;
   await need(rootRef);
   const catalog = dict(rootRef);

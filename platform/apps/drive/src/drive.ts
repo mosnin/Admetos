@@ -562,22 +562,27 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
  * name, or the preview of its bytes.
  */
 async function indexFile(d: Drive, fileId: string): Promise<void> {
-  // Each write is made only while the file is still on the version (and name) that was read. A newer version or
-  // name that lands while this runs is detected after the writes, and the pass is made again from it, so what
-  // the indexes hold always ends as the newest. Writing the same thing twice is harmless.
+  // A pass reads the file's version and name and the preview of its bytes, and every write is made only while
+  // all of those are still what it read. Anything that changes while it runs (a newer version or name, or the
+  // preview finishing) is detected before and after each write, and the pass is made again from the newest
+  // state, so what the indexes hold always ends as the newest. Writing the same thing twice is harmless.
   for (let pass = 0; pass < 4; pass++) {
     const f = await fileRow(d, fileId);
     if (!f) return;
+    const v = await d.db
+      .prepare(`SELECT v.object_key, v.media_type, v.bytes, COALESCE(p.thumbnail, 0) AS thumbnail, ${PREVIEW_STAMP} AS stamp FROM file_version v LEFT JOIN preview p ON p.object_key = v.object_key WHERE v.id = ?`)
+      .bind(f.version_id)
+      .first<{ object_key: string; media_type: string; bytes: number; thumbnail: number; stamp: string }>();
     const same = async () => {
       const now = await fileRow(d, fileId);
-      return now !== null && now.version_id === f.version_id && now.name === f.name && now.scan === f.scan;
+      if (now === null || now.version_id !== f.version_id || now.name !== f.name || now.scan !== f.scan) return false;
+      return !v || (await previewStamp(d, v.object_key)) === v.stamp;
     };
-    const v = await d.db
-      .prepare("SELECT v.object_key, v.media_type, v.bytes, COALESCE(p.thumbnail, 0) AS thumbnail FROM file_version v LEFT JOIN preview p ON p.object_key = v.object_key WHERE v.id = ?")
-      .bind(f.version_id)
-      .first<{ object_key: string; media_type: string; bytes: number; thumbnail: number }>();
     const body = v ? await readText(d, v.object_key, v.media_type, v.bytes) : null;
-    const r = await d.db.prepare("UPDATE file SET excerpt = ?, thumbnail = ? WHERE id = ? AND version_id = ? AND name = ?").bind(body === null ? null : body.slice(0, 500), v?.thumbnail ?? 0, f.id, f.version_id, f.name).run();
+    const r = await d.db
+      .prepare(`UPDATE file SET excerpt = ?, thumbnail = ? WHERE id = ? AND version_id = ? AND name = ? AND COALESCE((SELECT ${PREVIEW_STAMP} FROM file_version v LEFT JOIN preview p ON p.object_key = v.object_key WHERE v.id = file.version_id), '') = ?`)
+      .bind(body === null ? null : body.slice(0, 500), v?.thumbnail ?? 0, f.id, f.version_id, f.name, v?.stamp ?? "")
+      .run();
     if (!r.meta.changes) continue;
     if (f.scan === "clean") {
       if (!(await same())) continue;
@@ -589,6 +594,13 @@ async function indexFile(d: Drive, fileId: string): Promise<void> {
     }
     if (await same()) return;
   }
+}
+
+/** Everything about a preview that changes what a file's index says: its state and what it made ("" when there is none). */
+const PREVIEW_STAMP = "COALESCE(p.state || ':' || p.thumbnail || ':' || COALESCE(p.text_bytes, ''), '')";
+async function previewStamp(d: Drive, objectKey: string): Promise<string> {
+  const r = await d.db.prepare(`SELECT ${PREVIEW_STAMP} AS stamp FROM preview p WHERE p.object_key = ?`).bind(objectKey).first<{ stamp: string }>();
+  return r?.stamp ?? "";
 }
 
 // ---- previews ------------------------------------------------------------------
