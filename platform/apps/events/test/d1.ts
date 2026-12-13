@@ -7,9 +7,14 @@ import { readFileSync, readdirSync } from "node:fs";
  */
 type Value = string | number | null;
 
+/** https://developers.cloudflare.com/d1/platform/limits/ */
+export const D1_MAX_PARAMS = 100;
+
 class Stmt {
   constructor(private db: DatabaseSync, readonly sql: string, private values: Value[] = []) {}
   bind(...values: unknown[]): Stmt {
+    // D1 refuses a query with more than 100 bound parameters; so does the shim.
+    if (values.length > D1_MAX_PARAMS) throw new Error(`too many SQL variables: ${values.length} > ${D1_MAX_PARAMS}`);
     return new Stmt(this.db, this.sql, values.map(toValue));
   }
   async first<T>(): Promise<T | null> {

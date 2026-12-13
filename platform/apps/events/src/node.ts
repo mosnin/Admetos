@@ -232,15 +232,16 @@ export async function readNeighbours(db: D1Database, orgid: string, urn: string,
   const root = (await admit(urn, 0))!;
   let frontier = [root];
   for (let level = 1; level <= d && frontier.length; level++) {
-    const urns = frontier.flatMap((id) => nodes.get(id)!.urns);
-    const ph = placeholders(urns.length);
+    // The frontier goes in as one JSON array: a wide frontier bound URN by URN
+    // passes D1's 100 parameters a query.
+    const urns = JSON.stringify(frontier.flatMap((id) => nodes.get(id)!.urns));
     const { results } = await db
       .prepare(
-        `SELECT from_urn, rel, to_urn FROM links WHERE orgid = ? AND rel != 'same_as' AND from_urn IN (${ph})
-         UNION SELECT from_urn, rel, to_urn FROM links WHERE orgid = ? AND rel != 'same_as' AND to_urn IN (${ph})
-         ORDER BY 1, 2, 3 LIMIT ?`,
+        `SELECT from_urn, rel, to_urn FROM links WHERE orgid = ?1 AND rel != 'same_as' AND from_urn IN (SELECT value FROM json_each(?2))
+         UNION SELECT from_urn, rel, to_urn FROM links WHERE orgid = ?1 AND rel != 'same_as' AND to_urn IN (SELECT value FROM json_each(?2))
+         ORDER BY 1, 2, 3 LIMIT ?3`,
       )
-      .bind(orgid, ...urns, orgid, ...urns, ROWS_PER_STEP + 1)
+      .bind(orgid, urns, ROWS_PER_STEP + 1)
       .all<{ from_urn: string; rel: string; to_urn: string }>();
     if (results.length > ROWS_PER_STEP) truncated = true;
     const next: string[] = [];
@@ -285,20 +286,26 @@ export async function searchNodes(
     where.push("lower(json_extract(card, '$.title')) LIKE ? ESCAPE '\\'");
     params.push(`%${word.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`);
   }
-  // Read past the limit, because several records may collapse into one node.
-  params.push(q.limit * 3);
-  const { results } = await db
-    .prepare(`SELECT urn FROM objects WHERE ${where.join(" AND ")} ORDER BY event_time DESC, urn LIMIT ?`)
-    .bind(...params)
-    .all<{ urn: string }>();
+  // Several records may collapse into one node, so read in pages until the
+  // limit is met or the matches run out. A node holds at most MAX_IDENTITY
+  // URNs, which bounds how far that can take.
+  const page = Math.max(q.limit * 3, 30);
+  const scanCap = q.limit * MAX_IDENTITY + page;
   const out: GraphNode[] = [];
   const seen = new Set<string>();
-  for (const r of results) {
-    if (out.length >= q.limit) break;
-    if (seen.has(r.urn)) continue;
-    const node = await readNode(db, orgid, r.urn);
-    for (const u of node.urns) seen.add(u);
-    out.push(node);
+  for (let offset = 0; out.length < q.limit && offset < scanCap; offset += page) {
+    const { results } = await db
+      .prepare(`SELECT urn FROM objects WHERE ${where.join(" AND ")} ORDER BY event_time DESC, urn LIMIT ? OFFSET ?`)
+      .bind(...params, page, offset)
+      .all<{ urn: string }>();
+    for (const r of results) {
+      if (out.length >= q.limit) break;
+      if (seen.has(r.urn)) continue;
+      const node = await readNode(db, orgid, r.urn);
+      for (const u of node.urns) seen.add(u);
+      out.push(node);
+    }
+    if (results.length < page) break;
   }
   return out;
 }
