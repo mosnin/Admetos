@@ -71,7 +71,7 @@ export function driveService(d: Drive): DriveService & DriveRoomAuthority {
     move: (c, id, folderId) => result(() => moveFile(d, person(c), id, folderId).then(done)),
     trash: (c, id) => result(() => trash(d, person(c), id).then(done)),
     restore: (c, id) => result(() => restore(d, person(c), id).then(done)),
-    purge: (c, id) => result(() => purge(d, person(c), id).then(done)),
+    purge: (c, id) => result(() => purge(d, person(c), id)),
     restoreVersion: (c, id, v) => result(() => restoreVersion(d, person(c), id, v).then(done)),
     share: (c, id, input) => result(() => share(d, person(c), id, input)),
     unshare: (c, id) => result(() => unshare(d, person(c), id).then(done)),

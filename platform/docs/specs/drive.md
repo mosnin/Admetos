@@ -61,8 +61,13 @@ Limits:
 | `trash_file` / `restore_file` | write | `file` |
 | `share_file` | external | `file`, `granteeKind`, `granteeId?`, `role`, `expiresInDays?`. Answers `shareId`, and `linkUrl` for a link |
 | `unshare_file` | write | `share` |
+| `plan_bulk` | read, untrusted | `op` (`move`, `trash` or `restore`), `files` (up to 100 file URNs), `folder` (a move only; null is the root). Changes nothing. Answers `plan`, `digest`, `count`, `expiresAt` (15 minutes), `items` (`file`, `name`, `from`, `to`), `unchanged` and `refused` (`file`, `reason`) |
+| `get_bulk_plan` | read, untrusted | `plan`. Its maker only: `state` (`open`, `applied`, `expired`) and, once applied, `applied` and `skipped` |
+| `apply_bulk_plan` | write, `count` records | `plan`, `digest`, `count`, all as `plan_bulk` answered. Answers `applied`, `skipped` (`file`, `reason`) and `undo` (`plan`, `digest`, `count`) |
 
-Every write with an inverse declares `observe` through `get_file`, on the one field its inverse would undo: `create_file` and `update_file` the file's `versionId` (an edit since refuses the undo), `create_folder` its `items` (answered `0` when made, so a folder someone has filled is not trashed), `trash_file` and `restore_file` the `trashed` flag (`restore_file` answers `trashed: false`), and `share_file` the share's `role` (a share someone ended reads as changed).
+A bulk plan (ADR 0053 decision 17) is applied once, by whoever made it, with its digest and count, before it expires; a second apply answers the first result. Each file is checked again as its single tool checks it, and changed only while it stands as planned (folder, name, version, last change, trashed or not, and a move's or a restore's folder out of the trash), in the transaction that writes its event and audit row; anything else is `skipped`. Applying answers the plan that puts back what it changed (`undo`, kept 30 days); that is the declared inverse, so the gateway's undo runs it, and it skips any file changed since.
+
+Every write with an inverse declares `observe` through `get_file` (`apply_bulk_plan` through `get_bulk_plan`, on `applied`), on the one field its inverse would undo: `create_file` and `update_file` the file's `versionId` (an edit since refuses the undo), `create_folder` its `items` (answered `0` when made, so a folder someone has filled is not trashed), `trash_file` and `restore_file` the `trashed` flag (`restore_file` answers `trashed: false`), and `share_file` the share's `role` (a share someone ended reads as changed).
 
 ## The Admetos app
 
@@ -84,7 +89,7 @@ Upload parts go through the binding as well (`putPart`, `uploadStatus`, `complet
 
 Writes are refused unless they come from the app's own origin. Drive's refusals reach the page as `not_found` (404, also for `blocked`), `invalid` (400), `forbidden` (403), `full` or `too_large` (413), `unpaid` (402), `conflict` (409) and `unavailable` (503), never with Drive's message.
 
-Identical bytes in one space are stored once (ADR 0053 decision 16).
+Identical bytes in one space are stored once (ADR 0053 decision 16). Purging answers `lastCopy`: true when no other live file the caller can see in the workspace holds the same bytes.
 
 ## A file's room
 

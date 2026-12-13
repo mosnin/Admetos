@@ -92,9 +92,9 @@ describe("the check before undo (ADR 0032 decision 5)", () => {
 
   it("declares a check through get_file, a read, for every write with an inverse", () => {
     const withInverse = DRIVE_TOOLS.filter((t) => typeof t.compensation === "object");
-    expect(withInverse.map((t) => t.name)).toEqual(["create_folder", "create_file", "update_file", "trash_file", "restore_file", "share_file"]);
+    expect(withInverse.map((t) => t.name)).toEqual(["create_folder", "create_file", "update_file", "trash_file", "restore_file", "share_file", "apply_bulk_plan"]);
     for (const t of withInverse) {
-      expect(t.observe?.tool, t.name).toBe("get_file");
+      expect(t.observe?.tool, t.name).toBe(t.name === "apply_bulk_plan" ? "get_bulk_plan" : "get_file");
       expect(Object.keys(t.observe!.fields ?? {}).length, t.name).toBeGreaterThan(0);
     }
     expect(declared("get_file")).toMatchObject({ effect: "read", output: "untrusted" });

@@ -186,7 +186,7 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
       case "restore":
         return answer(await drive.restore(c, id), () => ({}));
       case "purge":
-        return id.startsWith("fil_") ? answer(await drive.purge(c, id), () => ({})) : json({ error: "not_found" }, 404);
+        return id.startsWith("fil_") ? answer(await drive.purge(c, id), (v) => ({ lastCopy: v.lastCopy })) : json({ error: "not_found" }, 404);
       case "rename": {
         const name = str(b.name);
         if (!name || !id.startsWith("fil_")) return json({ error: "invalid" }, 400);

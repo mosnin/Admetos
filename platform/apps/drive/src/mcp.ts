@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { DRIVE_INLINE_BYTES, DRIVE_READ_SCOPE, DRIVE_TOOLS, DRIVE_WRITE_SCOPE, DriveRole, DriveShareId, parseUrn, type DriveShare } from "@admetos/contracts";
-import { createFolder, DriveError, getFile, getFolder, listFolder, moveFile, readFileText, restore, restoreVersion, search, share, sharedWith, trash, unshare, writeFile, type Drive, type Principal } from "./drive.js";
+import { DRIVE_BULK_MAX_ITEMS, DRIVE_INLINE_BYTES, DRIVE_READ_SCOPE, DRIVE_TOOLS, DRIVE_WRITE_SCOPE, DriveRole, DriveShareId, driveUrn, parseUrn, type DriveShare } from "@admetos/contracts";
+import { applyBulkPlan, createFolder, DriveError, getBulkPlan, getFile, getFolder, listFolder, moveFile, planBulk, readFileText, restore, restoreVersion, search, share, sharedWith, trash, unshare, writeFile, type Drive, type Principal } from "./drive.js";
 import { canonicalJson, sha256Hex } from "./util.js";
 
 /**
@@ -16,6 +16,7 @@ export const PROTOCOL_VERSION = "2025-06-18";
 
 const FileUrn = z.string().regex(/^urn:admetos:drive:(file|folder):(fil|fld)_[A-Za-z0-9]{16,40}$/, "a Drive URN: urn:admetos:drive:file:<id>");
 const FolderUrn = z.string().regex(/^urn:admetos:drive:folder:fld_[A-Za-z0-9]{16,40}$/);
+const OnlyFileUrn = z.string().regex(/^urn:admetos:drive:file:fil_[A-Za-z0-9]{16,40}$/, "a file URN: urn:admetos:drive:file:<id>");
 const Key = z.string().regex(/^[A-Za-z0-9._:-]{8,128}$/);
 const Content = { text: z.string().max(DRIVE_INLINE_BYTES).optional(), base64: z.string().max(Math.ceil((DRIVE_INLINE_BYTES * 4) / 3) + 4).optional() };
 
@@ -41,6 +42,21 @@ const SCHEMAS: Record<string, z.ZodObject> = {
     })
     .strict(),
   unshare_file: z.object({ share: z.string().regex(/^shr_[A-Za-z0-9]{16,40}$/) }).strict(),
+  plan_bulk: z
+    .object({
+      op: z.enum(["move", "trash", "restore"]),
+      files: z.array(OnlyFileUrn).min(1).max(DRIVE_BULK_MAX_ITEMS),
+      folder: FolderUrn.nullable().optional(),
+    })
+    .strict(),
+  get_bulk_plan: z.object({ plan: z.string().regex(/^bpl_[A-Za-z0-9]{16,40}$/) }).strict(),
+  apply_bulk_plan: z
+    .object({
+      plan: z.string().regex(/^bpl_[A-Za-z0-9]{16,40}$/),
+      digest: z.string().regex(/^[0-9a-f]{64}$/),
+      count: z.number().int().min(0).max(DRIVE_BULK_MAX_ITEMS),
+    })
+    .strict(),
 };
 
 const DESCRIPTIONS: Record<string, string> = {
@@ -57,9 +73,12 @@ const DESCRIPTIONS: Record<string, string> = {
   restore_file: "Bring a file or folder back from the trash.",
   share_file: "Share a file with a person, an agent, a workspace, or anyone with a link (view only, ending within 90 days).",
   unshare_file: "End a share.",
+  plan_bulk: "Plan moving, trashing or restoring several files: changes nothing, and answers each file it would change, those already done, those refused, and a plan to apply.",
+  get_bulk_plan: "A plan you made: whether it is open, applied or expired, and once applied the files it changed and those it skipped.",
+  apply_bulk_plan: "Apply a plan from plan_bulk, with its digest and count: changes only the files it listed that are as they were when planned, and answers the plan that puts them back.",
 };
 
-const READ_ONLY = new Set(["list_files", "search_files", "read_file", "get_file"]);
+const READ_ONLY = new Set(["list_files", "search_files", "read_file", "get_file", "plan_bulk", "get_bulk_plan"]);
 
 /** The `tools/list` result: every tool the manifest declares, named the same, with its scope for the gateway. */
 export function listTools() {
@@ -192,6 +211,29 @@ async function callTool(d: Drive, p: Principal, name: string, raw: unknown): Pro
     case "unshare_file":
       await unshare(d, p, a.share as string);
       return ok({ unshared: true });
+    case "plan_bulk": {
+      const folder = a.folder === undefined ? undefined : a.folder === null ? null : idOf(a.folder as string);
+      const plan = await planBulk(d, p, { op: a.op as "move" | "trash" | "restore", files: (a.files as string[]).map(idOf), ...(folder !== undefined ? { folderId: folder } : {}) });
+      const folderUrn = (id: string | null) => (id ? driveUrn("folder", id) : null);
+      return ok({
+        plan: plan.plan,
+        digest: plan.digest,
+        op: plan.op,
+        count: plan.count,
+        expiresAt: plan.expiresAt,
+        items: plan.items.map((i) => ({ file: driveUrn("file", i.file), name: i.name, from: folderUrn(i.from), to: folderUrn(i.to) })),
+        unchanged: plan.unchanged.map((i) => ({ file: driveUrn("file", i.file), reason: i.reason })),
+        refused: plan.refused.map((i) => ({ file: driveUrn("file", i.file), reason: i.reason })),
+      });
+    }
+    case "get_bulk_plan": {
+      const g = await getBulkPlan(d, p, a.plan as string);
+      return ok({ ...g, applied: g.applied.map((id) => driveUrn("file", id)), skipped: g.skipped.map((s) => ({ file: driveUrn("file", s.file), reason: s.reason })) });
+    }
+    case "apply_bulk_plan": {
+      const r = await applyBulkPlan(d, p, { plan: a.plan as string, digest: a.digest as string, count: a.count as number });
+      return ok({ plan: r.plan, op: r.op, applied: r.applied.map((id) => driveUrn("file", id)), skipped: r.skipped.map((s) => ({ file: driveUrn("file", s.file), reason: s.reason })), undo: r.undo });
+    }
   }
   return refused("unknown_tool", `No tool named ${name}`);
 }
