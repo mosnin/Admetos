@@ -9,6 +9,7 @@ import { httpClient } from "../src/client/http";
 import { ClientError, composeClient, SURFACES } from "../src/client/port";
 import type { SlackChannelsPage } from "../src/client/types";
 import { DataProvider } from "../src/lib/data";
+import { slackDraftAfterError, slackDraftChanged, toggleSlackDraft } from "../src/lib/slack-draft";
 
 async function render(path: string, page?: (p: SlackChannelsPage) => SlackChannelsPage): Promise<string> {
   const c = fakeClient("org");
@@ -62,6 +63,28 @@ describe("Slack channel choice", () => {
     const dropped = await c.chooseSlackChannels("con_10slack", ["C0PRODUCT"], kept.revision);
     expect(dropped.selected).toEqual(["C0PRODUCT"]);
     await expect(c.chooseSlackChannels("con_10slack", ["C0PRODUCT", "C0OLDTEAM"], dropped.revision)).rejects.toEqual(new ClientError("invalid"));
+  });
+
+  it("saves a draft under the revision it was started on, so a change made elsewhere meanwhile survives", async () => {
+    const c = fakeClient("org");
+    // Open the sheet and edit.
+    const opened = await c.slackChannels("con_10slack");
+    let draft = toggleSlackDraft(null, opened, "C0ROADMAP");
+    expect(draft.revision).toBe(opened.revision);
+    // The choice changes elsewhere, and the sheet refreshes (a nudge, or a reload).
+    await c.chooseSlackChannels("con_10slack", ["C0DESIGNS"], opened.revision);
+    const refreshed = await c.slackChannels("con_10slack");
+    expect(refreshed.revision).toBe(opened.revision + 1);
+    expect(slackDraftChanged(draft, refreshed)).toBe(true);
+    // The save sends the draft's revision and is refused as stale.
+    const err = await c.chooseSlackChannels("con_10slack", draft.channels, draft.revision).catch((e: unknown) => e);
+    expect(err).toEqual(new ClientError("conflict"));
+    // The draft is discarded, not merged, and the other change stands.
+    expect(slackDraftAfterError(draft, (err as ClientError).code)).toBeNull();
+    expect((await c.slackChannels("con_10slack")).selected).toEqual(["C0DESIGNS"]);
+    // Any other failure keeps the draft and its base.
+    draft = toggleSlackDraft(null, refreshed, "C0RELEASE");
+    expect(slackDraftAfterError(draft, "unavailable")).toBe(draft);
   });
 
   it("never shows on the workspace's Slack link or another tool", async () => {

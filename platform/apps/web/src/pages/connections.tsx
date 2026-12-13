@@ -3,6 +3,7 @@
 // issuer's), so every change here is a link there; this screen is the overview, one table and a sheet.
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
+import { ClientError } from "../client/port";
 import type { Connection, SlackChannelsPage } from "../client/types";
 import { Orb } from "../components/agent";
 import { BrandLogo } from "../components/brand-logo";
@@ -14,6 +15,7 @@ import { Avatar, Button, EmptyLine, EmptyState, Sheet } from "../components/ui";
 import { useClient, useOnline, useResource } from "../lib/data";
 import { appName, relative, stamp } from "../lib/format";
 import { accountsUrl } from "../lib/links";
+import { type SlackDraft, slackDraftAfterError, slackDraftChanged, toggleSlackDraft } from "../lib/slack-draft";
 import { useShell } from "../shell";
 
 const STATUS: Record<Connection["status"], { word: string; tone: "success" | "warning" | "danger" | "neutral"; icon: typeof CheckCircle }> = {
@@ -263,14 +265,14 @@ function SlackChannels({ id }: { id: string }) {
   const online = useOnline();
   const r = useResource(`slack-channels:${id}`, (c) => c.slackChannels(id));
   const [more, setMore] = useState<{ channels: SlackChannelsPage["channels"]; next: string | null } | null>(null);
-  const [draft, setDraft] = useState<string[] | null>(null);
+  const [draft, setDraft] = useState<SlackDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const page = r.status === "ready" ? r.data : null;
-  const selected = draft ?? page?.selected ?? [];
-  const dirty = draft !== null && page !== null && (draft.length !== page.selected.length || draft.some((ch) => !page.selected.includes(ch)));
+  const selected = draft?.channels ?? page?.selected ?? [];
+  const dirty = page !== null && slackDraftChanged(draft, page);
   const next = more ? more.next : (page?.next ?? null);
-  const toggle = (ch: string) => setDraft(selected.includes(ch) ? selected.filter((x) => x !== ch) : [...selected, ch]);
+  const toggle = (ch: string) => page && setDraft(toggleSlackDraft(draft, page, ch));
   const showMore = async () => {
     if (!next) return;
     setBusy(true);
@@ -289,11 +291,13 @@ function SlackChannels({ id }: { id: string }) {
     setBusy(true);
     setError(null);
     try {
-      const choice = await client.chooseSlackChannels(id, draft, page.revision);
+      // The revision the draft started on, never the page's: a refresh since then must not let it overwrite.
+      const choice = await client.chooseSlackChannels(id, draft.channels, draft.revision);
       r.set({ ...page, ...choice, channels: page.channels.map((c) => ({ ...c, selected: choice.selected.includes(c.id) })) });
       setDraft(null);
-    } catch {
+    } catch (err) {
       setError("That did not go through. Try again.");
+      setDraft(slackDraftAfterError(draft, err instanceof ClientError ? err.code : undefined));
       r.reload();
     } finally {
       setBusy(false);

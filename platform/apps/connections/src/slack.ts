@@ -189,6 +189,8 @@ async function writeChoice(
   revision: number,
   rows: { id: string; readable: boolean }[],
   event: { reason: SlackChannelsChanged["reason"]; actor: { type: "user" | "system"; id: string } },
+  /** When Slack was last asked about every chosen channel: set by the recheck only, never by a save. */
+  checkedAt: number | null,
 ): Promise<boolean> {
   const { db } = core;
   const now = core.now();
@@ -206,9 +208,9 @@ async function writeChoice(
   const results = await db.batch([
     db
       .prepare(
-        "UPDATE connections SET choice_revision = choice_revision + 1, choice_writer = ?, choice_checked_at = ?, updated_at = ? WHERE id = ? AND choice_revision = ? AND status = 'active' AND toolkit = ? AND owner_kind = 'person' AND owner_id = ?",
+        "UPDATE connections SET choice_revision = choice_revision + 1, choice_writer = ?, choice_checked_at = COALESCE(?, choice_checked_at), updated_at = ? WHERE id = ? AND choice_revision = ? AND status = 'active' AND toolkit = ? AND owner_kind = 'person' AND owner_id = ?",
       )
-      .bind(writer, now, now, c.id, revision, SLACK_TOOLKIT, owner),
+      .bind(writer, checkedAt, now, c.id, revision, SLACK_TOOLKIT, owner),
     db.prepare(`DELETE FROM slack_channels WHERE connection_id = ? AND ${guard.sql}`).bind(c.id, ...guard.binds),
     db
       .prepare(
@@ -247,7 +249,7 @@ export async function chooseSlackChannels(core: Core, orgId: string, v: Viewer, 
   }
   if (channels.length === current.selected.length && channels.every((ch, i) => ch === current.selected[i])) return current;
   const rows = channels.map((ch) => ({ id: ch, readable: kept.has(ch) ? wasReadable.has(ch) : true }));
-  const wrote = await writeChoice(core, c, req.revision, rows, { reason: "selected", actor: { type: "user", id: v.id } });
+  const wrote = await writeChoice(core, c, req.revision, rows, { reason: "selected", actor: { type: "user", id: v.id } }, null);
   if (!wrote) {
     // Lost to a concurrent change, or the link stopped being the owner's active link meanwhile.
     await ownSlackLink(core, orgId, v, id);
@@ -287,11 +289,16 @@ export async function recheckSlackChoices(core: Core, limit = 5): Promise<number
       // Gone: nothing is readable, whatever earlier pages listed. Partial: what was not reached keeps its last answer.
       const readable = (ch: string) => (walk.kind === "complete" ? walk.found.has(ch) : walk.kind === "partial" ? walk.found.has(ch) || was.has(ch) : false);
       const moved = walk.kind !== "failed" && choice.selected.some((ch) => readable(ch) !== was.has(ch));
-      if (moved && (await writeChoice(core, c, choice.revision, choice.selected.map((ch) => ({ id: ch, readable: readable(ch) })), { reason: "readability", actor: { type: "system", id: "connections" } }))) {
-        changed++;
-        log.info("slack channels rechecked", { orgId: c.orgId, connection: c.id, readable: choice.selected.filter(readable).length, chosen: choice.selected.length });
+      if (moved) {
+        // A lost write means the choice changed while Slack was asked: it stays due, and the next run asks again.
+        if (await writeChoice(core, c, choice.revision, choice.selected.map((ch) => ({ id: ch, readable: readable(ch) })), { reason: "readability", actor: { type: "system", id: "connections" } }, now)) {
+          changed++;
+          log.info("slack channels rechecked", { orgId: c.orgId, connection: c.id, readable: choice.selected.filter(readable).length, chosen: choice.selected.length });
+        }
       } else {
-        await db.prepare("UPDATE connections SET choice_checked_at = ? WHERE id = ?").bind(now, c.id).run();
+        // Checked (or Slack failed, which waits a full interval rather than crowding out other links), but only
+        // for the revision that was walked: a choice saved meanwhile is still due.
+        await db.prepare("UPDATE connections SET choice_checked_at = ? WHERE id = ? AND choice_revision = ?").bind(now, c.id, choice.revision).run();
       }
     } catch (err) {
       log.warn("rechecking slack channels failed", { connection: r.id, ...errorFields(err) });

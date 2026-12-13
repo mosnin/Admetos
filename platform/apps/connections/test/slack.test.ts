@@ -254,6 +254,48 @@ describe("a link Slack calls dead partway through a walk", () => {
   });
 });
 
+describe("what keeps the recheck honest", () => {
+  it("is never postponed by saving: a channel the owner left becomes unreadable however often they save", async () => {
+    const h = harness();
+    const ws = slackWorkspace(h);
+    const id = await h.connected("slack", "person");
+    const checked = () => (h.raw.prepare("SELECT choice_checked_at AS at FROM connections WHERE id = ?").get(id) as { at: number | null }).at;
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 0 });
+    expect(checked()).toBeNull();
+    await recheckSlackChoices(h.core);
+    const first = checked();
+    expect(first).toBe(h.state.clock);
+    ws.member = (i) => i % 3 === 0 && i !== 6;
+    // Save over and over, past the interval, each save keeping the channel they left.
+    let revision = 1;
+    for (const extra of [ID(9), ID(12), ID(15)]) {
+      h.state.clock += SLACK_RECHECK_MS + 1;
+      const r = await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6), extra], revision });
+      expect(r.status).toBe(200);
+      revision = r.json.revision;
+      expect(checked()).toBe(first);
+    }
+    expect(await recheckSlackChoices(h.core)).toBe(1);
+    expect(chosen(h)).toContainEqual({ channel_id: ID(6), readable: 0 });
+    expect(checked()).toBe(h.state.clock);
+  });
+
+  it("leaves a choice saved while Slack was being asked due, rather than marking it checked", async () => {
+    const h = harness();
+    const ws = slackWorkspace(h);
+    const id = await h.connected("slack", "person");
+    await h.call("PUT", path(id), manageToken(), { channels: [ID(3)], revision: 0 });
+    let once = true;
+    ws.during = () => {
+      if (!once) return;
+      once = false;
+      h.raw.prepare("UPDATE connections SET choice_revision = choice_revision + 1 WHERE id = ?").run(id);
+    };
+    expect(await recheckSlackChoices(h.core)).toBe(0);
+    expect((h.raw.prepare("SELECT choice_checked_at AS at FROM connections WHERE id = ?").get(id) as { at: number | null }).at).toBeNull();
+  });
+});
+
 describe("an answer that could hide a page", () => {
   it("is unreadable, never the end: a bad cursor or an overlong page changes nothing on the cron", async () => {
     const h = harness();
@@ -321,7 +363,8 @@ describe("when a link or what its owner can read changes", () => {
     const ws = slackWorkspace(h);
     const id = await h.connected("slack", "person");
     await h.call("PUT", path(id), manageToken(), { channels: [ID(3), ID(6)], revision: 0 });
-    expect(await recheckSlackChoices(h.core)).toBe(0); // checked at selection, not due yet
+    expect(await recheckSlackChoices(h.core)).toBe(0); // a new choice is due at once; nothing moved
+    expect(await recheckSlackChoices(h.core)).toBe(0); // and is now checked, so not due again yet
     ws.member = (i) => i % 3 === 0 && i !== 6;
     h.state.clock += SLACK_RECHECK_MS + 1;
     expect(await recheckSlackChoices(h.core)).toBe(1);

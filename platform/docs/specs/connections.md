@@ -135,7 +135,7 @@ Accounts sends its lifecycle events to `POST /v1/lifecycle` from its outbox, alo
 
 Revoked connections are removed at the provider by the cron (`removeRevoked`), then deleted with their grants. A revoke deletes a Slack link's channel choice in the same batch; consumers forget what it brought in on `connection.disconnected` (`slackKnowledgeToForgetOnEvent`).
 
-The cron also asks Slack again, with each owner's link, which chosen channels they can still read (`recheckSlackChoices`: every six hours a link, five links a run) and publishes `channels_changed` when that moved. A dead link makes every chosen channel unreadable; a walk that ran out of pages changes only what it found; Slack failing changes nothing.
+The cron also asks Slack again, with each owner's link, which chosen channels they can still read (`recheckSlackChoices`: every six hours a link, a new choice at once, five links a run; only the recheck records the check, so a save never postpones it, and a choice saved while Slack was being asked stays due) and publishes `channels_changed` when that moved. A dead link makes every chosen channel unreadable; a walk that ran out of pages changes only what it found; Slack failing changes nothing.
 
 ## Rate limits (ADR 0062)
 
