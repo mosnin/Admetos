@@ -322,6 +322,12 @@ describe("app manifest", () => {
     // Research (ADR 0033) is a platform service with its own first-party client.
     expect(as("research")).toEqual([]);
     expect(as("research", false)).toEqual(["id: research is reserved for the platform"]);
+    // Drive (ADR 0053) has a first-party client and publishes com.admetos.drive.*.
+    expect(as("drive")).toEqual([]);
+    expect(as("drive", false)).toEqual(["id: drive is reserved for the platform"]);
+    // Collab (ADR 0064) publishes com.admetos.collab.* and has no client, so nobody may register the id.
+    expect(as("collab")).toEqual(["id: collab is reserved for the platform"]);
+    expect(as("collab", false)).toEqual(["id: collab is reserved for the platform"]);
     // Every first-party service id is reserved for anyone else.
     for (const id of FIRST_PARTY_SERVICE_IDS) {
       expect(RESERVED_APP_IDS, id).toContain(id);

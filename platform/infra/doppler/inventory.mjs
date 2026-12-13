@@ -99,6 +99,7 @@ export function targets(app, v) {
 export function looksSecret(name) {
   if (/^(NEXT_PUBLIC_|VITE_|PUBLIC_|EXPO_PUBLIC_)/.test(name)) return false;
   if (/(DATABASE|POSTGRES|PG|REDIS|MONGO|DB)_URL$|CONNECTION_STRING|_HEADERS$/.test(name)) return true;
+  if (/_SITE_KEY$/.test(name)) return false; // a widget's public key, drawn into the page
   return /(SECRET|TOKEN|KEY|PASSWORD|PRIVATE|CREDENTIAL|DSN|SIGNING|SALT|PEPPER|AUTH)/.test(name) && !/(_ID|_URL|_ISSUER|_AUDIENCE|_REGION|_NAME)$/.test(name);
 }
 

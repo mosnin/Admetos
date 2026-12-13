@@ -3,7 +3,7 @@ name: Platform CI
 # Checks only. Nothing here deploys or publishes, and no secrets are read.
 on:
   push:
-    branches: [main]
+    branches: [main, codex/admetos-pwilms]
     paths: ["platform/**", ".github/**"]
   pull_request:
     paths: ["platform/**", ".github/**"]

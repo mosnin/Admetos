@@ -25,6 +25,9 @@ REALTIME_FEED = "ably"
 # refuses to delete one younger than 365) and days a sent platform event stays in the outbox (default 7).
 AUDIT_RETENTION_DAYS = "400"
 OUTBOX_RETENTION_DAYS = "7"
+# Turnstile on sign-in (src/turnstile.ts): the widget's site key from `terraform output turnstile_site_keys`.
+# With TURNSTILE_SECRET_KEY also set, the email and password steps need a token Cloudflare passes.
+# TURNSTILE_SITE_KEY = ""
 
 [[d1_databases]]
 binding = "DB"
@@ -38,6 +41,8 @@ migrations_dir = "migrations"
 #   GOOGLE_CLIENT_ID    Sign in with Google (ADR 0018): a Google OAuth web client whose
 #   GOOGLE_CLIENT_SECRET  redirect URI is <ISSUER>/login/google/callback. Both or neither;
 #                         without them the login page has no Google button.
+#   TURNSTILE_SECRET_KEY  the Turnstile widget's secret (with TURNSTILE_SITE_KEY above). Both or
+#                         neither; without them the sign-in pages carry no widget.
 #   OTEL_EXPORTER_OTLP_ENDPOINT  optional; an OTLP/HTTP collector's base URL (https),
 #                        spans go to <it>/v1/traces as JSON (ADR 0029). Unset:
 #                        no spans are recorded or sent.

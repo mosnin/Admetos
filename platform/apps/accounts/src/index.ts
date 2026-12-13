@@ -13,6 +13,7 @@ import { applyCallApproval, type NoticeSink } from "./approval-notices.js";
 import { createAuth, type Auth } from "./auth.js";
 import { handOver, withCardVault } from "./cards.js";
 import { googleFromEnv } from "./google.js";
+import { turnstile, turnstileFromEnv } from "./turnstile.js";
 import { installationGrant, removedInstallationGrant } from "./installations.js";
 import { driveRetirements } from "./keys.js";
 import { mailerFromEnv } from "./mailer.js";
@@ -46,6 +47,12 @@ export interface Env extends TracingEnv {
   /** Sign in with Google (secrets, both or neither). Without them there is no Google button. */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  /**
+   * Turnstile on sign-in (infra/cloudflare): the widget's site key (var) and secret (secret). Both or
+   * neither; without them the sign-in pages carry no widget and nothing is verified.
+   */
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
   /** Days the audit log keeps a row (retention.ts). Default 400; never under 365. */
   AUDIT_RETENTION_DAYS?: string;
   /** The connections service's origin (ADR 0035); with it the console has a Connections page and lifecycle events reach the service. */
@@ -121,6 +128,8 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
     // Lifecycle events also go straight to the card vault and Drive, so a grant ends without waiting on the bus.
     const bus = handOver(withCardVault(busFor(env, auth), env.CARDS), env.DRIVE, DRIVE_CONSUMED_EVENTS, "Drive");
     const google = googleFromEnv(env);
+    const human = turnstileFromEnv(env, env.ISSUER);
+    if (!human && (env.TURNSTILE_SITE_KEY?.trim() || env.TURNSTILE_SECRET_KEY?.trim())) log.warn("turnstile is off: set both TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY");
     cached = {
       db: env.DB,
       auth,
@@ -135,6 +144,7 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
         ...(env.WALLET ? { wallet: env.WALLET } : {}),
         ...(bus ? { bus } : {}),
         ...(google ? { google: { ...google, fetch: tracedFetch(fetch) } } : {}),
+        ...(human ? { humanCheck: turnstile({ ...human, fetch: tracedFetch(fetch) }) } : {}),
         ...(env.CONNECTIONS_URL ? { connections: { url: env.CONNECTIONS_URL, fetch: tracedFetch(fetch) } } : {}),
         ...(env.MESSAGING_URL ? { messaging: { url: env.MESSAGING_URL, fetch: tracedFetch(fetch) } } : {}),
       }),

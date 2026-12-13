@@ -58,11 +58,11 @@ variable "platform_workers" {
 }
 
 variable "r2_buckets" {
+  # Drive's only: collab keeps no files (comments link Drive files by URN, apps/collab/wrangler.toml).
   description = "R2 buckets for files. Drive's names match apps/drive/wrangler.toml."
   type        = map(string)
   default = {
     "admetos-drive"         = "enam"
     "admetos-drive-preview" = "enam"
-    "admetos-collab"        = "enam"
   }
 }

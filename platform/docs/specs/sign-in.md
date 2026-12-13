@@ -28,6 +28,12 @@ Continue with Google (ADR 0018), optional:
 - Then it is a first factor like the code: two-step verification, when on, is asked next and there is no session until it is given; then `/verify`, `/welcome` and the resume as above.
 - Failures are counted per network address with the other sign-in failures (50 in 15 minutes, then "Too many attempts") and audited as `sign_in.failed` with kind `google` and the reason (`state`, `token_exchange`, `id_token`, `nonce`, `email_unverified`); a success is `sign_in` with method `google`.
 
+Turnstile, optional:
+- On only when both `TURNSTILE_SITE_KEY` (var) and `TURNSTILE_SECRET_KEY` (secret) are set, from the widget `infra/cloudflare` creates. Without them the pages carry no widget, load no script, and nothing below happens. Code: `apps/accounts/src/turnstile.ts` (the `HumanCheck` port and Turnstile behind it), `app.ts` (where it is asked), `pages.ts` (the widget).
+- `/login` and `/login/password` draw the widget inside the form, and only those pages let `https://challenges.cloudflare.com` load a script and a frame.
+- `POST /login` (which sends the code, and so signs a new address up) and `POST /login/password` verify the token server-side at Cloudflare's siteverify (5 second deadline, with the caller's address) before a code is sent or a password checked. A pass for another host, a refusal, no token or no answer all read "We couldn't confirm you're a person. Try again." (400), and nothing is sent or counted.
+- Resending a code, the code itself, two-step verification, Google and `/forgot` are not asked: they follow a step that was, or have their own limits.
+
 Passwords are optional:
 - "Use a password instead" on the code page opens `/login/password` (email and password). A wrong password, an unknown address and an account without a password all read "Wrong email or password".
 - A password is set or changed on the account page (`/`), at least 10 characters. Changing it takes the current one and ends the other sessions. New passwords are checked against Have I Been Pwned (only the first 5 hex characters of the SHA-1 leave the server); if the service cannot be reached, no password is set.

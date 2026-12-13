@@ -20,19 +20,34 @@ Accounts because the other products consume its events.
 Take a backup or note a restore point before each step. Commands assume a
 checkout of the platform branch of the product's repository.
 
-## 1. Accounts (D1): `0014_mcp_access`
+## 1. Accounts (D1): `0014` to `0017`
 
-Adds `clientMetadataCache` and `mcpAccessKey`. Nothing existing is altered.
-Keys are deleted with their person or their workspace (foreign key cascade);
-no other row is.
+The only platform database with deploy evidence: production `admetos-accounts`
+was at `0013` when this runbook was first written. Four migrations follow it,
+applied in order by one `migrations apply`:
+
+- `0014_mcp_access`: `clientMetadataCache` and `mcpAccessKey`. Keys are
+  deleted with their person or their workspace (foreign key cascade).
+- `0015_workspace_setup`: `workspaceSetup` and `workspaceSetupIntent`, what the
+  Admetos app's first-run setup saved (ADR 0051).
+- `0016_approval_requester`: `approvalRequester`, who asked for a held call, so
+  they are never asked to approve it themselves.
+- `0017_agent_color`: `agentColor`, the one record of an agent's colour. It
+  copies the colour setup recorded in `workspaceSetup.orb`, so it must run after
+  `0015` (it does, in file order).
+
+Nothing existing is altered; every new table is removed with its workspace.
 
 Run from `platform/apps/accounts`:
 
 ```sh
 npx wrangler d1 time-travel info admetos-accounts           # note the bookmark
-npx wrangler d1 migrations list admetos-accounts --remote   # expect only 0014 pending
+npx wrangler d1 migrations list admetos-accounts --remote   # expect 0014 to 0017 pending
 npx wrangler d1 migrations apply admetos-accounts --remote
 ```
+
+If `list` shows something older than `0014` pending, the database is behind
+the evidence: apply anyway (every file only adds) and record what was pending.
 
 Then deploy the Worker (`npx wrangler deploy`).
 
@@ -41,23 +56,117 @@ Check:
 ```sh
 npx wrangler d1 migrations list admetos-accounts --remote   # nothing pending
 npx wrangler d1 execute admetos-accounts --remote --command \
-  "select name from sqlite_master where name in ('mcpAccessKey', 'clientMetadataCache')"
+  "select name from sqlite_master where name in ('mcpAccessKey', 'clientMetadataCache', 'workspaceSetup', 'workspaceSetupIntent', 'approvalRequester', 'agentColor')"
+# six rows
 ```
 
-Roll back: deploy the previous Worker first, then
+Roll back: deploy the previous Worker first, then drop newest first (stop at
+the migration you want to keep):
 
 ```sh
+npx wrangler d1 execute admetos-accounts --remote --command \
+  "drop table \"agentColor\"; drop table \"approvalRequester\"; drop table \"workspaceSetupIntent\"; drop table \"workspaceSetup\";
+   delete from d1_migrations where name in ('0017_agent_color.sql', '0016_approval_requester.sql', '0015_workspace_setup.sql');"
 npx wrangler d1 execute admetos-accounts --remote --command \
   "drop table \"mcpAccessKey\"; drop table \"clientMetadataCache\"; delete from d1_migrations where name = '0014_mcp_access.sql';"
 ```
 
-Access keys minted in between are lost with the table, and clients that
-connected by metadata document keep an `oauthClient` row (`clientDiscoveryId`
-`cimd`) that the old code ignores. `npx wrangler d1 time-travel restore
-admetos-accounts --bookmark <bookmark>` also works, but drops every write made
-since the bookmark.
+Saved setups, agent colours and requesters recorded in between are lost with
+their tables (an agent then wears the colour its id gives). Access keys minted
+in between are lost too, and clients that connected by metadata document keep
+an `oauthClient` row (`clientDiscoveryId` `cimd`) that the old code ignores.
+`npx wrangler d1 time-travel restore admetos-accounts --bookmark <bookmark>`
+also works, but drops every write made since the bookmark. The `0015` to
+`0017` statements above were checked on SQLite (all seventeen files, then
+down and up twice), not on a live D1 copy.
 
-## 2. Govern (Postgres on Neon): `20261225`, `20261226`, `20261227`
+## 2. Messaging (D1): `0002` to `0004`
+
+There is no deploy evidence for `admetos-messaging` at all. If the database is
+new, `migrations apply` runs `0001` to `0004` and there is nothing to roll back
+but the database. If `0001` is live:
+
+- `0002_channels`: `provider`, `delivery` and `delivery_at` on `messages` (all
+  nullable) with a partial index, and the `installs` and `install_states`
+  tables (a Slack workspace the app was added to; the line's credential is
+  sealed with `MESSAGING_SEAL_KEY`).
+- `0003_agent_identity`: `conversation` on `messages` (nullable) with an index,
+  and the `agents` table (an agent's name and colour per workspace).
+- `0004_agent_colors`: `agent_colors`, colours as Accounts records them.
+
+Set `MESSAGING_SEAL_KEY` before deploying code that reads `installs`. Run from
+`platform/apps/messaging`:
+
+```sh
+npx wrangler d1 time-travel info admetos-messaging
+npx wrangler d1 migrations list admetos-messaging --remote
+npx wrangler d1 migrations apply admetos-messaging --remote
+```
+
+Then deploy the Worker. Check that `list` shows nothing pending and that
+`select name from sqlite_master where name in ('installs', 'install_states', 'agents', 'agent_colors')`
+returns four rows.
+
+Roll back: deploy the previous Worker first, then
+
+```sh
+npx wrangler d1 execute admetos-messaging --remote --command \
+  "drop table agent_colors; drop table agents; drop index messages_conversation; alter table messages drop column conversation;
+   drop table install_states; drop table installs; drop index messages_provider_id;
+   alter table messages drop column delivery_at; alter table messages drop column delivery; alter table messages drop column provider;
+   delete from d1_migrations where name in ('0004_agent_colors.sql', '0003_agent_identity.sql', '0002_channels.sql');"
+```
+
+Slack installs, delivery receipts and agent names recorded in between are lost;
+a Slack workspace must add the app again. Checked on SQLite (down and up twice).
+
+## 3. Collab (D1, new database): `0001_collab`
+
+`admetos-collab` (and `admetos-collab-preview`) do not exist yet. Create each
+database, write its id into `apps/collab/wrangler.toml`, then apply the one
+migration, which lives in `packages/collab/migrations`. Run from
+`platform/apps/collab`:
+
+```sh
+npx wrangler d1 create admetos-collab                        # write the id into wrangler.toml
+npx wrangler d1 migrations apply admetos-collab --remote
+npx wrangler deploy
+npx wrangler d1 create admetos-collab-preview                # the same for preview
+npx wrangler d1 migrations apply admetos-collab-preview --remote --env preview
+npx wrangler deploy --env preview
+```
+
+Deploy collab before Accounts and the Admetos app, which bind it. Check:
+`migrations list` shows nothing pending, and `select count(*) from sqlite_master where name like 'collab_%'`
+returns 10 (six tables, four indexes). Roll back: unbind it from Accounts and
+the app, then delete the Worker and the database. Collab keeps no files, so it
+has no R2 bucket.
+
+## 4. Every other platform database: no deploy evidence
+
+Nothing in the repository shows that billing, cards, connections, drive,
+events, mcp or research were ever deployed: every `database_id` is
+`REPLACE_WITH_D1_ID`. Treat every migration of theirs as pending:
+
+| Database | Run from | Migrations |
+|---|---|---|
+| `admetos-billing` | `apps/billing` | `0001` to `0003` |
+| `admetos-cards` | `apps/cards` | `0001` |
+| `admetos-connections` | `apps/connections` | `0001`, `0002` |
+| `admetos-drive`, `admetos-drive-preview` (`--env preview`) | `apps/drive` | `0001` |
+| `admetos-events` | `apps/events` | `0001` to `0009` |
+| `admetos-mcp` (binding `METERS`) | `apps/mcp` | `0001`, `0002` |
+| `admetos-research` | `apps/research` | `0001` |
+
+For each: `npx wrangler d1 create <name>`, write the id into the app's
+`wrangler.toml`, `npx wrangler d1 migrations apply <name> --remote`, then
+deploy. If a database turns out to exist already, run
+`npx wrangler d1 migrations list <name> --remote` first and record here what
+was pending, so this runbook gains the evidence it lacks. Deploy mcp, cards,
+billing, drive and collab before Accounts, which binds them, and events after
+Accounts, which it binds.
+
+## 5. Govern (Postgres on Neon): `20261225`, `20261226`, `20261227`
 
 - `20261225_admetos_teams`: `policies.approver_team`, an index on
   `admetos_call_approval_votes (principal_id)`, and
@@ -119,7 +228,7 @@ unset NEON_URI
 Footings and team names are read again from the bus log when the migration is
 applied again; escalation audit rows and dead-letter timestamps are lost.
 
-## 3. Scalar (Postgres on Supabase): the Prisma schema
+## 6. Scalar (Postgres on Supabase): the Prisma schema
 
 Adds ten `admetos_*` tables, `enrichmentCorrectedAt` on `contacts` and
 `entities`, `agentId` on `field_provenance`, and `amount` and `currency` on
@@ -173,7 +282,7 @@ alter table field_provenance drop column if exists "agentId";
 alter table pipeline_entries drop column if exists amount, drop column if exists currency;
 ```
 
-## 4. stored.to (Postgres on Neon): `20261210000000_admetos_outbox_delivery`
+## 7. stored.to (Postgres on Neon): `20261210000000_admetos_outbox_delivery`
 
 Adds `intent`, `claimId`, `deadAt` and `redrivenAt` (all nullable) to
 `AdmetosOutboxEvent` and an index on `(status, updatedAt)` for the dead-letter
@@ -208,7 +317,7 @@ Rows the new code left `reserved` are then never drained by the old code;
 delete them (`delete from "AdmetosOutboxEvent" where status = 'reserved';`)
 after the rollback.
 
-## 5. Podium (Postgres or SQLite): `SCHEMA_V24`
+## 8. Podium (Postgres or SQLite): `SCHEMA_V24`
 
 Adds `status` (`not null default 'pending'`, no table rewrite), `claim_id`,
 `last_error`, `dead_at` and `redriven_at` to `admetos_outbox`, and an index on

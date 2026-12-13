@@ -26,6 +26,8 @@ Repo `Admetos`, `platform/apps/accounts`. Runs on Cloudflare Workers. Doppler co
 | `OUTBOX_RETENTION_DAYS` | no | Cloudflare Workers |
 | `POSTMARK_TOKEN` | yes | Cloudflare Workers |
 | `REALTIME_FEED` | no | Cloudflare Workers |
+| `TURNSTILE_SECRET_KEY` | yes | Cloudflare Workers |
+| `TURNSTILE_SITE_KEY` | no | Cloudflare Workers |
 
 ### admetos-billing
 
@@ -71,6 +73,17 @@ Repo `Admetos`, `platform/apps/cards`. Runs on Cloudflare Workers. Doppler confi
 | `ISSUER` | no | Cloudflare Workers |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | no | Cloudflare Workers |
 | `PUBLIC_URL` | no | Cloudflare Workers |
+
+### admetos-collab
+
+Repo `Admetos`, `platform/apps/collab`, `platform/packages/collab`. Runs on Cloudflare Workers. Doppler configs: `dev`, `stg`, `prd`.
+
+| Variable | Secret | Synced to |
+|---|---|---|
+| `ABLY_API_KEY` | yes | Cloudflare Workers |
+| `EVENTS_TOKEN` | yes | Cloudflare Workers |
+| `EVENTS_URL` | no | Cloudflare Workers |
+| `ISSUER` | no | Cloudflare Workers |
 
 ### admetos-connections
 
@@ -172,10 +185,17 @@ Repo `Admetos`, `platform/apps/messaging`. Runs on Cloudflare Workers. Doppler c
 | Variable | Secret | Synced to |
 |---|---|---|
 | `ACCOUNTS_URL` | no | Cloudflare Workers |
+| `BIRD_ACCESS_KEY` | yes | Cloudflare Workers |
+| `BIRD_BASE_URL` | no | Cloudflare Workers |
+| `BIRD_CHANNELS` | no | Cloudflare Workers |
+| `BIRD_SIGNING_KEY` | yes | Cloudflare Workers |
+| `BIRD_WORKSPACE_ID` | no | Cloudflare Workers |
 | `EVENTS_URL` | no | Cloudflare Workers |
 | `ISSUER` | no | Cloudflare Workers |
 | `MESSAGING_CLIENT_ID` | no | Cloudflare Workers |
 | `MESSAGING_CLIENT_SECRET` | yes | Cloudflare Workers |
+| `MESSAGING_PROVIDERS` | no | Cloudflare Workers |
+| `MESSAGING_SEAL_KEY` | yes | Cloudflare Workers |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | no | Cloudflare Workers |
 | `PHOTON_API_KEY` | yes | Cloudflare Workers |
 | `PHOTON_BASE_URL` | no | Cloudflare Workers |
@@ -184,6 +204,11 @@ Repo `Admetos`, `platform/apps/messaging`. Runs on Cloudflare Workers. Doppler c
 | `PHOTON_PROJECT_ID` | no | Cloudflare Workers |
 | `PHOTON_WEBHOOK_SECRET` | yes | Cloudflare Workers |
 | `PUBLIC_URL` | no | Cloudflare Workers |
+| `SLACK_APP_ID` | no | Cloudflare Workers |
+| `SLACK_BASE_URL` | no | Cloudflare Workers |
+| `SLACK_CLIENT_ID` | no | Cloudflare Workers |
+| `SLACK_CLIENT_SECRET` | yes | Cloudflare Workers |
+| `SLACK_SIGNING_SECRET` | yes | Cloudflare Workers |
 
 ### admetos-research
 

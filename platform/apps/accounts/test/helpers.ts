@@ -68,6 +68,7 @@ export async function setup(
     cards?: AppOptions["cards"];
     wallet?: AppOptions["wallet"];
     messaging?: AppOptions["messaging"];
+    humanCheck?: AppOptions["humanCheck"];
   } = {},
 ) {
   const sqlite = new Database(":memory:");
