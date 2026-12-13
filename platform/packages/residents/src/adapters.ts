@@ -1,6 +1,6 @@
-import { IDEMPOTENCY_META, INDETERMINATE_META, PENDING_APPROVAL_META, type EventEnvelope } from "@admetos/contracts";
+import { IDEMPOTENCY_META, INDETERMINATE_META, PENDING_APPROVAL_META, QuestionView, UNTRUSTED_INPUT_META, type EventEnvelope } from "@admetos/contracts";
 import { tracedFetch } from "@admetos/sdk/trace";
-import type { BusPort, GatewayOutcome, GatewayPort, ModelMessage, ModelPort, ModelReply, PrincipalPort, ToolSpec, WalletPort } from "./ports.js";
+import type { AskPort, BusPort, GatewayOutcome, GatewayPort, ModelMessage, ModelPort, ModelReply, PrincipalPort, ToolSpec, WalletPort } from "./ports.js";
 
 /**
  * Adapters from the resident ports to real services (ADR 0054). Every one
@@ -126,7 +126,8 @@ export function mcpGateway(o: { url: string; fetch?: Fetch }): GatewayPort {
       }
       let res: Response;
       try {
-        res = await rpc(token, "tools/call", { name: call.name, arguments: call.arguments, _meta: { [IDEMPOTENCY_META]: call.idempotencyKey } }, signal, 2);
+        const meta = { [IDEMPOTENCY_META]: call.idempotencyKey, ...(call.untrusted ? { [UNTRUSTED_INPUT_META]: call.untrusted } : {}) };
+        res = await rpc(token, "tools/call", { name: call.name, arguments: call.arguments, _meta: meta }, signal, 2);
       } catch {
         return { kind: "indeterminate" };
       }
@@ -192,6 +193,45 @@ export function eventsBus(o: { url: string; token: (org: string) => Promise<stri
         signal: AbortSignal.timeout(o.deadlineMs ?? 10_000),
       });
       if (!res.ok) throw new Error(`bus answered ${res.status}`);
+    },
+  };
+}
+
+/**
+ * Messaging's questions (ADR 0071), with the agent layer's machine token
+ * (`messaging:send`, app `agents`). A clear 4xx on asking is a refusal the
+ * resident is told about; anything else that fails throws, and the host
+ * treats the question as possibly sent.
+ */
+export function messagingAsks(o: { url: string; token: (org: string) => Promise<string>; fetch?: Fetch }): AskPort {
+  const f = tracedFetch(o.fetch ?? fetch);
+  const call = async (org: string, method: "GET" | "POST", path: string, body: unknown, signal: AbortSignal) =>
+    f(`${o.url}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${await o.token(org)}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      redirect: "manual",
+      signal,
+    });
+  const gone = (id: string): QuestionView => ({ id: id as QuestionView["id"], status: "refused", reason: "not_found", expiresAt: 0 });
+  const view = async (res: Response): Promise<QuestionView> => {
+    if (!res.ok) throw new Error(`messaging answered ${res.status}`);
+    return QuestionView.parse(((await res.json()) as { question?: unknown }).question);
+  };
+  return {
+    async ask(org, question, signal) {
+      const res = await call(org, "POST", "/v1/questions", question, signal);
+      if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) return { id: question.id, status: "refused", reason: `messaging answered ${res.status}`, expiresAt: question.expiresAt };
+      return view(res);
+    },
+    // Not found is its own answer: the question never reached Messaging, or is gone. It ends, it is not retried.
+    async read(org, agent, id, signal) {
+      const res = await call(org, "GET", `/v1/questions/${encodeURIComponent(id)}?agent=${encodeURIComponent(agent)}`, undefined, signal);
+      return res.status === 404 ? gone(id) : view(res);
+    },
+    async close(org, agent, id, signal) {
+      const res = await call(org, "POST", `/v1/questions/${encodeURIComponent(id)}/close`, { agent }, signal);
+      return res.status === 404 ? gone(id) : view(res);
     },
   };
 }

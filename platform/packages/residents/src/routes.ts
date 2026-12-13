@@ -54,6 +54,8 @@ export function residentView(r: ResidentRecord, manager: boolean): ResidentView 
     pending: r.pending.length,
     running: r.running !== undefined,
     ...(manager ? { instructions: r.spec.instructions, memory: r.memory } : {}),
+    // What it is waiting on is its manager's to read, like its memory (ADR 0071).
+    ...(manager && r.asking ? { asking: { question: r.asking.question, to: r.asking.to, expiresAt: new Date(r.asking.expiresAt).toISOString() } } : {}),
   };
 }
 

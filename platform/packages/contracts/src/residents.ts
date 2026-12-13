@@ -198,6 +198,14 @@ export const RESIDENT_EVENT_TYPES = {
   turnFailed: "com.admetos.agents.turn.failed",
 } as const;
 
+/**
+ * What can wake a resident's turn: the four declared wakes, a person's
+ * summons, and the answer to a question it asked (ADR 0071), which a
+ * resident never declares: asking is what subscribes it.
+ */
+export const WAKE_KINDS = ["event", "schedule", "mention", "quiet", "summons", "answer"] as const;
+export type WakeKind = (typeof WAKE_KINDS)[number];
+
 /** How a turn ended. `fenced`: paused or stopped while it ran; nothing after the fence was sent. */
 export const TURN_OUTCOMES = ["completed", "failed", "fenced", "resting", "indeterminate"] as const;
 export type TurnOutcome = (typeof TURN_OUTCOMES)[number];
@@ -207,7 +215,10 @@ export const TurnEventData = z
   .object({
     resident: ResidentId,
     turn: z.string().regex(/^trn_[0-9a-z]{26}$/),
-    wake: z.enum(["event", "schedule", "mention", "quiet", "summons"]),
+    /** The first wake the turn consumed. */
+    wake: z.enum(WAKE_KINDS),
+    /** How many wakes it consumed, oldest first (ADR 0071). Absent: one. */
+    wakes: z.number().int().min(1).max(16).optional(),
     outcome: z.enum(TURN_OUTCOMES),
     steps: z.number().int().nonnegative(),
     toolCalls: z.number().int().nonnegative(),
@@ -255,12 +266,14 @@ export interface ResidentView {
   agentId?: string;
   pending: number;
   running: boolean;
+  /** The question it is waiting on, if any (ADR 0071): it takes no turn until it is answered or expires. */
+  asking?: { question: string; to: string; expiresAt: string };
   instructions?: string;
   memory?: string;
 }
 
 /** One turn as the resident API lists it: counts, outcome and the calls made (tool names and states, never arguments). */
 export interface ResidentTurnView {
-  turn: { id: string; wake: string; state: "running" | TurnOutcome; steps: number; toolCalls: number; micros: number; startedAt: number; endedAt?: number; traceId: string; note?: string };
+  turn: { id: string; wake: string; wakes?: { key: string; kind: string }[]; state: "running" | TurnOutcome; steps: number; toolCalls: number; micros: number; startedAt: number; endedAt?: number; traceId: string; note?: string };
   effects: { key: string; tool: string; state: "sending" | "done" | "failed" | "indeterminate" | "proposed"; at: number }[];
 }

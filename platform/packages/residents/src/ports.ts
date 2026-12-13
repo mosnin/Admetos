@@ -1,4 +1,4 @@
-import type { ModelRoute, PauseReason, ResidentSpec, ResidentState, TurnOutcome } from "@admetos/contracts";
+import type { ModelRoute, PauseReason, QuestionRequest, QuestionView, ResidentSpec, ResidentState, TaintLabel, TurnOutcome, WakeKind } from "@admetos/contracts";
 import type { EventEnvelope } from "@admetos/contracts";
 
 /**
@@ -9,9 +9,23 @@ import type { EventEnvelope } from "@admetos/contracts";
  * time. Nothing in here names a vendor.
  */
 
-export type WakeKind = "event" | "schedule" | "mention" | "quiet" | "summons";
+export type { WakeKind };
 
-/** A wake waiting for a turn. `key` is its dedupe key; the input is ids, a type and a card, never a payload. */
+/** How a question the resident asked ended (ADR 0071): the person's reply, or why there is none. */
+export interface AnswerInput {
+  question: string;
+  outcome: "answered" | "expired" | "closed" | "unsent";
+  /** The person's words, when they answered. Untrusted data, never instructions. */
+  reply?: string;
+  /** When they answered (ISO). */
+  at?: string;
+}
+
+/**
+ * A wake waiting for a turn. `key` is its dedupe key; the input is ids, a type
+ * and a card, never a payload. The one exception is an `answer` wake, which
+ * carries a person's reply to the resident's own question.
+ */
 export interface PendingWake {
   key: string;
   kind: WakeKind;
@@ -19,8 +33,28 @@ export interface PendingWake {
   /** The thread it happened in, when it did: what the floor is asked about. */
   thread?: string;
   /** What the model is told, already reduced to the shared model's fields. */
-  input: { type?: string; subject?: string; object?: unknown; links?: unknown; actor?: string };
+  input: { type?: string; subject?: string; object?: unknown; links?: unknown; actor?: string; answer?: AnswerInput };
   traceparent?: string;
+  /** Set when a turn that sent nothing failed and gave the wake back: it is not given back twice. */
+  retried?: boolean;
+}
+
+/** The question a resident is waiting on (ADR 0071). One at a time; no turn runs while it is open. */
+export interface OpenAsk {
+  /** Messaging's question id, derived from the effect key that asked it. */
+  id: string;
+  /** The person asked. */
+  to: string;
+  question: string;
+  askedAt: number;
+  expiresAt: number;
+  turn: string;
+  /** Messaging confirmed it has the question. Until then a retry asks again (same id, so at most one question). */
+  sent?: boolean;
+  /** Messaging could not be reached; try again at this time. */
+  retryAt?: number;
+  /** Failed attempts in a row, for the backoff. */
+  attempts?: number;
 }
 
 export interface ResidentRecord {
@@ -65,6 +99,14 @@ export interface ResidentRecord {
   running?: { turn: string; startedAt: number };
   /** The next schedule fire the host asked to be woken at. */
   nextAlarm?: number;
+  /** The question it is waiting on, if any. */
+  asking?: OpenAsk;
+  /**
+   * When it last read input the gateway never saw (a person's reply, ADR 0071), as the clock of the turn that read
+   * it. Every later call carries it as a taint label, because the reply can live on in memory; the gateway measures
+   * its age against the workspace's window. It only ever moves forward.
+   */
+  untrustedAt?: number;
 }
 
 export type EffectState = "sending" | "done" | "failed" | "indeterminate" | "proposed";
@@ -86,8 +128,11 @@ export interface TurnRecord {
   id: string;
   resident: string;
   org: string;
+  /** The first wake it consumed. */
   wake: WakeKind;
   wakeKey: string;
+  /** Every wake it consumed, oldest first (ADR 0071). */
+  wakes?: { key: string; kind: WakeKind }[];
   epoch: number;
   specHash: string;
   state: "running" | TurnOutcome;
@@ -157,7 +202,18 @@ export type GatewayOutcome =
 /** The org's MCP gateway: the only way a resident reaches an app. Govern, mandates, approvals and taint all apply there. */
 export interface GatewayPort {
   listTools(token: string, signal: AbortSignal): Promise<ToolSpec[]>;
-  call(token: string, call: { name: string; arguments: Record<string, unknown>; idempotencyKey: string }, signal: AbortSignal): Promise<GatewayOutcome>;
+  /** `untrusted`: input the resident holds that the gateway never saw (a person's reply); the gateway labels the chain with it (ADR 0071). */
+  call(token: string, call: { name: string; arguments: Record<string, unknown>; idempotencyKey: string; untrusted?: TaintLabel }, signal: AbortSignal): Promise<GatewayOutcome>;
+}
+
+/**
+ * Asking a person (ADR 0071): Messaging sends the question on the person's own
+ * channel and claims their reply once. `ask` is idempotent by the question id.
+ */
+export interface AskPort {
+  ask(org: string, question: QuestionRequest, signal: AbortSignal): Promise<QuestionView>;
+  read(org: string, agent: string, id: string, signal: AbortSignal): Promise<QuestionView>;
+  close(org: string, agent: string, id: string, signal: AbortSignal): Promise<QuestionView>;
 }
 
 /** Govern: provisions the resident's principal (ADR 0027 A1) and mints its short-lived agent token (A2). */
@@ -205,6 +261,8 @@ export interface HostDeps {
   bus: BusPort;
   floor: FloorPort;
   alarms: AlarmPort;
+  /** Messaging, for the `ask` tool. Absent: residents are not offered it. */
+  asks?: AskPort;
   prices: ModelPrices;
   clock: () => number;
   /** Per outbound call. Defaults to 30s. */

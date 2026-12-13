@@ -205,7 +205,7 @@ describe("sending", () => {
     expect(h.provider.textsTo(ALICE_PHONE).filter((t) => t === "hi")).toHaveLength(1);
     // The text is dropped once it went; the bus has ids only.
     expect(h.raw.prepare("SELECT COUNT(*) AS n FROM messages WHERE direction = 'out' AND text IS NOT NULL").get()).toEqual({ n: 0 });
-    expect(h.outbox().filter((e) => e.type === MESSAGING_EVENT_TYPES.sent).every((e) => !e.data.includes("hi\""))).toBe(true);
+    expect(h.outbox().filter((e) => e.type === MESSAGING_EVENT_TYPES.sent).every((e) => !Object.values(JSON.parse(e.data) as Record<string, unknown>).includes("hi"))).toBe(true);
   });
 
   it("lets a product send with a grant, and never with an agent token on the REST API", async () => {

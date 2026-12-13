@@ -56,6 +56,8 @@ import {
   type ToolPolicyDeclaration,
   RECEIPT_ID_HEADER,
   ReceiptId,
+  TaintLabel,
+  UNTRUSTED_INPUT_META,
 } from "@admetos/contracts";
 import { TokenRequestError, admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
@@ -555,6 +557,19 @@ export function createGateway(deps: GatewayDeps) {
     const idem = meta[IDEMPOTENCY_META];
     if (idem !== undefined && (typeof idem !== "string" || !IDEMPOTENCY_KEY.test(idem))) {
       return { error: { code: -32602, message: `${IDEMPOTENCY_META} must be 1 to 200 of A-Z a-z 0-9 . _ : -` } };
+    }
+    // Untrusted input the caller says it already holds (ADR 0071): recorded as the gateway's own label before
+    // the check, so policy sees it. It can only add a label; one dated in the future counts from now.
+    if (meta[UNTRUSTED_INPUT_META] !== undefined) {
+      const parsed = TaintLabel.safeParse(meta[UNTRUSTED_INPUT_META]);
+      if (!parsed.success) return { error: { code: -32602, message: `${UNTRUSTED_INPUT_META} must be a taint label {since, app, tool}.` } };
+      const since = Math.min(Date.parse(parsed.data.since), now());
+      try {
+        await taint.mark(taintKey(policyPrincipal(caller)), { ...parsed.data, since: new Date(since).toISOString() });
+      } catch (err) {
+        log({ event: "mcp.taint_unrecorded", org: caller.org.id, app: parsed.data.app, tool: parsed.data.tool, principal: caller.kind, reason: reason(err) });
+        return { error: { code: POLICY_UNAVAILABLE, message: "Refused: the policy check could not be made. Nothing was run; try again shortly.", data: { reasons: [{ code: "policy.unavailable" }] } } };
+      }
     }
     // Nothing is forwarded until the decision point allows it (ADR 0025).
     const served = new Set(tools.map((tool) => tool.name));

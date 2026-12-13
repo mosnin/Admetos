@@ -119,6 +119,24 @@ export interface PromptRow {
   sensitive: number | null;
 }
 
+export interface QuestionRow {
+  id: string;
+  org_id: string;
+  party: string;
+  /** Null on a withdrawn-before-asked row (a tombstone): it names nobody. */
+  person_id: string | null;
+  message_id: string | null;
+  nonce_hash: string | null;
+  nonce: string | null;
+  status: "open" | "answered" | "closed" | "refused";
+  reason: string | null;
+  answer_message_id: string | null;
+  expires_at: number;
+  created_at: number;
+  settled_at: number | null;
+  settled_by: string | null;
+}
+
 export function handleView(h: HandleRow, v: VerificationRow | null, now: number): HandleView {
   return {
     id: h.id,
