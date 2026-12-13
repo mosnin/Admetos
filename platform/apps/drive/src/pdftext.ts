@@ -12,6 +12,10 @@ const MAX_STREAM_BYTES = 16 * 1024 * 1024;
 const MAX_INFLATED_BYTES = 64 * 1024 * 1024;
 const MAX_PAGES = 500;
 const MAX_DEPTH = 32;
+/** The longest text one code of a font may stand for (a ligature is a few characters; nothing real is more). */
+const MAX_MAPPED_CHARS = 16;
+/** The most codes one font's ToUnicode map may hold. */
+const MAX_MAP_ENTRIES = 1 << 18;
 
 class Name {
   constructor(readonly n: string) {}
@@ -177,7 +181,7 @@ interface Font {
 
 function utf16be(b: Uint8Array): string {
   let out = "";
-  for (let i = 0; i + 1 < b.length; i += 2) out += String.fromCharCode((b[i]! << 8) | b[i + 1]!);
+  for (let i = 0; i + 1 < Math.min(b.length, MAX_MAPPED_CHARS * 2); i += 2) out += String.fromCharCode((b[i]! << 8) | b[i + 1]!);
   return out;
 }
 const codeOf = (b: Uint8Array) => b.reduce((n, x) => n * 256 + x, 0);
@@ -188,7 +192,7 @@ function parseCMap(text: string): { map: Map<number, string>; width: number } {
   let width = 0;
   let mode = "";
   let args: Val[] = [];
-  for (let t = lx.value(); t !== undefined; t = lx.value()) {
+  for (let t = lx.value(); t !== undefined && map.size < MAX_MAP_ENTRIES; t = lx.value()) {
     if (t instanceof Kw) {
       if (t.k.startsWith("begin")) mode = t.k;
       else if (t.k.startsWith("end")) mode = "";
@@ -214,7 +218,7 @@ function parseCMap(text: string): { map: Map<number, string>; width: number } {
         if (dst instanceof Uint8Array && dst.length >= 2) {
           const base = utf16be(dst);
           const last = base.charCodeAt(base.length - 1);
-          for (let c = a; c <= z; c++) map.set(c, base.slice(0, -1) + String.fromCharCode(last + (c - a)));
+          for (let c = a; c <= z && map.size < MAX_MAP_ENTRIES; c++) map.set(c, base.slice(0, -1) + String.fromCharCode(last + (c - a)));
         } else if (Array.isArray(dst)) dst.forEach((d, i) => d instanceof Uint8Array && a + i <= z && map.set(a + i, utf16be(d)));
       }
       args = [];
@@ -355,14 +359,18 @@ async function extract(bytes: Uint8Array, maxChars: number): Promise<string | nu
     return font;
   }
 
+  // Everything said is counted against one budget, so no file, however its fonts are mapped, makes more text than this.
+  const limit = maxChars * 2;
   const out: string[] = [];
   let length = 0;
   const emit = (t: string) => {
-    out.push(t);
-    length += t.length;
+    if (length >= limit) return;
+    const kept = t.length > limit - length ? t.slice(0, limit - length) : t;
+    out.push(kept);
+    length += kept.length;
   };
   for (const { page, resources } of pages) {
-    if (length > maxChars * 2) break;
+    if (length >= limit) break;
     await need(page.get("Contents"));
     const c = get(page.get("Contents"));
     const parts: Uint8Array[] = [];
@@ -377,18 +385,24 @@ async function extract(bytes: Uint8Array, maxChars: number): Promise<string | nu
     const show = (b: Uint8Array) => {
       if (font.opaque) return;
       let t = "";
+      const room = limit - length;
       if (font.map) {
-        for (let i = 0; i + font.width <= b.length; i += font.width) {
+        for (let i = 0; i + font.width <= b.length && t.length < room; i += font.width) {
           const code = codeOf(b.subarray(i, i + font.width));
           t += font.map.get(code) ?? (font.width === 1 && code >= 32 && code < 127 ? String.fromCharCode(code) : "");
         }
-      } else for (const x of b) t += WIN_ANSI[x] ?? (x >= 32 && x !== 127 && (x < 0x80 || x >= 0xa0) ? String.fromCharCode(x) : x === 9 ? " " : "");
+      } else for (let i = 0; i < b.length && t.length < room; i++) {
+        const x = b[i]!;
+        t += WIN_ANSI[x] ?? (x >= 32 && x !== 127 && (x < 0x80 || x >= 0xa0) ? String.fromCharCode(x) : x === 9 ? " " : "");
+      }
       emit(t);
     };
     for (const part of parts) {
+      if (length >= limit) break;
       const lx = new Lexer(latin1(part));
       let args: Tok[] = [];
-      for (let t = lx.value(); t !== undefined; t = lx.value()) {
+      // Parsing stops the moment the budget is spent.
+      for (let t = lx.value(); t !== undefined && length < limit; t = lx.value()) {
         if (!(t instanceof Kw)) {
           args.push(t);
           continue;
@@ -409,7 +423,7 @@ async function extract(bytes: Uint8Array, maxChars: number): Promise<string | nu
             if (last instanceof Uint8Array) show(last);
             break;
           case "TJ":
-            if (Array.isArray(last)) for (const x of last) x instanceof Uint8Array ? show(x) : typeof x === "number" && x < -200 && emit(" ");
+            if (Array.isArray(last)) for (const x of last) if (length < limit) x instanceof Uint8Array ? show(x) : typeof x === "number" && x < -200 && emit(" ");
             break;
           case "Td":
           case "TD":

@@ -562,18 +562,33 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
  * name, or the preview of its bytes.
  */
 async function indexFile(d: Drive, fileId: string): Promise<void> {
-  const f = await fileRow(d, fileId);
-  if (!f) return;
-  const v = await d.db
-    .prepare("SELECT v.object_key, v.media_type, v.bytes, COALESCE(p.thumbnail, 0) AS thumbnail FROM file_version v LEFT JOIN preview p ON p.object_key = v.object_key AND p.state = 'done' WHERE v.id = ?")
-    .bind(f.version_id)
-    .first<{ object_key: string; media_type: string; bytes: number; thumbnail: number }>();
-  const body = v ? await readText(d, v.object_key, v.media_type, v.bytes) : null;
-  // Only if the version is still the one read: a newer version indexes itself.
-  await d.db.prepare("UPDATE file SET excerpt = ?, thumbnail = ? WHERE id = ? AND version_id = ?").bind(body === null ? null : body.slice(0, 500), v?.thumbnail ?? 0, f.id, f.version_id).run();
-  if (f.scan !== "clean") return;
-  await d.text.put(f.org_id, f.id, f.name, body ?? "");
-  if (d.semantic && body) await d.semantic.put(f.org_id, f.id, `${f.name}\n${body}`);
+  // Each write is made only while the file is still on the version (and name) that was read. A newer version or
+  // name that lands while this runs is detected after the writes, and the pass is made again from it, so what
+  // the indexes hold always ends as the newest. Writing the same thing twice is harmless.
+  for (let pass = 0; pass < 4; pass++) {
+    const f = await fileRow(d, fileId);
+    if (!f) return;
+    const same = async () => {
+      const now = await fileRow(d, fileId);
+      return now !== null && now.version_id === f.version_id && now.name === f.name && now.scan === f.scan;
+    };
+    const v = await d.db
+      .prepare("SELECT v.object_key, v.media_type, v.bytes, COALESCE(p.thumbnail, 0) AS thumbnail FROM file_version v LEFT JOIN preview p ON p.object_key = v.object_key WHERE v.id = ?")
+      .bind(f.version_id)
+      .first<{ object_key: string; media_type: string; bytes: number; thumbnail: number }>();
+    const body = v ? await readText(d, v.object_key, v.media_type, v.bytes) : null;
+    const r = await d.db.prepare("UPDATE file SET excerpt = ?, thumbnail = ? WHERE id = ? AND version_id = ? AND name = ?").bind(body === null ? null : body.slice(0, 500), v?.thumbnail ?? 0, f.id, f.version_id, f.name).run();
+    if (!r.meta.changes) continue;
+    if (f.scan === "clean") {
+      if (!(await same())) continue;
+      await d.text.put(f.org_id, f.id, f.name, body ?? "");
+      if (d.semantic && body) {
+        if (!(await same())) continue;
+        await d.semantic.put(f.org_id, f.id, `${f.name}\n${body}`);
+      }
+    }
+    if (await same()) return;
+  }
 }
 
 // ---- previews ------------------------------------------------------------------
@@ -650,19 +665,23 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
   }
   if (thumb) await d.blobs.put(previewKey(p.object_key, "thumbnail"), thumb, THUMBNAIL_TYPE);
   if (text) await d.blobs.put(previewKey(p.object_key, "text"), text, "text/plain; charset=utf-8");
-  const done = await d.db
-    .prepare("UPDATE preview SET state = ?, thumbnail = ?, text_bytes = ? WHERE object_key = ? AND state = 'pending'")
-    .bind(thumb || text ? "done" : "none", thumb ? 1 : 0, text ? text.length : null, p.object_key)
+  // What was made is recorded while the row stays pending: indexing the files that read these bytes is part of
+  // finishing, so a failure there leaves the preview to be tried again, and only success marks it done.
+  const made = await d.db
+    .prepare("UPDATE preview SET thumbnail = ?, text_bytes = ? WHERE object_key = ? AND state = 'pending'")
+    .bind(thumb ? 1 : 0, text ? text.length : null, p.object_key)
     .run();
-  if (!done.meta.changes) {
+  if (!made.meta.changes) {
     // The bytes were deleted while this ran: so is what was made from them.
     await d.blobs.delete([previewKey(p.object_key, "thumbnail"), previewKey(p.object_key, "text")]);
     return;
   }
-  if (!thumb && !text) return;
-  // Every file whose current version reads these bytes now shows them.
-  const { results } = await d.db.prepare("SELECT f.id FROM file f JOIN file_version v ON v.id = f.version_id WHERE v.object_key = ?").bind(p.object_key).all<{ id: string }>();
-  for (const f of results) await indexFile(d, f.id);
+  if (thumb || text) {
+    // Every file whose current version reads these bytes now shows them. Indexing again is idempotent.
+    const { results } = await d.db.prepare("SELECT f.id FROM file f JOIN file_version v ON v.id = f.version_id WHERE v.object_key = ?").bind(p.object_key).all<{ id: string }>();
+    for (const f of results) await indexFile(d, f.id);
+  }
+  await d.db.prepare("UPDATE preview SET state = ? WHERE object_key = ? AND state = 'pending'").bind(thumb || text ? "done" : "none", p.object_key).run();
 }
 
 /** A file's thumbnail, under exactly the check its bytes are under: someone who cannot read the file is told there is no such file. */
@@ -670,7 +689,7 @@ export async function readThumbnail(d: Drive, p: Principal, id: string): Promise
   const { file } = await fileFor(d, p, id, VIEWER);
   servable(p, file);
   const v = await d.db
-    .prepare("SELECT v.object_key FROM file_version v JOIN preview p ON p.object_key = v.object_key AND p.state = 'done' AND p.thumbnail = 1 WHERE v.id = ?")
+    .prepare("SELECT v.object_key FROM file_version v JOIN preview p ON p.object_key = v.object_key AND p.thumbnail = 1 WHERE v.id = ?")
     .bind(file.version_id)
     .first<{ object_key: string }>();
   const object = v ? await d.blobs.get(previewKey(v.object_key, "thumbnail")) : null;

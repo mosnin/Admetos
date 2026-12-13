@@ -84,6 +84,18 @@ describe("PDF text", () => {
     expect(await pdfText(pdf([...page(helvetica), Uint8Array.from([1, 2, 3, 4, 5])]), 1000)).toBeNull();
   });
 
+  it("keeps to its budget when one code is mapped to a flood of text and shown again and again", async () => {
+    const flood = "0041".repeat(10_000);
+    const cmap = await deflate(`begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <01> <${flood}> endbfchar endcmap`);
+    const content = await deflate(`BT /F1 10 Tf <${"01".repeat(10_000)}> Tj ET`);
+    const doc = pdf([...page("<< /Type /Font /Subtype /Type0 /ToUnicode 6 0 R >>"), content, cmap]);
+    for (const cap of [1000, 262_144]) {
+      const t = await pdfText(doc, cap);
+      expect(t).not.toBeNull();
+      expect(t!.length).toBeLessThanOrEqual(cap);
+    }
+  });
+
   it("stops at the limit it is given", async () => {
     expect(await pdfText(await simplePdf("abcdefghij"), 4)).toBe("abcd");
   });
@@ -214,6 +226,53 @@ describe("text inside PDFs", () => {
     // Renaming keeps the text searchable.
     await renameFile(w.drive, person(ADA), f.id, "zebras.pdf");
     expect((await search(w.drive, person(ADA), "migration")).map((x) => x.id)).toEqual([f.id]);
+  });
+
+  it("is retried until every copy of the same bytes is indexed when indexing fails once", async () => {
+    const w = world();
+    const bytes = await simplePdf("The walrus ledger");
+    const a = await writeFile(w.drive, person(ADA), { name: "a.pdf", bytes });
+    const b = await writeFile(w.drive, person(ADA), { name: "b.pdf", bytes });
+    const put = w.drive.text.put.bind(w.drive.text);
+    let fail = 1;
+    w.drive.text.put = async (...args) => {
+      if (fail-- > 0) throw new Error("D1 is briefly unavailable");
+      return put(...args);
+    };
+    expect((await sweep(w.drive)).previews).toBe(0);
+    expect(w.raw.prepare("SELECT state, attempts FROM preview").get()).toEqual({ state: "pending", attempts: 1 });
+    expect(await search(w.drive, person(ADA), "walrus")).toEqual([]);
+    w.clock.t += 11 * 60_000;
+    expect((await sweep(w.drive)).previews).toBe(1);
+    expect(w.raw.prepare("SELECT state FROM preview").get()).toEqual({ state: "done" });
+    expect((await search(w.drive, person(ADA), "walrus")).map((x) => x.id).sort()).toEqual([a.id, b.id].sort());
+  });
+
+  it("never lets an older version's text overwrite a newer one's in the indexes", async () => {
+    const w = world();
+    const f = await writeFile(w.drive, person(ADA), { name: "notes.txt", bytes: text("alpha original words"), mediaType: "text/plain" });
+    const oldKey = (w.raw.prepare("SELECT object_key FROM file_version WHERE file_id = ?").get(f.id) as { object_key: string }).object_key;
+    // The old version's read waits until a replacement has been uploaded and indexed.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let reading!: () => void;
+    const started = new Promise<void>((r) => (reading = r));
+    const get = w.drive.blobs.get.bind(w.drive.blobs);
+    w.drive.blobs.get = async (key, range) => {
+      if (key === oldKey) {
+        reading();
+        await gate;
+      }
+      return get(key, range);
+    };
+    const stale = renameFile(w.drive, person(ADA), f.id, "notes renamed.txt");
+    await started;
+    await writeFile(w.drive, person(ADA), { name: "notes.txt", bytes: text("omega replacement words"), mediaType: "text/plain", replaceFileId: f.id });
+    release();
+    await stale;
+    expect((await search(w.drive, person(ADA), "omega")).map((x) => x.id)).toEqual([f.id]);
+    expect(await search(w.drive, person(ADA), "alpha")).toEqual([]);
+    expect((await getFile(w.drive, person(ADA), f.id)).file.excerpt).toBe("omega replacement words");
   });
 
   it("is simply absent for a damaged PDF, which still uploads and opens", async () => {
