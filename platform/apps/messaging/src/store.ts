@@ -133,6 +133,7 @@ export interface QuestionRow {
   expires_at: number;
   created_at: number;
   settled_at: number | null;
+  settled_by: string | null;
 }
 
 export function handleView(h: HandleRow, v: VerificationRow | null, now: number): HandleView {

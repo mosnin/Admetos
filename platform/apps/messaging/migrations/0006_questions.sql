@@ -17,7 +17,9 @@ CREATE TABLE questions (
   answer_message_id TEXT,
   expires_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
-  settled_at INTEGER
+  settled_at INTEGER,
+  -- who settled it, so the event that goes with a settlement goes once
+  settled_by TEXT
 );
 CREATE INDEX questions_person ON questions (person_id, status);
 CREATE INDEX questions_party ON questions (org_id, party);

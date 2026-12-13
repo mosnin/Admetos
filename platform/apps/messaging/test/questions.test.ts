@@ -242,8 +242,25 @@ describe("questions an agent asks a person", () => {
     await h.linked();
     const a = await ask(h);
     expect(a.json.question).toMatchObject({ status: "refused", reason: "not_permitted" });
+    // Settled with the refusal, in the same batch: the asker is told once that it never went.
+    expect(answered(h).map((e) => JSON.parse(e.data).outcome)).toEqual(["unsent"]);
     await h.inbound(ALICE_PHONE, "Acme");
-    expect(answered(h)).toHaveLength(0);
+    expect(answered(h)).toHaveLength(1);
+    expect((await read(h)).json.question).toMatchObject({ status: "refused", reason: "not_permitted" });
+  });
+
+  it("never leaves a question open on a message that did not go, whatever stopped in between", async () => {
+    const h = harness();
+    await h.linked();
+    await ask(h);
+    // As if an older build stopped after recording the refused message and linking it, before settling the question.
+    h.raw.prepare("UPDATE questions SET status = 'open', reason = NULL, settled_at = NULL, settled_by = NULL WHERE id = ?").run(Q1);
+    h.raw.prepare("DELETE FROM outbox WHERE type = ?").run(MESSAGING_EVENT_TYPES.questionAnswered);
+    // A retried ask, a read and a close all see it as it is: never sent, told once.
+    expect((await ask(h)).json.question).toMatchObject({ status: "refused", reason: "not_permitted" });
+    expect((await read(h)).json.question).toMatchObject({ status: "refused", reason: "not_permitted" });
+    expect((await h.call("POST", `/v1/questions/${Q1}/close`, layer(), { agent: AGENT })).json.question).toMatchObject({ status: "refused" });
+    expect(answered(h).map((e) => JSON.parse(e.data).outcome)).toEqual(["unsent"]);
   });
 
   it("is the agent layer's alone, and another agent's or workspace's question is not there", async () => {
@@ -268,6 +285,48 @@ describe("questions an agent asks a person", () => {
     expect((await read(h)).json.question).toMatchObject({ status: "closed", reason: "member_removed" });
     await h.call("POST", "/v1/lifecycle", lifecycleToken(), { events: [{ id: "evt_gone_0001", type: ACCOUNTS_EVENT_TYPES.personErased, orgid: ORG_A, data: { org: ORG_A, userId: ALICE, by: ALICE } }] });
     expect(h.raw.prepare("SELECT COUNT(*) AS n FROM questions").get()).toEqual({ n: 0 });
+  });
+
+  describe("in a thread started on the question", () => {
+    // Slack's "Reply in thread" on a question sent at the top of a direct message names the thread by the
+    // question's own message, not by the conversation it was sent in.
+    async function onQuestion(h: ReturnType<typeof harness>) {
+      const row = h.raw.prepare("SELECT m.provider_message_id AS root, hd.line, hd.provider FROM messages m JOIN questions q ON q.message_id = m.id JOIN handles hd ON hd.id = m.handle_id WHERE q.id = ?").get(Q1) as { root: string; line: string | null; provider: string | null };
+      let n = 0;
+      return (text: string, conversation = row.root) =>
+        receive(h.core, [{ deliveryId: `thr_${++n}`, providerMessageId: `pt_${n}`, channel: "imessage", from: ALICE_PHONE, conversation, line: row.line ?? "", text, senderKind: "human", at: h.state.clock }], row.provider ?? undefined);
+    }
+
+    it("an uncoded reply answers it", async () => {
+      const h = harness();
+      await ready(h);
+      await ask(h);
+      const say = await onQuestion(h);
+      expect(await say("Acme")).toEqual(["answer"]);
+      expect((await read(h)).json.question.answer.text).toBe("Acme");
+      expect(answered(h)).toHaveLength(1);
+    });
+
+    it("a coded reply answers it, and the code of another question in its own thread answers that one", async () => {
+      const h = harness();
+      await ready(h);
+      await ask(h, { id: Q1, text: "Which client?" });
+      const code1 = codeIn(h.provider.textsTo(ALICE_PHONE).at(-1)!);
+      await ask(h, { id: Q2, text: "Which week?" });
+      const say = await onQuestion(h);
+      expect(await say(`${code1} Acme`)).toEqual(["answer"]);
+      expect((await read(h, Q1)).json.question.answer.text).toBe("Acme");
+      expect((await read(h, Q2)).json.question.status).toBe("open");
+    });
+
+    it("an uncoded reply in a thread on some other message is not an answer", async () => {
+      const h = harness();
+      await ready(h);
+      await ask(h);
+      const say = await onQuestion(h);
+      expect(await say("Acme", "conv_elsewhere:12345")).not.toEqual(["answer"]);
+      expect((await read(h)).json.question.status).toBe("open");
+    });
   });
 
   describe("in a shared thread", () => {
@@ -324,6 +383,25 @@ describe("questions an agent asks a person", () => {
       // The acknowledgement never moves the message to another thread.
       expect(h.raw.prepare("SELECT m.conversation FROM messages m JOIN questions q ON q.message_id = m.id WHERE q.id = ?").get(Q1)).toEqual(before);
       expect(answered(h)).toHaveLength(1);
+    });
+
+    it("a reply heard in a thread started on the question itself answers it, coded or not", async () => {
+      const h = harness();
+      await ready(h);
+      await ask(h);
+      const code = codeIn(h.provider.textsTo(ALICE_PHONE).at(-1)!);
+      const root = (h.raw.prepare("SELECT m.provider_message_id AS root FROM messages m JOIN questions q ON q.message_id = m.id WHERE q.id = ?").get(Q1) as { root: string }).root;
+      const say = await thread(h);
+      expect(await say(ALICE_PHONE, `${code} Acme`, root)).toEqual(["answer"]);
+      expect((await read(h)).json.question.answer.text).toBe("Acme");
+
+      const h2 = harness();
+      await ready(h2);
+      await ask(h2);
+      const root2 = (h2.raw.prepare("SELECT m.provider_message_id AS root FROM messages m JOIN questions q ON q.message_id = m.id WHERE q.id = ?").get(Q1) as { root: string }).root;
+      const say2 = await thread(h2);
+      expect(await say2(ALICE_PHONE, "Globex", root2)).toEqual(["answer"]);
+      expect((await read(h2)).json.question.answer.text).toBe("Globex");
     });
 
     it("an uncoded reply from the person asked, in that thread, answers it", async () => {

@@ -665,7 +665,13 @@ async function permitted(core: Core, personId: string, orgId: string, sender: st
 }
 
 /** One send API for agents and products: consent, opt-out, limits and quiet hours, then the provider. */
-export async function send(core: Core, orgId: string, sender: Sender, req: SendRequest, opts: { link?: (id: string) => D1PreparedStatement[] } = {}): Promise<SendResult> {
+export async function send(
+  core: Core,
+  orgId: string,
+  sender: Sender,
+  req: SendRequest,
+  opts: { link?: (id: string, refused: string | null) => D1PreparedStatement[] } = {},
+): Promise<SendResult> {
   const party = senderKey(sender);
   const existing = await core.db.prepare("SELECT * FROM messages WHERE org_id = ? AND party = ? AND idempotency_key = ?").bind(orgId, party, req.idempotencyKey).first<MessageRow>();
   if (existing) return resultOf(existing);
@@ -678,8 +684,9 @@ export async function send(core: Core, orgId: string, sender: Sender, req: SendR
         "INSERT INTO messages (id, direction, person_id, org_id, handle_id, channel, party, text, status, reason, idempotency_key, reply_to, send_after, created_at) VALUES (?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .bind(id, req.person, orgId, fields.handle?.id ?? null, fields.handle?.channel ?? null, party, status === "refused" ? null : req.text, status, fields.reason ?? null, req.idempotencyKey, req.replyTo ?? null, fields.sendAfter ?? null, now);
-    // `link`: what else records this message in the same batch (a question's link to it, ADR 0071), before it is sent.
-    const stmts = [row, ...(opts.link?.(id) ?? [])];
+    // `link`: what else records this message in the same batch (a question's link to it, ADR 0071, and a refused
+    // question's settlement), before it is sent.
+    const stmts = [row, ...(opts.link?.(id, status === "refused" ? (fields.reason ?? "refused") : null) ?? [])];
     if (status === "refused") stmts.push(sentEvent(core, { id, orgId, personId: req.person, party, status, reason: fields.reason ?? null, channel: null }, now));
     try {
       await core.db.batch(stmts);
@@ -739,24 +746,11 @@ async function deliver(core: Core, id: string): Promise<SendResult> {
   const m = (await core.db.prepare("SELECT * FROM messages WHERE id = ?").bind(id).first<MessageRow>())!;
   // Whatever changed since it was accepted (STOP, a removed handle, a withdrawn choice) holds now.
   const fail = async (status: "refused" | "failed", reason: string) => {
-    // A question still open whose message could not go is settled as never sent, and its asker is told once (ADR 0071):
-    // the conditional update moves it only from open, and the event goes only with that move.
-    const settled = { sql: "EXISTS (SELECT 1 FROM questions WHERE message_id = ? AND status = 'refused' AND settled_at = ? AND reason = ?)", binds: [id, now, reason] };
-    const q = await core.db.prepare("SELECT id, person_id, party FROM questions WHERE message_id = ? AND status = 'open'").bind(id).first<{ id: string; person_id: string; party: string }>();
+    const q = await core.db.prepare("SELECT * FROM questions WHERE message_id = ? AND status = 'open'").bind(id).first<QuestionRow>();
     await core.db.batch([
       core.db.prepare("UPDATE messages SET status = ?, reason = ?, text = NULL WHERE id = ?").bind(status, reason, id),
       sentEvent(core, { id, orgId: m.org_id, personId: m.person_id, party: m.party, status, reason, channel: m.channel }, now),
-      ...(q
-        ? [
-            core.db.prepare("UPDATE questions SET status = 'refused', reason = ?, settled_at = ? WHERE id = ? AND status = 'open'").bind(reason, now, q.id),
-            eventStatement(
-              core.db,
-              { orgId: m.org_id, type: MESSAGING_EVENT_TYPES.questionAnswered, subject: messagingUrn("question", q.id), data: { person: q.person_id, question: q.id, agent: q.party.slice("agent:".length), message: id, outcome: "unsent" } },
-              now,
-              settled,
-            ),
-          ]
-        : []),
+      ...(q ? unsent(core, q, id, reason, now) : []),
     ]);
     return { id: id as SendResult["id"], status, reason: reason as SendResult["reason"] };
   };
@@ -1048,8 +1042,42 @@ async function questionRow(core: Core, id: string): Promise<QuestionRow | null> 
   return core.db.prepare("SELECT * FROM questions WHERE id = ?").bind(id).first<QuestionRow>();
 }
 
+/**
+ * A question whose message never reached the person is settled as refused (never sent), and its asker is told once
+ * with `outcome: "unsent"` (ADR 0071). The update moves it only from open, only while its message is this one and
+ * before its expiry; the event goes only with that move, keyed by a token the update wrote, so two settlements racing
+ * publish one event. Returned as statements, to go in the batch that records the refusal.
+ */
+function unsent(core: Core, q: Pick<QuestionRow, "id" | "org_id" | "person_id" | "party">, messageId: string, reason: string, now: number): D1PreparedStatement[] {
+  const token = crypto.randomUUID();
+  return [
+    core.db
+      .prepare("UPDATE questions SET status = 'refused', reason = ?, settled_at = ?, settled_by = ? WHERE id = ? AND status = 'open' AND message_id = ? AND expires_at > ?")
+      .bind(reason, now, token, q.id, messageId, now),
+    eventStatement(
+      core.db,
+      { orgId: q.org_id, type: MESSAGING_EVENT_TYPES.questionAnswered, subject: messagingUrn("question", q.id), data: { person: q.person_id, question: q.id, agent: q.party.slice("agent:".length), message: messageId, outcome: "unsent" } },
+      now,
+      { sql: "EXISTS (SELECT 1 FROM questions WHERE id = ? AND settled_by = ?)", binds: [q.id, token] },
+    ),
+  ];
+}
+
+/**
+ * A question and its message never disagree: an open question whose message ended without going (refused, failed)
+ * is settled as unsent before anyone reads it, whichever path recorded the message's end (ADR 0071).
+ */
+async function reconciled(core: Core, q: QuestionRow): Promise<QuestionRow> {
+  if (q.status !== "open" || !q.message_id) return q;
+  const m = await core.db.prepare("SELECT status, reason FROM messages WHERE id = ?").bind(q.message_id).first<{ status: string; reason: string | null }>();
+  if (m?.status !== "refused" && m?.status !== "failed") return q;
+  await core.db.batch(unsent(core, q, q.message_id, m.reason ?? m.status, core.now()));
+  return (await questionRow(core, q.id)) ?? q;
+}
+
 /** What the asker reads. A question past its expiry reads as closed, whether or not anything closed it yet. */
-async function questionView(core: Core, q: QuestionRow): Promise<QuestionView> {
+async function questionView(core: Core, row: QuestionRow): Promise<QuestionView> {
+  const q = await reconciled(core, row);
   const expired = q.status === "open" && core.now() >= q.expires_at;
   const view: QuestionView = { id: q.id as QuestionView["id"], status: expired ? "closed" : q.status, expiresAt: q.expires_at, ...(expired ? { reason: "expired" } : q.reason ? { reason: q.reason } : {}) };
   if (q.status === "answered" && q.answer_message_id) {
@@ -1094,14 +1122,16 @@ export async function askQuestion(core: Core, orgId: string, req: QuestionReques
   if (!q.nonce) throw new Refused(409, "conflict", "that question is being sent");
   // The question learns its message in the batch that records it, before the provider is called: a reply that comes
   // back while the send is still in flight (or after it failed) can claim the question.
+  // A send refused on the spot settles the question in that same batch, so no stop between the two can leave an open
+  // question on a message that never went.
+  const asked = q;
+  const linkTo = (messageId: string) => core.db.prepare("UPDATE questions SET message_id = ?, nonce = NULL WHERE id = ? AND message_id IS NULL").bind(messageId, req.id);
   const sent = await send(core, orgId, { kind: "agent", id: req.agent }, { person: req.person, text: COPY.question(req.name, req.text, q.nonce), idempotencyKey: `question:${req.id}` }, {
-    link: (messageId) => [core.db.prepare("UPDATE questions SET message_id = ?, nonce = NULL WHERE id = ? AND message_id IS NULL").bind(messageId, req.id)],
+    link: (messageId, refused) => [linkTo(messageId), ...(refused ? unsent(core, asked, messageId, refused, now) : [])],
   });
-  const refused = sent.status === "refused" || sent.status === "failed";
-  await core.db
-    .prepare("UPDATE questions SET message_id = ?, nonce = NULL, status = ?, reason = ?, settled_at = ? WHERE id = ? AND status = 'open'")
-    .bind(sent.id, refused ? "refused" : "open", refused ? (sent.reason ?? "failed") : null, refused ? now : null, req.id)
-    .run();
+  // A retry whose message was recorded earlier (the idempotent send answered it) links it here; reading the question
+  // then settles it if that message never went.
+  await linkTo(sent.id).run();
   return questionView(core, (await questionRow(core, req.id))!);
 }
 
@@ -1111,7 +1141,8 @@ export async function readQuestion(core: Core, orgId: string, agent: string, id:
 
 /** The asker gives up on a question (it expired, or the agent was paused). An answer that won first stays the answer. */
 export async function closeQuestion(core: Core, orgId: string, agent: string, id: string): Promise<QuestionView> {
-  const q = await ownQuestion(core, orgId, agent, id);
+  // A question whose message never went is unsent, not closed: settle that first, so it is said once and truly.
+  const q = await reconciled(core, await ownQuestion(core, orgId, agent, id));
   const now = core.now();
   // Closing withdraws the question's message if it has not gone yet (quiet hours held it), in the same batch: a
   // question nobody may answer any more is never sent.
@@ -1133,15 +1164,18 @@ export async function closeQuestion(core: Core, orgId: string, agent: string, id
  * message, or, if it named a closed question by its code, told so.
  */
 async function answerQuestion(core: Core, h: HandleRow, m: InboundMessage, now: number, only?: { thread: string }): Promise<boolean> {
-  // `only.thread`: a reply heard in a shared channel counts only in the thread the question was asked in.
-  const inThread = only ? " AND o.conversation = ?" : "";
+  // `only.thread`: a reply heard in a shared channel counts only in the thread the question was asked in. A question
+  // sent at the top of a conversation is answered in it, or in the thread started on the question itself (Slack's
+  // "Reply in thread" names that thread by the question's own message, `channel:ts`).
+  const inThread = only ? " AND (o.conversation = ? OR o.provider_message_id = ?)" : "";
+  const threadBinds = only ? [only.thread, only.thread] : [];
   const open = (
     await core.db
       .prepare(
-        `SELECT q.*, o.conversation AS conversation FROM questions q JOIN messages o ON o.id = q.message_id WHERE q.person_id = ? AND q.status = 'open' AND q.expires_at > ? AND o.handle_id = ? AND o.status IN ('sent', 'queued')${inThread} ORDER BY q.created_at`,
+        `SELECT q.*, o.conversation AS conversation, o.provider_message_id AS sent_as FROM questions q JOIN messages o ON o.id = q.message_id WHERE q.person_id = ? AND q.status = 'open' AND q.expires_at > ? AND o.handle_id = ? AND o.status IN ('sent', 'queued')${inThread} ORDER BY q.created_at`,
       )
-      .bind(h.person_id, now, h.id, ...(only ? [only.thread] : []))
-      .all<QuestionRow & { conversation: string | null }>()
+      .bind(h.person_id, now, h.id, ...threadBinds)
+      .all<QuestionRow & { conversation: string | null; sent_as: string | null }>()
   ).results;
   let text = m.text.trim();
   let q: (typeof open)[number] | undefined;
@@ -1155,7 +1189,7 @@ async function answerQuestion(core: Core, h: HandleRow, m: InboundMessage, now: 
       // for that one. It is told so and never falls through to another question.
       const settled = await core.db
         .prepare(`SELECT 1 AS n FROM questions q JOIN messages o ON o.id = q.message_id WHERE q.person_id = ? AND q.nonce_hash = ? AND o.handle_id = ?${inThread} LIMIT 1`)
-        .bind(h.person_id, hash, h.id, ...(only ? [only.thread] : []))
+        .bind(h.person_id, hash, h.id, ...threadBinds)
         .first<{ n: number }>();
       if (settled) {
         await reply(core, h, COPY.questionClosed, `question:${m.deliveryId}`);
@@ -1165,7 +1199,7 @@ async function answerQuestion(core: Core, h: HandleRow, m: InboundMessage, now: 
   }
   if (!open.length) return false;
   if (!q) {
-    const here = open.filter((x) => x.conversation === null || x.conversation === m.conversation);
+    const here = open.filter((x) => x.conversation === null || x.conversation === m.conversation || (x.sent_as !== null && x.sent_as === m.conversation));
     if (here.length > 1) {
       await reply(core, h, COPY.questionWhich, `question:${m.deliveryId}`);
       return true;
