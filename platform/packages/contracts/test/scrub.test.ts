@@ -3,6 +3,7 @@ import {
   SCRUBBED,
   SCRUB_MAX_DEPTH,
   SCRUB_MAX_INPUT,
+  SCRUB_MAX_NEEDLE_CHARS,
   SCRUB_MAX_SECRETS,
   SCRUB_TRUNCATED,
   ToolPolicyDeclaration,
@@ -123,6 +124,46 @@ describe("bounds", () => {
     expect(performance.now() - started).toBeLessThan(3000);
     expect(r.count).toBe(1);
     expect(r.value).not.toContain(secrets[200]);
+  });
+
+  it("is not slowed by secrets that share a long prefix with the text", () => {
+    // Each value shares 16,000 characters with the text; a matcher that compares every candidate from every
+    // position does billions of comparisons here.
+    const four = Array.from({ length: 4 }, (_, i) => `${"a".repeat(16_000)}${i}`);
+    let started = performance.now();
+    let r = scrubText("a".repeat(20_000), knownSecrets(four));
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(r.count).toBe(0);
+    const many = Array.from({ length: 64 }, (_, i) => `${"a".repeat(7_000)}${String(i).padStart(2, "0")}`);
+    started = performance.now();
+    r = scrubText(`${"a".repeat(100_000)}${many[0]}`, knownSecrets(many));
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(r.count).toBe(1);
+    expect(r.value.endsWith(SCRUBBED)).toBe(true);
+    expect(r.value).not.toContain(many[0]);
+  });
+
+  it("ignores values once their forms pass SCRUB_MAX_NEEDLE_CHARS, keeping the ones before", () => {
+    const big = Array.from({ length: 64 }, (_, i) => `${String(i).padStart(4, "0")}${"x".repeat(16_000)}`);
+    const k = knownSecrets(big);
+    expect(k.size).toBeGreaterThan(0);
+    expect(k.size).toBeLessThan(64);
+    expect(scrubText(big[0]!, k).value).toBe(SCRUBBED);
+    expect(scrubText(big[63]!, k).value).toBe(big[63]);
+    expect(SCRUB_MAX_NEEDLE_CHARS).toBeGreaterThan(16_000 * 5);
+  });
+
+  it("replaces overlapping values once, and a value inside another", () => {
+    const outer = "fake-outer-0123-fake-inner-4567";
+    const inner = "fake-inner-4567";
+    const r = scrubText(`x ${outer} y ${inner} z`, knownSecrets([inner, outer]));
+    expect(r.value).toBe(`x ${SCRUBBED} y ${SCRUBBED} z`);
+    expect(r.count).toBe(2);
+    const a = "fake-left-0123456";
+    const b = "0123456-fake-right";
+    const both = scrubText("fake-left-0123456-fake-right", knownSecrets([a, b]));
+    expect(both.value).toBe(SCRUBBED);
+    expect(both.count).toBe(1);
   });
 
   it("is not slowed by text built to make the patterns backtrack", () => {

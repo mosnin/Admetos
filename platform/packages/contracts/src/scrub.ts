@@ -20,9 +20,13 @@ import { CREDENTIAL_PREFIXES } from "./tokens.js";
  * Bounded and linear: at most `SCRUB_MAX_INPUT` characters are read (what is
  * past it is dropped, never passed on unread), at most `SCRUB_MAX_SECRETS`
  * values are matched, a value shorter than `SCRUB_MIN_SECRET_LENGTH` is
- * ignored (too many false matches), and the known values are found in one
- * pass with a short-prefix index rather than one search per value. The
- * patterns are plain character classes, with no nested quantifiers.
+ * ignored (too many false matches), the forms of all values together hold at
+ * most `SCRUB_MAX_NEEDLE_CHARS` characters, and the known values are found in
+ * one pass with an Aho-Corasick automaton, so the work is linear in the text
+ * whatever the values share (a value and the text may share a long prefix
+ * without the text being read again from every position). Every character
+ * any form covers is replaced; overlapping matches become one replacement.
+ * The patterns are plain character classes, with no nested quantifiers.
  *
  * What it reports is a count, never which value matched.
  */
@@ -39,22 +43,24 @@ export const SCRUB_MAX_SECRETS = 256;
 export const SCRUB_MIN_SECRET_LENGTH = 12;
 /** Longer values are ignored: no credential is this long, and a value this long is not echoed by accident. */
 export const SCRUB_MAX_SECRET_LENGTH = 16 * 1024;
+/** Most characters in all the forms of all the values together (`secretForms`); values past it are ignored. */
+export const SCRUB_MAX_NEEDLE_CHARS = 512 * 1024;
 /** Deepest JSON nesting walked; anything deeper is replaced whole. */
 export const SCRUB_MAX_DEPTH = 64;
 
 /** Known values prepared for matching (`knownSecrets`). Opaque: it holds the values, so never log it. */
 export interface KnownSecrets {
   readonly size: number;
-  /** @internal first-four-characters key to the needles starting with them, longest first. */
-  readonly index: ReadonlyMap<number, readonly string[]>;
+  /** @internal the automaton's transitions, keyed `node * 0x10000 + charCode`. */
+  readonly next: ReadonlyMap<number, number>;
+  /** @internal each node's failure link. */
+  readonly fail: Int32Array;
+  /** @internal the longest form ending at each node (0 when none). */
+  readonly longest: Int32Array;
 }
 
-const NONE: KnownSecrets = { size: 0, index: new Map() };
-const KEY_LENGTH = 4;
-
-function keyAt(s: string, i: number): number {
-  return ((s.charCodeAt(i) << 24) ^ (s.charCodeAt(i + 1) << 16) ^ (s.charCodeAt(i + 2) << 8) ^ s.charCodeAt(i + 3)) | 0;
-}
+const NONE: KnownSecrets = { size: 0, next: new Map(), fail: new Int32Array(1), longest: new Int32Array(1) };
+const step = (node: number, code: number) => node * 0x10000 + code;
 
 function base64(value: string): string {
   const bytes = new TextEncoder().encode(value);
@@ -78,25 +84,60 @@ export function secretForms(value: string): string[] {
  * which is the only way to hold it: never cache it across requests.
  */
 export function knownSecrets(values: Iterable<string | null | undefined>): KnownSecrets {
-  const kept: string[] = [];
+  let kept = 0;
+  let chars = 0;
   const seen = new Set<string>();
+  const needles = new Set<string>();
   for (const v of values) {
     if (typeof v !== "string" || v.length < SCRUB_MIN_SECRET_LENGTH || v.length > SCRUB_MAX_SECRET_LENGTH || seen.has(v)) continue;
     seen.add(v);
-    kept.push(v);
-    if (kept.length >= SCRUB_MAX_SECRETS) break;
+    const forms = secretForms(v).filter((f) => !needles.has(f));
+    const size = forms.reduce((n, f) => n + f.length, 0);
+    if (chars + size > SCRUB_MAX_NEEDLE_CHARS) continue;
+    chars += size;
+    for (const f of forms) needles.add(f);
+    if (++kept >= SCRUB_MAX_SECRETS) break;
   }
-  if (!kept.length) return NONE;
-  const index = new Map<number, string[]>();
-  for (const needle of new Set(kept.flatMap(secretForms))) {
-    if (needle.length < KEY_LENGTH) continue;
-    const k = keyAt(needle, 0);
-    const list = index.get(k) ?? [];
-    list.push(needle);
-    index.set(k, list);
+  if (!kept) return NONE;
+  // The trie: one node per distinct prefix, so at most `chars + 1` nodes.
+  const next = new Map<number, number>();
+  const depthOf: number[] = [0];
+  const terminal: number[] = [0];
+  for (const needle of needles) {
+    let node = 0;
+    for (let i = 0; i < needle.length; i++) {
+      const key = step(node, needle.charCodeAt(i));
+      let child = next.get(key);
+      if (child === undefined) {
+        child = depthOf.length;
+        depthOf.push(i + 1);
+        terminal.push(0);
+        next.set(key, child);
+      }
+      node = child;
+    }
+    terminal[node] = needle.length;
   }
-  for (const list of index.values()) list.sort((a, b) => b.length - a.length);
-  return { size: kept.length, index };
+  const count = depthOf.length;
+  const fail = new Int32Array(count);
+  const longest = new Int32Array(count);
+  // Children by parent, for the breadth-first pass that sets failure links.
+  const children: [number, number][][] = Array.from({ length: count }, () => []);
+  for (const [key, child] of next) children[Math.floor(key / 0x10000)]!.push([key % 0x10000, child]);
+  const queue: number[] = [];
+  for (const [, child] of children[0]!) queue.push(child);
+  for (let q = 0; q < queue.length; q++) {
+    const node = queue[q]!;
+    longest[node] = Math.max(terminal[node]!, longest[fail[node]!]!);
+    for (const [code, child] of children[node]!) {
+      let f = fail[node]!;
+      while (f !== 0 && !next.has(step(f, code))) f = fail[f]!;
+      const to = next.get(step(f, code));
+      fail[child] = to !== undefined && to !== child ? to : 0;
+      queue.push(child);
+    }
+  }
+  return { size: kept, next, fail, longest };
 }
 
 /** Escape a literal for a RegExp. */
@@ -137,24 +178,43 @@ function shapes(text: string): { text: string; count: number } {
 }
 
 function known(text: string, secrets: KnownSecrets): { text: string; count: number } {
-  if (!secrets.size || text.length < KEY_LENGTH) return { text, count: 0 };
+  if (!secrets.size) return { text, count: 0 };
+  const { next, fail, longest } = secrets;
+  // One pass over the text. At each position the longest form ending there is the only one that matters: every
+  // shorter form ending there lies inside it. Each such span is a `[start, end)` range to replace.
+  const spans: [number, number][] = [];
+  let node = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    let to = next.get(step(node, code));
+    while (to === undefined && node !== 0) {
+      node = fail[node]!;
+      to = next.get(step(node, code));
+    }
+    node = to ?? 0;
+    const length = longest[node];
+    if (length) spans.push([i + 1 - length, i + 1]);
+  }
+  if (!spans.length) return { text, count: 0 };
+  // Overlapping spans become one replacement. Starts are not in order (a longer form can end later and start
+  // earlier), so sort them; there is at most one span per position.
+  spans.sort((a, b) => a[0] - b[0]);
   let count = 0;
   let out = "";
   let from = 0;
-  const last = text.length - KEY_LENGTH;
-  for (let i = 0; i <= last; ) {
-    const candidates = secrets.index.get(keyAt(text, i));
-    const hit = candidates?.find((n) => text.startsWith(n, i));
-    if (!hit) {
-      i++;
+  let [start, end] = spans[0]!;
+  for (let k = 1; k <= spans.length; k++) {
+    const span = spans[k];
+    if (span && span[0] < end) {
+      end = Math.max(end, span[1]);
       continue;
     }
-    out += text.slice(from, i) + SCRUBBED;
+    out += text.slice(from, start) + SCRUBBED;
     count++;
-    i += hit.length;
-    from = i;
+    from = end;
+    if (span) [start, end] = span;
   }
-  return count ? { text: out + text.slice(from), count } : { text, count: 0 };
+  return { text: out + text.slice(from), count };
 }
 
 export interface Scrubbed<T> {
