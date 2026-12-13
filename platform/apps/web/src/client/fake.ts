@@ -479,7 +479,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
   };
   /** Gone from view: in the trash itself, or inside a folder that is. */
   const hidden = (n: DriveNode): boolean => Boolean(n.trashedAt) || (n.parent !== null && hidden(need(n.parent)));
-  const view = (n: DriveNode): DriveItem => ({ ...n.item, ...(n.trashedAt ? { trashedAt: n.trashedAt } : {}) });
+  const view = (n: DriveNode): DriveItem => ({ ...n.item, ...(n.trashedAt ? { trashedAt: n.trashedAt } : {}), space: n.space, folder: n.parent });
   const newest = (a: DriveItem, b: DriveItem) => (a.kind === "folder") !== (b.kind === "folder") ? (a.kind === "folder" ? -1 : 1) : (b.trashedAt ?? b.updatedAt).localeCompare(a.trashedAt ?? a.updatedAt);
   const valid = (name: string) => {
     if (!name.trim() || name.length > 255 || /[/\\]/.test(name)) throw new ClientError("invalid");

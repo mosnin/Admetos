@@ -5,7 +5,7 @@ import { fakeClient } from "../src/client/fake";
 import { httpClient } from "../src/client/http";
 import { ClientError } from "../src/client/port";
 import { uploadFile } from "../src/lib/upload";
-import { driveKey } from "../src/pages/drive";
+import { driveKey, moveFrom } from "../src/pages/drive";
 
 const MiB = 1024 * 1024;
 const blob = (size: number, name = "big.bin") => Object.assign(new Blob([new Uint8Array(size)]), { name });
@@ -176,6 +176,20 @@ describe("the fake Drive", () => {
     await c.driveUnshare(r.share.id);
     expect((await c.driveFolderShares("fld_reports")).map((s) => s.id)).not.toContain(r.share.id);
     await expect(c.driveFolderShares("fl_q4")).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("a search from Workspace finds an Only me file, and Move opens on Only me's folders", async () => {
+    const c = fakeClient("org");
+    const mine = await c.driveNewFolder({ name: "Mine", parent: null, space: "private" });
+    const own = await uploadFile(c, blob(10, "secret plan.md"), { folder: null, space: "private" }, { sleep: noWait });
+    const [hit] = await c.driveSearch("secret plan");
+    expect(hit).toMatchObject({ id: own.id, space: "private", folder: null });
+    const at = moveFrom(hit!, { space: "workspace", folder: "fld_reports" });
+    expect(at).toEqual({ space: "private", start: null });
+    expect((await c.drive({ space: at.space })).items.map((d) => d.id)).toContain(mine.id);
+    expect((await c.drive({})).items.map((d) => d.id)).not.toContain(mine.id);
+    // A row in a folder opens the picker in that folder.
+    expect(moveFrom({ ...hit!, space: "workspace", folder: "fld_reports" }, { space: "private", folder: null })).toEqual({ space: "workspace", start: "fld_reports" });
   });
 
   it("a trashed folder takes what is inside with it, and lists once in the trash", async () => {

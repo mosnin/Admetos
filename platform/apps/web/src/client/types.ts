@@ -220,6 +220,9 @@ export interface DriveItem {
   by: { kind: "user" | "agent" | "app"; name: string | null };
   /** Set only in the trash view: when it went to the trash. */
   trashedAt?: string;
+  /** Where it lives, for moving it: the workspace's space or the viewer's own (absent for a product's own space), and its folder. */
+  space?: DriveSpaceChoice;
+  folder?: string | null;
 }
 
 /** Which of the workspace's spaces a listing shows: the shared one, or the viewer's own (team workspaces). */

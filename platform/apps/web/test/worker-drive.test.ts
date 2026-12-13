@@ -233,6 +233,14 @@ describe("/api/drive", () => {
     expect(calls.at(-1)).toEqual({ method: "unshare", args: [CALLER, SHARE] });
   });
 
+  it("says where each search result lives, so Move opens in its space and folder", async () => {
+    const { DRIVE } = setup({ search: () => ok([file({ space: { kind: "private", userId: "usr_1" }, folderId: FOLDER }), file({ id: "fil_bbbbbbbbbbbbbbbb", space: { kind: "app", appId: "operate" } })]) });
+    const { call } = await harness(DRIVE);
+    const r = await call("GET", "/api/drive/search?q=plan");
+    expect(r.body).toMatchObject([{ id: FILE, space: "private", folder: FOLDER }, { id: "fil_bbbbbbbbbbbbbbbb", folder: null }]);
+    expect((r.body as unknown as Record<string, unknown>[])[1]).not.toHaveProperty("space");
+  });
+
   it("lists a folder's grants for the share sheet", async () => {
     const { calls, DRIVE } = setup({ getFolder: () => ok({ ...folder(), shares: [{ id: SHARE, target: { kind: "folder", id: FOLDER }, grantee: { kind: "person", userId: "usr_2" }, role: "editor", expiresAt: null, createdAt: at }] }) });
     const { call } = await harness(DRIVE);

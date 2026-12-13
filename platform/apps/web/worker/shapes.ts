@@ -1,7 +1,7 @@
 // Platform records to the app's shapes (src/client/types.ts). Pure, so the mapping is tested without a
 // network. Anything the platform record does not hold is left empty, never guessed.
 import type { Page } from "../src/client/port";
-import type { DriveCaller, DriveFile, DriveFolder, DriveListing, DriveShare } from "@admetos/contracts";
+import type { DriveCaller, DriveFile, DriveFolder, DriveListing, DriveShare, DriveSpace } from "@admetos/contracts";
 import type { DriveFileDetail, DriveItem, DriveShareView, SetupInput, SetupLedgerEntry, SetupState, Viewer, Wallet, WorkItem } from "../src/client/types";
 import { setupLedger } from "../src/lib/onboarding/ledger";
 import type { SessionRecord } from "./vault";
@@ -123,7 +123,7 @@ export function driveKind(mediaType: string): DriveItem["kind"] {
 const appOfSpace = (space: DriveFile["space"]) => (space.kind === "app" ? space.appId : "drive");
 
 export function toDriveFolderItem(f: DriveFolder, trash = false): DriveItem {
-  return { id: f.id, urn: f.urn as DriveItem["urn"], name: f.name, kind: "folder", sizeBytes: null, app: appOfSpace(f.space), updatedAt: f.createdAt, by: { kind: "user", name: null }, ...(trash && f.trashedAt ? { trashedAt: f.trashedAt } : {}) };
+  return { id: f.id, urn: f.urn as DriveItem["urn"], name: f.name, kind: "folder", sizeBytes: null, app: appOfSpace(f.space), updatedAt: f.createdAt, by: { kind: "user", name: null }, ...(trash && f.trashedAt ? { trashedAt: f.trashedAt } : {}), ...where(f.space, f.parentId) };
 }
 
 export function toDriveFileItem(f: DriveFile, viewer: { id: string; name: string }, trash = false): DriveItem {
@@ -137,7 +137,13 @@ export function toDriveFileItem(f: DriveFile, viewer: { id: string; name: string
     updatedAt: f.updatedAt,
     by: { kind: f.createdBy.type, name: f.createdBy.type === "user" && f.createdBy.id === viewer.id ? viewer.name : f.createdBy.type === "app" ? f.createdBy.id : null },
     ...(trash && f.trashedAt ? { trashedAt: f.trashedAt } : {}),
+    ...where(f.space, f.folderId),
   };
+}
+
+/** Where a node lives, as the page moves it: a product's own space has no choice on the page, so it says none. */
+function where(space: DriveSpace, folder: string | null): Pick<DriveItem, "space" | "folder"> {
+  return space.kind === "app" ? { folder } : { space: space.kind === "private" ? "private" : "workspace", folder };
 }
 
 /**

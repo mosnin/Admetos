@@ -132,6 +132,9 @@ export function DrivePage() {
   const [q, setQ] = useState("");
   const query = useDebounced(q.trim(), 250);
   const found = useResource(`drive:search:${query}`, (c) => (query ? c.driveSearch(query) : Promise.resolve([])));
+  const shown = useRef<DriveItem[] | null>(null);
+  if (found.status === "ready") shown.current = found.data;
+  const results = found.status === "ready" ? found.data : found.status === "loading" ? shown.current : null;
   const [error, setError] = useState<string | null>(null);
   const [naming, setNaming] = useState<null | { kind: "folder" } | { kind: "rename"; item: DriveItem }>(null);
   const [moving, setMoving] = useState<DriveItem | null>(null);
@@ -238,15 +241,22 @@ export function DrivePage() {
           </p>
         ) : null}
         {uploads.rows.length ? <Uploads u={uploads} /> : null}
-        {!personal && !trash && !folder && !searching ? (
-          <div>
-            <Segmented label="Space" value={space} onChange={(v) => setParams(v === "private" ? { space: v } : {})} options={[{ value: "workspace", label: "Workspace" }, { value: "private", label: "Only me" }]} />
+        {trash ? null : (
+          // Mounted once, outside the results: typing never loses focus while results swap or load.
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {!personal && !folder && !searching ? <Segmented label="Space" value={space} onChange={(v) => setParams(v === "private" ? { space: v } : {})} options={[{ value: "workspace", label: "Workspace" }, { value: "private", label: "Only me" }]} /> : <span aria-hidden />}
+            <SearchField label="Search Drive" value={q} onChange={setQ} className="w-56 max-md:w-full" />
           </div>
-        ) : null}
+        )}
         {searching ? (
-          <Load r={found} rows={6}>
-            {(items) => <Files items={items} title="Results" q={q} setQ={setQ} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} onName={(item) => setNaming({ kind: "rename", item })} onMove={setMoving} onShare={setSharing} onPurge={setPurging} />}
-          </Load>
+          // The last results stay while the next ones load, rather than skeletons.
+          results ? (
+            <Files items={results} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} onName={(item) => setNaming({ kind: "rename", item })} onMove={setMoving} onShare={setSharing} onPurge={setPurging} />
+          ) : (
+            <Load r={found} rows={6}>
+              {(items) => <Files items={items} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} onName={(item) => setNaming({ kind: "rename", item })} onMove={setMoving} onShare={setSharing} onPurge={setPurging} />}
+            </Load>
+          )
         ) : (
           <Load r={r} rows={8}>
             {(v) =>
@@ -256,8 +266,7 @@ export function DrivePage() {
                   <Files
                     items={v.items}
                     title={trash ? "In the trash" : folder ? "In this folder" : "Every file"}
-                    q={q}
-                    setQ={setQ}
+                    q=""
                     trash={trash}
                     path={folder ? v : null}
                     onCrumb={(id) => go(id ? { folder: id } : {})}
@@ -298,7 +307,7 @@ export function DrivePage() {
           }
         }}
       />
-      {moving ? <MoveSheet item={moving} space={home} start={folder ?? null} onClose={() => setMoving(null)} onMove={(to) => act("Moving", () => client.driveMove(moving.id, to))} /> : null}
+      {moving ? <MoveSheet item={moving} {...moveFrom(moving, { space: home, folder: folder ?? null })} onClose={() => setMoving(null)} onMove={(to) => act("Moving", () => client.driveMove(moving.id, to))} /> : null}
       {sharing ? <ShareSheet item={sharing} solo={personal} onChange={refresh} onClose={() => setSharing(null)} /> : null}
       <Sheet
         open={purging !== null}
@@ -408,7 +417,6 @@ interface FilesProps {
   items: DriveItem[];
   title: string;
   q: string;
-  setQ: (q: string) => void;
   trash: boolean;
   /** The folder being shown, for the trail of folders above it. */
   path: DriveFolderView | null;
@@ -421,7 +429,7 @@ interface FilesProps {
   onPurge: (d: DriveItem) => void;
 }
 
-function Files({ items, title, q, setQ, trash, path, onCrumb, onFolder, onAct, onName, onMove, onShare, onPurge }: FilesProps) {
+function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, onName, onMove, onShare, onPurge }: FilesProps) {
   const client = useClient();
   const [, setParams] = useSearchParams();
   const [app, setApp] = useState("any");
@@ -506,7 +514,6 @@ function Files({ items, title, q, setQ, trash, path, onCrumb, onFolder, onAct, o
       <div className="tbar">
         <Tabs label="Files by kind" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
         <div className="tbar-r">
-          {trash ? null : <SearchField label="Search Drive" value={q} onChange={setQ} className="w-56 max-md:w-full" />}
           <FilterMenu
             label="Product"
             value={app}
@@ -718,6 +725,11 @@ function NameSheet({ open, title, initial, onClose, onSave }: { open: boolean; t
       </form>
     </Sheet>
   );
+}
+
+/** Where the move picker opens: where the file itself lives (a search result may be in either space), else the page's place. */
+export function moveFrom(item: DriveItem, page: { space: DriveSpaceChoice; folder: string | null }): { space: DriveSpaceChoice; start: string | null } {
+  return { space: item.space ?? page.space, start: item.folder !== undefined ? item.folder : page.folder };
 }
 
 /** Where a file goes: walk the folders of its space and move it to the one shown. */
