@@ -315,6 +315,8 @@ export type DriveResult<T> = { ok: true; value: T } | { ok: false; code: string;
 
 export interface DriveListing {
   folder: DriveFolder | null;
+  /** The folders above `folder`, outermost first, as far up as the caller may see (breadcrumbs). */
+  path?: DriveFolder[];
   folders: DriveFolder[];
   files: DriveFile[];
 }
@@ -347,6 +349,15 @@ export interface DriveService {
   search(caller: DriveCaller, query: string): Promise<DriveResult<DriveFile[]>>;
   createFolder(caller: DriveCaller, input: { space: DriveSpace; parentId: string | null; name: string }): Promise<DriveResult<DriveFolder>>;
   startUpload(caller: DriveCaller, input: { space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string }): Promise<DriveResult<DriveUploadTicket>>;
+  /**
+   * The parts of an upload `startUpload` began, sent by the app as its Worker received them from the page,
+   * so the page talks only to its own origin (ADR 0050). The ticket's credential authorises them, as on
+   * `PUT /v1/uploads/:id/parts/:n`; a part sent again replaces it, which is how an upload resumes.
+   */
+  putPart(uploadId: string, token: string, n: number, bytes: Uint8Array): Promise<DriveResult<{ n: number; bytes: number }>>;
+  uploadStatus(uploadId: string, token: string): Promise<DriveResult<{ status: string; parts: number; received: number[]; expiresAt: string }>>;
+  completeUpload(uploadId: string, token: string): Promise<DriveResult<DriveFile>>;
+  abortUpload(uploadId: string, token: string): Promise<DriveResult<null>>;
   rename(caller: DriveCaller, fileId: string, name: string): Promise<DriveResult<null>>;
   move(caller: DriveCaller, fileId: string, folderId: string | null): Promise<DriveResult<null>>;
   trash(caller: DriveCaller, fileId: string): Promise<DriveResult<null>>;

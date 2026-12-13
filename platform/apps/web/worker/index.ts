@@ -9,7 +9,8 @@ import { type SessionRecord, Vault, type VaultStorage } from "./vault";
 import { ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, orbColor, orgEventsChannel } from "@admetos/contracts";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { returnPath } from "./paths";
-import { type CollabPrincipal, collabPrincipalOf, driveCallerOf, toDriveItems, toSetupResult, toWallet, toWorkPage, viewerOf } from "./shapes";
+import { driveApi } from "./drive";
+import { type CollabPrincipal, collabPrincipalOf, toSetupResult, toWallet, toWorkPage, viewerOf } from "./shapes";
 import type { SetupInput, SetupState } from "../src/client/types";
 
 export interface Env {
@@ -167,6 +168,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (req.method === "POST") {
     // Writes come only from this origin's own pages.
     if (req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
+    const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY);
+    if (files) return files;
     if (p === "/api/realtime") return realtime(env, vault, record.org?.id);
     if (p === "/api/setup") return saveSetup(req, env, vault, record.org?.id);
     const colour = /^\/api\/agents\/([^/]+)\/color$/.exec(p);
@@ -187,23 +190,14 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (l instanceof Response) return l;
     return json(toWallet(w as Parameters<typeof toWallet>[0], l as Parameters<typeof toWallet>[1]));
   }
-  if (p === "/api/drive") return drive(env, record, url.searchParams.get("folder"));
+  const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY);
+  if (files) return files;
   if (p === "/api/setup") {
     if (!record.org) return json({ error: "not_found" }, 404);
     const r = await call(env.ISSUER, setupPath(record.org.id), vault, AUDIENCE.accounts);
     return r instanceof Response ? r : json(r);
   }
   return json({ error: "pending", waitingOn: "ADR 0051" }, 501);
-}
-
-/** The workspace's files at one folder (root when none), read over Drive's service binding as this person. */
-async function drive(env: Env, record: SessionRecord, folder: string | null): Promise<Response> {
-  if (!env.DRIVE) return json({ error: "pending", waitingOn: "Drive service binding (ADR 0053)" }, 501);
-  const caller = driveCallerOf(record);
-  if (!caller) return json([]);
-  const r = await env.DRIVE.list(caller, { space: { kind: "workspace" }, folderId: folder || null });
-  if (!r.ok) return json({ error: r.code === "forbidden" ? "forbidden" : r.code === "not_found" ? "not_found" : "unavailable" }, r.code === "forbidden" ? 403 : r.code === "not_found" ? 404 : 503);
-  return json(toDriveItems(r.value, { id: record.sub, name: record.name }));
 }
 
 /** Collab's REST routes run as this person over the service binding; no token reaches the browser or collab. */

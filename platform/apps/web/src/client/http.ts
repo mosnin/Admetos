@@ -3,7 +3,7 @@
 // origin reaches this code. Responses are already in the app's shapes (types.ts).
 import { type AdmetosClient, ClientError, type ClientErrorCode, SURFACES, type Surface } from "./port";
 
-const STATUS: Record<number, ClientErrorCode> = { 401: "unauthenticated", 403: "forbidden", 404: "not_found", 409: "conflict" };
+const STATUS: Record<number, ClientErrorCode> = { 400: "invalid", 401: "unauthenticated", 402: "unpaid", 403: "forbidden", 404: "not_found", 409: "conflict", 413: "full" };
 
 export async function api<T>(path: string, init: RequestInit = {}, fetcher: typeof fetch = fetch): Promise<T> {
   let res: Response;
@@ -16,6 +16,11 @@ export async function api<T>(path: string, init: RequestInit = {}, fetcher: type
   if (res.status === 501) {
     const body = (await res.json().catch(() => ({}))) as { waitingOn?: string };
     throw new ClientError("pending", body.waitingOn);
+  }
+  if (res.status === 413) {
+    // Too big for one file, or the workspace's storage is full: the Worker names which.
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new ClientError(body.error === "too_large" ? "too_large" : "full");
   }
   throw new ClientError(STATUS[res.status] ?? "unavailable");
 }
@@ -50,7 +55,24 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     policies: pending("policies"),
     audit: pending("audit"),
     members: pending("members"),
-    drive: (folder) => get(`/api/drive${folder ? `?folder=${encodeURIComponent(folder)}` : ""}`),
+    drive: (at = {}) => get(`/api/drive${q({ folder: at.folder, space: at.space === "private" ? "private" : undefined, trash: at.trash ? "1" : undefined })}`),
+    driveSearch: (query) => get(`/api/drive/search${q({ q: query })}`),
+    driveUsage: () => get("/api/drive/usage"),
+    driveFile: (id) => get(`/api/drive/files/${encodeURIComponent(id)}`),
+    driveNewFolder: (input) => post("/api/drive/folders", input),
+    driveStartUpload: (input) => post("/api/drive/uploads", input),
+    driveSendPart: (handle, n, bytes) => api(`/api/drive/uploads/${encodeURIComponent(handle)}/parts/${n}`, { method: "POST", body: bytes, headers: { "content-type": "application/octet-stream" } }, fetcher).then(() => undefined),
+    driveUploadStatus: (handle) => get(`/api/drive/uploads/${encodeURIComponent(handle)}`),
+    driveFinishUpload: (handle) => post(`/api/drive/uploads/${encodeURIComponent(handle)}/complete`, {}),
+    driveAbortUpload: (handle) => post(`/api/drive/uploads/${encodeURIComponent(handle)}/abort`, {}).then(() => undefined),
+    driveRename: (id, name) => post(`/api/drive/items/${encodeURIComponent(id)}/rename`, { name }).then(() => undefined),
+    driveMove: (id, folder) => post(`/api/drive/items/${encodeURIComponent(id)}/move`, { folder }).then(() => undefined),
+    driveTrash: (id) => post(`/api/drive/items/${encodeURIComponent(id)}/trash`, {}).then(() => undefined),
+    driveRestore: (id) => post(`/api/drive/items/${encodeURIComponent(id)}/restore`, {}).then(() => undefined),
+    drivePurge: (id) => post(`/api/drive/items/${encodeURIComponent(id)}/purge`, {}).then(() => undefined),
+    driveRestoreVersion: (id, version) => post(`/api/drive/files/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}/restore`, {}).then(() => undefined),
+    driveShare: (id, to, role) => post(`/api/drive/items/${encodeURIComponent(id)}/shares`, { to, role }),
+    driveUnshare: (id) => post(`/api/drive/shares/${encodeURIComponent(id)}/revoke`, {}).then(() => undefined),
     chat: pending("chat"),
     send: (agentId, text, key) => post(`/api/chat/${encodeURIComponent(agentId)}`, { text }, key),
   };

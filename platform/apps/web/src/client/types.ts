@@ -218,6 +218,56 @@ export interface DriveItem {
   updatedAt: string;
   /** Who added it. Drive keeps ids, not names: the name is known only for the viewer, otherwise null. */
   by: { kind: "user" | "agent" | "app"; name: string | null };
+  /** Set only in the trash view: when it went to the trash. */
+  trashedAt?: string;
+}
+
+/** Which of the workspace's spaces a listing shows: the shared one, or the viewer's own (team workspaces). */
+export type DriveSpaceChoice = "workspace" | "private";
+
+/** One folder listing: what is in it, and the folders above it for the breadcrumbs, outermost first. */
+export interface DriveFolderView {
+  /** The folder being listed; null at the top of a space and in the trash. */
+  folder: { id: string; name: string } | null;
+  items: DriveItem[];
+  path: { id: string; name: string }[];
+}
+
+/** Who a file is shared with. Drive keeps ids: a name is shown only where the app knows it. */
+export interface DriveShareView {
+  id: string;
+  kind: "person" | "agent" | "workspace" | "link";
+  /** The person's, agent's or workspace's id; null for a link. */
+  ref: string | null;
+  /** The viewer's own workspace, said as such; otherwise null. */
+  name: string | null;
+  role: "viewer" | "editor";
+  expiresAt: string | null;
+}
+
+/** A file opened in its sheet: its versions (newest first) and who it is shared with. */
+export interface DriveFileDetail {
+  item: DriveItem;
+  mediaType: string;
+  version: number;
+  excerpt: string | null;
+  versions: { id: string; version: number; bytes: number; at: string; current: boolean }[];
+  shares: DriveShareView[];
+}
+
+/** Who to share with: a person or agent by id, everyone in this workspace, or anyone with a link for some days. */
+export type DriveGranteeInput = { kind: "person"; id: string } | { kind: "agent"; id: string } | { kind: "workspace" } | { kind: "link"; days: number };
+
+/** An upload the Worker began: an opaque handle for its parts, how many, and how big each is. */
+export interface DriveUploadTicket {
+  handle: string;
+  parts: number;
+  partBytes: number;
+}
+
+export interface DriveUsageView {
+  bytes: number;
+  quota: number;
 }
 
 export interface ChatMessage {

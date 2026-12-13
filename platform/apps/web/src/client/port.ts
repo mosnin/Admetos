@@ -11,7 +11,14 @@ import type {
   Card,
   ChatMessage,
   Connection,
+  DriveFileDetail,
+  DriveFolderView,
+  DriveGranteeInput,
   DriveItem,
+  DriveShareView,
+  DriveSpaceChoice,
+  DriveUploadTicket,
+  DriveUsageView,
   Home,
   LiveWork,
   Mandate,
@@ -25,6 +32,12 @@ import type {
   Wallet,
   WorkItem,
 } from "./types";
+
+export interface DriveAt {
+  folder?: string;
+  space?: DriveSpaceChoice;
+  trash?: boolean;
+}
 
 export type WorkFilter = "everything" | "mine" | "agents";
 
@@ -57,7 +70,33 @@ export interface AdmetosClient {
   policies(): Promise<Policy[]>;
   audit(cursor?: string): Promise<Page<AuditEntry>>;
   members(): Promise<{ members: Member[]; teams: Team[] }>;
-  drive(folder?: string): Promise<DriveItem[]>;
+  /** One folder (the root when none) of the workspace's shared space or the viewer's private one, or the trash. */
+  drive(at?: DriveAt): Promise<DriveFolderView>;
+  /** Files whose name or text matches, across every space the viewer can read. */
+  driveSearch(query: string): Promise<DriveItem[]>;
+  driveUsage(): Promise<DriveUsageView>;
+  /** A file with its versions and who it is shared with. */
+  driveFile(id: string): Promise<DriveFileDetail>;
+  driveNewFolder(input: { name: string; parent: string | null; space?: DriveSpaceChoice }): Promise<DriveItem>;
+  /** Begin an upload: a new file in a folder, or a new version of `replace`. Parts go next, then finish. */
+  driveStartUpload(input: { name: string; bytes: number; mediaType?: string; folder: string | null; space?: DriveSpaceChoice; replace?: string }): Promise<DriveUploadTicket>;
+  /** Part n (from 1). Sending a part again replaces it, which is how an upload resumes. */
+  driveSendPart(handle: string, n: number, bytes: Blob): Promise<void>;
+  driveUploadStatus(handle: string): Promise<{ received: number[] }>;
+  driveFinishUpload(handle: string): Promise<DriveItem>;
+  driveAbortUpload(handle: string): Promise<void>;
+  driveRename(id: string, name: string): Promise<void>;
+  /** Into a folder, or to the top of its space with null. */
+  driveMove(id: string, folder: string | null): Promise<void>;
+  /** A file or a folder, with everything inside it. */
+  driveTrash(id: string): Promise<void>;
+  driveRestore(id: string): Promise<void>;
+  /** Delete forever, from the trash only. */
+  drivePurge(id: string): Promise<void>;
+  driveRestoreVersion(fileId: string, versionId: string): Promise<void>;
+  /** A link share answers its URL once; it is never shown again. */
+  driveShare(id: string, to: DriveGranteeInput, role: "viewer" | "editor"): Promise<{ share: DriveShareView; linkUrl: string | null }>;
+  driveUnshare(shareId: string): Promise<void>;
   chat(agentId: string): Promise<ChatMessage[]>;
   send(agentId: string, text: string, idempotencyKey: string): Promise<ChatMessage[]>;
   /** What setup knows about the workspace: its name, installs, first agent, client and invitations. */
@@ -67,7 +106,7 @@ export interface AdmetosClient {
 }
 
 /** Why a call failed, as a closed set. Screens choose their error copy from the code, never from server text. */
-export type ClientErrorCode = "unauthenticated" | "forbidden" | "not_found" | "conflict" | "offline" | "unavailable" | "pending";
+export type ClientErrorCode = "unauthenticated" | "forbidden" | "not_found" | "conflict" | "invalid" | "full" | "too_large" | "unpaid" | "offline" | "unavailable" | "pending";
 
 export class ClientError extends Error {
   constructor(
@@ -108,6 +147,23 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   audit: { status: "pending", source: "Accounts audit log JSON (console spec, ADR 0051)" },
   members: { status: "pending", source: "Accounts members and teams JSON (ADR 0042, 0051)" },
   drive: { status: "live", source: "Drive service binding, DriveStore.list (ADR 0053)" },
+  driveSearch: { status: "live", source: "Drive service binding, DriveStore.search (ADR 0053)" },
+  driveUsage: { status: "live", source: "Drive service binding, DriveStore.usage (ADR 0053)" },
+  driveFile: { status: "live", source: "Drive service binding, DriveStore.get (ADR 0053)" },
+  driveNewFolder: { status: "live", source: "Drive service binding, DriveStore.createFolder (ADR 0053)" },
+  driveStartUpload: { status: "live", source: "Drive service binding, DriveStore.startUpload (ADR 0053)" },
+  driveSendPart: { status: "live", source: "Drive service binding, DriveStore.putPart (ADR 0053)" },
+  driveUploadStatus: { status: "live", source: "Drive service binding, DriveStore.uploadStatus (ADR 0053)" },
+  driveFinishUpload: { status: "live", source: "Drive service binding, DriveStore.completeUpload (ADR 0053)" },
+  driveAbortUpload: { status: "live", source: "Drive service binding, DriveStore.abortUpload (ADR 0053)" },
+  driveRename: { status: "live", source: "Drive service binding, DriveStore.rename (ADR 0053)" },
+  driveMove: { status: "live", source: "Drive service binding, DriveStore.move (ADR 0053)" },
+  driveTrash: { status: "live", source: "Drive service binding, DriveStore.trash (ADR 0053)" },
+  driveRestore: { status: "live", source: "Drive service binding, DriveStore.restore (ADR 0053)" },
+  drivePurge: { status: "live", source: "Drive service binding, DriveStore.purge (ADR 0053)" },
+  driveRestoreVersion: { status: "live", source: "Drive service binding, DriveStore.restoreVersion (ADR 0053)" },
+  driveShare: { status: "live", source: "Drive service binding, DriveStore.share (ADR 0053)" },
+  driveUnshare: { status: "live", source: "Drive service binding, DriveStore.unshare (ADR 0053)" },
   chat: { status: "pending", source: "agent layer conversation (ADR 0027, 0054) with the shared OpenUI layer" },
   send: { status: "pending", source: "agent layer conversation (ADR 0027, 0054)" },
   setup: { status: "live", source: "Accounts GET /v1/orgs/:org/setup (accounts audience, org:read; ADR 0051)" },

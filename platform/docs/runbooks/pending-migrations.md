@@ -153,7 +153,7 @@ events, mcp or research were ever deployed: every `database_id` is
 | `admetos-billing` | `apps/billing` | `0001` to `0003` |
 | `admetos-cards` | `apps/cards` | `0001` |
 | `admetos-connections` | `apps/connections` | `0001`, `0002` |
-| `admetos-drive`, `admetos-drive-preview` (`--env preview`) | `apps/drive` | `0001` |
+| `admetos-drive`, `admetos-drive-preview` (`--env preview`) | `apps/drive` | `0001`, `0002` |
 | `admetos-events` | `apps/events` | `0001` to `0011` |
 | `admetos-mcp` (binding `METERS`) | `apps/mcp` | `0001`, `0002` |
 | `admetos-research` | `apps/research` | `0001` |

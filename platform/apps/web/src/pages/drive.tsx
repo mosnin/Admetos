@@ -1,18 +1,21 @@
-// Screen: a person asks "where is the file my agent made?". Primary: open the file.
-// Files from every product sit in one table (kind tabs, search, product and author filters); a folder
-// opens in place with a way back, and each file opens a sheet (deep linked by ?item=<urn>).
-import { useMemo, useState } from "react";
+// Screen: a person keeps their files in Admetos and finds the ones their agents made. Primary: upload.
+// One folder at a time (breadcrumbs above, folders first), the whole Drive by search, and the trash. Each file
+// opens a sheet (deep linked by ?item=<urn>) with its versions and who it is shared with; the row menu renames,
+// moves, shares and trashes. Files dropped on the page upload into the folder being shown.
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import type { DriveItem } from "../client/types";
+import { ClientError } from "../client/port";
+import type { DriveFileDetail, DriveFolderView, DriveGranteeInput, DriveItem, DriveShareView, DriveSpaceChoice } from "../client/types";
 import { BrandLogo } from "../components/brand-logo";
-import { Bot, ChevronLeft, Code, Document, Drive as DriveIcon, Folder, Gauge, type Icon, Person } from "../components/icons";
-import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
+import { Add, Bot, ChevronLeft, Code, Copy, Delete, Document, Drive as DriveIcon, Folder, Gauge, type Icon, Person, Upload } from "../components/icons";
+import { type Column, DataTable, Facts, FilterMenu, type MenuItem, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { Avatar, EmptyLine, EmptyState, Sheet } from "../components/ui";
-import { useResource } from "../lib/data";
+import { Avatar, Button, EmptyLine, IconButton, EmptyState, ERROR_COPY, Segmented, Sheet } from "../components/ui";
+import { useClient, useResource } from "../lib/data";
 import { Orb } from "../components/agent";
-import { appName, bytes, now, stamp } from "../lib/format";
+import { appName, bytes, left, now, stamp } from "../lib/format";
+import { uploadFile } from "../lib/upload";
 import { useShell } from "../shell";
 
 const KIND_ICON: Record<DriveItem["kind"], Icon> = { folder: Folder, document: Document, image: Document, data: Gauge, code: Code, other: Document };
@@ -26,6 +29,8 @@ export function groupByApp(items: DriveItem[]): [string, DriveItem[]][] {
 }
 
 const authorOf = (d: DriveItem) => d.by.name ?? (d.by.kind === "agent" ? "An agent" : d.by.kind === "app" ? appName(d.app) : "A teammate");
+const openUrl = (id: string, download = false) => `/api/drive/files/${encodeURIComponent(id)}/open${download ? "?download=1" : ""}`;
+const failed = (e: unknown, what: string) => (e instanceof ClientError && e.code !== "unavailable" ? ERROR_COPY[e.code] : `${what} did not work. Try again.`);
 
 /** The line under the title: how much, from where, and what arrived this week. */
 export function driveSummary(items: DriveItem[]): string {
@@ -37,66 +42,298 @@ export function driveSummary(items: DriveItem[]): string {
   return [`${files.length} ${files.length === 1 ? "file" : "files"} from ${apps} ${apps === 1 ? "product" : "products"}`, bytes(size) || null, fresh ? `${fresh} changed this week` : null].filter(Boolean).join(" · ");
 }
 
+/** The cache key of one listing, so the page, the move picker and tests agree on it. */
+export function driveKey(at: { folder?: string; space?: DriveSpaceChoice; trash?: boolean }): string {
+  return at.trash ? "drive:trash" : at.folder ? `drive:${at.folder}` : at.space === "private" ? "drive:private" : "drive";
+}
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
+
+interface UploadRow {
+  key: string;
+  file: File;
+  sent: number;
+  state: "sending" | "failed" | "done";
+  error?: string;
+  handle?: string;
+  stop?: AbortController;
+}
+
+/** Uploads in flight on this page: each with its progress, a retry that resumes, and a way to stop it. */
+function useUploads(onDone: () => void) {
+  const client = useClient();
+  const [rows, setRows] = useState<UploadRow[]>([]);
+  const patch = (key: string, p: Partial<UploadRow>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
+  const run = (row: UploadRow, target: { folder: string | null; space: DriveSpaceChoice; replace?: string }) => {
+    const stop = new AbortController();
+    patch(row.key, { state: "sending", error: undefined, stop });
+    uploadFile(client, row.file, target, { handle: row.handle, signal: stop.signal, onHandle: (handle) => patch(row.key, { handle }), onProgress: (sent) => patch(row.key, { sent }) }).then(
+      () => {
+        patch(row.key, { state: "done", sent: row.file.size, stop: undefined });
+        onDone();
+      },
+      (e: unknown) => {
+        if (stop.signal.aborted) return;
+        // A handle Drive no longer knows cannot resume: the next try begins again.
+        const gone = e instanceof ClientError && (e.code === "not_found" || e.code === "conflict");
+        patch(row.key, { state: "failed", error: failed(e, "The upload"), stop: undefined, ...(gone ? { handle: undefined } : {}) });
+      },
+    );
+  };
+  const targets = useRef(new Map<string, { folder: string | null; space: DriveSpaceChoice; replace?: string }>());
+  return {
+    rows,
+    add(files: File[], target: { folder: string | null; space: DriveSpaceChoice; replace?: string }) {
+      const fresh = files.map((file, i) => ({ key: `${Date.now()}-${i}-${file.name}`, file, sent: 0, state: "sending" as const }));
+      setRows((rs) => [...rs, ...fresh]);
+      for (const row of fresh) {
+        targets.current.set(row.key, target);
+        run(row, target);
+      }
+    },
+    retry(row: UploadRow) {
+      run(row, targets.current.get(row.key)!);
+    },
+    cancel(row: UploadRow) {
+      row.stop?.abort();
+      if (row.handle) void client.driveAbortUpload(row.handle).catch(() => undefined);
+      setRows((rs) => rs.filter((r) => r.key !== row.key));
+    },
+    dismiss(key: string) {
+      setRows((rs) => rs.filter((r) => r.key !== key));
+    },
+    clear() {
+      setRows((rs) => rs.filter((r) => r.state !== "done"));
+    },
+  };
+}
+
 export function DrivePage() {
   const { viewer } = useShell();
+  const client = useClient();
   const [params, setParams] = useSearchParams();
   const folder = params.get("folder") ?? undefined;
-  const root = useResource("drive", (c) => c.drive());
-  const inside = useResource(folder ? `drive:${folder}` : "drive", (c) => (folder ? c.drive(folder) : c.drive()));
-  const r = folder ? inside : root;
-  const folderName = folder && root.status === "ready" ? (root.data.find((d) => d.id === folder)?.name ?? "Folder") : folder ? "Folder" : null;
+  const trash = params.get("view") === "trash";
+  const personal = viewer?.workspace.personal ?? true;
+  const space: DriveSpaceChoice = !personal && params.get("space") === "private" ? "private" : "workspace";
+  const at = trash ? { trash: true } : folder ? { folder } : space === "private" ? { space } : {};
+  const r = useResource(driveKey(at), (c) => c.drive(at));
+  const usage = useResource("drive:usage", (c) => c.driveUsage());
+  const [q, setQ] = useState("");
+  const query = useDebounced(q.trim(), 250);
+  const found = useResource(`drive:search:${query}`, (c) => (query ? c.driveSearch(query) : Promise.resolve([])));
+  const [error, setError] = useState<string | null>(null);
+  const [naming, setNaming] = useState<null | { kind: "folder" } | { kind: "rename"; item: DriveItem }>(null);
+  const [moving, setMoving] = useState<DriveItem | null>(null);
+  const [sharing, setSharing] = useState<DriveItem | null>(null);
+  const [purging, setPurging] = useState<DriveItem | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const refresh = () => {
+    r.reload();
+    usage.reload();
+    if (query) found.reload();
+  };
+  const uploads = useUploads(refresh);
+  const go = (next: Record<string, string>) => setParams(next);
+  const here = { folder: folder ?? null, space };
+  const act = async (what: string, work: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await work();
+      refresh();
+      return true;
+    } catch (e) {
+      setError(failed(e, what));
+      return false;
+    }
+  };
+  const view = r.status === "ready" ? r.data : null;
+  const title = trash ? "Trash" : (view?.folder?.name ?? (folder ? "Folder" : "Drive"));
+  const parent = view?.path.at(-1);
+  const up = trash || folder ? () => go(parent ? { folder: parent.id } : space === "private" ? { space } : {}) : null;
+  const searching = query.length > 0 && !trash;
+  const onFiles = (list: FileList | null) => {
+    if (!list?.length || trash) return;
+    uploads.add([...list], here);
+  };
   return (
-    <div className="panel-scroll">
+    <div
+      className="panel-scroll"
+      onDragOver={(e) => {
+        if (trash || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => e.currentTarget === e.target && setDragging(false)}
+      onDrop={(e) => {
+        if (trash) return;
+        e.preventDefault();
+        setDragging(false);
+        onFiles(e.dataTransfer.files);
+      }}
+    >
       <div className="page">
         <PageHead
           crumb="Drive"
           back={
-            folder ? (
+            up ? (
               <a
                 href="/drive"
                 onClick={(e) => {
                   e.preventDefault();
-                  setParams({});
+                  up();
                 }}
               >
                 <ChevronLeft size={14} />
-                Drive
+                {trash ? "Drive" : (parent?.name ?? "Drive")}
               </a>
             ) : undefined
           }
-          title={folderName ?? "Drive"}
-          sub={r.status === "ready" && r.data.length ? driveSummary(r.data) : " "}
-        />
-        <Load r={r} rows={8}>
-          {(items) =>
-            items.length ? (
+          title={title}
+          sub={dragging ? "Drop to upload here" : view && view.items.length && !trash ? driveSummary(view.items) : " "}
+          actions={
+            trash ? null : (
               <>
-                {folder ? null : <Kpis items={items} solo={viewer?.workspace.personal ?? true} />}
-                <Files items={items} inFolder={folderName} onFolder={(id) => setParams({ folder: id })} />
+                <IconButton icon={Delete} label="Trash" onClick={() => go({ view: "trash" })} />
+                <Button icon={Add} aria-label="New folder" onClick={() => setNaming({ kind: "folder" })}>
+                  <span className="max-sm:hidden">New folder</span>
+                </Button>
+                <Button variant="primary" icon={Upload} aria-label="Upload" onClick={() => picker.current?.click()}>
+                  <span className="max-sm:hidden">Upload</span>
+                </Button>
+                <input
+                  ref={picker}
+                  type="file"
+                  multiple
+                  hidden
+                  aria-label="Choose files to upload"
+                  onChange={(e) => {
+                    onFiles(e.currentTarget.files);
+                    e.currentTarget.value = "";
+                  }}
+                />
               </>
-            ) : folder ? (
-              <EmptyState title="This folder is empty" line="Files an agent or a product puts here show up as they arrive." />
-            ) : (
-              <EmptyState title="No files yet" line="What you and your agents make in any product lands here, kept by Admetos Drive." />
             )
           }
-        </Load>
+        />
+        {error ? (
+          <p role="alert" className="t-meta text-destructive">
+            {error}
+          </p>
+        ) : null}
+        {uploads.rows.length ? <Uploads u={uploads} /> : null}
+        {!personal && !trash && !folder && !searching ? (
+          <div>
+            <Segmented label="Space" value={space} onChange={(v) => go(v === "private" ? { space: v } : {})} options={[{ value: "workspace", label: "Workspace" }, { value: "private", label: "Only me" }]} />
+          </div>
+        ) : null}
+        {searching ? (
+          <Load r={found} rows={6}>
+            {(items) => <Files items={items} title="Results" q={q} setQ={setQ} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} onName={(item) => setNaming({ kind: "rename", item })} onMove={setMoving} onShare={setSharing} onPurge={setPurging} />}
+          </Load>
+        ) : (
+          <Load r={r} rows={8}>
+            {(v) =>
+              v.items.length ? (
+                <>
+                  {folder || trash ? null : <Kpis items={v.items} solo={personal} usage={usage.status === "ready" ? usage.data : null} />}
+                  <Files
+                    items={v.items}
+                    title={trash ? "In the trash" : folder ? "In this folder" : "Every file"}
+                    q={q}
+                    setQ={setQ}
+                    trash={trash}
+                    path={folder ? v : null}
+                    onCrumb={(id) => go(id ? { folder: id } : space === "private" ? { space } : {})}
+                    onFolder={(id) => go({ folder: id })}
+                    onAct={act}
+                    onName={(item) => setNaming({ kind: "rename", item })}
+                    onMove={setMoving}
+                    onShare={setSharing}
+                    onPurge={setPurging}
+                  />
+                </>
+              ) : trash ? (
+                <EmptyState title="The trash is empty" line="Trashed files stay here for 30 days." />
+              ) : folder ? (
+                <EmptyState title="This folder is empty" line="Upload a file or drop one here." action={<Button onClick={() => picker.current?.click()}>Upload</Button>} />
+              ) : (
+                <EmptyState title="No files yet" line="What you and your agents make in any product lands here, kept by Admetos Drive." action={<Button variant="primary" onClick={() => picker.current?.click()}>Upload</Button>} />
+              )
+            }
+          </Load>
+        )}
       </div>
+      <NameSheet
+        open={naming !== null}
+        title={naming?.kind === "rename" ? "Rename" : "New folder"}
+        initial={naming?.kind === "rename" ? naming.item.name : ""}
+        onClose={() => setNaming(null)}
+        onSave={async (name) => {
+          const n = naming;
+          if (!n) return null;
+          try {
+            if (n.kind === "folder") await client.driveNewFolder({ name, parent: folder ?? null, ...(folder ? {} : { space }) });
+            else await client.driveRename(n.item.id, name);
+            refresh();
+            return null;
+          } catch (e) {
+            return failed(e, n.kind === "folder" ? "Making the folder" : "Renaming");
+          }
+        }}
+      />
+      {moving ? <MoveSheet item={moving} space={space} start={folder ?? null} onClose={() => setMoving(null)} onMove={(to) => act("Moving", () => client.driveMove(moving.id, to))} /> : null}
+      {sharing ? <ShareSheet item={sharing} solo={personal} onClose={() => setSharing(null)} /> : null}
+      <Sheet
+        open={purging !== null}
+        onClose={() => setPurging(null)}
+        title="Delete forever"
+        footer={
+          <>
+            <Button onClick={() => setPurging(null)}>Cancel</Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                const p = purging;
+                setPurging(null);
+                if (p) void act("Deleting", () => client.drivePurge(p.id));
+              }}
+            >
+              Delete forever
+            </Button>
+          </>
+        }
+      >
+        <p className="px-5 py-4 text-[0.8125rem]">{purging?.name} and every version of it will be gone. This cannot be undone.</p>
+      </Sheet>
+      <FileSheet onUpload={(file, replace) => uploads.add([file], { ...here, replace })} onShare={setSharing} onAct={act} />
     </div>
   );
 }
 
-function Kpis({ items, solo }: { items: DriveItem[]; solo: boolean }) {
+function Kpis({ items, solo, usage }: { items: DriveItem[]; solo: boolean; usage: { bytes: number; quota: number } | null }) {
   const files = items.filter((d) => d.kind !== "folder");
-  const size = files.reduce((n, d) => n + (d.sizeBytes ?? 0), 0);
-  const biggest = [...files].sort((a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))[0];
   const week = files.filter((d) => Date.parse(d.updatedAt) >= now() - WEEK);
   const byAgents = files.filter((d) => d.by.kind === "agent").length;
   const people = files.filter((d) => d.by.kind === "user").length;
   return (
     <div className="kpis">
       <StatTile icon={DriveIcon} label="Files" value={<LiveNumber value={files.length} />} foot={`${items.length - files.length} ${items.length - files.length === 1 ? "folder" : "folders"} at the top`} />
-      <StatTile icon={Gauge} label="Space used" value={bytes(size) || "0 B"} foot={biggest ? `Largest: ${biggest.name}` : "Nothing stored"} />
+      <StatTile
+        icon={Gauge}
+        label="Space used"
+        value={usage ? bytes(usage.bytes) || "0 B" : "None"}
+        meter={usage && usage.quota ? <TickMeter value={usage.bytes} max={usage.quota} label={`${bytes(usage.bytes) || "0 B"} of ${bytes(usage.quota)} used`} tone={usage.bytes / usage.quota > 0.9 ? "warning" : "accent"} /> : null}
+        foot={usage ? `of ${bytes(usage.quota)}` : "Nothing stored"}
+      />
       <StatTile icon={Document} label="Changed this week" value={<LiveNumber value={week.length} />} foot={week.length ? `Newest: ${[...week].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]!.name}` : "Nothing new"} />
       <StatTile
         icon={Bot}
@@ -106,6 +343,45 @@ function Kpis({ items, solo }: { items: DriveItem[]; solo: boolean }) {
         foot={`${byAgents} by agents, ${people} by ${solo ? "you" : "people"}`}
       />
     </div>
+  );
+}
+
+function Uploads({ u }: { u: ReturnType<typeof useUploads> }) {
+  const done = u.rows.filter((r) => r.state === "done").length;
+  return (
+    <Section title="Uploads" meta={`${done} of ${u.rows.length} done`} actions={done ? <Button size="sm" variant="ghost" onClick={u.clear}>Clear</Button> : null} flush>
+      <ul className="divide-y divide-border">
+        {u.rows.map((row) => (
+          <li key={row.key} className="flex items-center gap-3 px-6 py-2.5 max-sm:px-4">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[0.8125rem]">{row.file.name}</span>
+              <span className={`t-meta block ${row.state === "failed" ? "text-destructive" : "text-faint"}`} role={row.state === "failed" ? "alert" : undefined}>
+                {row.state === "failed" ? row.error : row.state === "done" ? `Uploaded · ${bytes(row.file.size) || "0 B"}` : `${bytes(row.sent) || "0 B"} of ${bytes(row.file.size) || "0 B"}`}
+              </span>
+            </span>
+            {row.state === "sending" ? (
+              <span className="w-32 max-sm:w-20">
+                <TickMeter value={row.sent} max={Math.max(1, row.file.size)} ticks={16} label={`${row.file.name}: ${bytes(row.sent) || "0 B"} sent`} tone="accent" />
+              </span>
+            ) : null}
+            {row.state === "failed" ? (
+              <Button size="sm" onClick={() => u.retry(row)}>
+                Retry
+              </Button>
+            ) : null}
+            {row.state === "sending" ? (
+              <Button size="sm" variant="ghost" onClick={() => u.cancel(row)}>
+                Cancel
+              </Button>
+            ) : (
+              <Button size="sm" variant="ghost" onClick={() => u.dismiss(row.key)}>
+                Dismiss
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }
 
@@ -120,18 +396,47 @@ const TABS: Record<Tab, (d: DriveItem) => boolean> = {
 };
 const TAB_LABEL: Record<Tab, string> = { all: "All", document: "Documents", data: "Data", image: "Images", code: "Code", folder: "Folders" };
 
-function Files({ items, inFolder, onFolder }: { items: DriveItem[]; inFolder: string | null; onFolder: (id: string) => void }) {
-  const [params, setParams] = useSearchParams();
+interface FilesProps {
+  items: DriveItem[];
+  title: string;
+  q: string;
+  setQ: (q: string) => void;
+  trash: boolean;
+  /** The folder being shown, for the trail of folders above it. */
+  path: DriveFolderView | null;
+  onCrumb?: (id: string | null) => void;
+  onFolder: (id: string) => void;
+  onAct: (what: string, work: () => Promise<unknown>) => Promise<boolean>;
+  onName: (d: DriveItem) => void;
+  onMove: (d: DriveItem) => void;
+  onShare: (d: DriveItem) => void;
+  onPurge: (d: DriveItem) => void;
+}
+
+function Files({ items, title, q, setQ, trash, path, onCrumb, onFolder, onAct, onName, onMove, onShare, onPurge }: FilesProps) {
+  const client = useClient();
+  const [, setParams] = useSearchParams();
   const [app, setApp] = useState("any");
   const [who, setWho] = useState<"any" | DriveItem["by"]["kind"]>("any");
-  const sorted = useMemo(() => [...items].sort((a, b) => (a.kind === "folder") !== (b.kind === "folder") ? (a.kind === "folder" ? -1 : 1) : b.updatedAt.localeCompare(a.updatedAt)), [items]);
   const apps = useMemo(() => [...new Set(items.map((d) => d.app))].sort((a, b) => appName(a).localeCompare(appName(b))), [items]);
-  const narrowed = useMemo(() => sorted.filter((d) => (app === "any" || d.app === app) && (who === "any" || d.by.kind === who)), [sorted, app, who]);
-  const l = useListing(narrowed, { tabs: TABS, initial: "all" as Tab, text: (d) => `${d.name} ${appName(d.app)} ${authorOf(d)}`, size: 12 });
-  const item = params.get("item");
-  const open = item ? (items.find((d) => d.urn === item) ?? null) : null;
-  const show = (d: DriveItem) => (d.kind === "folder" ? onFolder(d.id) : setParams((p) => (p.set("item", d.urn), p)));
-  const close = () => setParams((p) => (p.delete("item"), p), { replace: true });
+  const narrowed = useMemo(() => items.filter((d) => (app === "any" || d.app === app) && (who === "any" || d.by.kind === who)), [items, app, who]);
+  const l = useListing(narrowed, { tabs: TABS, initial: "all" as Tab, text: () => "", size: 12 });
+  const show = (d: DriveItem) => (d.kind === "folder" ? (trash ? undefined : onFolder(d.id)) : setParams((p) => (p.set("item", d.urn), p)));
+  const menu = (d: DriveItem): MenuItem[] => {
+    if (trash)
+      return [
+        { label: "Restore", onSelect: () => void onAct("Restoring", () => client.driveRestore(d.id)) },
+        ...(d.kind === "folder" ? [] : [{ label: "Delete forever", danger: true, onSelect: () => onPurge(d) }]),
+      ];
+    const file = d.kind !== "folder";
+    return [
+      { label: file ? "Open" : "Open folder", onSelect: () => (file ? void window.open(openUrl(d.id), "_blank", "noopener") : onFolder(d.id)) },
+      ...(file ? [{ label: "Download", href: openUrl(d.id, true) }, { label: "Details", onSelect: () => show(d) }, { label: "Rename", onSelect: () => onName(d) }, { label: "Move", onSelect: () => onMove(d) }] : []),
+      { label: "Share", onSelect: () => onShare(d) },
+      { label: "Copy link", onSelect: () => void navigator.clipboard?.writeText(`${location.origin}/drive?${file ? `item=${encodeURIComponent(d.urn)}` : `folder=${encodeURIComponent(d.id)}`}`) },
+      { label: "Move to trash", danger: true, onSelect: () => void onAct("Moving to the trash", () => client.driveTrash(d.id)) },
+    ];
+  };
   const columns: Column<DriveItem>[] = [
     {
       key: "name",
@@ -169,30 +474,31 @@ function Files({ items, inFolder, onFolder }: { items: DriveItem[]; inFolder: st
       ),
     },
     { key: "size", header: "Size", width: "10%", align: "end", hide: "md", cell: (d) => (d.kind === "folder" ? <span className="text-faint">Folder</span> : <span className="text-muted-foreground">{bytes(d.sizeBytes) || "Empty"}</span>) },
-    { key: "changed", header: "Changed", width: "12%", phone: "meta-end", cell: (d) => <span className="tabular whitespace-nowrap text-muted-foreground">{stamp(d.updatedAt)}</span> },
-    {
-      key: "menu",
-      header: <span className="sr-only">Actions</span>,
-      width: "44px",
-      phone: "menu",
-      cell: (d) => (
-        <RowMenu
-          label={`Actions for ${d.name}`}
-          items={[
-            { label: d.kind === "folder" ? "Open folder" : "Details", onSelect: () => show(d) },
-            { label: "Copy link", onSelect: () => void navigator.clipboard?.writeText(`${location.origin}/drive?item=${encodeURIComponent(d.urn)}`) },
-          ]}
-        />
-      ),
-    },
+    { key: "changed", header: trash ? "Trashed" : "Changed", width: "12%", phone: "meta-end", cell: (d) => <span className="tabular whitespace-nowrap text-muted-foreground">{stamp(trash && d.trashedAt ? d.trashedAt : d.updatedAt)}</span> },
+    { key: "menu", header: <span className="sr-only">Actions</span>, width: "44px", phone: "menu", cell: (d) => <RowMenu label={`Actions for ${d.name}`} items={menu(d)} /> },
   ];
   const filtered = app !== "any" || who !== "any";
+  const trail = path && path.path.length ? (
+    <nav aria-label="Folders above" className="flex min-w-0 flex-wrap items-center gap-1">
+      <button type="button" className="hover:text-foreground" onClick={() => onCrumb?.(null)}>
+        Drive
+      </button>
+      {path.path.map((f) => (
+        <span key={f.id} className="inline-flex min-w-0 items-center gap-1">
+          <span aria-hidden>/</span>
+          <button type="button" className="truncate hover:text-foreground" onClick={() => onCrumb?.(f.id)}>
+            {f.name}
+          </button>
+        </span>
+      ))}
+    </nav>
+  ) : null;
   return (
-    <Section title={inFolder ? "In this folder" : "Every file"} meta={`Folders first, then newest · showing ${l.shown.length} of ${l.rows.length}`} flush>
+    <Section title={title} meta={trail ?? (trash ? "Restored items go back where they were" : `Folders first, then newest · showing ${l.shown.length} of ${l.rows.length}`)} flush>
       <div className="tbar">
         <Tabs label="Files by kind" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
         <div className="tbar-r">
-          <SearchField label="Search files" value={l.q} onChange={l.setQ} className="w-56 max-md:w-full" />
+          {trash ? null : <SearchField label="Search Drive" value={q} onChange={setQ} className="w-56 max-md:w-full" />}
           <FilterMenu
             label="Product"
             value={app}
@@ -218,29 +524,382 @@ function Files({ items, inFolder, onFolder }: { items: DriveItem[]; inFolder: st
           />
         </div>
       </div>
-      {l.shown.length ? <DataTable label="Files" columns={columns} rows={l.shown} rowKey={(d) => d.id} rowState={(d) => d.kind} /> : <EmptyLine>{l.q ? `No file matches “${l.q}”.` : filtered ? "No file here with these filters." : `No ${TAB_LABEL[l.tab].toLowerCase()} here.`}</EmptyLine>}
+      {l.shown.length ? (
+        <DataTable label="Files" columns={columns} rows={l.shown} rowKey={(d) => d.id} rowState={(d) => d.kind} />
+      ) : (
+        <EmptyLine>{q.trim() && !trash ? `No file matches “${q.trim()}”.` : filtered ? "No file here with these filters." : `No ${TAB_LABEL[l.tab].toLowerCase()} here.`}</EmptyLine>
+      )}
       <TableFoot shown={l.shown.length} total={l.rows.length} note={bytes(l.rows.reduce((n, d) => n + (d.sizeBytes ?? 0), 0)) || undefined} page={l.page} pages={l.pages} onPage={l.setPage} />
-      <Sheet open={open !== null} onClose={close} title={open?.name ?? "File"}>
-        {open ? (
+    </Section>
+  );
+}
+
+/** One file, by ?item=<urn>: what it is, its versions (any can come back), and who it is shared with. */
+function FileSheet({ onUpload, onShare, onAct }: { onUpload: (file: File, replace: string) => void; onShare: (d: DriveItem) => void; onAct: (what: string, work: () => Promise<unknown>) => Promise<boolean> }) {
+  const [params, setParams] = useSearchParams();
+  const urn = params.get("item");
+  const id = urn && /^urn:admetos:drive:file:/.test(urn) ? urn.slice("urn:admetos:drive:file:".length) : null;
+  const close = () => setParams((p) => (p.delete("item"), p), { replace: true });
+  return (
+    <Sheet open={id !== null} onClose={close} title={<FileTitle id={id} />} side>
+      {id ? <FileDetail id={id} onUpload={onUpload} onShare={onShare} onAct={onAct} /> : null}
+    </Sheet>
+  );
+}
+
+function FileTitle({ id }: { id: string | null }) {
+  const r = useResource(`drive:file:${id ?? ""}`, (c) => (id ? c.driveFile(id) : Promise.reject(new ClientError("not_found"))));
+  return <>{r.status === "ready" ? r.data.item.name : "File"}</>;
+}
+
+function FileDetail({ id, onUpload, onShare, onAct }: { id: string; onUpload: (file: File, replace: string) => void; onShare: (d: DriveItem) => void; onAct: (what: string, work: () => Promise<unknown>) => Promise<boolean> }) {
+  const client = useClient();
+  const r = useResource(`drive:file:${id}`, (c) => c.driveFile(id));
+  const picker = useRef<HTMLInputElement>(null);
+  const after = (what: string, work: () => Promise<unknown>) => void onAct(what, work).then((ok) => ok && r.reload());
+  return (
+    <Load r={r} rows={6}>
+      {(f: DriveFileDetail) => (
+        <div className="flex flex-col gap-5 px-5 py-4">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" onClick={() => window.open(openUrl(f.item.id), "_blank", "noopener")}>
+              Open
+            </Button>
+            <a className="press hit inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full bg-card px-3 text-[0.8125rem] font-medium whitespace-nowrap text-foreground shadow-hairline hover:bg-muted" href={openUrl(f.item.id, true)}>
+              Download
+            </a>
+            <Button onClick={() => onShare(f.item)}>Share</Button>
+            <Button variant="ghost" icon={Upload} onClick={() => picker.current?.click()}>
+              New version
+            </Button>
+            <input
+              ref={picker}
+              type="file"
+              hidden
+              aria-label="Choose a new version"
+              onChange={(e) => {
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = "";
+                if (file) onUpload(file, f.item.id);
+              }}
+            />
+          </div>
           <Facts
             rows={[
-              ["Kind", KIND_WORD[open.kind]],
-              ["Size", bytes(open.sizeBytes) || "Empty"],
+              ["Kind", KIND_WORD[f.item.kind]],
+              ["Size", bytes(f.item.sizeBytes) || "Empty"],
               [
                 "Product",
                 <span key="p" className="inline-flex items-center gap-2">
-                  <BrandLogo brand={open.app} size={20} />
-                  {appName(open.app)}
+                  <BrandLogo brand={f.item.app} size={20} />
+                  {appName(f.item.app)}
                 </span>,
               ],
-              ["Added by", <Author key="a" d={open} />],
-              ["Changed", stamp(open.updatedAt)],
-              ["Record", <code key="u" className="t-meta text-muted-foreground">{open.urn}</code>],
+              ["Added by", <Author key="a" d={f.item} />],
+              ["Changed", stamp(f.item.updatedAt)],
+              ["Record", <code key="u" className="t-meta text-muted-foreground">{f.item.urn}</code>],
             ]}
           />
+          <div>
+            <h3 className="t-meta mb-1.5 text-faint">Versions</h3>
+            <ul className="divide-y divide-border">
+              {f.versions.map((v) => (
+                <li key={v.id} className="flex items-center gap-3 py-2 text-[0.8125rem]">
+                  <span className="tabular min-w-0 flex-1 truncate">
+                    Version {v.version} · {stamp(v.at)} · {bytes(v.bytes) || "Empty"}
+                  </span>
+                  {v.current ? (
+                    <span className="t-meta text-faint">Current</span>
+                  ) : (
+                    <Button size="sm" variant="ghost" onClick={() => after("Restoring the version", () => client.driveRestoreVersion(f.item.id, v.id))}>
+                      Restore
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h3 className="t-meta mb-1.5 text-faint">Shared with</h3>
+            {f.shares.length ? <Shares shares={f.shares} onRemove={(s) => after("Removing access", () => client.driveUnshare(s.id))} /> : <p className="text-[0.8125rem] text-muted-foreground">Only people with access to this folder.</p>}
+          </div>
+        </div>
+      )}
+    </Load>
+  );
+}
+
+export function shareLabel(s: DriveShareView): string {
+  if (s.kind === "link") return "Anyone with the link";
+  if (s.kind === "workspace") return s.name ? `Everyone in ${s.name}` : "Another workspace";
+  return s.name ?? s.ref ?? (s.kind === "agent" ? "An agent" : "A person");
+}
+
+function Shares({ shares, onRemove }: { shares: DriveShareView[]; onRemove: (s: DriveShareView) => void }) {
+  return (
+    <ul className="divide-y divide-border">
+      {shares.map((s) => (
+        <li key={s.id} className="flex items-center gap-3 py-2 text-[0.8125rem]">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate">{shareLabel(s)}</span>
+            <span className="t-meta block text-faint">
+              {s.role === "editor" ? "Can edit" : "Can view"}
+              {s.expiresAt ? ` · ${left(s.expiresAt)}` : ""}
+            </span>
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => onRemove(s)}>
+            Remove
+          </Button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function NameSheet({ open, title, initial, onClose, onSave }: { open: boolean; title: string; initial: string; onClose: () => void; onSave: (name: string) => Promise<string | null> }) {
+  const [name, setName] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setName(initial);
+      setError(null);
+    }
+  }, [open, initial]);
+  const valid = name.trim().length > 0 && name.length <= 255 && !/[/\\]/.test(name);
+  const save = async () => {
+    if (!valid || busy) return;
+    setBusy(true);
+    const e = await onSave(name.trim());
+    setBusy(false);
+    if (e) setError(e);
+    else onClose();
+  };
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={title}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!valid || busy} onClick={() => void save()}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <form
+        className="flex flex-col gap-2 px-5 py-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <label className="flex flex-col gap-1.5">
+          <span className="t-meta text-faint">Name</span>
+          <span className="field rounded-lg">
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={255} autoFocus aria-invalid={(name !== "" && !valid) || undefined} />
+          </span>
+        </label>
+        {error ? (
+          <p role="alert" className="t-meta text-destructive">
+            {error}
+          </p>
         ) : null}
-      </Sheet>
-    </Section>
+      </form>
+    </Sheet>
+  );
+}
+
+/** Where a file goes: walk the folders of its space and move it to the one shown. */
+function MoveSheet({ item, space, start, onClose, onMove }: { item: DriveItem; space: DriveSpaceChoice; start: string | null; onClose: () => void; onMove: (to: string | null) => Promise<boolean> }) {
+  const [at, setAt] = useState<string | null>(start);
+  const where = at ? { folder: at } : space === "private" ? { space } : {};
+  const r = useResource(driveKey(where), (c) => c.drive(where));
+  const v = r.status === "ready" ? r.data : null;
+  const up = v?.path.at(-1)?.id ?? null;
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={`Move ${item.name}`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            onClick={() => {
+              onClose();
+              void onMove(at);
+            }}
+          >
+            Move here
+          </Button>
+        </>
+      }
+    >
+      <div className="px-5 py-4">
+        <div className="mb-2 flex items-center gap-2">
+          {at ? (
+            <Button size="sm" variant="ghost" icon={ChevronLeft} onClick={() => setAt(up)}>
+              Back
+            </Button>
+          ) : null}
+          <span className="t-meta truncate text-faint">{v?.folder?.name ?? "Top of Drive"}</span>
+        </div>
+        <Load r={r} rows={4}>
+          {(list) => {
+            const folders = list.items.filter((d) => d.kind === "folder");
+            return folders.length ? (
+              <ul className="divide-y divide-border">
+                {folders.map((f) => (
+                  <li key={f.id}>
+                    <button type="button" className="cell-link w-full py-2 text-left" onClick={() => setAt(f.id)}>
+                      <span className="file-tile rounded-lg" data-kind="folder">
+                        <Folder size={16} />
+                      </span>
+                      <span className="cell-t">{f.name}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyLine>No folders in here.</EmptyLine>
+            );
+          }}
+        </Load>
+      </div>
+    </Sheet>
+  );
+}
+
+type ShareTo = "person" | "agent" | "workspace" | "link";
+const DAYS = ["1", "7", "30", "90"] as const;
+
+/** Share one file or folder: with a person, an agent, everyone in the workspace, or anyone holding a link. */
+function ShareSheet({ item, solo, onClose }: { item: DriveItem; solo: boolean; onClose: () => void }) {
+  const client = useClient();
+  const isFile = item.kind !== "folder";
+  const detail = useResource(`drive:file:${isFile ? item.id : ""}`, (c) => (isFile ? c.driveFile(item.id) : Promise.resolve(null)));
+  const members = useResource("members", (c) => c.members());
+  const agents = useResource("agents", (c) => c.agents());
+  const [to, setTo] = useState<ShareTo>(solo ? "link" : "workspace");
+  const [who, setWho] = useState("");
+  const [role, setRole] = useState<"viewer" | "editor">("viewer");
+  const [days, setDays] = useState<(typeof DAYS)[number]>("7");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [link, setLink] = useState<string | null>(null);
+  const [added, setAdded] = useState<DriveShareView[]>([]);
+  const people = members.status === "ready" ? members.data.members.map((m) => ({ value: m.id, label: m.name })) : null;
+  const bots = agents.status === "ready" ? agents.data.map((a) => ({ value: a.id, label: a.name })) : null;
+  const choices = to === "person" ? people : to === "agent" ? bots : null;
+  const grantee: DriveGranteeInput | null = to === "workspace" ? { kind: "workspace" } : to === "link" ? { kind: "link", days: Number(days) } : who.trim() ? { kind: to, id: who.trim() } : null;
+  const shares = [...(detail.status === "ready" && detail.data ? detail.data.shares : []), ...added];
+  const share = async () => {
+    if (!grantee || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await client.driveShare(item.id, grantee, to === "link" ? "viewer" : role);
+      setAdded((a) => [...a, r.share]);
+      setLink(r.linkUrl);
+      setWho("");
+    } catch (e) {
+      setError(failed(e, "Sharing"));
+    }
+    setBusy(false);
+  };
+  const options: { value: ShareTo; label: string }[] = [...(solo ? [] : [{ value: "workspace" as const, label: "Workspace" }, { value: "person" as const, label: "Person" }]), { value: "agent", label: "Agent" }, { value: "link", label: "Link" }];
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={`Share ${item.name}`}
+      footer={
+        <>
+          <Button onClick={onClose}>Done</Button>
+          <Button variant="primary" disabled={!grantee || busy} onClick={() => void share()}>
+            Share
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4 px-5 py-4">
+        <Segmented
+          label="Share with"
+          value={to}
+          onChange={(v) => {
+            setTo(v);
+            setWho("");
+            setLink(null);
+          }}
+          options={options}
+        />
+        {to === "person" || to === "agent" ? (
+          choices && choices.length ? (
+            <FilterMenu label={to === "person" ? "Person" : "Agent"} value={who} onChange={setWho} options={[{ value: "", label: to === "person" ? "Choose a person" : "Choose an agent" }, ...choices]} />
+          ) : (
+            <label className="flex flex-col gap-1.5">
+              <span className="t-meta text-faint">{to === "person" ? "Person id" : "Agent id"}</span>
+              <span className="field rounded-lg">
+                <input value={who} onChange={(e) => setWho(e.target.value)} placeholder={to === "agent" ? "agt_" : ""} autoComplete="off" />
+              </span>
+            </label>
+          )
+        ) : null}
+        {to === "link" ? (
+          <Segmented label="Link lasts" value={days} onChange={setDays} options={DAYS.map((d) => ({ value: d, label: d === "1" ? "1 day" : `${d} days` }))} />
+        ) : (
+          <Segmented
+            label="Access"
+            value={role}
+            onChange={setRole}
+            options={[
+              { value: "viewer", label: "Can view" },
+              { value: "editor", label: "Can edit" },
+            ]}
+          />
+        )}
+        {link ? (
+          <div className="flex flex-col gap-1.5">
+            <span className="t-meta text-faint">Copy it now. It is not shown again.</span>
+            <div className="flex items-center gap-2">
+              <span className="field min-w-0 flex-1 rounded-lg">
+                <input readOnly value={link} aria-label="Link" onFocus={(e) => e.currentTarget.select()} />
+              </span>
+              <Button icon={Copy} onClick={() => void navigator.clipboard?.writeText(link)}>
+                Copy
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {error ? (
+          <p role="alert" className="t-meta text-destructive">
+            {error}
+          </p>
+        ) : null}
+        {shares.length ? (
+          <div>
+            <h3 className="t-meta mb-1.5 text-faint">Shared with</h3>
+            <Shares
+              shares={shares}
+              onRemove={async (s) => {
+                setError(null);
+                try {
+                  await client.driveUnshare(s.id);
+                  setAdded((a) => a.filter((x) => x.id !== s.id));
+                  detail.reload();
+                } catch (e) {
+                  setError(failed(e, "Removing access"));
+                }
+              }}
+            />
+          </div>
+        ) : null}
+      </div>
+    </Sheet>
   );
 }
 
