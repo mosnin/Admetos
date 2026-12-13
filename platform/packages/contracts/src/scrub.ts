@@ -328,7 +328,8 @@ export function scrubJson<T>(value: T, secrets: KnownSecrets = NONE): Scrubbed<T
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
       const y = walk(x, depth + 1);
       if (y !== x) changed = true;
-      out[k] = y;
+      // An own `__proto__` key (JSON.parse makes one) stays an own property: assignment would call the setter.
+      Object.defineProperty(out, k, { value: y, enumerable: true, writable: true, configurable: true });
     }
     return changed ? out : v;
   };

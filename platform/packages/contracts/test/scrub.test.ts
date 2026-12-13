@@ -107,6 +107,17 @@ describe("scrubbing credential shapes", () => {
   });
 });
 
+describe("JSON", () => {
+  it("keeps an own __proto__ key as an own property when a sibling is scrubbed", () => {
+    const value = JSON.parse('{"__proto__":{"isError":true},"token":"sk_live_0123456789012345"}') as Record<string, unknown>;
+    const r = scrubJson(value);
+    expect(r.count).toBe(1);
+    expect(Object.getPrototypeOf(r.value)).toBe(Object.prototype);
+    expect((r.value as { isError?: unknown }).isError).toBeUndefined();
+    expect(JSON.stringify(r.value)).toBe('{"__proto__":{"isError":true},"token":"[redacted]"}');
+  });
+});
+
 describe("bounds", () => {
   it("reads at most SCRUB_MAX_INPUT characters and drops what it did not read", () => {
     const text = "a".repeat(SCRUB_MAX_INPUT) + SECRET;
