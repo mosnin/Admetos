@@ -39,6 +39,8 @@ export const DriveUploadId = z.string().regex(/^upl_[A-Za-z0-9]{16,40}$/);
 export const DriveShareId = z.string().regex(/^shr_[A-Za-z0-9]{16,40}$/);
 /** The secret half of a link share, shown once. Only its SHA-256 is stored. */
 export const DriveLinkToken = z.string().regex(/^dlk_[A-Za-z0-9]{32,64}$/);
+/** The secret half of a file request (an upload-only link on a folder), shown once. Only its SHA-256 is stored. */
+export const DriveRequestToken = z.string().regex(/^dfr_[A-Za-z0-9]{32,64}$/);
 /** The one-time credential an upload's parts are sent with. Only its SHA-256 is stored. */
 export const DriveUploadToken = z.string().regex(/^dut_[A-Za-z0-9]{32,64}$/);
 const PrincipalId = z.string().min(1).max(200);
@@ -83,6 +85,18 @@ export const DRIVE_SIGNED_URL_SECONDS = 300;
 /** A link share may last at most this long. */
 export const DRIVE_MAX_LINK_DAYS = 90;
 /**
+ * A file request (ADR 0053 decision 18): an upload-only link on a folder. It ends within 30 days (7 unless its
+ * maker says otherwise), carries a note of at most 200 characters, and takes at most `maxFiles` files and
+ * `maxBytes` bytes in all, which its maker sets up to the fixed maxima here.
+ */
+export const DRIVE_REQUEST = {
+  maxDays: 30,
+  defaultDays: 7,
+  noteChars: 200,
+  files: { default: 100, max: 1000 },
+  bytes: { default: 1024 ** 3, max: 10 * 1024 ** 3 },
+} as const;
+/**
  * The most files one bulk plan names (`plan_bulk`). Planning and applying check each file as its own tool
  * would, a few D1 queries a file, and a Worker invocation may make 1,000 queries in all.
  */
@@ -125,6 +139,9 @@ export const DriveName = z
   .max(255)
   .refine((n) => !/[/\\\u0000-\u001f\u007f]/.test(n) && n !== "." && n !== "..", "a name without slashes or control characters");
 
+/** Who acted on a file: a person, an agent, an installed app, or a file request (a `link`, by its share id). */
+export const DRIVE_ACTOR_TYPES = ["user", "agent", "app", "link"] as const;
+
 export const DRIVE_SCAN_STATES = ["pending", "clean", "blocked"] as const;
 export type DriveScanState = (typeof DRIVE_SCAN_STATES)[number];
 
@@ -143,7 +160,8 @@ export const DriveFile = z.object({
   versionId: DriveVersionId,
   scan: z.enum(DRIVE_SCAN_STATES),
   trashedAt: z.string().datetime().nullable(),
-  createdBy: z.object({ type: z.enum(["user", "agent", "app"]), id: PrincipalId }),
+  /** `link`: uploaded through a file request, whose share id is `id`. */
+  createdBy: z.object({ type: z.enum(DRIVE_ACTOR_TYPES), id: PrincipalId }),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
   /** A short text preview, for text files and PDFs with text. */
@@ -170,6 +188,9 @@ export type DriveFolder = z.infer<typeof DriveFolder>;
 export const DRIVE_ROLES = ["viewer", "editor"] as const;
 export const DriveRole = z.enum(DRIVE_ROLES);
 export type DriveRole = z.infer<typeof DriveRole>;
+/** What a share gives: a role, or `upload`, which only a file request has (it adds files and reads nothing). */
+export const DRIVE_SHARE_ROLES = [...DRIVE_ROLES, "upload"] as const;
+export type DriveShareRole = (typeof DRIVE_SHARE_ROLES)[number];
 
 /**
  * Who a share reaches. A person or an agent in the file's workspace; every
@@ -190,7 +211,8 @@ export const DriveShare = z.object({
   id: DriveShareId,
   target: z.object({ kind: z.enum(["file", "folder"]), id: z.string() }),
   grantee: DriveGrantee,
-  role: DriveRole,
+  /** `upload` only for a file request: a link on a folder that adds files and reads nothing. */
+  role: z.enum(DRIVE_SHARE_ROLES),
   expiresAt: z.string().datetime().nullable(),
   createdAt: z.string().datetime(),
 });
@@ -306,7 +328,7 @@ export const DRIVE_EVENT_TYPES = {
 } as const;
 export type DriveEventType = (typeof DRIVE_EVENT_TYPES)[keyof typeof DRIVE_EVENT_TYPES];
 
-const Actor = z.object({ type: z.enum(["user", "agent", "app"]), id: PrincipalId }).strict();
+const Actor = z.object({ type: z.enum(DRIVE_ACTOR_TYPES), id: PrincipalId }).strict();
 const FileBase = { org: PrincipalId, fileId: DriveFileId, space: DriveSpaceKind, by: Actor };
 export const DRIVE_EVENT_DATA = {
   [DRIVE_EVENT_TYPES.fileCreated]: z.object({ ...FileBase, versionId: DriveVersionId, version: z.number().int().min(1) }).strict(),
@@ -347,6 +369,34 @@ export interface DriveListing {
   path?: DriveFolder[];
   folders: DriveFolder[];
   files: DriveFile[];
+}
+
+/** A file request's caps, as its maker sets them; absent ones take the defaults (DRIVE_REQUEST). */
+export interface DriveRequestInput {
+  expiresAt?: string;
+  note?: string;
+  maxFiles?: number;
+  maxBytes?: number;
+}
+
+/** Who holds a file request: its token, and the address the request came from (each is rate limited). */
+export interface DriveRequestAt {
+  token: string;
+  address: string;
+}
+
+/** All a file request's holder learns before uploading. */
+export interface DriveFileRequest {
+  folderName: string;
+  note: string | null;
+  expiresAt: string;
+}
+
+/** What an upload through a file request answers: what was sent, and whether the scan refused it. Nothing of the folder. */
+export interface DriveRequestReceipt {
+  name: string;
+  bytes: number;
+  blocked: boolean;
 }
 
 export interface DriveUsage {
@@ -403,6 +453,19 @@ export interface DriveService {
   unshare(caller: DriveCaller, shareId: string): Promise<DriveResult<null>>;
   /** A file's thumbnail (WebP), under the same check as its bytes: not_found when there is none or the caller may not read the file. */
   thumbnail(caller: DriveCaller, fileId: string): Promise<DriveResult<{ bytes: Uint8Array; mediaType: string }>>;
+  /**
+   * Make a file request on a folder (ADR 0053 decision 18): an upload-only link. Answers its token once; only
+   * its digest is kept. The caller must be able to make a link there; ends within 30 days.
+   */
+  requestFiles(caller: DriveCaller, folderId: string, input: DriveRequestInput): Promise<DriveResult<{ shareId: string; token: string; expiresAt: string }>>;
+  /** What a file request's holder may know: the folder's name and the request's note. Anything else is not_found. */
+  fileRequest(at: DriveRequestAt): Promise<DriveResult<DriveFileRequest>>;
+  /** Begin an upload through a file request: always a new file in its folder. Parts, status, finish and abort follow, each with the request's token. */
+  startRequestUpload(at: DriveRequestAt, input: { name: string; bytes: number; mediaType?: string }): Promise<DriveResult<DriveUploadTicket>>;
+  requestPutPart(at: DriveRequestAt, uploadId: string, token: string, n: number, bytes: Uint8Array): Promise<DriveResult<{ n: number; bytes: number }>>;
+  requestUploadStatus(at: DriveRequestAt, uploadId: string, token: string): Promise<DriveResult<{ status: string; parts: number; received: number[]; expiresAt: string }>>;
+  completeRequestUpload(at: DriveRequestAt, uploadId: string, token: string): Promise<DriveResult<DriveRequestReceipt>>;
+  abortRequestUpload(at: DriveRequestAt, uploadId: string, token: string): Promise<DriveResult<null>>;
   /** A short-lived URL the page can put in an `<img>` or a download link. */
   contentUrl(caller: DriveCaller, fileId: string, opts?: { download?: boolean }): Promise<DriveResult<{ url: string; expiresAt: string }>>;
   usage(caller: DriveCaller): Promise<DriveUsage>;
