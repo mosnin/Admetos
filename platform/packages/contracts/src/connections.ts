@@ -403,6 +403,8 @@ export const CONNECTIONS_EVENT_TYPES = {
   connected: "com.admetos.connections.connection.connected",
   disconnected: "com.admetos.connections.connection.disconnected",
   called: "com.admetos.connections.tool.called",
+  /** A person's Slack link changed which channels may become knowledge, or which of them its owner can read (ADR 0069). Ids only. */
+  channelsChanged: "com.admetos.connections.connection.channels_changed",
 } as const;
 
 /** The URN of a connections record, the `subject` of its events. */

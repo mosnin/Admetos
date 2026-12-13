@@ -3,17 +3,19 @@
 // issuer's), so every change here is a link there; this screen is the overview, one table and a sheet.
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
-import type { Connection } from "../client/types";
+import { ClientError } from "../client/port";
+import type { Connection, SlackChannelsPage } from "../client/types";
 import { Orb } from "../components/agent";
 import { BrandLogo } from "../components/brand-logo";
 import { Agents, CheckCircle, Clock, Connections as Plug, ErrorCircle, Stopped, Warning } from "../components/icons";
 import { Chip, type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { Avatar, EmptyLine, EmptyState, Sheet } from "../components/ui";
-import { useResource } from "../lib/data";
+import { Avatar, Button, EmptyLine, EmptyState, Sheet } from "../components/ui";
+import { useClient, useOnline, useResource } from "../lib/data";
 import { appName, relative, stamp } from "../lib/format";
 import { accountsUrl } from "../lib/links";
+import { type SlackDraft, slackDraftAfterError, slackDraftChanged, toggleSlackDraft } from "../lib/slack-draft";
 import { useShell } from "../shell";
 
 const STATUS: Record<Connection["status"], { word: string; tone: "success" | "warning" | "danger" | "neutral"; icon: typeof CheckCircle }> = {
@@ -246,9 +248,127 @@ function Table({ list, solo, manage }: { list: Connection[]; solo: boolean; mana
             ) : (
               <EmptyLine>No one may use it yet. Grant it to an agent in Accounts.</EmptyLine>
             )}
+            {open.toolkit === "slack" && open.owner === "me" && open.status === "active" ? <SlackChannels key={open.id} id={open.id} /> : null}
           </>
         ) : null}
       </Sheet>
     </Section>
+  );
+}
+
+/**
+ * Which channels of the viewer's own Slack link become knowledge (ADR 0069). Only on their own active link;
+ * nothing is chosen until they choose. Slack lists only the channels they can read, a page at a time.
+ */
+function SlackChannels({ id }: { id: string }) {
+  const client = useClient();
+  const online = useOnline();
+  const r = useResource(`slack-channels:${id}`, (c) => c.slackChannels(id));
+  const [more, setMore] = useState<{ channels: SlackChannelsPage["channels"]; next: string | null } | null>(null);
+  const [draft, setDraft] = useState<SlackDraft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const page = r.status === "ready" ? r.data : null;
+  const selected = draft?.channels ?? page?.selected ?? [];
+  const dirty = page !== null && slackDraftChanged(draft, page);
+  const next = more ? more.next : (page?.next ?? null);
+  const toggle = (ch: string) => page && setDraft(toggleSlackDraft(draft, page, ch));
+  const showMore = async () => {
+    if (!next) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const p = await client.slackChannels(id, next);
+      setMore({ channels: [...(more?.channels ?? []), ...p.channels], next: p.next });
+    } catch {
+      setError("That did not go through. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async () => {
+    if (!page || draft === null) return;
+    setBusy(true);
+    setError(null);
+    try {
+      // The revision the draft started on, never the page's: a refresh since then must not let it overwrite.
+      const choice = await client.chooseSlackChannels(id, draft.channels, draft.revision);
+      r.set({ ...page, ...choice, channels: page.channels.map((c) => ({ ...c, selected: choice.selected.includes(c.id) })) });
+      setDraft(null);
+    } catch (err) {
+      setError("That did not go through. Try again.");
+      setDraft(slackDraftAfterError(draft, err instanceof ClientError ? err.code : undefined));
+      r.reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <div className="surf-h">
+        <div className="min-w-0">
+          <h3 className="surf-t">Channels</h3>
+          {page ? <div className="surf-m tabular">{selected.length} selected</div> : null}
+        </div>
+        {dirty ? (
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            <Button variant="primary" size="sm" disabled={busy || !online} onClick={save}>
+              Save
+            </Button>
+          </div>
+        ) : null}
+      </div>
+      {error ? (
+        <p role="alert" className="t-meta text-destructive px-4 pt-2">
+          {error}
+        </p>
+      ) : null}
+      <Load r={r} rows={4}>
+        {(p) => {
+          const channels = [...p.channels, ...(more?.channels ?? []).filter((c) => !p.channels.some((x) => x.id === c.id))];
+          // Chosen once, readable no longer: no page lists them, so they are drawn here for the owner to drop.
+          const unavailable = p.selected.filter((ch) => !p.readable.includes(ch) && !channels.some((c) => c.id === ch));
+          return channels.length || unavailable.length || next ? (
+            <ul className="list" aria-label="Slack channels">
+              {unavailable.map((ch) => {
+                const on = selected.includes(ch);
+                return (
+                  <li key={ch}>
+                    <button type="button" role="checkbox" aria-checked={on} className="list-r w-full text-left" disabled={busy || !online} onClick={() => toggle(ch)}>
+                      <span className="min-w-0 flex-1">
+                        <span className="cell-t truncate text-faint">Unavailable</span>
+                      </span>
+                      {on ? <span className="shrink-0 text-faint">Selected</span> : null}
+                    </button>
+                  </li>
+                );
+              })}
+              {channels.map((c) => {
+                const on = selected.includes(c.id);
+                return (
+                  <li key={c.id}>
+                    <button type="button" role="checkbox" aria-checked={on} className="list-r w-full text-left" disabled={busy || !online} onClick={() => toggle(c.id)}>
+                      <span className="min-w-0 flex-1">
+                        <span className="cell-t truncate">{`#${c.name}`}</span>
+                      </span>
+                      {on ? <span className="shrink-0 text-faint">Selected</span> : null}
+                    </button>
+                  </li>
+                );
+              })}
+              {next ? (
+                <li className="px-2.5 py-1.5">
+                  <Button size="sm" disabled={busy || !online} onClick={showMore}>
+                    Show more
+                  </Button>
+                </li>
+              ) : null}
+            </ul>
+          ) : (
+            <EmptyLine>You are in no Slack channels.</EmptyLine>
+          );
+        }}
+      </Load>
+    </>
   );
 }

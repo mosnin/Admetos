@@ -23,6 +23,7 @@ import { BODY_CAPS, TripTracker, addressBucket, memoryLimiter, rateLimitedRespon
 import { createLogger, errorFields, setSpanAttributes } from "@admetos/sdk/trace";
 import { Refused, applyLifecycle, connect, disconnect, executeTool, grant, link, manageState, refresh, setInstant, toolkitStatuses, ungrant, type Core, type Viewer } from "./service.js";
 import { handleRpc } from "./mcp.js";
+import { chooseSlackChannels, slackChannels, slackLinks } from "./slack.js";
 import { getConnection, type Connection } from "./store.js";
 import { connectorFor, isDirectConnection, receiveDelivery } from "./direct.js";
 import { cloudflareWebhookSecret, normalizeCloudflare, normalizeGithub, normalizeVercel, verifyCloudflare, verifyGithub, verifyVercel, type Normalized } from "./webhooks.js";
@@ -223,6 +224,16 @@ export function createApp(deps: Deps) {
     if (!deps.webhooks?.cloudflareKey || !deps.publicUrl) throw new Refused(503, "provider_unavailable", "webhooks are not configured");
     return c.json({ url: `${deps.publicUrl.replace(/\/$/, "")}/v1/webhooks/cloudflare/${conn.id}`, secret: await cloudflareWebhookSecret(deps.webhooks.cloudflareKey, conn.id) });
   });
+  // A person's own Slack link: which channels become knowledge (ADR 0069). Its owner only; anyone else gets not_found.
+  app.get("/v1/manage/connections/:id/slack/channels", authed, manage, async (c) => {
+    const cursor = c.req.query("cursor");
+    return c.json(await slackChannels(core, c.get("claims").org.id, viewer(c), connectionParam(c), cursor));
+  });
+  const ChooseBody = z.object({ channels: z.array(z.string().max(64)).max(1000), revision: z.number().int().nonnegative() });
+  app.put("/v1/manage/connections/:id/slack/channels", authed, manage, async (c) => {
+    const b = await body(c, ChooseBody);
+    return c.json(await chooseSlackChannels(core, c.get("claims").org.id, viewer(c), connectionParam(c), b));
+  });
   app.put("/v1/manage/instant", authed, manage, async (c) => {
     const b = await body(c, z.object({ enabled: z.boolean() }));
     await setInstant(core, c.get("claims").org.id, viewer(c), b.enabled);
@@ -351,6 +362,12 @@ export function createApp(deps: Deps) {
       tools.push(...(k.kind === "instant" ? listed.filter((t) => names.has(t.slug)) : listed));
     }
     return c.json({ tools });
+  });
+
+  // The Slack links this product may use for the actor, each with its channel choice, for slackKnowledgeRefusal and the rest (ADR 0069).
+  app.get("/v1/slack/links", authed, requires("connections:read"), async (c) => {
+    const p = productPrincipal(c, actorQuery(c));
+    return c.json({ links: await slackLinks(core, c.get("claims").org.id, p) });
   });
 
   app.post("/v1/execute", authed, requires("connections:use"), async (c) => {

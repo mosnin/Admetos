@@ -37,6 +37,8 @@ export interface FakeConnectionsProvider extends ConnectionsProvider {
   failNext(code: NonNullable<ProviderExecution["error"]>): void;
   /** Make every call throw as if the provider did not answer, until set back. */
   down: boolean;
+  /** What a connected account's call to a tool answers, by provider slug; unset tools answer their name and account. */
+  readonly answers: Map<string, (input: ProviderExecuteInput) => ProviderExecution>;
 }
 
 /** Arguments the catalog's compensation and observe templates read, so the fake's schemas carry them. */
@@ -53,6 +55,7 @@ function schemaFor(slug: string): Record<string, unknown> {
 export function fakeConnectionsProvider(opts: { instantChargeMicros?: number } = {}): FakeConnectionsProvider {
   const accounts = new Map<string, ProviderAccount & { userId: string }>();
   const calls: ProviderExecuteInput[] = [];
+  const answers = new Map<string, (input: ProviderExecuteInput) => ProviderExecution>();
   let seq = 0;
   let next: ProviderExecution["error"];
   const set = (id: string, status: ConnectionStatus) => {
@@ -63,6 +66,7 @@ export function fakeConnectionsProvider(opts: { instantChargeMicros?: number } =
     name: "fake",
     calls,
     accounts,
+    answers,
     instantChargeMicros: opts.instantChargeMicros,
     down: false,
     complete: (id) => set(id, "active"),
@@ -103,7 +107,8 @@ export function fakeConnectionsProvider(opts: { instantChargeMicros?: number } =
       }
       const a = accounts.get(input.account.id);
       if (!a || a.status !== "active" || a.userId !== input.userId || a.toolkit !== toolkit.slug) return { ok: false, error: "not_connected" };
-      return { ok: true, data: { tool: input.tool, account: a.id } };
+      const answer = answers.get(input.tool);
+      return answer ? answer(structuredClone(input)) : { ok: true, data: { tool: input.tool, account: a.id } };
     },
     async listTools(toolkit): Promise<ToolSchema[]> {
       if (fake.down) throw new Error("provider down");

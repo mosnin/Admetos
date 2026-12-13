@@ -13,6 +13,7 @@ import { vercelConnector } from "./vercel.js";
 import { connectionsManifest } from "./manifest.js";
 import { drainOutbox, httpBusPublisher, pruneOutbox } from "./outbox.js";
 import { expirePending, pruneLifecycle, removeRevoked, type Core } from "./service.js";
+import { recheckSlackChoices } from "./slack.js";
 import { httpWallet } from "./wallet.js";
 
 const log = createLogger("connections");
@@ -197,6 +198,8 @@ function scheduled(env: Env): Promise<void> {
       const expired = await expirePending(core);
       const removed = await removeRevoked(core);
       if (expired || removed) log.info("upkeep", { expired, removed });
+      // Which chosen Slack channels each owner can still read (ADR 0069): a few links a run.
+      await recheckSlackChoices(core).catch((err) => log.warn("rechecking slack channels failed", errorFields(err)));
       await pruneLifecycle(core);
       await pruneLinkStates(env.DB, Date.now());
       await pruneDeliveries(env.DB, Date.now());
