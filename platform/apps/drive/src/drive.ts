@@ -593,24 +593,34 @@ async function releaseObjects(d: Drive, keys: string[]): Promise<void> {
 }
 
 /**
- * The statements that keep the count right when the versions matched by `mine` stop reading `key`, decided
- * inside the batch that deletes them: nothing else reads it, its bytes leave the count; otherwise the oldest
- * other version carries them if none does yet. `mine` is a column and value: one version, or one file.
+ * Forget the versions matched by `mine` (one version, or one file) inside the batch that deletes them, with
+ * every object key read from their rows in that same transaction, never from a read made before it, so a
+ * version that moved to other bytes a moment ago is forgotten where it now points. In order: the keys they
+ * read (for the clean-up after commit); the bytes of every key they count that nothing else reads, out of the
+ * count; and, for a key another version still reads, the oldest of those now carries its bytes. One version
+ * per key counts its bytes, so summing the counted rows counts each key once.
  */
-function forgetStmts(d: Drive, key: string, bytes: number, orgId: string, mine: { col: "id" | "file_id"; value: string }): D1PreparedStatement[] {
-  const counts = `EXISTS (SELECT 1 FROM file_version WHERE object_key = ?1 AND ${mine.col} = ?2 AND counted = 1)`;
+function forgetStmts(d: Drive, orgId: string, mine: { col: "id" | "file_id"; value: string }): D1PreparedStatement[] {
+  const c = mine.col;
   return [
-    d.db
-      .prepare(`UPDATE org_usage SET used_bytes = max(0, used_bytes - ?3) WHERE org_id = ?4 AND ${counts} AND NOT EXISTS (SELECT 1 FROM file_version WHERE object_key = ?1 AND ${mine.col} <> ?2)`)
-      .bind(key, mine.value, bytes, orgId),
+    d.db.prepare(`SELECT DISTINCT object_key FROM file_version WHERE ${c} = ?1`).bind(mine.value),
     d.db
       .prepare(
-        `UPDATE file_version SET counted = 1 WHERE id = (SELECT id FROM file_version WHERE object_key = ?1 AND ${mine.col} <> ?2 ORDER BY created_at, id LIMIT 1)
-         AND ${counts} AND NOT EXISTS (SELECT 1 FROM file_version WHERE object_key = ?1 AND ${mine.col} <> ?2 AND counted = 1)`,
+        `UPDATE org_usage SET used_bytes = max(0, used_bytes - (SELECT COALESCE(SUM(v.bytes), 0) FROM file_version v WHERE v.${c} = ?1 AND v.counted = 1
+           AND NOT EXISTS (SELECT 1 FROM file_version o WHERE o.object_key = v.object_key AND o.${c} <> ?1))) WHERE org_id = ?2`,
       )
-      .bind(key, mine.value),
+      .bind(mine.value, orgId),
+    d.db
+      .prepare(
+        `UPDATE file_version SET counted = 1 WHERE id IN (SELECT (SELECT o.id FROM file_version o WHERE o.object_key = v.object_key AND o.${c} <> ?1 ORDER BY o.created_at, o.id LIMIT 1)
+           FROM file_version v WHERE v.${c} = ?1 AND v.counted = 1)`,
+      )
+      .bind(mine.value),
   ];
 }
+
+/** The keys the first statement of `forgetStmts` read, from a batch's results. */
+const forgottenKeys = (out: D1Result[]): string[] => (out[0]?.results as { object_key: string }[] | undefined ?? []).map((r) => r.object_key);
 
 /** Keep at most DRIVE_MAX_VERSIONS versions; older ones go, with their objects when nothing else points at them. */
 async function pruneVersions(d: Drive, fileId: string): Promise<void> {
@@ -618,9 +628,9 @@ async function pruneVersions(d: Drive, fileId: string): Promise<void> {
   for (const v of results) await dropVersion(d, v);
 }
 
-async function dropVersion(d: Drive, v: { id: string; object_key: string; bytes: number; counted: number; org_id: string }): Promise<void> {
-  await d.db.batch([...forgetStmts(d, v.object_key, v.bytes, v.org_id, { col: "id", value: v.id }), d.db.prepare("DELETE FROM file_version WHERE id = ?").bind(v.id)]);
-  await releaseObjects(d, [v.object_key]);
+async function dropVersion(d: Drive, v: { id: string; org_id: string }): Promise<void> {
+  const out = await d.db.batch([...forgetStmts(d, v.org_id, { col: "id", value: v.id }), d.db.prepare("DELETE FROM file_version WHERE id = ?").bind(v.id)]);
+  await releaseObjects(d, forgottenKeys(out));
 }
 
 /** One call for small content (agents' `create_file`, products' attachments): start, one part, complete. */
@@ -859,19 +869,17 @@ export async function purge(d: Drive, p: Principal, id: string): Promise<void> {
 }
 
 async function purgeFile(d: Drive, file: FileRow, actor: Actor, reason: "purged" | "trash_expired" | "organization_deleted"): Promise<void> {
-  const { results } = await d.db.prepare("SELECT object_key, bytes FROM file_version WHERE file_id = ?").bind(file.id).all<{ object_key: string; bytes: number }>();
-  const keys = new Map(results.map((v) => [v.object_key, v.bytes]));
   // An object another file's version still reads (same bytes, stored once) stays, and that version now carries
-  // its bytes. Decided in the same transaction as the delete, so a version that started reading it a moment ago counts.
-  await d.db.batch([
-    ...[...keys].flatMap(([key, bytes]) => forgetStmts(d, key, bytes, file.org_id, { col: "file_id", value: file.id })),
+  // its bytes. Decided in the same transaction as the delete, from the rows as they stand then.
+  const out = await d.db.batch([
+    ...forgetStmts(d, file.org_id, { col: "file_id", value: file.id }),
     d.db.prepare("DELETE FROM share WHERE target_kind = 'file' AND target_id = ?").bind(file.id),
     d.db.prepare("DELETE FROM file_version WHERE file_id = ?").bind(file.id),
     d.db.prepare("DELETE FROM file WHERE id = ?").bind(file.id),
     eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileDeleted, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor), reason }),
     auditStmt(d, file.org_id, actor, "file.deleted", file.id, { reason }),
   ]);
-  await releaseObjects(d, [...keys.keys()]);
+  await releaseObjects(d, forgottenKeys(out));
   await d.text.remove([file.id]);
   if (d.semantic) await d.semantic.remove(file.org_id, [file.id]);
 }
