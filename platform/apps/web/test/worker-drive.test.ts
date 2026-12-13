@@ -2,10 +2,10 @@
 // writes come only from this origin, an upload's credential never leaves the Worker (the page holds a sealed
 // handle bound to the person), and Drive's refusals reach the page as the app's closed set of codes.
 import type { DriveFile, DriveFolder, DriveResult, DriveService } from "@admetos/contracts";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import worker, { type Env, SESSION_COOKIE } from "../worker/index";
 import { seal, sealKey } from "../worker/seal";
-import { toDriveDetail, toDriveItems, toDriveShare } from "../worker/shapes";
+import { FORMER_MEMBER, toDriveDetail, toDriveItems, toDriveShare } from "../worker/shapes";
 import { memoryStorage, type SessionRecord, Vault } from "../worker/vault";
 
 const KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
@@ -317,6 +317,21 @@ describe("Drive's shapes for the page", () => {
     expect(toDriveShare({ ...base, grantee: { kind: "link" } }, ws)).toMatchObject({ kind: "link", ref: null });
   });
 
+  it("names people from Accounts' members, says who left, and names only the viewer when Accounts did not answer", () => {
+    const ws = { id: "org_1", name: "Northwind" };
+    const base = { id: SHARE, target: { kind: "file" as const, id: FILE }, role: "viewer" as const, expiresAt: null, createdAt: at };
+    const people = new Map([["usr_2", "Ben Ito"]]);
+    const me = { id: "usr_1", name: "Ada" };
+    const person = (userId: string) => ({ ...base, grantee: { kind: "person" as const, userId } });
+    expect(toDriveShare(person("usr_2"), ws, people, me)).toMatchObject({ kind: "person", ref: "usr_2", name: "Ben Ito" });
+    expect(toDriveShare(person("usr_gone"), ws, people, me)).toMatchObject({ ref: "usr_gone", name: FORMER_MEMBER });
+    expect(toDriveShare(person("usr_1"), ws, people, me)).toMatchObject({ name: "Ada" });
+    expect(toDriveShare(person("usr_2"), ws, null, me)).toMatchObject({ ref: "usr_2", name: null });
+    expect(toDriveShare(person("usr_1"), ws, null, me)).toMatchObject({ name: "Ada" });
+    // Agents are not named until the agents surface lands.
+    expect(toDriveShare({ ...base, grantee: { kind: "agent", agentId: "agt_01scout" } }, ws, people, me)).toMatchObject({ kind: "agent", name: null });
+  });
+
   it("a file's detail marks its current version", () => {
     const d = toDriveDetail({ ...file(), versions: [{ id: VER, version: 2, bytes: 12, createdAt: at }, { id: "ver_old0000000000000", version: 1, bytes: 4, createdAt: at }], shares: [] }, viewer, { id: "org_1", name: "Northwind" });
     expect(d.versions.map((v) => [v.version, v.current])).toEqual([
@@ -324,5 +339,77 @@ describe("Drive's shapes for the page", () => {
       [1, false],
     ]);
     expect(d.item.by.name).toBe("Ada");
+  });
+});
+
+describe("/api/drive names the people shares are to", () => {
+  const ISSUER = "https://accounts.admetos.test";
+  const MEMBERS = {
+    members: [
+      { userId: "usr_1", name: "Ada", email: "ada@example.com", role: "admin", teams: [] },
+      { userId: "usr_2", name: "Ben Ito", email: "ben@example.com", role: "member", teams: [] },
+    ],
+    teams: [],
+  };
+  const shares = [
+    { id: SHARE, target: { kind: "file", id: FILE }, grantee: { kind: "person", userId: "usr_2" }, role: "editor", expiresAt: null, createdAt: at },
+    { id: "shr_dddddddddddddddd", target: { kind: "file", id: FILE }, grantee: { kind: "person", userId: "usr_left" }, role: "viewer", expiresAt: null, createdAt: at },
+  ];
+  afterEach(() => vi.unstubAllGlobals());
+
+  function accounts(answer: () => Response | Promise<Response>) {
+    const asked: { url: string; auth: string | null }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+      asked.push({ url, auth: new Headers(init.headers).get("authorization") });
+      return answer();
+    });
+    return asked;
+  }
+
+  async function withIssuer(drive: DriveService) {
+    const h = await harness(drive);
+    (h.env as unknown as { ISSUER: string }).ISSUER = ISSUER;
+    return h;
+  }
+
+  it("asks Accounts once per request, as the person, and names members and former members", async () => {
+    const asked = accounts(() => new Response(JSON.stringify(MEMBERS), { status: 200 }));
+    const { DRIVE } = setup({ get: () => ok({ ...file(), versions: [], shares }), getFolder: () => ok({ ...folder(), shares }) });
+    const { call } = await withIssuer(DRIVE);
+    const f = await call("GET", `/api/drive/files/${FILE}`);
+    expect(f.status).toBe(200);
+    expect((f.body!.shares as { ref: string; name: string }[]).map((s) => [s.ref, s.name])).toEqual([
+      ["usr_2", "Ben Ito"],
+      ["usr_left", "Former member"],
+    ]);
+    expect(asked).toEqual([{ url: `${ISSUER}/v1/orgs/org_1/members`, auth: "Bearer at" }]);
+    const d = await call("GET", `/api/drive/folders/${FOLDER}`);
+    expect((d.body!.shares as { name: string }[]).map((s) => s.name)).toEqual(["Ben Ito", "Former member"]);
+    expect(asked).toHaveLength(2);
+    const s = await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "person", id: "usr_2" }, role: "viewer" });
+    expect(s.body).toMatchObject({ share: { kind: "person", ref: "usr_2", name: "Ben Ito" } });
+    expect(asked).toHaveLength(3);
+  });
+
+  it("does not ask Accounts when no share names someone else, nor for a listing", async () => {
+    const asked = accounts(() => new Response(JSON.stringify(MEMBERS), { status: 200 }));
+    const { DRIVE } = setup({ get: () => ok({ ...file(), versions: [], shares: [{ ...shares[0]!, grantee: { kind: "person", userId: "usr_1" } }] }) });
+    const { call } = await withIssuer(DRIVE);
+    const f = await call("GET", `/api/drive/files/${FILE}`);
+    expect((f.body!.shares as { name: string }[])[0]!.name).toBe("Ada");
+    await call("GET", "/api/drive");
+    await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "workspace" }, role: "viewer" });
+    expect(asked).toEqual([]);
+  });
+
+  it("still answers, by id as before, when Accounts fails, refuses, or answers nonsense", async () => {
+    for (const answer of [() => Promise.reject(new Error("down")), () => new Response("{}", { status: 503 }), () => new Response(JSON.stringify({ error: "forbidden" }), { status: 403 }), () => new Response(JSON.stringify({ members: "nope" }), { status: 200 })]) {
+      accounts(answer as () => Promise<Response>);
+      const { DRIVE } = setup({ get: () => ok({ ...file(), versions: [], shares }) });
+      const { call } = await withIssuer(DRIVE);
+      const f = await call("GET", `/api/drive/files/${FILE}`);
+      expect(f.status).toBe(200);
+      expect((f.body!.shares as { name: string | null }[]).map((s) => s.name)).toEqual([null, null]);
+    }
   });
 });

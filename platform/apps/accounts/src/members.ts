@@ -1,8 +1,9 @@
 import type { DBAdapter } from "better-auth";
-import { MemberRole } from "@admetos/contracts";
+import { MemberRole, type WorkspaceMembers } from "@admetos/contracts";
 import { sql } from "kysely";
 import type { Sql } from "./limits.js";
 import { strongestRole, type Db } from "./org.js";
+import { listTeams } from "./teams.js";
 
 /**
  * The console's rules for people in an org. Better Auth's organization plugin
@@ -174,4 +175,32 @@ export async function memberFacts(db: Sql, orgId: string): Promise<Map<string, M
     facts.set(r.userId, { twoFactor: r.twoFactorEnabled === true || r.twoFactorEnabled === 1 || r.twoFactorEnabled === "1" || r.twoFactorEnabled === "true", ...(at ? { lastActive: at } : {}) });
   }
   return facts;
+}
+
+/**
+ * The workspace's people and teams as its members page shows them to `viewerRole` (ADR 0042, 0051), for
+ * `GET /v1/orgs/:org/members`: the console's rules, read from the same records. Every member sees every
+ * member's name, email, role and teams; last activity and pending invitations are for owners and admins
+ * only, and absent otherwise. A personal workspace has no teams.
+ */
+export async function workspaceMembers(db: Db, security: Sql, org: { id: string; personal: boolean }, viewerRole: Role): Promise<WorkspaceMembers> {
+  const manager = isManager(viewerRole);
+  const people = await listMembers(db, org.id);
+  const facts = manager ? await memberFacts(security, org.id) : undefined;
+  const teams = org.personal ? [] : await listTeams(security, org.id);
+  const joined = new Set(people.map((m) => m.userId));
+  const teamsOf = new Map<string, string[]>();
+  for (const t of teams) for (const id of t.members) teamsOf.set(id, [...(teamsOf.get(id) ?? []), t.id]);
+  return {
+    members: people.map((m) => ({
+      userId: m.userId,
+      name: m.name,
+      email: m.email,
+      role: m.role,
+      teams: (teamsOf.get(m.userId) ?? []).sort(),
+      ...(facts ? { lastActiveAt: facts.get(m.userId)?.lastActive?.toISOString() ?? null } : {}),
+    })),
+    teams: teams.map((t) => ({ id: t.id, name: t.name, members: t.members.filter((id) => joined.has(id)).length })),
+    ...(manager ? { invitations: (await pendingInvitations(db, org.id)).map((i) => ({ id: i.id, email: i.email, role: isRole(i.role) ? i.role : "member" })) } : {}),
+  };
 }

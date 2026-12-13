@@ -38,6 +38,7 @@ describe("client port", () => {
       "driveUnshare",
       "driveUploadStatus",
       "driveUsage",
+      "members",
       "saveSetup",
       "setAgentColor",
       "setup",

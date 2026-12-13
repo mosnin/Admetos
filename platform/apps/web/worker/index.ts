@@ -6,11 +6,11 @@ import { DurableObject } from "cloudflare:workers";
 import { type Client, discover, exchangeCode, refresher, revoke, verifyIdToken, verifyLogoutToken } from "./oidc";
 import { cookie, open, randomToken, readCookie, seal, sealKey, sha256url } from "./seal";
 import { type SessionRecord, Vault, type VaultStorage } from "./vault";
-import { ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, orbColor, orgEventsChannel } from "@admetos/contracts";
+import { ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, orbColor, orgEventsChannel, WorkspaceMembers } from "@admetos/contracts";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { returnPath } from "./paths";
 import { driveApi } from "./drive";
-import { type CollabPrincipal, collabPrincipalOf, toSetupResult, toWallet, toWorkPage, viewerOf } from "./shapes";
+import { type CollabPrincipal, collabPrincipalOf, peopleNames, toMembers, toSetupResult, toWallet, toWorkPage, viewerOf } from "./shapes";
 import type { SetupInput, SetupState } from "../src/client/types";
 
 export interface Env {
@@ -159,6 +159,13 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const record = await vault.session();
   if (!record || record.sub !== s.sub) return json({ error: "unauthenticated" }, 401, { "set-cookie": cookie(SESSION_COOKIE, "", 0) });
   const p = url.pathname;
+  // Accounts' members, asked at most once per request and only by a route that needs them.
+  let members: Promise<WorkspaceMembers | Response> | undefined;
+  const membersNow = () => (members ??= workspaceMembers(env, vault, record.org?.id));
+  const people = async () => {
+    const m = await membersNow();
+    return m instanceof Response ? null : peopleNames(m);
+  };
 
   if (p.startsWith("/api/collab/")) {
     if (req.method !== "GET" && req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
@@ -168,7 +175,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (req.method === "POST") {
     // Writes come only from this origin's own pages.
     if (req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
-    const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY);
+    const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people);
     if (files) return files;
     if (p === "/api/realtime") return realtime(env, vault, record.org?.id);
     if (p === "/api/setup") return saveSetup(req, env, vault, record.org?.id);
@@ -190,8 +197,12 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (l instanceof Response) return l;
     return json(toWallet(w as Parameters<typeof toWallet>[0], l as Parameters<typeof toWallet>[1]));
   }
-  const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY);
+  const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people);
   if (files) return files;
+  if (p === "/api/members") {
+    const m = await membersNow();
+    return m instanceof Response ? m : json(toMembers(m, record.sub));
+  }
   if (p === "/api/setup") {
     if (!record.org) return json({ error: "not_found" }, 404);
     const r = await call(env.ISSUER, setupPath(record.org.id), vault, AUDIENCE.accounts);
@@ -291,6 +302,22 @@ async function setAgentColor(req: Request, env: Env, vault: VaultStub, orgId: st
   if (!r.ok) return json({ error: upstreamError(r.status) }, r.status === 400 || r.status === 403 || r.status === 404 || r.status === 409 ? r.status : 503);
   const state = AgentColorState.safeParse(await r.json().catch(() => null));
   return state.success ? json({ orb: colorOrb(state.data.color) }) : json({ error: "unavailable" }, 503);
+}
+
+/**
+ * The workspace's people and teams from Accounts, as this person may see them (ADR 0042, 0051). Errors are
+ * the closed set, as a Response; a caller that only wants names (Drive's shares) treats any of them as "not known".
+ */
+async function workspaceMembers(env: Env, vault: VaultStub, orgId: string | undefined): Promise<WorkspaceMembers | Response> {
+  if (!orgId) return json({ error: "not_found" }, 404);
+  try {
+    const r = await call(env.ISSUER, `/v1/orgs/${encodeURIComponent(orgId)}/members`, vault, AUDIENCE.accounts);
+    if (r instanceof Response) return r;
+    const parsed = WorkspaceMembers.safeParse(r);
+    return parsed.success ? parsed.data : json({ error: "unavailable" }, 503);
+  } catch {
+    return json({ error: "unavailable" }, 503);
+  }
 }
 
 const upstreamError = (status: number) => (status === 400 ? "invalid_request" : status === 403 ? "forbidden" : status === 404 ? "not_found" : status === 409 ? "conflict" : "unavailable");

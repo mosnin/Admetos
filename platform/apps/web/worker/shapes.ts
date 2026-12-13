@@ -1,8 +1,8 @@
 // Platform records to the app's shapes (src/client/types.ts). Pure, so the mapping is tested without a
 // network. Anything the platform record does not hold is left empty, never guessed.
 import type { Page } from "../src/client/port";
-import type { DriveCaller, DriveFile, DriveFolder, DriveListing, DriveShare, DriveSpace } from "@admetos/contracts";
-import type { DriveFileDetail, DriveItem, DriveShareView, SetupInput, SetupLedgerEntry, SetupState, Viewer, Wallet, WorkItem } from "../src/client/types";
+import type { DriveCaller, DriveFile, DriveFolder, DriveListing, DriveShare, DriveSpace, WorkspaceMembers } from "@admetos/contracts";
+import type { DriveFileDetail, DriveItem, DriveShareView, Member, SetupInput, Team, SetupLedgerEntry, SetupState, Viewer, Wallet, WorkItem } from "../src/client/types";
 import { setupLedger } from "../src/lib/onboarding/ledger";
 import type { SessionRecord } from "./vault";
 
@@ -160,20 +160,65 @@ export function toDriveItems(l: DriveListing, viewer: { id: string; name: string
 }
 
 /** A share as the sheet draws it: the viewer's own workspace by name, anyone else by id, a link by its end. */
-export function toDriveShare(s: DriveShare, workspace: { id: string; name: string }): DriveShareView {
-  const g = s.grantee;
-  const ref = g.kind === "person" ? g.userId : g.kind === "agent" ? g.agentId : g.kind === "workspace" ? g.orgId : null;
-  return { id: s.id, kind: g.kind, ref, name: g.kind === "workspace" && g.orgId === workspace.id ? workspace.name : null, role: s.role, expiresAt: s.expiresAt };
+/** People by id, for naming Drive shares: Accounts' members (ADR 0051), or null when Accounts did not answer. */
+export type PeopleNames = ReadonlyMap<string, string> | null;
+
+/** A person no longer in the workspace: Drive keeps their share, Accounts no longer names them. */
+export const FORMER_MEMBER = "Former member";
+
+/** The workspace's people as a name per person id, for naming shares. Invitations are not people yet. */
+export function peopleNames(w: WorkspaceMembers): Map<string, string> {
+  return new Map(w.members.map((m) => [m.userId, m.name || m.email]));
 }
 
-export function toDriveDetail(f: DriveFile & { versions: { id: string; version: number; bytes: number; createdAt: string }[]; shares: DriveShare[] }, viewer: { id: string; name: string }, workspace: { id: string; name: string }): DriveFileDetail {
+/**
+ * A share as the sheet draws it. A person is named from the members list: the viewer always (their own
+ * name is in the session), anyone else from `people`, and "Former member" when the list does not hold them.
+ * With no list (Accounts did not answer) nobody but the viewer is named. Agents are not named yet.
+ */
+export function toDriveShare(s: DriveShare, workspace: { id: string; name: string }, people: PeopleNames = null, viewer?: { id: string; name: string }): DriveShareView {
+  const g = s.grantee;
+  const ref = g.kind === "person" ? g.userId : g.kind === "agent" ? g.agentId : g.kind === "workspace" ? g.orgId : null;
+  const name =
+    g.kind === "workspace" && g.orgId === workspace.id
+      ? workspace.name
+      : g.kind === "person"
+        ? g.userId === viewer?.id && viewer.name
+          ? viewer.name
+          : people
+            ? (people.get(g.userId) ?? FORMER_MEMBER)
+            : null
+        : null;
+  return { id: s.id, kind: g.kind, ref, name, role: s.role, expiresAt: s.expiresAt };
+}
+
+/**
+ * Accounts' members answer as the members page reads it. Accounts keeps no presence, so only the viewer is
+ * here now; last activity comes through only where Accounts gave it (owners and admins), and invitations
+ * become invited rows.
+ */
+export function toMembers(w: WorkspaceMembers, viewerId: string): { members: Member[]; teams: Team[] } {
+  const members: Member[] = w.members.map((m) => ({
+    id: m.userId,
+    name: m.name || m.email,
+    email: m.email,
+    role: m.role,
+    teams: m.teams,
+    online: m.userId === viewerId,
+    ...(m.lastActiveAt !== undefined ? { lastSeenAt: m.lastActiveAt } : {}),
+  }));
+  for (const i of w.invitations ?? []) members.push({ id: i.id, name: i.email, email: i.email, role: i.role, teams: [], online: false, lastSeenAt: null, invited: true });
+  return { members, teams: w.teams.map((t) => ({ id: t.id, name: t.name, members: t.members })) };
+}
+
+export function toDriveDetail(f: DriveFile & { versions: { id: string; version: number; bytes: number; createdAt: string }[]; shares: DriveShare[] }, viewer: { id: string; name: string }, workspace: { id: string; name: string }, people: PeopleNames = null): DriveFileDetail {
   return {
     item: toDriveFileItem(f, viewer, true),
     mediaType: f.mediaType,
     version: f.version,
     excerpt: f.excerpt,
     versions: f.versions.map((v) => ({ id: v.id, version: v.version, bytes: v.bytes, at: v.createdAt, current: v.id === f.versionId })),
-    shares: f.shares.map((s) => toDriveShare(s, workspace)),
+    shares: f.shares.map((s) => toDriveShare(s, workspace, people, viewer)),
   };
 }
 

@@ -63,6 +63,7 @@ import {
   removalRefusal,
   roleChangeRefusal,
   type Role,
+  workspaceMembers,
 } from "./members.js";
 import { defaultManifestFetcher, fetchManifestFrom, manifestSummary, type ManifestFetcher } from "./operator.js";
 import { findOrgClaim, isPersonal, listUserOrgs, namePersonalSpace, resolveOrgHint } from "./org.js";
@@ -2781,6 +2782,17 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     try {
       const { db, caller } = await setupAs(c);
       return c.json(await readSetup({ db, security: auth.security, mcpOrigin }, caller.org), 200, { "cache-control": "no-store" });
+    } catch (err) {
+      return setupRefusal(c, err);
+    }
+  });
+
+  // The members page's people and teams as JSON, as this member may see them (members.ts `workspaceMembers`).
+  app.get("/v1/orgs/:org/members", async (c) => {
+    try {
+      const { db, caller } = await setupAs(c);
+      const org = { id: caller.org.id, personal: isPersonal(caller.org.metadata) };
+      return c.json(await workspaceMembers(db, auth.security.db, org, caller.role), 200, { "cache-control": "no-store" });
     } catch (err) {
       return setupRefusal(c, err);
     }

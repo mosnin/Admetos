@@ -112,3 +112,38 @@ export const WorkspaceSetup = z.object({
   mcpUrl: z.string(),
 });
 export type WorkspaceSetup = z.infer<typeof WorkspaceSetup>;
+
+const MemberRoleName = z.enum(["owner", "admin", "member"]);
+
+/**
+ * A workspace's people and teams, as its members page in Accounts shows them
+ * to the caller (ADR 0042, 0051), for the Admetos app's Worker:
+ *
+ *   GET /v1/orgs/:org/members  (org:read, any member) -> WorkspaceMembers
+ *
+ * Every member sees every member's name, email, role and teams. Owners and
+ * admins also see when each member was last active and the invitations still
+ * waiting; for anyone else those are absent, never empty or null. A personal
+ * workspace has no teams. Accounts does not keep presence, so this answer
+ * never says who is here now.
+ */
+export const WorkspaceMember = z.object({
+  /** The person's id: the `sub` of their tokens and the id Drive shares to. */
+  userId: z.string(),
+  name: z.string(),
+  email: z.string(),
+  role: MemberRoleName,
+  /** Team ids, sorted. Empty in a personal workspace. */
+  teams: z.array(z.string()),
+  /** When one of their sessions was last used. Owners and admins only; null when none is left. */
+  lastActiveAt: z.iso.datetime().nullable().optional(),
+});
+export type WorkspaceMember = z.infer<typeof WorkspaceMember>;
+
+export const WorkspaceMembers = z.object({
+  members: z.array(WorkspaceMember),
+  teams: z.array(z.object({ id: z.string(), name: z.string(), members: z.number().int().min(0) })),
+  /** Invitations not yet accepted. Owners and admins only. */
+  invitations: z.array(z.object({ id: z.string(), email: z.string(), role: MemberRoleName })).optional(),
+});
+export type WorkspaceMembers = z.infer<typeof WorkspaceMembers>;

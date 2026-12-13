@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ACCOUNTS_AUDIENCE, ACCOUNTS_EVENT_TYPES, AGENT_COLORS, AgentColorState, WorkspaceSetup, WEB_APP, accountsUrn, agentColorFor } from "@admetos/contracts";
+import { ACCOUNTS_AUDIENCE, ACCOUNTS_EVENT_TYPES, AGENT_COLORS, AgentColorState, WorkspaceMembers, WorkspaceSetup, WEB_APP, accountsUrn, agentColorFor } from "@admetos/contracts";
 import type { RegisteredApp } from "../src/clients.js";
+import { addTeamMember, createTeam } from "../src/teams.js";
 import { Browser, ISSUER, follow, location, manifest, org, queryOf, register, setup, startAuthorize, tokenRequest, type Env } from "./helpers.js";
 
 /**
@@ -231,5 +232,73 @@ describe("an agent's colour", () => {
     expect((await put(w.env, `/v1/orgs/globex/agents/${state.agent!.id}/color`, globex, { color: "moss" })).status).toBe(404);
     expect((await put(w.env, "/v1/orgs/acme/agents/agt_nobody/color", token, { color: "moss" })).status).toBe(404);
     expect(looks(w.env, state.agent!.id)).toHaveLength(1);
+  });
+});
+
+describe("a workspace's members as JSON", () => {
+  it("every member reads people and teams; only owners and admins see last activity and invitations", async () => {
+    const w = await world();
+    const o = { id: w.acme.id, slug: "acme", name: "ACME", personal: false };
+    const design = (await createTeam(w.env.auth.security, o, "Design", w.acme.owner.id)) as { id: string };
+    expect(await addTeamMember(w.env.auth.security, o, design.id, w.acme.member.id, w.acme.owner.id)).toBeUndefined();
+    const owner = await accountsToken(w, w.acme.owner, "acme", w.acme.id);
+    expect((await call(w.env, "/v1/orgs/acme/setup", owner, { ...input, products: [], agent: null, client: null, invites: ["ada@example.com"] })).status).toBe(200);
+
+    const asOwner = await call(w.env, `/v1/orgs/${w.acme.id}/members`, owner);
+    expect(asOwner.status).toBe(200);
+    const all = WorkspaceMembers.parse(await asOwner.json());
+    expect(all.members.map((m) => [m.userId, m.email, m.role, m.teams])).toEqual([
+      [w.acme.owner.id, "owner@acme.example", "owner", []],
+      [w.acme.member.id, "member@acme.example", "member", [design.id]],
+    ]);
+    expect(all.teams).toEqual([{ id: design.id, name: "Design", members: 1 }]);
+    expect(all.members.every((m) => m.lastActiveAt !== undefined)).toBe(true);
+    expect(all.invitations).toEqual([{ id: expect.any(String), email: "ada@example.com", role: "member" }]);
+
+    const member = await accountsToken(w, w.acme.member, "acme", w.acme.id);
+    const asMember = await call(w.env, "/v1/orgs/acme/members", member);
+    expect(asMember.status).toBe(200);
+    const seen = (await asMember.json()) as Record<string, unknown> & { members: Record<string, unknown>[] };
+    expect(seen.invitations).toBeUndefined();
+    expect(seen.members.every((m) => !("lastActiveAt" in m))).toBe(true);
+    expect(WorkspaceMembers.parse(seen).members.map((m) => [m.email, m.teams])).toEqual([
+      ["owner@acme.example", []],
+      ["member@acme.example", [design.id]],
+    ]);
+    expect(WorkspaceMembers.parse(seen).teams).toEqual(all.teams);
+  });
+
+  it("refuses a non-member, another workspace, a token without org:read, and anything but an accounts token", async () => {
+    const w = await world();
+    const acmeOwner = await accountsToken(w, w.acme.owner, "acme", w.acme.id);
+    for (const path of ["/v1/orgs/globex/members", `/v1/orgs/${w.globex.id}/members`, "/v1/orgs/nowhere/members"]) {
+      const res = await call(w.env, path, acmeOwner);
+      expect(res.status).toBe(403);
+      expect(JSON.stringify(await res.json())).not.toContain("globex.example");
+    }
+    const memberToken = await accountsToken(w, w.acme.member, "acme", w.acme.id);
+    w.env.sqlite.prepare(`delete from "member" where "organizationId" = ? and "userId" = ?`).run(w.acme.id, w.acme.member.id);
+    expect((await call(w.env, "/v1/orgs/acme/members", memberToken)).status).toBe(403);
+
+    // Without org:read no accounts token is minted at all, so none can read members.
+    await expect(accountsToken(w, w.acme.owner, "acme", w.acme.id, w.web, ["openid", "profile", "email", "offline_access"])).rejects.toThrow(/invalid_scope/);
+
+    expect((await w.env.app.request(`${ISSUER}/v1/orgs/acme/members`)).status).toBe(401);
+    expect((await call(w.env, "/v1/orgs/acme/members", "nope")).status).toBe(401);
+    const pending = await startAuthorize(w.web, { scopes: WEB_SCOPES, orgHint: "acme" });
+    const step = await follow(w.acme.owner.browser, pending.url);
+    const own = await tokenRequest(w.env, w.web, new URLSearchParams({ grant_type: "authorization_code", code: new URL(step.url).searchParams.get("code")!, code_verifier: pending.verifier, redirect_uri: `https://${WEB_APP}.example.com/callback` }));
+    expect((await call(w.env, "/v1/orgs/acme/members", own.json.access_token as string)).status).toBe(401);
+  });
+
+  it("a personal workspace has no teams", async () => {
+    const w = await world();
+    const personal = w.env.sqlite.prepare(`select o."id", o."slug" from "organization" o join "member" m on m."organizationId" = o."id" where m."userId" = ? and o."metadata" like '%personal%'`).get(w.acme.owner.id) as { id: string; slug: string };
+    const token = await accountsToken(w, w.acme.owner, personal.slug, personal.id);
+    const res = await call(w.env, `/v1/orgs/${personal.slug}/members`, token);
+    expect(res.status).toBe(200);
+    const body = WorkspaceMembers.parse(await res.json());
+    expect(body.teams).toEqual([]);
+    expect(body.members).toEqual([expect.objectContaining({ userId: w.acme.owner.id, role: "owner", teams: [] })]);
   });
 });
