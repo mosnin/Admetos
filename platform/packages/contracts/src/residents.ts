@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { ObjectUrn } from "./objects.js";
-import { TypeFilter } from "./events.js";
+import { ObjectUrn, parseUrn } from "./objects.js";
+import { TypeFilter, type EventEnvelope } from "./events.js";
+import { Slug } from "./ids.js";
 
 /**
  * Always-on agents hosted by Admetos (ADR 0054), called residents: an agent a
@@ -205,6 +206,42 @@ export const RESIDENT_EVENT_TYPES = {
  */
 export const WAKE_KINDS = ["event", "schedule", "mention", "quiet", "summons", "answer"] as const;
 export type WakeKind = (typeof WAKE_KINDS)[number];
+
+/**
+ * Where a wake's record came from, when it came from outside the workspace's
+ * own people and agents (ADR 0071 decision 13): an `app` and a `tool` for the
+ * taint label every gateway call then carries, or null. Read from the envelope
+ * alone, never from the text, and wrong only on the careful side.
+ *
+ * 1. A `from` link: the record was made from another record (an action item
+ *    from a call, a task taken in from another app's item or a form answer).
+ *    Its words were copied from that record, which the envelope cannot show a
+ *    member wrote: a call holds whoever dialled in. The label names the first
+ *    such record's app and kind.
+ * 2. The subject is a held call's approval (`call_approval`, ADR 0026): its
+ *    card is drawn from the arguments of the call it holds.
+ * 3. A `system` actor that names another app than the publisher: the
+ *    publisher acted for that app (intake), so the record is that app's words.
+ *
+ * Anything else (a member's task, an agent's comment, a schedule, the bus's
+ * own notices) is the workspace's own, and is not labelled.
+ */
+export function wakeProvenance(e: Pick<EventEnvelope, "source" | "subject" | "actortype" | "actorid" | "data">): { app: string; tool: string } | null {
+  const publisher = /^adm:\/\/([a-z][a-z0-9-]*)/.exec(e.source)?.[1] ?? "events";
+  const links = (e.data as { links?: unknown } | undefined)?.links;
+  if (Array.isArray(links)) {
+    for (const l of links) {
+      if (!l || typeof l !== "object" || (l as { rel?: unknown }).rel !== "from") continue;
+      const urn = (l as { urn?: unknown }).urn;
+      const parsed = typeof urn === "string" ? parseUrn(urn) : null;
+      return parsed ? { app: parsed.app, tool: parsed.kind } : { app: publisher, tool: "from" };
+    }
+  }
+  const subject = e.subject ? parseUrn(e.subject) : null;
+  if (subject?.kind === "call_approval") return { app: subject.app, tool: subject.kind };
+  if (e.actortype === "system" && e.actorid !== publisher) return { app: Slug.safeParse(e.actorid).success ? e.actorid : publisher, tool: "intake" };
+  return null;
+}
 
 /** How a turn ended. `fenced`: paused or stopped while it ran; nothing after the fence was sent. */
 export const TURN_OUTCOMES = ["completed", "failed", "fenced", "resting", "indeterminate"] as const;

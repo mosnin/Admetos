@@ -37,6 +37,8 @@ export interface PendingWake {
   traceparent?: string;
   /** Set when a turn that sent nothing failed and gave the wake back: it is not given back twice. */
   retried?: boolean;
+  /** Its record came from outside the workspace's own people and agents, as the envelope shows (`wakeProvenance`, ADR 0071 decision 13). */
+  untrusted?: { app: string; tool: string };
 }
 
 /** The question a resident is waiting on (ADR 0071). One at a time; no turn runs while it is open. */
@@ -104,9 +106,12 @@ export interface ResidentRecord {
   /**
    * When it last read input the gateway never saw (a person's reply, ADR 0071), as the clock of the turn that read
    * it. Every later call carries it as a taint label, because the reply can live on in memory; the gateway measures
-   * its age against the workspace's window. It only ever moves forward.
+   * its age against the workspace's window. It only ever moves forward. An event wake whose record came from outside
+   * the workspace stamps it the same way (ADR 0071 decision 13).
    */
   untrustedAt?: number;
+  /** What `untrustedAt` was read from, for the label. Absent: a person's reply (`messaging`, `question`). */
+  untrustedFrom?: { app: string; tool: string };
 }
 
 export type EffectState = "sending" | "done" | "failed" | "indeterminate" | "proposed";
