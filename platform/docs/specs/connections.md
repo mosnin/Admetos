@@ -25,6 +25,8 @@ Only an active connection is usable.
 
 Instant toolkits are usable by everyone in the org once an owner or admin turns Instant on, and by no one before.
 
+Slack content becomes knowledge (search, memory, Stored, the Graph) only through a person's own active Slack link, from the channels they chose and can still read, and is readable only through that link's grants; revoking or deselecting removes it. The one rule is `slackKnowledgeRefusal`, `slackKnowledgeToForget` and `mayReadSlackKnowledge` in `@admetos/contracts` (ADR 0069).
+
 ## Managing: the Accounts screen
 
 `/orgs/<slug>/connections` in Accounts is the one place connections are made and granted. Products link to it and keep only UI that shows and launches connections:

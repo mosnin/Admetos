@@ -51,6 +51,8 @@ Refusal codes: `invalid_address`, `already_linked`, `too_many_handles`, `channel
 
 A message marked `ambient` (a Slack channel message that does not mention the bot) skips steps 1 to 5: it is kept only from a linked person routed in the workspace when it names an agent or is in a known thread, and otherwise dropped without a record or an answer.
 
+Nothing the Slack bot receives becomes knowledge: Slack reaches search and memory only through a person's own Connections link (ADR 0069).
+
 Receipts in the same delivery are applied once each, never backwards, and published as `message.delivered`.
 
 ## Events
