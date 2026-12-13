@@ -413,3 +413,85 @@ describe("/api/drive names the people shares are to", () => {
     }
   });
 });
+
+describe("file requests (ADR 0053 decision 18)", () => {
+  const TOKEN = `dfr_${"r".repeat(40)}`;
+  const anon = (env: Env) => async (method: string, path: string, body?: BodyInit | object, headers: Record<string, string> = {}) => {
+    const raw = body instanceof Uint8Array || typeof body === "string" ? body : body ? JSON.stringify(body) : undefined;
+    const res = await worker.fetch(new Request(`${ORIGIN}${path}`, { method, headers: { origin: ORIGIN, "cf-connecting-ip": "203.0.113.9", ...(raw && !(body instanceof Uint8Array) ? { "content-type": "application/json" } : {}), ...headers }, body: raw as BodyInit | undefined }), env);
+    const text = await res.text();
+    return { status: res.status, body: text ? (JSON.parse(text) as Record<string, unknown>) : null, headers: res.headers };
+  };
+  const holder = { fileRequest: () => ok({ folderName: "Receipts", note: "Q4", expiresAt: at }), startRequestUpload: () => ok({ uploadId: "upl_ffffffffffffffff", url: "https://drive.example/r/x/uploads/upl_ffffffffffffffff", token: "dut_secretsecretsecretsecretsecret00", partBytes: 8 * 1024 * 1024, parts: 1, expiresAt: at }), requestPutPart: (_a: never, _id: never, _t: never, n: never) => ok({ n, bytes: 2 }), requestUploadStatus: () => ok({ status: "open", parts: 1, received: [], expiresAt: at }), completeRequestUpload: () => ok({ name: "a.txt", bytes: 2, blocked: false }), abortRequestUpload: () => ok(null) };
+
+  it("makes one on a folder as the person, shows its link once, and refuses an end past 30 days", async () => {
+    const { calls, DRIVE } = setup({ requestFiles: () => ok({ shareId: SHARE, token: TOKEN, expiresAt: at }) });
+    const { call } = await harness(DRIVE);
+    const r = await call("POST", `/api/drive/folders/${FOLDER}/requests`, { days: 7, note: "Q4 receipts" });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ share: { id: SHARE, kind: "link", ref: null, name: null, role: "upload", expiresAt: at }, linkUrl: `${ORIGIN}/r/${TOKEN}` });
+    expect(calls.at(-1)).toMatchObject({ method: "requestFiles", args: [CALLER, FOLDER, { note: "Q4 receipts" }] });
+    expect((await call("POST", `/api/drive/folders/${FOLDER}/requests`, { days: 90 })).status).toBe(400);
+    expect((await call("POST", `/api/drive/folders/${FOLDER}/requests`, { days: 7, note: "x".repeat(201) })).status).toBe(400);
+    expect((await call("POST", `/api/drive/folders/${FILE}/requests`, { days: 7 })).status).toBe(404);
+    expect(calls.filter((c) => c.method === "requestFiles")).toHaveLength(1);
+    // A cross-site form cannot make one.
+    expect((await call("POST", `/api/drive/folders/${FOLDER}/requests`, { days: 7 }, "https://evil.test")).status).toBe(403);
+  });
+
+  it("serves the holder without a session, through a handle bound to the request, and nothing else", async () => {
+    const { calls, DRIVE } = setup(holder);
+    const { env } = await harness(DRIVE);
+    const req = anon(env);
+    const info = await req("GET", `/api/requests/${TOKEN}`);
+    expect(info.status).toBe(200);
+    expect(info.body).toEqual({ folder: "Receipts", note: "Q4", expiresAt: at });
+    expect(info.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(calls.at(-1)).toEqual({ method: "fileRequest", args: [{ token: TOKEN, address: "203.0.113.9" }] });
+    const start = await req("POST", `/api/requests/${TOKEN}/uploads`, { name: "a.txt", bytes: 2 });
+    expect(start.status).toBe(201);
+    const handle = start.body!.handle as string;
+    expect(JSON.stringify(start.body)).not.toContain("dut_");
+    expect((await req("POST", `/api/requests/${TOKEN}/uploads/${handle}/parts/1`, new Uint8Array([1, 2]))).body).toEqual({ n: 1 });
+    expect(calls.at(-1)).toMatchObject({ method: "requestPutPart", args: [{ token: TOKEN, address: "203.0.113.9" }, "upl_ffffffffffffffff", "dut_secretsecretsecretsecretsecret00", 1, new Uint8Array([1, 2])] });
+    expect((await req("GET", `/api/requests/${TOKEN}/uploads/${handle}`)).body).toEqual({ state: "open", received: [] });
+    expect((await req("POST", `/api/requests/${TOKEN}/uploads/${handle}/complete`)).body).toEqual({ name: "a.txt", bytes: 2, blocked: false });
+    // The handle opens nothing under another request, nor on the person's own upload routes.
+    const other = `dfr_${"o".repeat(40)}`;
+    expect((await req("POST", `/api/requests/${other}/uploads/${handle}/complete`)).status).toBe(404);
+    expect((await req("POST", `/api/drive/uploads/${handle}/complete`)).status).toBe(401);
+    // Writes come only from this origin.
+    expect((await req("POST", `/api/requests/${TOKEN}/uploads`, { name: "a", bytes: 1 }, { origin: "https://evil.test" })).status).toBe(403);
+  });
+
+  it("answers every dead or malformed token with the same 404, and a spent limit with 429", async () => {
+    const { calls, DRIVE } = setup({ ...holder, fileRequest: (a: never) => ((a as { token: string }).token === TOKEN ? no("rate_limited") : no("not_found")) });
+    const { env } = await harness(DRIVE);
+    const req = anon(env);
+    const bodies = new Set<string>();
+    for (const t of [`dfr_${"x".repeat(40)}`, "nonsense", "dfr_short"]) {
+      const r = await req("GET", `/api/requests/${t}`);
+      expect(r.status).toBe(404);
+      bodies.add(JSON.stringify(r.body));
+    }
+    expect(bodies).toEqual(new Set([JSON.stringify({ error: "not_found" })]));
+    // A malformed token never reaches Drive as itself.
+    expect(calls.map((c) => (c.args[0] as { token: string }).token)).not.toContain("nonsense");
+    expect((await req("GET", `/api/requests/${TOKEN}`)).status).toBe(429);
+  });
+
+  it("serves the request page without a referrer, uncached and unindexed", async () => {
+    const { DRIVE } = setup();
+    const { env } = await harness(DRIVE);
+    const page = await worker.fetch(new Request(`${ORIGIN}/r/${TOKEN}`), { ...env, ASSETS: { fetch: async () => new Response("<html></html>", { headers: { "content-type": "text/html" } }) } } as unknown as Env);
+    expect(page.status).toBe(200);
+    expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(page.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("names a file a request brought in, and a request among a folder's grants", () => {
+    const item = toDriveItems({ folder: null, folders: [], files: [file({ createdBy: { type: "link", id: SHARE } })] }, { id: "usr_1", name: "Ada" });
+    expect(item[0]!.by).toEqual({ kind: "link", name: null });
+    expect(toDriveShare({ id: SHARE, target: { kind: "folder", id: FOLDER }, grantee: { kind: "link" }, role: "upload", expiresAt: at, createdAt: at }, { id: "org_1", name: "Northwind" })).toMatchObject({ kind: "link", role: "upload" });
+  });
+});

@@ -4,7 +4,7 @@
 // finished already (its answer lost) is finished again, which answers the same file.
 import type { AdmetosClient } from "../client/port";
 import { ClientError } from "../client/port";
-import type { DriveItem, DriveSpaceChoice } from "../client/types";
+import type { DriveItem, DriveRequestReceipt, DriveSpaceChoice } from "../client/types";
 
 export interface UploadTarget {
   folder: string | null;
@@ -43,26 +43,65 @@ async function retried<T>(work: () => Promise<T>, signal: AbortSignal | undefine
   }
 }
 
+/**
+ * One resumable upload, whoever it is for: Drive's own (the signed-in person) or a file request's (anyone
+ * holding its link). Both speak the same protocol and differ only in where each call goes and what finishing answers.
+ */
+interface Transfer<T> {
+  start(): Promise<{ handle: string; parts: number; partBytes: number }>;
+  part(handle: string, n: number, bytes: Blob): Promise<void>;
+  status(handle: string): Promise<{ state: "open" | "completed"; received: number[] }>;
+  finish(handle: string): Promise<T>;
+  abort(handle: string): Promise<void>;
+}
+
 export async function uploadFile(client: AdmetosClient, file: Blob & { name: string }, target: UploadTarget, opts: UploadOptions = {}): Promise<DriveItem> {
+  return send(
+    {
+      start: () => client.driveStartUpload({ name: file.name, bytes: file.size, ...(file.type ? { mediaType: file.type } : {}), folder: target.folder, ...(target.space ? { space: target.space } : {}), ...(target.replace ? { replace: target.replace } : {}) }),
+      part: (h, n, b) => client.driveSendPart(h, n, b),
+      status: (h) => client.driveUploadStatus(h),
+      finish: (h) => client.driveFinishUpload(h),
+      abort: (h) => client.driveAbortUpload(h),
+    },
+    file,
+    opts,
+  );
+}
+
+/** One file sent through a file request (ADR 0053 decision 18): always a new file, answered by a receipt only. */
+export async function uploadToRequest(client: AdmetosClient, token: string, file: Blob & { name: string }, opts: UploadOptions = {}): Promise<DriveRequestReceipt> {
+  return send(
+    {
+      start: () => client.requestStartUpload(token, { name: file.name, bytes: file.size, ...(file.type ? { mediaType: file.type } : {}) }),
+      part: (h, n, b) => client.requestSendPart(token, h, n, b),
+      status: (h) => client.requestUploadStatus(token, h),
+      finish: (h) => client.requestFinishUpload(token, h),
+      abort: (h) => client.requestAbortUpload(token, h),
+    },
+    file,
+    opts,
+  );
+}
+
+async function send<T>(t: Transfer<T>, file: Blob, opts: UploadOptions): Promise<T> {
   const sleep = opts.sleep ?? pause;
-  const ticket = opts.handle
-    ? null
-    : await client.driveStartUpload({ name: file.name, bytes: file.size, ...(file.type ? { mediaType: file.type } : {}), folder: target.folder, ...(target.space ? { space: target.space } : {}), ...(target.replace ? { replace: target.replace } : {}) });
+  const ticket = opts.handle ? null : await t.start();
   const handle = opts.handle ?? ticket!.handle;
   // Cancelled while Drive was beginning it: nobody holds this handle to give it up, so give it up here and
   // free the space it reserved now, not when it expires. Best effort.
   if (ticket && opts.signal?.aborted) {
-    await client.driveAbortUpload(handle).catch(() => undefined);
+    await t.abort(handle).catch(() => undefined);
     throw stopped();
   }
   opts.onHandle?.(handle);
   const partBytes = ticket?.partBytes ?? 8 * 1024 * 1024;
   const parts = ticket?.parts ?? Math.max(1, Math.ceil(file.size / partBytes));
-  const status = opts.handle ? await retried(() => client.driveUploadStatus(handle), opts.signal, sleep) : null;
-  // Finished already, its answer lost on the way back: finishing again answers the same file, nothing resent.
+  const status = opts.handle ? await retried(() => t.status(handle), opts.signal, sleep) : null;
+  // Finished already, its answer lost on the way back: finishing again answers the same, nothing resent.
   if (status?.state === "completed") {
     opts.onProgress?.(file.size);
-    return retried(() => client.driveFinishUpload(handle), opts.signal, sleep);
+    return retried(() => t.finish(handle), opts.signal, sleep);
   }
   const held = new Set(status?.received ?? []);
   const size = (n: number) => Math.min(partBytes, file.size - (n - 1) * partBytes);
@@ -72,12 +111,12 @@ export async function uploadFile(client: AdmetosClient, file: Blob & { name: str
   const worker = async () => {
     for (let n = queue.shift(); n !== undefined; n = queue.shift()) {
       const part = n;
-      await retried(() => client.driveSendPart(handle, part, file.slice((part - 1) * partBytes, part * partBytes)), opts.signal, sleep);
+      await retried(() => t.part(handle, part, file.slice((part - 1) * partBytes, part * partBytes)), opts.signal, sleep);
       sent += size(part);
       opts.onProgress?.(sent);
     }
   };
   await Promise.all(Array.from({ length: Math.min(PARALLEL, queue.length) }, worker));
   if (opts.signal?.aborted) throw stopped();
-  return retried(() => client.driveFinishUpload(handle), opts.signal, sleep);
+  return retried(() => t.finish(handle), opts.signal, sleep);
 }

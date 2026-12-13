@@ -9,7 +9,7 @@ import { type SessionRecord, Vault, type VaultStorage } from "./vault";
 import { ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, orbColor, orgEventsChannel, WorkspaceMembers } from "@admetos/contracts";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { returnPath } from "./paths";
-import { driveApi } from "./drive";
+import { driveApi, requestApi } from "./drive";
 import { type CollabPrincipal, collabPrincipalOf, peopleNames, toMembers, toSetupResult, toWallet, toWorkPage, viewerOf } from "./shapes";
 import type { SetupInput, SetupState } from "../src/client/types";
 
@@ -64,7 +64,21 @@ export default {
       if (p === "/auth/callback" && req.method === "GET") return await callback(req, env, url);
       if (p === "/auth/logout" && req.method === "POST") return await logout(req, env);
       if (p === "/auth/backchannel-logout" && req.method === "POST") return await backchannel(req, env);
+      if (p.startsWith("/api/requests/")) {
+        // A file request's holder is anyone with its link, signed in or not; writes still come only from this origin's page.
+        if (req.method !== "GET" && req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
+        return (await requestApi(req, env.DRIVE, url, env.SESSION_KEY, req.headers.get("cf-connecting-ip") ?? "")) ?? json({ error: "not_found" }, 404);
+      }
       if (p.startsWith("/api/")) return await api(req, env, url);
+      // The page a file request's link opens: its token is in the path, so nothing it loads may carry it on.
+      if (p.startsWith("/r/")) {
+        const page = await env.ASSETS.fetch(req);
+        const r = new Response(page.body, page);
+        r.headers.set("referrer-policy", "no-referrer");
+        r.headers.set("cache-control", "no-store");
+        r.headers.set("x-robots-tag", "noindex");
+        return r;
+      }
     } catch (e) {
       console.error(`web: ${req.method} ${p} failed: ${e instanceof Error ? e.message : "unknown"}`);
       return p.startsWith("/api/") ? json({ error: "unavailable" }, 503) : new Response("Sign-in is unavailable. Try again in a moment.", { status: 503 });

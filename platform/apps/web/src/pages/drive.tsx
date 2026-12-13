@@ -32,7 +32,7 @@ export function groupByApp(items: DriveItem[]): [string, DriveItem[]][] {
   return [...out];
 }
 
-const authorOf = (d: DriveItem) => d.by.name ?? (d.by.kind === "agent" ? "An agent" : d.by.kind === "app" ? appName(d.app) : "A teammate");
+const authorOf = (d: DriveItem) => d.by.name ?? (d.by.kind === "agent" ? "An agent" : d.by.kind === "app" ? appName(d.app) : d.by.kind === "link" ? "Upload link" : "A teammate");
 const openUrl = (id: string, download = false) => `/api/drive/files/${encodeURIComponent(id)}/open${download ? "?download=1" : ""}`;
 /** The version is named by when it changed, so a new version is never shown its old thumbnail. */
 const thumbUrl = (d: DriveItem) => `/api/drive/files/${encodeURIComponent(d.id)}/thumbnail?v=${encodeURIComponent(d.updatedAt)}`;
@@ -683,7 +683,7 @@ function Shares({ shares, onRemove }: { shares: DriveShareView[]; onRemove: (s: 
           <span className="min-w-0 flex-1">
             <span className="block truncate">{shareLabel(s)}</span>
             <span className="t-meta block text-faint">
-              {s.role === "editor" ? "Can edit" : "Can view"}
+              {s.role === "editor" ? "Can edit" : s.role === "upload" ? "Can upload" : "Can view"}
               {s.expiresAt ? ` · ${left(s.expiresAt)}` : ""}
             </span>
           </span>
@@ -819,10 +819,15 @@ function MoveSheet({ item, space, start, onClose, onMove }: { item: DriveItem; s
   );
 }
 
-type ShareTo = "person" | "agent" | "workspace" | "link";
+type ShareTo = "person" | "agent" | "workspace" | "link" | "request";
 const DAYS = ["1", "7", "30", "90"] as const;
+/** A file request ends within 30 days. */
+const REQUEST_DAYS = ["1", "7", "30"] as const;
 
-/** Share one file or folder: with a person, an agent, everyone in the workspace, or (a file only) anyone holding a link. */
+/**
+ * Share one file or folder: with a person, an agent, everyone in the workspace, or anyone holding a link. A
+ * file's link opens it; a folder's link only takes uploads into it (a file request).
+ */
 function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: boolean; onChange: () => void; onClose: () => void }) {
   const client = useClient();
   const isFile = item.kind !== "folder";
@@ -841,25 +846,28 @@ function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: 
   const people = members.status === "ready" ? members.data.members.filter((m) => !m.invited).map((m) => ({ value: m.id, label: m.name })) : null;
   const bots = agents.status === "ready" ? agents.data.map((a) => ({ value: a.id, label: a.name })) : null;
   const choices = to === "person" ? people : to === "agent" ? bots : null;
-  const grantee: DriveGranteeInput | null = to === "workspace" ? { kind: "workspace" } : to === "link" ? { kind: "link", days: Number(days) } : who.trim() ? { kind: to, id: who.trim() } : null;
+  const [note, setNote] = useState("");
+  const grantee: DriveGranteeInput | null = to === "request" ? null : to === "workspace" ? { kind: "workspace" } : to === "link" ? { kind: "link", days: Number(days) } : who.trim() ? { kind: to, id: who.trim() } : null;
+  const ready = to === "request" || grantee !== null;
   const known = detail.status === "ready" ? detail.data : [];
   const shares = [...known, ...added.filter((x) => !known.some((k) => k.id === x.id))];
   const share = async () => {
-    if (!grantee || busy) return;
+    if (!ready || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const r = await client.driveShare(item.id, grantee, to === "link" ? "viewer" : role);
+      const r = grantee ? await client.driveShare(item.id, grantee, to === "link" ? "viewer" : role) : await client.driveRequestFiles(item.id, { days: Number(days), ...(note.trim() ? { note: note.trim() } : {}) });
       setAdded((a) => [...a, r.share]);
       setLink(r.linkUrl);
       setWho("");
+      setNote("");
       onChange();
     } catch (e) {
       setError(failed(e, "Sharing"));
     }
     setBusy(false);
   };
-  const options: { value: ShareTo; label: string }[] = [...(solo ? [] : [{ value: "workspace" as const, label: "Workspace" }, { value: "person" as const, label: "Person" }]), { value: "agent", label: "Agent" }, ...(isFile ? [{ value: "link" as const, label: "Link" }] : [])];
+  const options: { value: ShareTo; label: string }[] = [...(solo ? [] : [{ value: "workspace" as const, label: "Workspace" }, { value: "person" as const, label: "Person" }]), { value: "agent", label: "Agent" }, isFile ? { value: "link", label: "Link" } : { value: "request", label: "Upload link" }];
   return (
     <Sheet
       open
@@ -868,7 +876,7 @@ function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: 
       footer={
         <>
           <Button onClick={onClose}>Done</Button>
-          <Button variant="primary" disabled={!grantee || busy} onClick={() => void share()}>
+          <Button variant="primary" disabled={!ready || busy} onClick={() => void share()}>
             Share
           </Button>
         </>
@@ -882,6 +890,7 @@ function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: 
             setTo(v);
             setWho("");
             setLink(null);
+            if (v === "request" && days === "90") setDays("30");
           }}
           options={options}
         />
@@ -897,8 +906,8 @@ function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: 
             </label>
           )
         ) : null}
-        {to === "link" ? (
-          <Segmented label="Link lasts" value={days} onChange={setDays} options={DAYS.map((d) => ({ value: d, label: d === "1" ? "1 day" : `${d} days` }))} />
+        {to === "link" || to === "request" ? (
+          <Segmented label="Link lasts" value={days} onChange={setDays} options={(to === "request" ? REQUEST_DAYS : DAYS).map((d) => ({ value: d, label: d === "1" ? "1 day" : `${d} days` }))} />
         ) : (
           <Segmented
             label="Access"
@@ -910,6 +919,14 @@ function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: 
             ]}
           />
         )}
+        {to === "request" ? (
+          <label className="flex flex-col gap-1.5">
+            <span className="t-meta text-faint">Note</span>
+            <span className="field rounded-lg">
+              <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} autoComplete="off" />
+            </span>
+          </label>
+        ) : null}
         {link ? (
           <div className="flex flex-col gap-1.5">
             <span className="t-meta text-faint">Copy it now. It is not shown again.</span>
@@ -970,6 +987,10 @@ function Author({ d }: { d: DriveItem }) {
       ) : d.by.kind === "agent" ? (
         <span className="feed-bot rounded-full !size-5">
           <Bot size={12} />
+        </span>
+      ) : d.by.kind === "link" ? (
+        <span className="feed-bot rounded-full !size-5">
+          <Upload size={12} />
         </span>
       ) : (
         <BrandLogo brand={d.app} size={20} />

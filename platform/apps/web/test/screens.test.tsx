@@ -4,7 +4,7 @@ import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import { App, preloadScreens } from "../src/app";
-import { fakeClient, type Scenario } from "../src/client/fake";
+import { fakeClient, PREVIEW_REQUEST, type Scenario } from "../src/client/fake";
 import { ClientError } from "../src/client/port";
 import { Load } from "../src/components/load";
 import { DataProvider, type Resource } from "../src/lib/data";
@@ -123,6 +123,28 @@ describe("screens", () => {
     ["/nowhere", "Nothing here"],
   ])("%s renders", async (path, expected) => {
     expect(text(await render("org", path))).toContain(expected);
+  });
+
+  it("a file request's link draws its folder, its note and a way to send files, and no app around them", async () => {
+    const seed = await seedFor("org");
+    const c = fakeClient("org");
+    seed.set(`request:${PREVIEW_REQUEST}`, await c.fileRequest(PREVIEW_REQUEST));
+    await preloadScreens();
+    const html = text(
+      renderToString(
+        <MemoryRouter initialEntries={[`/r/${PREVIEW_REQUEST}`]}>
+          <DataProvider client={c} seed={seed}>
+            <App />
+          </DataProvider>
+        </MemoryRouter>,
+      ),
+    );
+    expect(html).toContain("Reports");
+    expect(html).toContain("November receipts, please");
+    expect(html).toContain("Choose files");
+    // Nothing of the workspace: no navigation, no other files.
+    expect(html).not.toContain("Drive");
+    expect(html).not.toContain("November close");
   });
 
   it("a solo account's roster has no owner column or owner filter", async () => {

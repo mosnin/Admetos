@@ -447,6 +447,9 @@ const kindOf = (name: string, type: string): DriveItem["kind"] => {
   return "other";
 };
 
+/** The file request a preview opens at /r/<token>, on the Reports folder. */
+export const PREVIEW_REQUEST = `dfr_${"preview".padEnd(40, "0")}`;
+
 /**
  * Drive in memory: the fixture rows as a tree that uploads, folders, renames, moves, the trash, versions and
  * shares change, so previews and tests drive the page the way Drive would answer it.
@@ -470,6 +473,10 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       });
     }
   const uploads = new Map<string, { input: { name: string; bytes: number; mediaType?: string; folder: string | null; space?: DriveSpaceChoice; replace?: string }; parts: number; received: Set<number>; done: boolean; file?: string; version?: string }>();
+  /** File requests by token: the folder they send into and what the holder may read. One is seeded so a preview can open /r/<token>. */
+  const requests = new Map<string, { share: string; folder: string; note: string | null; expiresAt: string }>();
+  if (scenario !== "new") requests.set(PREVIEW_REQUEST, { share: "shr_request", folder: "fld_reports", note: "November receipts, please", expiresAt: new Date(FAKE_NOW + 7 * 86_400_000).toISOString() });
+  const sent = new Map<string, { token: string; name: string; bytes: number; parts: number; received: Set<number>; done: boolean }>();
   const need = (nid: string) => {
     const n = nodes.get(nid);
     if (!n) throw new ClientError("not_found");
@@ -647,6 +654,76 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
     driveUnshare: (sid: string) =>
       wait(() => {
         for (const n of nodes.values()) n.shares = n.shares.filter((x) => x.id !== sid);
+        for (const [t, r] of requests) if (r.share === sid) requests.delete(t);
+      }),
+    driveRequestFiles: (fid: string, input: { days: number; note?: string }) =>
+      wait(() => {
+        const n = need(fid);
+        if (n.item.kind !== "folder" || ![1, 7, 30].includes(input.days) || (input.note?.length ?? 0) > 200) throw new ClientError("invalid");
+        const expiresAt = new Date(FAKE_NOW + input.days * 86_400_000).toISOString();
+        const share: DriveShareView = { id: id("shr_req"), kind: "link", ref: null, name: null, role: "upload", expiresAt };
+        const token = `dfr_${share.id.slice(4).padEnd(32, "0")}`;
+        requests.set(token, { share: share.id, folder: fid, note: input.note?.trim() || null, expiresAt });
+        n.shares = [...n.shares, share];
+        return { share, linkUrl: `https://app.example.com/r/${token}` };
+      }),
+    fileRequest: (token: string) =>
+      wait(() => {
+        const r = requests.get(token);
+        const folder = r ? nodes.get(r.folder) : undefined;
+        if (!r || !folder || hidden(folder)) throw new ClientError("not_found");
+        return { folder: folder.item.name, note: r.note, expiresAt: r.expiresAt };
+      }),
+    requestStartUpload: (token: string, input: { name: string; bytes: number; mediaType?: string }) =>
+      wait(() => {
+        if (!requests.has(token)) throw new ClientError("not_found");
+        const name = valid(input.name);
+        if (input.bytes > 5 * 1024 ** 3) throw new ClientError("too_large");
+        const partBytes = 8 * 1024 * 1024;
+        const parts = Math.max(1, Math.ceil(input.bytes / partBytes));
+        const handle = id("req_");
+        sent.set(handle, { token, name, bytes: input.bytes, parts, received: new Set(), done: false });
+        return { handle, parts, partBytes };
+      }),
+    requestSendPart: (token: string, handle: string, n: number) =>
+      wait(() => {
+        const u = sent.get(handle);
+        if (!u || u.token !== token || u.done || !requests.has(token)) throw new ClientError("not_found");
+        if (n < 1 || n > u.parts) throw new ClientError("invalid");
+        u.received.add(n);
+      }),
+    requestUploadStatus: (token: string, handle: string) =>
+      wait(() => {
+        const u = sent.get(handle);
+        if (!u || u.token !== token || !requests.has(token)) throw new ClientError("not_found");
+        return { state: u.done ? ("completed" as const) : ("open" as const), received: u.done ? [] : [...u.received].sort((a, b) => a - b) };
+      }),
+    requestFinishUpload: (token: string, handle: string) =>
+      wait(() => {
+        const u = sent.get(handle);
+        const r = requests.get(token);
+        if (!u || u.token !== token || !r) throw new ClientError("not_found");
+        if (!u.done) {
+          if (u.received.size !== u.parts) throw new ClientError("conflict");
+          u.done = true;
+          const at = clock();
+          const fid = id("fl_req");
+          const vid = id("ver_req");
+          nodes.set(fid, {
+            item: { id: fid, urn: `urn:admetos:drive:file:${fid}` as DriveItem["urn"], name: u.name, kind: kindOf(u.name, ""), sizeBytes: u.bytes, app: "drive", updatedAt: at, by: { kind: "link", name: null } },
+            parent: r.folder,
+            space: need(r.folder).space,
+            trashedAt: null,
+            versions: [{ id: vid, version: 1, bytes: u.bytes, at }],
+            current: vid,
+            shares: [],
+          });
+        }
+        return { name: u.name, bytes: u.bytes, blocked: false };
+      }),
+    requestAbortUpload: (token: string, handle: string) =>
+      wait(() => {
+        if (sent.get(handle)?.token === token) sent.delete(handle);
       }),
   };
 }

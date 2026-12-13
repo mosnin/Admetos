@@ -25,8 +25,9 @@ const GovernancePage = chunk(() => import("./pages/governance"), "GovernancePage
 const BillingPage = chunk(() => import("./pages/billing"), "BillingPage");
 const OrgPage = chunk(() => import("./pages/org"), "OrgPage");
 const WelcomePage = chunk(() => import("./pages/welcome"), "WelcomePage");
+const RequestPage = chunk(() => import("./pages/request"), "RequestPage");
 
-const SCREENS = [HomePage, AgentsPage, AgentPage, WorkPage, ChatListPage, ChatThreadPage, DrivePage, ConnectionsPage, GovernancePage, BillingPage, OrgPage, WelcomePage];
+const SCREENS = [HomePage, AgentsPage, AgentPage, WorkPage, ChatListPage, ChatThreadPage, DrivePage, ConnectionsPage, GovernancePage, BillingPage, OrgPage, WelcomePage, RequestPage];
 
 /** Fetches every screen's chunk and the discussion's; the app calls it when the browser is idle, tests before rendering. */
 export const preloadScreens = () => Promise.all([...SCREENS, Discussion].map((s) => s.preload()));
@@ -86,7 +87,21 @@ function NotFound() {
   );
 }
 
+/** A file request's link (/r/<token>) needs no account: it draws without the shell, sign-in or the preloader. */
 export function App() {
+  const location = useLocation();
+  if (location.pathname.startsWith("/r/"))
+    return (
+      <Suspense fallback={<main className="min-h-svh" />}>
+        <Routes>
+          <Route path="/r/:token" element={<RequestPage />} />
+        </Routes>
+      </Suspense>
+    );
+  return <SignedIn />;
+}
+
+function SignedIn() {
   const location = useLocation();
   const viewer = useResource("viewer", (c) => c.viewer());
   // The preloader plays once after sign-in, and once when setup hands over to the dashboard.

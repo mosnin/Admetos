@@ -219,8 +219,8 @@ export interface DriveItem {
   /** The product whose space holds it (an app's attachments), or "drive" for the workspace's own files. */
   app: string;
   updatedAt: string;
-  /** Who added it. Drive keeps ids, not names: the name is known only for the viewer, otherwise null. */
-  by: { kind: "user" | "agent" | "app"; name: string | null };
+  /** Who added it. Drive keeps ids, not names: the name is known only for the viewer, otherwise null. "link": sent through a file request. */
+  by: { kind: "user" | "agent" | "app" | "link"; name: string | null };
   /** Set only in the trash view: when it went to the trash. */
   trashedAt?: string;
   /** Set when Drive has made a thumbnail of the current version (images). */
@@ -249,7 +249,8 @@ export interface DriveShareView {
   ref: string | null;
   /** A person's name ("Former member" once they left), or the viewer's own workspace; null when not known (an agent, another workspace, or Accounts did not answer). */
   name: string | null;
-  role: "viewer" | "editor";
+  /** "upload": a file request on a folder, whose holder may only send files into it. */
+  role: "viewer" | "editor" | "upload";
   expiresAt: string | null;
 }
 
@@ -271,6 +272,20 @@ export interface DriveUploadTicket {
   handle: string;
   parts: number;
   partBytes: number;
+}
+
+/** A file request as its holder sees it: the folder's name, the maker's note, and when it ends. Nothing else. */
+export interface DriveRequestView {
+  folder: string;
+  note: string | null;
+  expiresAt: string;
+}
+
+/** What a holder learns of a file they sent: its name and size, and whether the scan refused it. */
+export interface DriveRequestReceipt {
+  name: string;
+  bytes: number;
+  blocked: boolean;
 }
 
 /** An upload's state: still taking parts (and which arrived), or finished with the version it made. */

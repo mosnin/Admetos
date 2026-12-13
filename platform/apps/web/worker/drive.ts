@@ -4,7 +4,7 @@
 // upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
 import type { DriveCaller, DriveGrantee, DriveResult, DriveService, DriveShare, DriveSpace } from "@admetos/contracts";
 import type { DriveFolderView, DriveGranteeInput, DriveUploadState, DriveUploadTicket } from "../src/client/types";
-import { open, seal, sealKey } from "./seal";
+import { open, seal, sealKey, sha256url } from "./seal";
 import { driveCallerOf, type PeopleNames, toDriveDetail, toDriveFileItem, toDriveFolderItem, toDriveItems, toDriveShare } from "./shapes";
 import type { SessionRecord } from "./vault";
 
@@ -13,6 +13,9 @@ const PART_BYTES = 8 * 1024 * 1024;
 /** An upload ticket lives 24 hours in Drive (DRIVE_UPLOAD_TTL_SECONDS); its handle no longer. */
 const HANDLE_TTL_S = 24 * 3600;
 const LINK_DAYS = [1, 7, 30, 90];
+/** A file request ends within 30 days (DRIVE_REQUEST.maxDays). */
+const REQUEST_DAYS = [1, 7, 30];
+const REQUEST_TOKEN = /^dfr_[A-Za-z0-9]{32,64}$/;
 const ID = /^(fil|fld|ver|shr)_[A-Za-z0-9]{16,40}$/;
 
 const json = (body: unknown, status = 200, headers: HeadersInit = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
@@ -29,6 +32,7 @@ const STATUS: Record<string, [number, string]> = {
   conflict: [409, "conflict"],
   upload_closed: [409, "conflict"],
   idempotency_conflict: [409, "conflict"],
+  rate_limited: [429, "unavailable"],
 };
 
 function answer<T>(r: DriveResult<T>, ok: (v: T) => unknown): Response {
@@ -171,6 +175,17 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
     const ticket: DriveUploadTicket = { handle: await sealHandle(sessionKey, record.sub, { id: r.value.uploadId, token: r.value.token }), parts: r.value.parts, partBytes: r.value.partBytes };
     return json(ticket, 201);
   }
+  if (seg[0] === "folders" && idOk(seg[1], "fld_") && seg[2] === "requests" && seg.length === 3) {
+    const days = b.days;
+    const note = b.note === undefined || b.note === null || b.note === "" ? undefined : str(b.note, 200);
+    if (typeof days !== "number" || !REQUEST_DAYS.includes(days) || note === null) return json({ error: "invalid" }, 400);
+    const r = await drive.requestFiles(c, seg[1], { expiresAt: new Date(Date.now() + days * 86_400_000).toISOString(), ...(note ? { note } : {}) });
+    // The link is the app's own page for it: shown once here, never again.
+    return answer(r, (v) => ({
+      share: toDriveShare({ id: v.shareId, target: { kind: "folder", id: seg[1]! }, grantee: { kind: "link" }, role: "upload", expiresAt: v.expiresAt, createdAt: new Date().toISOString() }, workspace),
+      linkUrl: `${url.origin}/r/${v.token}`,
+    }));
+  }
   if (seg[0] === "folders" && seg.length === 1) {
     const name = str(b.name);
     const parent = b.parent === null || b.parent === undefined ? null : str(b.parent, 64);
@@ -217,4 +232,74 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
   }
   if (seg[0] === "shares" && idOk(seg[1], "shr_") && seg[2] === "revoke" && seg.length === 3) return answer(await drive.unshare(c, seg[1]), () => ({}));
   return json({ error: "not_found" }, 404);
+}
+
+/** The handle a request's holder names an upload by: sealed and bound to that one request, never to a person. */
+async function sealRequestHandle(secret: string, token: string, upload: { id: string; token: string }): Promise<string> {
+  return seal(await sealKey(secret), `drive-request:${await sha256url(token)}`, upload, HANDLE_TTL_S);
+}
+async function openRequestHandle(secret: string, token: string, handle: string): Promise<{ id: string; token: string } | null> {
+  if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(handle) || handle.length > 1024) return null;
+  return open<{ id: string; token: string }>(await sealKey(secret), `drive-request:${await sha256url(token)}`, handle);
+}
+
+/**
+ * /api/requests/<token> and below: a file request's holder, who need not be signed in (ADR 0053 decision 18).
+ * They read the folder's name and the note, and send files in through the same resumable upload; nothing
+ * else answers here. Drive asks afresh on every call whether the request still stands, and counts every call
+ * against the token and the address it came from. Answers null for a path this module does not own.
+ */
+export async function requestApi(req: Request, drive: DriveService | undefined, url: URL, sessionKey: string, address: string): Promise<Response | null> {
+  const p = url.pathname;
+  if (!p.startsWith("/api/requests/")) return null;
+  const headers = { "referrer-policy": "no-referrer", "x-robots-tag": "noindex" };
+  const out = (r: Response) => {
+    for (const [k, v] of Object.entries(headers)) r.headers.set(k, v);
+    return r;
+  };
+  if (!drive) return out(json({ error: "pending", waitingOn: "Drive service binding (ADR 0053)" }, 501));
+  const seg = p.slice("/api/requests".length).split("/").filter(Boolean).map(decodeURIComponent);
+  const token = seg[0] ?? "";
+  // A malformed token is refused like an unknown one, and is counted like one by Drive's limiter.
+  const at = { token: REQUEST_TOKEN.test(token) ? token : "dfr_" + "0".repeat(32), address };
+  const gone = () => out(json({ error: "not_found" }, 404));
+
+  if (req.method === "GET" && seg.length === 1) return out(answer(await drive.fileRequest(at), (v) => ({ folder: v.folderName, note: v.note, expiresAt: v.expiresAt })));
+  if (req.method === "GET" && seg[1] === "uploads" && seg.length === 3) {
+    const u = await openRequestHandle(sessionKey, token, seg[2]!);
+    if (!u) return gone();
+    const r = await drive.requestUploadStatus(at, u.id, u.token);
+    if (!r.ok) return out(answer(r, () => null));
+    if (r.value.status === "completed") return out(json({ state: "completed", received: [] }));
+    if (r.value.status === "open") return out(json({ state: "open", received: r.value.received }));
+    return out(r.value.status === "completing" ? json({ error: "unavailable" }, 503) : json({ error: "conflict" }, 409));
+  }
+  if (req.method !== "POST") return gone();
+
+  if (seg[1] === "uploads" && seg.length === 5 && seg[3] === "parts") {
+    const u = await openRequestHandle(sessionKey, token, seg[2]!);
+    const n = Number(seg[4]);
+    if (!u || !Number.isInteger(n) || n < 1) return gone();
+    if (Number(req.headers.get("content-length") ?? "0") > PART_BYTES) return out(json({ error: "too_large" }, 413));
+    const bytes = new Uint8Array(await req.arrayBuffer());
+    if (bytes.length > PART_BYTES) return out(json({ error: "too_large" }, 413));
+    return out(answer(await drive.requestPutPart(at, u.id, u.token, n, bytes), (r) => ({ n: r.n })));
+  }
+  if (seg[1] === "uploads" && seg.length === 4 && (seg[3] === "complete" || seg[3] === "abort")) {
+    const u = await openRequestHandle(sessionKey, token, seg[2]!);
+    if (!u) return gone();
+    if (seg[3] === "abort") return out(answer(await drive.abortRequestUpload(at, u.id, u.token), () => ({})));
+    return out(answer(await drive.completeRequestUpload(at, u.id, u.token), (v) => ({ name: v.name, bytes: v.bytes, blocked: v.blocked })));
+  }
+  if (seg[1] === "uploads" && seg.length === 2) {
+    const b = await body(req);
+    const name = b ? str(b.name) : null;
+    const bytes = b?.bytes;
+    if (!b || !name || typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0) return out(json({ error: "invalid" }, 400));
+    const r = await drive.startRequestUpload(at, { name, bytes, ...(typeof b.mediaType === "string" && b.mediaType ? { mediaType: b.mediaType.slice(0, 100) } : {}) });
+    if (!r.ok) return out(answer(r, () => null));
+    const ticket: DriveUploadTicket = { handle: await sealRequestHandle(sessionKey, token, { id: r.value.uploadId, token: r.value.token }), parts: r.value.parts, partBytes: r.value.partBytes };
+    return out(json(ticket, 201));
+  }
+  return gone();
 }
