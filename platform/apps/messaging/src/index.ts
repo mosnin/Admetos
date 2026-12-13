@@ -11,6 +11,7 @@ import { httpApprovalFeed, pumpApprovals } from "./govern.js";
 import { messagingManifest } from "./manifest.js";
 import { busTokens, drainOutbox, httpBusPublisher, pruneOutbox } from "./outbox.js";
 import { parsePhotonLines, photonProvider } from "./photon.js";
+import { httpGraphReader, slackSurfaces, type SlackSurfaces } from "./slack-surfaces.js";
 import { deliverDeferred, upkeep, type Core } from "./service.js";
 
 const log = createLogger("messaging");
@@ -128,7 +129,17 @@ async function providersFor(env: Env, sealKey: CryptoKey | null): Promise<Messag
   return all.filter((p) => p.channels().length > 0).sort((a, b) => rank(a) - rank(b));
 }
 
-async function coreFor(env: Env): Promise<{ core: Core; installs: InstallFlow[] }> {
+// The service's machine tokens, one cache per isolate so a token is reused until it nearly expires.
+let tokens: { key: string; get: ReturnType<typeof busTokens> } | undefined;
+function tokensFor(env: Env): ReturnType<typeof busTokens> | null {
+  if (!env.MESSAGING_CLIENT_ID || !env.MESSAGING_CLIENT_SECRET) return null;
+  const issuer = env.ISSUER || ADMETOS_ISSUER;
+  const key = `${issuer} ${env.MESSAGING_CLIENT_ID}`;
+  if (tokens?.key !== key) tokens = { key, get: busTokens({ issuer, clientId: env.MESSAGING_CLIENT_ID, clientSecret: env.MESSAGING_CLIENT_SECRET, fetch: outbound }) };
+  return tokens.get;
+}
+
+async function coreFor(env: Env): Promise<{ core: Core; installs: InstallFlow[]; slack?: SlackSurfaces }> {
   const sealKey = await sealKeyFor(env);
   const core: Core = { db: env.DB, providers: await providersFor(env, sealKey), now: Date.now, accountsUrl: accountsUrlOf(env), publicUrl: publicUrl(env) };
   const installs: InstallFlow[] = [];
@@ -147,7 +158,20 @@ async function coreFor(env: Env): Promise<{ core: Core; installs: InstallFlow[] 
       }),
     );
   }
-  return { core, installs };
+  // Slack's command, Home tab and unfurls (ADR 0070); the Graph's reads need the service's client and the bus.
+  let slack: SlackSurfaces | undefined;
+  if (sealKey && env.SLACK_SIGNING_SECRET) {
+    const token = tokensFor(env);
+    slack = slackSurfaces({
+      core,
+      signingSecret: env.SLACK_SIGNING_SECRET,
+      token: slackTokens(env.DB, sealKey),
+      graph: token && env.EVENTS_URL ? httpGraphReader({ eventsUrl: env.EVENTS_URL, token, fetch: outbound }) : undefined,
+      ...(env.SLACK_BASE_URL ? { baseUrl: env.SLACK_BASE_URL } : {}),
+      fetch: outbound,
+    });
+  }
+  return { core, installs, ...(slack ? { slack } : {}) };
 }
 
 // One verifier per isolate so the remote JWKS is cached between requests.
@@ -166,10 +190,12 @@ function verifiersFor(env: Env) {
 
 const handle = withTrace("messaging", async (request: Request, env: Env, ctx: ExecutionContext) => {
   const v = verifiersFor(env);
-  const { core, installs } = await coreFor(env);
+  const { core, installs, slack } = await coreFor(env);
   const app = createApp({
     core,
     installs,
+    ...(slack ? { slack } : {}),
+    defer: (work) => ctx.waitUntil(work),
     verify: (t) => v.service.verifyAccessToken(t),
     verifyPerson: (t) => v.person.verifyAccessToken(t),
     verifyAgent: (t) => verifyAgentToken(t, { issuer: v.issuer, audience: appAudience(MESSAGING_APP) }),
@@ -187,8 +213,8 @@ function scheduled(env: Env): Promise<void> {
       const deferred = await deliverDeferred(core);
       const { expired } = await upkeep(core);
       if (deferred || expired) log.info("upkeep", { deferred, expired });
-      if (env.MESSAGING_CLIENT_ID && env.MESSAGING_CLIENT_SECRET && env.EVENTS_URL) {
-        const token = busTokens({ issuer: env.ISSUER || ADMETOS_ISSUER, clientId: env.MESSAGING_CLIENT_ID, clientSecret: env.MESSAGING_CLIENT_SECRET, fetch: outbound });
+      const token = tokensFor(env);
+      if (token && env.EVENTS_URL) {
         const prompted = await pumpApprovals(core, httpApprovalFeed({ eventsUrl: env.EVENTS_URL, token, fetch: outbound }));
         const sent = await drainOutbox(env.DB, httpBusPublisher({ eventsUrl: env.EVENTS_URL, token, fetch: outbound }), Date.now());
         if (prompted || sent) log.info("bus", { approvalEvents: prompted, published: sent });

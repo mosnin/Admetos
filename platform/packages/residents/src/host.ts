@@ -114,7 +114,7 @@ const REMEMBER: ToolSpec = {
 };
 
 /**
- * Asking a person (ADR 0070). Read-only for the workspace: it changes nothing
+ * Asking a person (ADR 0071). Read-only for the workspace: it changes nothing
  * in an app, so a resident that only proposes may ask too. It ends the turn;
  * the answer, or its absence, wakes the next one.
  */
@@ -405,7 +405,7 @@ export class ResidentHost {
     await this.d.alarms.set(r.id, askAt !== null && (at === null || askAt < at) ? askAt : at);
   }
 
-  // ---- asking a person (ADR 0070) -------------------------------------------
+  // ---- asking a person (ADR 0071) -------------------------------------------
 
   /** Messaging says a question was answered: read it there (the event carries ids only) and wake on it. */
   private async answered(e: EventEnvelope, residents: ResidentRecord[]): Promise<void> {
@@ -569,7 +569,7 @@ export class ResidentHost {
 
   /**
    * Take every waiting wake (at most `MAX_PENDING`, oldest first) and run one
-   * turn on them all (ADR 0070). False when there was nothing to run. No turn
+   * turn on them all (ADR 0071). False when there was nothing to run. No turn
    * runs while the resident waits on a question it asked.
    */
   async runOne(id: string): Promise<boolean> {
@@ -796,7 +796,7 @@ export class ResidentHost {
   }
 
   /**
-   * The `ask` tool, at most once (ADR 0070). The ledger entry is written
+   * The `ask` tool, at most once (ADR 0071). The ledger entry is written
    * before Messaging is asked and the resident is parked on the question
    * before it leaves, so an answer can never arrive for a question the record
    * does not know. The question id is derived from the effect key.
@@ -1058,7 +1058,7 @@ function bounded(resident: string, pending: PendingWake[]): PendingWake[] {
   return pending;
 }
 
-/** What woke it, oldest first, each with its kind and time: one turn sees everything that is waiting (ADR 0070). */
+/** What woke it, oldest first, each with its kind and time: one turn sees everything that is waiting (ADR 0071). */
 export function wakesText(wakes: readonly PendingWake[]): string {
   const lines = wakes.map((w, i) => {
     const when = new Date(w.at).toISOString();

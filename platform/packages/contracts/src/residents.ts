@@ -200,7 +200,7 @@ export const RESIDENT_EVENT_TYPES = {
 
 /**
  * What can wake a resident's turn: the four declared wakes, a person's
- * summons, and the answer to a question it asked (ADR 0070), which a
+ * summons, and the answer to a question it asked (ADR 0071), which a
  * resident never declares: asking is what subscribes it.
  */
 export const WAKE_KINDS = ["event", "schedule", "mention", "quiet", "summons", "answer"] as const;
@@ -217,7 +217,7 @@ export const TurnEventData = z
     turn: z.string().regex(/^trn_[0-9a-z]{26}$/),
     /** The first wake the turn consumed. */
     wake: z.enum(WAKE_KINDS),
-    /** How many wakes it consumed, oldest first (ADR 0070). Absent: one. */
+    /** How many wakes it consumed, oldest first (ADR 0071). Absent: one. */
     wakes: z.number().int().min(1).max(16).optional(),
     outcome: z.enum(TURN_OUTCOMES),
     steps: z.number().int().nonnegative(),
@@ -266,7 +266,7 @@ export interface ResidentView {
   agentId?: string;
   pending: number;
   running: boolean;
-  /** The question it is waiting on, if any (ADR 0070): it takes no turn until it is answered or expires. */
+  /** The question it is waiting on, if any (ADR 0071): it takes no turn until it is answered or expires. */
   asking?: { question: string; to: string; expiresAt: string };
   instructions?: string;
   memory?: string;

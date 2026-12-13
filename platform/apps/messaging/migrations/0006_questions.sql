@@ -1,4 +1,4 @@
--- Questions an always-on agent asks one person (ADR 0070). The question's text travels as an ordinary outbound
+-- Questions an always-on agent asks one person (ADR 0071). The question's text travels as an ordinary outbound
 -- message (message_id), and is dropped once sent like any other; the answer is an ordinary inbound message
 -- (answer_message_id) kept for the inbox's retention. This row holds ids, the nonce's hash and the state; the
 -- nonce itself (nonce) is kept only until the question's message is recorded, so a retried ask resends the same

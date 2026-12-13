@@ -3,7 +3,7 @@ import { ACCOUNTS_EVENT_TYPES, MESSAGING_EVENT_TYPES, QUESTION_TTL_MS, messaging
 import { deliverDeferred, receive } from "../src/service.js";
 import { AGENT, ALICE, ALICE_PHONE, BOB, BOB_PHONE, ORG_A, ORG_B, OTHER_AGENT, agentToken, harness, lifecycleToken, manageToken, productToken } from "./harness.js";
 
-/** Questions an always-on agent asks a person (ADR 0070). */
+/** Questions an always-on agent asks a person (ADR 0071). */
 
 const Q1 = `qst_${"1".repeat(32)}`;
 const Q2 = `qst_${"2".repeat(32)}`;

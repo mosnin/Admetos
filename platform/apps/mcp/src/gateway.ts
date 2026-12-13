@@ -558,7 +558,7 @@ export function createGateway(deps: GatewayDeps) {
     if (idem !== undefined && (typeof idem !== "string" || !IDEMPOTENCY_KEY.test(idem))) {
       return { error: { code: -32602, message: `${IDEMPOTENCY_META} must be 1 to 200 of A-Z a-z 0-9 . _ : -` } };
     }
-    // Untrusted input the caller says it already holds (ADR 0070): recorded as the gateway's own label before
+    // Untrusted input the caller says it already holds (ADR 0071): recorded as the gateway's own label before
     // the check, so policy sees it. It can only add a label; one dated in the future counts from now.
     if (meta[UNTRUSTED_INPUT_META] !== undefined) {
       const parsed = TaintLabel.safeParse(meta[UNTRUSTED_INPUT_META]);

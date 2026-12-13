@@ -6,6 +6,7 @@ import { createApp } from "../src/app.js";
 import type { InstallFlow } from "../src/installs.js";
 import { messagingManifest } from "../src/manifest.js";
 import type { Core } from "../src/service.js";
+import type { SlackSurfaces } from "../src/slack-surfaces.js";
 import { testD1 } from "./d1.js";
 
 export const ISS = "https://accounts.admetos.org";
@@ -67,7 +68,7 @@ export function gatewayPersonToken(opts: { user?: string; orgId?: string } = {})
   return sign({ client_id: "cl_mcp", app: "mcp", scope: "messaging:read messaging:send", org: org(opts.orgId ?? ORG_A, "member") }, opts.user ?? ALICE, appAudience(MESSAGING_APP));
 }
 
-export function harness(opts: { provider?: boolean; providers?: (db: D1Database) => MessagingProvider[]; installs?: (db: D1Database) => InstallFlow[] } = {}) {
+export function harness(opts: { provider?: boolean; providers?: (db: D1Database) => MessagingProvider[]; installs?: (db: D1Database) => InstallFlow[]; slack?: (core: Core) => SlackSurfaces } = {}) {
   const { d1, raw } = testD1();
   const provider = fakeMessagingProvider();
   // A Tuesday, 12:00 UTC.
@@ -82,6 +83,7 @@ export function harness(opts: { provider?: boolean; providers?: (db: D1Database)
     verifyAgent: (t) => verifyAgentToken(t, { issuer: ISS, audience: appAudience(MESSAGING_APP), jwks }),
     manifest: messagingManifest("https://messaging.admetos.org"),
     ...(opts.installs ? { installs: opts.installs(d1) } : {}),
+    ...(opts.slack ? { slack: opts.slack(core) } : {}),
   });
 
   async function call(method: string, path: string, token: string | Promise<string> | null, body?: unknown) {

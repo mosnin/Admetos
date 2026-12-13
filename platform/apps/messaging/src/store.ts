@@ -115,6 +115,8 @@ export interface PromptRow {
   answered_at: number | null;
   decision: string | null;
   closed_at: number | null;
+  title: string | null;
+  sensitive: number | null;
 }
 
 export interface QuestionRow {

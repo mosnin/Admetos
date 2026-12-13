@@ -1698,7 +1698,7 @@ describe("untrusted output labels the caller (ADR 0040)", () => {
     expect(later.structuredContent).toMatchObject({ reasons: [{ code: "floor.irreversible_two_agents" }] });
   });
 
-  it("records untrusted input a caller says it holds, before the check, and never lets it clear a label (ADR 0070)", async () => {
+  it("records untrusted input a caller says it holds, before the check, and never lets it clear a label (ADR 0071)", async () => {
     w.catalog[0]!.tools = tools();
     const token = await agentToken();
     const label = { since: new Date(1_800_000_000_000 - 60_000).toISOString(), app: "messaging", tool: "question" };

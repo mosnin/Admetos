@@ -23,7 +23,7 @@ export function messagingManifest(publicUrl: string): Record<string, unknown> {
     publisher: { name: "Admetos", url: "https://admetos.org", firstParty: true },
     auth: {
       redirectUris: [`${base}/callback`],
-      scopes: ["openid", "messaging:read", "messaging:send", "events:publish", "events:subscribe"],
+      scopes: ["openid", "messaging:read", "messaging:send", "events:publish", "events:subscribe", "events:read"],
       agents: { scopes: ["messaging:read", "messaging:send"] },
     },
     events: {

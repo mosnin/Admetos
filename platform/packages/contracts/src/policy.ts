@@ -224,7 +224,7 @@ export type TaintLabel = z.infer<typeof TaintLabel>;
 
 /**
  * Where a caller says it already holds untrusted input the gateway never saw
- * (ADR 0070): `params._meta[UNTRUSTED_INPUT_META]`, a `TaintLabel`. The
+ * (ADR 0071): `params._meta[UNTRUSTED_INPUT_META]`, a `TaintLabel`. The
  * gateway records it as if it had returned that input itself. It can only add
  * a label, never clear or shorten one, so it is safe to accept from anyone;
  * the agent layer sends it on every call of a turn that read a person's reply.

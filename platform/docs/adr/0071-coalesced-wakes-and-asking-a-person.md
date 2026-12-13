@@ -1,4 +1,4 @@
-# 0070 Coalesced wakes and asking a person
+# 0071 Coalesced wakes and asking a person
 
 Status: accepted (2026-12-13). Amends ADR 0054 decision 5 (wakes drained one turn at a time) and adds a wake kind, `answer`. Amends ADR 0040 decision 3 (nobody but the gateway sets the label): a caller may now add a label, never clear or shorten one. Reuses ADR 0063's reply routing (a short code bound to the person's handle, claimed once) and the messaging service's consent, limits and quiet hours.
 
@@ -46,11 +46,11 @@ Both had to be closed without loosening anything 0054 holds: bounded turns, the 
 
 ## Migration
 
-Additive. `WAKE_KINDS` gains `answer`; `TurnEventData.wakes`, `ResidentView.asking` and `ResidentTurnView.turn.wakes` are optional. Messaging migration `0005_questions.sql` adds the `questions` table. A resident record without `asking` is not waiting on anything.
+Additive. `WAKE_KINDS` gains `answer`; `TurnEventData.wakes`, `ResidentView.asking` and `ResidentTurnView.turn.wakes` are optional. Messaging migration `0006_questions.sql` adds the `questions` table. A resident record without `asking` is not waiting on anything.
 
 ## Owner steps
 
-1. Apply messaging migration `0005_questions.sql` and deploy `apps/messaging`.
+1. Apply messaging migration `0006_questions.sql` and deploy `apps/messaging`.
 2. Give the agent layer's machine client `messaging:send` at the messaging audience, and subscribe it to `com.admetos.messaging.question.answered`.
 3. In the agent layer's Worker, pass `messagingAsks({ url, token })` as the host's `asks`. Without it residents are not offered `ask`.
 4. Deploy `apps/mcp` (the untrusted-input label).

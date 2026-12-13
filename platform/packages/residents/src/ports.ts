@@ -11,7 +11,7 @@ import type { EventEnvelope } from "@admetos/contracts";
 
 export type { WakeKind };
 
-/** How a question the resident asked ended (ADR 0070): the person's reply, or why there is none. */
+/** How a question the resident asked ended (ADR 0071): the person's reply, or why there is none. */
 export interface AnswerInput {
   question: string;
   outcome: "answered" | "expired" | "closed" | "unsent";
@@ -39,7 +39,7 @@ export interface PendingWake {
   retried?: boolean;
 }
 
-/** The question a resident is waiting on (ADR 0070). One at a time; no turn runs while it is open. */
+/** The question a resident is waiting on (ADR 0071). One at a time; no turn runs while it is open. */
 export interface OpenAsk {
   /** Messaging's question id, derived from the effect key that asked it. */
   id: string;
@@ -125,7 +125,7 @@ export interface TurnRecord {
   /** The first wake it consumed. */
   wake: WakeKind;
   wakeKey: string;
-  /** Every wake it consumed, oldest first (ADR 0070). */
+  /** Every wake it consumed, oldest first (ADR 0071). */
   wakes?: { key: string; kind: WakeKind }[];
   epoch: number;
   specHash: string;
@@ -196,12 +196,12 @@ export type GatewayOutcome =
 /** The org's MCP gateway: the only way a resident reaches an app. Govern, mandates, approvals and taint all apply there. */
 export interface GatewayPort {
   listTools(token: string, signal: AbortSignal): Promise<ToolSpec[]>;
-  /** `untrusted`: input the resident holds that the gateway never saw (a person's reply); the gateway labels the chain with it (ADR 0070). */
+  /** `untrusted`: input the resident holds that the gateway never saw (a person's reply); the gateway labels the chain with it (ADR 0071). */
   call(token: string, call: { name: string; arguments: Record<string, unknown>; idempotencyKey: string; untrusted?: TaintLabel }, signal: AbortSignal): Promise<GatewayOutcome>;
 }
 
 /**
- * Asking a person (ADR 0070): Messaging sends the question on the person's own
+ * Asking a person (ADR 0071): Messaging sends the question on the person's own
  * channel and claims their reply once. `ask` is idempotent by the question id.
  */
 export interface AskPort {

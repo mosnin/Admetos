@@ -329,7 +329,7 @@ export type SendStatus = (typeof SEND_STATUSES)[number];
  * stopped. `opted_out`: they sent STOP. `rate_limited`: over `SEND_LIMITS`.
  * `provider_unavailable`: nothing to send through. `withdrawn`: a question's
  * message that quiet hours held, withdrawn because the question closed before
- * it could go (ADR 0070).
+ * it could go (ADR 0071).
  */
 export const SEND_REFUSALS = ["not_permitted", "no_handle", "opted_out", "rate_limited", "provider_unavailable", "withdrawn"] as const;
 export type SendRefusal = (typeof SEND_REFUSALS)[number];
@@ -343,7 +343,7 @@ export const SendResult = z.object({
 });
 export type SendResult = z.infer<typeof SendResult>;
 
-// ---- questions (ADR 0070) ---------------------------------------------------------
+// ---- questions (ADR 0071) ---------------------------------------------------------
 
 /**
  * A question an always-on agent (a resident, ADR 0054) asks one person, which
@@ -454,7 +454,7 @@ export const MESSAGING_EVENT_TYPES = {
   /**
    * A person answered a question an always-on agent asked them, or the
    * question could not be sent after it was accepted (`outcome: "unsent"`,
-   * ADR 0070). Subject: the question's URN. `{org, person, question, agent,
+   * ADR 0071). Subject: the question's URN. `{org, person, question, agent,
    * message, outcome?}`. The answer's text is read from the service by the
    * asker, never carried here.
    */

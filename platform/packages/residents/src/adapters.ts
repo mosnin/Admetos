@@ -198,7 +198,7 @@ export function eventsBus(o: { url: string; token: (org: string) => Promise<stri
 }
 
 /**
- * Messaging's questions (ADR 0070), with the agent layer's machine token
+ * Messaging's questions (ADR 0071), with the agent layer's machine token
  * (`messaging:send`, app `agents`). A clear 4xx on asking is a refusal the
  * resident is told about; anything else that fails throws, and the host
  * treats the question as possibly sent.

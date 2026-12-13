@@ -417,7 +417,7 @@ describe("wakes and turns", () => {
   });
 });
 
-describe("coalesced wakes (ADR 0070)", () => {
+describe("coalesced wakes (ADR 0071)", () => {
   let w: ReturnType<typeof world>;
   beforeEach(() => {
     w = world();
@@ -510,7 +510,7 @@ describe("coalesced wakes (ADR 0070)", () => {
   });
 });
 
-describe("asking a person (ADR 0070)", () => {
+describe("asking a person (ADR 0071)", () => {
   let w: ReturnType<typeof world>;
   beforeEach(() => {
     w = world();
