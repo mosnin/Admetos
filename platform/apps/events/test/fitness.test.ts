@@ -79,6 +79,8 @@ function agent(h: ReturnType<typeof harness>) {
   h.sameAs(OPS, GOV);
 }
 
+let junk = 0;
+
 describe("the fitness ledger (ADR 0068)", () => {
   it("counts an agent's claims, verdicts, verifications and spend, under any of its names", async () => {
     const h = harness();
@@ -138,6 +140,10 @@ describe("the fitness ledger (ADR 0068)", () => {
     h.billed(AGT, "usage", -5_000_000, { app: "scalar" });
     h.billed(AGT, "usage", -5_000_000, { publisherOrg: OTHER });
     h.verified("vx", TASK, false, { app: "scalar" });
+    // Links that are not link objects, with no subjectUrn: ignored rather than breaking the read.
+    for (const links of [["not-a-link"], [1, null, true], { rel: "about", urn: TASK }, "about"]) {
+      h.event("poggle", "com.admetos.poggle.verification.failed", `urn:admetos:poggle:verification:junk${++junk}`, { links });
+    }
 
     const f = (await readAgentFitness(h.d1, ORG, OPS, 30, NOW))!;
     expect(f.claims).toEqual({ made: 1, open: 0, counts: { met: 1, missed: 0, refuted: 0, unevaluable: 0 } });

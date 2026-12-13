@@ -221,7 +221,7 @@ export async function readVerifications(db: D1Database, orgid: string, w: Window
   const only = subjects
     ? `AND (json_extract(envelope, '$.data.subjectUrn') IN (SELECT value FROM json_each(?4))
             OR EXISTS (SELECT 1 FROM json_each(envelope, '$.data.links') AS l
-                       WHERE json_extract(l.value, '$.rel') = 'about' AND json_extract(l.value, '$.urn') IN (SELECT value FROM json_each(?4))))`
+                       WHERE l.type = 'object' AND json_extract(l.value, '$.rel') = 'about' AND json_extract(l.value, '$.urn') IN (SELECT value FROM json_each(?4))))`
     : "";
   const { results } = await db
     .prepare(
