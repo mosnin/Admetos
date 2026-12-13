@@ -61,7 +61,7 @@ Limits:
 | `trash_file` / `restore_file` | write | `file` |
 | `share_file` | external | `file`, `granteeKind`, `granteeId?`, `role`, `expiresInDays?`. Answers `shareId`, and `linkUrl` for a link |
 | `unshare_file` | write | `share` |
-| `plan_bulk` | read, untrusted | `op` (`move`, `trash` or `restore`), `files` (up to 100 file URNs), `folder` (a move only; null is the root). Changes nothing. Answers `plan`, `digest`, `count`, `expiresAt` (15 minutes), `items` (`file`, `name`, `from`, `to`), `unchanged` and `refused` (`file`, `reason`) |
+| `plan_bulk` | read, untrusted | `op` (`move`, `trash` or `restore`), `files` (up to 100 file URNs), `folder` (a move only; null is the root). Changes nothing. Answers `plan`, `digest`, `count`, `expiresAt` (24 hours, as long as a held call waits), `items` (`file`, `name`, `from`, `to`), `unchanged` and `refused` (`file`, `reason`) |
 | `get_bulk_plan` | read, untrusted | `plan`. Its maker only: `state` (`open`, `applied`, `expired`) and, once applied, `applied` and `skipped` |
 | `apply_bulk_plan` | write, `count` records | `plan`, `digest`, `count`, all as `plan_bulk` answered. Answers `applied`, `skipped` (`file`, `reason`) and `undo` (`plan`, `digest`, `count`) |
 
