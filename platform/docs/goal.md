@@ -123,7 +123,9 @@ Wave 2 landed on 13 December 2026, with four additions from the owner: a Drive f
 - Slack surfaces: Admetos #34, ADR 0070, the `/admetos` command (ask, brief, approvals), the App Home tab and record unfurls, each acting only as the member's linked person (messaging migration 0005).
 - Stored: agentwiki #139, every memory read path screened the same way (`entity_first` returns `{entities, memories}`; a REST page can be short and says how many were hidden).
 - Agents in residence: Admetos #35, ADR 0071, wakes batched into one turn and a durable `ask`: a resident asks a person one question on their own handle and waits, the answer wakes it, a reply is untrusted input for the workspace's window even across turns, and a question that cannot reach the person settles as unsent (messaging migration 0006).
+- Untrusted event wakes: Admetos #37, ADR 0071 decision 13, a wake about a record that came from another app (a `from` link, a held call, intake on another app's behalf) labels its turn and later turns the same way a person's reply does.
+- Drive files have rooms: Admetos #38, ADR 0073, every file gets a Collab room made on first open; Drive decides who may join, comment or be mentioned, trash closes it to comments, and threads anchor to a version.
 
-Next, in dependency order: agents in residence use Stored for memory; event wakes about records that came from another app carry the untrusted label; a Collab room per Drive file; plan-first bulk operations; Burst as Drive's desktop sync client; folder links.
+Next, in dependency order: agents in residence use Stored for memory; plan-first bulk operations; Burst as Drive's desktop sync client; folder links.
 
 Open before wave 3: migrations unapplied in production (events 0010 and 0011, Scalar lockdown and signals, Stored storehouses and consolidation, Poggle evals and ledger, Marketer 0049 to 0051, TellMe Convex, Drive 0003, Messaging 0005 and 0006, Heat Ray Convex); the Slack app and its secrets; GitHub Actions blocked by billing on several repositories; burst #3 waits on a Mac build.
