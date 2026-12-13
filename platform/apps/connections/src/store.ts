@@ -220,27 +220,38 @@ export async function slackChoiceOf(db: D1Database, id: string): Promise<{ selec
 const KNOWLEDGE_LINK = `toolkit = '${SLACK_TOOLKIT}' AND owner_kind = 'person' AND status != 'revoked'`;
 
 /**
- * Move a person's Slack link to its next revision and mark `writer` as the
- * batch that did, only while `when` holds (a boolean SQL expression over the
- * row) and the link is still a person's Slack link that is not revoked. The
- * statements after it in the batch that must land only with it are guarded on
- * `choice_writer = writer`.
+ * Move every person's Slack link matching `where` (a boolean SQL expression
+ * over the row) to its next revision and mark `writer` as the batch that did,
+ * so the statements after it in the batch that must land only with it are
+ * guarded on `choice_writer = writer`. Only links still a person's Slack link
+ * that is not revoked move.
  */
-export function slackBumpStatement(db: D1Database, id: string, writer: string, now: number, when: { sql: string; binds: unknown[] } = { sql: "1", binds: [] }): D1PreparedStatement {
+export function slackBumpWhereStatement(db: D1Database, writer: string, now: number, where: { sql: string; binds: unknown[] }): D1PreparedStatement {
   return db
-    .prepare(`UPDATE connections SET choice_revision = choice_revision + 1, choice_writer = ?, updated_at = ? WHERE id = ? AND ${KNOWLEDGE_LINK} AND (${when.sql})`)
-    .bind(writer, now, id, ...when.binds);
+    .prepare(`UPDATE connections SET choice_revision = choice_revision + 1, choice_writer = ?, updated_at = ? WHERE ${KNOWLEDGE_LINK} AND (${where.sql})`)
+    .bind(writer, now, ...where.binds);
+}
+
+/** `slackBumpWhereStatement` for one link, only while `when` holds. */
+export function slackBumpStatement(db: D1Database, id: string, writer: string, now: number, when: { sql: string; binds: unknown[] } = { sql: "1", binds: [] }): D1PreparedStatement {
+  return slackBumpWhereStatement(db, writer, now, { sql: `id = ? AND (${when.sql})`, binds: [id, ...when.binds] });
+}
+
+/** A statement's guard: it lands only for the batch that `writer` marked on the connection. */
+export function writerGuard(id: string, writer: string): { sql: string; binds: unknown[] } {
+  return { sql: "EXISTS (SELECT 1 FROM connections WHERE id = ? AND choice_writer = ?)", binds: [id, writer] };
 }
 
 /**
- * `channels_changed` for a link whose revision `writer` moved, in the same
- * batch: its whole knowledge state as it stands when the statement runs,
- * read by SQL from the rows the batch just wrote, so the event can never
- * disagree with the revision it names. Ids only: the choice, what is
- * readable, the products granted and the status. Nothing is written when the
- * batch did not win the revision.
+ * `channels_changed` for each link whose revision `writer` moved in the same
+ * batch (only `id`, when given): its whole knowledge state as it stands when
+ * the statement runs, read by SQL from the rows the batch just wrote, so the
+ * event can never disagree with the revision it names. Ids only: the choice,
+ * what is readable, the products granted and the status. Nothing is written
+ * for a link the batch did not move. The event id is the writer's and the
+ * link's, so each link gets exactly one.
  */
-export function slackStateEventStatement(db: D1Database, id: string, writer: string, reason: SlackChannelsChanged["reason"], actor: { type: "user" | "system"; id: string }, now: number): D1PreparedStatement {
+export function slackStateEventStatement(db: D1Database, id: string | undefined, writer: string, reason: SlackChannelsChanged["reason"], actor: { type: "user" | "system"; id: string }, now: number): D1PreparedStatement {
   const channels = (readable: boolean) =>
     `json((SELECT json_group_array(channel_id) FROM (SELECT channel_id FROM slack_channels WHERE connection_id = c.id${readable ? " AND readable = 1" : ""} ORDER BY chosen_at, channel_id)))`;
   const apps = "json((SELECT json_group_array(substr(grantee, 5)) FROM (SELECT grantee FROM grants WHERE connection_id = c.id AND substr(grantee, 1, 4) = 'app:' ORDER BY created_at, grantee)))";
@@ -248,7 +259,8 @@ export function slackStateEventStatement(db: D1Database, id: string, writer: str
   return db
     .prepare(
       `INSERT INTO outbox (id, org_id, type, subject, data, actor_type, actor_id, traceparent, created_at)
-       SELECT ?, c.org_id, ?, ?, ${data}, ?, ?, ?, ? FROM connections c WHERE c.id = ? AND c.choice_writer = ? ON CONFLICT (id) DO NOTHING`,
+       SELECT ? || '.' || c.id, c.org_id, ?, ? || c.id, ${data}, ?, ?, ?, ? FROM connections c WHERE c.choice_writer = ? AND ${KNOWLEDGE_LINK.replace(/(toolkit|owner_kind|status) /g, "c.$1 ")} AND (? IS NULL OR c.id = ?)
+       ORDER BY c.created_at, c.id ON CONFLICT (id) DO NOTHING`,
     )
-    .bind(newId("evt"), CONNECTIONS_EVENT_TYPES.channelsChanged, connectionsUrn("connection", id), reason, actor.type, actor.id, outboundTraceparent() ?? null, now, id, writer);
+    .bind(writer, CONNECTIONS_EVENT_TYPES.channelsChanged, connectionsUrn("connection", ""), reason, actor.type, actor.id, outboundTraceparent() ?? null, now, writer, id ?? null, id ?? null);
 }

@@ -46,9 +46,10 @@ import {
   receiptStatement,
   revokeStatement,
   setInstantStatement,
-  setStatusStatement,
   slackBumpStatement,
+  slackBumpWhereStatement,
   slackChoiceOf,
+  writerGuard,
   slackStateEventStatement,
   type Connection,
 } from "./store.js";
@@ -374,16 +375,19 @@ async function refreshPending(core: Core, connections: Connection[]): Promise<vo
       const a = await core.provider.account(c.providerAccountId);
       const status = !a ? "failed" : a.status;
       if (status !== "pending") {
-        // A person's Slack link publishes its new status with its knowledge state, in the change's own batch (ADR 0069).
+        // A transition from the state this request read, never an overwrite: the status, a person's Slack link's
+        // revision and both events land as one conditional unit, so a refresh that lost the race to another
+        // changes nothing and publishes nothing (ADR 0069).
         const writer = newId("evt");
-        const knowledge = isKnowledgeLink(c);
-        await core.db.batch([
-          ...(knowledge ? [slackBumpStatement(core.db, c.id, writer, now, { sql: "status = 'pending'", binds: [] })] : []),
-          setStatusStatement(core.db, c.id, status, now),
-          ...(status === "active" ? [eventStatement(core.db, { orgId: c.orgId, type: CONNECTIONS_EVENT_TYPES.connected, subject: connectionsUrn("connection", c.id), data: { toolkit: c.toolkit, owner: c.owner }, actor: { type: "system", id: "connections" } }, now)] : []),
-          ...(knowledge ? [slackStateEventStatement(core.db, c.id, writer, "status", { type: "system", id: "connections" }, now)] : []),
+        const won = writerGuard(c.id, writer);
+        const results = await core.db.batch([
+          core.db.prepare("UPDATE connections SET status = ?, choice_writer = ?, updated_at = ? WHERE id = ? AND status = 'pending'").bind(status, writer, now, c.id),
+          ...(isKnowledgeLink(c) ? [slackBumpStatement(core.db, c.id, writer, now, { sql: "choice_writer = ?", binds: [writer] })] : []),
+          ...(status === "active" ? [eventStatement(core.db, { orgId: c.orgId, type: CONNECTIONS_EVENT_TYPES.connected, subject: connectionsUrn("connection", c.id), data: { toolkit: c.toolkit, owner: c.owner }, actor: { type: "system", id: "connections" } }, now, undefined, won)] : []),
+          ...(isKnowledgeLink(c) ? [slackStateEventStatement(core.db, c.id, writer, "status", { type: "system", id: "connections" }, now)] : []),
         ]);
-        c.status = status;
+        const moved = ((results[0] as D1Result | undefined)?.meta.changes ?? 0) > 0;
+        c.status = moved ? status : ((await getConnection(core.db, c.orgId, c.id))?.status ?? c.status);
       }
     } catch (err) {
       log.warn("refreshing a pending connection failed", { connection: c.id, ...errorFields(err) });
@@ -405,16 +409,21 @@ function isKnowledgeLink(c: Connection): boolean {
 async function changeGrant(core: Core, c: Connection, g: Grantee, op: "put" | "delete", by: string): Promise<void> {
   const { db } = core;
   const now = core.now();
-  const stmt = op === "put" ? putGrantStatement(db, c, g, by, now) : deleteGrantStatement(db, c, g);
   if (g.kind !== "app" || !isKnowledgeLink(c)) {
-    await stmt.run();
+    await (op === "put" ? putGrantStatement(db, c, g, by, now) : deleteGrantStatement(db, c, g)).run();
     return;
   }
+  // The grant, the revision and the event land together or not at all: the bump runs only when the grant really
+  // changes and the link is still a person's live Slack link, and the grant itself only for the batch that bumped.
   const writer = newId("evt");
   const held = "EXISTS (SELECT 1 FROM grants WHERE connection_id = ? AND grantee = ?)";
+  const won = writerGuard(c.id, writer);
+  const key = granteeKey(g);
   await db.batch([
-    slackBumpStatement(db, c.id, writer, now, { sql: op === "put" ? `NOT ${held}` : held, binds: [c.id, granteeKey(g)] }),
-    stmt,
+    slackBumpStatement(db, c.id, writer, now, { sql: op === "put" ? `NOT ${held}` : held, binds: [c.id, key] }),
+    op === "put"
+      ? db.prepare(`INSERT INTO grants (connection_id, org_id, grantee, created_by, created_at) SELECT ?, ?, ?, ?, ? WHERE ${won.sql} ON CONFLICT (connection_id, grantee) DO NOTHING`).bind(c.id, c.orgId, key, by, now, ...won.binds)
+      : db.prepare(`DELETE FROM grants WHERE connection_id = ? AND grantee = ? AND ${won.sql}`).bind(c.id, key, ...won.binds),
     slackStateEventStatement(db, c.id, writer, "grants", { type: "user", id: by }, now),
   ]);
 }
@@ -553,16 +562,14 @@ export async function applyLifecycle(core: Core, orgId: string, delivery: Lifecy
         stmts.push(db.prepare("DELETE FROM grants WHERE org_id = ? AND grantee = ?").bind(orgId, granteeKey({ kind: "agent", id: effect.agentId })));
         break;
       case "app": {
-        // A person's Slack link that loses the product publishes its new state, so the product forgets it (ADR 0069).
+        // Every person's Slack link that loses the product moves to its next revision and publishes its new state,
+        // in the batch that deletes the grants, chosen by the same predicate inside the batch, so no link can lose
+        // the grant without its event (ADR 0069).
         const key = granteeKey({ kind: "app", id: effect.appId });
-        const { results } = await db
-          .prepare("SELECT c.id FROM grants g JOIN connections c ON c.id = g.connection_id WHERE g.org_id = ? AND g.grantee = ? AND c.toolkit = ? AND c.owner_kind = 'person' AND c.status != 'revoked'")
-          .bind(orgId, key, SLACK_TOOLKIT)
-          .all<{ id: string }>();
         const writer = newId("evt");
-        for (const r of results) stmts.push(slackBumpStatement(db, r.id, writer, now, { sql: "EXISTS (SELECT 1 FROM grants WHERE connection_id = ? AND grantee = ?)", binds: [r.id, key] }));
+        stmts.push(slackBumpWhereStatement(db, writer, now, { sql: "org_id = ? AND id IN (SELECT connection_id FROM grants WHERE org_id = ? AND grantee = ?)", binds: [orgId, orgId, key] }));
         stmts.push(db.prepare("DELETE FROM grants WHERE org_id = ? AND grantee = ?").bind(orgId, key));
-        for (const r of results) stmts.push(slackStateEventStatement(db, r.id, writer, "grants", { type: "system", id: "accounts" }, now));
+        stmts.push(slackStateEventStatement(db, undefined, writer, "grants", { type: "system", id: "accounts" }, now));
         break;
       }
     }

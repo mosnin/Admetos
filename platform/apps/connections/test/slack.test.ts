@@ -16,6 +16,7 @@ import {
 } from "@admetos/contracts";
 import { ADMIN, AGENT, ALICE, BOB, CALLBACK, ORG_A, ORG_B, agentToken, gatewayPersonToken, harness, lifecycleToken, manageToken, productPersonToken, productToken } from "./harness.js";
 import { SLACK_LIST_TOOL, SLACK_RECHECK_MS, parseChannelPage, recheckSlackChoices } from "../src/slack.js";
+import { grant, refresh } from "../src/service.js";
 
 /**
  * A Slack workspace as the fake provider answers it: 450 channels over three
@@ -518,6 +519,56 @@ describe("grants and status reach consumers as channels_changed (ADR 0069)", () 
     const failed = states(h, failing);
     expect(failed.map((d) => [d.status, d.revision, d.reason])).toEqual([["failed", 1, "status"]]);
     expect(slackKnowledgeToForgetOnEvent([{ id: "k1", connectionId: failing, channel: ID(3) }], { type: CONNECTIONS_EVENT_TYPES.channelsChanged, subject: `urn:admetos:connections:connection:${failing}`, data: failed[0] })).toEqual(["k1"]);
+  });
+
+  it("treats a status change as a transition: of two refreshes that read the same pending link, only the first lands", async () => {
+    const h = harness();
+    const started = await h.call("POST", "/v1/manage/connections", manageToken(), { toolkit: "slack", owner: "person", callbackUrl: CALLBACK });
+    const id = started.json.connection.id as string;
+    // Both refreshes read the link as pending before either writes; the provider then answers active, then failed.
+    const answers: ("active" | "failed")[] = ["active", "failed"];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let asked = 0;
+    const provider = h.core.provider!;
+    h.core.provider = {
+      ...provider,
+      async account(accountId) {
+        const a = await provider.account(accountId);
+        const status = answers[asked++]!;
+        if (asked === 2) release();
+        await gate;
+        // The first answer writes before the second.
+        if (status === "failed") await new Promise((r) => setTimeout(r, 5));
+        return a ? { ...a, status } : a;
+      },
+    };
+    const v = { id: ALICE, admin: false };
+    await Promise.all([refresh(h.core, ORG_A, v, id), refresh(h.core, ORG_A, v, id)]);
+    expect(asked).toBe(2);
+    expect((h.raw.prepare("SELECT status, choice_revision AS revision FROM connections WHERE id = ?").get(id) as { status: string; revision: number })).toEqual({ status: "active", revision: 1 });
+    expect(states(h, id).map((d) => [d.status, d.revision])).toEqual([["active", 1]]);
+    expect(outbox(h).filter((e) => e.type === CONNECTIONS_EVENT_TYPES.connected && e.subject.endsWith(id))).toHaveLength(1);
+  });
+
+  it("writes no grant whose revision and event did not land", async () => {
+    const h = harness();
+    const id = await h.connected("slack", "person");
+    // The link is revoked after the grant read it and before its batch runs: nothing is granted and nothing published.
+    const db = h.core.db;
+    h.core.db = {
+      ...db,
+      prepare: db.prepare.bind(db),
+      batch: async (stmts: D1PreparedStatement[]) => {
+        h.raw.prepare("UPDATE connections SET status = 'revoked' WHERE id = ?").run(id);
+        h.core.db = db;
+        return db.batch(stmts);
+      },
+    } as D1Database;
+    await grant(h.core, ORG_A, { id: ALICE, admin: false }, id, { kind: "app", id: "stored" });
+    expect(h.core.db).toBe(db);
+    expect(h.raw.prepare("SELECT COUNT(*) AS n FROM grants WHERE connection_id = ?").get(id)).toEqual({ n: 0 });
+    expect(states(h, id).map((d) => d.reason)).toEqual(["status"]);
   });
 
   it("publishes for every person's link a removed product held, and never for an org's link or another toolkit", async () => {
