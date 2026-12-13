@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ACCOUNTS_EVENT_TYPES, MESSAGING_EVENT_TYPES, QUESTION_TTL_MS, messagingUrn } from "@admetos/contracts";
-import { deliverDeferred, receive } from "../src/service.js";
+import { applyReceipts, deliverDeferred, receive } from "../src/service.js";
 import { AGENT, ALICE, ALICE_PHONE, BOB, BOB_PHONE, ORG_A, ORG_B, OTHER_AGENT, agentToken, harness, lifecycleToken, manageToken, productToken } from "./harness.js";
 
 /** Questions an always-on agent asks a person (ADR 0071). */
@@ -201,6 +201,43 @@ describe("questions an agent asks a person", () => {
     await deliverDeferred(h.core);
     expect(answered(h)).toHaveLength(1);
     expect((await read(h)).json.question.status).toBe("refused");
+  });
+
+  it("settles a question as unsent, once, when the provider reports its message was not delivered", async () => {
+    const h = harness();
+    await ready(h);
+    expect((await ask(h)).json.question.status).toBe("open");
+    const sent = h.raw.prepare("SELECT m.provider, m.provider_message_id AS pid FROM messages m JOIN questions q ON q.message_id = m.id WHERE q.id = ?").get(Q1) as { provider: string; pid: string };
+    // Accepted by the provider, nothing heard yet: still open.
+    expect((await read(h)).json.question.status).toBe("open");
+    expect(answered(h)).toHaveLength(0);
+    const receipt = (id: string, status: "failed" | "delivered") => ({ deliveryId: id, providerMessageId: sent.pid, status, at: h.state.clock });
+    expect(await applyReceipts(h.core, sent.provider, [receipt("rcp_1", "failed")])).toBe(1);
+    // Settled by the receipt itself, before anyone reads it.
+    expect(h.raw.prepare("SELECT status, reason FROM questions WHERE id = ?").get(Q1)).toEqual({ status: "refused", reason: "undelivered" });
+    expect(answered(h)).toHaveLength(1);
+    expect((await read(h)).json.question).toMatchObject({ status: "refused", reason: "undelivered" });
+    expect(answered(h).map((e) => JSON.parse(e.data))).toEqual([expect.objectContaining({ question: Q1, outcome: "unsent" })]);
+    // The same receipt again, and a late "delivered": the message's own receipts as ever, the question stays settled.
+    expect(await applyReceipts(h.core, sent.provider, [receipt("rcp_1", "failed")])).toBe(0);
+    await applyReceipts(h.core, sent.provider, [receipt("rcp_2", "delivered")]);
+    expect(h.raw.prepare("SELECT delivery FROM messages WHERE provider_message_id = ?").get(sent.pid)).toEqual({ delivery: "delivered" });
+    expect((await read(h)).json.question.status).toBe("refused");
+    expect(answered(h)).toHaveLength(1);
+    // A reply now is an ordinary message.
+    await h.inbound(ALICE_PHONE, "Acme");
+    expect(answered(h)).toHaveLength(1);
+  });
+
+  it("reads a question whose message failed delivery as unsent even if the receipt left it open", async () => {
+    const h = harness();
+    await ready(h);
+    await ask(h);
+    // As if an older build recorded the failed receipt without settling the question.
+    h.raw.prepare("UPDATE messages SET delivery = 'failed' WHERE id = (SELECT message_id FROM questions WHERE id = ?)").run(Q1);
+    expect((await read(h)).json.question).toMatchObject({ status: "refused", reason: "undelivered" });
+    expect((await read(h)).json.question.status).toBe("refused");
+    expect(answered(h).map((e) => JSON.parse(e.data).outcome)).toEqual(["unsent"]);
   });
 
   it("does not send a held question that expired before quiet hours ended, even if nobody closed it", async () => {

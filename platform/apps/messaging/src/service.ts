@@ -891,8 +891,12 @@ export async function applyReceipts(core: Core, via: string, receipts: readonly 
       .first<MessageRow & { delivery: string | null }>();
     if (!m || (RECEIPT_RANK[m.delivery ?? ""] ?? 0) >= RECEIPT_RANK[r.status]!) continue;
     if (r.status === "failed" && m.delivery) continue;
+    // A question whose message the provider reports it could not deliver is settled as unsent in the same batch
+    // (ADR 0071). A later "delivered" never reopens it: the settlement only moves an open question.
+    const q = messageUndelivered({ ...m, delivery: r.status }) ? await core.db.prepare("SELECT * FROM questions WHERE message_id = ? AND status = 'open'").bind(m.id).first<QuestionRow>() : null;
     await core.db.batch([
       core.db.prepare("UPDATE messages SET delivery = ?, delivery_at = ? WHERE id = ?").bind(r.status, r.at, m.id),
+      ...(q ? unsent(core, q, m.id, "undelivered", now) : []),
       eventStatement(
         core.db,
         { orgId: m.org_id, type: MESSAGING_EVENT_TYPES.delivered, subject: messagingUrn("message", m.id), data: { person: m.person_id, message: m.id, sender: m.party, ...(m.channel ? { channel: m.channel } : {}), status: r.status } },
@@ -1064,14 +1068,22 @@ function unsent(core: Core, q: Pick<QuestionRow, "id" | "org_id" | "person_id" |
 }
 
 /**
+ * A message that never reached the person: refused or failed before it went, or reported by the provider as not
+ * delivered (providers report every terminal non-delivery, bounced and undelivered included, as `failed`).
+ */
+export function messageUndelivered(m: { status: string; delivery?: string | null }): boolean {
+  return m.status === "refused" || m.status === "failed" || m.delivery === "failed";
+}
+
+/**
  * A question and its message never disagree: an open question whose message ended without going (refused, failed)
  * is settled as unsent before anyone reads it, whichever path recorded the message's end (ADR 0071).
  */
 async function reconciled(core: Core, q: QuestionRow): Promise<QuestionRow> {
   if (q.status !== "open" || !q.message_id) return q;
-  const m = await core.db.prepare("SELECT status, reason FROM messages WHERE id = ?").bind(q.message_id).first<{ status: string; reason: string | null }>();
-  if (m?.status !== "refused" && m?.status !== "failed") return q;
-  await core.db.batch(unsent(core, q, q.message_id, m.reason ?? m.status, core.now()));
+  const m = await core.db.prepare("SELECT status, reason, delivery FROM messages WHERE id = ?").bind(q.message_id).first<{ status: string; reason: string | null; delivery: string | null }>();
+  if (!m || !messageUndelivered(m)) return q;
+  await core.db.batch(unsent(core, q, q.message_id, m.status === "sent" ? "undelivered" : (m.reason ?? m.status), core.now()));
   return (await questionRow(core, q.id)) ?? q;
 }
 
