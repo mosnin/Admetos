@@ -168,3 +168,14 @@ DROP TABLE audit_log_copy;
 CREATE INDEX audit_org ON audit_log (org_id, at);
 CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
 CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+
+-- ---- member_mark: the newest membership version applied per person ------------------------------------
+-- Accounts' role changes arrive in any order. A change applies only when it is not older than the newest one
+-- applied (`membershipChangeApplies`), so a demotion delivered before an earlier promotion still wins. The
+-- mark outlives the membership: a removal never resets it.
+CREATE TABLE member_mark (
+  org_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  version INTEGER NOT NULL CHECK (version >= 1),
+  PRIMARY KEY (org_id, user_id)
+);

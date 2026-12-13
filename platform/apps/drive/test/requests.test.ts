@@ -175,6 +175,120 @@ describe("file requests", () => {
     await expect(fileRequest(w.drive, r.token)).rejects.toMatchObject({ code: "not_found" });
   });
 
+  it("ends when its maker's role no longer lets them make it, newest change first", async () => {
+    const w = world();
+    // A departed member's private folder: only an owner or admin reaches it.
+    const folder = await createFolder(w.drive, person(BOB), { space: { kind: "private", userId: BOB }, parentId: null, name: "Bob's" });
+    const left = { id: "evt_left0003", source: "adm://accounts", type: "com.admetos.accounts.member.removed", orgid: ORG, data: { org: ORG, memberId: "mem_bob00001", userId: BOB, role: "member", reason: "removed", by: ADA, membershipVersion: 2 } };
+    expect(await applyAccountsEvent(w.drive, left)).toBe(true);
+    const { shareId, token } = await requestFiles(w.drive, person(CAROL, "admin"), folder.id, {});
+    const roleChange = (id: string, role: string, previousRole: string, version: number) => ({
+      id,
+      source: "adm://accounts",
+      type: "com.admetos.accounts.member.role_changed",
+      orgid: ORG,
+      data: { org: ORG, memberId: "mem_carol001", userId: CAROL, role, previousRole, by: ADA, membershipVersion: version },
+    });
+    // Made owner at 5: the request stands, now held to the owner's rule.
+    expect(await applyAccountsEvent(w.drive, roleChange("evt_role0001", "owner", "admin", 5))).toBe(true);
+    expect((await fileRequest(w.drive, token)).folderName).toBe("Bob's");
+    const open = await startRequestUpload(w.drive, token, { name: "a.txt", bytes: 4 });
+    // An older demotion, delivered late, changes nothing.
+    expect(await applyAccountsEvent(w.drive, roleChange("evt_role0002", "member", "admin", 4))).toBe(false);
+    expect((await fileRequest(w.drive, token)).folderName).toBe("Bob's");
+
+    // Demoted at 6: the request is revoked in the same batch, its open upload ended, and the next call is the same not found.
+    expect(await applyAccountsEvent(w.drive, roleChange("evt_role0003", "member", "owner", 6))).toBe(true);
+    expect(w.raw.prepare("SELECT 1 FROM share WHERE id = ?").get(shareId)).toBeUndefined();
+    expect(w.audit().find((a) => a.action === "folder.unshared")).toMatchObject({ actor_type: "system", actor_id: "accounts", target: folder.id });
+    await expect(fileRequest(w.drive, token)).rejects.toMatchObject({ code: "not_found" });
+    await expect(startRequestUpload(w.drive, token, { name: "b.txt", bytes: 4 })).rejects.toMatchObject({ code: "not_found" });
+    await expect(requestPutPart(w.drive, token, open.uploadId, open.token, 1, text("late"))).rejects.toMatchObject({ code: "not_found" });
+    expect(w.raw.prepare("SELECT status FROM upload WHERE id = ?").get(open.uploadId)).toEqual({ status: "aborted" });
+    expect(w.usageRow()).toMatchObject({ used_bytes: 0, reserved_bytes: 0 });
+
+    // A request a member may make, in the workspace's space, stays through the same demotion.
+    const shared = await createFolder(w.drive, person(ADA), { parentId: null, name: "Shared" });
+    const kept = await requestFiles(w.drive, person(ADA, "admin"), shared.id, {});
+    const teams = { id: "evt_team0001", source: "adm://accounts", type: "com.admetos.accounts.member.teams_changed", orgid: ORG, data: { org: ORG, userId: ADA, role: "member", teams: [], by: CAROL, membershipVersion: 3 } };
+    expect(await applyAccountsEvent(w.drive, teams)).toBe(true);
+    expect((await fileRequest(w.drive, kept.token)).folderName).toBe("Shared");
+    expect(w.raw.prepare("SELECT maker_role FROM share WHERE id = ?").get(kept.shareId)).toEqual({ maker_role: "member" });
+  });
+
+  describe("a completion stranded mid-way", () => {
+    /** Send every part, then stop the way a Worker killed mid-completion does: the upload left completing. */
+    async function stranded(w: World, token: string) {
+      const t = await startRequestUpload(w.drive, token, { name: "late.txt", bytes: 4 });
+      await requestPutPart(w.drive, token, t.uploadId, t.token, 1, text("late"));
+      w.raw.prepare("UPDATE upload SET status = 'completing', completing_at = ? WHERE id = ?").run(w.clock.t, t.uploadId);
+      const key = (w.raw.prepare("SELECT object_key FROM upload WHERE id = ?").get(t.uploadId) as { object_key: string }).object_key;
+      return { uploadId: t.uploadId, key };
+    }
+    async function expectNothingLanded(w: World, folderId: string, uploadId: string, key: string) {
+      w.clock.t += 6 * 60_000;
+      await sweep(w.drive);
+      expect(w.raw.prepare("SELECT status FROM upload WHERE id = ?").get(uploadId)).toEqual({ status: "aborted" });
+      expect(w.raw.prepare("SELECT count(*) AS n FROM file WHERE folder_id = ?").get(folderId)).toEqual({ n: 0 });
+      expect(w.usageRow()).toMatchObject({ used_bytes: 0, reserved_bytes: 0 });
+      expect(await w.blobs.get(key, { offset: 0, length: 10 })).toBeNull();
+      expect(w.outbox().filter((e) => e.type === "com.admetos.drive.file.created")).toEqual([]);
+    }
+
+    it("is finished by the sweep while its request stands", async () => {
+      const w = world();
+      const { folder, token } = await requested(w);
+      const { uploadId } = await stranded(w, token);
+      w.clock.t += 6 * 60_000;
+      await sweep(w.drive);
+      expect(w.raw.prepare("SELECT status FROM upload WHERE id = ?").get(uploadId)).toEqual({ status: "completed" });
+      expect((await listFolder(w.drive, person(ADA), { folderId: folder.id })).files.map((f) => f.name)).toEqual(["late.txt"]);
+    });
+
+    it("is ended, not finished, once its request is revoked", async () => {
+      const w = world();
+      const { folder, shareId, token } = await requested(w);
+      const { uploadId, key } = await stranded(w, token);
+      await unshare(w.drive, person(ADA), shareId);
+      await expectNothingLanded(w, folder.id, uploadId, key);
+    });
+
+    it("is ended by revoking once nobody has answered it for five minutes", async () => {
+      const w = world();
+      const { folder, shareId, token } = await requested(w);
+      const { uploadId, key } = await stranded(w, token);
+      w.clock.t += 6 * 60_000;
+      await unshare(w.drive, person(ADA), shareId);
+      expect(w.raw.prepare("SELECT status FROM upload WHERE id = ?").get(uploadId)).toEqual({ status: "aborted" });
+      await expectNothingLanded(w, folder.id, uploadId, key);
+    });
+
+    it("is ended, not finished, once its request expires", async () => {
+      const w = world();
+      const { folder, token } = await requested(w, { expiresAt: new Date(w.clock.t + DAY).toISOString() });
+      const { uploadId, key } = await stranded(w, token);
+      w.clock.t += DAY;
+      await expectNothingLanded(w, folder.id, uploadId, key);
+    });
+
+    it("is ended, not finished, once its folder is trashed", async () => {
+      const w = world();
+      const { folder, token } = await requested(w);
+      const { uploadId, key } = await stranded(w, token);
+      await trash(w.drive, person(ADA), folder.id);
+      await expectNothingLanded(w, folder.id, uploadId, key);
+    });
+
+    it("is ended, not finished, once its maker leaves the workspace", async () => {
+      const w = world();
+      const { folder, token } = await requested(w);
+      const { uploadId, key } = await stranded(w, token);
+      const left = { id: "evt_left0004", source: "adm://accounts", type: "com.admetos.accounts.member.removed", orgid: ORG, data: { org: ORG, memberId: "mem_ada00001", userId: ADA, role: "member", reason: "left", by: ADA } };
+      expect(await applyAccountsEvent(w.drive, left)).toBe(true);
+      await expectNothingLanded(w, folder.id, uploadId, key);
+    });
+  });
+
   it("is made only by a person who may put a link on the folder, never by an agent or a viewer", async () => {
     const w = world();
     const folder = await createFolder(w.drive, person(ADA), { parentId: null, name: "Shared" });

@@ -346,6 +346,8 @@ export const DRIVE_EVENT_DATA = {
 /** Accounts' lifecycle events Drive takes over its service binding (as the card vault does, ADR 0036 decision 10). */
 export const DRIVE_CONSUMED_EVENTS = [
   "com.admetos.accounts.member.removed",
+  "com.admetos.accounts.member.role_changed",
+  "com.admetos.accounts.member.teams_changed",
   "com.admetos.accounts.agent.revoked",
   "com.admetos.accounts.installation.removed",
   "com.admetos.accounts.organization.deleted",

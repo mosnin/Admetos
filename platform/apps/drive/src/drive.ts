@@ -1,6 +1,7 @@
 import {
   ACCOUNTS_EVENT_DATA,
   ACCOUNTS_EVENT_TYPES,
+  membershipChangeApplies,
   DRIVE_APP,
   DRIVE_APP_SCOPE,
   DRIVE_BULK_MAX_ITEMS,
@@ -505,13 +506,14 @@ export async function abortUpload(d: Drive, id: string, token: string): Promise<
   await abort(d, await uploadFor(d, id, token));
 }
 
-async function abort(d: Drive, u: UploadRow): Promise<void> {
-  const r = await d.db.prepare("UPDATE upload SET status = 'aborted' WHERE id = ? AND status = 'open'").bind(u.id).run();
+async function abort(d: Drive, u: UploadRow, from: "open" | "completing" = "open"): Promise<void> {
+  const r = await d.db.prepare("UPDATE upload SET status = 'aborted' WHERE id = ? AND status = ?").bind(u.id, from).run();
   if (!r.meta.changes) return;
   // A file request's upload gives back what it held of the request's caps, if the request is still there.
   await d.db.batch([releaseStmt(d, u.org_id, u.bytes), ...(u.by_type === "link" ? [releaseRequestStmt(d, u.by_id, u.bytes)] : [])]);
   if (u.parts > 1 && u.store_upload_id) await d.blobs.abortMultipart(u.object_key, u.store_upload_id).catch(() => undefined);
-  else await d.blobs.delete([u.object_key]);
+  // One being completed may have put its parts together already: its object is nobody's, so it goes too.
+  if (u.parts === 1 || from === "completing") await d.blobs.delete([u.object_key]);
   await d.db.prepare("DELETE FROM upload_part WHERE upload_id = ?").bind(u.id).run();
 }
 
@@ -1236,11 +1238,31 @@ export async function unshare(d: Drive, p: Principal, shareId: string): Promise<
   if (node.kind === "file") stmts.push(eventStmt(d, s.org_id, DRIVE_EVENT_TYPES.fileUnshared, driveUrn("file", node.id), { org: s.org_id, fileId: node.id, space: node.space_kind, by: evActor(actor), shareId: s.id }));
   await d.db.batch(stmts);
   // A file request's uploads still open end with it, and give back the space they reserved now, not in a day.
-  if (s.role === "upload") {
-    const { results } = await d.db.prepare("SELECT * FROM upload WHERE by_type = 'link' AND by_id = ? AND status = 'open'").bind(s.id).all<UploadRow>();
-    for (const u of results) await abort(d, u);
+  if (s.role === "upload") await abortRequestUploads(d, [s.id]);
+}
+
+/**
+ * End the uploads still open through these file requests, giving back the space they reserved. One being
+ * completed is ended too once its completion is stranded (no answer for five minutes), claimed the way the
+ * sweep claims it; one still being completed was accepted while its request stood, and lands.
+ */
+async function abortRequestUploads(d: Drive, shareIds: string[]): Promise<void> {
+  for (const id of shareIds) {
+    const { results } = await d.db.prepare("SELECT * FROM upload WHERE by_type = 'link' AND by_id = ? AND status IN ('open', 'completing')").bind(id).all<UploadRow>();
+    for (const u of results) {
+      if (u.status === "open") await abort(d, u);
+      else if (await claimStranded(d, u)) await abort(d, u, "completing");
+    }
   }
 }
+
+/** Claim a completion nobody has answered for five minutes, so only one caller recovers it. */
+async function claimStranded(d: Drive, u: UploadRow): Promise<boolean> {
+  const now = d.now();
+  const won = await d.db.prepare("UPDATE upload SET completing_at = ? WHERE id = ? AND status = 'completing' AND completing_at <= ?").bind(now, u.id, now - STRANDED_MS).run();
+  return won.meta.changes > 0;
+}
+const STRANDED_MS = 5 * 60_000;
 
 /**
  * Who may put a link on a node: an editor in the workspace's space, the manager of any other space. One rule
@@ -1312,16 +1334,31 @@ async function liveRequest(d: Drive, token: string): Promise<{ request: RequestR
   const gone = () => new DriveError("not_found", "No such request");
   if (!/^dfr_[A-Za-z0-9]{32,64}$/.test(token)) throw gone();
   const request = await d.db.prepare("SELECT * FROM share WHERE link_hash = ? AND role = 'upload'").bind(await sha256Hex(token)).first<RequestRow>();
-  if (!request || request.target_kind !== "folder" || request.expires_at <= d.now()) throw gone();
-  const folder = await folderRow(d, request.target_id);
-  if (!folder || folder.trashed_at !== null || folder.org_id !== request.org_id || folder.space_kind === "app") throw gone();
-  const org = await d.db.prepare("SELECT deleting FROM org_usage WHERE org_id = ?").bind(folder.org_id).first<{ deleting: number }>();
-  if (!org || org.deleting) throw gone();
-  // The maker, as Drive knows them now: gone once they left, and held to the rule that let them make it.
-  if (await d.db.prepare("SELECT 1 AS x FROM departed WHERE org_id = ? AND user_id = ?").bind(folder.org_id, request.created_by).first()) throw gone();
-  const maker: Principal = { kind: "person", orgId: folder.org_id, userId: request.created_by, role: request.maker_role, personal: false, scopes: [DRIVE_WRITE_SCOPE] };
-  if (!mayLink(maker.kind, await levelOn(d, maker, folderNode(folder)), folder.space_kind)) throw gone();
+  const folder = request ? await requestStands(d, request) : null;
+  if (!request || !folder) throw gone();
   return { request, folder };
+}
+
+/** The request's folder while the request still stands; null once anything that ends it has happened. */
+async function requestStands(d: Drive, request: RequestRow): Promise<FolderRow | null> {
+  if (request.target_kind !== "folder" || request.expires_at <= d.now()) return null;
+  const folder = await folderRow(d, request.target_id);
+  if (!folder || folder.trashed_at !== null || folder.org_id !== request.org_id || folder.space_kind === "app") return null;
+  const org = await d.db.prepare("SELECT deleting FROM org_usage WHERE org_id = ?").bind(folder.org_id).first<{ deleting: number }>();
+  if (!org || org.deleting) return null;
+  // The maker, as Drive knows them now: gone once they left, and held to the rule that let them make it. A
+  // change of role ends their requests when it lowers the role they made them under (applyAccountsEvent).
+  if (await d.db.prepare("SELECT 1 AS x FROM departed WHERE org_id = ? AND user_id = ?").bind(folder.org_id, request.created_by).first()) return null;
+  const maker: Principal = { kind: "person", orgId: folder.org_id, userId: request.created_by, role: request.maker_role, personal: false, scopes: [DRIVE_WRITE_SCOPE] };
+  if (!mayLink(maker.kind, await levelOn(d, maker, folderNode(folder)), folder.space_kind)) return null;
+  return folder;
+}
+
+/** Whether the request an upload came through still stands. Every other upload answers true. */
+async function uploadStands(d: Drive, u: UploadRow): Promise<boolean> {
+  if (u.by_type !== "link") return true;
+  const request = await d.db.prepare("SELECT * FROM share WHERE id = ? AND role = 'upload'").bind(u.by_id).first<RequestRow>();
+  return request !== null && (await requestStands(d, request)) !== null;
 }
 
 /** What a request's holder may know before uploading: the folder's name and the request's note, nothing else. */
@@ -1440,10 +1477,13 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
   const schema = (ACCOUNTS_EVENT_DATA as Record<string, z.ZodTypeAny>)[e.type];
   const parsed = schema?.safeParse(e.data);
   if (!parsed?.success || (parsed.data as { org?: string }).org !== e.orgid) return false;
-  const data = parsed.data as Record<string, string>;
+  const data = parsed.data as Record<string, string> & { membershipVersion?: number };
   const org = e.orgid;
   const actor: Actor = { type: "system", id: "accounts" };
   const stmts: D1PreparedStatement[] = [];
+  const endedRequests: string[] = [];
+  const markStmt = (version: number) =>
+    d.db.prepare("INSERT INTO member_mark (org_id, user_id, version) VALUES (?, ?, ?) ON CONFLICT (org_id, user_id) DO UPDATE SET version = max(version, excluded.version)").bind(org, data.userId, version);
   switch (e.type) {
     case ACCOUNTS_EVENT_TYPES.memberRemoved:
       stmts.push(
@@ -1451,7 +1491,35 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
         d.db.prepare("DELETE FROM share WHERE org_id = ? AND grantee_kind = 'person' AND grantee_id = ?").bind(org, data.userId),
         auditStmt(d, org, actor, "member.departed", data.userId!),
       );
+      if (data.membershipVersion !== undefined) stmts.push(markStmt(data.membershipVersion));
       break;
+    case ACCOUNTS_EVENT_TYPES.memberRoleChanged:
+    case ACCOUNTS_EVENT_TYPES.memberTeamsChanged: {
+      // A file request is held to the rule that let its maker make it, under their role now. Changes arrive in
+      // any order and apply newest first (`membershipChangeApplies`); one that applies moves the maker's requests
+      // to the new role, and revokes, in the same batch, those the new role could not make. Each upload checks
+      // the request again too (`requestStands`).
+      const mark = await d.db.prepare("SELECT version FROM member_mark WHERE org_id = ? AND user_id = ?").bind(org, data.userId).first<{ version: number }>();
+      if (!membershipChangeApplies(mark?.version, data.membershipVersion)) {
+        await d.db.prepare("INSERT OR IGNORE INTO received_event (source, id, received_at) VALUES ('accounts', ?, ?)").bind(e.id, d.now()).run();
+        return false;
+      }
+      if (data.membershipVersion !== undefined) stmts.push(markStmt(data.membershipVersion));
+      const role = data.role as RequestRow["maker_role"];
+      const { results: made } = await d.db.prepare("SELECT * FROM share WHERE org_id = ? AND role = 'upload' AND created_by = ?").bind(org, data.userId).all<RequestRow>();
+      for (const r of made) {
+        const folder = await folderRow(d, r.target_id);
+        const maker: Principal = { kind: "person", orgId: org, userId: r.created_by, role, personal: false, scopes: [DRIVE_WRITE_SCOPE] };
+        if (folder && mayLink(maker.kind, await levelOn(d, maker, folderNode(folder)), folder.space_kind)) {
+          if (r.maker_role !== role) stmts.push(d.db.prepare("UPDATE share SET maker_role = ? WHERE id = ?").bind(role, r.id));
+        } else {
+          stmts.push(d.db.prepare("DELETE FROM share WHERE id = ?").bind(r.id), auditStmt(d, org, actor, "folder.unshared", r.target_id, { share: r.id, reason: "role_changed" }));
+          endedRequests.push(r.id);
+        }
+      }
+      stmts.push(auditStmt(d, org, actor, "member.role_changed", data.userId!, { role }));
+      break;
+    }
     case ACCOUNTS_EVENT_TYPES.agentRevoked:
       stmts.push(d.db.prepare("DELETE FROM share WHERE org_id = ? AND grantee_kind = 'agent' AND grantee_id = ?").bind(org, data.agentId), auditStmt(d, org, actor, "agent.revoked", data.agentId!));
       break;
@@ -1469,6 +1537,7 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
   }
   stmts.push(d.db.prepare("INSERT OR IGNORE INTO received_event (source, id, received_at) VALUES ('accounts', ?, ?)").bind(e.id, d.now()));
   await d.db.batch(stmts);
+  await abortRequestUploads(d, endedRequests);
   return true;
 }
 
@@ -1777,12 +1846,13 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     await abort(d, u);
     out.aborted++;
   }
-  const { results: stuck } = await d.db.prepare("SELECT * FROM upload WHERE status = 'completing' AND completing_at <= ? LIMIT 20").bind(now - 5 * 60_000).all<UploadRow>();
+  const { results: stuck } = await d.db.prepare("SELECT * FROM upload WHERE status = 'completing' AND completing_at <= ? LIMIT 20").bind(now - STRANDED_MS).all<UploadRow>();
   for (const u of stuck) {
-    const won = await d.db.prepare("UPDATE upload SET completing_at = ? WHERE id = ? AND status = 'completing' AND completing_at <= ?").bind(now, u.id, now - 5 * 60_000).run();
-    if (!won.meta.changes) continue;
+    if (!(await claimStranded(d, u))) continue;
     const { results: parts } = await d.db.prepare("SELECT n, etag, sha256 FROM upload_part WHERE upload_id = ? ORDER BY n").bind(u.id).all<{ n: number; etag: string; sha256: string }>();
     if ((await fileRow(d, u.file_id))?.version_id === u.version_id) await d.db.prepare("UPDATE upload SET status = 'completed' WHERE id = ?").bind(u.id).run();
+    // A file request's upload is finished only while its request stands; once it has ended, the upload gives back what it held.
+    else if (!(await uploadStands(d, u))) await abort(d, u, "completing");
     else await finish(d, u, parts);
     out.finished++;
   }

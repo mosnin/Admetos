@@ -11,7 +11,7 @@ describe("migrations", () => {
     const raw = new DatabaseSync(":memory:");
     migrate(raw, files);
     const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'file_text_%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
-    expect(tables).toEqual(["audit_log", "bulk_plan", "bulk_plan_item", "departed", "file", "file_text", "file_version", "folder", "idempotency", "org_usage", "outbox", "preview", "received_event", "share", "storage_day", "upload", "upload_part"].sort());
+    expect(tables).toEqual(["audit_log", "bulk_plan", "bulk_plan_item", "departed", "file", "file_text", "file_version", "folder", "idempotency", "member_mark", "org_usage", "outbox", "preview", "received_event", "share", "storage_day", "upload", "upload_part"].sort());
   });
 
   it("keep the audit log append-only", () => {
