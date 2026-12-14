@@ -34,6 +34,7 @@ import {
   type InboxMessage,
   type MessageId,
   type DeliveryReceipt,
+  type HomeReplyRequest,
   type MessagingChannel,
   type ReplyAction,
   type MessagingLifecycleDelivery,
@@ -957,6 +958,39 @@ export async function acknowledge(core: Core, orgId: string, party: Sender, ids:
     .bind(core.now(), orgId, senderKey(party), ...ids)
     .run();
   return r.meta.changes;
+}
+
+// ---- a resident's home conversation (ADR 0076) --------------------------------------
+
+/**
+ * The agent layer reads the unread messages people sent to one of its
+ * residents: the same inbox an agent reads through the gateway, for the
+ * resident's principal. Naming the agent keeps `@Name` routing current.
+ */
+export async function homeInbox(core: Core, orgId: string, agent: { id: string; name?: string | undefined }, limit: number): Promise<InboxMessage[]> {
+  if (agent.name) await noteAgent(core, orgId, { id: agent.id, name: agent.name });
+  return inbox(core, orgId, { kind: "agent", id: agent.id }, { limit });
+}
+
+/** The resident answered (or will not answer) these messages: they leave its inbox. */
+export async function homeAcknowledge(core: Core, orgId: string, agent: string, ids: string[]): Promise<number> {
+  return acknowledge(core, orgId, { kind: "agent", id: agent }, ids);
+}
+
+/** Remember what a resident is called, so a person can write `@Name` to it before it ever wrote to them. */
+export async function homeIntroduce(core: Core, orgId: string, agent: { id: string; name: string }): Promise<void> {
+  await noteAgent(core, orgId, agent);
+}
+
+/**
+ * A resident's reply, sent for its principal by the agent layer. One send API:
+ * the person's consent (they chose it, or wrote to it within the window),
+ * STOP, limits, quiet hours (an answer within the window goes at once), the
+ * scrubber and the provider, exactly as for an agent's `messaging_send`.
+ */
+export async function homeReply(core: Core, orgId: string, req: HomeReplyRequest): Promise<SendResult> {
+  await noteAgent(core, orgId, { id: req.agent, name: req.name });
+  return send(core, orgId, { kind: "agent", id: req.agent }, { person: req.person, text: req.text, idempotencyKey: req.idempotencyKey, ...(req.replyTo ? { replyTo: req.replyTo } : {}) });
 }
 
 // ---- approvals ----------------------------------------------------------------------

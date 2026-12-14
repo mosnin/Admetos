@@ -6,6 +6,8 @@ import {
   APP_ROLE,
   Destination,
   HandleId,
+  HomeReplyRequest,
+  HOME_READ_LIMIT,
   MESSAGING_LIFECYCLE_SCOPE,
   MESSAGING_MANAGE_SCOPE,
   MessageId,
@@ -41,6 +43,10 @@ import {
   closeQuestion,
   confirmHandle,
   grantSender,
+  homeAcknowledge,
+  homeInbox,
+  homeIntroduce,
+  homeReply,
   inbox,
   manageState,
   noteAgent,
@@ -279,7 +285,7 @@ export function createApp(deps: Deps) {
   const agentLayer = async (c: Context<Env>, next: () => Promise<void>) => {
     const claims = c.get("claims");
     if (claims.app !== RESIDENTS_APP || claims.org.role !== APP_ROLE || !claims.scope.split(/\s+/).includes("messaging:send")) {
-      return c.json({ error: "forbidden", message: "only the agent layer asks questions for its agents" }, 403);
+      return c.json({ error: "forbidden", message: "only the agent layer speaks for the agents it hosts" }, 403);
     }
     await next();
   };
@@ -301,6 +307,31 @@ export function createApp(deps: Deps) {
   app.post("/v1/questions/:id/close", authed, agentLayer, async (c) => {
     const b = await body(c, z.object({ agent: AgentId }));
     return c.json({ question: await closeQuestion(core, c.get("claims").org.id, agentOf(b.agent), questionParam(c)) });
+  });
+
+  // ---- a resident's home conversation: the agent layer reads and answers for its residents (ADR 0076) ----
+
+  const agentParam = (c: Context) => agentOf(c.req.param("agent"));
+  app.put("/v1/agents/:agent", authed, agentLayer, async (c) => {
+    const b = await body(c, z.object({ name: z.string().trim().min(1).max(80) }));
+    await homeIntroduce(core, c.get("claims").org.id, { id: agentParam(c), name: b.name });
+    return c.body(null, 204);
+  });
+  app.get("/v1/agents/:agent/inbox", authed, agentLayer, async (c) => {
+    const limit = Number(c.req.query("limit") ?? HOME_READ_LIMIT);
+    const name = c.req.query("name")?.trim().slice(0, 80);
+    const messages = await homeInbox(core, c.get("claims").org.id, { id: agentParam(c), name }, Number.isFinite(limit) ? Math.min(Math.max(limit, 1), 100) : HOME_READ_LIMIT);
+    return c.json({ messages });
+  });
+  app.post("/v1/agents/:agent/inbox/ack", authed, agentLayer, async (c) => {
+    const b = await body(c, z.object({ ids: z.array(MessageId).min(1).max(100) }));
+    return c.json({ acknowledged: await homeAcknowledge(core, c.get("claims").org.id, agentParam(c), b.ids) });
+  });
+  app.post("/v1/agents/:agent/messages", authed, agentLayer, async (c) => {
+    const b = await body(c, HomeReplyRequest);
+    if (b.agent !== agentParam(c)) throw new Refused(400, "invalid_request", "the agent in the path and the body differ");
+    const r = await homeReply(core, c.get("claims").org.id, b);
+    return c.json({ message: r }, r.status === "sent" || r.status === "deferred" ? 202 : 200);
   });
 
   // ---- agents' faces (ADR 0066) -----------------------------------------------------------

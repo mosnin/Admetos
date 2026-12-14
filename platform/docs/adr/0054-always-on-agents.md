@@ -89,10 +89,12 @@ New: `packages/residents`, the contracts in `residents.ts`, the gateway's idempo
 5. Set the price table (micro-dollars per million tokens) for the models offered on Admetos credits.
 6. Deploy `apps/mcp` (the idempotency key check).
 7. For asking a person (ADR 0071): apply messaging migration `0006_questions.sql`, give the agent layer's machine client `messaging:send` at the messaging audience, subscribe it to `com.admetos.messaging.question.answered`, and pass `messagingAsks` as the host's `asks`.
+8. For memory and a home conversation (ADR 0076): pass `stored: true` once Stored is installed in the org, and `messagingHome({ url, token })` as the host's `home`, with the same machine token as step 7 and a subscription to `com.admetos.messaging.message.received`.
 
 ## Consequences
 
 - Admetos hosts agents. The agent layer now runs code on a schedule for every org with residents, which is a cost line: the default budget caps it per resident.
 - The gateway carries an idempotency key for any caller, which benefits agents that are not residents.
 - Amended by ADR 0071: a turn now drains every waiting wake (decision 5's "one turn at a time" is one turn per batch, not per wake), a failed turn that sent nothing runs its wakes once more, and a resident can ask a person a question and wake on the answer (wake kind `answer`).
-- What is still owed: the app's conversation surface (`chat`, `send`) on top of `summon`, and residents as members of multiplayer sessions once ADRs 0042 to 0044 land.
+- Amended by ADR 0076: a resident remembers through Stored (`recall_memory`, `save_memory`, through the gateway) and has a home conversation on the person's Messaging handles (wake kind `message`, tool `reply`). That is the conversation `chat` and `send` were owed for, on the channels a person already uses.
+- What is still owed: a conversation page in the Admetos app (there is no resident page to put it on yet), and residents as members of multiplayer sessions once ADRs 0042 to 0044 land.

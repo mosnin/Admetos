@@ -9,6 +9,7 @@ Why: ADR 0037, ADR 0063, ADR 0066, ADR 0070. Types: `@admetos/contracts` `messag
 | Accounts' Messaging page | `urn:admetos:messaging`, `app` accounts, scope `messaging:manage`, the person in one workspace | `/v1/manage/*` |
 | Accounts' outbox | same audience, scope `messaging:lifecycle` | `POST /v1/lifecycle` |
 | an installed product | its machine token at `urn:admetos:messaging`, `messaging:read` and or `messaging:send` | `POST /v1/messages`, `GET /v1/inbox`, `POST /v1/inbox/ack` |
+| the agent layer, for its residents (ADR 0071, ADR 0076) | its machine token at `urn:admetos:messaging`, `app` agents, scope `messaging:send` | `/v1/questions`, and a resident's home conversation: `PUT /v1/agents/:agent`, `GET /v1/agents/:agent/inbox`, `POST /v1/agents/:agent/inbox/ack`, `POST /v1/agents/:agent/messages` |
 | an agent through the gateway | messaging's app audience | `POST /mcp`: `inbox`, `send` (federated as `messaging_inbox`, `messaging_send`) |
 | a provider | its own signature (below) | `POST /v1/inbound/<provider>`; `POST /v1/inbound` is the first provider's |
 | a Slack workspace admin, sent back by Slack | the install's state | `GET /v1/installs/slack/callback` |
@@ -41,6 +42,19 @@ Refusal codes: `invalid_address`, `already_linked`, `too_many_handles`, `channel
 `POST /v1/messages` `{person, text (1..1600), idempotencyKey, replyTo?}` answers `{message: {id, status, reason?, sendAfter?}}`: `sent` or `deferred` (202), `refused` with `not_permitted`, `no_handle`, `opted_out` or `rate_limited`, or `failed` with `provider_unavailable`. The same key returns the same result. `GET /v1/inbox?limit=` returns unread `[{id, person, channel, senderProof, text, receivedAt}]`; `POST /v1/inbox/ack {ids}` marks them read. The MCP `inbox` tool marks what it returns as read.
 
 The text an agent or resident sends is scrubbed before it reaches a provider (ADR 0075): the org's installed channel secrets and the service's own keys (as they are, base64 and URL-encoded) and every credential shape become `[redacted]`, and the message still goes out. The count, never the value, is logged and set as `admetos.scrubbed` on the span. A message a person types is never scrubbed.
+
+## A resident's home conversation
+
+ADR 0076. A person messages a resident on a handle they connected and the resident answers there. Messages reach it the way any message reaches an agent (inbound order step 6: `@Name`, the thread owner or the person's route) and are published as `message.received`, ids only.
+
+| route | body | answer |
+|---|---|---|
+| `PUT /v1/agents/:agent` | `{name}` | 204; the agent is known by that name in the token's org, so `@Name` reaches it |
+| `GET /v1/agents/:agent/inbox?limit=&name=` | | unread messages for `agent:<agent>` in the token's org, oldest first; `name` introduces it first |
+| `POST /v1/agents/:agent/inbox/ack` | `{ids}` | 204 |
+| `POST /v1/agents/:agent/messages` | `HomeReplyRequest`: `{agent, name, person, text (1..1600), idempotencyKey, replyTo?}`; `agent` must match the path | the same `{message}` as `POST /v1/messages`, sent as `agent:<agent>` with consent, limits, quiet hours (a reply inside the conversation window is not held) and scrubbing (ADR 0075) |
+
+Only the agent layer's machine token is accepted; an agent's own token, another product's and a token without `messaging:send` are refused.
 
 ## Inbound order
 

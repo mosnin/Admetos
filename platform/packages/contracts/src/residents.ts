@@ -201,10 +201,12 @@ export const RESIDENT_EVENT_TYPES = {
 
 /**
  * What can wake a resident's turn: the four declared wakes, a person's
- * summons, and the answer to a question it asked (ADR 0071), which a
- * resident never declares: asking is what subscribes it.
+ * summons, the answer to a question it asked (ADR 0071), and a message in its
+ * home conversation (ADR 0076). A resident declares neither of the last two:
+ * asking is what subscribes it to an answer, and a person choosing it in
+ * Messaging is what brings it messages.
  */
-export const WAKE_KINDS = ["event", "schedule", "mention", "quiet", "summons", "answer"] as const;
+export const WAKE_KINDS = ["event", "schedule", "mention", "quiet", "summons", "answer", "message"] as const;
 export type WakeKind = (typeof WAKE_KINDS)[number];
 
 /**
