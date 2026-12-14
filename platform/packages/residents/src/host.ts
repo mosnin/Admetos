@@ -713,7 +713,9 @@ export class ResidentHost {
     // A failed turn that sent nothing gives its wakes back, once: one bad turn must not lose sixteen wakes.
     const givesBack = outcome === "failed" && !lead.retried && (await this.d.store.effects(turn.id)).length === 0;
     if (givesBack) await this.giveBack(r.id, turn, batch);
-    // Home messages it read leave its inbox, unless its wakes run again and read them again (ADR 0076).
+    // The one place home messages leave its inbox (ADR 0076): `turn.home`, the ones it does not hear, the ones it
+    // answered (added as each reply went) and the ones an hour old, whichever way the turn ended, even by a throw after
+    // a reply; unless its wakes run again and read them again, which happens only when nothing was sent.
     else if (turn.home?.length && this.d.home && r.governAgentId) {
       await this.d.home.acknowledge(r.org, r.governAgentId, turn.home, this.signal()).catch((err) => log.warn("home messages not acknowledged", { event: "residents.home_unacknowledged", resident: r.id, turn: turnId, ...errorFields(err) }));
     }
@@ -870,7 +872,7 @@ export class ResidentHost {
       const replied = new Set<string>();
       let memory = r.memory;
       let n = 0;
-      /** The last words the model said, for a turn that read messages and ends without answering them. */
+      /** The model's closing words (a step with no tool calls), for a turn that read messages and answered no one. */
       let lastText = "";
       const run = async (): Promise<TurnOutcome> => {
         for (let step = 0; step < b.stepsPerTurn; step++) {
@@ -882,8 +884,9 @@ export class ResidentHost {
           turn.micros += cost;
           await this.d.store.putTurn(turn);
           messages.push({ role: "assistant", content: reply.text, ...(reply.toolCalls.length ? { toolCalls: reply.toolCalls } : {}) });
-          if (reply.text.trim()) lastText = reply.text;
           if (reply.toolCalls.length === 0) {
+            // Only closing words are an answer: text said alongside tool calls ("let me check") is not.
+            if (reply.text.trim()) lastText = reply.text;
             await this.saveMemory(r.id, turn, memory);
             return "completed";
           }
@@ -1039,9 +1042,11 @@ export class ResidentHost {
 
   /**
    * The end of a turn that read home messages (ADR 0076), however it ended
-   * short of losing its fence: if it answered nobody, its last words are the
-   * reply; then the messages of everyone it answered leave the inbox. A
-   * message it read and did not answer stays unread, so the next message wake
+   * short of losing its fence: if it answered nobody and its last step ended
+   * with words and no tool calls, those words are the reply (words said
+   * beside tool calls are filler, never an answer). Messages it answered are
+   * already in `turn.home`. A message it read and did not answer stays
+   * unread, so the next message wake
    * reads it again, until it is `HOME_UNANSWERED_MS` old. Nothing wakes the
    * resident for a message left unread, so leaving one cannot loop.
    */
@@ -1062,8 +1067,10 @@ export class ResidentHost {
       const said = await this.homeReply(r, turn, token, heard, { text: lastText }, key, n, replied, untrusted);
       if (said === "fenced" || said === "indeterminate") result = said;
     }
+    // Answered messages joined `turn.home` when the reply went; what is an hour old leaves unanswered.
     const now = this.d.clock();
-    turn.home = [...(turn.home ?? []), ...heard.filter((m) => replied.has(m.person) || now - m.receivedAt >= HOME_UNANSWERED_MS).map((m) => m.id)];
+    const done = new Set(turn.home ?? []);
+    turn.home = [...done, ...heard.filter((m) => !done.has(m.id) && now - m.receivedAt >= HOME_UNANSWERED_MS).map((m) => m.id)];
     if (replied.size === 0 && outcome !== "fenced") turn.note = turn.note ? `${turn.note}; it did not answer, so its messages stay unread` : "it did not answer, so its messages stay unread";
     return result;
   }
@@ -1117,15 +1124,26 @@ export class ResidentHost {
       log.warn("resident reply indeterminate", { event: "residents.reply_indeterminate", resident: r.id, turn: turn.id, ...errorFields(err) });
       await this.d.store.casEffect({ ...base, state: "indeterminate", at: this.d.clock() }, "sending");
       // It may have gone: its messages count as answered, so they are not answered twice.
-      replied.add(to);
+      this.markAnswered(turn, heard, replied, to);
       turn.note = "the reply may have been sent; it is not repeated";
       return "indeterminate";
     }
     const went = sent.status === "sent" || sent.status === "deferred";
+    // Answered from the moment it went, before anything else can throw: the turn acknowledges `turn.home` however it ends.
+    if (went) this.markAnswered(turn, heard, replied, to);
     const result = sent.status === "sent" ? "Sent." : sent.status === "deferred" ? "Sent when their quiet hours end." : `Not sent: ${sent.reason ?? sent.status}.`;
     await this.d.store.casEffect({ ...base, state: went ? "done" : "failed", result, at: this.d.clock() }, "sending");
-    if (went) replied.add(to);
     return result;
+  }
+
+  /**
+   * A person was answered (or may have been): their messages this turn read
+   * join `turn.home`, the one list the turn acknowledges whichever way it ends.
+   */
+  private markAnswered(turn: TurnRecord, heard: readonly HomeMessage[], replied: Set<string>, to: string): void {
+    replied.add(to);
+    const done = new Set(turn.home ?? []);
+    turn.home = [...done, ...heard.filter((m) => m.person === to && !done.has(m.id)).map((m) => m.id)];
   }
 
   /** Park the resident on a question, only while this turn still holds it. */

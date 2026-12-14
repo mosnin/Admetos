@@ -353,25 +353,64 @@ describe("the home conversation (ADR 0076)", () => {
     expect(t!.turn.note).toBe("it reached its tool calls for one turn");
   });
 
-  describe("sends its closing words on every way a turn ends without answering", () => {
+  describe("never sends words said beside tool calls as the answer", () => {
     const budget = (over: Record<string, number>) => ({ budget: { turnsPerDay: 100, microsPerDay: 5_000_000, stepsPerTurn: 8, toolCallsPerTurn: 6, ...over } });
     for (const [why, over, note] of [
       ["its tool calls ran out", budget({ toolCallsPerTurn: 0 }), "it reached its tool calls for one turn"],
       ["its steps ran out", budget({ stepsPerTurn: 1 }), "it reached its steps for one turn"],
       ["the day's budget ran out", budget({ microsPerDay: 100 }), "the day's budget ran out during the turn"],
     ] as const) {
-      it(why, async () => {
+      it(`when ${why}: nothing is sent and the message stays unread`, async () => {
         const w = world({ home: true });
         const r = await active(w, { wakes: [], ...over });
         await w.host.deliver(ORG, wrote(w, r.governAgentId!, "status?"));
-        w.script.push(reply([{ name: "operate_list_tasks" }], "Checking the renewals now."));
+        w.script.push(reply([{ name: "operate_list_tasks" }], "Let me check the renewals."));
         await w.host.alarm(r.id);
-        expect(w.replies.map((x) => x.text)).toEqual(["Checking the renewals now."]);
-        expect(w.acked).toEqual([w.inbox[0]!.id]);
+        expect(w.replies).toEqual([]);
+        expect(w.acked).toEqual([]);
         const [t] = (await w.host.turns(r.id, ORG, ADA))!;
-        expect(t!.turn.note).toBe(note);
+        expect(t!.turn.note).toBe(`${note}; it did not answer, so its messages stay unread`);
       });
     }
+
+    it("sends its closing words from a last step with no tool calls, not the filler before them", async () => {
+      const w = world({ home: true });
+      const r = await active(w, { wakes: [] });
+      await w.host.deliver(ORG, wrote(w, r.governAgentId!, "status?"));
+      w.script.push(reply([{ name: "operate_list_tasks" }], "Let me check the renewals."), reply([], "Two renewals due this week."));
+      await w.host.alarm(r.id);
+      expect(w.replies.map((x) => x.text)).toEqual(["Two renewals due this week."]);
+      expect(w.acked).toEqual([w.inbox[0]!.id]);
+    });
+  });
+
+  it("acknowledges what it answered even when the turn throws after the reply, and never answers it twice", async () => {
+    const w = world({ home: true });
+    const r = await active(w, { wakes: [] });
+    const agent = r.governAgentId!;
+    await w.host.deliver(ORG, wrote(w, agent, "status?"));
+    let calls = 0;
+    const host = w.host as unknown as { d: { model: { complete: (...a: unknown[]) => Promise<ModelReply> } } };
+    const complete = host.d.model.complete;
+    host.d.model.complete = async (...a) => {
+      if (++calls === 2) throw new Error("model unavailable");
+      return complete(...a);
+    };
+    w.script.push(reply([{ name: "reply", arguments: { text: "All good." } }]));
+    await w.host.alarm(r.id);
+    const [t] = (await w.host.turns(r.id, ORG, ADA))!;
+    expect(t!.turn.state).toBe("failed");
+    expect(w.replies.map((x) => x.text)).toEqual(["All good."]);
+    expect(w.acked).toEqual([w.inbox[0]!.id]);
+    // The turn sent something, so its wakes are not given back; a new message within the hour does not reread the old one.
+    w.state.now += 60_000;
+    await w.host.deliver(ORG, wrote(w, agent, "and the invoice?"));
+    w.state.now += HOME_SETTLE_MS;
+    w.script.push(reply([], "Paid."));
+    await w.host.alarm(r.id);
+    expect(w.seen.at(-1)!.user).not.toContain("status?");
+    expect(w.replies.map((x) => x.text)).toEqual(["All good.", "Paid."]);
+    expect(w.acked).toEqual(w.inbox.map((m) => m.id));
   });
 
   it("leaves what it did not answer unread for the next wake, until it is an hour old", async () => {
