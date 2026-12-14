@@ -125,7 +125,8 @@ describe("inbound", () => {
     expect(await h.inbound(ALICE_PHONE, "Move my 3pm to Friday", { id: "dlv_same" })).toBe(204);
     const received = h.outbox().filter((e) => e.type === MESSAGING_EVENT_TYPES.received);
     expect(received).toHaveLength(1);
-    expect(received[0]!.data).not.toContain("3pm");
+    // The text has spaces; ids never do, so a random id cannot trip this.
+    expect(received[0]!.data).not.toContain("my 3pm");
     expect(received[0]!.data).not.toContain(ALICE_PHONE);
     expect(JSON.parse(received[0]!.data)).toMatchObject({ org: ORG_A, person: ALICE, channel: "imessage", destination: `agent:${AGENT}` });
 
