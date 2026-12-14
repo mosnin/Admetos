@@ -43,9 +43,18 @@ export const DETECT = (opts: DetectOptions): DetectFinding[] => {
     const t = (el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40);
     return `<${el.tagName.toLowerCase()}>${t ? ` "${t}"` : ""}`;
   };
+  // Alpha is read only from a colour that has one: the fourth comma value, or what follows the slash. An opaque
+  // rgb(r, g, b) is 1, whatever its blue channel.
   const alpha = (c: string) => {
-    const m = c && c.match(/rgba?\([^)]*?[,/]\s*([\d.]+%?)\s*\)/);
-    return !c || c === "transparent" ? 0 : m ? (m[1]!.endsWith("%") ? parseFloat(m[1]!) / 100 : +m[1]!) : 1;
+    if (!c || c === "transparent") return 0;
+    const m = c.match(/^[a-z]+\(([^)]*)\)$/i);
+    if (!m) return 1;
+    const body = m[1]!;
+    const slash = body.split("/");
+    const a = slash.length > 1 ? slash[1]!.trim() : body.split(",").length === 4 ? body.split(",")[3]!.trim() : null;
+    if (a === null || a === "") return 1;
+    const v = a.endsWith("%") ? parseFloat(a) / 100 : parseFloat(a);
+    return Number.isFinite(v) ? v : 1;
   };
   const painted = (cs: CSSStyleDeclaration) =>
     alpha(cs.backgroundColor) > 0.02 || cs.backgroundImage !== "none" || parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0 || (cs.boxShadow && cs.boxShadow !== "none");

@@ -344,7 +344,8 @@ export function assess(input: { collected: Collected; cards: readonly JobCard[];
     const unneeded = tools.filter((t) => !usedTools.has(t));
     measures.push({ id: "agent.catalog", dimension: "agent_reach", raw: { kind: "coverage", covered: tools.length - unneeded.length, total: tools.length } });
     for (const t of unneeded) findings.push({ id: `agent:unneeded:${t}`, dimension: "agent_reach", measure: "agent.catalog", where: "the agent catalog", what: `tool ${t} is in the catalog and no registered job needs it`, fixed: { "agent.catalog": { kind: "coverage", covered: tools.length - unneeded.length, total: tools.length - 1 } } });
-    const shaped: string[] = [];
+    // One unit per tool: a tool is job-shaped once, however many cards it takes decisions from.
+    const shaped = new Map<string, string[]>();
     for (const c of runnable) {
       if (!c.agent.length) continue;
       const d = deriveDecisions(c);
@@ -352,12 +353,15 @@ export function assess(input: { collected: Collected; cards: readonly JobCard[];
       if (c.agent.length === 1 && d.decisions > 0) {
         const decisionValues = Object.entries(d.fields).filter(([, k]) => k === "decision").map(([f]) => c.personas.map((p) => fill(c.fields[f]!, p)).join("\u0000"));
         const passed = Object.values(c.agent[0]!.args).filter((tpl) => decisionValues.includes(c.personas.map((p) => fill(tpl, p)).join("\u0000"))).length;
-        if (passed < d.decisions) shaped.push(`${c.agent[0]!.tool} (${c.id}: takes ${passed} of ${d.decisions} decisions)`);
+        const tool = c.agent[0]!.tool;
+        if (passed < d.decisions) shaped.set(tool, [...(shaped.get(tool) ?? []), `${c.id}: takes ${passed} of ${d.decisions} decisions`]);
       }
     }
     const used = [...usedTools].filter((t) => tools.includes(t));
-    measures.push({ id: "agent.shape", dimension: "agent_reach", raw: { kind: "defect", clean: used.length - shaped.length, units: used.length } });
-    for (const s of shaped) findings.push({ id: `agent:shaped:${s}`, dimension: "agent_reach", measure: "agent.shape", where: "the agent catalog", what: `job-shaped tool: ${s}; the tool makes decisions the agent should pass`, fixed: { "agent.shape": { kind: "defect", clean: used.length - shaped.length + 1, units: used.length } } });
+    // Only tools in the catalog are units: a defect is counted against the same set it is a share of.
+    const bad = [...shaped].filter(([t]) => used.includes(t));
+    measures.push({ id: "agent.shape", dimension: "agent_reach", raw: { kind: "defect", clean: used.length - bad.length, units: used.length } });
+    for (const [t, why] of bad) findings.push({ id: `agent:shaped:${t}`, dimension: "agent_reach", measure: "agent.shape", where: "the agent catalog", what: `job-shaped tool: ${t} (${why.join("; ")}); the tool makes decisions the agent should pass`, fixed: { "agent.shape": { kind: "defect", clean: used.length - bad.length + 1, units: used.length } } });
   }
   measures.push({ id: "agent.finished", dimension: "agent_reach", raw: null, reason: "needs the stranger agent through the Admetos connection, against a deployed preview" });
 
