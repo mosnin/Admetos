@@ -33,6 +33,7 @@ export const AUDIT_ACTIONS = [
   "member.added",
   "member.joined",
   "member.role_changed",
+  "member.role_read",
   "member.removed",
   "member.left",
   "organization.created",

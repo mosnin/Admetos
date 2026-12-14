@@ -1185,6 +1185,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "member.added": "Added",
   "member.joined": "Joined",
   "member.role_changed": "Role changed",
+  "member.role_read": "Role read by an app",
   "member.removed": "Removed",
   "member.left": "Left",
   "organization.created": "Workspace created",
