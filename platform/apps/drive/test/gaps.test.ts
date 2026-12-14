@@ -24,6 +24,7 @@ import {
   share,
   startEditUpload,
   sweep,
+  syncFolder,
   syncMemory,
   trash,
   unshare,
@@ -567,6 +568,58 @@ describe("memory (decision 26)", () => {
     await syncMemory(w.drive, ORG);
     await syncMemory(w.drive, ORG);
     expect(w.outbox().length).toBe(at);
+  });
+
+  it("gives a pass one owner, so a sync and a sweep of the same new folder at once never tell Stored a live file is gone", async () => {
+    // Holds one database call of `d` until `then` has run to the end on the real database.
+    const hooked = (d: Drive, at: number, then: () => Promise<unknown>) => {
+      let n = 0;
+      const gate = async () => {
+        if (n++ === at) await then();
+      };
+      const stmt = (st: D1PreparedStatement): D1PreparedStatement =>
+        new Proxy(st, {
+          get(t, k) {
+            if (k === "bind") return (...a: unknown[]) => stmt(t.bind(...a));
+            if (k === "first" || k === "all" || k === "run" || k === "raw") {
+              return async (...a: unknown[]) => {
+                await gate();
+                return (t[k] as (...x: unknown[]) => unknown)(...a);
+              };
+            }
+            const v = Reflect.get(t, k);
+            return typeof v === "function" ? v.bind(t) : v;
+          },
+        });
+      const db = {
+        prepare: (sql: string) => stmt(d.db.prepare(sql)),
+        batch: async (stmts: D1PreparedStatement[]) => {
+          await gate();
+          return d.db.batch(stmts);
+        },
+      } as unknown as D1Database;
+      return { drive: { ...d, db } as Drive, reached: () => n > at };
+    };
+    for (const first of ["folder", "sweep"] as const) {
+      for (let at = 0; ; at++) {
+        const w = world();
+        const dir = await createFolder(w.drive, person(ADA), { parentId: null, name: "Wiki" });
+        const files: string[] = [];
+        for (const n of ["a", "b", "c"]) files.push((await writeFile(w.drive, person(ADA), { name: `${n}.md`, bytes: text(n), folderId: dir.id })).id);
+        w.raw.prepare("UPDATE folder SET remember_by = ?, remember_at = 1, remember_role = 'member' WHERE id = ?").run(BOB, dir.id);
+        const other = () => (first === "folder" ? syncMemory(w.drive, ORG) : syncFolder(w.drive, ORG, dir.id));
+        const h = hooked(w.drive, at, other);
+        if (first === "folder") await syncFolder(h.drive, ORG, dir.id);
+        else await syncMemory(h.drive, ORG);
+        if (!h.reached()) break;
+        await syncMemory(w.drive, ORG);
+        await syncMemory(w.drive, ORG);
+        const events = (type: string) => w.outbox().filter((e) => e.type === `com.admetos.drive.memory.${type}`).map((e) => e.data.fileId as string);
+        expect(events("file_removed"), `${first} held at call ${at}`).toEqual([]);
+        expect(events("file_added").sort(), `${first} held at call ${at}`).toEqual([...files].sort());
+        expect((await memoryFiles(w.drive, appP("stored"))).items.map((i) => i.fileId).sort()).toEqual([...files].sort());
+      }
+    }
   });
 
   it("tells Stored about a folder's files in the same request it is remembered or forgotten, and leaves the round where it was", async () => {
