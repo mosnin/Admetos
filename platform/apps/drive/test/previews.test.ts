@@ -487,6 +487,43 @@ describe("text inside PDFs", () => {
     expect((await memoryFiles(w.drive, stored)).items.map((i) => i.fileId)).toEqual([f.id]);
   });
 
+  it("waits for a replacement's own text when the replacement lands between extraction and the announcement", async () => {
+    const w = previewWorld();
+    const dir = await createFolder(w.drive, person(ADA), { parentId: null, name: "Reports" });
+    await rememberFolder(w.drive, person(BOB), dir.id, true);
+    const f = await writeFile(w.drive, person(ADA), { name: "report.pdf", bytes: await simplePdf("The otter survey"), folderId: dir.id });
+    // The first version's text is written and its readers are found; then, before Stored is told, a second
+    // version replaces the file. Its own extraction has not run.
+    const db = w.drive.db;
+    const prepare = db.prepare.bind(db);
+    let replaced = false;
+    db.prepare = ((sql: string) => {
+      const stmt = prepare(sql);
+      if (replaced || !sql.includes("SELECT f.id FROM file f JOIN file_version v ON v.id = f.version_id WHERE v.object_key")) return stmt;
+      return { ...stmt, bind: (...args: unknown[]) => {
+        const b = stmt.bind(...args);
+        return { ...b, all: async <T>() => {
+          const r = await b.all<T>();
+          replaced = true;
+          await writeFile(w.drive, person(ADA), { name: "report.pdf", bytes: await simplePdf("The heron count"), folderId: dir.id, replaceFileId: f.id });
+          return r;
+        } };
+      } };
+    }) as typeof db.prepare;
+    const added = () => w.outbox().filter((e) => e.type === "com.admetos.drive.memory.file_added");
+    const stored = appP("stored");
+    await w.settle();
+    expect(replaced).toBe(true);
+    // The current version has no text yet: nothing is announced and nothing is readable.
+    expect(added()).toEqual([]);
+    await expect(memoryFileText(w.drive, stored, f.id, 1000)).rejects.toMatchObject({ code: "not_found" });
+    // The replacement's extraction announces it once, with its own text.
+    db.prepare = prepare;
+    await w.settle();
+    expect(added().map((e) => e.data.fileId)).toEqual([f.id]);
+    expect((await memoryFileText(w.drive, stored, f.id, 1000)).text).toBe("The heron count\nsecond line");
+  });
+
   it("is announced once when a pass of the folder already read past the PDF before its text existed", async () => {
     const w = previewWorld();
     const dir = await createFolder(w.drive, person(ADA), { parentId: null, name: "Reports" });
