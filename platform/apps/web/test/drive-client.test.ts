@@ -5,7 +5,7 @@ import { fakeClient } from "../src/client/fake";
 import { httpClient } from "../src/client/http";
 import { ClientError } from "../src/client/port";
 import { uploadFile, uploadToRequest } from "../src/lib/upload";
-import { activityLine, activityParts, driveKey, moveFrom, spaceFrom, spaceOptions } from "../src/pages/drive";
+import { activityLine, activityParts, driveKey, mayAllowEditLinks, moveFrom, spaceFrom, spaceOptions } from "../src/pages/drive";
 
 const MiB = 1024 * 1024;
 const blob = (size: number, name = "big.bin") => Object.assign(new Blob([new Uint8Array(size)]), { name });
@@ -336,5 +336,18 @@ describe("the space switcher", () => {
     expect(driveKey({ space: "team:tm_a", trash: true })).toBe("drive:trash:team:tm_a");
     expect(driveKey({ space: "private" })).toBe("drive:private");
     expect(driveKey({})).toBe("drive");
+  });
+});
+
+describe("who answers for edit links", () => {
+  it("is an owner or admin, in a personal workspace as in a team's, as Drive's own check asks", async () => {
+    expect(mayAllowEditLinks("owner")).toBe(true);
+    expect(mayAllowEditLinks("admin")).toBe(true);
+    expect(mayAllowEditLinks("member")).toBe(false);
+    expect(mayAllowEditLinks(undefined)).toBe(false);
+    // The solo fixture is a personal workspace whose viewer owns it: they are asked, never told to ask an owner.
+    const me = await fakeClient("solo").viewer();
+    expect(me.workspace.personal).toBe(true);
+    expect(mayAllowEditLinks(me.workspace.role)).toBe(true);
   });
 });

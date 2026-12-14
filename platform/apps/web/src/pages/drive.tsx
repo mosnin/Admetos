@@ -148,6 +148,7 @@ export function DrivePage() {
   const trash = params.get("view") === "trash";
   const personal = viewer?.workspace.personal ?? true;
   const manager = !personal && (viewer?.workspace.role === "owner" || viewer?.workspace.role === "admin");
+  const linkKeeper = mayAllowEditLinks(viewer?.workspace.role);
   const space = spaceFrom(params.get("space"), personal);
   // Only me, or a team, goes with every step: into folders, up the breadcrumbs, into the trash and back.
   const own = space !== "workspace" ? { space } : {};
@@ -276,7 +277,7 @@ export function DrivePage() {
                 {/* The page's rarer places sit behind one button; the activity log is for owners and admins only. */}
                 <Menu
                   label="More"
-                  items={[...(manager ? [{ label: "Activity", onSelect: () => setActivity(true) }] : []), { label: "Trash", onSelect: () => go({ view: "trash" }) }, ...(manager && editLinksOn ? [{ label: "Turn off edit links", separator: true, onSelect: () => setEndLinks(true) }] : [])]}
+                  items={[...(manager ? [{ label: "Activity", onSelect: () => setActivity(true) }] : []), { label: "Trash", onSelect: () => go({ view: "trash" }) }, ...(linkKeeper && editLinksOn ? [{ label: "Turn off edit links", separator: true, onSelect: () => setEndLinks(true) }] : [])]}
                   trigger={({ open, toggle, ref }) => (
                     <button ref={ref} type="button" aria-label="More" title="More" aria-haspopup="menu" aria-expanded={open} onClick={toggle} className="press hit grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-[var(--section)] hover:text-foreground">
                       <More size={16} />
@@ -400,7 +401,7 @@ export function DrivePage() {
           }}
         />
       ) : null}
-      {sharing ? <ShareSheet item={sharing} solo={personal} workspace={viewer?.workspace.name ?? "this workspace"} editLinks={usage.status === "ready" && usage.data.editLinks === true} manager={manager} onEditLinks={() => usage.reload()} onChange={refresh} onClose={() => setSharing(null)} /> : null}
+      {sharing ? <ShareSheet item={sharing} solo={personal} workspace={viewer?.workspace.name ?? "this workspace"} editLinks={usage.status === "ready" && usage.data.editLinks === true} manager={linkKeeper} onEditLinks={() => usage.reload()} onChange={refresh} onClose={() => setSharing(null)} /> : null}
       {activity ? <ActivitySheet onClose={() => setActivity(false)} /> : null}
       {endLinks && usage.status === "ready" ? <EndEditLinksSheet workspace={viewer?.workspace.name ?? "this workspace"} count={usage.data.editLinkCount ?? 0} onDone={() => { usage.reload(); refresh(); }} onClose={() => setEndLinks(false)} /> : null}
       <Sheet
@@ -1115,6 +1116,11 @@ const REQUEST_DAYS = ["1", "7", "30"] as const;
  * Share one file or folder: with a person, an agent, everyone in the workspace, or anyone holding a link. A
  * file's link opens it; a folder's link only takes uploads into it (a file request).
  */
+/** Who answers whether the workspace's links may edit: its owners and admins, as Drive's `setEditLinks` asks, a personal workspace's owner included. */
+export function mayAllowEditLinks(role: string | undefined): boolean {
+  return role === "owner" || role === "admin";
+}
+
 // Turning edit links off ends every edit link in the workspace, and turning them back on brings none back, so it is said before it is done.
 function EndEditLinksSheet({ workspace, count, onDone, onClose }: { workspace: string; count: number; onDone: () => void; onClose: () => void }) {
   const client = useClient();

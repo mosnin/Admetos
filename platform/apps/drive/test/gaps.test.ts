@@ -129,6 +129,35 @@ describe("activity (decision 23)", () => {
   });
 });
 
+describe("purging an empty trashed folder", () => {
+  it("leaves it alone when a restore lands between the sweep's read and its delete", async () => {
+    const w = world();
+    const owner = person(ADA, "owner");
+    const kept = await createFolder(w.drive, owner, { parentId: null, name: "Kept" });
+    const gone = await createFolder(w.drive, owner, { parentId: null, name: "Gone" });
+    await trash(w.drive, owner, kept.id);
+    await trash(w.drive, owner, gone.id);
+    w.clock.t += 31 * DAY;
+    // The restore lands just before the sweep's purge batch runs, after the sweep chose both folders.
+    const batch = w.drive.db.batch.bind(w.drive.db);
+    let raced = false;
+    w.drive.db.batch = (async (stmts: Parameters<typeof batch>[0]) => {
+      // The folder purge is the sweep's one batch of two statements a folder: an audit row and its delete.
+      if (!raced && stmts.length === 4 && stmts.every((x) => /folder|audit_log/.test(String((x as unknown as { sql?: string }).sql ?? "folder")))) {
+        raced = true;
+        await restore(w.drive, owner, kept.id);
+      }
+      return batch(stmts);
+    }) as typeof w.drive.db.batch;
+    await sweep(w.drive);
+    expect(raced).toBe(true);
+    expect(w.raw.prepare("SELECT trashed_at FROM folder WHERE id = ?").get(kept.id)).toEqual({ trashed_at: null });
+    expect(w.raw.prepare("SELECT 1 AS x FROM folder WHERE id = ?").get(gone.id)).toBeUndefined();
+    const deleted = w.audit().filter((a) => a.action === "folder.deleted").map((a) => a.target);
+    expect(deleted).toEqual([gone.id]);
+  });
+});
+
 describe("edit links (decision 24)", () => {
   async function linked() {
     const w = world();
@@ -136,6 +165,27 @@ describe("edit links (decision 24)", () => {
     const exp = new Date(w.clock.t + 3 * DAY).toISOString();
     return { w, f, exp };
   }
+
+  it("are all ended by a trash, past the first hundred, on a file and under a folder, and stay ended after a restore", async () => {
+    const { w, f, exp } = await linked();
+    const owner = person(ADA, "owner");
+    await setEditLinks(w.drive, owner, true);
+    const box = await createFolder(w.drive, owner, { parentId: null, name: "Box" });
+    const g = await writeFile(w.drive, person(ADA), { folderId: box.id, name: "inner.txt", bytes: text("two") });
+    const links = { [f.id]: [] as string[], [g.id]: [] as string[] };
+    for (const id of [f.id, g.id]) for (let i = 0; i < 105; i++) links[id]!.push(tok(await share(w.drive, owner, id, { grantee: { kind: "link" }, role: "editor", expiresAt: exp })));
+    const live = (id: string) => (w.raw.prepare("SELECT count(*) AS n FROM share WHERE target_id = ? AND grantee_kind = 'link' AND role = 'editor'").get(id) as { n: number }).n;
+    expect(live(f.id)).toBe(105);
+    await trash(w.drive, owner, f.id);
+    await trash(w.drive, owner, box.id);
+    // Gone before either trash returned, every one of them.
+    expect(live(f.id)).toBe(0);
+    expect(live(g.id)).toBe(0);
+    await restore(w.drive, owner, f.id);
+    await restore(w.drive, owner, box.id);
+    expect(live(f.id) + live(g.id)).toBe(0);
+    for (const t of [links[f.id]!.at(-1)!, links[g.id]!.at(-1)!, links[f.id]![0]!]) await expect(editLink(w.drive, t)).rejects.toMatchObject({ code: "not_found" });
+  });
 
   it("are off until an owner or admin turns them on, and only a manager of the file makes one, for 7 days at most", async () => {
     const { w, f, exp } = await linked();

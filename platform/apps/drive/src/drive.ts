@@ -1346,22 +1346,28 @@ export async function unshare(d: Drive, p: Principal, shareId: string): Promise<
  * brings none back. Called after every trash (a file, a folder, a plan), and by the sweep for any left over.
  */
 async function endTrashedEditLinks(d: Drive, orgId: string | null, actor: Actor): Promise<void> {
-  const { results } = await d.db
-    .prepare(
-      `SELECT s.id, s.org_id, s.target_id FROM share s JOIN file f ON f.id = s.target_id
-       WHERE (? IS NULL OR s.org_id = ?) AND s.target_kind = 'file' AND s.grantee_kind = 'link' AND s.role = 'editor' AND f.trashed_at IS NOT NULL LIMIT 100`,
-    )
-    .bind(orgId, orgId)
-    .all<{ id: string; org_id: string; target_id: string }>();
-  if (!results.length) return;
-  await d.db.batch(
-    results.flatMap((s) => [
-      d.db.prepare("DELETE FROM share WHERE id = ?").bind(s.id),
-      auditStmt(d, s.org_id, actor, "file.unshared", s.target_id, { share: s.id, reason: "trashed" }, { when: "changes() > 0", args: [] }),
-    ]),
-  );
-  await abortRequestUploads(d, results.map((s) => s.id));
+  // Every one, a page at a time, before the trash returns: a link left standing would come back to life on a restore,
+  // handing someone outside the workspace write access again. Each page deletes what it read, so the next read moves on.
+  for (;;) {
+    const { results } = await d.db
+      .prepare(
+        `SELECT s.id, s.org_id, s.target_id FROM share s JOIN file f ON f.id = s.target_id
+         WHERE (? IS NULL OR s.org_id = ?) AND s.target_kind = 'file' AND s.grantee_kind = 'link' AND s.role = 'editor' AND f.trashed_at IS NOT NULL LIMIT ?`,
+      )
+      .bind(orgId, orgId, END_LINKS_PAGE)
+      .all<{ id: string; org_id: string; target_id: string }>();
+    if (!results.length) return;
+    await d.db.batch(
+      results.flatMap((s) => [
+        d.db.prepare("DELETE FROM share WHERE id = ?").bind(s.id),
+        auditStmt(d, s.org_id, actor, "file.unshared", s.target_id, { share: s.id, reason: "trashed" }, { when: "changes() > 0", args: [] }),
+      ]),
+    );
+    await abortRequestUploads(d, results.map((s) => s.id));
+    if (results.length < END_LINKS_PAGE) return;
+  }
 }
+const END_LINKS_PAGE = 100;
 
 async function abortRequestUploads(d: Drive, shareIds: string[]): Promise<void> {
   for (const id of shareIds) {
@@ -2900,18 +2906,21 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
   // Empty folders of a deleted workspace, and folders past the trash window with nothing left in them (leaves first, one level a run).
   // Each with a `folder.deleted` row naming its space, as a purged file's, so activity can tell whose it was.
   const empty = "NOT EXISTS (SELECT 1 FROM file WHERE folder_id = folder.id) AND NOT EXISTS (SELECT 1 FROM folder c WHERE c.parent_id = folder.id)";
+  const eligible = "(folder.org_id IN (SELECT org_id FROM org_usage WHERE deleting = 1) OR (folder.trashed_at IS NOT NULL AND folder.trashed_at <= ?))";
+  const cutoff = now - DRIVE_TRASH_DAYS * 86_400_000;
   const { results: gone } = await d.db
-    .prepare(`SELECT id, org_id, space_kind, space_ref FROM folder WHERE (org_id IN (SELECT org_id FROM org_usage WHERE deleting = 1) OR (trashed_at IS NOT NULL AND trashed_at <= ?)) AND ${empty} LIMIT 200`)
-    .bind(now - DRIVE_TRASH_DAYS * 86_400_000)
+    .prepare(`SELECT id, org_id, space_kind, space_ref FROM folder WHERE ${eligible} AND ${empty} LIMIT 200`)
+    .bind(cutoff)
     .all<{ id: string; org_id: string; space_kind: SpaceKind; space_ref: string }>();
   if (gone.length) {
     const system: Actor = { type: "system", id: DRIVE_APP };
     await d.db.batch(
       gone.flatMap((f) => {
-        const still: Guard = { when: `EXISTS (SELECT 1 FROM folder WHERE id = ? AND ${empty})`, args: [f.id] };
+        // Still eligible, not only still empty: a restore that lands after the select above keeps its folder.
+        const still: Guard = { when: `EXISTS (SELECT 1 FROM folder WHERE id = ? AND ${eligible} AND ${empty})`, args: [f.id, cutoff] };
         return [
           auditStmt(d, f.org_id, system, "folder.deleted", f.id, { reason: deleting.has(f.org_id) ? "organization_deleted" : "trash_expired", space: f.space_kind, ref: f.space_ref }, still),
-          d.db.prepare(`DELETE FROM folder WHERE id = ? AND ${empty}`).bind(f.id),
+          d.db.prepare(`DELETE FROM folder WHERE id = ? AND ${eligible} AND ${empty}`).bind(f.id, cutoff),
         ];
       }),
     );
