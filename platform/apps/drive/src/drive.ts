@@ -82,7 +82,7 @@ type Actor = { type: "user" | "agent" | "app" | "link" | "system"; id: string };
 
 export class DriveError extends Error {
   constructor(
-    readonly code: "not_found" | "invalid" | "forbidden" | "quota_exceeded" | "payment_required" | "too_large" | "conflict" | "upload_closed" | "blocked" | "unavailable" | "idempotency_conflict" | "rate_limited",
+    readonly code: "not_found" | "invalid" | "forbidden" | "quota_exceeded" | "payment_required" | "too_large" | "conflict" | "upload_closed" | "blocked" | "unavailable" | "idempotency_conflict" | "rate_limited" | "copy_widens",
     message: string,
   ) {
     super(message);
@@ -1812,7 +1812,7 @@ export interface BulkResult {
   undo: { plan: string; digest: string; count: number };
 }
 
-// A copy is taken back by trashing the files it made; the folders it made stay, empty (decision 20).
+// A copy is taken back by trashing what it made: the folder, with everything in it, or the file (decision 20).
 const INVERSE: Record<PlanOp, BulkOp> = { move: "move", trash: "restore", restore: "trash", copy: "trash" };
 /** How long one apply holds a plan before whoever made it may resume it. Renewed with every item. */
 const BULK_LEASE_MS = 2 * 60_000;
@@ -1941,6 +1941,10 @@ export async function applyBulkPlan(d: Drive, p: Principal, input: { plan: strin
   for (const [n, item] of items.entries()) {
     if (done.has(n)) continue;
     const at = d.now();
+    if (item.file.startsWith("fld_")) {
+      await d.db.batch(await folderPlanStmts(d, p, row, n, item, at, outcome, renew));
+      continue;
+    }
     let file: FileRow;
     try {
       file = (await fileFor(d, p, item.file, row.op === "trash" ? KEEPER : EDITOR)).file;
@@ -2015,16 +2019,65 @@ export async function applyBulkPlan(d: Drive, p: Principal, input: { plan: strin
   return finishPlan(d, p, row);
 }
 
+/**
+ * A folder in a trash or restore plan: only a plan that takes a copy back names one (decision 20). Trashing it
+ * trashes everything in it with it, as `trash` does, and restoring it brings back what went with it, as
+ * `restore` does; each only while the folder is still as the plan found it, with the outcome in the same batch.
+ */
+async function folderPlanStmts(
+  d: Drive,
+  p: Principal,
+  row: PlanRow,
+  n: number,
+  item: PlanItem,
+  at: number,
+  outcome: (n: number, file: string, what: "applied" | "skipped", reason: string | null, undo: PlanItem | null, guard?: Guard) => D1PreparedStatement,
+  renew: () => D1PreparedStatement,
+): Promise<D1PreparedStatement[]> {
+  const actor = actorOf(p);
+  let folder: FolderRow;
+  try {
+    folder = (await folderFor(d, p, item.file, row.op === "trash" ? KEEPER : EDITOR)).folder;
+    if (row.op === "move") throw new DriveError("invalid", "changed");
+  } catch (err) {
+    if (!(err instanceof DriveError)) throw err;
+    return [outcome(n, item.file, "skipped", err.message === "changed" ? "changed" : err.code, null), renew()];
+  }
+  const trashing = row.op === "trash";
+  const guard: Guard = trashing
+    ? { when: "EXISTS (SELECT 1 FROM folder WHERE id = ? AND trashed_at IS NULL)", args: [folder.id] }
+    : { when: "EXISTS (SELECT 1 FROM folder WHERE id = ? AND trashed_at IS NOT NULL AND trashed_via IS NULL)", args: [folder.id] };
+  const back: PlanItem = { file: folder.id, to: folder.parent_id, state: { folderId: folder.parent_id, revision: 0, trashed: trashing } };
+  const sub = `WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT f.id FROM folder f JOIN t ON f.parent_id = t.id) `;
+  const change = trashing
+    ? [
+        d.db.prepare(`${sub}UPDATE folder SET trashed_at = ?, trashed_via = ? WHERE id IN (SELECT id FROM t) AND id <> ? AND trashed_at IS NULL AND ${guard.when}`).bind(folder.id, at, folder.id, folder.id, ...guard.args),
+        d.db.prepare(`${sub}UPDATE file SET trashed_at = ?, trashed_via = ?, revision = revision + 1 WHERE folder_id IN (SELECT id FROM t) AND trashed_at IS NULL AND ${guard.when}`).bind(folder.id, at, folder.id, ...guard.args),
+        auditStmt(d, folder.org_id, actor, "folder.trashed", folder.id, { plan: row.id }, guard),
+        d.db.prepare(`UPDATE folder SET trashed_at = ? WHERE id = ? AND ${guard.when}`).bind(at, folder.id, ...guard.args),
+      ]
+    : [
+        d.db.prepare(`UPDATE file SET trashed_at = NULL, trashed_via = NULL, revision = revision + 1 WHERE trashed_via = ? AND ${guard.when}`).bind(folder.id, ...guard.args),
+        d.db.prepare(`UPDATE folder SET trashed_at = NULL, trashed_via = NULL WHERE trashed_via = ? AND ${guard.when}`).bind(folder.id, ...guard.args),
+        auditStmt(d, folder.org_id, actor, "folder.restored", folder.id, { plan: row.id }, guard),
+        d.db.prepare(`UPDATE folder SET trashed_at = NULL WHERE id = ? AND ${guard.when}`).bind(folder.id, ...guard.args),
+      ];
+  return [outcome(n, folder.id, "applied", null, back, guard), ...change, outcome(n, folder.id, "skipped", "changed", null), renew()];
+}
+
 /** Make the answer and the plan that takes it back from the recorded outcomes, once; a racing finisher answers the same. */
 async function finishPlan(d: Drive, p: Principal, row: PlanRow): Promise<BulkResult> {
   const { results } = await d.db.prepare("SELECT n, file_id, outcome, reason, undo FROM bulk_plan_item WHERE plan_id = ? ORDER BY n").bind(row.id).all<{ n: number; file_id: string; outcome: "applied" | "skipped"; reason: string | null; undo: string | null }>();
-  // A folder a copy made is applied with nothing to take back: it stays.
-  const undo = results.filter((r) => r.outcome === "applied" && r.undo !== null).map((r) => JSON.parse(r.undo!) as PlanItem);
+  // A copy is taken back by trashing the folder it made, which takes what is inside with it; what went inside
+  // carries no undo of its own. What a copy applied is what it made, folders included.
+  const applied = results.filter((r) => r.outcome === "applied");
+  const undo = applied.filter((r) => r.undo !== null).map((r) => JSON.parse(r.undo!) as PlanItem);
+  const made = row.op === "copy" ? (JSON.parse(row.items) as PlanItem[]) : null;
   const back = await storePlan(d, p, INVERSE[row.op], undo, DRIVE_BULK_UNDO_DAYS * 86_400_000, row.id);
   const result: BulkResult = {
     plan: row.id,
     op: row.op,
-    applied: undo.map((u) => u.file),
+    applied: made ? applied.map((r) => made[r.n]!.copy!.id) : undo.map((u) => u.file),
     skipped: results.filter((r) => r.outcome === "skipped").map((r) => ({ file: r.file_id, reason: r.reason ?? "changed" })),
     undo: { plan: back.id, digest: back.digest, count: undo.length },
   };
@@ -2095,13 +2148,24 @@ function copyable(p: Principal, f: { org_id: string; trashed_at: number | null }
 }
 
 /**
- * Copy a file into a folder or the top of a space `p` may add to, in the same workspace. Reading the source is
- * enough: a copy shows nobody anything the copier could not already read, and lands where the copier may write.
+ * Where a copy may land (decision 20, as amended). A person may copy anything they can read to anywhere they may
+ * add to: putting what they can read where others can read it is theirs to choose, as it is when they download
+ * and upload it. An agent or an app copies only within the space the source is in, so a machine never shows
+ * anyone something its source's space did not already show them. Checked when a copy is made, planned and applied.
+ */
+function copyStays(p: Principal, from: { space_kind: SpaceKind; space_ref: string }, to: { kind: SpaceKind; ref: string }): void {
+  if (p.kind !== "person" && (from.space_kind !== to.kind || from.space_ref !== to.ref)) throw new DriveError("copy_widens", "An agent or app copies only within the space it copies from");
+}
+
+/**
+ * Copy a file into a folder or the top of a space `p` may add to, in the same workspace. A person needs only to
+ * read the source; an agent or app also keeps the copy in the source's own space (`copyStays`).
  */
 export async function copyFile(d: Drive, p: Principal, id: string, into: { space?: DriveSpace; folderId: string | null }): Promise<DriveFile> {
   const { file } = await fileFor(d, p, id, VIEWER);
   copyable(p, file, file.scan);
   const place = await placeFor(d, p, into.space, into.folderId);
+  copyStays(p, file, place);
   const beside = place.kind === file.space_kind && place.ref === file.space_ref && place.folderId === file.folder_id;
   const to = { id: newId("fil"), versionId: newId("ver"), kind: place.kind, ref: place.ref, folderId: place.folderId, name: copyName(file.name, beside) };
   await d.db.batch(copyStmts(d, file, to, actorOf(p)));
@@ -2147,6 +2211,7 @@ export async function planCopy(d: Drive, p: Principal, input: { folderId: string
   const { folder } = await folderFor(d, p, input.folderId, VIEWER);
   copyable(p, folder);
   const place = await placeFor(d, p, input.into.space, input.into.folderId);
+  copyStays(p, folder, place);
   const above = await ancestors(d, place.folderId);
   if (above.some((f) => f.id === folder.id)) throw new DriveError("invalid", "A folder cannot be copied into itself");
   const tree = await treeOf(d, folder, DRIVE_COPY_MAX_ITEMS, "A copy");
@@ -2189,6 +2254,10 @@ async function applyCopyPlan(d: Drive, p: Principal, row: PlanRow, items: PlanIt
       .prepare(`INSERT OR IGNORE INTO bulk_plan_item (plan_id, n, file_id, outcome, reason, undo) SELECT ?, ?, ?, ?, ?, ?${guard ? ` WHERE ${guard.when}` : ""}`)
       .bind(row.id, n, source, what, reason, undo ? JSON.stringify(undo) : null, ...(guard?.args ?? []));
   const renew = () => d.db.prepare("UPDATE bulk_plan SET claimed_until = ? WHERE id = ? AND result IS NULL").bind(d.now() + BULK_LEASE_MS, row.id);
+  // What lands in a folder this plan makes is taken back with that folder; only what lands elsewhere carries an undo.
+  const making = new Set(items.flatMap((i) => (i.copy?.kind === "folder" ? [i.copy.id] : [])));
+  const undoOf = (item: PlanItem, place: { folderId: string | null }): PlanItem | null =>
+    item.to !== null && making.has(item.to) ? null : { file: item.copy!.id, to: place.folderId, state: { folderId: place.folderId, revision: 0, trashed: false } };
   for (const [n, item] of items.entries()) {
     if (done.has(n) || !item.copy) continue;
     const c = item.copy;
@@ -2199,13 +2268,14 @@ async function applyCopyPlan(d: Drive, p: Principal, row: PlanRow, items: PlanIt
       if (c.kind === "folder") {
         const { folder } = await folderFor(d, p, item.file, VIEWER);
         copyable(p, folder);
+        copyStays(p, folder, place);
         await d.db.batch([
           d.db
             .prepare(`INSERT INTO folder (id, org_id, space_kind, space_ref, parent_id, name, created_by_type, created_by, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM folder WHERE id = ? AND trashed_at IS NULL) AND ${notDeletingSql}`)
             .bind(c.id, p.orgId, place.kind, place.ref, place.folderId, c.name, actor.type, actor.id, d.now(), folder.id, p.orgId),
           eventStmt(d, p.orgId, DRIVE_EVENT_TYPES.folderCreated, driveUrn("folder", c.id), { org: p.orgId, folderId: c.id, space: place.kind, by: evActor(actor) }, made),
           auditStmt(d, p.orgId, actor, "folder.copied", c.id, { from: folder.id, plan: row.id }, made),
-          outcome(n, item.file, "applied", null, null, made),
+          outcome(n, item.file, "applied", null, undoOf(item, place), made),
           outcome(n, item.file, "skipped", "changed", null),
           renew(),
         ]);
@@ -2213,12 +2283,12 @@ async function applyCopyPlan(d: Drive, p: Principal, row: PlanRow, items: PlanIt
       }
       const { file } = await fileFor(d, p, item.file, VIEWER);
       copyable(p, file, file.scan);
+      copyStays(p, file, place);
       if (file.revision !== item.state.revision) throw new DriveError("conflict", "changed");
       const versionId = newId("ver");
-      const back: PlanItem = { file: c.id, to: place.folderId, state: { folderId: place.folderId, revision: 0, trashed: false } };
       await d.db.batch([
         ...copyStmts(d, { ...file, revision: item.state.revision }, { id: c.id, versionId, kind: place.kind, ref: place.ref, folderId: place.folderId, name: c.name }, actor),
-        outcome(n, item.file, "applied", null, back, made),
+        outcome(n, item.file, "applied", null, undoOf(item, place), made),
         outcome(n, item.file, "skipped", "changed", null),
         renew(),
       ]);
@@ -2259,7 +2329,8 @@ export async function zipUrl(d: Drive, p: Principal, folderId: string): Promise<
   if (tree.files.length > DRIVE_ZIP.maxFiles) throw new DriveError("too_large", `A download holds at most ${DRIVE_ZIP.maxFiles} files`);
   if (tree.files.reduce((n, f) => n + f.bytes, 0) > DRIVE_ZIP.maxBytes) throw new DriveError("too_large", "A download holds at most 2 GB");
   const dirs = new Map<string, string>([[folder.id, ""]]);
-  const taken = new Set<string>();
+  // The note is named first, so a file of the same name at the top is the one renamed.
+  const taken = new Set<string>([ZIP_NOTE.toLowerCase()]);
   for (const { row } of tree.folders.slice(1)) dirs.set(row.id, `${uniquePath(taken, dirs.get(row.parent_id!)!, row.name)}/`);
   const items: { file: string; version: string; path: string }[] = [];
   const left: string[] = [];

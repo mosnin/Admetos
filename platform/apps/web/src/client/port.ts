@@ -113,7 +113,7 @@ export interface AdmetosClient {
   driveCopy(id: string, to: DrivePlace): Promise<void>;
   /** A folder's copy is planned first and made only as planned. */
   drivePlanCopy(id: string, to: DrivePlace): Promise<DriveCopyPlan>;
-  driveApplyPlan(plan: { plan: string; digest: string; count: number }): Promise<{ applied: number; skipped: number }>;
+  driveApplyPlan(plan: { plan: string; digest: string; count: number }): Promise<{ applied: number; skipped: number; undo: { plan: string; digest: string; count: number } }>;
   driveRestoreVersion(fileId: string, versionId: string): Promise<void>;
   /** A link share answers its URL once; it is never shown again. */
   driveShare(id: string, to: DriveGranteeInput, role: "viewer" | "editor"): Promise<{ share: DriveShareView; linkUrl: string | null }>;

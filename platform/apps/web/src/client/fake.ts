@@ -490,6 +490,8 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
   const requests = new Map<string, { share: string; folder: string; note: string | null; expiresAt: string }>();
   if (scenario !== "new") requests.set(PREVIEW_REQUEST, { share: "shr_request", folder: "fld_reports", note: "November receipts, please", expiresAt: new Date(FAKE_NOW + 7 * 86_400_000).toISOString() });
   const copyPlans = new Map<string, { folder: string; to: DrivePlace }>();
+  // A copy's undo trashes the folder it made, with what is in it.
+  const undoPlans = new Map<string, string>();
   const sent = new Map<string, { token: string; name: string; bytes: number; parts: number; received: Set<number>; done: boolean }>();
   const need = (nid: string) => {
     const n = nodes.get(nid);
@@ -667,6 +669,12 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       }),
     driveApplyPlan: (p: { plan: string; digest: string; count: number }) =>
       wait(() => {
+        const made = undoPlans.get(p.plan);
+        if (made) {
+          undoPlans.delete(p.plan);
+          need(made).trashedAt = clock();
+          return { applied: 1, skipped: 0, undo: { plan: id("bpl_"), digest: "0".repeat(64), count: 1 } };
+        }
         const c = copyPlans.get(p.plan);
         if (!c) throw new ClientError("not_found");
         copyPlans.delete(p.plan);
@@ -674,13 +682,15 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         const fid = id("fld_copy");
         const space = c.to.folder ? need(c.to.folder).space : c.to.space;
         nodes.set(fid, { ...n, item: { ...n.item, id: fid, urn: `urn:admetos:drive:folder:${fid}` as DriveItem["urn"], name: c.to.folder === n.parent ? `Copy of ${n.item.name}` : n.item.name, updatedAt: clock() }, parent: c.to.folder, space, shares: [] });
-        let applied = 0;
+        let applied = 1;
         for (const k of [...nodes.values()].filter((x) => x.parent === c.folder && !x.trashedAt && x.item.kind !== "folder")) {
           const cid = id("fil_copy");
           nodes.set(cid, { ...k, item: { ...k.item, id: cid, urn: `urn:admetos:drive:file:${cid}` as DriveItem["urn"] }, parent: fid, space, shares: [] });
           applied++;
         }
-        return { applied, skipped: 0 };
+        const undo = id("bpl_");
+        undoPlans.set(undo, fid);
+        return { applied, skipped: 0, undo: { plan: undo, digest: "0".repeat(64), count: 1 } };
       }),
     driveRestoreVersion: (fid: string, vid: string) =>
       wait(() => {

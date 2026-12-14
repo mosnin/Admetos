@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buildCompensatingCall, DRIVE_COPY_MAX_ITEMS, DRIVE_TOOLS, driveUrn } from "@admetos/contracts";
 import { applyBulkPlan, copyFile, createFolder, getFile, listFolder, planCopy, purge, purgeCheck, readContent, share, trash, writeFile, zipUrl, ZIP_NOTE } from "../src/drive.js";
-import { crc32 } from "../src/zip.js";
-import { ADA, agent, BOB, CAROL, http, ORG, person, text, world } from "./harness.js";
+import { crc32, zipStream } from "../src/zip.js";
+import { ADA, AGENT, agent, BOB, CAROL, http, ORG, person, text, world } from "./harness.js";
 
 const EICAR = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
 const body = async (r: { object: { body: ReadableStream<Uint8Array> } }) => new TextDecoder().decode(await new Response(r.object.body).arrayBuffer());
@@ -87,7 +87,7 @@ describe("copies (decision 20)", () => {
     await expect(copyFile(w.drive, person(BOB, "member", "org_other001", { consent: s.shareId }), guest.id, { folderId: null })).rejects.toMatchObject({ code: "invalid" });
   });
 
-  it("copy a folder by a plan applied exactly as planned, leaving out blocked files, and trash the copies on undo", async () => {
+  it("copy a folder by a plan applied exactly as planned, leaving out blocked files, and trash the folder it made on undo", async () => {
     const w = world();
     const top = await createFolder(w.drive, person(ADA), { parentId: null, name: "Project" });
     const sub = await createFolder(w.drive, person(ADA), { parentId: top.id, name: "Drafts" });
@@ -103,22 +103,52 @@ describe("copies (decision 20)", () => {
     await writeFile(w.drive, person(ADA), { name: "c.txt", bytes: text("c2"), replaceFileId: changed.id });
     const done = await applyBulkPlan(w.drive, person(ADA), { plan: plan.plan, digest: plan.digest, count: plan.count });
     expect(done.op).toBe("copy");
-    expect(done.applied).toHaveLength(2);
+    // What it made, folders included.
+    expect(done.applied).toHaveLength(4);
     expect(done.skipped).toEqual([{ file: changed.id, reason: "changed" }]);
     const root = await listFolder(w.drive, person(ADA), { folderId: null });
     const copy = root.folders.find((f) => f.name === "Copy of Project")!;
+    expect(done.applied[0]).toBe(copy.id);
+    expect(done.undo.count).toBe(1);
     const inCopy = await listFolder(w.drive, person(ADA), { folderId: copy.id });
     expect(inCopy.files.map((f) => f.name)).toEqual(["a.txt"]);
     const drafts = await listFolder(w.drive, person(ADA), { folderId: inCopy.folders[0]!.id });
     expect(drafts.files.map((f) => f.name)).toEqual(["b.txt"]);
     // The new version of c.txt counts its two bytes; the copies count none.
     expect(w.usageRow()!.used_bytes).toBe(used + 2);
-    // Applying again answers the same; the undo trashes the copies and nothing else.
+    // Applying again answers the same; the undo trashes the folder it made, with everything in it, and nothing else.
     expect(await applyBulkPlan(w.drive, person(ADA), { plan: plan.plan, digest: plan.digest, count: plan.count })).toEqual(done);
     const undo = await applyBulkPlan(w.drive, person(ADA), done.undo);
-    expect(undo).toMatchObject({ op: "trash", applied: done.applied });
-    expect((await listFolder(w.drive, person(ADA), { folderId: copy.id })).files).toEqual([]);
+    expect(undo).toMatchObject({ op: "trash", applied: [copy.id] });
+    expect((await listFolder(w.drive, person(ADA), { folderId: null })).folders.map((f) => f.name)).toEqual(["Project"]);
+    const trashed = (n: string) => w.raw.prepare("SELECT trashed_at IS NOT NULL AS t, trashed_via AS via FROM file WHERE id = (SELECT id FROM file WHERE folder_id IN (SELECT id FROM folder WHERE id = ? OR parent_id = ?) AND name = ?)").get(copy.id, copy.id, n);
+    expect(trashed("a.txt")).toEqual({ t: 1, via: copy.id });
+    expect(trashed("b.txt")).toEqual({ t: 1, via: copy.id });
     expect((await listFolder(w.drive, person(ADA), { folderId: top.id })).files.map((f) => f.name)).toEqual(["a.txt"]);
+    // And its own undo brings the folder back with what went with it.
+    await applyBulkPlan(w.drive, person(ADA), undo.undo);
+    expect((await listFolder(w.drive, person(ADA), { folderId: copy.id })).files.map((f) => f.name)).toEqual(["a.txt"]);
+    expect(trashed("b.txt")).toEqual({ t: 0, via: null });
+  });
+
+  it("let a person copy what they can read anywhere they may add to, and keep an agent's copy in its source's space", async () => {
+    const w = world();
+    const mine = await writeFile(w.drive, person(ADA), { space: { kind: "private", userId: ADA }, name: "notes.txt", bytes: text("mine") });
+    await share(w.drive, person(ADA), mine.id, { grantee: { kind: "agent", agentId: AGENT.id }, role: "viewer" });
+    await share(w.drive, person(ADA), mine.id, { grantee: { kind: "person", userId: BOB }, role: "viewer" });
+    await expect(copyFile(w.drive, agent(), mine.id, { folderId: null })).rejects.toMatchObject({ code: "copy_widens" });
+    expect(await copyFile(w.drive, person(BOB), mine.id, { folderId: null })).toMatchObject({ name: "notes.txt", space: { kind: "workspace" } });
+    // A folder plan is refused the same way, and checked again when it is applied.
+    const dir = await createFolder(w.drive, person(ADA), { space: { kind: "private", userId: ADA }, parentId: null, name: "Mine" });
+    await share(w.drive, person(ADA), dir.id, { grantee: { kind: "agent", agentId: AGENT.id }, role: "viewer" });
+    await expect(planCopy(w.drive, agent(), { folderId: dir.id, into: { folderId: null } })).rejects.toMatchObject({ code: "copy_widens" });
+    const ws = await createFolder(w.drive, person(ADA), { parentId: null, name: "Team" });
+    await share(w.drive, person(ADA), ws.id, { grantee: { kind: "agent", agentId: AGENT.id }, role: "viewer" });
+    const plan = await planCopy(w.drive, agent(), { folderId: ws.id, into: { folderId: null } });
+    // The source has gone private since: the copy is refused when applied.
+    w.raw.prepare("UPDATE folder SET space_kind = 'private', space_ref = ? WHERE id = ?").run(ADA, ws.id);
+    const r = await applyBulkPlan(w.drive, agent(), { plan: plan.plan, digest: plan.digest, count: plan.count });
+    expect(r).toMatchObject({ applied: [], skipped: [{ file: ws.id, reason: "copy_widens" }] });
   });
 
   it("bound a folder copy, refuse a copy into itself, and let only the planner apply it", async () => {
@@ -179,6 +209,47 @@ describe("folder downloads (decision 21)", () => {
     expect((await h.req(z.url.replace("https://drive.test", "").replace(/sig=.*/, "sig=00"))).status).toBe(404);
     w.clock.t += 301_000;
     expect((await h.req(z.url.replace("https://drive.test", ""))).status).toBe(404);
+  });
+
+  it("rename a file named like the note, never the note", async () => {
+    const w = world();
+    const h = await http(w);
+    const top = await createFolder(w.drive, person(ADA), { parentId: null, name: "Pack" });
+    await writeFile(w.drive, person(ADA), { folderId: top.id, name: ZIP_NOTE, bytes: text("mine") });
+    await writeFile(w.drive, person(ADA), { folderId: top.id, name: "bad.txt", bytes: text(EICAR) });
+    const z = await zipUrl(w.drive, person(ADA), top.id);
+    const files = unzip(new Uint8Array(await (await h.req(z.url.replace("https://drive.test", ""))).arrayBuffer()));
+    expect(files.get("Left out (2).txt")).toBe("mine");
+    expect(files.get(ZIP_NOTE)).toContain("bad.txt");
+  });
+
+  it("pull one piece at a time, so a slow reader holds back the files it has not read", async () => {
+    let pulled = 0;
+    const source = () => {
+      let n = 0;
+      return new ReadableStream<Uint8Array>(
+        {
+          pull(c) {
+            pulled++;
+            if (n++ < 20) c.enqueue(new Uint8Array(1024));
+            else c.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+    };
+    const entries = Array.from({ length: 3 }, (_, i) => ({ path: `f${i}.bin`, open: async () => source() }));
+    const reader = zipStream(entries, 0).getReader();
+    let read = 0;
+    for (let i = 0; i < 10; i++) {
+      const r = await reader.read();
+      if (r.done) break;
+      read++;
+      await new Promise((ok) => setTimeout(ok, 0));
+      // Nothing is read ahead of the reader by more than a piece.
+      expect(pulled).toBeLessThanOrEqual(read + 1);
+    }
+    await reader.cancel();
   });
 
   it("refuse a folder out of reach, and one past the bound", async () => {

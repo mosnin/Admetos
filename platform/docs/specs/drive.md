@@ -68,8 +68,8 @@ Limits:
 | `share_file` | external | `file`, `granteeKind`, `granteeId?`, `role`, `expiresInDays?`. Answers `shareId`, and `linkUrl` for a link |
 | `unshare_file` | write | `share` |
 | `plan_bulk` | read, untrusted | `op` (`move`, `trash` or `restore`), `files` (up to 100 file URNs), `folder` (a move only; null is the root). Changes nothing. Answers `plan`, `digest`, `count`, `expiresAt` (24 hours, as long as a held call waits), `items` (`file`, `name`, `from`, `to`), `unchanged` and `refused` (`file`, `reason`) |
-| `copy_file` | write, 1 record | `file`, and `folder` or `team` for where it goes (else the top of the workspace's Drive). Answers the copy's `urn`, `name` and `versionId`; trashing it takes it back (ADR 0053 decision 20) |
-| `plan_copy` | read, untrusted | `folder`, and `into` or `team` for where it goes. Changes nothing. Answers `plan`, `digest`, `count`, `expiresAt`, `folders`, `files` and `left`, applied with `apply_bulk_plan` |
+| `copy_file` | write, 1 record | `file`, and `folder` or `team` for where it goes (else the top of the workspace's Drive). Answers the copy's `urn`, `name` and `versionId`; trashing it takes it back. An agent copies only within the source's own space; anywhere else is refused with `copy_widens` (ADR 0053 decision 20) |
+| `plan_copy` | read, untrusted | `folder`, and `into` or `team` for where it goes. Changes nothing. Answers `plan`, `digest`, `count`, `expiresAt`, `folders`, `files` and `left`, applied with `apply_bulk_plan`, whose undo trashes the folder it made. Within the source's own space only, as `copy_file` |
 | `get_bulk_plan` | read, untrusted | `plan`. Its maker only: `state` (`open`, `applied`, `expired`) and, once applied, `applied` and `skipped` |
 | `apply_bulk_plan` | write, `count` records | `plan`, `digest`, `count`, all as `plan_bulk` answered. Answers `applied`, `skipped` (`file`, `reason`) and `undo` (`plan`, `digest`, `count`) |
 
