@@ -73,7 +73,9 @@ export function harness(opts: { provider?: boolean; providers?: (db: D1Database)
   const provider = fakeMessagingProvider();
   // A Tuesday, 12:00 UTC.
   const state = { clock: Date.UTC(2026, 11, 8, 12, 0, 0) };
-  const core: Core = { db: d1, providers: opts.providers ? opts.providers(d1) : opts.provider === false ? [] : [provider], now: () => state.clock, accountsUrl: ISS };
+  // The agents the agent layer hosts as residents (ADR 0076), as the bus's graph would say.
+  const hosted = new Set<string>([AGENT, OTHER_AGENT]);
+  const core: Core = { db: d1, providers: opts.providers ? opts.providers(d1) : opts.provider === false ? [] : [provider], now: () => state.clock, accountsUrl: ISS, hosted: async (_org, agent) => hosted.has(agent) };
   const service = admetosVerifier({ issuer: ISS, audience: MESSAGING_AUDIENCE, jwks });
   const person = admetosVerifier({ issuer: ISS, audience: appAudience(MESSAGING_APP), jwks });
   const app = createApp({
@@ -132,5 +134,5 @@ export function harness(opts: { provider?: boolean; providers?: (db: D1Database)
 
   const outbox = () => raw.prepare("SELECT type, subject, data, org_id FROM outbox ORDER BY created_at, rowid").all() as { type: string; subject: string; data: string; org_id: string }[];
 
-  return { app, core, d1, raw, provider, state, call, rpc, inbound, lastCode, linked, outbox };
+  return { app, core, d1, raw, provider, state, call, rpc, inbound, lastCode, linked, outbox, hosted };
 }

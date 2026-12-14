@@ -103,6 +103,9 @@ function plainText(text: string): string {
 /** A conversation with a thread in it (`C…:<ts>`) is a thread; a direct message on its own is not. */
 export const isSlackThread = (conversation: string): boolean => conversation.includes(":");
 
+/** A direct message with the bot (`D…`, with or without a thread in it): only the member and the app are in it. */
+export const isSlackDirect = (conversation: string): boolean => conversation.startsWith("D");
+
 /**
  * Read one Events API delivery. `botUser`: the bot's member id in that
  * workspace; a channel message mentioning it also arrives as `app_mention`,
@@ -286,6 +289,7 @@ export function slackProvider(opts: SlackOptions): MessagingProvider {
     },
     async release() {},
     isThread: isSlackThread,
+    isDirect: isSlackDirect,
     async send({ to, text, conversation, line, actions, speaker }) {
       const [team, user] = to.split(":");
       const workspace = line ?? team;
