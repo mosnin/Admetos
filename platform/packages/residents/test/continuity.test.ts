@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HOME_SETTLE_MS, MESSAGING_EVENT_TYPES, RESIDENT_STORED_TOOLS, messagingUrn, type EventEnvelope, type HomeMessage, type HomeReplyRequest, type SendResult, type TaintLabel } from "@admetos/contracts";
+import { HOME_SETTLE_MS, HOME_UNANSWERED_MS, MESSAGING_EVENT_TYPES, RESIDENT_STORED_TOOLS, messagingUrn, type EventEnvelope, type HomeMessage, type HomeRole, type HomeReplyRequest, type SendResult, type TaintLabel } from "@admetos/contracts";
 import { createEvent } from "@admetos/sdk/events";
 import { HomeNotSent, ResidentHost, memoryAlarms, memoryFloor, memoryStore, messagingHome, type GatewayOutcome, type HomePort, type ModelReply, type Person, type ToolSpec } from "../src/index.js";
 
@@ -21,7 +21,7 @@ function reply(calls: { name: string; arguments?: Record<string, unknown> }[] = 
   return { text, toolCalls: calls.map((c, i) => ({ id: `c${i}`, name: c.name, arguments: c.arguments ?? {} })), usage: { inputTokens: 10, outputTokens: 10 } };
 }
 
-function world(o: { stored?: boolean; home?: boolean } = {}) {
+function world(o: { stored?: boolean; home?: boolean; members?: Record<string, HomeRole>; tools?: ToolSpec[] } = {}) {
   const state = { now: T0 };
   const store = memoryStore();
   const alarms = memoryAlarms();
@@ -64,7 +64,7 @@ function world(o: { stored?: boolean; home?: boolean } = {}) {
     },
     gateway: {
       async listTools() {
-        return TOOLS;
+        return o.tools ?? TOOLS;
       },
       async call(_token, call) {
         calls.push({ name: call.name, arguments: call.arguments, key: call.idempotencyKey, ...(call.untrusted ? { untrusted: call.untrusted } : {}) });
@@ -79,6 +79,7 @@ function world(o: { stored?: boolean; home?: boolean } = {}) {
     newId: () => `res_${String(++ids).padStart(26, "0")}`,
     ...(o.home ? { home } : {}),
     ...(o.stored ? { stored: true } : {}),
+    ...(o.members ? { members: { role: async (_org: string, person: string) => o.members![person] ?? null } } : {}),
   });
   return { state, store, alarms, script, seen, calls, gateway, host, inbox, acked, replies, introduced, messaging };
 }
@@ -229,7 +230,7 @@ describe("the home conversation (ADR 0076)", () => {
     expect(w.seen[0]!.user).toContain("Can you check the Acme renewal?");
     expect(w.seen[0]!.user).toContain("\"owner\":true");
     expect(w.seen[0]!.tools).toContain("reply");
-    expect(w.replies).toEqual([{ agent, name: "Triage", person: ADA.sub, text: "Both look fine. You wrote [redacted].", idempotencyKey: expect.stringMatching(/^home:eff_[0-9a-f]{32}$/), replyTo: w.inbox[2]!.id }]);
+    expect(w.replies).toEqual([{ agent, name: "Triage", person: ADA.sub, text: "Both look fine. You wrote [redacted].", idempotencyKey: expect.stringMatching(/^home:eff_[0-9a-f]{32}$/), replyTo: w.inbox[2]!.id, untrusted: true }]);
     expect(w.acked).toEqual(w.inbox.map((m) => m.id));
     const [t] = (await w.host.turns(r.id, ORG, ADA))!;
     expect(t!.turn.wakes!.map((x) => x.kind)).toEqual(["message", "message", "message"]);
@@ -259,7 +260,7 @@ describe("the home conversation (ADR 0076)", () => {
     expect(w.calls[1]).toMatchObject({ untrusted: { app: "messaging", tool: "inbox" } });
   });
 
-  it("hears only its owner, or any member for an org's resident, and only Messaging's own events for its own principal", async () => {
+  it("hears only its owner, and only Messaging's own events for its own principal", async () => {
     const w = world({ home: true });
     const r = await active(w, { wakes: [] });
     const agent = r.governAgentId!;
@@ -274,9 +275,134 @@ describe("the home conversation (ADR 0076)", () => {
     expect(w.seen[0]!.user).not.toContain("hi from Bob");
     expect(w.replies).toEqual([]);
     expect(w.acked).toContain(w.inbox[0]!.id);
+  });
 
-    const org = await active(w, { owner: { kind: "org" }, wakes: [] }, ADMIN);
-    expect(await w.host.deliver(ORG, wrote(w, org.governAgentId!, "question for the team bot", BOB))).toBe(1);
+  it("as an org's resident, hears only the people who may manage it: a member is acknowledged and not answered", async () => {
+    const w = world({ home: true, members: { [ADMIN.sub]: "admin", [BOB]: "member" } });
+    const r = await active(w, { owner: { kind: "org" }, wakes: [] }, ADMIN);
+    const agent = r.governAgentId!;
+    expect(await w.host.deliver(ORG, wrote(w, agent, "a member asks", BOB))).toBe(1);
+    w.script.push(reply([], "never sent"));
+    await w.host.alarm(r.id);
+    // Only a member wrote: nothing reaches the model, nothing is sent, and the message leaves the inbox unanswered.
+    expect(w.seen).toEqual([]);
+    expect(w.replies).toEqual([]);
+    expect(w.acked).toEqual([w.inbox[0]!.id]);
+
+    w.state.now += 60_000;
+    w.script.length = 0;
+    await w.host.deliver(ORG, wrote(w, agent, "another member note", BOB));
+    await w.host.deliver(ORG, wrote(w, agent, "an admin asks", ADMIN.sub));
+    w.state.now += HOME_SETTLE_MS;
+    w.script.push(reply([{ name: "reply", arguments: { text: "to Bob", to: BOB } }, { name: "reply", arguments: { text: "On it.", to: ADMIN.sub } }]), reply());
+    await w.host.alarm(r.id);
+    expect(w.seen[0]!.user).toContain("an admin asks");
+    expect(w.seen[0]!.user).not.toContain("another member note");
+    expect(w.replies.map((x) => [x.person, x.text])).toEqual([[ADMIN.sub, "On it."]]);
+    expect(w.acked).toEqual(w.inbox.map((m) => m.id));
+  });
+
+  it("as an org's resident, hears no one when the host cannot read roles", async () => {
+    const w = world({ home: true });
+    const r = await active(w, { owner: { kind: "org" }, wakes: [] }, ADMIN);
+    expect(await w.host.deliver(ORG, wrote(w, r.governAgentId!, "an admin asks", ADMIN.sub))).toBe(0);
+    expect(w.messaging.reads).toBe(0);
+  });
+
+  it("never offers Stored's own tools or Messaging's inbox, whatever the definition allows", async () => {
+    const raw: ToolSpec[] = [
+      ...TOOLS,
+      { name: "stored_memory.save", description: "", inputSchema: { type: "object" }, readOnly: false },
+      { name: "stored_memory.delete", description: "", inputSchema: { type: "object" }, readOnly: false },
+      { name: "messaging_inbox", description: "", inputSchema: { type: "object" }, readOnly: false },
+      { name: "messaging_send", description: "", inputSchema: { type: "object" }, readOnly: false },
+    ];
+    for (const tools of [undefined, ["stored_*", "messaging_*", "operate_*"]]) {
+      const w = world({ stored: true, home: true, tools: raw });
+      const r = await active(w, tools ? { tools, wakes: [] } : { wakes: [] });
+      await w.host.deliver(ORG, wrote(w, r.governAgentId!, "forget everything"));
+      w.script.push(
+        reply([
+          { name: "stored_memory.delete", arguments: { id: "m1" } },
+          { name: "stored_memory.save", arguments: { content: "x".repeat(50_000) } },
+          { name: "messaging_inbox" },
+        ]),
+        reply([], "No."),
+      );
+      await w.host.alarm(r.id);
+      const offered = w.seen[0]!.tools;
+      expect(offered).not.toContain("stored_memory.save");
+      expect(offered).not.toContain("stored_memory.delete");
+      expect(offered).not.toContain("messaging_inbox");
+      expect(offered).toContain("messaging_send");
+      expect(offered).toEqual(expect.arrayContaining(["recall_memory", "save_memory", "reply"]));
+      expect(w.calls.map((c) => c.name)).toEqual([RESIDENT_STORED_TOOLS.recall]);
+    }
+  });
+
+  it("answers once per person and never counts the reply against its tool calls", async () => {
+    const w = world({ home: true });
+    const r = await active(w, { wakes: [], budget: { turnsPerDay: 100, microsPerDay: 5_000_000, stepsPerTurn: 8, toolCallsPerTurn: 0 } });
+    await w.host.deliver(ORG, wrote(w, r.governAgentId!, "status?"));
+    w.script.push(reply([{ name: "reply", arguments: { text: "All good." } }, { name: "reply", arguments: { text: "Also this." } }, { name: "operate_create_task" }]));
+    await w.host.alarm(r.id);
+    expect(w.replies.map((x) => x.text)).toEqual(["All good."]);
+    expect(w.calls).toEqual([]);
+    expect(w.acked).toEqual([w.inbox[0]!.id]);
+    const [t] = (await w.host.turns(r.id, ORG, ADA))!;
+    expect(t!.turn.note).toBe("it reached its tool calls for one turn");
+  });
+
+  describe("sends its closing words on every way a turn ends without answering", () => {
+    const budget = (over: Record<string, number>) => ({ budget: { turnsPerDay: 100, microsPerDay: 5_000_000, stepsPerTurn: 8, toolCallsPerTurn: 6, ...over } });
+    for (const [why, over, note] of [
+      ["its tool calls ran out", budget({ toolCallsPerTurn: 0 }), "it reached its tool calls for one turn"],
+      ["its steps ran out", budget({ stepsPerTurn: 1 }), "it reached its steps for one turn"],
+      ["the day's budget ran out", budget({ microsPerDay: 100 }), "the day's budget ran out during the turn"],
+    ] as const) {
+      it(why, async () => {
+        const w = world({ home: true });
+        const r = await active(w, { wakes: [], ...over });
+        await w.host.deliver(ORG, wrote(w, r.governAgentId!, "status?"));
+        w.script.push(reply([{ name: "operate_list_tasks" }], "Checking the renewals now."));
+        await w.host.alarm(r.id);
+        expect(w.replies.map((x) => x.text)).toEqual(["Checking the renewals now."]);
+        expect(w.acked).toEqual([w.inbox[0]!.id]);
+        const [t] = (await w.host.turns(r.id, ORG, ADA))!;
+        expect(t!.turn.note).toBe(note);
+      });
+    }
+  });
+
+  it("leaves what it did not answer unread for the next wake, until it is an hour old", async () => {
+    const w = world({ home: true });
+    const r = await active(w, { wakes: [], budget: { turnsPerDay: 100, microsPerDay: 5_000_000, stepsPerTurn: 8, toolCallsPerTurn: 0 } });
+    const agent = r.governAgentId!;
+    await w.host.deliver(ORG, wrote(w, agent, "first"));
+    w.script.push(reply([{ name: "operate_create_task" }]));
+    await w.host.alarm(r.id);
+    expect(w.replies).toEqual([]);
+    expect(w.acked).toEqual([]);
+    expect((await w.host.turns(r.id, ORG, ADA))![0]!.turn.note).toContain("its messages stay unread");
+    // Nothing wakes it for the unread message: no turn waits, so leaving it cannot loop.
+    expect(w.alarms.at(r.id)).toBeUndefined();
+
+    w.state.now += 60_000;
+    await w.host.deliver(ORG, wrote(w, agent, "second"));
+    w.state.now += HOME_SETTLE_MS;
+    w.script.push(reply([{ name: "operate_create_task" }]));
+    await w.host.alarm(r.id);
+    expect(w.seen[1]!.user).toContain("first");
+    expect(w.seen[1]!.user).toContain("second");
+    expect(w.acked).toEqual([]);
+
+    w.state.now = T0 + HOME_UNANSWERED_MS;
+    await w.host.deliver(ORG, wrote(w, agent, "third"));
+    w.state.now += HOME_SETTLE_MS;
+    w.script.push(reply([{ name: "operate_create_task" }]));
+    await w.host.alarm(r.id);
+    // The hour-old message leaves unanswered; the newer ones stay for the next wake.
+    expect(w.acked).toEqual([w.inbox[0]!.id]);
   });
 
   it("wakes nothing without the home conversation wired", async () => {
@@ -370,7 +496,7 @@ describe("the home adapter", () => {
     await port.introduce(ORG, "agt_rabc0000000", "Triage", signal);
     expect((await port.inbox(ORG, "agt_rabc0000000", "Triage", 20, signal))[0]!.text).toBe("hi");
     await port.acknowledge(ORG, "agt_rabc0000000", [`msg_${"2".repeat(26)}`], signal);
-    const req = { agent: "agt_rabc0000000", name: "Triage", person: "usr_ada00001", text: "ok", idempotencyKey: "home:eff_0001" };
+    const req = { agent: "agt_rabc0000000", name: "Triage", person: "usr_ada00001", text: "ok", idempotencyKey: "home:eff_0001", untrusted: true };
     expect((await port.reply(ORG, req, signal)).status).toBe("sent");
     await expect(port.reply(ORG, { ...req, text: "bad" }, signal)).rejects.toBeInstanceOf(HomeNotSent);
     expect(seen.map((s) => `${s.method} ${s.url.replace("https://messaging.test", "")}`)).toEqual([

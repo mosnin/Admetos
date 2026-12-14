@@ -2,10 +2,15 @@ import {
   ACCOUNTS_EVENT_TYPES,
   AGENT_HOLD_TYPES,
   HOME_READ_LIMIT,
+  HOME_UNANSWERED_MS,
   MAX_REPLY_LENGTH,
   RESIDENT_MEMORY_LIMITS,
   RESIDENT_STORED_TOOLS,
+  MESSAGING_APP,
+  STORED_APP,
+  federatedToolName,
   homeHears,
+  type HomeRole,
   recalledCount,
   MAX_QUESTION_LENGTH,
   MESSAGING_EVENT_TYPES,
@@ -134,6 +139,16 @@ export function healthOf(recent: readonly TurnOutcome[]): "ok" | "degraded" | "f
 export function toolAllowed(patterns: readonly string[], name: string): boolean {
   if (patterns.length === 0) return true;
   return patterns.some((p) => (p.endsWith("_*") ? name.startsWith(p.slice(0, -1)) : p === name));
+}
+
+/**
+ * A gateway tool the host stands in front of (ADR 0076), never offered as it
+ * is: every Stored tool (the host's `recall_memory` and `save_memory` are the
+ * only way to Stored), and Messaging's `inbox` while the host reads the
+ * resident's home conversation itself.
+ */
+export function wrapped(name: string, home: boolean): boolean {
+  return name.startsWith(`${STORED_APP}_`) || (home && name === federatedToolName(MESSAGING_APP, "inbox"));
 }
 
 /** The host's own tools. They change only the resident's own record; nothing leaves the host. */
@@ -340,7 +355,7 @@ export class ResidentHost {
       // Nothing it does wakes it: an event whose actor is this resident never matches.
       if (r.governAgentId && e.actortype === "agent" && e.actorid === r.governAgentId) continue;
       // A person writing to it in its home conversation (ADR 0076) needs no declared wake: choosing it is the subscription.
-      const wake = (this.d.home ? homeWake(r, e, this.d.clock()) : null) ?? this.match(r, e);
+      const wake = (this.d.home ? homeWake(r, e, this.d.clock(), this.d.members !== undefined) : null) ?? this.match(r, e);
       if (!wake) continue;
       if (await this.enqueue(r.id, wake)) woken++;
     }
@@ -763,8 +778,14 @@ export class ResidentHost {
       let heard: HomeMessage[] = [];
       if (this.d.home && r.governAgentId && wakes.some((w) => w.kind === "message")) {
         const read = await this.d.home.inbox(r.org, r.governAgentId, r.spec.name, HOME_READ_LIMIT, this.signal());
-        heard = read.filter((m) => homeHears(r.spec.owner, m.person));
-        turn.home = read.map((m) => m.id);
+        // An org's resident hears whoever may manage it, its owners and admins, as Accounts says now (ADR 0076).
+        const roles = new Map<string, HomeRole | null>();
+        if (r.spec.owner.kind === "org" && this.d.members) {
+          for (const person of new Set(read.map((m) => m.person))) roles.set(person, await this.d.members.role(r.org, person, this.signal()));
+        }
+        heard = read.filter((m) => homeHears(r.spec.owner, m.person, roles.get(m.person)));
+        // What it does not hear leaves its inbox unanswered. What it hears leaves only once answered (`settleHome`).
+        turn.home = read.filter((m) => !heard.includes(m)).map((m) => m.id);
         if (heard.length === 0) wakes = wakes.filter((w) => w.kind !== "message");
         if (wakes.length === 0) {
           turn.note = "its home messages were already read in an earlier turn";
@@ -783,7 +804,10 @@ export class ResidentHost {
       }
       if (!r.governAgentId) throw new Error("active resident without a principal");
       const token = await this.d.principals.token(r.org, r.governAgentId);
-      const offered = (await this.d.gateway.listTools(token, this.signal())).filter((t) => toolAllowed(r.spec.tools, t.name));
+      // Stored is reached only through the host's two bounded tools, never its own (delete, correct, an unbounded
+      // save), whatever the definition allows; with a home conversation the host alone reads the resident's inbox,
+      // so Messaging's `inbox` (which marks what it returns read) is not offered beside it (ADR 0076).
+      const offered = (await this.d.gateway.listTools(token, this.signal())).filter((t) => wrapped(t.name, this.d.home !== undefined) === false && toolAllowed(r.spec.tools, t.name));
       const mayAsk = this.d.asks !== undefined && r.spec.budget.toolCallsPerTurn > 0;
       // A person's reply it read is input the gateway never saw: every call carries it as a label (ADR 0040, 0071).
       // The label starts when the reply enters the model's context, now, not when Messaging received it: an answer
@@ -842,118 +866,112 @@ export class ResidentHost {
         { role: "system", content: extra ? `${systemPrompt(r)}\n${extra}` : systemPrompt(r) },
         { role: "user", content: [wakesText(wakes), ...(mayReply ? [homeText(r, heard)] : []), ...(recalled ? [recalledText(recalled)] : [])].join("\n\n") },
       ];
-      /** Who it answers, and the message it answers, in this turn's home conversation. */
+      /** Who it answered in this turn's home conversation. */
       const replied = new Set<string>();
       let memory = r.memory;
       let n = 0;
-      for (let step = 0; step < b.stepsPerTurn; step++) {
-        if (await this.fenced(turn)) return "fenced";
-        const reply = await this.d.model.complete({ org: r.org, route: r.spec.model, messages, tools, signal: this.signal() });
-        turn.steps++;
-        const cost = admetosRoute && price ? Math.ceil((reply.usage.inputTokens * price.input + reply.usage.outputTokens * price.output) / 1_000_000) : 0;
-        if (cost > 0 && turn.holdId) await this.d.wallet.capture({ org: r.org, holdId: turn.holdId, idempotencyKey: `turn:${turn.id}:step:${step}`, micros: cost });
-        turn.micros += cost;
-        await this.d.store.putTurn(turn);
-        messages.push({ role: "assistant", content: reply.text, ...(reply.toolCalls.length ? { toolCalls: reply.toolCalls } : {}) });
-        if (reply.toolCalls.length === 0) {
-          // A turn that read home messages and ends in words without a reply sends those words as its reply (ADR 0076).
-          if (mayReply && replied.size === 0 && reply.text.trim()) {
-            const key = await effectKey(r.id, turn.id, n++);
-            const said = await this.homeReply(r, turn, token, heard, { text: reply.text }, key, n - 1, replied);
-            if (said === "fenced" || said === "indeterminate") {
-              await this.saveMemory(r.id, turn, memory);
-              return said;
-            }
-          }
-          await this.saveMemory(r.id, turn, memory);
-          return "completed";
-        }
-        if (r.microsToday + turn.micros >= b.microsPerDay) {
-          turn.note = "the day's budget ran out during the turn";
-          await this.saveMemory(r.id, turn, memory);
-          return "resting";
-        }
-        for (const call of reply.toolCalls) {
-          if (call.name === REMEMBER.name) {
-            const notes = typeof call.arguments.notes === "string" ? call.arguments.notes.slice(0, MAX_MEMORY) : memory;
-            memory = notes;
-            messages.push({ role: "tool", toolCallId: call.id, content: "remembered" });
-            continue;
-          }
-          if (call.name === ASK.name && mayAsk) {
-            if (turn.toolCalls >= b.toolCallsPerTurn) {
-              turn.note = "it reached its tool calls for one turn";
-              await this.saveMemory(r.id, turn, memory);
-              return "completed";
-            }
-            turn.toolCalls++;
-            const key = await effectKey(r.id, turn.id, n++);
-            const asked = await this.ask(r, turn, token, call.arguments, key, n - 1);
-            if (asked === "asked") {
-              turn.note = "it asked a person and waits for the answer";
-              await this.saveMemory(r.id, turn, memory);
-              return "completed";
-            }
-            if (asked === "fenced" || asked === "indeterminate") {
-              await this.saveMemory(r.id, turn, memory);
-              return asked;
-            }
-            messages.push({ role: "tool", toolCallId: call.id, content: asked });
-            continue;
-          }
-          if (mayReply && call.name === REPLY.name) {
-            if (turn.toolCalls >= b.toolCallsPerTurn) {
-              turn.note = "it reached its tool calls for one turn";
-              await this.saveMemory(r.id, turn, memory);
-              return "completed";
-            }
-            turn.toolCalls++;
-            const key = await effectKey(r.id, turn.id, n++);
-            const said = await this.homeReply(r, turn, token, heard, call.arguments, key, n - 1, replied);
-            if (said === "fenced" || said === "indeterminate") {
-              await this.saveMemory(r.id, turn, memory);
-              return said;
-            }
-            messages.push({ role: "tool", toolCallId: call.id, content: said });
-            continue;
-          }
-          // Its memory in Stored (ADR 0076): the host's two tools stand for Stored's own, sent through the gateway with
-          // bounded arguments, so policy, taint, budgets and the effect ledger apply as to any product call.
-          let tool: ToolSpec | undefined;
-          let target = call;
-          const recalling = storedOn && call.name === RECALL_MEMORY.name;
-          if (recalling || (mayStore && call.name === SAVE_MEMORY.name)) {
-            const args = recalling ? recallArguments(call.arguments) : saveArguments(call.arguments);
-            if (!args) {
-              messages.push({ role: "tool", toolCallId: call.id, content: recalling ? "Nothing to recall: give a query." : "Nothing to save: give content." });
-              continue;
-            }
-            tool = storedTool(recalling ? "recall" : "save");
-            target = { ...call, name: tool.name, arguments: args };
-          } else tool = offered.find((t) => t.name === call.name);
-          if (!tool) {
-            messages.push({ role: "tool", toolCallId: call.id, content: `No tool named ${call.name} is offered to you.` });
-            continue;
-          }
-          if (turn.toolCalls >= b.toolCallsPerTurn) {
-            turn.note = "it reached its tool calls for one turn";
+      /** The last words the model said, for a turn that read messages and ends without answering them. */
+      let lastText = "";
+      const run = async (): Promise<TurnOutcome> => {
+        for (let step = 0; step < b.stepsPerTurn; step++) {
+          if (await this.fenced(turn)) return "fenced";
+          const reply = await this.d.model.complete({ org: r.org, route: r.spec.model, messages, tools, signal: this.signal() });
+          turn.steps++;
+          const cost = admetosRoute && price ? Math.ceil((reply.usage.inputTokens * price.input + reply.usage.outputTokens * price.output) / 1_000_000) : 0;
+          if (cost > 0 && turn.holdId) await this.d.wallet.capture({ org: r.org, holdId: turn.holdId, idempotencyKey: `turn:${turn.id}:step:${step}`, micros: cost });
+          turn.micros += cost;
+          await this.d.store.putTurn(turn);
+          messages.push({ role: "assistant", content: reply.text, ...(reply.toolCalls.length ? { toolCalls: reply.toolCalls } : {}) });
+          if (reply.text.trim()) lastText = reply.text;
+          if (reply.toolCalls.length === 0) {
             await this.saveMemory(r.id, turn, memory);
             return "completed";
           }
-          turn.toolCalls++;
-          const key = await effectKey(r.id, turn.id, n++);
-          const outcome = await this.effect(r, turn, token, tool, target, key, n - 1, untrusted);
-          if (outcome === "fenced" || outcome === "indeterminate") {
+          if (r.microsToday + turn.micros >= b.microsPerDay) {
+            turn.note = "the day's budget ran out during the turn";
             await this.saveMemory(r.id, turn, memory);
-            return outcome;
+            return "resting";
           }
-          if (recalling && !outcome.startsWith("Refused:") && recalledCount(outcome) !== 0) await taintStored();
-          messages.push({ role: "tool", toolCallId: call.id, content: outcome });
+          for (const call of reply.toolCalls) {
+            if (call.name === REMEMBER.name) {
+              const notes = typeof call.arguments.notes === "string" ? call.arguments.notes.slice(0, MAX_MEMORY) : memory;
+              memory = notes;
+              messages.push({ role: "tool", toolCallId: call.id, content: "remembered" });
+              continue;
+            }
+            if (call.name === ASK.name && mayAsk) {
+              if (turn.toolCalls >= b.toolCallsPerTurn) {
+                turn.note = "it reached its tool calls for one turn";
+                await this.saveMemory(r.id, turn, memory);
+                return "completed";
+              }
+              turn.toolCalls++;
+              const key = await effectKey(r.id, turn.id, n++);
+              const asked = await this.ask(r, turn, token, call.arguments, key, n - 1);
+              if (asked === "asked") {
+                turn.note = "it asked a person and waits for the answer";
+                await this.saveMemory(r.id, turn, memory);
+                return "completed";
+              }
+              if (asked === "fenced" || asked === "indeterminate") {
+                await this.saveMemory(r.id, turn, memory);
+                return asked;
+              }
+              messages.push({ role: "tool", toolCallId: call.id, content: asked });
+              continue;
+            }
+            // Answering the person who wrote is the point of the turn: it never counts against its tool calls, and it is
+            // bounded by itself (once per person who wrote).
+            if (mayReply && call.name === REPLY.name) {
+              const key = await effectKey(r.id, turn.id, n++);
+              const said = await this.homeReply(r, turn, token, heard, call.arguments, key, n - 1, replied, untrusted !== undefined);
+              if (said === "fenced" || said === "indeterminate") {
+                await this.saveMemory(r.id, turn, memory);
+                return said;
+              }
+              messages.push({ role: "tool", toolCallId: call.id, content: said });
+              continue;
+            }
+            // Its memory in Stored (ADR 0076): the host's two tools stand for Stored's own, sent through the gateway with
+            // bounded arguments, so policy, taint, budgets and the effect ledger apply as to any product call.
+            let tool: ToolSpec | undefined;
+            let target = call;
+            const recalling = storedOn && call.name === RECALL_MEMORY.name;
+            if (recalling || (mayStore && call.name === SAVE_MEMORY.name)) {
+              const args = recalling ? recallArguments(call.arguments) : saveArguments(call.arguments);
+              if (!args) {
+                messages.push({ role: "tool", toolCallId: call.id, content: recalling ? "Nothing to recall: give a query." : "Nothing to save: give content." });
+                continue;
+              }
+              tool = storedTool(recalling ? "recall" : "save");
+              target = { ...call, name: tool.name, arguments: args };
+            } else tool = offered.find((t) => t.name === call.name);
+            if (!tool) {
+              messages.push({ role: "tool", toolCallId: call.id, content: `No tool named ${call.name} is offered to you.` });
+              continue;
+            }
+            if (turn.toolCalls >= b.toolCallsPerTurn) {
+              turn.note = "it reached its tool calls for one turn";
+              await this.saveMemory(r.id, turn, memory);
+              return "completed";
+            }
+            turn.toolCalls++;
+            const key = await effectKey(r.id, turn.id, n++);
+            const outcome = await this.effect(r, turn, token, tool, target, key, n - 1, untrusted);
+            if (outcome === "fenced" || outcome === "indeterminate") {
+              await this.saveMemory(r.id, turn, memory);
+              return outcome;
+            }
+            if (recalling && !outcome.startsWith("Refused:") && recalledCount(outcome) !== 0) await taintStored();
+            messages.push({ role: "tool", toolCallId: call.id, content: outcome });
+          }
         }
-      }
-      turn.note = "it reached its steps for one turn";
-      await this.saveMemory(r.id, turn, memory);
-      return "completed";
+        turn.note = "it reached its steps for one turn";
+        await this.saveMemory(r.id, turn, memory);
+        return "completed";
+      };
+      const outcome = await run();
+      return mayReply ? await this.settleHome(r, turn, token, heard, replied, outcome, lastText, () => effectKey(r.id, turn.id, n++).then((k) => [k, n - 1] as const), untrusted !== undefined) : outcome;
     } finally {
       for (const thread of floors) await this.d.floor.release(thread, residentUrn(r.id)).catch(() => undefined);
     }
@@ -1020,6 +1038,37 @@ export class ResidentHost {
   }
 
   /**
+   * The end of a turn that read home messages (ADR 0076), however it ended
+   * short of losing its fence: if it answered nobody, its last words are the
+   * reply; then the messages of everyone it answered leave the inbox. A
+   * message it read and did not answer stays unread, so the next message wake
+   * reads it again, until it is `HOME_UNANSWERED_MS` old. Nothing wakes the
+   * resident for a message left unread, so leaving one cannot loop.
+   */
+  private async settleHome(
+    r: ResidentRecord,
+    turn: TurnRecord,
+    token: string,
+    heard: readonly HomeMessage[],
+    replied: Set<string>,
+    outcome: TurnOutcome,
+    lastText: string,
+    nextKey: () => Promise<readonly [string, number]>,
+    untrusted: boolean,
+  ): Promise<TurnOutcome> {
+    let result = outcome;
+    if (outcome !== "fenced" && replied.size === 0 && lastText.trim()) {
+      const [key, n] = await nextKey();
+      const said = await this.homeReply(r, turn, token, heard, { text: lastText }, key, n, replied, untrusted);
+      if (said === "fenced" || said === "indeterminate") result = said;
+    }
+    const now = this.d.clock();
+    turn.home = [...(turn.home ?? []), ...heard.filter((m) => replied.has(m.person) || now - m.receivedAt >= HOME_UNANSWERED_MS).map((m) => m.id)];
+    if (replied.size === 0 && outcome !== "fenced") turn.note = turn.note ? `${turn.note}; it did not answer, so its messages stay unread` : "it did not answer, so its messages stay unread";
+    return result;
+  }
+
+  /**
    * A reply in the home conversation (ADR 0076), at most once: the ledger entry
    * is written before Messaging is called, and a reply that may have gone ends
    * the turn and is never sent again. Only to a person whose message this turn
@@ -1027,7 +1076,17 @@ export class ResidentHost {
    * anything shaped like a credential (ADR 0075); Messaging scrubs again with
    * the workspace's secrets.
    */
-  private async homeReply(r: ResidentRecord, turn: TurnRecord, token: string, heard: readonly HomeMessage[], args: Record<string, unknown>, key: string, n: number, replied: Set<string>): Promise<string | "fenced" | "indeterminate"> {
+  private async homeReply(
+    r: ResidentRecord,
+    turn: TurnRecord,
+    token: string,
+    heard: readonly HomeMessage[],
+    args: Record<string, unknown>,
+    key: string,
+    n: number,
+    replied: Set<string>,
+    untrusted: boolean,
+  ): Promise<string | "fenced" | "indeterminate"> {
     const prior = await this.d.store.getEffect(key);
     if (prior) return prior.state === "done" || prior.state === "failed" ? (prior.result ?? "") : "indeterminate";
     const raw = typeof args.text === "string" ? args.text.trim() : "";
@@ -1041,13 +1100,14 @@ export class ResidentHost {
     const to = typeof args.to === "string" ? args.to : heard.at(-1)?.person;
     const last = [...heard].reverse().find((m) => m.person === to);
     if (!to || !last) return "Not sent: you answer only a person whose message you read in this turn.";
+    if (replied.has(to)) return "Not sent: you already answered them in this turn; put everything in one reply.";
     if (!r.governAgentId || !this.d.home) return "Not sent: the home conversation is not available.";
     if (await this.fenced(turn)) return "fenced";
     const base: EffectEntry = { key, resident: r.id, turn: turn.id, n, tool: REPLY.name, state: "sending", at: this.d.clock() };
     if (!(await this.d.store.casEffect(base, null))) return "indeterminate";
     let sent: SendResult;
     try {
-      sent = await this.d.home.reply(r.org, { agent: r.governAgentId, name: r.spec.name, person: to, text, idempotencyKey: `home:${key}`, replyTo: last.id }, this.signal());
+      sent = await this.d.home.reply(r.org, { agent: r.governAgentId, name: r.spec.name, person: to, text, idempotencyKey: `home:${key}`, replyTo: last.id, untrusted }, this.signal());
     } catch (err) {
       if (err instanceof HomeNotSent) {
         const result = `Not sent: ${err.message}.`;
@@ -1056,6 +1116,8 @@ export class ResidentHost {
       }
       log.warn("resident reply indeterminate", { event: "residents.reply_indeterminate", resident: r.id, turn: turn.id, ...errorFields(err) });
       await this.d.store.casEffect({ ...base, state: "indeterminate", at: this.d.clock() }, "sending");
+      // It may have gone: its messages count as answered, so they are not answered twice.
+      replied.add(to);
       turn.note = "the reply may have been sent; it is not repeated";
       return "indeterminate";
     }

@@ -1,4 +1,4 @@
-import type { HomeMessage, HomeReplyRequest, ModelRoute, PauseReason, QuestionRequest, QuestionView, ResidentSpec, ResidentState, SendResult, TaintLabel, TurnOutcome, WakeKind } from "@admetos/contracts";
+import type { HomeMessage, HomeRole, HomeReplyRequest, ModelRoute, PauseReason, QuestionRequest, QuestionView, ResidentSpec, ResidentState, SendResult, TaintLabel, TurnOutcome, WakeKind } from "@admetos/contracts";
 import type { EventEnvelope } from "@admetos/contracts";
 
 /**
@@ -150,7 +150,11 @@ export interface TurnRecord {
   traceId: string;
   /** Why it ended other than `completed`, in a sentence. */
   note?: string;
-  /** Messages it read from its home conversation (ADR 0076), by id: acknowledged when the turn ends, unless its wakes were given back. */
+  /**
+   * Home messages (ADR 0076) the turn is done with, by id: acknowledged when it ends, unless its wakes were given
+   * back. Those from people it does not hear, and those from people it answered; a message it read and did not
+   * answer stays unread for the next message wake.
+   */
   home?: string[];
 }
 
@@ -237,6 +241,15 @@ export interface HomePort {
   reply(org: string, req: HomeReplyRequest, signal: AbortSignal): Promise<SendResult>;
 }
 
+/**
+ * Accounts: a member's role in a workspace, for whom an org's resident hears
+ * in its home conversation (ADR 0076): its owners and admins, who may manage
+ * it. Null: not a member.
+ */
+export interface MembersPort {
+  role(org: string, person: string, signal: AbortSignal): Promise<HomeRole | null>;
+}
+
 /** Govern: provisions the resident's principal (ADR 0027 A1) and mints its short-lived agent token (A2). */
 export interface PrincipalPort {
   provision(org: string, key: string, name: string): Promise<{ agentId: string }>;
@@ -286,6 +299,8 @@ export interface HostDeps {
   asks?: AskPort;
   /** Messaging, for the home conversation (ADR 0076). Absent: messages to a resident wake nothing and it is not offered `reply`. */
   home?: HomePort;
+  /** Accounts, for the roles of people who write to an org's resident. Absent: an org's resident hears no one at home. */
+  members?: MembersPort;
   /**
    * Memory in Stored, through the gateway (ADR 0076): a bounded recall at the start of a turn about something, and the
    * `recall_memory` and `save_memory` tools. Absent or false: a resident keeps only its scratch memory, as before.

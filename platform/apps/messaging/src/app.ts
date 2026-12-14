@@ -46,6 +46,7 @@ import {
   homeAcknowledge,
   homeInbox,
   homeIntroduce,
+  requireHosted,
   homeReply,
   inbox,
   manageState,
@@ -299,13 +300,21 @@ export function createApp(deps: Deps) {
     if (!id.success) throw new Refused(400, "invalid_request", "agent is agt_…");
     return id.data;
   };
+  // Questions and the home conversation act for the agent itself: only for an agent the layer hosts (ADR 0076).
   app.post("/v1/questions", authed, agentLayer, async (c) => {
-    const q = await askQuestion(core, c.get("claims").org.id, await body(c, QuestionRequest));
+    const req = await body(c, QuestionRequest);
+    await requireHosted(core, c.get("claims").org.id, req.agent);
+    const q = await askQuestion(core, c.get("claims").org.id, req);
     return c.json({ question: q }, q.status === "refused" ? 200 : 201);
   });
-  app.get("/v1/questions/:id", authed, agentLayer, async (c) => c.json({ question: await readQuestion(core, c.get("claims").org.id, agentOf(c.req.query("agent")), questionParam(c)) }));
+  app.get("/v1/questions/:id", authed, agentLayer, async (c) => {
+    const agent = agentOf(c.req.query("agent"));
+    await requireHosted(core, c.get("claims").org.id, agent);
+    return c.json({ question: await readQuestion(core, c.get("claims").org.id, agent, questionParam(c)) });
+  });
   app.post("/v1/questions/:id/close", authed, agentLayer, async (c) => {
     const b = await body(c, z.object({ agent: AgentId }));
+    await requireHosted(core, c.get("claims").org.id, b.agent);
     return c.json({ question: await closeQuestion(core, c.get("claims").org.id, agentOf(b.agent), questionParam(c)) });
   });
 

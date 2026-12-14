@@ -100,13 +100,17 @@ export function saveArguments(args: Record<string, unknown>): Record<string, unk
 /**
  * A message a person sent the resident, as a wake. Only Messaging's own
  * `message.received` for this resident's principal, and only from someone it
- * hears (`homeHears`); keyed on the message, so a redelivery is one wake.
+ * may hear (`homeHears`); keyed on the message, so a redelivery is one wake.
+ * An org's resident hears only its managers, whose roles are read when the
+ * turn runs: it wakes for a person only when the host can read roles
+ * (`rolesKnown`), and otherwise hears no one.
  */
-export function homeWake(r: ResidentRecord, e: EventEnvelope, now: number): PendingWake | null {
+export function homeWake(r: ResidentRecord, e: EventEnvelope, now: number, rolesKnown = false): PendingWake | null {
   if (e.type !== MESSAGING_EVENT_TYPES.received || e.source !== `adm://${MESSAGING_APP}` || e.actortype !== "system" || e.actorid !== MESSAGING_APP) return null;
   const data = (e.data ?? {}) as { destination?: unknown; person?: unknown; message?: unknown };
   if (!r.governAgentId || data.destination !== `agent:${r.governAgentId}`) return null;
-  if (typeof data.person !== "string" || typeof data.message !== "string" || !homeHears(r.spec.owner, data.person)) return null;
+  if (typeof data.person !== "string" || typeof data.message !== "string") return null;
+  if (r.spec.owner.kind === "org" ? !rolesKnown || !data.person.startsWith("usr_") : !homeHears(r.spec.owner, data.person)) return null;
   return { key: `msg:${data.message}`, kind: "message", at: now, input: { type: e.type, ...(e.subject ? { subject: e.subject } : {}), actor: "user", person: data.person }, ...(e.traceparent ? { traceparent: e.traceparent } : {}) };
 }
 

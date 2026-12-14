@@ -91,6 +91,13 @@ export interface Core {
    * credential shapes are scrubbed.
    */
   secrets?: (orgId: string) => Promise<readonly string[]>;
+  /**
+   * Whether the agent layer hosts an agent in a workspace (ADR 0076): a live
+   * resident of the `agents` app names it as itself (`same_as`) in the bus's
+   * graph, where only that app can describe its residents. The agent layer's
+   * routes serve no other agent. Unset: they serve none.
+   */
+  hosted?: (orgId: string, agentId: string) => Promise<boolean>;
 }
 
 export type RefusalStatus = 400 | 403 | 404 | 409 | 422 | 429 | 503;
@@ -143,6 +150,7 @@ export const COPY = {
   questionAnswered: "Thanks, passed on.",
   questionWhich: "More than one question is open. Start your answer with its code.",
   questionClosed: "That question is closed.",
+  homeMoved: "Answered you in a direct message.",
 } as const;
 
 // ---- managing (Accounts, for the person at their Messaging page) --------------------
@@ -511,7 +519,8 @@ async function addressedTo(core: Core, orgId: string, m: InboundMessage, via: st
 /** The agent of the workspace a text names as `@Name` first. Longer names win where one is the start of another. */
 export async function mentionedAgent(core: Core, orgId: string, text: string): Promise<string | undefined> {
   if (!text.includes("@")) return undefined;
-  const { results } = await core.db.prepare("SELECT agent_id, name FROM agents WHERE org_id = ? LIMIT 500").bind(orgId).all<{ agent_id: string; name: string }>();
+  // In a stable order: two agents with one name resolve to the same one every time (the smaller id).
+  const { results } = await core.db.prepare("SELECT agent_id, name FROM agents WHERE org_id = ? ORDER BY agent_id LIMIT 500").bind(orgId).all<{ agent_id: string; name: string }>();
   const lower = text.toLowerCase();
   let best: { at: number; len: number; id: string } | undefined;
   for (const a of results) {
@@ -680,7 +689,7 @@ export async function send(
   orgId: string,
   sender: Sender,
   req: SendRequest,
-  opts: { link?: (id: string, refused: string | null) => D1PreparedStatement[] } = {},
+  opts: { link?: (id: string, refused: string | null) => D1PreparedStatement[]; home?: "clean" | "untrusted" } = {},
 ): Promise<SendResult> {
   const party = senderKey(sender);
   const existing = await core.db.prepare("SELECT * FROM messages WHERE org_id = ? AND party = ? AND idempotency_key = ?").bind(orgId, party, req.idempotencyKey).first<MessageRow>();
@@ -694,9 +703,9 @@ export async function send(
   const record = async (status: "refused" | "deferred" | "queued", fields: { reason?: string; handle?: HandleRow; sendAfter?: number }) => {
     const row = core.db
       .prepare(
-        "INSERT INTO messages (id, direction, person_id, org_id, handle_id, channel, party, text, status, reason, idempotency_key, reply_to, send_after, created_at) VALUES (?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO messages (id, direction, person_id, org_id, handle_id, channel, party, text, status, reason, idempotency_key, reply_to, send_after, home, created_at) VALUES (?, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
-      .bind(id, req.person, orgId, fields.handle?.id ?? null, fields.handle?.channel ?? null, party, status === "refused" ? null : req.text, status, fields.reason ?? null, req.idempotencyKey, req.replyTo ?? null, fields.sendAfter ?? null, now);
+      .bind(id, req.person, orgId, fields.handle?.id ?? null, fields.handle?.channel ?? null, party, status === "refused" ? null : req.text, status, fields.reason ?? null, req.idempotencyKey, req.replyTo ?? null, fields.sendAfter ?? null, opts.home ?? null, now);
     // `link`: what else records this message in the same batch (a question's link to it, ADR 0071, and a refused
     // question's settlement), before it is sent.
     const stmts = [row, ...(opts.link?.(id, status === "refused" ? (fields.reason ?? "refused") : null) ?? [])];
@@ -788,8 +797,12 @@ async function deliver(core: Core, id: string): Promise<SendResult> {
   const answered = m.reply_to
     ? await core.db.prepare("SELECT provider_message_id, conversation, handle_id FROM messages WHERE id = ? AND person_id = ?").bind(m.reply_to, m.person_id).first<{ provider_message_id: string | null; conversation: string | null; handle_id: string | null }>()
     : null;
-  const replyTo = answered?.provider_message_id;
-  const conversation = await conversationFor(core, provider, handle, m, answered);
+  const usual = await conversationFor(core, provider, handle, m, answered);
+  // A resident's home reply (ADR 0076) goes only where the person alone is with the line. Asked in a channel or a
+  // group, it answers in a direct message instead, whatever the turn read; nothing it wrote lands in the shared space.
+  const moved = m.home && usual && !isDirect(provider, usual) ? usual : undefined;
+  const conversation = moved ? await directConversation(core, provider, handle) : usual;
+  const replyTo = moved ? undefined : answered?.provider_message_id;
   const speaker = await speakerFor(core, m.org_id, m.party);
   // Where it goes is recorded before the provider is called, so a reply heard in that thread while the send is still
   // in flight can find it (a question's thread, ADR 0071).
@@ -813,6 +826,13 @@ async function deliver(core: Core, id: string): Promise<SendResult> {
       ...(!provider.isThread && r.conversation && r.conversation !== handle.conversation ? [core.db.prepare("UPDATE handles SET conversation = ?, updated_at = ? WHERE id = ?").bind(r.conversation, now, handle.id)] : []),
       sentEvent(core, { id, orgId: m.org_id, personId: m.person_id, party: m.party, status: "sent", reason: null, channel: handle.channel }, now),
     ]);
+    // Where it was asked, one line that says where the answer went, and nothing of the answer; only for a turn
+    // that read nothing untrusted.
+    if (moved && m.home === "clean") {
+      await provider
+        .send({ channel: handle.channel, to: handle.address!, text: COPY.homeMoved, key: `${m.id}:moved`, conversation: moved, ...(handle.line ? { line: handle.line } : {}), ...(speaker ? { speaker } : {}) })
+        .catch((err: unknown) => log.warn("a home reply's pointer failed", { message: id, channel: handle.channel, ...errorFields(err) }));
+    }
     return { id: id as SendResult["id"], status: "sent" };
   } catch (err) {
     log.warn("the provider refused a send", { message: id, channel: handle.channel, ...errorFields(err) });
@@ -843,6 +863,25 @@ async function conversationFor(
   if (last) return last.conversation;
   if (handle.conversation && !provider.isThread(handle.conversation)) return handle.conversation;
   return undefined;
+}
+
+/** Whether only the person and the line are in a conversation. A provider that cannot say takes only direct ones. */
+function isDirect(provider: MessagingProvider, conversation: string): boolean {
+  return provider.isDirect ? provider.isDirect(conversation) : true;
+}
+
+/**
+ * The person's direct conversation with the line, for a home reply asked in a
+ * shared one: the last direct conversation this handle had that is not a
+ * thread someone started, else a new one (the provider opens a direct message).
+ */
+async function directConversation(core: Core, provider: MessagingProvider, handle: HandleRow): Promise<string | undefined> {
+  const { results } = await core.db
+    .prepare("SELECT conversation FROM messages WHERE handle_id = ? AND conversation IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 50")
+    .bind(handle.id)
+    .all<{ conversation: string }>();
+  const candidates = [...results.map((r) => r.conversation), ...(handle.conversation ? [handle.conversation] : [])];
+  return candidates.find((c) => c && isDirect(provider, c) && !provider.isThread?.(c));
 }
 
 /** An agent is shown with its name and face where the channel can; the service and products speak as the app. */
@@ -963,34 +1002,74 @@ export async function acknowledge(core: Core, orgId: string, party: Sender, ids:
 // ---- a resident's home conversation (ADR 0076) --------------------------------------
 
 /**
- * The agent layer reads the unread messages people sent to one of its
- * residents: the same inbox an agent reads through the gateway, for the
- * resident's principal. Naming the agent keeps `@Name` routing current.
+ * Only an agent the agent layer hosts: the routes below act for the agent
+ * itself, so a machine token that could name any agent in the workspace could
+ * read, clear or rename anyone's inbox. Unknown agents are not found.
  */
+export async function requireHosted(core: Core, orgId: string, agentId: string): Promise<void> {
+  if (!core.hosted) throw new Refused(503, "unavailable", "the agent registry cannot be read");
+  let hosted: boolean;
+  try {
+    hosted = await core.hosted(orgId, agentId);
+  } catch (err) {
+    log.warn("the agent registry could not be read", { orgId, ...errorFields(err) });
+    throw new Refused(503, "unavailable", "the agent registry cannot be read");
+  }
+  if (!hosted) throw new Refused(404, "not_found", "no such agent here");
+}
+
+/**
+ * Name an agent in a workspace for `@Name`, deterministically: a name another
+ * agent there already holds (in any case) is refused, so a message naming it
+ * always reaches the agent that held it first. `rename` false only fills in a
+ * name the agent does not have yet.
+ */
+async function nameHomeAgent(core: Core, orgId: string, agent: { id: string; name: string }, rename: boolean): Promise<"named" | "taken" | "kept"> {
+  const name = agent.name.replace(/\s+/g, " ").trim().slice(0, 80);
+  if (!name) return "kept";
+  const other = await core.db
+    .prepare("SELECT agent_id FROM agents WHERE org_id = ? AND agent_id != ? AND lower(name) = lower(?) LIMIT 1")
+    .bind(orgId, agent.id, name)
+    .first<{ agent_id: string }>();
+  if (other) return "taken";
+  if (!rename) {
+    await core.db.prepare("INSERT OR IGNORE INTO agents (org_id, agent_id, name, updated_at) VALUES (?, ?, ?, ?)").bind(orgId, agent.id, name, core.now()).run();
+    return "kept";
+  }
+  await noteAgent(core, orgId, { id: agent.id, name });
+  return "named";
+}
+
+/** The agent layer reads the unread messages people sent to one of its residents: the same inbox an agent reads through the gateway. */
 export async function homeInbox(core: Core, orgId: string, agent: { id: string; name?: string | undefined }, limit: number): Promise<InboxMessage[]> {
-  if (agent.name) await noteAgent(core, orgId, { id: agent.id, name: agent.name });
+  await requireHosted(core, orgId, agent.id);
+  if (agent.name) await nameHomeAgent(core, orgId, { id: agent.id, name: agent.name }, false);
   return inbox(core, orgId, { kind: "agent", id: agent.id }, { limit });
 }
 
 /** The resident answered (or will not answer) these messages: they leave its inbox. */
 export async function homeAcknowledge(core: Core, orgId: string, agent: string, ids: string[]): Promise<number> {
+  await requireHosted(core, orgId, agent);
   return acknowledge(core, orgId, { kind: "agent", id: agent }, ids);
 }
 
 /** Remember what a resident is called, so a person can write `@Name` to it before it ever wrote to them. */
 export async function homeIntroduce(core: Core, orgId: string, agent: { id: string; name: string }): Promise<void> {
-  await noteAgent(core, orgId, agent);
+  await requireHosted(core, orgId, agent.id);
+  if ((await nameHomeAgent(core, orgId, agent, true)) === "taken") throw new Refused(409, "name_taken", "another agent here goes by that name");
 }
 
 /**
  * A resident's reply, sent for its principal by the agent layer. One send API:
  * the person's consent (they chose it, or wrote to it within the window),
  * STOP, limits, quiet hours (an answer within the window goes at once), the
- * scrubber and the provider, exactly as for an agent's `messaging_send`.
+ * scrubber and the provider, as for an agent's `messaging_send`; and only into
+ * a direct conversation (`deliver`).
  */
 export async function homeReply(core: Core, orgId: string, req: HomeReplyRequest): Promise<SendResult> {
-  await noteAgent(core, orgId, { id: req.agent, name: req.name });
-  return send(core, orgId, { kind: "agent", id: req.agent }, { person: req.person, text: req.text, idempotencyKey: req.idempotencyKey, ...(req.replyTo ? { replyTo: req.replyTo } : {}) });
+  await requireHosted(core, orgId, req.agent);
+  await nameHomeAgent(core, orgId, { id: req.agent, name: req.name }, false);
+  return send(core, orgId, { kind: "agent", id: req.agent }, { person: req.person, text: req.text, idempotencyKey: req.idempotencyKey, ...(req.replyTo ? { replyTo: req.replyTo } : {}) }, { home: req.untrusted ? "untrusted" : "clean" });
 }
 
 // ---- approvals ----------------------------------------------------------------------

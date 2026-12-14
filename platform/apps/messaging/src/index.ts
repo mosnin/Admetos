@@ -11,6 +11,7 @@ import { httpApprovalFeed, pumpApprovals } from "./govern.js";
 import { messagingManifest } from "./manifest.js";
 import { busTokens, drainOutbox, httpBusPublisher, pruneOutbox } from "./outbox.js";
 import { parsePhotonLines, photonProvider } from "./photon.js";
+import { hostedAgents } from "./hosted.js";
 import { httpGraphReader, slackSurfaces, type SlackSurfaces } from "./slack-surfaces.js";
 import { deliverDeferred, upkeep, type Core } from "./service.js";
 
@@ -147,6 +148,9 @@ async function coreFor(env: Env): Promise<{ core: Core; installs: InstallFlow[];
   );
   const secrets = async (orgId: string) => [...(sealKey ? await installSecrets(env.DB, sealKey, orgId) : []), ...own];
   const core: Core = { db: env.DB, providers: await providersFor(env, sealKey), now: Date.now, accountsUrl: accountsUrlOf(env), publicUrl: publicUrl(env), secrets };
+  // Which agents the agent layer hosts (ADR 0076), from the bus's graph: without the bus its routes serve none.
+  const busToken = tokensFor(env);
+  if (busToken && env.EVENTS_URL) core.hosted = hostedAgents({ eventsUrl: env.EVENTS_URL, token: busToken, fetch: outbound });
   const installs: InstallFlow[] = [];
   if (sealKey && env.SLACK_SIGNING_SECRET && env.SLACK_CLIENT_ID && env.SLACK_CLIENT_SECRET) {
     installs.push(

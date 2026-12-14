@@ -109,16 +109,30 @@ export const HOME_READ_LIMIT = 20;
 /** Most characters of one reply; Messaging's own limit. */
 export const MAX_REPLY_LENGTH = MAX_TEXT_LENGTH;
 
+/** A member's role in the workspace, as Accounts holds it. */
+export type HomeRole = "owner" | "admin" | "member";
+
 /**
- * Whom a resident hears in its home conversation. A person's resident hears
- * only its owner; an org's hears any member who chose it (Messaging only
- * routes a person to an agent in a workspace they belong to). Anyone else's
- * message is left unread and wakes nothing.
+ * Whom a resident hears in its home conversation: whoever may manage it, the
+ * rule its own routes use. A person's resident hears only its owner; an org's
+ * hears the org's owners and admins (`role`, read from Accounts for that
+ * person). Anyone else's message is acknowledged unanswered, so a resident
+ * that acts for the org is never a deputy for a member who could not steer
+ * it themselves. An org resident with no role to read hears no one.
  */
-export function homeHears(owner: ResidentOwner, person: string): boolean {
+export function homeHears(owner: ResidentOwner, person: string, role?: HomeRole | null): boolean {
   if (owner.kind === "person") return owner.sub === person;
-  return person.startsWith("usr_");
+  return person.startsWith("usr_") && (role === "owner" || role === "admin");
 }
+
+/**
+ * A message a turn read and did not answer (it ran out of tool calls or
+ * steps, or said nothing) stays unread for the next message wake, until it is
+ * this old: then it leaves the inbox unanswered, so a resident that keeps not
+ * answering never holds the inbox's oldest twenty in front of newer messages
+ * for long.
+ */
+export const HOME_UNANSWERED_MS = 60 * 60_000;
 
 /** A message in a resident's home conversation, as the agent layer reads it: Messaging's inbox shape. */
 export const HomeMessage = InboxMessage;
@@ -138,5 +152,12 @@ export const HomeReplyRequest = SendRequest.extend({
   person: UserId,
   text: z.string().trim().min(1).max(MAX_REPLY_LENGTH),
   replyTo: MessageId.optional(),
+  /**
+   * Whether the turn that wrote it carried an untrusted-input label (ADR 0040,
+   * 0071): the agent layer says so on every reply. Messaging writes a home
+   * reply only into a conversation the person alone is in with the line, and
+   * leaves a pointer in a shared one only for a reply that is not untrusted.
+   */
+  untrusted: z.boolean(),
 });
 export type HomeReplyRequest = z.infer<typeof HomeReplyRequest>;

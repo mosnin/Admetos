@@ -89,7 +89,7 @@ New: `packages/residents`, the contracts in `residents.ts`, the gateway's idempo
 5. Set the price table (micro-dollars per million tokens) for the models offered on Admetos credits.
 6. Deploy `apps/mcp` (the idempotency key check).
 7. For asking a person (ADR 0071): apply messaging migration `0006_questions.sql`, give the agent layer's machine client `messaging:send` at the messaging audience, subscribe it to `com.admetos.messaging.question.answered`, and pass `messagingAsks` as the host's `asks`.
-8. For memory and a home conversation (ADR 0076): pass `stored: true` once Stored is installed in the org, and `messagingHome({ url, token })` as the host's `home`, with the same machine token as step 7 and a subscription to `com.admetos.messaging.message.received`.
+8. For memory and a home conversation (ADR 0076): pass `stored: true` once Stored is installed in the org, and `messagingHome({ url, token })` as the host's `home`, with the same machine token as step 7 and a subscription to `com.admetos.messaging.message.received`. For org residents, also pass a `members` port that reads a person's role; without it an org's resident hears no one (ADR 0076 decision 7).
 
 ## Consequences
 

@@ -49,12 +49,18 @@ ADR 0076. A person messages a resident on a handle they connected and the reside
 
 | route | body | answer |
 |---|---|---|
-| `PUT /v1/agents/:agent` | `{name}` | 204; the agent is known by that name in the token's org, so `@Name` reaches it |
+| `PUT /v1/agents/:agent` | `{name}` | 204; the agent is known by that name in the token's org, so `@Name` reaches it; 409 `name_taken` when another agent in the org already has the name (any case) |
 | `GET /v1/agents/:agent/inbox?limit=&name=` | | unread messages for `agent:<agent>` in the token's org, oldest first; `name` introduces it first |
 | `POST /v1/agents/:agent/inbox/ack` | `{ids}` | 204 |
-| `POST /v1/agents/:agent/messages` | `HomeReplyRequest`: `{agent, name, person, text (1..1600), idempotencyKey, replyTo?}`; `agent` must match the path | the same `{message}` as `POST /v1/messages`, sent as `agent:<agent>` with consent, limits, quiet hours (a reply inside the conversation window is not held) and scrubbing (ADR 0075) |
+| `POST /v1/agents/:agent/messages` | `HomeReplyRequest`: `{agent, name, person, text (1..1600), idempotencyKey, replyTo?, untrusted}`; `agent` must match the path | the same `{message}` as `POST /v1/messages`, sent as `agent:<agent>` with consent, limits, quiet hours (a reply inside the conversation window is not held) and scrubbing (ADR 0075) |
 
 Only the agent layer's machine token is accepted; an agent's own token, another product's and a token without `messaging:send` are refused.
+
+These routes and `/v1/questions` serve only an agent the agents app hosts (`src/hosted.ts`): the shared graph (`GET /v1/links`, `events:read`) holds a `same_as` link from the agents app's resident card to `urn:admetos:govern:agent:<agent>`, and the card is not `stopped`. Any other agent is 404 `not_found`; when Messaging cannot read the graph (no bus token or `EVENTS_URL`, or the read fails) they answer 503 `unavailable`.
+
+A home reply goes only into a direct conversation with the person it answers. When the message it answers came in a shared conversation (a channel thread, a group), the reply goes to a direct conversation with that person instead (the provider's `isDirect`; the person's last direct conversation on that handle, or a new one the provider opens), whatever the caller asked. When the turn was `untrusted: false`, one pointer without content ("Answered you in a direct message.") goes into the shared conversation; when it was untrusted, nothing does. The reply's `home` column (migration `0007`) records which it was, so a retried delivery decides the same way.
+
+`@Name` is deterministic: two agents never take the same name through these routes, and names already noted from tokens resolve to the smaller agent id.
 
 ## Inbound order
 
@@ -99,7 +105,7 @@ Read: Govern's `com.admetos.govern.call_approval.*` through the pull consumer `m
 
 ## Provider port
 
-`MessagingProvider`: `channels()`, `prepare({channel, address?, key}) -> {to, line?}`, `release({channel, line})`, `send({channel, to, text, key, conversation?, line?, replyTo?, actions?, speaker?}) -> {providerMessageId, conversation?}`, `receive({headers, body, now}) -> InboundMessage[] | null` (null: not from the provider), and optionally `accept(...) -> {messages, receipts, answer?} | null`. `actions` are choices drawn where the channel can (Slack buttons); each is a reply the provider hands back as an inbound message. `speaker` (`{name, iconUrl?}`) is who the message shows as where the channel can (Slack `username` and `icon_url`), and optional `isThread(conversation)` says a conversation is a thread that belongs to whoever started it (ADR 0066). An agent's face is served at `GET /v1/faces/<agent>.png` (or `.svg`), `?color=` for a chosen palette colour: public, deterministic, cacheable. `checkMessagingProvider` in the conformance kit checks that an adapter reads a signed delivery, keeps its id across a retry, and refuses unsigned, forged, altered and stale ones; `apps/messaging/test/conformance.test.ts` runs one scenario through every adapter.
+`MessagingProvider`: `channels()`, `prepare({channel, address?, key}) -> {to, line?}`, `release({channel, line})`, `send({channel, to, text, key, conversation?, line?, replyTo?, actions?, speaker?}) -> {providerMessageId, conversation?}`, `receive({headers, body, now}) -> InboundMessage[] | null` (null: not from the provider), and optionally `accept(...) -> {messages, receipts, answer?} | null`. `actions` are choices drawn where the channel can (Slack buttons); each is a reply the provider hands back as an inbound message. `speaker` (`{name, iconUrl?}`) is who the message shows as where the channel can (Slack `username` and `icon_url`), optional `isThread(conversation)` says a conversation is a thread that belongs to whoever started it (ADR 0066), and optional `isDirect(conversation)` says a conversation is between the person and the agent alone (absent: every conversation is direct; Slack: a `D` channel) (ADR 0076). An agent's face is served at `GET /v1/faces/<agent>.png` (or `.svg`), `?color=` for a chosen palette colour: public, deterministic, cacheable. `checkMessagingProvider` in the conformance kit checks that an adapter reads a signed delivery, keeps its id across a retry, and refuses unsigned, forged, altered and stale ones; `apps/messaging/test/conformance.test.ts` runs one scenario through every adapter.
 
 The service holds several providers in order (`MESSAGING_PROVIDERS`, default `photon,bird,slack`). A channel goes to the first that carries it; a handle stays on the provider it last wrote through.
 

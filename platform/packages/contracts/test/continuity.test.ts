@@ -38,19 +38,26 @@ describe("resident continuity (ADR 0076)", () => {
     expect(recalledCount('{"id":"m1"}')).toBeNull();
   });
 
-  it("lets a person's resident hear only its owner, and an org's any member", () => {
+  it("lets a resident hear only who may manage it: its owner, or an org's owners and admins", () => {
     expect(homeHears({ kind: "person", sub: "usr_ada00001" }, "usr_ada00001")).toBe(true);
-    expect(homeHears({ kind: "person", sub: "usr_ada00001" }, "usr_bob00001")).toBe(false);
-    expect(homeHears({ kind: "org" }, "usr_bob00001")).toBe(true);
-    expect(homeHears({ kind: "org" }, "app:operate")).toBe(false);
+    expect(homeHears({ kind: "person", sub: "usr_ada00001" }, "usr_bob00001", "owner")).toBe(false);
+    expect(homeHears({ kind: "org" }, "usr_bob00001", "admin")).toBe(true);
+    expect(homeHears({ kind: "org" }, "usr_bob00001", "owner")).toBe(true);
+    expect(homeHears({ kind: "org" }, "usr_bob00001", "member")).toBe(false);
+    expect(homeHears({ kind: "org" }, "usr_bob00001", null)).toBe(false);
+    expect(homeHears({ kind: "org" }, "usr_bob00001")).toBe(false);
+    expect(homeHears({ kind: "org" }, "app:operate", "admin")).toBe(false);
   });
 
   it("takes a reply for one agent and one person, within Messaging's limit, and a message wake in turn events", () => {
-    const ok = { agent: "agt_rabc0000000", name: "Triage", person: "usr_ada00001", text: "Done.", idempotencyKey: "home:eff_0001" };
+    const ok = { agent: "agt_rabc0000000", name: "Triage", person: "usr_ada00001", text: "Done.", idempotencyKey: "home:eff_0001", untrusted: true };
     expect(HomeReplyRequest.safeParse(ok).success).toBe(true);
     expect(HomeReplyRequest.safeParse({ ...ok, text: "x".repeat(MAX_REPLY_LENGTH + 1) }).success).toBe(false);
     expect(HomeReplyRequest.safeParse({ ...ok, agent: "res_x" }).success).toBe(false);
     expect(HomeReplyRequest.safeParse({ ...ok, person: "someone" }).success).toBe(false);
+    // The agent layer always says whether the turn was untrusted.
+    const { untrusted: _, ...unsaid } = ok;
+    expect(HomeReplyRequest.safeParse(unsaid).success).toBe(false);
     expect(WAKE_KINDS).toContain("message");
     expect(TurnEventData.safeParse({ resident: `res_${"a".repeat(26)}`, turn: `trn_${"b".repeat(26)}`, wake: "message", wakes: 3, outcome: "completed", steps: 1, toolCalls: 1, micros: 0 }).success).toBe(true);
   });
