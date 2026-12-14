@@ -167,6 +167,14 @@ export function onlyStricter(r: ReplayReport): boolean {
 }
 
 /**
+ * Targets whose replay cannot order a change as stricter or looser (no
+ * recorded decisions to run them against): only a person accepts a change to
+ * one (ADR 0077). A skill or a prompt steers how an agent works, and nothing
+ * shows a new one only tightens what it does.
+ */
+export const PERSON_ONLY_TARGETS: readonly ChangeTargetKind[] = ["skill", "prompt"];
+
+/**
  * Why `decider` may not accept `p` at `at`, or nothing (ADR 0048 decision 5).
  *
  * - Only an offered, unexpired proposal is accepted.
@@ -174,7 +182,8 @@ export function onlyStricter(r: ReplayReport): boolean {
  *   person proposing and accepting is a person editing, with a replay). A
  *   `system` proposer is never a decider.
  * - An agent decides only under a mandate the owning product checked, and
- *   only a change that is purely stricter by the replay.
+ *   only a change that is purely stricter by the replay, and never a skill
+ *   or a prompt (`PERSON_ONLY_TARGETS`).
  *
  * The owning product still checks that a person may manage the target (its
  * own permission) and that the named mandate applied to this very call.
@@ -187,6 +196,7 @@ export function acceptanceProblems(p: ChangeProposal, decider: Decider, at: stri
   if (decider.kind === "agent") {
     if (!decider.mandate) problems.push("an agent accepts only under a mandate");
     if (!onlyStricter(p.replay)) problems.push("only a person accepts a change that loosens anything or could not be replayed in full");
+    if (PERSON_ONLY_TARGETS.includes(p.target.kind)) problems.push(`only a person accepts a change to a ${p.target.kind}`);
   }
   return problems;
 }

@@ -1,4 +1,4 @@
-import type { ModelRoute, PauseReason, QuestionRequest, QuestionView, ResidentSpec, ResidentState, TaintLabel, TurnOutcome, WakeKind } from "@admetos/contracts";
+import type { ChangeProposal, ChangeVersion, HomeMessage, HomeRole, HomeReplyRequest, ModelRoute, PauseReason, QuestionRequest, QuestionView, ResidentSkill, ResidentSpec, ResidentState, SendResult, TaintLabel, TiersUsage, TurnOutcome, WakeKind } from "@admetos/contracts";
 import type { EventEnvelope } from "@admetos/contracts";
 
 /**
@@ -33,7 +33,7 @@ export interface PendingWake {
   /** The thread it happened in, when it did: what the floor is asked about. */
   thread?: string;
   /** What the model is told, already reduced to the shared model's fields. */
-  input: { type?: string; subject?: string; object?: unknown; links?: unknown; actor?: string; answer?: AnswerInput };
+  input: { type?: string; subject?: string; object?: unknown; links?: unknown; actor?: string; answer?: AnswerInput; person?: string };
   traceparent?: string;
   /** Set when a turn that sent nothing failed and gave the wake back: it is not given back twice. */
   retried?: boolean;
@@ -112,6 +112,28 @@ export interface ResidentRecord {
   untrustedAt?: number;
   /** What `untrustedAt` was read from, for the label. Absent: a person's reply (`messaging`, `question`). */
   untrustedFrom?: { app: string; tool: string };
+  /** Steps and spend per model tier on `day`, for a resident with a triage route (ADR 0077). Reset with the day. */
+  tiersToday?: TiersUsage;
+  /** The UTC day it last reflected on its work (ADR 0077): at most once a day. */
+  lastReflectionDay?: string;
+  /** Its skill proposals, newest last (ADR 0077). Bounded by `MAX_PROPOSALS_KEPT`. */
+  skillProposals?: SkillProposalEntry[];
+  /** Versions of its skill set that accepted proposals made, newest last. Bounded by `MAX_VERSIONS_KEPT`. */
+  skillVersions?: ChangeVersion[];
+}
+
+/**
+ * A skill a resident proposed (ADR 0077): the proposal (ADR 0048) and the
+ * candidate it would add. The skill's text is the resident's, scrubbed
+ * (ADR 0075); a person reads it as data and accepts or dismisses it.
+ */
+export interface SkillProposalEntry {
+  proposal: ChangeProposal;
+  skill: ResidentSkill;
+  /** It was distilled while the resident held input from outside the workspace (a taint label was live). */
+  tainted?: boolean;
+  /** The turn it was distilled from. */
+  turn: string;
 }
 
 export type EffectState = "sending" | "done" | "failed" | "indeterminate" | "proposed";
@@ -150,6 +172,14 @@ export interface TurnRecord {
   traceId: string;
   /** Why it ended other than `completed`, in a sentence. */
   note?: string;
+  /** Steps and spend per model tier, for a resident with a triage route (ADR 0077). */
+  tiers?: TiersUsage;
+  /**
+   * Home messages (ADR 0076) the turn is done with, by id: acknowledged when it ends, unless its wakes were given
+   * back. Those from people it does not hear, and those from people it answered; a message it read and did not
+   * answer stays unread for the next message wake.
+   */
+  home?: string[];
 }
 
 /** Durable state. `put` is compare-and-set on `version`; `casEffect` on the entry's state. */
@@ -198,11 +228,22 @@ export interface ModelPort {
 }
 
 export type GatewayOutcome =
-  | { kind: "ok"; content: string; isError: boolean }
+  | {
+      kind: "ok";
+      content: string;
+      isError: boolean;
+      /** The gateway's taint label when the answer came from a tool not declared trusted (`UNTRUSTED_OUTPUT_META`, ADR 0040, 0077). */
+      untrusted?: TaintLabel;
+    }
   /** It may have run: never repeated, resolved by reading the app (ADR 0038). */
   | { kind: "indeterminate" }
   /** It did not run. */
-  | { kind: "refused"; message: string };
+  | {
+      kind: "refused";
+      message: string;
+      /** The gateway's label when the refusal is an app's own error from a tool not declared trusted (ADR 0077). */
+      untrusted?: TaintLabel;
+    };
 
 /** The org's MCP gateway: the only way a resident reaches an app. Govern, mandates, approvals and taint all apply there. */
 export interface GatewayPort {
@@ -219,6 +260,29 @@ export interface AskPort {
   ask(org: string, question: QuestionRequest, signal: AbortSignal): Promise<QuestionView>;
   read(org: string, agent: string, id: string, signal: AbortSignal): Promise<QuestionView>;
   close(org: string, agent: string, id: string, signal: AbortSignal): Promise<QuestionView>;
+}
+
+/**
+ * A resident's home conversation (ADR 0076): Messaging, with the agent layer's
+ * machine token, for the resident's principal. Reading does not consume; the
+ * host acknowledges what a turn read when the turn ends. A reply is idempotent
+ * by its key.
+ */
+export interface HomePort {
+  /** Tell Messaging what the resident is called, so `@Name` reaches it. */
+  introduce(org: string, agent: string, name: string, signal: AbortSignal): Promise<void>;
+  inbox(org: string, agent: string, name: string, limit: number, signal: AbortSignal): Promise<HomeMessage[]>;
+  acknowledge(org: string, agent: string, ids: string[], signal: AbortSignal): Promise<void>;
+  reply(org: string, req: HomeReplyRequest, signal: AbortSignal): Promise<SendResult>;
+}
+
+/**
+ * Accounts: a member's role in a workspace, for whom an org's resident hears
+ * in its home conversation (ADR 0076): its owners and admins, who may manage
+ * it. Null: not a member.
+ */
+export interface MembersPort {
+  role(org: string, person: string, signal: AbortSignal): Promise<HomeRole | null>;
 }
 
 /** Govern: provisions the resident's principal (ADR 0027 A1) and mints its short-lived agent token (A2). */
@@ -268,6 +332,15 @@ export interface HostDeps {
   alarms: AlarmPort;
   /** Messaging, for the `ask` tool. Absent: residents are not offered it. */
   asks?: AskPort;
+  /** Messaging, for the home conversation (ADR 0076). Absent: messages to a resident wake nothing and it is not offered `reply`. */
+  home?: HomePort;
+  /** Accounts, for the roles of people who write to an org's resident. Absent: an org's resident hears no one at home. */
+  members?: MembersPort;
+  /**
+   * Memory in Stored, through the gateway (ADR 0076): a bounded recall at the start of a turn about something, and the
+   * `recall_memory` and `save_memory` tools. Absent or false: a resident keeps only its scratch memory, as before.
+   */
+  stored?: boolean;
   prices: ModelPrices;
   clock: () => number;
   /** Per outbound call. Defaults to 30s. */
