@@ -166,6 +166,8 @@ export interface MenuItem {
   checked?: boolean;
   /** The rarer actions behind one item ("More"): choosing it shows these in place of the menu. */
   items?: MenuItem[];
+  /** Draw a rule above this item, to start a new group. */
+  separator?: boolean;
 }
 
 /** Room kept between a menu and the edge of the viewport. */
@@ -260,7 +262,8 @@ export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { 
           {shown.map((it) => {
             const role = it.checked === undefined ? "menuitem" : "menuitemradio";
             const cls = `menu-i hit rounded-lg${it.danger ? " text-destructive" : ""}`;
-            return it.href ? (
+            const rule = it.separator ? <div key={`${it.label}-rule`} role="separator" className="menu-sep" /> : null;
+            const item = it.href ? (
               <a key={it.label} role={role} aria-checked={it.checked} className={cls} href={it.href} onClick={() => setOpen(false)}>
                 {it.label}
               </a>
@@ -284,6 +287,7 @@ export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { 
                 {it.items ? <ChevronRight size={14} className="ml-auto text-faint" /> : null}
               </button>
             );
+            return rule ? [rule, item] : item;
           })}
         </div>
       ) : null}
