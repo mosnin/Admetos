@@ -5,7 +5,7 @@ import { fakeClient } from "../src/client/fake";
 import { httpClient } from "../src/client/http";
 import { ClientError } from "../src/client/port";
 import { uploadFile, uploadToRequest } from "../src/lib/upload";
-import { activityLine, driveKey, moveFrom, spaceFrom, spaceOptions } from "../src/pages/drive";
+import { activityLine, activityParts, driveKey, moveFrom, spaceFrom, spaceOptions } from "../src/pages/drive";
 
 const MiB = 1024 * 1024;
 const blob = (size: number, name = "big.bin") => Object.assign(new Blob([new Uint8Array(size)]), { name });
@@ -167,6 +167,11 @@ describe("the Drive page's activity lines", () => {
     expect(activityLine(row("member.departed", { kind: "system", name: null }), true)).toBeNull();
     for (const a of ["file.created", "file.copied", "folder.remembered", "edit_links.set"]) expect(activityLine(row(a, { kind: "user", name: "Ada" }), true)).not.toMatch(/Stored|memory|remember|Admetos|fld_|\./);
   });
+  it("keeps the item's name apart from the verb, so only the name is ever cut", () => {
+    expect(activityParts(row("folder.remembered", { kind: "user", name: "Bob" }), true)).toEqual({ before: "Bob let agents use ", name: "Reports", after: "" });
+    expect(activityParts(row("file.copied", { kind: "user", name: "Bob" }), true)).toEqual({ before: "Bob made ", name: "Reports", after: " as a copy" });
+    expect(activityParts(row("file.trashed", { kind: "agent", name: null }), false)).toEqual({ before: "An agent moved it to the trash", name: "", after: "" });
+  });
 });
 
 describe("the fake Drive", () => {
@@ -248,8 +253,10 @@ describe("the fake Drive", () => {
     await expect(c.driveShare("fl_leads", { kind: "link", days: 30 }, "editor")).rejects.toMatchObject({ code: "invalid" });
     const edit = await c.driveShare("fl_leads", { kind: "link", days: 7 }, "editor");
     expect(edit.linkUrl).toMatch(/\/r\/dle_/);
-    await c.driveUnshare(edit.share.id);
+    expect((await c.driveUsage()).editLinkCount).toBe(1);
+    // Turning them off ends the edit links, as Drive does; the count is what the confirm says it ends.
     await c.driveSetEditLinks(false);
+    expect((await c.driveUsage()).editLinkCount).toBe(0);
     expect((await c.driveFile("fl_leads")).shares.map((s) => s.kind)).toEqual(["link"]);
     await c.driveUnshare(link.share.id);
     expect((await c.driveFile("fl_leads")).shares).toEqual([]);

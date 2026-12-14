@@ -1589,10 +1589,12 @@ export async function readLink(d: Drive, token: string, range?: { offset: number
 
 // ---- usage -----------------------------------------------------------------
 
-export async function usage(d: Drive, p: Principal): Promise<{ bytes: number; quota: number; freeBytes: number; editLinks: boolean }> {
+export async function usage(d: Drive, p: Principal): Promise<{ bytes: number; quota: number; freeBytes: number; editLinks: boolean; editLinkCount: number }> {
   await ensureOrg(d, p.orgId, p.kind !== "agent" && p.personal);
   const u = (await d.db.prepare("SELECT used_bytes, quota_bytes, edit_links FROM org_usage WHERE org_id = ?").bind(p.orgId).first<{ used_bytes: number; quota_bytes: number; edit_links: number }>())!;
-  return { bytes: u.used_bytes, quota: u.quota_bytes, freeBytes: DRIVE_FREE_BYTES, editLinks: u.edit_links === 1 };
+  // How many edit links turning them off would end: every one still in the table, as `setEditLinks` deletes them.
+  const n = await d.db.prepare("SELECT count(*) AS n FROM share WHERE org_id = ? AND grantee_kind = 'link' AND role = 'editor' AND expires_at > ?").bind(p.orgId, d.now()).first<{ n: number }>();
+  return { bytes: u.used_bytes, quota: u.quota_bytes, freeBytes: DRIVE_FREE_BYTES, editLinks: u.edit_links === 1, editLinkCount: n?.n ?? 0 };
 }
 
 /** An owner lowers (or, within the default, raises) the quota. Never below what is stored. */
@@ -1773,6 +1775,15 @@ export async function rememberFolder(d: Drive, p: Principal, folderId: string, o
   ]);
   // Its files are told now, in this request; the sweep's round is left where it was.
   await syncFolder(d, folder.org_id, folder.id);
+  if (on) return;
+  // A folder forgotten inside another that is remembered: the outer one answers for those files again, at once.
+  for (const f of (await ancestors(d, folder.parent_id)) as RememberedRow[]) {
+    if (f.trashed_at !== null) return;
+    if (f.remember_by) {
+      if (await rememberStands(d, f)) await syncFolder(d, folder.org_id, f.id);
+      return;
+    }
+  }
 }
 
 type RememberedRow = FolderRow & { remember_by: string | null; remember_role: "owner" | "admin" | "member" | null };
@@ -1841,21 +1852,27 @@ async function walkRemembered(d: Drive, rootId: string, want: Map<string, { fold
 }
 
 /** One memory row added, changed or removed, with its event, which is written only when the row changed. */
-function memoryAddStmts(d: Drive, orgId: string, fileId: string, w: { folderId: string; versionId: string }): D1PreparedStatement[] {
+export function memoryAddStmts(d: Drive, orgId: string, fileId: string, w: { folderId: string; versionId: string }): D1PreparedStatement[] {
   return [
-    d.db.prepare("INSERT OR IGNORE INTO memory_file (file_id, org_id, folder_id, version_id, at) VALUES (?, ?, ?, ?, ?)").bind(fileId, orgId, w.folderId, w.versionId, d.now()),
+    // Only while the folder is still marked: an unmark that lands between the read and this write wins.
+    d.db
+      .prepare("INSERT OR IGNORE INTO memory_file (file_id, org_id, folder_id, version_id, at) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM folder WHERE id = ? AND remember_by IS NOT NULL)")
+      .bind(fileId, orgId, w.folderId, w.versionId, d.now(), w.folderId),
     eventStmt(d, orgId, DRIVE_EVENT_TYPES.memoryFileAdded, driveUrn("file", fileId), { org: orgId, fileId, folderId: w.folderId, versionId: w.versionId }, { when: "changes() > 0", args: [] }),
   ];
 }
-function memoryChangeStmts(d: Drive, orgId: string, h: MemoryRow, w: { folderId: string; versionId: string }): D1PreparedStatement[] {
+export function memoryChangeStmts(d: Drive, orgId: string, h: MemoryRow, w: { folderId: string; versionId: string }): D1PreparedStatement[] {
   return [
-    d.db.prepare("UPDATE memory_file SET version_id = ?, folder_id = ?, at = ? WHERE file_id = ? AND version_id = ?").bind(w.versionId, w.folderId, d.now(), h.file_id, h.version_id),
+    // Only over the row as it was read, folder included, so a stale sweep never takes back what a mark just claimed.
+    d.db
+      .prepare("UPDATE memory_file SET version_id = ?, folder_id = ?, at = ? WHERE file_id = ? AND version_id = ? AND folder_id = ? AND EXISTS (SELECT 1 FROM folder WHERE id = ? AND remember_by IS NOT NULL)")
+      .bind(w.versionId, w.folderId, d.now(), h.file_id, h.version_id, h.folder_id, w.folderId),
     eventStmt(d, orgId, DRIVE_EVENT_TYPES.memoryFileChanged, driveUrn("file", h.file_id), { org: orgId, fileId: h.file_id, folderId: w.folderId, versionId: w.versionId }, { when: "changes() > 0", args: [] }),
   ];
 }
 function memoryRemoveStmts(d: Drive, orgId: string, h: MemoryRow): D1PreparedStatement[] {
   return [
-    d.db.prepare("DELETE FROM memory_file WHERE file_id = ? AND version_id = ?").bind(h.file_id, h.version_id),
+    d.db.prepare("DELETE FROM memory_file WHERE file_id = ? AND version_id = ? AND folder_id = ?").bind(h.file_id, h.version_id, h.folder_id),
     eventStmt(d, orgId, DRIVE_EVENT_TYPES.memoryFileRemoved, driveUrn("file", h.file_id), { org: orgId, fileId: h.file_id, folderId: h.folder_id }, { when: "changes() > 0", args: [] }),
   ];
 }

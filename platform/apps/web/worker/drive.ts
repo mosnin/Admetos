@@ -122,7 +122,7 @@ export async function driveApi(
     }
     if (seg[0] === "usage" && seg.length === 1) {
       const u = await drive.usage(c);
-      return json({ bytes: u.bytes, quota: u.quota, editLinks: u.editLinks ?? false });
+      return json({ bytes: u.bytes, quota: u.quota, editLinks: u.editLinks ?? false, editLinkCount: u.editLinkCount ?? 0 });
     }
     // What happened, from Drive's audit log (ADR 0053 decision 23): a file's, a folder's, or the workspace's for an owner or admin.
     if (seg[0] === "activity" && seg.length === 1) {

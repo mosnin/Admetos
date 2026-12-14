@@ -140,7 +140,7 @@ describe("/api/drive", () => {
     expect((await call("GET", "/api/drive/search?q=plan")).body).toMatchObject([{ id: FILE }]);
     expect(calls.at(-1)).toEqual({ method: "search", args: [CALLER, "plan"] });
     expect((await call("GET", "/api/drive/search?q=")).body).toEqual([]);
-    expect((await call("GET", "/api/drive/usage")).body).toEqual({ bytes: 12, quota: 100, editLinks: false });
+    expect((await call("GET", "/api/drive/usage")).body).toEqual({ bytes: 12, quota: 100, editLinks: false, editLinkCount: 0 });
     expect((await call("GET", `/api/drive/files/${FILE}`)).body).toMatchObject({ version: 2, versions: [{ id: VER, current: true }] });
     const open = await call("GET", `/api/drive/files/${FILE}/open?download=1`);
     expect(open.status).toBe(302);

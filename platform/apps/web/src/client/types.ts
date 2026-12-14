@@ -327,6 +327,8 @@ export interface DriveUsageView {
   quota: number;
   /** Whether a manager may make an edit link (ADR 0053 decision 24). */
   editLinks?: boolean;
+  /** How many edit links turning them off would end. */
+  editLinkCount?: number;
 }
 
 /** One row of Drive's activity (ADR 0053 decision 23): who did what to which record, and when. */

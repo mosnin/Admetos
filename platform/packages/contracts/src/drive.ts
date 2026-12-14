@@ -527,6 +527,8 @@ export interface DriveUsage {
   freeBytes: number;
   /** Whether edit links are on in this workspace (decision 24). */
   editLinks?: boolean;
+  /** How many live edit links the workspace holds: what turning them off ends. */
+  editLinkCount?: number;
 }
 
 /** What starting an upload answers: where each part goes, and the credential it goes with. */

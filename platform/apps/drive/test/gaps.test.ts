@@ -7,6 +7,8 @@ import {
   editLink,
   getFile,
   listActivity,
+  memoryAddStmts,
+  memoryChangeStmts,
   memoryFiles,
   memoryFileText,
   purge,
@@ -149,6 +151,11 @@ describe("edit links (decision 24)", () => {
     await expect(share(w.drive, person(ADA, "admin"), f.id, { grantee: { kind: "link" }, role: "editor" })).rejects.toMatchObject({ code: "invalid" });
     const s = await share(w.drive, person(ADA, "admin"), f.id, { grantee: { kind: "link" }, role: "editor", expiresAt: exp });
     expect(s.linkUrl).toMatch(/\/l\/dle_/);
+    // The count is what turning them off ends: live edit links only, gone once they are off.
+    await share(w.drive, person(ADA, "admin"), f.id, { grantee: { kind: "link" }, role: "viewer", expiresAt: exp });
+    expect((await usage(w.drive, person(ADA))).editLinkCount).toBe(1);
+    await setEditLinks(w.drive, person(ADA, "owner"), false);
+    expect((await usage(w.drive, person(ADA))).editLinkCount).toBe(0);
   });
 
   it("let the holder read the file and add a version, and nothing else", async () => {
@@ -394,11 +401,34 @@ describe("memory (decision 26)", () => {
     expect(await ids()).toEqual([...was, `${top.id}:${outer.id}`, `${deep.id}:${inner.id}`].sort());
     expect(w.outbox().slice(at).map((e) => e.type.replace("com.admetos.drive.memory.", ""))).toEqual(["folder_remembered", "file_changed"]);
     // Forgetting takes only that folder's rows, in the same request.
-    await rememberFolder(w.drive, person(BOB), outer.id, false);
-    expect(await ids()).toEqual([...was, `${deep.id}:${inner.id}`].sort());
+    // Forgetting the inner folder hands its file back to the outer one in the same request.
     await rememberFolder(w.drive, person(BOB), inner.id, false);
+    expect(await ids()).toEqual([...was, `${top.id}:${outer.id}`, `${deep.id}:${outer.id}`].sort());
+    await rememberFolder(w.drive, person(BOB), outer.id, false);
     expect(await ids()).toEqual(was);
     expect(round()).toEqual(before);
+  });
+
+  it("never lets a stale write take back a claim or add under a folder no longer marked", async () => {
+    const w = world();
+    const stored = appP("stored");
+    const outer = await createFolder(w.drive, person(ADA), { parentId: null, name: "Wiki" });
+    const inner = await createFolder(w.drive, person(ADA), { parentId: outer.id, name: "Team" });
+    const f = await writeFile(w.drive, person(ADA), { name: "deep.md", bytes: text("deep"), folderId: inner.id });
+    await rememberFolder(w.drive, person(BOB), outer.id, true);
+    await rememberFolder(w.drive, person(BOB), inner.id, true);
+    const at = w.outbox().length;
+    // A sweep that read the row while the outer folder held it now tries to move it back: nothing changes.
+    await w.drive.db.batch(memoryChangeStmts(w.drive, ORG, { file_id: f.id, folder_id: outer.id, version_id: f.versionId }, { folderId: outer.id, versionId: f.versionId }));
+    expect((await memoryFiles(w.drive, stored)).items).toEqual([{ fileId: f.id, folderId: inner.id, versionId: f.versionId }]);
+    expect(w.outbox().length).toBe(at);
+    // An add for a folder unmarked since it was read writes nothing and tells Stored nothing.
+    await rememberFolder(w.drive, person(BOB), outer.id, false);
+    await rememberFolder(w.drive, person(BOB), inner.id, false);
+    const after = w.outbox().length;
+    await w.drive.db.batch(memoryAddStmts(w.drive, ORG, f.id, { folderId: inner.id, versionId: f.versionId }));
+    expect((await memoryFiles(w.drive, stored)).items).toEqual([]);
+    expect(w.outbox().length).toBe(after);
   });
 
   it("is delivered to Stored alone", () => {

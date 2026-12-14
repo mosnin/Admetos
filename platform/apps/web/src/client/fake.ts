@@ -448,6 +448,8 @@ interface DriveNode {
   versions: { id: string; version: number; bytes: number; at: string }[];
   current: string | null;
   shares: DriveShareView[];
+  /** Set on a copy, so its activity row says copied the way Drive's audit does. */
+  copied?: boolean;
 }
 
 const MEDIA: Record<DriveItem["kind"], string> = { folder: "", document: "text/markdown", image: "image/png", data: "text/csv", code: "text/plain", other: "application/octet-stream" };
@@ -523,7 +525,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         const t = q.trim().toLowerCase();
         return t ? [...nodes.values()].filter((n) => n.item.kind !== "folder" && !hidden(n) && n.item.name.toLowerCase().includes(t)).map(view).sort(newest) : [];
       }),
-    driveUsage: () => wait(() => ({ bytes: [...nodes.values()].reduce((s, n) => s + n.versions.reduce((v, x) => v + x.bytes, 0), 0), quota: (scenario === "org" ? 100 : 10) * 1024 ** 3, editLinks })),
+    driveUsage: () => wait(() => ({ bytes: [...nodes.values()].reduce((s, n) => s + n.versions.reduce((v, x) => v + x.bytes, 0), 0), quota: (scenario === "org" ? 100 : 10) * 1024 ** 3, editLinks, editLinkCount: [...nodes.values()].reduce((n, x) => n + x.shares.filter((s) => s.kind === "link" && s.role === "editor").length, 0) })),
     driveFile: (fid: string) =>
       wait(() => {
         const n = need(fid);
@@ -655,7 +657,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         const cid = id("fil_copy");
         const space = to.folder ? need(to.folder).space : to.space;
         const beside = to.folder === n.parent && space === n.space;
-        nodes.set(cid, { ...n, item: { ...n.item, id: cid, urn: `urn:admetos:drive:file:${cid}` as DriveItem["urn"], name: beside ? `Copy of ${n.item.name}` : n.item.name, updatedAt: clock(), by: { kind: "user", name: ME.name } }, parent: to.folder, space, shares: [] });
+        nodes.set(cid, { ...n, item: { ...n.item, id: cid, urn: `urn:admetos:drive:file:${cid}` as DriveItem["urn"], name: beside ? `Copy of ${n.item.name}` : n.item.name, updatedAt: clock(), by: { kind: "user", name: ME.name } }, parent: to.folder, space, shares: [], copied: true });
         return { id: cid };
       }),
     drivePlanCopy: (fid: string, to: DrivePlace) =>
@@ -683,7 +685,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         const n = need(c.folder);
         const fid = id("fld_copy");
         const space = c.to.folder ? need(c.to.folder).space : c.to.space;
-        nodes.set(fid, { ...n, item: { ...n.item, id: fid, urn: `urn:admetos:drive:folder:${fid}` as DriveItem["urn"], name: c.to.folder === n.parent ? `Copy of ${n.item.name}` : n.item.name, updatedAt: clock() }, parent: c.to.folder, space, shares: [] });
+        nodes.set(fid, { ...n, item: { ...n.item, id: fid, urn: `urn:admetos:drive:folder:${fid}` as DriveItem["urn"], name: c.to.folder === n.parent ? `Copy of ${n.item.name}` : n.item.name, updatedAt: clock() }, parent: c.to.folder, space, shares: [], copied: true });
         let applied = 1;
         for (const k of [...nodes.values()].filter((x) => x.parent === c.folder && !x.trashedAt && x.item.kind !== "folder")) {
           const cid = id("fil_copy");
@@ -698,15 +700,18 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       wait(() => {
         const n = target ? need(target) : null;
         if (n && hidden(n)) throw new ClientError("not_found");
-        const rows = (n ? [n] : [...nodes.values()].filter((x) => !hidden(x))).slice(0, 20);
+        // Newest first, as Drive answers it.
+        const rows = (n ? [n] : [...nodes.values()].filter((x) => !hidden(x))).sort((a, b) => b.item.updatedAt.localeCompare(a.item.updatedAt)).slice(0, 20);
         return {
-          items: rows.map((x) => ({ id: `aud_${x.item.id}`, at: x.item.updatedAt, action: x.item.kind === "folder" ? "folder.created" : "file.created", by: { kind: x.item.by.kind, name: x.item.by.name }, target: x.item.id, targetName: x.item.name })),
+          items: rows.map((x) => ({ id: `aud_${x.item.id}`, at: x.item.updatedAt, action: `${x.item.kind === "folder" ? "folder" : "file"}.${x.copied ? "copied" : "created"}`, by: { kind: x.item.by.kind, name: x.item.by.name }, target: x.item.id, targetName: x.item.name })),
           cursor: null,
         };
       }),
     driveSetEditLinks: (on: boolean) =>
       wait(() => {
         editLinks = on;
+        // Turning them off ends every edit link, as Drive does.
+        if (!on) for (const n of nodes.values()) n.shares = n.shares.filter((x) => !(x.kind === "link" && x.role === "editor"));
       }),
     driveOpenWith: (fid: string) =>
       wait(() => {

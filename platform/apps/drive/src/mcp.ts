@@ -101,7 +101,7 @@ export function listTools() {
       name: d.name,
       description: DESCRIPTIONS[d.name],
       inputSchema: z.toJSONSchema(SCHEMAS[d.name]!, { target: "draft-2020-12" }),
-      annotations: { readOnlyHint: READ_ONLY.has(d.name), ...(READ_ONLY.has(d.name) ? {} : { destructiveHint: false }), openWorldHint: d.name === "share_file" },
+      annotations: { readOnlyHint: READ_ONLY.has(d.name), ...(READ_ONLY.has(d.name) ? {} : { destructiveHint: false }), openWorldHint: d.name === "share_file" || d.name === "remember_folder" },
       _meta: { "com.admetos/scopes": [READ_ONLY.has(d.name) ? DRIVE_READ_SCOPE : DRIVE_WRITE_SCOPE] },
     })),
   };
