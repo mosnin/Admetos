@@ -221,6 +221,20 @@ describe("edit links (decision 24)", () => {
     ]);
     expect(await body(await readContent(w.drive, person(ADA), f.id))).toBe("last");
   });
+
+  it("never let a member's next upload prune member history to make room for link versions", async () => {
+    const { w, f, exp } = await linked();
+    for (let i = 0; i < 9; i++) await writeFile(w.drive, person(ADA), { name: "notes.txt", bytes: text(`m${i}`), replaceFileId: f.id });
+    await setEditLinks(w.drive, person(ADA, "owner"), true);
+    const a = await share(w.drive, person(ADA, "owner"), f.id, { grantee: { kind: "link" }, role: "editor", expiresAt: exp });
+    for (let i = 0; i < DRIVE_EDIT_LINK_UPLOADS; i++) await edit(w.drive, tok(a), `v${i}`);
+    await writeFile(w.drive, person(ADA), { name: "notes.txt", bytes: text("member again"), replaceFileId: f.id });
+    const rows = w.raw.prepare("SELECT created_by_type AS t, count(*) AS n FROM file_version WHERE file_id = ? GROUP BY created_by_type ORDER BY t").all(f.id);
+    expect(rows).toEqual([
+      { t: "link", n: DRIVE_EDIT_LINK_UPLOADS },
+      { t: "user", n: 11 },
+    ]);
+  });
 });
 
 describe("memory (decision 26)", () => {
@@ -275,6 +289,57 @@ describe("memory (decision 26)", () => {
     w.raw.prepare("UPDATE folder SET remember_by = ?, remember_at = 1, remember_role = 'admin' WHERE id = ?").run(CAROL, mine.id);
     w.raw.prepare("INSERT INTO memory_file (file_id, org_id, folder_id, version_id, at) VALUES (?, ?, ?, ?, 1)").run(p.id, ORG, mine.id, p.versionId);
     await expect(memoryFileText(w.drive, stored, p.id, 100)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("hides a file from Stored the moment a folder between it and the remembered folder is in the trash", async () => {
+    const w = world();
+    const dir = await createFolder(w.drive, person(ADA), { parentId: null, name: "Wiki" });
+    const sub = await createFolder(w.drive, person(ADA), { parentId: dir.id, name: "Old" });
+    const a = await writeFile(w.drive, person(ADA), { name: "a.md", bytes: text("alpha"), folderId: sub.id });
+    await rememberFolder(w.drive, person(BOB), dir.id, true);
+    const stored = appP("stored");
+    expect((await memoryFileText(w.drive, stored, a.id, 100)).text).toBe("alpha");
+    // Only the folder in between goes to the trash; the file row itself is untouched.
+    w.raw.prepare("UPDATE folder SET trashed_at = 1 WHERE id = ?").run(sub.id);
+    await expect(memoryFileText(w.drive, stored, a.id, 100)).rejects.toMatchObject({ code: "not_found" });
+    await syncMemory(w.drive, ORG);
+    expect((await memoryFiles(w.drive, stored)).items).toEqual([]);
+  });
+
+  it("reads every remembered folder across runs, however many, and is synced only once the round wraps", async () => {
+    const w = world();
+    const files: string[] = [];
+    for (let i = 0; i < 55; i++) {
+      const dir = await createFolder(w.drive, person(ADA), { parentId: null, name: `w${String(i).padStart(2, "0")}` });
+      files.push((await writeFile(w.drive, person(ADA), { name: `${i}.md`, bytes: text(`n${i}`), folderId: dir.id })).id);
+      w.raw.prepare("UPDATE folder SET remember_by = ?, remember_at = 1, remember_role = 'member' WHERE id = ?").run(BOB, dir.id);
+    }
+    const stored = appP("stored");
+    const all = async () => {
+      const out: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await memoryFiles(w.drive, stored, cursor);
+        out.push(...page.items.map((i) => i.fileId));
+        cursor = page.cursor ?? undefined;
+      } while (cursor);
+      return out.sort();
+    };
+    const synced = () => w.raw.prepare("SELECT memory_synced_at IS NOT NULL AS synced, memory_cursor IS NOT NULL AS mid FROM org_usage WHERE org_id = ?").get(ORG);
+    await syncMemory(w.drive, ORG);
+    expect(await all()).toHaveLength(50);
+    expect(synced()).toEqual({ synced: 0, mid: 1 });
+    await syncMemory(w.drive, ORG);
+    expect(await all()).toEqual([...files].sort());
+    expect(synced()).toEqual({ synced: 1, mid: 0 });
+    // A file under a folder past the 50th goes: the first page leaves it alone, the page that reads its folder removes it.
+    const late = w.raw.prepare("SELECT f.id AS id FROM file f JOIN folder d ON d.id = f.folder_id WHERE d.remember_by IS NOT NULL ORDER BY d.id LIMIT 1 OFFSET 52").get() as { id: string };
+    await trash(w.drive, person(ADA), late.id);
+    await syncMemory(w.drive, ORG);
+    expect(await all()).toContain(late.id);
+    await syncMemory(w.drive, ORG);
+    expect(await all()).not.toContain(late.id);
+    expect(await all()).toHaveLength(54);
   });
 
   it("reads a level of more than 100 folders, and never tells Stored a file is gone past a bound it did not read", async () => {

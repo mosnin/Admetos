@@ -91,6 +91,8 @@ CREATE INDEX upload_space ON upload (org_id, space_kind, space_ref, status);
 ALTER TABLE org_usage ADD COLUMN edit_links INTEGER NOT NULL DEFAULT 0 CHECK (edit_links IN (0, 1));
 -- When the sweep last brought what Stored is told up to date (decision 26): the least recent goes first.
 ALTER TABLE org_usage ADD COLUMN memory_synced_at INTEGER;
+-- The last remembered folder the memory sync read this round, by id; NULL once it has read them all.
+ALTER TABLE org_usage ADD COLUMN memory_cursor TEXT;
 
 -- A file's or a folder's activity is read from the append-only log by its target (decision 23).
 CREATE INDEX audit_target ON audit_log (target, at);

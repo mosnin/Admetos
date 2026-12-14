@@ -953,9 +953,13 @@ const forgottenKeys = (out: D1Result[]): string[] => (out[0]?.results as { objec
  * Keep a file's newest DRIVE_MAX_VERSIONS versions. A version an edit link wrote (`byLink`) prunes only among
  * the versions links wrote, so a link's holder can never push a member's version out of the history.
  */
+/**
+ * Keeps the newest `DRIVE_MAX_VERSIONS` of one kind: versions written through links are counted and dropped
+ * only among themselves, and everyone else's only among theirs, so neither kind ever pushes out the other.
+ */
 async function pruneVersions(d: Drive, fileId: string, byLink = false): Promise<void> {
   const { results } = await d.db
-    .prepare(`SELECT id, object_key, bytes, counted, org_id FROM file_version WHERE file_id = ?${byLink ? " AND created_by_type = 'link'" : ""} ORDER BY version DESC LIMIT -1 OFFSET ?`)
+    .prepare(`SELECT id, object_key, bytes, counted, org_id FROM file_version WHERE file_id = ? AND created_by_type ${byLink ? "=" : "<>"} 'link' ORDER BY version DESC LIMIT -1 OFFSET ?`)
     .bind(fileId, DRIVE_MAX_VERSIONS)
     .all<{ id: string; object_key: string; bytes: number; counted: number; org_id: string }>();
   for (const v of results) await dropVersion(d, v);
@@ -1785,13 +1789,20 @@ async function rememberStands(d: Drive, g: RememberedRow): Promise<boolean> {
   return mayLink("person", await levelOn(d, asker, folderNode(g)), g.space_kind);
 }
 
-/** The remembered folder nearest a file, which answers for it, or null. */
+/**
+ * The remembered folder nearest a file, which answers for it, or null. Null too when any folder on the way up
+ * to it is in the trash: the sweep reads only live folders on its way down, so a trashed one hides what is in
+ * it from both.
+ */
 async function rememberedFor(d: Drive, file: FileRow): Promise<RememberedRow | null> {
-  for (const f of (await ancestors(d, file.folder_id)) as RememberedRow[]) if (f.remember_by) return f;
+  for (const f of (await ancestors(d, file.folder_id)) as RememberedRow[]) {
+    if (f.trashed_at !== null) return null;
+    if (f.remember_by) return f;
+  }
   return null;
 }
 
-/** How many remembered folders one sync reads, oldest id first. */
+/** How many remembered folders one sync reads; the next run reads on from where it stopped. */
 const MEMORY_ROOTS = 50;
 
 /**
@@ -1803,13 +1814,16 @@ const MEMORY_ROOTS = 50;
  * the reading short.
  */
 export async function syncMemory(d: Drive, orgId: string): Promise<number> {
-  const { results: marked } = await d.db
-    .prepare("SELECT * FROM folder WHERE org_id = ? AND remember_by IS NOT NULL ORDER BY id LIMIT ?")
-    .bind(orgId, MEMORY_ROOTS)
+  // A page of remembered folders a run, by id, from where the last run stopped; the round ends when it wraps.
+  const after = (await d.db.prepare("SELECT memory_cursor FROM org_usage WHERE org_id = ?").bind(orgId).first<{ memory_cursor: string | null }>())?.memory_cursor ?? "";
+  const { results: page } = await d.db
+    .prepare("SELECT * FROM folder WHERE org_id = ? AND remember_by IS NOT NULL AND id > ? ORDER BY id LIMIT ?")
+    .bind(orgId, after, MEMORY_ROOTS + 1)
     .all<RememberedRow>();
+  const marked = page.slice(0, MEMORY_ROOTS);
+  const wraps = page.length <= MEMORY_ROOTS;
   const roots: RememberedRow[] = [];
   for (const g of marked) if (await rememberStands(d, g)) roots.push(g);
-  const rootIds = new Set(marked.map((r) => r.id));
   const want = new Map<string, { folderId: string; versionId: string }>();
   const complete = new Set<string>();
   for (const root of roots) {
@@ -1832,17 +1846,17 @@ export async function syncMemory(d: Drive, orgId: string): Promise<number> {
       if (files.length > MEMORY_TREE_MAX) cut = true;
       for (const f of files.slice(0, MEMORY_TREE_MAX)) if (memoryText(f.media_type)) want.set(f.id, { folderId: root.id, versionId: f.version_id });
       const { results: subs } = await d.db
-        .prepare("SELECT id FROM folder WHERE parent_id IN (SELECT value FROM json_each(?)) AND trashed_at IS NULL ORDER BY id LIMIT ?")
+        .prepare("SELECT id FROM folder WHERE parent_id IN (SELECT value FROM json_each(?)) AND trashed_at IS NULL AND remember_by IS NULL ORDER BY id LIMIT ?")
         .bind(ids, MEMORY_TREE_MAX + 1)
         .all<{ id: string }>();
       if (subs.length > MEMORY_TREE_MAX) cut = true;
-      level = subs.slice(0, MEMORY_TREE_MAX).map((x) => x.id).filter((id) => !rootIds.has(id));
+      level = subs.slice(0, MEMORY_TREE_MAX).map((x) => x.id);
       if (cut) break;
     }
     if (!cut) complete.add(root.id);
   }
   const { results: have } = await d.db.prepare("SELECT file_id, folder_id, version_id FROM memory_file WHERE org_id = ? ORDER BY file_id").bind(orgId).all<{ file_id: string; folder_id: string; version_id: string }>();
-  // A row's folder answers for removing it: read to the end, or known to no longer stand. One past the roots read
+  // A row's folder answers for removing it: read to the end, or known to no longer stand. One on another page
   // (or cut short) is left alone until a run reads it.
   const gone = new Map<string, boolean>();
   const mayRemove = async (folderId: string): Promise<boolean> => {
@@ -1880,7 +1894,9 @@ export async function syncMemory(d: Drive, orgId: string): Promise<number> {
     );
   }
   for (let i = 0; i < stmts.length; i += 100) await d.db.batch(stmts.slice(i, i + 100));
-  await d.db.prepare("UPDATE org_usage SET memory_synced_at = ? WHERE org_id = ?").bind(d.now(), orgId).run();
+  // Synced only once a round has read every remembered folder; until then the next run reads on.
+  if (wraps) await d.db.prepare("UPDATE org_usage SET memory_cursor = NULL, memory_synced_at = ? WHERE org_id = ?").bind(d.now(), orgId).run();
+  else await d.db.prepare("UPDATE org_usage SET memory_cursor = ? WHERE org_id = ?").bind(marked.at(-1)!.id, orgId).run();
   return stmts.length / 2;
 }
 

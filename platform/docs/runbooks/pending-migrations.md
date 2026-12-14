@@ -176,7 +176,7 @@ can stay, since nothing older writes `copy`.
 Drive's `0008_activity_links_memory` (ADR 0053 decisions 23, 24 and 26)
 rebuilds `share` (an editor link on a file, with its maker's role and an upload cap) and `upload`
 (a link may replace a file), keeping every row; adds `org_usage.edit_links`
-(off), `org_usage.memory_synced_at`, the `audit_target` index,
+(off), `org_usage.memory_synced_at` and `memory_cursor`, the `audit_target` index,
 `folder.remember_by`, `remember_at` and `remember_role`, and the `memory_file`
 table. Check it with
 `npx wrangler d1 execute admetos-drive --remote --command "select name from sqlite_master where name in ('memory_file', 'memory_folder', 'audit_target')"`

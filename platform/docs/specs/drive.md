@@ -137,7 +137,7 @@ The `memory.*` events reach the app `stored` and no other: the bus drops them fo
 - `file_added`, `file_changed`: read the text with `GET /v1/memory/files/<fileId>/text` (Drive, with Stored's app token for the event's org). It answers `{versionId, text, truncated}`, the same text `read_file` gives (a text file's bytes, or a PDF's extracted text, up to 256 KiB). Keep it against `versionId`; a newer `file_changed` replaces it.
 - `file_removed`: forget the file.
 
-To start or to catch up, page `GET /v1/memory/files?cursor=` (`{items: [{fileId, folderId, versionId}], cursor}`, 200 a page). Both answer not found for any other caller, and for a file no longer remembered. Drive brings the list up to date on its sweep, so changes reach Stored within one sweep, and each change is told once.
+To start or to catch up, page `GET /v1/memory/files?cursor=` (`{items: [{fileId, folderId, versionId}], cursor}`, 200 a page). Both answer not found for any other caller, and for a file no longer remembered. Drive brings the list up to date on its sweep, 50 remembered folders a run, so changes reach Stored within one round of runs over the workspace's remembered folders, and each change is told once.
 
 ## Billing
 
