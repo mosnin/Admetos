@@ -123,6 +123,8 @@ export interface RunResult {
   hosts: string[];
   /** Steps whose control was not reachable by the keyboard alone. */
   keyboardMisses: string[];
+  /** How many steps of the script were performed before the run ended. */
+  steps: number;
 }
 
 export interface RunOptions {
@@ -135,6 +137,8 @@ export interface RunOptions {
   typeScale?: number[];
   /** Extra query parameters (failure injection). */
   query?: Record<string, string>;
+  /** A window property set to true once the first screen has loaded (failure injection armed after the reads). */
+  arm?: string;
   timeoutMs?: number;
 }
 
@@ -299,7 +303,7 @@ export async function runCard(browser: PW, card: JobCard, persona: Persona, opts
       // data: and blob: URLs have no host
     }
   });
-  const result: RunResult = { card: card.id, persona: persona.id, profile: opts.profile.name, finished: false, error: null, interactions: 0, log: [], inp: null, ttnc: [], states: [], hosts: [], keyboardMisses: [] };
+  const result: RunResult = { card: card.id, persona: persona.id, profile: opts.profile.name, finished: false, error: null, interactions: 0, log: [], inp: null, ttnc: [], states: [], hosts: [], keyboardMisses: [], steps: 0 };
   try {
     await page.goto(startUrl(opts.url, card.start, persona.query, opts.query ?? {}), { waitUntil: "load", timeout: 60_000 });
     await settle(page);
@@ -309,6 +313,7 @@ export async function runCard(browser: PW, card: JobCard, persona: Persona, opts
       await cdp.send("Network.enable");
       await cdp.send("Network.emulateNetworkConditions", NETWORK_4G);
     }
+    if (opts.arm) await page.evaluate((k: string) => void ((window as unknown as Record<string, unknown>)[k] = true), opts.arm);
     // Loading is not part of the job; counting starts at the first screen.
     await page.evaluate(() => {
       const B = (window as unknown as { __bench: { n: number; log: string[]; inter: Record<number, number> } }).__bench;
@@ -344,6 +349,7 @@ export async function runCard(browser: PW, card: JobCard, persona: Persona, opts
       } else result.ttnc.push(null);
       dispatched = Date.now();
       const e = await act(page, step, persona, timeoutMs);
+      result.steps = i + 1;
       extra += e;
       if (e) extraLog.push(...Array(e).fill("upload" in step ? "pick-file" : "scroll"));
       await settle(page, 100);

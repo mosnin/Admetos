@@ -2,7 +2,7 @@
   "id": "drive",
   "name": "Drive",
   "manifests": ["../../../../apps/drive/admetos.app.json"],
-  "failQuery": { "fail": "1" },
+  "failArm": "__admetosFail",
   "typeScale": [],
   "hosts": [],
   "acts": [

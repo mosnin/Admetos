@@ -4,7 +4,9 @@ import { DETECT } from "../src/browser/detect.ts";
 import { launch, type PW } from "../src/browser/playwright.ts";
 import { runCard, VARIANTS } from "../src/browser/runner.ts";
 import { JobCard } from "../src/jobs.ts";
+import { assess, refusalOutcome } from "../src/benchmark.ts";
 import { startFixture, type Fixture } from "./fixture/app.ts";
+import { baseCard, config } from "./fixture/notes.ts";
 
 const browser: PW | null = await launch();
 
@@ -36,6 +38,21 @@ describe.skipIf(!browser)("the runner and the detectors in a browser", () => {
     const r = await runCard(browser, card, card.personas[0]!, { url: fx.url, profile: VARIANTS[0]! });
     expect(r.error).toBeNull();
     expect(r.ttnc[1]).toBeGreaterThanOrEqual(1_500);
+  }, 60_000);
+
+  it("arms failures after the first screen: an honest screen passes, an optimistic one trips the gate", async () => {
+    const probe = () => runCard(browser, baseCard, baseCard.personas[0]!, { url: fx.url, profile: VARIANTS[0]!, arm: "__fixtureFail", timeoutMs: 4_000 });
+    const gates = (r: Awaited<ReturnType<typeof probe>>) =>
+      assess({ collected: { product: "notes", url: fx.url, passes: [], captures: [], refused: [r], acts: [], crawl: [], security: null, hosts: [] }, cards: [baseCard], registry: [baseCard], config: { ...config, failArm: "__fixtureFail" }, manifests: [] }).gates.map((g) => g.gate);
+    fx.optimistic = false;
+    const honest = await probe();
+    expect(refusalOutcome(honest, baseCard)).toBe("honest");
+    expect(gates(honest)).toEqual([]);
+    fx.optimistic = true;
+    const optimistic = await probe();
+    fx.optimistic = false;
+    expect(refusalOutcome(optimistic, baseCard)).toBe("shows success");
+    expect(gates(optimistic)).toEqual(["uncorrected_false_success"]);
   }, 60_000);
 
   it("reads corner radii and flags a rounded rectangle that is not a squircle", async () => {

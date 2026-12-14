@@ -31,6 +31,11 @@ export const ProductConfig = z.object({
   manifests: z.array(z.string()).default([]),
   /** The query parameter that makes the preview refuse every write (failure injection for the false-success gate). */
   failQuery: z.record(z.string(), z.string()).optional(),
+  /**
+   * A window property the preview reads at each call: set to true once the first screen has loaded, every later call
+   * refuses. Preferred to `failQuery`, which also breaks the reads the job needs before it can reach a write.
+   */
+  failArm: z.string().regex(/^[A-Za-z_$][\w$]*$/).optional(),
   /** Font sizes (px) the design system allows; empty skips the type check. */
   typeScale: z.array(z.number()).default([]),
   acts: z.array(Act).default([]),

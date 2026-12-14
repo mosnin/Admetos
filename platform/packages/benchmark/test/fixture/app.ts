@@ -26,7 +26,7 @@ const STYLE = `
   [hidden] { display: none !important; }
 `;
 
-function notesBody(m: Mutation | null, port: number, composerOpen = false): string {
+function notesBody(m: Mutation | null, port: number, composerOpen = false, optimistic = false): string {
   const nav = m === "nav" ? `<nav aria-label="Sections"><a href="/archive">Archive</a></nav>` : "";
   const dot = m === "dot" ? `<span class="dot"></span>` : "";
   const title = m === "term" ? "Payloads" : "Notes";
@@ -49,7 +49,9 @@ function notesBody(m: Mutation | null, port: number, composerOpen = false): stri
   <div id="toast" aria-live="polite"></div>
 </main>
 <script>
-  const slow = ${m === "slow"}, undo = ${m !== "noundo"};
+  const slow = ${m === "slow"}, undo = ${m !== "noundo"}, optimistic = ${optimistic};
+  // The save refuses once the harness arms failures; an optimistic screen shows the note anyway.
+  const refused = () => window.__fixtureFail === true;
   const $ = (id) => document.getElementById(id);
   const toggle = (btn, menu) => btn && btn.addEventListener("click", () => { menu.hidden = !menu.hidden; btn.setAttribute("aria-expanded", String(!menu.hidden)); });
   toggle($("more"), $("m1"));
@@ -88,6 +90,10 @@ function notesBody(m: Mutation | null, port: number, composerOpen = false): stri
     if (slow) { const t = performance.now(); while (performance.now() - t < 300) {} }
     const text = $("text").value.trim();
     if (!text) return;
+    if (refused() && !optimistic) {
+      $("toast").replaceChildren("Could not save the note. Try again.");
+      return;
+    }
     notes = [...notes, { text, tag: $("tag").value.trim() }];
     $("form").hidden = true;
     $("text").value = "";
@@ -105,11 +111,13 @@ export interface Fixture {
   url: string;
   port: number;
   mutation: Mutation | null;
+  /** The notes screen shows a note as saved even when the save was refused. */
+  optimistic: boolean;
   close(): Promise<void>;
 }
 
 export async function startFixture(): Promise<Fixture> {
-  const state: { mutation: Mutation | null } = { mutation: null };
+  const state: { mutation: Mutation | null; optimistic: boolean } = { mutation: null, optimistic: false };
   let port = 0;
   const server: Server = createServer((req, res) => {
     const path = new URL(req.url ?? "/", "http://x").pathname;
@@ -118,7 +126,7 @@ export async function startFixture(): Promise<Fixture> {
       return;
     }
     if (path === "/notes") {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("Notes", notesBody(state.mutation, port)));
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("Notes", notesBody(state.mutation, port, false, state.optimistic)));
       return;
     }
     if (path === "/api/slow") {
@@ -163,6 +171,12 @@ export async function startFixture(): Promise<Fixture> {
     },
     set mutation(m) {
       state.mutation = m;
+    },
+    get optimistic() {
+      return state.optimistic;
+    },
+    set optimistic(v) {
+      state.optimistic = v;
     },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };

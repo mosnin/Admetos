@@ -67,6 +67,17 @@ export interface Assessment {
   passProduct: (number | null)[];
 }
 
+export type RefusalOutcome = "shows success" | "honest" | "not exercised";
+
+/**
+ * How a run with writes refused ended: the end state shown anyway is a false success; every step performed (the
+ * write was attempted) and no end state shown is honest; anything else did not reach the write and proves nothing.
+ */
+export function refusalOutcome(r: RunResult, card: JobCard): RefusalOutcome {
+  if (r.finished) return "shows success";
+  return r.steps >= card.script.length ? "honest" : "not exercised";
+}
+
 /** The needed controls: every control any registered job's path targets, held-out jobs included. */
 export const neededPatterns = (cards: readonly JobCard[]) => cards.flatMap((c) => c.script.map(stepTarget).filter((t): t is NonNullable<typeof t> => !!t).map(targetPattern));
 
@@ -81,10 +92,37 @@ function effortAndSpeed(cards: readonly JobCard[], runs: readonly RunResult[]): 
     }
     if (!mine.length) continue;
     const { limit } = deriveDecisions(card);
-    const counts = mine.map((r) => (r.finished ? r.interactions : Infinity));
-    const measured = median(counts);
+    // Completion per persona first: a persona that does not finish must not vanish in a median over everyone.
+    const personas = [...new Set(mine.map((r) => r.persona))];
+    const rate = new Map(personas.map((p) => {
+      const runs = mine.filter((r) => r.persona === p);
+      return [p, runs.filter((r) => r.finished).length / runs.length] as const;
+    }));
+    const complete = mine.filter((r) => r.finished && rate.get(r.persona) === 1);
+    const pool = complete.length ? complete : mine.filter((r) => r.finished);
+    const base = pool.length ? median(pool.map((r) => r.interactions)) : Infinity;
+    // The job's Effort is capped at its least complete persona's completion rate (a cost score of limit/measured).
+    const capped = (rates: number[]) => {
+      const cap = Math.min(1, ...rates);
+      return cap >= 1 ? base : cap <= 0 ? Infinity : Math.max(base, limit / cap);
+    };
+    const cap = Math.min(1, ...rate.values());
+    const measured = capped([...rate.values()]);
     measures.push({ id: `effort.${card.id}`, dimension: "effort", raw: { kind: "cost", limit, measured } });
-    if (measured > limit) {
+    for (const [p, r] of rate)
+      if (r < 1) {
+        const others = [...rate.entries()].filter(([q]) => q !== p).map(([, v]) => v);
+        const failed = mine.filter((x) => x.persona === p && !x.finished);
+        findings.push({
+          id: `effort:incomplete:${card.id}:${p}`,
+          dimension: "effort",
+          measure: `effort.${card.id}`,
+          where: `${card.id}, persona ${p}`,
+          what: `persona ${p} finished ${Math.round(r * mine.filter((x) => x.persona === p).length)} of ${mine.filter((x) => x.persona === p).length} runs (${failed.map((x) => x.error).filter(Boolean)[0] ?? "unfinished"}); Effort for this job is capped at ${Math.round(r * 100)}%`,
+          fixed: { [`effort.${card.id}`]: { kind: "cost", limit, measured: capped(others) } },
+        });
+      }
+    if (Number.isFinite(base) && base > limit) {
       const sample = mine.find((r) => r.finished) ?? mine[0]!;
       const kinds = sample.log.reduce<Record<string, number>>((a, k) => ((a[k.startsWith("key:") ? "key command" : k] = (a[k.startsWith("key:") ? "key command" : k] ?? 0) + 1), a), {});
       findings.push({
@@ -92,10 +130,8 @@ function effortAndSpeed(cards: readonly JobCard[], runs: readonly RunResult[]): 
         dimension: "effort",
         measure: `effort.${card.id}`,
         where: `${card.id} (${card.sentence})`,
-        what: Number.isFinite(measured)
-          ? `${measured} interactions where the job needs ${limit} (${Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(", ")})`
-          : `most runs did not reach the end state (${mine.filter((r) => !r.finished).map((r) => r.error).filter(Boolean)[0] ?? "unfinished"})`,
-        fixed: { [`effort.${card.id}`]: { kind: "cost", limit, measured: limit } },
+        what: `${base} interactions where the job needs ${limit} (${Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(", ")})`,
+        fixed: { [`effort.${card.id}`]: { kind: "cost", limit, measured: cap >= 1 ? limit : cap <= 0 ? Infinity : limit / cap } },
       });
     }
     const inps = mine.map((r) => r.inp).filter((x): x is number => x !== null);
@@ -227,9 +263,23 @@ export function assess(input: { collected: Collected; cards: readonly JobCard[];
   measures.push({ id: "truth.states", dimension: "truth", raw: { kind: "defect", clean: truthClean, units } });
   for (const f of truthFindings) findings.push({ id: `truth:${f.id}`, dimension: "truth", measure: "truth.states", where: f.id, what: f.what, screenshot: f.shot, fixed: { "truth.states": { kind: "defect", clean: truthClean + 1, units } } });
   // Gate: success shown for something the server refused, and never corrected.
-  for (const r of collected.refused)
-    if (r.finished) gates.push({ gate: "uncorrected_false_success", detail: `${r.card}: with every write refused, the screen still shows the job as done` });
-  if (!config.failQuery) notes.push("no failure injection for this preview: the false-success gate was not checked");
+  const unexercised: string[] = [];
+  for (const r of collected.refused) {
+    const card = cards.find((c) => c.id === r.card);
+    const outcome = card ? refusalOutcome(r, card) : "not exercised";
+    if (outcome === "shows success") gates.push({ gate: "uncorrected_false_success", detail: `${r.card}: with every write refused, the screen still shows the job as done` });
+    if (outcome === "not exercised") unexercised.push(r.card);
+  }
+  if (unexercised.length) {
+    // Never honest by default: a probe that did not reach the write says nothing about how a refusal is shown.
+    measures.push({ id: "truth.refusals", dimension: "truth", raw: null, reason: `the refusal probe did not reach the write for ${unexercised.join(", ")}` });
+    for (const id of unexercised) {
+      const r = collected.refused.find((x) => x.card === id)!;
+      const card = cards.find((c) => c.id === id);
+      findings.push({ id: `truth:refusal-unexercised:${id}`, dimension: "truth", measure: "truth.refusals", where: id, what: `with failures armed, the run stopped at step ${r.steps + 1} of ${card?.script.length ?? "?"} before the write (${r.error ?? "unfinished"}), so whether a refused write is shown as refused was not checked`, fixed: {} });
+    }
+  }
+  if (!config.failQuery && !config.failArm) notes.push("no failure injection for this preview: the false-success gate was not checked");
 
   // Craft: a state is defective if any width and theme shows a design-system break or a layout shift.
   let craftClean = 0;
@@ -452,10 +502,11 @@ export async function collect(browser: PW, opts: CollectOptions): Promise<Collec
       captures.push(r);
     }
   const refused: RunResult[] = [];
-  if (opts.config.failQuery)
+  if (opts.config.failArm || opts.config.failQuery)
     for (const card of runnable.filter((c) => c.writes.length)) {
-      const r = await runCard(browser, card, card.personas[0]!, { url: opts.url, profile: VARIANTS[0]!, query: opts.config.failQuery, timeoutMs: 4_000 });
-      log(`refused ${card.id}: ${r.finished ? "SHOWS SUCCESS" : "honest"}`);
+      const how = opts.config.failArm ? { arm: opts.config.failArm } : { query: opts.config.failQuery };
+      const r = await runCard(browser, card, card.personas[0]!, { url: opts.url, profile: VARIANTS[0]!, timeoutMs: 4_000, ...how });
+      log(`refused ${card.id}: ${refusalOutcome(r, card)}`);
       refused.push(r);
     }
   const acts: ActResult[] = [];
