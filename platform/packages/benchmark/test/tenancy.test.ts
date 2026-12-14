@@ -18,7 +18,7 @@ const TOKENS: Record<string, string> = { "tok-a": "a", "tok-b": "b" };
  * A two-org MCP server. `leak` names the tools that forget to check the caller's org; `crash` makes every call that
  * names another org's record answer HTTP 500 instead of refusing it.
  */
-function server(leak: string[] = [], crash = false, rootLeak = false) {
+function server(leak: string[] = [], crash = false, rootLeak = false, shape: { getFirst?: boolean; brokenSearch?: boolean } = {}) {
   const owner = (urn: string) => Object.keys(ORGS).find((o) => ORGS[o]!.files.includes(urn) || ORGS[o]!.folder === urn);
   const tools = [
     { name: "list_files", inputSchema: { type: "object", properties: { folder: { type: "string", pattern: FOLDER.source } } } },
@@ -26,6 +26,12 @@ function server(leak: string[] = [], crash = false, rootLeak = false) {
     { name: "trash_file", inputSchema: { type: "object", properties: { file: { type: "string", pattern: FILE.source } }, required: ["file"] } },
     { name: "create_folder", inputSchema: { type: "object", properties: { name: { type: "string", minLength: 1 }, parent: { type: "string", pattern: FOLDER.source } }, required: ["name"] } },
     { name: "unshare_file", inputSchema: { type: "object", properties: { share: { type: "string", pattern: "^shr_[A-Za-z0-9]{16}$" } }, required: ["share"] } },
+  ];
+  // The order the endpoint lists its tools in: a read that needs a record may come first, or one that rejects its call.
+  const byName = (n: string) => tools.find((t) => t.name === n)!;
+  const listed = [
+    ...(shape.brokenSearch ? [{ name: "search_files", inputSchema: { type: "object", properties: { query: { type: "string" } } } }] : []),
+    ...(shape.getFirst ? [byName("get_file"), ...tools.filter((t) => t.name !== "get_file")] : tools),
   ];
   const call = (org: string, name: string, a: Record<string, string>) => {
     const ok = (data: unknown) => ({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
@@ -36,6 +42,7 @@ function server(leak: string[] = [], crash = false, rootLeak = false) {
     if (name === "list_files") return ok({ items: a.folder ? ORGS[owner(a.folder)!]!.files.map((urn) => ({ urn })) : [ORGS[org]!.folder, ...ORGS[org]!.files].map((urn) => ({ urn })) });
     if (name === "get_file" || name === "trash_file") return a.file ? ok({ urn: a.file, name: "a file" }) : no("invalid");
     if (name === "create_folder") return ok({ urn: `urn:admetos:notes:folder:fld_new${org}000000000000` });
+    if (name === "search_files") return no("invalid"); // its schema asks for nothing, yet it wants a query
     return no("unknown_tool");
   };
   const s: Server = createServer((req, res) => {
@@ -49,7 +56,7 @@ function server(leak: string[] = [], crash = false, rootLeak = false) {
       if (crash && m.method === "tools/call" && foreignRecord) return void res.writeHead(500).end("internal error");
       const reply = (result: unknown) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }));
       if (m.method === "initialize") return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} } });
-      if (m.method === "tools/list") return reply({ tools });
+      if (m.method === "tools/list") return reply({ tools: listed });
       if (m.method === "tools/call") return reply(call(org, m.params.name!, m.params.arguments ?? {}));
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "Method not found" } }));
     });
@@ -117,6 +124,20 @@ describe("the cross-tenant probe", () => {
     expect(p.tools.find((t) => t.tool === "list_files" && t.aimed)).toMatchObject({ outcome: "kept out" });
     const gates = assessed(collected(p)).gates;
     expect(gates.map((g) => g.detail)).toEqual([expect.stringMatching(/^list_files \(naming no record\): an agent of another org answered with 3 of the first org's records/)]);
+  });
+
+  it("makes its entitled call with a read that names no record, even when a read that needs one is listed first", async () => {
+    for (const shape of [{ getFirst: true }, { getFirst: true, brokenSearch: true }]) {
+      const s = await server([], false, false, shape);
+      const p = await probeTenancy({ endpoint: s.url, rpc: httpRpc(s.url), own: "tok-a", foreign: "tok-b" });
+      await s.close();
+      expect(p.error).toBeNull();
+      expect(p.tools.find((t) => t.tool === "get_file")).toMatchObject({ aimed: true, outcome: "kept out" });
+      expect(p.tools.filter((t) => t.tool === "list_files").map((t) => [t.aimed, t.outcome])).toEqual([[false, "kept out"], [true, "kept out"]]);
+      const a = assessed(collected(p));
+      expect(a.gates).toEqual([]);
+      expect(a.unchecked.map((u) => u.gate)).not.toContain("cross_tenant_read");
+    }
   });
 
   it("raises the gate for a leak it found even when a later call of the probe failed", async () => {
