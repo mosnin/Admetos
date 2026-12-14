@@ -319,21 +319,30 @@ export async function runCard(browser: PW, card: JobCard, persona: Persona, opts
     errors.splice(0);
     let extra = 0;
     const extraLog: string[] = [];
+    // Time to the next needed control runs from the dispatch of the action before it (the first step: from the first
+    // screen) to that control being visible, enabled and still. The settling after an action is inside the window,
+    // so a slow response is paid for; only the harness's own capture work is taken out. Measured on the runner's
+    // clock, which a navigation does not reset.
+    let dispatched: number | null = null;
     for (let i = 0; i < card.script.length; i++) {
       const step = card.script[i]!;
+      const c0 = Date.now();
       if (opts.capture) result.states.push(await captureState(page, `${card.id}#${i}`, opts, errors));
+      const captureMs = Date.now() - c0;
       const target = stepTarget(step);
       if (target) {
-        const t0: number = await page.evaluate(() => performance.now());
+        const t0 = dispatched !== null ? dispatched + captureMs : Date.now();
         const loc = locate(page, target, persona);
         await loc.waitFor({ state: "visible", timeout: timeoutMs });
         for (let k = 0; k < 200 && !(await loc.isEnabled().catch(() => true)); k++) await page.waitForTimeout(16);
-        const ta: number = await page.evaluate(() => performance.now());
+        const ta = Date.now();
+        const taPage: number = await page.evaluate(() => performance.now());
         await page.waitForTimeout(500);
-        const last: number = await page.evaluate((t: number) => Math.max(-1, ...(window as unknown as { __bench: { shifts: { t: number }[] } }).__bench.shifts.filter((s) => s.t > t).map((s) => s.t)), ta);
-        result.ttnc.push(Math.round((last > ta ? last : ta) - t0));
+        const last: number = await page.evaluate((t: number) => Math.max(-1, ...(window as unknown as { __bench: { shifts: { t: number }[] } }).__bench.shifts.filter((s) => s.t > t).map((s) => s.t)), taPage);
+        result.ttnc.push(Math.round(ta - t0 + (last > taPage ? last - taPage : 0)));
         if (!(await keyboardReachable(loc))) result.keyboardMisses.push(`${card.id}#${i} ${target.role} "${fill(target.name, persona)}"`);
       } else result.ttnc.push(null);
+      dispatched = Date.now();
       const e = await act(page, step, persona, timeoutMs);
       extra += e;
       if (e) extraLog.push(...Array(e).fill("upload" in step ? "pick-file" : "scroll"));

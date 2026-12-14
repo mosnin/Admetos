@@ -59,12 +59,14 @@ export const DETECT = (opts: DetectOptions): DetectFinding[] => {
   const shapes = CSS.supports("corner-shape", "squircle");
   for (const el of all) {
     const cs = getComputedStyle(el);
-    const drawn = Math.max(...["TopLeft", "TopRight", "BottomLeft", "BottomRight"].map((c) => parseFloat(cs.getPropertyValue(`border-${c.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}-radius`)) || 0));
+    const drawn = Math.max(...["top-left", "top-right", "bottom-left", "bottom-right"].map((c) => parseFloat(cs.getPropertyValue(`border-${c}-radius`)) || 0));
     if (drawn <= 0.5 || !painted(cs)) continue;
     const r = el.getBoundingClientRect();
     if (drawn >= Math.min(r.height, r.width) / 2 - 0.5) continue;
     const shape = (cs.getPropertyValue("corner-shape") || "").trim();
-    const squircle = /squircle|superellipse/.test(shape) || el.hasAttribute("data-squircle-paint") || el.hasAttribute("data-squircle");
+    // Chromium computes a plain round corner as superellipse(1): only an exponent above 1 (or the squircle keyword) is one.
+    const k = /superellipse\(\s*([\d.]+)/.exec(shape);
+    const squircle = /squircle/.test(shape) || (k !== null && parseFloat(k[1]!) > 1) || el.hasAttribute("data-squircle-paint") || el.hasAttribute("data-squircle");
     if (shapes && !squircle) add("corner", `rounded corner that is not a squircle (radius ${drawn}px, corner-shape ${shape || "round"}): ${name(el)}`, el);
   }
 

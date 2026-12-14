@@ -16,8 +16,8 @@ const STYLE = `
   header { display: flex; gap: 16px; align-items: center; }
   h1 { font-size: 24px; margin: 0; }
   a { color: var(--fg); }
-  button { font: inherit; color: var(--fg); background: transparent; border: 1px solid var(--line); padding: 8px 14px; min-height: 44px; cursor: pointer; }
-  input { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); padding: 8px; min-height: 44px; width: 100%; }
+  button { border-radius: 0; font: inherit; color: var(--fg); background: transparent; border: 1px solid var(--line); padding: 8px 14px; min-height: 44px; cursor: pointer; }
+  input { border-radius: 0; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); padding: 8px; min-height: 44px; width: 100%; }
   label { display: block; margin: 0 0 12px; color: var(--muted); }
   ul { list-style: none; padding: 0; margin: 16px 0 0; }
   li { display: flex; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
@@ -119,6 +119,30 @@ export async function startFixture(): Promise<Fixture> {
     }
     if (path === "/notes") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("Notes", notesBody(state.mutation, port)));
+      return;
+    }
+    if (path === "/api/slow") {
+      // A slow server: answers after 1.5 seconds.
+      setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end("{}"), 1_500);
+      return;
+    }
+    if (path === "/reveal") {
+      // Pressing Load waits on the slow server, then reveals the next control the job needs.
+      const body = `<main><button id="load">Load</button><button id="next" hidden>Next</button></main>
+<script>
+  document.getElementById("load").addEventListener("click", async () => {
+    await fetch("/api/slow");
+    document.getElementById("next").hidden = false;
+  });
+</script>`;
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("Reveal", body));
+      return;
+    }
+    if (path === "/corners") {
+      // One plain rounded rectangle (12px corners) and one pill, both painted.
+      const body = `<main><div id="card" style="width:200px;height:80px;border-radius:12px;background:#d4d4d8">Card</div>
+<div id="pill" style="width:120px;height:40px;border-radius:20px;background:#d4d4d8">Pill</div></main>`;
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("Corners", body));
       return;
     }
     if (path === "/other") {
