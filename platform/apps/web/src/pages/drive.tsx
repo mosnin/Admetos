@@ -899,7 +899,7 @@ function Activity({ target }: { target: string | null }) {
                 {items.map((a) => (
                   <li key={a.id} className="flex items-center gap-3 py-2 text-[0.8125rem]">
                     <span className="flex min-w-0 flex-1 overflow-hidden whitespace-pre">
-                      <span className="shrink-0">{a.line.before}</span>
+                      <span className="max-w-[70%] shrink-0 truncate">{a.line.before}</span>
                       {a.line.name ? <span className="min-w-0 truncate">{a.line.name}</span> : null}
                       {a.line.after ? <span className="shrink-0">{a.line.after}</span> : null}
                     </span>
