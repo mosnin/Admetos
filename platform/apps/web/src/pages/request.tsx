@@ -1,7 +1,8 @@
 // Screen: a file request's link (/r/<token>, ADR 0053 decision 18). Whoever holds it, signed in or not, sees
 // the folder's name and the maker's note, drops files in, and sees what they sent. Nothing else in the
 // folder is shown, because Drive tells the holder nothing else. Uploads go through the same resumable
-// client as the Drive page, with the request's own routes.
+// client as the Drive page, with the request's own routes. An edit link (ADR 0053 decision 24) opens here too:
+// its heading is the file's name, and what is sent becomes the file's new version.
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { ClientError } from "../client/port";
@@ -123,7 +124,7 @@ export function RequestPage() {
                   variant="primary"
                   onClick={() => picker.current?.click()}
                 >
-                  Choose files
+                  {r.edit ? "Choose a new version" : "Choose files"}
                 </Button>
                 <span className="t-meta text-faint">
                   {dragging ? "Drop to send" : "or drop them here"}
@@ -131,7 +132,7 @@ export function RequestPage() {
                 <input
                   ref={picker}
                   type="file"
-                  multiple
+                  multiple={!r.edit}
                   hidden
                   onChange={(e) => (
                     add(e.currentTarget.files),

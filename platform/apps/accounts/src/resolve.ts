@@ -1,4 +1,4 @@
-import { objectUrl, parseUrn, type UniversalKind } from "@admetos/contracts";
+import { objectUrl, openerUrl, opensMediaType, parseUrn, type UniversalKind } from "@admetos/contracts";
 import { clientAppMetadata } from "./apps.js";
 import { list } from "./installations.js";
 import type { Db } from "./org.js";
@@ -58,4 +58,37 @@ export function onAppHost(url: string, registered: readonly string[]): boolean {
   if (target.protocol !== "https:" || target.username || target.password) return false;
   const hosts = new Set(registered.filter((u) => URL.canParse(u)).map((u) => new URL(u).host));
   return hosts.has(target.host);
+}
+
+/** An app that opens a file, and the page that opens this one. */
+export interface Opener {
+  app: string;
+  label: string;
+  url: string;
+}
+
+/**
+ * The apps installed in the org whose manifests say they open a file of this type (ADR 0053 decision 25),
+ * each with the page for this file. It says where a file opens and nothing about the file: the app reads it
+ * through Drive, as the person, when the page opens. Each URL is checked against the app's registered hosts,
+ * and an app that is not installed in the org is never offered.
+ */
+export async function openersFor(db: Db, urn: string, mediaType: string, installed: ReadonlySet<string>): Promise<Opener[] | null> {
+  const parsed = parseUrn(urn);
+  if (!parsed || parsed.app !== "drive" || parsed.kind !== "file" || !/^[\w.+-]+\/[\w.+-]+/.test(mediaType)) return null;
+  const clients = await db.findMany<{ uri?: string | null; redirectUris?: unknown; metadata?: unknown; disabled?: boolean | null }>({
+    model: "oauthClient",
+    where: [{ field: "applicationType", value: "web" }],
+  });
+  const out: Opener[] = [];
+  for (const client of clients) {
+    const meta = client.disabled ? undefined : clientAppMetadata(client.metadata);
+    if (!meta || !installed.has(meta.appId)) continue;
+    for (const o of meta.opens ?? []) {
+      if (!opensMediaType(o.types, mediaType)) continue;
+      const url = openerUrl(o.url, urn);
+      if (onAppHost(url, [client.uri ?? "", ...list(client.redirectUris)])) out.push({ app: meta.appId, label: o.label, url });
+    }
+  }
+  return out.sort((a, b) => a.label.localeCompare(b.label));
 }

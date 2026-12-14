@@ -99,3 +99,12 @@ describe("objects in manifests", () => {
     expect(html).toContain("note is document https://notes.example.com/n/{id}");
   });
 });
+
+describe("openers (ADR 0053 decision 25)", () => {
+  // Listing them needs a session in the workspace and an installation: setup.test.ts.
+  it("refuses a manifest whose opener lacks {urn}", async () => {
+    const env = await setup();
+    const opens = [{ label: "Notes page", types: ["text/*"], url: "https://notes.example.com/open" }];
+    await expect(register(env, { ...(manifest() as object), opens })).rejects.toBeInstanceOf(ManifestRejected);
+  });
+});

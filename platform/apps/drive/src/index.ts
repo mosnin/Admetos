@@ -185,6 +185,21 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   purgeCheck(c: DriveCaller, id: string) {
     return this.service().purgeCheck(c, id);
   }
+  activity(c: DriveCaller, at: { target?: string; cursor?: string }) {
+    return this.service().activity(c, at);
+  }
+  setEditLinks(c: DriveCaller, on: boolean) {
+    return this.service().setEditLinks(c, on);
+  }
+  editLink(at: DriveRequestAt) {
+    return this.service().editLink(at);
+  }
+  startEditUpload(at: DriveRequestAt, input: { bytes: number; mediaType?: string }) {
+    return this.service().startEditUpload(at, input);
+  }
+  rememberFolder(c: DriveCaller, id: string, on: boolean) {
+    return this.service().rememberFolder(c, id, on);
+  }
   copy(c: DriveCaller, id: string, into: { space: DriveSpace; folderId: string | null }) {
     return this.service().copy(c, id, into);
   }

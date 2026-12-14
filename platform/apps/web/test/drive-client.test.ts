@@ -5,7 +5,7 @@ import { fakeClient } from "../src/client/fake";
 import { httpClient } from "../src/client/http";
 import { ClientError } from "../src/client/port";
 import { uploadFile, uploadToRequest } from "../src/lib/upload";
-import { driveKey, moveFrom, spaceFrom, spaceOptions } from "../src/pages/drive";
+import { activityLine, activityParts, driveKey, mayAllowEditLinks, moveFrom, spaceFrom, spaceOptions } from "../src/pages/drive";
 
 const MiB = 1024 * 1024;
 const blob = (size: number, name = "big.bin") => Object.assign(new Blob([new Uint8Array(size)]), { name });
@@ -156,6 +156,24 @@ describe("the Drive page's cache keys", () => {
   });
 });
 
+describe("the Drive page's activity lines", () => {
+  const row = (action: string, by: { kind: "user" | "agent" | "app" | "link" | "system"; name: string | null }, targetName: string | null = "Reports") => ({ id: "aud_1", at: "2026-12-14T00:00:00Z", action, by, target: "fld_aaaaaaaaaaaaaaaa", targetName });
+  it("says each act in words, never an internal name, an id, or the system as a someone", () => {
+    expect(activityLine(row("folder.remembered", { kind: "user", name: "Bob" }), true)).toBe("Bob let agents use Reports");
+    expect(activityLine(row("folder.forgotten", { kind: "user", name: "Bob" }), false)).toBe("Bob stopped agents using this folder");
+    expect(activityLine(row("folder.deleted", { kind: "system", name: null }), true)).toBe("Deleted Reports forever");
+    expect(activityLine(row("file.trashed", { kind: "agent", name: null }, null), true)).toBe("An agent moved it to the trash");
+    expect(activityLine(row("file.deduplicated", { kind: "system", name: null }), true)).toBeNull();
+    expect(activityLine(row("member.departed", { kind: "system", name: null }), true)).toBeNull();
+    for (const a of ["file.created", "file.copied", "folder.remembered", "edit_links.set"]) expect(activityLine(row(a, { kind: "user", name: "Ada" }), true)).not.toMatch(/Stored|memory|remember|Admetos|fld_|\./);
+  });
+  it("keeps the item's name apart from the verb, so only the name is ever cut", () => {
+    expect(activityParts(row("folder.remembered", { kind: "user", name: "Bob" }), true)).toEqual({ who: "Bob", before: "let agents use ", name: "Reports", after: "" });
+    expect(activityParts(row("file.copied", { kind: "user", name: "Bob" }), true)).toEqual({ who: "Bob", before: "made ", name: "Reports", after: " as a copy" });
+    expect(activityParts(row("file.trashed", { kind: "agent", name: null }), false)).toEqual({ who: "An agent", before: "moved it to the trash", name: "", after: "" });
+  });
+});
+
 describe("the fake Drive", () => {
   it("makes folders, names the path above, and moves files into them", async () => {
     const c = fakeClient("solo");
@@ -228,7 +246,17 @@ describe("the fake Drive", () => {
     const c = fakeClient("solo");
     const link = await c.driveShare("fl_leads", { kind: "link", days: 7 }, "viewer");
     expect(link.linkUrl).toMatch(/dlk_/);
-    await expect(c.driveShare("fl_leads", { kind: "link", days: 7 }, "editor")).rejects.toMatchObject({ code: "invalid" });
+    // An edit link waits for the workspace to allow them, and lasts a week at most (ADR 0053 decision 24).
+    await expect(c.driveShare("fl_leads", { kind: "link", days: 7 }, "editor")).rejects.toMatchObject({ code: "forbidden" });
+    await c.driveSetEditLinks(true);
+    expect((await c.driveUsage()).editLinks).toBe(true);
+    await expect(c.driveShare("fl_leads", { kind: "link", days: 30 }, "editor")).rejects.toMatchObject({ code: "invalid" });
+    const edit = await c.driveShare("fl_leads", { kind: "link", days: 7 }, "editor");
+    expect(edit.linkUrl).toMatch(/\/r\/dle_/);
+    expect((await c.driveUsage()).editLinkCount).toBe(1);
+    // Turning them off ends the edit links, as Drive does; the count is what the confirm says it ends.
+    await c.driveSetEditLinks(false);
+    expect((await c.driveUsage()).editLinkCount).toBe(0);
     expect((await c.driveFile("fl_leads")).shares.map((s) => s.kind)).toEqual(["link"]);
     await c.driveUnshare(link.share.id);
     expect((await c.driveFile("fl_leads")).shares).toEqual([]);
@@ -308,5 +336,18 @@ describe("the space switcher", () => {
     expect(driveKey({ space: "team:tm_a", trash: true })).toBe("drive:trash:team:tm_a");
     expect(driveKey({ space: "private" })).toBe("drive:private");
     expect(driveKey({})).toBe("drive");
+  });
+});
+
+describe("who answers for edit links", () => {
+  it("is an owner or admin, in a personal workspace as in a team's, as Drive's own check asks", async () => {
+    expect(mayAllowEditLinks("owner")).toBe(true);
+    expect(mayAllowEditLinks("admin")).toBe(true);
+    expect(mayAllowEditLinks("member")).toBe(false);
+    expect(mayAllowEditLinks(undefined)).toBe(false);
+    // The solo fixture is a personal workspace whose viewer owns it: they are asked, never told to ask an owner.
+    const me = await fakeClient("solo").viewer();
+    expect(me.workspace.personal).toBe(true);
+    expect(mayAllowEditLinks(me.workspace.role)).toBe(true);
   });
 });
