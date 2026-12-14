@@ -192,7 +192,11 @@ export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { 
       if (e instanceof KeyboardEvent && e.key !== "Escape") return;
       if (e instanceof PointerEvent && (box.current?.contains(e.target as Node) || btn.current?.contains(e.target as Node))) return;
       setOpen(false);
-      if (e instanceof KeyboardEvent) btn.current?.focus();
+      if (e instanceof KeyboardEvent) {
+        // Escape closes the menu alone, not a sheet the menu sits in (a dialog cancels on the same key).
+        e.preventDefault();
+        btn.current?.focus();
+      }
     };
     document.addEventListener("keydown", close);
     document.addEventListener("pointerdown", close);
@@ -226,10 +230,36 @@ export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { 
           data-align={align}
           data-up={place.up || undefined}
           style={{ ["--origin" as string]: `${place.up ? "bottom" : "top"} ${align === "end" ? "right" : "left"}`, ...(place.shift ? { translate: `${place.shift}px 0` } : {}) }}
+          onKeyDown={(e) => {
+            // Arrows walk the items (wrapping), Home and End jump; Right opens a sub-list, Left goes back.
+            const all = [...(box.current?.querySelectorAll<HTMLElement>("[role=menuitem], [role=menuitemradio]") ?? [])];
+            const at = all.indexOf(document.activeElement as HTMLElement);
+            const to = (i: number) => {
+              e.preventDefault();
+              all[(i + all.length) % all.length]?.focus();
+            };
+            if (e.key === "ArrowDown") to(at + 1);
+            else if (e.key === "ArrowUp") to(at < 0 ? -1 : at - 1);
+            else if (e.key === "Home") to(0);
+            else if (e.key === "End") to(-1);
+            else if (e.key === "ArrowLeft" && sub) {
+              e.preventDefault();
+              setSub(null);
+            } else if (e.key === "ArrowRight" && at >= 0 && all[at]!.getAttribute("aria-haspopup")) {
+              e.preventDefault();
+              all[at]!.click();
+            }
+          }}
         >
+          {sub ? (
+            <button type="button" role="menuitem" className="menu-i hit rounded-lg text-muted-foreground" onClick={() => setSub(null)}>
+              <ChevronLeft size={14} />
+              Back
+            </button>
+          ) : null}
           {shown.map((it) => {
             const role = it.checked === undefined ? "menuitem" : "menuitemradio";
-            const cls = `menu-i rounded-lg${it.danger ? " text-destructive" : ""}`;
+            const cls = `menu-i hit rounded-lg${it.danger ? " text-destructive" : ""}`;
             return it.href ? (
               <a key={it.label} role={role} aria-checked={it.checked} className={cls} href={it.href} onClick={() => setOpen(false)}>
                 {it.label}
@@ -251,6 +281,7 @@ export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { 
               >
                 {it.label}
                 {it.checked ? <span className="ml-auto text-faint">Selected</span> : null}
+                {it.items ? <ChevronRight size={14} className="ml-auto text-faint" /> : null}
               </button>
             );
           })}
@@ -399,9 +430,10 @@ export function TableFoot({ shown, total, note, page, pages, onPage }: { shown: 
 }
 
 /** A record's facts in a detail view: a label column and a value column, one row each. */
-export function Facts({ rows }: { rows: [label: string, value: ReactNode][] }) {
+/** A detail's facts. `flush` drops the side padding where the surface already gives it (a sheet's body). */
+export function Facts({ rows, flush }: { rows: [label: string, value: ReactNode][]; flush?: boolean }) {
   return (
-    <dl className="facts">
+    <dl className="facts" style={flush ? { paddingInline: 0 } : undefined}>
       {rows.map(([k, v]) => (
         <div key={k} className="facts-r">
           <dt>{k}</dt>

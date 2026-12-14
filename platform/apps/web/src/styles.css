@@ -84,7 +84,8 @@
   --brand-2: 186 90% 56%;
   --brand-3: 290 70% 78%;
   --sky: 196 90% 64%;
-  --shadow-hairline: 0 0 0 0.5px rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.4);
+  /* A control on a card is the card's own colour in dark, so its ring has to carry the edge on its own. */
+  --shadow-hairline: 0 0 0 1px rgb(255 255 255 / 0.12), 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-raised: 0 0 0 0.5px rgb(255 255 255 / 0.05);
   --shadow-float: 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 16px 40px -8px rgb(0 0 0 / 0.6);
   --shadow-modal: 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 32px 80px -16px rgb(0 0 0 / 0.7);
