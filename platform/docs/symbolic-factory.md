@@ -104,7 +104,25 @@ Every decision is checked against one question: would it still be right when mod
 
 ## What is reused
 
-Nothing is rebuilt that exists. The audit of Symbolic, Burst and the ecosystem fills this list; the expected sources are Symbolic's loop services, Flight Recorder, Factories and its runner port; Burst's harness and virtual machines; Admetos's agent registry, Govern, approvals, events, contracts, conformance kit and benchmark; Operate's claims and calibration; Stored's memory; Pipes' workflow engine; and Heat Ray's workforce engine.
+The audit of 2026-12-14 found that Symbolic grades and records agent work well but never executes it itself: execution lives in Cadre and Burst. The factory is built by finishing what exists, not beside it.
+
+| Job | Owner and code | How the factory uses it |
+|---|---|---|
+| Factory definitions | Symbolic Factories, Open Factory Spec (MIT, vendored) | Upgraded to the spec's v0.2 with a Symbolic profile for merge gates, deploy, budgets, audit and residency |
+| Sessions | Symbolic's runner port (`packages/factory-runners`) | Extended into the typed session protocol; the Cadre runner stops parsing chat text |
+| Computers and sandboxes | Cadre's `SandboxProvider` | Gains snapshot, fork and outbound-only workers; hosted sandbox adapters live there. Symbolic's own sandbox bridge is frozen |
+| Local runner | Burst (`burst-device`, headless on Linux) | Driven as a separate process through the runner port |
+| Verification | Poggle's `verify` gate, the Admetos conformance kit, overkill-setup's Preflight, the Admetos benchmark | Assembled per change; Symbolic gets its own job cards |
+| Durable execution | Symbolic's Postgres step claims | The one engine; Convex Flow and the in-memory worker queue move onto it |
+| Agent identity, spend, audit | Admetos agent registry, residents and Govern (mandates, fitness ledger, audit ledger) | Orchestrators are registered agents; budgets are mandates |
+| Claims and track records | Admetos claim events, Operate's calibration | Every merged change is a claim graded after it ships |
+| Work items | Operate | Flow issues mirror there; no second tracker |
+| Workflows | Pipes | Factories are published to Pipes as system graphs, not rebuilt as generic workflows |
+| Deploy and source | Admetos GitHub, Vercel and Cloudflare connectors | Replace Symbolic's own GitHub app |
+| Run record | Symbolic Recordings | GunkHub's duplicate recorder retires; its triage, cause, patterns, fleet and budget tools move into Symbolic's SDK |
+| Events | Admetos outbox and bus | Run lifecycle is published, so other products see the factory without new screens |
+
+Warp's client is AGPL and its server is closed, so nothing of it is copied. Its MIT repositories (the Open Factory Spec, its examples and its agent worker) may be used with attribution, and its ideas (a control plane apart from the execution plane, workers that only dial out, per-agent secret allowlists, blueprints with human gates) are rebuilt in our own code.
 
 ## Order of work
 
