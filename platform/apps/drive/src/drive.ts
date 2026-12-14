@@ -2161,6 +2161,8 @@ interface PlanRow {
   claimed_until: number | null;
   applied_at: number | null;
   result: string | null;
+  /** The plan this one takes back, if it is an undo. */
+  undoes: string | null;
 }
 export interface BulkPlan {
   plan: string;
@@ -2417,8 +2419,19 @@ async function folderPlanStmts(
     return [outcome(n, item.file, "skipped", err.message === "changed" ? "changed" : err.code, null), renew()];
   }
   const trashing = row.op === "trash";
+  // Taking a copy back removes only what the copy made: a folder that now holds anything else (a file moved
+  // or uploaded in, a new subfolder, live or trashed) is left alone and reported as changed since.
+  const copied = trashing && row.undoes ? await d.db.prepare("SELECT id FROM bulk_plan WHERE id = ? AND op = 'copy'").bind(row.undoes).first<{ id: string }>() : null;
+  const foreign: Guard | null = copied
+    ? {
+        when: `EXISTS (WITH RECURSIVE u(id) AS (SELECT ? UNION ALL SELECT f.id FROM folder f JOIN u ON f.parent_id = u.id)
+          SELECT 1 FROM (SELECT id FROM u UNION ALL SELECT id FROM file WHERE folder_id IN (SELECT id FROM u)) x
+          WHERE NOT EXISTS (SELECT 1 FROM json_each((SELECT items FROM bulk_plan WHERE id = ?)) j WHERE json_extract(j.value, '$.copy.id') = x.id))`,
+        args: [folder.id, copied.id],
+      }
+    : null;
   const guard: Guard = trashing
-    ? { when: "EXISTS (SELECT 1 FROM folder WHERE id = ? AND trashed_at IS NULL)", args: [folder.id] }
+    ? { when: `EXISTS (SELECT 1 FROM folder WHERE id = ? AND trashed_at IS NULL)${foreign ? ` AND NOT ${foreign.when}` : ""}`, args: [folder.id, ...(foreign?.args ?? [])] }
     : { when: "EXISTS (SELECT 1 FROM folder WHERE id = ? AND trashed_at IS NOT NULL AND trashed_via IS NULL)", args: [folder.id] };
   const back: PlanItem = { file: folder.id, to: folder.parent_id, state: { folderId: folder.parent_id, revision: 0, trashed: trashing } };
   const sub = `WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT f.id FROM folder f JOIN t ON f.parent_id = t.id) `;
@@ -2435,7 +2448,8 @@ async function folderPlanStmts(
         auditStmt(d, folder.org_id, actor, "folder.restored", folder.id, { plan: row.id }, guard),
         d.db.prepare(`UPDATE folder SET trashed_at = NULL WHERE id = ? AND ${guard.when}`).bind(folder.id, ...guard.args),
       ];
-  return [outcome(n, folder.id, "applied", null, back, guard), ...change, outcome(n, folder.id, "skipped", "changed", null), renew()];
+  const since = foreign ? [outcome(n, folder.id, "skipped", "changed_since", null, foreign)] : [];
+  return [outcome(n, folder.id, "applied", null, back, guard), ...change, ...since, outcome(n, folder.id, "skipped", "changed", null), renew()];
 }
 
 /** Make the answer and the plan that takes it back from the recorded outcomes, once; a racing finisher answers the same. */
