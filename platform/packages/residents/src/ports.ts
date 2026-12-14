@@ -1,4 +1,4 @@
-import type { HomeMessage, HomeRole, HomeReplyRequest, ModelRoute, PauseReason, QuestionRequest, QuestionView, ResidentSpec, ResidentState, SendResult, TaintLabel, TurnOutcome, WakeKind } from "@admetos/contracts";
+import type { ChangeProposal, ChangeVersion, HomeMessage, HomeRole, HomeReplyRequest, ModelRoute, PauseReason, QuestionRequest, QuestionView, ResidentSkill, ResidentSpec, ResidentState, SendResult, TaintLabel, TiersUsage, TurnOutcome, WakeKind } from "@admetos/contracts";
 import type { EventEnvelope } from "@admetos/contracts";
 
 /**
@@ -112,6 +112,28 @@ export interface ResidentRecord {
   untrustedAt?: number;
   /** What `untrustedAt` was read from, for the label. Absent: a person's reply (`messaging`, `question`). */
   untrustedFrom?: { app: string; tool: string };
+  /** Steps and spend per model tier on `day`, for a resident with a triage route (ADR 0077). Reset with the day. */
+  tiersToday?: TiersUsage;
+  /** The UTC day it last reflected on its work (ADR 0077): at most once a day. */
+  lastReflectionDay?: string;
+  /** Its skill proposals, newest last (ADR 0077). Bounded by `MAX_PROPOSALS_KEPT`. */
+  skillProposals?: SkillProposalEntry[];
+  /** Versions of its skill set that accepted proposals made, newest last. Bounded by `MAX_VERSIONS_KEPT`. */
+  skillVersions?: ChangeVersion[];
+}
+
+/**
+ * A skill a resident proposed (ADR 0077): the proposal (ADR 0048) and the
+ * candidate it would add. The skill's text is the resident's, scrubbed
+ * (ADR 0075); a person reads it as data and accepts or dismisses it.
+ */
+export interface SkillProposalEntry {
+  proposal: ChangeProposal;
+  skill: ResidentSkill;
+  /** It was distilled while the resident held input from outside the workspace (a taint label was live). */
+  tainted?: boolean;
+  /** The turn it was distilled from. */
+  turn: string;
 }
 
 export type EffectState = "sending" | "done" | "failed" | "indeterminate" | "proposed";
@@ -150,6 +172,8 @@ export interface TurnRecord {
   traceId: string;
   /** Why it ended other than `completed`, in a sentence. */
   note?: string;
+  /** Steps and spend per model tier, for a resident with a triage route (ADR 0077). */
+  tiers?: TiersUsage;
   /**
    * Home messages (ADR 0076) the turn is done with, by id: acknowledged when it ends, unless its wakes were given
    * back. Those from people it does not hear, and those from people it answered; a message it read and did not
@@ -204,11 +228,22 @@ export interface ModelPort {
 }
 
 export type GatewayOutcome =
-  | { kind: "ok"; content: string; isError: boolean }
+  | {
+      kind: "ok";
+      content: string;
+      isError: boolean;
+      /** The gateway's taint label when the answer came from a tool not declared trusted (`UNTRUSTED_OUTPUT_META`, ADR 0040, 0077). */
+      untrusted?: TaintLabel;
+    }
   /** It may have run: never repeated, resolved by reading the app (ADR 0038). */
   | { kind: "indeterminate" }
   /** It did not run. */
-  | { kind: "refused"; message: string };
+  | {
+      kind: "refused";
+      message: string;
+      /** The gateway's label when the refusal is an app's own error from a tool not declared trusted (ADR 0077). */
+      untrusted?: TaintLabel;
+    };
 
 /** The org's MCP gateway: the only way a resident reaches an app. Govern, mandates, approvals and taint all apply there. */
 export interface GatewayPort {

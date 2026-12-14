@@ -1,4 +1,4 @@
-import { HomeMessage, IDEMPOTENCY_META, INDETERMINATE_META, PENDING_APPROVAL_META, QuestionView, SendResult, UNTRUSTED_INPUT_META, type EventEnvelope } from "@admetos/contracts";
+import { HomeMessage, IDEMPOTENCY_META, INDETERMINATE_META, PENDING_APPROVAL_META, QuestionView, SendResult, TaintLabel, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, type EventEnvelope } from "@admetos/contracts";
 import { tracedFetch } from "@admetos/sdk/trace";
 import type { AskPort, BusPort, HomePort, GatewayOutcome, GatewayPort, ModelMessage, ModelPort, ModelReply, PrincipalPort, ToolSpec, WalletPort } from "./ports.js";
 
@@ -133,19 +133,27 @@ export function mcpGateway(o: { url: string; fetch?: Fetch }): GatewayPort {
       }
       if (res.status >= 500 || res.status === 408) return { kind: "indeterminate" };
       if (!res.ok) return { kind: "refused", message: `gateway answered ${res.status}` };
-      let body: { result?: { content?: { type: string; text?: string }[]; isError?: boolean; _meta?: Record<string, unknown> }; error?: { message: string } };
+      let body: { result?: { content?: { type: string; text?: string }[]; isError?: boolean; _meta?: Record<string, unknown> }; error?: { message: string; data?: unknown } };
       try {
         body = (await res.json()) as typeof body;
       } catch {
         return { kind: "indeterminate" };
       }
-      if (body.error) return { kind: "refused", message: body.error.message };
+      if (body.error) {
+        // An app's own error is labelled like its answer, in `error.data._meta` (ADR 0040, 0077); the gateway's refusals carry none.
+        const data = body.error.data;
+        const errMeta = data && typeof data === "object" && !Array.isArray(data) ? (data as { _meta?: Record<string, unknown> })._meta : undefined;
+        const label = TaintLabel.safeParse(errMeta?.[UNTRUSTED_OUTPUT_META]);
+        return { kind: "refused", message: body.error.message, ...(label.success ? { untrusted: label.data } : {}) };
+      }
       const meta = body.result?._meta ?? {};
       if (meta[INDETERMINATE_META]) return { kind: "indeterminate" };
       const text = (body.result?.content ?? []).map((c) => c.text ?? "").join("\n");
       // Held for approval: not run yet, and the gateway will tell the resident how it ends. Reported as an answer, not a failure.
       if (meta[PENDING_APPROVAL_META]) return { kind: "ok", content: text, isError: false };
-      return { kind: "ok", content: text, isError: body.result?.isError === true };
+      // The gateway's label on an untrusted answer (ADR 0040, 0077): the host carries it on the record.
+      const label = TaintLabel.safeParse(meta[UNTRUSTED_OUTPUT_META]);
+      return { kind: "ok", content: text, isError: body.result?.isError === true, ...(label.success ? { untrusted: label.data } : {}) };
     },
   };
 }

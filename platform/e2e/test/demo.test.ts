@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createLocalJWKSet, type JSONWebKeySet, type JWTVerifyGetKey } from "jose";
-import { EVENTS_AUDIENCE, MCP_AUDIENCE, MCP_ORIGIN, MCP_TOOL_SCOPES_META, WEBHOOK_SIGNATURE_HEADER, orgEventsChannel, type EventEnvelope } from "@admetos/contracts";
+import { EVENTS_AUDIENCE, MCP_AUDIENCE, MCP_ORIGIN, MCP_TOOL_SCOPES_META, UNTRUSTED_OUTPUT_META, WEBHOOK_SIGNATURE_HEADER, orgEventsChannel, type EventEnvelope } from "@admetos/contracts";
 import { admetosVerifier, appAudience, appToken, createEvent, eventsClient, memoryProvider, mintAgentToken, verifyAgentToken, verifyWebhook, type RealtimeBrowserFeed } from "@admetos/sdk";
 import { Browser, ISSUER, follow, location, manifest, operatorBrowser, person, registerThroughPage, setup, signInWithCode, type Env } from "@admetos/accounts/test/helpers.js";
 import { installationGrant, removedInstallationGrant } from "@admetos/accounts/src/installations.js";
@@ -284,7 +284,8 @@ describe("the demo", () => {
 
     // 5. It completes a task in Operate. Operate publishes the fact; the bus fans it out; Stored hears it and remembers.
     const called = await w.rpc(gatewayToken, "acme", "tools/call", { name: "operate_complete_task", arguments: { task: "tsk_launch", title: "Ship the launch post" } });
-    expect(called.json.result).toEqual({ content: [{ type: "text", text: "completed tsk_launch" }] });
+    // Operate's tools are not declared trusted, so the gateway says which label it recorded (ADR 0040, 0077).
+    expect(called.json.result).toEqual({ content: [{ type: "text", text: "completed tsk_launch" }], _meta: { [UNTRUSTED_OUTPUT_META]: { since: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/), app: "operate", tool: "complete_task" } } });
     expect(w.operateLog).toEqual([{ tool: "complete_task", args: { task: "tsk_launch", title: "Ship the launch post" } }]);
     await w.drainQueue();
     expect(w.storedState.received.map((e) => e.type)).toEqual(["com.admetos.operate.task.completed"]);

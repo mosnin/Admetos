@@ -22,6 +22,7 @@ export * from "./mandates.js";
 export * from "./quiet.js";
 export * from "./federation.js";
 export * from "./residents.js";
+export * from "./resident-skills.js";
 export * from "./scorecards.js";
 export * from "./fitness.js";
 export * from "./proposals.js";

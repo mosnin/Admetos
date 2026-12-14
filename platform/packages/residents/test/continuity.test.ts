@@ -27,6 +27,7 @@ function world(o: { stored?: boolean; home?: boolean; members?: Record<string, H
   const alarms = memoryAlarms();
   const script: ModelReply[] = [];
   const seen: { system: string; user: string; tools: string[] }[] = [];
+  const routes: string[] = [];
   const calls: { name: string; arguments: Record<string, unknown>; key: string; untrusted?: TaintLabel }[] = [];
   const gateway = { answer: (name: string, _args: Record<string, unknown>): GatewayOutcome => (name === RESIDENT_STORED_TOOLS.recall ? { kind: "ok", content: MEMORIES, isError: false } : { kind: "ok", content: "done", isError: false }) };
   // Messaging's home conversation as the host sees it through the port.
@@ -57,7 +58,8 @@ function world(o: { stored?: boolean; home?: boolean; members?: Record<string, H
     alarms,
     floor: memoryFloor(),
     model: {
-      async complete({ messages, tools }) {
+      async complete({ route, messages, tools }) {
+        routes.push(route.model);
         if (messages.length === 2) seen.push({ system: messages[0]!.content, user: messages[1]!.content, tools: tools.map((t) => t.name) });
         return script.shift() ?? reply();
       },
@@ -74,14 +76,14 @@ function world(o: { stored?: boolean; home?: boolean; members?: Record<string, H
     wallet: { hold: async () => ({ id: "hold_1" }), capture: async () => undefined, release: async () => undefined },
     principals: { provision: async (_org, key) => ({ agentId: `agt_${key.replace(/-/g, "")}` }), token: async () => AGENT_TOKEN },
     bus: { publish: async () => undefined },
-    prices: { "provider/model-a": { input: 3_000_000, output: 15_000_000 } },
+    prices: { "provider/model-a": { input: 3_000_000, output: 15_000_000 }, "provider/model-b": { input: 300_000, output: 1_500_000 } },
     clock: () => state.now,
     newId: () => `res_${String(++ids).padStart(26, "0")}`,
     ...(o.home ? { home } : {}),
     ...(o.stored ? { stored: true } : {}),
     ...(o.members ? { members: { role: async (_org: string, person: string) => o.members![person] ?? null } } : {}),
   });
-  return { state, store, alarms, script, seen, calls, gateway, host, inbox, acked, replies, introduced, messaging };
+  return { state, store, alarms, script, seen, routes, calls, gateway, host, inbox, acked, replies, introduced, messaging };
 }
 
 const spec = (over: Record<string, unknown> = {}) => ({
@@ -546,5 +548,46 @@ describe("the home adapter", () => {
       "POST /v1/agents/agt_rabc0000000/messages",
     ]);
     expect(seen.every((s) => s.auth === "Bearer fake-machine-token")).toBe(true);
+  });
+});
+
+describe("the home conversation under model tiers (ADR 0076, 0077)", () => {
+  const storedTools: ToolSpec[] = [
+    ...TOOLS,
+    // Stored's own and Messaging's inbox are never offered, on either tier.
+    { name: RESIDENT_STORED_TOOLS.recall, description: "", inputSchema: { type: "object" }, readOnly: true },
+    { name: "messaging_inbox", description: "", inputSchema: { type: "object" }, readOnly: true },
+  ];
+
+  it("answers a home message on the work route even with a triage route, because a person is waiting, and acknowledges it once", async () => {
+    const w = world({ home: true, stored: true, tools: storedTools });
+    const r = await active(w, { wakes: [], triage: { via: "admetos", model: "provider/model-b" } });
+    await w.host.deliver(ORG, wrote(w, r.governAgentId!, "Is the Acme renewal on track?"));
+    w.state.now += HOME_SETTLE_MS;
+    w.script.push(reply([{ name: "reply", arguments: { text: "Yes, it is on track." } }]), reply());
+    await w.host.alarm(r.id);
+    // A message in its home conversation is a person waking it: no weaker first pass.
+    expect(w.routes).toEqual(["provider/model-a", "provider/model-a"]);
+    expect(w.seen[0]!.tools).toEqual(["operate_list_tasks", "operate_create_task", "remember", "recall_memory", "save_memory", "reply"]);
+    expect(w.replies.map((x) => x.text)).toEqual(["Yes, it is on track."]);
+    expect(w.replies[0]!.untrusted).toBe(true);
+    expect(w.acked).toEqual([w.inbox[0]!.id]);
+    const [t] = (await w.host.turns(r.id, ORG, ADA))!;
+    expect(t!.turn).toMatchObject({ state: "completed", toolCalls: 0, tiers: { triage: { steps: 0 }, work: { steps: 2 } } });
+    // Nothing more to read: no second answer, no second acknowledgement.
+    await w.host.alarm(r.id);
+    expect(w.replies).toHaveLength(1);
+    expect(w.acked).toHaveLength(1);
+  });
+
+  it("offers recall but not save on triage for a wake no person caused", async () => {
+    const w = world({ home: true, stored: true, tools: storedTools });
+    const r = await active(w, { triage: { via: "admetos", model: "provider/model-b" } });
+    w.script.push(reply());
+    await w.host.deliver(ORG, taskEvent());
+    await w.host.alarm(r.id);
+    expect(w.routes).toEqual(["provider/model-b"]);
+    expect(w.seen[0]!.tools).toEqual(["operate_list_tasks", "remember", "recall_memory", "escalate"]);
+    expect(w.replies).toHaveLength(0);
   });
 });
