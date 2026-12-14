@@ -92,6 +92,9 @@ describe("screens", () => {
     for (const place of ["Home", "Agents", "Work", "Chat", "Drive", "Approvals", "Members"]) expect(sidebar).toContain(place);
     expect(sidebar).not.toContain("Connections");
     expect(sidebar).not.toContain("Billing");
+    // Approvals sits with the main places, not under a heading of its own.
+    expect(sidebar).not.toContain("Control");
+    expect(sidebar.indexOf("Approvals")).toBeLessThan(sidebar.indexOf("Members"));
   });
 
   it("a solo account's members page is one invitation and no org chrome", async () => {
