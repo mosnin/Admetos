@@ -699,6 +699,12 @@ a.feed-a:hover {
 .menu-i[aria-checked="true"] {
   font-weight: 560;
 }
+/* On touch, each item is its own 44px target, so neighbouring targets never overlap. */
+@media (pointer: coarse) {
+  .menu-i {
+    height: 44px;
+  }
+}
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1239px) {

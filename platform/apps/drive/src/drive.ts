@@ -2486,6 +2486,8 @@ async function folderPlanStmts(
   // or uploaded in, a new subfolder, live or trashed) is left alone and reported as changed since.
   // The copy is named on the item itself and carried through every undo and redo, however many came between.
   const copied = trashing && item.copyOf ? await d.db.prepare("SELECT id FROM bulk_plan WHERE id = ? AND op = 'copy' AND org_id = ?").bind(item.copyOf, folder.org_id).first<{ id: string }>() : null;
+  // A copy whose plan is gone can no longer say what it made, so nothing in it is taken back.
+  if (trashing && item.copyOf && !copied) return [outcome(n, folder.id, "skipped", "changed_since", null), renew()];
   const foreign: Guard | null = copied
     ? {
         when: `EXISTS (WITH RECURSIVE u(id) AS (SELECT ? UNION ALL SELECT f.id FROM folder f JOIN u ON f.parent_id = u.id)
@@ -2538,6 +2540,10 @@ async function finishPlan(d: Drive, p: Principal, row: PlanRow): Promise<BulkRes
     d.db
       .prepare("INSERT INTO bulk_plan (id, org_id, actor, op, items, count, digest, undoes, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM bulk_plan WHERE id = ? AND result = ?)")
       .bind(back.id, p.orgId, actorKey(p), INVERSE[row.op], JSON.stringify(undo), undo.length, back.digest, row.id, d.now(), back.expiresAt, row.id, JSON.stringify(result)),
+    // A copy named by the undo lives as long as the undo does, so the check that spares what was added stays possible.
+    d.db
+      .prepare("UPDATE bulk_plan SET expires_at = max(expires_at, ?) WHERE id IN (SELECT value FROM json_each(?)) AND op = 'copy' AND org_id = ? AND EXISTS (SELECT 1 FROM bulk_plan WHERE id = ? AND result = ?)")
+      .bind(back.expiresAt, JSON.stringify([...new Set(undo.flatMap((u) => (u.copyOf ? [u.copyOf] : [])))]), p.orgId, row.id, JSON.stringify(result)),
   ]);
   const kept = await d.db.prepare("SELECT result FROM bulk_plan WHERE id = ?").bind(row.id).first<{ result: string | null }>();
   return kept?.result ? (JSON.parse(kept.result) as BulkResult) : result;

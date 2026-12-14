@@ -165,6 +165,16 @@ describe("copies (decision 20)", () => {
     const added = await writeFile(w.drive, person(BOB), { folderId: four.drafts, name: "later.txt", bytes: text("later") });
     expect((await applyBulkPlan(w.drive, person(ADA), redone.undo)).skipped).toEqual([{ file: four.copy, reason: "changed_since" }]);
     expect(w.raw.prepare("SELECT trashed_at FROM file WHERE id = ?").get(added.id)).toEqual({ trashed_at: null });
+    // An undo or redo keeps the copy plan alive as long as itself; a copy whose plan is gone anyway is left alone.
+    const five = await copyOnce();
+    const expiry = (id: string) => (w.raw.prepare("SELECT expires_at FROM bulk_plan WHERE id = ?").get(id) as { expires_at: number }).expires_at;
+    const undone5 = await applyBulkPlan(w.drive, person(ADA), five.done.undo);
+    w.clock.t += 60_000;
+    const redone5 = await applyBulkPlan(w.drive, person(ADA), undone5.undo);
+    expect(expiry(five.done.plan)).toBeGreaterThanOrEqual(expiry(redone5.undo.plan));
+    w.raw.prepare("DELETE FROM bulk_plan WHERE id = ?").run(five.done.plan);
+    expect((await applyBulkPlan(w.drive, person(ADA), redone5.undo)).skipped).toEqual([{ file: five.copy, reason: "changed_since" }]);
+    expect(live(five.copy).n).toBe(1);
     // With nothing added, the undo trashes the copy as before.
     const three = await copyOnce();
     expect((await applyBulkPlan(w.drive, person(ADA), three.done.undo)).applied).toEqual([three.copy]);
