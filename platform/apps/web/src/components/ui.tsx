@@ -237,7 +237,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
             (e.currentTarget.parentElement?.children[(i + d + options.length) % options.length] as HTMLElement | undefined)?.focus();
           }}
           onClick={() => onChange(o.value)}
-          className={`press flex h-6 items-center gap-1.5 rounded-lg px-2.5 text-[0.78125rem] font-medium transition-colors ${o.value === value ? "bg-card text-foreground shadow-hairline" : "text-muted-foreground hover:text-foreground"}`}
+          className={`press flex h-6 items-center gap-1.5 rounded-lg px-2.5 text-[0.78125rem] font-medium whitespace-nowrap transition-colors ${o.value === value ? "bg-card text-foreground shadow-hairline" : "text-muted-foreground hover:text-foreground"}`}
         >
           {o.label}
           {o.count !== undefined ? <span className="tabular text-faint">{o.count}</span> : null}

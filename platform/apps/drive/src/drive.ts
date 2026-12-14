@@ -836,6 +836,8 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
     // Every file whose current version reads these bytes now shows them. Indexing again is idempotent.
     const { results } = await d.db.prepare("SELECT f.id FROM file f JOIN file_version v ON v.id = f.version_id WHERE v.object_key = ?").bind(p.object_key).all<{ id: string }>();
     for (const f of results) await indexFile(d, f.id);
+    // A PDF under a remembered folder joins Stored's memory now that its text exists.
+    if (text) for (const f of results) await rememberExtracted(d, f.id);
   }
   await d.db.prepare("UPDATE preview SET state = ? WHERE object_key = ? AND state = 'pending'").bind(thumb || text ? "done" : "none", p.object_key).run();
 }
@@ -1821,6 +1823,25 @@ export async function startEditUpload(d: Drive, token: string, input: { bytes: n
 
 const MEMORY_TREE_MAX = 1000;
 const memoryText = (mediaType: string) => isText(mediaType) || mediaType === "application/pdf";
+/** Whether a file can be remembered now: a text file at once, a PDF once its text exists. */
+const memoryReady = (mediaType: string, hasText: boolean) => isText(mediaType) || (mediaType === "application/pdf" && hasText);
+
+/**
+ * A PDF's text was just extracted: if a remembered folder that still stands answers for the file, Stored is told
+ * now rather than at the next sweep. Under the walk's single-owner rules: the row is stamped with the pass the
+ * folder is in, so a pass that already read past this file without it keeps the row, and a pass that has yet to
+ * reach it finds it there and says nothing. Whichever of the two writes first announces it; the other adds nothing.
+ */
+async function rememberExtracted(d: Drive, fileId: string): Promise<void> {
+  const file = await fileRow(d, fileId);
+  if (!file || file.trashed_at !== null || file.scan !== "clean" || file.media_type !== "application/pdf") return;
+  const root = (await rememberedFor(d, file)) as RememberedRow | null;
+  if (!root || !(await rememberStands(d, root))) return;
+  const w = { folderId: root.id, versionId: file.version_id, pass: root.memory_pass ?? undefined };
+  const h = await d.db.prepare("SELECT file_id, folder_id, version_id FROM memory_file WHERE file_id = ? AND org_id = ?").bind(file.id, file.org_id).first<MemoryRow>();
+  if (!h) await d.db.batch(memoryAddStmts(d, file.org_id, file.id, w));
+  else if (h.version_id !== w.versionId || h.folder_id !== w.folderId) await d.db.batch(memoryChangeStmts(d, file.org_id, h, w));
+}
 
 /**
  * Ask Stored to remember a folder, or forget it. Whoever may make a link to the folder may; what Stored then
@@ -1915,13 +1936,17 @@ async function walkRemembered(d: Drive, root: { id: string; org_id: string } & W
     .prepare(
       `WITH RECURSIVE sub(id, depth) AS (SELECT ?, 0 UNION ALL SELECT f.id, sub.depth + 1 FROM folder f JOIN sub ON f.parent_id = sub.id
          WHERE f.org_id = ? AND f.trashed_at IS NULL AND f.remember_by IS NULL AND sub.depth < ${DRIVE_MAX_DEPTH})
-       SELECT id, folder_id, version_id, media_type FROM file WHERE org_id = ? AND folder_id IN (SELECT id FROM sub) AND trashed_at IS NULL AND scan = 'clean'
+       SELECT id, folder_id, version_id, media_type,
+         EXISTS (SELECT 1 FROM file_version v JOIN preview pv ON pv.object_key = v.object_key WHERE v.id = file.version_id AND pv.text_bytes IS NOT NULL) AS has_text
+       FROM file WHERE org_id = ? AND folder_id IN (SELECT id FROM sub) AND trashed_at IS NULL AND scan = 'clean'
          AND (folder_id, id) > (?, ?) ORDER BY folder_id, id LIMIT ?`,
     )
     .bind(root.id, root.org_id, root.org_id, after[0], after[1], MEMORY_TREE_MAX + 1)
-    .all<{ id: string; folder_id: string; version_id: string; media_type: string }>();
+    .all<{ id: string; folder_id: string; version_id: string; media_type: string; has_text: number }>();
   const read = files.slice(0, MEMORY_TREE_MAX);
-  for (const f of read) if (memoryText(f.media_type)) want.set(f.id, { folderId: root.id, versionId: f.version_id, pass });
+  // A PDF joins only once its text has been extracted: until then Stored would be told of a file it cannot read.
+  // Its extraction tells Stored then (`rememberExtracted`).
+  for (const f of read) if (memoryReady(f.media_type, f.has_text === 1)) want.set(f.id, { folderId: root.id, versionId: f.version_id, pass });
   const last = read.at(-1);
   return { rootId: root.id, from, pass, next: files.length > MEMORY_TREE_MAX && last ? [last.folder_id, last.id] : null };
 }

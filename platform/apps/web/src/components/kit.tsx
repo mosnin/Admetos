@@ -340,8 +340,11 @@ export interface Column<T> {
   strong?: boolean;
 }
 
+/** What a row may carry besides its cells: keys, dragging and dropping, and data attributes for its state. */
+export type RowProps = React.HTMLAttributes<HTMLTableRowElement> & { draggable?: boolean } & { [data: `data-${string}`]: string | boolean | undefined };
+
 /** The one table: fixed layout, quiet header, 52px rows, and a phone layout that turns rows into two lines. */
-export function DataTable<T>({ columns, rows, rowKey, label, rowState, lead }: { columns: Column<T>[]; rows: T[]; rowKey: (row: T) => string; label: string; rowState?: (row: T) => string | undefined; lead?: number }) {
+export function DataTable<T>({ columns, rows, rowKey, label, rowState, rowProps, lead }: { columns: Column<T>[]; rows: T[]; rowKey: (row: T) => string; label: string; rowState?: (row: T) => string | undefined; rowProps?: (row: T) => RowProps; lead?: number }) {
   return (
     <table className="dt" aria-label={label} style={lead === undefined ? undefined : ({ "--dt-lead": `${lead}px` } as React.CSSProperties)}>
       <thead>
@@ -355,7 +358,7 @@ export function DataTable<T>({ columns, rows, rowKey, label, rowState, lead }: {
       </thead>
       <tbody>
         {rows.map((row) => (
-          <tr key={rowKey(row)} data-state={rowState?.(row)}>
+          <tr key={rowKey(row)} data-state={rowState?.(row)} {...rowProps?.(row)}>
             {columns.map((c) => (
               <td key={c.key} className={`${c.align === "end" ? "num tabular" : ""}${c.strong ? " strong" : ""}`} data-hide={c.hide} data-phone={c.phone ?? "hide"}>
                 {c.cell(row)}

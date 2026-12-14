@@ -467,6 +467,11 @@ a.st:hover {
 .dt tbody tr:hover {
   background: var(--row-hover);
 }
+/* A folder row with a dragged row over it: dropping moves the row into it. */
+.dt tbody tr[data-drop] {
+  background: hsl(var(--accent) / 0.1);
+  box-shadow: inset 0 0 0 1px hsl(var(--accent) / 0.5);
+}
 .dt .num {
   text-align: right;
 }

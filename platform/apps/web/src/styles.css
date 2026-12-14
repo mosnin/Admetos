@@ -29,16 +29,16 @@
   /* Ink */
   --foreground: 240 24% 8%;
   --muted-foreground: 240 8% 40%;
-  --faint: 240 6% 56%;
+  --faint: 240 6% 44%;
   /* Actions */
   --primary: 245 72% 57%;
   --primary-foreground: 0 0% 100%;
-  --accent: 191 88% 33%;
+  --accent: 191 88% 30%;
   --accent-foreground: 0 0% 100%;
   /* State: success, warning, danger */
   --success: 152 62% 32%;
   --warning: 30 100% 40%;
-  --destructive: 354 74% 50%;
+  --destructive: 354 74% 47%;
   /* The mark's hues, for brand art only */
   --brand-1: 245 80% 64%;
   --brand-2: 186 92% 52%;
@@ -72,7 +72,7 @@
   --border-strong: 240 8% 27%;
   --foreground: 240 20% 95%;
   --muted-foreground: 240 8% 70%;
-  --faint: 240 6% 52%;
+  --faint: 240 6% 58%;
   --primary: 245 92% 74%;
   --primary-foreground: 245 45% 10%;
   --accent: 186 80% 58%;
