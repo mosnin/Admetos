@@ -21,6 +21,11 @@ export const Act = z.object({
   restored: z.array(Check).default([]),
   /** Irreversible in the world (a sent message, a payment): a confirmation or delayed send is accepted instead of undo. */
   worldIrreversible: z.boolean().default(false),
+  /**
+   * The confirmation that stands in for undo: after the first `at` steps the product must be asking, `cancel` answers
+   * no, and `kept` shows nothing was lost. An irreversible act is forgiving only when this is seen to hold.
+   */
+  confirm: z.object({ at: z.number().int().min(1), cancel: z.array(Step).min(1), kept: z.array(Check).min(1) }).optional(),
 });
 export type Act = z.infer<typeof Act>;
 

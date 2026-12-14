@@ -62,7 +62,7 @@ async function main(): Promise<number> {
   const productId = flags.product;
   const url = flags.url;
   if (typeof productId !== "string" || typeof url !== "string") {
-    console.error("usage: pnpm benchmark --url <preview origin> --product <id> [--passes 5] [--out <dir>] [--heldout <file>] [--taste <file>]");
+    console.error("usage: pnpm benchmark --url <preview origin> --product <id> [--passes 5] [--out <dir>] [--heldout <file>] [--taste <file>] [--mcp <preview MCP endpoint>]");
     return 2;
   }
   const registry = readRegistry(jobsPath, typeof flags.heldout === "string" ? flags.heldout : undefined);
@@ -83,7 +83,12 @@ async function main(): Promise<number> {
   try {
     const passes = Number(flags.passes ?? 5);
     console.log(`benchmark ${productId} against ${url}: ${cards.length} cards, ${passes} passes`);
-    const collected = await collect(browser, { url, config, cards, passes, outDir: out, log: (l) => console.log(`  ${l}`) });
+    // The cross-tenant probe runs only when named: an endpoint is never taken from the manifest, which names production.
+    const own = process.env.ADMETOS_BENCH_OWN_TOKEN?.trim();
+    const foreign = process.env.ADMETOS_BENCH_FOREIGN_TOKEN?.trim();
+    const tenancy = typeof flags.mcp === "string" && own && foreign ? { endpoint: flags.mcp, own, foreign } : undefined;
+    if (typeof flags.mcp === "string" && !tenancy) console.error("--mcp needs ADMETOS_BENCH_OWN_TOKEN and ADMETOS_BENCH_FOREIGN_TOKEN; the cross-tenant probe is skipped");
+    const collected = await collect(browser, { url, config, cards, passes, outDir: out, log: (l) => console.log(`  ${l}`), tenancy });
     const extra = typeof flags.taste === "string" ? [scoreTaste(JSON.parse(readFileSync(flags.taste, "utf8"))).measure] : [];
     const assessment = assess({ collected, cards, registry: all, config, manifests, extraMeasures: extra });
     const map = JSON.parse(readFileSync(join(DATA, "product-map.json"), "utf8")) as ProductMap;

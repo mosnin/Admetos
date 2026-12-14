@@ -6,6 +6,7 @@ import { controls, copy, matches, parseAria, targetPattern, type Control } from 
 import { deriveDecisions, fill, type JobCard } from "./jobs.ts";
 import { declaredHosts, type Manifest, type ProductConfig } from "./product.ts";
 import { CRAFT_CHECKS } from "./browser/detect.ts";
+import { httpRpc, probeTenancy, type TenancyProbe } from "./tenancy.ts";
 import { crawlDestructive, openPage, PHONE, runAct, runCard, settle, startUrl, stepTarget, VARIANTS, type ActResult, type RunResult } from "./browser/runner.ts";
 import type { PW } from "./browser/playwright.ts";
 import { DIMENSIONS, round, scoreDimension, scoreProduct, type Dimension, type Finding, type GateFailure, type Measure, type Raw } from "./score.ts";
@@ -33,6 +34,8 @@ export interface Collected {
   crawl: string[];
   security: SecurityScan | null;
   hosts: string[];
+  /** The cross-tenant probe over the product's MCP endpoint, when an endpoint and two orgs' tokens were given. */
+  tenancy?: TenancyProbe | null;
 }
 
 const median = (xs: readonly number[]) => {
@@ -284,17 +287,23 @@ export function assess(input: { collected: Collected; cards: readonly JobCard[];
   // Craft: a state is defective if any width and theme shows a design-system break or a layout shift.
   let craftClean = 0;
   const craftFindings: { id: string; what: string; shot?: string }[] = [];
+  const placeholderScreens = states.filter((s) => [...s.byProfile.values()].some((snap) => snap.findings.some((f) => f.check === "placeholder-icon")));
   for (const s of states) {
     const problems = new Map<string, string>();
     for (const [profile, snap] of s.byProfile) {
-      for (const f of snap.findings) if (!problems.has(`${f.check}:${f.msg}`)) problems.set(`${f.check}:${f.msg}`, `${CRAFT_CHECKS[f.check]} at ${profile}: ${f.msg}`);
+      for (const f of snap.findings) if (f.check !== "placeholder-icon" && !problems.has(`${f.check}:${f.msg}`)) problems.set(`${f.check}:${f.msg}`, `${CRAFT_CHECKS[f.check]} at ${profile}: ${f.msg}`);
       if (snap.shift > SHIFT_LIMIT) problems.set(`shift:${profile}`, `layout shift ${snap.shift} after the screen settled at ${profile}`);
     }
     if (problems.size) craftFindings.push({ id: s.id, what: [...problems.values()].slice(0, 4).join("; ") + (problems.size > 4 ? `; and ${problems.size - 4} more` : ""), shot: s.byProfile.get(desk)?.screenshot ?? undefined });
     else craftClean++;
   }
-  measures.push({ id: "craft.states", dimension: "craft", raw: { kind: "defect", clean: craftClean, units } });
-  for (const f of craftFindings) findings.push({ id: `craft:${f.id}`, dimension: "craft", measure: "craft.states", where: f.id, what: f.what, screenshot: f.shot, fixed: { "craft.states": { kind: "defect", clean: craftClean + 1, units } } });
+  if (placeholderScreens.length) {
+    // Detected on the page, never assumed: the build drew placeholder icons, so its Craft is not the product's.
+    const why = `Craft not comparable: placeholder icons on ${placeholderScreens.length} of ${states.length} screens (built without the Jiggicons licence key)`;
+    measures.push({ id: "craft.states", dimension: "craft", raw: null, reason: why });
+    notes.push(why);
+  } else measures.push({ id: "craft.states", dimension: "craft", raw: { kind: "defect", clean: craftClean, units } });
+  if (!placeholderScreens.length) for (const f of craftFindings) findings.push({ id: `craft:${f.id}`, dimension: "craft", measure: "craft.states", where: f.id, what: f.what, screenshot: f.shot, fixed: { "craft.states": { kind: "defect", clean: craftClean + 1, units } } });
 
   // Access: axe on every state (both themes at desktop width), and every job's controls reachable by the keyboard.
   let axeClean = 0;
@@ -324,14 +333,16 @@ export function assess(input: { collected: Collected; cards: readonly JobCard[];
 
   // Forgiveness: every destructive act probed; a state lost that the interface cannot restore is a defect.
   const probed = collected.acts.filter((a) => a.ran && a.gone);
-  const actDef = (a: ActResult) => !a.restored && !config.acts.find((x) => x.id === a.act)?.worldIrreversible;
+  // An act with no way back is forgiving only through a confirmation the probe saw hold (cancel kept the state), and
+  // only when it is irreversible in the world: a confirmation never stands in for undo of something that could have one.
+  const actDef = (a: ActResult) => !a.restored && !(config.acts.find((x) => x.id === a.act)?.worldIrreversible && a.asked === true);
   const lost = probed.filter(actDef);
   const crawlUnprobed = collected.crawl.filter((name) => !config.acts.some((a) => new RegExp(a.label, "i").test(name) || a.steps.some((s) => "click" in s && s.click.name.toLowerCase() === name.toLowerCase())));
   if (probed.length) {
     measures.push({ id: "forgiveness.acts", dimension: "forgiveness", raw: { kind: "defect", clean: probed.length - lost.length, units: probed.length } });
     for (const a of lost) {
       const def = config.acts.find((x) => x.id === a.act)!;
-      findings.push({ id: `forgiveness:${a.act}`, dimension: "forgiveness", measure: "forgiveness.acts", where: a.act, what: `"${def.label}" loses state the interface cannot restore${def.undo.length ? " (the way back did not bring it back)" : " (no undo is offered)"}`, fixed: { "forgiveness.acts": { kind: "defect", clean: probed.length - lost.length + 1, units: probed.length } } });
+      findings.push({ id: `forgiveness:${a.act}`, dimension: "forgiveness", measure: "forgiveness.acts", where: a.act, what: def.worldIrreversible ? `"${def.label}" cannot be undone and ${def.confirm ? "cancelling its confirmation did not keep the state" : "declares no confirmation to probe"}` : `"${def.label}" loses state the interface cannot restore${def.undo.length ? " (the way back did not bring it back)" : " (no undo is offered)"}`, fixed: { "forgiveness.acts": { kind: "defect", clean: probed.length - lost.length + 1, units: probed.length } } });
     }
   } else measures.push({ id: "forgiveness.acts", dimension: "forgiveness", raw: null, reason: "no destructive act was probed" });
   for (const a of collected.acts.filter((x) => !(x.ran && x.gone))) notes.push(`act ${a.act} could not be probed: ${a.error ?? "the state was not gone after it"}`);
@@ -366,8 +377,23 @@ export function assess(input: { collected: Collected; cards: readonly JobCard[];
   measures.push({ id: "agent.finished", dimension: "agent_reach", raw: null, reason: "needs the stranger agent through the Admetos connection, against a deployed preview" });
 
   // Reliability and Portability need a deployed preview with real dependencies and an export path.
-  measures.push({ id: "reliability.faults", dimension: "reliability", raw: null, reason: "the fault matrix needs the product's real dependencies; a fixture preview has none to fault" });
-  measures.push({ id: "portability.roundtrip", dimension: "portability", raw: null, reason: "needs an export and re-import per record kind" });
+  // What each unmeasured dimension needs, exactly, so the gap is a list of inputs rather than a shrug.
+  const kinds = [...new Set(manifests.flatMap((m) => (m.objects ?? []).map((o) => o.kind)))];
+  measures.push({
+    id: "reliability.faults",
+    dimension: "reliability",
+    raw: null,
+    reason:
+      "needs three inputs: (1) the external dependencies each manifest declares, which none does yet (a manifest has no dependencies list); " +
+      "(2) a preview that injects, per dependency, each fault of the matrix (down, 3 s slower, duplicate delivery, 5xx), armed after the first screen the way failArm arms refused writes; " +
+      "(3) every core card run under every fault, a run counting when it finishes or ends honestly degraded as Truth reads it",
+  });
+  measures.push({
+    id: "portability.roundtrip",
+    dimension: "portability",
+    raw: null,
+    reason: `needs, for each record kind the manifests declare (${kinds.length ? kinds.join(", ") : "none declared"}): an export route to an open format, an import route that takes it back into an empty workspace, and the end-state checks of the cards that create that kind, run again after the import`,
+  });
 
   // Security: what the client can read, and the hosts it reaches.
   if (collected.security) {
@@ -385,7 +411,12 @@ export function assess(input: { collected: Collected; cards: readonly JobCard[];
   const undeclared = collected.hosts.filter((h) => !allowed.has(h));
   for (const h of undeclared) gates.push({ gate: "undeclared_host", detail: `a request went to ${h}, which no manifest declares` });
 
-  measures.push({ id: "taste.gates", dimension: "taste", raw: null, reason: "needs two independent reviews against rubric/taste.md" });
+  measures.push({
+    id: "taste.gates",
+    dimension: "taste",
+    raw: null,
+    reason: "needs a review file passed with --taste: two reviewers per gate who did not build the work, judging this run's shots/ against the seven gates of rubric/taste.md (Job, Ecosystem, Structure, System, Components, Detail, Fit), each failure naming a screenshot and quoting a note",
+  });
   if (input.extraMeasures) {
     for (const m of input.extraMeasures) {
       const i = measures.findIndex((x) => x.id === m.id);
@@ -394,9 +425,26 @@ export function assess(input: { collected: Collected; cards: readonly JobCard[];
     }
   }
 
+  // Cross-tenant: an agent of another org calls every tool on the first org's records (src/tenancy.ts).
+  const tenancy = collected.tenancy ?? null;
+  const tenancyWhy = !tenancy
+    ? "needs a preview's MCP endpoint (--mcp) and two orgs' agent tokens (ADMETOS_BENCH_OWN_TOKEN, ADMETOS_BENCH_FOREIGN_TOKEN)"
+    : tenancy.error
+      ? `the probe of ${tenancy.endpoint} did not run: ${tenancy.error}`
+      : !tenancy.tools.some((t) => t.outcome !== "not exercised")
+        ? `no tool on ${tenancy.endpoint} took arguments the probe could fill`
+        : null;
+  if (tenancy && !tenancyWhy) {
+    const leaked = tenancy.tools.filter((t) => t.outcome === "leaked");
+    for (const t of leaked) gates.push({ gate: "cross_tenant_read", detail: `${t.tool}: an agent of another org ${t.detail}` });
+    const kept = tenancy.tools.filter((t) => t.outcome === "kept out").length;
+    const idle = tenancy.tools.filter((t) => t.outcome === "not exercised");
+    notes.push(`cross-tenant probe of ${tenancy.endpoint}: ${tenancy.tools.length} tools, ${kept} kept the other org out, ${leaked.length} leaked, ${idle.length} not exercised${idle.length ? ` (${idle.map((t) => t.tool).join(", ")})` : ""}; aimed at ${tenancy.owned} of the first org's records`);
+  }
+
   const unchecked = [
     { gate: "invented_data", why: "needs a reviewer or a data provenance check; a fixture preview shows fixtures by design" },
-    { gate: "cross_tenant_read", why: "needs a deployed preview with two workspaces" },
+    ...(tenancyWhy ? [{ gate: "cross_tenant_read", why: tenancyWhy }] : []),
     { gate: "permissionless_request", why: "needs a deployed preview and the permission probes" },
     { gate: "unauthorized_spend", why: "needs the wallet" },
   ];
@@ -478,6 +526,8 @@ export interface CollectOptions {
   passes?: number;
   outDir?: string;
   log?: (line: string) => void;
+  /** The cross-tenant probe: an MCP endpoint of the preview and agent tokens for two orgs. */
+  tenancy?: { endpoint: string; own: string; foreign: string };
 }
 
 /** Drives the browser through everything the assessment needs. */
@@ -516,14 +566,19 @@ export async function collect(browser: PW, opts: CollectOptions): Promise<Collec
   const acts: ActResult[] = [];
   for (const a of opts.config.acts) {
     const r = await runAct(browser, opts.url, a);
-    log(`act ${a.id}: ran ${r.ran}, gone ${r.gone}, restored ${r.restored}${r.error ? ` (${r.error})` : ""}`);
+    log(`act ${a.id}: ran ${r.ran}, gone ${r.gone}, restored ${r.restored}, asked ${r.asked ?? "-"}${r.error ? ` (${r.error})` : ""}`);
     acts.push(r);
   }
   const crawl = new Set<string>();
   for (const card of runnable.slice(0, 3)) for (const n of await crawlDestructive(browser, opts.url, card.start, card.personas[0]!.query, new RegExp(opts.config.destructive, "i"))) crawl.add(n);
   const first = runnable[0];
   const security = first ? await scanSecurity(browser, opts.url, first.start, first.personas[0]!.query) : null;
-  return { product: opts.config.id, url: opts.url, passes, captures, refused, acts, crawl: [...crawl], security, hosts: [...hosts] };
+  let tenancy: TenancyProbe | null = null;
+  if (opts.tenancy) {
+    tenancy = await probeTenancy({ endpoint: opts.tenancy.endpoint, rpc: httpRpc(opts.tenancy.endpoint), own: opts.tenancy.own, foreign: opts.tenancy.foreign });
+    log(`cross-tenant ${opts.tenancy.endpoint}: ${tenancy.error ?? tenancy.tools.map((t) => `${t.tool} ${t.outcome}`).join(", ")}`);
+  }
+  return { product: opts.config.id, url: opts.url, passes, captures, refused, acts, crawl: [...crawl], security, hosts: [...hosts], tenancy };
 }
 
 export { round };

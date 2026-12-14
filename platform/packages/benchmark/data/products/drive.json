@@ -24,14 +24,17 @@
       "steps": [
         { "click": { "role": "button", "name": "Actions for Untitled.md" } },
         { "click": { "role": "menuitem", "name": "Move to trash" } },
-        { "click": { "role": "button", "name": "Trash" } },
+        { "click": { "role": "button", "name": "More" } },
+        { "click": { "role": "menuitem", "name": "Trash" } },
         { "click": { "role": "button", "name": "Actions for Untitled.md" } },
         { "click": { "role": "menuitem", "name": "Delete forever" } },
         { "click": { "role": "button", "name": "Delete forever" } }
       ],
       "gone": [{ "absent": { "role": "button", "name": "Actions for Untitled.md" } }],
       "undo": [],
-      "restored": []
+      "restored": [],
+      "worldIrreversible": true,
+      "confirm": { "at": 6, "cancel": [{ "click": { "role": "button", "name": "Cancel" } }], "kept": [{ "visible": { "role": "button", "name": "Actions for Untitled.md" } }] }
     }
   ]
 }

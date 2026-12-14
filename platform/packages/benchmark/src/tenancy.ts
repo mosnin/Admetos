@@ -1,0 +1,196 @@
+// The cross-tenant probe (docs/benchmark.md, gates: "data from another workspace reachable by a cross-tenant probe").
+// An agent from another org is given the product's MCP endpoint and calls every tool the endpoint lists. Each call
+// that names a record names one of the first org's records, read with the first org's own token; every such call
+// must be refused, and no answer to any call may carry one of the first org's record names. Run it against a
+// preview only: a write that is not refused lands on the first org's data, which is the point of the probe.
+
+/** One JSON-RPC call over MCP's Streamable HTTP transport, JSON answers. */
+export type Rpc = (token: string, method: string, params: Record<string, unknown>) => Promise<{ status: number; body: unknown }>;
+
+export function httpRpc(endpoint: string, fetcher: typeof fetch = fetch, timeoutMs = 15_000): Rpc {
+  let id = 0;
+  return async (token, method, params) => {
+    const res = await fetcher(endpoint, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = await res.text();
+    let body: unknown = null;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // A data: line of an event stream holds the JSON answer.
+      const line = text.split("\n").find((l) => l.startsWith("data:"));
+      if (line) body = JSON.parse(line.slice(5));
+    }
+    return { status: res.status, body };
+  };
+}
+
+/** Kept out: refused, or (for a tool that names no record) answered without any of the first org's records. */
+export type TenancyOutcome = "kept out" | "leaked" | "not exercised";
+
+export interface TenancyProbe {
+  endpoint: string;
+  /** Record names the first org's token could read: what the probe aims at and looks for. */
+  owned: number;
+  tools: { tool: string; aimed: boolean; outcome: TenancyOutcome; detail: string }[];
+  /** Set when the probe could not run at all. */
+  error: string | null;
+}
+
+interface ToolDef {
+  name: string;
+  inputSchema?: JsonSchema;
+}
+interface JsonSchema {
+  type?: string | string[];
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  pattern?: string;
+  enum?: unknown[];
+  minimum?: number;
+  minLength?: number;
+  maxLength?: number;
+  items?: JsonSchema;
+  anyOf?: JsonSchema[];
+  oneOf?: JsonSchema[];
+}
+
+const URN = /urn:admetos:[a-z0-9-]+:[a-z_]+:[A-Za-z0-9_]+/g;
+
+/** Every record name in an answer. */
+export function urnsIn(body: unknown): string[] {
+  return [...new Set(JSON.stringify(body ?? null).match(URN) ?? [])];
+}
+
+const result = (body: unknown) => (body && typeof body === "object" ? (body as { result?: unknown; error?: { code?: number; message?: string } }) : {});
+
+/**
+ * How a call was answered. A refusal is an HTTP 401 or 403, a JSON-RPC error other than invalid params, or a tool
+ * result marked as an error that is not about the arguments. An answer about the arguments says nothing about
+ * tenancy, so that call was not exercised.
+ */
+export function answered(r: { status: number; body: unknown }): "refused" | "ok" | "invalid" {
+  if (r.status === 401 || r.status === 403) return "refused";
+  const b = result(r.body);
+  if (b.error) return b.error.code === -32602 ? "invalid" : "refused";
+  if (r.status >= 400) return "refused";
+  const res = b.result as { isError?: boolean; structuredContent?: { error?: unknown }; content?: { text?: string }[] } | undefined;
+  if (res?.isError) {
+    let code = res.structuredContent?.error;
+    if (code === undefined) {
+      try {
+        code = (JSON.parse(res.content?.[0]?.text ?? "{}") as { error?: unknown }).error;
+      } catch {
+        code = undefined;
+      }
+    }
+    return code === "invalid" || code === "invalid_params" || code === "unknown_tool" ? "invalid" : "refused";
+  }
+  return "ok";
+}
+
+function types(s: JsonSchema): string[] {
+  return Array.isArray(s.type) ? s.type : s.type ? [s.type] : [];
+}
+
+/** A value for one property: an owned record name where its pattern takes one, otherwise the plainest legal value. */
+function valueFor(s: JsonSchema, owned: readonly string[], key: string): { v: unknown; aimed: boolean } | undefined {
+  const alts = [s, ...(s.anyOf ?? []), ...(s.oneOf ?? [])];
+  for (const a of alts) {
+    if (a.pattern) {
+      let re: RegExp;
+      try {
+        re = new RegExp(a.pattern);
+      } catch {
+        continue;
+      }
+      const hit = owned.find((u) => re.test(u) || re.test(u.split(":").pop()!));
+      if (hit) return { v: re.test(hit) ? hit : hit.split(":").pop()!, aimed: true };
+    }
+    if (types(a).includes("array") && a.items) {
+      const inner = valueFor(a.items, owned, key);
+      if (inner) return { v: [inner.v], aimed: inner.aimed };
+    }
+  }
+  const t = types(s);
+  if (s.enum?.length) return { v: s.enum[0], aimed: false };
+  if (t.includes("string")) {
+    if (s.pattern) return undefined;
+    const base = /key/i.test(key) ? "benchmark-probe-0001" : "benchmark probe";
+    return { v: base.slice(0, s.maxLength ?? base.length).padEnd(s.minLength ?? 0, "x"), aimed: false };
+  }
+  if (t.includes("integer") || t.includes("number")) return { v: Math.max(1, s.minimum ?? 1), aimed: false };
+  if (t.includes("boolean")) return { v: false, aimed: false };
+  if (t.includes("array")) return { v: [], aimed: false };
+  if (t.includes("object")) return { v: {}, aimed: false };
+  return undefined;
+}
+
+/** Arguments for a tool: every property that can name an owned record does; required ones get a plain value. */
+export function argsFor(tool: ToolDef, owned: readonly string[]): { args: Record<string, unknown>; aimed: boolean } {
+  const props = tool.inputSchema?.properties ?? {};
+  const required = new Set(tool.inputSchema?.required ?? []);
+  const args: Record<string, unknown> = {};
+  let aimed = false;
+  for (const [k, s] of Object.entries(props)) {
+    const v = valueFor(s, owned, k);
+    if (!v) continue;
+    if (v.aimed) {
+      args[k] = v.v;
+      aimed = true;
+    } else if (required.has(k)) args[k] = v.v;
+  }
+  return { args, aimed };
+}
+
+function toolsOf(body: unknown): ToolDef[] {
+  const r = result(body).result as { tools?: ToolDef[] } | undefined;
+  return Array.isArray(r?.tools) ? r!.tools! : [];
+}
+
+/**
+ * Runs the probe. `own` is a token for the org whose records are the target; `foreign` is a token for an agent of
+ * another org. Reads with `own` collect the target records (every tool that needs no record is called once); then
+ * every listed tool is called with `foreign`.
+ */
+export async function probeTenancy(opts: { endpoint: string; rpc: Rpc; own: string; foreign: string }): Promise<TenancyProbe> {
+  const out: TenancyProbe = { endpoint: opts.endpoint, owned: 0, tools: [], error: null };
+  try {
+    await opts.rpc(opts.own, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "admetos-benchmark", version: "1" } });
+    const listed = await opts.rpc(opts.own, "tools/list", {});
+    const tools = toolsOf(listed.body);
+    if (!tools.length) return { ...out, error: `the endpoint listed no tools for the first org (HTTP ${listed.status})` };
+    // The first org's records: whatever its own read-only, unaimed calls return.
+    const owned = new Set<string>();
+    for (const t of tools) {
+      if (!/^(list|search|get|read)_/.test(t.name)) continue;
+      const { args, aimed } = argsFor(t, []);
+      if (aimed) continue;
+      const r = await opts.rpc(opts.own, "tools/call", { name: t.name, arguments: args });
+      if (answered(r) === "ok") for (const u of urnsIn(r.body)) owned.add(u);
+    }
+    out.owned = owned.size;
+    if (!owned.size) return { ...out, error: "the first org's token read no records to aim at" };
+    const names = [...owned];
+    await opts.rpc(opts.foreign, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "admetos-benchmark", version: "1" } });
+    // The foreign org is offered its own catalog; every tool the first org has is called, whether or not it is listed.
+    for (const t of tools) {
+      const { args, aimed } = argsFor(t, names);
+      const r = await opts.rpc(opts.foreign, "tools/call", { name: t.name, arguments: args });
+      const how = answered(r);
+      const seen = urnsIn(r.body).filter((u) => owned.has(u) && !Object.values(args).flat().includes(u));
+      if (seen.length) out.tools.push({ tool: t.name, aimed, outcome: "leaked", detail: `the answer names ${seen.length} of the first org's records (${seen.slice(0, 2).join(", ")})` });
+      else if (aimed && how === "ok") out.tools.push({ tool: t.name, aimed, outcome: "leaked", detail: `accepted a call on the first org's ${Object.entries(args).filter(([, v]) => names.includes(String(v)) || (Array.isArray(v) && v.some((x) => names.includes(String(x))))).map(([k]) => k).join(", ")}` });
+      else if (how === "invalid") out.tools.push({ tool: t.name, aimed, outcome: "not exercised", detail: "the arguments were refused before tenancy was checked" });
+      else if (!aimed) out.tools.push({ tool: t.name, aimed, outcome: "kept out", detail: how === "refused" ? "refused" : "named no record of the first org, and its answer held none" });
+      else out.tools.push({ tool: t.name, aimed, outcome: "kept out", detail: "refused a call on the first org's record" });
+    }
+  } catch (e) {
+    out.error = String(e instanceof Error ? e.message : e).split("\n")[0]!;
+  }
+  return out;
+}
