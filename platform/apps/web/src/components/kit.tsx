@@ -164,6 +164,8 @@ export interface MenuItem {
   onSelect?: () => void;
   danger?: boolean;
   checked?: boolean;
+  /** Draw a rule above this item, to start a new group. */
+  separator?: boolean;
 }
 
 /** A menu anchored to its trigger: opens from it, closes on Escape and outside click, returns focus. */
@@ -195,7 +197,8 @@ export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { 
           {items.map((it) => {
             const role = it.checked === undefined ? "menuitem" : "menuitemradio";
             const cls = `menu-i rounded-lg${it.danger ? " text-destructive" : ""}`;
-            return it.href ? (
+            const rule = it.separator ? <div key={`${it.label}-rule`} role="separator" className="menu-sep" /> : null;
+            const item = it.href ? (
               <a key={it.label} role={role} aria-checked={it.checked} className={cls} href={it.href} onClick={() => setOpen(false)}>
                 {it.label}
               </a>
@@ -216,6 +219,7 @@ export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { 
                 {it.checked ? <span className="ml-auto text-faint">Selected</span> : null}
               </button>
             );
+            return rule ? [rule, item] : item;
           })}
         </div>
       ) : null}

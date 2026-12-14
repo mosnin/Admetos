@@ -678,6 +678,11 @@ a.feed-a:hover {
 .menu-i[aria-checked="true"] {
   font-weight: 560;
 }
+.menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: hsl(var(--border));
+}
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1239px) {
