@@ -660,6 +660,27 @@ a.feed-a:hover {
 .menu[data-align="start"] {
   left: 0;
 }
+/* A passing status over the page (a copy made, with its undo): a floating layer, so nothing below it moves. */
+.drive-status {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  translate: -50% 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: calc(100vw - 32px);
+  padding: 10px 16px;
+  font-size: 0.8125rem;
+  background: hsl(var(--card));
+  box-shadow: var(--shadow-float);
+  --origin: bottom center;
+}
+.menu[data-up] {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
 .menu-i {
   display: flex;
   align-items: center;
@@ -677,6 +698,17 @@ a.feed-a:hover {
 }
 .menu-i[aria-checked="true"] {
   font-weight: 560;
+}
+.menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: hsl(var(--border));
+}
+/* On touch, each item is its own 44px target, so neighbouring targets never overlap. */
+@media (pointer: coarse) {
+  .menu-i {
+    height: 44px;
+  }
 }
 
 /* ---------- Responsive ---------- */

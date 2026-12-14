@@ -118,6 +118,7 @@ import {
 } from "./pages.js";
 import { resolveUrn } from "./resolve.js";
 import { readSetup, saveSetup, setupCaller, SetupRefused } from "./setup.js";
+import { memberRoleCaller, readMemberRole } from "./member-role.js";
 import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier, exportAccount, type EraseBlocker } from "./rights.js";
 import { guessLimits, type GuessKind } from "./security.js";
 import { AccessKeyRefused, deleteAccessKey, listAccessKeys, mintAccessKey, revokeAccessKey, scopesForPreset } from "./access-keys.js";
@@ -2802,6 +2803,19 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       const { db, caller } = await setupAs(c);
       const org = { id: caller.org.id, personal: isPersonal(caller.org.metadata) };
       return c.json(await workspaceMembers(db, auth.security.db, org, caller.role), 200, { "cache-control": "no-store" });
+    } catch (err) {
+      return setupRefusal(c, err);
+    }
+  });
+
+  // One member's role, for the agent layer's machine token (member-role.ts, ADR 0076 decision 14). Audited per read.
+  app.get("/v1/orgs/:org/members/:user/role", async (c) => {
+    try {
+      const bearer = /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
+      const db = (await auth.$context).adapter;
+      const jwks = createLocalJWKSet((await auth.api.getJwks()) as unknown as JSONWebKeySet);
+      const caller = await memberRoleCaller(db, bearer, jwks, issuer, c.req.param("org"), (clientId) => appForClient(auth, clientId));
+      return c.json(await readMemberRole(db, auth.security, caller, c.req.param("user")), 200, { "cache-control": "no-store" });
     } catch (err) {
       return setupRefusal(c, err);
     }

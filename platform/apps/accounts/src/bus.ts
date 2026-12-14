@@ -1,4 +1,5 @@
 import {
+  ACCOUNTS_AUDIENCE,
   AGENT_LAYER_APP,
   AGENT_TOKEN_GRANT,
   AGENTS_AUDIENCE,
@@ -15,6 +16,8 @@ import {
   SPECIALISTS_SCOPE,
   TOKEN_EXCHANGE_GRANT,
   MCP_ACCESS_KEY_GRANT,
+  MEMBER_ROLE_READERS,
+  WEB_APP,
   parseScopes,
 } from "@admetos/contracts";
 import { appAudience } from "./apps.js";
@@ -77,6 +80,8 @@ export async function tokenGrant(auth: Auth, req: Request, params: URLSearchPara
     const name = sharedAudienceName(shared);
     if (resources.length !== 1) return tokenError("invalid_target", `request the ${name} audience on its own`);
     if (params.get("grant_type") !== "refresh_token") return tokenError("invalid_target", `the ${name} audience is issued for a refresh token`);
+    // A person's token at Accounts is the Admetos app's alone (ADR 0051); the agent layer is linked there only for its machine token.
+    if (shared === ACCOUNTS_AUDIENCE && (await appForClient(auth, clientId))?.metadata.appId !== WEB_APP) return tokenError("invalid_target", `this client may not request the ${name} audience`);
     return sharedRefresh(auth, req, params, clientId, shared);
   }
   if (resources.length) return forward(auth, req, params);
@@ -307,6 +312,15 @@ async function machineGrant(auth: Auth, req: Request, params: URLSearchParams, c
     if (params.has("scope") && params.get("scope") !== SPECIALISTS_SCOPE) return tokenError("invalid_scope", `the specialists audience carries ${SPECIALISTS_SCOPE} alone`);
     params.set("scope", SPECIALISTS_SCOPE);
     params.delete("org");
+    return forward(auth, req, params);
+  }
+  // A member's role, read by the agent layer (ADR 0076 decision 14): Accounts' own audience, `org:read` alone,
+  // only for a reader app with a live installation in the named workspace (machineOrgClaim checks it).
+  if (resources.includes(ACCOUNTS_AUDIENCE)) {
+    if (resources.length !== 1) return tokenError("invalid_target", "request the accounts audience on its own");
+    if (!(MEMBER_ROLE_READERS as readonly string[]).includes(app.metadata.appId) || !app.metadata.firstParty) return tokenError("invalid_target", "this app does not read members' roles");
+    if (params.has("scope") && params.get("scope") !== "org:read") return tokenError("invalid_scope", "the accounts audience carries org:read alone");
+    params.set("scope", "org:read");
     return forward(auth, req, params);
   }
   const shared = SHARED_AUDIENCES.find((a) => a === resources[0]);

@@ -1,6 +1,6 @@
-import { HomeMessage, IDEMPOTENCY_META, INDETERMINATE_META, PENDING_APPROVAL_META, QuestionView, SendResult, TaintLabel, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, type EventEnvelope } from "@admetos/contracts";
+import { HomeMessage, IDEMPOTENCY_META, MemberRoleView, INDETERMINATE_META, PENDING_APPROVAL_META, QuestionView, SendResult, TaintLabel, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, type EventEnvelope } from "@admetos/contracts";
 import { tracedFetch } from "@admetos/sdk/trace";
-import type { AskPort, BusPort, HomePort, GatewayOutcome, GatewayPort, ModelMessage, ModelPort, ModelReply, PrincipalPort, ToolSpec, WalletPort } from "./ports.js";
+import type { AskPort, BusPort, HomePort, GatewayOutcome, GatewayPort, MembersPort, ModelMessage, ModelPort, ModelReply, PrincipalPort, ToolSpec, WalletPort } from "./ports.js";
 
 /**
  * Adapters from the resident ports to real services (ADR 0054). Every one
@@ -310,6 +310,29 @@ export function governPrincipals(o: { url: string; token: (org: string) => Promi
       if (!res.ok) throw new Error(`govern answered ${res.status}`);
       // Accounts' token answer, passed on unchanged by Govern: a gateway token of at most five minutes.
       return ((await res.json()) as { access_token: string }).access_token;
+    },
+  };
+}
+
+/**
+ * Accounts, for the roles of people who write to an org's resident (ADR 0076 decision 14):
+ * `GET <accounts>/v1/orgs/:org/members/:person/role` with the agent layer's machine token at Accounts'
+ * audience (client credentials, `resource=urn:admetos:accounts`, `org:read`), minted per org by `token`.
+ * Null is "not a member". Anything else Accounts answers (a refusal, an outage, a body it cannot read)
+ * throws, so the turn fails and gives its wakes back rather than hearing someone it should not.
+ */
+export function accountsMembers(o: { url: string; token: (org: string) => Promise<string>; fetch?: Fetch }): MembersPort {
+  const f = tracedFetch(o.fetch ?? fetch);
+  const base = o.url.replace(/\/+$/, "");
+  return {
+    async role(org, person, signal) {
+      const res = await f(`${base}/v1/orgs/${encodeURIComponent(org)}/members/${encodeURIComponent(person)}/role`, {
+        headers: { authorization: `Bearer ${await o.token(org)}`, accept: "application/json" },
+        redirect: "manual",
+        signal,
+      });
+      if (!res.ok) throw new Error(`accounts answered ${res.status}`);
+      return MemberRoleView.parse(await res.json()).role;
     },
   };
 }
