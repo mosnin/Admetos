@@ -34,6 +34,8 @@ names production, and a write that is not refused lands on the first org's data.
 A refusal counts only once the other org's agent has finished the handshake and made a call it is entitled to, and
 only an explicit refusal of access (401, 403, 404, or a tool error such as `not_found` or `forbidden`) counts; a 5xx or
 an internal error is not evidence either way. A leak the probe found is reported even if the probe stopped later.
+Every answer the other org's agent gets, its own catalog and baseline read included, is searched for the first org's
+records by URN and by bare id, and a tool whose record arguments are optional is called naming none and naming one.
 
 Craft is reported as "not comparable: placeholder icons" when the pages drew the stand-ins a build without the
 Jiggicons key makes (marked `data-icon-placeholder` by `scripts/sync-jiggicons.mjs`); a number from such a build would

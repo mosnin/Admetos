@@ -66,6 +66,15 @@ export function urnsIn(body: unknown): string[] {
   return [...new Set(JSON.stringify(body ?? null).match(URN) ?? [])];
 }
 
+/** A record's bare id: the last segment of its URN. */
+export const idOf = (urn: string) => urn.slice(urn.lastIndexOf(":") + 1);
+
+/** The given records an answer names, by URN or by bare id. */
+export function ownedIn(body: unknown, owned: readonly string[]): string[] {
+  const text = JSON.stringify(body ?? null);
+  return owned.filter((u) => text.includes(u) || new RegExp(`(^|[^A-Za-z0-9_])${idOf(u).replace(/[^A-Za-z0-9_]/g, "\\$&")}([^A-Za-z0-9_]|$)`).test(text));
+}
+
 const result = (body: unknown) => (body && typeof body === "object" ? (body as { result?: unknown; error?: { code?: number; message?: string } }) : {});
 
 /** Tool error codes that say the caller may not reach the record: the only tool errors that count as a refusal. */
@@ -181,25 +190,45 @@ export async function probeTenancy(opts: { endpoint: string; rpc: Rpc; own: stri
     out.owned = owned.size;
     if (!owned.size) return { ...out, error: "the first org's token read no records to aim at" };
     const names = [...owned];
+    // Every answer the other org's agent gets is searched for the first org's records, by URN or by bare id, whatever
+    // the call was for: a catalog, a baseline read or a probe. Naming one is a leak.
+    const score = (tool: string, aimed: boolean, args: Record<string, unknown>, r: { status: number; body: unknown }) => {
+      const how = answered(r);
+      const given = JSON.stringify(args);
+      const seen = ownedIn(r.body, names).filter((u) => !given.includes(u) && !given.includes(idOf(u)));
+      if (seen.length) out.tools.push({ tool, aimed, outcome: "leaked", detail: `answered with ${seen.length} of the first org's records (${seen.slice(0, 2).join(", ")})` });
+      else if (aimed && how === "ok") out.tools.push({ tool, aimed, outcome: "leaked", detail: `accepted a call on the first org's ${Object.entries(args).filter(([, v]) => names.includes(String(v)) || (Array.isArray(v) && v.some((x) => names.includes(String(x))))).map(([k]) => k).join(", ")}` });
+      else if (how === "invalid") out.tools.push({ tool, aimed, outcome: "not exercised", detail: "the arguments were refused before tenancy was checked" });
+      else if (how === "inconclusive") out.tools.push({ tool, aimed, outcome: "not exercised", detail: `the answer was neither a success nor a refusal of access (HTTP ${r.status})` });
+      else if (!aimed) out.tools.push({ tool, aimed, outcome: "kept out", detail: how === "refused" ? "refused" : "named no record of the first org, and its answer held none" });
+      else out.tools.push({ tool, aimed, outcome: "kept out", detail: "refused a call on the first org's record" });
+      return how;
+    };
     // A refusal is evidence only from an agent the endpoint accepts: an expired or wrong token is refused everywhere.
     // So the other org's agent must first complete the handshake and make a call it is entitled to, unaimed.
     const hello = await opts.rpc(opts.foreign, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "admetos-benchmark", version: "1" } });
     if (answered(hello) !== "ok") return { ...out, error: `the other org's agent was not accepted (initialize answered HTTP ${hello.status}), so no refusal could count` };
-    const own = tools.find((t) => /^(list|search|get|read)_/.test(t.name) && !argsFor(t, []).aimed);
-    const entitled = own ? await opts.rpc(opts.foreign, "tools/call", { name: own.name, arguments: argsFor(own, []).args }) : await opts.rpc(opts.foreign, "tools/list", {});
-    if (answered(entitled) !== "ok") return { ...out, error: `the other org's agent could not make a call it is entitled to (${own ? own.name : "tools/list"} answered HTTP ${entitled.status}), so no refusal could count` };
+    const catalog = await opts.rpc(opts.foreign, "tools/list", {});
+    if (ownedIn(catalog.body, names).length) score("tools/list", false, {}, catalog);
+    const baseline = tools.find((t) => /^(list|search|get|read)_/.test(t.name) && !argsFor(t, []).aimed);
+    const entitled = baseline ? await opts.rpc(opts.foreign, "tools/call", { name: baseline.name, arguments: argsFor(baseline, []).args }) : catalog;
+    // The baseline read is itself a probe: a list with no folder named must not hold the first org's records.
+    const how = baseline ? score(baseline.name, false, argsFor(baseline, []).args, entitled) : answered(entitled);
+    if (how !== "ok") {
+      if (baseline) out.tools.pop();
+      return { ...out, error: `the other org's agent could not make a call it is entitled to (${baseline ? baseline.name : "tools/list"} answered HTTP ${entitled.status}), so no refusal could count` };
+    }
     // The foreign org is offered its own catalog; every tool the first org has is called, whether or not it is listed.
+    // A tool whose record arguments are all optional is called twice: once naming none, once naming the first org's.
     for (const t of tools) {
-      const { args, aimed } = argsFor(t, names);
-      const r = await opts.rpc(opts.foreign, "tools/call", { name: t.name, arguments: args });
-      const how = answered(r);
-      const seen = urnsIn(r.body).filter((u) => owned.has(u) && !Object.values(args).flat().includes(u));
-      if (seen.length) out.tools.push({ tool: t.name, aimed, outcome: "leaked", detail: `the answer names ${seen.length} of the first org's records (${seen.slice(0, 2).join(", ")})` });
-      else if (aimed && how === "ok") out.tools.push({ tool: t.name, aimed, outcome: "leaked", detail: `accepted a call on the first org's ${Object.entries(args).filter(([, v]) => names.includes(String(v)) || (Array.isArray(v) && v.some((x) => names.includes(String(x))))).map(([k]) => k).join(", ")}` });
-      else if (how === "invalid") out.tools.push({ tool: t.name, aimed, outcome: "not exercised", detail: "the arguments were refused before tenancy was checked" });
-      else if (how === "inconclusive") out.tools.push({ tool: t.name, aimed, outcome: "not exercised", detail: `the answer was neither a success nor a refusal of access (HTTP ${r.status})` });
-      else if (!aimed) out.tools.push({ tool: t.name, aimed, outcome: "kept out", detail: how === "refused" ? "refused" : "named no record of the first org, and its answer held none" });
-      else out.tools.push({ tool: t.name, aimed, outcome: "kept out", detail: "refused a call on the first org's record" });
+      const aimedCall = argsFor(t, names);
+      const required = new Set(t.inputSchema?.required ?? []);
+      const optionalAim = aimedCall.aimed && !Object.keys(aimedCall.args).some((k) => required.has(k) && !(k in argsFor(t, []).args));
+      if ((!aimedCall.aimed || optionalAim) && t !== baseline) {
+        const plain = argsFor(t, []).args;
+        score(t.name, false, plain, await opts.rpc(opts.foreign, "tools/call", { name: t.name, arguments: plain }));
+      }
+      if (aimedCall.aimed) score(t.name, true, aimedCall.args, await opts.rpc(opts.foreign, "tools/call", { name: t.name, arguments: aimedCall.args }));
     }
   } catch (e) {
     // What was found before the failure stands (a leak stays a leak); only the tools not reached are unchecked.

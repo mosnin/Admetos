@@ -430,11 +430,11 @@ export function assess(input: { collected: Collected; cards: readonly JobCard[];
   // A demonstrated leak is a gate whatever else happened to the probe. The gate counts as checked only when the probe
   // finished and at least one call aimed at the first org's records was refused: unaimed tools prove nothing.
   const leaks = tenancy ? tenancy.tools.filter((t) => t.outcome === "leaked") : [];
-  for (const t of leaks) gates.push({ gate: "cross_tenant_read", detail: `${t.tool}: an agent of another org ${t.detail}` });
+  for (const t of leaks) gates.push({ gate: "cross_tenant_read", detail: `${t.tool}${t.aimed ? "" : " (naming no record)"}: an agent of another org ${t.detail}` });
   const tenancyWhy = !tenancy
     ? "needs a preview's MCP endpoint (--mcp) and two orgs' agent tokens (ADMETOS_BENCH_OWN_TOKEN, ADMETOS_BENCH_FOREIGN_TOKEN)"
     : tenancy.error
-      ? `the probe of ${tenancy.endpoint} stopped${tenancy.tools.length ? ` after ${tenancy.tools.length} tools` : ""}: ${tenancy.error}`
+      ? `the probe of ${tenancy.endpoint} stopped${tenancy.tools.length ? ` after ${tenancy.tools.length} calls` : ""}: ${tenancy.error}`
       : !tenancy.tools.some((t) => t.aimed && t.outcome === "kept out")
         ? `no call on ${tenancy.endpoint} aimed at the first org's records was refused or answered: nothing showed the other org kept out`
         : null;
@@ -442,7 +442,9 @@ export function assess(input: { collected: Collected; cards: readonly JobCard[];
     const leaked = leaks;
     const kept = tenancy.tools.filter((t) => t.outcome === "kept out").length;
     const idle = tenancy.tools.filter((t) => t.outcome === "not exercised");
-    notes.push(`cross-tenant probe of ${tenancy.endpoint}: ${tenancy.tools.length} tools, ${kept} kept the other org out, ${leaked.length} leaked, ${idle.length} not exercised${idle.length ? ` (${idle.map((t) => t.tool).join(", ")})` : ""}; aimed at ${tenancy.owned} of the first org's records`);
+    const twice = new Set(tenancy.tools.filter((t) => t.aimed).map((t) => t.tool));
+    const label = (t: { tool: string; aimed: boolean }) => (twice.has(t.tool) ? `${t.tool} ${t.aimed ? "on a record" : "naming none"}` : t.tool);
+    notes.push(`cross-tenant probe of ${tenancy.endpoint}: ${tenancy.tools.length} calls, ${kept} kept the other org out, ${leaked.length} leaked, ${idle.length} not exercised${idle.length ? ` (${idle.map(label).join(", ")})` : ""}; aimed at ${tenancy.owned} of the first org's records`);
   }
 
   const unchecked = [

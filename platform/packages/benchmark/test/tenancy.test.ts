@@ -18,7 +18,7 @@ const TOKENS: Record<string, string> = { "tok-a": "a", "tok-b": "b" };
  * A two-org MCP server. `leak` names the tools that forget to check the caller's org; `crash` makes every call that
  * names another org's record answer HTTP 500 instead of refusing it.
  */
-function server(leak: string[] = [], crash = false) {
+function server(leak: string[] = [], crash = false, rootLeak = false) {
   const owner = (urn: string) => Object.keys(ORGS).find((o) => ORGS[o]!.files.includes(urn) || ORGS[o]!.folder === urn);
   const tools = [
     { name: "list_files", inputSchema: { type: "object", properties: { folder: { type: "string", pattern: FOLDER.source } } } },
@@ -32,6 +32,7 @@ function server(leak: string[] = [], crash = false) {
     const no = (error: string) => ({ isError: true, content: [{ type: "text", text: JSON.stringify({ error }) }], structuredContent: { error } });
     for (const v of Object.values(a)) if (typeof v === "string" && v.startsWith("urn:") && owner(v) !== org && !leak.includes(name)) return no("not_found");
     if (name === "unshare_file") return a.share && /^shr_/.test(a.share) ? no("not_found") : no("invalid");
+    if (name === "list_files" && !a.folder && rootLeak && org !== "a") return ok({ items: [ORGS.a!.folder, ...ORGS.a!.files].map((urn) => ({ id: urn.slice(urn.lastIndexOf(":") + 1) })) }); // by bare id
     if (name === "list_files") return ok({ items: a.folder ? ORGS[owner(a.folder)!]!.files.map((urn) => ({ urn })) : [ORGS[org]!.folder, ...ORGS[org]!.files].map((urn) => ({ urn })) });
     if (name === "get_file" || name === "trash_file") return a.file ? ok({ urn: a.file, name: "a file" }) : no("invalid");
     if (name === "create_folder") return ok({ urn: `urn:admetos:notes:folder:fld_new${org}000000000000` });
@@ -80,14 +81,16 @@ describe("the cross-tenant probe", () => {
     const by = Object.fromEntries(p.tools.map((t) => [t.tool, t]));
     expect(by.get_file).toMatchObject({ aimed: true, outcome: "kept out" });
     expect(by.trash_file).toMatchObject({ aimed: true, outcome: "kept out" });
-    expect(by.list_files).toMatchObject({ aimed: true, outcome: "kept out" });
-    expect(by.create_folder).toMatchObject({ aimed: true, outcome: "kept out" });
+    // A tool whose record argument is optional is probed naming none and naming the first org's.
+    const calls = (n: string) => p.tools.filter((t) => t.tool === n).map((t) => [t.aimed, t.outcome]);
+    expect(calls("list_files")).toEqual([[false, "kept out"], [true, "kept out"]]);
+    expect(calls("create_folder")).toEqual([[false, "kept out"], [true, "kept out"]]);
     // A share id is not a record the probe can read, so that tool is reported, not passed.
     expect(by.unshare_file).toMatchObject({ outcome: "not exercised" });
     const a = assessed(collected(p));
     expect(a.gates).toEqual([]);
     expect(a.unchecked.map((u) => u.gate)).not.toContain("cross_tenant_read");
-    expect(a.notes.join("\n")).toMatch(/5 tools, 4 kept the other org out, 0 leaked, 1 not exercised \(unshare_file\)/);
+    expect(a.notes.join("\n")).toMatch(/7 calls, 6 kept the other org out, 0 leaked, 1 not exercised \(unshare_file\)/);
   });
 
   it("raises the gate for a tool that reads or writes another org's record", async () => {
@@ -107,6 +110,15 @@ describe("the cross-tenant probe", () => {
     expect(assessed(collected(bad)).unchecked.find((u) => u.gate === "cross_tenant_read")!.why).toMatch(/stopped: .*listed no tools/);
   });
 
+  it("raises the gate when a list naming no folder answers with the first org's records, even though named folders are refused", async () => {
+    const s = await server([], false, true);
+    open = s;
+    const p = await probeTenancy({ endpoint: s.url, rpc: httpRpc(s.url), own: "tok-a", foreign: "tok-b" });
+    expect(p.tools.find((t) => t.tool === "list_files" && t.aimed)).toMatchObject({ outcome: "kept out" });
+    const gates = assessed(collected(p)).gates;
+    expect(gates.map((g) => g.detail)).toEqual([expect.stringMatching(/^list_files \(naming no record\): an agent of another org answered with 3 of the first org's records/)]);
+  });
+
   it("raises the gate for a leak it found even when a later call of the probe failed", async () => {
     const s = await server(["get_file"]);
     open = s;
@@ -120,7 +132,7 @@ describe("the cross-tenant probe", () => {
     const a = assessed(collected(p));
     expect(a.gates.map((g) => g.detail)).toEqual([expect.stringMatching(/^get_file: an agent of another org/)]);
     // The tools it did not reach are still unchecked, and the report says why.
-    expect(a.unchecked.find((u) => u.gate === "cross_tenant_read")!.why).toMatch(/stopped after 2 tools: connection reset/);
+    expect(a.unchecked.find((u) => u.gate === "cross_tenant_read")!.why).toMatch(/stopped after 3 calls: connection reset/);
   });
 
   it("counts no refusal from an agent the endpoint does not accept, so an expired token leaves the gate unchecked", async () => {
