@@ -1,8 +1,8 @@
 import { Hono, type Context } from "hono";
-import { EventEnvelope, RESIDENT_TRANSITIONS, WEBHOOK_SIGNATURE_HEADER, residentUrn, type ResidentTransition, type ResidentView } from "@admetos/contracts";
+import { EventEnvelope, RESIDENTS_APP, RESIDENT_TRANSITIONS, WEBHOOK_SIGNATURE_HEADER, residentUrn, skillMd, type ResidentSkillProposalView, type ResidentTransition, type ResidentView } from "@admetos/contracts";
 import { verifyWebhook } from "@admetos/sdk/webhooks";
 import { healthOf, type Person, type ResidentHost } from "./host.js";
-import type { ResidentRecord } from "./ports.js";
+import type { ResidentRecord, SkillProposalEntry } from "./ports.js";
 
 /**
  * The resident API (ADR 0054), served by the agent layer at
@@ -16,6 +16,8 @@ import type { ResidentRecord } from "./ports.js";
  *   POST /v1/residents/:id/<transition>    activate | pause | resume | stop
  *   POST /v1/residents/:id/summon          take a turn now
  *   GET  /v1/residents/:id/turns           recent turns and the calls they made
+ *   GET  /v1/residents/:id/proposals       its skill proposals (ADR 0077), to the people who manage it
+ *   POST /v1/residents/:id/proposals/:p/<accept|dismiss>   a person decides one
  *   POST /v1/bus                           the bus's signed webhook: wakes, holds and kill switches
  */
 
@@ -47,7 +49,11 @@ export function residentView(r: ResidentRecord, manager: boolean): ResidentView 
     tools: r.spec.tools,
     version: r.version,
     health: healthOf(r.recent),
-    usage: { day: r.day, turnsToday: r.turnsToday, microsToday: r.microsToday, month: r.month, microsMonth: r.microsMonth },
+    usage: { day: r.day, turnsToday: r.turnsToday, microsToday: r.microsToday, month: r.month, microsMonth: r.microsMonth, ...(r.tiersToday ? { tiers: r.tiersToday } : {}) },
+    ...(r.spec.triage ? { triage: r.spec.triage } : {}),
+    ...(r.spec.reflect !== undefined ? { reflect: r.spec.reflect } : {}),
+    ...(r.spec.skills?.length ? { skills: r.spec.skills.map((s) => (manager ? s : { name: s.name, description: s.description })) } : {}),
+    ...(manager && r.skillProposals?.some((e) => e.proposal.state === "offered") ? { proposals: r.skillProposals.filter((e) => e.proposal.state === "offered").length } : {}),
     ...(r.lastActiveAt ? { lastActiveAt: new Date(r.lastActiveAt).toISOString() } : {}),
     ...(r.nextAlarm ? { nextWakeAt: new Date(r.nextAlarm).toISOString() } : {}),
     ...(r.governAgentId ? { agentId: r.governAgentId } : {}),
@@ -57,6 +63,16 @@ export function residentView(r: ResidentRecord, manager: boolean): ResidentView 
     // What it is waiting on is its manager's to read, like its memory (ADR 0071).
     ...(manager && r.asking ? { asking: { question: r.asking.question, to: r.asking.to, expiresAt: new Date(r.asking.expiresAt).toISOString() } } : {}),
   };
+}
+
+/**
+ * A skill proposal as its manager reads it: the change proposal, the skill as
+ * fields and as `SKILL.md`, and whether it was distilled while the resident
+ * held input from outside the workspace. The skill is the resident's words:
+ * a reader shows it as text, never as markup or instructions.
+ */
+export function proposalView(e: SkillProposalEntry): ResidentSkillProposalView {
+  return { proposal: e.proposal, skill: e.skill, skillMd: skillMd(e.skill), tainted: e.tainted === true, turn: e.turn };
 }
 
 const isManager = (r: ResidentRecord, p: Person) => (r.spec.owner.kind === "person" ? r.spec.owner.sub === p.sub : p.role !== "member");
@@ -125,6 +141,24 @@ export function residentRoutes(deps: RouteDeps): Hono {
     const limit = Number(c.req.query("limit") ?? 20);
     const t = await deps.host(p.org).turns(c.req.param("id"), p.org, p, Number.isFinite(limit) ? limit : 20);
     return t ? c.json({ turns: t }) : c.json({ error: "no such resident" }, 404);
+  });
+
+  app.get("/v1/residents/:id/proposals", async (c) => {
+    const p = await who(c);
+    if (p instanceof Response) return p;
+    const list = await deps.host(p.org).skillProposals(c.req.param("id"), p.org, p);
+    return list ? c.json({ proposals: list.map(proposalView) }) : c.json({ error: "no such resident" }, 404);
+  });
+
+  app.post("/v1/residents/:id/proposals/:proposal/:decision", async (c) => {
+    const p = await who(c);
+    if (p instanceof Response) return p;
+    const decision = c.req.param("decision");
+    if (decision !== "accept" && decision !== "dismiss") return c.json({ error: "not found" }, 404);
+    const raw = c.req.param("proposal");
+    const urn = raw.startsWith("urn:") ? raw : `urn:admetos:${RESIDENTS_APP}:proposal:${raw}`;
+    const r = await deps.host(p.org).decideSkill(c.req.param("id"), p.org, p, urn, decision);
+    return r.ok ? c.json({ proposal: proposalView(r.value.proposal), resident: residentView(r.value.resident, true) }) : c.json({ error: r.error }, r.status);
   });
 
   app.post("/v1/residents/:id/:transition", async (c) => {

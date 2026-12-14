@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ObjectUrn, parseUrn } from "./objects.js";
 import { TypeFilter, type EventEnvelope } from "./events.js";
 import { Slug } from "./ids.js";
+import { ResidentSkill, TiersUsage, skillsProblems } from "./resident-skills.js";
 
 /**
  * Always-on agents hosted by Admetos (ADR 0054), called residents: an agent a
@@ -143,8 +144,22 @@ export const ResidentSpec = z
     autonomy: Autonomy.default("propose"),
     /** Gateway tools it may list, `<app>_<tool>` or `<app>_*`. Narrows what the gateway offers; never widens it. */
     tools: z.array(z.string().regex(/^[a-z][a-z0-9-]*_([a-z0-9_]+|\*)$/)).max(64).default([]),
+    /**
+     * A cheaper route for triage (ADR 0077): a turn woken by an event, a
+     * schedule or a silence starts on it with read-only tools and either ends
+     * there or escalates to `model`, the work route. Absent: every step runs
+     * on `model`, exactly as before.
+     */
+    triage: ModelRoute.optional(),
+    /** Playbooks a person accepted (ADR 0077), listed by name and description and loaded on demand. */
+    skills: z.array(ResidentSkill).optional(),
+    /** Reflect on finished work and propose skills for a person to accept (ADR 0077). Off unless set. */
+    reflect: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((s, ctx) => {
+    for (const p of skillsProblems(s.skills ?? [])) ctx.addIssue({ code: "custom", path: ["skills"], message: p });
+  });
 export type ResidentSpec = z.infer<typeof ResidentSpec>;
 
 /**
@@ -260,6 +275,8 @@ export const TurnEventData = z
     steps: z.number().int().nonnegative(),
     toolCalls: z.number().int().nonnegative(),
     micros: z.number().int().nonnegative(),
+    /** Steps and spend per model tier, for a resident with a triage route (ADR 0077). */
+    tiers: TiersUsage.optional(),
   })
   .strict();
 export type TurnEventData = z.infer<typeof TurnEventData>;
@@ -296,7 +313,15 @@ export interface ResidentView {
   tools: string[];
   version: number;
   health: "ok" | "degraded" | "failing" | "unknown";
-  usage: { day: string; turnsToday: number; microsToday: number; month: string; microsMonth: number };
+  usage: { day: string; turnsToday: number; microsToday: number; month: string; microsMonth: number; tiers?: TiersUsage };
+  /** Its triage route, when it names one (ADR 0077). */
+  triage?: ModelRoute;
+  /** Whether it reflects on finished work and proposes skills (ADR 0077). */
+  reflect?: boolean;
+  /** The skills a person accepted, by name and description. The bodies only to the people who manage it. */
+  skills?: { name: string; description: string; body?: string }[];
+  /** Skill proposals waiting on a person (ADR 0077). */
+  proposals?: number;
   lastActiveAt?: string;
   nextWakeAt?: string;
   /** Govern's id for its principal, once activated. */

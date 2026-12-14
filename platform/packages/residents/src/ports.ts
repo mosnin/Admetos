@@ -1,4 +1,4 @@
-import type { ModelRoute, PauseReason, QuestionRequest, QuestionView, ResidentSpec, ResidentState, TaintLabel, TurnOutcome, WakeKind } from "@admetos/contracts";
+import type { ChangeProposal, ChangeVersion, ModelRoute, PauseReason, ResidentSkill, TiersUsage, QuestionRequest, QuestionView, ResidentSpec, ResidentState, TaintLabel, TurnOutcome, WakeKind } from "@admetos/contracts";
 import type { EventEnvelope } from "@admetos/contracts";
 
 /**
@@ -112,6 +112,28 @@ export interface ResidentRecord {
   untrustedAt?: number;
   /** What `untrustedAt` was read from, for the label. Absent: a person's reply (`messaging`, `question`). */
   untrustedFrom?: { app: string; tool: string };
+  /** Steps and spend per model tier on `day`, for a resident with a triage route (ADR 0077). Reset with the day. */
+  tiersToday?: TiersUsage;
+  /** The UTC day it last reflected on its work (ADR 0077): at most once a day. */
+  lastReflectionDay?: string;
+  /** Its skill proposals, newest last (ADR 0077). Bounded by `MAX_PROPOSALS_KEPT`. */
+  skillProposals?: SkillProposalEntry[];
+  /** Versions of its skill set that accepted proposals made, newest last. Bounded by `MAX_VERSIONS_KEPT`. */
+  skillVersions?: ChangeVersion[];
+}
+
+/**
+ * A skill a resident proposed (ADR 0077): the proposal (ADR 0048) and the
+ * candidate it would add. The skill's text is the resident's, scrubbed
+ * (ADR 0075); a person reads it as data and accepts or dismisses it.
+ */
+export interface SkillProposalEntry {
+  proposal: ChangeProposal;
+  skill: ResidentSkill;
+  /** It was distilled while the resident held input from outside the workspace (a taint label was live). */
+  tainted?: boolean;
+  /** The turn it was distilled from. */
+  turn: string;
 }
 
 export type EffectState = "sending" | "done" | "failed" | "indeterminate" | "proposed";
@@ -150,6 +172,8 @@ export interface TurnRecord {
   traceId: string;
   /** Why it ended other than `completed`, in a sentence. */
   note?: string;
+  /** Steps and spend per model tier, for a resident with a triage route (ADR 0077). */
+  tiers?: TiersUsage;
 }
 
 /** Durable state. `put` is compare-and-set on `version`; `casEffect` on the entry's state. */
