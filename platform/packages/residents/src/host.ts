@@ -50,7 +50,7 @@ import { createEvent } from "@admetos/sdk/events";
 import { createLogger, errorFields, setSpanAttributes, startTrace } from "@admetos/sdk/trace";
 import { cronMatches, nextFire, parseCron } from "./cron.js";
 import type { EffectEntry, HostDeps, ModelMessage, OpenAsk, PendingWake, ResidentRecord, SkillProposalEntry, ToolSpec, TurnRecord } from "./ports.js";
-import { ESCALATE, MAX_VERSIONS_KEPT, PROPOSE_SKILL, READ_SKILL, REFLECTION_PROMPT, expireProposals, proposalEvent, pruneProposals, readSkillText, skillProposal, skillsText, startingTier, tiersText } from "./skills.js";
+import { ESCALATE, MAX_VERSIONS_KEPT, PROPOSE_SKILL, READ_SKILL, REFLECTION_PROMPT, answerOpenCalls, expireProposals, liveOffers, proposalEvent, pruneProposals, readSkillText, skillProposal, skillsText, startingTier, tiersText } from "./skills.js";
 
 const log = createLogger("residents");
 
@@ -278,6 +278,8 @@ export class ResidentHost {
       const at = new Date(now).toISOString();
       const decider = { kind: "person" as const, id: by.sub };
       if (entry.proposal.state !== "offered") return fail(409, `the proposal is ${entry.proposal.state}`);
+      // Past its expiry since the pass above read the clock: expired, never decided.
+      if (liveOffers([entry], now).length === 0) return fail(409, "the proposal is expired");
       const settle = (state: "accepted" | "dismissed" | "superseded"): SkillProposalEntry => ({
         ...entry,
         proposal: { ...entry.proposal, state, ...(state === "superseded" ? {} : { decidedAt: at, decidedBy: decider }) },
@@ -330,14 +332,27 @@ export class ResidentHost {
   }
 
   /** Offered proposals past their expiry are marked `expired` and said so on the bus. Returns the record as stored. */
+  /**
+   * Runs without a reader too: before reflection and on the alarm, which is set
+   * for the earliest open offer's expiry, so `proposal.expired` goes out on time.
+   * A lost compare-and-set reads the record again and retries.
+   */
   private async expireSkillProposals(r: ResidentRecord): Promise<ResidentRecord> {
-    const at = new Date(this.d.clock()).toISOString();
-    const { entries, expired } = expireProposals(r.skillProposals ?? [], at);
-    if (expired.length === 0) return r;
-    const next = { ...r, skillProposals: entries, version: r.version + 1 };
-    if (!(await this.d.store.put(next, r.version))) return (await this.d.store.get(r.id)) ?? r;
-    await this.publish(r.org, expired.map((e) => proposalEvent(r, e, "expired", at)));
-    return next;
+    let cur = r;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const at = new Date(this.d.clock()).toISOString();
+      const { entries, expired } = expireProposals(cur.skillProposals ?? [], at);
+      if (expired.length === 0) return cur;
+      const next = { ...cur, skillProposals: entries, version: cur.version + 1 };
+      if (await this.d.store.put(next, cur.version)) {
+        await this.publish(cur.org, expired.map((e) => proposalEvent(cur, e, "expired", at)));
+        return next;
+      }
+      const again = await this.d.store.get(cur.id);
+      if (!again) return cur;
+      cur = again;
+    }
+    throw new Error("could not mark the expired skill proposals");
   }
 
   /**
@@ -350,11 +365,14 @@ export class ResidentHost {
   private async reflect(turn: TurnRecord): Promise<void> {
     const t = this.transcripts.get(turn);
     if (!t) return;
-    const r = await this.d.store.get(turn.resident);
-    if (!r || r.running?.turn !== turn.id || r.epoch !== turn.epoch || r.state !== "active" || r.asking) return;
+    const read = await this.d.store.get(turn.resident);
+    if (!read || read.running?.turn !== turn.id || read.epoch !== turn.epoch || read.state !== "active" || read.asking) return;
+    // Offers nobody read still expire: an unread offer past its time never holds reflection back.
+    const r = await this.expireSkillProposals(read);
+    if (r.running?.turn !== turn.id || r.epoch !== turn.epoch) return;
     const now = this.d.clock();
     const day = dayOf(now);
-    const offered = (r.skillProposals ?? []).filter((e) => e.proposal.state === "offered");
+    const offered = liveOffers(r.skillProposals, now);
     const skills = r.spec.skills ?? [];
     if (!reflectionDue({ reflect: r.spec.reflect, outcome: "completed", toolCalls: turn.toolCalls, day, lastReflectionDay: r.lastReflectionDay, offered: offered.length, skills: skills.length })) return;
     // Inside the turn's own bounds: a step left, money left, and the definition it ran against.
@@ -398,7 +416,7 @@ export class ResidentHost {
     for (let attempt = 0; attempt < 3; attempt++) {
       const cur = await this.d.store.get(turn.resident);
       if (!cur || cur.running?.turn !== turn.id || cur.epoch !== turn.epoch) return;
-      const names = [...(cur.spec.skills ?? []), ...(cur.skillProposals ?? []).filter((e) => e.proposal.state === "offered").map((e) => e.skill)].map((s) => s.name);
+      const names = [...(cur.spec.skills ?? []), ...liveOffers(cur.skillProposals, this.d.clock()).map((e) => e.skill)].map((s) => s.name);
       if (names.includes(skill.name)) return;
       // A skill the definition could not hold is never offered.
       if (!ResidentSpec.safeParse({ ...cur.spec, skills: [...(cur.spec.skills ?? []), skill] }).success) return;
@@ -409,8 +427,11 @@ export class ResidentHost {
         turn: turn.id,
         ...(cur.untrustedAt !== undefined && this.d.clock() - cur.untrustedAt < TAINT_DEFAULT_WINDOW_SECONDS * 1000 ? { tainted: true } : {}),
       };
-      if (await this.d.store.put({ ...cur, skillProposals: pruneProposals([...(cur.skillProposals ?? []), entry]), version: cur.version + 1 }, cur.version)) {
+      const stored: ResidentRecord = { ...cur, skillProposals: pruneProposals([...(cur.skillProposals ?? []), entry]), version: cur.version + 1 };
+      if (await this.d.store.put(stored, cur.version)) {
         await this.publish(cur.org, [proposalEvent(cur, entry, "offered", at)]);
+        // The alarm comes back when the offer expires, whether or not anyone reads it.
+        await this.scheduleNext(stored);
         return;
       }
     }
@@ -550,8 +571,10 @@ export class ResidentHost {
 
   /** The alarm: queue the schedule wakes due now, then run what is waiting. */
   async alarm(id: string): Promise<void> {
-    const r = await this.d.store.get(id);
-    if (!r) return;
+    const read = await this.d.store.get(id);
+    if (!read) return;
+    // Offers past their expiry are marked and said so, read or not (ADR 0077).
+    const r = await this.expireSkillProposals(read);
     const now = this.d.clock();
     if (r.state === "active") {
       const minute = Math.floor(now / 60_000) * 60_000;
@@ -591,7 +614,13 @@ export class ResidentHost {
     // An open question has its own time: when it expires, or when to read Messaging again.
     const ask = fresh?.state === "active" ? fresh.asking : undefined;
     const askAt = ask ? (ask.retryAt ?? ask.expiresAt) : null;
-    await this.d.alarms.set(r.id, askAt !== null && (at === null || askAt < at) ? askAt : at);
+    // So does an open skill offer, in any state: it expires on time even when nobody reads it (ADR 0077).
+    const offerAt = liveOffers(fresh?.skillProposals, this.d.clock()).reduce<number | null>((m, e) => {
+      const x = Date.parse(e.proposal.expiresAt);
+      return m === null || x < m ? x : m;
+    }, null);
+    const first = [at, askAt, offerAt].reduce<number | null>((m, x) => (x !== null && (m === null || x < m) ? x : m), null);
+    await this.d.alarms.set(r.id, first);
   }
 
   // ---- asking a person (ADR 0071) -------------------------------------------
@@ -893,6 +922,8 @@ export class ResidentHost {
     // speak in is rested, as it was when each wake had its own turn; the others still run.
     const floors: string[] = [];
     let wakes = batch;
+    // Why calls the model asked for were not run, when the turn stops before answering them all (ADR 0077).
+    let stop = "Not run: the turn ended before this call.";
     try {
       for (const thread of [...new Set(batch.flatMap((w) => (w.thread ? [w.thread] : [])))]) {
         const f = await this.d.floor.request(thread, residentUrn(r.id), this.d.clock());
@@ -970,6 +1001,7 @@ export class ResidentHost {
         }
         if (r.microsToday + turn.micros >= b.microsPerDay) {
           turn.note = "the day's budget ran out during the turn";
+          stop = "Not run: the day's budget ran out.";
           await this.saveMemory(r.id, turn, memory);
           return "resting";
         }
@@ -993,6 +1025,7 @@ export class ResidentHost {
           if (call.name === ASK.name && mayAsk && at === "work") {
             if (turn.toolCalls >= b.toolCallsPerTurn) {
               turn.note = "it reached its tool calls for one turn";
+              stop = "Not run: the turn's tool-call limit was reached.";
               await this.saveMemory(r.id, turn, memory);
               return "completed";
             }
@@ -1001,10 +1034,14 @@ export class ResidentHost {
             const asked = await this.ask(r, turn, token, call.arguments, key, n - 1);
             if (asked === "asked") {
               turn.note = "it asked a person and waits for the answer";
+              messages.push({ role: "tool", toolCallId: call.id, content: "Asked; the answer wakes you in a later turn." });
+              stop = "Not run: the turn ended when it asked a person.";
               await this.saveMemory(r.id, turn, memory);
               return "completed";
             }
             if (asked === "fenced" || asked === "indeterminate") {
+              messages.push({ role: "tool", toolCallId: call.id, content: asked === "fenced" ? "Not sent: the resident was paused." : "Not known: the question may have been sent; it is not repeated." });
+              stop = "Not run: the turn ended early.";
               await this.saveMemory(r.id, turn, memory);
               return asked;
             }
@@ -1020,6 +1057,7 @@ export class ResidentHost {
           }
           if (turn.toolCalls >= b.toolCallsPerTurn) {
             turn.note = "it reached its tool calls for one turn";
+            stop = "Not run: the turn's tool-call limit was reached.";
             await this.saveMemory(r.id, turn, memory);
             return "completed";
           }
@@ -1027,6 +1065,8 @@ export class ResidentHost {
           const key = await effectKey(r.id, turn.id, n++);
           const outcome = await this.effect(r, turn, token, tool, call, key, n - 1, untrusted);
           if (outcome === "fenced" || outcome === "indeterminate") {
+            messages.push({ role: "tool", toolCallId: call.id, content: outcome === "fenced" ? "Not run: the resident was paused." : `Not known: the call to ${tool.name} may have run; it is not repeated.` });
+            stop = "Not run: the turn ended early.";
             await this.saveMemory(r.id, turn, memory);
             return outcome;
           }
@@ -1036,7 +1076,13 @@ export class ResidentHost {
       turn.note = "it reached its steps for one turn";
       await this.saveMemory(r.id, turn, memory);
       return "completed";
+    } catch (err) {
+      stop = "No answer: the turn failed before this call finished.";
+      throw err;
     } finally {
+      // A stored transcript is always well formed: every tool call the model made has its answer, whichever way the turn stopped.
+      const t = this.transcripts.get(turn);
+      if (t) answerOpenCalls(t.messages, stop);
       for (const thread of floors) await this.d.floor.release(thread, residentUrn(r.id)).catch(() => undefined);
     }
   }
@@ -1153,6 +1199,8 @@ export class ResidentHost {
       turn.note = `the call to ${tool.name} may have run; it is not repeated`;
       return "indeterminate";
     }
+    // An answer the gateway labelled untrusted (ADR 0040) can live on in memory or a proposed skill: the record carries it (ADR 0077).
+    if (out.kind === "ok" && out.untrusted) await this.stampUntrusted(r.id, this.d.clock(), { app: out.untrusted.app, tool: out.untrusted.tool });
     const result = (out.kind === "ok" ? out.content : `Refused: ${out.message}`).slice(0, MAX_RESULT);
     await this.d.store.casEffect({ ...base, state: out.kind === "ok" && !out.isError ? "done" : "failed", result, at: this.d.clock() }, "sending");
     return result;

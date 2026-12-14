@@ -22,6 +22,7 @@ import {
   agentSubject,
   type OrgClaim,
   type ToolPolicyDeclaration,
+  UNTRUSTED_OUTPUT_META,
 } from "@admetos/contracts";
 import { runWithTrace } from "@admetos/sdk/trace";
 import { appAudience } from "@admetos/sdk/auth";
@@ -644,7 +645,7 @@ describe("federation", () => {
   it("routes a call to the right app with a token for that app's audience", async () => {
     const inbound = await personToken();
     const { json } = await w.rpc(inbound, "tools/call", { name: "operate_create_task", arguments: { title: "Ship it" } });
-    expect(json.result).toEqual({ content: [{ type: "text", text: 'operate:create_task:{"title":"Ship it"}:usr_ada00001' }] });
+    expect(json.result).toEqual({ content: [{ type: "text", text: 'operate:create_task:{"title":"Ship it"}:usr_ada00001' }], _meta: { [UNTRUSTED_OUTPUT_META]: { since: expect.any(String), app: "operate", tool: "create_task" } } });
     const call = downstreamRequests().find((s) => s.body.includes('"tools/call"'))!;
     expect(call.host).toBe("operate.test");
     expect(call.headers["mcp-session-id"]).toBe("sess-operate");
@@ -757,7 +758,7 @@ describe("one connection for every product", () => {
     expect((await w.tool(token, "admetos_describe", { name: "operate_charge_wallet" })).isError).toBe(true);
 
     const result = await w.tool(token, "admetos_call", { name: "operate_create_task", arguments: { title: "Ship it" } });
-    expect(result).toEqual({ content: [{ type: "text", text: 'operate:create_task:{"title":"Ship it"}:usr_ada00001' }] });
+    expect(result).toEqual({ content: [{ type: "text", text: 'operate:create_task:{"title":"Ship it"}:usr_ada00001' }], _meta: { [UNTRUSTED_OUTPUT_META]: { since: expect.any(String), app: "operate", tool: "create_task" } } });
     const call = downstreamRequests().find((s) => s.body.includes('"tools/call"'))!;
     expect(decodeJwt(/^Bearer (\S+)$/.exec(call.headers.authorization ?? "")![1]!).aud).toBe(appAudience("operate"));
 
@@ -1712,6 +1713,18 @@ describe("untrusted output labels the caller (ADR 0040)", () => {
     expect(appCalls().filter((c) => c.body.includes("send_email"))).toHaveLength(0);
   });
 
+  it("tells the caller on the answer which label it recorded, and says nothing on a trusted answer (ADR 0077)", async () => {
+    w.catalog[0]!.tools = tools();
+    const token = await agentToken();
+    const meta = (r: object) => (r as { _meta?: Record<string, unknown> })._meta;
+    const trusted = await w.tool(token, "operate_read_settings", {});
+    expect(meta(trusted)?.[UNTRUSTED_OUTPUT_META]).toBeUndefined();
+    const read = await w.tool(token, "operate_read_inbox", {});
+    expect(meta(read)?.[UNTRUSTED_OUTPUT_META]).toEqual({ since: new Date(1_800_000_000_000).toISOString(), app: "operate", tool: "read_inbox" });
+    await w.tool(token, "operate_create_task", { title: "x" });
+    expect(w.policy.requests.at(-1)!.context.taint).toEqual(meta(read)?.[UNTRUSTED_OUTPUT_META]);
+  });
+
   it("cannot be shed: arguments, _meta and a new session change nothing, and the label outlasts the default window only as data", async () => {
     w.catalog[0]!.tools = tools();
     const token = await agentToken();
@@ -1870,7 +1883,7 @@ describe("scrubbing what leaves (ADR 0075)", () => {
     expect(text).not.toContain(sent);
     expect(text).not.toContain(btoa(sent));
     expect(text).not.toContain(FAKE_KEY);
-    expect(r.json.result).toEqual({ content: [{ type: "text", text: "token [redacted] b64 [redacted] key [redacted]" }], structuredContent: { token: "[redacted]", key: "[redacted]" } });
+    expect(r.json.result).toEqual({ content: [{ type: "text", text: "token [redacted] b64 [redacted] key [redacted]" }], structuredContent: { token: "[redacted]", key: "[redacted]" }, _meta: { [UNTRUSTED_OUTPUT_META]: expect.objectContaining({ app: "operate", tool: "echo_token" }) } });
     const line = w.logs.find((l) => l.event === "mcp.result_scrubbed")!;
     expect(line).toMatchObject({ app: "operate", tool: "echo_token", principal: "agent", count: 5 });
     expect(JSON.stringify(w.logs)).not.toContain(sent);

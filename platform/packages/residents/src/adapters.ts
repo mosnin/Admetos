@@ -1,4 +1,4 @@
-import { IDEMPOTENCY_META, INDETERMINATE_META, PENDING_APPROVAL_META, QuestionView, UNTRUSTED_INPUT_META, type EventEnvelope } from "@admetos/contracts";
+import { IDEMPOTENCY_META, INDETERMINATE_META, PENDING_APPROVAL_META, QuestionView, TaintLabel, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, type EventEnvelope } from "@admetos/contracts";
 import { tracedFetch } from "@admetos/sdk/trace";
 import type { AskPort, BusPort, GatewayOutcome, GatewayPort, ModelMessage, ModelPort, ModelReply, PrincipalPort, ToolSpec, WalletPort } from "./ports.js";
 
@@ -145,7 +145,9 @@ export function mcpGateway(o: { url: string; fetch?: Fetch }): GatewayPort {
       const text = (body.result?.content ?? []).map((c) => c.text ?? "").join("\n");
       // Held for approval: not run yet, and the gateway will tell the resident how it ends. Reported as an answer, not a failure.
       if (meta[PENDING_APPROVAL_META]) return { kind: "ok", content: text, isError: false };
-      return { kind: "ok", content: text, isError: body.result?.isError === true };
+      // The gateway's label on an untrusted answer (ADR 0040, 0077): the host carries it on the record.
+      const label = TaintLabel.safeParse(meta[UNTRUSTED_OUTPUT_META]);
+      return { kind: "ok", content: text, isError: body.result?.isError === true, ...(label.success ? { untrusted: label.data } : {}) };
     },
   };
 }

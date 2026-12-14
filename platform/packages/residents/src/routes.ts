@@ -3,6 +3,7 @@ import { EventEnvelope, RESIDENTS_APP, RESIDENT_TRANSITIONS, WEBHOOK_SIGNATURE_H
 import { verifyWebhook } from "@admetos/sdk/webhooks";
 import { healthOf, type Person, type ResidentHost } from "./host.js";
 import type { ResidentRecord, SkillProposalEntry } from "./ports.js";
+import { liveOffers } from "./skills.js";
 
 /**
  * The resident API (ADR 0054), served by the agent layer at
@@ -34,7 +35,9 @@ export interface RouteDeps {
 }
 
 /** What the API shows of a resident. Its memory and instructions are its manager's to read. */
-export function residentView(r: ResidentRecord, manager: boolean): ResidentView {
+export function residentView(r: ResidentRecord, manager: boolean, now: number = Date.now()): ResidentView {
+  // Offers past their expiry are not counted, whether or not a pass has marked them yet (ADR 0077).
+  const offers = manager ? liveOffers(r.skillProposals, now).length : 0;
   return {
     id: r.id,
     urn: residentUrn(r.id),
@@ -53,7 +56,7 @@ export function residentView(r: ResidentRecord, manager: boolean): ResidentView 
     ...(r.spec.triage ? { triage: r.spec.triage } : {}),
     ...(r.spec.reflect !== undefined ? { reflect: r.spec.reflect } : {}),
     ...(r.spec.skills?.length ? { skills: r.spec.skills.map((s) => (manager ? s : { name: s.name, description: s.description })) } : {}),
-    ...(manager && r.skillProposals?.some((e) => e.proposal.state === "offered") ? { proposals: r.skillProposals.filter((e) => e.proposal.state === "offered").length } : {}),
+    ...(offers ? { proposals: offers } : {}),
     ...(r.lastActiveAt ? { lastActiveAt: new Date(r.lastActiveAt).toISOString() } : {}),
     ...(r.nextAlarm ? { nextWakeAt: new Date(r.nextAlarm).toISOString() } : {}),
     ...(r.governAgentId ? { agentId: r.governAgentId } : {}),

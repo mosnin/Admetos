@@ -222,7 +222,13 @@ export interface ModelPort {
 }
 
 export type GatewayOutcome =
-  | { kind: "ok"; content: string; isError: boolean }
+  | {
+      kind: "ok";
+      content: string;
+      isError: boolean;
+      /** The gateway's taint label when the answer came from a tool not declared trusted (`UNTRUSTED_OUTPUT_META`, ADR 0040, 0077). */
+      untrusted?: TaintLabel;
+    }
   /** It may have run: never repeated, resolved by reading the app (ADR 0038). */
   | { kind: "indeterminate" }
   /** It did not run. */

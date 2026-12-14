@@ -62,6 +62,7 @@ import {
   ReceiptId,
   TaintLabel,
   UNTRUSTED_INPUT_META,
+  UNTRUSTED_OUTPUT_META,
 } from "@admetos/contracts";
 import { TokenRequestError, admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
@@ -680,7 +681,8 @@ export function createGateway(deps: GatewayDeps) {
       }
       if (quiet) return { result };
       result = await compensated(caller, app, tool, args, result, served ?? (await servedTo(caller, token, app)), receipt?.id);
-      return (await labelled(caller, app, tool)) ?? scrubbed(caller, app, tool, { result }, [opened.secret, token]);
+      const since = new Date(now()).toISOString();
+      return (await labelled(caller, app, tool, since)) ?? marked(app, tool, scrubbed(caller, app, tool, { result }, [opened.secret, token]), since);
     } catch (err) {
       if (err instanceof RpcError && quiet) return { error: { code: err.code, message: err.message } };
       if (err instanceof RpcError)
@@ -817,11 +819,11 @@ export function createGateway(deps: GatewayDeps) {
    * answer. If the label cannot be recorded, the answer is withheld: content
    * that could steer the caller never arrives unlabelled.
    */
-  async function labelled(caller: Caller, app: CatalogApp, tool: string): Promise<CallOutcome | undefined> {
+  async function labelled(caller: Caller, app: CatalogApp, tool: string, since = new Date(now()).toISOString()): Promise<CallOutcome | undefined> {
     if (toolOutput(declaration(app, tool)) === "trusted") return undefined;
     const principal = policyPrincipal(caller);
     try {
-      await taint.mark(taintKey(principal), { since: new Date(now()).toISOString(), app: app.id, tool });
+      await taint.mark(taintKey(principal), { since, app: app.id, tool });
       return undefined;
     } catch (err) {
       log({ event: "mcp.taint_unrecorded", org: caller.org.id, app: app.id, tool, principal: caller.kind, reason: reason(err) });
@@ -829,6 +831,24 @@ export function createGateway(deps: GatewayDeps) {
       RAN_WITHHELD.add(withheld);
       return { result: withheld };
     }
+  }
+
+  /**
+   * The answer says what the chain was labelled with (`UNTRUSTED_OUTPUT_META`),
+   * so a caller that keeps what it read can carry the label forward (ADR 0077).
+   * Only the gateway sets it: an app's own value is removed, and a trusted
+   * tool's answer carries none.
+   */
+  function marked(app: CatalogApp, tool: string, outcome: CallOutcome, since: string): CallOutcome {
+    const r = outcome.result;
+    if (!r || typeof r !== "object" || Array.isArray(r)) return outcome;
+    const res = r as { _meta?: unknown };
+    const meta = res._meta && typeof res._meta === "object" && !Array.isArray(res._meta) ? { ...(res._meta as Record<string, unknown>) } : {};
+    delete meta[UNTRUSTED_OUTPUT_META];
+    if (toolOutput(declaration(app, tool)) !== "trusted") meta[UNTRUSTED_OUTPUT_META] = { since, app: app.id, tool };
+    const rest = { ...(r as Record<string, unknown>) };
+    delete rest._meta;
+    return { ...outcome, result: Object.keys(meta).length > 0 ? { ...rest, _meta: meta } : rest };
   }
 
   function policyPrincipal(caller: Caller): PolicyRequest["principal"] {
@@ -1183,6 +1203,7 @@ export function createGateway(deps: GatewayDeps) {
     }
     // Scrubbed before it is kept, so a follower reading the stored result later sees the same (ADR 0075).
     outcome = scrubbed(caller, app, held.tool, outcome, [downstreamSecret, token]);
+    if (!withheld) outcome = marked(app, held.tool, outcome, new Date(now()).toISOString());
     const heldEffect = declaration(app, held.tool)?.effect ?? "destructive";
     const result =
       outcome.result ??

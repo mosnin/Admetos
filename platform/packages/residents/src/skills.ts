@@ -18,7 +18,7 @@ import {
   type WakeKind,
 } from "@admetos/contracts";
 import { createEvent } from "@admetos/sdk/events";
-import type { ResidentRecord, SkillProposalEntry, ToolSpec } from "./ports.js";
+import type { ModelMessage, ResidentRecord, SkillProposalEntry, ToolSpec } from "./ports.js";
 
 /**
  * Model tiers and skills for residents (ADR 0077): the host's own tools for
@@ -134,6 +134,36 @@ export function expireProposals(entries: readonly SkillProposalEntry[], at: stri
 }
 
 /** Keep every offered proposal and the newest decided ones, up to `MAX_PROPOSALS_KEPT` in all. */
+/**
+ * The offers still open at `at`: offered and not past their expiry, whether or
+ * not a pass has marked them expired yet. Everything that counts open offers
+ * (the cap on reflection, the view, a decision) counts these (ADR 0077).
+ */
+export function liveOffers(entries: readonly SkillProposalEntry[] | undefined, at: number): SkillProposalEntry[] {
+  return (entries ?? []).filter((e) => e.proposal.state === "offered" && at < Date.parse(e.proposal.expiresAt));
+}
+
+/**
+ * Answer every tool call of the last assistant message that has no answer yet,
+ * with `reason`. A turn can stop between a reply and its tool results (a limit,
+ * an ask, a budget stop, an error); the transcript it leaves must still be one a
+ * model accepts, or the reflection call that reads it is refused (ADR 0077).
+ */
+export function answerOpenCalls(messages: ModelMessage[], reason: string): number {
+  let i = messages.length - 1;
+  while (i >= 0 && messages[i]!.role === "tool") i--;
+  const last = messages[i];
+  if (!last || last.role !== "assistant" || !last.toolCalls?.length) return 0;
+  const answered = new Set(messages.slice(i + 1).flatMap((m) => (m.role === "tool" ? [m.toolCallId] : [])));
+  let n = 0;
+  for (const call of last.toolCalls) {
+    if (answered.has(call.id)) continue;
+    messages.push({ role: "tool", toolCallId: call.id, content: reason });
+    n++;
+  }
+  return n;
+}
+
 export function pruneProposals(entries: readonly SkillProposalEntry[]): SkillProposalEntry[] {
   let decided = entries.filter((e) => e.proposal.state !== "offered").length;
   const room = Math.max(0, MAX_PROPOSALS_KEPT - entries.filter((e) => e.proposal.state === "offered").length);

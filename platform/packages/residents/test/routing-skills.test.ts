@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ChangeProposal, RESIDENT_EVENT_TYPES, ResidentSpec, proposalEventProblems, proposalEventType, skillSetHash, type EventEnvelope } from "@admetos/contracts";
 import { createEvent } from "@admetos/sdk/events";
 import {
@@ -37,6 +37,22 @@ function reply(calls: { name: string; arguments?: Record<string, unknown> }[] = 
   return { text, toolCalls: calls.map((c, i) => ({ id: `c${i}`, name: c.name, arguments: c.arguments ?? {} })), usage: { inputTokens: 1000, outputTokens: 100 } };
 }
 
+/** Where a transcript is not one a model accepts: a tool call left unanswered before the next message, or at the end. */
+function malformedAt(messages: readonly ModelMessage[]): string[] {
+  const out: string[] = [];
+  let open = new Set<string>();
+  for (const m of messages) {
+    if (m.role === "tool") {
+      open.delete(m.toolCallId);
+      continue;
+    }
+    for (const id of open) out.push(`${id} unanswered before a ${m.role} message`);
+    open = new Set(m.role === "assistant" ? (m.toolCalls ?? []).map((c) => c.id) : []);
+  }
+  for (const id of open) out.push(`${id} unanswered at the end`);
+  return out;
+}
+
 function world() {
   const state = { now: T0 };
   const store = memoryStore();
@@ -45,13 +61,26 @@ function world() {
   const seen: { model: string; tools: string[]; system: string; last: ModelMessage }[] = [];
   const calls: string[] = [];
   const captured: number[] = [];
+  // Every model call is checked: the transcript it is sent must be well formed (ADR 0077).
+  const malformed: string[] = [];
+  const transcripts: ModelMessage[][] = [];
+  const tainted = new Set<string>();
+  let fail: Error | null = null;
   const model: ModelPort = {
     async complete({ route, messages, tools }) {
+      malformed.push(...malformedAt(messages));
+      if (!transcripts.includes(messages)) transcripts.push(messages);
+      if (fail) {
+        const e = fail;
+        fail = null;
+        throw e;
+      }
       seen.push({ model: route.model, tools: tools.map((t) => t.name), system: messages[0]!.content as string, last: messages.at(-1)! });
       return script.shift() ?? reply();
     },
   };
   let ids = 0;
+  const alarms = memoryAlarms();
   const host = new ResidentHost({
     store,
     model,
@@ -59,6 +88,8 @@ function world() {
       listTools: async () => TOOLS,
       call: async (_t, call) => {
         calls.push(call.name);
+        // A tool not declared trusted: the gateway labels its answer (ADR 0040, 0077).
+        if (tainted.has(call.name)) return { kind: "ok", content: "a stranger's text", isError: false, untrusted: { since: new Date(state.now).toISOString(), app: "operate", tool: call.name } };
         return { kind: "ok", content: "done", isError: false };
       },
     },
@@ -68,7 +99,7 @@ function world() {
       release: async () => undefined,
     },
     floor: memoryFloor(),
-    alarms: memoryAlarms(),
+    alarms,
     principals: { provision: async (_o, key) => ({ agentId: `agt_${key.replace(/-/g, "")}` }), token: async () => AGENT_TOKEN },
     bus: { publish: async (_o, events) => void published.push(...events) },
     // Micro-dollars per million tokens: the triage route is a tenth of the work route.
@@ -76,7 +107,7 @@ function world() {
     clock: () => state.now,
     newId: () => `res_${String(++ids).padStart(26, "0")}`,
   });
-  return { state, store, published, script, seen, calls, captured, host };
+  return { state, store, published, script, seen, calls, captured, host, alarms, malformed, transcripts, tainted, failNext: (e: Error) => void (fail = e) };
 }
 
 const spec = (over: Record<string, unknown> = {}) => ({
@@ -109,6 +140,11 @@ describe("model tiers (ADR 0077)", () => {
   let w: ReturnType<typeof world>;
   beforeEach(() => {
     w = world();
+  });
+  afterEach(() => {
+    // Whatever a test did, every transcript the model was sent, and every one left behind, is well formed.
+    expect(w.malformed).toEqual([]);
+    for (const t of w.transcripts) expect(malformedAt(t)).toEqual([]);
   });
 
   it("runs a one-route resident exactly as before: every step on its route, today's tools, no tier record", async () => {
@@ -196,6 +232,11 @@ describe("reflection into skills (ADR 0077)", () => {
   let w: ReturnType<typeof world>;
   beforeEach(() => {
     w = world();
+  });
+  afterEach(() => {
+    // Whatever a test did, every transcript the model was sent, and every one left behind, is well formed.
+    expect(w.malformed).toEqual([]);
+    for (const t of w.transcripts) expect(malformedAt(t)).toEqual([]);
   });
 
   it("does not reflect unless the definition asks: no extra model call", async () => {
@@ -341,5 +382,121 @@ describe("reflection into skills (ADR 0077)", () => {
     const view = ((await ok.json()) as { resident: { skills: { name: string }[] } }).resident;
     expect(view.skills.map((s) => s.name)).toEqual([SKILL.name]);
     expect(ResidentSpec.safeParse((await w.store.get(r.id))!.spec).success).toBe(true);
+  });
+
+  it("answers every tool call a turn stopped short of, so reflection reads a well formed transcript", async () => {
+    const r = await active(w, { reflect: true, budget: { turnsPerDay: 100, microsPerDay: 5_000_000, stepsPerTurn: 8, toolCallsPerTurn: 3 } });
+    // Five calls in one reply against a limit of three: the last two are never run.
+    w.script.push(reply([{ name: "operate_list_tasks" }, { name: "operate_list_tasks" }, { name: "operate_create_task" }, { name: "operate_create_task" }, { name: "operate_list_tasks" }]), reply([{ name: "propose_skill", arguments: SKILL }]));
+    await wakeAndRun(w, r.id);
+    expect(w.calls).toEqual(["operate_list_tasks", "operate_list_tasks", "operate_create_task"]);
+    expect(w.seen).toHaveLength(2);
+    expect(w.seen[1]!.tools).toEqual([PROPOSE_SKILL.name]);
+    const t = w.transcripts[0]!;
+    const reflection = t.findIndex((m) => m.role === "user" && m.content.includes("propose_skill"));
+    expect(malformedAt(t.slice(0, reflection))).toEqual([]);
+    expect(t.filter((m) => m.role === "tool" && m.content === "Not run: the turn's tool-call limit was reached.").map((m) => (m as { toolCallId: string }).toolCallId)).toEqual(["c3", "c4"]);
+    // The day's reflection was not wasted on a refused call: the offer is there.
+    expect((await w.host.skillProposals(r.id, ORG, ADA))![0]!.proposal.state).toBe("offered");
+  });
+
+  it("answers the open calls when the budget runs out, the steps run out, or the turn fails", async () => {
+    // Budget: the first reply alone spends the day.
+    const poor = await active(w, { reflect: true, budget: { turnsPerDay: 100, microsPerDay: 4_000, stepsPerTurn: 8, toolCallsPerTurn: 6 } });
+    w.script.push(reply([{ name: "operate_list_tasks" }, { name: "operate_create_task" }]));
+    await wakeAndRun(w, poor.id, "evt_budget");
+    expect(w.calls).toEqual([]);
+    expect(w.transcripts.at(-1)!.filter((m) => m.role === "tool").map((m) => m.content)).toEqual(["Not run: the day's budget ran out.", "Not run: the day's budget ran out."]);
+
+    // Steps: the last reply's calls are run, so nothing is left open.
+    const short = await active(w, { name: "Short", budget: { turnsPerDay: 100, microsPerDay: 5_000_000, stepsPerTurn: 1, toolCallsPerTurn: 6 } });
+    w.script.push(reply([{ name: "operate_list_tasks" }]));
+    await w.host.deliver(ORG, taskEvent("evt_steps"));
+    await w.host.alarm(short.id);
+    expect(malformedAt(w.transcripts.at(-1)!)).toEqual([]);
+
+    // A failure between a reply and its answers: the gateway throws after the first call is sent.
+    const r = await active(w, { name: "Failing" });
+    w.script.push(reply([{ name: "operate_list_tasks" }, { name: "operate_create_task" }]));
+    w.tainted.add("operate_list_tasks");
+    const store = w.store as unknown as { put: (...a: unknown[]) => Promise<boolean> };
+    const put = store.put.bind(w.store);
+    let failing = true;
+    store.put = async (...a: unknown[]) => {
+      const rec = a[0] as { untrustedAt?: number };
+      if (failing && rec.untrustedAt !== undefined) {
+        failing = false;
+        throw new Error("the store went away");
+      }
+      return put(...a);
+    };
+    await w.host.deliver(ORG, taskEvent("evt_fail"));
+    await w.host.alarm(r.id).catch(() => undefined);
+    const last = w.transcripts.at(-1)!;
+    expect(malformedAt(last)).toEqual([]);
+    expect(last.filter((m) => m.role === "tool").map((m) => m.content)).toEqual(["No answer: the turn failed before this call finished.", "No answer: the turn failed before this call finished."]);
+  });
+
+  it("marks a proposal tainted when a tool answer the gateway labelled untrusted was read during the turn", async () => {
+    const r = await active(w, { reflect: true });
+    w.tainted.add("operate_list_tasks");
+    // A trusted wake: the event came from inside the workspace. The read is what brings outside text in.
+    busyTurn(w, reply([{ name: "propose_skill", arguments: SKILL }]));
+    await wakeAndRun(w, r.id);
+    const rec = (await w.store.get(r.id))!;
+    expect(rec.untrustedAt).toBe(T0);
+    expect(rec.untrustedFrom).toEqual({ app: "operate", tool: "operate_list_tasks" });
+    const [p] = (await w.host.skillProposals(r.id, ORG, ADA))!;
+    expect(p!.tainted).toBe(true);
+  });
+
+  it("expires offers nobody reads, on the alarm, and no longer counts them", async () => {
+    const r = await active(w, { reflect: true });
+    for (const [i, name] of ["file-follow-ups", "weekly-sweep", "close-stale"].entries()) {
+      if (i) w.state.now += 86_400_000;
+      busyTurn(w, reply([{ name: "propose_skill", arguments: { ...SKILL, name } }]));
+      await wakeAndRun(w, r.id, `evt_offer_${i}`);
+    }
+    expect((await w.store.get(r.id))!.skillProposals!.filter((e) => e.proposal.state === "offered")).toHaveLength(3);
+    // Three open offers hold reflection back.
+    w.state.now += 86_400_000;
+    busyTurn(w, reply([{ name: "propose_skill", arguments: { ...SKILL, name: "never-offered" } }]));
+    await wakeAndRun(w, r.id, "evt_held");
+    expect((await w.store.get(r.id))!.skillProposals).toHaveLength(3);
+    expect(residentView((await w.store.get(r.id))!, true, w.state.now).proposals).toBe(3);
+    w.script.length = 0;
+
+    // Fifteen days on, with nobody reading: the view stops counting them at once, and the alarm marks them and says so.
+    w.state.now += 15 * 86_400_000;
+    expect(residentView((await w.store.get(r.id))!, true, w.state.now)).not.toHaveProperty("proposals");
+    await w.host.alarm(r.id);
+    const expired = w.published.filter((e) => e.type === proposalEventType("agents", "expired"));
+    expect(expired).toHaveLength(3);
+    for (const e of expired) expect(proposalEventProblems(e)).toEqual([]);
+    expect((await w.store.get(r.id))!.skillProposals!.every((e) => e.proposal.state === "expired")).toBe(true);
+
+    // Reflection is no longer held back.
+    busyTurn(w, reply([{ name: "propose_skill", arguments: { ...SKILL, name: "after-expiry" } }]));
+    await wakeAndRun(w, r.id, "evt_after");
+    expect((await w.store.get(r.id))!.skillProposals!.filter((e) => e.proposal.state === "offered").map((e) => e.skill.name)).toEqual(["after-expiry"]);
+  });
+
+  it("sets the alarm for an open offer's expiry", async () => {
+    const r = await active(w, { reflect: true });
+    busyTurn(w, reply([{ name: "propose_skill", arguments: SKILL }]));
+    await wakeAndRun(w, r.id);
+    const [p] = (await w.host.skillProposals(r.id, ORG, ADA))!;
+    expect(w.alarms.at(r.id)).toBe(Date.parse(p!.proposal.expiresAt));
+  });
+
+  it("does not let a stale read decide an offer past its expiry", async () => {
+    const r = await active(w, { reflect: true });
+    busyTurn(w, reply([{ name: "propose_skill", arguments: SKILL }]));
+    await wakeAndRun(w, r.id);
+    const [p] = (await w.host.skillProposals(r.id, ORG, ADA))!;
+    w.state.now = Date.parse(p!.proposal.expiresAt);
+    const d = await w.host.decideSkill(r.id, ORG, ADA, p!.proposal.id, "dismiss");
+    expect(d).toMatchObject({ ok: false, status: 409 });
+    expect((await w.store.get(r.id))!.skillProposals![0]!.proposal.state).toBe("expired");
   });
 });
