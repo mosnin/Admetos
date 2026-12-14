@@ -197,6 +197,36 @@ describe("edit links (decision 24)", () => {
     return { w, f, exp };
   }
 
+  it("are never made once turned off, even when they are turned off between the share's check and its write", async () => {
+    const { w, f, exp } = await linked();
+    const owner = person(ADA, "owner");
+    await setEditLinks(w.drive, owner, true);
+    const before = await share(w.drive, owner, f.id, { grantee: { kind: "link" }, role: "editor", expiresAt: exp });
+    // Edit links go off after `share` has read them as on, just before its insert runs.
+    const batch = w.drive.db.batch.bind(w.drive.db);
+    let raced = false;
+    w.drive.db.batch = (async (stmts: Parameters<typeof batch>[0]) => {
+      if (!raced && /INSERT INTO share/.test(String((stmts[0] as unknown as { sql: string }).sql))) {
+        raced = true;
+        await setEditLinks(w.drive, owner, false);
+      }
+      return batch(stmts);
+    }) as typeof w.drive.db.batch;
+    await expect(share(w.drive, owner, f.id, { grantee: { kind: "link" }, role: "editor", expiresAt: exp })).rejects.toMatchObject({ code: "forbidden" });
+    expect(raced).toBe(true);
+    const editors = () => w.raw.prepare("SELECT count(*) AS n FROM share WHERE grantee_kind = 'link' AND role = 'editor'").get() as { n: number };
+    expect(editors().n).toBe(0);
+    // Nothing comes back when they are turned on again: the earlier link was ended with the switch, the raced one never written.
+    await setEditLinks(w.drive, owner, true);
+    expect(editors().n).toBe(0);
+    await expect(editLink(w.drive, tok(before))).rejects.toMatchObject({ code: "not_found" });
+    const audit = w.audit();
+    expect(audit.filter((x) => x.action === "file.unshared").map((x) => x.target)).toEqual([f.id]);
+    expect(audit.filter((x) => x.action === "file.shared").length).toBe(1);
+    // A view link still works the same way while edit links are off.
+    expect((await share(w.drive, owner, f.id, { grantee: { kind: "link" }, role: "viewer", expiresAt: exp })).linkUrl).toMatch(/\/l\/dlk_/);
+  });
+
   it("are all ended by a trash, past the first hundred, on a file and under a folder, and stay ended after a restore", async () => {
     const { w, f, exp } = await linked();
     const owner = person(ADA, "owner");

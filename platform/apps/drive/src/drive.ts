@@ -1312,14 +1312,22 @@ export async function share(d: Drive, p: Principal, id: string, input: { grantee
   const shareId = newId("shr");
   const linkToken = g.kind === "link" ? `${editLink ? "dle" : "dlk"}_${randomText(40)}` : null;
   const gid = g.kind === "person" ? g.userId : g.kind === "agent" ? g.agentId : g.kind === "workspace" ? g.orgId : "";
+  // An edit link is written only while the workspace's edit links are on, checked in the insert itself: the check
+  // above answers early, and this is what holds if they are turned off in between (their turning off ends every
+  // edit link in one transaction, so no link made before it survives and none can be made after it).
+  const made: Guard = { when: "EXISTS (SELECT 1 FROM share WHERE id = ?)", args: [shareId] };
   const stmts = [
     d.db
-      .prepare("INSERT INTO share (id, org_id, target_kind, target_id, grantee_kind, grantee_id, role, link_hash, expires_at, created_by_type, created_by, created_at, maker_role, max_files) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(shareId, node.org_id, node.kind, node.id, g.kind, gid, input.role, linkToken ? await sha256Hex(linkToken) : null, exp, actor.type, actor.id, d.now(), editLink && p.kind === "person" ? p.role : null, editLink ? DRIVE_EDIT_LINK_UPLOADS : null),
-    auditStmt(d, node.org_id, actor, `${node.kind}.shared`, node.id, { share: shareId, grantee: g.kind }),
+      .prepare(
+        `INSERT INTO share (id, org_id, target_kind, target_id, grantee_kind, grantee_id, role, link_hash, expires_at, created_by_type, created_by, created_at, maker_role, max_files)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS (SELECT 1 FROM org_usage WHERE org_id = ? AND edit_links = 1)`,
+      )
+      .bind(shareId, node.org_id, node.kind, node.id, g.kind, gid, input.role, linkToken ? await sha256Hex(linkToken) : null, exp, actor.type, actor.id, d.now(), editLink && p.kind === "person" ? p.role : null, editLink ? DRIVE_EDIT_LINK_UPLOADS : null, editLink ? 1 : 0, node.org_id),
+    auditStmt(d, node.org_id, actor, `${node.kind}.shared`, node.id, { share: shareId, grantee: g.kind }, made),
   ];
-  if (node.kind === "file") stmts.push(eventStmt(d, node.org_id, DRIVE_EVENT_TYPES.fileShared, driveUrn("file", node.id), { org: node.org_id, fileId: node.id, space: node.space_kind, by: evActor(actor), shareId, grantee: g.kind, role: input.role }));
+  if (node.kind === "file") stmts.push(eventStmt(d, node.org_id, DRIVE_EVENT_TYPES.fileShared, driveUrn("file", node.id), { org: node.org_id, fileId: node.id, space: node.space_kind, by: evActor(actor), shareId, grantee: g.kind, role: input.role }, made));
   await d.db.batch(stmts);
+  if (editLink && !(await d.db.prepare("SELECT 1 AS x FROM share WHERE id = ?").bind(shareId).first())) throw new DriveError("forbidden", "Edit links are off in this workspace");
   return linkToken ? { shareId, linkUrl: `${d.publicUrl}/l/${linkToken}` } : { shareId };
 }
 
@@ -1702,13 +1710,26 @@ export async function setEditLinks(d: Drive, p: Principal, on: boolean): Promise
   if (p.kind !== "person" || (p.role !== "owner" && p.role !== "admin")) throw new DriveError("forbidden", "Only an owner or admin turns edit links on");
   await ensureOrg(d, p.orgId, p.personal);
   const actor = actorOf(p);
-  const { results: links } = on ? { results: [] as { id: string; target_id: string }[] } : await d.db.prepare("SELECT id, target_id FROM share WHERE org_id = ? AND grantee_kind = 'link' AND role = 'editor'").bind(p.orgId).all<{ id: string; target_id: string }>();
-  await d.db.batch([
-    d.db.prepare("UPDATE org_usage SET edit_links = ? WHERE org_id = ?").bind(on ? 1 : 0, p.orgId),
-    auditStmt(d, p.orgId, actor, "edit_links.set", p.orgId, { on: on ? 1 : 0 }),
-    ...links.flatMap((s) => [d.db.prepare("DELETE FROM share WHERE id = ?").bind(s.id), auditStmt(d, p.orgId, actor, "file.unshared", s.target_id, { share: s.id, reason: "edit_links_off" })]),
+  const flip = [d.db.prepare("UPDATE org_usage SET edit_links = ? WHERE org_id = ?").bind(on ? 1 : 0, p.orgId), auditStmt(d, p.orgId, actor, "edit_links.set", p.orgId, { on: on ? 1 : 0 })];
+  if (on) {
+    await d.db.batch(flip);
+    return;
+  }
+  // Off flips the setting and ends every edit link in one transaction, read and all: a link made a moment
+  // earlier is ended with the rest, and one made after finds the setting off (`share` checks it in its insert).
+  const links = "FROM share WHERE org_id = ? AND grantee_kind = 'link' AND role = 'editor'";
+  const out = await d.db.batch([
+    ...flip,
+    d.db
+      .prepare(
+        `INSERT INTO audit_log (id, at, org_id, actor_type, actor_id, action, target, detail, trace_id)
+         SELECT 'aud_' || lower(hex(randomblob(12))), ?, org_id, ?, ?, 'file.unshared', target_id, json_object('share', id, 'reason', 'edit_links_off'), ? ${links}`,
+      )
+      .bind(d.now(), actor.type, actor.id, outboundTraceparent() ?? null, p.orgId),
+    d.db.prepare(`SELECT id ${links}`).bind(p.orgId),
+    d.db.prepare(`DELETE ${links}`).bind(p.orgId),
   ]);
-  await abortRequestUploads(d, links.map((s) => s.id));
+  await abortRequestUploads(d, ((out[3]?.results ?? []) as { id: string }[]).map((s) => s.id));
 }
 
 /** The edit link's file while the link stands: live, in a workspace with edit links on, and its maker still manages the file. */
