@@ -75,7 +75,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     driveRestore: (id) => post(`/api/drive/items/${encodeURIComponent(id)}/restore`, {}).then(() => undefined),
     drivePurge: (id) => post(`/api/drive/items/${encodeURIComponent(id)}/purge`, {}).then(() => undefined),
     drivePurgeCheck: (id) => post(`/api/drive/items/${encodeURIComponent(id)}/purge-check`, {}),
-    driveCopy: (id, to) => post(`/api/drive/items/${encodeURIComponent(id)}/copy`, to).then(() => undefined),
+    driveCopy: (id, to) => post(`/api/drive/items/${encodeURIComponent(id)}/copy`, to),
     drivePlanCopy: (id, to) => post(`/api/drive/items/${encodeURIComponent(id)}/copy`, to),
     driveApplyPlan: (plan) => post("/api/drive/plans/apply", plan),
     driveRestoreVersion: (id, version) => post(`/api/drive/files/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}/restore`, {}).then(() => undefined),

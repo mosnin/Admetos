@@ -156,6 +156,15 @@ describe("copies (decision 20)", () => {
     const two = await copyOnce();
     await createFolder(w.drive, person(BOB), { parentId: two.copy, name: "Bob's" });
     expect((await applyBulkPlan(w.drive, person(ADA), two.done.undo)).skipped).toEqual([{ file: two.copy, reason: "changed_since" }]);
+    // Copy, undo, redo: the copy is still known to the next undo, so what was added after survives it.
+    const four = await copyOnce();
+    const undone4 = await applyBulkPlan(w.drive, person(ADA), four.done.undo);
+    expect(undone4.applied).toEqual([four.copy]);
+    const redone = await applyBulkPlan(w.drive, person(ADA), undone4.undo);
+    expect(redone.applied).toEqual([four.copy]);
+    const added = await writeFile(w.drive, person(BOB), { folderId: four.drafts, name: "later.txt", bytes: text("later") });
+    expect((await applyBulkPlan(w.drive, person(ADA), redone.undo)).skipped).toEqual([{ file: four.copy, reason: "changed_since" }]);
+    expect(w.raw.prepare("SELECT trashed_at FROM file WHERE id = ?").get(added.id)).toEqual({ trashed_at: null });
     // With nothing added, the undo trashes the copy as before.
     const three = await copyOnce();
     expect((await applyBulkPlan(w.drive, person(ADA), three.done.undo)).applied).toEqual([three.copy]);

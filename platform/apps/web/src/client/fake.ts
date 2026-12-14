@@ -655,6 +655,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         const space = to.folder ? need(to.folder).space : to.space;
         const beside = to.folder === n.parent && space === n.space;
         nodes.set(cid, { ...n, item: { ...n.item, id: cid, urn: `urn:admetos:drive:file:${cid}` as DriveItem["urn"], name: beside ? `Copy of ${n.item.name}` : n.item.name, updatedAt: clock(), by: { kind: "user", name: ME.name } }, parent: to.folder, space, shares: [] });
+        return { id: cid };
       }),
     drivePlanCopy: (fid: string, to: DrivePlace) =>
       wait((): DriveCopyPlan => {
@@ -673,7 +674,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         if (made) {
           undoPlans.delete(p.plan);
           need(made).trashedAt = clock();
-          return { applied: 1, skipped: 0, undo: { plan: id("bpl_"), digest: "0".repeat(64), count: 1 } };
+          return { applied: 1, skipped: 0, reasons: [], undo: { plan: id("bpl_"), digest: "0".repeat(64), count: 1 } };
         }
         const c = copyPlans.get(p.plan);
         if (!c) throw new ClientError("not_found");
@@ -690,7 +691,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         }
         const undo = id("bpl_");
         undoPlans.set(undo, fid);
-        return { applied, skipped: 0, undo: { plan: undo, digest: "0".repeat(64), count: 1 } };
+        return { applied, skipped: 0, reasons: [], undo: { plan: undo, digest: "0".repeat(64), count: 1 } };
       }),
     driveRestoreVersion: (fid: string, vid: string) =>
       wait(() => {

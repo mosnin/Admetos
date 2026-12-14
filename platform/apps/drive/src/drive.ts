@@ -1776,6 +1776,8 @@ interface PlanItem {
   prior?: PriorState;
   /** On a copy: what this item makes (`file` is its source), and where. `to` may be a folder an earlier item makes. */
   copy?: { id: string; kind: "file" | "folder"; name: string; space: { kind: SpaceKind; ref: string } };
+  /** On a folder a copy made, in every undo and redo after it: the copy plan, which says what the copy made. */
+  copyOf?: string;
 }
 interface PlanRow {
   id: string;
@@ -2048,7 +2050,8 @@ async function folderPlanStmts(
   const trashing = row.op === "trash";
   // Taking a copy back removes only what the copy made: a folder that now holds anything else (a file moved
   // or uploaded in, a new subfolder, live or trashed) is left alone and reported as changed since.
-  const copied = trashing && row.undoes ? await d.db.prepare("SELECT id FROM bulk_plan WHERE id = ? AND op = 'copy'").bind(row.undoes).first<{ id: string }>() : null;
+  // The copy is named on the item itself and carried through every undo and redo, however many came between.
+  const copied = trashing && item.copyOf ? await d.db.prepare("SELECT id FROM bulk_plan WHERE id = ? AND op = 'copy' AND org_id = ?").bind(item.copyOf, folder.org_id).first<{ id: string }>() : null;
   const foreign: Guard | null = copied
     ? {
         when: `EXISTS (WITH RECURSIVE u(id) AS (SELECT ? UNION ALL SELECT f.id FROM folder f JOIN u ON f.parent_id = u.id)
@@ -2060,7 +2063,7 @@ async function folderPlanStmts(
   const guard: Guard = trashing
     ? { when: `EXISTS (SELECT 1 FROM folder WHERE id = ? AND trashed_at IS NULL)${foreign ? ` AND NOT ${foreign.when}` : ""}`, args: [folder.id, ...(foreign?.args ?? [])] }
     : { when: "EXISTS (SELECT 1 FROM folder WHERE id = ? AND trashed_at IS NOT NULL AND trashed_via IS NULL)", args: [folder.id] };
-  const back: PlanItem = { file: folder.id, to: folder.parent_id, state: { folderId: folder.parent_id, revision: 0, trashed: trashing } };
+  const back: PlanItem = { file: folder.id, to: folder.parent_id, state: { folderId: folder.parent_id, revision: 0, trashed: trashing }, ...(item.copyOf ? { copyOf: item.copyOf } : {}) };
   const sub = `WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT f.id FROM folder f JOIN t ON f.parent_id = t.id) `;
   const change = trashing
     ? [
@@ -2271,7 +2274,7 @@ async function applyCopyPlan(d: Drive, p: Principal, row: PlanRow, items: PlanIt
   // What lands in a folder this plan makes is taken back with that folder; only what lands elsewhere carries an undo.
   const making = new Set(items.flatMap((i) => (i.copy?.kind === "folder" ? [i.copy.id] : [])));
   const undoOf = (item: PlanItem, place: { folderId: string | null }): PlanItem | null =>
-    item.to !== null && making.has(item.to) ? null : { file: item.copy!.id, to: place.folderId, state: { folderId: place.folderId, revision: 0, trashed: false } };
+    item.to !== null && making.has(item.to) ? null : { file: item.copy!.id, to: place.folderId, state: { folderId: place.folderId, revision: 0, trashed: false }, ...(item.copy!.kind === "folder" ? { copyOf: row.id } : {}) };
   for (const [n, item] of items.entries()) {
     if (done.has(n) || !item.copy) continue;
     const c = item.copy;
