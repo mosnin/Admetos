@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { DRIVE_APP_SCOPE, DRIVE_PART_BYTES, DriveSpace, isAgentToken, parseScopes, parseUrn, type AccessTokenClaims, type AgentTokenClaims } from "@admetos/contracts";
+import { DRIVE_APP_SCOPE, DRIVE_INDEX_TEXT_BYTES, DRIVE_PART_BYTES, DriveSpace, isAgentToken, parseScopes, parseUrn, type AccessTokenClaims, type AgentTokenClaims } from "@admetos/contracts";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { addressBucket, memoryLimiter, type Limit, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { createLogger, errorFields, setLogFields } from "@admetos/sdk/trace";
@@ -16,6 +16,11 @@ import {
   putPart,
   readContent,
   readLink,
+  editLink,
+  startEditUpload,
+  listActivity,
+  memoryFiles,
+  memoryFileText,
   readThumbnail,
   readSigned,
   readZip,
@@ -33,6 +38,7 @@ import { handleRpc } from "./mcp.js";
 import { DEFAULT_REQUEST_LIMITS, takeRequest, type RequestLimits } from "./request-limits.js";
 import { THUMBNAIL_TYPE } from "./preview.js";
 import { servesInline } from "./sniff.js";
+import { activityTarget } from "./service.js";
 
 const log = createLogger("drive");
 
@@ -81,11 +87,13 @@ const STATUS: Record<DriveError["code"], 400 | 402 | 403 | 404 | 409 | 413 | 429
   idempotency_conflict: 409,
   rate_limited: 429,
   copy_widens: 403,
+  link_exhausted: 409,
 };
 
 /** The consent a reader names to read across workspaces (ADR 0002): the id of the share that grants it. */
 export const CONSENT_HEADER = "admetos-consent";
 
+const EditStartBody = z.object({ bytes: z.number().int().min(0), mediaType: z.string().max(100).optional() }).strict();
 const RequestStartBody = z.object({ name: z.string().min(1).max(255), bytes: z.number().int().min(0), mediaType: z.string().max(100).optional() }).strict();
 
 const StartBody = z
@@ -356,6 +364,40 @@ export function createApp(deps: Deps) {
     }
   });
 
+  // What happened to a file or a folder (`?target=`), or across the workspace for an owner or admin (decision 23).
+  app.get("/v1/activity", async (c) => {
+    const p = await caller(c);
+    if (p instanceof Response) return p;
+    try {
+      c.header("cache-control", "no-store");
+      return c.json(await listActivity(d, p, { target: activityTarget(c.req.query("target")), cursor: c.req.query("cursor") }));
+    } catch (err) {
+      return failed(c, err);
+    }
+  });
+
+  // Stored's view of remembered folders (decision 26): ids and versions, then each file's text. Stored alone.
+  app.get("/v1/memory/files", async (c) => {
+    const p = await caller(c);
+    if (p instanceof Response) return p;
+    try {
+      c.header("cache-control", "no-store");
+      return c.json(await memoryFiles(d, p, c.req.query("cursor")));
+    } catch (err) {
+      return failed(c, err);
+    }
+  });
+  app.get("/v1/memory/files/:id/text", async (c) => {
+    const p = await caller(c);
+    if (p instanceof Response) return p;
+    try {
+      c.header("cache-control", "no-store");
+      return c.json(await memoryFileText(d, p, idFrom(c.req.param("id")) ?? "", DRIVE_INDEX_TEXT_BYTES));
+    } catch (err) {
+      return failed(c, err);
+    }
+  });
+
   app.get("/v1/files/:id/content", async (c) => {
     const p = await caller(c);
     if (p instanceof Response) return p;
@@ -467,7 +509,9 @@ export function createApp(deps: Deps) {
     const limited = await holder(c);
     if (limited) return limited;
     try {
-      return c.json(await fileRequest(d, c.req.param("token")));
+      const token = c.req.param("token");
+      // An edit link (decision 24) shares the file request's upload routes; its token says which it is.
+      return c.json(token.startsWith("dle_") ? await editLink(d, token) : await fileRequest(d, token));
     } catch (err) {
       return failed(c, err);
     }
@@ -477,9 +521,15 @@ export function createApp(deps: Deps) {
     const limited = await holder(c);
     if (limited) return limited;
     try {
+      const token = c.req.param("token");
+      if (token.startsWith("dle_")) {
+        const edit = EditStartBody.safeParse(await json(c));
+        if (!edit.success) throw new DriveError("invalid", "Send { bytes, mediaType? }");
+        return c.json(await startEditUpload(d, token, edit.data), 201);
+      }
       const body = RequestStartBody.safeParse(await json(c));
       if (!body.success) throw new DriveError("invalid", "Send { name, bytes, mediaType? }");
-      return c.json(await startRequestUpload(d, c.req.param("token"), body.data), 201);
+      return c.json(await startRequestUpload(d, token, body.data), 201);
     } catch (err) {
       return failed(c, err);
     }

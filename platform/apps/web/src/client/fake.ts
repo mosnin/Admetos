@@ -448,6 +448,8 @@ interface DriveNode {
   versions: { id: string; version: number; bytes: number; at: string }[];
   current: string | null;
   shares: DriveShareView[];
+  /** Set on a copy, so its activity row says copied the way Drive's audit does. */
+  copied?: boolean;
 }
 
 const MEDIA: Record<DriveItem["kind"], string> = { folder: "", document: "text/markdown", image: "image/png", data: "text/csv", code: "text/plain", other: "application/octet-stream" };
@@ -490,6 +492,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
   const requests = new Map<string, { share: string; folder: string; note: string | null; expiresAt: string }>();
   if (scenario !== "new") requests.set(PREVIEW_REQUEST, { share: "shr_request", folder: "fld_reports", note: "November receipts, please", expiresAt: new Date(FAKE_NOW + 7 * 86_400_000).toISOString() });
   const copyPlans = new Map<string, { folder: string; to: DrivePlace }>();
+  let editLinks = false;
   // A copy's undo trashes the folder it made, with what is in it.
   const undoPlans = new Map<string, string>();
   const sent = new Map<string, { token: string; name: string; bytes: number; parts: number; received: Set<number>; done: boolean }>();
@@ -522,7 +525,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         const t = q.trim().toLowerCase();
         return t ? [...nodes.values()].filter((n) => n.item.kind !== "folder" && !hidden(n) && n.item.name.toLowerCase().includes(t)).map(view).sort(newest) : [];
       }),
-    driveUsage: () => wait(() => ({ bytes: [...nodes.values()].reduce((s, n) => s + n.versions.reduce((v, x) => v + x.bytes, 0), 0), quota: (scenario === "org" ? 100 : 10) * 1024 ** 3 })),
+    driveUsage: () => wait(() => ({ bytes: [...nodes.values()].reduce((s, n) => s + n.versions.reduce((v, x) => v + x.bytes, 0), 0), quota: (scenario === "org" ? 100 : 10) * 1024 ** 3, editLinks, editLinkCount: [...nodes.values()].reduce((n, x) => n + x.shares.filter((s) => s.kind === "link" && s.role === "editor").length, 0) })),
     driveFile: (fid: string) =>
       wait(() => {
         const n = need(fid);
@@ -654,7 +657,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         const cid = id("fil_copy");
         const space = to.folder ? need(to.folder).space : to.space;
         const beside = to.folder === n.parent && space === n.space;
-        nodes.set(cid, { ...n, item: { ...n.item, id: cid, urn: `urn:admetos:drive:file:${cid}` as DriveItem["urn"], name: beside ? `Copy of ${n.item.name}` : n.item.name, updatedAt: clock(), by: { kind: "user", name: ME.name } }, parent: to.folder, space, shares: [] });
+        nodes.set(cid, { ...n, item: { ...n.item, id: cid, urn: `urn:admetos:drive:file:${cid}` as DriveItem["urn"], name: beside ? `Copy of ${n.item.name}` : n.item.name, updatedAt: clock(), by: { kind: "user", name: ME.name } }, parent: to.folder, space, shares: [], copied: true });
         return { id: cid };
       }),
     drivePlanCopy: (fid: string, to: DrivePlace) =>
@@ -682,7 +685,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         const n = need(c.folder);
         const fid = id("fld_copy");
         const space = c.to.folder ? need(c.to.folder).space : c.to.space;
-        nodes.set(fid, { ...n, item: { ...n.item, id: fid, urn: `urn:admetos:drive:folder:${fid}` as DriveItem["urn"], name: c.to.folder === n.parent ? `Copy of ${n.item.name}` : n.item.name, updatedAt: clock() }, parent: c.to.folder, space, shares: [] });
+        nodes.set(fid, { ...n, item: { ...n.item, id: fid, urn: `urn:admetos:drive:folder:${fid}` as DriveItem["urn"], name: c.to.folder === n.parent ? `Copy of ${n.item.name}` : n.item.name, updatedAt: clock() }, parent: c.to.folder, space, shares: [], copied: true });
         let applied = 1;
         for (const k of [...nodes.values()].filter((x) => x.parent === c.folder && !x.trashedAt && x.item.kind !== "folder")) {
           const cid = id("fil_copy");
@@ -692,6 +695,28 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         const undo = id("bpl_");
         undoPlans.set(undo, fid);
         return { applied, skipped: 0, reasons: [], undo: { plan: undo, digest: "0".repeat(64), count: 1 } };
+      }),
+    driveActivity: (target: string | null) =>
+      wait(() => {
+        const n = target ? need(target) : null;
+        if (n && hidden(n)) throw new ClientError("not_found");
+        // Newest first, as Drive answers it.
+        const rows = (n ? [n] : [...nodes.values()].filter((x) => !hidden(x))).sort((a, b) => b.item.updatedAt.localeCompare(a.item.updatedAt)).slice(0, 20);
+        return {
+          items: rows.map((x) => ({ id: `aud_${x.item.id}`, at: x.item.updatedAt, action: `${x.item.kind === "folder" ? "folder" : "file"}.${x.copied ? "copied" : "created"}`, by: { kind: x.item.by.kind, name: x.item.by.name }, target: x.item.id, targetName: x.item.name })),
+          cursor: null,
+        };
+      }),
+    driveSetEditLinks: (on: boolean) =>
+      wait(() => {
+        editLinks = on;
+        // Turning them off ends every edit link, as Drive does.
+        if (!on) for (const n of nodes.values()) n.shares = n.shares.filter((x) => !(x.kind === "link" && x.role === "editor"));
+      }),
+    driveOpenWith: (fid: string) =>
+      wait(() => {
+        const n = need(fid);
+        return n.item.kind === "document" || n.item.kind === "code" ? [{ app: "operate", label: "Operate", url: `https://operate.example.com/open?file=${encodeURIComponent(n.item.urn)}` }] : [];
       }),
     driveRestoreVersion: (fid: string, vid: string) =>
       wait(() => {
@@ -707,7 +732,9 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       wait(() => {
         const n = need(fid);
         // A link opens a file only: Drive has no reader for a folder behind a link.
-        if (to.kind === "link" && (role !== "viewer" || n.item.kind === "folder")) throw new ClientError("invalid");
+        if (to.kind === "link" && n.item.kind === "folder") throw new ClientError("invalid");
+        // An edit link (ADR 0053 decision 24): only while the workspace allows them, for 7 days at most.
+        if (to.kind === "link" && role === "editor" && (!editLinks || to.days > 7)) throw new ClientError(editLinks ? "invalid" : "forbidden");
         const share: DriveShareView = {
           id: id("shr_new"),
           kind: to.kind,
@@ -717,7 +744,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
           expiresAt: to.kind === "link" ? new Date(FAKE_NOW + to.days * 86_400_000).toISOString() : null,
         };
         n.shares = [...n.shares, share];
-        return { share, linkUrl: to.kind === "link" ? `https://drive.example.com/l/dlk_${share.id.slice(4)}` : null };
+        return { share, linkUrl: to.kind === "link" ? (role === "editor" ? `https://app.example.com/r/dle_${share.id.slice(4).padEnd(32, "0")}` : `https://drive.example.com/l/dlk_${share.id.slice(4)}`) : null };
       }),
     driveUnshare: (sid: string) =>
       wait(() => {

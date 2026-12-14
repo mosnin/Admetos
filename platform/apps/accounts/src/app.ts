@@ -116,7 +116,7 @@ import {
   twoFactorPage,
   twoFactorSetupPage,
 } from "./pages.js";
-import { resolveUrn } from "./resolve.js";
+import { openersFor, resolveUrn } from "./resolve.js";
 import { readSetup, saveSetup, setupCaller, SetupRefused } from "./setup.js";
 import { memberRoleCaller, readMemberRole } from "./member-role.js";
 import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier, exportAccount, type EraseBlocker } from "./rights.js";
@@ -2803,6 +2803,19 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       const { db, caller } = await setupAs(c);
       const org = { id: caller.org.id, personal: isPersonal(caller.org.metadata) };
       return c.json(await workspaceMembers(db, auth.security.db, org, caller.role), 200, { "cache-control": "no-store" });
+    } catch (err) {
+      return setupRefusal(c, err);
+    }
+  });
+
+  // The apps installed in this workspace that open a Drive file of this type, and where (ADR 0053 decision 25).
+  app.get("/v1/orgs/:org/openers", async (c) => {
+    try {
+      const { db, caller } = await setupAs(c);
+      const installed = new Set((await listInstallations(db, caller.org.id)).map((i) => i.appId));
+      const found = await openersFor(db, c.req.query("urn") ?? "", c.req.query("type") ?? "", installed);
+      if (!found) return c.json({ error: "invalid_request", error_description: "pass a Drive file urn and its media type" }, 400, { "cache-control": "no-store" });
+      return c.json({ openers: found }, 200, { "cache-control": "no-store" });
     } catch (err) {
       return setupRefusal(c, err);
     }

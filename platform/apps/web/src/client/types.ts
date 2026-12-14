@@ -308,6 +308,8 @@ export interface DriveRequestView {
   folder: string;
   note: string | null;
   expiresAt: string;
+  /** An edit link (ADR 0053 decision 24): `folder` is then the file's name, and what is sent replaces it. */
+  edit?: boolean;
 }
 
 /** What a holder learns of a file they sent: its name and size, and whether the scan refused it. */
@@ -323,6 +325,27 @@ export type DriveUploadState = { state: "open"; received: number[] } | { state: 
 export interface DriveUsageView {
   bytes: number;
   quota: number;
+  /** Whether a manager may make an edit link (ADR 0053 decision 24). */
+  editLinks?: boolean;
+  /** How many edit links turning them off would end. */
+  editLinkCount?: number;
+}
+
+/** One row of Drive's activity (ADR 0053 decision 23): who did what to which record, and when. */
+export interface DriveActivityRow {
+  id: string;
+  at: string;
+  action: string;
+  by: { kind: "user" | "agent" | "app" | "link" | "system"; name: string | null };
+  target: string;
+  targetName: string | null;
+}
+
+/** An app that opens a file (ADR 0053 decision 25), and its page for this one. */
+export interface DriveOpener {
+  app: string;
+  label: string;
+  url: string;
 }
 
 export interface ChatMessage {

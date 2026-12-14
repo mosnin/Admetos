@@ -153,7 +153,7 @@ events, mcp or research were ever deployed: every `database_id` is
 | `admetos-billing` | `apps/billing` | `0001` to `0003` |
 | `admetos-cards` | `apps/cards` | `0001` |
 | `admetos-connections` | `apps/connections` | `0001`, `0002` |
-| `admetos-drive`, `admetos-drive-preview` (`--env preview`) | `apps/drive` | `0001` to `0007` |
+| `admetos-drive`, `admetos-drive-preview` (`--env preview`) | `apps/drive` | `0001` to `0008` |
 | `admetos-events` | `apps/events` | `0001` to `0011` |
 | `admetos-mcp` (binding `METERS`) | `apps/mcp` | `0001`, `0002` |
 | `admetos-research` | `apps/research` | `0001` |
@@ -172,6 +172,17 @@ Drive's `0007_copies_and_zips` (ADR 0053 decisions 20 and 21) rebuilds
 `npx wrangler d1 execute admetos-drive --remote --command "select name from sqlite_master where name in ('zip_ticket', 'zip_ticket_expiry')"`
 (two rows). Undo: `drop table zip_ticket`; the widened check on `bulk_plan`
 can stay, since nothing older writes `copy`.
+
+Drive's `0008_activity_links_memory` (ADR 0053 decisions 23, 24 and 26)
+rebuilds `share` (an editor link on a file, with its maker's role and an upload cap) and `upload`
+(a link may replace a file), keeping every row; adds `org_usage.edit_links`
+(off), `org_usage.memory_synced_at` and `memory_cursor`, the `audit_target` index,
+`folder.remember_by`, `remember_at`, `remember_role`, `memory_pass`,
+`memory_walk_folder` and `memory_walk_file`, the `folder_child` index, and the
+`memory_file` table. Check it with
+`npx wrangler d1 execute admetos-drive --remote --command "select name from sqlite_master where name in ('memory_file', 'memory_folder', 'audit_target', 'folder_child')"`
+(four rows). Undo: `drop table memory_file`, `drop index audit_target` and `drop index folder_child`; the
+widened checks and the new columns can stay, since nothing older writes them.
 
 For each: `npx wrangler d1 create <name>`, write the id into the app's
 `wrangler.toml`, `npx wrangler d1 migrations apply <name> --remote`, then

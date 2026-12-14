@@ -8,14 +8,14 @@ import { useSearchParams } from "react-router";
 import { fileAnchor } from "@admetos/collab/files";
 import type { Subject } from "../client/collab";
 import { ClientError } from "../client/port";
-import type { DriveCopyPlan, DriveFileDetail, DriveFolderView, DriveGranteeInput, DriveItem, DriveShareView, DriveSpaceChoice, Member, Team } from "../client/types";
+import type { DriveActivityRow, DriveCopyPlan, DriveFileDetail, DriveFolderView, DriveGranteeInput, DriveItem, DriveShareView, DriveSpaceChoice, Member, Team } from "../client/types";
 import { BrandLogo } from "../components/brand-logo";
 import { Discussion, PresenceStack } from "../components/collab";
-import { Add, Bot, ChevronLeft, Code, Copy, Delete, Document, Drive as DriveIcon, Folder, Gauge, type Icon, Person, Upload } from "../components/icons";
-import { type Column, DataTable, Facts, FilterMenu, type MenuItem, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
+import { Add, Bot, ChevronDown, ChevronLeft, Code, Copy, Document, Drive as DriveIcon, Folder, Gauge, type Icon, More, Person, Upload } from "../components/icons";
+import { type Column, DataTable, Facts, FilterMenu, Menu, type MenuItem, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { Avatar, Button, EmptyLine, IconButton, EmptyState, ERROR_COPY, Segmented, Sheet } from "../components/ui";
+import { Avatar, Button, EmptyLine, EmptyState, ERROR_COPY, Segmented, Sheet } from "../components/ui";
 import { useClient, useResource } from "../lib/data";
 import { Orb } from "../components/agent";
 import { appName, bytes, left, now, stamp } from "../lib/format";
@@ -147,6 +147,8 @@ export function DrivePage() {
   const folder = params.get("folder") ?? undefined;
   const trash = params.get("view") === "trash";
   const personal = viewer?.workspace.personal ?? true;
+  const manager = !personal && (viewer?.workspace.role === "owner" || viewer?.workspace.role === "admin");
+  const linkKeeper = mayAllowEditLinks(viewer?.workspace.role);
   const space = spaceFrom(params.get("space"), personal);
   // Only me, or a team, goes with every step: into folders, up the breadcrumbs, into the trash and back.
   const own = space !== "workspace" ? { space } : {};
@@ -167,6 +169,9 @@ export function DrivePage() {
   const [moving, setMoving] = useState<{ item: DriveItem; copy: boolean } | null>(null);
   // One passing line over the page (a copy made, with its undo), gone after a few seconds.
   const [status, setStatus] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
+  const [activity, setActivity] = useState(false);
+  const [endLinks, setEndLinks] = useState(false);
+  const editLinksOn = usage.status === "ready" && usage.data.editLinks === true;
   // Held while the pointer or focus is on it, so its Undo is never pulled away from under a hand.
   const [held, setHeld] = useState(false);
   useEffect(() => {
@@ -269,7 +274,16 @@ export function DrivePage() {
           actions={
             trash ? null : (
               <>
-                <IconButton icon={Delete} label="Trash" onClick={() => go({ view: "trash" })} />
+                {/* The page's rarer places sit behind one button; the activity log is for owners and admins only. */}
+                <Menu
+                  label="More"
+                  items={[...(manager ? [{ label: "Activity", onSelect: () => setActivity(true) }] : []), { label: "Trash", onSelect: () => go({ view: "trash" }) }, ...(linkKeeper && editLinksOn ? [{ label: "Turn off edit links", separator: true, onSelect: () => setEndLinks(true) }] : [])]}
+                  trigger={({ open, toggle, ref }) => (
+                    <button ref={ref} type="button" aria-label="More" title="More" aria-haspopup="menu" aria-expanded={open} onClick={toggle} className="press hit grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-[var(--section)] hover:text-foreground">
+                      <More size={16} />
+                    </button>
+                  )}
+                />
                 <Button icon={Add} aria-label="New folder" onClick={() => setNaming({ kind: "folder" })}>
                   <span className="max-sm:hidden">New folder</span>
                 </Button>
@@ -387,7 +401,9 @@ export function DrivePage() {
           }}
         />
       ) : null}
-      {sharing ? <ShareSheet item={sharing} solo={personal} onChange={refresh} onClose={() => setSharing(null)} /> : null}
+      {sharing ? <ShareSheet item={sharing} solo={personal} workspace={viewer?.workspace.name ?? "this workspace"} editLinks={usage.status === "ready" && usage.data.editLinks === true} manager={linkKeeper} onEditLinks={() => usage.reload()} onChange={refresh} onClose={() => setSharing(null)} /> : null}
+      {activity ? <ActivitySheet onClose={() => setActivity(false)} /> : null}
+      {endLinks && usage.status === "ready" ? <EndEditLinksSheet workspace={viewer?.workspace.name ?? "this workspace"} count={usage.data.editLinkCount ?? 0} onDone={() => { usage.reload(); refresh(); }} onClose={() => setEndLinks(false)} /> : null}
       <Sheet
         open={purging !== null}
         onClose={() => setPurging(null)}
@@ -705,9 +721,7 @@ function FileDetail({ id, onUpload, onShare, onAct }: { id: string; onUpload: (f
         <div className="flex flex-col gap-5 px-5 py-4">
           {f.item.thumbnail ? <img className="max-h-64 max-w-full self-start rounded-lg bg-muted" src={thumbUrl(f.item)} alt={f.item.name} decoding="async" /> : null}
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" onClick={() => window.open(openUrl(f.item.id), "_blank", "noopener")}>
-              Open
-            </Button>
+            <OpenButton id={f.item.id} />
             <a className="press hit inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full bg-card px-3 text-[0.8125rem] font-medium whitespace-nowrap text-foreground shadow-hairline hover:bg-muted" href={openUrl(f.item.id, true)}>
               Download
             </a>
@@ -766,10 +780,161 @@ function FileDetail({ id, onUpload, onShare, onAct }: { id: string; onUpload: (f
             <h3 className="t-meta mb-1.5 text-faint">Shared with</h3>
             {f.shares.length ? <Shares shares={f.shares} onRemove={(s) => after("Removing access", () => client.driveUnshare(s.id))} /> : <p className="text-[0.8125rem] text-muted-foreground">Only people with access to this folder.</p>}
           </div>
+          <History target={f.item.id} />
           <Discussion subject={fileSubject(f)} />
         </div>
       )}
     </Load>
+  );
+}
+
+/**
+ * Open, and beside it the other apps that open this file (ADR 0053 decision 25), as one split button. Drive's own
+ * open is the default and is never listed again; with no other app there is only the button.
+ */
+function OpenButton({ id }: { id: string }) {
+  const r = useResource(`drive:open-with:${id}`, (c) => c.driveOpenWith(id));
+  const others = r.status === "ready" ? r.data.filter((o) => o.app !== "drive") : [];
+  const open = (
+    <Button variant="primary" className={others.length ? "rounded-r-none" : ""} onClick={() => window.open(openUrl(id), "_blank", "noopener")}>
+      Open
+    </Button>
+  );
+  if (!others.length) return open;
+  return (
+    <span className="inline-flex gap-px">
+      {open}
+      <Menu
+        label="Open with"
+        align="start"
+        items={others.map((o) => ({ label: `Open in ${o.label}`, onSelect: () => void window.open(o.url, "_blank", "noopener") }))}
+        trigger={({ open: shown, toggle, ref }) => (
+          <button ref={ref} type="button" aria-label="Open with" title="Open with" aria-haspopup="menu" aria-expanded={shown} onClick={toggle} className="press hit inline-flex h-8 w-7 shrink-0 items-center justify-center rounded-full rounded-l-none bg-primary text-primary-foreground hover:bg-primary/88">
+            <ChevronDown size={14} />
+          </button>
+        )}
+      />
+    </span>
+  );
+}
+
+/** An item's own history, folded until asked for: it loads only then. */
+function History({ target }: { target: string }) {
+  const [open, setOpen] = useState(false);
+  return open ? (
+    <Activity target={target} />
+  ) : (
+    // Text-aligned with the section headings: no inset of its own, the hover wash reaching out past the text.
+    <Button size="sm" variant="ghost" className="-ml-2.5 self-start" onClick={() => setOpen(true)}>
+      Show history
+    </Button>
+  );
+}
+
+// Each action in plain words, given what it was done to ("Reports", or "this folder" on the item's own history).
+// An action with no phrase here is not shown at all, so an internal name never reaches the page.
+const ACTION_WORD: Record<string, (it: string | null) => string> = {
+  "file.created": (it) => (it ? `added ${it}` : "added it"),
+  "file.versioned": (it) => (it ? `added a version of ${it}` : "added a version"),
+  "file.copied": (it) => (it ? `made ${it} as a copy` : "made it as a copy"),
+  "file.renamed": (it) => (it ? `renamed ${it}` : "renamed it"),
+  "file.moved": (it) => (it ? `moved ${it}` : "moved it"),
+  "file.trashed": (it) => (it ? `moved ${it} to the trash` : "moved it to the trash"),
+  "file.restored": (it) => (it ? `restored ${it}` : "restored it"),
+  "file.deleted": (it) => (it ? `deleted ${it} forever` : "deleted it forever"),
+  "file.version_restored": (it) => (it ? `restored an earlier version of ${it}` : "restored an earlier version"),
+  "file.shared": (it) => (it ? `shared ${it}` : "shared it"),
+  "file.unshared": (it) => (it ? `removed access to ${it}` : "removed access"),
+  "folder.created": (it) => (it ? `made ${it}` : "made it"),
+  "folder.copied": (it) => (it ? `made ${it} as a copy` : "made it as a copy"),
+  "folder.trashed": (it) => (it ? `moved ${it} to the trash` : "moved it to the trash"),
+  "folder.restored": (it) => (it ? `restored ${it}` : "restored it"),
+  "folder.deleted": (it) => (it ? `deleted ${it} forever` : "deleted it forever"),
+  "folder.shared": (it) => (it ? `shared ${it}` : "shared it"),
+  "folder.unshared": (it) => (it ? `removed access to ${it}` : "removed access"),
+  "folder.remembered": (it) => `let agents use ${it ?? "this folder"}`,
+  "folder.forgotten": (it) => `stopped agents using ${it ?? "this folder"}`,
+  "edit_links.set": () => "changed whether links allow editing",
+  "quota.set": () => "changed the storage limit",
+};
+const BY_WORD: Record<Exclude<DriveActivityRow["by"]["kind"], "system">, string> = { user: "Someone", agent: "An agent", app: "An app", link: "Someone with a link" };
+
+const NAME = "\u0001";
+
+/** One row of activity as who did it, the words around the item's name, and the name, so a long name or actor can be cut and the verb never is; null for an action that has no words. */
+export function activityParts(a: DriveActivityRow, withTarget: boolean): { who: string; before: string; name: string; after: string } | null {
+  const phrase = ACTION_WORD[a.action];
+  if (!phrase) return null;
+  const name = withTarget ? a.targetName : null;
+  let what = phrase(name ? NAME : null);
+  // Drive's own work (the trash emptying itself) names no one.
+  const who = a.by.kind === "system" ? "" : (a.by.name ?? BY_WORD[a.by.kind]);
+  if (!who) what = what.charAt(0).toUpperCase() + what.slice(1);
+  const [before, after = ""] = what.split(NAME);
+  return { who, before: before!, name: name && what.includes(NAME) ? name : "", after };
+}
+
+/** One row of activity in words, or null for an action that has none (and is then not shown). */
+export function activityLine(a: DriveActivityRow, withTarget: boolean): string | null {
+  const p = activityParts(a, withTarget);
+  return p ? (p.who ? `${p.who} ` : "") + p.before + p.name + p.after : null;
+}
+
+/** What happened (ADR 0053 decision 23): a file's or folder's own rows, or the workspace's for an owner or admin. */
+function Activity({ target }: { target: string | null }) {
+  const client = useClient();
+  const r = useResource(`drive:activity:${target ?? "all"}`, (c) => c.driveActivity(target));
+  const [more, setMore] = useState<{ items: DriveActivityRow[]; cursor: string | null } | null>(null);
+  if (r.status === "error" && r.error.code === "forbidden") return <EmptyLine>Only owners and admins see the workspace's activity.</EmptyLine>;
+  return (
+    <div>
+      {target ? <h3 className="t-meta mb-1.5 text-faint">Activity</h3> : null}
+      <Load r={r} rows={3}>
+        {(page) => {
+          const items = [...page.items, ...(more?.items ?? [])].flatMap((a) => {
+            const line = activityParts(a, target === null);
+            return line ? [{ ...a, line }] : [];
+          });
+          const cursor = more ? more.cursor : page.cursor;
+          return items.length ? (
+            <>
+              <ul className="divide-y divide-border">
+                {items.map((a) => (
+                  <li key={a.id} className="flex items-center gap-3 py-2 text-[0.8125rem]">
+                    {/* Only the names give way; the words between them never do. Spaces are kept as gaps, since a cut span drops its edge spaces. */}
+                    <span className="flex min-w-0 flex-1 gap-[0.3em] overflow-hidden">
+                      {a.line.who ? <span className="min-w-0 max-w-[45%] shrink-0 truncate">{a.line.who}</span> : null}
+                      {a.line.before.trim() ? <span className="shrink-0 whitespace-nowrap">{a.line.before.trim()}</span> : null}
+                      {a.line.name ? <span className="min-w-0 truncate">{a.line.name}</span> : null}
+                      {a.line.after.trim() ? <span className="shrink-0 whitespace-nowrap">{a.line.after.trim()}</span> : null}
+                    </span>
+                    <span className="t-meta tabular shrink-0 text-faint">{stamp(a.at)}</span>
+                  </li>
+                ))}
+              </ul>
+              {cursor ? (
+                <Button size="sm" variant="ghost" onClick={() => void client.driveActivity(target, cursor).then((p) => setMore({ items: [...(more?.items ?? []), ...p.items], cursor: p.cursor }))}>
+                  Older
+                </Button>
+              ) : null}
+            </>
+          ) : (
+            <EmptyLine>Nothing yet.</EmptyLine>
+          );
+        }}
+      </Load>
+    </div>
+  );
+}
+
+/** The workspace's activity (ADR 0053 decision 23), for an owner or admin. */
+function ActivitySheet({ onClose }: { onClose: () => void }) {
+  return (
+    <Sheet open onClose={onClose} title="Activity" footer={<Button onClick={onClose}>Done</Button>}>
+      <div className="px-5 py-4">
+        <Activity target={null} />
+      </div>
+    </Sheet>
   );
 }
 
@@ -951,7 +1116,51 @@ const REQUEST_DAYS = ["1", "7", "30"] as const;
  * Share one file or folder: with a person, an agent, everyone in the workspace, or anyone holding a link. A
  * file's link opens it; a folder's link only takes uploads into it (a file request).
  */
-function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: boolean; onChange: () => void; onClose: () => void }) {
+/** Who answers whether the workspace's links may edit: its owners and admins, as Drive's `setEditLinks` asks, a personal workspace's owner included. */
+export function mayAllowEditLinks(role: string | undefined): boolean {
+  return role === "owner" || role === "admin";
+}
+
+// Turning edit links off ends every edit link in the workspace, and turning them back on brings none back, so it is said before it is done.
+function EndEditLinksSheet({ workspace, count, onDone, onClose }: { workspace: string; count: number; onDone: () => void; onClose: () => void }) {
+  const client = useClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const end = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await client.driveSetEditLinks(false);
+      onDone();
+      onClose();
+    } catch (e) {
+      setError(failed(e, "Turning off edit links"));
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={`Turn off edit links for ${workspace}?`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="danger" disabled={busy} onClick={() => void end()}>
+            Turn off
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-2 px-5 py-4 text-[0.8125rem]">
+        <p>{count === 0 ? "No edit links are open." : `Ends ${count} edit ${count === 1 ? "link" : "links"}.`}</p>
+        {error ? <p className="text-destructive">{error}</p> : null}
+      </div>
+    </Sheet>
+  );
+}
+
+function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, onChange, onClose }: { item: DriveItem; solo: boolean; workspace: string; editLinks: boolean; manager: boolean; onEditLinks: () => void; onChange: () => void; onClose: () => void }) {
   const client = useClient();
   const isFile = item.kind !== "folder";
   const detail = useResource(isFile ? `drive:file-shares:${item.id}` : `drive:folder-shares:${item.id}`, (c) => (isFile ? c.driveFile(item.id).then((d) => d.shares) : c.driveFolderShares(item.id)));
@@ -964,6 +1173,9 @@ function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState<string | null>(null);
+  // Set at once when an owner or admin allows edit links here, before the usage reload lands.
+  const [allow, setAllow] = useState(editLinks);
+  useEffect(() => setAllow(editLinks), [editLinks]);
   const [added, setAdded] = useState<DriveShareView[]>([]);
   // An invited person has no account yet, so nothing can be shared with them until they join.
   const people = members.status === "ready" ? members.data.members.filter((m) => !m.invited).map((m) => ({ value: m.id, label: m.name })) : null;
@@ -971,7 +1183,9 @@ function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: 
   const choices = to === "person" ? people : to === "agent" ? bots : null;
   const [note, setNote] = useState("");
   const grantee: DriveGranteeInput | null = to === "request" ? null : to === "workspace" ? { kind: "workspace" } : to === "link" ? { kind: "link", days: Number(days) } : who.trim() ? { kind: to, id: who.trim() } : null;
-  const ready = to === "request" || grantee !== null;
+  // A link that would edit, in a workspace whose links may not: the workspace has to allow it first.
+  const blocked = to === "link" && role === "editor" && !allow;
+  const ready = !blocked && (to === "request" || grantee !== null);
   const known = detail.status === "ready" ? detail.data : [];
   const shares = [...known, ...added.filter((x) => !known.some((k) => k.id === x.id))];
   const share = async () => {
@@ -979,7 +1193,7 @@ function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: 
     setBusy(true);
     setError(null);
     try {
-      const r = grantee ? await client.driveShare(item.id, grantee, to === "link" ? "viewer" : role) : await client.driveRequestFiles(item.id, { days: Number(days), ...(note.trim() ? { note: note.trim() } : {}) });
+      const r = grantee ? await client.driveShare(item.id, grantee, role) : await client.driveRequestFiles(item.id, { days: Number(days), ...(note.trim() ? { note: note.trim() } : {}) });
       setAdded((a) => [...a, r.share]);
       setLink(r.linkUrl);
       setWho("");
@@ -1029,8 +1243,54 @@ function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: 
             </label>
           )
         ) : null}
+        {to === "link" ? (
+          // An edit link (ADR 0053 decision 24) lasts a week at most.
+          <Segmented
+            label="Access"
+            value={role}
+            onChange={(v) => {
+              setRole(v);
+              if (v === "editor" && Number(days) > 7) setDays("7");
+            }}
+            options={[
+              { value: "viewer", label: "Can view" },
+              { value: "editor", label: "Can edit" },
+            ]}
+          />
+        ) : null}
+        {blocked ? (
+          // Whether links may allow editing at all is the workspace's choice, so it is asked about the workspace, by name.
+          manager ? (
+            <div className="flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2.5 text-[0.8125rem]">
+              <span className="min-w-0">Allow edit links in {workspace}?</span>
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setError(null);
+                  setBusy(true);
+                  client.driveSetEditLinks(true).then(
+                    () => {
+                      setAllow(true);
+                      setBusy(false);
+                      onEditLinks();
+                    },
+                    (err: unknown) => {
+                      setBusy(false);
+                      setError(failed(err, "Allowing edit links"));
+                    },
+                  );
+                }}
+              >
+                Allow
+              </Button>
+            </div>
+          ) : (
+            <p className="text-[0.8125rem] text-muted-foreground">Ask an owner to allow edit links.</p>
+          )
+        ) : null}
         {to === "link" || to === "request" ? (
-          <Segmented label="Link lasts" value={days} onChange={setDays} options={(to === "request" ? REQUEST_DAYS : DAYS).map((d) => ({ value: d, label: d === "1" ? "1 day" : `${d} days` }))} />
+          <Segmented label="Link lasts" value={days} onChange={setDays} options={(to === "request" ? REQUEST_DAYS : to === "link" && role === "editor" ? DAYS.filter((d) => Number(d) <= 7) : DAYS).map((d) => ({ value: d, label: d === "1" ? "1 day" : `${d} days` }))} />
         ) : (
           <Segmented
             label="Access"

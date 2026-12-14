@@ -20,6 +20,20 @@ import { ToolPolicyDeclaration, toolDeclarationProblems } from "./policy.js";
  * redirects instead, and an http event endpoint would ask the bus to deliver
  * to whatever answers on its own loopback.
  */
+/** A media type, or a family of them as `type/*`. */
+const MediaTypePattern = z.string().regex(/^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/(\*|[a-z0-9][a-z0-9!#$&^_.+-]{0,126})$/);
+
+/** Whether an `opens` entry takes a file of this media type. */
+export function opensMediaType(types: readonly string[], mediaType: string): boolean {
+  const t = mediaType.split(";")[0]!.trim().toLowerCase();
+  return types.some((p) => (p.endsWith("/*") ? t.startsWith(p.slice(0, -1)) : p === t));
+}
+
+/** The page that opens a file: the template with the file's URN put in. */
+export function openerUrl(template: string, urn: string): string {
+  return template.replace("{urn}", encodeURIComponent(urn));
+}
+
 const HttpsUrl = z
   .string()
   .url()
@@ -112,6 +126,21 @@ export const AppManifest = z.object({
     .max(50)
     .default([])
     .refine((o) => new Set(o.map((d) => d.kind)).size === o.length, "each kind once"),
+  /**
+   * Files this app can open (ADR 0053 decision 25): "Open with" in Drive. `types` are media types, or a
+   * family as `text/*`; `url` holds `{urn}` once, where the Drive file's URN goes, on one of the app's own
+   * hosts. Opening one tells the app only the URN: it reads the file through Drive, as the person.
+   */
+  opens: z
+    .array(
+      z.object({
+        label: z.string().min(1).max(40),
+        types: z.array(MediaTypePattern).min(1).max(20),
+        url: HttpsUrl.refine((u) => u.split("{urn}").length === 2, "must hold {urn} once"),
+      }),
+    )
+    .max(10)
+    .default([]),
   /** Universal links: URLs this app can open in place, ecosystem-wide. */
   links: z.array(z.object({ pattern: z.string().max(200), description: z.string().max(200).optional() })).max(50).default([]),
   onboarding: z.object({ intentUrl: HttpsUrl }).optional(),

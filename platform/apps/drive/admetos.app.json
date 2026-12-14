@@ -70,6 +70,26 @@
       {
         "type": "com.admetos.drive.folder.created",
         "description": "A folder was made"
+      },
+      {
+        "type": "com.admetos.drive.memory.folder_remembered",
+        "description": "A folder was given to Stored to remember (Stored only)"
+      },
+      {
+        "type": "com.admetos.drive.memory.folder_forgotten",
+        "description": "Stored was asked to forget a folder (Stored only)"
+      },
+      {
+        "type": "com.admetos.drive.memory.file_added",
+        "description": "A remembered folder gained a file with text (Stored only)"
+      },
+      {
+        "type": "com.admetos.drive.memory.file_changed",
+        "description": "A remembered file has a new version (Stored only)"
+      },
+      {
+        "type": "com.admetos.drive.memory.file_removed",
+        "description": "A file left a remembered folder (Stored only)"
       }
     ]
   },
@@ -310,9 +330,54 @@
         "output": "untrusted"
       },
       {
+        "name": "list_activity",
+        "effect": "read",
+        "output": "untrusted",
+        "target": {
+          "argument": "file"
+        }
+      },
+      {
         "name": "get_bulk_plan",
         "effect": "read",
         "output": "untrusted"
+      },
+      {
+        "name": "remember_folder",
+        "effect": "external",
+        "target": {
+          "argument": "folder"
+        },
+        "cardinality": {
+          "records": 1,
+          "recipients": 1
+        },
+        "compensation": {
+          "tool": "forget_folder",
+          "arguments": {
+            "folder": "/arguments/folder"
+          }
+        },
+        "observe": {
+          "tool": "get_file",
+          "arguments": {
+            "file": "/arguments/folder"
+          },
+          "fields": {
+            "/result/remembered": "/result/remembered"
+          }
+        }
+      },
+      {
+        "name": "forget_folder",
+        "effect": "write",
+        "target": {
+          "argument": "folder"
+        },
+        "cardinality": {
+          "records": 1
+        },
+        "compensation": "manual"
       },
       {
         "name": "plan_copy",

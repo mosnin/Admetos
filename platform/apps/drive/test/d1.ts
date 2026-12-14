@@ -10,6 +10,8 @@ type Value = string | number | null;
 class Stmt {
   constructor(private db: DatabaseSync, readonly sql: string, private values: Value[] = []) {}
   bind(...values: unknown[]): Stmt {
+    // D1 binds at most 100 parameters to one statement; refuse more here, so a list built into SQL fails a test.
+    if (values.length > 100) throw new Error(`D1 binds at most 100 parameters, not ${values.length}`);
     return new Stmt(this.db, this.sql, values.map(toValue));
   }
   async first<T>(): Promise<T | null> {

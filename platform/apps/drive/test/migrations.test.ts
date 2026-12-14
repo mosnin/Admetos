@@ -7,11 +7,11 @@ const columns = (raw: DatabaseSync, table: string) => (raw.prepare(`PRAGMA table
 describe("migrations", () => {
   it("apply from empty in order", () => {
     const files = migrationFiles();
-    expect(files).toEqual(["0001_init.sql", "0002_dedupe.sql", "0003_previews.sql", "0004_bulk_plans.sql", "0005_file_requests.sql", "0006_team_spaces.sql", "0007_copies_and_zips.sql"]);
+    expect(files).toEqual(["0001_init.sql", "0002_dedupe.sql", "0003_previews.sql", "0004_bulk_plans.sql", "0005_file_requests.sql", "0006_team_spaces.sql", "0007_copies_and_zips.sql", "0008_activity_links_memory.sql"]);
     const raw = new DatabaseSync(":memory:");
     migrate(raw, files);
     const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'file_text_%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
-    expect(tables).toEqual(["audit_log", "bulk_plan", "bulk_plan_item", "departed", "file", "file_text", "file_version", "folder", "idempotency", "member_mark", "org_usage", "outbox", "preview", "received_event", "share", "storage_day", "team", "team_member", "upload", "upload_part", "zip_ticket"].sort());
+    expect(tables).toEqual(["audit_log", "bulk_plan", "bulk_plan_item", "departed", "file", "file_text", "file_version", "folder", "idempotency", "member_mark", "memory_file", "org_usage", "outbox", "preview", "received_event", "share", "storage_day", "team", "team_member", "upload", "upload_part", "zip_ticket"].sort());
   });
 
   it("keep the audit log append-only", () => {
