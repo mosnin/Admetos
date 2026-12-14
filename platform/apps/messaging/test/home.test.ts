@@ -101,35 +101,65 @@ describe("a resident's home conversation", () => {
     const resident = "urn:admetos:agents:resident:res_0123456789abcdefghijklmnop";
     const other = "urn:admetos:agents:resident:res_zzzzzzzzzzzzzzzzzzzzzzzzzz";
     const card = (status: string) => ({ is: "agent", title: "Triage", status });
+    const live = card("active");
     const govern = [{ rel: "same_as", urn: resident, is: "agent" }];
-    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("active") }], govern)).toBe(true);
-    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("paused") }], govern)).toBe(true);
-    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("stopped") }], govern)).toBe(false);
-    expect(hostsAgent([{ rel: "same_as", urn: resident }], govern)).toBe(false);
-    expect(hostsAgent([{ rel: "mentions", urn: resident, object: card("active") }], govern)).toBe(false);
-    expect(hostsAgent([{ rel: "same_as", urn: "urn:admetos:operate:agent:a1", object: card("active") }], [{ rel: "same_as", urn: "urn:admetos:operate:agent:a1" }])).toBe(false);
-    expect(hostsAgent([{ rel: "same_as", urn: "urn:admetos:agents:specialist:operate", object: card("active") }], [{ rel: "same_as", urn: "urn:admetos:agents:specialist:operate" }])).toBe(false);
+    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("active") }], govern, live)).toBe(true);
+    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("paused") }], govern, live)).toBe(true);
+    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("stopped") }], govern, live)).toBe(false);
+    expect(hostsAgent([{ rel: "same_as", urn: resident }], govern, live)).toBe(false);
+    expect(hostsAgent([{ rel: "mentions", urn: resident, object: card("active") }], govern, live)).toBe(false);
+    expect(hostsAgent([{ rel: "same_as", urn: "urn:admetos:operate:agent:a1", object: card("active") }], [{ rel: "same_as", urn: "urn:admetos:operate:agent:a1" }], live)).toBe(false);
+    expect(hostsAgent([{ rel: "same_as", urn: "urn:admetos:agents:specialist:operate", object: card("active") }], [{ rel: "same_as", urn: "urn:admetos:agents:specialist:operate" }], live)).toBe(false);
     // The agent layer's word alone is not enough: Govern must have provisioned the agent for that very resident.
-    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("active") }], [])).toBe(false);
-    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("active") }], [{ rel: "same_as", urn: other, is: "agent" }])).toBe(false);
-    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("active") }], [{ rel: "about", urn: resident }])).toBe(false);
+    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("active") }], [], live)).toBe(false);
+    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("active") }], [{ rel: "same_as", urn: other, is: "agent" }], live)).toBe(false);
+    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("active") }], [{ rel: "about", urn: resident }], live)).toBe(false);
     // Nor is Govern's alone.
-    expect(hostsAgent([], govern)).toBe(false);
+    expect(hostsAgent([], govern, live)).toBe(false);
   });
 
-  it("asks the graph for both directions of the Govern agent's links in one read", async () => {
+  it("does not count a Govern link that has gone stale: the agent stopped, suspended, gone, or moved to another resident", () => {
     const resident = "urn:admetos:agents:resident:res_0123456789abcdefghijklmnop";
+    const other = "urn:admetos:agents:resident:res_zzzzzzzzzzzzzzzzzzzzzzzzzz";
+    const card = (status?: string) => ({ is: "agent", title: "Triage", ...(status ? { status } : {}) });
+    const says = [{ rel: "same_as", urn: resident, object: card("active") }];
+    const govern = [{ rel: "same_as", urn: resident, is: "agent", time: "2026-12-01T00:00:00.000Z", eventId: "e1" }];
+    // The old link stays in the graph after a suspension or a revocation; the agent's own card says it is not live.
+    expect(hostsAgent(says, govern, card("paused"))).toBe(false);
+    expect(hostsAgent(says, govern, card("stopped"))).toBe(false);
+    expect(hostsAgent(says, govern, null)).toBe(false);
+    expect(hostsAgent(says, govern, { is: "work", title: "Triage" })).toBe(false);
+    expect(hostsAgent(says, govern, card())).toBe(true);
+    // Moved: Govern's newest link names another resident, so the old one no longer counts, even if that resident still says so.
+    const moved = [...govern, { rel: "same_as", urn: other, is: "agent", time: "2026-12-02T00:00:00.000Z", eventId: "e2" }];
+    expect(hostsAgent(says, moved, card("active"))).toBe(false);
+    expect(hostsAgent([{ rel: "same_as", urn: other, object: card("active") }], moved, card("active"))).toBe(true);
+    // Moved back: the newest link wins again.
+    const back = [...moved, { rel: "same_as", urn: resident, is: "agent", time: "2026-12-03T00:00:00.000Z", eventId: "e3" }];
+    expect(hostsAgent(says, back, card("active"))).toBe(true);
+  });
+
+  it("reads the Govern agent's own card and both directions of its links", async () => {
+    const resident = "urn:admetos:agents:resident:res_0123456789abcdefghijklmnop";
+    const urn = `urn:admetos:govern:agent:${AGENT}`;
     const urls: string[] = [];
+    let status = "active";
+    let gone = false;
     const hosted = hostedAgents({
       eventsUrl: "https://events.test/",
       token: async () => "bus-token",
       fetch: (async (url: string) => {
         urls.push(url);
+        if (url.includes("/v1/objects/")) return gone ? Response.json({ error: "not found" }, { status: 404 }) : Response.json({ urn, app: "govern", kind: "agent", card: { is: "agent", title: "Triage", status } });
         return Response.json({ incoming: [{ rel: "same_as", urn: resident, object: { is: "agent", title: "Triage", status: "active" } }], outgoing: [{ rel: "same_as", urn: resident, is: "agent" }] });
       }) as typeof fetch,
     });
     expect(await hosted(ORG_A, AGENT)).toBe(true);
-    expect(urls).toEqual([`https://events.test/v1/links?urn=${encodeURIComponent(`urn:admetos:govern:agent:${AGENT}`)}&direction=both&limit=200`]);
+    expect(urls.sort()).toEqual([`https://events.test/v1/links?urn=${encodeURIComponent(urn)}&direction=both&limit=200`, `https://events.test/v1/objects/${encodeURIComponent(urn)}`]);
+    status = "stopped";
+    expect(await hosted(ORG_A, AGENT)).toBe(false);
+    gone = true;
+    expect(await hosted(ORG_A, AGENT)).toBe(false);
   });
 
   it("keeps @Name deterministic: a resident cannot take a name another agent holds, and a shared name resolves the same way every time", async () => {

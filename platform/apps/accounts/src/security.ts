@@ -43,6 +43,14 @@ export function guessLimits(kind: GuessKind, account: string | undefined, ip: st
   return limits;
 }
 
+/** How often one installed app may read members' roles in one workspace (member-role.ts). */
+export const MEMBER_ROLE_READS_PER_MINUTE = 300;
+
+/** The limit on one app's role reads in one workspace: a minute's window, counted before anything is read or audited. */
+export function memberRoleLimit(app: string, orgId: string): Limit {
+  return { key: `member-role:${app}:${orgId}`, max: MEMBER_ROLE_READS_PER_MINUTE, windowSeconds: 60 };
+}
+
 /** A role as stored ("admin" or "member,admin"), as one contract role. */
 export function memberRoleOf(role: unknown): MemberRole {
   const parts = String(role ?? "").split(",").map((r) => r.trim());

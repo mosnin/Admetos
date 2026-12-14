@@ -2814,8 +2814,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       const bearer = /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
       const db = (await auth.$context).adapter;
       const jwks = createLocalJWKSet((await auth.api.getJwks()) as unknown as JSONWebKeySet);
-      const caller = await memberRoleCaller(db, bearer, jwks, issuer, c.req.param("org"));
-      return c.json(await readMemberRole(db, auth.security.audit, caller, c.req.param("user")), 200, { "cache-control": "no-store" });
+      const caller = await memberRoleCaller(db, bearer, jwks, issuer, c.req.param("org"), (clientId) => appForClient(auth, clientId));
+      return c.json(await readMemberRole(db, auth.security, caller, c.req.param("user")), 200, { "cache-control": "no-store" });
     } catch (err) {
       return setupRefusal(c, err);
     }
