@@ -19,6 +19,6 @@
   "devDependencies": {
     "@admetos/conformance": "workspace:*",
     "@admetos/mcp-check": "workspace:*",
-    "@cloudflare/workers-types": "^5.20261203.1"
+    "@cloudflare/workers-types": "^5.20261209.1"
   }
 }

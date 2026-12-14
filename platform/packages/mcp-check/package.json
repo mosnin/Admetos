@@ -13,6 +13,6 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@mcpjam/sdk": "12.2.0"
+    "@mcpjam/sdk": "12.4.0"
   }
 }
