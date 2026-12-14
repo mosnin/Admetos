@@ -29,7 +29,8 @@ import {
   writeFile,
   type Drive,
 } from "../src/drive.js";
-import { ADA, agent, appP, BOB, CAROL, ORG, person, text, world } from "./harness.js";
+import { DRIVE_READ_SCOPE } from "@admetos/contracts";
+import { ADA, agent, appP, BOB, CAROL, http, ORG, OTHER_ORG, person, text, world } from "./harness.js";
 
 const DAY = 86_400_000;
 const tok = (s: { linkUrl?: string }) => s.linkUrl!.split("/l/")[1]!;
@@ -57,6 +58,36 @@ describe("activity (decision 23)", () => {
     expect(next.items.length).toBe(2);
     expect(next.items.at(-1)!.at <= page.items.at(-1)!.at).toBe(true);
     await expect(listActivity(w.drive, person(BOB), { cursor: "junk" })).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("gives the workspace's feed only to a token that may read Drive, whatever its role", async () => {
+    const w = world();
+    await writeFile(w.drive, person(ADA), { name: "plan.txt", bytes: text("p") });
+    const h = await http(w);
+    const bare = await h.req("/v1/activity", { headers: { authorization: `Bearer ${await h.personToken(ADA, "owner", ORG, "openid")}` } });
+    expect(bare.status).toBe(403);
+    expect(JSON.stringify(await bare.json())).not.toContain("plan.txt");
+    const read = await h.req("/v1/activity", { headers: { authorization: `Bearer ${await h.personToken(ADA, "owner", ORG, `openid ${DRIVE_READ_SCOPE}`)}` } });
+    expect(read.status).toBe(200);
+    expect(((await read.json()) as { items: { targetName: string | null }[] }).items.map((i) => i.targetName)).toContain("plan.txt");
+    await expect(listActivity(w.drive, { kind: "person", orgId: ORG, userId: ADA, role: "owner", personal: false, scopes: [] }, {})).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("reads a record shared from another workspace from the workspace that keeps it, and nothing else of that workspace", async () => {
+    const w = world();
+    const f = await writeFile(w.drive, person(ADA, "admin"), { name: "spec.txt", bytes: text("spec") });
+    const other = await writeFile(w.drive, person(ADA, "admin"), { name: "other.txt", bytes: text("o") });
+    await renameFile(w.drive, person(ADA, "admin"), f.id, "spec2.txt");
+    await renameFile(w.drive, person(ADA, "admin"), other.id, "other2.txt");
+    const s = await share(w.drive, person(ADA, "admin"), f.id, { grantee: { kind: "workspace", orgId: OTHER_ORG }, role: "viewer" });
+    const guest = person(CAROL, "admin", OTHER_ORG, { consent: s.shareId });
+    const page = await listActivity(w.drive, guest, { target: { kind: "file", id: f.id } });
+    expect(page.items.map((i) => i.action)).toContain("file.renamed");
+    expect(new Set(page.items.map((i) => i.target))).toEqual(new Set([f.id]));
+    // Their own workspace's feed is theirs alone: the sharing workspace's rows are not in it.
+    const own = await listActivity(w.drive, person(CAROL, "admin", OTHER_ORG), {});
+    expect(own.items.some((i) => i.target === f.id || i.target === other.id)).toBe(false);
+    await expect(listActivity(w.drive, guest, { target: { kind: "file", id: other.id } })).rejects.toMatchObject({ code: "not_found" });
   });
 
   it("answers not found for a file the reader cannot see", async () => {

@@ -1638,13 +1638,16 @@ export async function listActivity(d: Drive, p: Principal, at: { target?: { kind
     afterArgs.push(Number(m[1]), Number(m[1]), m[2]);
   }
   let where: string;
+  // A record's rows are kept by the workspace that owns it, which for one shared from elsewhere is not the reader's.
   const args: unknown[] = [p.orgId];
   if (at.target?.kind === "file") {
     const { file } = await fileFor(d, p, at.target.id, VIEWER);
     where = "a.target = ?";
+    args[0] = file.org_id;
     args.push(file.id);
   } else if (at.target?.kind === "folder") {
     const { folder } = await folderFor(d, p, at.target.id, VIEWER);
+    args[0] = folder.org_id;
     const { results } = await d.db
       .prepare("SELECT id FROM file WHERE folder_id = ?1 UNION ALL SELECT id FROM folder WHERE parent_id = ?1 LIMIT 500")
       .bind(folder.id)
@@ -1654,6 +1657,8 @@ export async function listActivity(d: Drive, p: Principal, at: { target?: { kind
     args.push(JSON.stringify([folder.id, ...results.map((r) => r.id)]));
   } else {
     if (p.kind !== "person" || (p.role !== "owner" && p.role !== "admin")) throw new DriveError("forbidden", "Only an owner or admin reads the workspace's activity");
+    // The role says whose feed it is; the token still has to be allowed to read Drive at all, as every targeted read asks.
+    if (!canRead(p)) throw new DriveError("forbidden", "This token may not read Drive");
     // Another living member's private space, or an app's, whether the record is there now or the log says it was.
     const hidden = (kind: string, ref: string) => `((${kind}) = 'app' OR ((${kind}) = 'private' AND (${ref}) <> ?2 AND NOT EXISTS (SELECT 1 FROM departed WHERE org_id = ?1 AND user_id = (${ref}))))`;
     // A record that is gone is shown only by the space its deletion recorded; a file or folder deleted before
