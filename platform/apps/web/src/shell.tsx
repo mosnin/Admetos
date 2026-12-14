@@ -79,14 +79,12 @@ export function Shell({ children }: { children: ReactNode }) {
       { to: "/chat", label: "Chat", icon: Chat },
       { to: "/drive", label: "Drive", icon: Drive },
     ],
-    [
-      { to: "/governance", label: "Approvals", icon: Governance, count: asks || undefined, attention: asks > 0 },
-      { to: "/connections", label: "Connections", icon: Connections },
-      { to: "/billing", label: "Billing", icon: Billing },
-    ],
+    [{ to: "/governance", label: "Approvals", icon: Governance, count: asks || undefined, attention: asks > 0 }],
     team ? [{ to: "/org", label: "Members", icon: Org }] : [],
   ];
-  const places: Place[] = nav.flat().map(({ to, label, icon }) => ({ to, label, icon }));
+  // Connections and billing are managed on Accounts (ADR 0050), so they are not rows here: the workspace
+  // menu and search reach the app's summaries of them.
+  const places: Place[] = [...nav.flat(), ...WORKSPACE_PLACES].map(({ to, label, icon }) => ({ to, label, icon }));
   const pending = setup.status === "ready" && !setup.data.done ? setup.data : null;
   const ctx = useMemo<ShellCtx>(() => ({ openNav: () => (setFolded(false), setDrawer(true)), viewer: v, setCrumb, headerSlot: slot }), [v, slot]);
 
@@ -138,12 +136,19 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** Workspace settings that Accounts owns: in the workspace menu and search, not the sidebar. */
+const WORKSPACE_PLACES: Nav[] = [
+  { to: "/connections", label: "Connections", icon: Connections },
+  { to: "/billing", label: "Billing", icon: Billing },
+];
+
 function WorkspaceMenu({ viewer, compact }: { viewer: Viewer | null; compact?: boolean }) {
   const name = viewer?.workspace.name ?? "Admetos";
   const items = viewer
     ? [
         ...viewer.workspaces.map((w) => ({ label: w.name, checked: w.id === viewer.workspace.id, href: w.id === viewer.workspace.id ? undefined : accountsUrl(w, "members") })),
         ...(viewer.workspace.personal ? [] : [{ label: "Invite people", href: "/org" }]),
+        ...WORKSPACE_PLACES.map(({ to, label }) => ({ label, href: to })),
         { label: "Account", href: accountsUrl(viewer.workspace, "account") },
         { label: "Sign out", onSelect: signOut },
       ]
