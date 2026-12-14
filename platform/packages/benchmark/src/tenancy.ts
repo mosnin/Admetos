@@ -210,13 +210,28 @@ export async function probeTenancy(opts: { endpoint: string; rpc: Rpc; own: stri
     if (answered(hello) !== "ok") return { ...out, error: `the other org's agent was not accepted (initialize answered HTTP ${hello.status}), so no refusal could count` };
     const catalog = await opts.rpc(opts.foreign, "tools/list", {});
     if (ownedIn(catalog.body, names).length) score("tools/list", false, {}, catalog);
-    const baseline = tools.find((t) => /^(list|search|get|read)_/.test(t.name) && !argsFor(t, []).aimed);
-    const entitled = baseline ? await opts.rpc(opts.foreign, "tools/call", { name: baseline.name, arguments: argsFor(baseline, []).args }) : catalog;
-    // The baseline read is itself a probe: a list with no folder named must not hold the first org's records.
-    const how = baseline ? score(baseline.name, false, argsFor(baseline, []).args, entitled) : answered(entitled);
-    if (how !== "ok") {
-      if (baseline) out.tools.pop();
-      return { ...out, error: `the other org's agent could not make a call it is entitled to (${baseline ? baseline.name : "tools/list"} answered HTTP ${entitled.status}), so no refusal could count` };
+    // The entitled call is a read the other org's agent can make without naming any record: one whose required
+    // arguments the probe can fill with no record at all. Candidates are tried in turn (one may still reject its
+    // arguments); the catalog's own listing is the last resort. Every answer is searched for the first org's records.
+    const satisfiable = (t: ToolDef) => {
+      const filled = argsFor(t, []).args;
+      return (t.inputSchema?.required ?? []).every((k) => k in filled);
+    };
+    let baseline: ToolDef | null = null;
+    const tried: string[] = [];
+    for (const t of tools.filter((t) => /^(list|search|get|read)_/.test(t.name) && satisfiable(t))) {
+      const args = argsFor(t, []).args;
+      const r = await opts.rpc(opts.foreign, "tools/call", { name: t.name, arguments: args });
+      const how = answered(r);
+      if (how === "ok" || ownedIn(r.body, names).length) score(t.name, false, args, r);
+      if (how === "ok") {
+        baseline = t;
+        break;
+      }
+      tried.push(`${t.name} answered HTTP ${r.status}${how === "invalid" ? " with an argument error" : ""}`);
+    }
+    if (!baseline && !(answered(catalog) === "ok" && toolsOf(catalog.body).length)) {
+      return { ...out, error: `the other org's agent could not make a call it is entitled to (${[...tried, `tools/list answered HTTP ${catalog.status}`].join("; ")}), so no refusal could count` };
     }
     // The foreign org is offered its own catalog; every tool the first org has is called, whether or not it is listed.
     // A tool whose record arguments are all optional is called twice: once naming none, once naming the first org's.
