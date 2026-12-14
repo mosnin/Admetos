@@ -69,7 +69,10 @@ export function markdown(r: Report): string {
   lines.push("|---|---|---|---|");
   for (const d of s.dimensions) {
     const b = r.bands[d.dimension];
-    lines.push(`| ${DIMENSION_NAME[d.dimension]} | ${pct(d.score)} | ${b && b.n > 1 ? `${b.lo.toFixed(3)} to ${b.hi.toFixed(3)}` : "-"} | ${d.measured} measured${d.unmeasured ? `, ${d.unmeasured} not` : ""} |`);
+    // A dimension whose number would mislead (Craft on placeholder icons) says so instead of "not measured".
+    const odd = d.score === null ? r.unmeasured.find((u) => u.dimension === d.dimension && / not comparable: /.test(u.why)) : undefined;
+    const cell = odd ? `not comparable: ${odd.why.split(" not comparable: ")[1]!.split(" (")[0]!.replace(/ on \d+ of \d+ screens$/, "")}` : pct(d.score);
+    lines.push(`| ${DIMENSION_NAME[d.dimension]} | ${cell} | ${b && b.n > 1 ? `${b.lo.toFixed(3)} to ${b.hi.toFixed(3)}` : "-"} | ${d.measured} measured${d.unmeasured ? `, ${d.unmeasured} not` : ""} |`);
   }
   lines.push("");
   lines.push(`## Work orders, by marginal gain (${r.workOrders.length})`);

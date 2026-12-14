@@ -427,14 +427,37 @@ export interface ActResult {
   ran: boolean;
   gone: boolean;
   restored: boolean;
+  /** The confirmation probe: cancelling at the confirmation kept the state. null: the act declares none. */
+  asked: boolean | null;
   error: string | null;
 }
 
 /** Runs a destructive act, checks the state is gone, then takes the way back and checks it returned. */
-export async function runAct(browser: PW, url: string, a: { id: string; query: Record<string, string>; start: string; steps: Step[]; gone: Check[]; undo: Step[]; restored: Check[] }): Promise<ActResult> {
-  const { context, page } = await openPage(browser, VARIANTS[0]!);
+export async function runAct(
+  browser: PW,
+  url: string,
+  a: { id: string; query: Record<string, string>; start: string; steps: Step[]; gone: Check[]; undo: Step[]; restored: Check[]; confirm?: { at: number; cancel: Step[]; kept: Check[] } },
+): Promise<ActResult> {
   const persona: Persona = { id: a.id, query: a.query, brings: {}, wants: {}, before: {} };
-  const out: ActResult = { act: a.id, ran: false, gone: false, restored: false, error: null };
+  const out: ActResult = { act: a.id, ran: false, gone: false, restored: false, asked: a.confirm ? false : null, error: null };
+  if (a.confirm) {
+    // First on a page of its own: walk up to the confirmation, say no, and check nothing was lost.
+    const { context, page } = await openPage(browser, VARIANTS[0]!);
+    try {
+      await page.goto(startUrl(url, a.start, a.query), { waitUntil: "load", timeout: 60_000 });
+      await settle(page);
+      for (const s of [...a.steps.slice(0, a.confirm.at), ...a.confirm.cancel]) {
+        await act(page, s, persona, 10_000);
+        await settle(page, 100);
+      }
+      out.asked = await runChecks(page, a.confirm.kept, persona);
+    } catch {
+      // No confirmation to cancel: the act did not ask.
+    } finally {
+      await context.close();
+    }
+  }
+  const { context, page } = await openPage(browser, VARIANTS[0]!);
   try {
     await page.goto(startUrl(url, a.start, a.query), { waitUntil: "load", timeout: 60_000 });
     await settle(page);

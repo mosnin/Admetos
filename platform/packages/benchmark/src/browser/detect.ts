@@ -11,7 +11,7 @@ export interface DetectOptions {
 }
 
 export interface DetectFinding {
-  check: "corner" | "dot" | "wrap" | "generic-label" | "empty-region" | "overflow" | "clip" | "type";
+  check: "corner" | "dot" | "wrap" | "generic-label" | "empty-region" | "overflow" | "clip" | "type" | "placeholder-icon";
   msg: string;
   box: { x: number; y: number; w: number; h: number } | null;
 }
@@ -25,6 +25,7 @@ export const CRAFT_CHECKS: Record<DetectFinding["check"], string> = {
   overflow: "the page scrolls sideways",
   clip: "text clipped by its container without an ellipsis",
   type: "a font size off the type scale",
+  "placeholder-icon": "an icon built as a placeholder (no Jiggicons licence key)",
 };
 
 export const DETECT = (opts: DetectOptions): DetectFinding[] => {
@@ -69,8 +70,11 @@ export const DETECT = (opts: DetectOptions): DetectFinding[] => {
   for (const el of all) {
     const cs = getComputedStyle(el);
     const drawn = Math.max(...["top-left", "top-right", "bottom-left", "bottom-right"].map((c) => parseFloat(cs.getPropertyValue(`border-${c}-radius`)) || 0));
-    if (drawn <= 0.5 || !painted(cs)) continue;
+    // Under 2px a corner reads as square whatever its shape, and a box under 8px on a side (an icon glyph, a hairline)
+    // has no corner a person can see: neither is a squircle miss.
+    if (drawn < 2 || !painted(cs)) continue;
     const r = el.getBoundingClientRect();
+    if (r.width < 8 || r.height < 8) continue;
     if (drawn >= Math.min(r.height, r.width) / 2 - 0.5) continue;
     const shape = (cs.getPropertyValue("corner-shape") || "").trim();
     // Chromium computes a plain round corner as superellipse(1): only an exponent above 1 (or the squircle keyword) is one.
@@ -163,5 +167,12 @@ export const DETECT = (opts: DetectOptions): DetectFinding[] => {
       add("type", `font size ${px}px is off the type scale: ${name(el)}`, el);
     }
   }
+  // Placeholder icons: the stand-in a build without the Jiggicons key draws for a paid icon. Read from the page, not
+  // guessed: the generator marks it (data-icon-placeholder), and a build made before the mark is matched by its exact
+  // square. A screen drawn with them is not the product's real craft, so Craft is reported as not comparable.
+  const stand = [...document.querySelectorAll("svg rect")].filter(
+    (r) => r.hasAttribute("data-icon-placeholder") || (r.getAttribute("x") === "4.75" && r.getAttribute("y") === "4.75" && r.getAttribute("width") === "14.5" && r.getAttribute("height") === "14.5" && r.getAttribute("rx") === "3.25" && r.getAttribute("opacity") === "0.35"),
+  ).filter((r) => vis(r.closest("svg")!));
+  if (stand.length) add("placeholder-icon", `${stand.length} placeholder icon${stand.length === 1 ? "" : "s"}`, null);
   return findings;
 };

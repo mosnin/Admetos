@@ -195,6 +195,24 @@ export async function startFixture(): Promise<Fixture> {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page(path === "/nav" ? "Step one" : "Done", body));
       return;
     }
+    if (path === "/purge") {
+      // Deleting forever: with ?ask=1 a confirmation comes first and Cancel keeps the file; without, the file goes at
+      // once and the same dialog only appears after it, so Cancel keeps nothing.
+      const ask = new URL(req.url ?? "/", "http://x").searchParams.get("ask") === "1";
+      const body = `<main><h1>Trash</h1><ul><li id="row"><span>Old.md</span><button id="purge">Delete Old.md forever</button></li></ul>
+<dialog id="confirm"><p>Old.md will be gone. This cannot be undone.</p><button id="cancel">Cancel</button><button id="yes">Delete forever</button></dialog></main>
+<script>
+  const gone = () => document.getElementById("row").remove();
+  document.getElementById("purge").addEventListener("click", () => {
+    if (!${ask}) gone();
+    document.getElementById("confirm").showModal();
+  });
+  document.getElementById("cancel").addEventListener("click", () => document.getElementById("confirm").close());
+  document.getElementById("yes").addEventListener("click", () => { document.getElementById("confirm").close(); document.getElementById("row")?.remove(); });
+</script>`;
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("Trash", body));
+      return;
+    }
     if (path === "/other") {
       // The neighbour product. Under "dup" it offers the notes job again: the same job in two places.
       const body = state.mutation === "dup" ? notesBody(null, port, true) : `<header><h1>Calendar</h1></header><main><p>Nothing is planned this week.</p></main>`;
