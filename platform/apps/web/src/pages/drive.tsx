@@ -860,22 +860,23 @@ const BY_WORD: Record<Exclude<DriveActivityRow["by"]["kind"], "system">, string>
 
 const NAME = "\u0001";
 
-/** One row of activity as the words around the item's name and the name itself, so a long name can be cut and the verb never is; null for an action that has no words. */
-export function activityParts(a: DriveActivityRow, withTarget: boolean): { before: string; name: string; after: string } | null {
+/** One row of activity as who did it, the words around the item's name, and the name, so a long name or actor can be cut and the verb never is; null for an action that has no words. */
+export function activityParts(a: DriveActivityRow, withTarget: boolean): { who: string; before: string; name: string; after: string } | null {
   const phrase = ACTION_WORD[a.action];
   if (!phrase) return null;
   const name = withTarget ? a.targetName : null;
   let what = phrase(name ? NAME : null);
   // Drive's own work (the trash emptying itself) names no one.
-  what = a.by.kind === "system" ? what.charAt(0).toUpperCase() + what.slice(1) : `${a.by.name ?? BY_WORD[a.by.kind]} ${what}`;
+  const who = a.by.kind === "system" ? "" : (a.by.name ?? BY_WORD[a.by.kind]);
+  if (!who) what = what.charAt(0).toUpperCase() + what.slice(1);
   const [before, after = ""] = what.split(NAME);
-  return { before: before!, name: name && what.includes(NAME) ? name : "", after };
+  return { who, before: before!, name: name && what.includes(NAME) ? name : "", after };
 }
 
 /** One row of activity in words, or null for an action that has none (and is then not shown). */
 export function activityLine(a: DriveActivityRow, withTarget: boolean): string | null {
   const p = activityParts(a, withTarget);
-  return p ? p.before + p.name + p.after : null;
+  return p ? (p.who ? `${p.who} ` : "") + p.before + p.name + p.after : null;
 }
 
 /** What happened (ADR 0053 decision 23): a file's or folder's own rows, or the workspace's for an owner or admin. */
@@ -899,10 +900,12 @@ function Activity({ target }: { target: string | null }) {
               <ul className="divide-y divide-border">
                 {items.map((a) => (
                   <li key={a.id} className="flex items-center gap-3 py-2 text-[0.8125rem]">
-                    <span className="flex min-w-0 flex-1 overflow-hidden whitespace-pre">
-                      <span className="max-w-[70%] shrink-0 truncate">{a.line.before}</span>
+                    {/* Only the names give way; the words between them never do. Spaces are kept as gaps, since a cut span drops its edge spaces. */}
+                    <span className="flex min-w-0 flex-1 gap-[0.3em] overflow-hidden">
+                      {a.line.who ? <span className="min-w-0 max-w-[45%] shrink-0 truncate">{a.line.who}</span> : null}
+                      {a.line.before.trim() ? <span className="shrink-0 whitespace-nowrap">{a.line.before.trim()}</span> : null}
                       {a.line.name ? <span className="min-w-0 truncate">{a.line.name}</span> : null}
-                      {a.line.after ? <span className="shrink-0">{a.line.after}</span> : null}
+                      {a.line.after.trim() ? <span className="shrink-0 whitespace-nowrap">{a.line.after.trim()}</span> : null}
                     </span>
                     <span className="t-meta tabular shrink-0 text-faint">{stamp(a.at)}</span>
                   </li>

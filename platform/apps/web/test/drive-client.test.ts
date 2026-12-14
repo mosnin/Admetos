@@ -168,9 +168,9 @@ describe("the Drive page's activity lines", () => {
     for (const a of ["file.created", "file.copied", "folder.remembered", "edit_links.set"]) expect(activityLine(row(a, { kind: "user", name: "Ada" }), true)).not.toMatch(/Stored|memory|remember|Admetos|fld_|\./);
   });
   it("keeps the item's name apart from the verb, so only the name is ever cut", () => {
-    expect(activityParts(row("folder.remembered", { kind: "user", name: "Bob" }), true)).toEqual({ before: "Bob let agents use ", name: "Reports", after: "" });
-    expect(activityParts(row("file.copied", { kind: "user", name: "Bob" }), true)).toEqual({ before: "Bob made ", name: "Reports", after: " as a copy" });
-    expect(activityParts(row("file.trashed", { kind: "agent", name: null }), false)).toEqual({ before: "An agent moved it to the trash", name: "", after: "" });
+    expect(activityParts(row("folder.remembered", { kind: "user", name: "Bob" }), true)).toEqual({ who: "Bob", before: "let agents use ", name: "Reports", after: "" });
+    expect(activityParts(row("file.copied", { kind: "user", name: "Bob" }), true)).toEqual({ who: "Bob", before: "made ", name: "Reports", after: " as a copy" });
+    expect(activityParts(row("file.trashed", { kind: "agent", name: null }), false)).toEqual({ who: "An agent", before: "moved it to the trash", name: "", after: "" });
   });
 });
 
