@@ -1,0 +1,27 @@
+{
+  "name": "@admetos/benchmark",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Admetos benchmark harness: job cards, the scoring core, the browser runner and the ecosystem measures (docs/benchmark.md).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "admetos-benchmark": "./src/cli.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "benchmark": "node src/cli.ts"
+  },
+  "dependencies": {
+    "axe-core": "4.11.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@admetos/contracts": "workspace:*",
+    "@types/node": "^22.20.7"
+  }
+}

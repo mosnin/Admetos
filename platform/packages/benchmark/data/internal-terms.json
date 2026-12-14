@@ -1,0 +1,12 @@
+{
+  "_": "The one platform-owned word list for Truth (docs/benchmark.md, row 4; goal.md: no event names, scopes, revisions, tiers, ledgers or protocol words in copy). Matched as whole words, case-insensitive, in copy that is not a person's own content. Patterns are regular expressions.",
+  "words": [
+    "event", "events", "scope", "scopes", "revision", "revisions", "tier", "tiers", "ledger", "ledgers",
+    "protocol", "webhook", "webhooks", "payload", "payloads", "tenant", "tenants", "endpoint", "endpoints",
+    "oauth", "jwt", "schema", "idempotency", "outbox", "cloudevent", "cloudevents", "urn", "uuid",
+    "null", "undefined", "nan", "mutation", "query", "lease", "upsert"
+  ],
+  "patterns": [
+    "urn:admetos:", "\\b(agt|org|usr|fl|fld|shr|ds|evt|apr)_[a-z0-9]{2,}", "\\[object Object\\]", "\\bcom\\.admetos\\.", "\\b[a-z]+\\.[a-z]+_[a-z]+\\b"
+  ]
+}

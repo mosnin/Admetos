@@ -1,0 +1,37 @@
+{
+  "id": "drive",
+  "name": "Drive",
+  "manifests": ["../../../../apps/drive/admetos.app.json"],
+  "failQuery": { "fail": "1" },
+  "typeScale": [],
+  "hosts": [],
+  "acts": [
+    {
+      "id": "trash-file",
+      "label": "Move to trash",
+      "query": { "scenario": "org" },
+      "start": "/drive",
+      "steps": [{ "click": { "role": "button", "name": "Actions for Trade show leads.csv" } }, { "click": { "role": "menuitem", "name": "Move to trash" } }],
+      "gone": [{ "absent": { "role": "button", "name": "Actions for Trade show leads.csv" } }],
+      "undo": [{ "click": { "role": "button", "name": "Trash" } }, { "click": { "role": "button", "name": "Actions for Trade show leads.csv" } }, { "click": { "role": "menuitem", "name": "Restore" } }, { "click": { "role": "link", "name": "Drive", "nth": 1 } }],
+      "restored": [{ "visible": { "role": "button", "name": "Actions for Trade show leads.csv" } }]
+    },
+    {
+      "id": "delete-forever",
+      "label": "Delete forever",
+      "query": { "scenario": "org" },
+      "start": "/drive",
+      "steps": [
+        { "click": { "role": "button", "name": "Actions for Untitled.md" } },
+        { "click": { "role": "menuitem", "name": "Move to trash" } },
+        { "click": { "role": "button", "name": "Trash" } },
+        { "click": { "role": "button", "name": "Actions for Untitled.md" } },
+        { "click": { "role": "menuitem", "name": "Delete forever" } },
+        { "click": { "role": "button", "name": "Delete forever" } }
+      ],
+      "gone": [{ "absent": { "role": "button", "name": "Actions for Untitled.md" } }],
+      "undo": [],
+      "restored": []
+    }
+  ]
+}
