@@ -276,7 +276,7 @@ export function DrivePage() {
                 {/* The page's rarer places sit behind one button; the activity log is for owners and admins only. */}
                 <Menu
                   label="More"
-                  items={[...(manager ? [{ label: "Activity", onSelect: () => setActivity(true) }] : []), { label: "Trash", onSelect: () => go({ view: "trash" }) }, ...(manager && editLinksOn ? [{ label: "Turn off edit links", onSelect: () => setEndLinks(true) }] : [])]}
+                  items={[...(manager ? [{ label: "Activity", onSelect: () => setActivity(true) }] : []), { label: "Trash", onSelect: () => go({ view: "trash" }) }, ...(manager && editLinksOn ? [{ label: "Turn off edit links", separator: true, onSelect: () => setEndLinks(true) }] : [])]}
                   trigger={({ open, toggle, ref }) => (
                     <button ref={ref} type="button" aria-label="More" title="More" aria-haspopup="menu" aria-expanded={open} onClick={toggle} className="press hit grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-[var(--section)] hover:text-foreground">
                       <More size={16} />
