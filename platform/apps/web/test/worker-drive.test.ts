@@ -62,7 +62,7 @@ function setup(over: Partial<Record<keyof DriveService, (...a: never[]) => unkno
     purgeCheck: () => ok({ lastCopy: false }),
     copy: () => ok(file({ id: "fil_eeeeeeeeeeeeeeee" })),
     planCopy: () => ok({ plan: "bpl_ffffffffffffffff", digest: "a".repeat(64), count: 3, expiresAt: at, folders: 1, files: 2, left: 1 }),
-    applyPlan: () => ok({ applied: 2, skipped: 0 }),
+    applyPlan: () => ok({ applied: 2, skipped: 0, reasons: [] }),
     zipUrl: () => ok({ url: "https://drive.example/z/zip_x?exp=1&sig=s", expiresAt: at, files: 2, left: 0 }),
     restoreVersion: () => ok(null),
     share: () => ok({ shareId: SHARE, linkUrl: "https://drive.example/l/dlk_x" }),
@@ -248,11 +248,11 @@ describe("/api/drive", () => {
   it("copies a file at once, plans a folder's copy and applies only a well-formed plan, asks before purging, and zips a folder", async () => {
     const { calls, DRIVE } = setup();
     const { call } = await harness(DRIVE);
-    await call("POST", `/api/drive/items/${FILE}/copy`, { space: "private", folder: FOLDER });
+    expect((await call("POST", `/api/drive/items/${FILE}/copy`, { space: "private", folder: FOLDER })).body).toEqual({ id: "fil_eeeeeeeeeeeeeeee" });
     expect(calls.at(-1)).toEqual({ method: "copy", args: [CALLER, FILE, { space: { kind: "private", userId: "usr_1" }, folderId: FOLDER }] });
     const plan = await call("POST", `/api/drive/items/${FOLDER}/copy`, { folder: null });
     expect(plan.body).toEqual({ plan: "bpl_ffffffffffffffff", digest: "a".repeat(64), count: 3, folders: 1, files: 2, left: 1 });
-    expect((await call("POST", "/api/drive/plans/apply", { plan: "bpl_ffffffffffffffff", digest: "a".repeat(64), count: 3 })).body).toEqual({ applied: 2, skipped: 0 });
+    expect((await call("POST", "/api/drive/plans/apply", { plan: "bpl_ffffffffffffffff", digest: "a".repeat(64), count: 3 })).body).toEqual({ applied: 2, skipped: 0, reasons: [] });
     expect(calls.at(-1)).toEqual({ method: "applyPlan", args: [CALLER, { plan: "bpl_ffffffffffffffff", digest: "a".repeat(64), count: 3 }] });
     expect((await call("POST", `/api/drive/items/${FILE}/purge-check`, {})).body).toEqual({ lastCopy: false });
     const n = calls.length;

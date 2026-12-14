@@ -112,10 +112,11 @@ export interface AdmetosClient {
   /** Asked before deleting forever: whether no other copy of the same bytes stays (ADR 0053 decision 22). */
   drivePurgeCheck(id: string): Promise<{ lastCopy: boolean }>;
   /** A copy of a file, sharing its stored bytes (ADR 0053 decision 20). */
-  driveCopy(id: string, to: DrivePlace): Promise<void>;
+  /** Copy a file; answers the copy, which trashing takes back. */
+  driveCopy(id: string, to: DrivePlace): Promise<{ id: string }>;
   /** A folder's copy is planned first and made only as planned. */
   drivePlanCopy(id: string, to: DrivePlace): Promise<DriveCopyPlan>;
-  driveApplyPlan(plan: { plan: string; digest: string; count: number }): Promise<{ applied: number; skipped: number; undo: { plan: string; digest: string; count: number } }>;
+  driveApplyPlan(plan: { plan: string; digest: string; count: number }): Promise<{ applied: number; skipped: number; reasons: string[]; undo: { plan: string; digest: string; count: number } }>;
   driveRestoreVersion(fileId: string, versionId: string): Promise<void>;
   /** What happened to a file or folder, or across the workspace for an owner or admin (ADR 0053 decision 23). */
   driveActivity(target: string | null, cursor?: string): Promise<{ items: DriveActivityRow[]; cursor: string | null }>;

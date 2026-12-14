@@ -25,6 +25,8 @@ import { useShell } from "../shell";
 const KIND_ICON: Record<DriveItem["kind"], Icon> = { folder: Folder, document: Document, image: Document, data: Gauge, code: Code, other: Document };
 const KIND_WORD: Record<DriveItem["kind"], string> = { folder: "Folder", document: "Document", image: "Image", data: "Data", code: "Code", other: "File" };
 const WEEK = 7 * 86_400_000;
+/** How long a passing status (a copy made, with its undo) stays. */
+const STATUS_MS = 8000;
 
 export function groupByApp(items: DriveItem[]): [string, DriveItem[]][] {
   const out = new Map<string, DriveItem[]>();
@@ -163,26 +165,23 @@ export function DrivePage() {
   const [naming, setNaming] = useState<null | { kind: "folder" } | { kind: "rename"; item: DriveItem }>(null);
   // Moving or copying: the same picker of where it goes.
   const [moving, setMoving] = useState<{ item: DriveItem; copy: boolean } | null>(null);
-  const [copyPlan, setCopyPlan] = useState<{ item: DriveItem; plan: DriveCopyPlan } | null>(null);
-  // The plan that takes the last copy back, offered until it is used or another copy is made.
-  const [undo, setUndo] = useState<{ plan: string; digest: string; count: number } | null>(null);
-  const [sharing, setSharing] = useState<DriveItem | null>(null);
+  // One passing line over the page (a copy made, with its undo), gone after a few seconds.
+  const [status, setStatus] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
   const [activity, setActivity] = useState(false);
-  const [purging, setPurging] = useState<DriveItem | null>(null);
-  // Whether deleting forever loses the last copy of the bytes, asked when the confirmation opens (decision 22).
-  const [lastCopy, setLastCopy] = useState<boolean | null>(null);
   useEffect(() => {
-    setLastCopy(null);
-    if (!purging) return;
-    let live = true;
-    client.drivePurgeCheck(purging.id).then(
-      (v) => live && setLastCopy(v.lastCopy),
-      () => undefined,
+    if (!status) return;
+    const t = setTimeout(() => setStatus(null), STATUS_MS);
+    return () => clearTimeout(t);
+  }, [status]);
+  const [sharing, setSharing] = useState<DriveItem | null>(null);
+  // Deleting forever, with whether it loses the last copy of the bytes, asked before the sheet opens (decision 22),
+  // so its sentence is whole when it appears.
+  const [purging, setPurging] = useState<{ item: DriveItem; lastCopy: boolean } | null>(null);
+  const askPurge = (item: DriveItem) =>
+    void client.drivePurgeCheck(item.id).then(
+      (v) => setPurging({ item, lastCopy: v.lastCopy }),
+      () => setPurging({ item, lastCopy: false }),
     );
-    return () => {
-      live = false;
-    };
-  }, [purging, client]);
   const [dragging, setDragging] = useState(false);
   // Bumped when anything changes, so an open file sheet reads its versions again.
   const [tick, setTick] = useState(0);
@@ -284,25 +283,6 @@ export function DrivePage() {
             {error}
           </p>
         ) : null}
-        {undo && undo.count > 0 ? (
-          <p className="t-meta flex items-center gap-2">
-            Copied
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                const u = undo;
-                setUndo(null);
-                void act("Undoing", async () => {
-                  // A copy someone has added to since is left as it is, and says so.
-                  if ((await client.driveApplyPlan(u)).skipped) setError("Not undone: someone added to it since.");
-                });
-              }}
-            >
-              Undo
-            </Button>
-          </p>
-        ) : null}
         {uploads.rows.length ? <Uploads u={uploads} /> : null}
         {trash ? null : (
           // Mounted once, outside the results: typing never loses focus while results swap or load.
@@ -314,10 +294,10 @@ export function DrivePage() {
         {searching ? (
           // The last results stay while the next ones load, rather than skeletons.
           results ? (
-            <Files items={results} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} onName={(item) => setNaming({ kind: "rename", item })} onMove={(item, copy) => setMoving({ item, copy: copy === true })} onShare={setSharing} onPurge={setPurging} />
+            <Files items={results} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} onName={(item) => setNaming({ kind: "rename", item })} onMove={(item, copy) => setMoving({ item, copy: copy === true })} onShare={setSharing} onPurge={askPurge} />
           ) : (
             <Load r={found} rows={6}>
-              {(items) => <Files items={items} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} onName={(item) => setNaming({ kind: "rename", item })} onMove={(item, copy) => setMoving({ item, copy: copy === true })} onShare={setSharing} onPurge={setPurging} />}
+              {(items) => <Files items={items} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} onName={(item) => setNaming({ kind: "rename", item })} onMove={(item, copy) => setMoving({ item, copy: copy === true })} onShare={setSharing} onPurge={askPurge} />}
             </Load>
           )
         ) : (
@@ -338,7 +318,7 @@ export function DrivePage() {
                     onName={(item) => setNaming({ kind: "rename", item })}
                     onMove={(item, copy) => setMoving({ item, copy: copy === true })}
                     onShare={setSharing}
-                    onPurge={setPurging}
+                    onPurge={askPurge}
                   />
                 </>
               ) : trash ? (
@@ -380,39 +360,26 @@ export function DrivePage() {
             const { item, copy } = moving;
             const place = { space: moveFrom(item, { space: home, folder: folder ?? null }).space, folder: to };
             if (!copy) return act("Moving", () => client.driveMove(item.id, to));
-            if (item.kind !== "folder") return act("Copying", () => client.driveCopy(item.id, place));
-            return client.drivePlanCopy(item.id, place).then(
-              (plan) => (setCopyPlan({ item, plan }), true),
-              (e: unknown) => (setError(failed(e, "Copying")), false),
-            );
+            // A copy is made at once; undo takes it back (a folder's undo leaves alone what others added since).
+            if (item.kind !== "folder")
+              return act("Copying", async () => {
+                const made = await client.driveCopy(item.id, place);
+                setStatus({ text: "Copied", undo: () => client.driveTrash(made.id) });
+              });
+            return act("Copying", async () => {
+              const plan = await client.drivePlanCopy(item.id, place);
+              const done = await client.driveApplyPlan({ plan: plan.plan, digest: plan.digest, count: plan.count });
+              setStatus({
+                text: "Copied",
+                undo: async () => {
+                  const back = await client.driveApplyPlan(done.undo);
+                  if (back.reasons.includes("changed_since")) setStatus({ text: "Not undone: someone added to it since." });
+                },
+              });
+            });
           }}
         />
       ) : null}
-      <Sheet
-        open={copyPlan !== null}
-        onClose={() => setCopyPlan(null)}
-        title={`Copy ${copyPlan?.item.name ?? ""}`}
-        footer={
-          <>
-            <Button onClick={() => setCopyPlan(null)}>Cancel</Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                const c = copyPlan;
-                setCopyPlan(null);
-                if (c) void act("Copying", async () => setUndo((await client.driveApplyPlan({ plan: c.plan.plan, digest: c.plan.digest, count: c.plan.count })).undo));
-              }}
-            >
-              Copy
-            </Button>
-          </>
-        }
-      >
-        <p className="px-5 py-4 text-[0.8125rem]">
-          {copyPlan ? `${plural(copyPlan.plan.folders, "folder")} and ${plural(copyPlan.plan.files, "file")}.` : null}
-          {copyPlan?.plan.left ? ` ${plural(copyPlan.plan.left, "file")} the scan has not cleared stay out.` : null}
-        </p>
-      </Sheet>
       {sharing ? <ShareSheet item={sharing} solo={personal} editLinks={usage.status === "ready" && usage.data.editLinks === true} onChange={refresh} onClose={() => setSharing(null)} /> : null}
       {activity ? <ActivitySheet editLinks={usage.status === "ready" && usage.data.editLinks === true} onChange={() => usage.reload()} onClose={() => setActivity(false)} /> : null}
       <Sheet
@@ -427,7 +394,7 @@ export function DrivePage() {
               onClick={() => {
                 const p = purging;
                 setPurging(null);
-                if (p) void act("Deleting", () => client.drivePurge(p.id));
+                if (p) void act("Deleting", () => client.drivePurge(p.item.id));
               }}
             >
               Delete forever
@@ -436,9 +403,27 @@ export function DrivePage() {
         }
       >
         <p className="px-5 py-4 text-[0.8125rem]">
-          {purging?.name} and every version of it will be gone. This cannot be undone.{lastCopy === true ? " It is the last copy in Drive." : lastCopy === false ? " A copy stays in Drive." : ""}
+          {purging?.item.name} and every version of it will be gone. This cannot be undone.{purging?.lastCopy ? " This is the last copy." : ""}
         </p>
       </Sheet>
+      {status ? (
+        <div role="status" className="drive-status t-pop rounded-xl">
+          <span>{status.text}</span>
+          {status.undo ? (
+            <button
+              type="button"
+              className="press font-medium"
+              onClick={() => {
+                const u = status.undo!;
+                setStatus(null);
+                void act("Undoing", u);
+              }}
+            >
+              Undo
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <FileSheet tick={tick} onUpload={(file, replace) => uploads.add([file], { ...here, replace })} onShare={setSharing} onAct={act} />
     </div>
   );
@@ -554,20 +539,25 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, onName,
         ...(d.kind === "folder" ? [] : [{ label: "Delete forever", danger: true, onSelect: () => onPurge(d) }]),
       ];
     const file = d.kind !== "folder";
-    return [
-      { label: file ? "Open" : "Open folder", onSelect: () => (file ? void window.open(openUrl(d.id), "_blank", "noopener") : onFolder(d.id)) },
-      ...(file
-        ? [{ label: "Download", href: openUrl(d.id, true) }, { label: "Details", onSelect: () => show(d) }, { label: "Rename", onSelect: () => onName(d) }, { label: "Move", onSelect: () => onMove(d) }]
-        : [
-            { label: "Download", href: zipUrl(d.id) },
-            // Stored remembers the text in it (ADR 0053 decision 26); Drive tells Stored ids, Stored reads the text.
-            { label: d.remembered ? "Forget in Stored" : "Remember in Stored", onSelect: () => void onAct(d.remembered ? "Forgetting" : "Remembering", () => client.driveRemember(d.id, !d.remembered)) },
-          ]),
-      { label: "Make a copy", onSelect: () => onMove(d, true) },
-      { label: "Share", onSelect: () => onShare(d) },
-      { label: "Copy link", onSelect: () => void navigator.clipboard?.writeText(`${location.origin}/drive?${file ? `item=${encodeURIComponent(d.urn)}` : `folder=${encodeURIComponent(d.id)}`}`) },
-      { label: "Move to trash", danger: true, onSelect: () => void onAct("Moving to the trash", () => client.driveTrash(d.id)) },
-    ];
+    const link = { label: "Copy link", onSelect: () => void navigator.clipboard?.writeText(`${location.origin}/drive?${file ? `item=${encodeURIComponent(d.urn)}` : `folder=${encodeURIComponent(d.id)}`}`) };
+    const copy = { label: "Make a copy", onSelect: () => onMove(d, true) };
+    const toTrash = { label: "Move to trash", danger: true, onSelect: () => void onAct("Moving to the trash", () => client.driveTrash(d.id)) };
+    // At most six at the top; the rarer actions sit behind More.
+    return file
+      ? [
+          { label: "Open", onSelect: () => void window.open(openUrl(d.id), "_blank", "noopener") },
+          { label: "Details", onSelect: () => show(d) },
+          { label: "Rename", onSelect: () => onName(d) },
+          { label: "Move", onSelect: () => onMove(d) },
+          { label: "Share", onSelect: () => onShare(d) },
+          { label: "More", items: [copy, link, { label: "Download", href: openUrl(d.id, true) }, toTrash] },
+        ]
+      : [
+          { label: "Open folder", onSelect: () => onFolder(d.id) },
+          { label: "Share", onSelect: () => onShare(d) },
+          { label: "Download", href: zipUrl(d.id) },
+          { label: "More", items: [copy, link, toTrash] },
+        ];
   };
   const columns: Column<DriveItem>[] = [
     {
@@ -993,6 +983,11 @@ function MoveSheet({ item, verb = "Move", space, start, onClose, onMove }: { ite
   const [at, setAt] = useState<string | null>(start);
   const where = at ? { folder: at } : space !== "workspace" ? { space } : {};
   const r = useResource(driveKey(where), (c) => c.drive(where));
+  // Copying a folder: how much it holds, counted by a plan made beside it (nothing is made until the copy).
+  const counted = useResource(verb === "Copy" && item.kind === "folder" ? `drive:copy-count:${item.id}` : "drive:copy-count:none", (c) =>
+    verb === "Copy" && item.kind === "folder" ? c.drivePlanCopy(item.id, { space, folder: start }) : Promise.resolve(null),
+  );
+  const plan: DriveCopyPlan | null = counted.status === "ready" ? counted.data : null;
   const v = r.status === "ready" ? r.data : null;
   const up = v?.path.at(-1)?.id ?? null;
   return (
@@ -1010,12 +1005,13 @@ function MoveSheet({ item, verb = "Move", space, start, onClose, onMove }: { ite
               void onMove(at);
             }}
           >
-            {verb} here
+            {plan ? `Copy ${plural(plan.count, "item")} here` : `${verb} here`}
           </Button>
         </>
       }
     >
       <div className="px-5 py-4">
+        {plan?.left ? <p className="t-meta mb-3 text-muted-foreground">{plan.left} {plan.left === 1 ? "file" : "files"} still being checked won&apos;t be copied.</p> : null}
         <div className="mb-2 flex items-center gap-2">
           {at ? (
             <Button size="sm" variant="ghost" icon={ChevronLeft} onClick={() => setAt(up)}>

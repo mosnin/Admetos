@@ -117,7 +117,7 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     planCopy: (c, id, into) => result(() => planCopy(d, person(c), { folderId: id, into })),
     applyPlan: (c, plan) => result(async () => {
       const r = await applyBulkPlan(d, person(c), plan);
-      return { applied: r.applied.length, skipped: r.skipped.length, undo: r.undo };
+      return { applied: r.applied.length, skipped: r.skipped.length, reasons: [...new Set(r.skipped.map((s) => s.reason))].sort(), undo: r.undo };
     }),
     zipUrl: (c, id) => result(() => zipUrl(d, person(c), id)),
     purgeCheck: (c, id) => result(() => purgeCheck(d, person(c), id)),
