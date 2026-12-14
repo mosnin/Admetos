@@ -20,6 +20,22 @@ export const ACCOUNTS_AUDIENCE = "urn:admetos:accounts";
  */
 export const ACCOUNTS_SCOPES = ["org:read"] as const;
 
+/**
+ * A member's role, read by a machine (ADR 0076 decision 14): who may speak to an org's resident is decided by
+ * the person's role when the agent layer reads their message, so it asks Accounts then.
+ *
+ *   GET /v1/orgs/:org/members/:user/role  -> MemberRoleView
+ *
+ * Only with a machine token (client credentials, `org.role` `app`) at `ACCOUNTS_AUDIENCE`, scope `org:read`,
+ * issued to an app in `MEMBER_ROLE_READERS` while it is installed in that workspace. A person's or an agent's
+ * token is refused, and so is a workspace other than the token's. Each read is in the workspace's audit log.
+ * `role` is null for someone who is not a member, so the answer never says whether an account exists.
+ */
+export const MEMBER_ROLE_READERS = ["agents"] as const;
+
+export const MemberRoleView = z.object({ role: z.enum(["owner", "admin", "member"]).nullable() }).strict();
+export type MemberRoleView = z.infer<typeof MemberRoleView>;
+
 /** The AI clients setup can connect to the workspace's MCP address. */
 export const AI_CLIENTS = ["claude", "codex", "grok"] as const;
 export type AiClient = (typeof AI_CLIENTS)[number];

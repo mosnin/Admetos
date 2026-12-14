@@ -183,6 +183,8 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   if (agentLayer) {
     await ensureSharedResource(auth, db, headers, AGENTS_AUDIENCE, "Admetos agents", AGENTS_SCOPES, AGENTS_TOKEN_TTL_SECONDS);
     await ensureSharedResource(auth, db, headers, SPECIALISTS_AUDIENCE, "Admetos specialists at Govern", [SPECIALISTS_SCOPE]);
+    // ...and to Accounts' own, where its machine token reads a member's role (member-role.ts, ADR 0076).
+    await ensureSharedResource(auth, db, headers, ACCOUNTS_AUDIENCE, "Admetos Accounts", ACCOUNTS_SCOPES);
   }
   const resources = [audience, ...(bus ? [EVENTS_AUDIENCE] : []), ...(billing ? [BILLING_AUDIENCE] : []), ...(research ? [RESEARCH_AUDIENCE] : []), ...(connections ? [CONNECTIONS_AUDIENCE] : []), ...(messaging ? [MESSAGING_AUDIENCE] : [])];
 
@@ -206,7 +208,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   // The gateway asks the policy decision point with a service token of its own (ADR 0026): its web client is linked to that audience.
   // The agent layer's web client is linked to the agents audience, to Govern's specialists audience and to the
   // gateway's, where it reads as the person who summoned a specialist (ADR 0027, bus.ts agentsGatewayRefresh); its native client to none.
-  const webResources = [...resources, ...(webApp ? [ACCOUNTS_AUDIENCE] : []), ...(mcpGateway ? [POLICY_AUDIENCE] : []), ...(agentLayer ? [AGENTS_AUDIENCE, SPECIALISTS_AUDIENCE, MCP_AUDIENCE] : [])];
+  const webResources = [...resources, ...(webApp || agentLayer ? [ACCOUNTS_AUDIENCE] : []), ...(mcpGateway ? [POLICY_AUDIENCE] : []), ...(agentLayer ? [AGENTS_AUDIENCE, SPECIALISTS_AUDIENCE, MCP_AUDIENCE] : [])];
   const web = await upsertClient(auth, db, headers, manifest.id, webResources, "web", {
     ...fields,
     grant_types: [

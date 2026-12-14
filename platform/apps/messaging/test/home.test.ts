@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MESSAGING_EVENT_TYPES } from "@admetos/contracts";
 import { COPY, mentionedAgent } from "../src/service.js";
-import { hostsAgent } from "../src/hosted.js";
+import { hostedAgents, hostsAgent } from "../src/hosted.js";
 import { AGENT, ALICE, ALICE_PHONE, BOB, BOB_PHONE, ORG_A, OTHER_AGENT, agentToken, harness, manageToken, productToken } from "./harness.js";
 import { SLACK_TEAM, slackSign, slackUnderTest } from "./providers.js";
 
@@ -97,16 +97,39 @@ describe("a resident's home conversation", () => {
     expect((await h.call("GET", `/v1/agents/${AGENT}/inbox`, layer())).status).toBe(503);
   });
 
-  it("reads hosting from the graph: a live resident record that says it is this agent", () => {
+  it("reads hosting from the graph: a live resident that says it is this agent, and Govern saying the agent is that resident", () => {
     const resident = "urn:admetos:agents:resident:res_0123456789abcdefghijklmnop";
+    const other = "urn:admetos:agents:resident:res_zzzzzzzzzzzzzzzzzzzzzzzzzz";
     const card = (status: string) => ({ is: "agent", title: "Triage", status });
-    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("active") }])).toBe(true);
-    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("paused") }])).toBe(true);
-    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("stopped") }])).toBe(false);
-    expect(hostsAgent([{ rel: "same_as", urn: resident }])).toBe(false);
-    expect(hostsAgent([{ rel: "mentions", urn: resident, object: card("active") }])).toBe(false);
-    expect(hostsAgent([{ rel: "same_as", urn: "urn:admetos:operate:agent:a1", object: card("active") }])).toBe(false);
-    expect(hostsAgent([{ rel: "same_as", urn: "urn:admetos:agents:specialist:operate", object: card("active") }])).toBe(false);
+    const govern = [{ rel: "same_as", urn: resident, is: "agent" }];
+    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("active") }], govern)).toBe(true);
+    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("paused") }], govern)).toBe(true);
+    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("stopped") }], govern)).toBe(false);
+    expect(hostsAgent([{ rel: "same_as", urn: resident }], govern)).toBe(false);
+    expect(hostsAgent([{ rel: "mentions", urn: resident, object: card("active") }], govern)).toBe(false);
+    expect(hostsAgent([{ rel: "same_as", urn: "urn:admetos:operate:agent:a1", object: card("active") }], [{ rel: "same_as", urn: "urn:admetos:operate:agent:a1" }])).toBe(false);
+    expect(hostsAgent([{ rel: "same_as", urn: "urn:admetos:agents:specialist:operate", object: card("active") }], [{ rel: "same_as", urn: "urn:admetos:agents:specialist:operate" }])).toBe(false);
+    // The agent layer's word alone is not enough: Govern must have provisioned the agent for that very resident.
+    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("active") }], [])).toBe(false);
+    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("active") }], [{ rel: "same_as", urn: other, is: "agent" }])).toBe(false);
+    expect(hostsAgent([{ rel: "same_as", urn: resident, object: card("active") }], [{ rel: "about", urn: resident }])).toBe(false);
+    // Nor is Govern's alone.
+    expect(hostsAgent([], govern)).toBe(false);
+  });
+
+  it("asks the graph for both directions of the Govern agent's links in one read", async () => {
+    const resident = "urn:admetos:agents:resident:res_0123456789abcdefghijklmnop";
+    const urls: string[] = [];
+    const hosted = hostedAgents({
+      eventsUrl: "https://events.test/",
+      token: async () => "bus-token",
+      fetch: (async (url: string) => {
+        urls.push(url);
+        return Response.json({ incoming: [{ rel: "same_as", urn: resident, object: { is: "agent", title: "Triage", status: "active" } }], outgoing: [{ rel: "same_as", urn: resident, is: "agent" }] });
+      }) as typeof fetch,
+    });
+    expect(await hosted(ORG_A, AGENT)).toBe(true);
+    expect(urls).toEqual([`https://events.test/v1/links?urn=${encodeURIComponent(`urn:admetos:govern:agent:${AGENT}`)}&direction=both&limit=200`]);
   });
 
   it("keeps @Name deterministic: a resident cannot take a name another agent holds, and a shared name resolves the same way every time", async () => {

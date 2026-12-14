@@ -118,6 +118,7 @@ import {
 } from "./pages.js";
 import { openersFor, resolveUrn } from "./resolve.js";
 import { readSetup, saveSetup, setupCaller, SetupRefused } from "./setup.js";
+import { memberRoleCaller, readMemberRole } from "./member-role.js";
 import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier, exportAccount, type EraseBlocker } from "./rights.js";
 import { guessLimits, type GuessKind } from "./security.js";
 import { AccessKeyRefused, deleteAccessKey, listAccessKeys, mintAccessKey, revokeAccessKey, scopesForPreset } from "./access-keys.js";
@@ -2815,6 +2816,19 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       const found = await openersFor(db, c.req.query("urn") ?? "", c.req.query("type") ?? "", installed);
       if (!found) return c.json({ error: "invalid_request", error_description: "pass a Drive file urn and its media type" }, 400, { "cache-control": "no-store" });
       return c.json({ openers: found }, 200, { "cache-control": "no-store" });
+    } catch (err) {
+      return setupRefusal(c, err);
+    }
+  });
+
+  // One member's role, for the agent layer's machine token (member-role.ts, ADR 0076 decision 14). Audited per read.
+  app.get("/v1/orgs/:org/members/:user/role", async (c) => {
+    try {
+      const bearer = /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
+      const db = (await auth.$context).adapter;
+      const jwks = createLocalJWKSet((await auth.api.getJwks()) as unknown as JSONWebKeySet);
+      const caller = await memberRoleCaller(db, bearer, jwks, issuer, c.req.param("org"));
+      return c.json(await readMemberRole(db, auth.security.audit, caller, c.req.param("user")), 200, { "cache-control": "no-store" });
     } catch (err) {
       return setupRefusal(c, err);
     }
