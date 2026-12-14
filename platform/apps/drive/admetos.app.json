@@ -280,12 +280,42 @@
         "compensation": "manual"
       },
       {
+        "name": "copy_file",
+        "effect": "write",
+        "target": {
+          "argument": "file"
+        },
+        "cardinality": {
+          "records": 1
+        },
+        "compensation": {
+          "tool": "trash_file",
+          "arguments": {
+            "file": "/result/urn"
+          }
+        },
+        "observe": {
+          "tool": "get_file",
+          "arguments": {
+            "file": "/result/urn"
+          },
+          "fields": {
+            "/result/versionId": "/result/versionId"
+          }
+        }
+      },
+      {
         "name": "plan_bulk",
         "effect": "read",
         "output": "untrusted"
       },
       {
         "name": "get_bulk_plan",
+        "effect": "read",
+        "output": "untrusted"
+      },
+      {
+        "name": "plan_copy",
         "effect": "read",
         "output": "untrusted"
       },

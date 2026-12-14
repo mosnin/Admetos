@@ -7,6 +7,11 @@ import {
   abortRequestUpload,
   abortUpload,
   applyAccountsEvent,
+  applyBulkPlan,
+  copyFile,
+  planCopy,
+  purgeCheck,
+  zipUrl,
   completeRequestUpload,
   completeUpload,
   createFolder,
@@ -103,6 +108,14 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     completeRequestUpload: (at, id, token) => asHolder(at, () => completeRequestUpload(d, at.token, id, token)),
     abortRequestUpload: (at, id, token) => asHolder(at, () => abortRequestUpload(d, at.token, id, token).then(done)),
     usage: (c) => usage(d, person(c)),
+    copy: (c, id, into) => result(() => copyFile(d, person(c), id, into)),
+    planCopy: (c, id, into) => result(() => planCopy(d, person(c), { folderId: id, into })),
+    applyPlan: (c, plan) => result(async () => {
+      const r = await applyBulkPlan(d, person(c), plan);
+      return { applied: r.applied.length, skipped: r.skipped.length };
+    }),
+    zipUrl: (c, id) => result(() => zipUrl(d, person(c), id)),
+    purgeCheck: (c, id) => result(() => purgeCheck(d, person(c), id)),
     // The collab service asks for a file's room (ADR 0073). Read scope only: a room never needs more of Drive.
     roomAccess: (c, id) =>
       result(() => roomAccess(d, c.kind === "agent" ? { kind: "agent", orgId: c.orgId, agentId: c.agentId, scopes: [DRIVE_READ_SCOPE] } : { kind: "person", orgId: c.orgId, userId: c.userId, role: c.role, personal: false, scopes: [DRIVE_READ_SCOPE] }, id)),

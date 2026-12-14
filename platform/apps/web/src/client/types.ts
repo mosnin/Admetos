@@ -246,6 +246,20 @@ export interface DriveItem {
 }
 
 /** Which of the workspace's spaces a listing shows: the shared one, the viewer's own, or one of their teams' (team workspaces). */
+/** Where a copy lands: a folder, or the top of a space. */
+export interface DrivePlace {
+  space: DriveSpaceChoice;
+  folder: string | null;
+}
+/** A planned folder copy (ADR 0053 decision 20): what it makes, before anything is made. */
+export interface DriveCopyPlan {
+  plan: string;
+  digest: string;
+  count: number;
+  folders: number;
+  files: number;
+  left: number;
+}
 export type DriveSpaceChoice = "workspace" | "private" | `team:${string}`;
 
 /** One folder listing: what is in it, and the folders above it for the breadcrumbs, outermost first. */

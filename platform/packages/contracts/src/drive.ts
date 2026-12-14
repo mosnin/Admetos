@@ -117,6 +117,16 @@ export const DRIVE_BULK_PLAN_SECONDS = HELD_CALL_TTL_SECONDS;
  * (ADR 0032 decision 3), so an undo can still run it.
  */
 export const DRIVE_BULK_UNDO_DAYS = 30;
+/**
+ * A folder copied at once (ADR 0053 decision 20): at most this many files and folders, the folder itself
+ * included, the same bound as a bulk plan because a copy is one.
+ */
+export const DRIVE_COPY_MAX_ITEMS = DRIVE_BULK_MAX_ITEMS;
+/**
+ * A folder downloaded as one zip (decision 21): at most this many files and this many bytes in all, so the
+ * archive never needs ZIP64 and one Worker streams it in one request.
+ */
+export const DRIVE_ZIP = { maxFiles: 1000, maxBytes: 2 * 1024 ** 3 } as const;
 
 /** Default storage quota per workspace, bytes. An owner may lower it; raising past it is an operator change. */
 export const DRIVE_DEFAULT_QUOTA = { personal: 10 * 1024 ** 3, team: 100 * 1024 ** 3 } as const;
@@ -301,6 +311,15 @@ export const DRIVE_TOOLS: readonly ToolPolicyDeclaration[] = [
     observe: { tool: "get_file", arguments: { file: "/arguments/file", share: "/result/shareId" }, fields: { "/result/share/role": "/arguments/role" } },
   },
   { name: "unshare_file", effect: "write", cardinality: { records: 1 }, compensation: "manual" },
+  // A copy is a new file reading the same stored bytes (ADR 0053 decision 20): taken back by trashing it.
+  {
+    name: "copy_file",
+    effect: "write",
+    target: { argument: "file" },
+    cardinality: { records: 1 },
+    compensation: { tool: "trash_file", arguments: { file: "/result/urn" } },
+    observe: { tool: "get_file", arguments: { file: "/result/urn" }, fields: { "/result/versionId": "/result/versionId" } },
+  },
   // Bulk changes answer a plan first and change only what the plan named. The plan is a read: it changes no
   // file. Applying it is a write over as many files as the plan holds (`count`, checked against the plan), and
   // it is taken back by applying the plan its answer names, which puts each file it changed back.
@@ -308,6 +327,8 @@ export const DRIVE_TOOLS: readonly ToolPolicyDeclaration[] = [
   // then checks each file itself and skips any changed since, so an undo never overwrites later work.
   { name: "plan_bulk", effect: "read", output: "untrusted" },
   { name: "get_bulk_plan", effect: "read", output: "untrusted" },
+  // Copying a folder is a plan too: `plan_copy` changes nothing, `apply_bulk_plan` makes the copies, and its undo trashes them.
+  { name: "plan_copy", effect: "read", output: "untrusted" },
   {
     name: "apply_bulk_plan",
     effect: "write",
@@ -417,6 +438,18 @@ export interface DriveRequestReceipt {
   blocked: boolean;
 }
 
+/** A planned folder copy: what it makes, and what the caller must hand back to make it. */
+export interface DriveCopyPlan {
+  plan: string;
+  digest: string;
+  count: number;
+  expiresAt: string;
+  folders: number;
+  files: number;
+  /** Left out: blocked or unscanned files, and anything past the bound. */
+  left: number;
+}
+
 export interface DriveUsage {
   bytes: number;
   quota: number;
@@ -487,6 +520,19 @@ export interface DriveService {
   /** A short-lived URL the page can put in an `<img>` or a download link. */
   contentUrl(caller: DriveCaller, fileId: string, opts?: { download?: boolean }): Promise<DriveResult<{ url: string; expiresAt: string }>>;
   usage(caller: DriveCaller): Promise<DriveUsage>;
+  /**
+   * Copy a file (ADR 0053 decision 20) into a folder or the top of a space the caller may add to, in the same
+   * workspace. The copy reads the same stored bytes, so it adds nothing to the workspace's storage.
+   */
+  copy(caller: DriveCaller, fileId: string, into: { space: DriveSpace; folderId: string | null }): Promise<DriveResult<DriveFile>>;
+  /** Plan copying a folder with everything in it: changes nothing; `applyPlan` makes the copies the plan lists. */
+  planCopy(caller: DriveCaller, folderId: string, into: { space: DriveSpace; folderId: string | null }): Promise<DriveResult<DriveCopyPlan>>;
+  /** Apply a plan its caller made, exactly as planned (ADR 0053 decision 17). */
+  applyPlan(caller: DriveCaller, plan: { plan: string; digest: string; count: number }): Promise<DriveResult<{ applied: number; skipped: number }>>;
+  /** A short-lived URL that downloads a folder as one zip (decision 21): the files the caller may read in it, as they are when it is made. */
+  zipUrl(caller: DriveCaller, folderId: string): Promise<DriveResult<{ url: string; expiresAt: string; files: number; left: number }>>;
+  /** Whether deleting a trashed file forever would delete the last copy of its bytes the caller can see, asked before purging (decision 22). */
+  purgeCheck(caller: DriveCaller, fileId: string): Promise<DriveResult<{ lastCopy: boolean }>>;
   accountsEvent(envelope: unknown): Promise<{ applied: boolean }>;
 }
 

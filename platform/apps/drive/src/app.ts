@@ -18,6 +18,7 @@ import {
   readLink,
   readThumbnail,
   readSigned,
+  readZip,
   requestPutPart,
   requestUploadStatus,
   signedUrl,
@@ -421,6 +422,25 @@ export function createApp(deps: Deps) {
       if (range) await first.object.body.cancel();
       // A version's bytes never change, so the browser may keep them for as long as the URL lives.
       return serve(c, r, range, { download: r.download, cache: `private, max-age=${Math.max(0, exp - Math.floor(d.now() / 1000))}` });
+    } catch (err) {
+      return failed(c, err);
+    }
+  });
+
+  // A folder as one zip (ADR 0053 decision 21), under the same five-minute signature as a file's URL.
+  app.get("/z/:ticket", async (c) => {
+    const limited = await byAddress(c, "transfer");
+    if (limited) return limited;
+    try {
+      const z = await readZip(d, c.req.param("ticket"), Number(c.req.query("exp")), c.req.query("sig") ?? "");
+      return new Response(z.body, {
+        headers: {
+          "content-type": "application/zip",
+          "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(`${z.name}.zip`)}`,
+          "x-content-type-options": "nosniff",
+          "cache-control": "private, no-store",
+        },
+      });
     } catch (err) {
       return failed(c, err);
     }

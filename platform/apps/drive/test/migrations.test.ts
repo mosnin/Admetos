@@ -7,11 +7,11 @@ const columns = (raw: DatabaseSync, table: string) => (raw.prepare(`PRAGMA table
 describe("migrations", () => {
   it("apply from empty in order", () => {
     const files = migrationFiles();
-    expect(files).toEqual(["0001_init.sql", "0002_dedupe.sql", "0003_previews.sql", "0004_bulk_plans.sql", "0005_file_requests.sql", "0006_team_spaces.sql"]);
+    expect(files).toEqual(["0001_init.sql", "0002_dedupe.sql", "0003_previews.sql", "0004_bulk_plans.sql", "0005_file_requests.sql", "0006_team_spaces.sql", "0007_copies_and_zips.sql"]);
     const raw = new DatabaseSync(":memory:");
     migrate(raw, files);
     const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'file_text_%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
-    expect(tables).toEqual(["audit_log", "bulk_plan", "bulk_plan_item", "departed", "file", "file_text", "file_version", "folder", "idempotency", "member_mark", "org_usage", "outbox", "preview", "received_event", "share", "storage_day", "team", "team_member", "upload", "upload_part"].sort());
+    expect(tables).toEqual(["audit_log", "bulk_plan", "bulk_plan_item", "departed", "file", "file_text", "file_version", "folder", "idempotency", "member_mark", "org_usage", "outbox", "preview", "received_event", "share", "storage_day", "team", "team_member", "upload", "upload_part", "zip_ticket"].sort());
   });
 
   it("keep the audit log append-only", () => {
@@ -76,5 +76,16 @@ describe("migrations", () => {
     expect(folderIn("usr_a")).toThrow();
     expect(folderIn("tem_0123456789abcdefghijklmnop")).not.toThrow();
     expect(() => raw.prepare("INSERT INTO team (org_id, team_id) VALUES ('org_a', 'usr_a')").run()).toThrow();
+  });
+
+  it("keep every bulk plan when copies widen its operations", () => {
+    const raw = new DatabaseSync(":memory:");
+    migrate(raw, migrationFiles().filter((f) => f < "0007"));
+    raw.prepare("INSERT INTO bulk_plan (id, org_id, actor, op, items, count, digest, created_at, expires_at) VALUES ('bpl_1', 'org_a', 'user:usr_a', 'trash', '[]', 0, 'd', 1, 2)").run();
+    expect(() => raw.prepare("INSERT INTO bulk_plan (id, org_id, actor, op, items, count, digest, created_at, expires_at) VALUES ('bpl_2', 'org_a', 'user:usr_a', 'copy', '[]', 0, 'd', 1, 2)").run()).toThrow();
+    migrate(raw, ["0007_copies_and_zips.sql"]);
+    expect(raw.prepare("SELECT id, op FROM bulk_plan").all()).toEqual([{ id: "bpl_1", op: "trash" }]);
+    raw.prepare("INSERT INTO bulk_plan (id, org_id, actor, op, items, count, digest, created_at, expires_at) VALUES ('bpl_2', 'org_a', 'user:usr_a', 'copy', '[]', 0, 'd', 1, 2)").run();
+    expect(() => raw.prepare("INSERT INTO bulk_plan (id, org_id, actor, op, items, count, digest, created_at, expires_at) VALUES ('bpl_3', 'org_a', 'user:usr_a', 'zap', '[]', 0, 'd', 1, 2)").run()).toThrow();
   });
 });

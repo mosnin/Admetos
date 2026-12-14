@@ -182,6 +182,21 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   purge(c: DriveCaller, id: string) {
     return this.service().purge(c, id);
   }
+  purgeCheck(c: DriveCaller, id: string) {
+    return this.service().purgeCheck(c, id);
+  }
+  copy(c: DriveCaller, id: string, into: { space: DriveSpace; folderId: string | null }) {
+    return this.service().copy(c, id, into);
+  }
+  planCopy(c: DriveCaller, id: string, into: { space: DriveSpace; folderId: string | null }) {
+    return this.service().planCopy(c, id, into);
+  }
+  applyPlan(c: DriveCaller, plan: { plan: string; digest: string; count: number }) {
+    return this.service().applyPlan(c, plan);
+  }
+  zipUrl(c: DriveCaller, id: string) {
+    return this.service().zipUrl(c, id);
+  }
   restoreVersion(c: DriveCaller, id: string, versionId: string) {
     return this.service().restoreVersion(c, id, versionId);
   }

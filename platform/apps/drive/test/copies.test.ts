@@ -1,0 +1,193 @@
+import { describe, expect, it } from "vitest";
+import { buildCompensatingCall, DRIVE_COPY_MAX_ITEMS, DRIVE_TOOLS, driveUrn } from "@admetos/contracts";
+import { applyBulkPlan, copyFile, createFolder, getFile, listFolder, planCopy, purge, purgeCheck, readContent, share, trash, writeFile, zipUrl, ZIP_NOTE } from "../src/drive.js";
+import { crc32 } from "../src/zip.js";
+import { ADA, agent, BOB, CAROL, http, ORG, person, text, world } from "./harness.js";
+
+const EICAR = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
+const body = async (r: { object: { body: ReadableStream<Uint8Array> } }) => new TextDecoder().decode(await new Response(r.object.body).arrayBuffer());
+
+/** A stored-only zip's entries, read back through its central directory, each checked against its CRC. */
+function unzip(bytes: Uint8Array): Map<string, string> {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const end = bytes.length - 22;
+  expect(v.getUint32(end, true)).toBe(0x06054b50);
+  const count = v.getUint16(end + 10, true);
+  let at = v.getUint32(end + 16, true);
+  const out = new Map<string, string>();
+  for (let i = 0; i < count; i++) {
+    expect(v.getUint32(at, true)).toBe(0x02014b50);
+    const crc = v.getUint32(at + 16, true);
+    const size = v.getUint32(at + 20, true);
+    const nameLen = v.getUint16(at + 28, true);
+    const local = v.getUint32(at + 42, true);
+    const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLen));
+    const localName = v.getUint16(local + 26, true);
+    const data = bytes.subarray(local + 30 + localName, local + 30 + localName + size);
+    expect(crc32(data)).toBe(crc);
+    out.set(name, new TextDecoder().decode(data));
+    at += 46 + nameLen;
+  }
+  return out;
+}
+
+describe("copies (decision 20)", () => {
+  it("copy a file as a new file reading the same bytes, counting them once, with an event and an audit row", async () => {
+    const w = world();
+    const f = await writeFile(w.drive, person(ADA), { name: "plan.txt", bytes: text("the plan") });
+    const used = w.usageRow()!.used_bytes;
+    const c = await copyFile(w.drive, person(ADA), f.id, { folderId: null });
+    expect(c).toMatchObject({ name: "Copy of plan.txt", sha256: f.sha256, bytes: f.bytes, scan: "clean", version: 1 });
+    expect(c.id).not.toBe(f.id);
+    expect(w.usageRow()!.used_bytes).toBe(used);
+    expect(await body(await readContent(w.drive, person(BOB), c.id))).toBe("the plan");
+    expect(w.outbox().at(-1)).toMatchObject({ type: "com.admetos.drive.file.created", subject: driveUrn("file", c.id) });
+    expect(w.audit().at(-1)).toMatchObject({ action: "file.copied", target: c.id });
+    // Into another folder it keeps its name; shares stay with the original.
+    await share(w.drive, person(ADA), f.id, { grantee: { kind: "person", userId: CAROL }, role: "viewer" });
+    const dir = await createFolder(w.drive, person(ADA), { parentId: null, name: "Out" });
+    const c2 = await copyFile(w.drive, person(ADA), f.id, { folderId: dir.id });
+    expect(c2.name).toBe("plan.txt");
+    expect((await getFile(w.drive, person(ADA), c2.id)).shares).toEqual([]);
+  });
+
+  it("keep the bytes when the original is purged, and count them on the copy", async () => {
+    const w = world();
+    const f = await writeFile(w.drive, person(ADA), { name: "a.txt", bytes: text("keep me") });
+    const c = await copyFile(w.drive, person(ADA), f.id, { folderId: null });
+    await trash(w.drive, person(ADA), f.id);
+    expect(await purgeCheck(w.drive, person(ADA), f.id)).toEqual({ lastCopy: false });
+    expect(await purge(w.drive, person(ADA), f.id)).toEqual({ lastCopy: false });
+    expect(w.usageRow()!.used_bytes).toBe(7);
+    expect(await body(await readContent(w.drive, person(ADA), c.id))).toBe("keep me");
+    await trash(w.drive, person(ADA), c.id);
+    // The last copy: asked first, then purged, and nothing is left counted.
+    expect(await purgeCheck(w.drive, person(ADA), c.id)).toEqual({ lastCopy: true });
+    expect(await purge(w.drive, person(ADA), c.id)).toEqual({ lastCopy: true });
+    expect(w.usageRow()!.used_bytes).toBe(0);
+    expect([...w.blobs.objects.keys()].filter((k) => k.startsWith("o/"))).toEqual([]);
+  });
+
+  it("refuse what may not be copied: blocked, trashed, unreachable, another workspace's, or into a space out of reach", async () => {
+    const w = world();
+    const blocked = await writeFile(w.drive, person(ADA), { name: "bad.txt", bytes: text(EICAR) });
+    await expect(copyFile(w.drive, person(ADA), blocked.id, { folderId: null })).rejects.toMatchObject({ code: "blocked" });
+    const mine = await writeFile(w.drive, person(ADA), { space: { kind: "private", userId: ADA }, name: "mine.txt", bytes: text("x") });
+    await expect(copyFile(w.drive, person(BOB), mine.id, { folderId: null })).rejects.toMatchObject({ code: "not_found" });
+    // Reading is enough to copy, but only into a space the copier may add to.
+    await expect(copyFile(w.drive, person(BOB), mine.id, { folderId: null, space: { kind: "private", userId: ADA } })).rejects.toMatchObject({ code: "not_found" });
+    const f = await writeFile(w.drive, person(ADA), { name: "f.txt", bytes: text("f") });
+    await expect(copyFile(w.drive, person(BOB), f.id, { folderId: null, space: { kind: "private", userId: ADA } })).rejects.toMatchObject({ code: "forbidden" });
+    const theirs = await copyFile(w.drive, person(BOB), f.id, { folderId: null, space: { kind: "private", userId: BOB } });
+    expect(theirs.space).toEqual({ kind: "private", userId: BOB });
+    await trash(w.drive, person(ADA), f.id);
+    await expect(copyFile(w.drive, person(ADA), f.id, { folderId: null })).rejects.toMatchObject({ code: "conflict" });
+    const guest = await writeFile(w.drive, person(ADA), { name: "g.txt", bytes: text("g") });
+    const s = await share(w.drive, person(ADA, "admin"), guest.id, { grantee: { kind: "workspace", orgId: "org_other001" }, role: "viewer" });
+    await expect(copyFile(w.drive, person(BOB, "member", "org_other001", { consent: s.shareId }), guest.id, { folderId: null })).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("copy a folder by a plan applied exactly as planned, leaving out blocked files, and trash the copies on undo", async () => {
+    const w = world();
+    const top = await createFolder(w.drive, person(ADA), { parentId: null, name: "Project" });
+    const sub = await createFolder(w.drive, person(ADA), { parentId: top.id, name: "Drafts" });
+    await writeFile(w.drive, person(ADA), { folderId: top.id, name: "a.txt", bytes: text("a") });
+    await writeFile(w.drive, person(ADA), { folderId: sub.id, name: "b.txt", bytes: text("b") });
+    await writeFile(w.drive, person(ADA), { folderId: sub.id, name: "bad.txt", bytes: text(EICAR) });
+    const changed = await writeFile(w.drive, person(ADA), { folderId: sub.id, name: "c.txt", bytes: text("c") });
+    const used = w.usageRow()!.used_bytes;
+    const plan = await planCopy(w.drive, person(ADA), { folderId: top.id, into: { folderId: null } });
+    expect(plan).toMatchObject({ folders: 2, files: 3, left: 1, count: 5 });
+    // Planning makes nothing.
+    expect((await listFolder(w.drive, person(ADA), { folderId: null })).folders.map((f) => f.name)).toEqual(["Project"]);
+    await writeFile(w.drive, person(ADA), { name: "c.txt", bytes: text("c2"), replaceFileId: changed.id });
+    const done = await applyBulkPlan(w.drive, person(ADA), { plan: plan.plan, digest: plan.digest, count: plan.count });
+    expect(done.op).toBe("copy");
+    expect(done.applied).toHaveLength(2);
+    expect(done.skipped).toEqual([{ file: changed.id, reason: "changed" }]);
+    const root = await listFolder(w.drive, person(ADA), { folderId: null });
+    const copy = root.folders.find((f) => f.name === "Copy of Project")!;
+    const inCopy = await listFolder(w.drive, person(ADA), { folderId: copy.id });
+    expect(inCopy.files.map((f) => f.name)).toEqual(["a.txt"]);
+    const drafts = await listFolder(w.drive, person(ADA), { folderId: inCopy.folders[0]!.id });
+    expect(drafts.files.map((f) => f.name)).toEqual(["b.txt"]);
+    // The new version of c.txt counts its two bytes; the copies count none.
+    expect(w.usageRow()!.used_bytes).toBe(used + 2);
+    // Applying again answers the same; the undo trashes the copies and nothing else.
+    expect(await applyBulkPlan(w.drive, person(ADA), { plan: plan.plan, digest: plan.digest, count: plan.count })).toEqual(done);
+    const undo = await applyBulkPlan(w.drive, person(ADA), done.undo);
+    expect(undo).toMatchObject({ op: "trash", applied: done.applied });
+    expect((await listFolder(w.drive, person(ADA), { folderId: copy.id })).files).toEqual([]);
+    expect((await listFolder(w.drive, person(ADA), { folderId: top.id })).files.map((f) => f.name)).toEqual(["a.txt"]);
+  });
+
+  it("bound a folder copy, refuse a copy into itself, and let only the planner apply it", async () => {
+    const w = world();
+    const top = await createFolder(w.drive, person(ADA), { parentId: null, name: "Big" });
+    const inner = await createFolder(w.drive, person(ADA), { parentId: top.id, name: "In" });
+    await expect(planCopy(w.drive, person(ADA), { folderId: top.id, into: { folderId: inner.id } })).rejects.toMatchObject({ code: "invalid" });
+    const plan = await planCopy(w.drive, person(ADA), { folderId: top.id, into: { folderId: null } });
+    await expect(applyBulkPlan(w.drive, person(BOB), { plan: plan.plan, digest: plan.digest, count: plan.count })).rejects.toMatchObject({ code: "not_found" });
+    for (let i = 0; i < DRIVE_COPY_MAX_ITEMS; i++) await createFolder(w.drive, person(ADA), { parentId: inner.id, name: `f${i}` });
+    await expect(planCopy(w.drive, person(ADA), { folderId: top.id, into: { folderId: null } })).rejects.toMatchObject({ code: "too_large" });
+  });
+
+  it("offer copy_file and plan_copy to agents, taken back by trashing the copy", async () => {
+    const w = world();
+    const h = await http(w);
+    const token = await h.agentToken();
+    const f = await writeFile(w.drive, agent(), { name: "a.md", bytes: text("# a") });
+    const r = await h.tool(token, "copy_file", { file: f.urn });
+    expect(r.isError).toBeFalsy();
+    expect(r.structuredContent).toMatchObject({ name: "Copy of a.md" });
+    const decl = DRIVE_TOOLS.find((t) => t.name === "copy_file")!;
+    const back = buildCompensatingCall(decl.compensation as never, { arguments: { file: f.urn }, result: r.structuredContent });
+    expect(back).toEqual({ ok: true, call: { tool: "trash_file", arguments: { file: r.structuredContent.urn } } });
+    const dir = await createFolder(w.drive, agent(), { parentId: null, name: "D" });
+    const plan = (await h.tool(token, "plan_copy", { folder: dir.urn })).structuredContent;
+    expect(plan).toMatchObject({ folders: 1, files: 0, count: 1 });
+    const applied = await h.tool(token, "apply_bulk_plan", { plan: plan.plan, digest: plan.digest, count: plan.count });
+    expect(applied.isError).toBeFalsy();
+    expect(w.raw.prepare("SELECT count(*) AS n FROM folder WHERE org_id = ? AND name = 'Copy of D'").get(ORG)).toEqual({ n: 1 });
+  });
+});
+
+describe("folder downloads (decision 21)", () => {
+  it("zip what the caller may read, name what was left out, and serve it only under its signature", async () => {
+    const w = world();
+    const h = await http(w);
+    const top = await createFolder(w.drive, person(ADA), { parentId: null, name: "Pack" });
+    const sub = await createFolder(w.drive, person(ADA), { parentId: top.id, name: "Notes" });
+    await writeFile(w.drive, person(ADA), { folderId: top.id, name: "a.txt", bytes: text("alpha") });
+    await writeFile(w.drive, person(ADA), { folderId: top.id, name: "a.txt", bytes: text("again") });
+    await writeFile(w.drive, person(ADA), { folderId: sub.id, name: "ü.md", bytes: text("über") });
+    await writeFile(w.drive, person(ADA), { folderId: sub.id, name: "bad.txt", bytes: text(EICAR) });
+    const gone = await writeFile(w.drive, person(ADA), { folderId: top.id, name: "gone.txt", bytes: text("x") });
+    const z = await zipUrl(w.drive, person(BOB), top.id);
+    expect(z).toMatchObject({ files: 4, left: 1 });
+    await trash(w.drive, person(ADA), gone.id);
+    const res = await h.req(z.url.replace("https://drive.test", ""));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/zip");
+    expect(res.headers.get("content-disposition")).toContain("Pack.zip");
+    const files = unzip(new Uint8Array(await res.arrayBuffer()));
+    expect([...files.keys()]).toEqual(["a.txt", "a (2).txt", "Notes/ü.md", ZIP_NOTE]);
+    expect([files.get("a.txt"), files.get("a (2).txt")].sort()).toEqual(["again", "alpha"]);
+    expect(files.get("Notes/ü.md")).toBe("über");
+    expect(files.get(ZIP_NOTE)).toContain("Notes/bad.txt");
+    expect(files.get(ZIP_NOTE)).toContain("gone.txt");
+    expect((await h.req(z.url.replace("https://drive.test", "").replace(/sig=.*/, "sig=00"))).status).toBe(404);
+    w.clock.t += 301_000;
+    expect((await h.req(z.url.replace("https://drive.test", ""))).status).toBe(404);
+  });
+
+  it("refuse a folder out of reach, and one past the bound", async () => {
+    const w = world();
+    const mine = await createFolder(w.drive, person(ADA), { space: { kind: "private", userId: ADA }, parentId: null, name: "Mine" });
+    await expect(zipUrl(w.drive, person(BOB), mine.id)).rejects.toMatchObject({ code: "not_found" });
+    expect((await zipUrl(w.drive, person(ADA), mine.id)).files).toBe(0);
+    const big = await writeFile(w.drive, person(ADA), { folderId: mine.id, name: "big.bin", bytes: text("x") });
+    w.raw.prepare("UPDATE file SET bytes = ? WHERE id = ?").run(3 * 1024 ** 3, big.id);
+    await expect(zipUrl(w.drive, person(ADA), mine.id)).rejects.toMatchObject({ code: "too_large" });
+  });
+});
