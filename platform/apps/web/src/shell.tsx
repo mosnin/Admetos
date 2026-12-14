@@ -78,15 +78,13 @@ export function Shell({ children }: { children: ReactNode }) {
       { to: "/work", label: "Work", icon: Work, count: working || undefined },
       { to: "/chat", label: "Chat", icon: Chat },
       { to: "/drive", label: "Drive", icon: Drive },
-    ],
-    [
       { to: "/governance", label: "Approvals", icon: Governance, count: asks || undefined, attention: asks > 0 },
-      { to: "/connections", label: "Connections", icon: Connections },
-      { to: "/billing", label: "Billing", icon: Billing },
     ],
     team ? [{ to: "/org", label: "Members", icon: Org }] : [],
   ];
-  const places: Place[] = nav.flat().map(({ to, label, icon }) => ({ to, label, icon }));
+  // Connections and billing are managed on Accounts (ADR 0050), so they are not rows here: the workspace
+  // menu and search reach the app's summaries of them.
+  const places: Place[] = [...nav.flat(), ...WORKSPACE_PLACES].map(({ to, label, icon }) => ({ to, label, icon }));
   const pending = setup.status === "ready" && !setup.data.done ? setup.data : null;
   const ctx = useMemo<ShellCtx>(() => ({ openNav: () => (setFolded(false), setDrawer(true)), viewer: v, setCrumb, headerSlot: slot }), [v, slot]);
 
@@ -138,13 +136,23 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** Workspace settings that Accounts owns: in the workspace menu and search, not the sidebar. */
+const WORKSPACE_PLACES: Nav[] = [
+  { to: "/connections", label: "Connections", icon: Connections },
+  { to: "/billing", label: "Billing", icon: Billing },
+];
+
 function WorkspaceMenu({ viewer, compact }: { viewer: Viewer | null; compact?: boolean }) {
   const name = viewer?.workspace.name ?? "Admetos";
   const items = viewer
     ? [
         ...viewer.workspaces.map((w) => ({ label: w.name, checked: w.id === viewer.workspace.id, href: w.id === viewer.workspace.id ? undefined : accountsUrl(w, "members") })),
-        ...(viewer.workspace.personal ? [] : [{ label: "Invite people", href: "/org" }]),
-        { label: "Account", href: accountsUrl(viewer.workspace, "account") },
+        // A rule between the workspaces and what can be done in this one.
+        ...[
+          ...(viewer.workspace.personal ? [] : [{ label: "Invite people", href: "/org" }]),
+          ...WORKSPACE_PLACES.map(({ to, label }) => ({ label, href: to })),
+          { label: "Account", href: accountsUrl(viewer.workspace, "account") },
+        ].map((it, i) => (i === 0 ? { ...it, separator: true } : it)),
         { label: "Sign out", onSelect: signOut },
       ]
     : [];
@@ -186,7 +194,7 @@ function IconBtn({ label, onClick, children, className }: { label: string; onCli
 }
 
 function Sidebar({ open, onClose, onFold, onSearch, viewer, nav, agents, setup }: { open: boolean; onClose: () => void; onFold: () => void; onSearch: () => void; viewer: Viewer | null; nav: Nav[][]; agents: Agent[]; setup: SetupState | null }) {
-  const [main, control, workspace] = nav as [Nav[], Nav[], Nav[]];
+  const [main, workspace] = nav as [Nav[], Nav[]];
   return (
     <>
       {open ? <button type="button" aria-label="Close navigation" className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={onClose} /> : null}
@@ -217,11 +225,6 @@ function Sidebar({ open, onClose, onFold, onSearch, viewer, nav, agents, setup }
               <NavRow key={n.to} {...n} />
             ))}
           </div>
-          <Section title="Control">
-            {control.map((n) => (
-              <NavRow key={n.to} {...n} />
-            ))}
-          </Section>
           {workspace.length ? (
             <Section title="Workspace">
               {workspace.map((n) => (

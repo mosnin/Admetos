@@ -680,7 +680,8 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, onName,
       ) : (
         <EmptyLine>{q.trim() && !trash ? `No file matches “${q.trim()}”.` : filtered ? "No file here with these filters." : `No ${TAB_LABEL[l.tab].toLowerCase()} here.`}</EmptyLine>
       )}
-      <TableFoot shown={l.shown.length} total={l.rows.length} note={bytes(l.rows.reduce((n, d) => n + (d.sizeBytes ?? 0), 0)) || undefined} page={l.page} pages={l.pages} onPage={l.setPage} />
+      {/* No size here: a sum of what is listed is not the space used, and the space used tile is the one figure for that. */}
+      <TableFoot shown={l.shown.length} total={l.rows.length} page={l.page} pages={l.pages} onPage={l.setPage} />
     </Section>
   );
 }
