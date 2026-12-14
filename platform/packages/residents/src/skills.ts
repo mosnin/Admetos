@@ -30,10 +30,17 @@ import type { ModelMessage, ResidentRecord, SkillProposalEntry, ToolSpec } from 
 export const MAX_PROPOSALS_KEPT = 10;
 export const MAX_VERSIONS_KEPT = 20;
 
-/** Wakes a person caused: they go straight to the work route, because a person is waiting on the answer. */
-const PERSON_WAKES: readonly WakeKind[] = ["summons", "mention", "answer"];
+/**
+ * Wakes a person caused: they go straight to the work route, because a person is waiting on the answer. A home
+ * message (ADR 0076) is one: someone wrote to the resident and is waiting for it to reply.
+ */
+const PERSON_WAKES: readonly WakeKind[] = ["summons", "mention", "answer", "message"];
 
-/** The tier a turn starts on: triage only when a triage route is named and no person woke it. */
+/**
+ * The tier a turn starts on: triage only when a triage route is named and no person woke it (a summons, a mention,
+ * an answer to its question, or a message in its home conversation). Triage still offers `reply`, so a schedule or
+ * event wake that finds a home message already waiting can answer it without escalating.
+ */
 export function startingTier(spec: Pick<ResidentSpec, "triage">, wakes: readonly { kind: WakeKind }[]): ModelTier {
   if (!spec.triage) return "work";
   return wakes.some((w) => PERSON_WAKES.includes(w.kind)) ? "work" : "triage";

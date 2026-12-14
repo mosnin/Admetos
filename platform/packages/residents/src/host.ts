@@ -1102,8 +1102,9 @@ export class ResidentHost {
       const mayReply = heard.length > 0;
       const skills = r.spec.skills ?? [];
       let tier: ModelTier = startingTier(r.spec, wakes);
-      // On triage: read-only tools, `remember`, `recall_memory` (it only reads) and `reply` (answering the person who
-      // wrote is the cheapest useful thing it can do), and `escalate`. Asking a person and saving to Stored are work.
+      // On triage: read-only tools, `remember`, `recall_memory` (it only reads), `reply` when people wrote to it (a heard
+      // message starts the turn on work, so today triage does not meet one), and `escalate`. Asking a person and saving
+      // to Stored are work.
       // Without a triage route this is today's list.
       const offeredAt = (t: ModelTier) => (t === "triage" ? offered.filter((x) => x.readOnly) : offered);
       const toolsAt = (t: ModelTier): ToolSpec[] => [

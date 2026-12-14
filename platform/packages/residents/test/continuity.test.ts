@@ -552,30 +552,42 @@ describe("the home adapter", () => {
 });
 
 describe("the home conversation under model tiers (ADR 0076, 0077)", () => {
-  it("answers a home message on the triage route, with recall but no save, and acknowledges it once", async () => {
-    const tools: ToolSpec[] = [
-      ...TOOLS,
-      // Stored's own and Messaging's inbox are never offered, on either tier.
-      { name: RESIDENT_STORED_TOOLS.recall, description: "", inputSchema: { type: "object" }, readOnly: true },
-      { name: "messaging_inbox", description: "", inputSchema: { type: "object" }, readOnly: true },
-    ];
-    const w = world({ home: true, stored: true, tools });
+  const storedTools: ToolSpec[] = [
+    ...TOOLS,
+    // Stored's own and Messaging's inbox are never offered, on either tier.
+    { name: RESIDENT_STORED_TOOLS.recall, description: "", inputSchema: { type: "object" }, readOnly: true },
+    { name: "messaging_inbox", description: "", inputSchema: { type: "object" }, readOnly: true },
+  ];
+
+  it("answers a home message on the work route even with a triage route, because a person is waiting, and acknowledges it once", async () => {
+    const w = world({ home: true, stored: true, tools: storedTools });
     const r = await active(w, { wakes: [], triage: { via: "admetos", model: "provider/model-b" } });
     await w.host.deliver(ORG, wrote(w, r.governAgentId!, "Is the Acme renewal on track?"));
     w.state.now += HOME_SETTLE_MS;
     w.script.push(reply([{ name: "reply", arguments: { text: "Yes, it is on track." } }]), reply());
     await w.host.alarm(r.id);
-    // Every step ran on triage: answering never needed the work route.
-    expect(w.routes).toEqual(["provider/model-b", "provider/model-b"]);
-    expect(w.seen[0]!.tools).toEqual(["operate_list_tasks", "remember", "recall_memory", "reply", "escalate"]);
+    // A message in its home conversation is a person waking it: no weaker first pass.
+    expect(w.routes).toEqual(["provider/model-a", "provider/model-a"]);
+    expect(w.seen[0]!.tools).toEqual(["operate_list_tasks", "operate_create_task", "remember", "recall_memory", "save_memory", "reply"]);
     expect(w.replies.map((x) => x.text)).toEqual(["Yes, it is on track."]);
     expect(w.replies[0]!.untrusted).toBe(true);
     expect(w.acked).toEqual([w.inbox[0]!.id]);
     const [t] = (await w.host.turns(r.id, ORG, ADA))!;
-    expect(t!.turn).toMatchObject({ state: "completed", toolCalls: 0, tiers: { triage: { steps: 2 }, work: { steps: 0 } } });
+    expect(t!.turn).toMatchObject({ state: "completed", toolCalls: 0, tiers: { triage: { steps: 0 }, work: { steps: 2 } } });
     // Nothing more to read: no second answer, no second acknowledgement.
     await w.host.alarm(r.id);
     expect(w.replies).toHaveLength(1);
     expect(w.acked).toHaveLength(1);
+  });
+
+  it("offers recall but not save on triage for a wake no person caused", async () => {
+    const w = world({ home: true, stored: true, tools: storedTools });
+    const r = await active(w, { triage: { via: "admetos", model: "provider/model-b" } });
+    w.script.push(reply());
+    await w.host.deliver(ORG, taskEvent());
+    await w.host.alarm(r.id);
+    expect(w.routes).toEqual(["provider/model-b"]);
+    expect(w.seen[0]!.tools).toEqual(["operate_list_tasks", "remember", "recall_memory", "escalate"]);
+    expect(w.replies).toHaveLength(0);
   });
 });
