@@ -26,7 +26,7 @@ const STYLE = `
   [hidden] { display: none !important; }
 `;
 
-function notesBody(m: Mutation | null, port: number): string {
+function notesBody(m: Mutation | null, port: number, composerOpen = false): string {
   const nav = m === "nav" ? `<nav aria-label="Sections"><a href="/archive">Archive</a></nav>` : "";
   const dot = m === "dot" ? `<span class="dot"></span>` : "";
   const title = m === "term" ? "Payloads" : "Notes";
@@ -39,7 +39,7 @@ function notesBody(m: Mutation | null, port: number): string {
 <header><h1>${title}</h1>${dot}${nav}</header>
 <main>
   ${start}
-  <form id="form" hidden>
+  <form id="form"${composerOpen ? "" : " hidden"}>
     <label>Note <input id="text" autocomplete="off"></label>
     <label>Tag <input id="tag" autocomplete="off"></label>
     <button type="submit">Add</button>
@@ -123,7 +123,7 @@ export async function startFixture(): Promise<Fixture> {
     }
     if (path === "/other") {
       // The neighbour product. Under "dup" it offers the notes job again: the same job in two places.
-      const body = state.mutation === "dup" ? notesBody(null, port) : `<header><h1>Calendar</h1></header><main><p>Nothing is planned this week.</p></main>`;
+      const body = state.mutation === "dup" ? notesBody(null, port, true) : `<header><h1>Calendar</h1></header><main><p>Nothing is planned this week.</p></main>`;
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("Calendar", body));
       return;
     }
