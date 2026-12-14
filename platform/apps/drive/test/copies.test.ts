@@ -131,6 +131,37 @@ describe("copies (decision 20)", () => {
     expect(trashed("b.txt")).toEqual({ t: 0, via: null });
   });
 
+  it("leave a copied folder alone on undo once it holds something the copy did not make", async () => {
+    const w = world();
+    const top = await createFolder(w.drive, person(ADA), { parentId: null, name: "Project" });
+    const sub = await createFolder(w.drive, person(ADA), { parentId: top.id, name: "Drafts" });
+    await writeFile(w.drive, person(ADA), { folderId: sub.id, name: "b.txt", bytes: text("b") });
+    const live = (folderId: string) => w.raw.prepare("SELECT count(*) AS n FROM file WHERE folder_id IN (SELECT id FROM folder WHERE id = ? OR parent_id = ?) AND trashed_at IS NULL").get(folderId, folderId) as { n: number };
+    const copyOnce = async () => {
+      const plan = await planCopy(w.drive, person(ADA), { folderId: top.id, into: { folderId: null } });
+      const done = await applyBulkPlan(w.drive, person(ADA), { plan: plan.plan, digest: plan.digest, count: plan.count });
+      const copy = done.applied[0]!;
+      const drafts = (await listFolder(w.drive, person(ADA), { folderId: copy })).folders[0]!.id;
+      return { done, copy, drafts };
+    };
+    // Someone else uploads into a folder the copy made: the undo skips the copy and trashes nothing in it.
+    const one = await copyOnce();
+    await writeFile(w.drive, person(BOB), { folderId: one.drafts, name: "bob.txt", bytes: text("bob") });
+    const undone = await applyBulkPlan(w.drive, person(ADA), one.done.undo);
+    expect(undone.applied).toEqual([]);
+    expect(undone.skipped).toEqual([{ file: one.copy, reason: "changed_since" }]);
+    expect(live(one.copy).n).toBe(2);
+    expect(w.raw.prepare("SELECT count(*) AS n FROM folder WHERE trashed_at IS NOT NULL").get()).toEqual({ n: 0 });
+    // A new subfolder, even an empty one, holds it back too.
+    const two = await copyOnce();
+    await createFolder(w.drive, person(BOB), { parentId: two.copy, name: "Bob's" });
+    expect((await applyBulkPlan(w.drive, person(ADA), two.done.undo)).skipped).toEqual([{ file: two.copy, reason: "changed_since" }]);
+    // With nothing added, the undo trashes the copy as before.
+    const three = await copyOnce();
+    expect((await applyBulkPlan(w.drive, person(ADA), three.done.undo)).applied).toEqual([three.copy]);
+    expect(live(three.copy).n).toBe(0);
+  });
+
   it("let a person copy what they can read anywhere they may add to, and keep an agent's copy in its source's space", async () => {
     const w = world();
     const mine = await writeFile(w.drive, person(ADA), { space: { kind: "private", userId: ADA }, name: "notes.txt", bytes: text("mine") });

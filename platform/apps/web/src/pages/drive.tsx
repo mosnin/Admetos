@@ -291,7 +291,10 @@ export function DrivePage() {
               onClick={() => {
                 const u = undo;
                 setUndo(null);
-                void act("Undoing", () => client.driveApplyPlan(u));
+                void act("Undoing", async () => {
+                  // A copy someone has added to since is left as it is, and says so.
+                  if ((await client.driveApplyPlan(u)).skipped) setError("Not undone: someone added to it since.");
+                });
               }}
             >
               Undo
