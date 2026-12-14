@@ -98,10 +98,11 @@ describe("PDF text", () => {
 
   describe("bounds what it holds while it reads, not only what it says", () => {
     const stats = (): PdfStats => ({ inflated: 0, longestToken: 0, steps: 0, retained: 0, peakRetained: 0 });
-    const timed = async (doc: Uint8Array, cap: number, st: PdfStats) => {
-      const started = Date.now();
+    // Work is the parser's own step count, not wall-clock time, so a slow runner cannot fail it.
+    const bounded = async (doc: Uint8Array, cap: number, st: PdfStats) => {
       const t = await pdfText(doc, cap, st);
-      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(st.steps).toBeGreaterThan(0);
+      expect(st.steps).toBeLessThanOrEqual(MAX_WORK);
       if (t !== null) expect(t.length).toBeLessThanOrEqual(cap);
       return t;
     };
@@ -110,7 +111,7 @@ describe("PDF text", () => {
       const doc = pdf([...page(helvetica), await deflate(`BT /F1 12 Tf (${"a".repeat(12 * 1024 * 1024)}) Tj ET`)]);
       expect(doc.length).toBeLessThan(64 * 1024);
       const st = stats();
-      await timed(doc, 262_144, st);
+      await bounded(doc, 262_144, st);
       expect(st.inflated).toBeGreaterThan(0);
       expect(st.inflated).toBeLessThanOrEqual(MAX_STREAM_BYTES);
       expect(st.longestToken).toBeLessThanOrEqual(MAX_STRING_BYTES);
@@ -119,16 +120,16 @@ describe("PDF text", () => {
     it("a huge hex string keeps only its first bytes", async () => {
       const doc = pdf([...page(helvetica), await deflate(`BT /F1 12 Tf <${"41".repeat(1024 * 1024)}> Tj ET`)]);
       const st = stats();
-      const t = await timed(doc, 262_144, st);
+      const t = await bounded(doc, 262_144, st);
       expect(st.longestToken).toBe(MAX_STRING_BYTES);
       expect(t).toBe("A".repeat(MAX_STRING_BYTES));
     });
 
     it("deeply nested and very long arrays", async () => {
       const nested = pdf([...page(helvetica), await deflate(`BT /F1 12 Tf ${"[".repeat(1_000_000)} (lost) Tj ET`)]);
-      expect(await timed(nested, 1000, stats())).toBeNull();
+      expect(await bounded(nested, 1000, stats())).toBeNull();
       const long = pdf([...page(helvetica), await deflate(`BT /F1 12 Tf [${"(a) ".repeat(500_000)}] TJ (end) Tj ET`)]);
-      const t = await timed(long, 1_000_000, stats());
+      const t = await bounded(long, 1_000_000, stats());
       expect(t!.endsWith("end")).toBe(true);
       expect(t!.length).toBeLessThan(70_000);
     });
@@ -145,7 +146,7 @@ describe("PDF text", () => {
         big,
       ]);
       const st = stats();
-      const t = await timed(doc, 1000, st);
+      const t = await bounded(doc, 1000, st);
       expect(st.inflated).toBe(MAX_INFLATED_BYTES);
       expect(t).toBe("kept\nkept");
     });
@@ -161,9 +162,7 @@ describe("PDF text", () => {
       const doc = pdf([...page("<< /Type /Font /Subtype /Type0 /ToUnicode 6 0 R >>"), await deflate("BT /F1 10 Tf <20000000000000> Tj ET"), { dict: "", data: await deflate(new TextDecoder().decode(cmap)) }]);
       expect(doc.length).toBeLessThan(1024);
       const st = stats();
-      const started = Date.now();
       expect(await pdfText(doc, 1000, st)).toBeNull();
-      expect(Date.now() - started).toBeLessThan(2000);
       expect(st.steps).toBeGreaterThan(0);
       expect(st.steps).toBeLessThan(10_000);
     });
@@ -172,9 +171,7 @@ describe("PDF text", () => {
       const ranges = "<00000000> <FFFFFFFF> <0041>\n".repeat(1000) + "<0000FFFF> <00000000> <0041>\n";
       const cmap = await deflate(`begincmap 1 begincodespacerange <00000000> <FFFFFFFF> endcodespacerange 1001 beginbfrange ${ranges} endbfrange endcmap`);
       const st = stats();
-      const started = Date.now();
       expect(await pdfText(await composite(cmap, "BT /F1 10 Tf <00000000000000010000000200000003> Tj ET"), 1000, st)).toBe("ABCD");
-      expect(Date.now() - started).toBeLessThan(5000);
       // At most 2^18 entries (fewer once the map has used the document's memory), each a step, plus the reading of the file.
       expect(st.steps).toBeGreaterThan(100_000);
       expect(st.steps).toBeLessThan((1 << 18) + 200_000);
@@ -193,10 +190,10 @@ describe("PDF text", () => {
       for (const [shape, body] of Object.entries(shapes)) {
         const doc = text(`%PDF-1.4\n${body}`);
         const st = stats();
-        const started = Date.now();
         expect(await pdfText(doc, 1000, st), shape).toBeNull();
-        expect(Date.now() - started, shape).toBeLessThan(1000);
+        // Every byte is paid for, and no shape costs more than a few steps a byte.
         expect(st.steps, shape).toBeGreaterThanOrEqual(doc.length);
+        expect(st.steps, shape).toBeLessThanOrEqual(4 * doc.length);
       }
     });
 
@@ -211,9 +208,7 @@ describe("PDF text", () => {
         `<< /Length ${raw.length} >>\nstream\n${raw}\nendstream`,
       ]);
       const st = stats();
-      const started = Date.now();
       expect(await pdfText(doc, 1000, st)).toBeNull();
-      expect(Date.now() - started).toBeLessThan(10_000);
       // Without a budget this is 5,000 readings of 2 MB; the read stops once it has spent its work.
       expect(st.steps).toBeGreaterThan(MAX_WORK);
       expect(st.steps).toBeLessThan(MAX_WORK + 2 * raw.length + 1000);

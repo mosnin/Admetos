@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { AGENT_HOLD_TYPES, IDEMPOTENCY_META, TAINT_DEFAULT_WINDOW_SECONDS, isTainted, MESSAGING_EVENT_TYPES, QUESTION_TTL_MS, RESIDENT_EVENT_TYPES, UNTRUSTED_INPUT_META, agentHoldNoticeId, messagingUrn, residentUrn, type EventEnvelope, type QuestionRequest, type QuestionView, type TaintLabel } from "@admetos/contracts";
+import { AGENT_HOLD_TYPES, IDEMPOTENCY_META, TAINT_DEFAULT_WINDOW_SECONDS, isTainted, MESSAGING_EVENT_TYPES, QUESTION_TTL_MS, RESIDENT_EVENT_TYPES, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, agentHoldNoticeId, messagingUrn, residentUrn, type EventEnvelope, type QuestionRequest, type QuestionView, type TaintLabel } from "@admetos/contracts";
 import { createEvent } from "@admetos/sdk/events";
 import {
   ASK_RETRY_MS,
@@ -21,6 +21,7 @@ import {
   type AskPort,
   type GatewayOutcome,
   type GatewayPort,
+  type ModelMessage,
   type ModelPort,
   type ModelReply,
   type Person,
@@ -108,8 +109,10 @@ function world() {
     questions.set(id, { ...questions.get(id)!, status: "answered", answer: { message: `msg_${"1".repeat(32)}`, text, at: state.now, channel: "sms", senderProof: "carrier" } });
   const gatewayAnswer: { next: (name: string) => GatewayOutcome | Promise<GatewayOutcome> } = { next: () => ({ kind: "ok", content: "done", isError: false }) };
   const holds = { placed: [] as string[], captured: [] as number[], released: [] as string[], refuse: false };
+  const transcripts: ModelMessage[][] = [];
   const model: ModelPort = {
     async complete({ route, messages }) {
+      if (!transcripts.includes(messages)) transcripts.push(messages);
       const user = messages.find((m) => m.role === "user");
       if (user && messages.length === 2) prompts.push(user.content);
       if (modelFails.left > 0) {
@@ -157,7 +160,7 @@ function world() {
     clock: () => state.now,
     newId: () => `res_${String(++ids).padStart(26, "0")}`,
   });
-  return { state, store, alarms, floor, published, script, modelCalls, calls, gatewayAnswer, holds, host, prompts, modelFails, questions, asked, closed, messaging, answer };
+  return { state, store, alarms, floor, published, script, modelCalls, calls, gatewayAnswer, holds, host, prompts, modelFails, questions, asked, closed, messaging, answer, transcripts };
 }
 
 const spec = (over: Record<string, unknown> = {}) => ({
@@ -662,6 +665,11 @@ describe("asking a person (ADR 0071)", () => {
     const [t] = (await w.host.turns(r.id, ORG, ADA))!;
     expect(t!.turn).toMatchObject({ state: "completed", toolCalls: 1, note: "it asked a person and waits for the answer" });
     expect(t!.effects).toEqual([expect.objectContaining({ tool: "ask", state: "done" })]);
+    // The transcript it leaves answers both calls: the question, and the call it never made (ADR 0077).
+    expect(w.transcripts[0]!.filter((m) => m.role === "tool")).toEqual([
+      { role: "tool", toolCallId: "c0", content: "Asked; the answer wakes you in a later turn." },
+      { role: "tool", toolCallId: "c1", content: "Not run: the turn ended when it asked a person." },
+    ]);
     const rec = (await w.store.get(r.id))!;
     expect(rec.asking).toMatchObject({ id: w.asked[0]!.id, to: ADA.sub, expiresAt: T0 + QUESTION_TTL_MS });
     expect(residentView(rec, true).asking).toEqual({ question: "Which client is this for?", to: ADA.sub, expiresAt: new Date(T0 + QUESTION_TTL_MS).toISOString() });
@@ -1077,6 +1085,20 @@ describe("the gateway adapter", () => {
     const untrusted = { since: new Date(T0).toISOString(), app: "messaging", tool: "question" };
     await gw.call("tok", { ...call, untrusted }, signal());
     expect(seen[1]!.params._meta).toEqual({ [IDEMPOTENCY_META]: call.idempotencyKey, [UNTRUSTED_INPUT_META]: untrusted });
+  });
+  it("reads the gateway's label on an untrusted answer, and ignores one that is not a label (ADR 0077)", async () => {
+    const label = { since: new Date(T0).toISOString(), app: "operate", tool: "operate_list_tasks" };
+    const labelled = fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "x" }], _meta: { [UNTRUSTED_OUTPUT_META]: label } } }));
+    expect(await labelled.gw.call("t", call, signal())).toEqual({ kind: "ok", content: "x", isError: false, untrusted: label });
+    const junk = fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "x" }], _meta: { [UNTRUSTED_OUTPUT_META]: "yes" } } }));
+    expect(await junk.gw.call("t", call, signal())).toEqual({ kind: "ok", content: "x", isError: false });
+  });
+  it("reads the label on an app's own error, and none on the gateway's refusal (ADR 0077)", async () => {
+    const label = { since: new Date(T0).toISOString(), app: "operate", tool: "operate_create_task" };
+    const appError = fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, error: { code: -32602, message: "no", data: { _meta: { [UNTRUSTED_OUTPUT_META]: label } } } }));
+    expect(await appError.gw.call("t", call, signal())).toEqual({ kind: "refused", message: "no", untrusted: label });
+    const refusal = fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, error: { code: -32601, message: "unknown tool" } }));
+    expect(await refusal.gw.call("t", call, signal())).toEqual({ kind: "refused", message: "unknown tool" });
   });
 });
 

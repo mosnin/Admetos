@@ -231,6 +231,16 @@ export type TaintLabel = z.infer<typeof TaintLabel>;
  */
 export const UNTRUSTED_INPUT_META = "com.admetos/untrusted-input";
 
+/**
+ * Where the gateway tells a caller that a tool's answer is untrusted output
+ * (ADR 0040, ADR 0077): `result._meta[UNTRUSTED_OUTPUT_META]`, the taint label
+ * it recorded for the chain when it returned the answer. Set by the gateway
+ * alone on every answer from a tool not declared `output: "trusted"`; a value
+ * an app put there is removed first. A caller that keeps what it read (a
+ * resident's memory, a proposed skill) carries the label forward with it.
+ */
+export const UNTRUSTED_OUTPUT_META = "com.admetos/untrusted-output";
+
 export const PolicyContext = z.object({
   traceId: TraceId,
   /** When the gateway asked, ISO 8601. */

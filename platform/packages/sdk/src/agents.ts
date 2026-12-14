@@ -1,4 +1,4 @@
-import { RESIDENTS_URL, type AgentHold, type AgentHoldRequest, type RegistryEntry, type ResidentTransition, type ResidentTurnView, type ResidentView } from "@admetos/contracts";
+import { RESIDENTS_URL, type AgentHold, type AgentHoldRequest, type RegistryEntry, type ResidentSkillProposalView, type ResidentTransition, type ResidentTurnView, type ResidentView } from "@admetos/contracts";
 
 /**
  * Typed clients for always-on agents (ADR 0054) and the agent registry
@@ -79,5 +79,10 @@ export function residentsClient(opts: ClientOptions) {
     move: (id: string, t: ResidentTransition, version?: number) => request<{ resident: ResidentView }>("POST", `${one(id)}/${t}`, undefined, version === undefined ? {} : { "if-match": String(version) }),
     summon: (id: string, note?: string) => request<{ queued: boolean }>("POST", `${one(id)}/summon`, note === undefined ? {} : { note }),
     turns: (id: string, limit = 20) => request<{ turns: ResidentTurnView[] }>("GET", `${one(id)}/turns?limit=${limit}`),
+    /** Its skill proposals, newest first (ADR 0077). The people who manage it only. */
+    proposals: (id: string) => request<{ proposals: ResidentSkillProposalView[] }>("GET", `${one(id)}/proposals`),
+    /** Accept or dismiss one. A person only; accepting adds the skill to its definition. */
+    decide: (id: string, proposal: string, decision: "accept" | "dismiss") =>
+      request<{ proposal: ResidentSkillProposalView; resident: ResidentView }>("POST", `${one(id)}/proposals/${encodeURIComponent(proposal.split(":").pop()!)}/${decision}`),
   };
 }

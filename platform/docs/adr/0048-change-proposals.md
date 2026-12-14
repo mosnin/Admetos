@@ -59,6 +59,10 @@ Govern: the policy set as the target (`urn:admetos:govern:policy_set:<workspace>
 - Govern's vendored kit stays at 0.4.2 for now: 0.5.0 also carries `lifecycle.role-change-out-of-order` (membership versions), which Govern does not apply yet. When it does, re-vendor and add the `proposalEvents` adapter (`proposalEnvelopes` in `src/test/improvement-memory.ts`).
 - Hand edits to policies are not yet versions; Podium prompts, Operate routing and Pipes loops are not yet targets.
 
+## Amendments
+
+- ADR 0077: residents propose skills (target kind `skill`, ref the resident's URN, hashes of its skill set) with a replay report that samples nothing, because a skill has no recorded decisions to be replayed against. Decision 5 gains a rule: a change to a `skill` or a `prompt` (`PERSON_ONLY_TARGETS`) is accepted only by a person, never by an agent under any mandate, since nothing can show it only tightens what an agent does. The agent layer (`agents`) publishes `proposal.offered`, `accepted`, `dismissed` and `expired` for them.
+
 ## Owner steps
 
 - Apply Govern migration `20261223_admetos_improvement_loop.sql`. No new environment variables; the sweep runs inside the existing `admetos-events` cron (CRON_SECRET as today).
