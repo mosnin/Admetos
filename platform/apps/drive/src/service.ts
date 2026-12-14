@@ -11,6 +11,11 @@ import {
   copyFile,
   planCopy,
   purgeCheck,
+  listActivity,
+  setEditLinks,
+  editLink,
+  startEditUpload,
+  rememberFolder,
   zipUrl,
   completeRequestUpload,
   completeUpload,
@@ -116,6 +121,11 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     }),
     zipUrl: (c, id) => result(() => zipUrl(d, person(c), id)),
     purgeCheck: (c, id) => result(() => purgeCheck(d, person(c), id)),
+    activity: (c, at) => result(() => listActivity(d, person(c), { target: activityTarget(at.target), cursor: at.cursor })),
+    setEditLinks: (c, on) => result(() => setEditLinks(d, person(c), on).then(done)),
+    editLink: (at) => asHolder(at, () => editLink(d, at.token)),
+    startEditUpload: (at, input) => asHolder(at, () => startEditUpload(d, at.token, input)),
+    rememberFolder: (c, id, on) => result(() => rememberFolder(d, person(c), id, on).then(done)),
     // The collab service asks for a file's room (ADR 0073). Read scope only: a room never needs more of Drive.
     roomAccess: (c, id) =>
       result(() => roomAccess(d, c.kind === "agent" ? { kind: "agent", orgId: c.orgId, agentId: c.agentId, scopes: [DRIVE_READ_SCOPE] } : { kind: "person", orgId: c.orgId, userId: c.userId, role: c.role, personal: false, scopes: [DRIVE_READ_SCOPE] }, id)),
@@ -123,4 +133,13 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
       return { applied: await applyAccountsEvent(d, envelope) };
     },
   };
+}
+
+/** A file or folder named by its Drive URN or its id; anything else is refused. */
+export function activityTarget(target: string | undefined): { kind: "file" | "folder"; id: string } | undefined {
+  if (target === undefined) return undefined;
+  const id = target.replace(/^urn:admetos:drive:(file|folder):/, "");
+  if (/^fil_[A-Za-z0-9]{8,40}$/.test(id)) return { kind: "file", id };
+  if (/^fld_[A-Za-z0-9]{8,40}$/.test(id)) return { kind: "folder", id };
+  throw new DriveError("invalid", "Name a file or a folder");
 }

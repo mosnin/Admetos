@@ -19,6 +19,8 @@ export const AppMetadata = z.object({
   mcpTools: z.array(ToolPolicyDeclaration).optional(),
   /** The manifest's `objects`: the app's nouns in the shared model, and where each opens (resolve.ts). */
   objects: z.array(ObjectDeclaration).optional(),
+  /** The manifest's `opens`: the files it can open from Drive, and where (resolve.ts `openersFor`, ADR 0053 decision 25). */
+  opens: z.array(z.object({ label: z.string(), types: z.array(z.string()), url: z.string() })).optional(),
   /** The manifest's `events.subscribes` filters: the most an installation can grant it on the bus (installations.ts). */
   subscribes: z.array(z.string()).optional(),
 });

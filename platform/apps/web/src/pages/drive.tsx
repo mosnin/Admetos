@@ -8,10 +8,10 @@ import { useSearchParams } from "react-router";
 import { fileAnchor } from "@admetos/collab/files";
 import type { Subject } from "../client/collab";
 import { ClientError } from "../client/port";
-import type { DriveCopyPlan, DriveFileDetail, DriveFolderView, DriveGranteeInput, DriveItem, DriveShareView, DriveSpaceChoice, Member, Team } from "../client/types";
+import type { DriveActivityRow, DriveCopyPlan, DriveFileDetail, DriveFolderView, DriveGranteeInput, DriveItem, DriveShareView, DriveSpaceChoice, Member, Team } from "../client/types";
 import { BrandLogo } from "../components/brand-logo";
 import { Discussion, PresenceStack } from "../components/collab";
-import { Add, Bot, ChevronLeft, Code, Copy, Delete, Document, Drive as DriveIcon, Folder, Gauge, type Icon, Person, Upload } from "../components/icons";
+import { Add, Bot, ChevronLeft, Code, Copy, Delete, Document, Drive as DriveIcon, Folder, Gauge, History, type Icon, Person, Upload } from "../components/icons";
 import { type Column, DataTable, Facts, FilterMenu, type MenuItem, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
@@ -165,6 +165,7 @@ export function DrivePage() {
   const [moving, setMoving] = useState<{ item: DriveItem; copy: boolean } | null>(null);
   const [copyPlan, setCopyPlan] = useState<{ item: DriveItem; plan: DriveCopyPlan } | null>(null);
   const [sharing, setSharing] = useState<DriveItem | null>(null);
+  const [activity, setActivity] = useState(false);
   const [purging, setPurging] = useState<DriveItem | null>(null);
   // Whether deleting forever loses the last copy of the bytes, asked when the confirmation opens (decision 22).
   const [lastCopy, setLastCopy] = useState<boolean | null>(null);
@@ -253,6 +254,7 @@ export function DrivePage() {
           actions={
             trash ? null : (
               <>
+                {personal ? null : <IconButton icon={History} label="Activity" onClick={() => setActivity(true)} />}
                 <IconButton icon={Delete} label="Trash" onClick={() => go({ view: "trash" })} />
                 <Button icon={Add} aria-label="New folder" onClick={() => setNaming({ kind: "folder" })}>
                   <span className="max-sm:hidden">New folder</span>
@@ -390,7 +392,8 @@ export function DrivePage() {
           {copyPlan?.plan.left ? ` ${plural(copyPlan.plan.left, "file")} the scan has not cleared stay out.` : null}
         </p>
       </Sheet>
-      {sharing ? <ShareSheet item={sharing} solo={personal} onChange={refresh} onClose={() => setSharing(null)} /> : null}
+      {sharing ? <ShareSheet item={sharing} solo={personal} editLinks={usage.status === "ready" && usage.data.editLinks === true} onChange={refresh} onClose={() => setSharing(null)} /> : null}
+      {activity ? <ActivitySheet editLinks={usage.status === "ready" && usage.data.editLinks === true} onChange={() => usage.reload()} onClose={() => setActivity(false)} /> : null}
       <Sheet
         open={purging !== null}
         onClose={() => setPurging(null)}
@@ -534,7 +537,11 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, onName,
       { label: file ? "Open" : "Open folder", onSelect: () => (file ? void window.open(openUrl(d.id), "_blank", "noopener") : onFolder(d.id)) },
       ...(file
         ? [{ label: "Download", href: openUrl(d.id, true) }, { label: "Details", onSelect: () => show(d) }, { label: "Rename", onSelect: () => onName(d) }, { label: "Move", onSelect: () => onMove(d) }]
-        : [{ label: "Download", href: zipUrl(d.id) }]),
+        : [
+            { label: "Download", href: zipUrl(d.id) },
+            // Stored remembers the text in it (ADR 0053 decision 26); Drive tells Stored ids, Stored reads the text.
+            { label: d.remembered ? "Forget in Stored" : "Remember in Stored", onSelect: () => void onAct(d.remembered ? "Forgetting" : "Remembering", () => client.driveRemember(d.id, !d.remembered)) },
+          ]),
       { label: "Make a copy", onSelect: () => onMove(d, true) },
       { label: "Share", onSelect: () => onShare(d) },
       { label: "Copy link", onSelect: () => void navigator.clipboard?.writeText(`${location.origin}/drive?${file ? `item=${encodeURIComponent(d.urn)}` : `folder=${encodeURIComponent(d.id)}`}`) },
@@ -728,14 +735,135 @@ function FileDetail({ id, onUpload, onShare, onAct }: { id: string; onUpload: (f
               ))}
             </ul>
           </div>
+          <OpenWith id={f.item.id} />
           <div>
             <h3 className="t-meta mb-1.5 text-faint">Shared with</h3>
             {f.shares.length ? <Shares shares={f.shares} onRemove={(s) => after("Removing access", () => client.driveUnshare(s.id))} /> : <p className="text-[0.8125rem] text-muted-foreground">Only people with access to this folder.</p>}
           </div>
+          <Activity target={f.item.id} />
           <Discussion subject={fileSubject(f)} />
         </div>
       )}
     </Load>
+  );
+}
+
+/** The apps that open this file (ADR 0053 decision 25). Absent when none does. */
+function OpenWith({ id }: { id: string }) {
+  const r = useResource(`drive:open-with:${id}`, (c) => c.driveOpenWith(id));
+  if (r.status !== "ready" || !r.data.length) return null;
+  return (
+    <div>
+      <h3 className="t-meta mb-1.5 text-faint">Open with</h3>
+      <div className="flex flex-wrap gap-2">
+        {r.data.map((o) => (
+          <a key={o.url} className="press hit inline-flex h-8 items-center gap-1.5 rounded-full bg-card px-3 text-[0.8125rem] font-medium text-foreground shadow-hairline hover:bg-muted" href={o.url} target="_blank" rel="noopener noreferrer">
+            <BrandLogo brand={o.app} size={16} />
+            {o.label}
+          </a>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const ACTION_WORD: Record<string, string> = {
+  "file.created": "added",
+  "file.versioned": "added a version",
+  "file.copied": "copied",
+  "file.renamed": "renamed",
+  "file.moved": "moved",
+  "file.trashed": "trashed",
+  "file.restored": "restored",
+  "file.deleted": "deleted",
+  "file.version_restored": "restored a version",
+  "file.shared": "shared",
+  "file.unshared": "removed access",
+  "folder.created": "made",
+  "folder.copied": "copied",
+  "folder.trashed": "trashed",
+  "folder.restored": "restored",
+  "folder.shared": "shared",
+  "folder.unshared": "removed access",
+  "folder.remembered": "asked Stored to remember",
+  "folder.forgotten": "asked Stored to forget",
+};
+const BY_WORD: Record<DriveActivityRow["by"]["kind"], string> = { user: "Someone", agent: "An agent", app: "An app", link: "Someone with a link", system: "Admetos" };
+
+export function activityLine(a: DriveActivityRow, withTarget: boolean): string {
+  const who = a.by.name ?? BY_WORD[a.by.kind];
+  const what = ACTION_WORD[a.action] ?? a.action.replace(/^[a-z_]+\./, "").replace(/_/g, " ");
+  return withTarget && a.targetName ? `${who} ${what} ${a.targetName}` : `${who} ${what}`;
+}
+
+/** What happened (ADR 0053 decision 23): a file's or folder's own rows, or the workspace's for an owner or admin. */
+function Activity({ target }: { target: string | null }) {
+  const client = useClient();
+  const r = useResource(`drive:activity:${target ?? "all"}`, (c) => c.driveActivity(target));
+  const [more, setMore] = useState<{ items: DriveActivityRow[]; cursor: string | null } | null>(null);
+  if (r.status === "error" && r.error.code === "forbidden") return <EmptyLine>Only owners and admins see the workspace's activity.</EmptyLine>;
+  return (
+    <div>
+      {target ? <h3 className="t-meta mb-1.5 text-faint">Activity</h3> : null}
+      <Load r={r} rows={3}>
+        {(page) => {
+          const items = [...page.items, ...(more?.items ?? [])];
+          const cursor = more ? more.cursor : page.cursor;
+          return items.length ? (
+            <>
+              <ul className="divide-y divide-border">
+                {items.map((a) => (
+                  <li key={a.id} className="flex items-center gap-3 py-2 text-[0.8125rem]">
+                    <span className="min-w-0 flex-1 truncate">{activityLine(a, target === null)}</span>
+                    <span className="t-meta tabular shrink-0 text-faint">{stamp(a.at)}</span>
+                  </li>
+                ))}
+              </ul>
+              {cursor ? (
+                <Button size="sm" variant="ghost" onClick={() => void client.driveActivity(target, cursor).then((p) => setMore({ items: [...(more?.items ?? []), ...p.items], cursor: p.cursor }))}>
+                  Older
+                </Button>
+              ) : null}
+            </>
+          ) : (
+            <EmptyLine>Nothing yet.</EmptyLine>
+          );
+        }}
+      </Load>
+    </div>
+  );
+}
+
+/** The workspace's activity, and whether managers may make edit links (ADR 0053 decisions 23 and 24). */
+function ActivitySheet({ editLinks, onChange, onClose }: { editLinks: boolean; onChange: () => void; onClose: () => void }) {
+  const client = useClient();
+  const all = useResource("drive:activity:all", (c) => c.driveActivity(null));
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Sheet open onClose={onClose} title="Activity" footer={<Button onClick={onClose}>Done</Button>}>
+      <div className="flex flex-col gap-4 px-5 py-4">
+        {all.status === "ready" ? (
+          <Segmented
+            label="Edit links"
+            value={editLinks ? "on" : "off"}
+            onChange={(v) => {
+              setError(null);
+              client.driveSetEditLinks(v === "on").then(onChange, (e: unknown) => setError(failed(e, "Changing edit links")));
+            }}
+            options={[
+              { value: "off", label: "Off" },
+              { value: "on", label: "On" },
+            ]}
+          />
+        ) : null}
+        {error ? (
+          <p role="alert" className="t-meta text-destructive">
+            {error}
+          </p>
+        ) : null}
+        <Activity target={null} />
+      </div>
+    </Sheet>
   );
 }
 
@@ -910,7 +1038,7 @@ const REQUEST_DAYS = ["1", "7", "30"] as const;
  * Share one file or folder: with a person, an agent, everyone in the workspace, or anyone holding a link. A
  * file's link opens it; a folder's link only takes uploads into it (a file request).
  */
-function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: boolean; onChange: () => void; onClose: () => void }) {
+function ShareSheet({ item, solo, editLinks, onChange, onClose }: { item: DriveItem; solo: boolean; editLinks: boolean; onChange: () => void; onClose: () => void }) {
   const client = useClient();
   const isFile = item.kind !== "folder";
   const detail = useResource(isFile ? `drive:file-shares:${item.id}` : `drive:folder-shares:${item.id}`, (c) => (isFile ? c.driveFile(item.id).then((d) => d.shares) : c.driveFolderShares(item.id)));
@@ -938,7 +1066,7 @@ function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: 
     setBusy(true);
     setError(null);
     try {
-      const r = grantee ? await client.driveShare(item.id, grantee, to === "link" ? "viewer" : role) : await client.driveRequestFiles(item.id, { days: Number(days), ...(note.trim() ? { note: note.trim() } : {}) });
+      const r = grantee ? await client.driveShare(item.id, grantee, to === "link" && !editLinks ? "viewer" : role) : await client.driveRequestFiles(item.id, { days: Number(days), ...(note.trim() ? { note: note.trim() } : {}) });
       setAdded((a) => [...a, r.share]);
       setLink(r.linkUrl);
       setWho("");
@@ -988,8 +1116,23 @@ function ShareSheet({ item, solo, onChange, onClose }: { item: DriveItem; solo: 
             </label>
           )
         ) : null}
+        {to === "link" && editLinks ? (
+          // An edit link (ADR 0053 decision 24) lasts a week at most.
+          <Segmented
+            label="Access"
+            value={role}
+            onChange={(v) => {
+              setRole(v);
+              if (v === "editor" && Number(days) > 7) setDays("7");
+            }}
+            options={[
+              { value: "viewer", label: "Can view" },
+              { value: "editor", label: "Can edit" },
+            ]}
+          />
+        ) : null}
         {to === "link" || to === "request" ? (
-          <Segmented label="Link lasts" value={days} onChange={setDays} options={(to === "request" ? REQUEST_DAYS : DAYS).map((d) => ({ value: d, label: d === "1" ? "1 day" : `${d} days` }))} />
+          <Segmented label="Link lasts" value={days} onChange={setDays} options={(to === "request" ? REQUEST_DAYS : to === "link" && editLinks && role === "editor" ? DAYS.filter((d) => Number(d) <= 7) : DAYS).map((d) => ({ value: d, label: d === "1" ? "1 day" : `${d} days` }))} />
         ) : (
           <Segmented
             label="Access"

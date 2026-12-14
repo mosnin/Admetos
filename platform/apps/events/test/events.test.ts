@@ -1434,6 +1434,25 @@ describe("installations", () => {
     expect((await h.call("POST", "/v1/subscriptions", await subTok("operate", ORG_B), { filter: "com.admetos.*", endpoint: "https://hooks.example.com/b" })).status).toBe(201);
   });
 
+  it("gives a remembered folder's events to Stored alone, in deliveries and in the log", async () => {
+    h.state.installs.set(`${ORG_A.id}/drive`, { scopes: ["events:publish", "events:subscribe"], subscribes: ["com.admetos.*"] });
+    for (const app of ["stored", "operate"]) {
+      const r = await h.call("POST", "/v1/subscriptions", await subTok(app), { filter: "com.admetos.drive.*", endpoint: `https://hooks.example.com/${app}` });
+      expect(r.status).toBe(201);
+    }
+    const memory = ev("drive", ORG_A.id, { type: "com.admetos.drive.memory.file_added", actortype: "system", actorid: "drive", data: { fileId: "fil_x" } });
+    const created = ev("drive", ORG_A.id, { type: "com.admetos.drive.file.created", actortype: "system", actorid: "drive", data: { fileId: "fil_x" } });
+    expect((await h.call("POST", "/v1/events", await machine("drive", "events:publish"), { events: [memory, created] })).status).toBeLessThan(300);
+    await h.drain();
+    const to = (app: string) => h.posts.filter((p) => p.url.includes(`/${app}`)).map((p) => (JSON.parse(p.body) as { type: string }).type).sort();
+    expect(to("stored")).toEqual(["com.admetos.drive.file.created", "com.admetos.drive.memory.file_added"]);
+    expect(to("operate")).toEqual(["com.admetos.drive.file.created"]);
+    const read = async (app: string) => ((await h.call("GET", "/v1/events", await subTok(app))).json.events as { type: string }[]).map((e) => e.type);
+    expect(await read("stored")).toContain("com.admetos.drive.memory.file_added");
+    expect(await read("operate")).not.toContain("com.admetos.drive.memory.file_added");
+    expect(await read("operate")).toContain("com.admetos.drive.file.created");
+  });
+
   it("refuses a machine token whose installation no longer grants events:publish", async () => {
     h.state.installs.set(`${ORG_A.id}/operate`, { scopes: ["events:subscribe"], subscribes: ["com.admetos.*"] });
     const r = await h.call("POST", "/v1/events", await machine("operate", "events:publish"), {

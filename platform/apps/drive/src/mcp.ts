@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DRIVE_BULK_MAX_ITEMS, DRIVE_INLINE_BYTES, DRIVE_READ_SCOPE, DRIVE_TOOLS, DRIVE_WRITE_SCOPE, DriveRole, DriveShareId, driveUrn, parseUrn, TeamId, type DriveShare } from "@admetos/contracts";
-import { applyBulkPlan, copyFile, createFolder, DriveError, getBulkPlan, getFile, getFolder, listFolder, moveFile, planBulk, planCopy, readFileText, restore, restoreVersion, search, share, sharedWith, trash, unshare, writeFile, type Drive, type Principal } from "./drive.js";
+import { applyBulkPlan, copyFile, createFolder, DriveError, getBulkPlan, getFile, getFolder, listActivity, listFolder, moveFile, planBulk, planCopy, readFileText, restore, restoreVersion, search, share, sharedWith, trash, unshare, writeFile, type Drive, type Principal } from "./drive.js";
 import { canonicalJson, sha256Hex } from "./util.js";
 
 /**
@@ -55,6 +55,7 @@ const SCHEMAS: Record<string, z.ZodObject> = {
   // Where a copy lands: a folder, or the top of the workspace's space or a team's.
   copy_file: z.object({ file: OnlyFileUrn, folder: FolderUrn.optional(), team: TeamId.optional() }).strict(),
   plan_copy: z.object({ folder: FolderUrn, into: FolderUrn.optional(), team: TeamId.optional() }).strict(),
+  list_activity: z.object({ file: z.union([OnlyFileUrn, FolderUrn]), cursor: z.string().max(80).optional() }).strict(),
   apply_bulk_plan: z
     .object({
       plan: z.string().regex(/^bpl_[A-Za-z0-9]{16,40}$/),
@@ -79,13 +80,14 @@ const DESCRIPTIONS: Record<string, string> = {
   share_file: "Share a file with a person, an agent, a workspace, or anyone with a link (view only, ending within 90 days).",
   unshare_file: "End a share.",
   copy_file: "Copy a file into a folder, or the top of the workspace's Drive or a team's. The copy shares the stored bytes, so it uses no more storage.",
+  list_activity: "What happened to a file, or to a folder and what is directly in it, newest first: who did what and when. Pass the cursor back for older rows.",
   plan_copy: "Plan copying a folder with everything in it: changes nothing, and answers how many folders and files it would make and a plan to apply with apply_bulk_plan.",
   plan_bulk: "Plan moving, trashing or restoring several files: changes nothing, and answers each file it would change, those already done, those refused, and a plan to apply.",
   get_bulk_plan: "A plan you made: whether it is open, applied or expired, and once applied the files it changed and those it skipped.",
   apply_bulk_plan: "Apply a plan from plan_bulk, with its digest and count: changes only the files it listed that are as they were when planned, and answers the plan that puts them back.",
 };
 
-const READ_ONLY = new Set(["list_files", "search_files", "read_file", "get_file", "plan_bulk", "get_bulk_plan", "plan_copy"]);
+const READ_ONLY = new Set(["list_files", "search_files", "read_file", "get_file", "plan_bulk", "get_bulk_plan", "plan_copy", "list_activity"]);
 
 /** The `tools/list` result: every tool the manifest declares, named the same, with its scope for the gateway. */
 export function listTools() {
@@ -243,6 +245,11 @@ async function callTool(d: Drive, p: Principal, name: string, raw: unknown): Pro
     case "plan_copy": {
       const plan = await planCopy(d, p, { folderId: idOf(a.folder as string), into: { folderId: a.into ? idOf(a.into as string) : null, ...teamSpace(a) } });
       return ok({ ...plan });
+    }
+    case "list_activity": {
+      const urn = a.file as string;
+      const page = await listActivity(d, p, { target: { kind: urn.includes(":folder:") ? "folder" : "file", id: idOf(urn) }, cursor: a.cursor as string | undefined });
+      return ok({ ...page, items: page.items.map((i) => ({ ...i, target: driveUrn(i.target.startsWith("fld_") ? "folder" : "file", i.target) })) });
     }
     case "get_bulk_plan": {
       const g = await getBulkPlan(d, p, a.plan as string);

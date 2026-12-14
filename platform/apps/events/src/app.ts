@@ -17,6 +17,7 @@ import {
   dataBytes,
   hasScope,
   matchesFilter,
+  mayReceiveEvent,
   ObjectUrn,
   UniversalKind,
   QuietWatch,
@@ -464,7 +465,8 @@ export function createApp(deps: Deps) {
 
     const { results } = await db.prepare(sql).bind(...params).all<{ id: string; envelope: string }>();
     return c.json({
-      events: results.map((r) => JSON.parse(r.envelope) as EventEnvelope),
+      // A type only some apps may receive is left out for every other reader; the cursor still moves past it.
+      events: results.map((r) => JSON.parse(r.envelope) as EventEnvelope).filter((e) => mayReceiveEvent(reader, e.type)),
       next: results.length ? results[results.length - 1]!.id : (q.data.after ?? null),
     });
   });

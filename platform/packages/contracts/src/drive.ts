@@ -127,6 +127,12 @@ export const DRIVE_COPY_MAX_ITEMS = DRIVE_BULK_MAX_ITEMS;
  * archive never needs ZIP64 and one Worker streams it in one request.
  */
 export const DRIVE_ZIP = { maxFiles: 1000, maxBytes: 2 * 1024 ** 3 } as const;
+/** An edit link (decision 24) ends within this many days, sooner than a view link's 90. */
+export const DRIVE_MAX_EDIT_LINK_DAYS = 7;
+/** Activity rows in one page (decision 23). */
+export const DRIVE_ACTIVITY_PAGE = 50;
+/** The app a remembered folder's files are told to (decision 26): Stored, and only Stored. */
+export const DRIVE_MEMORY_APP = "stored";
 
 /** Default storage quota per workspace, bytes. An owner may lower it; raising past it is an operator change. */
 export const DRIVE_DEFAULT_QUOTA = { personal: 10 * 1024 ** 3, team: 100 * 1024 ** 3 } as const;
@@ -200,6 +206,8 @@ export const DriveFolder = z.object({
   name: DriveName,
   trashedAt: z.string().datetime().nullable(),
   createdAt: z.string().datetime(),
+  /** Stored was asked to remember it (decision 26). Absent otherwise. */
+  remembered: z.literal(true).optional(),
 });
 export type DriveFolder = z.infer<typeof DriveFolder>;
 
@@ -326,6 +334,8 @@ export const DRIVE_TOOLS: readonly ToolPolicyDeclaration[] = [
   // Before an undo, the gateway reads the applied plan back (`get_bulk_plan`); the plan that puts files back
   // then checks each file itself and skips any changed since, so an undo never overwrites later work.
   { name: "plan_bulk", effect: "read", output: "untrusted" },
+  // What happened to a file or a folder, from the audit log (decision 23): ids, actions and times, never content.
+  { name: "list_activity", effect: "read", output: "untrusted", target: { argument: "file" } },
   { name: "get_bulk_plan", effect: "read", output: "untrusted" },
   // Copying a folder is a plan too: `plan_copy` changes nothing, `apply_bulk_plan` makes the copies, and its undo trashes them.
   { name: "plan_copy", effect: "read", output: "untrusted" },
@@ -356,6 +366,12 @@ export const DRIVE_EVENT_TYPES = {
   fileShared: "com.admetos.drive.file.shared",
   fileUnshared: "com.admetos.drive.file.unshared",
   folderCreated: "com.admetos.drive.folder.created",
+  // A folder remembered by Stored (decision 26). Delivered to Stored alone (DRIVE_MEMORY_APP, `mayReceiveEvent`).
+  memoryRemembered: "com.admetos.drive.memory.folder_remembered",
+  memoryForgotten: "com.admetos.drive.memory.folder_forgotten",
+  memoryFileAdded: "com.admetos.drive.memory.file_added",
+  memoryFileChanged: "com.admetos.drive.memory.file_changed",
+  memoryFileRemoved: "com.admetos.drive.memory.file_removed",
 } as const;
 export type DriveEventType = (typeof DRIVE_EVENT_TYPES)[keyof typeof DRIVE_EVENT_TYPES];
 
@@ -372,7 +388,23 @@ export const DRIVE_EVENT_DATA = {
   [DRIVE_EVENT_TYPES.fileShared]: z.object({ ...FileBase, shareId: DriveShareId, grantee: z.enum(["person", "agent", "workspace", "link"]), role: DriveRole }).strict(),
   [DRIVE_EVENT_TYPES.fileUnshared]: z.object({ ...FileBase, shareId: DriveShareId }).strict(),
   [DRIVE_EVENT_TYPES.folderCreated]: z.object({ org: PrincipalId, folderId: DriveFolderId, space: DriveSpaceKind, by: Actor }).strict(),
+  [DRIVE_EVENT_TYPES.memoryRemembered]: z.object({ org: PrincipalId, folderId: DriveFolderId, by: Actor }).strict(),
+  [DRIVE_EVENT_TYPES.memoryForgotten]: z.object({ org: PrincipalId, folderId: DriveFolderId, by: Actor }).strict(),
+  [DRIVE_EVENT_TYPES.memoryFileAdded]: z.object({ org: PrincipalId, fileId: DriveFileId, folderId: DriveFolderId, versionId: DriveVersionId }).strict(),
+  [DRIVE_EVENT_TYPES.memoryFileChanged]: z.object({ org: PrincipalId, fileId: DriveFileId, folderId: DriveFolderId, versionId: DriveVersionId }).strict(),
+  [DRIVE_EVENT_TYPES.memoryFileRemoved]: z.object({ org: PrincipalId, fileId: DriveFileId, folderId: DriveFolderId }).strict(),
 } as const;
+
+/**
+ * Event types only some apps may receive, whatever a subscription or an installation grants: a remembered
+ * folder's events go to Stored alone (ADR 0053 decision 26). The bus checks it when it fans out, when it
+ * delivers, and when an app reads the log.
+ */
+export const EVENT_RECEIVERS: readonly { prefix: string; apps: readonly string[] }[] = [{ prefix: "com.admetos.drive.memory.", apps: [DRIVE_MEMORY_APP] }];
+export function mayReceiveEvent(appId: string, type: string): boolean {
+  const rule = EVENT_RECEIVERS.find((r) => type.startsWith(r.prefix));
+  return !rule || rule.apps.includes(appId);
+}
 
 /**
  * Accounts' lifecycle events Drive takes over its service binding (as the card vault does, ADR 0036 decision 10).
@@ -450,10 +482,34 @@ export interface DriveCopyPlan {
   left: number;
 }
 
+/** One row of activity: who did what to which record, and when. Names are the reader's to resolve. */
+export interface DriveActivity {
+  id: string;
+  at: string;
+  action: string;
+  actor: { type: "user" | "agent" | "app" | "link" | "system"; id: string };
+  target: string;
+  /** The file's or folder's name now, when it still exists. */
+  targetName: string | null;
+}
+export interface DriveActivityPage {
+  items: DriveActivity[];
+  cursor: string | null;
+}
+/** All an edit link's holder learns. */
+export interface DriveEditLink {
+  name: string;
+  bytes: number;
+  mediaType: string;
+  expiresAt: string;
+}
+
 export interface DriveUsage {
   bytes: number;
   quota: number;
   freeBytes: number;
+  /** Whether edit links are on in this workspace (decision 24). */
+  editLinks?: boolean;
 }
 
 /** What starting an upload answers: where each part goes, and the credential it goes with. */
@@ -533,6 +589,19 @@ export interface DriveService {
   zipUrl(caller: DriveCaller, folderId: string): Promise<DriveResult<{ url: string; expiresAt: string; files: number; left: number }>>;
   /** Whether deleting a trashed file forever would delete the last copy of its bytes the caller can see, asked before purging (decision 22). */
   purgeCheck(caller: DriveCaller, fileId: string): Promise<DriveResult<{ lastCopy: boolean }>>;
+  /**
+   * What happened to a file, or to a folder and what is directly in it, or, for an owner or admin with no
+   * target, across the workspace (decision 23). Newest first, a page at a time.
+   */
+  activity(caller: DriveCaller, at: { target?: string; cursor?: string }): Promise<DriveResult<DriveActivityPage>>;
+  /** Turn edit links on or off for the workspace (decision 24). Owners and admins; off ends every edit link. */
+  setEditLinks(caller: DriveCaller, on: boolean): Promise<DriveResult<null>>;
+  /** What an edit link's holder may know: the file's name, size and type, and when the link ends. */
+  editLink(at: DriveRequestAt): Promise<DriveResult<DriveEditLink>>;
+  /** Begin a new version through an edit link. Parts, status, finish and abort are the file request's, with the link's token. */
+  startEditUpload(at: DriveRequestAt, input: { bytes: number; mediaType?: string }): Promise<DriveResult<DriveUploadTicket>>;
+  /** Ask Stored to remember a folder, or to forget it (decision 26). Whoever may make a link there. */
+  rememberFolder(caller: DriveCaller, folderId: string, on: boolean): Promise<DriveResult<null>>;
   accountsEvent(envelope: unknown): Promise<{ applied: boolean }>;
 }
 

@@ -116,7 +116,7 @@ import {
   twoFactorPage,
   twoFactorSetupPage,
 } from "./pages.js";
-import { resolveUrn } from "./resolve.js";
+import { openersFor, resolveUrn } from "./resolve.js";
 import { readSetup, saveSetup, setupCaller, SetupRefused } from "./setup.js";
 import { EXPORTS_MAX, EXPORTS_WINDOW_SECONDS, eraseBlockers, eraseCodeIdentifier, exportAccount, type EraseBlocker } from "./rights.js";
 import { guessLimits, type GuessKind } from "./security.js";
@@ -2769,6 +2769,14 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const found = await resolveUrn((await auth.$context).adapter, c.req.query("urn") ?? "");
     if (!found.ok) return c.json({ error: found.status === 400 ? "invalid_request" : "not_found", error_description: found.error }, found.status, headers);
     return c.json(found.resolved, 200, headers);
+  });
+
+  // Public and read-only, like /v1/resolve: the apps whose manifests open a Drive file of this type, and where.
+  app.get("/v1/openers", async (c) => {
+    const headers = { "access-control-allow-origin": "*", "cache-control": "no-store" };
+    const found = await openersFor((await auth.$context).adapter, c.req.query("urn") ?? "", c.req.query("type") ?? "");
+    if (!found) return c.json({ error: "invalid_request", error_description: "pass a Drive file urn and its media type" }, 400, headers);
+    return c.json({ openers: found }, 200, headers);
   });
 
   // ---- workspace setup as JSON, for the Admetos app's Worker (setup.ts, ADR 0051)

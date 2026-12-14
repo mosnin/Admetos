@@ -148,6 +148,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
       ...(manifest.mcp ? { mcpUrl: manifest.mcp.url } : {}),
       ...(manifest.mcp?.tools.length ? { mcpTools: manifest.mcp.tools } : {}),
       ...(manifest.objects.length ? { objects: manifest.objects } : {}),
+      ...(manifest.opens.length ? { opens: manifest.opens } : {}),
       ...(manifest.events.subscribes.length ? { subscribes: [...new Set(manifest.events.subscribes.map((s) => s.filter))] } : {}),
     },
   };

@@ -1,4 +1,4 @@
-import { CALL_APPROVAL_PUBLISHER, QuietWatch, WEBHOOK_SIGNATURE_HEADER, matchesFilter, matchesQuiet, type CallApprovalReactor, type EventEnvelope } from "@admetos/contracts";
+import { CALL_APPROVAL_PUBLISHER, mayReceiveEvent, QuietWatch, WEBHOOK_SIGNATURE_HEADER, matchesFilter, matchesQuiet, type CallApprovalReactor, type EventEnvelope } from "@admetos/contracts";
 import { publishEvent, type RealtimePublisher } from "@admetos/sdk/realtime";
 import { signWebhook } from "@admetos/sdk/webhooks";
 import type { QueueMessage } from "./app.js";
@@ -206,7 +206,8 @@ async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: Consum
     )
     .bind(m.orgid, ...(removal ? [removal.appId] : []))
     .all<{ id: string; app: string; filter: string; pausedUntil: number | null; disabledAt: number | null; disabledReason: string | null; quiet: string | null }>();
-  const matching = results.filter((s) => matchesFilter(s.filter, loaded.event.type));
+  // A type only some apps may receive (a remembered folder's, Stored's alone) reaches no other app, whatever it subscribed to.
+  const matching = results.filter((s) => matchesFilter(s.filter, loaded.event.type) && mayReceiveEvent(s.app, loaded.event.type));
   // Every installation is checked before anything is sent, so a lookup failure retries the whole fan-out cleanly.
   const now = (deps.now ?? Date.now)();
   const targets: typeof matching = [];
@@ -285,7 +286,7 @@ async function deliver(m: Extract<QueueMessage, { kind: "deliver" }>, attemptNo:
     return { kind: "dropped" };
   }
   const loaded = await loadEvent(deps.db, m.orgid, m.eventId);
-  if (!loaded) return { kind: "dropped" };
+  if (!loaded || !mayReceiveEvent(sub.app, loaded.event.type)) return { kind: "dropped" };
   // Paused since this delivery was queued (or a redelivery asked for meanwhile): it waits with the backlog.
   if (sub.pausedUntil !== null && !m.probe) {
     await hold(deps.db, m, now);

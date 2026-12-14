@@ -24,6 +24,8 @@ import type {
   DriveUploadState,
   DriveUploadTicket,
   DriveUsageView,
+  DriveActivityRow,
+  DriveOpener,
   Home,
   LiveWork,
   Mandate,
@@ -115,6 +117,14 @@ export interface AdmetosClient {
   drivePlanCopy(id: string, to: DrivePlace): Promise<DriveCopyPlan>;
   driveApplyPlan(plan: { plan: string; digest: string; count: number }): Promise<{ applied: number; skipped: number }>;
   driveRestoreVersion(fileId: string, versionId: string): Promise<void>;
+  /** What happened to a file or folder, or across the workspace for an owner or admin (ADR 0053 decision 23). */
+  driveActivity(target: string | null, cursor?: string): Promise<{ items: DriveActivityRow[]; cursor: string | null }>;
+  /** Edit links on or off for the workspace (ADR 0053 decision 24). Owners and admins. */
+  driveSetEditLinks(on: boolean): Promise<void>;
+  /** Ask Stored to remember a folder, or forget it (ADR 0053 decision 26). */
+  driveRemember(folderId: string, on: boolean): Promise<void>;
+  /** The apps that open this file (ADR 0053 decision 25). */
+  driveOpenWith(fileId: string): Promise<DriveOpener[]>;
   /** A link share answers its URL once; it is never shown again. */
   driveShare(id: string, to: DriveGranteeInput, role: "viewer" | "editor"): Promise<{ share: DriveShareView; linkUrl: string | null }>;
   driveUnshare(shareId: string): Promise<void>;
@@ -200,6 +210,10 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   drivePlanCopy: { status: "live", source: "Drive service binding, DriveStore.planCopy (ADR 0053 decision 20)" },
   driveApplyPlan: { status: "live", source: "Drive service binding, DriveStore.applyPlan (ADR 0053 decision 17)" },
   driveRestoreVersion: { status: "live", source: "Drive service binding, DriveStore.restoreVersion (ADR 0053)" },
+  driveActivity: { status: "live", source: "Drive service binding, DriveStore.activity (ADR 0053 decision 23)" },
+  driveSetEditLinks: { status: "live", source: "Drive service binding, DriveStore.setEditLinks (ADR 0053 decision 24)" },
+  driveRemember: { status: "live", source: "Drive service binding, DriveStore.rememberFolder (ADR 0053 decision 26)" },
+  driveOpenWith: { status: "live", source: "Accounts GET /v1/openers over the apps' manifests (ADR 0053 decision 25)" },
   driveShare: { status: "live", source: "Drive service binding, DriveStore.share (ADR 0053)" },
   driveUnshare: { status: "live", source: "Drive service binding, DriveStore.unshare (ADR 0053)" },
   driveRequestFiles: { status: "live", source: "Drive service binding, DriveStore.requestFiles (ADR 0053 decision 18)" },

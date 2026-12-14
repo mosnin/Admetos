@@ -243,6 +243,8 @@ export interface DriveItem {
   /** Where it lives, for moving it: the workspace's space, the viewer's own or a team's (absent for a product's own space), and its folder. */
   space?: DriveSpaceChoice;
   folder?: string | null;
+  /** A folder Stored was asked to remember (ADR 0053 decision 26). */
+  remembered?: boolean;
 }
 
 /** Which of the workspace's spaces a listing shows: the shared one, the viewer's own, or one of their teams' (team workspaces). */
@@ -308,6 +310,8 @@ export interface DriveRequestView {
   folder: string;
   note: string | null;
   expiresAt: string;
+  /** An edit link (ADR 0053 decision 24): `folder` is then the file's name, and what is sent replaces it. */
+  edit?: boolean;
 }
 
 /** What a holder learns of a file they sent: its name and size, and whether the scan refused it. */
@@ -323,6 +327,25 @@ export type DriveUploadState = { state: "open"; received: number[] } | { state: 
 export interface DriveUsageView {
   bytes: number;
   quota: number;
+  /** Whether a manager may make an edit link (ADR 0053 decision 24). */
+  editLinks?: boolean;
+}
+
+/** One row of Drive's activity (ADR 0053 decision 23): who did what to which record, and when. */
+export interface DriveActivityRow {
+  id: string;
+  at: string;
+  action: string;
+  by: { kind: "user" | "agent" | "app" | "link" | "system"; name: string | null };
+  target: string;
+  targetName: string | null;
+}
+
+/** An app that opens a file (ADR 0053 decision 25), and its page for this one. */
+export interface DriveOpener {
+  app: string;
+  label: string;
+  url: string;
 }
 
 export interface ChatMessage {

@@ -140,7 +140,7 @@ describe("/api/drive", () => {
     expect((await call("GET", "/api/drive/search?q=plan")).body).toMatchObject([{ id: FILE }]);
     expect(calls.at(-1)).toEqual({ method: "search", args: [CALLER, "plan"] });
     expect((await call("GET", "/api/drive/search?q=")).body).toEqual([]);
-    expect((await call("GET", "/api/drive/usage")).body).toEqual({ bytes: 12, quota: 100 });
+    expect((await call("GET", "/api/drive/usage")).body).toEqual({ bytes: 12, quota: 100, editLinks: false });
     expect((await call("GET", `/api/drive/files/${FILE}`)).body).toMatchObject({ version: 2, versions: [{ id: VER, current: true }] });
     const open = await call("GET", `/api/drive/files/${FILE}/open?download=1`);
     expect(open.status).toBe(302);
@@ -532,5 +532,78 @@ describe("file requests (ADR 0053 decision 18)", () => {
     const item = toDriveItems({ folder: null, folders: [], files: [file({ createdBy: { type: "link", id: SHARE } })] }, { id: "usr_1", name: "Ada" });
     expect(item[0]!.by).toEqual({ kind: "link", name: null });
     expect(toDriveShare({ id: SHARE, target: { kind: "folder", id: FOLDER }, grantee: { kind: "link" }, role: "upload", expiresAt: at, createdAt: at }, { id: "org_1", name: "Northwind" })).toMatchObject({ kind: "link", role: "upload" });
+  });
+});
+
+describe("activity, edit links, Stored and open with (ADR 0053 decisions 23 to 26)", () => {
+  const EDIT = `dle_${"e".repeat(40)}`;
+  afterEach(() => vi.unstubAllGlobals());
+  const anon = (env: Env) => async (method: string, path: string, body?: object) => {
+    const res = await worker.fetch(new Request(`${ORIGIN}${path}`, { method, headers: { origin: ORIGIN, "cf-connecting-ip": "203.0.113.9", ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }), env);
+    const text = await res.text();
+    return { status: res.status, body: text ? (JSON.parse(text) as Record<string, unknown>) : null };
+  };
+
+  it("reads activity with names, and refuses a malformed target or cursor before Drive", async () => {
+    const { calls, DRIVE } = setup({
+      activity: () => ok({ items: [{ id: "aud_1", at, action: "file.renamed", actor: { type: "user", id: "usr_1" }, target: FILE, targetName: "Plan.md" }, { id: "aud_2", at, action: "file.created", actor: { type: "agent", id: "agt_x" }, target: FILE, targetName: "Plan.md" }], cursor: null }),
+    });
+    const { call } = await harness(DRIVE);
+    const r = await call("GET", `/api/drive/activity?target=${FILE}`);
+    expect(r.body).toEqual({
+      items: [
+        { id: "aud_1", at, action: "file.renamed", by: { kind: "user", name: "Ada" }, target: FILE, targetName: "Plan.md" },
+        { id: "aud_2", at, action: "file.created", by: { kind: "agent", name: null }, target: FILE, targetName: "Plan.md" },
+      ],
+      cursor: null,
+    });
+    expect(calls.at(-1)).toEqual({ method: "activity", args: [CALLER, { target: FILE }] });
+    const n = calls.length;
+    expect((await call("GET", "/api/drive/activity?target=nope")).status).toBe(400);
+    expect((await call("GET", "/api/drive/activity?cursor=1;drop")).status).toBe(400);
+    expect(calls.length).toBe(n);
+  });
+
+  it("makes an edit link that opens on this origin, a week at most, and turns them on, and remembers a folder", async () => {
+    const { calls, DRIVE } = setup({ share: () => ok({ shareId: SHARE, linkUrl: `https://drive.example/l/${EDIT}` }), setEditLinks: () => ok(null), rememberFolder: () => ok(null) });
+    const { call } = await harness(DRIVE);
+    const r = await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "link", days: 7 }, role: "editor" });
+    expect(r.body!.linkUrl).toBe(`${ORIGIN}/r/${EDIT}`);
+    expect((await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "link", days: 30 }, role: "editor" })).status).toBe(400);
+    await call("POST", "/api/drive/settings/edit-links", { on: true });
+    expect(calls.at(-1)).toEqual({ method: "setEditLinks", args: [CALLER, true] });
+    await call("POST", `/api/drive/folders/${FOLDER}/remember`, { on: false });
+    expect(calls.at(-1)).toEqual({ method: "rememberFolder", args: [CALLER, FOLDER, false] });
+    expect((await call("POST", "/api/drive/settings/edit-links", { on: "yes" })).status).toBe(404);
+  });
+
+  it("asks Accounts which apps open the file, and answers none when it cannot", async () => {
+    const { DRIVE } = setup();
+    const { call, env } = await harness(DRIVE);
+    (env as unknown as { ISSUER: string }).ISSUER = "https://accounts.test";
+    const seen: string[] = [];
+    vi.stubGlobal("fetch", async (u: string) => {
+      seen.push(String(u));
+      return new Response(JSON.stringify({ openers: [{ app: "operate", label: "Operate", url: "https://operate.test/open?f=x" }, { app: "bad", label: "Bad", url: "javascript:alert(1)" }] }));
+    });
+    expect((await call("GET", `/api/drive/files/${FILE}/open-with`)).body).toEqual([{ app: "operate", label: "Operate", url: "https://operate.test/open?f=x" }]);
+    expect(seen[0]).toBe(`https://accounts.test/v1/openers?urn=${encodeURIComponent(`urn:admetos:drive:file:${FILE}`)}&type=text%2Fmarkdown`);
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("down");
+    });
+    expect((await call("GET", `/api/drive/files/${FILE}/open-with`)).body).toEqual([]);
+  });
+
+  it("serves an edit link's holder the file's name and takes a new version", async () => {
+    const { calls, DRIVE } = setup({
+      editLink: () => ok({ name: "Plan.md", bytes: 12, mediaType: "text/markdown", expiresAt: at }),
+      startEditUpload: () => ok({ uploadId: "upl_ffffffffffffffff", url: "x", token: "dut_secretsecretsecretsecretsecret00", partBytes: 8 * 1024 * 1024, parts: 1, expiresAt: at }),
+    });
+    const { env } = await harness(DRIVE);
+    const req = anon(env);
+    expect((await req("GET", `/api/requests/${EDIT}`)).body).toEqual({ folder: "Plan.md", note: null, expiresAt: at, edit: true });
+    const start = await req("POST", `/api/requests/${EDIT}/uploads`, { name: "Plan v2.md", bytes: 2 });
+    expect(start.status).toBe(201);
+    expect(calls.at(-1)).toEqual({ method: "startEditUpload", args: [{ token: EDIT, address: "203.0.113.9" }, { bytes: 2 }] });
   });
 });

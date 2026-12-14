@@ -180,6 +180,13 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const m = await membersNow();
     return m instanceof Response ? null : peopleNames(m);
   };
+  // The apps whose manifests open a file of this type (ADR 0053 decision 25): Accounts' public catalog, nothing about the file.
+  const openers = async (urn: string, mediaType: string) => {
+    const r = await fetch(`${env.ISSUER}/v1/openers?${new URLSearchParams({ urn, type: mediaType })}`, { signal: AbortSignal.timeout(5000) });
+    if (!r.ok) return null;
+    const v = (await r.json()) as { openers?: { app: string; label: string; url: string }[] };
+    return (v.openers ?? []).filter((o) => typeof o.url === "string" && o.url.startsWith("https://"));
+  };
 
   if (p.startsWith("/api/collab/")) {
     if (req.method !== "GET" && req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
@@ -189,7 +196,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (req.method === "POST") {
     // Writes come only from this origin's own pages.
     if (req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
-    const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people);
+    const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people, openers);
     if (files) return files;
     if (p === "/api/realtime") return realtime(env, vault, record.org?.id);
     if (p === "/api/setup") return saveSetup(req, env, vault, record.org?.id);
@@ -213,7 +220,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (l instanceof Response) return l;
     return json(toWallet(w as Parameters<typeof toWallet>[0], l as Parameters<typeof toWallet>[1]));
   }
-  const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people);
+  const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people, openers);
   if (files) return files;
   if (p === "/api/connections") {
     const r = await accountsConnections(env, vault, record.org?.id, "GET", "");

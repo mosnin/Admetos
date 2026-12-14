@@ -30,6 +30,9 @@ Every route below except the part, link and signed routes takes `Authorization: 
 | `GET /l/:token` | A link's bytes. |
 | `GET /r/:token` | A file request (ADR 0053 decision 18), for whoever holds it: `{folderName, note, expiresAt}`. No sign-in. |
 | `POST /r/:token/uploads` `{name, bytes, mediaType?}` | Open an upload into the request's folder, always a new file. Answers as `POST /v1/uploads` (201), its `url` under `/r/:token`. |
+| `GET /r/dle_…`, `POST /r/dle_…/uploads` `{bytes, mediaType?}` | An edit link (ADR 0053 decision 24): `{name, bytes, mediaType, expiresAt}`, then a new version of its file through the same upload routes. `GET /l/dle_…` reads the file. |
+| `GET /v1/activity?target=&cursor=` | Activity (ADR 0053 decision 23): `{items: [{id, at, action, actor, target, targetName}], cursor}`. No target: the workspace's, owners and admins only. |
+| `GET /v1/memory/files`, `GET /v1/memory/files/:id/text` | Stored only (ADR 0053 decision 26); see Events. |
 | `PUT /r/:token/uploads/:id/parts/:n`, `GET /r/:token/uploads/:id`, `DELETE /r/:token/uploads/:id` | Bearer `dut_…`, as for `/v1/uploads`; the status never names a file. |
 | `POST /r/:token/uploads/:id/complete` | Bearer `dut_…`. `{name, bytes, blocked}` and nothing else. A repeat answers the same. |
 
@@ -45,7 +48,7 @@ Limits:
 | Inline content over MCP | 1 MiB |
 | Versions kept per file | 50 |
 | The trash keeps a file | 30 days |
-| A link | 90 days at most |
+| A link | 90 days at most; an edit link 7 days at most, and only once the workspace turned edit links on |
 | A file request | 30 days at most (7 by default); a note of 200 characters; 100 files (1,000 at most) and 1 GiB (10 GiB at most) by default |
 | Calls to one file request | 300 a minute per request, 600 per address |
 
@@ -69,6 +72,7 @@ Limits:
 | `unshare_file` | write | `share` |
 | `plan_bulk` | read, untrusted | `op` (`move`, `trash` or `restore`), `files` (up to 100 file URNs), `folder` (a move only; null is the root). Changes nothing. Answers `plan`, `digest`, `count`, `expiresAt` (24 hours, as long as a held call waits), `items` (`file`, `name`, `from`, `to`), `unchanged` and `refused` (`file`, `reason`) |
 | `copy_file` | write, 1 record | `file`, and `folder` or `team` for where it goes (else the top of the workspace's Drive). Answers the copy's `urn`, `name` and `versionId`; trashing it takes it back (ADR 0053 decision 20) |
+| `list_activity` | read, untrusted | `file`: a file or folder URN, and `cursor`. Answers who did what and when, newest first, 50 a page, with `cursor` for older rows (ADR 0053 decision 23) |
 | `plan_copy` | read, untrusted | `folder`, and `into` or `team` for where it goes. Changes nothing. Answers `plan`, `digest`, `count`, `expiresAt`, `folders`, `files` and `left`, applied with `apply_bulk_plan` |
 | `get_bulk_plan` | read, untrusted | `plan`. Its maker only: `state` (`open`, `applied`, `expired`) and, once applied, `applied` and `skipped` |
 | `apply_bulk_plan` | write, `count` records | `plan`, `digest`, `count`, all as `plan_bulk` answered. Answers `applied`, `skipped` (`file`, `reason`) and `undo` (`plan`, `digest`, `count`) |
@@ -119,8 +123,21 @@ Comments and presence on a file live in collab, in the file's room (ADR 0073); D
 | `file.shared` | `org, fileId, space, by, shareId, grantee` (kind), `role` |
 | `file.unshared` | `org, fileId, space, by, shareId` |
 | `folder.created` | `org, folderId, space, by` |
+| `memory.folder_remembered`, `memory.folder_forgotten` | `org, folderId, by`. Stored only |
+| `memory.file_added`, `memory.file_changed` | `org, fileId, folderId, versionId`. Stored only |
+| `memory.file_removed` | `org, fileId, folderId`. Stored only |
 
-`by` is `{type: user | agent | app | link, id}`; `link` is a file request, by its share id. The cron acts as `{type: "app", id: "drive"}`.
+`by` is `{type: user | agent | app | link, id}`; `link` is a file request or an edit link, by its share id. The cron acts as `{type: "app", id: "drive"}`.
+
+### What Stored consumes (ADR 0053 decision 26)
+
+The `memory.*` events reach the app `stored` and no other: the bus drops them for any other subscription, delivery or log read (`mayReceiveEvent` in the contracts). Stored subscribes to `com.admetos.drive.memory.*` and, for each event:
+
+- `folder_remembered`: nothing to fetch; files follow as `file_added`. `folder_forgotten`: files follow as `file_removed`.
+- `file_added`, `file_changed`: read the text with `GET /v1/memory/files/<fileId>/text` (Drive, with Stored's app token for the event's org). It answers `{versionId, text, truncated}`, the same text `read_file` gives (a text file's bytes, or a PDF's extracted text, up to 256 KiB). Keep it against `versionId`; a newer `file_changed` replaces it.
+- `file_removed`: forget the file.
+
+To start or to catch up, page `GET /v1/memory/files?cursor=` (`{items: [{fileId, folderId, versionId}], cursor}`, 200 a page). Both answer not found for any other caller, and for a file no longer remembered. Drive brings the list up to date on its sweep, so changes reach Stored within one sweep, and each change is told once.
 
 ## Billing
 

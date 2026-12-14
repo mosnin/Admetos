@@ -3,7 +3,7 @@
 // pass through here too: the page sends each 8 MiB part to /api, and this Worker hands it to Drive with the
 // upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
 import { TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type DriveShare, type DriveSpace } from "@admetos/contracts";
-import type { DriveFolderView, DriveGranteeInput, DriveUploadState, DriveUploadTicket } from "../src/client/types";
+import type { DriveActivityRow, DriveFolderView, DriveGranteeInput, DriveOpener, DriveUploadState, DriveUploadTicket } from "../src/client/types";
 import { open, seal, sealKey, sha256url } from "./seal";
 import { driveCallerOf, type PeopleNames, spaceChoice, toDriveDetail, toDriveFileItem, toDriveFolderItem, toDriveItems, toDriveShare } from "./shapes";
 import type { SessionRecord } from "./vault";
@@ -15,7 +15,9 @@ const HANDLE_TTL_S = 24 * 3600;
 const LINK_DAYS = [1, 7, 30, 90];
 /** A file request ends within 30 days (DRIVE_REQUEST.maxDays). */
 const REQUEST_DAYS = [1, 7, 30];
-const REQUEST_TOKEN = /^dfr_[A-Za-z0-9]{32,64}$/;
+const REQUEST_TOKEN = /^(dfr|dle)_[A-Za-z0-9]{32,64}$/;
+/** An edit link ends within 7 days (DRIVE_MAX_EDIT_LINK_DAYS). */
+const EDIT_LINK_DAYS = [1, 7];
 const ID = /^(fil|fld|ver|shr)_[A-Za-z0-9]{16,40}$/;
 
 const json = (body: unknown, status = 200, headers: HeadersInit = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
@@ -85,7 +87,15 @@ async function namesFor(shares: readonly Pick<DriveShare, "grantee">[], viewerId
  * Answers null for a path this module does not own. `people` names the people shares are to (Accounts'
  * members); it answers null rather than failing, and then shares are drawn as before, by id.
  */
-export async function driveApi(req: Request, drive: DriveService | undefined, record: SessionRecord, url: URL, sessionKey: string, people: () => Promise<PeopleNames> = async () => null): Promise<Response | null> {
+export async function driveApi(
+  req: Request,
+  drive: DriveService | undefined,
+  record: SessionRecord,
+  url: URL,
+  sessionKey: string,
+  people: () => Promise<PeopleNames> = async () => null,
+  openers: (urn: string, mediaType: string) => Promise<DriveOpener[] | null> = async () => null,
+): Promise<Response | null> {
   const p = url.pathname;
   if (p !== "/api/drive" && !p.startsWith("/api/drive/")) return null;
   if (!drive) return json({ error: "pending", waitingOn: "Drive service binding (ADR 0053)" }, 501);
@@ -110,7 +120,34 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
     }
     if (seg[0] === "usage" && seg.length === 1) {
       const u = await drive.usage(c);
-      return json({ bytes: u.bytes, quota: u.quota });
+      return json({ bytes: u.bytes, quota: u.quota, editLinks: u.editLinks ?? false });
+    }
+    // What happened, from Drive's audit log (ADR 0053 decision 23): a file's, a folder's, or the workspace's for an owner or admin.
+    if (seg[0] === "activity" && seg.length === 1) {
+      const target = url.searchParams.get("target");
+      const cursor = url.searchParams.get("cursor");
+      if ((target && !idOk(target)) || (cursor && !/^\d{1,16}\.[a-z]{3}_[A-Za-z0-9]{8,40}$/.test(cursor))) return json({ error: "invalid" }, 400);
+      const r = await drive.activity(c, { ...(target ? { target } : {}), ...(cursor ? { cursor } : {}) });
+      const names = r.ok && r.value.items.some((i) => i.actor.type === "user" && i.actor.id !== viewer.id) ? await people() : null;
+      return answer(r, (page) => ({
+        items: page.items.map(
+          (i): DriveActivityRow => ({
+            id: i.id,
+            at: i.at,
+            action: i.action,
+            by: i.actor.type === "user" ? { kind: "user", name: i.actor.id === viewer.id ? viewer.name : (names?.get(i.actor.id) ?? null) } : { kind: i.actor.type, name: null },
+            target: i.target,
+            targetName: i.targetName,
+          }),
+        ),
+        cursor: page.cursor,
+      }));
+    }
+    // "Open with" (ADR 0053 decision 25): the apps whose manifests open this file's type, each with its page for it.
+    if (seg[0] === "files" && idOk(seg[1], "fil_") && seg[2] === "open-with" && seg.length === 3) {
+      const r = await drive.get(c, seg[1]);
+      if (!r.ok) return answer(r, () => null);
+      return json(await openers(r.value.urn, r.value.mediaType).then((o) => o ?? []).catch(() => []));
     }
     if (seg[0] === "files" && idOk(seg[1], "fil_") && seg.length === 2) {
       const r = await drive.get(c, seg[1]);
@@ -237,13 +274,16 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
       case "shares": {
         const g = grantee(b.to as DriveGranteeInput | null, c);
         const role = b.role === "editor" ? "editor" : b.role === "viewer" ? "viewer" : null;
+        // An edit link (decision 24) ends within 7 days; Drive refuses a longer one too.
+        if (g?.grantee.kind === "link" && role === "editor" && !EDIT_LINK_DAYS.includes((b.to as { days?: number }).days ?? 0)) return json({ error: "invalid" }, 400);
         // A link opens a file only: Drive has no reader for a folder behind one, so it would never open.
         if (!g || !role || (g.grantee.kind === "link" && !id.startsWith("fil_"))) return json({ error: "invalid" }, 400);
         const r = await drive.share(c, id, { grantee: g.grantee, role, ...(g.expiresAt ? { expiresAt: g.expiresAt } : {}) });
         const names = r.ok ? await namesFor([g], viewer.id, people) : null;
         return answer(r, (v) => ({
           share: toDriveShare({ id: v.shareId, target: { kind: id.startsWith("fil_") ? "file" : "folder", id }, grantee: g.grantee, role, expiresAt: g.expiresAt ?? null, createdAt: new Date().toISOString() }, workspace, names, viewer),
-          linkUrl: v.linkUrl ?? null,
+          // An edit link opens on this origin's holder page, like a file request; a view link opens on Drive's.
+          linkUrl: v.linkUrl?.includes("/l/dle_") ? `${url.origin}/r/${v.linkUrl.split("/l/")[1]}` : (v.linkUrl ?? null),
         }));
       }
     }
@@ -259,6 +299,8 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
     return answer(await drive.applyPlan(c, { plan, digest, count: b.count as number }), (v) => v);
   }
   if (seg[0] === "shares" && idOk(seg[1], "shr_") && seg[2] === "revoke" && seg.length === 3) return answer(await drive.unshare(c, seg[1]), () => ({}));
+  if (seg[0] === "settings" && seg[1] === "edit-links" && seg.length === 2 && typeof b.on === "boolean") return answer(await drive.setEditLinks(c, b.on), () => ({}));
+  if (seg[0] === "folders" && idOk(seg[1], "fld_") && seg[2] === "remember" && seg.length === 3 && typeof b.on === "boolean") return answer(await drive.rememberFolder(c, seg[1], b.on), () => ({}));
   return json({ error: "not_found" }, 404);
 }
 
@@ -292,6 +334,9 @@ export async function requestApi(req: Request, drive: DriveService | undefined, 
   const at = { token: REQUEST_TOKEN.test(token) ? token : "dfr_" + "0".repeat(32), address };
   const gone = () => out(json({ error: "not_found" }, 404));
 
+  const edit = at.token.startsWith("dle_");
+  // An edit link (decision 24) answers its file's name and takes new versions of it, through the same routes.
+  if (req.method === "GET" && seg.length === 1 && edit) return out(answer(await drive.editLink(at), (v) => ({ folder: v.name, note: null, expiresAt: v.expiresAt, edit: true })));
   if (req.method === "GET" && seg.length === 1) return out(answer(await drive.fileRequest(at), (v) => ({ folder: v.folderName, note: v.note, expiresAt: v.expiresAt })));
   if (req.method === "GET" && seg[1] === "uploads" && seg.length === 3) {
     const u = await openRequestHandle(sessionKey, token, seg[2]!);
@@ -324,7 +369,8 @@ export async function requestApi(req: Request, drive: DriveService | undefined, 
     const name = b ? str(b.name) : null;
     const bytes = b?.bytes;
     if (!b || !name || typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0) return out(json({ error: "invalid" }, 400));
-    const r = await drive.startRequestUpload(at, { name, bytes, ...(typeof b.mediaType === "string" && b.mediaType ? { mediaType: b.mediaType.slice(0, 100) } : {}) });
+    const mediaType = typeof b.mediaType === "string" && b.mediaType ? { mediaType: b.mediaType.slice(0, 100) } : {};
+    const r = edit ? await drive.startEditUpload(at, { bytes, ...mediaType }) : await drive.startRequestUpload(at, { name, bytes, ...mediaType });
     if (!r.ok) return out(answer(r, () => null));
     const ticket: DriveUploadTicket = { handle: await sealRequestHandle(sessionKey, token, { id: r.value.uploadId, token: r.value.token }), parts: r.value.parts, partBytes: r.value.partBytes };
     return out(json(ticket, 201));

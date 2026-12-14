@@ -228,7 +228,15 @@ describe("the fake Drive", () => {
     const c = fakeClient("solo");
     const link = await c.driveShare("fl_leads", { kind: "link", days: 7 }, "viewer");
     expect(link.linkUrl).toMatch(/dlk_/);
-    await expect(c.driveShare("fl_leads", { kind: "link", days: 7 }, "editor")).rejects.toMatchObject({ code: "invalid" });
+    // An edit link waits for the workspace to allow them, and lasts a week at most (ADR 0053 decision 24).
+    await expect(c.driveShare("fl_leads", { kind: "link", days: 7 }, "editor")).rejects.toMatchObject({ code: "forbidden" });
+    await c.driveSetEditLinks(true);
+    expect((await c.driveUsage()).editLinks).toBe(true);
+    await expect(c.driveShare("fl_leads", { kind: "link", days: 30 }, "editor")).rejects.toMatchObject({ code: "invalid" });
+    const edit = await c.driveShare("fl_leads", { kind: "link", days: 7 }, "editor");
+    expect(edit.linkUrl).toMatch(/\/r\/dle_/);
+    await c.driveUnshare(edit.share.id);
+    await c.driveSetEditLinks(false);
     expect((await c.driveFile("fl_leads")).shares.map((s) => s.kind)).toEqual(["link"]);
     await c.driveUnshare(link.share.id);
     expect((await c.driveFile("fl_leads")).shares).toEqual([]);
