@@ -177,10 +177,11 @@ Drive's `0008_activity_links_memory` (ADR 0053 decisions 23, 24 and 26)
 rebuilds `share` (an editor link on a file, with its maker's role and an upload cap) and `upload`
 (a link may replace a file), keeping every row; adds `org_usage.edit_links`
 (off), `org_usage.memory_synced_at` and `memory_cursor`, the `audit_target` index,
-`folder.remember_by`, `remember_at` and `remember_role`, and the `memory_file`
-table. Check it with
-`npx wrangler d1 execute admetos-drive --remote --command "select name from sqlite_master where name in ('memory_file', 'memory_folder', 'audit_target')"`
-(three rows). Undo: `drop table memory_file` and `drop index audit_target`; the
+`folder.remember_by`, `remember_at`, `remember_role`, `memory_pass`,
+`memory_walk_folder` and `memory_walk_file`, the `folder_child` index, and the
+`memory_file` table. Check it with
+`npx wrangler d1 execute admetos-drive --remote --command "select name from sqlite_master where name in ('memory_file', 'memory_folder', 'audit_target', 'folder_child')"`
+(four rows). Undo: `drop table memory_file`, `drop index audit_target` and `drop index folder_child`; the
 widened checks and the new columns can stay, since nothing older writes them.
 
 For each: `npx wrangler d1 create <name>`, write the id into the app's

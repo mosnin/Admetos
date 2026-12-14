@@ -102,12 +102,21 @@ CREATE INDEX audit_target ON audit_log (target, at);
 ALTER TABLE folder ADD COLUMN remember_by TEXT;
 ALTER TABLE folder ADD COLUMN remember_at INTEGER;
 ALTER TABLE folder ADD COLUMN remember_role TEXT CHECK (remember_role IS NULL OR remember_role IN ('owner', 'admin', 'member'));
+-- How far the memory sync has read a remembered folder's tree: the pass it is in and the last file it read, in
+-- (folder, id) order, so a tree bigger than one run is read whole across runs. Null: the next run starts a pass.
+ALTER TABLE folder ADD COLUMN memory_pass TEXT;
+ALTER TABLE folder ADD COLUMN memory_walk_folder TEXT;
+ALTER TABLE folder ADD COLUMN memory_walk_file TEXT;
+-- A folder's children, for the walk down a remembered tree.
+CREATE INDEX folder_child ON folder (parent_id);
 -- The files Stored was told it may read, at the version it was told of, so each change is told once.
 CREATE TABLE memory_file (
   file_id TEXT PRIMARY KEY,
   org_id TEXT NOT NULL,
   folder_id TEXT NOT NULL,
   version_id TEXT NOT NULL,
-  at INTEGER NOT NULL
+  at INTEGER NOT NULL,
+  -- The pass of its folder's walk that last saw it; a whole pass that did not is what tells Stored it is gone.
+  pass TEXT
 );
 CREATE INDEX memory_folder ON memory_file (folder_id);

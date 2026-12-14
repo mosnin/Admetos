@@ -500,7 +500,7 @@ describe("memory (decision 26)", () => {
     expect(await all()).toHaveLength(54);
   });
 
-  it("reads a level of more than 100 folders, and never tells Stored a file is gone past a bound it did not read", async () => {
+  it("reads a level of more than 100 folders, and finds a file however many folders sit beside it", async () => {
     const w = world();
     const dir = await createFolder(w.drive, person(ADA), { parentId: null, name: "Wiki" });
     for (let i = 0; i < 105; i++) await createFolder(w.drive, person(ADA), { parentId: dir.id, name: `s${i}` });
@@ -520,6 +520,53 @@ describe("memory (decision 26)", () => {
     await syncMemory(w.drive, ORG);
     expect(w.outbox().slice(before).filter((e) => e.type.endsWith("file_removed"))).toEqual([]);
     expect((await memoryFiles(w.drive, appP("stored"))).items.map((i) => i.fileId)).toEqual([f.id]);
+  });
+
+  it("reads a tree bigger than one run across runs, and tells Stored a file is gone only after a whole pass", async () => {
+    const w = world();
+    const stored = appP("stored");
+    const dir = await createFolder(w.drive, person(ADA), { parentId: null, name: "Wiki" });
+    const first = await writeFile(w.drive, person(ADA), { name: "a.md", bytes: text("alpha"), folderId: dir.id });
+    // Two more clean text files at one level than a run reads, so the tree is still over the bound with one gone.
+    w.raw
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1001)
+         INSERT INTO file (id, org_id, space_kind, space_ref, folder_id, name, version, version_id, media_type, bytes, sha256, scan, created_by_type, created_by, created_at, updated_at)
+         SELECT printf('fil_x%015d', i), org_id, space_kind, space_ref, folder_id, printf('n%d.md', i), version, printf('ver_x%015d', i), media_type, bytes, sha256, scan, created_by_type, created_by, created_at, updated_at FROM n, file WHERE file.id = ?`,
+      )
+      .run(first.id);
+    const all = async () => {
+      const out: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await memoryFiles(w.drive, stored, cursor);
+        out.push(...page.items.map((i) => i.fileId));
+        cursor = page.cursor ?? undefined;
+      } while (cursor);
+      return out;
+    };
+    const events = (type: string) => w.outbox().filter((e) => e.type === `com.admetos.drive.memory.${type}`).map((e) => e.data.fileId as string);
+    // Remembering reads the first stretch; the sweep reads on from there, and every file is told once.
+    await rememberFolder(w.drive, person(BOB), dir.id, true);
+    expect(await all()).toHaveLength(1000);
+    await syncMemory(w.drive, ORG);
+    expect(await all()).toHaveLength(1002);
+    expect(new Set(events("file_added")).size).toBe(1002);
+    expect(events("file_added")).toHaveLength(1002);
+    // A file the first stretch of the next pass reads past is gone: nothing is said until that pass ends.
+    const early = w.raw.prepare("SELECT id FROM file WHERE folder_id = ? ORDER BY id LIMIT 1").get(dir.id) as { id: string };
+    w.raw.prepare("UPDATE file SET trashed_at = 1 WHERE id = ?").run(early.id);
+    await syncMemory(w.drive, ORG);
+    expect(events("file_removed")).toEqual([]);
+    expect(await all()).toContain(early.id);
+    await syncMemory(w.drive, ORG);
+    expect(events("file_removed")).toEqual([early.id]);
+    expect(await all()).toHaveLength(1001);
+    // Another whole pass says nothing new.
+    const at = w.outbox().length;
+    await syncMemory(w.drive, ORG);
+    await syncMemory(w.drive, ORG);
+    expect(w.outbox().length).toBe(at);
   });
 
   it("tells Stored about a folder's files in the same request it is remembered or forgotten, and leaves the round where it was", async () => {
