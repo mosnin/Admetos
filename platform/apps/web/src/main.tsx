@@ -23,12 +23,13 @@ startSquircles();
 
 // Previews only (dev, or a `vite build --mode fixtures` screenshot build; never a production build):
 // `?scenario=` picks the fixtures, `&fail` shows every error state, `&pending` shows what production shows
-// before a surface's backend lands.
+// before a surface's backend lands. Setting `window.__admetosFail = true` after the first screen loads makes every
+// later call refuse, so a check can reach a write on loaded data and see whether the screen admits the refusal.
 const preview = import.meta.env.DEV || import.meta.env.MODE === "fixtures" ? new URLSearchParams(location.search) : null;
 const scenario = (preview?.get("scenario") as Scenario | null) ?? null;
 // The fixtures are their own chunk, fetched only by a preview.
 const fixtures = scenario ? await import("./client/fake") : null;
-const fake = scenario && fixtures ? fixtures.fakeClient(scenario, { latencyMs: 280, fail: preview?.has("fail") ?? false }) : null;
+const fake = scenario && fixtures ? fixtures.fakeClient(scenario, { latencyMs: 280, fail: () => preview?.has("fail") === true || (window as { __admetosFail?: boolean }).__admetosFail === true }) : null;
 if (fixtures) pinClock(fixtures.FAKE_NOW);
 const client = fake ? (preview?.has("pending") ? composeClient(fake, null) : fake) : composeClient(httpClient(), null);
 const feed = fake ? memoryFeed() : streamFeed({ streamUrl: () => fetch("/api/realtime", { method: "POST", credentials: "same-origin" }).then((r) => (r.ok ? r.json().then((j: { url?: string }) => j.url ?? null) : null)) });

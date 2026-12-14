@@ -1,0 +1,57 @@
+name: Platform benchmark
+
+# A report, never a gate: this job runs the benchmark against Drive's fixture preview and uploads the report. It is
+# allowed to fail and nothing waits on it. No secrets are read.
+on:
+  pull_request:
+    paths: ["platform/**", ".github/workflows/platform-benchmark.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-benchmark-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: platform
+
+jobs:
+  report:
+    name: Benchmark report (non-blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: platform/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: platform/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Install a browser
+        run: |
+          npm install --global playwright@1.63.0
+          npx --yes playwright@1.63.0 install --with-deps chromium
+      - name: Start Drive's fixture preview
+        run: |
+          (cd apps/web && pnpm icons && nohup npx vite --port 5173 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &)
+          for i in $(seq 1 60); do curl -fsS http://localhost:5173/drive > /dev/null && break; sleep 2; done
+      - name: Mutation suite
+        run: BENCHMARK_REQUIRE_BROWSER=1 pnpm --filter @admetos/benchmark exec vitest run test/mutations.test.ts
+      - name: Benchmark Drive
+        run: BENCHMARK_REQUIRE_BROWSER=1 pnpm benchmark --url http://localhost:5173 --product drive --passes 5 --out "$RUNNER_TEMP/benchmark/drive"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-drive
+          path: ${{ runner.temp }}/benchmark
+          if-no-files-found: ignore

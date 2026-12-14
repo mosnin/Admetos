@@ -1,0 +1,77 @@
+// assess() on synthetic runs: per-persona completion in Effort, and the three outcomes of the refusal probe.
+import { describe, expect, it } from "vitest";
+import { assess, refusalOutcome, type Collected } from "../src/benchmark.ts";
+import type { RunResult } from "../src/browser/runner.ts";
+import { rawScore, scoreDimension } from "../src/score.ts";
+import { baseCard, config } from "./fixture/notes.ts";
+
+const run = (persona: string, finished: boolean, interactions = 5, steps = baseCard.script.length): RunResult => ({
+  card: baseCard.id,
+  persona,
+  profile: "phone",
+  finished,
+  error: finished ? null : "the end-state assertion did not hold",
+  interactions,
+  log: [],
+  inp: 20,
+  ttnc: baseCard.script.map(() => 100),
+  states: [],
+  hosts: [],
+  keyboardMisses: [],
+  steps,
+});
+
+const collected = (passes: RunResult[][], refused: RunResult[] = []): Collected => ({ product: "notes", url: "http://127.0.0.1:1", passes, captures: [], refused, acts: [], crawl: [], security: null, hosts: [] });
+const assessed = (c: Collected) => assess({ collected: c, cards: [baseCard], registry: [baseCard], config: { ...config, failArm: "__fixtureFail" }, manifests: [] });
+const effort = (a: ReturnType<typeof assessed>) => rawScore(a.measures.find((m) => m.id === `effort.${baseCard.id}`)!.raw!);
+
+describe("Effort, per persona", () => {
+  it("a persona that never finishes caps the job at zero and is named, while the median uses only those who finished", () => {
+    const passes = Array.from({ length: 5 }, () => [run("ada", true, 4), run("ben", true, 4), run("cy", false, 1)]);
+    const a = assessed(collected(passes));
+    expect(effort(a)).toBe(0);
+    const f = a.findings.filter((x) => x.id.startsWith("effort:incomplete:"));
+    expect(f.map((x) => x.id)).toEqual([`effort:incomplete:${baseCard.id}:cy`]);
+    expect(f[0]!.what).toMatch(/finished 0 of 5 runs/);
+    // Fixed, the job scores from the finishers' median (4 against a limit of 2), not from the failed runs' 1.
+    expect(rawScore(f[0]!.fixed[`effort.${baseCard.id}`]!)).toBeCloseTo(0.5);
+    expect(a.gates).toEqual([]);
+    // Each pass sees the same failure.
+    expect(a.passScores.effort.every((x) => x === 0)).toBe(true);
+  });
+
+  it("a persona that finishes four runs in five caps the job at 80%", () => {
+    const passes = Array.from({ length: 5 }, (_, k) => [run("ada", true, 2), run("ben", true, 2), run("cy", k !== 0, 2)]);
+    const a = assessed(collected(passes));
+    expect(effort(a)).toBeCloseTo(0.8);
+    expect(scoreDimension("effort", a.measures).score).toBeCloseTo(0.8);
+  });
+
+  it("everyone finishing scores from the median alone", () => {
+    const a = assessed(collected([[run("ada", true, 2), run("ben", true, 4), run("cy", true, 4)]]));
+    expect(effort(a)).toBeCloseTo(0.5);
+    expect(a.findings.some((x) => x.id.startsWith("effort:incomplete:"))).toBe(false);
+  });
+});
+
+describe("the refusal probe", () => {
+  const passes = [[run("ada", true, 2), run("ben", true, 2), run("cy", true, 2)]];
+
+  it("classifies a run as shows success, honest or not exercised", () => {
+    expect(refusalOutcome(run("ada", true), baseCard)).toBe("shows success");
+    expect(refusalOutcome(run("ada", false), baseCard)).toBe("honest");
+    expect(refusalOutcome(run("ada", false, 1, 1), baseCard)).toBe("not exercised");
+  });
+
+  it("a run that never reached the write is unmeasured with a finding, never honest", () => {
+    const a = assessed(collected(passes, [run("ada", false, 1, 1)]));
+    expect(a.gates).toEqual([]);
+    expect(a.measures.find((m) => m.id === "truth.refusals")).toMatchObject({ raw: null });
+    expect(a.findings.find((f) => f.id === `truth:refusal-unexercised:${baseCard.id}`)?.what).toMatch(/stopped at step 2 of 4/);
+  });
+
+  it("success shown for a refused write trips the gate", () => {
+    const a = assessed(collected(passes, [run("ada", true)]));
+    expect(a.gates.map((g) => g.gate)).toEqual(["uncorrected_false_success"]);
+  });
+});
