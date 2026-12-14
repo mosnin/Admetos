@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DRIVE_BULK_MAX_ITEMS, DRIVE_INLINE_BYTES, DRIVE_READ_SCOPE, DRIVE_TOOLS, DRIVE_WRITE_SCOPE, DriveRole, DriveShareId, driveUrn, parseUrn, TeamId, type DriveShare } from "@admetos/contracts";
-import { applyBulkPlan, copyFile, createFolder, DriveError, getBulkPlan, getFile, getFolder, listActivity, listFolder, moveFile, planBulk, planCopy, readFileText, restore, restoreVersion, search, share, sharedWith, trash, unshare, writeFile, type Drive, type Principal } from "./drive.js";
+import { applyBulkPlan, copyFile, createFolder, DriveError, getBulkPlan, getFile, getFolder, listActivity, listFolder, moveFile, planBulk, planCopy, readFileText, rememberFolder, restore, restoreVersion, search, share, sharedWith, trash, unshare, writeFile, type Drive, type Principal } from "./drive.js";
 import { canonicalJson, sha256Hex } from "./util.js";
 
 /**
@@ -56,6 +56,8 @@ const SCHEMAS: Record<string, z.ZodObject> = {
   copy_file: z.object({ file: OnlyFileUrn, folder: FolderUrn.optional(), team: TeamId.optional() }).strict(),
   plan_copy: z.object({ folder: FolderUrn, into: FolderUrn.optional(), team: TeamId.optional() }).strict(),
   list_activity: z.object({ file: z.union([OnlyFileUrn, FolderUrn]), cursor: z.string().max(80).optional() }).strict(),
+  remember_folder: z.object({ folder: FolderUrn }).strict(),
+  forget_folder: z.object({ folder: FolderUrn }).strict(),
   apply_bulk_plan: z
     .object({
       plan: z.string().regex(/^bpl_[A-Za-z0-9]{16,40}$/),
@@ -81,6 +83,9 @@ const DESCRIPTIONS: Record<string, string> = {
   unshare_file: "End a share.",
   copy_file: "Copy a file into a folder, or the top of the workspace's Drive or a team's. The copy shares the stored bytes, so it uses no more storage. An agent's copy stays in the space the file is in.",
   list_activity: "What happened to a file, or to a folder and what is directly in it, newest first: who did what and when. Pass the cursor back for older rows.",
+  remember_folder:
+    "Let agents use the text files in a folder: Stored is told their ids now and as they change, and reads their text itself. Only a person who may share the folder can ask, through their own assistant; an agent cannot.",
+  forget_folder: "Stop agents using a folder's files: Stored is told to forget them now.",
   plan_copy: "Plan copying a folder with everything in it: changes nothing, and answers how many folders and files it would make and a plan to apply with apply_bulk_plan. An agent's copy stays in the space the folder is in.",
   plan_bulk: "Plan moving, trashing or restoring several files: changes nothing, and answers each file it would change, those already done, those refused, and a plan to apply.",
   get_bulk_plan: "A plan you made: whether it is open, applied or expired, and once applied the files it changed and those it skipped.",
@@ -175,7 +180,7 @@ async function callTool(d: Drive, p: Principal, name: string, raw: unknown): Pro
       };
       if (id.startsWith("fld_")) {
         const f = await getFolder(d, p, id);
-        return ok({ urn: f.folder.urn, kind: "folder", name: f.folder.name, items: f.items, trashed: f.folder.trashedAt !== null, ...named(f.shares) });
+        return ok({ urn: f.folder.urn, kind: "folder", name: f.folder.name, items: f.items, trashed: f.folder.trashedAt !== null, remembered: f.folder.remembered === true, ...named(f.shares) });
       }
       const { file, shares } = await getFile(d, p, id);
       return ok({ ...brief(file), kind: "file", versionId: file.versionId, trashed: file.trashedAt !== null, ...named(shares) });
@@ -246,6 +251,10 @@ async function callTool(d: Drive, p: Principal, name: string, raw: unknown): Pro
       const plan = await planCopy(d, p, { folderId: idOf(a.folder as string), into: { folderId: a.into ? idOf(a.into as string) : null, ...teamSpace(a) } });
       return ok({ ...plan });
     }
+    case "remember_folder":
+    case "forget_folder":
+      await rememberFolder(d, p, idOf(a.folder as string), name === "remember_folder");
+      return ok({ folder: a.folder as string, remembered: name === "remember_folder" });
     case "list_activity": {
       const urn = a.file as string;
       const page = await listActivity(d, p, { target: { kind: urn.includes(":folder:") ? "folder" : "file", id: idOf(urn) }, cursor: a.cursor as string | undefined });

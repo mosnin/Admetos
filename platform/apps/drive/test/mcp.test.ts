@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { DRIVE_AUDIENCE, DRIVE_TOOLS, DRIVE_WRITE_SCOPE, buildCompensatingCall, changedFields, driveUrn, missingWrittenField, writtenFields } from "@admetos/contracts";
 import { checkManifest } from "@admetos/sdk/manifest";
 import { runConformance, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
-import { getFile, writeFile } from "../src/drive.js";
+import { createFolder, getFile, memoryFiles, writeFile } from "../src/drive.js";
 import { parseRange } from "../src/app.js";
-import { ADA, AGENT, BOB, http, ORG, OTHER_AGENT, person, text, world } from "./harness.js";
+import { ADA, AGENT, appP, BOB, http, ORG, OTHER_AGENT, person, text, world } from "./harness.js";
 
 const manifest = JSON.parse(readFileSync(new URL("../admetos.app.json", import.meta.url), "utf8")) as unknown;
 
@@ -74,6 +74,25 @@ describe("the MCP endpoint", () => {
   });
 });
 
+describe("remembering a folder over MCP (decision 26)", () => {
+  it("lets a person's assistant remember and forget a folder, tells Stored at once, and refuses an agent", async () => {
+    const w = world();
+    const h = await http(w);
+    const dir = await createFolder(w.drive, person(ADA), { parentId: null, name: "Wiki" });
+    const f = await writeFile(w.drive, person(ADA), { name: "a.md", bytes: text("alpha"), folderId: dir.id });
+    const folder = driveUrn("folder", dir.id);
+    expect(await h.tool(await h.agentToken(), "remember_folder", { folder })).toMatchObject({ isError: true, structuredContent: { error: "forbidden" } });
+    const token = await h.personToken(BOB);
+    expect((await h.tool(token, "remember_folder", { folder })).structuredContent).toEqual({ folder, remembered: true });
+    expect((await h.tool(token, "get_file", { file: folder })).structuredContent).toMatchObject({ remembered: true });
+    const stored = appP("stored");
+    expect((await memoryFiles(w.drive, stored)).items.map((i) => i.fileId)).toEqual([f.id]);
+    await h.tool(token, "forget_folder", { folder });
+    expect((await memoryFiles(w.drive, stored)).items).toEqual([]);
+    expect(w.audit().map((a) => a.action)).toEqual(expect.arrayContaining(["folder.remembered", "folder.forgotten"]));
+  });
+});
+
 describe("the check before undo (ADR 0032 decision 5)", () => {
   const declared = (name: string) => DRIVE_TOOLS.find((t) => t.name === name)!;
   const same = (f: { value: unknown }, now: unknown) => JSON.stringify(f.value) === JSON.stringify(now);
@@ -92,7 +111,7 @@ describe("the check before undo (ADR 0032 decision 5)", () => {
 
   it("declares a check through get_file, a read, for every write with an inverse", () => {
     const withInverse = DRIVE_TOOLS.filter((t) => typeof t.compensation === "object");
-    expect(withInverse.map((t) => t.name)).toEqual(["create_folder", "create_file", "update_file", "trash_file", "restore_file", "share_file", "copy_file", "apply_bulk_plan"]);
+    expect(withInverse.map((t) => t.name)).toEqual(["create_folder", "create_file", "update_file", "trash_file", "restore_file", "share_file", "copy_file", "remember_folder", "apply_bulk_plan"]);
     for (const t of withInverse) {
       expect(t.observe?.tool, t.name).toBe(t.name === "apply_bulk_plan" ? "get_bulk_plan" : "get_file");
       expect(Object.keys(t.observe!.fields ?? {}).length, t.name).toBeGreaterThan(0);

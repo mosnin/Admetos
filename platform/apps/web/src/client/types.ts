@@ -243,8 +243,6 @@ export interface DriveItem {
   /** Where it lives, for moving it: the workspace's space, the viewer's own or a team's (absent for a product's own space), and its folder. */
   space?: DriveSpaceChoice;
   folder?: string | null;
-  /** A folder Stored was asked to remember (ADR 0053 decision 26). */
-  remembered?: boolean;
 }
 
 /** Which of the workspace's spaces a listing shows: the shared one, the viewer's own, or one of their teams' (team workspaces). */

@@ -343,6 +343,43 @@
         "output": "untrusted"
       },
       {
+        "name": "remember_folder",
+        "effect": "external",
+        "target": {
+          "argument": "folder"
+        },
+        "cardinality": {
+          "records": 1,
+          "recipients": 1
+        },
+        "compensation": {
+          "tool": "forget_folder",
+          "arguments": {
+            "folder": "/arguments/folder"
+          }
+        },
+        "observe": {
+          "tool": "get_file",
+          "arguments": {
+            "file": "/arguments/folder"
+          },
+          "fields": {
+            "/result/remembered": "/result/remembered"
+          }
+        }
+      },
+      {
+        "name": "forget_folder",
+        "effect": "write",
+        "target": {
+          "argument": "folder"
+        },
+        "cardinality": {
+          "records": 1
+        },
+        "compensation": "manual"
+      },
+      {
         "name": "plan_copy",
         "effect": "read",
         "output": "untrusted"

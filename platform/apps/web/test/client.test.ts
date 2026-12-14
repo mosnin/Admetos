@@ -35,7 +35,6 @@ describe("client port", () => {
       "drivePlanCopy",
       "drivePurge",
       "drivePurgeCheck",
-      "driveRemember",
       "driveRename",
       "driveRequestFiles",
       "driveRestore",

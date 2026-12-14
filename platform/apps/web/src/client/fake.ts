@@ -708,12 +708,6 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       wait(() => {
         editLinks = on;
       }),
-    driveRemember: (fid: string, on: boolean) =>
-      wait(() => {
-        const n = need(fid);
-        if (n.item.kind !== "folder") throw new ClientError("invalid");
-        n.item = { ...n.item, remembered: on || undefined };
-      }),
     driveOpenWith: (fid: string) =>
       wait(() => {
         const n = need(fid);

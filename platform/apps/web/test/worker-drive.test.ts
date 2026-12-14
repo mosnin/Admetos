@@ -564,16 +564,17 @@ describe("activity, edit links, Stored and open with (ADR 0053 decisions 23 to 2
     expect(calls.length).toBe(n);
   });
 
-  it("makes an edit link that opens on this origin, a week at most, and turns them on, and remembers a folder", async () => {
-    const { calls, DRIVE } = setup({ share: () => ok({ shareId: SHARE, linkUrl: `https://drive.example/l/${EDIT}` }), setEditLinks: () => ok(null), rememberFolder: () => ok(null) });
+  it("makes an edit link that opens on this origin, a week at most, and turns them on, and has no web path to remember a folder", async () => {
+    const { calls, DRIVE } = setup({ share: () => ok({ shareId: SHARE, linkUrl: `https://drive.example/l/${EDIT}` }), setEditLinks: () => ok(null) });
     const { call } = await harness(DRIVE);
     const r = await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "link", days: 7 }, role: "editor" });
     expect(r.body!.linkUrl).toBe(`${ORIGIN}/r/${EDIT}`);
     expect((await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "link", days: 30 }, role: "editor" })).status).toBe(400);
     await call("POST", "/api/drive/settings/edit-links", { on: true });
     expect(calls.at(-1)).toEqual({ method: "setEditLinks", args: [CALLER, true] });
-    await call("POST", `/api/drive/folders/${FOLDER}/remember`, { on: false });
-    expect(calls.at(-1)).toEqual({ method: "rememberFolder", args: [CALLER, FOLDER, false] });
+    const n = calls.length;
+    expect((await call("POST", `/api/drive/folders/${FOLDER}/remember`, { on: false })).status).toBe(404);
+    expect(calls.length).toBe(n);
     expect((await call("POST", "/api/drive/settings/edit-links", { on: "yes" })).status).toBe(404);
   });
 

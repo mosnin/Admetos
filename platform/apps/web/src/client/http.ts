@@ -81,7 +81,6 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     driveRestoreVersion: (id, version) => post(`/api/drive/files/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}/restore`, {}).then(() => undefined),
     driveActivity: (target, cursor) => get(`/api/drive/activity?${new URLSearchParams({ ...(target ? { target } : {}), ...(cursor ? { cursor } : {}) })}`),
     driveSetEditLinks: (on) => post("/api/drive/settings/edit-links", { on }).then(() => undefined),
-    driveRemember: (id, on) => post(`/api/drive/folders/${encodeURIComponent(id)}/remember`, { on }).then(() => undefined),
     driveOpenWith: (id) => get(`/api/drive/files/${encodeURIComponent(id)}/open-with`),
     driveShare: (id, to, role) => post(`/api/drive/items/${encodeURIComponent(id)}/shares`, { to, role }),
     driveUnshare: (id) => post(`/api/drive/shares/${encodeURIComponent(id)}/revoke`, {}).then(() => undefined),

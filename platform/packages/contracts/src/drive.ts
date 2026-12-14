@@ -339,6 +339,17 @@ export const DRIVE_TOOLS: readonly ToolPolicyDeclaration[] = [
   // What happened to a file or a folder, from the audit log (decision 23): ids, actions and times, never content.
   { name: "list_activity", effect: "read", output: "untrusted", target: { argument: "file" } },
   { name: "get_bulk_plan", effect: "read", output: "untrusted" },
+  // Remembering a folder tells Stored its files' ids (decision 26): another app, so external. Forgetting takes it back.
+  {
+    name: "remember_folder",
+    effect: "external",
+    target: { argument: "folder" },
+    cardinality: { records: 1, recipients: 1 },
+    compensation: { tool: "forget_folder", arguments: { folder: "/arguments/folder" } },
+    observe: { tool: "get_file", arguments: { file: "/arguments/folder" }, fields: { "/result/remembered": "/result/remembered" } },
+  },
+  // Remembering again tells another app, so it is never done automatically to take a forget back.
+  { name: "forget_folder", effect: "write", target: { argument: "folder" }, cardinality: { records: 1 }, compensation: "manual" },
   // Copying a folder is a plan too: `plan_copy` changes nothing, `apply_bulk_plan` makes the copies, and its undo trashes the folder it made.
   { name: "plan_copy", effect: "read", output: "untrusted" },
   {

@@ -302,7 +302,6 @@ export async function driveApi(
   }
   if (seg[0] === "shares" && idOk(seg[1], "shr_") && seg[2] === "revoke" && seg.length === 3) return answer(await drive.unshare(c, seg[1]), () => ({}));
   if (seg[0] === "settings" && seg[1] === "edit-links" && seg.length === 2 && typeof b.on === "boolean") return answer(await drive.setEditLinks(c, b.on), () => ({}));
-  if (seg[0] === "folders" && idOk(seg[1], "fld_") && seg[2] === "remember" && seg.length === 3 && typeof b.on === "boolean") return answer(await drive.rememberFolder(c, seg[1], b.on), () => ({}));
   return json({ error: "not_found" }, 404);
 }
 

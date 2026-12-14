@@ -122,8 +122,6 @@ export interface AdmetosClient {
   driveActivity(target: string | null, cursor?: string): Promise<{ items: DriveActivityRow[]; cursor: string | null }>;
   /** Edit links on or off for the workspace (ADR 0053 decision 24). Owners and admins. */
   driveSetEditLinks(on: boolean): Promise<void>;
-  /** Ask Stored to remember a folder, or forget it (ADR 0053 decision 26). */
-  driveRemember(folderId: string, on: boolean): Promise<void>;
   /** The apps that open this file (ADR 0053 decision 25). */
   driveOpenWith(fileId: string): Promise<DriveOpener[]>;
   /** A link share answers its URL once; it is never shown again. */
@@ -213,7 +211,6 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   driveRestoreVersion: { status: "live", source: "Drive service binding, DriveStore.restoreVersion (ADR 0053)" },
   driveActivity: { status: "live", source: "Drive service binding, DriveStore.activity (ADR 0053 decision 23)" },
   driveSetEditLinks: { status: "live", source: "Drive service binding, DriveStore.setEditLinks (ADR 0053 decision 24)" },
-  driveRemember: { status: "live", source: "Drive service binding, DriveStore.rememberFolder (ADR 0053 decision 26)" },
   driveOpenWith: { status: "live", source: "Accounts GET /v1/orgs/:org/openers over the installed apps' manifests (ADR 0053 decision 25)" },
   driveShare: { status: "live", source: "Drive service binding, DriveStore.share (ADR 0053)" },
   driveUnshare: { status: "live", source: "Drive service binding, DriveStore.unshare (ADR 0053)" },

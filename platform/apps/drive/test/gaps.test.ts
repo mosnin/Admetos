@@ -349,6 +349,7 @@ describe("memory (decision 26)", () => {
     const f = await writeFile(w.drive, person(ADA), { name: "deep.md", bytes: text("deep"), folderId: dir.id });
     await rememberFolder(w.drive, person(BOB), dir.id, true);
     expect((await memoryFiles(w.drive, appP("stored"))).items.map((i) => i.fileId)).toEqual([f.id]);
+    await syncMemory(w.drive, ORG);
     expect(w.raw.prepare("SELECT memory_synced_at IS NOT NULL AS synced FROM org_usage WHERE org_id = ?").get(ORG)).toEqual({ synced: 1 });
     // Past the bound: the file now sits in a folder the walk cannot reach.
     const fill = `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1001)
@@ -361,6 +362,43 @@ describe("memory (decision 26)", () => {
     await syncMemory(w.drive, ORG);
     expect(w.outbox().slice(before).filter((e) => e.type.endsWith("file_removed"))).toEqual([]);
     expect((await memoryFiles(w.drive, appP("stored"))).items.map((i) => i.fileId)).toEqual([f.id]);
+  });
+
+  it("tells Stored about a folder's files in the same request it is remembered or forgotten, and leaves the round where it was", async () => {
+    const w = world();
+    const stored = appP("stored");
+    const ids = async () => (await memoryFiles(w.drive, stored)).items.map((i) => `${i.fileId}:${i.folderId}`).sort();
+    // A round part way through: 51 marked folders, so the first run stops at a cursor.
+    const early: string[] = [];
+    for (let i = 0; i < 51; i++) {
+      const dir = await createFolder(w.drive, person(ADA), { parentId: null, name: `a${String(i).padStart(2, "0")}` });
+      early.push((await writeFile(w.drive, person(ADA), { name: `${i}.md`, bytes: text(`n${i}`), folderId: dir.id })).id);
+      w.raw.prepare("UPDATE folder SET remember_by = ?, remember_at = 1, remember_role = 'member' WHERE id = ?").run(BOB, dir.id);
+    }
+    await syncMemory(w.drive, ORG);
+    const round = () => w.raw.prepare("SELECT memory_cursor AS cursor, memory_synced_at AS synced FROM org_usage WHERE org_id = ?").get(ORG);
+    const before = round();
+    expect(before).toMatchObject({ synced: null });
+    expect((before as { cursor: string | null }).cursor).not.toBeNull();
+    const outer = await createFolder(w.drive, person(ADA), { parentId: null, name: "Wiki" });
+    const inner = await createFolder(w.drive, person(ADA), { parentId: outer.id, name: "Team" });
+    const top = await writeFile(w.drive, person(ADA), { name: "top.md", bytes: text("top"), folderId: outer.id });
+    const deep = await writeFile(w.drive, person(ADA), { name: "deep.md", bytes: text("deep"), folderId: inner.id });
+    const was = await ids();
+    await rememberFolder(w.drive, person(BOB), outer.id, true);
+    expect(await ids()).toEqual([...was, `${top.id}:${outer.id}`, `${deep.id}:${outer.id}`].sort());
+    expect(round()).toEqual(before);
+    // Remembering the folder inside moves its file through the change path; the outer folder's own file stays.
+    const at = w.outbox().length;
+    await rememberFolder(w.drive, person(BOB), inner.id, true);
+    expect(await ids()).toEqual([...was, `${top.id}:${outer.id}`, `${deep.id}:${inner.id}`].sort());
+    expect(w.outbox().slice(at).map((e) => e.type.replace("com.admetos.drive.memory.", ""))).toEqual(["folder_remembered", "file_changed"]);
+    // Forgetting takes only that folder's rows, in the same request.
+    await rememberFolder(w.drive, person(BOB), outer.id, false);
+    expect(await ids()).toEqual([...was, `${deep.id}:${inner.id}`].sort());
+    await rememberFolder(w.drive, person(BOB), inner.id, false);
+    expect(await ids()).toEqual(was);
+    expect(round()).toEqual(before);
   });
 
   it("is delivered to Stored alone", () => {

@@ -1771,7 +1771,8 @@ export async function rememberFolder(d: Drive, p: Principal, folderId: string, o
     eventStmt(d, folder.org_id, on ? DRIVE_EVENT_TYPES.memoryRemembered : DRIVE_EVENT_TYPES.memoryForgotten, driveUrn("folder", folder.id), { org: folder.org_id, folderId: folder.id, by: evActor(actor) }),
     auditStmt(d, folder.org_id, actor, on ? "folder.remembered" : "folder.forgotten", folder.id),
   ]);
-  await syncMemory(d, folder.org_id);
+  // Its files are told now, in this request; the sweep's round is left where it was.
+  await syncFolder(d, folder.org_id, folder.id);
 }
 
 type RememberedRow = FolderRow & { remember_by: string | null; remember_role: "owner" | "admin" | "member" | null };
@@ -1806,6 +1807,94 @@ async function rememberedFor(d: Drive, file: FileRow): Promise<RememberedRow | n
 const MEMORY_ROOTS = 50;
 
 /**
+ * The files a remembered folder answers for, down its tree to the next remembered folder (which answers for its
+ * own), added to `want`. True when the whole tree was read; false when a bound cut the reading short.
+ */
+async function walkRemembered(d: Drive, rootId: string, want: Map<string, { folderId: string; versionId: string }>): Promise<boolean> {
+  // Down the tree to the next remembered folder, which answers for its own; a trashed folder hides what is in it.
+  // The ids at each level go as one bound JSON array: D1 binds at most 100 parameters.
+  let level = [rootId];
+  let seen = 0;
+  let cut = false;
+  while (level.length) {
+    seen += level.length;
+    if (seen > MEMORY_TREE_MAX) {
+      cut = true;
+      break;
+    }
+    const ids = JSON.stringify(level);
+    const { results: files } = await d.db
+      .prepare(`SELECT id, version_id, media_type FROM file WHERE folder_id IN (SELECT value FROM json_each(?)) AND trashed_at IS NULL AND scan = 'clean' ORDER BY id LIMIT ?`)
+      .bind(ids, MEMORY_TREE_MAX + 1)
+      .all<{ id: string; version_id: string; media_type: string }>();
+    if (files.length > MEMORY_TREE_MAX) cut = true;
+    for (const f of files.slice(0, MEMORY_TREE_MAX)) if (memoryText(f.media_type)) want.set(f.id, { folderId: rootId, versionId: f.version_id });
+    const { results: subs } = await d.db
+      .prepare("SELECT id FROM folder WHERE parent_id IN (SELECT value FROM json_each(?)) AND trashed_at IS NULL AND remember_by IS NULL ORDER BY id LIMIT ?")
+      .bind(ids, MEMORY_TREE_MAX + 1)
+      .all<{ id: string }>();
+    if (subs.length > MEMORY_TREE_MAX) cut = true;
+    level = subs.slice(0, MEMORY_TREE_MAX).map((x) => x.id);
+    if (cut) break;
+  }
+  return !cut;
+}
+
+/** One memory row added, changed or removed, with its event, which is written only when the row changed. */
+function memoryAddStmts(d: Drive, orgId: string, fileId: string, w: { folderId: string; versionId: string }): D1PreparedStatement[] {
+  return [
+    d.db.prepare("INSERT OR IGNORE INTO memory_file (file_id, org_id, folder_id, version_id, at) VALUES (?, ?, ?, ?, ?)").bind(fileId, orgId, w.folderId, w.versionId, d.now()),
+    eventStmt(d, orgId, DRIVE_EVENT_TYPES.memoryFileAdded, driveUrn("file", fileId), { org: orgId, fileId, folderId: w.folderId, versionId: w.versionId }, { when: "changes() > 0", args: [] }),
+  ];
+}
+function memoryChangeStmts(d: Drive, orgId: string, h: MemoryRow, w: { folderId: string; versionId: string }): D1PreparedStatement[] {
+  return [
+    d.db.prepare("UPDATE memory_file SET version_id = ?, folder_id = ?, at = ? WHERE file_id = ? AND version_id = ?").bind(w.versionId, w.folderId, d.now(), h.file_id, h.version_id),
+    eventStmt(d, orgId, DRIVE_EVENT_TYPES.memoryFileChanged, driveUrn("file", h.file_id), { org: orgId, fileId: h.file_id, folderId: w.folderId, versionId: w.versionId }, { when: "changes() > 0", args: [] }),
+  ];
+}
+function memoryRemoveStmts(d: Drive, orgId: string, h: MemoryRow): D1PreparedStatement[] {
+  return [
+    d.db.prepare("DELETE FROM memory_file WHERE file_id = ? AND version_id = ?").bind(h.file_id, h.version_id),
+    eventStmt(d, orgId, DRIVE_EVENT_TYPES.memoryFileRemoved, driveUrn("file", h.file_id), { org: orgId, fileId: h.file_id, folderId: h.folder_id }, { when: "changes() > 0", args: [] }),
+  ];
+}
+type MemoryRow = { file_id: string; folder_id: string; version_id: string };
+
+async function runBatches(d: Drive, stmts: D1PreparedStatement[]): Promise<void> {
+  for (let i = 0; i < stmts.length; i += 100) await d.db.batch(stmts.slice(i, i + 100));
+}
+
+/**
+ * Bring one folder's part of what Stored is told up to date at once, when it is remembered or forgotten, rather
+ * than when the sweep's round reaches it. It reads and writes only that folder's files: it adds or changes rows
+ * for files under it (a file an outer remembered folder answered for moves to it through the change path), and
+ * removes only rows the folder answers for, when it no longer stands or its whole tree was read. The sweep's
+ * cursor and synced time are never touched, so the round goes on where it was.
+ */
+export async function syncFolder(d: Drive, orgId: string, folderId: string): Promise<number> {
+  const g = await d.db.prepare("SELECT * FROM folder WHERE id = ? AND org_id = ?").bind(folderId, orgId).first<RememberedRow>();
+  const stands = !!g && !!g.remember_by && (await rememberStands(d, g));
+  const want = new Map<string, { folderId: string; versionId: string }>();
+  const complete = stands ? await walkRemembered(d, folderId, want) : false;
+  const { results: under } = await d.db
+    .prepare("SELECT file_id, folder_id, version_id FROM memory_file WHERE org_id = ? AND file_id IN (SELECT value FROM json_each(?)) ORDER BY file_id")
+    .bind(orgId, JSON.stringify([...want.keys()]))
+    .all<MemoryRow>();
+  const { results: its } = await d.db.prepare("SELECT file_id, folder_id, version_id FROM memory_file WHERE org_id = ? AND folder_id = ? ORDER BY file_id").bind(orgId, folderId).all<MemoryRow>();
+  const stmts: D1PreparedStatement[] = [];
+  const known = new Map(under.map((h) => [h.file_id, h]));
+  for (const [fileId, w] of want) {
+    const h = known.get(fileId);
+    if (!h) stmts.push(...memoryAddStmts(d, orgId, fileId, w));
+    else if (h.version_id !== w.versionId || h.folder_id !== w.folderId) stmts.push(...memoryChangeStmts(d, orgId, h, w));
+  }
+  if (!stands || complete) for (const h of its) if (!want.has(h.file_id)) stmts.push(...memoryRemoveStmts(d, orgId, h));
+  await runBatches(d, stmts);
+  return stmts.length / 2;
+}
+
+/**
  * Bring what Stored is told about a workspace up to date: every live, clean file with text, under a remembered
  * folder that still stands (`rememberStands`), is in `memory_file` at its current version. Each difference is one
  * event, written with the row that records it, so a crash halfway leaves the rest for the next sweep and never
@@ -1826,36 +1915,8 @@ export async function syncMemory(d: Drive, orgId: string): Promise<number> {
   for (const g of marked) if (await rememberStands(d, g)) roots.push(g);
   const want = new Map<string, { folderId: string; versionId: string }>();
   const complete = new Set<string>();
-  for (const root of roots) {
-    // Down the tree to the next remembered folder, which answers for its own; a trashed folder hides what is in it.
-    // The ids at each level go as one bound JSON array: D1 binds at most 100 parameters.
-    let level = [root.id];
-    let seen = 0;
-    let cut = false;
-    while (level.length) {
-      seen += level.length;
-      if (seen > MEMORY_TREE_MAX) {
-        cut = true;
-        break;
-      }
-      const ids = JSON.stringify(level);
-      const { results: files } = await d.db
-        .prepare(`SELECT id, version_id, media_type FROM file WHERE folder_id IN (SELECT value FROM json_each(?)) AND trashed_at IS NULL AND scan = 'clean' ORDER BY id LIMIT ?`)
-        .bind(ids, MEMORY_TREE_MAX + 1)
-        .all<{ id: string; version_id: string; media_type: string }>();
-      if (files.length > MEMORY_TREE_MAX) cut = true;
-      for (const f of files.slice(0, MEMORY_TREE_MAX)) if (memoryText(f.media_type)) want.set(f.id, { folderId: root.id, versionId: f.version_id });
-      const { results: subs } = await d.db
-        .prepare("SELECT id FROM folder WHERE parent_id IN (SELECT value FROM json_each(?)) AND trashed_at IS NULL AND remember_by IS NULL ORDER BY id LIMIT ?")
-        .bind(ids, MEMORY_TREE_MAX + 1)
-        .all<{ id: string }>();
-      if (subs.length > MEMORY_TREE_MAX) cut = true;
-      level = subs.slice(0, MEMORY_TREE_MAX).map((x) => x.id);
-      if (cut) break;
-    }
-    if (!cut) complete.add(root.id);
-  }
-  const { results: have } = await d.db.prepare("SELECT file_id, folder_id, version_id FROM memory_file WHERE org_id = ? ORDER BY file_id").bind(orgId).all<{ file_id: string; folder_id: string; version_id: string }>();
+  for (const root of roots) if (await walkRemembered(d, root.id, want)) complete.add(root.id);
+  const { results: have } = await d.db.prepare("SELECT file_id, folder_id, version_id FROM memory_file WHERE org_id = ? ORDER BY file_id").bind(orgId).all<MemoryRow>();
   // A row's folder answers for removing it: read to the end, or known to no longer stand. One on another page
   // (or cut short) is left alone until a run reads it.
   const gone = new Map<string, boolean>();
@@ -1872,28 +1933,12 @@ export async function syncMemory(d: Drive, orgId: string): Promise<number> {
   for (const h of have) {
     known.add(h.file_id);
     const w = want.get(h.file_id);
-    const subject = driveUrn("file", h.file_id);
     if (!w) {
-      if (!(await mayRemove(h.folder_id))) continue;
-      stmts.push(
-        d.db.prepare("DELETE FROM memory_file WHERE file_id = ? AND version_id = ?").bind(h.file_id, h.version_id),
-        eventStmt(d, orgId, DRIVE_EVENT_TYPES.memoryFileRemoved, subject, { org: orgId, fileId: h.file_id, folderId: h.folder_id }, { when: "changes() > 0", args: [] }),
-      );
-    } else if (w.versionId !== h.version_id || w.folderId !== h.folder_id) {
-      stmts.push(
-        d.db.prepare("UPDATE memory_file SET version_id = ?, folder_id = ?, at = ? WHERE file_id = ? AND version_id = ?").bind(w.versionId, w.folderId, d.now(), h.file_id, h.version_id),
-        eventStmt(d, orgId, DRIVE_EVENT_TYPES.memoryFileChanged, subject, { org: orgId, fileId: h.file_id, folderId: w.folderId, versionId: w.versionId }, { when: "changes() > 0", args: [] }),
-      );
-    }
+      if (await mayRemove(h.folder_id)) stmts.push(...memoryRemoveStmts(d, orgId, h));
+    } else if (w.versionId !== h.version_id || w.folderId !== h.folder_id) stmts.push(...memoryChangeStmts(d, orgId, h, w));
   }
-  for (const [fileId, w] of want) {
-    if (known.has(fileId)) continue;
-    stmts.push(
-      d.db.prepare("INSERT OR IGNORE INTO memory_file (file_id, org_id, folder_id, version_id, at) VALUES (?, ?, ?, ?, ?)").bind(fileId, orgId, w.folderId, w.versionId, d.now()),
-      eventStmt(d, orgId, DRIVE_EVENT_TYPES.memoryFileAdded, driveUrn("file", fileId), { org: orgId, fileId, folderId: w.folderId, versionId: w.versionId }, { when: "changes() > 0", args: [] }),
-    );
-  }
-  for (let i = 0; i < stmts.length; i += 100) await d.db.batch(stmts.slice(i, i + 100));
+  for (const [fileId, w] of want) if (!known.has(fileId)) stmts.push(...memoryAddStmts(d, orgId, fileId, w));
+  await runBatches(d, stmts);
   // Synced only once a round has read every remembered folder; until then the next run reads on.
   if (wraps) await d.db.prepare("UPDATE org_usage SET memory_cursor = NULL, memory_synced_at = ? WHERE org_id = ?").bind(d.now(), orgId).run();
   else await d.db.prepare("UPDATE org_usage SET memory_cursor = ? WHERE org_id = ?").bind(marked.at(-1)!.id, orgId).run();

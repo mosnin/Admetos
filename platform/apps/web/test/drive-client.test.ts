@@ -5,7 +5,7 @@ import { fakeClient } from "../src/client/fake";
 import { httpClient } from "../src/client/http";
 import { ClientError } from "../src/client/port";
 import { uploadFile, uploadToRequest } from "../src/lib/upload";
-import { driveKey, moveFrom, spaceFrom, spaceOptions } from "../src/pages/drive";
+import { activityLine, driveKey, moveFrom, spaceFrom, spaceOptions } from "../src/pages/drive";
 
 const MiB = 1024 * 1024;
 const blob = (size: number, name = "big.bin") => Object.assign(new Blob([new Uint8Array(size)]), { name });
@@ -153,6 +153,19 @@ describe("the Drive page's cache keys", () => {
     expect(driveKey({ trash: true })).toBe("drive:trash");
     expect(driveKey({ trash: true, space: "private" })).toBe("drive:trash:private");
     expect(driveKey({ folder: "fld_1" })).toBe("drive:fld_1");
+  });
+});
+
+describe("the Drive page's activity lines", () => {
+  const row = (action: string, by: { kind: "user" | "agent" | "app" | "link" | "system"; name: string | null }, targetName: string | null = "Reports") => ({ id: "aud_1", at: "2026-12-14T00:00:00Z", action, by, target: "fld_aaaaaaaaaaaaaaaa", targetName });
+  it("says each act in words, never an internal name, an id, or the system as a someone", () => {
+    expect(activityLine(row("folder.remembered", { kind: "user", name: "Bob" }), true)).toBe("Bob let agents use Reports");
+    expect(activityLine(row("folder.forgotten", { kind: "user", name: "Bob" }), false)).toBe("Bob stopped agents using this folder");
+    expect(activityLine(row("folder.deleted", { kind: "system", name: null }), true)).toBe("Deleted Reports forever");
+    expect(activityLine(row("file.trashed", { kind: "agent", name: null }, null), true)).toBe("An agent moved it to the trash");
+    expect(activityLine(row("file.deduplicated", { kind: "system", name: null }), true)).toBeNull();
+    expect(activityLine(row("member.departed", { kind: "system", name: null }), true)).toBeNull();
+    for (const a of ["file.created", "file.copied", "folder.remembered", "edit_links.set"]) expect(activityLine(row(a, { kind: "user", name: "Ada" }), true)).not.toMatch(/Stored|memory|remember|Admetos|fld_|\./);
   });
 });
 

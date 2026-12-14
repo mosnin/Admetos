@@ -192,7 +192,11 @@ export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { 
       if (e instanceof KeyboardEvent && e.key !== "Escape") return;
       if (e instanceof PointerEvent && (box.current?.contains(e.target as Node) || btn.current?.contains(e.target as Node))) return;
       setOpen(false);
-      if (e instanceof KeyboardEvent) btn.current?.focus();
+      if (e instanceof KeyboardEvent) {
+        // Escape closes the menu alone, not a sheet the menu sits in (a dialog cancels on the same key).
+        e.preventDefault();
+        btn.current?.focus();
+      }
     };
     document.addEventListener("keydown", close);
     document.addEventListener("pointerdown", close);

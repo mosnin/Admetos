@@ -123,7 +123,7 @@ export function driveKind(mediaType: string): DriveItem["kind"] {
 const appOfSpace = (space: DriveFile["space"]) => (space.kind === "app" ? space.appId : "drive");
 
 export function toDriveFolderItem(f: DriveFolder, trash = false): DriveItem {
-  return { id: f.id, urn: f.urn as DriveItem["urn"], name: f.name, kind: "folder", sizeBytes: null, app: appOfSpace(f.space), updatedAt: f.createdAt, by: { kind: "user", name: null }, ...(trash && f.trashedAt ? { trashedAt: f.trashedAt } : {}), ...(f.remembered ? { remembered: true } : {}), ...where(f.space, f.parentId) };
+  return { id: f.id, urn: f.urn as DriveItem["urn"], name: f.name, kind: "folder", sizeBytes: null, app: appOfSpace(f.space), updatedAt: f.createdAt, by: { kind: "user", name: null }, ...(trash && f.trashedAt ? { trashedAt: f.trashedAt } : {}), ...where(f.space, f.parentId) };
 }
 
 export function toDriveFileItem(f: DriveFile, viewer: { id: string; name: string }, trash = false): DriveItem {
