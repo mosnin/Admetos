@@ -4,7 +4,7 @@
 // what the next read returns, the way the real service would.
 import { type AdmetosClient, ClientError, type Page, type WorkFilter } from "./port";
 import { setupLedger } from "../lib/onboarding/ledger";
-import type { Agent, AgentRun, AuditEntry, Home, LiveWork, Approval, Card, ChatMessage, Connection, DriveItem, DriveShareView, DriveSpaceChoice, Mandate, Member, Policy, SetupLedgerEntry, SetupState, SlackChannelsPage, Team, Viewer, Wallet, WorkItem } from "./types";
+import type { Agent, AgentRun, AuditEntry, Home, LiveWork, Approval, Card, ChatMessage, Connection, DriveCopyPlan, DriveItem, DrivePlace, DriveShareView, DriveSpaceChoice, Mandate, Member, Policy, SetupLedgerEntry, SetupState, SlackChannelsPage, Team, Viewer, Wallet, WorkItem } from "./types";
 
 export type Scenario = "new" | "solo" | "org";
 
@@ -489,6 +489,9 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
   /** File requests by token: the folder they send into and what the holder may read. One is seeded so a preview can open /r/<token>. */
   const requests = new Map<string, { share: string; folder: string; note: string | null; expiresAt: string }>();
   if (scenario !== "new") requests.set(PREVIEW_REQUEST, { share: "shr_request", folder: "fld_reports", note: "November receipts, please", expiresAt: new Date(FAKE_NOW + 7 * 86_400_000).toISOString() });
+  const copyPlans = new Map<string, { folder: string; to: DrivePlace }>();
+  // A copy's undo trashes the folder it made, with what is in it.
+  const undoPlans = new Map<string, string>();
   const sent = new Map<string, { token: string; name: string; bytes: number; parts: number; received: Set<number>; done: boolean }>();
   const need = (nid: string) => {
     const n = nodes.get(nid);
@@ -637,6 +640,58 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         const n = need(fid);
         if (!n.trashedAt || n.item.kind === "folder") throw new ClientError("conflict");
         nodes.delete(fid);
+      }),
+    drivePurgeCheck: (fid: string) =>
+      wait(() => {
+        const n = need(fid);
+        if (!n.trashedAt || n.item.kind === "folder") throw new ClientError("conflict");
+        return { lastCopy: true };
+      }),
+    driveCopy: (fid: string, to: DrivePlace) =>
+      wait(() => {
+        const n = need(fid);
+        if (n.item.kind === "folder" || hidden(n)) throw new ClientError("not_found");
+        const cid = id("fil_copy");
+        const space = to.folder ? need(to.folder).space : to.space;
+        const beside = to.folder === n.parent && space === n.space;
+        nodes.set(cid, { ...n, item: { ...n.item, id: cid, urn: `urn:admetos:drive:file:${cid}` as DriveItem["urn"], name: beside ? `Copy of ${n.item.name}` : n.item.name, updatedAt: clock(), by: { kind: "user", name: ME.name } }, parent: to.folder, space, shares: [] });
+        return { id: cid };
+      }),
+    drivePlanCopy: (fid: string, to: DrivePlace) =>
+      wait((): DriveCopyPlan => {
+        const n = need(fid);
+        if (n.item.kind !== "folder" || hidden(n)) throw new ClientError("not_found");
+        const kids = [...nodes.values()].filter((k) => k.parent === fid && !k.trashedAt);
+        const plan = id("bpl_");
+        copyPlans.set(plan, { folder: fid, to });
+        const folders = 1 + kids.filter((k) => k.item.kind === "folder").length;
+        const files = kids.length - (folders - 1);
+        return { plan, digest: "0".repeat(64), count: folders + files, folders, files, left: 0 };
+      }),
+    driveApplyPlan: (p: { plan: string; digest: string; count: number }) =>
+      wait(() => {
+        const made = undoPlans.get(p.plan);
+        if (made) {
+          undoPlans.delete(p.plan);
+          need(made).trashedAt = clock();
+          return { applied: 1, skipped: 0, reasons: [], undo: { plan: id("bpl_"), digest: "0".repeat(64), count: 1 } };
+        }
+        const c = copyPlans.get(p.plan);
+        if (!c) throw new ClientError("not_found");
+        copyPlans.delete(p.plan);
+        const n = need(c.folder);
+        const fid = id("fld_copy");
+        const space = c.to.folder ? need(c.to.folder).space : c.to.space;
+        nodes.set(fid, { ...n, item: { ...n.item, id: fid, urn: `urn:admetos:drive:folder:${fid}` as DriveItem["urn"], name: c.to.folder === n.parent ? `Copy of ${n.item.name}` : n.item.name, updatedAt: clock() }, parent: c.to.folder, space, shares: [] });
+        let applied = 1;
+        for (const k of [...nodes.values()].filter((x) => x.parent === c.folder && !x.trashedAt && x.item.kind !== "folder")) {
+          const cid = id("fil_copy");
+          nodes.set(cid, { ...k, item: { ...k.item, id: cid, urn: `urn:admetos:drive:file:${cid}` as DriveItem["urn"] }, parent: fid, space, shares: [] });
+          applied++;
+        }
+        const undo = id("bpl_");
+        undoPlans.set(undo, fid);
+        return { applied, skipped: 0, reasons: [], undo: { plan: undo, digest: "0".repeat(64), count: 1 } };
       }),
     driveRestoreVersion: (fid: string, vid: string) =>
       wait(() => {

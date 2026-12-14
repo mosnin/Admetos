@@ -33,6 +33,7 @@ const STATUS: Record<string, [number, string]> = {
   upload_closed: [409, "conflict"],
   idempotency_conflict: [409, "conflict"],
   rate_limited: [429, "unavailable"],
+  copy_widens: [403, "forbidden"],
 };
 
 function answer<T>(r: DriveResult<T>, ok: (v: T) => unknown): Response {
@@ -128,6 +129,12 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
       if (!r.ok) return answer(r, () => null);
       return new Response(null, { status: 302, headers: { location: r.value.url, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
     }
+    // A folder as one zip (ADR 0053 decision 21): a navigation to a five-minute signed URL on Drive's origin, as a file's.
+    if (seg[0] === "folders" && idOk(seg[1], "fld_") && seg[2] === "zip" && seg.length === 3) {
+      const r = await drive.zipUrl(c, seg[1]);
+      if (!r.ok) return answer(r, () => null);
+      return new Response(null, { status: 302, headers: { location: r.value.url, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+    }
     // A thumbnail is fetched, not navigated to: the bytes come through this origin, so the page's img-src stays 'self'.
     if (seg[0] === "files" && idOk(seg[1], "fil_") && seg[2] === "thumbnail" && seg.length === 3) {
       const r = await drive.thumbnail(c, seg[1]);
@@ -208,6 +215,16 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
         return answer(await drive.restore(c, id), () => ({}));
       case "purge":
         return id.startsWith("fil_") ? answer(await drive.purge(c, id), (v) => ({ lastCopy: v.lastCopy })) : json({ error: "not_found" }, 404);
+      case "purge-check":
+        return id.startsWith("fil_") ? answer(await drive.purgeCheck(c, id), (v) => ({ lastCopy: v.lastCopy })) : json({ error: "not_found" }, 404);
+      case "copy": {
+        // A file is copied at once; a folder answers a plan, made only when the page hands it back (decision 20).
+        const folder = b.folder === null || b.folder === undefined ? null : str(b.folder, 64);
+        if (folder !== null && !idOk(folder, "fld_")) return json({ error: "invalid" }, 400);
+        const into = { space: spaceOf(b.space, c), folderId: folder };
+        if (id.startsWith("fil_")) return answer(await drive.copy(c, id, into), (f) => ({ id: f.id }));
+        return answer(await drive.planCopy(c, id, into), (p) => ({ plan: p.plan, digest: p.digest, count: p.count, folders: p.folders, files: p.files, left: p.left }));
+      }
       case "rename": {
         const name = str(b.name);
         if (!name || !id.startsWith("fil_")) return json({ error: "invalid" }, 400);
@@ -235,6 +252,12 @@ export async function driveApi(req: Request, drive: DriveService | undefined, re
   }
   if (seg[0] === "files" && idOk(seg[1], "fil_") && seg[2] === "versions" && idOk(seg[3], "ver_") && seg[4] === "restore" && seg.length === 5) {
     return answer(await drive.restoreVersion(c, seg[1], seg[3]), () => ({}));
+  }
+  if (seg[0] === "plans" && seg[1] === "apply" && seg.length === 2) {
+    const plan = str(b.plan, 64);
+    const digest = str(b.digest, 64);
+    if (!plan || !/^bpl_[A-Za-z0-9]{16,40}$/.test(plan) || !digest || !/^[0-9a-f]{64}$/.test(digest) || !Number.isInteger(b.count)) return json({ error: "invalid" }, 400);
+    return answer(await drive.applyPlan(c, { plan, digest, count: b.count as number }), (v) => v);
   }
   if (seg[0] === "shares" && idOk(seg[1], "shr_") && seg[2] === "revoke" && seg.length === 3) return answer(await drive.unshare(c, seg[1]), () => ({}));
   return json({ error: "not_found" }, 404);

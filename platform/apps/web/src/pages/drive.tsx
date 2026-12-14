@@ -8,7 +8,7 @@ import { useSearchParams } from "react-router";
 import { fileAnchor } from "@admetos/collab/files";
 import type { Subject } from "../client/collab";
 import { ClientError } from "../client/port";
-import type { DriveFileDetail, DriveFolderView, DriveGranteeInput, DriveItem, DriveShareView, DriveSpaceChoice, Member, Team } from "../client/types";
+import type { DriveCopyPlan, DriveFileDetail, DriveFolderView, DriveGranteeInput, DriveItem, DriveShareView, DriveSpaceChoice, Member, Team } from "../client/types";
 import { BrandLogo } from "../components/brand-logo";
 import { Discussion, PresenceStack } from "../components/collab";
 import { Add, Bot, ChevronLeft, Code, Copy, Delete, Document, Drive as DriveIcon, Folder, Gauge, type Icon, Person, Upload } from "../components/icons";
@@ -25,6 +25,8 @@ import { useShell } from "../shell";
 const KIND_ICON: Record<DriveItem["kind"], Icon> = { folder: Folder, document: Document, image: Document, data: Gauge, code: Code, other: Document };
 const KIND_WORD: Record<DriveItem["kind"], string> = { folder: "Folder", document: "Document", image: "Image", data: "Data", code: "Code", other: "File" };
 const WEEK = 7 * 86_400_000;
+/** How long a passing status (a copy made, with its undo) stays. */
+const STATUS_MS = 8000;
 
 export function groupByApp(items: DriveItem[]): [string, DriveItem[]][] {
   const out = new Map<string, DriveItem[]>();
@@ -33,6 +35,9 @@ export function groupByApp(items: DriveItem[]): [string, DriveItem[]][] {
 }
 
 const authorOf = (d: DriveItem) => d.by.name ?? (d.by.kind === "agent" ? "An agent" : d.by.kind === "app" ? appName(d.app) : d.by.kind === "link" ? "Upload link" : "A teammate");
+/** A folder as one zip (ADR 0053 decision 21): a navigation, as a file's download is. */
+const zipUrl = (id: string) => `/api/drive/folders/${encodeURIComponent(id)}/zip`;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const openUrl = (id: string, download = false) => `/api/drive/files/${encodeURIComponent(id)}/open${download ? "?download=1" : ""}`;
 /** The version is named by when it changed, so a new version is never shown its old thumbnail. */
 const thumbUrl = (d: DriveItem) => `/api/drive/files/${encodeURIComponent(d.id)}/thumbnail?v=${encodeURIComponent(d.updatedAt)}`;
@@ -158,9 +163,38 @@ export function DrivePage() {
   const results = found.status === "ready" ? found.data : found.status === "loading" ? shown.current : null;
   const [error, setError] = useState<string | null>(null);
   const [naming, setNaming] = useState<null | { kind: "folder" } | { kind: "rename"; item: DriveItem }>(null);
-  const [moving, setMoving] = useState<DriveItem | null>(null);
+  // Moving or copying: the same picker of where it goes.
+  const [moving, setMoving] = useState<{ item: DriveItem; copy: boolean } | null>(null);
+  // One passing line over the page (a copy made, with its undo), gone after a few seconds.
+  const [status, setStatus] = useState<{ text: string; undo?: () => Promise<void> } | null>(null);
+  // Held while the pointer or focus is on it, so its Undo is never pulled away from under a hand.
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!status || held) return;
+    const t = setTimeout(() => setStatus(null), STATUS_MS);
+    return () => clearTimeout(t);
+  }, [status, held]);
+  // What an undo answers when it left something alone: why, only when that helps; otherwise that it did not happen.
+  const undid = (back: { skipped: number; reasons: string[] }) => {
+    if (back.reasons.includes("changed_since")) setStatus({ text: "Not undone: someone added to it since." });
+    else if (back.skipped > 0) setStatus({ text: "Not undone." });
+  };
   const [sharing, setSharing] = useState<DriveItem | null>(null);
-  const [purging, setPurging] = useState<DriveItem | null>(null);
+  // Deleting forever, with whether it loses the last copy of the bytes, asked before the sheet opens (decision 22),
+  // so its sentence is whole when it appears.
+  // Null when Drive could not say: the sheet then makes no claim either way.
+  const [purging, setPurging] = useState<{ item: DriveItem; lastCopy: boolean | null } | null>(null);
+  const askPurge = (item: DriveItem) =>
+    void client.drivePurgeCheck(item.id).then(
+      (v) => setPurging({ item, lastCopy: v.lastCopy }),
+      () => setPurging({ item, lastCopy: null }),
+    );
+  // Into the trash, with the way back in the same passing status a copy uses.
+  const toTrash = (d: DriveItem) =>
+    void act("Moving to the trash", async () => {
+      await client.driveTrash(d.id);
+      setStatus({ text: "Moved to trash", undo: () => client.driveRestore(d.id) });
+    });
   const [dragging, setDragging] = useState(false);
   // Bumped when anything changes, so an open file sheet reads its versions again.
   const [tick, setTick] = useState(0);
@@ -230,7 +264,8 @@ export function DrivePage() {
             ) : undefined
           }
           title={title}
-          sub={dragging ? "Drop to upload here" : view && view.items.length && !trash ? driveSummary(view.items) : " "}
+          // At the top the tiles carry the figures (space used comes from one place, the meter); a folder has no tiles, so its line counts what is in it.
+          sub={dragging ? "Drop to upload here" : view && view.items.length && !trash && folder ? driveSummary(view.items) : " "}
           actions={
             trash ? null : (
               <>
@@ -272,10 +307,10 @@ export function DrivePage() {
         {searching ? (
           // The last results stay while the next ones load, rather than skeletons.
           results ? (
-            <Files items={results} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} onName={(item) => setNaming({ kind: "rename", item })} onMove={setMoving} onShare={setSharing} onPurge={setPurging} />
+            <Files items={results} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} onName={(item) => setNaming({ kind: "rename", item })} onMove={(item, copy) => setMoving({ item, copy: copy === true })} onShare={setSharing} onPurge={askPurge} onTrash={toTrash} />
           ) : (
             <Load r={found} rows={6}>
-              {(items) => <Files items={items} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} onName={(item) => setNaming({ kind: "rename", item })} onMove={setMoving} onShare={setSharing} onPurge={setPurging} />}
+              {(items) => <Files items={items} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} onName={(item) => setNaming({ kind: "rename", item })} onMove={(item, copy) => setMoving({ item, copy: copy === true })} onShare={setSharing} onPurge={askPurge} onTrash={toTrash} />}
             </Load>
           )
         ) : (
@@ -294,9 +329,9 @@ export function DrivePage() {
                     onFolder={(id) => go({ folder: id })}
                     onAct={act}
                     onName={(item) => setNaming({ kind: "rename", item })}
-                    onMove={setMoving}
+                    onMove={(item, copy) => setMoving({ item, copy: copy === true })}
                     onShare={setSharing}
-                    onPurge={setPurging}
+                    onPurge={askPurge} onTrash={toTrash}
                   />
                 </>
               ) : trash ? (
@@ -328,7 +363,30 @@ export function DrivePage() {
           }
         }}
       />
-      {moving ? <MoveSheet item={moving} {...moveFrom(moving, { space: home, folder: folder ?? null })} onClose={() => setMoving(null)} onMove={(to) => act("Moving", () => client.driveMove(moving.id, to))} /> : null}
+      {moving ? (
+        <MoveSheet
+          item={moving.item}
+          verb={moving.copy ? "Copy" : "Move"}
+          {...moveFrom(moving.item, { space: home, folder: folder ?? null })}
+          onClose={() => setMoving(null)}
+          onMove={(to) => {
+            const { item, copy } = moving;
+            const place = { space: moveFrom(item, { space: home, folder: folder ?? null }).space, folder: to };
+            if (!copy) return act("Moving", () => client.driveMove(item.id, to));
+            // A copy is made at once; undo takes it back (a folder's undo leaves alone what others added since).
+            if (item.kind !== "folder")
+              return act("Copying", async () => {
+                const made = await client.driveCopy(item.id, place);
+                setStatus({ text: `Copied ${item.name}`, undo: () => client.driveTrash(made.id) });
+              });
+            return act("Copying", async () => {
+              const plan = await client.drivePlanCopy(item.id, place);
+              const done = await client.driveApplyPlan({ plan: plan.plan, digest: plan.digest, count: plan.count });
+              setStatus({ text: `Copied ${item.name}`, undo: async () => undid(await client.driveApplyPlan(done.undo)) });
+            });
+          }}
+        />
+      ) : null}
       {sharing ? <ShareSheet item={sharing} solo={personal} onChange={refresh} onClose={() => setSharing(null)} /> : null}
       <Sheet
         open={purging !== null}
@@ -342,7 +400,7 @@ export function DrivePage() {
               onClick={() => {
                 const p = purging;
                 setPurging(null);
-                if (p) void act("Deleting", () => client.drivePurge(p.id));
+                if (p) void act("Deleting", () => client.drivePurge(p.item.id));
               }}
             >
               Delete forever
@@ -350,8 +408,36 @@ export function DrivePage() {
           </>
         }
       >
-        <p className="px-5 py-4 text-[0.8125rem]">{purging?.name} and every version of it will be gone. This cannot be undone.</p>
+        <p className="px-5 py-4 text-[0.8125rem]">
+          {purging?.item.name} and every version of it will be gone. This cannot be undone.{purging?.lastCopy === true ? " No other copy is in Drive." : ""}
+        </p>
       </Sheet>
+      {status ? (
+        <div
+          role="status"
+          className="drive-status t-pop rounded-xl"
+          onPointerEnter={() => setHeld(true)}
+          onPointerLeave={() => setHeld(false)}
+          onFocus={() => setHeld(true)}
+          onBlur={() => setHeld(false)}
+        >
+          <span className="min-w-0 truncate">{status.text}</span>
+          {status.undo ? (
+            <button
+              type="button"
+              className="press hit shrink-0 font-medium"
+              onClick={() => {
+                const u = status.undo!;
+                setHeld(false);
+                setStatus(null);
+                void act("Undoing", u);
+              }}
+            >
+              Undo
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <FileSheet tick={tick} onUpload={(file, replace) => uploads.add([file], { ...here, replace })} onShare={setSharing} onAct={act} />
     </div>
   );
@@ -445,12 +531,14 @@ interface FilesProps {
   onFolder: (id: string) => void;
   onAct: (what: string, work: () => Promise<unknown>) => Promise<boolean>;
   onName: (d: DriveItem) => void;
-  onMove: (d: DriveItem) => void;
+  /** Move it, or with `copy`, copy it: the same picker of where it goes. */
+  onMove: (d: DriveItem, copy?: boolean) => void;
   onShare: (d: DriveItem) => void;
   onPurge: (d: DriveItem) => void;
+  onTrash: (d: DriveItem) => void;
 }
 
-function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, onName, onMove, onShare, onPurge }: FilesProps) {
+function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, onName, onMove, onShare, onPurge, onTrash }: FilesProps) {
   const client = useClient();
   const [, setParams] = useSearchParams();
   const [app, setApp] = useState("any");
@@ -466,13 +554,25 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, onName,
         ...(d.kind === "folder" ? [] : [{ label: "Delete forever", danger: true, onSelect: () => onPurge(d) }]),
       ];
     const file = d.kind !== "folder";
-    return [
-      { label: file ? "Open" : "Open folder", onSelect: () => (file ? void window.open(openUrl(d.id), "_blank", "noopener") : onFolder(d.id)) },
-      ...(file ? [{ label: "Download", href: openUrl(d.id, true) }, { label: "Details", onSelect: () => show(d) }, { label: "Rename", onSelect: () => onName(d) }, { label: "Move", onSelect: () => onMove(d) }] : []),
-      { label: "Share", onSelect: () => onShare(d) },
-      { label: "Copy link", onSelect: () => void navigator.clipboard?.writeText(`${location.origin}/drive?${file ? `item=${encodeURIComponent(d.urn)}` : `folder=${encodeURIComponent(d.id)}`}`) },
-      { label: "Move to trash", danger: true, onSelect: () => void onAct("Moving to the trash", () => client.driveTrash(d.id)) },
-    ];
+    const link = { label: "Copy link", onSelect: () => void navigator.clipboard?.writeText(`${location.origin}/drive?${file ? `item=${encodeURIComponent(d.urn)}` : `folder=${encodeURIComponent(d.id)}`}`) };
+    const copy = { label: "Make a copy", onSelect: () => onMove(d, true) };
+    const toTrash = { label: "Move to trash", danger: true, onSelect: () => onTrash(d) };
+    // At most six at the top; the rarer actions sit behind More.
+    return file
+      ? [
+          { label: "Open", onSelect: () => void window.open(openUrl(d.id), "_blank", "noopener") },
+          { label: "Details", onSelect: () => show(d) },
+          { label: "Rename", onSelect: () => onName(d) },
+          { label: "Move", onSelect: () => onMove(d) },
+          { label: "Share", onSelect: () => onShare(d) },
+          { label: "More", items: [copy, link, { label: "Download", href: openUrl(d.id, true) }, toTrash] },
+        ]
+      : [
+          { label: "Open folder", onSelect: () => onFolder(d.id) },
+          { label: "Share", onSelect: () => onShare(d) },
+          { label: "Download", href: zipUrl(d.id) },
+          { label: "More", items: [copy, link, toTrash] },
+        ];
   };
   const columns: Column<DriveItem>[] = [
     {
@@ -565,7 +665,8 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, onName,
       ) : (
         <EmptyLine>{q.trim() && !trash ? `No file matches “${q.trim()}”.` : filtered ? "No file here with these filters." : `No ${TAB_LABEL[l.tab].toLowerCase()} here.`}</EmptyLine>
       )}
-      <TableFoot shown={l.shown.length} total={l.rows.length} note={bytes(l.rows.reduce((n, d) => n + (d.sizeBytes ?? 0), 0)) || undefined} page={l.page} pages={l.pages} onPage={l.setPage} />
+      {/* No size here: a sum of what is listed is not the space used, and the space used tile is the one figure for that. */}
+      <TableFoot shown={l.shown.length} total={l.rows.length} page={l.page} pages={l.pages} onPage={l.setPage} />
     </Section>
   );
 }
@@ -627,6 +728,7 @@ function FileDetail({ id, onUpload, onShare, onAct }: { id: string; onUpload: (f
             />
           </div>
           <Facts
+            flush
             rows={[
               ["Kind", KIND_WORD[f.item.kind]],
               ["Size", bytes(f.item.sizeBytes) || "Empty"],
@@ -639,7 +741,6 @@ function FileDetail({ id, onUpload, onShare, onAct }: { id: string; onUpload: (f
               ],
               ["Added by", <Author key="a" d={f.item} />],
               ["Changed", stamp(f.item.updatedAt)],
-              ["Record", <code key="u" className="t-meta text-muted-foreground">{f.item.urn}</code>],
             ]}
           />
           <div>
@@ -773,17 +874,23 @@ export function moveFrom(item: DriveItem, page: { space: DriveSpaceChoice; folde
 }
 
 /** Where a file goes: walk the folders of its space and move it to the one shown. */
-function MoveSheet({ item, space, start, onClose, onMove }: { item: DriveItem; space: DriveSpaceChoice; start: string | null; onClose: () => void; onMove: (to: string | null) => Promise<boolean> }) {
+function MoveSheet({ item, verb = "Move", space, start, onClose, onMove }: { item: DriveItem; verb?: "Move" | "Copy"; space: DriveSpaceChoice; start: string | null; onClose: () => void; onMove: (to: string | null) => Promise<boolean> }) {
   const [at, setAt] = useState<string | null>(start);
   const where = at ? { folder: at } : space !== "workspace" ? { space } : {};
   const r = useResource(driveKey(where), (c) => c.drive(where));
+  // Copying a folder: how much it holds, counted by planning the copy. That stores a plan, which changes no file
+  // and is swept when it expires; nothing is made until the copy.
+  const counted = useResource(verb === "Copy" && item.kind === "folder" ? `drive:copy-count:${item.id}` : "drive:copy-count:none", (c) =>
+    verb === "Copy" && item.kind === "folder" ? c.drivePlanCopy(item.id, { space, folder: start }) : Promise.resolve(null),
+  );
+  const plan: DriveCopyPlan | null = counted.status === "ready" ? counted.data : null;
   const v = r.status === "ready" ? r.data : null;
   const up = v?.path.at(-1)?.id ?? null;
   return (
     <Sheet
       open
       onClose={onClose}
-      title={`Move ${item.name}`}
+      title={`${verb} ${item.name}`}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -794,12 +901,13 @@ function MoveSheet({ item, space, start, onClose, onMove }: { item: DriveItem; s
               void onMove(at);
             }}
           >
-            Move here
+            {plan ? `Copy ${plural(plan.count, "item")} here` : `${verb} here`}
           </Button>
         </>
       }
     >
       <div className="px-5 py-4">
+        {plan?.left ? <p className="t-meta mb-3 text-muted-foreground">{plan.left} {plan.left === 1 ? "file" : "files"} still being checked won&apos;t be copied.</p> : null}
         <div className="mb-2 flex items-center gap-2">
           {at ? (
             <Button size="sm" variant="ghost" icon={ChevronLeft} onClick={() => setAt(up)}>
