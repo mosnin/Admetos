@@ -6,3 +6,4 @@ export * from "./memory.js";
 export * from "./adapters.js";
 export * from "./routes.js";
 export * from "./skills.js";
+export * from "./continuity.js";

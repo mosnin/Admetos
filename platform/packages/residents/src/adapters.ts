@@ -1,6 +1,6 @@
-import { IDEMPOTENCY_META, INDETERMINATE_META, PENDING_APPROVAL_META, QuestionView, TaintLabel, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, type EventEnvelope } from "@admetos/contracts";
+import { HomeMessage, IDEMPOTENCY_META, INDETERMINATE_META, PENDING_APPROVAL_META, QuestionView, SendResult, TaintLabel, UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, type EventEnvelope } from "@admetos/contracts";
 import { tracedFetch } from "@admetos/sdk/trace";
-import type { AskPort, BusPort, GatewayOutcome, GatewayPort, ModelMessage, ModelPort, ModelReply, PrincipalPort, ToolSpec, WalletPort } from "./ports.js";
+import type { AskPort, BusPort, HomePort, GatewayOutcome, GatewayPort, ModelMessage, ModelPort, ModelReply, PrincipalPort, ToolSpec, WalletPort } from "./ports.js";
 
 /**
  * Adapters from the resident ports to real services (ADR 0054). Every one
@@ -240,6 +240,49 @@ export function messagingAsks(o: { url: string; token: (org: string) => Promise<
     async close(org, agent, id, signal) {
       const res = await call(org, "POST", `/v1/questions/${encodeURIComponent(id)}/close`, { agent }, signal);
       return res.status === 404 ? gone(id) : view(res);
+    },
+  };
+}
+
+/** Messaging refused the request outright: it was not sent, and saying so is safe. */
+export class HomeNotSent extends Error {}
+
+/**
+ * A resident's home conversation in Messaging (ADR 0076), with the agent
+ * layer's machine token (`messaging:send`, app `agents`), as for questions.
+ * Anything but a clear answer throws: the host reads that as "may have been
+ * sent" for a reply and never sends it again.
+ */
+export function messagingHome(o: { url: string; token: (org: string) => Promise<string>; fetch?: Fetch }): HomePort {
+  const f = tracedFetch(o.fetch ?? fetch);
+  const call = async (org: string, method: "GET" | "POST" | "PUT", path: string, body: unknown, signal: AbortSignal) => {
+    const res = await f(`${o.url}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${await o.token(org)}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      redirect: "manual",
+      signal,
+    });
+    // A clear refusal of the request itself (not a timeout, not a limit): nothing was sent.
+    if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) throw new HomeNotSent(`messaging answered ${res.status}`);
+    if (!res.ok) throw new Error(`messaging answered ${res.status}`);
+    return res;
+  };
+  const agentPath = (agent: string) => `/v1/agents/${encodeURIComponent(agent)}`;
+  return {
+    async introduce(org, agent, name, signal) {
+      await call(org, "PUT", agentPath(agent), { name }, signal);
+    },
+    async inbox(org, agent, name, limit, signal) {
+      const res = await call(org, "GET", `${agentPath(agent)}/inbox?limit=${limit}&name=${encodeURIComponent(name)}`, undefined, signal);
+      return HomeMessage.array().parse(((await res.json()) as { messages?: unknown }).messages ?? []);
+    },
+    async acknowledge(org, agent, ids, signal) {
+      if (ids.length) await call(org, "POST", `${agentPath(agent)}/inbox/ack`, { ids: ids.slice(0, 100) }, signal);
+    },
+    async reply(org, req, signal) {
+      const res = await call(org, "POST", `${agentPath(req.agent)}/messages`, req, signal);
+      return SendResult.parse(((await res.json()) as { message?: unknown }).message);
     },
   };
 }

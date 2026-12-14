@@ -98,6 +98,8 @@ export interface MessageRow {
   provider?: string | null;
   delivery?: string | null;
   conversation?: string | null;
+  /** A resident's home reply (ADR 0076): `clean` or `untrusted`. */
+  home?: string | null;
   send_after: number | null;
   read_at: number | null;
   created_at: number;

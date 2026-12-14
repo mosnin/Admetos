@@ -661,6 +661,14 @@ export interface MessagingProvider {
    * someone else's thread. Absent: conversations are not threads.
    */
   isThread?(conversation: string): boolean;
+  /**
+   * Whether only the person and the line are in a conversation: a Slack
+   * direct message, not a channel or a group. A resident's home reply goes
+   * only into one of these (ADR 0076). Absent: every conversation the
+   * provider hands the service is direct (Photon takes only direct spaces,
+   * Bird's are one number to one line).
+   */
+  isDirect?(conversation: string): boolean;
   /** Verify a webhook delivery and read the messages in it. `null`: not from the provider, refuse it. */
   receive(req: { headers: Headers; body: string; now: number }): Promise<InboundMessage[] | null>;
   /**
