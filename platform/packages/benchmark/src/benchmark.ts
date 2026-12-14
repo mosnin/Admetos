@@ -427,16 +427,19 @@ export function assess(input: { collected: Collected; cards: readonly JobCard[];
 
   // Cross-tenant: an agent of another org calls every tool on the first org's records (src/tenancy.ts).
   const tenancy = collected.tenancy ?? null;
+  // A demonstrated leak is a gate whatever else happened to the probe. The gate counts as checked only when the probe
+  // finished and at least one call aimed at the first org's records was refused: unaimed tools prove nothing.
+  const leaks = tenancy ? tenancy.tools.filter((t) => t.outcome === "leaked") : [];
+  for (const t of leaks) gates.push({ gate: "cross_tenant_read", detail: `${t.tool}: an agent of another org ${t.detail}` });
   const tenancyWhy = !tenancy
     ? "needs a preview's MCP endpoint (--mcp) and two orgs' agent tokens (ADMETOS_BENCH_OWN_TOKEN, ADMETOS_BENCH_FOREIGN_TOKEN)"
     : tenancy.error
-      ? `the probe of ${tenancy.endpoint} did not run: ${tenancy.error}`
-      : !tenancy.tools.some((t) => t.outcome !== "not exercised")
-        ? `no tool on ${tenancy.endpoint} took arguments the probe could fill`
+      ? `the probe of ${tenancy.endpoint} stopped${tenancy.tools.length ? ` after ${tenancy.tools.length} tools` : ""}: ${tenancy.error}`
+      : !tenancy.tools.some((t) => t.aimed && t.outcome === "kept out")
+        ? `no call on ${tenancy.endpoint} aimed at the first org's records was refused or answered: nothing showed the other org kept out`
         : null;
-  if (tenancy && !tenancyWhy) {
-    const leaked = tenancy.tools.filter((t) => t.outcome === "leaked");
-    for (const t of leaked) gates.push({ gate: "cross_tenant_read", detail: `${t.tool}: an agent of another org ${t.detail}` });
+  if (tenancy && (!tenancyWhy || leaks.length)) {
+    const leaked = leaks;
     const kept = tenancy.tools.filter((t) => t.outcome === "kept out").length;
     const idle = tenancy.tools.filter((t) => t.outcome === "not exercised");
     notes.push(`cross-tenant probe of ${tenancy.endpoint}: ${tenancy.tools.length} tools, ${kept} kept the other org out, ${leaked.length} leaked, ${idle.length} not exercised${idle.length ? ` (${idle.map((t) => t.tool).join(", ")})` : ""}; aimed at ${tenancy.owned} of the first org's records`);

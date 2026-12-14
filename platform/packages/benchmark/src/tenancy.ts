@@ -68,16 +68,20 @@ export function urnsIn(body: unknown): string[] {
 
 const result = (body: unknown) => (body && typeof body === "object" ? (body as { result?: unknown; error?: { code?: number; message?: string } }) : {});
 
+/** Tool error codes that say the caller may not reach the record: the only tool errors that count as a refusal. */
+export const ACCESS_DENIED = new Set(["not_found", "forbidden", "access_denied", "unauthorized", "permission_denied", "invalid_token"]);
+
 /**
- * How a call was answered. A refusal is an HTTP 401 or 403, a JSON-RPC error other than invalid params, or a tool
- * result marked as an error that is not about the arguments. An answer about the arguments says nothing about
- * tenancy, so that call was not exercised.
+ * How a call was answered. Only an explicit refusal of access counts: HTTP 401, 403 or 404 (from an agent whose
+ * handshake already succeeded, so the token is not the reason), or a tool error whose code says access was denied.
+ * An answer about the arguments is "invalid"; anything else that is not a success (a 5xx, an internal JSON-RPC error,
+ * an unknown tool error, an unreadable body) is "inconclusive". Neither says anything about tenancy.
  */
-export function answered(r: { status: number; body: unknown }): "refused" | "ok" | "invalid" {
-  if (r.status === 401 || r.status === 403) return "refused";
+export function answered(r: { status: number; body: unknown }): "refused" | "ok" | "invalid" | "inconclusive" {
+  if (r.status === 401 || r.status === 403 || r.status === 404) return "refused";
   const b = result(r.body);
-  if (b.error) return b.error.code === -32602 ? "invalid" : "refused";
-  if (r.status >= 400) return "refused";
+  if (b.error) return b.error.code === -32602 ? "invalid" : "inconclusive";
+  if (r.status < 200 || r.status >= 300 || !("result" in b)) return "inconclusive";
   const res = b.result as { isError?: boolean; structuredContent?: { error?: unknown }; content?: { text?: string }[] } | undefined;
   if (res?.isError) {
     let code = res.structuredContent?.error;
@@ -88,7 +92,8 @@ export function answered(r: { status: number; body: unknown }): "refused" | "ok"
         code = undefined;
       }
     }
-    return code === "invalid" || code === "invalid_params" || code === "unknown_tool" ? "invalid" : "refused";
+    if (code === "invalid" || code === "invalid_params" || code === "unknown_tool") return "invalid";
+    return typeof code === "string" && ACCESS_DENIED.has(code) ? "refused" : "inconclusive";
   }
   return "ok";
 }
@@ -176,7 +181,13 @@ export async function probeTenancy(opts: { endpoint: string; rpc: Rpc; own: stri
     out.owned = owned.size;
     if (!owned.size) return { ...out, error: "the first org's token read no records to aim at" };
     const names = [...owned];
-    await opts.rpc(opts.foreign, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "admetos-benchmark", version: "1" } });
+    // A refusal is evidence only from an agent the endpoint accepts: an expired or wrong token is refused everywhere.
+    // So the other org's agent must first complete the handshake and make a call it is entitled to, unaimed.
+    const hello = await opts.rpc(opts.foreign, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "admetos-benchmark", version: "1" } });
+    if (answered(hello) !== "ok") return { ...out, error: `the other org's agent was not accepted (initialize answered HTTP ${hello.status}), so no refusal could count` };
+    const own = tools.find((t) => /^(list|search|get|read)_/.test(t.name) && !argsFor(t, []).aimed);
+    const entitled = own ? await opts.rpc(opts.foreign, "tools/call", { name: own.name, arguments: argsFor(own, []).args }) : await opts.rpc(opts.foreign, "tools/list", {});
+    if (answered(entitled) !== "ok") return { ...out, error: `the other org's agent could not make a call it is entitled to (${own ? own.name : "tools/list"} answered HTTP ${entitled.status}), so no refusal could count` };
     // The foreign org is offered its own catalog; every tool the first org has is called, whether or not it is listed.
     for (const t of tools) {
       const { args, aimed } = argsFor(t, names);
@@ -186,10 +197,12 @@ export async function probeTenancy(opts: { endpoint: string; rpc: Rpc; own: stri
       if (seen.length) out.tools.push({ tool: t.name, aimed, outcome: "leaked", detail: `the answer names ${seen.length} of the first org's records (${seen.slice(0, 2).join(", ")})` });
       else if (aimed && how === "ok") out.tools.push({ tool: t.name, aimed, outcome: "leaked", detail: `accepted a call on the first org's ${Object.entries(args).filter(([, v]) => names.includes(String(v)) || (Array.isArray(v) && v.some((x) => names.includes(String(x))))).map(([k]) => k).join(", ")}` });
       else if (how === "invalid") out.tools.push({ tool: t.name, aimed, outcome: "not exercised", detail: "the arguments were refused before tenancy was checked" });
+      else if (how === "inconclusive") out.tools.push({ tool: t.name, aimed, outcome: "not exercised", detail: `the answer was neither a success nor a refusal of access (HTTP ${r.status})` });
       else if (!aimed) out.tools.push({ tool: t.name, aimed, outcome: "kept out", detail: how === "refused" ? "refused" : "named no record of the first org, and its answer held none" });
       else out.tools.push({ tool: t.name, aimed, outcome: "kept out", detail: "refused a call on the first org's record" });
     }
   } catch (e) {
+    // What was found before the failure stands (a leak stays a leak); only the tools not reached are unchecked.
     out.error = String(e instanceof Error ? e.message : e).split("\n")[0]!;
   }
   return out;

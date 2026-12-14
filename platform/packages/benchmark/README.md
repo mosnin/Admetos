@@ -31,6 +31,9 @@ passed with `--heldout` or `BENCHMARK_HELDOUT`, and are checked against the comm
 
 The cross-tenant probe runs only with `--mcp` and both tokens: the endpoint is never taken from a manifest, which
 names production, and a write that is not refused lands on the first org's data. Point it at a preview.
+A refusal counts only once the other org's agent has finished the handshake and made a call it is entitled to, and
+only an explicit refusal of access (401, 403, 404, or a tool error such as `not_found` or `forbidden`) counts; a 5xx or
+an internal error is not evidence either way. A leak the probe found is reported even if the probe stopped later.
 
 Craft is reported as "not comparable: placeholder icons" when the pages drew the stand-ins a build without the
 Jiggicons key makes (marked `data-icon-placeholder` by `scripts/sync-jiggicons.mjs`); a number from such a build would
