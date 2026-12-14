@@ -337,7 +337,7 @@ export const DRIVE_TOOLS: readonly ToolPolicyDeclaration[] = [
   // What happened to a file or a folder, from the audit log (decision 23): ids, actions and times, never content.
   { name: "list_activity", effect: "read", output: "untrusted", target: { argument: "file" } },
   { name: "get_bulk_plan", effect: "read", output: "untrusted" },
-  // Copying a folder is a plan too: `plan_copy` changes nothing, `apply_bulk_plan` makes the copies, and its undo trashes them.
+  // Copying a folder is a plan too: `plan_copy` changes nothing, `apply_bulk_plan` makes the copies, and its undo trashes the folder it made.
   { name: "plan_copy", effect: "read", output: "untrusted" },
   {
     name: "apply_bulk_plan",
@@ -584,7 +584,7 @@ export interface DriveService {
   /** Plan copying a folder with everything in it: changes nothing; `applyPlan` makes the copies the plan lists. */
   planCopy(caller: DriveCaller, folderId: string, into: { space: DriveSpace; folderId: string | null }): Promise<DriveResult<DriveCopyPlan>>;
   /** Apply a plan its caller made, exactly as planned (ADR 0053 decision 17). */
-  applyPlan(caller: DriveCaller, plan: { plan: string; digest: string; count: number }): Promise<DriveResult<{ applied: number; skipped: number }>>;
+  applyPlan(caller: DriveCaller, plan: { plan: string; digest: string; count: number }): Promise<DriveResult<{ applied: number; skipped: number; undo: { plan: string; digest: string; count: number } }>>;
   /** A short-lived URL that downloads a folder as one zip (decision 21): the files the caller may read in it, as they are when it is made. */
   zipUrl(caller: DriveCaller, folderId: string): Promise<DriveResult<{ url: string; expiresAt: string; files: number; left: number }>>;
   /** Whether deleting a trashed file forever would delete the last copy of its bytes the caller can see, asked before purging (decision 22). */

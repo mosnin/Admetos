@@ -115,7 +115,7 @@ export interface AdmetosClient {
   driveCopy(id: string, to: DrivePlace): Promise<void>;
   /** A folder's copy is planned first and made only as planned. */
   drivePlanCopy(id: string, to: DrivePlace): Promise<DriveCopyPlan>;
-  driveApplyPlan(plan: { plan: string; digest: string; count: number }): Promise<{ applied: number; skipped: number }>;
+  driveApplyPlan(plan: { plan: string; digest: string; count: number }): Promise<{ applied: number; skipped: number; undo: { plan: string; digest: string; count: number } }>;
   driveRestoreVersion(fileId: string, versionId: string): Promise<void>;
   /** What happened to a file or folder, or across the workspace for an owner or admin (ADR 0053 decision 23). */
   driveActivity(target: string | null, cursor?: string): Promise<{ items: DriveActivityRow[]; cursor: string | null }>;

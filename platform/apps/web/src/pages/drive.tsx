@@ -164,6 +164,8 @@ export function DrivePage() {
   // Moving or copying: the same picker of where it goes.
   const [moving, setMoving] = useState<{ item: DriveItem; copy: boolean } | null>(null);
   const [copyPlan, setCopyPlan] = useState<{ item: DriveItem; plan: DriveCopyPlan } | null>(null);
+  // The plan that takes the last copy back, offered until it is used or another copy is made.
+  const [undo, setUndo] = useState<{ plan: string; digest: string; count: number } | null>(null);
   const [sharing, setSharing] = useState<DriveItem | null>(null);
   const [activity, setActivity] = useState(false);
   const [purging, setPurging] = useState<DriveItem | null>(null);
@@ -282,6 +284,22 @@ export function DrivePage() {
             {error}
           </p>
         ) : null}
+        {undo && undo.count > 0 ? (
+          <p className="t-meta flex items-center gap-2">
+            Copied
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                const u = undo;
+                setUndo(null);
+                void act("Undoing", () => client.driveApplyPlan(u));
+              }}
+            >
+              Undo
+            </Button>
+          </p>
+        ) : null}
         {uploads.rows.length ? <Uploads u={uploads} /> : null}
         {trash ? null : (
           // Mounted once, outside the results: typing never loses focus while results swap or load.
@@ -379,7 +397,7 @@ export function DrivePage() {
               onClick={() => {
                 const c = copyPlan;
                 setCopyPlan(null);
-                if (c) void act("Copying", () => client.driveApplyPlan({ plan: c.plan.plan, digest: c.plan.digest, count: c.plan.count }));
+                if (c) void act("Copying", async () => setUndo((await client.driveApplyPlan({ plan: c.plan.plan, digest: c.plan.digest, count: c.plan.count })).undo));
               }}
             >
               Copy
