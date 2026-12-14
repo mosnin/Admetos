@@ -739,7 +739,8 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
           id: id("shr_new"),
           kind: to.kind,
           ref: to.kind === "person" || to.kind === "agent" ? to.id : to.kind === "workspace" ? "org_northwind" : null,
-          name: to.kind === "workspace" ? (scenario === "org" ? "Northwind" : "Personal") : null,
+          // A person is named from the members list, as the worker names them (toDriveShare in worker/shapes.ts).
+          name: to.kind === "workspace" ? (scenario === "org" ? "Northwind" : "Personal") : to.kind === "person" ? (MEMBERS.find((m) => m.id === to.id)?.name ?? "Former member") : null,
           role,
           expiresAt: to.kind === "link" ? new Date(FAKE_NOW + to.days * 86_400_000).toISOString() : null,
         };

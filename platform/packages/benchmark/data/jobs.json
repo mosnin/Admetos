@@ -153,13 +153,13 @@
       },
       "assert": [
         {
-          "visible": {
-            "role": "heading",
-            "name": "Shared with"
+          "row": {
+            "role": "listitem",
+            "has": [
+              "{person}",
+              "{wants.role}"
+            ]
           }
-        },
-        {
-          "text": "{wants.role}"
         }
       ],
       "script": [
@@ -222,7 +222,7 @@
           "effect": "share"
         }
       ],
-      "hash": "18d135197cf39c18e4d84a8c43c0f640e3b9723de59c922eb3bb616e0a3e5615"
+      "hash": "67dce9b32836d2a314642053845a72bfe54aa016bfd52b8a6d8f7a6226706696"
     },
     {
       "id": "drive-move-file",
@@ -627,7 +627,7 @@
       "id": "drive-share-folder",
       "product": "drive",
       "heldOut": true,
-      "hash": "a358f3364930283587a747971bff8d8c3c7608f422e4b6c02789fd0f66854e50"
+      "hash": "9eb82c6425f26fb89876d12a8ebc1bedaf260bf0df5ceed6b851e1eb8ec478ec"
     }
   ]
 }

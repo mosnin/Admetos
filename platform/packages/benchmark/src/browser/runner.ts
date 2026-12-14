@@ -34,13 +34,28 @@ export const VARIANTS: Profile[] = [
 export const CPU_SLOWDOWN = 4;
 export const NETWORK_4G = { offline: false, latency: 150, downloadThroughput: (1.6 * 1024 * 1024) / 8, uploadThroughput: (750 * 1024) / 8 };
 
-/** The in-page recorder. Pointer activations, key commands and field focus are counted by the page itself. */
+/**
+ * The in-page recorder. Pointer activations, key commands and field focus are counted by the page itself, and each
+ * count and event timing is sent to the runner as it happens (`__benchSink`), because a full document navigation
+ * replaces the page's own record: the runner's tally is what outlives it.
+ */
 const RECORDER = () => {
   const w = window as unknown as Record<string, unknown>;
   // Bundlers may wrap functions in __name(); the page has none.
   w.__name = w.__name || ((f: unknown) => f);
   const B = { n: 0, lastInput: -1e9, shifts: [] as { t: number; v: number }[], inter: {} as Record<number, number>, log: [] as string[] };
   w.__bench = B;
+  // Interaction ids restart in every document: a document key keeps two documents' interactions apart.
+  const doc = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  const sink = (...a: unknown[]) => {
+    const f = w.__benchSink as ((...x: unknown[]) => unknown) | undefined;
+    if (typeof f !== "function") return;
+    try {
+      void Promise.resolve(f(...a)).catch(() => {});
+    } catch {
+      // the runner is gone
+    }
+  };
   addEventListener(
     "pointerdown",
     (e) => {
@@ -48,6 +63,7 @@ const RECORDER = () => {
       B.n++;
       B.lastInput = performance.now();
       B.log.push("pointer");
+      sink("count", "pointer");
     },
     true,
   );
@@ -59,6 +75,7 @@ const RECORDER = () => {
       if (command) {
         B.n++;
         B.log.push(`key:${e.key}`);
+        sink("count", `key:${e.key}`);
       }
       B.lastInput = performance.now();
     },
@@ -71,6 +88,7 @@ const RECORDER = () => {
       if (t && t.matches && t.matches("input, textarea, select, [contenteditable=true]") && performance.now() - B.lastInput > 80) {
         B.n++;
         B.log.push("focus");
+        sink("count", "focus");
       }
     },
     true,
@@ -86,7 +104,10 @@ const RECORDER = () => {
     new PerformanceObserver((list) => {
       for (const e of list.getEntries() as (PerformanceEntry & { interactionId?: number })[]) {
         const id = e.interactionId ?? 0;
-        if (id > 0) B.inter[id] = Math.max(B.inter[id] ?? 0, e.duration);
+        if (id > 0) {
+          B.inter[id] = Math.max(B.inter[id] ?? 0, e.duration);
+          sink("inter", `${doc}:${id}`, e.duration);
+        }
       }
     }).observe({ type: "event", buffered: true, durationThreshold: 16 } as PerformanceObserverInit);
   } catch {
@@ -157,9 +178,36 @@ export async function openPage(browser: PW, profile: Profile) {
     reducedMotion: "reduce",
     deviceScaleFactor: 1,
   });
+  const tally = newTally();
+  await context.exposeBinding("__benchSink", (_source: unknown, kind: string, a: unknown, b: unknown) => record(tally, kind, a, b));
   await context.addInitScript(RECORDER);
   const page = await context.newPage();
-  return { context, page };
+  return { context, page, tally };
+}
+
+/** The runner's own count of a run, across every document the run visits. Counting starts when `on` is set. */
+export interface Tally {
+  on: boolean;
+  n: number;
+  log: string[];
+  /** Worst event duration per interaction, keyed by document and interaction id. */
+  inter: Map<string, number>;
+}
+
+export function newTally(): Tally {
+  return { on: false, n: 0, log: [], inter: new Map() };
+}
+
+/** One message from a page's recorder: a counted interaction, or an event timing for an interaction. */
+export function record(t: Tally, kind: string, a: unknown, b: unknown): void {
+  if (!t.on) return;
+  if (kind === "count") {
+    t.n++;
+    t.log.push(String(a));
+  } else if (kind === "inter" && typeof b === "number" && Number.isFinite(b)) {
+    const k = String(a);
+    t.inter.set(k, Math.max(t.inter.get(k) ?? 0, b));
+  }
 }
 
 export function startUrl(base: string, path: string, ...queries: Record<string, string>[]): string {
@@ -243,6 +291,11 @@ async function check(page: PW, c: Check, persona: Persona): Promise<boolean> {
   // A row may leave with an exit animation or after the write settles: wait for it to go, as for a visible check.
   if ("absent" in c) return locate(page, c.absent, persona).waitFor({ state: "hidden", timeout: 5_000 }).then(() => true, () => false);
   if ("text" in c) return page.getByText(fill(c.text, persona)).first().waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false);
+  if ("row" in c) {
+    let loc = page.getByRole(c.row.role);
+    for (const t of c.row.has) loc = loc.filter({ hasText: fill(t, persona) });
+    return loc.first().waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false);
+  }
   const loc = locate(page, c.open, persona);
   if (!(await loc.isVisible().catch(() => false))) return false;
   await loc.click({ timeout: 5_000 });
@@ -290,7 +343,7 @@ export async function act(page: PW, step: Step, persona: Persona, timeoutMs: num
 /** Runs one card for one persona on one profile and measures it. */
 export async function runCard(browser: PW, card: JobCard, persona: Persona, opts: RunOptions): Promise<RunResult> {
   const timeoutMs = opts.timeoutMs ?? 10_000;
-  const { context, page } = await openPage(browser, opts.profile);
+  const { context, page, tally } = await openPage(browser, opts.profile);
   const errors: string[] = [];
   const hosts = new Set<string>();
   page.on("console", (m: PW) => m.type() === "error" && errors.push(m.text()));
@@ -314,13 +367,10 @@ export async function runCard(browser: PW, card: JobCard, persona: Persona, opts
       await cdp.send("Network.emulateNetworkConditions", NETWORK_4G);
     }
     if (opts.arm) await page.evaluate((k: string) => void ((window as unknown as Record<string, unknown>)[k] = true), opts.arm);
-    // Loading is not part of the job; counting starts at the first screen.
-    await page.evaluate(() => {
-      const B = (window as unknown as { __bench: { n: number; log: string[]; inter: Record<number, number> } }).__bench;
-      B.n = 0;
-      B.log = [];
-      B.inter = {};
-    });
+    // Loading is not part of the job; counting starts at the first screen. The tally is the runner's, so a page that
+    // navigates mid-job keeps what the documents before it recorded.
+    await page.evaluate(() => 0);
+    Object.assign(tally, newTally(), { on: true });
     errors.splice(0);
     let extra = 0;
     const extraLog: string[] = [];
@@ -355,13 +405,12 @@ export async function runCard(browser: PW, card: JobCard, persona: Persona, opts
       await settle(page, 100);
     }
     if (opts.capture) result.states.push(await captureState(page, `${card.id}#end`, opts, errors));
-    const bench = await page.evaluate(() => {
-      const B = (window as unknown as { __bench: { n: number; log: string[]; inter: Record<number, number> } }).__bench;
-      return { n: B.n, log: B.log, inter: Object.values(B.inter) };
-    });
-    result.interactions = bench.n + extra;
-    result.log = [...bench.log, ...extraLog];
-    result.inp = bench.inter.length ? Math.round(Math.max(...bench.inter)) : null;
+    // A round trip to the page lets the recorder's last messages arrive before the tally is read.
+    await page.evaluate(() => 0).catch(() => 0);
+    const inter = [...tally.inter.values()];
+    result.interactions = tally.n + extra;
+    result.log = [...tally.log, ...extraLog];
+    result.inp = inter.length ? Math.round(Math.max(...inter)) : null;
     result.finished = await runChecks(page, card.assert, persona);
     if (!result.finished) result.error = "the end-state assertion did not hold";
   } catch (e) {

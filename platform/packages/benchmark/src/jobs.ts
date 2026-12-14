@@ -23,6 +23,11 @@ export const Check = z.union([
   z.object({ visible: Target }),
   z.object({ absent: Target }),
   z.object({ text: z.string().min(1) }),
+  /**
+   * One element of a role holding every one of these texts: a change read off one row (a person and the access they
+   * were given), which text anywhere on screen cannot tell from a row that was already there.
+   */
+  z.object({ row: z.object({ role: z.string().min(1), has: z.array(z.string().min(1)).min(1) }) }),
   /** Navigation that only reads (opening a view to look): not counted as effort. */
   z.object({ open: Target }),
 ]);

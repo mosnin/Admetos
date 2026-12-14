@@ -153,6 +153,48 @@ export async function startFixture(): Promise<Fixture> {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("Corners", body));
       return;
     }
+    if (path === "/share") {
+      // A file already shared with the workspace (a "Can view" row is on screen before anyone is added). Sharing with
+      // a person adds their row, or, once failures are armed, shows an error and leaves the existing rows as they were.
+      const body = `<main><h1>Q4 update</h1>
+<label>Person <input id="person" autocomplete="off"></label>
+<button id="view">Can view</button><button id="edit">Can edit</button><button id="share">Share</button>
+<p id="error" role="alert" hidden>Could not share. Try again.</p>
+<h2>Shared with</h2>
+<ul id="rows"><li><span>Everyone in Northwind</span><span>Can view</span></li></ul></main>
+<script>
+  let role = "Can view";
+  document.getElementById("view").addEventListener("click", () => (role = "Can view"));
+  document.getElementById("edit").addEventListener("click", () => (role = "Can edit"));
+  document.getElementById("share").addEventListener("click", () => {
+    if (window.__fixtureFail === true) return void (document.getElementById("error").hidden = false);
+    const li = document.createElement("li");
+    for (const t of [document.getElementById("person").value, role]) {
+      const s = document.createElement("span");
+      s.textContent = t;
+      li.append(s);
+    }
+    document.getElementById("rows").append(li);
+  });
+</script>`;
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("Share", body));
+      return;
+    }
+    if (path === "/nav" || path === "/nav2") {
+      // Work on one document, then a full navigation to the next: the job ends on a document that saw none of it.
+      const body =
+        path === "/nav"
+          ? `<main><h1>Step one</h1><button id="work">Work</button><a href="/nav2">Go on</a></main>
+<script>
+  document.getElementById("work").addEventListener("click", () => {
+    const end = performance.now() + 300;
+    while (performance.now() < end) {}
+  });
+</script>`
+          : `<main><h1>Done</h1></main>`;
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page(path === "/nav" ? "Step one" : "Done", body));
+      return;
+    }
     if (path === "/other") {
       // The neighbour product. Under "dup" it offers the notes job again: the same job in two places.
       const body = state.mutation === "dup" ? notesBody(null, port, true) : `<header><h1>Calendar</h1></header><main><p>Nothing is planned this week.</p></main>`;

@@ -55,6 +55,57 @@ describe.skipIf(!browser)("the runner and the detectors in a browser", () => {
     expect(gates(optimistic)).toEqual(["uncorrected_false_success"]);
   }, 60_000);
 
+  it("does not count a share that failed as finished, though an earlier share is still on screen", async () => {
+    const card = JobCard.parse({
+      id: "share",
+      version: 1,
+      product: "fixture",
+      sentence: "Let {person} view the update",
+      kind: "core",
+      start: "/share",
+      personas: [{ id: "a", wants: { person: "Cleo Park", role: "Can view" } }, { id: "b", wants: { person: "Ben Ito", role: "Can edit" } }, { id: "c", wants: { person: "Nia Brooks", role: "Can view" } }],
+      fields: {},
+      assert: [{ row: { role: "listitem", has: ["{person}", "{wants.role}"] } }],
+      script: [{ fill: { role: "textbox", name: "Person" }, value: "{person}" }, { click: { role: "button", name: "{wants.role}" } }, { click: { role: "button", name: "Share" } }],
+      agent: [],
+      writes: [],
+    });
+    const persona = card.personas[0]!;
+    const ok = await runCard(browser, card, persona, { url: fx.url, profile: VARIANTS[0]! });
+    expect(ok.error).toBeNull();
+    expect(ok.finished).toBe(true);
+    const failed = await runCard(browser, card, persona, { url: fx.url, profile: VARIANTS[0]!, arm: "__fixtureFail" });
+    expect(failed.steps).toBe(card.script.length);
+    expect(failed.finished).toBe(false);
+    // The assertion the row check replaced holds on the failed run: the seeded row already says "Can view".
+    const weak = JobCard.parse({ ...card, assert: [{ visible: { role: "heading", name: "Shared with" } }, { text: "{wants.role}" }] });
+    expect((await runCard(browser, weak, persona, { url: fx.url, profile: VARIANTS[0]!, arm: "__fixtureFail" })).finished).toBe(true);
+  }, 60_000);
+
+  it("keeps the interactions and timings of a document the job navigated away from", async () => {
+    const card = JobCard.parse({
+      id: "nav",
+      version: 1,
+      product: "fixture",
+      sentence: "Work, then go on",
+      kind: "core",
+      start: "/nav",
+      personas: [{ id: "a" }, { id: "b" }, { id: "c" }],
+      fields: {},
+      assert: [{ visible: { role: "heading", name: "Done" } }],
+      script: [{ click: { role: "button", name: "Work" } }, { click: { role: "link", name: "Go on" } }],
+      agent: [],
+      writes: [],
+    });
+    const r = await runCard(browser, card, card.personas[0]!, { url: fx.url, profile: VARIANTS[0]! });
+    expect(r.error).toBeNull();
+    expect(r.finished).toBe(true);
+    expect(r.interactions).toBe(2);
+    expect(r.log).toEqual(["pointer", "pointer"]);
+    // The 300 ms handler ran on the first document; its interaction still sets INP.
+    expect(r.inp).toBeGreaterThanOrEqual(250);
+  }, 60_000);
+
   it("reads corner radii and flags a rounded rectangle that is not a squircle", async () => {
     const context = await browser.newContext();
     const page = await context.newPage();
