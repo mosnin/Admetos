@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { assess, refusalOutcome, type Collected } from "../src/benchmark.ts";
 import type { RunResult } from "../src/browser/runner.ts";
 import { rawScore, scoreDimension } from "../src/score.ts";
+import { buildReport, markdown } from "../src/report.ts";
 import { baseCard, config } from "./fixture/notes.ts";
 
 const run = (persona: string, finished: boolean, interactions = 5, steps = baseCard.script.length): RunResult => ({
@@ -90,5 +91,41 @@ describe("job-shaped tools", () => {
     const found = a.findings.filter((f) => f.measure === "agent.shape");
     expect(found.map((f) => f.id)).toEqual(["agent:shaped:do_note"]);
     expect(rawScore(found[0]!.fixed["agent.shape"]!)).toBe(1);
+  });
+});
+
+describe("Craft on a build with placeholder icons", () => {
+  const capture = (findings: { check: string; msg: string }[]): RunResult => ({
+    ...run("ada", true),
+    profile: "1440-light",
+    states: [{ id: `${baseCard.id}#0`, profile: "1440-light", aria: "", findings: findings.map((f) => ({ ...f, box: null })) as RunResult["states"][number]["findings"], axe: null, consoleErrors: [], screenshot: null, shift: 0 }],
+  });
+  const craft = (a: ReturnType<typeof assessed>) => a.measures.find((m) => m.id === "craft.states")!;
+
+  it("is reported as not comparable when the page drew placeholders, never as a number", () => {
+    const c = { ...collected([[run("ada", true)]]), captures: [capture([{ check: "placeholder-icon", msg: "3 placeholder icons" }, { check: "corner", msg: "radius 14px" }])] };
+    const a = assessed(c);
+    expect(craft(a).raw).toBeNull();
+    expect(craft(a).reason).toMatch(/^Craft not comparable: placeholder icons on 1 of 1 screens/);
+    expect(a.findings.some((f) => f.dimension === "craft")).toBe(false);
+    const md = markdown(buildReport({ product: "notes", url: "http://x", at: "t", assessment: a, model: { scored: false } as never }));
+    expect(md).toContain("| Craft | not comparable: placeholder icons |");
+    expect(md).toContain("Craft not comparable: placeholder icons");
+  });
+
+  it("is scored as usual when no placeholder was seen", () => {
+    const a = assessed({ ...collected([[run("ada", true)]]), captures: [capture([{ check: "corner", msg: "radius 14px" }])] });
+    expect(craft(a).raw).toEqual({ kind: "defect", clean: 0, units: 1 });
+  });
+});
+
+describe("dimensions this harness cannot measure yet", () => {
+  it("say exactly what each needs", () => {
+    const manifests = [{ objects: [{ kind: "file", is: "file", url: "u" }, { kind: "folder", is: "document", url: "u" }] }] as unknown as Parameters<typeof assess>[0]["manifests"];
+    const a = assess({ collected: collected([]), cards: [baseCard], registry: [baseCard], config, manifests });
+    const why = (id: string) => a.measures.find((m) => m.id === id)!.reason!;
+    expect(why("reliability.faults")).toMatch(/dependencies.*down, 3 s slower, duplicate delivery, 5xx.*every core card/);
+    expect(why("portability.roundtrip")).toMatch(/record kind the manifests declare \(file, folder\): an export route.*an import route/);
+    expect(why("taste.gates")).toMatch(/--taste: two reviewers per gate.*Job, Ecosystem, Structure, System, Components, Detail, Fit/);
   });
 });

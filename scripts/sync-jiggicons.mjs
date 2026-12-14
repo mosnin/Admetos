@@ -43,7 +43,8 @@ const storedKey = () => {
 };
 const licensed = Boolean(process.env.JIGGICONS_LICENSE_KEY?.trim()) || storedKey();
 const stamp = join(dir, ".jiggicons-stamp");
-const wanted = JSON.stringify({ ids, variants, runtime, licensed });
+// `placeholder` versions the stand-in markup, so a build made before a change to it is rebuilt.
+const wanted = JSON.stringify({ ids, variants, runtime, licensed, placeholder: 2 });
 if (existsSync(stamp) && readFileSync(stamp, "utf8") === wanted) process.exit(0);
 
 rmSync(dir, { recursive: true, force: true });
@@ -59,7 +60,8 @@ if (licensed) {
 } else if (manifest.format === "js" || manifest.format === "ts") {
   // Plain icon data for toSvg() and <jigg-icon> (pages without React).
   const dataName = (id) => { const n = pascal(id); return n.charAt(0).toLowerCase() + n.slice(1); };
-  const square = '<rect x="4.75" y="4.75" width="14.5" height="14.5" rx="3.25" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.35"/>';
+  // data-icon-placeholder marks the stand-in, so a benchmark can tell a placeholder build from the real icons.
+  const square = '<rect data-icon-placeholder="" x="4.75" y="4.75" width="14.5" height="14.5" rx="3.25" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.35"/>';
   const lines = ["// Placeholders: no Jiggicons licence key here. Free icons are real; paid ones are a neutral square."];
   for (const id of ids) {
     lines.push(free.has(id)
@@ -80,7 +82,7 @@ if (licensed) {
     "    return (",
     '      <svg ref={ref} width={size} height={size} viewBox="0 0 24 24" className={className} aria-hidden={title ? undefined : true} role={title ? "img" : undefined}>',
     "        {title ? <title>{title}</title> : null}",
-    '        <rect x="4.75" y="4.75" width="14.5" height="14.5" rx="3.25" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.35" />',
+    '        <rect data-icon-placeholder="" x="4.75" y="4.75" width="14.5" height="14.5" rx="3.25" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.35" />',
     "      </svg>",
     "    );",
     "  },",

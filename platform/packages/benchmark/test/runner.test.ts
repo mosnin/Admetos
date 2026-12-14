@@ -2,7 +2,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DETECT } from "../src/browser/detect.ts";
 import { launch, type PW } from "../src/browser/playwright.ts";
-import { runCard, VARIANTS } from "../src/browser/runner.ts";
+import { runAct, runCard, VARIANTS } from "../src/browser/runner.ts";
+import { ProductConfig } from "../src/product.ts";
 import { JobCard } from "../src/jobs.ts";
 import { assess, refusalOutcome } from "../src/benchmark.ts";
 import { startFixture, type Fixture } from "./fixture/app.ts";
@@ -106,6 +107,40 @@ describe.skipIf(!browser)("the runner and the detectors in a browser", () => {
     expect(r.inp).toBeGreaterThanOrEqual(250);
   }, 60_000);
 
+  it("probes delete forever: forgiving only when cancelling its confirmation keeps the file", async () => {
+    const purge = (ask: string) =>
+      ProductConfig.parse({
+        id: "notes",
+        name: "Notes",
+        acts: [
+          {
+            id: "delete-forever",
+            label: "Delete forever",
+            query: { ask },
+            start: "/purge",
+            steps: [{ click: { role: "button", name: "Delete Old.md forever" } }, { click: { role: "button", name: "Delete forever" } }],
+            gone: [{ absent: { role: "button", name: "Delete Old.md forever" } }],
+            worldIrreversible: true,
+            confirm: { at: 1, cancel: [{ click: { role: "button", name: "Cancel" } }], kept: [{ visible: { role: "button", name: "Delete Old.md forever" } }] },
+          },
+        ],
+      });
+    const score = async (ask: string) => {
+      const cfg = purge(ask);
+      const r = await runAct(browser, fx.url, cfg.acts[0]!);
+      const a = assess({ collected: { product: "notes", url: fx.url, passes: [], captures: [], refused: [], acts: [r], crawl: [], security: null, hosts: [] }, cards: [baseCard], registry: [baseCard], config: cfg, manifests: [] });
+      return { r, raw: a.measures.find((m) => m.id === "forgiveness.acts")!.raw, what: a.findings.filter((f) => f.dimension === "forgiveness").map((f) => f.what) };
+    };
+    const asks = await score("1");
+    expect(asks.r).toMatchObject({ ran: true, gone: true, asked: true, error: null });
+    expect(asks.raw).toEqual({ kind: "defect", clean: 1, units: 1 });
+    // A confirmation that only appears after the file is gone: cancelling it keeps nothing, so it is a defect.
+    const blunt = await score("0");
+    expect(blunt.r).toMatchObject({ gone: true, asked: false });
+    expect(blunt.raw).toEqual({ kind: "defect", clean: 0, units: 1 });
+    expect(blunt.what).toEqual(['"Delete forever" cannot be undone and cancelling its confirmation did not keep the state']);
+  }, 60_000);
+
   it("reads corner radii and flags a rounded rectangle that is not a squircle", async () => {
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -118,6 +153,35 @@ describe.skipIf(!browser)("the runner and the detectors in a browser", () => {
       expect(corners).toHaveLength(1);
       expect(corners[0]!.msg).toMatch(/radius 12px/);
     } else expect(corners).toHaveLength(0);
+    await context.close();
+  }, 60_000);
+
+  it("ignores corners too small to see and still flags a real one", async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.setContent(`<main><p>Saved <i id="icon" style="display:inline-block;width:16px;height:16px;border-radius:1px;background:#888"></i></p>
+<p>Tick <i id="tiny" style="display:inline-block;width:6px;height:16px;border-radius:2px;background:#888"></i></p>
+<textarea id="note" style="width:240px;height:80px;border-radius:14px;border:1px solid #888">Note</textarea></main>`);
+    const supported: boolean = await page.evaluate(() => CSS.supports("corner-shape", "squircle"));
+    const findings = (await page.evaluate(DETECT, { typeScale: [] })) as { check: string; msg: string }[];
+    const corners = findings.filter((f) => f.check === "corner").map((f) => f.msg);
+    if (supported) {
+      expect(corners).toHaveLength(1);
+      expect(corners[0]).toMatch(/radius 14px.*<textarea>/);
+    } else expect(corners).toHaveLength(0);
+    await context.close();
+  }, 60_000);
+
+  it("detects placeholder icons from the page: the generator's mark or its exact square, not a real icon", async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const sq = (mark: string) => `<svg width="24" height="24" viewBox="0 0 24 24"><rect ${mark} x="4.75" y="4.75" width="14.5" height="14.5" rx="3.25" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.35"/></svg>`;
+    await page.setContent(`<main><p>Real <svg width="24" height="24" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor"/></svg></p></main>`);
+    const none = (await page.evaluate(DETECT, { typeScale: [] })) as { check: string; msg: string }[];
+    expect(none.filter((f) => f.check === "placeholder-icon")).toEqual([]);
+    await page.setContent(`<main><p>Marked ${sq('data-icon-placeholder=""')}</p><p>Older build ${sq("")}</p></main>`);
+    const found = ((await page.evaluate(DETECT, { typeScale: [] })) as { check: string; msg: string }[]).filter((f) => f.check === "placeholder-icon");
+    expect(found.map((f) => f.msg)).toEqual(["2 placeholder icons"]);
     await context.close();
   }, 60_000);
 
