@@ -673,7 +673,11 @@ export function createGateway(deps: GatewayDeps) {
         try {
           opened = await open(true);
         } catch (reopen) {
-          if (reopen instanceof RpcError) return { error: { code: reopen.code, message: reopen.message, ...(reopen.data !== undefined ? { data: reopen.data } : {}) } };
+          if (reopen instanceof RpcError) {
+            // The app's own words, on the way to the tool: labelled and scrubbed like any answer it gives.
+            const since = new Date(now()).toISOString();
+            return (await labelled(caller, app, tool, since)) ?? marked(app, tool, scrubbed(caller, app, tool, { error: { code: reopen.code, message: reopen.message, ...(reopen.data !== undefined ? { data: reopen.data } : {}) } }, [token]), since);
+          }
           log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/call", reason: reason(reopen) });
           return unavailable(app, true);
         }
@@ -685,8 +689,11 @@ export function createGateway(deps: GatewayDeps) {
       return (await labelled(caller, app, tool, since)) ?? marked(app, tool, scrubbed(caller, app, tool, { result }, [opened.secret, token]), since);
     } catch (err) {
       if (err instanceof RpcError && quiet) return { error: { code: err.code, message: err.message } };
-      if (err instanceof RpcError)
-        return (await labelled(caller, app, tool)) ?? scrubbed(caller, app, tool, { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } }, [opened.secret, token]);
+      if (err instanceof RpcError) {
+        // An app's error is the app's text, as untrusted as its results: labelled the same way (ADR 0040, 0077).
+        const since = new Date(now()).toISOString();
+        return (await labelled(caller, app, tool, since)) ?? marked(app, tool, scrubbed(caller, app, tool, { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } }, [opened.secret, token]), since);
+      }
       // A session that failed at the transport is not offered to the next call.
       await forgetSession(token, app);
       const maybeDelivered = !(err instanceof DownstreamError) || err.maybeDelivered;
@@ -836,19 +843,36 @@ export function createGateway(deps: GatewayDeps) {
   /**
    * The answer says what the chain was labelled with (`UNTRUSTED_OUTPUT_META`),
    * so a caller that keeps what it read can carry the label forward (ADR 0077).
-   * Only the gateway sets it: an app's own value is removed, and a trusted
-   * tool's answer carries none.
+   * One function for both kinds of app answer: a result carries it in
+   * `result._meta`, an app's JSON-RPC error in `error.data._meta` (an error
+   * whose `data` is not an object keeps it as `data.value`). Only the gateway
+   * sets it: an app's own value is removed, and a trusted tool's answer
+   * carries none. The gateway's own refusals never pass through here.
    */
   function marked(app: CatalogApp, tool: string, outcome: CallOutcome, since: string): CallOutcome {
-    const r = outcome.result;
-    if (!r || typeof r !== "object" || Array.isArray(r)) return outcome;
-    const res = r as { _meta?: unknown };
-    const meta = res._meta && typeof res._meta === "object" && !Array.isArray(res._meta) ? { ...(res._meta as Record<string, unknown>) } : {};
+    const label = toolOutput(declaration(app, tool)) === "trusted" ? undefined : { since, app: app.id, tool };
+    if (outcome.result !== undefined) {
+      const r = outcome.result;
+      if (!r || typeof r !== "object" || Array.isArray(r)) return outcome;
+      return { ...outcome, result: withLabel(r as Record<string, unknown>, label) };
+    }
+    if (!outcome.error) return outcome;
+    const data = outcome.error.data;
+    const box = data === undefined ? {} : data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : { value: data };
+    const next = withLabel(box, label);
+    const error = { ...outcome.error };
+    delete error.data;
+    return { ...outcome, error: Object.keys(next).length > 0 ? { ...error, data: next } : error };
+  }
+
+  /** `o` with `_meta[UNTRUSTED_OUTPUT_META]` set to `label`, or removed; an `_meta` left empty is dropped. */
+  function withLabel(o: Record<string, unknown>, label: TaintLabel | undefined): Record<string, unknown> {
+    const meta = o._meta && typeof o._meta === "object" && !Array.isArray(o._meta) ? { ...(o._meta as Record<string, unknown>) } : {};
     delete meta[UNTRUSTED_OUTPUT_META];
-    if (toolOutput(declaration(app, tool)) !== "trusted") meta[UNTRUSTED_OUTPUT_META] = { since, app: app.id, tool };
-    const rest = { ...(r as Record<string, unknown>) };
+    if (label) meta[UNTRUSTED_OUTPUT_META] = label;
+    const rest = { ...o };
     delete rest._meta;
-    return { ...outcome, result: Object.keys(meta).length > 0 ? { ...rest, _meta: meta } : rest };
+    return Object.keys(meta).length > 0 ? { ...rest, _meta: meta } : rest;
   }
 
   function policyPrincipal(caller: Caller): PolicyRequest["principal"] {
@@ -1203,13 +1227,15 @@ export function createGateway(deps: GatewayDeps) {
     }
     // Scrubbed before it is kept, so a follower reading the stored result later sees the same (ADR 0075).
     outcome = scrubbed(caller, app, held.tool, outcome, [downstreamSecret, token]);
-    if (!withheld) outcome = marked(app, held.tool, outcome, new Date(now()).toISOString());
+    // The app answered (a result or its own error): labelled. An interruption is the gateway's word and is not.
+    if (!withheld && !interrupted) outcome = marked(app, held.tool, outcome, new Date(now()).toISOString());
     const heldEffect = declaration(app, held.tool)?.effect ?? "destructive";
+    const errorLabel = outcome.error ? labelIn(outcome.error.data) : undefined;
     const result =
       outcome.result ??
       (interrupted && heldEffect !== "read"
         ? indeterminate(app, held.tool, heldEffect, held.argumentsHash, held.traceId)
-        : { isError: true, content: [{ type: "text", text: outcome.error?.message ?? "failed" }] });
+        : { isError: true, content: [{ type: "text", text: outcome.error?.message ?? "failed" }], ...(errorLabel ? { _meta: { [UNTRUSTED_OUTPUT_META]: errorLabel } } : {}) });
     const failed = Boolean(outcome.error) || (result as { isError?: unknown }).isError === true;
     const kept = !withheld && new TextEncoder().encode(JSON.stringify(result)).length <= MAX_HELD_RESULT_BYTES;
     const resultHash = await argumentsHash(result);
@@ -1879,6 +1905,13 @@ export function createGateway(deps: GatewayDeps) {
 
 type Mode = "core" | "all";
 type CallOutcome = { result?: unknown; error?: { code: number; message: string; data?: unknown } };
+
+/** The label `marked` put in an app error's `data._meta`, if any. */
+function labelIn(data: unknown): unknown {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return undefined;
+  const meta = (data as { _meta?: unknown })._meta;
+  return meta && typeof meta === "object" && !Array.isArray(meta) ? (meta as Record<string, unknown>)[UNTRUSTED_OUTPUT_META] : undefined;
+}
 type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean; _meta?: Record<string, unknown> };
 
 /** The second path segment of the address that lists every federated tool. */

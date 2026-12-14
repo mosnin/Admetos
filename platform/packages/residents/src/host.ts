@@ -368,7 +368,11 @@ export class ResidentHost {
     const read = await this.d.store.get(turn.resident);
     if (!read || read.running?.turn !== turn.id || read.epoch !== turn.epoch || read.state !== "active" || read.asking) return;
     // Offers nobody read still expire: an unread offer past its time never holds reflection back.
-    const r = await this.expireSkillProposals(read);
+    // Should that lose every compare and set, the count below still leaves expired offers out.
+    const r = await this.expireSkillProposals(read).catch((err: unknown) => {
+      log.warn("resident skill offers not expired", { event: "residents.offers_unexpired", resident: read.id, ...errorFields(err) });
+      return read;
+    });
     if (r.running?.turn !== turn.id || r.epoch !== turn.epoch) return;
     const now = this.d.clock();
     const day = dayOf(now);
@@ -573,8 +577,12 @@ export class ResidentHost {
   async alarm(id: string): Promise<void> {
     const read = await this.d.store.get(id);
     if (!read) return;
-    // Offers past their expiry are marked and said so, read or not (ADR 0077).
-    const r = await this.expireSkillProposals(read);
+    // Offers past their expiry are marked and said so, read or not (ADR 0077). Contention here never
+    // holds up the rest of the alarm: the offer is still past its expiry, so the next alarm tries again.
+    const r = await this.expireSkillProposals(read).catch((err: unknown) => {
+      log.warn("resident skill offers not expired", { event: "residents.offers_unexpired", resident: id, ...errorFields(err) });
+      return read;
+    });
     const now = this.d.clock();
     if (r.state === "active") {
       const minute = Math.floor(now / 60_000) * 60_000;
@@ -615,8 +623,12 @@ export class ResidentHost {
     const ask = fresh?.state === "active" ? fresh.asking : undefined;
     const askAt = ask ? (ask.retryAt ?? ask.expiresAt) : null;
     // So does an open skill offer, in any state: it expires on time even when nobody reads it (ADR 0077).
-    const offerAt = liveOffers(fresh?.skillProposals, this.d.clock()).reduce<number | null>((m, e) => {
-      const x = Date.parse(e.proposal.expiresAt);
+    // One past its time that a pass could not mark yet is tried again a minute from now.
+    const now = this.d.clock();
+    const offerAt = (fresh?.skillProposals ?? []).reduce<number | null>((m, e) => {
+      if (e.proposal.state !== "offered") return m;
+      const expires = Date.parse(e.proposal.expiresAt);
+      const x = expires > now ? expires : now + 60_000;
       return m === null || x < m ? x : m;
     }, null);
     const first = [at, askAt, offerAt].reduce<number | null>((m, x) => (x !== null && (m === null || x < m) ? x : m), null);
@@ -1199,8 +1211,8 @@ export class ResidentHost {
       turn.note = `the call to ${tool.name} may have run; it is not repeated`;
       return "indeterminate";
     }
-    // An answer the gateway labelled untrusted (ADR 0040) can live on in memory or a proposed skill: the record carries it (ADR 0077).
-    if (out.kind === "ok" && out.untrusted) await this.stampUntrusted(r.id, this.d.clock(), { app: out.untrusted.app, tool: out.untrusted.tool });
+    // An answer or app error the gateway labelled untrusted (ADR 0040) can live on in memory or a proposed skill: the record carries it (ADR 0077).
+    if (out.untrusted) await this.stampUntrusted(r.id, this.d.clock(), { app: out.untrusted.app, tool: out.untrusted.tool });
     const result = (out.kind === "ok" ? out.content : `Refused: ${out.message}`).slice(0, MAX_RESULT);
     await this.d.store.casEffect({ ...base, state: out.kind === "ok" && !out.isError ? "done" : "failed", result, at: this.d.clock() }, "sending");
     return result;

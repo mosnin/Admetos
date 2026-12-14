@@ -1093,6 +1093,13 @@ describe("the gateway adapter", () => {
     const junk = fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "x" }], _meta: { [UNTRUSTED_OUTPUT_META]: "yes" } } }));
     expect(await junk.gw.call("t", call, signal())).toEqual({ kind: "ok", content: "x", isError: false });
   });
+  it("reads the label on an app's own error, and none on the gateway's refusal (ADR 0077)", async () => {
+    const label = { since: new Date(T0).toISOString(), app: "operate", tool: "operate_create_task" };
+    const appError = fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, error: { code: -32602, message: "no", data: { _meta: { [UNTRUSTED_OUTPUT_META]: label } } } }));
+    expect(await appError.gw.call("t", call, signal())).toEqual({ kind: "refused", message: "no", untrusted: label });
+    const refusal = fakeGateway(() => Response.json({ jsonrpc: "2.0", id: 2, error: { code: -32601, message: "unknown tool" } }));
+    expect(await refusal.gw.call("t", call, signal())).toEqual({ kind: "refused", message: "unknown tool" });
+  });
 });
 
 describe("the messaging adapter", () => {

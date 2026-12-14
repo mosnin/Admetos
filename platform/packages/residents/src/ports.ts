@@ -232,7 +232,12 @@ export type GatewayOutcome =
   /** It may have run: never repeated, resolved by reading the app (ADR 0038). */
   | { kind: "indeterminate" }
   /** It did not run. */
-  | { kind: "refused"; message: string };
+  | {
+      kind: "refused";
+      message: string;
+      /** The gateway's label when the refusal is an app's own error from a tool not declared trusted (ADR 0077). */
+      untrusted?: TaintLabel;
+    };
 
 /** The org's MCP gateway: the only way a resident reaches an app. Govern, mandates, approvals and taint all apply there. */
 export interface GatewayPort {

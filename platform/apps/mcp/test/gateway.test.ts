@@ -79,7 +79,7 @@ type Mode = "ok" | "down" | "500" | "slow" | "sse" | "redirect" | "metadata" | "
 type CallFault = "call-hang" | "call-500" | "call-400" | "call-garbled" | "call-leak";
 
 /** A fake MCP server for one app: verifies the downstream token is for it, then serves tools. */
-function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode, gate: { call?: Promise<void>; forgetSession?: boolean } = {}) {
+function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode, gate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown } = {}) {
   return async (req: Request): Promise<Response> => {
     const m = mode();
     if (m === "down") throw new TypeError("connection refused");
@@ -126,7 +126,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
       else if (name === "open_ticket_bare") body = { jsonrpc: "2.0", id: msg.id, result: { ...opened, structuredContent: { data: {} } } };
       else body =
         name === "fail"
-          ? { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "bad arguments" } }
+          ? { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "bad arguments", ...(gate.errorData !== undefined ? { data: gate.errorData } : {}) } }
           : { jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: `${appId}:${String(name)}:${JSON.stringify(msg.params?.arguments)}:${String(claims.sub)}` }] } };
     } else body = { jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "nope" } };
     const headers: Record<string, string> = msg.method === "initialize" ? { "mcp-session-id": `sess-${appId}` } : {};
@@ -164,7 +164,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
   const keyTrades: string[] = [];
   const graphState = { down: false };
   const fitnessAsked: string[] = [];
-  const appGate: { call?: Promise<void>; forgetSession?: boolean } = {};
+  const appGate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown } = {};
 
   const apps: Record<string, (req: Request) => Promise<Response>> = {
     "operate.test": fakeApp(
@@ -681,7 +681,7 @@ describe("federation", () => {
 
   it("passes an app's JSON-RPC error through and reports an app that fails mid-call as a tool error", async () => {
     const token = await personToken();
-    expect((await w.rpc(token, "tools/call", { name: "operate_fail", arguments: {} })).json.error).toEqual({ code: -32602, message: "bad arguments" });
+    expect((await w.rpc(token, "tools/call", { name: "operate_fail", arguments: {} })).json.error).toEqual({ code: -32602, message: "bad arguments", data: { _meta: { [UNTRUSTED_OUTPUT_META]: { since: expect.any(String), app: "operate", tool: "fail" } } } });
     await w.rpc(token, "tools/list");
     w.modes.stored = "500";
     const down = await w.rpc(token, "tools/call", { name: "stored_search", arguments: {} });
@@ -1241,6 +1241,18 @@ describe("the approval waitpoint (ADR 0026)", () => {
     expect(await follow(agent, id)).toEqual(ran);
   });
 
+  it("labels a held call's app error on the answer every follower reads (ADR 0077)", async () => {
+    h.catalog[0]!.tools = [{ name: "fail_leak", effect: "destructive" }];
+    const agent = await agentToken();
+    const id = PendingApproval.parse((await h.tool(agent, "operate_fail_leak", {})).structuredContent).approval!.id;
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_cat00001"));
+    const ran = await follow(agent, id);
+    expect(ran.isError).toBe(true);
+    expect(ran.content[0]!.text).toBe("refused key [redacted]");
+    expect((ran as { _meta?: Record<string, unknown> })._meta?.[UNTRUSTED_OUTPUT_META]).toEqual({ since: expect.any(String), app: "operate", tool: "fail_leak" });
+  });
+
   it("never runs a denied call, and a later approval does not revive it", async () => {
     const { agent, id } = await heldCall();
     expect(h.approvals.vote(id, { ...person("usr_bob00001"), decision: "deny" })).toBe("denied");
@@ -1725,6 +1737,29 @@ describe("untrusted output labels the caller (ADR 0040)", () => {
     expect(w.policy.requests.at(-1)!.context.taint).toEqual(meta(read)?.[UNTRUSTED_OUTPUT_META]);
   });
 
+  it("labels an app's own error like its answer, strips a label the app wrote, and never labels the gateway's refusals (ADR 0077)", async () => {
+    w.catalog[0]!.tools = [...tools(), { name: "fail", effect: "read" }];
+    const token = await agentToken();
+    const label = { since: new Date(1_800_000_000_000).toISOString(), app: "operate", tool: "fail" };
+    // An untrusted tool's error carries the label, in error.data._meta, and labels the chain.
+    expect((await w.rpc(token, "tools/call", { name: "operate_fail", arguments: {} })).json.error).toEqual({ code: -32602, message: "bad arguments", data: { _meta: { [UNTRUSTED_OUTPUT_META]: label } } });
+    await w.tool(token, "operate_create_task", { title: "x" });
+    expect(w.policy.requests.at(-1)!.context.taint).toEqual(label);
+    // The app's own claim is replaced, whatever it said; the rest of its data stays.
+    w.appGate.errorData = { reason: "x", _meta: { [UNTRUSTED_OUTPUT_META]: { since: new Date(0).toISOString(), app: "elsewhere", tool: "nothing" }, "app/own": 1 } };
+    expect((await w.rpc(token, "tools/call", { name: "operate_fail", arguments: {} })).json.error).toEqual({ code: -32602, message: "bad arguments", data: { reason: "x", _meta: { "app/own": 1, [UNTRUSTED_OUTPUT_META]: label } } });
+    // Data that is not an object is kept as `value`.
+    w.appGate.errorData = "plain";
+    expect((await w.rpc(token, "tools/call", { name: "operate_fail", arguments: {} })).json.error).toEqual({ code: -32602, message: "bad arguments", data: { value: "plain", _meta: { [UNTRUSTED_OUTPUT_META]: label } } });
+    delete w.appGate.errorData;
+    // The gateway's own words carry no label: an unknown tool, a call it holds.
+    const unknown = (await w.rpc(token, "tools/call", { name: "operate_nope", arguments: {} })).json;
+    expect(JSON.stringify(unknown)).not.toContain(UNTRUSTED_OUTPUT_META);
+    const held = (await w.rpc(token, "tools/call", { name: "operate_send_email", arguments: {} }, "acme")).json;
+    expect((held.result as { structuredContent: { reasons: unknown[] } }).structuredContent.reasons.length).toBeGreaterThan(0);
+    expect(JSON.stringify(held)).not.toContain(UNTRUSTED_OUTPUT_META);
+  });
+
   it("cannot be shed: arguments, _meta and a new session change nothing, and the label outlasts the default window only as data", async () => {
     w.catalog[0]!.tools = tools();
     const token = await agentToken();
@@ -1891,7 +1926,7 @@ describe("scrubbing what leaves (ADR 0075)", () => {
 
   it("scrubs an app's error message", async () => {
     const r = await w.rpc(await personToken(), "tools/call", { name: "operate_fail_leak", arguments: {} });
-    expect(r.json.error).toEqual({ code: -32602, message: "refused key [redacted]" });
+    expect(r.json.error).toEqual({ code: -32602, message: "refused key [redacted]", data: { _meta: { [UNTRUSTED_OUTPUT_META]: { since: expect.any(String), app: "operate", tool: "fail_leak" } } } });
   });
 
   it("scrubs an app's refusal while a session opens, in what it returns and what it logs", async () => {
@@ -1908,7 +1943,7 @@ describe("scrubbing what leaves (ADR 0075)", () => {
     w.appGate.forgetSession = true;
     w.modes.operate = "init-leak";
     const r = await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: {} });
-    expect(r.json.error).toEqual({ code: -32600, message: "token [redacted] refused", data: { token: "[redacted]", key: "[redacted]" } });
+    expect(r.json.error).toEqual({ code: -32600, message: "token [redacted] refused", data: { token: "[redacted]", key: "[redacted]", ...{ _meta: { [UNTRUSTED_OUTPUT_META]: { since: expect.any(String), app: "operate", tool: "create_task" } } } } });
   });
 
   it("passes on a tool declared to return a credential as it came", async () => {
