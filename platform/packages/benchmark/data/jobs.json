@@ -1,0 +1,633 @@
+{
+  "registryVersion": 1,
+  "jobs": [
+    {
+      "id": "drive-new-folder",
+      "version": 1,
+      "product": "drive",
+      "sentence": "Make a folder called {name}",
+      "kind": "core",
+      "start": "/drive",
+      "personas": [
+        {
+          "id": "ada-org",
+          "query": {
+            "scenario": "org"
+          },
+          "brings": {
+            "name": "Board pack"
+          },
+          "wants": {},
+          "before": {}
+        },
+        {
+          "id": "ada-solo",
+          "query": {
+            "scenario": "solo"
+          },
+          "brings": {
+            "name": "Receipts 2026"
+          },
+          "wants": {},
+          "before": {}
+        },
+        {
+          "id": "ada-hiring",
+          "query": {
+            "scenario": "org"
+          },
+          "brings": {
+            "name": "Hiring loop, spring"
+          },
+          "wants": {},
+          "before": {}
+        }
+      ],
+      "fields": {
+        "folder.name": "{brings.name}",
+        "folder.space": "workspace"
+      },
+      "assert": [
+        {
+          "visible": {
+            "role": "button",
+            "name": "Actions for {name}"
+          }
+        }
+      ],
+      "script": [
+        {
+          "click": {
+            "role": "button",
+            "name": "New folder"
+          }
+        },
+        {
+          "fill": {
+            "role": "textbox",
+            "name": "Name"
+          },
+          "value": "{name}"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Save"
+          }
+        }
+      ],
+      "agent": [
+        {
+          "tool": "create_folder",
+          "args": {
+            "name": "{name}"
+          }
+        }
+      ],
+      "writes": [
+        {
+          "kind": "folder",
+          "effect": "create"
+        }
+      ],
+      "hash": "f7334fa16d3d95bbef2e81ebf15695769b49e2828241d2e7dd9c83c630185d79"
+    },
+    {
+      "id": "drive-share-file",
+      "version": 1,
+      "product": "drive",
+      "sentence": "Let {person} {access} {file}",
+      "kind": "core",
+      "start": "/drive",
+      "personas": [
+        {
+          "id": "ada-leads",
+          "query": {
+            "scenario": "org"
+          },
+          "brings": {
+            "file": "Trade show leads.csv"
+          },
+          "wants": {
+            "person": "Ben Ito",
+            "access": "edit",
+            "role": "Can edit"
+          },
+          "before": {}
+        },
+        {
+          "id": "ada-q4",
+          "query": {
+            "scenario": "org"
+          },
+          "brings": {
+            "file": "Q4 investor update.md"
+          },
+          "wants": {
+            "person": "Cleo Park",
+            "access": "view",
+            "role": "Can view"
+          },
+          "before": {}
+        },
+        {
+          "id": "ada-vendors",
+          "query": {
+            "scenario": "org"
+          },
+          "brings": {
+            "file": "Vendor list review.csv"
+          },
+          "wants": {
+            "person": "Nia Brooks",
+            "access": "edit",
+            "role": "Can edit"
+          },
+          "before": {}
+        }
+      ],
+      "fields": {
+        "share.file": "{brings.file}",
+        "share.person": "{wants.person}",
+        "share.role": "{wants.role}"
+      },
+      "assert": [
+        {
+          "row": {
+            "role": "listitem",
+            "has": [
+              "{person}",
+              "{wants.role}"
+            ]
+          }
+        }
+      ],
+      "script": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Actions for {file}"
+          }
+        },
+        {
+          "click": {
+            "role": "menuitem",
+            "name": "Share"
+          }
+        },
+        {
+          "click": {
+            "role": "tab",
+            "name": "Person"
+          }
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Person: Choose a person"
+          }
+        },
+        {
+          "click": {
+            "role": "menuitemradio",
+            "name": "{person}"
+          }
+        },
+        {
+          "click": {
+            "role": "tab",
+            "name": "{role}"
+          }
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Share"
+          }
+        }
+      ],
+      "agent": [
+        {
+          "tool": "share_file",
+          "args": {
+            "file": "{file}",
+            "to": "{person}",
+            "role": "{role}"
+          }
+        }
+      ],
+      "writes": [
+        {
+          "kind": "file",
+          "effect": "share"
+        }
+      ],
+      "hash": "67dce9b32836d2a314642053845a72bfe54aa016bfd52b8a6d8f7a6226706696"
+    },
+    {
+      "id": "drive-move-file",
+      "version": 1,
+      "product": "drive",
+      "sentence": "Put {file} in the {folder} folder",
+      "kind": "core",
+      "start": "/drive",
+      "personas": [
+        {
+          "id": "ada-leads",
+          "query": {
+            "scenario": "org"
+          },
+          "brings": {
+            "file": "Trade show leads.csv"
+          },
+          "wants": {
+            "folder": "Reports"
+          },
+          "before": {}
+        },
+        {
+          "id": "ada-notes",
+          "query": {
+            "scenario": "org"
+          },
+          "brings": {
+            "file": "Weekly planning notes.md"
+          },
+          "wants": {
+            "folder": "Call notes and transcripts from customer and planning calls"
+          },
+          "before": {}
+        },
+        {
+          "id": "ada-solo",
+          "query": {
+            "scenario": "solo"
+          },
+          "brings": {
+            "file": "Brand mark.png"
+          },
+          "wants": {
+            "folder": "Reports"
+          },
+          "before": {}
+        }
+      ],
+      "fields": {
+        "file.name": "{brings.file}",
+        "file.folder": "{wants.folder}"
+      },
+      "assert": [
+        {
+          "absent": {
+            "role": "button",
+            "name": "Actions for {file}"
+          }
+        },
+        {
+          "open": {
+            "role": "button",
+            "name": "{folder} Folder",
+            "exact": false
+          }
+        },
+        {
+          "visible": {
+            "role": "button",
+            "name": "Actions for {file}"
+          }
+        }
+      ],
+      "script": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Actions for {file}"
+          }
+        },
+        {
+          "click": {
+            "role": "menuitem",
+            "name": "Move"
+          }
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "{folder}"
+          }
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Move here"
+          }
+        }
+      ],
+      "agent": [
+        {
+          "tool": "move_file",
+          "args": {
+            "file": "{file}",
+            "folder": "{folder}"
+          }
+        }
+      ],
+      "writes": [
+        {
+          "kind": "file",
+          "effect": "update"
+        }
+      ],
+      "hash": "c6f11b3a5e0a4087432588425478b90482dc81fa162603dc962900d40ca789d6"
+    },
+    {
+      "id": "drive-rename-file",
+      "version": 1,
+      "product": "drive",
+      "sentence": "Rename {file} to {newName}",
+      "kind": "core",
+      "start": "/drive",
+      "personas": [
+        {
+          "id": "ada-untitled",
+          "query": {
+            "scenario": "org"
+          },
+          "brings": {
+            "file": "Untitled.md",
+            "newName": "Offsite agenda.md"
+          },
+          "wants": {},
+          "before": {}
+        },
+        {
+          "id": "ada-leads",
+          "query": {
+            "scenario": "solo"
+          },
+          "brings": {
+            "file": "Trade show leads.csv",
+            "newName": "Trade show leads, Berlin.csv"
+          },
+          "wants": {},
+          "before": {}
+        },
+        {
+          "id": "ada-mig",
+          "query": {
+            "scenario": "org"
+          },
+          "brings": {
+            "file": "0042_rename_billing_tables.sql",
+            "newName": "0042 billing tables.sql"
+          },
+          "wants": {},
+          "before": {}
+        }
+      ],
+      "fields": {
+        "file.name": "{brings.newName}"
+      },
+      "assert": [
+        {
+          "visible": {
+            "role": "button",
+            "name": "Actions for {newName}"
+          }
+        },
+        {
+          "absent": {
+            "role": "button",
+            "name": "Actions for {file}"
+          }
+        }
+      ],
+      "script": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Actions for {file}"
+          }
+        },
+        {
+          "click": {
+            "role": "menuitem",
+            "name": "Rename"
+          }
+        },
+        {
+          "fill": {
+            "role": "textbox",
+            "name": "Name"
+          },
+          "value": "{newName}"
+        },
+        {
+          "click": {
+            "role": "button",
+            "name": "Save"
+          }
+        }
+      ],
+      "agent": [
+        {
+          "tool": "update_file",
+          "args": {
+            "file": "{file}",
+            "name": "{newName}"
+          }
+        }
+      ],
+      "writes": [
+        {
+          "kind": "file",
+          "effect": "update"
+        }
+      ],
+      "hash": "bebaeaa3d20819110210204d7efe5dff54ccc3bbb70755ef3f157c0e059ad71e"
+    },
+    {
+      "id": "drive-trash-file",
+      "version": 1,
+      "product": "drive",
+      "sentence": "Get rid of {file}",
+      "kind": "core",
+      "start": "/drive",
+      "personas": [
+        {
+          "id": "ada-untitled",
+          "query": {
+            "scenario": "org"
+          },
+          "brings": {
+            "file": "Untitled.md"
+          },
+          "wants": {},
+          "before": {}
+        },
+        {
+          "id": "ada-sync",
+          "query": {
+            "scenario": "solo"
+          },
+          "brings": {
+            "file": "nightly-sync-2026-12-08.log"
+          },
+          "wants": {},
+          "before": {}
+        },
+        {
+          "id": "ada-vendors",
+          "query": {
+            "scenario": "org"
+          },
+          "brings": {
+            "file": "Vendor list review.csv"
+          },
+          "wants": {},
+          "before": {}
+        }
+      ],
+      "fields": {
+        "trashed.file": "{brings.file}"
+      },
+      "assert": [
+        {
+          "absent": {
+            "role": "button",
+            "name": "Actions for {file}"
+          }
+        }
+      ],
+      "script": [
+        {
+          "click": {
+            "role": "button",
+            "name": "Actions for {file}"
+          }
+        },
+        {
+          "click": {
+            "role": "menuitem",
+            "name": "Move to trash"
+          }
+        }
+      ],
+      "agent": [
+        {
+          "tool": "trash_file",
+          "args": {
+            "file": "{file}"
+          }
+        }
+      ],
+      "writes": [
+        {
+          "kind": "file",
+          "effect": "delete"
+        }
+      ],
+      "hash": "1b444fdfa728e3710808fbeced025b46cbf2583f87e751032e0d000ffa403c29"
+    },
+    {
+      "id": "drive-first-run",
+      "version": 1,
+      "product": "drive",
+      "sentence": "Sign up and keep {file} in Drive",
+      "kind": "first-run",
+      "start": "/drive",
+      "personas": [
+        {
+          "id": "new-ada",
+          "query": {
+            "scenario": "new"
+          },
+          "brings": {
+            "file": "Board prep deck.key"
+          },
+          "wants": {},
+          "before": {}
+        },
+        {
+          "id": "new-ben",
+          "query": {
+            "scenario": "new"
+          },
+          "brings": {
+            "file": "Receipts, November.pdf"
+          },
+          "wants": {},
+          "before": {}
+        },
+        {
+          "id": "new-cleo",
+          "query": {
+            "scenario": "new"
+          },
+          "brings": {
+            "file": "Pitch notes.md"
+          },
+          "wants": {},
+          "before": {}
+        }
+      ],
+      "fields": {
+        "file.name": "{brings.file}"
+      },
+      "assert": [
+        {
+          "visible": {
+            "role": "button",
+            "name": "Actions for {file}"
+          }
+        }
+      ],
+      "script": [
+        {
+          "upload": {
+            "role": "button",
+            "name": "Upload"
+          },
+          "file": {
+            "name": "{file}",
+            "bytes": 2048
+          }
+        }
+      ],
+      "agent": [
+        {
+          "tool": "create_file",
+          "args": {
+            "name": "{file}"
+          }
+        }
+      ],
+      "writes": [
+        {
+          "kind": "file",
+          "effect": "create"
+        }
+      ],
+      "requires": "Accounts sign-up; the fixture preview starts signed in",
+      "hash": "f0cf8bf3fd151f860fd62684c15553df0a655759881106b58fd1fc1b7a3ce24c"
+    },
+    {
+      "id": "drive-find-file",
+      "product": "drive",
+      "heldOut": true,
+      "hash": "9e5a7cffe0af9206ed00fbbe481a2ae927b269d3263437a9c21789b1efd7118c"
+    },
+    {
+      "id": "drive-upload-file",
+      "product": "drive",
+      "heldOut": true,
+      "hash": "52ae2c05ec4dcea8dd8ff1a0ccc20da875aec2611e713ca16211828092fc7d06"
+    },
+    {
+      "id": "drive-share-folder",
+      "product": "drive",
+      "heldOut": true,
+      "hash": "9eb82c6425f26fb89876d12a8ebc1bedaf260bf0df5ceed6b851e1eb8ec478ec"
+    }
+  ]
+}

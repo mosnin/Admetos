@@ -1,0 +1,4 @@
+{
+  "_": "The stranger agent: provider and the exact pinned model version. Results are reported per model; when the pin changes every product is re-baselined before any comparison. Only the offline stub ships with the harness; a live provider registers an adapter (src/agent.ts) and pins its model here.",
+  "agent": { "provider": "stub", "model": "stub-1", "maxActions": 80 }
+}

@@ -1,0 +1,18 @@
+{
+  "_": "Read from docs/product-map.md (How records are owned) and docs/goal.md (one account, one workspace, one wallet, one connection for agents; a Drive for every account). Platform-owned; a product team does not edit it.",
+  "owners": {
+    "person": ["scalar"],
+    "agent": ["govern"],
+    "work": ["operate"],
+    "document": ["companyos", "stored"],
+    "thread": ["podium", "everest"],
+    "meeting": ["podium"],
+    "run": ["symbolic", "pipes", "cadre"]
+  },
+  "keystones": {
+    "drive": {
+      "applies": ["account", "workspace", "wallet", "agent_connection", "events"],
+      "notApplicable": { "drive": "Drive is the shared file service itself", "memory": "the product map gives Drive no memory of its own to keep" }
+    }
+  }
+}

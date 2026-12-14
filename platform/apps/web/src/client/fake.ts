@@ -739,7 +739,8 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
           id: id("shr_new"),
           kind: to.kind,
           ref: to.kind === "person" || to.kind === "agent" ? to.id : to.kind === "workspace" ? "org_northwind" : null,
-          name: to.kind === "workspace" ? (scenario === "org" ? "Northwind" : "Personal") : null,
+          // A person is named from the members list, as the worker names them (toDriveShare in worker/shapes.ts).
+          name: to.kind === "workspace" ? (scenario === "org" ? "Northwind" : "Personal") : to.kind === "person" ? (MEMBERS.find((m) => m.id === to.id)?.name ?? "Former member") : null,
           role,
           expiresAt: to.kind === "link" ? new Date(FAKE_NOW + to.days * 86_400_000).toISOString() : null,
         };
@@ -865,7 +866,8 @@ const RUNS: AgentRun[] = [
   { id: "run_2", title: "Book demo with Acme", startedAt: ago(60 * 24), endedAt: ago(60 * 24 - 3), outcome: "failed", app: "scalar", traceId: "5c2a9d3e81f04b7a9e1d6c4b3a2f1e0d" },
 ];
 
-export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: number; fail?: boolean } = {}): AdmetosClient {
+/** `fail`: every call refuses. A function is asked at each call, so a preview can arm failures after its first screen loads. */
+export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: number; fail?: boolean | (() => boolean) } = {}): AdmetosClient {
   let agents = agentsFor(scenario);
   let approvals = approvalsFor(scenario);
   const roster = new Set(agentsFor(scenario).map((a) => a.id));
@@ -876,7 +878,7 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
   const wait = <T>(value: () => T): Promise<T> =>
     new Promise((resolve, reject) => {
       const run = () => {
-        if (opts.fail) return reject(new ClientError("unavailable"));
+        if (typeof opts.fail === "function" ? opts.fail() : opts.fail) return reject(new ClientError("unavailable"));
         try {
           resolve(value());
         } catch (e) {
