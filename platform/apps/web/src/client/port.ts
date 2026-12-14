@@ -14,7 +14,9 @@ import type {
   DriveFileDetail,
   DriveFolderView,
   DriveGranteeInput,
+  DriveCopyPlan,
   DriveItem,
+  DrivePlace,
   DriveRequestReceipt,
   DriveRequestView,
   DriveShareView,
@@ -105,6 +107,14 @@ export interface AdmetosClient {
   driveRestore(id: string): Promise<void>;
   /** Delete forever, from the trash only. */
   drivePurge(id: string): Promise<void>;
+  /** Asked before deleting forever: whether no other copy of the same bytes stays (ADR 0053 decision 22). */
+  drivePurgeCheck(id: string): Promise<{ lastCopy: boolean }>;
+  /** A copy of a file, sharing its stored bytes (ADR 0053 decision 20). */
+  /** Copy a file; answers the copy, which trashing takes back. */
+  driveCopy(id: string, to: DrivePlace): Promise<{ id: string }>;
+  /** A folder's copy is planned first and made only as planned. */
+  drivePlanCopy(id: string, to: DrivePlace): Promise<DriveCopyPlan>;
+  driveApplyPlan(plan: { plan: string; digest: string; count: number }): Promise<{ applied: number; skipped: number; reasons: string[]; undo: { plan: string; digest: string; count: number } }>;
   driveRestoreVersion(fileId: string, versionId: string): Promise<void>;
   /** A link share answers its URL once; it is never shown again. */
   driveShare(id: string, to: DriveGranteeInput, role: "viewer" | "editor"): Promise<{ share: DriveShareView; linkUrl: string | null }>;
@@ -186,6 +196,10 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   driveTrash: { status: "live", source: "Drive service binding, DriveStore.trash (ADR 0053)" },
   driveRestore: { status: "live", source: "Drive service binding, DriveStore.restore (ADR 0053)" },
   drivePurge: { status: "live", source: "Drive service binding, DriveStore.purge (ADR 0053)" },
+  drivePurgeCheck: { status: "live", source: "Drive service binding, DriveStore.purgeCheck (ADR 0053 decision 22)" },
+  driveCopy: { status: "live", source: "Drive service binding, DriveStore.copy (ADR 0053 decision 20)" },
+  drivePlanCopy: { status: "live", source: "Drive service binding, DriveStore.planCopy (ADR 0053 decision 20)" },
+  driveApplyPlan: { status: "live", source: "Drive service binding, DriveStore.applyPlan (ADR 0053 decision 17)" },
   driveRestoreVersion: { status: "live", source: "Drive service binding, DriveStore.restoreVersion (ADR 0053)" },
   driveShare: { status: "live", source: "Drive service binding, DriveStore.share (ADR 0053)" },
   driveUnshare: { status: "live", source: "Drive service binding, DriveStore.unshare (ADR 0053)" },

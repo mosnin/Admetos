@@ -3,7 +3,7 @@
 // restyle them by hand, so a table on Home and a table in Governance are the same table.
 // Anatomy follows the owner's chosen reference (a sectioned card, an "up next" strip and a dense table with
 // tabs, filters, chips, inline meters, row menus and pagination), rebuilt in Admetos tokens.
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { LiveWork } from "../client/types";
 import { ChevronDown, ChevronLeft, ChevronRight, CheckCircle, Clock, ErrorCircle, Hourglass, type Icon, More, Play, Search, Stopped } from "./icons";
 import { LiveNumber } from "./live-number";
@@ -164,38 +164,106 @@ export interface MenuItem {
   onSelect?: () => void;
   danger?: boolean;
   checked?: boolean;
+  /** The rarer actions behind one item ("More"): choosing it shows these in place of the menu. */
+  items?: MenuItem[];
+  /** Draw a rule above this item, to start a new group. */
+  separator?: boolean;
 }
 
-/** A menu anchored to its trigger: opens from it, closes on Escape and outside click, returns focus. */
+/** Room kept between a menu and the edge of the viewport. */
+const MENU_EDGE = 8;
+
+/**
+ * A menu anchored to its trigger: opens from it, closes on Escape and outside click, returns focus. It opens
+ * upward when there is no room below and is held inside the viewport sideways, so a phone never cuts it off.
+ */
 export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { open: boolean; toggle: () => void; ref: React.Ref<HTMLButtonElement> }) => ReactNode; items: MenuItem[]; label: string; align?: "start" | "end" }) {
   const [open, setOpen] = useState(false);
+  const [sub, setSub] = useState<MenuItem | null>(null);
+  const [place, setPlace] = useState<{ up: boolean; shift: number }>({ up: false, shift: 0 });
   const btn = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const shown = sub?.items ?? items;
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setSub(null);
+      setPlace({ up: false, shift: 0 });
+      return;
+    }
     const close = (e: Event) => {
       if (e instanceof KeyboardEvent && e.key !== "Escape") return;
       if (e instanceof PointerEvent && (box.current?.contains(e.target as Node) || btn.current?.contains(e.target as Node))) return;
       setOpen(false);
-      if (e instanceof KeyboardEvent) btn.current?.focus();
+      if (e instanceof KeyboardEvent) {
+        // Escape closes the menu alone, not a sheet the menu sits in (a dialog cancels on the same key).
+        e.preventDefault();
+        btn.current?.focus();
+      }
     };
     document.addEventListener("keydown", close);
     document.addEventListener("pointerdown", close);
-    (box.current?.querySelector("[role=menuitem], [role=menuitemradio]") as HTMLElement | null)?.focus();
     return () => {
       document.removeEventListener("keydown", close);
       document.removeEventListener("pointerdown", close);
     };
   }, [open]);
+  useLayoutEffect(() => {
+    if (!open || !box.current || !btn.current) return;
+    // Measured from the trigger, so a menu that grows (its "More" list) is placed again from the same point.
+    const menu = box.current.getBoundingClientRect();
+    const anchor = btn.current.getBoundingClientRect();
+    const below = window.innerHeight - anchor.bottom - MENU_EDGE;
+    const above = anchor.top - MENU_EDGE;
+    const up = menu.height > below && above > below;
+    const left = align === "end" ? anchor.right - menu.width : anchor.left;
+    const shift = Math.min(0, window.innerWidth - MENU_EDGE - (left + menu.width)) + Math.max(0, MENU_EDGE - left);
+    setPlace((p) => (p.up === up && p.shift === shift ? p : { up, shift }));
+    (box.current.querySelector("[role=menuitem], [role=menuitemradio]") as HTMLElement | null)?.focus();
+  }, [open, sub, align]);
   return (
     <span className="relative inline-flex min-w-0">
       {trigger({ open, toggle: () => setOpen((o) => !o), ref: btn })}
       {open ? (
-        <div ref={box} role="menu" aria-label={label} className="menu t-pop rounded-xl" data-align={align} style={{ ["--origin" as string]: align === "end" ? "top right" : "top left" }}>
-          {items.map((it) => {
+        <div
+          ref={box}
+          role="menu"
+          aria-label={sub ? sub.label : label}
+          className="menu t-pop rounded-xl"
+          data-align={align}
+          data-up={place.up || undefined}
+          style={{ ["--origin" as string]: `${place.up ? "bottom" : "top"} ${align === "end" ? "right" : "left"}`, ...(place.shift ? { translate: `${place.shift}px 0` } : {}) }}
+          onKeyDown={(e) => {
+            // Arrows walk the items (wrapping), Home and End jump; Right opens a sub-list, Left goes back.
+            const all = [...(box.current?.querySelectorAll<HTMLElement>("[role=menuitem], [role=menuitemradio]") ?? [])];
+            const at = all.indexOf(document.activeElement as HTMLElement);
+            const to = (i: number) => {
+              e.preventDefault();
+              all[(i + all.length) % all.length]?.focus();
+            };
+            if (e.key === "ArrowDown") to(at + 1);
+            else if (e.key === "ArrowUp") to(at < 0 ? -1 : at - 1);
+            else if (e.key === "Home") to(0);
+            else if (e.key === "End") to(-1);
+            else if (e.key === "ArrowLeft" && sub) {
+              e.preventDefault();
+              setSub(null);
+            } else if (e.key === "ArrowRight" && at >= 0 && all[at]!.getAttribute("aria-haspopup")) {
+              e.preventDefault();
+              all[at]!.click();
+            }
+          }}
+        >
+          {sub ? (
+            <button type="button" role="menuitem" className="menu-i hit rounded-lg text-muted-foreground" onClick={() => setSub(null)}>
+              <ChevronLeft size={14} />
+              Back
+            </button>
+          ) : null}
+          {shown.map((it) => {
             const role = it.checked === undefined ? "menuitem" : "menuitemradio";
-            const cls = `menu-i rounded-lg${it.danger ? " text-destructive" : ""}`;
-            return it.href ? (
+            const cls = `menu-i hit rounded-lg${it.danger ? " text-destructive" : ""}`;
+            const rule = it.separator ? <div key={`${it.label}-rule`} role="separator" className="menu-sep" /> : null;
+            const item = it.href ? (
               <a key={it.label} role={role} aria-checked={it.checked} className={cls} href={it.href} onClick={() => setOpen(false)}>
                 {it.label}
               </a>
@@ -204,9 +272,11 @@ export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { 
                 key={it.label}
                 role={role}
                 aria-checked={it.checked}
+                aria-haspopup={it.items ? "menu" : undefined}
                 type="button"
                 className={cls}
                 onClick={() => {
+                  if (it.items) return setSub(it);
                   setOpen(false);
                   it.onSelect?.();
                   btn.current?.focus();
@@ -214,8 +284,10 @@ export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { 
               >
                 {it.label}
                 {it.checked ? <span className="ml-auto text-faint">Selected</span> : null}
+                {it.items ? <ChevronRight size={14} className="ml-auto text-faint" /> : null}
               </button>
             );
+            return rule ? [rule, item] : item;
           })}
         </div>
       ) : null}
@@ -362,9 +434,10 @@ export function TableFoot({ shown, total, note, page, pages, onPage }: { shown: 
 }
 
 /** A record's facts in a detail view: a label column and a value column, one row each. */
-export function Facts({ rows }: { rows: [label: string, value: ReactNode][] }) {
+/** A detail's facts. `flush` drops the side padding where the surface already gives it (a sheet's body). */
+export function Facts({ rows, flush }: { rows: [label: string, value: ReactNode][]; flush?: boolean }) {
   return (
-    <dl className="facts">
+    <dl className="facts" style={flush ? { paddingInline: 0 } : undefined}>
       {rows.map(([k, v]) => (
         <div key={k} className="facts-r">
           <dt>{k}</dt>

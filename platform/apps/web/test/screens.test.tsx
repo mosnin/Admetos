@@ -86,6 +86,17 @@ describe("screens", () => {
     expect(org).toContain("Customer success and support operations");
   });
 
+  it("the sidebar names the app's own places; connections and billing stay with Accounts", async () => {
+    const html = await render("org", "/");
+    const sidebar = text(/<aside aria-label="Admetos"[^>]*>[\s\S]*?<\/aside>/.exec(html)?.[0] ?? "");
+    for (const place of ["Home", "Agents", "Work", "Chat", "Drive", "Approvals", "Members"]) expect(sidebar).toContain(place);
+    expect(sidebar).not.toContain("Connections");
+    expect(sidebar).not.toContain("Billing");
+    // Approvals sits with the main places, not under a heading of its own.
+    expect(sidebar).not.toContain("Control");
+    expect(sidebar.indexOf("Approvals")).toBeLessThan(sidebar.indexOf("Members"));
+  });
+
   it("a solo account's members page is one invitation and no org chrome", async () => {
     const solo = text(await render("solo", "/org"));
     expect(solo).toContain("Invite people");
