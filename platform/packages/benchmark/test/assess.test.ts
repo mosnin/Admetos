@@ -75,3 +75,20 @@ describe("the refusal probe", () => {
     expect(a.gates.map((g) => g.gate)).toEqual(["uncorrected_false_success"]);
   });
 });
+
+describe("job-shaped tools", () => {
+  it("count once per tool, however many cards they take decisions from", () => {
+    const shaped = { ...baseCard, agent: [{ tool: "do_note", args: { text: "{text}" } }] };
+    const cards = [shaped, { ...shaped, id: "notes-add-again" }];
+    const manifests = [{ mcp: { tools: [{ name: "do_note" }, { name: "create_note" }] } }] as unknown as Parameters<typeof assess>[0]["manifests"];
+    const a = assess({ collected: collected([]), cards, registry: cards, config, manifests });
+    const raw = a.measures.find((m) => m.id === "agent.shape")!.raw!;
+    expect(raw).toEqual({ kind: "defect", clean: 0, units: 1 });
+    const s = rawScore(raw);
+    expect(s).toBeGreaterThanOrEqual(0);
+    expect(s).toBeLessThanOrEqual(1);
+    const found = a.findings.filter((f) => f.measure === "agent.shape");
+    expect(found.map((f) => f.id)).toEqual(["agent:shaped:do_note"]);
+    expect(rawScore(found[0]!.fixed["agent.shape"]!)).toBe(1);
+  });
+});

@@ -120,4 +120,18 @@ describe.skipIf(!browser)("the runner and the detectors in a browser", () => {
     } else expect(corners).toHaveLength(0);
     await context.close();
   }, 60_000);
+
+  it("flags opaque dots of any colour, and not a dot with no paint", async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const dot = (id: string, bg: string) => `<span id="${id}" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${bg}"></span>`;
+    await page.setContent(`<main><p>Black ${dot("black", "rgb(0, 0, 0)")}</p><p>Red ${dot("red", "rgb(255, 0, 0)")}</p><p>Blue ${dot("blue", "rgb(0, 0, 255)")}</p><p>Clear ${dot("clear", "rgba(255, 0, 0, 0)")}</p></main>`);
+    expect(await page.evaluate(() => getComputedStyle(document.getElementById("black")!).backgroundColor)).toBe("rgb(0, 0, 0)");
+    const findings = (await page.evaluate(DETECT, { typeScale: [] })) as { check: string; msg: string }[];
+    const dots = findings.filter((f) => f.check === "dot").map((f) => f.msg);
+    expect(dots).toHaveLength(3);
+    for (const c of ["Black", "Red", "Blue"]) expect(dots.some((m) => m.includes(c))).toBe(true);
+    expect(dots.some((m) => m.includes("Clear"))).toBe(false);
+    await context.close();
+  }, 60_000);
 });
