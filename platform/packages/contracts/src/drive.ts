@@ -129,6 +129,8 @@ export const DRIVE_COPY_MAX_ITEMS = DRIVE_BULK_MAX_ITEMS;
 export const DRIVE_ZIP = { maxFiles: 1000, maxBytes: 2 * 1024 ** 3 } as const;
 /** An edit link (decision 24) ends within this many days, sooner than a view link's 90. */
 export const DRIVE_MAX_EDIT_LINK_DAYS = 7;
+/** How many uploads one edit link takes, finished or under way, before it is used up (`link_exhausted`). */
+export const DRIVE_EDIT_LINK_UPLOADS = 50;
 /** Activity rows in one page (decision 23). */
 export const DRIVE_ACTIVITY_PAGE = 50;
 /** The app a remembered folder's files are told to (decision 26): Stored, and only Stored. */
@@ -404,6 +406,10 @@ export const EVENT_RECEIVERS: readonly { prefix: string; apps: readonly string[]
 export function mayReceiveEvent(appId: string, type: string): boolean {
   const rule = EVENT_RECEIVERS.find((r) => type.startsWith(r.prefix));
   return !rule || rule.apps.includes(appId);
+}
+/** Whether only named apps may receive `type`: such an event stays out of every view that is not one app's own. */
+export function isRestrictedEvent(type: string): boolean {
+  return EVENT_RECEIVERS.some((r) => type.startsWith(r.prefix));
 }
 
 /**

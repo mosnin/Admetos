@@ -1,6 +1,6 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
-import { TypeFilter, parseAppWildcard, type EventEnvelope, type InstallationGrant, type Scope } from "@admetos/contracts";
+import { TypeFilter, mayReceiveEvent, parseAppWildcard, type EventEnvelope, type InstallationGrant, type Scope } from "@admetos/contracts";
 import { grantCovers } from "./installations.js";
 import type { AuditRedelivery, BusClaims } from "./app.js";
 import { notePullReceipts } from "./receipts.js";
@@ -187,11 +187,17 @@ export async function pull(db: D1Database, c: ConsumerRow, max: number, leaseMs:
 
   const picks: { seq: number; id: string; subject: string | null; envelope: string; attempt: number; lease: string }[] = [];
   const dead: { seq: number; id: string; attempts: number }[] = [];
+  // Events only other apps may receive (EVENT_RECEIVERS) are acknowledged here unseen, so the floor moves past them.
+  const unseen: { seq: number; id: string; subject: string | null }[] = [];
   const room = Math.min(max, MAX_UNACKED - out);
   for (const ev of [...(await putBack(db, c)), ...(await scan(db, c, c.ack_floor))]) {
     if (picks.length >= room) break;
     const p = pending.get(ev.seq);
     if (p && p.acked_at !== null) continue;
+    if (!mayReceiveEvent(c.app, (JSON.parse(ev.envelope) as { type: string }).type)) {
+      unseen.push(ev);
+      continue;
+    }
     if (p && p.leased_until > now) {
       if (ev.subject !== null) blocked.add(ev.subject);
       continue;
@@ -223,6 +229,20 @@ export async function pull(db: D1Database, c: ConsumerRow, max: number, leaseMs:
     );
   }
 
+  if (unseen.length) {
+    await db.batch(
+      unseen.map((u) =>
+        db
+          .prepare(
+            `INSERT INTO consumer_pending (consumer_id, seq, event_id, subject, attempts, leased_until, lease_id, acked_at)
+             VALUES (?, ?, ?, ?, 0, 0, NULL, ?)
+             ON CONFLICT (consumer_id, seq) DO UPDATE SET acked_at = excluded.acked_at, lease_id = NULL WHERE consumer_pending.acked_at IS NULL`,
+          )
+          .bind(c.id, u.seq, u.id, u.subject, now),
+      ),
+    );
+  }
+
   let granted: typeof picks = [];
   if (picks.length) {
     // Conditional on the row being free, so two pulls racing for one event hand it out once.
@@ -240,7 +260,7 @@ export async function pull(db: D1Database, c: ConsumerRow, max: number, leaseMs:
     );
     granted = picks.filter((_, i) => (res[i]?.meta.changes ?? 0) > 0);
   }
-  if (dead.length) {
+  if (dead.length || unseen.length) {
     await advanceFloor(db, c);
     await forgetSettled(db, c).run();
   }

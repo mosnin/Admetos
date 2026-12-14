@@ -13,7 +13,7 @@ A workspace's files: what people keep, what products attach and what agents read
 
 ## HTTP
 
-Every route below except the part, link and signed routes takes `Authorization: Bearer <token>` for Drive's audience. Errors are `{error, message}` with status `not_found` 404, `invalid` 400, `forbidden` 403, `quota_exceeded` 413, `too_large` 413, `payment_required` 402, `conflict` and `upload_closed` 409, `blocked` 451 and `unavailable` 503.
+Every route below except the part, link and signed routes takes `Authorization: Bearer <token>` for Drive's audience. Errors are `{error, message}` with status `not_found` 404, `invalid` 400, `forbidden` 403, `quota_exceeded` 413, `too_large` 413, `payment_required` 402, `conflict`, `upload_closed` and `link_exhausted` 409, `copy_widens` 403, `blocked` 451 and `unavailable` 503.
 
 | Route | What |
 |---|---|
@@ -30,7 +30,7 @@ Every route below except the part, link and signed routes takes `Authorization: 
 | `GET /l/:token` | A link's bytes. |
 | `GET /r/:token` | A file request (ADR 0053 decision 18), for whoever holds it: `{folderName, note, expiresAt}`. No sign-in. |
 | `POST /r/:token/uploads` `{name, bytes, mediaType?}` | Open an upload into the request's folder, always a new file. Answers as `POST /v1/uploads` (201), its `url` under `/r/:token`. |
-| `GET /r/dle_…`, `POST /r/dle_…/uploads` `{bytes, mediaType?}` | An edit link (ADR 0053 decision 24): `{name, bytes, mediaType, expiresAt}`, then a new version of its file through the same upload routes. `GET /l/dle_…` reads the file. |
+| `GET /r/dle_…`, `POST /r/dle_…/uploads` `{bytes, mediaType?}` | An edit link (ADR 0053 decision 24): `{name, bytes, mediaType, expiresAt}`, then a new version of its file through the same upload routes, at most 50 per link (then `link_exhausted`). `GET /l/dle_…` reads the file. |
 | `GET /v1/activity?target=&cursor=` | Activity (ADR 0053 decision 23): `{items: [{id, at, action, actor, target, targetName}], cursor}`. No target: the workspace's, owners and admins only. |
 | `GET /v1/memory/files`, `GET /v1/memory/files/:id/text` | Stored only (ADR 0053 decision 26); see Events. |
 | `PUT /r/:token/uploads/:id/parts/:n`, `GET /r/:token/uploads/:id`, `DELETE /r/:token/uploads/:id` | Bearer `dut_…`, as for `/v1/uploads`; the status never names a file. |
@@ -131,7 +131,7 @@ Comments and presence on a file live in collab, in the file's room (ADR 0073); D
 
 ### What Stored consumes (ADR 0053 decision 26)
 
-The `memory.*` events reach the app `stored` and no other: the bus drops them for any other subscription, delivery or log read (`mayReceiveEvent` in the contracts). Stored subscribes to `com.admetos.drive.memory.*` and, for each event:
+The `memory.*` events reach the app `stored` and no other: the bus drops them for any other subscription, delivery, log read or pull consumer, and leaves them out of the realtime nudge and `/v1/activity` (`mayReceiveEvent` in the contracts). Stored subscribes to `com.admetos.drive.memory.*` and, for each event:
 
 - `folder_remembered`: nothing to fetch; files follow as `file_added`. `folder_forgotten`: files follow as `file_removed`.
 - `file_added`, `file_changed`: read the text with `GET /v1/memory/files/<fileId>/text` (Drive, with Stored's app token for the event's org). It answers `{versionId, text, truncated}`, the same text `read_file` gives (a text file's bytes, or a PDF's extracted text, up to 256 KiB). Keep it against `versionId`; a newer `file_changed` replaces it.

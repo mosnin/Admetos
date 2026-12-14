@@ -36,6 +36,7 @@ const STATUS: Record<string, [number, string]> = {
   idempotency_conflict: [409, "conflict"],
   rate_limited: [429, "unavailable"],
   copy_widens: [403, "forbidden"],
+  link_exhausted: [409, "conflict"],
 };
 
 function answer<T>(r: DriveResult<T>, ok: (v: T) => unknown): Response {

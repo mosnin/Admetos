@@ -87,6 +87,7 @@ const STATUS: Record<DriveError["code"], 400 | 402 | 403 | 404 | 409 | 413 | 429
   idempotency_conflict: 409,
   rate_limited: 429,
   copy_widens: 403,
+  link_exhausted: 409,
 };
 
 /** The consent a reader names to read across workspaces (ADR 0002): the id of the share that grants it. */

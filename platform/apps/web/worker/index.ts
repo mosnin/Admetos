@@ -180,12 +180,14 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const m = await membersNow();
     return m instanceof Response ? null : peopleNames(m);
   };
-  // The apps whose manifests open a file of this type (ADR 0053 decision 25): Accounts' public catalog, nothing about the file.
+  // The apps installed in this workspace that open a file of this type (ADR 0053 decision 25), asked as the person.
   const openers = async (urn: string, mediaType: string) => {
-    const r = await fetch(`${env.ISSUER}/v1/openers?${new URLSearchParams({ urn, type: mediaType })}`, { signal: AbortSignal.timeout(5000) });
-    if (!r.ok) return null;
-    const v = (await r.json()) as { openers?: { app: string; label: string; url: string }[] };
-    return (v.openers ?? []).filter((o) => typeof o.url === "string" && o.url.startsWith("https://"));
+    const orgId = record.org?.id;
+    if (!orgId) return null;
+    const v = await call(env.ISSUER, `/v1/orgs/${encodeURIComponent(orgId)}/openers?${new URLSearchParams({ urn, type: mediaType })}`, vault, AUDIENCE.accounts);
+    if (v instanceof Response) return null;
+    const list = (v as { openers?: unknown }).openers;
+    return (Array.isArray(list) ? (list as { app: string; label: string; url: string }[]) : []).filter((o) => typeof o?.url === "string" && o.url.startsWith("https://"));
   };
 
   if (p.startsWith("/api/collab/")) {

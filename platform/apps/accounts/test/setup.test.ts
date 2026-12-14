@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ACCOUNTS_AUDIENCE, ACCOUNTS_EVENT_TYPES, AGENT_COLORS, AgentColorState, WorkspaceMembers, WorkspaceSetup, WEB_APP, accountsUrn, agentColorFor } from "@admetos/contracts";
 import type { RegisteredApp } from "../src/clients.js";
+import { install } from "../src/installations.js";
 import { addTeamMember, createTeam } from "../src/teams.js";
 import { Browser, ISSUER, follow, location, manifest, org, queryOf, register, setup, startAuthorize, tokenRequest, type Env } from "./helpers.js";
 
@@ -300,5 +301,46 @@ describe("a workspace's members as JSON", () => {
     const body = WorkspaceMembers.parse(await res.json());
     expect(body.teams).toEqual([]);
     expect(body.members).toEqual([expect.objectContaining({ userId: w.acme.owner.id, role: "owner", teams: [] })]);
+  });
+});
+
+describe("openers (ADR 0053 decision 25)", () => {
+  const FILE = "urn:admetos:drive:file:fil_abcdefgh12345678";
+  const opensOf = (app: string) => [{ label: `${app} page`, types: ["text/*"], url: `https://${app}.example.com/open?file={urn}` }];
+  const path = (orgId: string, urn: string, type: string) => `/v1/orgs/${orgId}/openers?urn=${encodeURIComponent(urn)}&type=${encodeURIComponent(type)}`;
+  const listed = async (res: Response) => ((await res.json()) as { openers: { app: string }[] }).openers;
+
+  it("lists only apps installed in the caller's workspace, with the page for this file", async () => {
+    const env = await setup();
+    const web = await register(env, manifest({ id: WEB_APP, firstParty: true, scopes: WEB_SCOPES }));
+    const notes = await register(env, { ...(manifest({ id: "notes" }) as object), opens: opensOf("notes") });
+    await register(env, { ...(manifest({ id: "ledger" }) as object), opens: opensOf("ledger") });
+    const acme = await org(env, "acme");
+    const globex = await org(env, "globex");
+    const w = { env, web, acme, globex };
+    const token = await accountsToken(w, acme.owner, "acme", acme.id);
+
+    expect(await listed(await call(env, path(acme.id, FILE, "text/markdown"), token))).toEqual([]);
+    const db = (await env.auth.$context).adapter;
+    await install(db, { orgId: acme.id, appId: notes.appId, declared: ["org:read"], by: acme.owner.id });
+    await install(db, { orgId: globex.id, appId: "ledger", declared: ["org:read"], by: globex.owner.id });
+    const res = await call(env, path(acme.id, FILE, "text/markdown"), token);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("access-control-allow-origin")).toBeNull();
+    expect(await res.json()).toEqual({ openers: [{ app: "notes", label: "notes page", url: `https://notes.example.com/open?file=${encodeURIComponent(FILE)}` }] });
+    expect(await listed(await call(env, path(acme.id, FILE, "application/pdf"), token))).toEqual([]);
+    expect((await call(env, path(acme.id, "urn:admetos:notes:note:1", "text/plain"), token)).status).toBe(400);
+    expect((await call(env, path(acme.id, FILE, ""), token)).status).toBe(400);
+
+    // Another workspace's session, and no session at all, learn nothing.
+    expect((await call(env, path(globex.id, FILE, "text/markdown"), token)).status).toBeGreaterThanOrEqual(401);
+    expect((await env.app.request(`${ISSUER}${path(acme.id, FILE, "text/markdown")}`)).status).toBe(401);
+    // The public route is gone.
+    expect((await env.app.request(`${ISSUER}/v1/openers?urn=${encodeURIComponent(FILE)}&type=text/plain`)).status).toBe(404);
+
+    // An opener whose page moved off the app's hosts is never offered.
+    const row = env.sqlite.prepare(`select "metadata" from "oauthClient" where "clientId" = ?`).get(notes.clientId) as { metadata: string };
+    env.sqlite.prepare(`update "oauthClient" set "metadata" = ? where "clientId" = ?`).run(row.metadata.replace("notes.example.com/open", "evil.example/open"), notes.clientId);
+    expect(await listed(await call(env, path(acme.id, FILE, "text/plain"), token))).toEqual([]);
   });
 });

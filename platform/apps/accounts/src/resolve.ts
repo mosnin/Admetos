@@ -68,11 +68,12 @@ export interface Opener {
 }
 
 /**
- * The apps whose manifests say they open a file of this type (ADR 0053 decision 25), each with the page for
- * this file. Like `resolveUrn`, it says where a file opens and nothing about the file: the app reads it
- * through Drive, as the person, when the page opens. Each URL is checked against the app's registered hosts.
+ * The apps installed in the org whose manifests say they open a file of this type (ADR 0053 decision 25),
+ * each with the page for this file. It says where a file opens and nothing about the file: the app reads it
+ * through Drive, as the person, when the page opens. Each URL is checked against the app's registered hosts,
+ * and an app that is not installed in the org is never offered.
  */
-export async function openersFor(db: Db, urn: string, mediaType: string): Promise<Opener[] | null> {
+export async function openersFor(db: Db, urn: string, mediaType: string, installed: ReadonlySet<string>): Promise<Opener[] | null> {
   const parsed = parseUrn(urn);
   if (!parsed || parsed.app !== "drive" || parsed.kind !== "file" || !/^[\w.+-]+\/[\w.+-]+/.test(mediaType)) return null;
   const clients = await db.findMany<{ uri?: string | null; redirectUris?: unknown; metadata?: unknown; disabled?: boolean | null }>({
@@ -82,10 +83,11 @@ export async function openersFor(db: Db, urn: string, mediaType: string): Promis
   const out: Opener[] = [];
   for (const client of clients) {
     const meta = client.disabled ? undefined : clientAppMetadata(client.metadata);
-    for (const o of meta?.opens ?? []) {
+    if (!meta || !installed.has(meta.appId)) continue;
+    for (const o of meta.opens ?? []) {
       if (!opensMediaType(o.types, mediaType)) continue;
       const url = openerUrl(o.url, urn);
-      if (onAppHost(url, [client.uri ?? "", ...list(client.redirectUris)])) out.push({ app: meta!.appId, label: o.label, url });
+      if (onAppHost(url, [client.uri ?? "", ...list(client.redirectUris)])) out.push({ app: meta.appId, label: o.label, url });
     }
   }
   return out.sort((a, b) => a.label.localeCompare(b.label));

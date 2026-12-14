@@ -577,17 +577,19 @@ describe("activity, edit links, Stored and open with (ADR 0053 decisions 23 to 2
     expect((await call("POST", "/api/drive/settings/edit-links", { on: "yes" })).status).toBe(404);
   });
 
-  it("asks Accounts which apps open the file, and answers none when it cannot", async () => {
+  it("asks Accounts, as the person, which apps installed in the workspace open the file, and answers none when it cannot", async () => {
     const { DRIVE } = setup();
     const { call, env } = await harness(DRIVE);
     (env as unknown as { ISSUER: string }).ISSUER = "https://accounts.test";
     const seen: string[] = [];
-    vi.stubGlobal("fetch", async (u: string) => {
-      seen.push(String(u));
+    vi.stubGlobal("fetch", async (u: string, init?: RequestInit) => {
+      seen.push(String(u), new Headers(init?.headers).get("authorization") ?? "");
       return new Response(JSON.stringify({ openers: [{ app: "operate", label: "Operate", url: "https://operate.test/open?f=x" }, { app: "bad", label: "Bad", url: "javascript:alert(1)" }] }));
     });
     expect((await call("GET", `/api/drive/files/${FILE}/open-with`)).body).toEqual([{ app: "operate", label: "Operate", url: "https://operate.test/open?f=x" }]);
-    expect(seen[0]).toBe(`https://accounts.test/v1/openers?urn=${encodeURIComponent(`urn:admetos:drive:file:${FILE}`)}&type=text%2Fmarkdown`);
+    expect(seen.slice(0, 2)).toEqual([`https://accounts.test/v1/orgs/org_1/openers?urn=${encodeURIComponent(`urn:admetos:drive:file:${FILE}`)}&type=text%2Fmarkdown`, "Bearer at"]);
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 403 }));
+    expect((await call("GET", `/api/drive/files/${FILE}/open-with`)).body).toEqual([]);
     vi.stubGlobal("fetch", async () => {
       throw new Error("down");
     });

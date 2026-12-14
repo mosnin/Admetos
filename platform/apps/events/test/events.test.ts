@@ -1434,7 +1434,7 @@ describe("installations", () => {
     expect((await h.call("POST", "/v1/subscriptions", await subTok("operate", ORG_B), { filter: "com.admetos.*", endpoint: "https://hooks.example.com/b" })).status).toBe(201);
   });
 
-  it("gives a remembered folder's events to Stored alone, in deliveries and in the log", async () => {
+  it("gives a remembered folder's events to Stored alone, on every read path", async () => {
     h.state.installs.set(`${ORG_A.id}/drive`, { scopes: ["events:publish", "events:subscribe"], subscribes: ["com.admetos.*"] });
     for (const app of ["stored", "operate"]) {
       const r = await h.call("POST", "/v1/subscriptions", await subTok(app), { filter: "com.admetos.drive.*", endpoint: `https://hooks.example.com/${app}` });
@@ -1451,6 +1451,23 @@ describe("installations", () => {
     expect(await read("stored")).toContain("com.admetos.drive.memory.file_added");
     expect(await read("operate")).not.toContain("com.admetos.drive.memory.file_added");
     expect(await read("operate")).toContain("com.admetos.drive.file.created");
+    // Pull: the event Operate may not receive is acknowledged unseen, so its floor still moves past it.
+    for (const app of ["stored", "operate"]) expect((await h.call("PUT", "/v1/consumers/work", await subTok(app), { filter: "com.admetos.drive.*", start: "beginning" })).status).toBe(201);
+    const pulled = async (app: string) => {
+      const r = await h.call("POST", "/v1/consumers/work/pull", await subTok(app), { max: 10 });
+      const got = r.json.events as { id: string; event: { type: string } }[];
+      await h.call("POST", "/v1/consumers/work/ack", await subTok(app), { ids: got.map((g) => g.id) });
+      return got.map((g) => g.event.type).sort();
+    };
+    expect(await pulled("stored")).toEqual(["com.admetos.drive.file.created", "com.admetos.drive.memory.file_added"]);
+    expect(await pulled("operate")).toEqual(["com.admetos.drive.file.created"]);
+    const consumer = await h.call("GET", "/v1/consumers/work", await subTok("operate"));
+    expect(consumer.json.lag).toMatchObject({ pending: 0 });
+    // Neither the org's realtime channel nor its activity view carries it.
+    expect(h.realtime.messages.map((m) => (m.data as { type: string }).type)).not.toContain("com.admetos.drive.memory.file_added");
+    expect(h.realtime.messages.map((m) => (m.data as { type: string }).type)).toContain("com.admetos.drive.file.created");
+    const activity = await h.call("GET", "/v1/activity", await token({ app: "operate", org: { ...ORG_A, role: "owner" }, scope: "events:read" }));
+    expect((activity.json.activity as { type: string }[]).map((a) => a.type)).toEqual(["com.admetos.drive.file.created"]);
   });
 
   it("refuses a machine token whose installation no longer grants events:publish", async () => {

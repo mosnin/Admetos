@@ -19,6 +19,7 @@ import {
   DRIVE_MEMORY_APP,
   DRIVE_ACTIVITY_PAGE,
   DRIVE_MAX_EDIT_LINK_DAYS,
+  DRIVE_EDIT_LINK_UPLOADS,
   DRIVE_MAX_VERSIONS,
   DRIVE_PART_BYTES,
   DRIVE_READ_SCOPE,
@@ -88,7 +89,7 @@ type Actor = { type: "user" | "agent" | "app" | "link" | "system"; id: string };
 
 export class DriveError extends Error {
   constructor(
-    readonly code: "not_found" | "invalid" | "forbidden" | "quota_exceeded" | "payment_required" | "too_large" | "conflict" | "upload_closed" | "blocked" | "unavailable" | "idempotency_conflict" | "rate_limited" | "copy_widens",
+    readonly code: "not_found" | "invalid" | "forbidden" | "quota_exceeded" | "payment_required" | "too_large" | "conflict" | "upload_closed" | "blocked" | "unavailable" | "idempotency_conflict" | "rate_limited" | "copy_widens" | "link_exhausted",
     message: string,
   ) {
     super(message);
@@ -684,7 +685,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
     await indexFile(d, u.file_id);
     await queuePreview(d, u.version_id);
   }
-  await pruneVersions(d, u.file_id);
+  await pruneVersions(d, u.file_id, by.type === "link");
   return fileView((await fileRow(d, u.file_id))!);
 }
 
@@ -948,8 +949,15 @@ function forgetStmts(d: Drive, orgId: string, mine: { col: "id" | "file_id"; val
 const forgottenKeys = (out: D1Result[]): string[] => (out[0]?.results as { object_key: string }[] | undefined ?? []).map((r) => r.object_key);
 
 /** Keep at most DRIVE_MAX_VERSIONS versions; older ones go, with their objects when nothing else points at them. */
-async function pruneVersions(d: Drive, fileId: string): Promise<void> {
-  const { results } = await d.db.prepare("SELECT id, object_key, bytes, counted, org_id FROM file_version WHERE file_id = ? ORDER BY version DESC LIMIT -1 OFFSET ?").bind(fileId, DRIVE_MAX_VERSIONS).all<{ id: string; object_key: string; bytes: number; counted: number; org_id: string }>();
+/**
+ * Keep a file's newest DRIVE_MAX_VERSIONS versions. A version an edit link wrote (`byLink`) prunes only among
+ * the versions links wrote, so a link's holder can never push a member's version out of the history.
+ */
+async function pruneVersions(d: Drive, fileId: string, byLink = false): Promise<void> {
+  const { results } = await d.db
+    .prepare(`SELECT id, object_key, bytes, counted, org_id FROM file_version WHERE file_id = ?${byLink ? " AND created_by_type = 'link'" : ""} ORDER BY version DESC LIMIT -1 OFFSET ?`)
+    .bind(fileId, DRIVE_MAX_VERSIONS)
+    .all<{ id: string; object_key: string; bytes: number; counted: number; org_id: string }>();
   for (const v of results) await dropVersion(d, v);
 }
 
@@ -1164,6 +1172,7 @@ export async function trash(d: Drive, p: Principal, id: string): Promise<void> {
       d.db.prepare("UPDATE folder SET trashed_at = ? WHERE id = ?").bind(now, folder.id),
       auditStmt(d, folder.org_id, actor, "folder.trashed", folder.id),
     ]);
+    await endTrashedEditLinks(d, folder.org_id, actor);
     return;
   }
   const { file } = await fileFor(d, p, id, KEEPER);
@@ -1173,6 +1182,7 @@ export async function trash(d: Drive, p: Principal, id: string): Promise<void> {
     eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileTrashed, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor) }),
     auditStmt(d, file.org_id, actor, "file.trashed", file.id),
   ]);
+  await endTrashedEditLinks(d, file.org_id, actor);
 }
 
 export async function restore(d: Drive, p: Principal, id: string): Promise<void> {
@@ -1300,8 +1310,8 @@ export async function share(d: Drive, p: Principal, id: string, input: { grantee
   const gid = g.kind === "person" ? g.userId : g.kind === "agent" ? g.agentId : g.kind === "workspace" ? g.orgId : "";
   const stmts = [
     d.db
-      .prepare("INSERT INTO share (id, org_id, target_kind, target_id, grantee_kind, grantee_id, role, link_hash, expires_at, created_by_type, created_by, created_at, maker_role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(shareId, node.org_id, node.kind, node.id, g.kind, gid, input.role, linkToken ? await sha256Hex(linkToken) : null, exp, actor.type, actor.id, d.now(), editLink && p.kind === "person" ? p.role : null),
+      .prepare("INSERT INTO share (id, org_id, target_kind, target_id, grantee_kind, grantee_id, role, link_hash, expires_at, created_by_type, created_by, created_at, maker_role, max_files) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(shareId, node.org_id, node.kind, node.id, g.kind, gid, input.role, linkToken ? await sha256Hex(linkToken) : null, exp, actor.type, actor.id, d.now(), editLink && p.kind === "person" ? p.role : null, editLink ? DRIVE_EDIT_LINK_UPLOADS : null),
     auditStmt(d, node.org_id, actor, `${node.kind}.shared`, node.id, { share: shareId, grantee: g.kind }),
   ];
   if (node.kind === "file") stmts.push(eventStmt(d, node.org_id, DRIVE_EVENT_TYPES.fileShared, driveUrn("file", node.id), { org: node.org_id, fileId: node.id, space: node.space_kind, by: evActor(actor), shareId, grantee: g.kind, role: input.role }));
@@ -1327,6 +1337,28 @@ export async function unshare(d: Drive, p: Principal, shareId: string): Promise<
  * completed is ended too once its completion is stranded (no answer for five minutes), claimed the way the
  * sweep claims it; one still being completed was accepted while its request stood, and lands.
  */
+/**
+ * Trashing a file ends its edit links, as revoking does, and aborts their uploads still open: restoring the file
+ * brings none back. Called after every trash (a file, a folder, a plan), and by the sweep for any left over.
+ */
+async function endTrashedEditLinks(d: Drive, orgId: string | null, actor: Actor): Promise<void> {
+  const { results } = await d.db
+    .prepare(
+      `SELECT s.id, s.org_id, s.target_id FROM share s JOIN file f ON f.id = s.target_id
+       WHERE (? IS NULL OR s.org_id = ?) AND s.target_kind = 'file' AND s.grantee_kind = 'link' AND s.role = 'editor' AND f.trashed_at IS NOT NULL LIMIT 100`,
+    )
+    .bind(orgId, orgId)
+    .all<{ id: string; org_id: string; target_id: string }>();
+  if (!results.length) return;
+  await d.db.batch(
+    results.flatMap((s) => [
+      d.db.prepare("DELETE FROM share WHERE id = ?").bind(s.id),
+      auditStmt(d, s.org_id, actor, "file.unshared", s.target_id, { share: s.id, reason: "trashed" }, { when: "changes() > 0", args: [] }),
+    ]),
+  );
+  await abortRequestUploads(d, results.map((s) => s.id));
+}
+
 async function abortRequestUploads(d: Drive, shareIds: string[]): Promise<void> {
   for (const id of shareIds) {
     const { results } = await d.db.prepare("SELECT * FROM upload WHERE by_type = 'link' AND by_id = ? AND status IN ('open', 'completing')").bind(id).all<UploadRow>();
@@ -1469,7 +1501,10 @@ export async function fileRequest(d: Drive, token: string): Promise<{ folderName
 }
 
 function releaseRequestStmt(d: Drive, shareId: string, bytes: number): D1PreparedStatement {
-  return d.db.prepare("UPDATE share SET used_files = max(0, used_files - 1), used_bytes = max(0, used_bytes - ?) WHERE id = ? AND role = 'upload'").bind(bytes, shareId);
+  // An edit link counts uploads only; its bytes are the workspace quota's business, as any member's.
+  return d.db
+    .prepare("UPDATE share SET used_files = max(0, used_files - 1), used_bytes = CASE WHEN role = 'upload' THEN max(0, used_bytes - ?) ELSE used_bytes END WHERE id = ? AND role IN ('upload', 'editor')")
+    .bind(bytes, shareId);
 }
 
 /**
@@ -1602,16 +1637,22 @@ export async function listActivity(d: Drive, p: Principal, at: { target?: { kind
       .prepare("SELECT id FROM file WHERE folder_id = ?1 UNION ALL SELECT id FROM folder WHERE parent_id = ?1 LIMIT 500")
       .bind(folder.id)
       .all<{ id: string }>();
-    const ids = [folder.id, ...results.map((r) => r.id)];
-    where = `a.target IN (${ids.map(() => "?").join(", ")})`;
-    args.push(...ids);
+    // One bound JSON array, never a placeholder per id: D1 binds at most 100 parameters.
+    where = "a.target IN (SELECT value FROM json_each(?))";
+    args.push(JSON.stringify([folder.id, ...results.map((r) => r.id)]));
   } else {
     if (p.kind !== "person" || (p.role !== "owner" && p.role !== "admin")) throw new DriveError("forbidden", "Only an owner or admin reads the workspace's activity");
     // Another living member's private space, or an app's, whether the record is there now or the log says it was.
     const hidden = (kind: string, ref: string) => `((${kind}) = 'app' OR ((${kind}) = 'private' AND (${ref}) <> ?2 AND NOT EXISTS (SELECT 1 FROM departed WHERE org_id = ?1 AND user_id = (${ref}))))`;
-    where = `NOT EXISTS (SELECT 1 FROM file f WHERE f.id = a.target AND ${hidden("f.space_kind", "f.space_ref")})
-      AND NOT EXISTS (SELECT 1 FROM folder g WHERE g.id = a.target AND ${hidden("g.space_kind", "g.space_ref")})
-      AND NOT EXISTS (SELECT 1 FROM audit_log x WHERE x.org_id = ?1 AND x.target = a.target AND x.action = 'file.deleted' AND ${hidden("json_extract(x.detail, '$.space')", "json_extract(x.detail, '$.ref')")})`;
+    // A record that is gone is shown only by the space its deletion recorded; a file or folder deleted before
+    // deletions recorded one is hidden, failing closed. Targets that are not files or folders (the workspace, a
+    // member, an app, a team) are shown.
+    where = `(EXISTS (SELECT 1 FROM file f WHERE f.id = a.target AND NOT ${hidden("f.space_kind", "f.space_ref")})
+      OR EXISTS (SELECT 1 FROM folder g WHERE g.id = a.target AND NOT ${hidden("g.space_kind", "g.space_ref")})
+      OR (NOT EXISTS (SELECT 1 FROM file f WHERE f.id = a.target) AND NOT EXISTS (SELECT 1 FROM folder g WHERE g.id = a.target)
+        AND (substr(a.target, 1, 4) NOT IN ('fil_', 'fld_')
+          OR EXISTS (SELECT 1 FROM audit_log x WHERE x.org_id = ?1 AND x.target = a.target AND x.action IN ('file.deleted', 'folder.deleted')
+            AND json_extract(x.detail, '$.space') IN ('workspace', 'team', 'private') AND NOT ${hidden("json_extract(x.detail, '$.space')", "json_extract(x.detail, '$.ref')")}))))`;
     args.push(p.userId);
   }
   const bound = [...args, ...afterArgs, limit + 1];
@@ -1688,6 +1729,9 @@ export async function startEditUpload(d: Drive, token: string, input: { bytes: n
   const { share, file } = await liveEditLink(d, token);
   if (!Number.isSafeInteger(input.bytes) || input.bytes < 0) throw new DriveError("invalid", "bytes must be a whole number");
   if (input.bytes > DRIVE_MAX_FILE_BYTES) throw new DriveError("too_large", "A file may be at most 5 GiB");
+  // One upload taken from the link's cap in one compare-and-set; given back if it never finishes.
+  const held = await d.db.prepare("UPDATE share SET used_files = used_files + 1 WHERE id = ? AND role = 'editor' AND used_files + 1 <= max_files").bind(share.id).run();
+  if (!held.meta.changes) throw new DriveError("link_exhausted", `This link takes at most ${DRIVE_EDIT_LINK_UPLOADS} uploads`);
   return openUpload(
     d,
     file.org_id,
@@ -1696,7 +1740,7 @@ export async function startEditUpload(d: Drive, token: string, input: { bytes: n
     { name: file.name, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: file.id },
     { type: "link", id: share.id },
     `${d.publicUrl}/r/${token}/uploads`,
-    [],
+    [releaseRequestStmt(d, share.id, input.bytes)],
     share.maker_role,
   );
 }
@@ -1719,48 +1763,96 @@ export async function rememberFolder(d: Drive, p: Principal, folderId: string, o
   const was = (await d.db.prepare("SELECT remember_by FROM folder WHERE id = ?").bind(folder.id).first<{ remember_by: string | null }>())?.remember_by ?? null;
   if ((was !== null) === on) return;
   await d.db.batch([
-    d.db.prepare("UPDATE folder SET remember_by = ?, remember_at = ? WHERE id = ?").bind(on ? p.userId : null, on ? d.now() : null, folder.id),
+    d.db.prepare("UPDATE folder SET remember_by = ?, remember_at = ?, remember_role = ? WHERE id = ?").bind(on ? p.userId : null, on ? d.now() : null, on ? p.role : null, folder.id),
     eventStmt(d, folder.org_id, on ? DRIVE_EVENT_TYPES.memoryRemembered : DRIVE_EVENT_TYPES.memoryForgotten, driveUrn("folder", folder.id), { org: folder.org_id, folderId: folder.id, by: evActor(actor) }),
     auditStmt(d, folder.org_id, actor, on ? "folder.remembered" : "folder.forgotten", folder.id),
   ]);
   await syncMemory(d, folder.org_id);
 }
 
+type RememberedRow = FolderRow & { remember_by: string | null; remember_role: "owner" | "admin" | "member" | null };
+
 /**
- * Bring what Stored is told about a workspace up to date: every live, clean file with text, under a folder a
- * member still in the workspace asked to remember, is in `memory_file` at its current version, and nothing else
- * is. Each difference is one event, written with the row that records it, so a crash halfway leaves the rest
- * for the next sweep and never tells Stored twice.
+ * Whether a remembered folder still answers for what is under it (decision 26): live, not in an app's space or an
+ * archive, not in another member's private space, and asked by someone still in the workspace who may still
+ * share it, under the role Drive last heard they hold. The one test the sweep and Stored's reads both make.
+ */
+async function rememberStands(d: Drive, g: RememberedRow): Promise<boolean> {
+  if (!g.remember_by || !g.remember_role || g.trashed_at !== null || g.space_kind === "app") return false;
+  if (g.space_kind === "private" && g.space_ref !== g.remember_by) return false;
+  if (await d.db.prepare("SELECT 1 AS x FROM departed WHERE org_id = ? AND user_id = ?").bind(g.org_id, g.remember_by).first()) return false;
+  const asker: Principal = { kind: "person", orgId: g.org_id, userId: g.remember_by, role: g.remember_role, personal: false, scopes: [DRIVE_WRITE_SCOPE] };
+  return mayLink("person", await levelOn(d, asker, folderNode(g)), g.space_kind);
+}
+
+/** The remembered folder nearest a file, which answers for it, or null. */
+async function rememberedFor(d: Drive, file: FileRow): Promise<RememberedRow | null> {
+  for (const f of (await ancestors(d, file.folder_id)) as RememberedRow[]) if (f.remember_by) return f;
+  return null;
+}
+
+/** How many remembered folders one sync reads, oldest id first. */
+const MEMORY_ROOTS = 50;
+
+/**
+ * Bring what Stored is told about a workspace up to date: every live, clean file with text, under a remembered
+ * folder that still stands (`rememberStands`), is in `memory_file` at its current version. Each difference is one
+ * event, written with the row that records it, so a crash halfway leaves the rest for the next sweep and never
+ * tells Stored twice. Folders and files are read in id order, so every run reads the same tree; a file is told
+ * removed only when the folder that held it was read to the end, or no longer stands, never because a bound cut
+ * the reading short.
  */
 export async function syncMemory(d: Drive, orgId: string): Promise<number> {
-  const { results: roots } = await d.db
-    .prepare(
-      `SELECT g.id FROM folder g WHERE g.org_id = ? AND g.remember_by IS NOT NULL AND g.trashed_at IS NULL AND g.space_kind <> 'app'
-         AND NOT EXISTS (SELECT 1 FROM departed WHERE org_id = g.org_id AND user_id = g.remember_by)
-         AND (g.space_kind <> 'team' OR NOT EXISTS (SELECT 1 FROM team t WHERE t.org_id = g.org_id AND t.team_id = g.space_ref AND t.deleted_at IS NOT NULL))
-       LIMIT 50`,
-    )
-    .bind(orgId)
-    .all<{ id: string }>();
-  const rootIds = new Set(roots.map((r) => r.id));
+  const { results: marked } = await d.db
+    .prepare("SELECT * FROM folder WHERE org_id = ? AND remember_by IS NOT NULL ORDER BY id LIMIT ?")
+    .bind(orgId, MEMORY_ROOTS)
+    .all<RememberedRow>();
+  const roots: RememberedRow[] = [];
+  for (const g of marked) if (await rememberStands(d, g)) roots.push(g);
+  const rootIds = new Set(marked.map((r) => r.id));
   const want = new Map<string, { folderId: string; versionId: string }>();
+  const complete = new Set<string>();
   for (const root of roots) {
     // Down the tree to the next remembered folder, which answers for its own; a trashed folder hides what is in it.
+    // The ids at each level go as one bound JSON array: D1 binds at most 100 parameters.
     let level = [root.id];
     let seen = 0;
-    while (level.length && seen < MEMORY_TREE_MAX) {
+    let cut = false;
+    while (level.length) {
       seen += level.length;
-      const marks = level.map(() => "?").join(", ");
+      if (seen > MEMORY_TREE_MAX) {
+        cut = true;
+        break;
+      }
+      const ids = JSON.stringify(level);
       const { results: files } = await d.db
-        .prepare(`SELECT id, folder_id, version_id, media_type FROM file WHERE folder_id IN (${marks}) AND trashed_at IS NULL AND scan = 'clean' LIMIT ${MEMORY_TREE_MAX}`)
-        .bind(...level)
-        .all<{ id: string; folder_id: string; version_id: string; media_type: string }>();
-      for (const f of files) if (memoryText(f.media_type)) want.set(f.id, { folderId: root.id, versionId: f.version_id });
-      const { results: subs } = await d.db.prepare(`SELECT id FROM folder WHERE parent_id IN (${marks}) AND trashed_at IS NULL LIMIT ${MEMORY_TREE_MAX}`).bind(...level).all<{ id: string }>();
-      level = subs.map((s) => s.id).filter((id) => !rootIds.has(id));
+        .prepare(`SELECT id, version_id, media_type FROM file WHERE folder_id IN (SELECT value FROM json_each(?)) AND trashed_at IS NULL AND scan = 'clean' ORDER BY id LIMIT ?`)
+        .bind(ids, MEMORY_TREE_MAX + 1)
+        .all<{ id: string; version_id: string; media_type: string }>();
+      if (files.length > MEMORY_TREE_MAX) cut = true;
+      for (const f of files.slice(0, MEMORY_TREE_MAX)) if (memoryText(f.media_type)) want.set(f.id, { folderId: root.id, versionId: f.version_id });
+      const { results: subs } = await d.db
+        .prepare("SELECT id FROM folder WHERE parent_id IN (SELECT value FROM json_each(?)) AND trashed_at IS NULL ORDER BY id LIMIT ?")
+        .bind(ids, MEMORY_TREE_MAX + 1)
+        .all<{ id: string }>();
+      if (subs.length > MEMORY_TREE_MAX) cut = true;
+      level = subs.slice(0, MEMORY_TREE_MAX).map((x) => x.id).filter((id) => !rootIds.has(id));
+      if (cut) break;
     }
+    if (!cut) complete.add(root.id);
   }
-  const { results: have } = await d.db.prepare("SELECT file_id, folder_id, version_id FROM memory_file WHERE org_id = ?").bind(orgId).all<{ file_id: string; folder_id: string; version_id: string }>();
+  const { results: have } = await d.db.prepare("SELECT file_id, folder_id, version_id FROM memory_file WHERE org_id = ? ORDER BY file_id").bind(orgId).all<{ file_id: string; folder_id: string; version_id: string }>();
+  // A row's folder answers for removing it: read to the end, or known to no longer stand. One past the roots read
+  // (or cut short) is left alone until a run reads it.
+  const gone = new Map<string, boolean>();
+  const mayRemove = async (folderId: string): Promise<boolean> => {
+    if (complete.has(folderId)) return true;
+    if (!gone.has(folderId)) {
+      const g = await d.db.prepare("SELECT * FROM folder WHERE id = ?").bind(folderId).first<RememberedRow>();
+      gone.set(folderId, !g || !g.remember_by || !(await rememberStands(d, g)));
+    }
+    return gone.get(folderId)!;
+  };
   const stmts: D1PreparedStatement[] = [];
   const known = new Set<string>();
   for (const h of have) {
@@ -1768,6 +1860,7 @@ export async function syncMemory(d: Drive, orgId: string): Promise<number> {
     const w = want.get(h.file_id);
     const subject = driveUrn("file", h.file_id);
     if (!w) {
+      if (!(await mayRemove(h.folder_id))) continue;
       stmts.push(
         d.db.prepare("DELETE FROM memory_file WHERE file_id = ? AND version_id = ?").bind(h.file_id, h.version_id),
         eventStmt(d, orgId, DRIVE_EVENT_TYPES.memoryFileRemoved, subject, { org: orgId, fileId: h.file_id, folderId: h.folder_id }, { when: "changes() > 0", args: [] }),
@@ -1787,6 +1880,7 @@ export async function syncMemory(d: Drive, orgId: string): Promise<number> {
     );
   }
   for (let i = 0; i < stmts.length; i += 100) await d.db.batch(stmts.slice(i, i + 100));
+  await d.db.prepare("UPDATE org_usage SET memory_synced_at = ? WHERE org_id = ?").bind(d.now(), orgId).run();
   return stmts.length / 2;
 }
 
@@ -1811,7 +1905,10 @@ export async function memoryFileText(d: Drive, p: Principal, fileId: string, max
   storedOnly(p);
   const m = await d.db.prepare("SELECT version_id FROM memory_file WHERE file_id = ? AND org_id = ?").bind(fileId, p.orgId).first<{ version_id: string }>();
   const file = m ? await fileRow(d, fileId) : null;
-  if (!m || !file || file.trashed_at !== null || file.scan !== "clean") throw new DriveError("not_found", "Not found");
+  if (!m || !file || file.org_id !== p.orgId || file.trashed_at !== null || file.scan !== "clean" || !memoryText(file.media_type)) throw new DriveError("not_found", "Not found");
+  // Asked again as it is read, by the sweep's own test: the row may be older than the folder's last change.
+  const root = await rememberedFor(d, file);
+  if (!root || !(await rememberStands(d, root))) throw new DriveError("not_found", "Not found");
   const v = await d.db.prepare("SELECT object_key, media_type, bytes FROM file_version WHERE id = ?").bind(file.version_id).first<{ object_key: string; media_type: string; bytes: number }>();
   const t = v ? await textOf(d, v.object_key, v.media_type, v.bytes, max) : null;
   if (!t) throw new DriveError("not_found", "Not found");
@@ -1942,6 +2039,8 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
           .bind(d.now(), org, outboundTraceparent() ?? null, ...selArgs),
         d.db.prepare(`DELETE FROM share AS s WHERE ${sel}`).bind(...selArgs),
         guarded(f.guard, "UPDATE share SET maker_role = ? WHERE org_id = ? AND grantee_kind = 'link' AND role IN ('upload', 'editor') AND created_by_type = 'user' AND created_by = ? AND maker_role <> ?", role, org, data.userId, role),
+        // What they asked Stored to remember is held to their role now too (decision 26).
+        guarded(f.guard, "UPDATE folder SET remember_role = ? WHERE org_id = ? AND remember_by = ?", role, org, data.userId),
         // Their uploads still unfinished are completed under the role they hold now.
         guarded(f.guard, "UPDATE upload SET by_role = ? WHERE org_id = ? AND by_type = 'user' AND by_id = ? AND status IN ('open', 'completing')", role, org, data.userId),
       );
@@ -2289,6 +2388,7 @@ export async function applyBulkPlan(d: Drive, p: Principal, input: { plan: strin
     // If the guard fails, the second outcome records the skip; if it held, that insert is ignored.
     await d.db.batch([outcome(n, file.id, "applied", null, back, guard), ...change, outcome(n, file.id, "skipped", "changed", null), renew()]);
   }
+  if (row.op === "trash") await endTrashedEditLinks(d, p.orgId, actor);
   return finishPlan(d, p, row);
 }
 
@@ -2671,6 +2771,7 @@ export async function purgeCheck(d: Drive, p: Principal, id: string): Promise<{ 
 export async function sweep(d: Drive): Promise<{ aborted: number; finished: number; purged: number; previews: number }> {
   const now = d.now();
   const out = { aborted: 0, finished: 0, purged: 0, previews: 0 };
+  await endTrashedEditLinks(d, null, { type: "system", id: DRIVE_APP });
   const { results: expired } = await d.db.prepare("SELECT * FROM upload WHERE status = 'open' AND expires_at <= ? LIMIT 100").bind(now).all<UploadRow>();
   for (const u of expired) {
     await abort(d, u);
@@ -2696,13 +2797,24 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     out.purged++;
   }
   // Empty folders of a deleted workspace, and folders past the trash window with nothing left in them (leaves first, one level a run).
-  await d.db
-    .prepare(
-      `DELETE FROM folder WHERE (org_id IN (SELECT org_id FROM org_usage WHERE deleting = 1) OR (trashed_at IS NOT NULL AND trashed_at <= ?))
-         AND id NOT IN (SELECT folder_id FROM file WHERE folder_id IS NOT NULL) AND id NOT IN (SELECT parent_id FROM folder WHERE parent_id IS NOT NULL)`,
-    )
+  // Each with a `folder.deleted` row naming its space, as a purged file's, so activity can tell whose it was.
+  const empty = "NOT EXISTS (SELECT 1 FROM file WHERE folder_id = folder.id) AND NOT EXISTS (SELECT 1 FROM folder c WHERE c.parent_id = folder.id)";
+  const { results: gone } = await d.db
+    .prepare(`SELECT id, org_id, space_kind, space_ref FROM folder WHERE (org_id IN (SELECT org_id FROM org_usage WHERE deleting = 1) OR (trashed_at IS NOT NULL AND trashed_at <= ?)) AND ${empty} LIMIT 200`)
     .bind(now - DRIVE_TRASH_DAYS * 86_400_000)
-    .run();
+    .all<{ id: string; org_id: string; space_kind: SpaceKind; space_ref: string }>();
+  if (gone.length) {
+    const system: Actor = { type: "system", id: DRIVE_APP };
+    await d.db.batch(
+      gone.flatMap((f) => {
+        const still: Guard = { when: `EXISTS (SELECT 1 FROM folder WHERE id = ? AND ${empty})`, args: [f.id] };
+        return [
+          auditStmt(d, f.org_id, system, "folder.deleted", f.id, { reason: deleting.has(f.org_id) ? "organization_deleted" : "trash_expired", space: f.space_kind, ref: f.space_ref }, still),
+          d.db.prepare(`DELETE FROM folder WHERE id = ? AND ${empty}`).bind(f.id),
+        ];
+      }),
+    );
+  }
   // Plans past their time, applied or not: an expired plan is refused anyway.
   await d.db.batch([
     d.db.prepare("DELETE FROM bulk_plan_item WHERE plan_id IN (SELECT id FROM bulk_plan WHERE expires_at <= ?)").bind(now),
@@ -2711,7 +2823,13 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
   ]);
   out.previews = await makePreviews(d);
   // What Stored is told about remembered folders, caught up with every change since the last run (decision 26).
-  const { results: remembering } = await d.db.prepare("SELECT DISTINCT org_id FROM folder WHERE remember_by IS NOT NULL UNION SELECT DISTINCT org_id FROM memory_file LIMIT 50").all<{ org_id: string }>();
+  // Least recently synced first, so every workspace gets its turn however many there are.
+  const { results: remembering } = await d.db
+    .prepare(
+      `SELECT org_id FROM org_usage WHERE org_id IN (SELECT org_id FROM folder WHERE remember_by IS NOT NULL UNION SELECT org_id FROM memory_file)
+       ORDER BY memory_synced_at IS NOT NULL, memory_synced_at, org_id LIMIT 50`,
+    )
+    .all<{ org_id: string }>();
   for (const r of remembering) await syncMemory(d, r.org_id).catch((e: unknown) => log.warn("memory sync failed", { org: r.org_id, ...errorFields(e) }));
   return out;
 }

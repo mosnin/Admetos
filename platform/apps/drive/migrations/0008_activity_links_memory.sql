@@ -35,8 +35,8 @@ CREATE TABLE share (
   used_bytes INTEGER NOT NULL DEFAULT 0 CHECK (used_bytes >= 0),
   CHECK ((grantee_kind = 'link') = (link_hash IS NOT NULL)),
   CHECK (grantee_kind <> 'link' OR (role IN ('viewer', 'upload', 'editor') AND expires_at IS NOT NULL)),
-  -- An edit link (ADR 0053 decision 24): on a file, made by a person, under the role they held.
-  CHECK (grantee_kind <> 'link' OR role <> 'editor' OR (target_kind = 'file' AND created_by_type = 'user' AND maker_role IS NOT NULL)),
+  -- An edit link (ADR 0053 decision 24): on a file, made by a person, under the role they held, capped in uploads.
+  CHECK (grantee_kind <> 'link' OR role <> 'editor' OR (target_kind = 'file' AND created_by_type = 'user' AND maker_role IS NOT NULL AND max_files IS NOT NULL)),
   CHECK (grantee_kind <> 'workspace' OR grantee_id = org_id OR role = 'viewer'),
   CHECK (role <> 'upload' OR (grantee_kind = 'link' AND target_kind = 'folder' AND created_by_type = 'user' AND maker_role IS NOT NULL AND max_files IS NOT NULL AND max_bytes IS NOT NULL)),
   CHECK (max_files IS NULL OR used_files <= max_files),
@@ -89,13 +89,17 @@ CREATE INDEX upload_space ON upload (org_id, space_kind, space_ref, status);
 
 -- Edit links are off in a workspace until an owner or admin turns them on (decision 24).
 ALTER TABLE org_usage ADD COLUMN edit_links INTEGER NOT NULL DEFAULT 0 CHECK (edit_links IN (0, 1));
+-- When the sweep last brought what Stored is told up to date (decision 26): the least recent goes first.
+ALTER TABLE org_usage ADD COLUMN memory_synced_at INTEGER;
 
 -- A file's or a folder's activity is read from the append-only log by its target (decision 23).
 CREATE INDEX audit_target ON audit_log (target, at);
 
--- A folder its owner asked Stored to remember (decision 26): who asked, and when. Null: not remembered.
+-- A folder its owner asked Stored to remember (decision 26): who asked, when, and the role they hold as Drive last
+-- heard it (moved by each role change, as a link's maker's is). Null: not remembered.
 ALTER TABLE folder ADD COLUMN remember_by TEXT;
 ALTER TABLE folder ADD COLUMN remember_at INTEGER;
+ALTER TABLE folder ADD COLUMN remember_role TEXT CHECK (remember_role IS NULL OR remember_role IN ('owner', 'admin', 'member'));
 -- The files Stored was told it may read, at the version it was told of, so each change is told once.
 CREATE TABLE memory_file (
   file_id TEXT PRIMARY KEY,

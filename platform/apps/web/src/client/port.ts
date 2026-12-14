@@ -213,7 +213,7 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   driveActivity: { status: "live", source: "Drive service binding, DriveStore.activity (ADR 0053 decision 23)" },
   driveSetEditLinks: { status: "live", source: "Drive service binding, DriveStore.setEditLinks (ADR 0053 decision 24)" },
   driveRemember: { status: "live", source: "Drive service binding, DriveStore.rememberFolder (ADR 0053 decision 26)" },
-  driveOpenWith: { status: "live", source: "Accounts GET /v1/openers over the apps' manifests (ADR 0053 decision 25)" },
+  driveOpenWith: { status: "live", source: "Accounts GET /v1/orgs/:org/openers over the installed apps' manifests (ADR 0053 decision 25)" },
   driveShare: { status: "live", source: "Drive service binding, DriveStore.share (ADR 0053)" },
   driveUnshare: { status: "live", source: "Drive service binding, DriveStore.unshare (ADR 0053)" },
   driveRequestFiles: { status: "live", source: "Drive service binding, DriveStore.requestFiles (ADR 0053 decision 18)" },

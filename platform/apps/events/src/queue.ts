@@ -1,4 +1,4 @@
-import { CALL_APPROVAL_PUBLISHER, mayReceiveEvent, QuietWatch, WEBHOOK_SIGNATURE_HEADER, matchesFilter, matchesQuiet, type CallApprovalReactor, type EventEnvelope } from "@admetos/contracts";
+import { CALL_APPROVAL_PUBLISHER, isRestrictedEvent, mayReceiveEvent, QuietWatch, WEBHOOK_SIGNATURE_HEADER, matchesFilter, matchesQuiet, type CallApprovalReactor, type EventEnvelope } from "@admetos/contracts";
 import { publishEvent, type RealtimePublisher } from "@admetos/sdk/realtime";
 import { signWebhook } from "@admetos/sdk/webhooks";
 import type { QueueMessage } from "./app.js";
@@ -245,9 +245,10 @@ async function fanout(m: Extract<QueueMessage, { kind: "fanout" }>, deps: Consum
   // Govern's approval events also go to Accounts, which notifies whoever may decide; as their own message, so a
   // failure there retries that alone and never a webhook.
   if (deps.approvals && isCallApproval(loaded.event, loaded.publisherApp)) await deps.queue.send({ kind: "approval", orgid: m.orgid, id: m.id } satisfies QueueMessage);
-  // Realtime is a notification, never truth: its failure must not fail the event.
+  // Realtime is a notification, never truth: its failure must not fail the event. An event only named apps may
+  // receive is never announced on the org's channel, which any of its apps can read.
   try {
-    await publishEvent(deps.realtime, loaded.event);
+    if (!isRestrictedEvent(loaded.event.type)) await publishEvent(deps.realtime, loaded.event);
   } catch (err) {
     log.error("realtime publish failed", errorFields(err));
   }

@@ -17,6 +17,7 @@ import {
   dataBytes,
   hasScope,
   matchesFilter,
+  EVENT_RECEIVERS,
   mayReceiveEvent,
   ObjectUrn,
   UniversalKind,
@@ -147,6 +148,10 @@ const FailuresQuery = z.object({
   after: z.string().regex(/^dl_\d{1,15}$/).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
+
+// The org-wide activity view leaves out events only named apps may receive (EVENT_RECEIVERS): no one app's own.
+const RESTRICTED_SQL = EVENT_RECEIVERS.map(() => " AND substr(type, 1, length(?)) <> ?").join("");
+const RESTRICTED_ARGS = EVENT_RECEIVERS.flatMap((r) => [r.prefix, r.prefix]);
 
 export function createApp(deps: Deps) {
   const app = new Hono<Env>();
@@ -484,9 +489,9 @@ export function createApp(deps: Deps) {
                 json_extract(envelope, '$.time') AS time,
                 json_extract(envelope, '$.actortype') AS actortype,
                 substr(json_extract(envelope, '$.traceparent'), 4, 32) AS traceId
-         FROM events WHERE orgid = ? ORDER BY seq DESC LIMIT ?`,
+         FROM events WHERE orgid = ?${RESTRICTED_SQL} ORDER BY seq DESC LIMIT ?`,
       )
-      .bind(c.get("claims").org.id, q.data.limit)
+      .bind(c.get("claims").org.id, ...RESTRICTED_ARGS, q.data.limit)
       .all<Record<string, unknown>>();
     const activity: ActivityItem[] = [];
     for (const r of results) {

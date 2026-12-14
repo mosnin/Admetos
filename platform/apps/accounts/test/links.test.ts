@@ -101,27 +101,10 @@ describe("objects in manifests", () => {
 });
 
 describe("openers (ADR 0053 decision 25)", () => {
-  const FILE = "urn:admetos:drive:file:fil_abcdefgh12345678";
-  const opens = [{ label: "Notes page", types: ["text/*"], url: "https://notes.example.com/open?file={urn}" }];
-  const openers = async (env: Env, urn: string, type: string) => get(env, `/v1/openers?urn=${encodeURIComponent(urn)}&type=${encodeURIComponent(type)}`);
-
-  it("lists the apps that open a Drive file of the type, with the page for this file", async () => {
+  // Listing them needs a session in the workspace and an installation: setup.test.ts.
+  it("refuses a manifest whose opener lacks {urn}", async () => {
     const env = await setup();
-    await register(env, { ...(manifest() as object), opens });
-    const res = await openers(env, FILE, "text/markdown");
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ openers: [{ app: "notes", label: "Notes page", url: `https://notes.example.com/open?file=${encodeURIComponent(FILE)}` }] });
-    expect(((await (await openers(env, FILE, "application/pdf")).json()) as { openers: unknown[] }).openers).toEqual([]);
-    expect((await openers(env, "urn:admetos:notes:note:1", "text/plain")).status).toBe(400);
-    expect((await openers(env, FILE, "")).status).toBe(400);
-  });
-
-  it("refuses an opener off the app's hosts, and a manifest whose url lacks {urn}", async () => {
-    const env = await setup();
-    await expect(register(env, { ...(manifest() as object), opens: [{ ...opens[0], url: "https://notes.example.com/open" }] })).rejects.toBeInstanceOf(ManifestRejected);
-    const app = await register(env, { ...(manifest() as object), opens });
-    const row = env.sqlite.prepare(`select "metadata" from "oauthClient" where "clientId" = ?`).get(app.clientId) as { metadata: string };
-    env.sqlite.prepare(`update "oauthClient" set "metadata" = ? where "clientId" = ?`).run(row.metadata.replace("notes.example.com/open", "evil.example/open"), app.clientId);
-    expect(((await (await openers(env, FILE, "text/plain")).json()) as { openers: unknown[] }).openers).toEqual([]);
+    const opens = [{ label: "Notes page", types: ["text/*"], url: "https://notes.example.com/open" }];
+    await expect(register(env, { ...(manifest() as object), opens })).rejects.toBeInstanceOf(ManifestRejected);
   });
 });

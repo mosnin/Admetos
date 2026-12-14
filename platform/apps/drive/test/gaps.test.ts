@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DRIVE_MAX_EDIT_LINK_DAYS, mayReceiveEvent } from "@admetos/contracts";
+import { DRIVE_EDIT_LINK_UPLOADS, DRIVE_MAX_EDIT_LINK_DAYS, DRIVE_MAX_VERSIONS, mayReceiveEvent } from "@admetos/contracts";
 import {
   applyAccountsEvent,
   completeRequestUpload,
@@ -14,6 +14,7 @@ import {
   readLink,
   rememberFolder,
   renameFile,
+  restore,
   requestPutPart,
   setEditLinks,
   share,
@@ -71,6 +72,42 @@ describe("activity (decision 23)", () => {
     await writeFile(w.drive, person(ADA), { name: "out.txt", bytes: text("y") });
     const page = await listActivity(w.drive, person(BOB), { target: { kind: "folder", id: dir.id } });
     expect(new Set(page.items.map((i) => i.target))).toEqual(new Set([dir.id, f.id]));
+  });
+
+  it("reads a folder holding more than D1 binds at once", async () => {
+    const w = world();
+    const dir = await createFolder(w.drive, person(ADA), { parentId: null, name: "Many" });
+    for (let i = 0; i < 110; i++) await createFolder(w.drive, person(ADA), { parentId: dir.id, name: `f${i}` });
+    const page = await listActivity(w.drive, person(BOB), { target: { kind: "folder", id: dir.id } });
+    expect(page.items).toHaveLength(50);
+    expect(page.cursor).not.toBeNull();
+  });
+
+  it("hides a record that is gone unless its deletion says it was the workspace's, failing closed", async () => {
+    const w = world();
+    const pub = await writeFile(w.drive, person(ADA), { name: "pub.txt", bytes: text("p") });
+    const dir = await createFolder(w.drive, person(ADA), { parentId: null, name: "Old" });
+    await trash(w.drive, person(ADA), pub.id);
+    await purge(w.drive, person(ADA), pub.id);
+    await trash(w.drive, person(ADA), dir.id);
+    w.clock.t += 31 * DAY;
+    await sweep(w.drive);
+    // The sweep records each folder it deletes, with its space.
+    expect(w.raw.prepare("SELECT json_extract(detail, '$.space') AS space FROM audit_log WHERE action = 'folder.deleted' AND target = ?").get(dir.id)).toEqual({ space: "workspace" });
+    // A file and a folder deleted before deletions recorded a space say nothing about whose they were: hidden.
+    const old = (id: string, action: string, detail: string) =>
+      w.raw.prepare("INSERT INTO audit_log (id, at, org_id, actor_type, actor_id, action, target, detail) VALUES (?, ?, ?, 'user', ?, ?, ?, ?)").run(`aud_${action.replace(".", "")}${id.slice(4)}`, 1, ORG, BOB, action, id, detail);
+    old("fil_oldoldoldold1", "file.created", "{}");
+    old("fil_oldoldoldold1", "file.deleted", '{"reason":"trash_expired"}');
+    old("fld_oldoldoldold1", "folder.created", "{}");
+    // What is about the workspace itself is shown.
+    await setEditLinks(w.drive, person(ADA, "owner"), true);
+    const targets = (await listActivity(w.drive, person(ADA, "owner"), {})).items.map((i) => i.target);
+    expect(targets).toContain(pub.id);
+    expect(targets).toContain(dir.id);
+    expect(targets).toContain(ORG);
+    expect(targets).not.toContain("fil_oldoldoldold1");
+    expect(targets).not.toContain("fld_oldoldoldold1");
   });
 
   it("shows the workspace to owners and admins only, without another member's private space, even after a purge", async () => {
@@ -153,6 +190,37 @@ describe("edit links (decision 24)", () => {
     await trash(w.drive, person(BOB, "owner"), f.id);
     await expect(editLink(w.drive, tok(t))).rejects.toMatchObject({ code: "not_found" });
   });
+
+  it("end for good when the file is trashed, aborting their uploads, so a restore brings none back", async () => {
+    const { w, f, exp } = await linked();
+    await setEditLinks(w.drive, person(ADA, "owner"), true);
+    const s = await share(w.drive, person(ADA, "owner"), f.id, { grantee: { kind: "link" }, role: "editor", expiresAt: exp });
+    const open = await startEditUpload(w.drive, tok(s), { bytes: 2 });
+    await trash(w.drive, person(ADA, "owner"), f.id);
+    expect(w.raw.prepare("SELECT count(*) AS n FROM share WHERE id = ?").get(s.shareId)).toEqual({ n: 0 });
+    expect(w.raw.prepare("SELECT status FROM upload WHERE id = ?").get(open.uploadId)).toEqual({ status: "aborted" });
+    expect(w.raw.prepare("SELECT json_extract(detail, '$.reason') AS reason FROM audit_log WHERE action = 'file.unshared' AND target = ?").all(f.id)).toEqual([{ reason: "trashed" }]);
+    await restore(w.drive, person(ADA, "owner"), f.id);
+    await expect(editLink(w.drive, tok(s))).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("take at most 50 uploads each, and never push a member's version out of the history", async () => {
+    const { w, f, exp } = await linked();
+    await writeFile(w.drive, person(ADA), { name: "notes.txt", bytes: text("two"), replaceFileId: f.id });
+    await setEditLinks(w.drive, person(ADA, "owner"), true);
+    const a = await share(w.drive, person(ADA, "owner"), f.id, { grantee: { kind: "link" }, role: "editor", expiresAt: exp });
+    for (let i = 0; i < DRIVE_EDIT_LINK_UPLOADS; i++) await edit(w.drive, tok(a), `v${i}`);
+    await expect(startEditUpload(w.drive, tok(a), { bytes: 1 })).rejects.toMatchObject({ code: "link_exhausted" });
+    const b = await share(w.drive, person(ADA, "owner"), f.id, { grantee: { kind: "link" }, role: "editor", expiresAt: exp });
+    await edit(w.drive, tok(b), "last");
+    const rows = w.raw.prepare("SELECT created_by_type AS t, count(*) AS n FROM file_version WHERE file_id = ? GROUP BY created_by_type ORDER BY t").all(f.id);
+    // The member's two versions stay; the links' are pruned among themselves to the newest 50.
+    expect(rows).toEqual([
+      { t: "link", n: DRIVE_MAX_VERSIONS },
+      { t: "user", n: 2 },
+    ]);
+    expect(await body(await readContent(w.drive, person(ADA), f.id))).toBe("last");
+  });
 });
 
 describe("memory (decision 26)", () => {
@@ -187,6 +255,47 @@ describe("memory (decision 26)", () => {
     await rememberFolder(w.drive, person(BOB), dir.id, false);
     expect(types().slice(-2)).toEqual(["folder_forgotten", "file_removed"]);
     expect((await memoryFiles(w.drive, stored)).items).toEqual([]);
+  });
+
+  it("asks again when Stored reads, by the sweep's own test", async () => {
+    const w = world();
+    const dir = await createFolder(w.drive, person(ADA), { parentId: null, name: "Wiki" });
+    const a = await writeFile(w.drive, person(ADA), { name: "a.md", bytes: text("alpha"), folderId: dir.id });
+    await rememberFolder(w.drive, person(BOB), dir.id, true);
+    const stored = appP("stored");
+    expect((await memoryFileText(w.drive, stored, a.id, 100)).text).toBe("alpha");
+    // Bob leaves: before any sweep, Stored can no longer read what he asked it to remember.
+    expect(await applyAccountsEvent(w.drive, { id: "evt_bob", source: "adm://accounts", type: "com.admetos.accounts.member.removed", orgid: ORG, data: { org: ORG, memberId: "mem_bob00001", userId: BOB, role: "member", reason: "removed", by: ADA } })).toBe(true);
+    await expect(memoryFileText(w.drive, stored, a.id, 100)).rejects.toMatchObject({ code: "not_found" });
+    await syncMemory(w.drive, ORG);
+    expect((await memoryFiles(w.drive, stored)).items).toEqual([]);
+    // Nor what sits in another member's private space, whoever marked it.
+    const mine = await createFolder(w.drive, person(ADA), { space: { kind: "private", userId: ADA }, parentId: null, name: "Mine" });
+    const p = await writeFile(w.drive, person(ADA), { space: { kind: "private", userId: ADA }, folderId: mine.id, name: "p.md", bytes: text("private") });
+    w.raw.prepare("UPDATE folder SET remember_by = ?, remember_at = 1, remember_role = 'admin' WHERE id = ?").run(CAROL, mine.id);
+    w.raw.prepare("INSERT INTO memory_file (file_id, org_id, folder_id, version_id, at) VALUES (?, ?, ?, ?, 1)").run(p.id, ORG, mine.id, p.versionId);
+    await expect(memoryFileText(w.drive, stored, p.id, 100)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("reads a level of more than 100 folders, and never tells Stored a file is gone past a bound it did not read", async () => {
+    const w = world();
+    const dir = await createFolder(w.drive, person(ADA), { parentId: null, name: "Wiki" });
+    for (let i = 0; i < 105; i++) await createFolder(w.drive, person(ADA), { parentId: dir.id, name: `s${i}` });
+    const f = await writeFile(w.drive, person(ADA), { name: "deep.md", bytes: text("deep"), folderId: dir.id });
+    await rememberFolder(w.drive, person(BOB), dir.id, true);
+    expect((await memoryFiles(w.drive, appP("stored"))).items.map((i) => i.fileId)).toEqual([f.id]);
+    expect(w.raw.prepare("SELECT memory_synced_at IS NOT NULL AS synced FROM org_usage WHERE org_id = ?").get(ORG)).toEqual({ synced: 1 });
+    // Past the bound: the file now sits in a folder the walk cannot reach.
+    const fill = `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1001)
+      INSERT INTO folder (id, org_id, space_kind, space_ref, parent_id, name, created_by_type, created_by, created_at)
+      SELECT printf('fld_0%015d', i), org_id, space_kind, space_ref, id, printf('n%d', i), created_by_type, created_by, created_at FROM n, folder WHERE folder.id = ?`;
+    w.raw.prepare(fill).run(dir.id);
+    w.raw.prepare("INSERT INTO folder (id, org_id, space_kind, space_ref, parent_id, name, created_by_type, created_by, created_at) SELECT 'fld_zzzzzzzzzzzzzzzz', org_id, space_kind, space_ref, id, 'last', created_by_type, created_by, created_at FROM folder WHERE id = ?").run(dir.id);
+    w.raw.prepare("UPDATE file SET folder_id = 'fld_zzzzzzzzzzzzzzzz' WHERE id = ?").run(f.id);
+    const before = w.outbox().length;
+    await syncMemory(w.drive, ORG);
+    expect(w.outbox().slice(before).filter((e) => e.type.endsWith("file_removed"))).toEqual([]);
+    expect((await memoryFiles(w.drive, appP("stored"))).items.map((i) => i.fileId)).toEqual([f.id]);
   });
 
   it("is delivered to Stored alone", () => {

@@ -2771,14 +2771,6 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return c.json(found.resolved, 200, headers);
   });
 
-  // Public and read-only, like /v1/resolve: the apps whose manifests open a Drive file of this type, and where.
-  app.get("/v1/openers", async (c) => {
-    const headers = { "access-control-allow-origin": "*", "cache-control": "no-store" };
-    const found = await openersFor((await auth.$context).adapter, c.req.query("urn") ?? "", c.req.query("type") ?? "");
-    if (!found) return c.json({ error: "invalid_request", error_description: "pass a Drive file urn and its media type" }, 400, headers);
-    return c.json({ openers: found }, 200, headers);
-  });
-
   // ---- workspace setup as JSON, for the Admetos app's Worker (setup.ts, ADR 0051)
 
   async function setupAs(c: Context) {
@@ -2810,6 +2802,19 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       const { db, caller } = await setupAs(c);
       const org = { id: caller.org.id, personal: isPersonal(caller.org.metadata) };
       return c.json(await workspaceMembers(db, auth.security.db, org, caller.role), 200, { "cache-control": "no-store" });
+    } catch (err) {
+      return setupRefusal(c, err);
+    }
+  });
+
+  // The apps installed in this workspace that open a Drive file of this type, and where (ADR 0053 decision 25).
+  app.get("/v1/orgs/:org/openers", async (c) => {
+    try {
+      const { db, caller } = await setupAs(c);
+      const installed = new Set((await listInstallations(db, caller.org.id)).map((i) => i.appId));
+      const found = await openersFor(db, c.req.query("urn") ?? "", c.req.query("type") ?? "", installed);
+      if (!found) return c.json({ error: "invalid_request", error_description: "pass a Drive file urn and its media type" }, 400, { "cache-control": "no-store" });
+      return c.json({ openers: found }, 200, { "cache-control": "no-store" });
     } catch (err) {
       return setupRefusal(c, err);
     }
