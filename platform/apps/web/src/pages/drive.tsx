@@ -2,7 +2,9 @@
 // One folder at a time (breadcrumbs above, folders first), the whole Drive by search, and the trash. Each file
 // opens a sheet (deep linked by ?item=<urn>) with its versions, who it is shared with, who else has it open and
 // its discussion (the file's collab room, ADR 0073); the row menu renames,
-// moves, shares and trashes. Files dropped on the page upload into the folder being shown.
+// moves, shares and trashes. Files dropped on the page upload into the folder being shown. A name is edited in
+// place (F2 or the row menu), Delete trashes the focused row with an undo, a row dragged onto a folder moves into
+// it, and a new folder is made at once with its name ready to type.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { fileAnchor } from "@admetos/collab/files";
@@ -12,7 +14,7 @@ import type { DriveActivityRow, DriveCopyPlan, DriveFileDetail, DriveFolderView,
 import { BrandLogo } from "../components/brand-logo";
 import { Discussion, PresenceStack } from "../components/collab";
 import { Add, Bot, ChevronDown, ChevronLeft, Code, Copy, Document, Drive as DriveIcon, Folder, Gauge, type Icon, More, Person, Upload } from "../components/icons";
-import { type Column, DataTable, Facts, FilterMenu, Menu, type MenuItem, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
+import { type Column, DataTable, Facts, FilterMenu, Menu, type MenuItem, PageHead, RowMenu, type RowProps, SearchField, Section, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
 import { Avatar, Button, EmptyLine, EmptyState, ERROR_COPY, Segmented, Sheet } from "../components/ui";
@@ -38,6 +40,30 @@ const authorOf = (d: DriveItem) => d.by.name ?? (d.by.kind === "agent" ? "An age
 /** A folder as one zip (ADR 0053 decision 21): a navigation, as a file's download is. */
 const zipUrl = (id: string) => `/api/drive/folders/${encodeURIComponent(id)}/zip`;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** A name a new folder can take here: "New folder", or the first numbered one no item here has. */
+export function freshFolderName(items: { name: string }[]): string {
+  const taken = new Set(items.map((d) => d.name.toLowerCase()));
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? "New folder" : `New folder ${n}`;
+    if (!taken.has(name.toLowerCase())) return name;
+  }
+}
+/** A name Drive takes: something other than spaces, at most 255 characters, and no slash. */
+export const validName = (name: string) => name.trim().length > 0 && name.length <= 255 && !/[/\\]/.test(name);
+/** How many sibling folders the row menu's "Move to" lists before handing over to the picker. */
+const MOVE_TO_MAX = 6;
+/** What a dragged row carries, so only Drive's own rows (never a file from the desktop) drop onto a folder. */
+const DRAG_TYPE = "application/x-admetos-drive-item";
+/** The row of a folder being named before it is made. */
+const NEW_FOLDER = "new-folder";
+/** Put focus back on a row's name, once it is drawn (a new folder's row arrives with the next listing). */
+function focusRow(id: string, frames = 60): void {
+  requestAnimationFrame(() => {
+    const el = document.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`);
+    if (el) el.focus();
+    else if (frames > 0) focusRow(id, frames - 1);
+  });
+}
 const openUrl = (id: string, download = false) => `/api/drive/files/${encodeURIComponent(id)}/open${download ? "?download=1" : ""}`;
 /** The version is named by when it changed, so a new version is never shown its old thumbnail. */
 const thumbUrl = (d: DriveItem) => `/api/drive/files/${encodeURIComponent(d.id)}/thumbnail?v=${encodeURIComponent(d.updatedAt)}`;
@@ -164,7 +190,8 @@ export function DrivePage() {
   if (found.status === "ready") shown.current = found.data;
   const results = found.status === "ready" ? found.data : found.status === "loading" ? shown.current : null;
   const [error, setError] = useState<string | null>(null);
-  const [naming, setNaming] = useState<null | { kind: "folder" } | { kind: "rename"; item: DriveItem }>(null);
+  // The one row whose name is being edited in place.
+  const [editing, setEditing] = useState<string | null>(null);
   // Moving or copying: the same picker of where it goes.
   const [moving, setMoving] = useState<{ item: DriveItem; copy: boolean } | null>(null);
   // One passing line over the page (a copy made, with its undo), gone after a few seconds.
@@ -200,6 +227,33 @@ export function DrivePage() {
       await client.driveTrash(d.id);
       setStatus({ text: "Moved to trash", undo: () => client.driveRestore(d.id) });
     });
+  // Into a folder, from a drop, the row menu or the picker, with the way back in the same passing status.
+  const moveTo = (d: DriveItem, to: string | null, toName: string) =>
+    act("Moving", async () => {
+      const from = moveFrom(d, { space: home, folder: folder ?? null }).start;
+      await client.driveMove(d.id, to);
+      setStatus({ text: `Moved to ${toName}`, undo: () => client.driveMove(d.id, from) });
+    });
+  // A name edited in place: a new folder is made with it, a file is renamed to it; null keeps things as they were.
+  // False when Drive refused it (the reason is on the page), so the edit stays open.
+  const named = async (d: DriveItem, name: string | null): Promise<boolean> => {
+    let focus = d.id;
+    if (d.id === NEW_FOLDER) {
+      if (name !== null) {
+        let made: DriveItem | null = null;
+        if (!(await act("Making the folder", async () => (made = await client.driveNewFolder({ name, parent: folder ?? null, ...(folder ? {} : { space: home }) }))))) return false;
+        focus = made!.id;
+      }
+    } else if (name !== null && name !== d.name && !(await act("Renaming", () => client.driveRename(d.id, name)))) return false;
+    setEditing(null);
+    focusRow(focus);
+    return true;
+  };
+  // A new folder's row appears at once at the top, named something nothing here is, with the name selected to type over.
+  const newFolder = () => {
+    setQ("");
+    setEditing(NEW_FOLDER);
+  };
   const [dragging, setDragging] = useState(false);
   // Bumped when anything changes, so an open file sheet reads its versions again.
   const [tick, setTick] = useState(0);
@@ -212,6 +266,8 @@ export function DrivePage() {
   };
   const uploads = useUploads(refresh);
   const view = r.status === "ready" ? r.data : null;
+  const draft: DriveItem | null =
+    editing === NEW_FOLDER ? { id: NEW_FOLDER, urn: "urn:admetos:drive:folder:new" as DriveItem["urn"], name: freshFolderName(view?.items ?? []), kind: "folder", sizeBytes: null, app: "drive", updatedAt: new Date(now()).toISOString(), by: { kind: "user", name: viewer?.person.name ?? null } } : null;
   // Inside a folder, its own space decides (a folder opened from search may be in either).
   const home: DriveSpaceChoice = view?.folder?.space ?? space;
   const go = (next: Record<string, string>) => setParams(home !== "workspace" && !personal ? { ...next, space: home } : next);
@@ -284,7 +340,7 @@ export function DrivePage() {
                     </button>
                   )}
                 />
-                <Button icon={Add} aria-label="New folder" onClick={() => setNaming({ kind: "folder" })}>
+                <Button icon={Add} aria-label="New folder" onClick={newFolder}>
                   <span className="max-sm:hidden">New folder</span>
                 </Button>
                 <Button variant="primary" icon={Upload} aria-label="Upload" onClick={() => picker.current?.click()}>
@@ -321,16 +377,16 @@ export function DrivePage() {
         {searching ? (
           // The last results stay while the next ones load, rather than skeletons.
           results ? (
-            <Files items={results} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} onName={(item) => setNaming({ kind: "rename", item })} onMove={(item, copy) => setMoving({ item, copy: copy === true })} onShare={setSharing} onPurge={askPurge} onTrash={toTrash} />
+            <Files items={results} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} editing={editing} onEdit={setEditing} onName={named} onMove={(item, copy) => setMoving({ item, copy: copy === true })} onMoveTo={moveTo} onShare={setSharing} onPurge={askPurge} onTrash={toTrash} />
           ) : (
             <Load r={found} rows={6}>
-              {(items) => <Files items={items} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} onName={(item) => setNaming({ kind: "rename", item })} onMove={(item, copy) => setMoving({ item, copy: copy === true })} onShare={setSharing} onPurge={askPurge} onTrash={toTrash} />}
+              {(items) => <Files items={items} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} editing={editing} onEdit={setEditing} onName={named} onMove={(item, copy) => setMoving({ item, copy: copy === true })} onMoveTo={moveTo} onShare={setSharing} onPurge={askPurge} onTrash={toTrash} />}
             </Load>
           )
         ) : (
           <Load r={r} rows={8}>
             {(v) =>
-              v.items.length ? (
+              v.items.length || draft ? (
                 <>
                   {folder || trash ? null : <Kpis items={v.items} solo={personal} usage={usage.status === "ready" ? usage.data : null} />}
                   <Files
@@ -342,10 +398,15 @@ export function DrivePage() {
                     onCrumb={(id) => go(id ? { folder: id } : {})}
                     onFolder={(id) => go({ folder: id })}
                     onAct={act}
-                    onName={(item) => setNaming({ kind: "rename", item })}
+                    editing={editing}
+                    draft={draft}
+                    onEdit={setEditing}
+                    onName={named}
                     onMove={(item, copy) => setMoving({ item, copy: copy === true })}
+                    onMoveTo={moveTo}
                     onShare={setSharing}
-                    onPurge={askPurge} onTrash={toTrash}
+                    onPurge={askPurge}
+                    onTrash={toTrash}
                   />
                 </>
               ) : trash ? (
@@ -359,34 +420,16 @@ export function DrivePage() {
           </Load>
         )}
       </div>
-      <NameSheet
-        open={naming !== null}
-        title={naming?.kind === "rename" ? "Rename" : "New folder"}
-        initial={naming?.kind === "rename" ? naming.item.name : ""}
-        onClose={() => setNaming(null)}
-        onSave={async (name) => {
-          const n = naming;
-          if (!n) return null;
-          try {
-            if (n.kind === "folder") await client.driveNewFolder({ name, parent: folder ?? null, ...(folder ? {} : { space: home }) });
-            else await client.driveRename(n.item.id, name);
-            refresh();
-            return null;
-          } catch (e) {
-            return failed(e, n.kind === "folder" ? "Making the folder" : "Renaming");
-          }
-        }}
-      />
       {moving ? (
         <MoveSheet
           item={moving.item}
           verb={moving.copy ? "Copy" : "Move"}
           {...moveFrom(moving.item, { space: home, folder: folder ?? null })}
           onClose={() => setMoving(null)}
-          onMove={(to) => {
+          onMove={(to, toName) => {
             const { item, copy } = moving;
             const place = { space: moveFrom(item, { space: home, folder: folder ?? null }).space, folder: to };
-            if (!copy) return act("Moving", () => client.driveMove(item.id, to));
+            if (!copy) return moveTo(item, to, toName);
             // A copy is made at once; undo takes it back (a folder's undo leaves alone what others added since).
             if (item.kind !== "folder")
               return act("Copying", async () => {
@@ -546,15 +589,23 @@ interface FilesProps {
   onCrumb?: (id: string | null) => void;
   onFolder: (id: string) => void;
   onAct: (what: string, work: () => Promise<unknown>) => Promise<boolean>;
-  onName: (d: DriveItem) => void;
+  /** The row whose name is being edited in place, and how to start that. */
+  editing: string | null;
+  onEdit: (id: string | null) => void;
+  /** A new folder being named, drawn first. */
+  draft?: DriveItem | null;
+  /** End an edit: save the name (null keeps it); false when Drive refused it, so the edit stays open. */
+  onName: (d: DriveItem, name: string | null) => Promise<boolean>;
   /** Move it, or with `copy`, copy it: the same picker of where it goes. */
   onMove: (d: DriveItem, copy?: boolean) => void;
+  /** Move it straight into a folder (a drop, or a folder named in the row menu). */
+  onMoveTo: (d: DriveItem, to: string | null, toName: string) => Promise<boolean>;
   onShare: (d: DriveItem) => void;
   onPurge: (d: DriveItem) => void;
   onTrash: (d: DriveItem) => void;
 }
 
-function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, onName, onMove, onShare, onPurge, onTrash }: FilesProps) {
+function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, editing, onEdit, draft, onName, onMove, onMoveTo, onShare, onPurge, onTrash }: FilesProps) {
   const client = useClient();
   const [, setParams] = useSearchParams();
   const [app, setApp] = useState("any");
@@ -562,7 +613,15 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, onName,
   const apps = useMemo(() => [...new Set(items.map((d) => d.app))].sort((a, b) => appName(a).localeCompare(appName(b))), [items]);
   const narrowed = useMemo(() => items.filter((d) => (app === "any" || d.app === app) && (who === "any" || d.by.kind === who)), [items, app, who]);
   const l = useListing(narrowed, { tabs: TABS, initial: "all" as Tab, text: () => "", size: 12 });
+  // The row being dragged, and the folder row it is over.
+  const dragged = useRef<DriveItem | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  // Folders a row can go into straight from its menu: the ones listed beside it (not in search, where they are anywhere).
+  const siblings = q.trim() ? [] : items.filter((d) => d.kind === "folder");
+  const rows = draft ? [draft, ...l.shown] : l.shown;
   const show = (d: DriveItem) => (d.kind === "folder" ? (trash ? undefined : onFolder(d.id)) : setParams((p) => (p.set("item", d.urn), p)));
+  // The folders beside a file, each one choice away in its menu (Drive moves files; a folder stays where it is).
+  const near = (d: DriveItem) => (d.kind === "folder" ? [] : siblings);
   const menu = (d: DriveItem): MenuItem[] => {
     if (trash)
       return [
@@ -572,22 +631,26 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, onName,
     const file = d.kind !== "folder";
     const link = { label: "Copy link", onSelect: () => void navigator.clipboard?.writeText(`${location.origin}/drive?${file ? `item=${encodeURIComponent(d.urn)}` : `folder=${encodeURIComponent(d.id)}`}`) };
     const copy = { label: "Make a copy", onSelect: () => onMove(d, true) };
-    const toTrash = { label: "Move to trash", danger: true, onSelect: () => onTrash(d) };
-    // At most six at the top; the rarer actions sit behind More.
+    const toTrash = { label: "Move to trash", danger: true, separator: true, onSelect: () => onTrash(d) };
+    const rename = { label: "Rename", onSelect: () => onEdit(d.id) };
+    const move: MenuItem = near(d).length
+      ? { label: "Move to", items: [...near(d).slice(0, MOVE_TO_MAX).map((f) => ({ label: f.name, onSelect: () => void onMoveTo(d, f.id, f.name) })), { label: "Another folder", separator: true, onSelect: () => onMove(d) }] }
+      : { label: "Move to", onSelect: () => onMove(d) };
+    // At most six above the trash; the rarer actions sit behind More. Opening the row is the details.
     return file
       ? [
           { label: "Open", onSelect: () => void window.open(openUrl(d.id), "_blank", "noopener") },
-          { label: "Details", onSelect: () => show(d) },
-          { label: "Rename", onSelect: () => onName(d) },
-          { label: "Move", onSelect: () => onMove(d) },
+          rename,
+          move,
           { label: "Share", onSelect: () => onShare(d) },
-          { label: "More", items: [copy, link, { label: "Download", href: openUrl(d.id, true) }, toTrash] },
+          { label: "More", items: [{ label: "Details", onSelect: () => show(d) }, copy, link, { label: "Download", href: openUrl(d.id, true) }] },
+          toTrash,
         ]
       : [
           { label: "Open folder", onSelect: () => onFolder(d.id) },
           { label: "Share", onSelect: () => onShare(d) },
-          { label: "Download", href: zipUrl(d.id) },
-          { label: "More", items: [copy, link, toTrash] },
+          { label: "More", items: [copy, link, { label: "Download", href: zipUrl(d.id) }] },
+          toTrash,
         ];
   };
   const columns: Column<DriveItem>[] = [
@@ -598,8 +661,9 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, onName,
       phone: "title",
       cell: (d) => {
         const I = KIND_ICON[d.kind];
+        if (editing === d.id && !trash) return <NameEdit d={d} icon={I} onDone={(name) => onName(d, name)} />;
         return (
-          <button type="button" className="cell-link w-full text-left" onClick={() => show(d)}>
+          <button type="button" className="cell-link w-full text-left" data-item={d.id} onClick={() => show(d)}>
             <span className="file-tile rounded-lg" data-kind={d.kind}>
               {d.thumbnail ? <img src={thumbUrl(d)} alt="" loading="lazy" decoding="async" /> : <I size={16} />}
             </span>
@@ -628,8 +692,61 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, onName,
     },
     { key: "size", header: "Size", width: "10%", align: "end", hide: "md", cell: (d) => (d.kind === "folder" ? <span className="text-faint">Folder</span> : <span className="text-muted-foreground">{bytes(d.sizeBytes) || "Empty"}</span>) },
     { key: "changed", header: trash ? "Trashed" : "Changed", width: "12%", phone: "meta-end", cell: (d) => <span className="tabular whitespace-nowrap text-muted-foreground">{stamp(trash && d.trashedAt ? d.trashedAt : d.updatedAt)}</span> },
-    { key: "menu", header: <span className="sr-only">Actions</span>, width: "44px", phone: "menu", cell: (d) => <RowMenu label={`Actions for ${d.name}`} items={menu(d)} /> },
+    { key: "menu", header: <span className="sr-only">Actions</span>, width: "44px", phone: "menu", cell: (d) => (d.id === NEW_FOLDER ? null : <RowMenu label={`Actions for ${d.name}`} items={menu(d)} />) },
   ];
+  // F2 names the row in place and Delete trashes it (with an undo); a row dragged onto a folder row moves into it.
+  const rowProps = (d: DriveItem): RowProps => ({
+    // Drive moves files; a folder is a place to drop one.
+    draggable: d.kind !== "folder" && editing !== d.id,
+    "data-drop": over === d.id || undefined,
+    onKeyDown: (e) => {
+      if (e.target instanceof HTMLInputElement || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (d.id === NEW_FOLDER) return;
+      if (e.key === "F2" && d.kind !== "folder") {
+        e.preventDefault();
+        onEdit(d.id);
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        // Focus goes on to the next row (or the one before), so the keyboard keeps its place in the list.
+        const row = e.currentTarget;
+        const next = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector<HTMLElement>("[data-item]");
+        onTrash(d);
+        next?.focus();
+      }
+    },
+    onDragStart: (e) => {
+      dragged.current = d;
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData(DRAG_TYPE, d.id);
+    },
+    onDragEnd: () => {
+      dragged.current = null;
+      setOver(null);
+    },
+    ...(d.kind === "folder" && d.id !== NEW_FOLDER
+      ? {
+          onDragOver: (e: React.DragEvent<HTMLTableRowElement>) => {
+            if (!e.dataTransfer.types.includes(DRAG_TYPE) || dragged.current?.id === d.id) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = "move";
+            if (over !== d.id) setOver(d.id);
+          },
+          onDragLeave: (e: React.DragEvent<HTMLTableRowElement>) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((o) => (o === d.id ? null : o));
+          },
+          onDrop: (e: React.DragEvent<HTMLTableRowElement>) => {
+            const item = dragged.current;
+            if (!e.dataTransfer.types.includes(DRAG_TYPE) || !item || item.id === d.id) return;
+            e.preventDefault();
+            e.stopPropagation();
+            dragged.current = null;
+            setOver(null);
+            void onMoveTo(item, d.id, d.name);
+          },
+        }
+      : {}),
+  });
   const filtered = app !== "any" || who !== "any";
   const trail = path && path.path.length ? (
     <nav aria-label="Folders above" className="flex min-w-0 flex-wrap items-center gap-1">
@@ -676,8 +793,8 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, onName,
           />
         </div>
       </div>
-      {l.shown.length ? (
-        <DataTable label="Files" columns={columns} rows={l.shown} rowKey={(d) => d.id} rowState={(d) => d.kind} />
+      {rows.length ? (
+        <DataTable label="Files" columns={columns} rows={rows} rowKey={(d) => d.id} rowState={(d) => d.kind} rowProps={trash ? undefined : rowProps} />
       ) : (
         <EmptyLine>{q.trim() && !trash ? `No file matches “${q.trim()}”.` : filtered ? "No file here with these filters." : `No ${TAB_LABEL[l.tab].toLowerCase()} here.`}</EmptyLine>
       )}
@@ -950,19 +1067,33 @@ export function fileSubject(f: DriveFileDetail): Subject {
   return { kind: "file", id: f.item.id, title: f.item.name, ...(anchor ? { anchor } : {}) };
 }
 
-export function shareLabel(s: DriveShareView): string {
+/**
+ * Who a share is with, in words: the name Drive gave, else the one the workspace's members and agents list has
+ * for that id, else a plain word. An id is never shown.
+ */
+export function shareLabel(s: DriveShareView, names?: ReadonlyMap<string, string>): string {
   if (s.kind === "link") return "Anyone with the link";
   if (s.kind === "workspace") return s.name ? `Everyone in ${s.name}` : "Another workspace";
-  return s.name ?? s.ref ?? (s.kind === "agent" ? "An agent" : "A person");
+  return s.name ?? (s.ref ? names?.get(s.ref) : undefined) ?? (s.kind === "agent" ? "An agent" : "Someone");
+}
+
+/** The workspace's people and agents by id, as the share sheet's pickers list them, to name who a share is with. */
+function useShareNames(): ReadonlyMap<string, string> {
+  const members = useResource("members", (c) => c.members());
+  const agents = useResource("agents", (c) => c.agents());
+  const people = members.status === "ready" ? members.data.members : null;
+  const bots = agents.status === "ready" ? agents.data : null;
+  return useMemo(() => new Map([...(people ?? []).map((m) => [m.id, m.name] as const), ...(bots ?? []).map((a) => [a.id, a.name] as const)]), [people, bots]);
 }
 
 function Shares({ shares, onRemove }: { shares: DriveShareView[]; onRemove: (s: DriveShareView) => void }) {
+  const names = useShareNames();
   return (
     <ul className="divide-y divide-border">
       {shares.map((s) => (
         <li key={s.id} className="flex items-center gap-3 py-2 text-[0.8125rem]">
           <span className="min-w-0 flex-1">
-            <span className="block truncate">{shareLabel(s)}</span>
+            <span className="block truncate">{shareLabel(s, names)}</span>
             <span className="t-meta block text-faint">
               {s.role === "editor" ? "Can edit" : s.role === "upload" ? "Can upload" : "Can view"}
               {s.expiresAt ? ` · ${left(s.expiresAt)}` : ""}
@@ -977,59 +1108,61 @@ function Shares({ shares, onRemove }: { shares: DriveShareView[]; onRemove: (s: 
   );
 }
 
-function NameSheet({ open, title, initial, onClose, onSave }: { open: boolean; title: string; initial: string; onClose: () => void; onSave: (name: string) => Promise<string | null> }) {
-  const [name, setName] = useState(initial);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+/**
+ * A name edited where it is shown: the stem selected (everything for a folder) so typing replaces it and the
+ * extension stays. Enter or leaving the field saves, Escape keeps the old name. A refused save keeps it open.
+ */
+function NameEdit({ d, icon: I, onDone }: { d: DriveItem; icon: Icon; onDone: (name: string | null) => Promise<boolean> }) {
+  const [name, setName] = useState(d.name);
+  const input = useRef<HTMLInputElement>(null);
+  // Busy while a save is out; done once one landed, so the blur that follows Enter or unmounting saves nothing twice.
+  const busy = useRef(false);
+  const done = useRef(false);
   useEffect(() => {
-    if (open) {
-      setName(initial);
-      setError(null);
-    }
-  }, [open, initial]);
-  const valid = name.trim().length > 0 && name.length <= 255 && !/[/\\]/.test(name);
-  const save = async () => {
-    if (!valid || busy) return;
-    setBusy(true);
-    const e = await onSave(name.trim());
-    setBusy(false);
-    if (e) setError(e);
-    else onClose();
+    const el = input.current;
+    if (!el) return;
+    el.focus();
+    const dot = d.kind === "folder" ? -1 : d.name.lastIndexOf(".");
+    el.setSelectionRange(0, dot > 0 ? dot : d.name.length);
+  }, [d.kind, d.name]);
+  const valid = validName(name);
+  const finish = async (save: boolean) => {
+    if (busy.current || done.current) return;
+    busy.current = true;
+    const ok = await onDone(save && valid ? name.trim() : null);
+    busy.current = false;
+    done.current = ok;
+    if (!ok) input.current?.focus();
   };
   return (
-    <Sheet
-      open={open}
-      onClose={onClose}
-      title={title}
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!valid || busy} onClick={() => void save()}>
-            Save
-          </Button>
-        </>
-      }
-    >
-      <form
-        className="flex flex-col gap-2 px-5 py-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
-      >
-        <label className="flex flex-col gap-1.5">
-          <span className="t-meta text-faint">Name</span>
-          <span className="field rounded-lg">
-            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={255} autoFocus aria-invalid={(name !== "" && !valid) || undefined} />
-          </span>
-        </label>
-        {error ? (
-          <p role="alert" className="t-meta text-destructive">
-            {error}
-          </p>
-        ) : null}
-      </form>
-    </Sheet>
+    <span className="cell-link w-full">
+      <span className="file-tile rounded-lg" data-kind={d.kind}>
+        <I size={16} />
+      </span>
+      <span className="field min-w-0 flex-1 rounded-lg">
+        <input
+          ref={input}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={255}
+          aria-label="Name"
+          aria-invalid={!valid || undefined}
+          autoComplete="off"
+          spellCheck={false}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              if (valid) void finish(true);
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              void finish(false);
+            }
+          }}
+          onBlur={() => void finish(true)}
+        />
+      </span>
+    </span>
   );
 }
 
@@ -1039,7 +1172,7 @@ export function moveFrom(item: DriveItem, page: { space: DriveSpaceChoice; folde
 }
 
 /** Where a file goes: walk the folders of its space and move it to the one shown. */
-function MoveSheet({ item, verb = "Move", space, start, onClose, onMove }: { item: DriveItem; verb?: "Move" | "Copy"; space: DriveSpaceChoice; start: string | null; onClose: () => void; onMove: (to: string | null) => Promise<boolean> }) {
+function MoveSheet({ item, verb = "Move", space, start, onClose, onMove }: { item: DriveItem; verb?: "Move" | "Copy"; space: DriveSpaceChoice; start: string | null; onClose: () => void; onMove: (to: string | null, toName: string) => Promise<boolean> }) {
   const [at, setAt] = useState<string | null>(start);
   const where = at ? { folder: at } : space !== "workspace" ? { space } : {};
   const r = useResource(driveKey(where), (c) => c.drive(where));
@@ -1063,7 +1196,7 @@ function MoveSheet({ item, verb = "Move", space, start, onClose, onMove }: { ite
             variant="primary"
             onClick={() => {
               onClose();
-              void onMove(at);
+              void onMove(at, v?.folder?.name ?? "Drive");
             }}
           >
             {plan ? `Copy ${plural(plan.count, "item")} here` : `${verb} here`}

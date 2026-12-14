@@ -5,7 +5,7 @@ import { fakeClient } from "../src/client/fake";
 import { httpClient } from "../src/client/http";
 import { ClientError } from "../src/client/port";
 import { uploadFile, uploadToRequest } from "../src/lib/upload";
-import { activityLine, activityParts, driveKey, mayAllowEditLinks, moveFrom, spaceFrom, spaceOptions } from "../src/pages/drive";
+import { activityLine, activityParts, driveKey, freshFolderName, mayAllowEditLinks, moveFrom, shareLabel, spaceFrom, spaceOptions, validName } from "../src/pages/drive";
 
 const MiB = 1024 * 1024;
 const blob = (size: number, name = "big.bin") => Object.assign(new Blob([new Uint8Array(size)]), { name });
@@ -171,6 +171,29 @@ describe("the Drive page's activity lines", () => {
     expect(activityParts(row("folder.remembered", { kind: "user", name: "Bob" }), true)).toEqual({ who: "Bob", before: "let agents use ", name: "Reports", after: "" });
     expect(activityParts(row("file.copied", { kind: "user", name: "Bob" }), true)).toEqual({ who: "Bob", before: "made ", name: "Reports", after: " as a copy" });
     expect(activityParts(row("file.trashed", { kind: "agent", name: null }), false)).toEqual({ who: "An agent", before: "moved it to the trash", name: "", after: "" });
+  });
+});
+
+describe("names on the Drive page", () => {
+  const share = (kind: "person" | "agent" | "workspace" | "link", ref: string | null, name: string | null) => ({ id: "shr_1", kind, ref, name, role: "viewer" as const, expiresAt: null });
+  it("names who a share is with from the members and agents lists, and never shows an id", () => {
+    const names = new Map([["usr_ben", "Ben Ito"], ["agt_scout", "Scout"]]);
+    expect(shareLabel(share("person", "usr_ben", null), names)).toBe("Ben Ito");
+    expect(shareLabel(share("agent", "agt_scout", null), names)).toBe("Scout");
+    expect(shareLabel(share("person", "usr_ben", "Former member"), names)).toBe("Former member");
+    expect(shareLabel(share("person", "usr_dev", null), names)).toBe("Someone");
+    expect(shareLabel(share("agent", "agt_gone", null))).toBe("An agent");
+    expect(shareLabel(share("link", null, null))).toBe("Anyone with the link");
+    for (const s of [share("person", "usr_dev", null), share("agent", "agt_gone", null), share("workspace", "org_other", null)]) expect(shareLabel(s)).not.toMatch(/_|urn/);
+  });
+  it("gives a new folder a name nothing beside it has, and takes only names Drive takes", () => {
+    expect(freshFolderName([])).toBe("New folder");
+    expect(freshFolderName([{ name: "new folder" }, { name: "New folder 2" }])).toBe("New folder 3");
+    expect(validName("Board pack")).toBe(true);
+    expect(validName("   ")).toBe(false);
+    expect(validName("a/b")).toBe(false);
+    expect(validName("a\\b")).toBe(false);
+    expect(validName("x".repeat(256))).toBe(false);
   });
 });
 

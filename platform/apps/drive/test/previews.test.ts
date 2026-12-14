@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { getFile, makePreviews, purge, readContent, readThumbnail, renameFile, search, share, sweep, trash, writeFile } from "../src/drive.js";
+import { createFolder, getFile, makePreviews, memoryFiles, memoryFileText, purge, readContent, readThumbnail, rememberFolder, renameFile, search, share, sweep, syncMemory, trash, writeFile } from "../src/drive.js";
 import { MAX_INFLATED_BYTES, MAX_STREAM_BYTES, MAX_STRING_BYTES, MAX_WORK, type PdfStats, pdfText } from "../src/pdftext.js";
 import { PREVIEW_MAX_BYTES, previewKey, type Thumbnailer } from "../src/preview.js";
-import { ADA, BOB, http, ORG, OTHER_ORG, person, text, world } from "./harness.js";
+import { ADA, appP, BOB, http, ORG, OTHER_ORG, person, text, world } from "./harness.js";
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const png = (seed: number) => Uint8Array.from([...PNG, 0, 0, 0, 13, ...text("IHDR"), seed, 1, 2, 3]);
@@ -460,5 +460,48 @@ describe("text inside PDFs", () => {
     expect(w.raw.prepare("SELECT state FROM preview").get()).toEqual({ state: "none" });
     expect((await getFile(w.drive, person(ADA), f.id)).file.excerpt).toBeNull();
     expect(await readContent(w.drive, person(ADA), f.id)).toBeTruthy();
+  });
+
+  it("joins Stored's memory once its text exists, told exactly once, when the folder was remembered while it waited", async () => {
+    const w = previewWorld();
+    const dir = await createFolder(w.drive, person(ADA), { parentId: null, name: "Reports" });
+    const f = await writeFile(w.drive, person(ADA), { name: "report.pdf", bytes: await simplePdf("The otter survey"), folderId: dir.id });
+    const added = () => w.outbox().filter((e) => e.type === "com.admetos.drive.memory.file_added");
+    const stored = appP("stored");
+    // Remembered while the extraction is still pending: nothing is announced, and nothing is readable.
+    expect(w.raw.prepare("SELECT state FROM preview").get()).toEqual({ state: "pending" });
+    await rememberFolder(w.drive, person(BOB), dir.id, true);
+    await syncMemory(w.drive, ORG);
+    expect(added()).toEqual([]);
+    expect((await memoryFiles(w.drive, stored)).items).toEqual([]);
+    await expect(memoryFileText(w.drive, stored, f.id, 1000)).rejects.toMatchObject({ code: "not_found" });
+    // The extraction succeeds: exactly one announcement, and the text it announces can be read.
+    await w.settle();
+    expect(added().map((e) => e.data.fileId)).toEqual([f.id]);
+    expect((await memoryFileText(w.drive, stored, f.id, 1000)).text).toBe("The otter survey\nsecond line");
+    // Later sweeps say nothing more and keep it.
+    await sweep(w.drive);
+    await syncMemory(w.drive, ORG);
+    expect(added()).toHaveLength(1);
+    expect(w.outbox().filter((e) => e.type === "com.admetos.drive.memory.file_removed")).toEqual([]);
+    expect((await memoryFiles(w.drive, stored)).items.map((i) => i.fileId)).toEqual([f.id]);
+  });
+
+  it("is announced once when a pass of the folder already read past the PDF before its text existed", async () => {
+    const w = previewWorld();
+    const dir = await createFolder(w.drive, person(ADA), { parentId: null, name: "Reports" });
+    await rememberFolder(w.drive, person(BOB), dir.id, true);
+    const f = await writeFile(w.drive, person(ADA), { name: "report.pdf", bytes: await simplePdf("The heron count"), folderId: dir.id });
+    // A pass is open on the folder and has read past the file (its walk cursor is beyond it) when the text lands.
+    w.raw.prepare("UPDATE folder SET memory_pass = 'mps_open000001', memory_walk_folder = ?, memory_walk_file = 'fil_zzzzzzzzzz' WHERE id = ?").run(dir.id, dir.id);
+    await w.settle();
+    const added = () => w.outbox().filter((e) => e.type === "com.admetos.drive.memory.file_added");
+    expect(added().map((e) => e.data.fileId)).toEqual([f.id]);
+    // That pass ends without having seen it, and keeps it; the next pass finds it already told.
+    await syncMemory(w.drive, ORG);
+    await syncMemory(w.drive, ORG);
+    expect(added()).toHaveLength(1);
+    expect(w.outbox().filter((e) => e.type === "com.admetos.drive.memory.file_removed")).toEqual([]);
+    expect((await memoryFiles(w.drive, appP("stored"))).items.map((i) => i.fileId)).toEqual([f.id]);
   });
 });
