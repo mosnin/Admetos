@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { decodeJwt } from "jose";
 import { ACCOUNTS_AUDIENCE, EVENTS_AUDIENCE, MemberRoleView, WEB_APP } from "@admetos/contracts";
 import type { RegisteredApp } from "../src/clients.js";
-import { ISSUER, manifest, org, register, setup, tokenRequest, type Env } from "./helpers.js";
+import { MEMBER_ROLE_READS_PER_MINUTE } from "../src/security.js";
+import { ISSUER, follow, location, manifest, org, queryOf, register, setup, startAuthorize, tokenRequest, type Browser, type Env } from "./helpers.js";
 
 /**
  * A member's role, read by the agent layer's machine token (ADR 0076 decision 14, src/member-role.ts).
@@ -30,6 +31,21 @@ async function roleToken(env: Env, app: RegisteredApp, orgSlug: string): Promise
   const res = await machine(env, app, { org: orgSlug, resource: ACCOUNTS_AUDIENCE });
   expect(res.status, JSON.stringify(res.json)).toBe(200);
   return res.json.access_token as string;
+}
+
+/** Sign `who` in to `app` in acme, as its Worker does, and answer the person's real refresh token. */
+async function personRefresh(w: Awaited<ReturnType<typeof world>>, app: RegisteredApp, who: { browser: Browser }, scopes: string[]): Promise<string> {
+  const pending = await startAuthorize(app, { scopes, orgHint: "acme" });
+  let step = await follow(who.browser, pending.url);
+  if (new URL(step.url).pathname.startsWith("/select-org")) {
+    step = await follow(who.browser, location(await who.browser.post("/select-org", { organizationId: w.acme.id, oauth_query: queryOf(step.url) })));
+  }
+  const code = new URL(step.url).searchParams.get("code");
+  expect(code, step.url).toBeTruthy();
+  const tokens = await tokenRequest(w.env, app, new URLSearchParams({ grant_type: "authorization_code", code: code!, code_verifier: pending.verifier, redirect_uri: `https://${app.appId}.example.com/callback` }));
+  expect(tokens.status, JSON.stringify(tokens.json)).toBe(200);
+  expect(typeof tokens.json.refresh_token).toBe("string");
+  return tokens.json.refresh_token as string;
 }
 
 function read(env: Env, path: string, token?: string) {
@@ -130,10 +146,65 @@ describe("a member's role for the agent layer's machine token", () => {
     expect(audit(w.env)).toHaveLength(0);
   });
 
-  it("does not give the agent layer a person's accounts token", async () => {
+  it("does not give the agent layer a person's accounts token, for a real refresh token", async () => {
     const w = await world();
+    const refresh = await personRefresh(w, w.agents, w.acme.owner, ["openid", "offline_access", "org:read"]);
     // Linked to the audience for its machine token, the agent layer still cannot trade a person's refresh token for it.
-    const res = await tokenRequest(w.env, w.agents, new URLSearchParams({ grant_type: "refresh_token", refresh_token: "anything", resource: ACCOUNTS_AUDIENCE }));
+    const res = await tokenRequest(w.env, w.agents, new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, resource: ACCOUNTS_AUDIENCE }));
+    expect(res.status).toBe(400);
     expect(res.json.error).toBe("invalid_target");
+    expect(res.json.access_token).toBeUndefined();
+    // The refusal is about the audience: the same refresh token still refreshes without it.
+    const plain = await tokenRequest(w.env, w.agents, new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh }));
+    expect(plain.status, JSON.stringify(plain.json)).toBe(200);
   });
+
+  it("refuses a person's real accounts token from the Admetos app's refresh exchange", async () => {
+    const w = await world();
+    const refresh = await personRefresh(w, w.web, w.acme.owner, ["openid", "profile", "email", "offline_access", "org:read"]);
+    const res = await tokenRequest(w.env, w.web, new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, resource: ACCOUNTS_AUDIENCE }));
+    expect(res.status, JSON.stringify(res.json)).toBe(200);
+    const token = res.json.access_token as string;
+    expect(decodeJwt(token).aud).toBe(ACCOUNTS_AUDIENCE);
+    const answer = await read(w.env, `/v1/orgs/acme/members/${w.acme.member.id}/role`, token);
+    expect(answer.status).toBe(403);
+    expect(audit(w.env)).toHaveLength(0);
+  });
+
+  it("asks for the app's client as it is now: a disabled client, or one no longer first party, reads nothing", async () => {
+    const w = await world();
+    const token = await roleToken(w.env, w.agents, "acme");
+    const path = `/v1/orgs/acme/members/${w.acme.owner.id}/role`;
+    const row = w.env.sqlite.prepare(`select "metadata" from "oauthClient" where "clientId" = ?`).get(w.agents.clientId) as { metadata: string };
+    const meta = JSON.parse(row.metadata);
+    const firstParty = (on: boolean) => {
+      const next = structuredClone(meta);
+      next.admetos.firstParty = on;
+      w.env.sqlite.prepare(`update "oauthClient" set "metadata" = ? where "clientId" = ?`).run(JSON.stringify(next), w.agents.clientId);
+    };
+    firstParty(false);
+    expect((await read(w.env, path, token)).status).toBe(403);
+    firstParty(true);
+    expect((await read(w.env, path, token)).status).toBe(200);
+    w.env.sqlite.prepare(`update "oauthClient" set "disabled" = 1 where "clientId" = ?`).run(w.agents.clientId);
+    expect((await read(w.env, path, token)).status).toBe(403);
+    w.env.sqlite.prepare(`delete from "oauthClient" where "clientId" = ?`).run(w.agents.clientId);
+    expect((await read(w.env, path, token)).status).toBe(403);
+    expect(audit(w.env)).toHaveLength(1);
+  });
+
+  // Three hundred real requests: seconds on an idle machine, so it gets its own time.
+  it("limits each app's reads per workspace, before anything is read or audited", async () => {
+    const w = await world();
+    const acme = await roleToken(w.env, w.agents, "acme");
+    const globex = await roleToken(w.env, w.agents, "globex");
+    const path = `/v1/orgs/acme/members/${w.acme.owner.id}/role`;
+    for (let i = 0; i < MEMBER_ROLE_READS_PER_MINUTE; i++) expect((await read(w.env, path, acme)).status).toBe(200);
+    const over = await read(w.env, path, acme);
+    expect(over.status).toBe(429);
+    expect(((await over.json()) as { error: string }).error).toBe("rate_limited");
+    expect(audit(w.env)).toHaveLength(MEMBER_ROLE_READS_PER_MINUTE);
+    // Another workspace's count is its own.
+    expect((await read(w.env, `/v1/orgs/globex/members/${w.globex.owner.id}/role`, globex)).status).toBe(200);
+  }, 120_000);
 });
