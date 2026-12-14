@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DRIVE_EDIT_LINK_UPLOADS, DRIVE_MAX_EDIT_LINK_DAYS, DRIVE_MAX_VERSIONS, mayReceiveEvent } from "@admetos/contracts";
 import {
   applyAccountsEvent,
+  applyBulkPlan,
+  planBulk,
   completeRequestUpload,
   createFolder,
   editLink,
@@ -196,6 +198,44 @@ describe("edit links (decision 24)", () => {
     const exp = new Date(w.clock.t + 3 * DAY).toISOString();
     return { w, f, exp };
   }
+
+  it("are ended inside the trash itself, so a restore that lands right after it brings none back", async () => {
+    const { w, exp } = await linked();
+    const owner = person(ADA, "owner");
+    await setEditLinks(w.drive, owner, true);
+    const box = await createFolder(w.drive, owner, { parentId: null, name: "Box" });
+    const single = await writeFile(w.drive, person(ADA), { name: "single.txt", bytes: text("1") });
+    const inner = await writeFile(w.drive, person(ADA), { folderId: box.id, name: "inner.txt", bytes: text("2") });
+    const bulk = await writeFile(w.drive, person(ADA), { name: "bulk.txt", bytes: text("3") });
+    const tokens = new Map<string, string>();
+    for (const f of [single, inner, bulk]) tokens.set(f.id, tok(await share(w.drive, owner, f.id, { grantee: { kind: "link" }, role: "editor", expiresAt: exp })));
+    // Each trash's own batch is followed at once by a restore, before anything the trash does after it commits.
+    const batch = w.drive.db.batch.bind(w.drive.db);
+    let restoreNext: string | null = null;
+    w.drive.db.batch = (async (stmts: Parameters<typeof batch>[0]) => {
+      const out = await batch(stmts);
+      const id = restoreNext;
+      if (id && stmts.some((x) => /trashed_at = \?/.test(String((x as unknown as { sql: string }).sql)))) {
+        restoreNext = null;
+        await restore(w.drive, owner, id);
+      }
+      return out;
+    }) as typeof w.drive.db.batch;
+    restoreNext = single.id;
+    await trash(w.drive, owner, single.id);
+    restoreNext = box.id;
+    await trash(w.drive, owner, box.id);
+    const plan = await planBulk(w.drive, owner, { op: "trash", files: [bulk.id] });
+    restoreNext = bulk.id;
+    await applyBulkPlan(w.drive, owner, { plan: plan.plan, digest: plan.digest, count: 1 });
+    expect(restoreNext).toBeNull();
+    for (const f of [single, inner, bulk]) {
+      expect(w.raw.prepare("SELECT trashed_at FROM file WHERE id = ?").get(f.id)).toEqual({ trashed_at: null });
+      await expect(editLink(w.drive, tokens.get(f.id)!)).rejects.toMatchObject({ code: "not_found" });
+    }
+    expect((w.raw.prepare("SELECT count(*) AS n FROM share WHERE grantee_kind = 'link' AND role = 'editor'").get() as { n: number }).n).toBe(0);
+    expect(w.audit().filter((x) => x.action === "file.unshared").map((x) => x.target).sort()).toEqual([single.id, inner.id, bulk.id].sort());
+  });
 
   it("are never made once turned off, even when they are turned off between the share's check and its write", async () => {
     const { w, f, exp } = await linked();

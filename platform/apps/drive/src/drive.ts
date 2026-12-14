@@ -1175,8 +1175,9 @@ export async function trash(d: Drive, p: Principal, id: string): Promise<void> {
       d.db.prepare(`${sub}UPDATE file SET trashed_at = ?, trashed_via = ?, revision = revision + 1 WHERE folder_id IN (SELECT id FROM t) AND trashed_at IS NULL`).bind(folder.id, now, folder.id),
       d.db.prepare("UPDATE folder SET trashed_at = ? WHERE id = ?").bind(now, folder.id),
       auditStmt(d, folder.org_id, actor, "folder.trashed", folder.id),
+      ...endEditLinksStmts(d, folder.org_id, actor, { sql: "SELECT id FROM file WHERE trashed_via = ?", args: [folder.id] }),
     ]);
-    await endTrashedEditLinks(d, folder.org_id, actor);
+    await afterTrash(d, folder.org_id, actor);
     return;
   }
   const { file } = await fileFor(d, p, id, KEEPER);
@@ -1185,8 +1186,9 @@ export async function trash(d: Drive, p: Principal, id: string): Promise<void> {
     d.db.prepare("UPDATE file SET trashed_at = ?, trashed_via = NULL, revision = revision + 1 WHERE id = ? AND trashed_at IS NULL").bind(now, file.id),
     eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileTrashed, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor) }),
     auditStmt(d, file.org_id, actor, "file.trashed", file.id),
+    ...endEditLinksStmts(d, file.org_id, actor, { sql: "SELECT ?", args: [file.id] }),
   ]);
-  await endTrashedEditLinks(d, file.org_id, actor);
+  await afterTrash(d, file.org_id, actor);
 }
 
 export async function restore(d: Drive, p: Principal, id: string): Promise<void> {
@@ -1350,8 +1352,8 @@ export async function unshare(d: Drive, p: Principal, shareId: string): Promise<
  * sweep claims it; one still being completed was accepted while its request stood, and lands.
  */
 /**
- * Trashing a file ends its edit links, as revoking does, and aborts their uploads still open: restoring the file
- * brings none back. Called after every trash (a file, a folder, a plan), and by the sweep for any left over.
+ * A backstop: every trash ends its files' edit links inside its own transaction (`endEditLinksStmts`), and this
+ * catches any left over, after every trash and in the sweep, ending them and aborting their uploads still open.
  */
 async function endTrashedEditLinks(d: Drive, orgId: string | null, actor: Actor): Promise<void> {
   // Every one, a page at a time, before the trash returns: a link left standing would come back to life on a restore,
@@ -1376,6 +1378,38 @@ async function endTrashedEditLinks(d: Drive, orgId: string | null, actor: Actor)
   }
 }
 const END_LINKS_PAGE = 100;
+
+/**
+ * The statements that end the edit links of the files a trash just trashed, for the trash's own batch: the
+ * revocation's audit rows, then the deletes, committed with the trash or not at all, so no restore can land in
+ * between and keep a link alive. `files` selects candidate file ids; only those now in the trash count.
+ */
+function endEditLinksStmts(d: Drive, orgId: string, actor: Actor, files: { sql: string; args: unknown[] }): D1PreparedStatement[] {
+  const links = `FROM share WHERE org_id = ? AND target_kind = 'file' AND grantee_kind = 'link' AND role = 'editor'
+    AND target_id IN (SELECT id FROM file WHERE trashed_at IS NOT NULL AND id IN (${files.sql}))`;
+  return [
+    d.db
+      .prepare(
+        `INSERT INTO audit_log (id, at, org_id, actor_type, actor_id, action, target, detail, trace_id)
+         SELECT 'aud_' || lower(hex(randomblob(12))), ?, org_id, ?, ?, 'file.unshared', target_id, json_object('share', id, 'reason', 'trashed'), ? ${links}`,
+      )
+      .bind(d.now(), actor.type, actor.id, outboundTraceparent() ?? null, orgId, ...files.args),
+    d.db.prepare(`DELETE ${links}`).bind(orgId, ...files.args),
+  ];
+}
+
+/** After a trash: end the uploads still open through edit links it ended, and catch any link a trash left (the sweep does too). */
+async function afterTrash(d: Drive, orgId: string, actor: Actor): Promise<void> {
+  const { results } = await d.db
+    .prepare("SELECT * FROM upload WHERE org_id = ? AND by_type = 'link' AND status IN ('open', 'completing') AND NOT EXISTS (SELECT 1 FROM share WHERE id = upload.by_id)")
+    .bind(orgId)
+    .all<UploadRow>();
+  for (const u of results) {
+    if (u.status === "open") await abort(d, u);
+    else if (await claimStranded(d, u)) await abort(d, u, "completing");
+  }
+  await endTrashedEditLinks(d, orgId, actor);
+}
 
 async function abortRequestUploads(d: Drive, shareIds: string[]): Promise<void> {
   for (const id of shareIds) {
@@ -2500,9 +2534,11 @@ export async function applyBulkPlan(d: Drive, p: Principal, input: { plan: strin
             ];
     // The outcome first, under the same guard: an applied item and its record commit together or not at all.
     // If the guard fails, the second outcome records the skip; if it held, that insert is ignored.
-    await d.db.batch([outcome(n, file.id, "applied", null, back, guard), ...change, outcome(n, file.id, "skipped", "changed", null), renew()]);
+    // A file this puts in the trash (a trash, or an undo that sends one back) loses its edit links in the same batch.
+    const ends = next.trashedAt !== null ? endEditLinksStmts(d, file.org_id, actor, { sql: "SELECT ?", args: [file.id] }) : [];
+    await d.db.batch([outcome(n, file.id, "applied", null, back, guard), ...change, ...ends, outcome(n, file.id, "skipped", "changed", null), renew()]);
   }
-  if (row.op === "trash") await endTrashedEditLinks(d, p.orgId, actor);
+  await afterTrash(d, p.orgId, actor);
   return finishPlan(d, p, row);
 }
 
@@ -2556,6 +2592,7 @@ async function folderPlanStmts(
         d.db.prepare(`${sub}UPDATE file SET trashed_at = ?, trashed_via = ?, revision = revision + 1 WHERE folder_id IN (SELECT id FROM t) AND trashed_at IS NULL AND ${guard.when}`).bind(folder.id, at, folder.id, ...guard.args),
         auditStmt(d, folder.org_id, actor, "folder.trashed", folder.id, { plan: row.id }, guard),
         d.db.prepare(`UPDATE folder SET trashed_at = ? WHERE id = ? AND ${guard.when}`).bind(at, folder.id, ...guard.args),
+        ...endEditLinksStmts(d, folder.org_id, actor, { sql: "SELECT id FROM file WHERE trashed_via = ?", args: [folder.id] }),
       ]
     : [
         d.db.prepare(`UPDATE file SET trashed_at = NULL, trashed_via = NULL, revision = revision + 1 WHERE trashed_via = ? AND ${guard.when}`).bind(folder.id, ...guard.args),
