@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { HOME_SETTLE_MS, HOME_UNANSWERED_MS, MESSAGING_EVENT_TYPES, RESIDENT_STORED_TOOLS, messagingUrn, type EventEnvelope, type HomeMessage, type HomeRole, type HomeReplyRequest, type SendResult, type TaintLabel } from "@admetos/contracts";
 import { createEvent } from "@admetos/sdk/events";
-import { HomeNotSent, ResidentHost, memoryAlarms, memoryFloor, memoryStore, messagingHome, type GatewayOutcome, type HomePort, type ModelReply, type Person, type ToolSpec } from "../src/index.js";
+import { HomeNotSent, ResidentHost, accountsMembers, memoryAlarms, memoryFloor, memoryStore, messagingHome, type GatewayOutcome, type HomePort, type ModelReply, type Person, type ToolSpec } from "../src/index.js";
 
 /** Residents gain continuity (ADR 0076): memory in Stored through the gateway, and a home conversation in Messaging. */
 
@@ -548,6 +548,28 @@ describe("the home adapter", () => {
       "POST /v1/agents/agt_rabc0000000/messages",
     ]);
     expect(seen.every((s) => s.auth === "Bearer fake-machine-token")).toBe(true);
+  });
+});
+
+describe("the members adapter (ADR 0076 decision 14)", () => {
+  it("asks Accounts for one person's role in the org with the machine token, and throws on anything but an answer", async () => {
+    const seen: { url: string; auth: string | null; org: string }[] = [];
+    const answers: Response[] = [Response.json({ role: "admin" }), Response.json({ role: null }), new Response("{}", { status: 403 }), Response.json({ role: "operator" })];
+    const port = accountsMembers({
+      url: "https://accounts.test/",
+      token: async (org) => `machine-${org}`,
+      fetch: (async (input: string, init: RequestInit) => {
+        seen.push({ url: input, auth: new Headers(init.headers).get("authorization"), org: ORG });
+        expect(init.redirect).toBe("manual");
+        return answers.shift()!;
+      }) as typeof fetch,
+    });
+    const signal = AbortSignal.timeout(1000);
+    expect(await port.role(ORG, "usr_ada00001", signal)).toBe("admin");
+    expect(await port.role(ORG, "usr_bo000001", signal)).toBeNull();
+    await expect(port.role(ORG, "usr_ada00001", signal)).rejects.toThrow(/403/);
+    await expect(port.role(ORG, "usr_ada00001", signal)).rejects.toThrow();
+    expect(seen[0]).toEqual({ url: `https://accounts.test/v1/orgs/${ORG}/members/usr_ada00001/role`, auth: `Bearer machine-${ORG}`, org: ORG });
   });
 });
 
