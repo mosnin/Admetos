@@ -656,7 +656,11 @@ export function createGateway(deps: GatewayDeps) {
     try {
       opened = await open(false);
     } catch (err) {
-      if (err instanceof RpcError) return { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } };
+      if (err instanceof RpcError) {
+        if (quiet) return { error: { code: err.code, message: err.message } };
+        const f = await appFailure(caller, app, tool, err, [token]);
+        return f.withheld ?? f.outcome;
+      }
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/call", reason: reason(err) });
       return unavailable(app, true);
     }
@@ -674,9 +678,9 @@ export function createGateway(deps: GatewayDeps) {
           opened = await open(true);
         } catch (reopen) {
           if (reopen instanceof RpcError) {
-            // The app's own words, on the way to the tool: labelled and scrubbed like any answer it gives.
-            const since = new Date(now()).toISOString();
-            return (await labelled(caller, app, tool, since)) ?? marked(app, tool, scrubbed(caller, app, tool, { error: { code: reopen.code, message: reopen.message, ...(reopen.data !== undefined ? { data: reopen.data } : {}) } }, [token]), since);
+            if (quiet) return { error: { code: reopen.code, message: reopen.message } };
+            const f = await appFailure(caller, app, tool, reopen, [token]);
+            return f.withheld ?? f.outcome;
           }
           log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/call", reason: reason(reopen) });
           return unavailable(app, true);
@@ -690,9 +694,8 @@ export function createGateway(deps: GatewayDeps) {
     } catch (err) {
       if (err instanceof RpcError && quiet) return { error: { code: err.code, message: err.message } };
       if (err instanceof RpcError) {
-        // An app's error is the app's text, as untrusted as its results: labelled the same way (ADR 0040, 0077).
-        const since = new Date(now()).toISOString();
-        return (await labelled(caller, app, tool, since)) ?? marked(app, tool, scrubbed(caller, app, tool, { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } }, [opened.secret, token]), since);
+        const f = await appFailure(caller, app, tool, err, [opened.secret, token]);
+        return f.withheld ?? f.outcome;
       }
       // A session that failed at the transport is not offered to the next call.
       await forgetSession(token, app);
@@ -838,6 +841,23 @@ export function createGateway(deps: GatewayDeps) {
       RAN_WITHHELD.add(withheld);
       return { result: withheld };
     }
+  }
+
+  /**
+   * Every place an app's own JSON-RPC error becomes an answer goes through here:
+   * opening a session, reopening one, a forwarded call and a held call's run.
+   * An app's error is the app's text, as untrusted as its results: the chain is
+   * labelled (ADR 0040), the error scrubbed of the tokens this call holds (ADR
+   * 0075) and marked with the label (ADR 0077). Only an `RpcError` comes here,
+   * and only an app's reply makes one (`downstream.ts`): Accounts' exchange and
+   * the gateway's own refusals never do. `withheld` is set when the label could
+   * not be recorded; the caller then gets that instead of the error.
+   */
+  async function appFailure(caller: Caller, app: CatalogApp, tool: string, err: RpcError, secrets: (string | undefined)[]): Promise<{ outcome: CallOutcome; withheld?: CallOutcome }> {
+    const since = new Date(now()).toISOString();
+    const outcome = scrubbed(caller, app, tool, { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } }, secrets);
+    const withheld = await labelled(caller, app, tool, since);
+    return withheld ? { outcome, withheld } : { outcome: marked(app, tool, outcome, since) };
   }
 
   /**
@@ -1219,16 +1239,16 @@ export function createGateway(deps: GatewayDeps) {
         return heldView(held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
       }
       interrupted = !(err instanceof RpcError);
-      if (err instanceof RpcError) withheld = await labelled(caller, app, held.tool);
-      outcome =
-        err instanceof RpcError
-          ? { error: { code: err.code, message: err.message, ...(err.data !== undefined ? { data: err.data } : {}) } }
-          : { error: { code: -32603, message: "interrupted" } };
+      if (err instanceof RpcError) {
+        const f = await appFailure(caller, app, held.tool, err, [downstreamSecret, token]);
+        withheld = f.withheld;
+        outcome = f.outcome;
+      } else outcome = { error: { code: -32603, message: "interrupted" } };
     }
     // Scrubbed before it is kept, so a follower reading the stored result later sees the same (ADR 0075).
     outcome = scrubbed(caller, app, held.tool, outcome, [downstreamSecret, token]);
-    // The app answered (a result or its own error): labelled. An interruption is the gateway's word and is not.
-    if (!withheld && !interrupted) outcome = marked(app, held.tool, outcome, new Date(now()).toISOString());
+    // The app's result is labelled here; its own error already was, in `appFailure`. An interruption is the gateway's word and is not.
+    if (!withheld && outcome.result !== undefined) outcome = marked(app, held.tool, outcome, new Date(now()).toISOString());
     const heldEffect = declaration(app, held.tool)?.effect ?? "destructive";
     const errorLabel = outcome.error ? labelIn(outcome.error.data) : undefined;
     const result =

@@ -1946,6 +1946,16 @@ describe("scrubbing what leaves (ADR 0075)", () => {
     expect(r.json.error).toEqual({ code: -32600, message: "token [redacted] refused", data: { token: "[redacted]", key: "[redacted]", ...{ _meta: { [UNTRUSTED_OUTPUT_META]: { since: expect.any(String), app: "operate", tool: "create_task" } } } } });
   });
 
+  it("labels and scrubs an app's refusal of the call's first session, as it does on a reopen (ADR 0077)", async () => {
+    await w.tool(await personToken(), "operate_create_task", {});
+    // The same person with a new token: the tool list is known, the session is not, so the call opens one and the app turns it away.
+    const token = await personToken();
+    w.modes.operate = "init-leak";
+    const r = await w.rpc(token, "tools/call", { name: "operate_create_task", arguments: {} });
+    expect(r.json.error).toEqual({ code: -32600, message: "token [redacted] refused", data: { token: "[redacted]", key: "[redacted]", _meta: { [UNTRUSTED_OUTPUT_META]: { since: expect.any(String), app: "operate", tool: "create_task" } } } });
+    expect(JSON.stringify(r.json)).not.toContain(token);
+  });
+
   it("passes on a tool declared to return a credential as it came", async () => {
     const r = await w.rpc(await personToken(), "tools/call", { name: "operate_mint_key", arguments: {} });
     expect((r.json.result?.structuredContent as { key: string }).key).toBe(FAKE_KEY);
