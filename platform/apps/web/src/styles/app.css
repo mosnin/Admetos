@@ -6,76 +6,12 @@
  */
 
 /* ---------- Buttons as links (one look for <a> and <button>) ---------- */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 12px;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.btn-sm {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 0.78125rem;
-}
-.btn-primary {
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
-}
-.btn-primary:hover {
-  background: hsl(var(--primary) / 0.88);
-}
-.btn-secondary {
-  background: hsl(var(--card));
-  color: hsl(var(--foreground));
-  box-shadow: var(--shadow-hairline);
-}
-.btn-secondary:hover {
-  background: hsl(var(--muted));
-}
-.btn-ghost {
-  color: hsl(var(--muted-foreground));
-}
-.btn-ghost:hover {
-  background: var(--section);
-  color: hsl(var(--foreground));
-}
+
 .press-soft {
   transition: background-color var(--dur-instant) linear, box-shadow var(--dur-fast) var(--ease-out);
 }
 
-
 /* A field: search inputs and the like. */
-.field {
-  height: 32px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 10px;
-  background: hsl(var(--card));
-  box-shadow: inset 0 0 0 1px hsl(var(--border));
-  transition: box-shadow var(--dur-fast) linear;
-  min-width: 0;
-}
-.field:focus-within {
-  box-shadow: inset 0 0 0 1px hsl(var(--accent) / 0.6), 0 0 0 3px hsl(var(--accent) / 0.14);
-}
-.field input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  background: transparent;
-  outline: none;
-  font-size: 0.8125rem;
-}
-.field input::placeholder {
-  color: hsl(var(--faint));
-}
 
 /* ---------- Page body ---------- */
 .page {
@@ -87,32 +23,6 @@
   gap: 20px;
 }
 /* A section surface: one outline, a heading row, a body. */
-.surf {
-  background: hsl(var(--card));
-  box-shadow: inset 0 0 0 1px hsl(var(--border));
-  min-width: 0;
-}
-.surf-h {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 14px 16px 0 18px;
-}
-.surf-t {
-  font-size: 0.9375rem;
-  line-height: 1.25rem;
-  font-weight: 560;
-  letter-spacing: -0.01em;
-}
-.surf-m {
-  margin-top: 2px;
-  font-size: 0.75rem;
-  line-height: 1rem;
-  color: hsl(var(--faint));
-}
-.surf-b {
-  padding: 12px 16px 16px;
-}
 
 /* ---------- KPI row ---------- */
 .kpis {
@@ -271,39 +181,6 @@ a.st:hover {
 }
 
 /* ---------- Chips ---------- */
-.chip {
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 7px;
-  font-size: 0.75rem;
-  font-weight: 500;
-  white-space: nowrap;
-  max-width: 100%;
-  min-width: 0;
-  color: hsl(var(--muted-foreground));
-  background: hsl(var(--foreground) / 0.055);
-}
-.chip[data-tone="accent"] {
-  color: hsl(var(--accent));
-  background: hsl(var(--accent) / 0.1);
-}
-.chip[data-tone="success"] {
-  color: hsl(var(--success));
-  background: hsl(var(--success) / 0.11);
-}
-.chip[data-tone="warning"] {
-  color: hsl(var(--warning));
-  background: hsl(var(--warning) / 0.12);
-}
-.chip[data-tone="danger"] {
-  color: hsl(var(--destructive));
-  background: hsl(var(--destructive) / 0.1);
-}
-.chip > svg {
-  flex: none;
-}
 
 /* ---------- Needs you ---------- */
 .cards3 {
@@ -395,37 +272,6 @@ a.st:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.tabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  background: hsl(var(--muted) / 0.7);
-}
-.tab {
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 10px;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: hsl(var(--muted-foreground));
-  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.tab:hover {
-  color: hsl(var(--foreground));
-}
-.tab[aria-selected="true"] {
-  background: hsl(var(--card));
-  color: hsl(var(--foreground));
-  box-shadow: var(--shadow-hairline);
-}
-.tab-n {
-  font-size: 0.75rem;
-  font-weight: 450;
-  color: hsl(var(--faint));
 }
 
 .dt {
@@ -764,12 +610,6 @@ a.feed-a:hover {
   .cards3 > :nth-child(3) {
     display: flex;
   }
-  .surf-h {
-    padding: 12px 12px 0 14px;
-  }
-  .surf-b {
-    padding: 10px 10px 12px;
-  }
   .tbar {
     padding: 10px 12px;
   }
@@ -777,13 +617,6 @@ a.feed-a:hover {
     width: 100%;
     overflow-x: auto;
     scrollbar-width: none;
-  }
-  .tbar > [role="tablist"] .tab {
-    flex: 1 0 auto;
-    justify-content: center;
-    gap: 4px;
-    padding: 0 6px;
-    font-size: 0.75rem;
   }
   .tbar-r {
     margin-left: 0;
@@ -898,10 +731,6 @@ a.feed-a:hover {
   overflow-wrap: anywhere;
 }
 /* A detail view's lead: the one sentence that says what this is, above the facts. */
-.sheet-lead {
-  padding: 16px 20px 4px;
-  font-size: 0.9375rem;
-}
 
 /* A short list inside a section: one 52px row per record, a logo or orb, two lines, a figure at the end. */
 .list {
@@ -937,10 +766,6 @@ button.list-r:hover {
 @media (max-width: 639px) {
   .vtabs > [role="tablist"] {
     width: 100%;
-  }
-  .vtabs .tab {
-    flex: 1 0 auto;
-    justify-content: center;
   }
 }
 

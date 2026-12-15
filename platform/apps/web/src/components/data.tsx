@@ -1,30 +1,32 @@
-// The dashboard pieces every screen builds from: a section surface, a stat tile, a ticked meter, a status
-// chip, tabs that carry counts, a search field, a row menu and pagination. Screens compose these and never
-// restyle them by hand, so a table on Home and a table in Governance are the same table.
-// Anatomy follows the owner's chosen reference (a sectioned card, an "up next" strip and a dense table with
-// tabs, filters, chips, inline meters, row menus and pagination), rebuilt in Admetos tokens.
+// The data pieces Admetos's dashboards need and Podium has no counterpart for: a stat tile, a ticked meter,
+// weekly bars, a row menu, a dense table with its listing state, filter and footer, and a record's facts. Each
+// is drawn with Podium's tokens and composed from Podium's primitives where one exists: a section is Podium's
+// Panel (components/page.tsx), a state is a Badge, tabs are Segmented, a search is an Input, a filter is a
+// secondary Button (components/ui.tsx). Screens compose these and never restyle them by hand.
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { LiveWork } from "../client/types";
 import { ChevronDown, ChevronLeft, ChevronRight, CheckCircle, Clock, ErrorCircle, Hourglass, type Icon, More, Play, Search, Stopped } from "./icons";
-import { LiveNumber } from "./live-number";
 import { PageHeader } from "./page";
-import { useCrumb } from "./ui";
+import { Badge, Button, cx, inputCls, useCrumb } from "./ui";
 
-/** A section of a page: one outlined surface with a heading row (title, a quiet count line, actions). */
+/**
+ * A section of a page: Podium's Panel (a soft frame with a quiet label, holding a card), with a count line beside
+ * the label and the actions at its right end. `flush` gives the card's body to a table or a list, edge to edge.
+ */
 export function Section({ title, meta, actions, children, flush, className = "", id }: { title: ReactNode; meta?: ReactNode; actions?: ReactNode; children: ReactNode; flush?: boolean; className?: string; id?: string }) {
   const h = useId();
   return (
-    <section className={`surf rounded-xl ${className}`} aria-labelledby={h} id={id}>
-      <div className="surf-h">
-        <div className="min-w-0">
-          <h2 id={h} className="surf-t">
+    <section className={cx("rounded-[20px] border border-border bg-subtle p-1.5", className)} aria-labelledby={h} id={id}>
+      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1.5 px-3.5 pt-1 pb-1.5">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <h2 id={h} className="min-w-0 truncate text-[14px] font-normal text-muted-foreground">
             {title}
           </h2>
-          {meta ? <div className="surf-m">{meta}</div> : null}
+          {meta ? <span className="tabular min-w-0 truncate text-[13px] text-faint max-sm:hidden">{meta}</span> : null}
         </div>
-        {actions ? <div className="ml-auto flex shrink-0 items-center gap-1.5">{actions}</div> : null}
+        {actions ? <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">{actions}</div> : null}
       </div>
-      <div className={flush ? "" : "surf-b"}>{children}</div>
+      <div className={cx("overflow-hidden rounded-[14px] bg-card shadow-[0_0_0_0.5px_rgb(0_0_0/0.06),0_1px_2px_rgb(0_0_0/0.04)] dark:shadow-[inset_0_0_0_1px_hsl(var(--border))]", !flush && "px-5 py-4")}>{children}</div>
     </section>
   );
 }
@@ -101,59 +103,23 @@ const STATE: Record<LiveWork["state"], { word: string; icon: Icon; tone: "accent
 };
 export const stateWord = (s: LiveWork["state"]) => STATE[s].word;
 
+const BADGE_TONE = { accent: "accent", warning: "warn", success: "live", danger: "danger", neutral: "muted" } as const;
+
 /** A state as a word with a glyph on a tint: never colour alone, never a dot. */
 export function StatusChip({ state }: { state: LiveWork["state"] }) {
   const s = STATE[state];
-  return <Chip tone={s.tone} icon={s.icon}>{s.word}</Chip>;
-}
-
-export function Chip({ children, tone = "neutral", icon: I }: { children: ReactNode; tone?: "accent" | "warning" | "success" | "danger" | "neutral"; icon?: Icon }) {
   return (
-    <span className="chip rounded-lg" data-tone={tone}>
-      {I ? <I size={12} /> : null}
-      <span className="truncate">{children}</span>
-    </span>
-  );
-}
-
-/** Tabs that carry counts. One tab stop; the arrows move within it (STANDARD section 9). */
-export function Tabs<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string; count?: number }[]; onChange: (v: T) => void; label: string }) {
-  return (
-    <div role="tablist" aria-label={label} className="tabs rounded-lg">
-      {options.map((o, i) => (
-        <button
-          key={o.value}
-          role="tab"
-          type="button"
-          aria-selected={o.value === value}
-          tabIndex={o.value === value ? 0 : -1}
-          onKeyDown={(e) => {
-            const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-            if (!d) return;
-            const n = (i + d + options.length) % options.length;
-            onChange(options[n]!.value);
-            (e.currentTarget.parentElement?.children[n] as HTMLElement | undefined)?.focus();
-          }}
-          onClick={() => onChange(o.value)}
-          className="tab rounded-lg"
-        >
-          {o.label}
-          {o.count !== undefined ? (
-            <span className="tab-n tabular">
-              <LiveNumber value={o.count} />
-            </span>
-          ) : null}
-        </button>
-      ))}
-    </div>
+    <Badge tone={BADGE_TONE[s.tone]} icon={s.icon}>
+      {s.word}
+    </Badge>
   );
 }
 
 export function SearchField({ value, onChange, label, placeholder, className = "" }: { value: string; onChange: (v: string) => void; label: string; placeholder?: string; className?: string }) {
   return (
-    <label className={`field rounded-lg ${className}`}>
-      <Search size={16} className="shrink-0 text-faint" />
-      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={placeholder ?? label} />
+    <label className={cx("relative flex h-8 min-w-0 items-center", className)}>
+      <Search size={16} className="pointer-events-none absolute left-3 text-faint" />
+      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={placeholder ?? label} className={cx(inputCls, "h-8 rounded-full py-0 pl-9 text-[13px]")} />
     </label>
   );
 }
@@ -464,11 +430,11 @@ export function FilterMenu<T extends string | number>({ label, value, options, o
       label={label}
       items={options.map((o) => ({ label: o.label, checked: o.value === value, onSelect: () => onChange(o.value) }))}
       trigger={({ open, toggle, ref }) => (
-        <button ref={ref} type="button" className="btn btn-secondary press rounded-lg" aria-haspopup="menu" aria-expanded={open} aria-label={`${label}: ${chosen.label}`} onClick={toggle}>
+        <Button ref={ref} size="sm" aria-haspopup="menu" aria-expanded={open} aria-label={`${label}: ${chosen.label}`} onClick={toggle}>
           {I ? <I size={16} className="text-faint" /> : null}
           <span className="truncate">{chosen.label}</span>
           <ChevronDown size={14} className="text-faint" />
-        </button>
+        </Button>
       )}
     />
   );

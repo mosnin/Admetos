@@ -10,8 +10,9 @@ import { Orb } from "./agent";
 import { BrandLogo } from "./brand-logo";
 import { Hourglass } from "./icons";
 import { Discussion, PresenceStack } from "./collab";
-import { Chip } from "./kit";
-import { Button, Pill, Row, Sheet } from "./ui";
+import { Badge, type BadgeTone, Button } from "./ui";
+import { GroupRow, MetaPill } from "./group-list";
+import { Sheet } from "./sheet";
 
 const EFFECT_WORD: Record<Approval["effect"], string> = { read: "Reads", write: "Changes records", destructive: "Cannot be undone", external: "Reaches people outside" };
 
@@ -45,12 +46,12 @@ export function useVote(onDone: (a: Approval) => void) {
 export function ApprovalRow({ a, onDone, onOpen }: { a: Approval; onDone: (a: Approval) => void; onOpen: () => void }) {
   const { vote, busy, online } = useVote(onDone);
   return (
-    <Row
+    <GroupRow
       onClick={onOpen}
       lead={<Orb agent={{ id: a.agent.id, state: "working" }} />}
       title={a.summary}
-      sub={reachLine(a)}
-      end={
+      meta={<MetaPill>{reachLine(a)}</MetaPill>}
+      right={
         a.mayVote ? (
           <span className="flex gap-1.5" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
             <Button size="sm" variant="ghost" disabled={!online || busy !== null} onClick={() => vote(a, "deny")}>
@@ -61,18 +62,18 @@ export function ApprovalRow({ a, onDone, onOpen }: { a: Approval; onDone: (a: Ap
             </Button>
           </span>
         ) : (
-          <Pill>{a.votesNeeded > 0 ? `${a.votesNeeded} more needed` : "Decided"}</Pill>
+          <MetaPill>{a.votesNeeded > 0 ? `${a.votesNeeded} more needed` : "Decided"}</MetaPill>
         )
       }
     />
   );
 }
 
-export const EFFECT_CHIP: Record<Approval["effect"], { word: string; tone: "neutral" | "warning" | "danger" }> = {
-  read: { word: "Reads only", tone: "neutral" },
-  write: { word: "Changes records", tone: "neutral" },
+export const EFFECT_CHIP: Record<Approval["effect"], { word: string; tone: BadgeTone }> = {
+  read: { word: "Reads only", tone: "muted" },
+  write: { word: "Changes records", tone: "muted" },
   destructive: { word: "Destructive", tone: "danger" },
-  external: { word: "Reaches outside", tone: "warning" },
+  external: { word: "Reaches outside", tone: "warn" },
 };
 
 /** The held call as a card in the "needs you" strip: who, what, reach, cost, time left, and the vote. */
@@ -91,9 +92,9 @@ export function ApprovalCard({ a, onDone, onOpen }: { a: Approval; onDone: (a: A
             Asked {short(a.requestedAt) === "now" ? "just now" : `${short(a.requestedAt)} ago`}
           </span>
         </span>
-        <Chip tone={soon ? "warning" : "neutral"} icon={Hourglass}>
+        <Badge tone={soon ? "warn" : "muted"} icon={Hourglass}>
           {left(a.expiresAt)}
-        </Chip>
+        </Badge>
       </header>
       <button type="button" className="ac-s" onClick={onOpen}>
         {a.summary}
@@ -111,10 +112,10 @@ export function ApprovalCard({ a, onDone, onOpen }: { a: Approval; onDone: (a: A
             {appName(a.app)}
           </span>
         )}
-        <Chip tone={effect.tone}>{effect.word}</Chip>
-        {a.reach !== null ? <Chip>{`${a.reach} ${a.reach === 1 ? "record" : "records"}`}</Chip> : null}
-        {a.costMicros ? <Chip>{`Up to ${money(a.costMicros)}`}</Chip> : null}
-        <Chip>{a.undoable ? "Undoable" : "No undo"}</Chip>
+        <Badge tone={effect.tone}>{effect.word}</Badge>
+        {a.reach !== null ? <Badge>{`${a.reach} ${a.reach === 1 ? "record" : "records"}`}</Badge> : null}
+        {a.costMicros ? <Badge>{`Up to ${money(a.costMicros)}`}</Badge> : null}
+        <Badge>{a.undoable ? "Undoable" : "No undo"}</Badge>
       </div>
       <footer className="ac-v">
         {error ? (
@@ -134,7 +135,7 @@ export function ApprovalCard({ a, onDone, onOpen }: { a: Approval; onDone: (a: A
             </Button>
           </>
         ) : (
-          <Pill>{a.votesNeeded > 0 ? `${a.votesNeeded} more needed` : "Decided"}</Pill>
+          <MetaPill>{a.votesNeeded > 0 ? `${a.votesNeeded} more needed` : "Decided"}</MetaPill>
         )}
       </footer>
     </article>

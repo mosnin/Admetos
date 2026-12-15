@@ -7,13 +7,16 @@ import type { Agent, AgentRun, AgentState, LiveWork } from "../client/types";
 import { AgentStateChip, ColourPicker, metShare, Orb, StateBar, STATE_WORD } from "../components/agent";
 import { BrandLogo } from "../components/brand-logo";
 import { Agents, ArrowRight, Chat, ChevronLeft, Gauge, Governance, Pause, Play, Wallet } from "../components/icons";
-import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, Sparkbars, StatTile, StatusChip, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
+import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, Sparkbars, StatTile, StatusChip, TableFoot, TickMeter, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { Avatar, EmptyLine, EmptyState, Row, Sheet } from "../components/ui";
+import { Avatar, buttonCls, Empty, Modal, Segmented } from "../components/ui";
 import { useClient, useOnline, useRefresh, useResource } from "../lib/data";
 import { appName, money, relative, stamp } from "../lib/format";
 import { useShell } from "../shell";
+import { EmptyNote } from "../components/page";
+import { GroupRow } from "../components/group-list";
+import { Sheet } from "../components/sheet";
 
 type Tab = "all" | AgentState;
 const TABS: Record<Tab, (a: Agent) => boolean> = {
@@ -85,7 +88,7 @@ export function AgentsPage() {
           sub={agents.status === "ready" && agents.data.length ? agentsSummary(agents.data) : " "}
           actions={
             agents.status === "ready" && !agents.data.length ? null : (
-              <button type="button" className="btn btn-primary press rounded-full" onClick={add}>
+              <button type="button" className={buttonCls("primary", "sm")} onClick={add}>
                 Add agent
               </button>
             )
@@ -104,15 +107,13 @@ export function AgentsPage() {
                 <Roster list={list} solo={solo} onPause={pause} />
               </>
             ) : (
-              <EmptyState
+              <Empty
                 title="No agents yet"
-                line="Agents you own or may use show up here, wherever they run."
                 action={
-                  <button type="button" className="btn btn-primary press rounded-full" onClick={add}>
+                  <button type="button" className={buttonCls("primary")} onClick={add}>
                     Add agent
                   </button>
-                }
-              />
+                }>Agents you own or may use show up here, wherever they run.</Empty>
             )
           }
         </Load>
@@ -224,7 +225,7 @@ function Roster({ list, solo, onPause }: { list: Agent[]; solo: boolean; onPause
             cell: (a: Agent) =>
               a.owner ? (
                 <span className="inline-flex max-w-full min-w-0 items-center gap-2">
-                  <Avatar name={a.owner.name} size={20} />
+                  <Avatar actor={{ type: "user", name: a.owner.name }} size={20} />
                   <span className="truncate">{a.owner.name}</span>
                 </span>
               ) : (
@@ -285,9 +286,9 @@ function Roster({ list, solo, onPause }: { list: Agent[]; solo: boolean; onPause
   return (
     <Section title="Roster" meta={`Busiest first · showing ${l.shown.length} of ${l.rows.length}`} flush>
       <div className="tbar">
-        <Tabs label="Agents by state" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: tabLabel(t), count: l.count(t) }))} />
+        <Segmented label="Agents by state" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: tabLabel(t), count: l.count(t) }))} />
         <div className="tbar-r">
-          <SearchField label="Search agents" value={l.q} onChange={l.setQ} className="w-56 max-md:w-full" />
+          <SearchField label="Search agents" value={l.q} onChange={l.setQ} className="w-44 max-md:w-full" />
           <FilterMenu
             label="Where it runs"
             value={home}
@@ -313,7 +314,7 @@ function Roster({ list, solo, onPause }: { list: Agent[]; solo: boolean; onPause
       {l.shown.length ? (
         <DataTable label="Agents" columns={columns} rows={l.shown} rowKey={(a) => a.id} rowState={(a) => a.state} lead={42} />
       ) : (
-        <EmptyLine>{l.q ? `No agent matches “${l.q}”.` : filtered ? "No agent here with these filters." : `No ${tabLabel(l.tab).toLowerCase()} agents.`}</EmptyLine>
+        <EmptyNote>{l.q ? `No agent matches “${l.q}”.` : filtered ? "No agent here with these filters." : `No ${tabLabel(l.tab).toLowerCase()} agents.`}</EmptyNote>
       )}
       <TableFoot shown={l.shown.length} total={l.rows.length} note={`${narrowed.filter((a) => a.mode === "always_on").length} always on`} page={l.page} pages={l.pages} onPage={l.setPage} />
     </Section>
@@ -328,13 +329,30 @@ function AddAgentSheet({ open, onClose }: { open: boolean; onClose: () => void }
     { title: "From another platform", sub: "Bring an agent that runs elsewhere, by its endpoint or MCP server" },
   ];
   return (
-    <Sheet open={open} onClose={onClose} title="Add an agent">
-      <div className="py-2">
-        {ways.map((w) => (
-          <Row key={w.title} href={w.href} title={w.title} sub={w.sub} end={w.href ? <ArrowRight size={16} className="text-faint" /> : <span className="t-meta text-faint">Coming</span>} />
-        ))}
+    <Modal open={open} onClose={onClose} title="Add an agent">
+      <div className="-mx-2 grid gap-1">
+        {ways.map((w) => {
+          const body = (
+            <>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[14px] font-medium">{w.title}</span>
+                <span className="block text-[13px] text-muted-foreground">{w.sub}</span>
+              </span>
+              {w.href ? <ArrowRight size={16} className="shrink-0 text-faint" /> : <span className="shrink-0 text-xs text-faint">Coming</span>}
+            </>
+          );
+          return w.href ? (
+            <a key={w.title} href={w.href} className="press flex items-center gap-3 rounded-[14px] px-3 py-2.5 transition-colors duration-150 hover:bg-row-hover">
+              {body}
+            </a>
+          ) : (
+            <div key={w.title} className="flex items-center gap-3 rounded-[14px] px-3 py-2.5">
+              {body}
+            </div>
+          );
+        })}
       </div>
-    </Sheet>
+    </Modal>
   );
 }
 
@@ -412,12 +430,12 @@ export function AgentPage() {
           actions={
             a ? (
               <>
-                <Link to={`/chat/${a.id}`} className="btn btn-secondary press rounded-full">
+                <Link to={`/chat/${a.id}`} className={buttonCls("secondary", "sm")}>
                   <Chat size={16} />
                   Chat
                 </Link>
                 {a.state === "offline" ? null : (
-                  <button type="button" className={`btn ${a.state === "paused" ? "btn-primary" : "btn-secondary"} press rounded-full`} disabled={busy || !online} onClick={toggle}>
+                  <button type="button" className={buttonCls(a.state === "paused" ? "primary" : "secondary")} disabled={busy || !online} onClick={toggle}>
                     {a.state === "paused" ? <Play size={16} /> : <Pause size={16} />}
                     {a.state === "paused" ? "Resume" : "Pause"}
                   </button>
@@ -473,7 +491,7 @@ export function AgentPage() {
                       ))}
                     </ul>
                   ) : (
-                    <EmptyLine>No standing mandates. Each change it makes asks first.</EmptyLine>
+                    <EmptyNote>No standing mandates. Each change it makes asks first.</EmptyNote>
                   )}
                 </Section>
                 <Section title="Can use" meta={connections.length ? `${connections.length} ${connections.length === 1 ? "connection" : "connections"}` : "Nothing granted"} flush>
@@ -493,7 +511,7 @@ export function AgentPage() {
                       ))}
                     </ul>
                   ) : (
-                    <EmptyLine>No connections granted to {agent.name}.</EmptyLine>
+                    <EmptyNote>No connections granted to {agent.name}.</EmptyNote>
                   )}
                 </Section>
               </div>
@@ -585,21 +603,21 @@ function Runs({ runs, agent }: { runs: AgentRun[]; agent: Agent }) {
       {runs.length ? (
         <>
           <div className="tbar">
-            <Tabs label="Runs by state" value={l.tab} onChange={l.setTab} options={(Object.keys(RUN_TABS) as RunTab[]).map((t) => ({ value: t, label: RUN_TAB_LABEL[t], count: l.count(t) }))} />
+            <Segmented label="Runs by state" value={l.tab} onChange={l.setTab} options={(Object.keys(RUN_TABS) as RunTab[]).map((t) => ({ value: t, label: RUN_TAB_LABEL[t], count: l.count(t) }))} />
             <div className="tbar-r">
-              <SearchField label="Search runs" value={l.q} onChange={l.setQ} className="w-56 max-md:w-full" />
+              <SearchField label="Search runs" value={l.q} onChange={l.setQ} className="w-44 max-md:w-full" />
             </div>
           </div>
-          {l.shown.length ? <DataTable label={`Runs by ${agent.name}`} columns={columns} rows={l.shown} rowKey={(r) => r.id} /> : <EmptyLine>{l.q ? `No run matches “${l.q}”.` : `No ${RUN_TAB_LABEL[l.tab].toLowerCase()} runs.`}</EmptyLine>}
+          {l.shown.length ? <DataTable label={`Runs by ${agent.name}`} columns={columns} rows={l.shown} rowKey={(r) => r.id} /> : <EmptyNote>{l.q ? `No run matches “${l.q}”.` : `No ${RUN_TAB_LABEL[l.tab].toLowerCase()} runs.`}</EmptyNote>}
           <TableFoot shown={l.shown.length} total={l.rows.length} page={l.page} pages={l.pages} onPage={l.setPage} />
         </>
       ) : (
-        <EmptyLine>{agent.name} has not run yet. Its runs show up here as they start.</EmptyLine>
+        <EmptyNote>{agent.name} has not run yet. Its runs show up here as they start.</EmptyNote>
       )}
       <Sheet open={open !== null} onClose={() => setOpen(null)} title="Run">
         {open ? (
           <>
-            <p className="sheet-lead">{open.title}</p>
+            <p className="px-5 pt-4 pb-1 text-[15px]">{open.title}</p>
             <Facts
               rows={[
                 ["Status", <StatusChip key="s" state={RUN_STATE[open.outcome]} />],

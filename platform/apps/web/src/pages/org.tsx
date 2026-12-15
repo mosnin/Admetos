@@ -7,14 +7,16 @@ import { Link, useSearchParams } from "react-router";
 import type { Agent, Member, Team } from "../client/types";
 import { agentCounts, Orb } from "../components/agent";
 import { Agents, Clock, Mail, Person } from "../components/icons";
-import { Chip, type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
+import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { Avatar, EmptyLine, EmptyState, Sheet } from "../components/ui";
+import { Avatar, Badge, buttonCls, Empty, Segmented } from "../components/ui";
 import { useResource } from "../lib/data";
 import { now, relative, stamp } from "../lib/format";
 import { accountsUrl } from "../lib/links";
 import { useShell } from "../shell";
+import { EmptyNote } from "../components/page";
+import { Sheet } from "../components/sheet";
 
 const ROLE: Record<Member["role"], string> = { owner: "Owner", admin: "Admin", member: "Member" };
 
@@ -73,7 +75,7 @@ export function OrgPage() {
   const manage = viewer ? accountsUrl(viewer.workspace, "members") : "#";
   const solo = viewer?.workspace.personal ?? false;
   const invite = (label: string) => (
-    <a href={manage} className="btn btn-primary press rounded-full">
+    <a href={manage} className={buttonCls("primary", "sm")}>
       {label}
     </a>
   );
@@ -91,7 +93,7 @@ export function OrgPage() {
                 <Teams members={members} teams={teams} manage={manage} />
               </>
             ) : (
-              <EmptyState title="Invite people" line="Work beside other people and their agents. They see what you share, nothing more." action={invite("Invite people")} />
+              <Empty title="Invite people" action={invite("Invite people")}>Work beside other people and their agents. They see what you share, nothing more.</Empty>
             )
           }
         </Load>
@@ -136,7 +138,7 @@ function Who({ m, onOpen }: { m: Member; onOpen: () => void }) {
   return (
     <button type="button" className="cell-link w-full text-left" onClick={onOpen}>
       {/* Presence is the one dot the app draws, and only for a person (owner's rule). */}
-      <Avatar name={m.name} size={28} online={m.invited ? undefined : m.online} />
+      <Avatar actor={{ type: "user", name: m.name }} size={28} online={m.invited ? undefined : m.online} />
       <span className="min-w-0">
         <span className="cell-t">{m.name}</span>
         <span className="cell-s">{m.email}</span>
@@ -151,7 +153,7 @@ function TeamChips({ ids, names }: { ids: string[]; names: Map<string, string> }
     <span className="flex max-w-full min-w-0 items-center gap-1 overflow-hidden">
       {ids.slice(0, 2).map((id) => (
         <span key={id} className="flex min-w-0 shrink">
-          <Chip>{names.get(id) ?? "A removed team"}</Chip>
+          <Badge>{names.get(id) ?? "A removed team"}</Badge>
         </span>
       ))}
       {ids.length > 2 ? <span className="t-meta shrink-0 tabular text-faint">+{ids.length - 2}</span> : null}
@@ -171,7 +173,7 @@ function People({ members, teams, manage, owns }: { members: Member[]; teams: Te
   const columns: Column<Member>[] = [
     { key: "who", header: "Person", width: "32%", phone: "title", cell: (m) => <Who m={m} onOpen={() => show(m)} /> },
     { key: "teams", header: "Teams", width: "24%", hide: "md", cell: (m) => <TeamChips ids={m.teams} names={names} /> },
-    { key: "role", header: "Role", width: "11%", phone: "end", cell: (m) => (m.role === "member" ? <span className="text-muted-foreground">Member</span> : <Chip tone="accent">{ROLE[m.role]}</Chip>) },
+    { key: "role", header: "Role", width: "11%", phone: "end", cell: (m) => (m.role === "member" ? <span className="text-muted-foreground">Member</span> : <Badge tone="accent">{ROLE[m.role]}</Badge>) },
     { key: "agents", header: "Agents", width: "9%", align: "end", hide: "lg", cell: (m) => <span className={`tabular ${owns(m) ? "" : "text-faint"}`}>{owns(m)}</span> },
     { key: "seen", header: "Around", width: "18%", phone: "meta", cell: (m) => <span className={m.online ? "" : "text-muted-foreground"}>{presence(m)}</span> },
     {
@@ -194,9 +196,9 @@ function People({ members, teams, manage, owns }: { members: Member[]; teams: Te
   return (
     <Section title="People" meta={peopleLine(memberCounts(members, teams))} flush>
       <div className="tbar">
-        <Tabs label="People by presence and role" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
+        <Segmented label="People by presence and role" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
         <div className="tbar-r">
-          <SearchField label="Search people" value={l.q} onChange={l.setQ} className="w-56 max-md:w-full" />
+          <SearchField label="Search people" value={l.q} onChange={l.setQ} className="w-44 max-md:w-full" />
           <FilterMenu
             label="Team"
             value={team}
@@ -208,7 +210,7 @@ function People({ members, teams, manage, owns }: { members: Member[]; teams: Te
           />
         </div>
       </div>
-      {l.shown.length ? <DataTable label="People" columns={columns} rows={l.shown} rowKey={(m) => m.id} /> : <EmptyLine>{l.q ? `No one matches “${l.q}”.` : l.tab === "here" ? "No one is here right now." : `No one here is ${TAB_LABEL[l.tab].toLowerCase()}.`}</EmptyLine>}
+      {l.shown.length ? <DataTable label="People" columns={columns} rows={l.shown} rowKey={(m) => m.id} /> : <EmptyNote>{l.q ? `No one matches “${l.q}”.` : l.tab === "here" ? "No one is here right now." : `No one here is ${TAB_LABEL[l.tab].toLowerCase()}.`}</EmptyNote>}
       <TableFoot shown={l.shown.length} total={l.rows.length} note="Roles and teams change in Accounts" page={l.page} pages={l.pages} onPage={l.setPage} />
       <MemberSheet m={open} names={names} manage={manage} onClose={() => setParams({}, { replace: true })} />
     </Section>
@@ -225,7 +227,7 @@ function MemberSheet({ m, names, manage, onClose }: { m: Member | null; names: M
       title={m?.name ?? "Person"}
       footer={
         m ? (
-          <a href={manage} className="btn btn-primary press rounded-full">
+          <a href={manage} className={buttonCls("primary")}>
             {m.invited ? "Resend or cancel in Accounts" : "Manage in Accounts"}
           </a>
         ) : null
@@ -242,8 +244,8 @@ function MemberSheet({ m, names, manage, onClose }: { m: Member | null; names: M
               ["Teams", m.teams.length ? m.teams.map((t) => names.get(t) ?? "A removed team").join(", ") : "No team"],
             ]}
           />
-          <div className="surf-h">
-            <h3 className="surf-t">Agents they own</h3>
+          <div className="flex items-start gap-3 px-5 pt-4">
+            <h3 className="text-[13px] font-normal text-muted-foreground">Agents they own</h3>
           </div>
           {theirs.length ? (
             <ul className="list">
@@ -258,7 +260,7 @@ function MemberSheet({ m, names, manage, onClose }: { m: Member | null; names: M
               ))}
             </ul>
           ) : (
-            <EmptyLine>No agents you can see.</EmptyLine>
+            <EmptyNote>No agents you can see.</EmptyNote>
           )}
         </>
       ) : null}
@@ -285,7 +287,7 @@ function Teams({ members, teams, manage }: { members: Member[]; teams: Team[]; m
               </span>
               <span className="orbs shrink-0 max-sm:hidden" aria-hidden>
                 {in_.slice(0, 4).map((m) => (
-                  <Avatar key={m.id} name={m.name} size={22} />
+                  <Avatar key={m.id} actor={{ type: "user", name: m.name }} size={22} />
                 ))}
               </span>
               <a href={manage} className="t-meta shrink-0 text-muted-foreground hover:text-foreground">

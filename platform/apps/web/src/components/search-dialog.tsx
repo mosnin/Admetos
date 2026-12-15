@@ -5,7 +5,7 @@ import { useNavigate } from "react-router";
 import type { Agent } from "../client/types";
 import { Orb } from "./agent";
 import { type Icon, Search } from "./icons";
-import { cx } from "./page";
+import { cx } from "./ui";
 
 export interface Place {
   to: string;

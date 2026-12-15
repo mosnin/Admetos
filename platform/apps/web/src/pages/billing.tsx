@@ -6,14 +6,16 @@ import { Link } from "react-router";
 import type { Card, Wallet } from "../client/types";
 import { Orb } from "../components/agent";
 import { Billing as Receipt, Cards as CardIcon, Gauge, Wallet as WalletIcon } from "../components/icons";
-import { Chip, type Column, DataTable, Facts, PageHead, RowMenu, SearchField, Section, Sparkbars, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
+import { type Column, DataTable, Facts, PageHead, RowMenu, SearchField, Section, Sparkbars, StatTile, TableFoot, TickMeter, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { EmptyLine, EmptyState, Sheet } from "../components/ui";
+import { Badge, buttonCls, Empty, Segmented } from "../components/ui";
 import { useResource } from "../lib/data";
 import { dollars, money, now, stamp } from "../lib/format";
 import { accountsUrl } from "../lib/links";
 import { useShell } from "../shell";
+import { EmptyNote } from "../components/page";
+import { Sheet } from "../components/sheet";
 
 type Entry = Wallet["ledger"][number];
 type Budget = Wallet["budgets"][number];
@@ -43,7 +45,7 @@ export function BillingPage() {
           sub={wallet.status === "ready" && !unused(wallet.data) ? billingSummary(wallet.data) : " "}
           actions={
             wallet.status === "ready" && unused(wallet.data) ? null : (
-              <a href={consoleHref} className="btn btn-primary press rounded-full">
+              <a href={consoleHref} className={buttonCls("primary", "sm")}>
                 Add funds
               </a>
             )
@@ -52,15 +54,13 @@ export function BillingPage() {
         <Load r={wallet} rows={8}>
           {(w) =>
             unused(w) ? (
-              <EmptyState
+              <Empty
                 title="Nothing spent yet"
-                line="Add funds and set a budget. Agents pay from the balance and can never pass a limit you set."
                 action={
-                  <a href={consoleHref} className="btn btn-primary press rounded-full">
+                  <a href={consoleHref} className={buttonCls("primary")}>
                     Add funds
                   </a>
-                }
-              />
+                }>Add funds and set a budget. Agents pay from the balance and can never pass a limit you set.</Empty>
             ) : (
               <>
                 <Kpis w={w} cards={cards.data ?? null} />
@@ -142,7 +142,7 @@ function ByAgent({ w }: { w: Wallet }) {
           ))}
         </ul>
       ) : (
-        <EmptyLine>No agent has spent anything this period.</EmptyLine>
+        <EmptyNote>No agent has spent anything this period.</EmptyNote>
       )}
     </Section>
   );
@@ -155,7 +155,7 @@ function Budgets({ w, href }: { w: Wallet; href: string }) {
       title="Budgets"
       meta="Limits agents cannot pass"
       actions={
-        <a href={href} className="btn btn-ghost btn-sm press rounded-full">
+        <a href={href} className={buttonCls("ghost", "sm")}>
           Change
         </a>
       }
@@ -174,13 +174,13 @@ function Budgets({ w, href }: { w: Wallet; href: string }) {
                   </span>
                 </span>
                 <TickMeter value={b.usedMicros} max={b.limitMicros} ticks={14} label={`${Math.round(share * 100)}% used`} tone={share >= 0.8 ? "warning" : "ink"} />
-                {share >= 1 ? <Chip tone="danger">Used up</Chip> : <span className="t-meta tabular w-10 text-right text-muted-foreground">{Math.round(share * 100)}%</span>}
+                {share >= 1 ? <Badge tone="danger">Used up</Badge> : <span className="t-meta tabular w-10 text-right text-muted-foreground">{Math.round(share * 100)}%</span>}
               </li>
             );
           })}
         </ul>
       ) : (
-        <EmptyLine>No budgets. Set one so agents stop before they overspend.</EmptyLine>
+        <EmptyNote>No budgets. Set one so agents stop before they overspend.</EmptyNote>
       )}
     </Section>
   );
@@ -192,7 +192,7 @@ function Cards({ r, href }: { r: ReturnType<typeof useResource<Card[]>>; href: s
       title="Cards agents may pay with"
       meta={r.status === "ready" ? `${r.data.length} ${r.data.length === 1 ? "card" : "cards"}` : undefined}
       actions={
-        <a href={href} className="btn btn-ghost btn-sm press rounded-full">
+        <a href={href} className={buttonCls("ghost", "sm")}>
           Manage cards
         </a>
       }
@@ -232,12 +232,12 @@ function Cards({ r, href }: { r: ReturnType<typeof useResource<Card[]>>; href: s
             ))}
           </ul>
         ) : (
-          <EmptyLine>No cards. Agents pay from the balance.</EmptyLine>
+          <EmptyNote>No cards. Agents pay from the balance.</EmptyNote>
         )
       ) : r.status === "error" ? (
-        <EmptyLine>{r.error.code === "pending" ? "Cards are managed in Accounts for now." : "Cards did not load."}</EmptyLine>
+        <EmptyNote>{r.error.code === "pending" ? "Cards are managed in Accounts for now." : "Cards did not load."}</EmptyNote>
       ) : (
-        <EmptyLine>Loading cards</EmptyLine>
+        <EmptyNote>Loading cards</EmptyNote>
       )}
     </Section>
   );
@@ -286,17 +286,17 @@ function Ledger({ w }: { w: Wallet }) {
   return (
     <Section title="Ledger" meta={`Newest first · showing ${l.shown.length} of ${l.rows.length}`} flush>
       <div className="tbar">
-        <Tabs label="Ledger by kind" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
+        <Segmented label="Ledger by kind" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
         <div className="tbar-r">
-          <SearchField label="Search the ledger" value={l.q} onChange={l.setQ} className="w-56 max-md:w-full" />
+          <SearchField label="Search the ledger" value={l.q} onChange={l.setQ} className="w-44 max-md:w-full" />
         </div>
       </div>
-      {l.shown.length ? <DataTable label="Ledger" columns={columns} rows={l.shown} rowKey={(e) => e.id} lead={0} /> : <EmptyLine>{l.q ? `Nothing in the ledger matches “${l.q}”.` : "Nothing charged yet."}</EmptyLine>}
+      {l.shown.length ? <DataTable label="Ledger" columns={columns} rows={l.shown} rowKey={(e) => e.id} lead={0} /> : <EmptyNote>{l.q ? `Nothing in the ledger matches “${l.q}”.` : "Nothing charged yet."}</EmptyNote>}
       <TableFoot shown={l.shown.length} total={l.rows.length} note={`${net < 0 ? "-" : "+"}${money(Math.abs(net))} across these`} page={l.page} pages={l.pages} onPage={l.setPage} />
       <Sheet open={open !== null} onClose={() => setOpen(null)} title={open ? (open.kind === "charge" ? "Charge" : open.kind === "topup" ? "Funds added" : "Refund") : "Entry"}>
         {open ? (
           <>
-            <p className="sheet-lead">{open.memo}</p>
+            <p className="px-5 pt-4 pb-1 text-[15px]">{open.memo}</p>
             <Facts
               rows={[
                 ["Amount", <span key="a" className="tabular font-[560]">{signed(open)}</span>],

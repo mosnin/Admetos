@@ -33,6 +33,9 @@ export const Cards = control(J.Money);
 export const Chat = control(J.Message);
 export const Check = control(J.Checkmark);
 export const CheckCircle = still(J.CheckmarkCircle);
+/** Podium's done and not-done marks (components/ui.tsx CheckCircle). */
+export const CompletionCircle: Icon = (props) => <J.CheckmarkCircle animate="none" sound={false} variant="solid" {...props} />;
+export const IncompleteCircle = still(J.CircleHint);
 export const ErrorCircle = still(J.ErrorCircle);
 export const Chart = still(J.DataBarVertical);
 export const ChevronDown = control(J.ChevronDown);
@@ -55,6 +58,8 @@ export const History = still(J.History);
 export const Hourglass = still(J.Hourglass);
 export const Open = control(J.Open);
 export const Stopped = still(J.SubtractCircle);
+/** Spins by CSS, never by the icon's own motion. */
+export const Spinner = still(J.SpinnerArc);
 export const Wallet = still(J.Wallet);
 export const Folder = still(J.Folder);
 export const Gauge = still(J.Gauge);

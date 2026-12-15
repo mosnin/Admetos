@@ -8,21 +8,23 @@ import type { Connection, SlackChannelsPage } from "../client/types";
 import { Orb } from "../components/agent";
 import { BrandLogo } from "../components/brand-logo";
 import { Agents, CheckCircle, Clock, Connections as Plug, ErrorCircle, Stopped, Warning } from "../components/icons";
-import { Chip, type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
+import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { Avatar, Button, EmptyLine, EmptyState, Sheet } from "../components/ui";
+import { Avatar, Badge, type BadgeTone, Button, buttonCls, Empty, Segmented } from "../components/ui";
 import { useClient, useOnline, useResource } from "../lib/data";
 import { appName, relative, stamp } from "../lib/format";
 import { accountsUrl } from "../lib/links";
 import { type SlackDraft, slackDraftAfterError, slackDraftChanged, toggleSlackDraft } from "../lib/slack-draft";
 import { useShell } from "../shell";
+import { EmptyNote } from "../components/page";
+import { Sheet } from "../components/sheet";
 
-const STATUS: Record<Connection["status"], { word: string; tone: "success" | "warning" | "danger" | "neutral"; icon: typeof CheckCircle }> = {
-  active: { word: "Working", tone: "success", icon: CheckCircle },
-  pending: { word: "Not finished", tone: "warning", icon: Clock },
+const STATUS: Record<Connection["status"], { word: string; tone: BadgeTone; icon: typeof CheckCircle }> = {
+  active: { word: "Working", tone: "live", icon: CheckCircle },
+  pending: { word: "Not finished", tone: "warn", icon: Clock },
   failed: { word: "Needs a look", tone: "danger", icon: ErrorCircle },
-  revoked: { word: "Revoked", tone: "neutral", icon: Stopped },
+  revoked: { word: "Revoked", tone: "muted", icon: Stopped },
 };
 
 export function grantLine(c: Connection): string {
@@ -61,7 +63,7 @@ export function ConnectionsPage() {
   const r = useResource("connections", (c) => c.connections());
   const manage = viewer ? accountsUrl(viewer.workspace, "connections") : undefined;
   const connect = (
-    <a href={manage} className="btn btn-primary press rounded-full">
+    <a href={manage} className={buttonCls("primary", "sm")}>
       Connect a tool
     </a>
   );
@@ -77,7 +79,7 @@ export function ConnectionsPage() {
                 <Table list={list} solo={viewer?.workspace.personal ?? true} manage={manage ?? "#"} />
               </>
             ) : (
-              <EmptyState title="Nothing connected yet" line="Connect GitHub, Vercel, Cloudflare, Gmail and more. You choose which agents may use each one." action={connect} />
+              <Empty title="Nothing connected yet" action={connect}>Connect GitHub, Vercel, Cloudflare, Gmail and more. You choose which agents may use each one.</Empty>
             )
           }
         </Load>
@@ -155,7 +157,7 @@ function Table({ list, solo, manage }: { list: Connection[]; solo: boolean; mana
     },
     { key: "who", header: "Who may use it", width: "28%", phone: "meta", cell: (c) => <Grantees c={c} /> },
     ...(solo ? [] : [{ key: "owner", header: "Owner", width: "12%", hide: "lg", cell: (c: Connection) => <span className="text-muted-foreground">{c.owner === "me" ? "You" : "Workspace"}</span> } satisfies Column<Connection>]),
-    { key: "status", header: "Status", width: "14%", phone: "meta-end", cell: (c) => <Chip tone={STATUS[c.status].tone} icon={STATUS[c.status].icon}>{STATUS[c.status].word}</Chip> },
+    { key: "status", header: "Status", width: "14%", phone: "meta-end", cell: (c) => <Badge tone={STATUS[c.status].tone} icon={STATUS[c.status].icon}>{STATUS[c.status].word}</Badge> },
     { key: "since", header: "Connected", width: "12%", hide: "md", cell: (c) => <span className="tabular text-muted-foreground">{relative(c.connectedAt)}</span> },
     {
       key: "menu",
@@ -177,9 +179,9 @@ function Table({ list, solo, manage }: { list: Connection[]; solo: boolean; mana
   return (
     <Section title="Every connection" meta={`Showing ${l.shown.length} of ${l.rows.length}`} flush>
       <div className="tbar">
-        <Tabs label="Connections by state" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
+        <Segmented label="Connections by state" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
         <div className="tbar-r">
-          <SearchField label="Search connections" value={l.q} onChange={l.setQ} className="w-56 max-md:w-full" />
+          <SearchField label="Search connections" value={l.q} onChange={l.setQ} className="w-44 max-md:w-full" />
           {solo ? null : (
             <FilterMenu
               label="Owner"
@@ -197,7 +199,7 @@ function Table({ list, solo, manage }: { list: Connection[]; solo: boolean; mana
           )}
         </div>
       </div>
-      {l.shown.length ? <DataTable label="Connections" columns={columns} rows={l.shown} rowKey={(c) => c.id} rowState={(c) => c.status} /> : <EmptyLine>{l.q ? `No connection matches “${l.q}”.` : `No connection is ${TAB_LABEL[l.tab].toLowerCase()}.`}</EmptyLine>}
+      {l.shown.length ? <DataTable label="Connections" columns={columns} rows={l.shown} rowKey={(c) => c.id} rowState={(c) => c.status} /> : <EmptyNote>{l.q ? `No connection matches “${l.q}”.` : `No connection is ${TAB_LABEL[l.tab].toLowerCase()}.`}</EmptyNote>}
       <TableFoot shown={l.shown.length} total={l.rows.length} note="Secrets stay in Accounts; agents never see them" page={l.page} pages={l.pages} onPage={l.setPage} />
       <Sheet
         open={open !== null}
@@ -205,7 +207,7 @@ function Table({ list, solo, manage }: { list: Connection[]; solo: boolean; mana
         title={open ? `${open.label}${open.account ? `, ${open.account}` : ""}` : "Connection"}
         footer={
           open ? (
-            <a href={manage} className="btn btn-primary press rounded-full">
+            <a href={manage} className={buttonCls("primary")}>
               {open.status === "failed" ? "Reconnect in Accounts" : open.status === "pending" ? "Finish in Accounts" : "Manage in Accounts"}
             </a>
           ) : null
@@ -215,7 +217,7 @@ function Table({ list, solo, manage }: { list: Connection[]; solo: boolean; mana
           <>
             <Facts
               rows={[
-                ["Status", <Chip key="s" tone={STATUS[open.status].tone} icon={STATUS[open.status].icon}>{STATUS[open.status].word}</Chip>],
+                ["Status", <Badge key="s" tone={STATUS[open.status].tone} icon={STATUS[open.status].icon}>{STATUS[open.status].word}</Badge>],
                 [
                   "Tool",
                   <span key="t" className="inline-flex items-center gap-2">
@@ -230,14 +232,14 @@ function Table({ list, solo, manage }: { list: Connection[]; solo: boolean; mana
                 ["Id", <code key="i" className="t-meta text-muted-foreground">{open.id}</code>],
               ]}
             />
-            <div className="surf-h">
-              <h3 className="surf-t">Who may use it</h3>
+            <div className="flex items-start gap-3 px-5 pt-4">
+              <h3 className="text-[13px] font-normal text-muted-foreground">Who may use it</h3>
             </div>
             {open.grants.length ? (
               <ul className="list">
                 {open.grants.map((g) => (
                   <li key={`${g.kind}:${g.id}`} className="list-r">
-                    {g.kind === "agent" ? <Orb agent={{ id: g.id }} size={24} /> : g.kind === "person" ? <Avatar name={g.name} size={24} /> : g.kind === "app" ? <BrandLogo brand={g.id} size={24} /> : <Avatar name={g.name} size={24} />}
+                    {g.kind === "agent" ? <Orb agent={{ id: g.id }} size={24} /> : g.kind === "person" ? <Avatar actor={{ type: "user", name: g.name }} size={24} /> : g.kind === "app" ? <BrandLogo brand={g.id} size={24} /> : <Avatar actor={{ type: "user", name: g.name }} size={24} />}
                     <span className="min-w-0 flex-1">
                       <span className="cell-t">{g.name}</span>
                       <span className="cell-s">{g.kind === "agent" ? "Agent" : g.kind === "person" ? "Person" : g.kind === "app" ? `Product: ${appName(g.id)}` : "Every member"}</span>
@@ -246,7 +248,7 @@ function Table({ list, solo, manage }: { list: Connection[]; solo: boolean; mana
                 ))}
               </ul>
             ) : (
-              <EmptyLine>No one may use it yet. Grant it to an agent in Accounts.</EmptyLine>
+              <EmptyNote>No one may use it yet. Grant it to an agent in Accounts.</EmptyNote>
             )}
             {open.toolkit === "slack" && open.owner === "me" && open.status === "active" ? <SlackChannels key={open.id} id={open.id} /> : null}
           </>
@@ -305,10 +307,10 @@ function SlackChannels({ id }: { id: string }) {
   };
   return (
     <>
-      <div className="surf-h">
+      <div className="flex items-start gap-3 px-5 pt-4">
         <div className="min-w-0">
-          <h3 className="surf-t">Channels</h3>
-          {page ? <div className="surf-m tabular">{selected.length} selected</div> : null}
+          <h3 className="text-[13px] font-normal text-muted-foreground">Channels</h3>
+          {page ? <div className="mt-0.5 text-xs text-faint tabular">{selected.length} selected</div> : null}
         </div>
         {dirty ? (
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -365,7 +367,7 @@ function SlackChannels({ id }: { id: string }) {
               ) : null}
             </ul>
           ) : (
-            <EmptyLine>You are in no Slack channels.</EmptyLine>
+            <EmptyNote>You are in no Slack channels.</EmptyNote>
           );
         }}
       </Load>
