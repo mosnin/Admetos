@@ -25,7 +25,9 @@ export function Sheet({ open, onClose, title, children, label, aside, footer }: 
       onClick={(e) => e.target === ref.current && onClose()}
       className={[
         "fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-dvh w-full max-w-full overflow-hidden bg-card p-0 text-foreground shadow-modal sm:inset-y-1.5 sm:right-1.5 sm:h-[calc(100dvh-12px)] sm:max-h-[calc(100dvh-12px)] sm:w-[400px] sm:rounded-[20px] sm:border sm:border-border",
-        "translate-x-6 opacity-0 open:translate-x-0 open:opacity-100 starting:open:translate-x-6 starting:open:opacity-0",
+        // Open, the sheet carries no translate at all (not even 0px): any translate makes it the containing block for the
+        // fixed menus inside it, which would then be placed against the sheet instead of the viewport.
+        "translate-x-6 opacity-0 open:translate-none open:opacity-100 starting:open:translate-x-6 starting:open:opacity-0",
         "transition-[translate,opacity,overlay,display] transition-discrete duration-200 ease-[var(--ease-out)] open:duration-250",
         "backdrop:bg-black/0 backdrop:transition-[background-color,overlay,display] backdrop:transition-discrete backdrop:duration-250 open:backdrop:bg-black/20 starting:open:backdrop:bg-black/0",
       ].join(" ")}
