@@ -88,32 +88,33 @@ float noise(vec2 p){
 float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + 17.1; a *= 0.5; } return v; }
 
 void main(){
-  vec2 uv = gl_FragCoord.xy / uRes;
+  // Measured from the top, as Podium's CSS still is, so the warm light sits high and the blue low on the right.
+  vec2 uv = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uRes;
   vec2 p = uv; p.x *= uRes.x / uRes.y;
   float t = uTime * 0.06 + uSeed;
 
   vec2 q = vec2(fbm(p * 1.2 + vec2(t, -t * 0.7)), fbm(p * 1.2 + vec2(5.2 - t * 0.6, 1.3 + t)));
-  vec2 w = p + (q - 0.5) * 0.9;
+  vec2 w = p + (q - 0.5) * 0.6;
 
-  vec2 b1 = vec2(0.35 + 0.25 * sin(t * 1.3), 0.30 + 0.20 * cos(t * 1.1));
-  vec2 b2 = vec2(0.75 + 0.22 * cos(t * 0.9 + 1.0), 0.65 + 0.18 * sin(t * 1.2));
-  vec2 b3 = vec2(0.55 + 0.30 * sin(t * 0.7 + 2.0), 0.15 + 0.15 * cos(t * 0.8 + 0.5));
+  // The lights drift around where Podium's still picture puts them: peach high left, blue low right, a pale glow
+  // at the top. Wider swings let the wash go muddy behind the card.
+  vec2 b1 = vec2(0.32 + 0.10 * sin(t * 1.3), 0.30 + 0.08 * cos(t * 1.1));
+  vec2 b2 = vec2(0.78 + 0.08 * cos(t * 0.9 + 1.0), 0.70 + 0.08 * sin(t * 1.2));
+  vec2 b3 = vec2(0.55 + 0.12 * sin(t * 0.7 + 2.0), 0.10 + 0.06 * cos(t * 0.8 + 0.5));
   float ar = uRes.x / uRes.y;
   b1.x *= ar; b2.x *= ar; b3.x *= ar;
 
-  float k1 = exp(-pow(length(w - b1), 2.0) * 5.0);
+  float k1 = exp(-pow(length(w - b1), 2.0) * 2.5);
   float k2 = exp(-pow(length(w - b2), 2.0) * 4.0);
   float k3 = exp(-pow(length(w - b3), 2.0) * 7.0);
 
   vec3 col = uC0;
-  col = mix(col, uC1, k1 * 0.95);
+  col = mix(col, uC1, k1);
   col = mix(col, uC2, k2 * 0.9);
   col = mix(col, uC3, k3 * 0.75);
 
-  vec2 fc = gl_FragCoord.xy;
-  float weave = (sin(fc.x * 1.9) * sin(fc.y * 1.9)) * 0.02;
-  float grain = (hash(fc + fract(uTime) * 61.0) - 0.5) * 0.11;
-  col += weave + grain;
+  // A still dither, just enough to keep the wash from banding. Podium's film grain read as speckle at this size.
+  col += (hash(gl_FragCoord.xy) - 0.5) * (1.5 / 255.0);
 
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;

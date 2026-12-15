@@ -60,6 +60,11 @@
   box-shadow: var(--au-panel-shadow);
 }
 @media (min-width: 1024px) { .ac[data-layout="auth"] .ac-main { padding-top: 22vh; } }
+/* Consent is the one long page: on a phone it starts higher, so Allow and Deny both fit on the first screen. */
+@media (max-width: 1023px) {
+  .ac[data-layout="auth"] .ac-main:has(button[name="accept"]) { padding-top: 32px; }
+  .ac[data-layout="auth"] .ac-main:has(button[name="accept"]) .ac-top { margin-bottom: 28px; }
+}
 /* Anchored from the top, so the bar and the question stay put while steps change height. */
 .ac[data-layout="auth"] .ac-col { width: 100%; max-width: 360px; }
 
@@ -286,10 +291,6 @@
 }
 @media (min-width: 1024px) { .ac[data-layout="auth"] .ac-art { display: block; } }
 .ac[data-layout="auth"] .ac-shader { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
-@media (prefers-color-scheme: dark) {
-  /* In dark mode the light dims a little rather than being tinted dark (Podium Shaders). */
-  .ac[data-layout="auth"] .ac-art { filter: brightness(0.88); }
-}
 .ac[data-layout="auth"] .ac-art-in {
   position: relative;
   display: flex;
@@ -300,36 +301,73 @@
   height: 100%;
   padding: 48px;
 }
-.ac[data-layout="auth"] .ac-pass { display: flex; align-items: flex-start; justify-content: center; }
-.ac[data-layout="auth"] .ac-pass-tile { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 120px; color: #fff; font-size: 13px; font-weight: 500; text-align: center; text-shadow: 0 1px 8px rgb(40 30 90 / 0.35); overflow-wrap: anywhere; }
-/* Podium .glass: frosted tiles on shader light, joined by a hairline. */
-.ac[data-layout="auth"] .ac-glass {
+/* Podium's floating call card (AuthArt), holding the apps one account opens: a back sheet, a 380px card at 90%
+ * white with its long violet shadow, letter tiles on wells, and two badges that arrive after it. */
+.ac[data-layout="auth"] .ac-card-wrap { position: relative; width: 100%; max-width: 380px; }
+.ac[data-layout="auth"] .ac-card-back { position: absolute; top: -16px; left: 24px; right: 24px; height: 32px; border-radius: 16px 16px 0 0; background: rgb(255 255 255 / 0.45); }
+.ac[data-layout="auth"] .ac-card {
+  position: relative;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.9);
+  box-shadow: 0 24px 60px -20px rgb(40 30 90 / 0.45);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #1b1b2a;
+}
+.ac[data-layout="auth"] .ac-card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; font-size: 13px; line-height: 20px; }
+.ac[data-layout="auth"] .ac-card-head > span:first-child { font-weight: 600; }
+.ac[data-layout="auth"] .ac-card-state { color: #1f9d55; }
+.ac[data-layout="auth"] .ac-apps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ac[data-layout="auth"] .ac-apps > li { position: relative; display: grid; place-items: center; aspect-ratio: 5 / 6; border-radius: 14px; background: #f2f2f5; }
+.ac[data-layout="auth"] .ac-app-mark {
+  --hue: 270;
   display: grid;
   place-items: center;
-  width: 88px;
-  height: 88px;
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.62), rgb(255 255 255 / 0.38));
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.65), inset 0 1px 0 rgb(255 255 255 / 0.9), 0 8px 24px -8px rgb(20 20 60 / 0.28);
-  backdrop-filter: blur(14px) saturate(1.4);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
-  color: #1b1b2a;
-  font-size: 32px;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, hsl(var(--hue) 75% 86%), hsl(var(--hue) 62% 74%));
+  color: hsl(var(--hue) 45% 22%);
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: -0.02em;
-  text-shadow: none;
 }
-.ac[data-layout="auth"] .ac-glass img { width: 48px; height: 48px; border-radius: 50%; }
-.ac[data-layout="auth"] .ac-pass-one .ac-glass { width: 112px; height: 112px; }
-.ac[data-layout="auth"] .ac-pass-one .ac-glass img { width: 64px; height: 64px; border-radius: 50%; }
-.ac[data-layout="auth"] .ac-pass-join { align-self: flex-start; width: 40px; height: 1px; margin: 44px -16px 0; background: rgb(255 255 255 / 0.75); }
+.ac[data-layout="auth"] .ac-app-mark[data-app="operate"] { --hue: 95; }
+.ac[data-layout="auth"] .ac-app-mark[data-app="podium"] { --hue: 211; }
+.ac[data-layout="auth"] .ac-app-mark[data-app="pipes"] { --hue: 172; }
+.ac[data-layout="auth"] .ac-app-mark[data-app="stored"] { --hue: 30; }
+.ac[data-layout="auth"] .ac-app-mark[data-app="cadre"] { --hue: 330; }
+.ac[data-layout="auth"] .ac-app-mark[data-app="scalar"] { --hue: 250; }
+/* The app that asked: Podium's speaking ring. */
+.ac[data-layout="auth"] .ac-apps > li[data-on] .ac-app-mark { box-shadow: 0 0 0 2px #f2f2f5, 0 0 0 3.25px #1b1b2a; }
+.ac[data-layout="auth"] .ac-app-name {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  max-width: calc(100% - 12px);
+  overflow: hidden;
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.85);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ac[data-layout="auth"] .ac-badge { position: absolute; padding: 4px 8px; border-radius: 8px; color: #fff; font-size: 12px; font-weight: 500; line-height: 16px; box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1); }
+.ac[data-layout="auth"] .ac-badge-you { left: -24px; top: 96px; background: #0a84ff; }
+.ac[data-layout="auth"] .ac-badge-agents { right: -24px; top: 172px; background: hsl(254 78% 62%); }
 .ac[data-layout="auth"] .ac-art-in > p { max-width: 30ch; margin: 40px 0 0; color: #fff; font-size: 19px; font-weight: 500; line-height: 1.375; letter-spacing: -0.025em; text-align: center; text-wrap: balance; text-shadow: 0 1px 8px rgb(40 30 90 / 0.35); }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .ac[data-layout="auth"] .ac-glass { background: rgb(255 255 255 / 0.92); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .ac[data-layout="auth"] .ac-card { background: #fff; backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 /* A first arrival (not a step): the art rises in once (Podium t-enter, 700ms after 150ms). */
 @media (prefers-reduced-motion: no-preference) {
-  .ac-arrive .ac[data-layout="auth"] .ac-art-in { animation: au-enter 700ms var(--au-ease-out) 150ms both; }
+  .ac-arrive .ac[data-layout="auth"] .ac-card-wrap { animation: au-enter 700ms var(--au-ease-out) 150ms both; }
+  .ac-arrive .ac[data-layout="auth"] .ac-badge-you { animation: au-enter 600ms var(--au-ease-out) 500ms both; }
+  .ac-arrive .ac[data-layout="auth"] .ac-badge-agents { animation: au-enter 600ms var(--au-ease-out) 650ms both; }
 }
 @keyframes au-enter { from { opacity: 0; transform: translateY(6px); filter: blur(3px); } }
 

@@ -267,7 +267,8 @@ describe("pages", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     const html = await res.text();
-    expect(html).toContain("<h1>Sign in with Admetos</h1>");
+    expect(html).toContain("<title>Sign in with Admetos</title>");
+    expect(html).toContain("<h1>Welcome to Admetos</h1>");
     expect(html).toContain('<label for="email">Email</label>');
   });
 

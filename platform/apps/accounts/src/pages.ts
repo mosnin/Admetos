@@ -76,18 +76,27 @@ export interface AuthFrame {
   app?: string | undefined;
 }
 
+/** The apps one Admetos account opens (docs/product-map.md), drawn as letter tiles, never their logos. */
+const ART_APPS = ["Operate", "Podium", "Pipes", "Stored", "Cadre", "Scalar"] as const;
+
 /**
- * The art half (Podium's sign-in): shader light, and on it the one thing Accounts does, an Admetos account
- * opening an app. Joined to the app's initial when the page knows which app asked; never an invented logo.
+ * The art half (Podium's sign-in): shader light, and on it the one thing Accounts does, one account that opens
+ * the Admetos apps. Podium's floating call card, its back sheet, shadow, rise and badges, holding the real apps
+ * instead of a call. When an app asked for the sign-in, its tile is the one ringed; an app that is not one of the
+ * six takes the first place. Nothing in it is a person, a number or a logo.
  */
 function art(app: string | undefined): string {
-  const name = app?.trim();
-  const initial = name ? ([...name][0] ?? "").toUpperCase() : "";
-  const mark = `<span class="ac-glass rounded-surface"><img src="/brand-mark-96.png" width="48" height="48" alt=""></span>`;
-  const tiles = name
-    ? `<span class="ac-pass-tile">${mark}<span>Admetos</span></span><span class="ac-pass-join"></span><span class="ac-pass-tile"><span class="ac-glass rounded-surface">${esc(initial)}</span><span>${esc(name)}</span></span>`
-    : `<span class="ac-pass-tile ac-pass-one">${mark}</span>`;
-  return `<div class="ac-art rounded-sheet" aria-hidden="true"><canvas class="ac-shader"></canvas><div class="ac-art-in"><div class="ac-pass">${tiles}</div><p>One account for every Admetos app.</p></div></div>`;
+  const asked = app?.trim();
+  const known = asked ? ART_APPS.find((a) => a.toLowerCase() === asked.toLowerCase()) : undefined;
+  const apps: string[] = asked && !known ? [asked, ...ART_APPS.slice(0, 5)] : [...ART_APPS];
+  const tiles = apps
+    .map((name) => {
+      const slug = ART_APPS.find((a) => a === name)?.toLowerCase();
+      const on = asked !== undefined && name.toLowerCase() === asked.toLowerCase();
+      return `<li${on ? " data-on" : ""}><span class="ac-app-mark"${slug ? ` data-app="${slug}"` : ""}>${esc(([...name][0] ?? "").toUpperCase())}</span><span class="ac-app-name">${esc(name)}</span></li>`;
+    })
+    .join("");
+  return `<div class="ac-art rounded-sheet" aria-hidden="true"><canvas class="ac-shader"></canvas><div class="ac-art-in"><div class="ac-card-wrap"><div class="ac-card-back"></div><div class="ac-card"><div class="ac-card-head"><span>Your Admetos account</span><span class="ac-card-state">Signed in</span></div><ul class="ac-apps">${tiles}</ul></div><span class="ac-badge ac-badge-you">You</span><span class="ac-badge ac-badge-agents">Your agents</span></div><p>One account for every Admetos app.</p></div></div>`;
 }
 
 function stepBar(step: { at: number; of: number } | undefined): string {
@@ -214,10 +223,10 @@ export function loginPage(
 ): Response {
   return checkedPage(
     "Sign in with Admetos",
-    `<h1>Sign in with Admetos</h1>
-${opts.appName ? `<p>to continue to ${esc(opts.appName)}</p>` : ""}
+    `<h1>Welcome to Admetos</h1>
+<p>${opts.appName ? `Continue to ${esc(opts.appName)}. ` : ""}One email signs you in or creates your account.</p>
 <form method="post" action="/login">${resumeFields(opts)}
-<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" value="${esc(opts.email ?? "")}"${invalid(opts.emailValid ? undefined : opts.error)} required></p>
+<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" placeholder="you@company.com" value="${esc(opts.email ?? "")}"${invalid(opts.emailValid ? undefined : opts.error)} required></p>
 ${opts.humanCheck?.body ?? ""}${error(opts.error)}<p><button type="submit">Continue</button></p>
 </form>${opts.google ? `
 <form method="post" action="/login/google">${resumeFields(opts)}<button type="submit">Continue with Google</button></form>` : ""}`,
@@ -235,7 +244,7 @@ export function codePage(opts: Resume & { email: string; error?: string; sent?: 
   else if (opts.next) password.set("next", opts.next);
   return page(
     "Sign in with Admetos",
-    `<h1>Sign in with Admetos</h1>
+    `<h1>Check your email</h1>
 <p>Enter the code we sent to <strong>${esc(opts.email)}</strong></p>
 <form method="post" action="/login/code">${keep}
 ${codeInput("code", "code", "Code", opts.error)}
@@ -252,7 +261,8 @@ ${error(opts.error)}${notice(opts.sent ? "New code sent" : undefined)}<p><button
 export function passwordPage(opts: Resume & { email: string; error?: string; humanCheck?: HumanCheckView | undefined }, status = 200): Response {
   return checkedPage(
     "Sign in with Admetos",
-    `<h1>Sign in with Admetos</h1>
+    `<h1>Enter your password</h1>
+<p>Sign in with Admetos.</p>
 <form method="post" action="/login/password">${resumeFields(opts)}
 <p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="username" value="${esc(opts.email)}" required></p>
 <p><label for="password">Password</label><br><input id="password" name="password" type="password" autocomplete="current-password"${invalid(opts.error)} required></p>
@@ -271,6 +281,7 @@ export function twoFactorPage(opts: Resume & { error?: string }, status = 200): 
   return page(
     "Two-step verification",
     `<h1>Two-step verification</h1>
+<p>One more step to sign in.</p>
 <form method="post" action="/login/two-factor">${keep}
 ${codeInput("code", "code", "Code from your authenticator app", opts.error)}
 ${error(opts.error)}<p><button type="submit">Continue</button></p>
@@ -291,6 +302,7 @@ export function namePage(opts: { next: string; error?: string }, status = 200): 
   return page(
     "Your name",
     `<h1>What&#39;s your name?</h1>
+<p>This is how people and agents see you in every Admetos app.</p>
 <form method="post" action="/welcome">${hidden("next", opts.next)}
 <p><label for="name">Name</label><br><input id="name" name="name" autocomplete="name" maxlength="100"${invalid(opts.error)} required></p>
 ${error(opts.error)}<p><button type="submit">Continue</button></p>
@@ -1033,8 +1045,9 @@ export function forgotPage(opts: { email?: string; error?: string } = {}, status
   return page(
     "Reset your password",
     `<h1>Reset your password</h1>
+<p>We&#39;ll email you a code.</p>
 <form method="post" action="/forgot">
-<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" value="${esc(opts.email ?? "")}"${invalid(opts.error)} required></p>
+<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" placeholder="you@company.com" value="${esc(opts.email ?? "")}"${invalid(opts.error)} required></p>
 ${error(opts.error)}<p><button type="submit">Continue</button></p>
 </form>`,
     status,
