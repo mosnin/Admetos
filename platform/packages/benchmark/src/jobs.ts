@@ -11,6 +11,8 @@ export type Target = z.infer<typeof Target>;
 /** One step of a scripted (regression) path. The stranger agent never sees these. */
 export const Step = z.union([
   z.object({ click: Target }),
+  /** A double-click: one gesture, as a person makes it. */
+  z.object({ dblclick: Target }),
   z.object({ fill: Target, value: z.string() }),
   z.object({ press: z.string().min(1) }),
   /** A file picked in the system dialog: one interaction, as a person spends it. */

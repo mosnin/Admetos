@@ -535,12 +535,34 @@ export interface CollectOptions {
   tenancy?: { endpoint: string; own: string; foreign: string };
 }
 
+/**
+ * Visits every page a job starts on once, unmeasured and unthrottled, and waits for it to settle. A failed visit is
+ * left to the measured runs to report. Returns the addresses visited.
+ */
+export async function warmUp(browser: PW, url: string, cards: readonly JobCard[]): Promise<string[]> {
+  const urls = [...new Set(cards.map((c) => startUrl(url, c.start, c.personas[0]?.query ?? {})))];
+  for (const u of urls) {
+    const { context, page } = await openPage(browser, PHONE);
+    try {
+      await page.goto(u, { waitUntil: "load", timeout: 120_000 });
+      await settle(page);
+    } catch {
+      // the measured runs say what is wrong with this page
+    } finally {
+      await context.close();
+    }
+  }
+  return urls;
+}
+
 /** Drives the browser through everything the assessment needs. */
 export async function collect(browser: PW, opts: CollectOptions): Promise<Collected> {
   const log = opts.log ?? (() => {});
   const runnable = opts.cards.filter((c) => !c.requires);
   const passes: RunResult[][] = [];
   const hosts = new Set<string>();
+  // One unmeasured visit first, so a dev server compiling the page on its first request cannot fail a measured job.
+  for (const u of await warmUp(browser, opts.url, runnable)) log(`warm-up ${u}`);
   for (let k = 0; k < (opts.passes ?? 5); k++) {
     const pass: RunResult[] = [];
     for (const card of runnable)

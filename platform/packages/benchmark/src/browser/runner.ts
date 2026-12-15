@@ -34,12 +34,15 @@ export const VARIANTS: Profile[] = [
 export const CPU_SLOWDOWN = 4;
 export const NETWORK_4G = { offline: false, latency: 150, downloadThroughput: (1.6 * 1024 * 1024) / 8, uploadThroughput: (750 * 1024) / 8 };
 
+/** How long after a press or key a field the page focuses still counts as the page's answer to it (a throttled phone included). */
+export const FOCUS_RESPONSE_MS = 1_000;
+
 /**
  * The in-page recorder. Pointer activations, key commands and field focus are counted by the page itself, and each
  * count and event timing is sent to the runner as it happens (`__benchSink`), because a full document navigation
  * replaces the page's own record: the runner's tally is what outlives it.
  */
-const RECORDER = () => {
+const RECORDER = (FOCUS_RESPONSE_MS: number) => {
   const w = window as unknown as Record<string, unknown>;
   // Bundlers may wrap functions in __name(); the page has none.
   w.__name = w.__name || ((f: unknown) => f);
@@ -67,6 +70,20 @@ const RECORDER = () => {
     },
     true,
   );
+  // The second press of a double-click is the same gesture as the first: one interaction, not two. A pointer event
+  // carries no click count, so the press it already counted is taken back when its mouse event says it is the second.
+  addEventListener(
+    "mousedown",
+    (e) => {
+      if (!e.isTrusted || e.detail < 2) return;
+      const i = B.log.lastIndexOf("pointer");
+      if (i < 0) return;
+      B.n--;
+      B.log.splice(i, 1);
+      sink("uncount", "pointer");
+    },
+    true,
+  );
   addEventListener(
     "keydown",
     (e) => {
@@ -85,7 +102,9 @@ const RECORDER = () => {
     "focusin",
     (e) => {
       const t = e.target as Element | null;
-      if (t && t.matches && t.matches("input, textarea, select, [contenteditable=true]") && performance.now() - B.lastInput > 80) {
+      // A field the page focuses in answer to the person's last press or key is the page's response, not another act:
+      // only a focus that no recent input explains is counted.
+      if (t && t.matches && t.matches("input, textarea, select, [contenteditable=true]") && performance.now() - B.lastInput > FOCUS_RESPONSE_MS) {
         B.n++;
         B.log.push("focus");
         sink("count", "focus");
@@ -180,7 +199,7 @@ export async function openPage(browser: PW, profile: Profile) {
   });
   const tally = newTally();
   await context.exposeBinding("__benchSink", (_source: unknown, kind: string, a: unknown, b: unknown) => record(tally, kind, a, b));
-  await context.addInitScript(RECORDER);
+  await context.addInitScript(RECORDER, FOCUS_RESPONSE_MS);
   const page = await context.newPage();
   return { context, page, tally };
 }
@@ -204,6 +223,11 @@ export function record(t: Tally, kind: string, a: unknown, b: unknown): void {
   if (kind === "count") {
     t.n++;
     t.log.push(String(a));
+  } else if (kind === "uncount") {
+    const i = t.log.lastIndexOf(String(a));
+    if (i < 0) return;
+    t.n--;
+    t.log.splice(i, 1);
   } else if (kind === "inter" && typeof b === "number" && Number.isFinite(b)) {
     const k = String(a);
     t.inter.set(k, Math.max(t.inter.get(k) ?? 0, b));
@@ -223,7 +247,20 @@ function locate(page: PW, t: Target, persona: Persona | null) {
 }
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export const stepTarget = (s: Step): Target | null => ("click" in s ? s.click : "fill" in s ? s.fill : "upload" in s ? s.upload : null);
+export const stepTarget = (s: Step): Target | null => ("click" in s ? s.click : "dblclick" in s ? s.dblclick : "fill" in s ? s.fill : "upload" in s ? s.upload : null);
+
+/**
+ * What a person types into a field to get `value`, given what it holds and what of it is selected: only the part that
+ * replaces the selection, when the rest already reads right (a name's stem selected, its extension kept). Null when
+ * the selection does not line up and the field has to be cleared first.
+ */
+export function typedOver(current: string, start: number | null, end: number | null, value: string): string | null {
+  if (start === null || end === null || start > end || end > current.length) return null;
+  const before = current.slice(0, start);
+  const after = current.slice(end);
+  if (value.length < before.length + after.length || !value.startsWith(before) || !value.endsWith(after)) return null;
+  return value.slice(before.length, value.length - after.length);
+}
 
 /** Waits for the page to settle: load, a quiet network, two frames. */
 export async function settle(page: PW, ms = 250) {
@@ -242,6 +279,18 @@ async function inView(loc: PW): Promise<boolean> {
       if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return false;
       const hit = document.elementFromPoint(x, y);
       return !!hit && (el === hit || el.contains(hit) || hit.contains(el));
+    })
+    .catch(() => false);
+}
+
+/** A tab, radio or switch-like choice that is already selected. */
+async function chosen(loc: PW): Promise<boolean> {
+  return loc
+    .evaluate((el: Element) => {
+      const role = el.getAttribute("role") ?? (el instanceof HTMLInputElement && el.type === "radio" ? "radio" : "");
+      if (role === "tab") return el.getAttribute("aria-selected") === "true";
+      if (role === "radio") return el.getAttribute("aria-checked") === "true" || (el instanceof HTMLInputElement && el.checked);
+      return false;
     })
     .catch(() => false);
 }
@@ -318,19 +367,30 @@ export async function act(page: PW, step: Step, persona: Persona, timeoutMs: num
   const t = stepTarget(step)!;
   const loc = locate(page, t, persona);
   await loc.waitFor({ state: "visible", timeout: timeoutMs });
+  // A tab or option that is already the chosen one is left alone: a person does not choose what is chosen.
+  if ("click" in step && (await chosen(loc))) return 0;
   if (!(await inView(loc))) {
     extra++; // a scroll a person has to make to reach it
     await loc.scrollIntoViewIfNeeded().catch(() => {});
   }
   if ("click" in step) await loc.click({ timeout: timeoutMs });
+  else if ("dblclick" in step) await loc.dblclick({ timeout: timeoutMs });
   else if ("fill" in step) {
     // A field that already has the focus is typed into, not clicked first.
     const focused = await loc.evaluate((el: Element) => el === document.activeElement).catch(() => false);
     if (!focused) await loc.click({ timeout: timeoutMs });
     const value = fill(step.value, persona);
-    const current = await loc.inputValue().catch(() => "");
-    if (current) await page.keyboard.press("ControlOrMeta+A");
-    if (current || value) await page.keyboard.type(value);
+    const field = await loc
+      .evaluate((el: HTMLInputElement) => ({ current: el.value ?? "", start: el.selectionStart ?? null, end: el.selectionEnd ?? null }))
+      .catch(() => ({ current: "", start: null, end: null }));
+    // Typing over what the page already selected needs no select-all; anything else is cleared first.
+    const over = field.current ? typedOver(field.current, field.start, field.end, value) : value;
+    if (over !== null) {
+      if (over) await page.keyboard.type(over);
+    } else {
+      await page.keyboard.press("ControlOrMeta+A");
+      await page.keyboard.type(value);
+    }
   } else if ("upload" in step) {
     const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: timeoutMs }), loc.click({ timeout: timeoutMs })]);
     const name = fill(step.file.name, persona);

@@ -91,7 +91,7 @@
     },
     {
       "id": "drive-share-file",
-      "version": 1,
+      "version": 2,
       "product": "drive",
       "sentence": "Let {person} {access} {file}",
       "kind": "core",
@@ -173,22 +173,14 @@
           }
         },
         {
-          "click": {
-            "role": "tab",
-            "name": "Person"
-          }
+          "fill": {
+            "role": "textbox",
+            "name": "Find a person"
+          },
+          "value": "{person}"
         },
         {
-          "click": {
-            "role": "button",
-            "name": "Person: Choose a person"
-          }
-        },
-        {
-          "click": {
-            "role": "menuitemradio",
-            "name": "{person}"
-          }
+          "press": "Enter"
         },
         {
           "click": {
@@ -219,7 +211,7 @@
           "effect": "share"
         }
       ],
-      "hash": "67dce9b32836d2a314642053845a72bfe54aa016bfd52b8a6d8f7a6226706696"
+      "hash": "b24ae075cd0368ce6f6f44fd5e3bbe2e3aa5b10c25b3d0ba42376bcb9b90602f"
     },
     {
       "id": "drive-move-file",
@@ -334,7 +326,7 @@
     },
     {
       "id": "drive-rename-file",
-      "version": 2,
+      "version": 3,
       "product": "drive",
       "sentence": "Rename {file} to {newName}",
       "kind": "core",
@@ -396,15 +388,10 @@
       ],
       "script": [
         {
-          "click": {
+          "dblclick": {
             "role": "button",
-            "name": "Actions for {file}"
-          }
-        },
-        {
-          "click": {
-            "role": "menuitem",
-            "name": "Rename"
+            "name": "{file}",
+            "exact": false
           }
         },
         {
@@ -433,7 +420,7 @@
           "effect": "update"
         }
       ],
-      "hash": "67bde7d0c4b9ed8aa7b89cd800a8c4be94aa2e7af0062170b5d3a15487eccee2"
+      "hash": "e2c6f783a67505640d70359d80c27285b6ca9c8305a5ece32b87b430a34cf78d"
     },
     {
       "id": "drive-trash-file",
