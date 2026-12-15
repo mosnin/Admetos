@@ -217,9 +217,14 @@ dialog.t-modal {
   transform: scale(0.96);
   transition: transform var(--duration-fast) var(--ease-out), opacity var(--duration-fast) var(--ease-out), overlay var(--duration-fast) allow-discrete, display var(--duration-fast) allow-discrete;
 }
+/* Open, it carries no transform at all: scale(1) still makes the dialog the
+   containing block of fixed menus inside it, which its scroll then clips. */
 dialog.t-modal[open] {
   opacity: 1;
-  transform: scale(1);
+  transform: none;
+  translate: none;
+  scale: none;
+  rotate: none;
 }
 @starting-style {
   dialog.t-modal[open] {
@@ -243,10 +248,14 @@ dialog.t-modal[open]::backdrop {
   }
 }
 
+/* Entrances fill backwards only. With "both" the finished animation leaves
+   transform: matrix(1, 0, 0, 1, 0, 0) and filter: blur(0px) behind, and either
+   one turns the element into the containing block of fixed menus inside it. */
+
 /* Menu dropdown (transitions.dev 05): origin-aware, grows from its trigger. */
 .t-pop {
   transform-origin: var(--origin, top left);
-  animation: t-pop-in var(--duration-fast) var(--ease-out) both;
+  animation: t-pop-in var(--duration-fast) var(--ease-out) backwards;
 }
 /* Fade from nothing to whatever opacity the element already has (no "to" frame, so classes keep control). */
 .t-fade-in {
@@ -263,13 +272,13 @@ dialog.t-modal[open]::backdrop {
 
 /* Panel/page enter: soft rise with a cross-blur. */
 .t-enter {
-  animation: t-enter var(--duration-slow) var(--ease-out) both;
+  animation: t-enter var(--duration-slow) var(--ease-out) backwards;
 }
 @keyframes t-enter {
   from { opacity: 0; transform: translateY(6px); filter: blur(3px); }
 }
 .t-stagger > * {
-  animation: t-enter var(--duration-slow) var(--ease-out) both;
+  animation: t-enter var(--duration-slow) var(--ease-out) backwards;
 }
 .t-stagger > *:nth-child(2) { animation-delay: 40ms; }
 .t-stagger > *:nth-child(3) { animation-delay: 80ms; }
@@ -279,7 +288,7 @@ dialog.t-modal[open]::backdrop {
 
 /* Toast (transitions.dev 22): rise with blur, slower in than out. */
 .t-toast {
-  animation: t-toast-in var(--duration-medium) var(--ease-out) both;
+  animation: t-toast-in var(--duration-medium) var(--ease-out) backwards;
 }
 @keyframes t-toast-in {
   from { opacity: 0; transform: translateY(16px) scale(0.97); filter: blur(2px); }
@@ -301,7 +310,7 @@ dialog.t-modal[open]::backdrop {
 
 /* Pop the success check when motion is enabled. */
 @media (prefers-reduced-motion: no-preference) {
-  .t-check { animation: t-check-in var(--duration-slow) var(--ease-bounce) both; }
+  .t-check { animation: t-check-in var(--duration-slow) var(--ease-bounce) backwards; }
 }
 @keyframes t-check-in {
   from { opacity: 0; transform: scale(0.6) rotate(-40deg); filter: blur(4px); }
@@ -326,7 +335,7 @@ dialog.t-modal[open]::backdrop {
  * --ease-out, the chevron --duration-quick. Nothing staggers.
  */
 .shell-side {
-  animation: shell-side-in var(--duration-fast) var(--ease-out) both;
+  animation: shell-side-in var(--duration-fast) var(--ease-out) backwards;
 }
 @keyframes shell-side-in {
   from { opacity: 0; transform: translateX(-12px); }

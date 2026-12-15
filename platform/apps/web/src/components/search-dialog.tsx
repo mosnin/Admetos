@@ -57,7 +57,7 @@ export function SearchDialog({ open, onClose, places, agents }: { open: boolean;
   };
 
   return (
-    <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === e.currentTarget && onClose()} aria-label="Search" className="t-sheet mx-auto mt-[12vh] w-[min(560px,calc(100vw-16px))] overflow-hidden rounded-2xl bg-card p-0 text-foreground shadow-modal">
+    <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === e.currentTarget && onClose()} aria-label="Search" className="t-modal mx-auto mt-[12vh] w-[min(560px,calc(100vw-16px))] overflow-hidden rounded-2xl bg-card p-0 text-foreground shadow-modal">
       {open ? (
         <>
           <div className="flex items-center gap-2.5 border-b border-border px-4">

@@ -1,6 +1,7 @@
 // A menu is placed in viewport coordinates and then shifted by the frame its fixed position is measured from.
 // Any ancestor with a transform makes that frame, including the individual translate, rotate and scale
 // properties: an open sheet at `translate: 0px` once put Drive's "Open with" menu a sheet's width off screen.
+import { readFileSync } from "node:fs";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { frameOf } from "../src/components/data";
@@ -47,5 +48,30 @@ describe("Sheet", () => {
     );
     expect(html).toContain("open:translate-none");
     expect(html).not.toContain("open:translate-x-0");
+  });
+});
+
+const css = ["../src/styles.css", "../src/styles/app.css"].map((f) => readFileSync(new URL(f, import.meta.url), "utf8")).join("\n");
+
+describe("Overlays", () => {
+  it("leave a modal with no transform once open, so the Share pickers are not clipped by its scroll", () => {
+    const open = css.match(/dialog\.t-modal\[open\] \{([^}]*)\}/)?.[1] ?? "";
+    for (const prop of ["transform", "translate", "scale", "rotate"]) expect(open).toMatch(new RegExp(`(^|[\\s;])${prop}: none;`));
+    expect(open).not.toMatch(/scale\(1\)/);
+  });
+
+  it("gives the command palette the modal's motion instead of a class that no longer exists", () => {
+    const palette = readFileSync(new URL("../src/components/search-dialog.tsx", import.meta.url), "utf8");
+    expect(palette).toContain('"t-modal ');
+    expect(palette).not.toContain("t-sheet");
+  });
+
+  it("fills entrance animations backwards only, so a finished one leaves no transform or filter behind", () => {
+    const entrances = [...css.matchAll(/animation:\s*([\w-]+)[^;]*;/g)].filter(([rule, name]) => {
+      const frames = css.match(new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`))?.[1] ?? "";
+      return /transform|filter|translate|scale|rotate/.test(frames) && !/\bto\b|100%/.test(frames) && !/infinite/.test(rule);
+    });
+    expect(entrances.length).toBeGreaterThan(0);
+    for (const [rule] of entrances) expect(rule).not.toMatch(/\bboth;|\bforwards;/);
   });
 });

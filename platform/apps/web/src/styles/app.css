@@ -902,7 +902,7 @@ button.list-r:hover {
 }
 /* A comment that arrived while the discussion was open enters; under reduced motion it only fades. */
 .disc-c-new {
-  animation: disc-arrive var(--duration-medium) var(--ease-out) both;
+  animation: disc-arrive var(--duration-medium) var(--ease-out) backwards;
 }
 @keyframes disc-arrive {
   from {
