@@ -7,8 +7,7 @@ import { useCollab, useMentionable, useThreads } from "../lib/collab";
 import { useOnline } from "../lib/data";
 import { relative, short } from "../lib/format";
 import { Face } from "./collab";
-import { cx } from "./page";
-import { Button } from "./ui";
+import { Button, cx } from "./ui";
 
 const QUICK = ["👍", "👀", "✅", "❤️"];
 

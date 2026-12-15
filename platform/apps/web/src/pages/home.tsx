@@ -12,14 +12,15 @@ import { ApprovalCard, ApprovalSheet } from "../components/approval";
 import { FeedRow } from "../components/feed";
 import { WorkTable } from "../components/work-table";
 import { Agents, ArrowRight, Billing, CheckCircle, Connections, Governance, TrendDown, TrendUp, Wallet, Warning } from "../components/icons";
-import { Chip, PageHead, Section, Sparkbars, StatTile, TickMeter } from "../components/kit";
+import { PageHead, Section, Sparkbars, StatTile, TickMeter } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { EmptyLine } from "../components/ui";
 import { useResource } from "../lib/data";
 import { money, short } from "../lib/format";
 import { accountsUrl } from "../lib/links";
 import { useShell } from "../shell";
+import { Badge, buttonCls } from "../components/ui";
+import { EmptyNote } from "../components/page";
 
 export function subtitle(h: HomeData): string {
   const waiting = h.waiting.filter((a) => a.mayVote).length;
@@ -48,10 +49,10 @@ export function HomePage() {
           sub={home.status === "ready" ? subtitle(home.data) : " "}
           actions={
             <>
-              <Link to="/chat" className="btn btn-secondary press rounded-full max-sm:hidden">
+              <Link to="/chat" className={buttonCls("secondary", "sm", "max-sm:hidden")}>
                 Ask an agent
               </Link>
-              <Link to="/agents?add=1" className="btn btn-primary press rounded-full">
+              <Link to="/agents?add=1" className={buttonCls("primary", "sm")}>
                 Add agent
               </Link>
             </>
@@ -173,7 +174,7 @@ function NeedsYou({ h, onOpen, onDone }: { h: HomeData; onOpen: (a: Approval) =>
   if (!waiting.length && !h.exceptions.length)
     return (
       <Section title="Needs you" meta="Nothing is waiting">
-        <EmptyLine>When an agent needs a yes, it shows up here with what it does, what it reaches and what it costs.</EmptyLine>
+        <EmptyNote>When an agent needs a yes, it shows up here with what it does, what it reaches and what it costs.</EmptyNote>
       </Section>
     );
   const meta = [waiting.length && `${waiting.length} held ${waiting.length === 1 ? "call" : "calls"}`, h.exceptions.length && `${h.exceptions.length} to look at`].filter(Boolean).join(" · ");
@@ -183,7 +184,7 @@ function NeedsYou({ h, onOpen, onDone }: { h: HomeData; onOpen: (a: Approval) =>
       meta={meta}
       actions={
         waiting.length > 3 ? (
-          <Link to="/governance" className="btn btn-secondary btn-sm press rounded-full">
+          <Link to="/governance" className={buttonCls("secondary", "sm")}>
             All {waiting.length} approvals
           </Link>
         ) : null
@@ -224,7 +225,7 @@ function SpendByAgent({ agents, budgetMicros }: { agents: Agent[]; budgetMicros:
       title="Spend by agent"
       meta={`This month · ${money(total)}${budgetMicros ? ` of ${money(budgetMicros, { cents: false })}` : ""}`}
       actions={
-        <Link to="/billing" className="btn btn-ghost btn-sm press rounded-full">
+        <Link to="/billing" className={buttonCls("ghost", "sm")}>
           Billing
         </Link>
       }
@@ -247,9 +248,9 @@ function SpendByAgent({ agents, budgetMicros }: { agents: Agent[]; budgetMicros:
                 <span className="spend-v tabular">
                   {money(a.spendMicros)}
                   {over ? (
-                    <Chip tone="danger" icon={Warning}>
+                    <Badge tone="danger" icon={Warning}>
                       Over
-                    </Chip>
+                    </Badge>
                   ) : null}
                 </span>
               </Link>
@@ -269,7 +270,7 @@ function Activity({ changes, agents }: { changes: WorkItem[]; agents: Agent[] })
       title="Recent activity"
       meta="Across every product"
       actions={
-        <Link to="/work" className="btn btn-ghost btn-sm press rounded-full">
+        <Link to="/work" className={buttonCls("ghost", "sm")}>
           All work
         </Link>
       }
@@ -282,7 +283,7 @@ function Activity({ changes, agents }: { changes: WorkItem[]; agents: Agent[] })
           ))}
         </ol>
       ) : (
-        <EmptyLine>Nothing changed across your products.</EmptyLine>
+        <EmptyNote>Nothing changed across your products.</EmptyNote>
       )}
     </Section>
   );
@@ -307,7 +308,7 @@ function FirstRun({ setup }: { setup: HomeData["setup"] }) {
               <span className="cell-s">{s.done ? "Done" : s.sub}</span>
             </span>
             {s.done ? null : (
-              <Link to={s.to} className={`btn ${steps.findIndex((x) => !x.done) === i ? "btn-primary" : "btn-secondary"} btn-sm press rounded-full`}>
+              <Link to={s.to} className={buttonCls(steps.findIndex((x) => !x.done) === i ? "primary" : "secondary", "sm")}>
                 {s.cta}
               </Link>
             )}

@@ -9,11 +9,12 @@ import { useCollab, useInbox, useMentionable, usePeers } from "../lib/collab";
 import { short } from "../lib/format";
 import { Orb } from "./agent";
 import { Bell } from "./icons";
-import { Avatar, Button, Sheet } from "./ui";
+import { Avatar, Button } from "./ui";
+import { Sheet } from "./sheet";
 
 /** Who is drawn for a principal: an orb for an agent, initials and the presence dot for a person. */
 export function Face({ who, size = 24, online }: { who: Pick<Who, "id" | "kind" | "name">; size?: 16 | 20 | 24 | 32; online?: boolean }) {
-  return who.kind === "agent" ? <Orb agent={{ id: who.id, state: "working" }} size={size} label={who.name} /> : <Avatar name={who.name} size={size} online={online} />;
+  return who.kind === "agent" ? <Orb agent={{ id: who.id, state: "working" }} size={size} label={who.name} /> : <Avatar actor={{ type: "user", name: who.name }} size={size} online={online} />;
 }
 
 /** Everyone else on this record right now. Absent when nobody is. */
@@ -90,7 +91,6 @@ function Bellwether() {
         {count ? <span className="text-xs font-semibold text-foreground tabular">{count}</span> : null}
       </button>
       <Sheet
-        side
         open={open}
         onClose={() => setOpen(false)}
         title="Inbox"

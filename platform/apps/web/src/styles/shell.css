@@ -30,110 +30,7 @@
   overscroll-behavior: contain;
 }
 
-/* Grouped list: sticky 36px headers, collapse by grid rows. */
-.tl {
-  max-width: 1100px;
-  padding: 10px 0 48px;
-}
-.grp + .grp {
-  margin-top: 6px;
-}
-.gh {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 14px 0 24px;
-  background: hsl(var(--card));
-  font-size: 0.8125rem;
-  font-weight: 500;
-}
-.gh-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  height: 28px;
-}
-.gh-toggle svg {
-  transition: transform var(--dur-fast) var(--ease-standard);
-}
-.grp[data-collapsed] .gh-toggle svg {
-  transform: rotate(-90deg);
-}
-.gh .gc {
-  font-size: 0.78125rem;
-  font-weight: 450;
-  color: hsl(var(--faint));
-}
-.gh-actions {
-  margin-left: auto;
-  display: flex;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity var(--dur-instant) linear;
-}
-.gh:hover .gh-actions,
-.gh:focus-within .gh-actions,
-.gh-actions[data-always] {
-  opacity: 1;
-}
-@media (pointer: coarse) {
-  .gh-actions {
-    opacity: 1;
-  }
-}
-.gb {
-  display: grid;
-  grid-template-rows: 1fr;
-  transition: grid-template-rows var(--dur-base) var(--ease-enter);
-}
-.grp[data-collapsed] .gb {
-  grid-template-rows: 0fr;
-}
-.gb > div {
-  min-height: 0;
-  overflow: hidden;
-}
 
-/* Row: 40px, one title and one meta line at most, a value at the right end. */
-.row {
-  min-height: 40px;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 12px;
-  padding: 0 24px;
-  color: inherit;
-  text-align: left;
-  width: 100%;
-}
-.row:is(a, button):hover,
-.row[data-interactive]:hover {
-  background: var(--row-hover);
-}
-.row[data-tall] {
-  min-height: 56px;
-  padding-top: 8px;
-  padding-bottom: 8px;
-}
-.row-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.row-sub {
-  font-size: 0.75rem;
-  color: hsl(var(--faint));
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .meta {
   display: flex;
   align-items: center;
@@ -171,14 +68,6 @@
   font-size: 0.8125rem;
   color: hsl(var(--faint));
 }
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 6px;
-  padding: 90px 24px;
-}
 .skel-bar {
   height: 10px;
   background: linear-gradient(90deg, var(--section) 0%, var(--current) 50%, var(--section) 100%);
@@ -195,20 +84,8 @@
 }
 
 /* Phone (under 768px): the card goes edge to edge, so rows and group headers take the phone gutter. */
-@media (max-width: 767px) {
-  .row {
-    padding: 0 16px;
-  }
-  .gh {
-    padding: 0 8px 0 16px;
-  }
-}
 
 @media (prefers-reduced-motion: reduce) {
-  .gb,
-  .gh-toggle svg {
-    transition: none;
-  }
   .skel-bar {
     animation: none;
   }

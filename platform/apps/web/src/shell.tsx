@@ -10,11 +10,10 @@ import { AgentDockSheet, dockAgents, useDockLink } from "./components/agent-dock
 import { BrandLogo } from "./components/brand-logo";
 import { Agents, Billing, Chat, ChevronUpDown, Connections, Drive, Governance, Home, type Icon, Org, PanelLeft, Search, Theme, Work } from "./components/icons";
 import { GettingStarted, ProgressRing } from "./components/intro";
-import { Menu } from "./components/kit";
+import { Menu } from "./components/data";
 import { LiveNumber } from "./components/live-number";
-import { cx } from "./components/page";
 import { type Place, SearchDialog } from "./components/search-dialog";
-import { Avatar } from "./components/ui";
+import { Avatar, cx } from "./components/ui";
 import { useResource } from "./lib/data";
 import { accountsUrl } from "./lib/links";
 import { SETUP_STEPS, stepsDone } from "./lib/onboarding/steps";
@@ -284,7 +283,7 @@ function SidebarFooter({ viewer }: { viewer: Viewer | null }) {
     <div className="flex items-center gap-0.5 pt-2">
       {viewer ? (
         <a href={accountsUrl(viewer.workspace, "account")} className="press flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg pr-1 pl-1.5 text-left hover:bg-muted/60">
-          <Avatar name={viewer.person.name} size={28} />
+          <Avatar actor={{ type: "user", name: viewer.person.name }} size={28} />
           <span className="min-w-0">
             <span className="block truncate text-[13px] font-medium">{viewer.person.name}</span>
             <span className="block truncate text-[12px] text-muted-foreground">{viewer.workspace.name}</span>
@@ -350,7 +349,7 @@ function Rail({ onExpand, onSearch, viewer, nav, agents, className }: { onExpand
         </button>
         {viewer ? (
           <a href={accountsUrl(viewer.workspace, "account")} className="press grid size-9 place-items-center rounded-lg hover:bg-muted" aria-label={viewer.person.name} title={viewer.person.name}>
-            <Avatar name={viewer.person.name} size={26} />
+            <Avatar actor={{ type: "user", name: viewer.person.name }} size={26} />
           </a>
         ) : null}
       </div>

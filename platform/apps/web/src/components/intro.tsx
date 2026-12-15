@@ -7,7 +7,7 @@ import { Link } from "react-router";
 import type { SetupState } from "../client/types";
 import { SETUP_STEPS, stepsDone } from "../lib/onboarding/steps";
 import { CheckCircle } from "./icons";
-import { cx } from "./page";
+import { cx } from "./ui";
 
 /** A small progress ring for the Get started row. */
 export function ProgressRing({ value, total }: { value: number; total: number }) {

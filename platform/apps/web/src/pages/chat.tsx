@@ -8,13 +8,14 @@ import type { Agent, Approval, ChatMessage } from "../client/types";
 import { AgentStateChip, Orb, STATE_WORD } from "../components/agent";
 import { ApprovalRow } from "../components/approval";
 import { Agents, ArrowUp, Chat as ChatIcon, ChevronLeft, Hourglass, Play } from "../components/icons";
-import { Chip, type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, Tabs, useListing } from "../components/kit";
+import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { Button, EmptyLine, EmptyState } from "../components/ui";
+import { Badge, Button, buttonCls, Empty, Segmented } from "../components/ui";
 import { intentKey, useClient, useOnline, useResource } from "../lib/data";
 import { money, relative, short } from "../lib/format";
 import { domainCard } from "../lib/genui";
+import { EmptyNote } from "../components/page";
 
 /** The line under the title: who you may talk to and who is asking you something. */
 export function chatSummary(agents: Agent[], asking: number): string {
@@ -48,15 +49,13 @@ export function ChatListPage() {
                 <Conversations list={list} asks={asks} />
               </>
             ) : (
-              <EmptyState
+              <Empty
                 title="No one to talk to yet"
-                line="Once an agent is here, you can ask it anything and answer what it asks back."
                 action={
-                  <Link to="/agents?add=1" className="btn btn-primary press rounded-full">
+                  <Link to="/agents?add=1" className={buttonCls("primary")}>
                     Add agent
                   </Link>
-                }
-              />
+                }>Once an agent is here, you can ask it anything and answer what it asks back.</Empty>
             )
           }
         </Load>
@@ -141,9 +140,9 @@ function Conversations({ list, asks }: { list: Agent[]; asks: Approval[] }) {
   return (
     <Section title="Conversations" meta={`Showing ${l.shown.length} of ${l.rows.length}`} flush>
       <div className="tbar">
-        <Tabs label="Agents by state" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
+        <Segmented label="Agents by state" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
         <div className="tbar-r">
-          <SearchField label="Search agents" value={l.q} onChange={l.setQ} className="w-56 max-md:w-full" />
+          <SearchField label="Search agents" value={l.q} onChange={l.setQ} className="w-44 max-md:w-full" />
           <FilterMenu
             label="Runs in"
             value={home}
@@ -155,7 +154,7 @@ function Conversations({ list, asks }: { list: Agent[]; asks: Approval[] }) {
           />
         </div>
       </div>
-      {l.shown.length ? <DataTable label="Conversations" columns={columns} rows={l.shown} rowKey={(a) => a.id} rowState={(a) => a.state} /> : <EmptyLine>{l.q ? `No agent matches “${l.q}”.` : `No agent is ${TAB_LABEL[l.tab].toLowerCase()}.`}</EmptyLine>}
+      {l.shown.length ? <DataTable label="Conversations" columns={columns} rows={l.shown} rowKey={(a) => a.id} rowState={(a) => a.state} /> : <EmptyNote>{l.q ? `No agent matches “${l.q}”.` : `No agent is ${TAB_LABEL[l.tab].toLowerCase()}.`}</EmptyNote>}
       <TableFoot shown={l.shown.length} total={l.rows.length} note="Agents ask before they act" page={l.page} pages={l.pages} onPage={l.setPage} />
     </Section>
   );
@@ -214,7 +213,7 @@ export function ChatThreadPage() {
           sub={a ? [STATE_WORD[a.state], a.state === "working" && a.doing ? a.doing : null, `runs in ${a.home.label}`].filter(Boolean).join(" · ") : " "}
           actions={
             a ? (
-              <Link to={`/agents/${a.id}`} className="btn btn-secondary press rounded-full">
+              <Link to={`/agents/${a.id}`} className={buttonCls("secondary", "sm")}>
                 Agent page
               </Link>
             ) : null
@@ -224,7 +223,7 @@ export function ChatThreadPage() {
           <div className="chat-col">
             <div className="chat-msgs" aria-live="polite">
               <Load r={thread} rows={3}>
-                {(msgs) => (msgs.length ? msgs.map((m) => <Message key={m.id} m={m} />) : <EmptyLine>{a ? `Ask ${a.name} anything. It answers here and asks before it acts.` : "No messages yet."}</EmptyLine>)}
+                {(msgs) => (msgs.length ? msgs.map((m) => <Message key={m.id} m={m} />) : <EmptyNote>{a ? `Ask ${a.name} anything. It answers here and asks before it acts.` : "No messages yet."}</EmptyNote>)}
               </Load>
               <div ref={end} />
             </div>
@@ -247,7 +246,9 @@ export function ChatThreadPage() {
                   placeholder={a ? `Message ${a.name}` : "Message"}
                   className="max-h-40 min-h-10 min-w-0 flex-1 resize-none rounded-xl bg-muted px-3.5 py-2.5 text-[0.9375rem] outline-none placeholder:text-faint focus-visible:ring-2 focus-visible:ring-primary/40 field-sizing-content"
                 />
-                <Button type="submit" variant="primary" size="lg" icon={ArrowUp} aria-label="Send" disabled={!online || sending || !draft.trim()} className="!w-11 !px-0" />
+                <Button type="submit" variant="primary" size="icon" aria-label="Send" disabled={!online || sending || !draft.trim()} className="size-10">
+                  <ArrowUp />
+                </Button>
               </div>
               {error ? (
                 <p role="alert" className="mt-2 text-[0.8125rem] text-destructive">
@@ -324,7 +325,7 @@ function Spent({ a }: { a: Agent }) {
       <span className={over ? "text-destructive" : undefined}>
         {money(a.spendMicros)} of {money(a.budgetMicros)}
       </span>
-      {over ? <Chip tone="danger">Used up</Chip> : null}
+      {over ? <Badge tone="danger">Used up</Badge> : null}
     </span>
   );
 }

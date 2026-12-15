@@ -7,9 +7,9 @@ import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { ClientError } from "../client/port";
 import { BrandLogo } from "../components/brand-logo";
-import { Section, TickMeter } from "../components/kit";
+import { Section, TickMeter } from "../components/data";
 import { Load } from "../components/load";
-import { Button, EmptyState, ERROR_COPY } from "../components/ui";
+import { Button, Empty, ERROR_COPY } from "../components/ui";
 import { useClient, useResource } from "../lib/data";
 import { bytes } from "../lib/format";
 import { uploadToRequest } from "../lib/upload";
@@ -103,7 +103,7 @@ export function RequestPage() {
     >
       <BrandLogo brand="admetos" size={28} />
       {request.status === "error" && request.error.code === "not_found" ? (
-        <EmptyState title="This link no longer works" />
+        <Empty title="This link no longer works" />
       ) : (
         <Load r={request} rows={3}>
           {(r) => (
@@ -117,7 +117,7 @@ export function RequestPage() {
                 ) : null}
               </div>
               <div
-                className="surf flex flex-col items-center gap-3 rounded-xl px-6 py-10 text-center"
+                className="flex flex-col items-center gap-3 rounded-[14px] border border-dashed border-border bg-card px-6 py-10 text-center data-[active]:border-accent data-[active]:bg-accent/5"
                 data-active={dragging || undefined}
               >
                 <Button

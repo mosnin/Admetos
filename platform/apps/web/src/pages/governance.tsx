@@ -8,14 +8,16 @@ import { ApprovalSheet, EFFECT_CHIP, useVote } from "../components/approval";
 import { Orb } from "../components/agent";
 import { BrandLogo } from "../components/brand-logo";
 import { Bot, CheckCircle, ErrorCircle, Globe, Governance, Hourglass, Stopped, Wallet } from "../components/icons";
-import { Chip, type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
+import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { Avatar, EmptyLine, EmptyState, Sheet } from "../components/ui";
+import { Avatar, Badge, type BadgeTone, buttonCls, Empty, Segmented } from "../components/ui";
 import { intentKey, useClient, useOnline, useResource } from "../lib/data";
 import { appName, left, money, now, reachesOutTo, stamp } from "../lib/format";
 import { accountsUrl } from "../lib/links";
 import { useShell } from "../shell";
+import { EmptyNote } from "../components/page";
+import { Sheet } from "../components/sheet";
 
 type View = "asks" | "mandates" | "rules" | "audit";
 const VIEWS: { value: View; label: string }[] = [
@@ -28,7 +30,7 @@ const VIEWS: { value: View; label: string }[] = [
 export function decidedWord(a: Pick<Approval, "status">): string {
   return { pending: "Waiting", approved: "Approved", denied: "Denied", expired: "Expired", executed: "Ran", failed: "Failed", refused: "Refused" }[a.status];
 }
-const DECIDED_TONE: Record<Approval["status"], "success" | "danger" | "warning" | "neutral"> = { pending: "warning", approved: "success", executed: "success", denied: "danger", failed: "danger", refused: "danger", expired: "neutral" };
+const DECIDED_TONE: Record<Approval["status"], BadgeTone> = { pending: "warn", approved: "live", executed: "live", denied: "danger", failed: "danger", refused: "danger", expired: "muted" };
 
 /** The line under the title: what waits, what is at stake, what runs out soon. */
 export function approvalsSummary(waiting: Approval[]): string {
@@ -61,14 +63,14 @@ export function GovernancePage() {
           sub={waiting.status === "ready" ? approvalsSummary(waiting.data) : " "}
           actions={
             queue ? (
-              <a href={view === "audit" ? audit : queue} className="btn btn-secondary press rounded-full">
+              <a href={view === "audit" ? audit : queue} className={buttonCls("secondary", "sm")}>
                 {view === "audit" ? "Full log in Accounts" : "Full queue in Accounts"}
               </a>
             ) : null
           }
         />
         <div className="vtabs">
-          <Tabs label="Approvals views" value={view} onChange={(v) => navigate(v === "asks" ? "/governance" : `/governance/${v}`)} options={VIEWS} />
+          <Segmented label="Approvals views" value={view} onChange={(v) => navigate(v === "asks" ? "/governance" : `/governance/${v}`)} options={VIEWS} />
         </div>
         {view === "asks" ? <Asks queue={queue ?? "#"} /> : view === "mandates" ? <Mandates /> : view === "rules" ? <Rules /> : <Audit />}
       </div>
@@ -141,7 +143,7 @@ function Asks({ queue }: { queue: string }) {
         </Link>
       ),
     },
-    { key: "effect", header: "Effect", width: "13%", hide: "lg", cell: (a) => <Chip tone={EFFECT_CHIP[a.effect].tone}>{EFFECT_CHIP[a.effect].word}</Chip> },
+    { key: "effect", header: "Effect", width: "13%", hide: "lg", cell: (a) => <Badge tone={EFFECT_CHIP[a.effect].tone}>{EFFECT_CHIP[a.effect].word}</Badge> },
     { key: "cost", header: "Up to", width: "8%", align: "end", hide: "md", cell: (a) => (a.costMicros ? money(a.costMicros) : <span className="text-faint">None</span>) },
     {
       key: "when",
@@ -150,9 +152,9 @@ function Asks({ queue }: { queue: string }) {
       hide: "md",
       cell: (a) =>
         a.status === "pending" ? (
-          <Chip tone={Date.parse(a.expiresAt) - now() < 60 * 60_000 ? "warning" : "neutral"} icon={Hourglass}>
+          <Badge tone={Date.parse(a.expiresAt) - now() < 60 * 60_000 ? "warn" : "muted"} icon={Hourglass}>
             {left(a.expiresAt)}
-          </Chip>
+          </Badge>
         ) : (
           <span className="tabular text-muted-foreground">{stamp(a.requestedAt)}</span>
         ),
@@ -182,9 +184,9 @@ function Asks({ queue }: { queue: string }) {
       </Load>
       <Section title="Held calls" meta={`Soonest to expire first · showing ${l.shown.length} of ${l.rows.length}`} flush>
         <div className="tbar">
-          <Tabs label="Calls by state" value={l.tab} onChange={l.setTab} options={(Object.keys(ASK_TABS) as AskTab[]).map((t) => ({ value: t, label: ASK_LABEL[t], count: l.count(t) }))} />
+          <Segmented label="Calls by state" value={l.tab} onChange={l.setTab} options={(Object.keys(ASK_TABS) as AskTab[]).map((t) => ({ value: t, label: ASK_LABEL[t], count: l.count(t) }))} />
           <div className="tbar-r">
-            <SearchField label="Search calls" value={l.q} onChange={l.setQ} className="w-56 max-md:w-full" />
+            <SearchField label="Search calls" value={l.q} onChange={l.setQ} className="w-44 max-md:w-full" />
             <FilterMenu
               label="Effect"
               value={effect}
@@ -208,7 +210,7 @@ function Asks({ queue }: { queue: string }) {
         {waiting.status === "loading" ? null : l.shown.length ? (
           <DataTable label="Held calls" columns={columns} rows={l.shown} rowKey={(a) => a.handle} rowState={(a) => a.status} />
         ) : (
-          <EmptyLine>{l.q ? `No call matches “${l.q}”.` : l.tab === "waiting" ? "Nothing is waiting. When an agent asks before it acts, it shows up here." : "Nothing decided yet."}</EmptyLine>
+          <EmptyNote>{l.q ? `No call matches “${l.q}”.` : l.tab === "waiting" ? "Nothing is waiting. When an agent asks before it acts, it shows up here." : "Nothing decided yet."}</EmptyNote>
         )}
         <TableFoot shown={l.shown.length} total={l.rows.length} note={`${narrowed.filter((a) => !a.undoable && a.status === "pending").length} waiting cannot be undone`} page={l.page} pages={l.pages} onPage={l.setPage} />
       </Section>
@@ -220,14 +222,14 @@ function Asks({ queue }: { queue: string }) {
 /** The decision cell: the vote when it is the viewer's to give, otherwise where the call stands. */
 function Decide({ a, onDone }: { a: Approval; onDone: (a: Approval) => void }) {
   const { vote, busy, online } = useVote(onDone);
-  if (a.status !== "pending") return <Chip tone={DECIDED_TONE[a.status]}>{decidedWord(a)}</Chip>;
-  if (!a.mayVote) return <Chip tone="neutral">{a.votesNeeded > 0 ? `${a.votesNeeded} more needed` : "Waiting"}</Chip>;
+  if (a.status !== "pending") return <Badge tone={DECIDED_TONE[a.status]}>{decidedWord(a)}</Badge>;
+  if (!a.mayVote) return <Badge tone="muted">{a.votesNeeded > 0 ? `${a.votesNeeded} more needed` : "Waiting"}</Badge>;
   return (
     <span className="inline-flex items-center gap-1.5">
-      <button type="button" className="btn btn-ghost btn-sm press rounded-full" disabled={!online || busy !== null} onClick={() => vote(a, "deny")}>
+      <button type="button" className={buttonCls("ghost", "sm")} disabled={!online || busy !== null} onClick={() => vote(a, "deny")}>
         Deny
       </button>
-      <button type="button" className="btn btn-primary btn-sm press rounded-full" disabled={!online || busy !== null} onClick={() => vote(a, "approve")} aria-label={`Approve: ${a.summary}`}>
+      <button type="button" className={buttonCls("primary", "sm")} disabled={!online || busy !== null} onClick={() => vote(a, "approve")} aria-label={`Approve: ${a.summary}`}>
         {a.votesNeeded > 1 ? `Approve, 1 of ${a.votesNeeded}` : "Approve"}
       </button>
     </span>
@@ -346,7 +348,7 @@ function Mandates() {
       header: "Until",
       width: "10%",
       phone: "meta-end",
-      cell: (m) => (m.status === "revoked" ? <Chip tone="neutral">Revoked</Chip> : Date.parse(m.expiresAt) - now() < 86_400_000 ? <Chip tone="warning">{left(m.expiresAt)}</Chip> : <span className="tabular text-muted-foreground">{until(m.expiresAt)}</span>),
+      cell: (m) => (m.status === "revoked" ? <Badge tone="muted">Revoked</Badge> : Date.parse(m.expiresAt) - now() < 86_400_000 ? <Badge tone="warn">{left(m.expiresAt)}</Badge> : <span className="tabular text-muted-foreground">{until(m.expiresAt)}</span>),
     },
     {
       key: "menu",
@@ -376,12 +378,12 @@ function Mandates() {
               </p>
             ) : null}
             <div className="tbar">
-              <Tabs label="Mandates by state" value={l.tab} onChange={l.setTab} options={(Object.keys(MANDATE_TABS) as MandateTab[]).map((t) => ({ value: t, label: MANDATE_LABEL[t], count: l.count(t) }))} />
+              <Segmented label="Mandates by state" value={l.tab} onChange={l.setTab} options={(Object.keys(MANDATE_TABS) as MandateTab[]).map((t) => ({ value: t, label: MANDATE_LABEL[t], count: l.count(t) }))} />
               <div className="tbar-r">
-                <SearchField label="Search mandates" value={l.q} onChange={l.setQ} className="w-56 max-md:w-full" />
+                <SearchField label="Search mandates" value={l.q} onChange={l.setQ} className="w-44 max-md:w-full" />
               </div>
             </div>
-            {l.shown.length ? <DataTable label="Mandates" columns={columns} rows={l.shown} rowKey={(m) => m.id} lead={42} /> : <EmptyLine>{l.q ? `No mandate matches “${l.q}”.` : `No ${MANDATE_LABEL[l.tab].toLowerCase()} mandates.`}</EmptyLine>}
+            {l.shown.length ? <DataTable label="Mandates" columns={columns} rows={l.shown} rowKey={(m) => m.id} lead={42} /> : <EmptyNote>{l.q ? `No mandate matches “${l.q}”.` : `No ${MANDATE_LABEL[l.tab].toLowerCase()} mandates.`}</EmptyNote>}
             <TableFoot shown={l.shown.length} total={l.rows.length} page={l.page} pages={l.pages} onPage={l.setPage} />
             <Sheet
               open={open !== null}
@@ -389,7 +391,7 @@ function Mandates() {
               title="Mandate"
               footer={
                 open && open.status === "granted" ? (
-                  <button type="button" className="btn btn-secondary press rounded-full text-destructive" disabled={!online || busy !== null} onClick={() => void revoke(open)}>
+                  <button type="button" className={buttonCls("secondary", "md", "text-destructive")} disabled={!online || busy !== null} onClick={() => void revoke(open)}>
                     Revoke
                   </button>
                 ) : null
@@ -397,12 +399,12 @@ function Mandates() {
             >
               {open ? (
                 <>
-                  <p className="sheet-lead">
+                  <p className="px-5 pt-4 pb-1 text-[15px]">
                     {open.agent.name} may use {open.tools.length === 1 ? "one tool" : `${open.tools.length} tools`} without asking, within {open.limits}.
                   </p>
                   <Facts
                     rows={[
-                      ["Status", open.status === "granted" ? <Chip key="s" tone="success">Standing</Chip> : <Chip key="s">Revoked</Chip>],
+                      ["Status", open.status === "granted" ? <Badge key="s" tone="live">Standing</Badge> : <Badge key="s">Revoked</Badge>],
                       ["Tools", <span key="t" className="font-mono text-[0.75rem]">{open.tools.join(", ")}</span>],
                       ["Within", open.limits],
                       ["Used", `${Math.round(open.usedShare * 100)}%`],
@@ -415,7 +417,7 @@ function Mandates() {
             </Sheet>
           </Section>
         ) : (
-          <EmptyState title="No standing mandates" line="A mandate lets an agent repeat an approved kind of work within limits, without asking each time." />
+          <Empty title="No standing mandates">A mandate lets an agent repeat an approved kind of work within limits, without asking each time.</Empty>
         )
       }
     </Load>
@@ -424,7 +426,7 @@ function Mandates() {
 
 type RuleTab = "all" | Policy["decision"];
 const RULE_TABS: Record<RuleTab, (p: Policy) => boolean> = { all: () => true, allow: (p) => p.decision === "allow", hold: (p) => p.decision === "hold", deny: (p) => p.decision === "deny" };
-const DECISION: Record<Policy["decision"], { word: string; tone: "success" | "warning" | "danger" }> = { allow: { word: "Allow", tone: "success" }, hold: { word: "Ask first", tone: "warning" }, deny: { word: "Never", tone: "danger" } };
+const DECISION: Record<Policy["decision"], { word: string; tone: BadgeTone }> = { allow: { word: "Allow", tone: "live" }, hold: { word: "Ask first", tone: "warn" }, deny: { word: "Never", tone: "danger" } };
 
 function Rules() {
   const r = useResource("policies", (c) => c.policies());
@@ -443,7 +445,7 @@ function Rules() {
         </button>
       ),
     },
-    { key: "decision", header: "Decision", width: "16%", phone: "meta-end", cell: (p) => <Chip tone={DECISION[p.decision].tone}>{DECISION[p.decision].word}</Chip> },
+    { key: "decision", header: "Decision", width: "16%", phone: "meta-end", cell: (p) => <Badge tone={DECISION[p.decision].tone}>{DECISION[p.decision].word}</Badge> },
     { key: "updated", header: "Changed", width: "16%", phone: "meta", cell: (p) => <span className="tabular text-muted-foreground">{stamp(p.updatedAt)}</span> },
     {
       key: "menu",
@@ -467,20 +469,20 @@ function Rules() {
         list.length ? (
           <Section title="Rules" meta={`${list.length} rules · ${list.filter((p) => p.decision === "hold").length} ask first · ${list.filter((p) => p.decision === "deny").length} never`} flush>
             <div className="tbar">
-              <Tabs label="Rules by decision" value={l.tab} onChange={l.setTab} options={(Object.keys(RULE_TABS) as RuleTab[]).map((t) => ({ value: t, label: t === "all" ? "All" : DECISION[t].word, count: l.count(t) }))} />
+              <Segmented label="Rules by decision" value={l.tab} onChange={l.setTab} options={(Object.keys(RULE_TABS) as RuleTab[]).map((t) => ({ value: t, label: t === "all" ? "All" : DECISION[t].word, count: l.count(t) }))} />
               <div className="tbar-r">
-                <SearchField label="Search rules" value={l.q} onChange={l.setQ} className="w-56 max-md:w-full" />
+                <SearchField label="Search rules" value={l.q} onChange={l.setQ} className="w-44 max-md:w-full" />
               </div>
             </div>
-            {l.shown.length ? <DataTable label="Rules" columns={columns} rows={l.shown} rowKey={(p) => p.id} lead={0} /> : <EmptyLine>{l.q ? `No rule matches “${l.q}”.` : "No rules here."}</EmptyLine>}
+            {l.shown.length ? <DataTable label="Rules" columns={columns} rows={l.shown} rowKey={(p) => p.id} lead={0} /> : <EmptyNote>{l.q ? `No rule matches “${l.q}”.` : "No rules here."}</EmptyNote>}
             <TableFoot shown={l.shown.length} total={l.rows.length} note="Agents read freely unless a rule says otherwise" page={l.page} pages={l.pages} onPage={l.setPage} />
             <Sheet open={open !== null} onClose={() => setOpen(null)} title={open?.name ?? "Rule"}>
               {open ? (
                 <>
-                  <p className="sheet-lead">{open.reading}</p>
+                  <p className="px-5 pt-4 pb-1 text-[15px]">{open.reading}</p>
                   <Facts
                     rows={[
-                      ["Decision", <Chip key="d" tone={DECISION[open.decision].tone}>{DECISION[open.decision].word}</Chip>],
+                      ["Decision", <Badge key="d" tone={DECISION[open.decision].tone}>{DECISION[open.decision].word}</Badge>],
                       ["Changed", stamp(open.updatedAt)],
                       ["Kept in", "Govern"],
                     ]}
@@ -490,7 +492,7 @@ function Rules() {
             </Sheet>
           </Section>
         ) : (
-          <EmptyState title="Default rules" line="Agents read freely, ask before anything that cannot be undone, and never spend past a budget." />
+          <Empty title="Default rules">Agents read freely, ask before anything that cannot be undone, and never spend past a budget.</Empty>
         )
       }
     </Load>
@@ -563,7 +565,7 @@ function Audit() {
       ),
     },
     { key: "target", header: "On", width: "22%", hide: "md", cell: (e) => (e.target ? <span className="block truncate font-mono text-[0.75rem] text-muted-foreground">{e.target}</span> : <span className="text-faint">Nothing</span>) },
-    { key: "result", header: "Result", width: "12%", phone: "meta-end", cell: (e) => (e.ok ? <Chip tone="neutral" icon={CheckCircle}>Done</Chip> : <Chip tone="danger" icon={ErrorCircle}>Refused</Chip>) },
+    { key: "result", header: "Result", width: "12%", phone: "meta-end", cell: (e) => (e.ok ? <Badge tone="muted" icon={CheckCircle}>Done</Badge> : <Badge tone="danger" icon={ErrorCircle}>Refused</Badge>) },
     { key: "when", header: "When", width: "15%", phone: "meta", cell: (e) => <span className="tabular whitespace-nowrap text-muted-foreground">{stamp(e.at)}</span> },
     {
       key: "menu",
@@ -588,12 +590,12 @@ function Audit() {
         page.items.length ? (
           <Section title="Recent events" meta="Written as they happen and never edited" flush>
             <div className="tbar">
-              <Tabs label="Events by kind" value={l.tab} onChange={l.setTab} options={(Object.keys(AUDIT_TABS) as AuditTab[]).map((t) => ({ value: t, label: AUDIT_LABEL[t], count: l.count(t) }))} />
+              <Segmented label="Events by kind" value={l.tab} onChange={l.setTab} options={(Object.keys(AUDIT_TABS) as AuditTab[]).map((t) => ({ value: t, label: AUDIT_LABEL[t], count: l.count(t) }))} />
               <div className="tbar-r">
-                <SearchField label="Search the log" value={l.q} onChange={l.setQ} className="w-56 max-md:w-full" />
+                <SearchField label="Search the log" value={l.q} onChange={l.setQ} className="w-44 max-md:w-full" />
               </div>
             </div>
-            {l.shown.length ? <DataTable label="Audit log" columns={columns} rows={l.shown} rowKey={(e) => String(e.seq)} rowState={(e) => (e.ok ? undefined : "refused")} lead={34} /> : <EmptyLine>{l.q ? `Nothing in the log matches “${l.q}”.` : `No ${AUDIT_LABEL[l.tab].toLowerCase()} events loaded.`}</EmptyLine>}
+            {l.shown.length ? <DataTable label="Audit log" columns={columns} rows={l.shown} rowKey={(e) => String(e.seq)} rowState={(e) => (e.ok ? undefined : "refused")} lead={34} /> : <EmptyNote>{l.q ? `Nothing in the log matches “${l.q}”.` : `No ${AUDIT_LABEL[l.tab].toLowerCase()} events loaded.`}</EmptyNote>}
             <TableFoot
               shown={l.shown.length}
               total={l.rows.length}
@@ -613,7 +615,7 @@ function Audit() {
             <Sheet open={open !== null} onClose={() => setOpen(null)} title={open ? `Event ${open.seq}` : "Event"}>
               {open ? (
                 <>
-                  <p className="sheet-lead">
+                  <p className="px-5 pt-4 pb-1 text-[15px]">
                     {actorOf(open)} {ACTION[open.action] ?? open.action}.
                   </p>
                   <Facts
@@ -632,7 +634,7 @@ function Audit() {
             </Sheet>
           </Section>
         ) : (
-          <EmptyState title="Nothing recorded yet" line="Every sign-in, grant and agent action is written here and cannot be edited." />
+          <Empty title="Nothing recorded yet">Every sign-in, grant and agent action is written here and cannot be edited.</Empty>
         )
       }
     </Load>
@@ -640,7 +642,7 @@ function Audit() {
 }
 
 function ActorMark({ e, byName }: { e: AuditEntry; byName: Map<string, Agent> }) {
-  if (e.actor.kind === "user" && e.actor.name) return <Avatar name={e.actor.name} size={24} />;
+  if (e.actor.kind === "user" && e.actor.name) return <Avatar actor={{ type: "user", name: e.actor.name }} size={24} />;
   const agent = e.actor.kind === "agent" && e.actor.name ? byName.get(e.actor.name) : undefined;
   if (agent) return <Orb agent={agent} size={24} />;
   if (e.actor.kind === "agent")

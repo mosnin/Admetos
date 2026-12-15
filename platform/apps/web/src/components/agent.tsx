@@ -6,14 +6,14 @@ import type { Agent, AgentState } from "../client/types";
 import { AgentFace } from "./orb/agent-face";
 import { ORB_PALETTE, orbIdentity, type OrbSize } from "./orb/palette";
 import { Clock, type Icon, Pause, Play, Stopped } from "./icons";
-import { Chip } from "./kit";
+import { Badge, type BadgeTone } from "./ui";
 
 export const STATE_WORD: Record<AgentState, string> = { working: "Working", idle: "Idle", paused: "Paused", offline: "Offline" };
-const STATE_LOOK: Record<AgentState, { icon: Icon; tone: "accent" | "warning" | "neutral" }> = {
+const STATE_LOOK: Record<AgentState, { icon: Icon; tone: BadgeTone }> = {
   working: { icon: Play, tone: "accent" },
-  idle: { icon: Clock, tone: "neutral" },
-  paused: { icon: Pause, tone: "warning" },
-  offline: { icon: Stopped, tone: "neutral" },
+  idle: { icon: Clock, tone: "muted" },
+  paused: { icon: Pause, tone: "warn" },
+  offline: { icon: Stopped, tone: "muted" },
 };
 
 export function Orb({ agent, size = 24, label }: { agent: Pick<Agent, "id"> & { state?: AgentState; orb?: number }; size?: OrbSize; label?: string }) {
@@ -54,9 +54,9 @@ export function ColourPicker({ agent, label, disabled, onPick }: { agent: Pick<A
 export function AgentStateChip({ state }: { state: AgentState }) {
   const s = STATE_LOOK[state];
   return (
-    <Chip tone={s.tone} icon={s.icon}>
+    <Badge tone={s.tone} icon={s.icon}>
       {STATE_WORD[state]}
-    </Chip>
+    </Badge>
   );
 }
 

@@ -1,13 +1,14 @@
 // The dock: the agents at work, in the sidebar, each opening a side sheet with what it is doing. Ported from
 // Podium's specialist dock (components/dock.tsx and the sidebar's DockSection there, our own code). The open
 // agent is in the address (`?agent=<id>`), so back closes it and the sidebar, the rail and the sheet agree.
+import { buttonCls } from "./ui";
 import { Link, useLocation, useSearchParams } from "react-router";
 import type { Agent } from "../client/types";
 import { money, relative } from "../lib/format";
 import { AgentStateChip, Orb } from "./agent";
 import { Discussion, PresenceStack } from "./collab";
-import { Facts } from "./kit";
-import { Sheet } from "./ui";
+import { Facts } from "./data";
+import { Sheet } from "./sheet";
 
 /** The agents the dock shows: who is working now, at most six. */
 export function dockAgents(agents: Agent[]): Agent[] {
@@ -42,7 +43,6 @@ export function AgentDockSheet({ agents }: { agents: Agent[] }) {
   const subject = a ? { kind: "agent" as const, id: a.id, title: a.name } : null;
   return (
     <Sheet
-      side
       open={!!a}
       onClose={close}
       aside={<PresenceStack subject={subject} />}
@@ -72,10 +72,10 @@ export function AgentDockSheet({ agents }: { agents: Agent[] }) {
             ]}
           />
           <div className="flex gap-2 px-5">
-            <Link to={`/chat/${encodeURIComponent(a.id)}`} className="btn btn-primary press rounded-full">
+            <Link to={`/chat/${encodeURIComponent(a.id)}`} className={buttonCls("primary")}>
               Message
             </Link>
-            <Link to={`/agents/${encodeURIComponent(a.id)}`} className="btn btn-secondary press rounded-full">
+            <Link to={`/agents/${encodeURIComponent(a.id)}`} className={buttonCls("secondary")}>
               Open agent
             </Link>
           </div>

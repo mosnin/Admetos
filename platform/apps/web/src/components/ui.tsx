@@ -1,38 +1,278 @@
-// The app's primitives. Screens compose these and never restyle by hand: one button, one view header,
-// one grouped list, one row, one pill, one sheet, one empty, loading and error state.
-// The group and row are Podium's grouped list (apps/web/src/components/group-list.tsx there: sticky 36px
-// headers that fold, 40px rows, outlined pills), whose anatomy is adapted from yoji (Apache-2.0).
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { Link } from "react-router";
+// The app's primitives, ported from Podium's apps/web/src/components/ui.tsx (our own code): Button, Field,
+// Input, Modal, IconTile, Badge, Segmented, Switch, Avatar, Empty and the rest. Screens compose these and never
+// restyle by hand; if one cannot do what a screen needs, extend it here so every use gets the change.
+// Differences from Podium's file, each because Admetos differs: an agent is drawn by Admetos's Orb (the shared
+// agent face) and a person has initials only (no photos here); Badge gains a `danger` tone for refusals; the
+// last block holds what Admetos's screens need that Podium's do not (an icon-only button, the error and empty
+// states of a resource that failed to load, the page naming itself).
+import { type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes, useEffect, useRef } from "react";
 import type { ClientError } from "../client/port";
 import { initials } from "../lib/format";
 import { useShell } from "../lib/shell-context";
-import { ChevronDown, Dismiss, type Icon } from "./icons";
-import { PageHeader } from "./page";
+import { Orb } from "./agent";
+import { Bot, CompletionCircle, Dismiss as X, type Icon, IncompleteCircle, Spinner } from "./icons";
+import { useVeiled } from "./preloader/veil";
 
-type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "ghost" | "danger"; size?: "sm" | "md" | "lg"; icon?: Icon };
+export function cx(...xs: (string | false | null | undefined | 0)[]) {
+  return xs.filter(Boolean).join(" ");
+}
 
-export function Button({ variant = "secondary", size = "md", icon: I, className = "", children, ...rest }: ButtonProps) {
-  const sizes = { sm: "h-7 px-2.5 text-[0.78125rem] gap-1.5", md: "h-8 px-3 text-[0.8125rem] gap-1.5", lg: "h-11 px-4 text-sm gap-2" }[size];
-  const looks = {
-    primary: "bg-primary text-primary-foreground hover:bg-primary/88",
-    secondary: "bg-card text-foreground shadow-hairline hover:bg-muted",
-    ghost: "text-muted-foreground hover:bg-[var(--section)] hover:text-foreground",
-    danger: "bg-card text-destructive shadow-hairline hover:bg-destructive/8",
-  }[variant];
+/** People's colour: a soft pastel from their name. Agents keep their face. */
+function personTint(name: string) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return { background: `linear-gradient(160deg, hsl(${h} 78% 88%), hsl(${h} 62% 75%))`, color: `hsl(${h} 45% 24%)` };
+}
+
+/**
+ * Everyone's avatar. People get initials on a soft pastel from their name, and presence is the one dot in the
+ * product (online, or away). Agents are their face (Orb), never a dot: its expression carries their state.
+ */
+export function Avatar({ actor, size = 32, online }: { actor: { type: "user" | "agent"; id?: string; name: string; orb?: number }; size?: number; online?: boolean }) {
+  if (actor.type === "agent") return <Orb agent={{ id: actor.id ?? actor.name, orb: actor.orb }} size={(size >= 32 ? 32 : size >= 24 ? 24 : size >= 20 ? 20 : 16) as 16 | 20 | 24 | 32} label={actor.name} />;
   return (
-    <button type="button" className={`press hit inline-flex shrink-0 items-center justify-center rounded-full font-medium whitespace-nowrap disabled:opacity-45 ${sizes} ${looks} ${className}`} {...rest}>
-      {I ? <I size={16} /> : null}
+    <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
+      <span
+        aria-hidden
+        className="flex size-full items-center justify-center rounded-full font-medium"
+        style={{ fontSize: size * 0.38, letterSpacing: "-0.01em", boxShadow: "inset 0 0 0 0.5px rgb(0 0 0 / 0.1)", ...personTint(actor.name) }}
+      >
+        {initials(actor.name)}
+      </span>
+      {online !== undefined && (
+        <span role="img" aria-label={online ? "Online" : "Away"} className={cx("absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-background", online ? "bg-floor" : "bg-faint")} />
+      )}
+    </span>
+  );
+}
+
+export function AgentMark({ className, style }: { className?: string; style?: React.CSSProperties }) {
+  return <Bot className={className} style={style} />;
+}
+
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "success" | "accent";
+type Size = "sm" | "md" | "lg" | "icon";
+/** A Button's classes, for a link that must look like one (an <a> to Accounts, a router <Link>). */
+export function buttonCls(variant: Variant = "secondary", size: Size = "md", className?: string) {
+  return cx(
+    "press inline-flex shrink-0 touch-manipulation select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45 [-webkit-tap-highlight-color:transparent] [&_svg]:size-4",
+    size === "sm" && "h-8 px-3 text-[13px]",
+    size === "md" && "h-9 px-4 text-sm",
+    size === "lg" && "h-11 px-6 text-[15px]",
+    size === "icon" && "size-9 rounded-full",
+    variant === "primary" && "bg-primary text-primary-foreground hover:opacity-90",
+    variant === "accent" && "bg-accent text-accent-foreground hover:brightness-110",
+    variant === "secondary" && "border border-border bg-card text-foreground hover:bg-muted/60 dark:border-transparent dark:bg-muted dark:hover:bg-border-strong",
+    variant === "ghost" && "text-muted-foreground hover:bg-muted hover:text-foreground",
+    variant === "danger" && "bg-destructive text-white hover:brightness-110",
+    variant === "success" && "bg-floor text-white hover:brightness-110",
+    className,
+  );
+}
+
+export function Button({ variant = "secondary", size = "md", loading, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size; loading?: boolean; ref?: Ref<HTMLButtonElement> }) {
+  return (
+    <button type="button" {...rest} disabled={rest.disabled || loading} aria-busy={loading || undefined} className={buttonCls(variant, size, className)}>
+      {loading && <Spinner className="size-4 motion-safe:animate-spin" />}
       {children}
     </button>
   );
 }
 
-export function IconButton({ icon: I, label, className = "", ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { icon: Icon; label: string }) {
+export const inputCls =
+  "w-full rounded-[14px] border border-border bg-background px-3 py-2 text-sm outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-faint hover:border-border-strong focus:border-accent focus:ring-4 focus:ring-accent/15";
+
+export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <button type="button" aria-label={label} title={label} className={`press hit grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-[var(--section)] hover:text-foreground ${className}`} {...rest}>
-      <I size={16} />
+    <label className="block space-y-1.5">
+      <span className="text-[13px] font-medium text-foreground">{label}</span>
+      {children}
+      {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
+    </label>
+  );
+}
+
+/** Like Field, for a group of controls (pickers, button sets): no <label> wrapping, so buttons keep their own names. */
+export function FieldGroup({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={label} className="space-y-1.5">
+      <span className="text-[13px] font-medium text-foreground">{label}</span>
+      {children}
+      {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
+    </div>
+  );
+}
+
+export const Input = (p: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) => <input {...p} className={cx(inputCls, p.className)} />;
+export const Textarea = (p: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) => <textarea {...p} className={cx(inputCls, "resize-y", p.className)} />;
+export const Select = (p: SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(inputCls, "pr-8", p.className)} />;
+
+/**
+ * A centred dialog: a native modal <dialog>, so focus is trapped, Escape closes it and focus returns. `footer`
+ * is the row of actions under the body (Admetos's dialogs end on their actions; Podium's put them in the body).
+ */
+export function Modal({ open, onClose, title, children, wide, bare, card, footer, aside }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; wide?: boolean; bare?: boolean; card?: boolean; footer?: ReactNode; aside?: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  // Held while the post-sign-in preloader plays, so a dialog never opens over it.
+  const veiled = useVeiled();
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !veiled && !d.open) d.showModal();
+    if (!open && d.open) d.close();
+  }, [open, veiled]);
+  return (
+    <dialog
+      ref={ref}
+      onClose={(e) => e.target === e.currentTarget && onClose()}
+      aria-label={typeof title === "string" ? title : undefined}
+      onClick={(e) => e.target === ref.current && onClose()}
+      className={cx("t-modal m-auto max-h-[90vh] w-[calc(100%-2rem)] overflow-y-auto bg-card p-0 text-foreground shadow-modal", card ? "max-w-96 rounded-[26px]" : "rounded-[20px]", !card && (wide ? "max-w-2xl" : "max-w-lg"))}
+    >
+      {open &&
+        (bare ? (
+          children
+        ) : (
+          <div className="p-6">
+            <div className="mb-5 flex items-center justify-between gap-3">
+              <h2 className="min-w-0 truncate text-[17px] font-medium tracking-[-0.01em]">{title}</h2>
+              <div className="flex shrink-0 items-center gap-2">
+                {aside}
+                <Button variant="ghost" size="icon" className="-mr-2 size-8" onClick={onClose} aria-label="Close">
+                  <X className="size-4" />
+                </Button>
+              </div>
+            </div>
+            {children}
+            {footer && <div className="mt-6 flex flex-wrap justify-end gap-2 max-sm:[&>*]:flex-1">{footer}</div>}
+          </div>
+        ))}
+    </dialog>
+  );
+}
+
+/**
+ * The one icon tile: an icon on a rounded-square tile. 8px corners, `muted` fill with `muted-foreground` icon in
+ * both themes; `live` (floor tint) only for something happening now. Every icon tile in the app is this component.
+ */
+export function IconTile({ children, size = 32, tone = "muted", className }: { children: ReactNode; size?: number; tone?: "muted" | "live"; className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cx("flex shrink-0 items-center justify-center rounded-lg [&_svg]:size-4", tone === "live" ? "bg-floor/12 text-floor" : "bg-muted text-muted-foreground", size >= 44 && "[&_svg]:size-5", className)}
+      style={{ width: size, height: size }}
+    >
+      {children}
+    </span>
+  );
+}
+
+export type BadgeTone = "muted" | "live" | "agent" | "warn" | "accent" | "danger";
+export function Badge({ children, tone = "muted", icon: I }: { children: ReactNode; tone?: BadgeTone; icon?: Icon }) {
+  return (
+    <span
+      className={cx(
+        "inline-flex h-5 min-w-0 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-medium whitespace-nowrap",
+        tone === "muted" && "bg-muted text-muted-foreground",
+        tone === "live" && "bg-floor/12 text-floor",
+        tone === "agent" && "bg-muted text-muted-foreground",
+        tone === "warn" && "bg-queued/12 text-queued",
+        tone === "accent" && "bg-accent/10 text-accent",
+        tone === "danger" && "bg-destructive/10 text-destructive",
+      )}
+    >
+      {I ? <I size={12} className="shrink-0" /> : null}
+      <span className="truncate">{children}</span>
+    </span>
+  );
+}
+
+/** An unread or waiting count, in place of a dot. */
+export function Count({ n, label }: { n: number; label?: string }) {
+  return n > 0 ? <span aria-label={label} className="tabular text-xs font-medium text-muted-foreground">{n}</span> : null;
+}
+
+export function Empty({ icon, title, children, action }: { icon?: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="t-enter mx-auto flex max-w-sm flex-col items-center gap-2 px-6 py-12 text-center">
+      {icon && <IconTile size={44} className="mb-1">{icon}</IconTile>}
+      <div className="font-medium">{title}</div>
+      {children && <div className="text-sm text-muted-foreground">{children}</div>}
+      {action && <div className="mt-3">{action}</div>}
+    </div>
+  );
+}
+
+export function ErrorText({ error }: { error: string | null }) {
+  return error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null;
+}
+
+/** Segmented control with a sliding pill (transitions.dev 16). One tab stop; the arrows move within it. */
+export function Segmented<T extends string>({ value, onChange, options, label, className }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; count?: number }[]; label: string; className?: string }) {
+  const i = Math.max(0, options.findIndex((o) => o.value === value));
+  return (
+    <div role="tablist" aria-label={label} className={cx("relative grid h-7 shrink-0 rounded-lg bg-muted p-0.5", className)} style={{ gridTemplateColumns: `repeat(${options.length}, minmax(max-content, 1fr))` }}>
+      <span
+        aria-hidden
+        className="absolute inset-y-0.5 left-0.5 rounded-[6px] bg-seg-pill shadow-pill transition-transform duration-250 ease-[var(--ease-out)]"
+        style={{ width: `calc((100% - 4px) / ${options.length})`, transform: `translateX(${i * 100}%)` }}
+      />
+      {options.map((o, n) => (
+        <button
+          key={o.value}
+          type="button"
+          role="tab"
+          aria-selected={o.value === value}
+          tabIndex={o.value === value ? 0 : -1}
+          onKeyDown={(e) => {
+            const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+            if (!d) return;
+            const to = (n + d + options.length) % options.length;
+            onChange(options[to]!.value);
+            (e.currentTarget.parentElement?.querySelectorAll("[role=tab]")[to] as HTMLElement | undefined)?.focus();
+          }}
+          onClick={() => onChange(o.value)}
+          className={cx("relative z-10 flex h-6 items-center justify-center gap-1.5 rounded-[6px] px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150", o.value === value ? "text-foreground" : "text-muted-foreground hover:text-foreground")}
+        >
+          {o.label}
+          {o.count !== undefined && <span className="tabular text-faint">{o.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A filled check for what is done, an open circle for what is not. */
+export function CheckCircle({ done = true, className }: { done?: boolean; className?: string }) {
+  return done ? <CompletionCircle className={cx("t-check size-5 shrink-0 text-accent", className)} /> : <IncompleteCircle className={cx("size-4.5 shrink-0 text-faint", className)} />;
+}
+
+/** An on/off switch. Use it for settings that apply at once (no Save button). */
+export function Switch({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={cx("relative h-6 w-10 shrink-0 rounded-full transition-colors duration-200 disabled:opacity-40", checked ? "bg-accent" : "bg-border-strong")}
+    >
+      <span className={cx("absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow-pill transition-transform duration-200 [transition-timing-function:var(--ease-out)]", checked && "translate-x-4")} />
     </button>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Admetos additions, built from the primitives above.
+
+/** A small icon-only button: Podium's ghost icon button, with its name for screen readers and as a tooltip. */
+export function IconButton({ icon: I, label, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: Icon; label: string }) {
+  return (
+    <Button variant="ghost" size="icon" aria-label={label} title={label} className={cx("hit size-8", className)} {...rest}>
+      <I size={16} />
+    </Button>
   );
 }
 
@@ -43,114 +283,6 @@ export function useCrumb(title: string | null) {
     setCrumb(title);
     return () => setCrumb(null);
   }, [title, setCrumb]);
-}
-
-/** The 52px view header for a view with no page head of its own (Not found). */
-export function ViewHeader({ title, sub, actions }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; onMenu?: () => void }) {
-  useCrumb(typeof title === "string" ? title : null);
-  return (
-    <PageHeader title={title} subtitle={sub}>
-      {actions}
-    </PageHeader>
-  );
-}
-
-/** A group in a grouped list: a sticky 36px header that folds its rows. */
-export function Group({ title, count, actions, children, defaultOpen = true, id }: { title: ReactNode; count?: ReactNode; actions?: ReactNode; children: ReactNode; defaultOpen?: boolean; id?: string }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const body = useId();
-  return (
-    <section className="grp" data-collapsed={open ? undefined : ""} id={id}>
-      <div className="gh">
-        <button type="button" className="gh-toggle min-w-0" aria-expanded={open} aria-controls={body} onClick={() => setOpen((o) => !o)}>
-          <ChevronDown size={12} className="text-faint" />
-          <span className="truncate">{title}</span>
-          {count !== undefined ? <span className="gc tabular">{count}</span> : null}
-        </button>
-        {actions ? <div className="gh-actions">{actions}</div> : null}
-      </div>
-      <div className="gb" id={body}>
-        <div inert={!open}>{children}</div>
-      </div>
-    </section>
-  );
-}
-
-/** A row: leading glyph, a title with at most one meta line, and a value or actions at the right end. */
-export function Row({ lead, title, sub, end, href, onClick, tall, label }: { lead?: ReactNode; title: ReactNode; sub?: ReactNode; end?: ReactNode; href?: string; onClick?: () => void; tall?: boolean; label?: string }) {
-  const inner = (
-    <>
-      <span className="flex items-center">{lead}</span>
-      <span className="min-w-0">
-        <span className="row-title block">{title}</span>
-        {sub ? <span className="row-sub block">{sub}</span> : null}
-      </span>
-      <span className="meta">{end}</span>
-    </>
-  );
-  const common = { className: "row", "data-tall": tall || sub ? "" : undefined, "aria-label": label };
-  if (href && href.startsWith("/")) return <Link to={href} {...common}>{inner}</Link>;
-  if (href) return <a href={href} {...common}>{inner}</a>;
-  if (onClick)
-    return (
-      <div role="button" tabIndex={0} data-interactive="" onClick={onClick} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onClick())} {...common}>
-        {inner}
-      </div>
-    );
-  return <div {...common}>{inner}</div>;
-}
-
-export function Pill({ children, tone, icon: I }: { children: ReactNode; tone?: "danger" | "warning" | "success"; icon?: Icon }) {
-  return (
-    <span className="pill rounded-full tabular" data-tone={tone}>
-      {I ? <I size={12} /> : null}
-      {children}
-    </span>
-  );
-}
-
-/** A person: a circle with initials. Presence (online, last seen) is the one place the app draws a dot. */
-export function Avatar({ name, size = 24, online }: { name: string; size?: number; online?: boolean }) {
-  return (
-    <span className="relative inline-grid shrink-0 place-items-center rounded-full bg-muted font-medium text-muted-foreground" style={{ width: size, height: size, fontSize: Math.round(size * 0.4) }} aria-hidden>
-      {initials(name)}
-      {online !== undefined ? (
-        <span role="img" aria-label={online ? "Online" : "Away"} className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-card ${online ? "bg-success" : "bg-border-strong"}`} />
-      ) : null}
-    </span>
-  );
-}
-
-export function EmptyLine({ children }: { children: ReactNode }) {
-  return <p className="empty-line">{children}</p>;
-}
-
-export function EmptyState({ title, line, action }: { title: string; line?: string; action?: ReactNode }) {
-  return (
-    <div className="empty-state">
-      <h2 className="t-heading">{title}</h2>
-      {line ? <p className="max-w-sm text-[0.8125rem] text-faint">{line}</p> : null}
-      {action ? <div className="mt-3">{action}</div> : null}
-    </div>
-  );
-}
-
-/** Loading keeps the real row geometry: 40px rows with a bar where the title goes. */
-export function SkeletonRows({ rows = 5, label = "Loading" }: { rows?: number; label?: string }) {
-  return (
-    <div role="status" aria-label={label} className="tl">
-      {Array.from({ length: rows }, (_, i) => (
-        <div key={i} className="row" data-tall="">
-          <span className="skel-bar size-6 rounded-full" />
-          <span className="grid gap-2">
-            <span className="skel-bar rounded-full" style={{ width: `${46 + ((i * 17) % 34)}%` }} />
-            <span className="skel-bar rounded-full" style={{ width: `${22 + ((i * 11) % 18)}%`, height: 8 }} />
-          </span>
-          <span className="skel-bar w-12 rounded-full" />
-        </div>
-      ))}
-    </div>
-  );
 }
 
 export const ERROR_COPY: Record<ClientError["code"], string> = {
@@ -167,93 +299,14 @@ export const ERROR_COPY: Record<ClientError["code"], string> = {
   pending: "Not connected yet.",
 };
 
-/** Errors say what happened and what to do next, in one sentence, inside the card. */
+/** A resource that failed to load: what happened and what to do next, in one sentence, with a retry. */
 export function ErrorState({ error, onRetry }: { error: ClientError; onRetry?: () => void }) {
-  if (error.code === "pending")
-    return <EmptyState title="Not connected yet" line="This part of Admetos is still being wired to the platform. Nothing is lost; it fills in when it lands." />;
+  if (error.code === "pending") return <Empty title="Not connected yet">This part of Admetos is still being wired to the platform. Nothing is lost; it fills in when it lands.</Empty>;
   return (
-    <div className="empty-state" role="alert">
-      <h2 className="t-heading">{error.code === "offline" ? "Offline" : "Something went wrong"}</h2>
-      <p className="max-w-sm text-[0.8125rem] text-faint">{ERROR_COPY[error.code]}</p>
-      {onRetry && error.code !== "forbidden" && error.code !== "not_found" ? (
-        <div className="mt-3">
-          <Button onClick={onRetry}>Try again</Button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * A sheet: a native modal dialog, so focus is trapped, Escape closes it and focus returns. Centred by default;
- * `side` is Podium's right-side sheet (a profile, an agent), which slides in from the right edge.
- */
-export function Sheet({ open, onClose, title, children, footer, side, aside }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; side?: boolean; aside?: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
-  }, [open]);
-  const box = side
-    ? "t-side fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-full overflow-hidden bg-card p-0 text-foreground shadow-modal sm:inset-y-1.5 sm:right-1.5 sm:h-[calc(100dvh-12px)] sm:max-h-[calc(100dvh-12px)] sm:w-[400px] sm:rounded-2xl sm:border sm:border-border"
-    : "t-sheet m-auto w-[min(520px,calc(100vw-16px))] max-h-[min(720px,calc(100dvh-16px))] overflow-hidden rounded-2xl bg-card p-0 text-foreground shadow-modal max-sm:mb-2";
-  return (
-    <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === e.currentTarget && onClose()} className={box}>
-      {open ? (
-        <div className={side ? "flex h-full flex-col" : "flex max-h-[inherit] flex-col"}>
-          <div className="flex h-13 shrink-0 items-center gap-2 border-b border-border pr-3 pl-5">
-            <h2 className="t-heading min-w-0 truncate">{title}</h2>
-            <div className="ml-auto flex shrink-0 items-center gap-2">
-              {aside}
-              <IconButton icon={Dismiss} label="Close" onClick={onClose} />
-            </div>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
-          {footer ? <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border px-5 py-3 max-sm:[&>*]:flex-1">{footer}</div> : null}
-        </div>
-      ) : null}
-    </dialog>
-  );
-}
-
-/** A segmented control for a view's one filter. One tab stop; arrows move within it. */
-export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string; count?: number }[]; onChange: (v: T) => void; label: string }) {
-  return (
-    <div role="tablist" aria-label={label} className="inline-flex h-7 items-center gap-0.5 rounded-lg bg-muted p-0.5">
-      {options.map((o, i) => (
-        <button
-          key={o.value}
-          role="tab"
-          type="button"
-          aria-selected={o.value === value}
-          tabIndex={o.value === value ? 0 : -1}
-          onKeyDown={(e) => {
-            const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-            if (!d) return;
-            const next = options[(i + d + options.length) % options.length]!;
-            onChange(next.value);
-            (e.currentTarget.parentElement?.children[(i + d + options.length) % options.length] as HTMLElement | undefined)?.focus();
-          }}
-          onClick={() => onChange(o.value)}
-          className={`press flex h-6 items-center gap-1.5 rounded-lg px-2.5 text-[0.78125rem] font-medium whitespace-nowrap transition-colors ${o.value === value ? "bg-card text-foreground shadow-hairline" : "text-muted-foreground hover:text-foreground"}`}
-        >
-          {o.label}
-          {o.count !== undefined ? <span className="tabular text-faint">{o.count}</span> : null}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/** A labelled figure for a metrics strip. */
-export function Figure({ label, children, hint }: { label: string; children: ReactNode; hint?: ReactNode }) {
-  return (
-    <div className="min-w-0 px-6 py-4">
-      <div className="t-meta text-faint">{label}</div>
-      <div className="t-title tabular mt-1">{children}</div>
-      {hint ? <div className="t-meta mt-0.5 truncate text-faint">{hint}</div> : null}
+    <div role="alert">
+      <Empty title={error.code === "offline" ? "Offline" : "Something went wrong"} action={onRetry && error.code !== "forbidden" && error.code !== "not_found" ? <Button onClick={onRetry}>Try again</Button> : undefined}>
+        {ERROR_COPY[error.code]}
+      </Empty>
     </div>
   );
 }

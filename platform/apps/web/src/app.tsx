@@ -5,13 +5,15 @@ import { Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { consumePreloaderFlag } from "./components/preloader/flag";
 import { PostSignInPreloader } from "./components/preloader/PostSignInPreloader";
+import { setVeiled } from "./components/preloader/veil";
 import { Discussion } from "./components/collab";
 import { PageHeader } from "./components/page";
-import { EmptyState, SkeletonRows, ViewHeader } from "./components/ui";
+import { Empty } from "./components/ui";
 import { chunk } from "./lib/chunk";
 import { useResource } from "./lib/data";
 import { destinationFor, safeReturnPath } from "./lib/links";
 import { Shell, useShell } from "./shell";
+import { GroupSkeleton } from "./components/group-list";
 
 const HomePage = chunk(() => import("./pages/home"), "HomePage");
 const AgentsPage = chunk(() => import("./pages/agents"), "AgentsPage");
@@ -41,7 +43,7 @@ function ScreenLoading() {
   return (
     <>
       <PageHeader title={title} />
-      <SkeletonRows rows={8} />
+      <GroupSkeleton rows={8} />
     </>
   );
 }
@@ -78,11 +80,10 @@ function DeepLink() {
 }
 
 function NotFound() {
-  const { openNav } = useShell();
   return (
     <>
-      <ViewHeader title="Not found" onMenu={openNav} />
-      <EmptyState title="Nothing here" line="This page does not exist, or the link is from another workspace." />
+      <PageHeader title="Not found" />
+      <Empty title="Nothing here">This page does not exist, or the link is from another workspace.</Empty>
     </>
   );
 }
@@ -105,16 +106,22 @@ function SignedIn() {
   const location = useLocation();
   const viewer = useResource("viewer", (c) => c.viewer());
   // The preloader plays once after sign-in, and once when setup hands over to the dashboard.
-  const [preload, setPreload] = useState(consumePreloaderFlag);
+  const [preload, setPreload] = useState(() => {
+    const play = consumePreloaderFlag();
+    setVeiled(play); // before any dialog's first effect runs
+    return play;
+  });
   usePreloadWhenIdle();
   useEffect(() => {
     if (location.pathname !== "/welcome" && consumePreloaderFlag()) setPreload(true);
   }, [location.pathname]);
+  // Dialogs wait while the preloader plays: the top layer would put them over it.
+  useEffect(() => setVeiled(preload), [preload]);
   if (location.pathname === "/welcome")
     return (
       <>
         <SignInGate />
-        <Suspense fallback={<main className="ob-page" />}>
+        <Suspense fallback={<main className="min-h-dvh bg-canvas" />}>
           <WelcomePage />
         </Suspense>
       </>

@@ -3,193 +3,179 @@
 @import "./styles/shell.css";
 @import "./styles/app.css";
 @import "./styles/preloader.css";
-@import "./styles/setup.css";
 
 /*
- * The app's tokens: one source for every colour, in light and dark. Structure, corners, shadows and motion
- * are Podium's (the ecosystem's shared design system, platform/docs/design/STANDARD.md); the colour is the
- * Admetos mark's (public/brand-mark-96.png): an indigo and a cyan held in a cool, faintly lilac neutral.
- *   primary  the mark's indigo, the one solid action
- *   accent   the mark's cyan, deepened until it reads as text on white: focus, selection, what needs you
- *   brand-*  the mark's three hues, for brand moments only (the preloader, the setup preview wash)
- * Components never carry a hex: they read these names. Values are HSL triples so Tailwind can apply
- * opacity (bg-accent/10).
+ * The app's design system: Podium's (apps/web/src/styles.css and DESIGN.md there, our own code), taken whole.
+ * Tokens, type, corners, shadows, easing, durations and the motion classes are Podium's; Admetos keeps its
+ * own name, mark and colour: the primary is the mark's indigo, the accent its cyan (deepened until it reads
+ * as text on white), and brand-1..3 are the mark's three hues for brand moments only. Podium's meaning
+ * names (floor, queued) and Admetos's (success, warning) are the same two colours. `faint` stays a step
+ * darker than Podium's so meta text keeps 4.5:1 (platform/docs/design/STANDARD.md section 5).
+ *
+ * Values are HSL triples so Tailwind can apply opacity (bg-accent/10).
  */
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  /* Surfaces: canvas, surface, surface-inset, fill */
-  --canvas: 240 24% 96.5%;
-  --background: 0 0% 100%;
+  /* Surfaces */
+  --canvas: 0 0% 96%; /* the floor panels sit on (#f5f5f5) */
+  --background: 0 0% 100%; /* panel */
   --card: 0 0% 100%;
-  --subtle: 240 20% 98.4%;
-  --muted: 240 16% 93.5%;
-  --border: 240 14% 91.5%;
-  --border-strong: 240 10% 83%;
-  /* Ink */
-  --foreground: 240 24% 8%;
-  --muted-foreground: 240 8% 40%;
-  --faint: 240 6% 44%;
+  --subtle: 0 0% 98%; /* nested inset: checklists, code, quotes */
+  --muted: 0 0% 93%; /* active row, segmented track, chips (#ededed) */
+  --sidebar: 0 0% 100%;
+  --border: 0 0% 92.5%;
+  --border-strong: 0 0% 84%;
+  /* Text */
+  --foreground: 0 0% 6%;
+  --muted-foreground: 0 0% 40%;
+  --faint: 0 0% 44%;
   /* Actions */
-  --primary: 245 72% 57%;
+  --primary: 245 72% 57%; /* the mark's indigo */
   --primary-foreground: 0 0% 100%;
-  --accent: 191 88% 30%;
+  --accent: 191 88% 30%; /* the mark's cyan */
   --accent-foreground: 0 0% 100%;
-  /* State: success, warning, danger */
-  --success: 152 62% 32%;
-  --warning: 30 100% 40%;
   --destructive: 354 74% 47%;
-  /* The mark's hues, for brand art only */
-  --brand-1: 245 80% 64%;
-  --brand-2: 186 92% 52%;
-  --brand-3: 290 72% 80%;
-  /* Identity, for empty-state art only */
-  --sky: 196 88% 58%;
+  /* Meaning */
+  --floor: 152 62% 32%; /* live, speaking, connected */
+  --queued: 30 100% 40%; /* needs attention */
+  --agent: 254 78% 62%; /* agent marks, used sparingly */
+  --sky: 196 88% 58%; /* empty-state illustrations */
+  --seg-pill: 0 0% 100%;
 
-  --shadow-hairline: 0 0 0 0.5px rgb(20 20 60 / 0.07), 0 1px 2px rgb(20 20 60 / 0.08), 0 1px 1px rgb(20 20 60 / 0.02);
-  --shadow-raised: 0 0 0 0.5px rgb(20 20 60 / 0.05), 0 1px 2px rgb(20 20 60 / 0.05);
-  --shadow-float: 0 0 0 0.5px rgb(20 20 60 / 0.07), 0 12px 32px -8px rgb(20 20 60 / 0.18), 0 4px 8px -4px rgb(20 20 60 / 0.06);
-  --shadow-modal: 0 0 0 0.5px rgb(20 20 60 / 0.07), 0 32px 64px -16px rgb(20 20 60 / 0.26), 0 8px 16px -8px rgb(20 20 60 / 0.08);
+  --radius: 0.5rem; /* rounded-lg: the 8px tier (a ceiling; the squircle engine computes the corner) */
+  --shadow-panel: 0 0 0 0.5px rgb(0 0 0 / 0.04), 0 1px 2px rgb(0 0 0 / 0.04);
+  --shadow-pill: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 1px 2px rgb(0 0 0 / 0.08), 0 1px 1px rgb(0 0 0 / 0.02);
+  --shadow-float: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.16), 0 4px 8px -4px rgb(0 0 0 / 0.06);
+  --shadow-modal: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 32px 64px -16px rgb(0 0 0 / 0.24), 0 8px 16px -8px rgb(0 0 0 / 0.08);
+  /* The content card's lit top edge. */
+  --shadow-lit: inset 0 1px 0 rgb(255 255 255 / 0.7);
 
-  /* Motion (transitions.dev tokens with the kit's curves). UI stays under 300ms. */
+  /* Motion: transitions.dev tokens with Emil Kowalski's curves. UI stays under 300ms. */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1);
   --duration-press: 120ms;
   --duration-quick: 150ms;
   --duration-fast: 250ms;
   --duration-medium: 350ms;
+  --duration-slow: 500ms;
+  /* Admetos: the mark's hues (brand art only), and its state names for the two meaning colours above. */
+  --brand-1: 245 80% 64%;
+  --brand-2: 186 92% 52%;
+  --brand-3: 290 72% 80%;
+  --success: var(--floor);
+  --warning: var(--queued);
+  /* Podium's shadow roles under the names Admetos's screens read. */
+  --shadow-hairline: var(--shadow-pill);
+  --shadow-raised: var(--shadow-panel);
   color-scheme: light;
 }
 
 .dark {
-  --canvas: 240 16% 7.5%;
-  --background: 240 12% 11%;
-  --card: 240 12% 11%;
-  --subtle: 240 10% 13%;
-  --muted: 240 10% 16.5%;
-  --border: 240 9% 18.5%;
-  --border-strong: 240 8% 27%;
-  --foreground: 240 20% 95%;
-  --muted-foreground: 240 8% 70%;
-  --faint: 240 6% 58%;
+  --canvas: 0 0% 11%;
+  --background: 0 0% 14%;
+  --card: 0 0% 14%;
+  --subtle: 0 0% 16%;
+  --muted: 0 0% 16%;
+  --sidebar: 0 0% 14%;
+  --border: 0 0% 18.5%;
+  --border-strong: 0 0% 26%;
+  --foreground: 0 0% 94%;
+  --muted-foreground: 0 0% 69%;
+  --faint: 0 0% 58%;
   --primary: 245 92% 74%;
   --primary-foreground: 245 45% 10%;
   --accent: 186 80% 58%;
-  --accent-foreground: 190 60% 8%;
-  --success: 152 56% 52%;
-  --warning: 34 100% 60%;
   --destructive: 354 85% 66%;
+  --floor: 152 56% 52%;
+  --queued: 34 100% 60%;
+  --agent: 254 90% 74%;
+  --sky: 196 90% 64%;
+  --seg-pill: 0 0% 10%;
+  --shadow-panel: 0 0 0 0.5px rgb(255 255 255 / 0.04);
+  --shadow-pill: 0 0 0 0.5px rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-float: 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 16px 40px -8px rgb(0 0 0 / 0.6);
+  --shadow-modal: 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 32px 80px -16px rgb(0 0 0 / 0.7);
+  --shadow-lit: inset 0 1px 0 rgb(255 255 255 / 0.04);
   --brand-1: 245 90% 70%;
   --brand-2: 186 90% 56%;
   --brand-3: 290 70% 78%;
-  --sky: 196 90% 64%;
-  /* A control on a card is the card's own colour in dark, so its ring has to carry the edge on its own. */
-  --shadow-hairline: 0 0 0 1px rgb(255 255 255 / 0.12), 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-raised: 0 0 0 0.5px rgb(255 255 255 / 0.05);
-  --shadow-float: 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 16px 40px -8px rgb(0 0 0 / 0.6);
-  --shadow-modal: 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 32px 80px -16px rgb(0 0 0 / 0.7);
+  /* A control on a card is the card's own colour in dark, so its ring carries the edge. */
+  --shadow-pill: 0 0 0 1px rgb(255 255 255 / 0.12), 0 1px 2px rgb(0 0 0 / 0.4);
   color-scheme: dark;
 }
 
 @theme inline {
   --color-canvas: hsl(var(--canvas));
   --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
   --color-card: hsl(var(--card));
   --color-subtle: hsl(var(--subtle));
   --color-muted: hsl(var(--muted));
-  --color-border: hsl(var(--border));
-  --color-border-strong: hsl(var(--border-strong));
-  --color-foreground: hsl(var(--foreground));
   --color-muted-foreground: hsl(var(--muted-foreground));
   --color-faint: hsl(var(--faint));
   --color-primary: hsl(var(--primary));
   --color-primary-foreground: hsl(var(--primary-foreground));
   --color-accent: hsl(var(--accent));
   --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-border: hsl(var(--border));
+  --color-border-strong: hsl(var(--border-strong));
+  --color-sidebar: hsl(var(--sidebar));
+  --color-destructive: hsl(var(--destructive));
+  --color-seg-pill: hsl(var(--seg-pill));
+  --color-agent: hsl(var(--agent));
+  --color-sky: hsl(var(--sky));
+  --color-floor: hsl(var(--floor));
+  --color-queued: hsl(var(--queued));
   --color-success: hsl(var(--success));
   --color-warning: hsl(var(--warning));
-  --color-destructive: hsl(var(--destructive));
-  --color-sky: hsl(var(--sky));
   --color-brand-1: hsl(var(--brand-1));
   --color-brand-2: hsl(var(--brand-2));
   --color-brand-3: hsl(var(--brand-3));
-  --color-row-hover: var(--row-hover);
-  --shadow-lit: inset 0 1px 0 var(--lit-edge);
-  /* Corner tiers are ceilings; the squircle engine computes each corner (STANDARD section 6). */
-  --radius-lg: 0.5rem; /* radius-control 8px */
-  --radius-xl: 0.875rem; /* radius-surface 14px */
-  --radius-2xl: 1.25rem; /* radius-sheet 20px */
+  --radius-lg: var(--radius);
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
+  --radius-3xl: 1.5rem;
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  --shadow-hairline: var(--shadow-hairline);
-  --shadow-raised: var(--shadow-raised);
+  --shadow-panel: var(--shadow-panel);
+  --shadow-pill: var(--shadow-pill);
   --shadow-float: var(--shadow-float);
   --shadow-modal: var(--shadow-modal);
+  --shadow-lit: var(--shadow-lit);
+  --shadow-hairline: var(--shadow-hairline);
+  --shadow-raised: var(--shadow-raised);
+  --color-row-hover: var(--row-hover); /* defined in styles/shell.css */
   --ease-out: var(--ease-out);
 }
 
 html,
 body,
 #root {
-  min-height: 100%;
+  height: 100%;
 }
 body {
   background: hsl(var(--canvas));
   color: hsl(var(--foreground));
   font-family: var(--font-sans);
-  font-size: 0.875rem;
-  line-height: 1.43;
+  font-size: 14px;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
+/* text-wrap-style (not the text-wrap shorthand) so `truncate` and `whitespace-nowrap` still win. */
 @layer base {
-  h1,
-  h2,
-  h3 {
+  h1, h2, h3 {
+    letter-spacing: -0.012em;
     text-wrap-style: balance;
   }
   p {
     text-wrap-style: pretty;
   }
-  :focus-visible {
-    outline: 2px solid hsl(var(--accent) / 0.6);
-    outline-offset: 1px;
-  }
-  button:not(:disabled),
-  [role="button"]:not([aria-disabled="true"]) {
-    cursor: pointer;
-  }
-}
-
-/* Type roles (STANDARD section 4). */
-.t-display {
-  font-size: 1.75rem;
-  line-height: 2rem;
-  font-weight: 560;
-  letter-spacing: -0.025em;
-}
-.t-title {
-  font-size: 1.25rem;
-  line-height: 1.75rem;
-  font-weight: 560;
-  letter-spacing: -0.02em;
-}
-.t-heading {
-  font-size: 0.9375rem;
-  line-height: 1.25rem;
-  font-weight: 540;
-  letter-spacing: -0.01em;
-}
-.t-label {
-  font-size: 0.8125rem;
-  line-height: 1.125rem;
-}
-.t-meta {
-  font-size: 0.75rem;
-  line-height: 1rem;
-  letter-spacing: 0.01em;
 }
 .tabular {
   font-variant-numeric: tabular-nums;
@@ -198,205 +184,230 @@ body {
   background: hsl(var(--accent) / 0.2);
 }
 input,
-textarea {
+textarea,
+[contenteditable] {
   caret-color: hsl(var(--accent));
+}
+@layer base {
+  :focus-visible {
+    outline: 2px solid hsl(var(--accent) / 0.55);
+    outline-offset: 1px;
+  }
 }
 * {
   scrollbar-width: thin;
   scrollbar-color: hsl(var(--border-strong)) transparent;
 }
 
-/* Press feedback: scale 0.97 on pointer-down, never gone under reduced motion. */
+/* Pressable: instant feedback on press (Emil: buttons must feel responsive). */
 .press {
-  transition:
-    transform var(--duration-press) var(--ease-out),
-    background-color var(--duration-quick) ease,
-    color var(--duration-quick) ease,
-    box-shadow var(--duration-quick) ease,
-    opacity var(--duration-quick) ease;
+  transition: transform var(--duration-press) var(--ease-out), background-color var(--duration-quick) ease, color var(--duration-quick) ease, box-shadow var(--duration-quick) ease, opacity var(--duration-quick) ease, filter var(--duration-quick) ease;
 }
+/* Default press for every button: a quick, subtle squeeze. Gentler under reduced motion, never gone. */
 .press:active:not(:disabled) {
   transform: scale(0.97);
 }
-
-/* Touch targets: 44px on coarse pointers, overhanging the visible control. */
-@media (pointer: coarse) {
-  .hit {
-    position: relative;
-  }
-  .hit::after {
-    content: "";
-    position: absolute;
-    inset: 50% auto auto 50%;
-    width: max(100%, 44px);
-    height: max(100%, 44px);
-    transform: translate(-50%, -50%);
-  }
+@media (prefers-reduced-motion: reduce) {
+  .press:active:not(:disabled) { transform: scale(0.99); }
 }
 
-/* Layer enter: menus, popovers, sheets (from 0.96, the trigger's origin). */
-.t-pop {
-  transform-origin: var(--origin, top right);
-  animation: t-pop-in var(--duration-fast) var(--ease-out) both;
-}
-@keyframes t-pop-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96) translateY(-2px);
-  }
-}
-dialog.t-sheet {
+/* Modal open/close (transitions.dev 06): scale from 0.96, faster out than in. */
+dialog.t-modal {
   opacity: 0;
-  transform: translateY(12px);
-  transition:
-    transform var(--duration-medium) var(--ease-drawer),
-    opacity var(--duration-fast) var(--ease-out),
-    overlay var(--duration-fast) allow-discrete,
-    display var(--duration-fast) allow-discrete;
+  transform: scale(0.96);
+  transition: transform var(--duration-fast) var(--ease-out), opacity var(--duration-fast) var(--ease-out), overlay var(--duration-fast) allow-discrete, display var(--duration-fast) allow-discrete;
 }
-dialog.t-sheet[open] {
+/* Open, it carries no transform at all: scale(1) still makes the dialog the
+   containing block of fixed menus inside it, which its scroll then clips. */
+dialog.t-modal[open] {
   opacity: 1;
   transform: none;
+  translate: none;
+  scale: none;
+  rotate: none;
 }
 @starting-style {
-  dialog.t-sheet[open] {
+  dialog.t-modal[open] {
     opacity: 0;
-    transform: translateY(12px);
+    transform: scale(0.96);
   }
 }
-dialog.t-sheet::backdrop {
+dialog.t-modal::backdrop {
   background: rgb(0 0 0 / 0);
-  transition:
-    background-color var(--duration-fast) var(--ease-out),
-    backdrop-filter var(--duration-fast) var(--ease-out),
-    overlay var(--duration-fast) allow-discrete,
-    display var(--duration-fast) allow-discrete;
+  backdrop-filter: blur(0);
+  transition: background-color var(--duration-fast) var(--ease-out), backdrop-filter var(--duration-fast) var(--ease-out), overlay var(--duration-fast) allow-discrete, display var(--duration-fast) allow-discrete;
 }
-dialog.t-sheet[open]::backdrop {
+dialog.t-modal[open]::backdrop {
   background: rgb(0 0 0 / 0.32);
   backdrop-filter: blur(2px);
 }
 @starting-style {
-  dialog.t-sheet[open]::backdrop {
+  dialog.t-modal[open]::backdrop {
     background: rgb(0 0 0 / 0);
+    backdrop-filter: blur(0);
   }
 }
 
-/* A row that resolves (approved, denied): collapse, never a fade that hides content. */
-.t-resolve {
-  transition:
-    opacity var(--duration-fast) var(--ease-out),
-    transform var(--duration-fast) var(--ease-out);
+/* Entrances fill backwards only. With "both" the finished animation leaves
+   transform: matrix(1, 0, 0, 1, 0, 0) and filter: blur(0px) behind, and either
+   one turns the element into the containing block of fixed menus inside it. */
+
+/* Menu dropdown (transitions.dev 05): origin-aware, grows from its trigger. */
+.t-pop {
+  transform-origin: var(--origin, top left);
+  animation: t-pop-in var(--duration-fast) var(--ease-out) backwards;
 }
-.t-resolve[data-resolved] {
-  opacity: 0;
-  transform: translateX(8px);
+/* Fade from nothing to whatever opacity the element already has (no "to" frame, so classes keep control). */
+.t-fade-in {
+  animation: t-fade-in 600ms var(--ease-out) both;
+}
+@keyframes t-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes t-pop-in {
+  from { opacity: 0; transform: scale(0.97) translateY(-2px); filter: blur(1px); }
 }
 
-/* Working text: the shimmer only on the sentence of an agent that is acting now. */
+/* Panel/page enter: soft rise with a cross-blur. */
+.t-enter {
+  animation: t-enter var(--duration-slow) var(--ease-out) backwards;
+}
+@keyframes t-enter {
+  from { opacity: 0; transform: translateY(6px); filter: blur(3px); }
+}
+.t-stagger > * {
+  animation: t-enter var(--duration-slow) var(--ease-out) backwards;
+}
+.t-stagger > *:nth-child(2) { animation-delay: 40ms; }
+.t-stagger > *:nth-child(3) { animation-delay: 80ms; }
+.t-stagger > *:nth-child(4) { animation-delay: 120ms; }
+.t-stagger > *:nth-child(5) { animation-delay: 160ms; }
+.t-stagger > *:nth-child(6) { animation-delay: 200ms; }
+
+/* Toast (transitions.dev 22): rise with blur, slower in than out. */
+.t-toast {
+  animation: t-toast-in var(--duration-medium) var(--ease-out) backwards;
+}
+@keyframes t-toast-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.97); filter: blur(2px); }
+}
+
+/* Shimmer text (transitions.dev 15) for "working" states. */
 .t-shimmer {
   background: linear-gradient(90deg, hsl(var(--muted-foreground)) 0%, hsl(var(--muted-foreground)) 40%, hsl(var(--foreground)) 50%, hsl(var(--muted-foreground)) 60%, hsl(var(--muted-foreground)) 100%);
   background-size: 400% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: t-shimmer 2.4s linear infinite;
+  animation: t-shimmer 2s linear infinite;
 }
 @keyframes t-shimmer {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: 0% 0;
-  }
+  from { background-position: 100% 0; }
+  to { background-position: 0% 0; }
 }
 
-/* Loading: a still, quiet block. No shimmer on placeholders (nothing is alive yet). */
-.skeleton {
-  background: hsl(var(--muted));
+/* Pop the success check when motion is enabled. */
+@media (prefers-reduced-motion: no-preference) {
+  .t-check { animation: t-check-in var(--duration-slow) var(--ease-bounce) backwards; }
+}
+@keyframes t-check-in {
+  from { opacity: 0; transform: scale(0.6) rotate(-40deg); filter: blur(4px); }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+  .t-shimmer { color: hsl(var(--muted-foreground)); background: none; }
+}
+
+/*
+ * The shell and grouped lists. Adapted from yoji (Apache-2.0); see NOTICE.
+ *
+ * The window is the canvas. The sidebar sits on it with no card behind it,
+ * and the content is one inset card whose top edge catches the light. Lists
+ * are groups under 36px sticky headers that fold with a chevron. Motion maps
+ * onto Podium's tokens: folding and the sidebar slide take --duration-fast on
+ * --ease-out, the chevron --duration-quick. Nothing staggers.
+ */
+.shell-side {
+  animation: shell-side-in var(--duration-fast) var(--ease-out) backwards;
+}
+@keyframes shell-side-in {
+  from { opacity: 0; transform: translateX(-12px); }
+}
+.group-rows {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--duration-fast) var(--ease-out);
+}
+.group-rows > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.group-folded .group-rows {
+  grid-template-rows: 0fr;
+}
+.group-chevron {
+  transition: transform var(--duration-quick) var(--ease-out);
+}
+.group-folded .group-chevron {
+  transform: rotate(-90deg);
+}
+/* Skeleton bars keep the row's geometry and shimmer from muted to subtle, linear, every 1.4s. */
+.t-skel {
+  background: linear-gradient(90deg, hsl(var(--muted)) 0%, hsl(var(--subtle)) 50%, hsl(var(--muted)) 100%);
+  background-size: 200% 100%;
+  animation: t-skel 1.4s linear infinite;
+}
+@keyframes t-skel {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell-side, .t-skel { animation: none; }
+  .group-rows, .group-chevron { transition: none; }
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Admetos additions, on Podium's tokens.                              */
+/* ------------------------------------------------------------------ */
+/* Type roles (STANDARD section 4), for the dashboard figures. */
+.t-display { font-size: 1.75rem; line-height: 2rem; font-weight: 500; letter-spacing: -0.025em; }
+.t-title { font-size: 1.25rem; line-height: 1.75rem; font-weight: 500; letter-spacing: -0.02em; }
+.t-heading { font-size: 0.9375rem; line-height: 1.25rem; font-weight: 500; letter-spacing: -0.01em; }
+.t-label { font-size: 0.8125rem; line-height: 1.125rem; }
+.t-meta { font-size: 0.75rem; line-height: 1rem; letter-spacing: 0.01em; }
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+/* Touch targets: 44px on coarse pointers, overhanging the visible control. */
+@media (pointer: coarse) {
+  .hit { position: relative; }
+  .hit::after { content: ""; position: absolute; inset: 50% auto auto 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+}
+/* A row that resolves (approved, denied): collapse, never a fade that hides content. */
+.t-resolve { transition: opacity var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out); }
+.t-resolve[data-resolved] { opacity: 0; transform: translateX(8px); }
 /* Translucent chrome only over scrolling content, with a solid fallback. */
-.chrome-glass {
-  background: hsl(var(--canvas) / 0.82);
-  backdrop-filter: blur(12px) saturate(1.2);
-  -webkit-backdrop-filter: blur(12px) saturate(1.2);
-}
+.chrome-glass { background: hsl(var(--canvas) / 0.82); backdrop-filter: blur(12px) saturate(1.2); -webkit-backdrop-filter: blur(12px) saturate(1.2); }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .chrome-glass {
-    background: hsl(var(--canvas));
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
+  .chrome-glass { background: hsl(var(--canvas)); backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
-
 @media (prefers-reduced-motion: reduce) {
-  .press:active:not(:disabled) {
-    transform: scale(0.99);
-  }
-  .t-pop {
-    animation: t-fade var(--duration-quick) linear both;
-  }
-  dialog.t-sheet {
-    transform: none;
-  }
-  .t-resolve[data-resolved] {
-    transform: none;
-  }
-  .t-shimmer {
-    animation: none;
-    color: hsl(var(--muted-foreground));
-    background: none;
-  }
+  .t-resolve[data-resolved] { transform: none; }
 }
-@keyframes t-fade {
-  from {
-    opacity: 0;
-  }
-}
-
-input[type="search"]::-webkit-search-cancel-button {
-  appearance: none;
-}
-
-/* The right-side sheet (Podium's): slides in from the right edge, faster out than in. */
-dialog.t-side {
-  opacity: 0;
-  transform: translateX(24px);
-  transition:
-    transform var(--duration-fast) var(--ease-out),
-    opacity var(--duration-fast) var(--ease-out),
-    overlay var(--duration-fast) allow-discrete,
-    display var(--duration-fast) allow-discrete;
-}
-dialog.t-side[open] {
-  opacity: 1;
-  transform: none;
-}
-@starting-style {
-  dialog.t-side[open] {
-    opacity: 0;
-    transform: translateX(24px);
-  }
-}
-dialog.t-side::backdrop {
-  background: rgb(0 0 0 / 0);
-  transition:
-    background-color var(--duration-fast) var(--ease-out),
-    overlay var(--duration-fast) allow-discrete,
-    display var(--duration-fast) allow-discrete;
-}
-dialog.t-side[open]::backdrop {
-  background: rgb(0 0 0 / 0.2);
-}
-@starting-style {
-  dialog.t-side[open]::backdrop {
-    background: rgb(0 0 0 / 0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  dialog.t-side {
-    transform: none;
-  }
+/* The post-sign-in preloader (components/preloader) reads these. */
+.pl {
+  --pl-bg: hsl(var(--background));
+  --pl-fg: hsl(var(--foreground));
+  --pl-muted: hsl(var(--muted-foreground));
 }

@@ -14,15 +14,17 @@ import type { DriveActivityRow, DriveCopyPlan, DriveFileDetail, DriveFolderView,
 import { BrandLogo } from "../components/brand-logo";
 import { Discussion, PresenceStack } from "../components/collab";
 import { Add, Bot, ChevronDown, ChevronLeft, Code, Copy, Document, Drive as DriveIcon, Folder, Gauge, type Icon, More, Person, Upload } from "../components/icons";
-import { type Column, DataTable, Facts, FilterMenu, Menu, type MenuItem, PageHead, RowMenu, type RowProps, SearchField, Section, StatTile, TableFoot, TickMeter, Tabs, useListing } from "../components/kit";
+import { type Column, DataTable, Facts, FilterMenu, Menu, type MenuItem, PageHead, RowMenu, type RowProps, SearchField, Section, StatTile, TableFoot, TickMeter, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { Avatar, Button, EmptyLine, EmptyState, ERROR_COPY, Segmented, Sheet } from "../components/ui";
+import { Avatar, Button, cx, Empty, ERROR_COPY, inputCls, Modal, Segmented } from "../components/ui";
 import { useClient, useResource } from "../lib/data";
 import { Orb } from "../components/agent";
 import { appName, bytes, left, now, stamp } from "../lib/format";
 import { uploadFile } from "../lib/upload";
 import { useShell } from "../shell";
+import { EmptyNote } from "../components/page";
+import { Sheet } from "../components/sheet";
 
 const KIND_ICON: Record<DriveItem["kind"], Icon> = { folder: Folder, document: Document, image: Document, data: Gauge, code: Code, other: Document };
 const KIND_WORD: Record<DriveItem["kind"], string> = { folder: "Folder", document: "Document", image: "Image", data: "Data", code: "Code", other: "File" };
@@ -387,10 +389,12 @@ export function DrivePage() {
                     </button>
                   )}
                 />
-                <Button icon={Add} aria-label="New folder" onClick={newFolder}>
+                <Button size="sm" aria-label="New folder" onClick={newFolder}>
+                  <Add />
                   <span className="max-sm:hidden">New folder</span>
                 </Button>
-                <Button variant="primary" icon={Upload} aria-label="Upload" onClick={() => picker.current?.click()}>
+                <Button size="sm" variant="primary" aria-label="Upload" onClick={() => picker.current?.click()}>
+                  <Upload />
                   <span className="max-sm:hidden">Upload</span>
                 </Button>
                 <input
@@ -418,7 +422,7 @@ export function DrivePage() {
           // Mounted once, outside the results: typing never loses focus while results swap or load.
           <div className="flex flex-wrap items-center justify-between gap-3">
             {!personal && !folder && !searching ? <Segmented label="Space" value={space} onChange={(v) => setParams(v !== "workspace" ? { space: v } : {})} options={spaces} /> : <span aria-hidden />}
-            <SearchField label="Search Drive" value={q} onChange={setQ} className="w-56 max-md:w-full" />
+            <SearchField label="Search Drive" value={q} onChange={setQ} className="w-44 max-md:w-full" />
           </div>
         )}
         {searching ? (
@@ -457,11 +461,11 @@ export function DrivePage() {
                   />
                 </>
               ) : trash ? (
-                <EmptyState title="The trash is empty" line="Trashed files stay here for 30 days." />
+                <Empty title="The trash is empty">Trashed files stay here for 30 days.</Empty>
               ) : folder ? (
-                <EmptyState title="This folder is empty" line="Upload a file or drop one here." action={<Button onClick={() => picker.current?.click()}>Upload</Button>} />
+                <Empty title="This folder is empty" action={<Button onClick={() => picker.current?.click()}>Upload</Button>}>Upload a file or drop one here.</Empty>
               ) : (
-                <EmptyState title="No files yet" line="What you and your agents make in any product lands here, kept by Admetos Drive." action={<Button variant="primary" onClick={() => picker.current?.click()}>Upload</Button>} />
+                <Empty title="No files yet" action={<Button variant="primary" onClick={() => picker.current?.click()}>Upload</Button>}>What you and your agents make in any product lands here, kept by Admetos Drive.</Empty>
               )
             }
           </Load>
@@ -494,7 +498,7 @@ export function DrivePage() {
       {sharing ? <ShareSheet item={sharing} solo={personal} workspace={viewer?.workspace.name ?? "this workspace"} editLinks={usage.status === "ready" && usage.data.editLinks === true} manager={linkKeeper} onEditLinks={() => usage.reload()} onChange={refresh} onClose={() => setSharing(null)} /> : null}
       {activity ? <ActivitySheet onClose={() => setActivity(false)} /> : null}
       {endLinks && usage.status === "ready" ? <EndEditLinksSheet workspace={viewer?.workspace.name ?? "this workspace"} count={usage.data.editLinkCount ?? 0} onDone={() => { usage.reload(); refresh(); }} onClose={() => setEndLinks(false)} /> : null}
-      <Sheet
+      <Modal
         open={purging !== null}
         onClose={() => setPurging(null)}
         title="Delete forever"
@@ -517,7 +521,7 @@ export function DrivePage() {
         <p className="px-5 py-4 text-[0.8125rem]">
           {purging?.item.name} and every version of it will be gone. This cannot be undone.{purging?.lastCopy === true ? " No other copy is in Drive." : ""}
         </p>
-      </Sheet>
+      </Modal>
       {status ? (
         <div
           role="status"
@@ -813,7 +817,7 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, editing
   return (
     <Section title={title} meta={trail ?? (trash ? "Restored items go back where they were" : `Folders first, then newest · showing ${l.shown.length} of ${l.rows.length}`)} flush>
       <div className="tbar">
-        <Tabs label="Files by kind" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
+        <Segmented label="Files by kind" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
         <div className="tbar-r">
           <FilterMenu
             label="Product"
@@ -843,7 +847,7 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, editing
       {rows.length ? (
         <DataTable label="Files" columns={columns} rows={rows} rowKey={(d) => d.id} rowState={(d) => d.kind} rowProps={trash ? undefined : rowProps} />
       ) : (
-        <EmptyLine>{q.trim() && !trash ? `No file matches “${q.trim()}”.` : filtered ? "No file here with these filters." : `No ${TAB_LABEL[l.tab].toLowerCase()} here.`}</EmptyLine>
+        <EmptyNote>{q.trim() && !trash ? `No file matches “${q.trim()}”.` : filtered ? "No file here with these filters." : `No ${TAB_LABEL[l.tab].toLowerCase()} here.`}</EmptyNote>
       )}
       {/* No size here: a sum of what is listed is not the space used, and the space used tile is the one figure for that. */}
       <TableFoot shown={l.shown.length} total={l.rows.length} page={l.page} pages={l.pages} onPage={l.setPage} />
@@ -858,7 +862,7 @@ function FileSheet({ tick, onUpload, onShare, onAct }: { tick: number; onUpload:
   const id = urn && /^urn:admetos:drive:file:/.test(urn) ? urn.slice("urn:admetos:drive:file:".length) : null;
   const close = () => setParams((p) => (p.delete("item"), p), { replace: true });
   return (
-    <Sheet open={id !== null} onClose={close} title={<FileTitle id={id} />} aside={<FilePresence id={id} />} side>
+    <Sheet open={id !== null} onClose={close} title={<FileTitle id={id} />} aside={<FilePresence id={id} />}>
       {id ? <FileDetail key={tick} id={id} onUpload={onUpload} onShare={onShare} onAct={onAct} /> : null}
     </Sheet>
   );
@@ -890,7 +894,8 @@ function FileDetail({ id, onUpload, onShare, onAct }: { id: string; onUpload: (f
               Download
             </a>
             <Button onClick={() => onShare(f.item)}>Share</Button>
-            <Button variant="ghost" icon={Upload} onClick={() => picker.current?.click()}>
+            <Button variant="ghost" onClick={() => picker.current?.click()}>
+              <Upload />
               New version
             </Button>
             <input
@@ -1049,7 +1054,7 @@ function Activity({ target }: { target: string | null }) {
   const client = useClient();
   const r = useResource(`drive:activity:${target ?? "all"}`, (c) => c.driveActivity(target));
   const [more, setMore] = useState<{ items: DriveActivityRow[]; cursor: string | null } | null>(null);
-  if (r.status === "error" && r.error.code === "forbidden") return <EmptyLine>Only owners and admins see the workspace's activity.</EmptyLine>;
+  if (r.status === "error" && r.error.code === "forbidden") return <EmptyNote>Only owners and admins see the workspace's activity.</EmptyNote>;
   return (
     <div>
       {target ? <h3 className="t-meta mb-1.5 text-faint">Activity</h3> : null}
@@ -1083,7 +1088,7 @@ function Activity({ target }: { target: string | null }) {
               ) : null}
             </>
           ) : (
-            <EmptyLine>Nothing yet.</EmptyLine>
+            <EmptyNote>Nothing yet.</EmptyNote>
           );
         }}
       </Load>
@@ -1186,8 +1191,7 @@ function NameEdit({ d, icon: I, onDone }: { d: DriveItem; icon: Icon; onDone: (n
       <span className="file-tile rounded-lg" data-kind={d.kind}>
         <I size={16} />
       </span>
-      <span className="field min-w-0 flex-1 rounded-lg">
-        <input
+      <input className={cx(inputCls, "min-w-0 flex-1")}
           ref={input}
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -1208,7 +1212,6 @@ function NameEdit({ d, icon: I, onDone }: { d: DriveItem; icon: Icon; onDone: (n
           }}
           onBlur={() => void finish(true)}
         />
-      </span>
     </span>
   );
 }
@@ -1232,7 +1235,7 @@ function MoveSheet({ item, verb = "Move", space, start, onClose, onMove }: { ite
   const v = r.status === "ready" ? r.data : null;
   const up = v?.path.at(-1)?.id ?? null;
   return (
-    <Sheet
+    <Modal
       open
       onClose={onClose}
       title={`${verb} ${item.name}`}
@@ -1255,7 +1258,8 @@ function MoveSheet({ item, verb = "Move", space, start, onClose, onMove }: { ite
         {plan?.left ? <p className="t-meta mb-3 text-muted-foreground">{plan.left} {plan.left === 1 ? "file" : "files"} still being checked won&apos;t be copied.</p> : null}
         <div className="mb-2 flex items-center gap-2">
           {at ? (
-            <Button size="sm" variant="ghost" icon={ChevronLeft} onClick={() => setAt(up)}>
+            <Button size="sm" variant="ghost" onClick={() => setAt(up)}>
+              <ChevronLeft />
               Back
             </Button>
           ) : null}
@@ -1278,12 +1282,12 @@ function MoveSheet({ item, verb = "Move", space, start, onClose, onMove }: { ite
                 ))}
               </ul>
             ) : (
-              <EmptyLine>No folders in here.</EmptyLine>
+              <EmptyNote>No folders in here.</EmptyNote>
             );
           }}
         </Load>
       </div>
-    </Sheet>
+    </Modal>
   );
 }
 
@@ -1319,7 +1323,7 @@ function EndEditLinksSheet({ workspace, count, onDone, onClose }: { workspace: s
     }
   };
   return (
-    <Sheet
+    <Modal
       open
       onClose={onClose}
       title={`Turn off edit links for ${workspace}?`}
@@ -1336,7 +1340,7 @@ function EndEditLinksSheet({ workspace, count, onDone, onClose }: { workspace: s
         <p>{count === 0 ? "No edit links are open." : `Ends ${count} edit ${count === 1 ? "link" : "links"}.`}</p>
         {error ? <p className="text-destructive">{error}</p> : null}
       </div>
-    </Sheet>
+    </Modal>
   );
 }
 
@@ -1401,7 +1405,7 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
   };
   const options: { value: ShareTo; label: string }[] = [...(solo ? [] : [{ value: "workspace" as const, label: "Workspace" }, { value: "person" as const, label: "Person" }]), { value: "agent", label: "Agent" }, isFile ? { value: "link", label: "Link" } : { value: "request", label: "Upload link" }];
   return (
-    <Sheet
+    <Modal
       open
       onClose={onClose}
       title={`Share ${item.name}`}
@@ -1431,8 +1435,7 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
         {finding ? (
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center gap-2">
-              <span className="field min-w-0 flex-1 rounded-lg">
-                <input
+              <input className={cx(inputCls, "min-w-0 flex-1")}
                   ref={finder}
                   value={find}
                   onChange={(e) => {
@@ -1449,7 +1452,6 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
                   autoComplete="off"
                   spellCheck={false}
                 />
-              </span>
               {people ? <FilterMenu label="Person" value={who} onChange={(v) => (v ? pick(people.find((p) => p.value === v)!) : (setWho(""), setFind("")))} options={[{ value: "", label: "Choose a person" }, ...people]} /> : null}
             </div>
             {matches.length ? (
@@ -1468,9 +1470,7 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
           ) : (
             <label className="flex flex-col gap-1.5">
               <span className="t-meta text-faint">{to === "person" ? "Person id" : "Agent id"}</span>
-              <span className="field rounded-lg">
-                <input value={who} onChange={(e) => setWho(e.target.value)} placeholder={to === "agent" ? "agt_" : ""} autoComplete="off" />
-              </span>
+              <input className={inputCls} value={who} onChange={(e) => setWho(e.target.value)} placeholder={to === "agent" ? "agt_" : ""} autoComplete="off" />
             </label>
           )
         ) : null}
@@ -1536,19 +1536,16 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
         {to === "request" ? (
           <label className="flex flex-col gap-1.5">
             <span className="t-meta text-faint">Note</span>
-            <span className="field rounded-lg">
-              <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} autoComplete="off" />
-            </span>
+            <input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} autoComplete="off" />
           </label>
         ) : null}
         {link ? (
           <div className="flex flex-col gap-1.5">
             <span className="t-meta text-faint">Copy it now. It is not shown again.</span>
             <div className="flex items-center gap-2">
-              <span className="field min-w-0 flex-1 rounded-lg">
-                <input readOnly value={link} aria-label="Link" onFocus={(e) => e.currentTarget.select()} />
-              </span>
-              <Button icon={Copy} onClick={() => void navigator.clipboard?.writeText(link)}>
+              <input className={cx(inputCls, "min-w-0 flex-1")} readOnly value={link} aria-label="Link" onFocus={(e) => e.currentTarget.select()} />
+              <Button onClick={() => void navigator.clipboard?.writeText(link)}>
+                <Copy />
                 Copy
               </Button>
             </div>
@@ -1579,7 +1576,7 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
           </div>
         ) : null}
       </div>
-    </Sheet>
+    </Modal>
   );
 }
 
@@ -1590,7 +1587,7 @@ function Author({ d }: { d: DriveItem }) {
     <span className="inline-flex max-w-full min-w-0 items-center gap-2">
       {d.by.kind === "user" ? (
         d.by.name ? (
-          <Avatar name={d.by.name} size={20} />
+          <Avatar actor={{ type: "user", name: d.by.name }} size={20} />
         ) : (
           <span className="feed-bot rounded-full !size-5">
             <Person size={12} />

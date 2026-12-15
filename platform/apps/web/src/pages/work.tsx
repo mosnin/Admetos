@@ -7,13 +7,14 @@ import type { WorkFilter } from "../client/port";
 import type { Agent, LiveWork, WorkItem } from "../client/types";
 import { actorName, FeedRow } from "../components/feed";
 import { CheckCircle, Hourglass, Play, Wallet } from "../components/icons";
-import { FilterMenu, PageHead, SearchField, Section, Sparkbars, StatTile, TickMeter, Tabs } from "../components/kit";
+import { FilterMenu, PageHead, SearchField, Section, Sparkbars, StatTile, TickMeter } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { EmptyLine, EmptyState } from "../components/ui";
+import { buttonCls, Empty, Segmented } from "../components/ui";
 import { WorkTable } from "../components/work-table";
 import { useClient, useResource } from "../lib/data";
 import { appName, money, now, sentence } from "../lib/format";
+import { EmptyNote } from "../components/page";
 
 export function dayOf(iso: string, at: number = now()): string {
   const d = new Date(iso);
@@ -64,7 +65,7 @@ export function WorkPage() {
           sub={records.status === "ready" && records.data.length ? workSummary(records.data) : " "}
           actions={
             waiting ? (
-              <Link to="/governance" className="btn btn-primary press rounded-full">
+              <Link to="/governance" className={buttonCls("primary", "sm")}>
                 Review {waiting} waiting
               </Link>
             ) : null
@@ -79,7 +80,7 @@ export function WorkPage() {
                 <Activity agents={agents.status === "ready" ? agents.data : []} />
               </>
             ) : (
-              <EmptyState title="No work yet" line="What your agents do in any product shows up here as it happens: deals, pull requests, calls, tasks." />
+              <Empty title="No work yet">What your agents do in any product shows up here as it happens: deals, pull requests, calls, tasks.</Empty>
             )
           }
         </Load>
@@ -198,9 +199,9 @@ function Activity({ agents }: { agents: Agent[] }) {
   return (
     <Section title="Activity" meta="Who did what, across every product" flush>
       <div className="tbar">
-        <Tabs label="Whose activity" value={filter} onChange={setFilter} options={FEEDS} />
+        <Segmented label="Whose activity" value={filter} onChange={setFilter} options={FEEDS} />
         <div className="tbar-r">
-          <SearchField label="Search activity" value={q} onChange={setQ} className="w-56 max-md:w-full" />
+          <SearchField label="Search activity" value={q} onChange={setQ} className="w-44 max-md:w-full" />
         </div>
       </div>
       <Load r={first} rows={6}>
@@ -226,7 +227,7 @@ function Activity({ agents }: { agents: Agent[] }) {
                   ))}
                 </div>
               ) : (
-                <EmptyLine>{needle ? `Nothing matches “${q}”.` : filter === "mine" ? "You have not changed anything yet." : "Nothing has happened yet."}</EmptyLine>
+                <EmptyNote>{needle ? `Nothing matches “${q}”.` : filter === "mine" ? "You have not changed anything yet." : "Nothing has happened yet."}</EmptyNote>
               )}
               <div className="tfoot">
                 <span className="t-meta tabular text-faint">
@@ -234,7 +235,7 @@ function Activity({ agents }: { agents: Agent[] }) {
                   {failed ? " · the next page did not load" : ""}
                 </span>
                 {next ? (
-                  <button type="button" className="btn btn-secondary btn-sm press rounded-full" disabled={busy} onClick={() => void loadMore(next)}>
+                  <button type="button" className={buttonCls("secondary", "sm")} disabled={busy} onClick={() => void loadMore(next)}>
                     {failed ? "Try again" : busy ? "Loading" : "Show older"}
                   </button>
                 ) : (

@@ -20,7 +20,7 @@ export function FeedRow({ w, byName }: { w: WorkItem; byName: Map<string, Agent>
   const body = (
     <>
       {w.actor.kind === "user" ? (
-        <Avatar name={who} size={24} />
+        <Avatar actor={{ type: "user", name: who }} size={24} />
       ) : agent ? (
         <Orb agent={agent} size={24} />
       ) : w.actor.kind === "agent" ? (

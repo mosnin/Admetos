@@ -7,9 +7,11 @@ import { appName, money, now, stamp } from "../lib/format";
 import { Orb } from "./agent";
 import { BrandLogo } from "./brand-logo";
 import { Calendar } from "./icons";
-import { type Column, DataTable, Facts, FilterMenu, RowMenu, SearchField, Section, StatusChip, TableFoot, TickMeter, Tabs, useListing } from "./kit";
+import { type Column, DataTable, Facts, FilterMenu, RowMenu, SearchField, Section, StatusChip, TableFoot, TickMeter, useListing } from "./data";
 import { Discussion, PresenceStack } from "./collab";
-import { EmptyLine, Sheet } from "./ui";
+import { buttonCls, Segmented } from "./ui";
+import { EmptyNote } from "./page";
+import { Sheet } from "./sheet";
 
 type Tab = "all" | "running" | "waiting" | "done" | "failed";
 const TABS: Record<Tab, (w: LiveWork) => boolean> = {
@@ -125,9 +127,9 @@ export function WorkTable({ work, title = "Work across products", size = 8, init
   return (
     <Section title={title} meta={`Newest first · showing ${l.shown.length} of ${l.rows.length}`} flush>
       <div className="tbar">
-        <Tabs label="Work by state" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
+        <Segmented label="Work by state" value={l.tab} onChange={l.setTab} options={(Object.keys(TABS) as Tab[]).map((t) => ({ value: t, label: TAB_LABEL[t], count: l.count(t) }))} />
         <div className="tbar-r">
-          <SearchField label="Search work" value={l.q} onChange={l.setQ} className="w-56 max-md:w-full" />
+          <SearchField label="Search work" value={l.q} onChange={l.setQ} className="w-44 max-md:w-full" />
           {filters}
           <FilterMenu
             label="Date range"
@@ -144,7 +146,7 @@ export function WorkTable({ work, title = "Work across products", size = 8, init
       {l.shown.length ? (
         <DataTable label={title} columns={columns} rows={l.shown} rowKey={keyOf} rowState={(w) => w.state} />
       ) : (
-        <EmptyLine>{l.q ? `Nothing matches “${l.q}” in ${range.label.toLowerCase()}.` : work.length ? `Nothing ${l.tab === "all" ? "" : `${TAB_LABEL[l.tab].toLowerCase()} `}in ${range.label.toLowerCase()}.` : (empty ?? "Work your agents do in any product shows up here as it happens.")}</EmptyLine>
+        <EmptyNote>{l.q ? `Nothing matches “${l.q}” in ${range.label.toLowerCase()}.` : work.length ? `Nothing ${l.tab === "all" ? "" : `${TAB_LABEL[l.tab].toLowerCase()} `}in ${range.label.toLowerCase()}.` : (empty ?? "Work your agents do in any product shows up here as it happens.")}</EmptyNote>
       )}
       <TableFoot shown={l.shown.length} total={l.rows.length} note={`${done} done in ${range.label.toLowerCase()}`} page={l.page} pages={l.pages} onPage={l.setPage} />
       <WorkSheet w={open} onClose={close} />
@@ -164,10 +166,10 @@ export function WorkSheet({ w, onClose }: { w: LiveWork | null; onClose: () => v
       footer={
         w ? (
           <>
-            <Link to={`/agents/${w.agent.id}`} className="btn btn-secondary press rounded-full">
+            <Link to={`/agents/${w.agent.id}`} className={buttonCls("secondary")}>
               Open {w.agent.name.length > 24 ? "agent" : w.agent.name}
             </Link>
-            <a href={`/l/${w.urn}`} className="btn btn-primary press rounded-full">
+            <a href={`/l/${w.urn}`} className={buttonCls("primary")}>
               Open in {appName(w.app)}
             </a>
           </>
@@ -176,7 +178,7 @@ export function WorkSheet({ w, onClose }: { w: LiveWork | null; onClose: () => v
     >
       {w ? (
         <>
-          <p className="sheet-lead">{w.title}</p>
+          <p className="px-5 pt-4 pb-1 text-[15px]">{w.title}</p>
           <Facts
             rows={[
               ["Status", <StatusChip key="s" state={w.state} />],
