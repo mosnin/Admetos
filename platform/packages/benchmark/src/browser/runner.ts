@@ -243,6 +243,17 @@ export function typedOver(current: string, start: number | null, end: number | n
   return value.slice(before.length, value.length - after.length);
 }
 
+/**
+ * The keys a person presses to fill a field with `value`. Typing over what the page already selected needs no
+ * select-all; a selection replaced by nothing is erased; anything else is cleared first.
+ */
+export function fillKeys(current: string, start: number | null, end: number | null, value: string): { selectAll: boolean; erase: boolean; type: string } {
+  if (!current) return { selectAll: false, erase: false, type: value };
+  const over = typedOver(current, start, end, value);
+  if (over === null) return { selectAll: true, erase: false, type: value };
+  return { selectAll: false, erase: over === "" && start !== end, type: over };
+}
+
 /** Waits for the page to settle: load, a quiet network, two frames. */
 export async function settle(page: PW, ms = 250) {
   await page.waitForLoadState("load").catch(() => {});
@@ -363,14 +374,10 @@ export async function act(page: PW, step: Step, persona: Persona, timeoutMs: num
     const field = await loc
       .evaluate((el: HTMLInputElement) => ({ current: el.value ?? "", start: el.selectionStart ?? null, end: el.selectionEnd ?? null }))
       .catch(() => ({ current: "", start: null, end: null }));
-    // Typing over what the page already selected needs no select-all; anything else is cleared first.
-    const over = field.current ? typedOver(field.current, field.start, field.end, value) : value;
-    if (over !== null) {
-      if (over) await page.keyboard.type(over);
-    } else {
-      await page.keyboard.press("ControlOrMeta+A");
-      await page.keyboard.type(value);
-    }
+    const keys = fillKeys(field.current, field.start, field.end, value);
+    if (keys.selectAll) await page.keyboard.press("ControlOrMeta+A");
+    if (keys.erase) await page.keyboard.press("Backspace");
+    if (keys.type) await page.keyboard.type(keys.type);
   } else if ("upload" in step) {
     const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: timeoutMs }), loc.click({ timeout: timeoutMs })]);
     const name = fill(step.file.name, persona);
