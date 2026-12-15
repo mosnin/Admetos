@@ -40,11 +40,11 @@ const authorOf = (d: DriveItem) => d.by.name ?? (d.by.kind === "agent" ? "An age
 /** A folder as one zip (ADR 0053 decision 21): a navigation, as a file's download is. */
 const zipUrl = (id: string) => `/api/drive/folders/${encodeURIComponent(id)}/zip`;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-/** A name a new folder can take here: "New folder", or the first numbered one no item here has. */
+/** A name a new folder can take here: "Untitled folder", or the first numbered one no item here has. */
 export function freshFolderName(items: { name: string }[]): string {
   const taken = new Set(items.map((d) => d.name.toLowerCase()));
   for (let n = 1; ; n++) {
-    const name = n === 1 ? "New folder" : `New folder ${n}`;
+    const name = n === 1 ? "Untitled folder" : `Untitled folder ${n}`;
     if (!taken.has(name.toLowerCase())) return name;
   }
 }
@@ -52,6 +52,29 @@ export function freshFolderName(items: { name: string }[]): string {
 export const validName = (name: string) => name.trim().length > 0 && name.length <= 255 && !/[/\\]/.test(name);
 /** How many sibling folders the row menu's "Move to" lists before handing over to the picker. */
 const MOVE_TO_MAX = 6;
+/**
+ * The folders files were last moved into, newest first, so "Move to" offers them first. Held for this visit only:
+ * the browser keeps no workspace data.
+ */
+let recentFolders: string[] = [];
+const RECENT_MAX = 8;
+/** Folders in the order "Move to" offers them: the ones moved into most recently first, then the rest as listed. */
+export function recentFirst<T extends { id: string }>(folders: T[], recent: string[]): T[] {
+  const rank = new Map(recent.map((id, i) => [id, i]));
+  return [...folders].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
+}
+/** The recent list with `id` moved to the front. */
+export const withRecent = (recent: string[], id: string): string[] => [id, ...recent.filter((x) => x !== id)].slice(0, RECENT_MAX);
+/** People whose name matches what was typed: names starting with it first, then any word starting with it, then any containing it. */
+export function matchPeople<T extends { label: string }>(people: T[], q: string): T[] {
+  const t = q.trim().toLowerCase();
+  if (!t) return [];
+  const rank = (p: T) => {
+    const n = p.label.toLowerCase();
+    return n.startsWith(t) ? 0 : n.split(/\s+/).some((w) => w.startsWith(t)) ? 1 : n.includes(t) ? 2 : 3;
+  };
+  return people.map((p) => [p, rank(p)] as const).filter(([, r]) => r < 3).sort((a, b) => a[1] - b[1]).map(([p]) => p);
+}
 /** What a dragged row carries, so only Drive's own rows (never a file from the desktop) drop onto a folder. */
 const DRAG_TYPE = "application/x-admetos-drive-item";
 /** The row of a folder being named before it is made. */
@@ -247,6 +270,7 @@ export function DrivePage() {
     act("Moving", async () => {
       const from = moveFrom(d, { space: home, folder: folder ?? null }).start;
       await client.driveMove(d.id, to);
+      if (to) recentFolders = withRecent(recentFolders, to);
       setStatus({ text: `Moved to ${toName}`, undo: () => client.driveMove(d.id, from) });
     });
   // A name edited in place: a new folder is made with it, a file is renamed to it; null keeps things as they were.
@@ -644,7 +668,7 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, editing
   const rows = draft ? [draft, ...l.shown] : l.shown;
   const show = (d: DriveItem) => (d.kind === "folder" ? (trash ? undefined : onFolder(d.id)) : setParams((p) => (p.set("item", d.urn), p)));
   // The folders beside a file, each one choice away in its menu (Drive moves files; a folder stays where it is).
-  const near = (d: DriveItem) => (d.kind === "folder" ? [] : siblings);
+  const near = (d: DriveItem) => (d.kind === "folder" ? [] : recentFirst(siblings, recentFolders));
   const menu = (d: DriveItem): MenuItem[] => {
     if (trash)
       return [
@@ -1322,9 +1346,12 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
   const detail = useResource(isFile ? `drive:file-shares:${item.id}` : `drive:folder-shares:${item.id}`, (c) => (isFile ? c.driveFile(item.id).then((d) => d.shares) : c.driveFolderShares(item.id)));
   const members = useResource("members", (c) => c.members());
   const agents = useResource("agents", (c) => c.agents());
-  const [to, setTo] = useState<ShareTo>(solo ? (isFile ? "link" : "agent") : "workspace");
+  // A person is the usual one to share with, as an editor: the sheet opens on them, ready to type a name.
+  const [to, setTo] = useState<ShareTo>(solo ? (isFile ? "link" : "agent") : "person");
   const [who, setWho] = useState("");
-  const [role, setRole] = useState<"viewer" | "editor">("viewer");
+  const [role, setRole] = useState<"viewer" | "editor">(solo && isFile ? "viewer" : "editor");
+  const [find, setFind] = useState("");
+  const finder = useRef<HTMLInputElement>(null);
   const [days, setDays] = useState<(typeof DAYS)[number]>("7");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1337,6 +1364,17 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
   const people = members.status === "ready" ? members.data.members.filter((m) => !m.invited).map((m) => ({ value: m.id, label: m.name })) : null;
   const bots = agents.status === "ready" ? agents.data.map((a) => ({ value: a.id, label: a.name })) : null;
   const choices = to === "person" ? people : to === "agent" ? bots : null;
+  // While the list of people loads, the field is already there to type into; only a list that failed asks for an id.
+  const finding = to === "person" && members.status !== "error" && (people === null || people.length > 0);
+  const picked = people?.find((p) => p.value === who)?.label ?? null;
+  const matches = finding && people && find.trim() && find !== picked ? matchPeople(people, find).slice(0, 5) : [];
+  useEffect(() => {
+    if (finding) finder.current?.focus();
+  }, [finding]);
+  const pick = (p: { value: string; label: string }) => {
+    setWho(p.value);
+    setFind(p.label);
+  };
   const [note, setNote] = useState("");
   const grantee: DriveGranteeInput | null = to === "request" ? null : to === "workspace" ? { kind: "workspace" } : to === "link" ? { kind: "link", days: Number(days) } : who.trim() ? { kind: to, id: who.trim() } : null;
   // A link that would edit, in a workspace whose links may not: the workspace has to allow it first.
@@ -1353,6 +1391,7 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
       setAdded((a) => [...a, r.share]);
       setLink(r.linkUrl);
       setWho("");
+      setFind("");
       setNote("");
       onChange();
     } catch (e) {
@@ -1382,12 +1421,48 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
           onChange={(v) => {
             setTo(v);
             setWho("");
+            setFind("");
             setLink(null);
+            if (v === "link") setRole("viewer");
             if (v === "request" && days === "90") setDays("30");
           }}
           options={options}
         />
-        {to === "person" || to === "agent" ? (
+        {finding ? (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2">
+              <span className="field min-w-0 flex-1 rounded-lg">
+                <input
+                  ref={finder}
+                  value={find}
+                  onChange={(e) => {
+                    setFind(e.target.value);
+                    if (who) setWho("");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter" || !matches[0]) return;
+                    e.preventDefault();
+                    pick(matches[0]);
+                  }}
+                  aria-label="Find a person"
+                  placeholder="Name"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </span>
+              {people ? <FilterMenu label="Person" value={who} onChange={(v) => (v ? pick(people.find((p) => p.value === v)!) : (setWho(""), setFind("")))} options={[{ value: "", label: "Choose a person" }, ...people]} /> : null}
+            </div>
+            {matches.length ? (
+              <div role="listbox" aria-label="People" className="flex flex-col gap-0.5">
+                {matches.map((p, i) => (
+                  <button key={p.value} type="button" role="option" aria-selected={i === 0} className="menu-i hit w-full rounded-lg" onClick={() => pick(p)}>
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : to === "person" || to === "agent" ? (
           choices && choices.length ? (
             <FilterMenu label={to === "person" ? "Person" : "Agent"} value={who} onChange={setWho} options={[{ value: "", label: to === "person" ? "Choose a person" : "Choose an agent" }, ...choices]} />
           ) : (

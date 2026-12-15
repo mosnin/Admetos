@@ -91,7 +91,7 @@
     },
     {
       "id": "drive-share-file",
-      "version": 1,
+      "version": 2,
       "product": "drive",
       "sentence": "Let {person} {access} {file}",
       "kind": "core",
@@ -173,22 +173,14 @@
           }
         },
         {
-          "click": {
-            "role": "tab",
-            "name": "Person"
-          }
+          "fill": {
+            "role": "textbox",
+            "name": "Find a person"
+          },
+          "value": "{person}"
         },
         {
-          "click": {
-            "role": "button",
-            "name": "Person: Choose a person"
-          }
-        },
-        {
-          "click": {
-            "role": "menuitemradio",
-            "name": "{person}"
-          }
+          "press": "Enter"
         },
         {
           "click": {
@@ -219,7 +211,7 @@
           "effect": "share"
         }
       ],
-      "hash": "67dce9b32836d2a314642053845a72bfe54aa016bfd52b8a6d8f7a6226706696"
+      "hash": "b24ae075cd0368ce6f6f44fd5e3bbe2e3aa5b10c25b3d0ba42376bcb9b90602f"
     },
     {
       "id": "drive-move-file",

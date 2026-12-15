@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { deriveDecisions, fill, hashCard, JobCard, loadRegistry, readRegistry } from "../src/jobs.ts";
+import { fillKeys, typedOver } from "../src/browser/runner.ts";
 
 const registryPath = new URL("../data/jobs.json", import.meta.url).pathname;
 const raw = () => JSON.parse(readFileSync(registryPath, "utf8"));
@@ -102,5 +103,21 @@ describe("fixtures", () => {
 
   it("every in-repo Drive card has a limit of at least one", () => {
     for (const c of loadRegistry(raw()).cards) expect(deriveDecisions(c).limit).toBeGreaterThanOrEqual(c.kind === "first-run" ? 0 : 1);
+  });
+});
+
+describe("typing over a selection", () => {
+  it("types only what replaces the selected stem, and clears the field when the selection does not line up", () => {
+    expect(typedOver("Untitled.md", 0, 8, "Offsite agenda.md")).toBe("Offsite agenda");
+    expect(typedOver("Untitled folder", 0, 15, "Q4 board pack")).toBe("Q4 board pack");
+    expect(typedOver("Untitled.md", 0, 8, "Offsite agenda.txt")).toBeNull();
+    expect(typedOver("Untitled.md", 11, 11, "Offsite.md")).toBeNull();
+    expect(typedOver("Untitled.md", null, null, "x")).toBeNull();
+    // A selection replaced by nothing is erased, not left in place.
+    expect(fillKeys("Report.md", 0, 6, ".md")).toEqual({ selectAll: false, erase: true, type: "" });
+    expect(fillKeys("Report.md", 9, 9, "Report.md")).toEqual({ selectAll: false, erase: false, type: "" });
+    expect(fillKeys("Untitled.md", 0, 8, "Offsite agenda.md")).toEqual({ selectAll: false, erase: false, type: "Offsite agenda" });
+    expect(fillKeys("Untitled.md", 0, 8, "Offsite.txt")).toEqual({ selectAll: true, erase: false, type: "Offsite.txt" });
+    expect(fillKeys("", null, null, "x")).toEqual({ selectAll: false, erase: false, type: "x" });
   });
 });

@@ -192,7 +192,7 @@ const MENU_GAP = 6;
  * there is more room above, is held inside the viewport sideways, and scrolls within itself when even the larger
  * side is too short, so every item can be reached.
  */
-export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { open: boolean; toggle: () => void; ref: React.Ref<HTMLButtonElement> }) => ReactNode; items: MenuItem[]; label: string; align?: "start" | "end" }) {
+export function Menu({ trigger, items, label, align = "end", beside = false }: { trigger: (p: { open: boolean; toggle: () => void; ref: React.Ref<HTMLButtonElement> }) => ReactNode; items: MenuItem[]; label: string; align?: "start" | "end"; beside?: boolean }) {
   const [open, setOpen] = useState(false);
   const [sub, setSub] = useState<MenuItem | null>(null);
   const [up, setUp] = useState(false);
@@ -233,6 +233,19 @@ export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { 
       el.style.maxHeight = "";
       const height = el.scrollHeight;
       const width = el.offsetWidth;
+      // Beside its trigger (a row's menu): it opens to the left of the column of row buttons, level with the row, so
+      // it never covers the next rows' buttons. Where there is no room on the left it opens below, as any menu does.
+      const sideLeft = anchor.left - MENU_GAP - width;
+      if (beside && sideLeft >= MENU_EDGE) {
+        const frame = frameOf(el);
+        const room = window.innerHeight - 2 * MENU_EDGE;
+        const top = Math.max(MENU_EDGE, Math.min(anchor.top, window.innerHeight - MENU_EDGE - Math.min(height, room)));
+        el.style.maxHeight = height > room ? `${room}px` : "";
+        el.style.top = `${top - frame.top}px`;
+        el.style.left = `${sideLeft - frame.left}px`;
+        setUp(false);
+        return;
+      }
       const below = window.innerHeight - anchor.bottom - MENU_GAP - MENU_EDGE;
       const above = anchor.top - MENU_GAP - MENU_EDGE;
       const opensUp = height > below && above > below;
@@ -338,8 +351,9 @@ export function RowMenu({ items, label }: { items: MenuItem[]; label: string }) 
     <Menu
       label={label}
       items={items}
+      beside
       trigger={({ open, toggle, ref }) => (
-        <button ref={ref} type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle} className="press hit grid size-7 place-items-center rounded-lg text-faint hover:bg-[var(--section)] hover:text-foreground">
+        <button ref={ref} type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle} className="press hit grid size-7 shrink-0 place-items-center rounded-lg text-faint hover:bg-[var(--section)] hover:text-foreground">
           <More size={16} />
         </button>
       )}

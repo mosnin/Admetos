@@ -5,7 +5,7 @@ import { fakeClient } from "../src/client/fake";
 import { httpClient } from "../src/client/http";
 import { ClientError } from "../src/client/port";
 import { uploadFile, uploadToRequest } from "../src/lib/upload";
-import { activityLine, activityParts, driveKey, finishEdit, freshFolderName, mayAllowEditLinks, moveFrom, shareLabel, spaceFrom, spaceOptions, validName } from "../src/pages/drive";
+import { activityLine, activityParts, driveKey, finishEdit, freshFolderName, matchPeople, mayAllowEditLinks, moveFrom, recentFirst, shareLabel, spaceFrom, spaceOptions, validName, withRecent } from "../src/pages/drive";
 
 const MiB = 1024 * 1024;
 const blob = (size: number, name = "big.bin") => Object.assign(new Blob([new Uint8Array(size)]), { name });
@@ -215,8 +215,8 @@ describe("names on the Drive page", () => {
     for (const s of [share("person", "usr_dev", null), share("agent", "agt_gone", null), share("workspace", "org_other", null)]) expect(shareLabel(s)).not.toMatch(/_|urn/);
   });
   it("gives a new folder a name nothing beside it has, and takes only names Drive takes", () => {
-    expect(freshFolderName([])).toBe("New folder");
-    expect(freshFolderName([{ name: "new folder" }, { name: "New folder 2" }])).toBe("New folder 3");
+    expect(freshFolderName([])).toBe("Untitled folder");
+    expect(freshFolderName([{ name: "untitled folder" }, { name: "Untitled folder 2" }])).toBe("Untitled folder 3");
     expect(validName("Board pack")).toBe(true);
     expect(validName("   ")).toBe(false);
     expect(validName("a/b")).toBe(false);
@@ -400,5 +400,22 @@ describe("who answers for edit links", () => {
     const me = await fakeClient("solo").viewer();
     expect(me.workspace.personal).toBe(true);
     expect(mayAllowEditLinks(me.workspace.role)).toBe(true);
+  });
+});
+
+describe("Drive's shorter paths", () => {
+  it("offers the folders moved into most recently first, the rest as listed", () => {
+    const folders = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
+    expect(recentFirst(folders, ["c", "x", "a"]).map((f) => f.id)).toEqual(["c", "a", "b", "d"]);
+    expect(recentFirst(folders, []).map((f) => f.id)).toEqual(["a", "b", "c", "d"]);
+    expect(withRecent(["a", "b"], "b")).toEqual(["b", "a"]);
+    expect(withRecent(Array.from({ length: 8 }, (_, i) => `f${i}`), "new")).toHaveLength(8);
+  });
+  it("finds people by what was typed, names that start with it first", () => {
+    const people = [{ value: "1", label: "Nia Brooks" }, { value: "2", label: "Ben Ito" }, { value: "3", label: "Bea Brooks" }, { value: "4", label: "Cleo Park" }];
+    expect(matchPeople(people, "b").map((p) => p.label)).toEqual(["Ben Ito", "Bea Brooks", "Nia Brooks"]);
+    expect(matchPeople(people, " ben ito ").map((p) => p.label)).toEqual(["Ben Ito"]);
+    expect(matchPeople(people, "ark").map((p) => p.label)).toEqual(["Cleo Park"]);
+    expect(matchPeople(people, "")).toEqual([]);
   });
 });

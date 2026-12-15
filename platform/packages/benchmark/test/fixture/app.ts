@@ -113,14 +113,17 @@ export interface Fixture {
   mutation: Mutation | null;
   /** The notes screen shows a note as saved even when the save was refused. */
   optimistic: boolean;
+  /** Requests served, by path. */
+  hits: Record<string, number>;
   close(): Promise<void>;
 }
 
 export async function startFixture(): Promise<Fixture> {
-  const state: { mutation: Mutation | null; optimistic: boolean } = { mutation: null, optimistic: false };
+  const state: { mutation: Mutation | null; optimistic: boolean; hits: Record<string, number> } = { mutation: null, optimistic: false, hits: {} };
   let port = 0;
   const server: Server = createServer((req, res) => {
     const path = new URL(req.url ?? "/", "http://x").pathname;
+    state.hits[path] = (state.hits[path] ?? 0) + 1;
     if (path === "/beacon") {
       res.writeHead(204, { "access-control-allow-origin": "*" }).end();
       return;
@@ -144,6 +147,44 @@ export async function startFixture(): Promise<Fixture> {
   });
 </script>`;
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("Reveal", body));
+      return;
+    }
+    if (path === "/rename") {
+      // A name edited in place: Edit opens the field, and the page focuses it a moment
+      // later with the stem selected, the way a slow phone answers. Enter saves.
+      const body = `<main><button id="edit">Edit</button><p id="slot"></p><h1 id="done" hidden></h1></main>
+<script>
+  const open = () => {
+    const input = document.createElement("input");
+    input.setAttribute("aria-label", "Name");
+    input.value = "Report.md";
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      const done = document.getElementById("done");
+      done.textContent = "Renamed " + input.value;
+      done.hidden = false;
+    });
+    document.getElementById("slot").append(input);
+    setTimeout(() => { input.focus(); input.setSelectionRange(0, 6); }, 200);
+  };
+  document.getElementById("edit").addEventListener("click", open);
+</script>`;
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("Rename", body));
+      return;
+    }
+    if (path === "/tabs") {
+      // A choice that opens on the usual answer: Can edit is already chosen.
+      const body = `<main><div role="tablist" aria-label="Access"><button role="tab" aria-selected="false" id="view">Can view</button><button role="tab" aria-selected="true" id="edit">Can edit</button></div>
+<button id="share">Share</button><h1 id="done" hidden></h1></main>
+<script>
+  for (const t of document.querySelectorAll("[role=tab]")) t.addEventListener("click", () => document.querySelectorAll("[role=tab]").forEach((x) => x.setAttribute("aria-selected", String(x === t))));
+  document.getElementById("share").addEventListener("click", () => {
+    const done = document.getElementById("done");
+    done.textContent = "Shared as " + document.querySelector("[aria-selected=true]").textContent;
+    done.hidden = false;
+  });
+</script>`;
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("Tabs", body));
       return;
     }
     if (path === "/corners") {
@@ -232,6 +273,7 @@ export async function startFixture(): Promise<Fixture> {
     set mutation(m) {
       state.mutation = m;
     },
+    hits: state.hits,
     get optimistic() {
       return state.optimistic;
     },

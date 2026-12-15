@@ -5,7 +5,7 @@ import { launch, type PW } from "../src/browser/playwright.ts";
 import { runAct, runCard, VARIANTS } from "../src/browser/runner.ts";
 import { ProductConfig } from "../src/product.ts";
 import { JobCard } from "../src/jobs.ts";
-import { assess, refusalOutcome } from "../src/benchmark.ts";
+import { assess, refusalOutcome, warmUp } from "../src/benchmark.ts";
 import { startFixture, type Fixture } from "./fixture/app.ts";
 import { baseCard, config } from "./fixture/notes.ts";
 
@@ -105,6 +105,64 @@ describe.skipIf(!browser)("the runner and the detectors in a browser", () => {
     expect(r.log).toEqual(["pointer", "pointer"]);
     // The 300 ms handler ran on the first document; its interaction still sets INP.
     expect(r.inp).toBeGreaterThanOrEqual(250);
+  }, 60_000);
+
+  const renameCard = (first: object) =>
+    JobCard.parse({
+      id: "rename",
+      version: 1,
+      product: "fixture",
+      sentence: "Rename the report",
+      kind: "core",
+      start: "/rename",
+      personas: [{ id: "a" }, { id: "b" }, { id: "c" }],
+      fields: {},
+      assert: [{ visible: { role: "heading", name: "Renamed Plan.md" } }],
+      script: [first, { fill: { role: "textbox", name: "Name" }, value: "Plan.md" }, { press: "Enter" }],
+      agent: [],
+      writes: [],
+    });
+
+  it("types over a selection the page made, and does not count the focus the page moved in answer to a press", async () => {
+    const card = renameCard({ click: { role: "button", name: "Edit" } });
+    const r = await runCard(browser, card, card.personas[0]!, { url: fx.url, profile: VARIANTS[0]! });
+    expect(r.error).toBeNull();
+    expect(r.finished).toBe(true);
+    // No select-all (the stem was already selected) and no "focus" (the page focused the field 200 ms after Edit).
+    expect(r.log).toEqual(["pointer", "key:Enter"]);
+    expect(r.interactions).toBe(2);
+  }, 60_000);
+
+  it("does not click a tab that is already the chosen one, and still clicks one that is not", async () => {
+    const card = (tab: string) =>
+      JobCard.parse({
+        id: "tabs",
+        version: 1,
+        product: "fixture",
+        sentence: "Share with access",
+        kind: "core",
+        start: "/tabs",
+        personas: [{ id: "a" }, { id: "b" }, { id: "c" }],
+        fields: {},
+        assert: [{ visible: { role: "heading", name: `Shared as ${tab}` } }],
+        script: [{ click: { role: "tab", name: tab } }, { click: { role: "button", name: "Share" } }],
+        agent: [],
+        writes: [],
+      });
+    const kept = await runCard(browser, card("Can edit"), card("Can edit").personas[0]!, { url: fx.url, profile: VARIANTS[0]! });
+    expect(kept.finished).toBe(true);
+    expect(kept.log).toEqual(["pointer"]);
+    const changed = await runCard(browser, card("Can view"), card("Can view").personas[0]!, { url: fx.url, profile: VARIANTS[0]! });
+    expect(changed.finished).toBe(true);
+    expect(changed.log).toEqual(["pointer", "pointer"]);
+  }, 60_000);
+
+  it("visits each start page once before anything is measured", async () => {
+    const before = fx.hits["/rename"] ?? 0;
+    const card = renameCard({ click: { role: "button", name: "Edit" } });
+    const urls = await warmUp(browser, fx.url, [card, { ...card, id: "rename-2" }]);
+    expect(urls).toEqual([`${fx.url}/rename`]);
+    expect((fx.hits["/rename"] ?? 0) - before).toBe(1);
   }, 60_000);
 
   it("probes delete forever: forgiving only when cancelling its confirmation keeps the file", async () => {
