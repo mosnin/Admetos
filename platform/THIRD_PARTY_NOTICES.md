@@ -21,6 +21,13 @@ MIT License, Copyright (c) 2021 Tien Pham. Bundled, unchanged, into
 `apps/accounts/public/assets/squircles.js` (the squircle engine's path
 generator).
 
+## Inter
+
+SIL Open Font License 1.1, Copyright (c) 2016 The Inter Project Authors
+(https://github.com/rsms/inter). The variable Latin subset is bundled, unchanged,
+as `apps/accounts/public/assets/fonts/inter-latin-opsz.woff2`; the licence text
+is beside it in `Inter-LICENSE.txt`.
+
 ## Yjs
 
 MIT License, Copyright (c) 2023 Kevin Jahns. Used unmodified as a dependency of

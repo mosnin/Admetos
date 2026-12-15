@@ -33,10 +33,10 @@ export interface HumanCheckView {
 }
 
 /** The auth policy, plus the check's script and frame when a form carries one. */
-function checkedPage(title: string, body: string, status: number, check: HumanCheckView | undefined): Response {
-  if (!check) return page(title, body, status);
+function checkedPage(title: string, body: string, status: number, check: HumanCheckView | undefined, step: AuthFrame = {}): Response {
+  if (!check) return page(title, body, status, step);
   const from = check.origins.join(" ");
-  return page(title, body, status, { head: check.head, csp: `default-src 'none'; ${ASSET_SOURCES}; script-src ${from}; frame-src ${from}; base-uri 'none'; frame-ancestors 'none'` });
+  return page(title, body, status, { ...step, head: check.head, csp: `default-src 'none'; ${AUTH_ASSET_SOURCES}; script-src 'self' ${from}; frame-src ${from}; base-uri 'none'; frame-ancestors 'none'` });
 }
 
 /**
@@ -54,8 +54,59 @@ const TABS_SCRIPT = `<script src="/assets/tabs.js" defer></script>`;
 export type Layout = "auth" | "console";
 
 const STYLES = `<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/skin/accounts.css"><link rel="stylesheet" href="/assets/console.css">`;
-const ART = `<div class="ac-art" aria-hidden="true">${"<i></i>".repeat(18)}</div>`;
+/**
+ * The sign-in pages draw in Admetos's own public styles (auth.css, after Podium's sign-in), not the console's
+ * licensed skin. Two same-origin scripts, both optional: auth.js runs the shader light, the step direction and
+ * focus; squircles.js draws the corners. With scripts off every step still works and reads the same.
+ */
+const AUTH_STYLES = `<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/console.css"><link rel="stylesheet" href="/assets/auth.css">`;
+const AUTH_SCRIPTS = `<script src="/assets/auth.js"></script>${SQUIRCLES}`;
+/** Styles, fonts and images from this origin (images also as data:, for the squircle paint path). */
+const AUTH_ASSET_SOURCES = CONSOLE_ASSET_SOURCES;
+const AUTH_CSP = `default-src 'none'; ${AUTH_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
 const BRAND = `<a class="ac-brand" href="/"><img src="/brand-mark-96.png" width="28" height="28" alt="">Admetos</a>`;
+
+/** Where a sign-in step sits: its place in the flow, the step before it, and the app being signed in to. */
+export interface AuthFrame {
+  /** The step's place: `at` counts from 0 of `of` steps. Drawn as the segmented bar, never as text. */
+  step?: { at: number; of: number };
+  /** The previous step, for Back. */
+  back?: string;
+  /** The app the person is signing in to, when known. */
+  app?: string | undefined;
+}
+
+/** The apps one Admetos account opens (docs/product-map.md), drawn as letter tiles, never their logos. */
+const ART_APPS = ["Operate", "Podium", "Pipes", "Stored", "Cadre", "Scalar"] as const;
+
+/**
+ * The art half (Podium's sign-in): shader light, and on it the one thing Accounts does, one account that opens
+ * the Admetos apps. Podium's floating call card, its back sheet, shadow, rise and badges, holding the real apps
+ * instead of a call. When an app asked for the sign-in, its tile is the one ringed; an app that is not one of the
+ * six takes the first place. Nothing in it is a person, a number or a logo.
+ */
+function art(app: string | undefined): string {
+  const asked = app?.trim();
+  const known = asked ? ART_APPS.find((a) => a.toLowerCase() === asked.toLowerCase()) : undefined;
+  const apps: string[] = asked && !known ? [asked, ...ART_APPS.slice(0, 5)] : [...ART_APPS];
+  const tiles = apps
+    .map((name) => {
+      const slug = ART_APPS.find((a) => a === name)?.toLowerCase();
+      const on = asked !== undefined && name.toLowerCase() === asked.toLowerCase();
+      return `<li${on ? " data-on" : ""}><span class="ac-app-mark"${slug ? ` data-app="${slug}"` : ""}>${esc(([...name][0] ?? "").toUpperCase())}</span><span class="ac-app-name">${esc(name)}</span></li>`;
+    })
+    .join("");
+  return `<div class="ac-art rounded-sheet" aria-hidden="true"><canvas class="ac-shader"></canvas><div class="ac-art-in"><div class="ac-card-wrap"><div class="ac-card-back"></div><div class="ac-card"><div class="ac-card-head"><span>Your Admetos account</span><span class="ac-card-state">Signed in</span></div><ul class="ac-apps">${tiles}</ul></div><span class="ac-badge ac-badge-you">You</span><span class="ac-badge ac-badge-agents">Your agents</span></div><p>One account for every Admetos app.</p></div></div>`;
+}
+
+function stepBar(step: { at: number; of: number } | undefined): string {
+  if (!step || step.of < 2) return "";
+  const at = Math.min(Math.max(step.at, 0), step.of - 1);
+  return `<div class="ac-steps" role="progressbar" aria-valuemin="1" aria-valuemax="${step.of}" aria-valuenow="${at + 1}" aria-label="Step ${at + 1} of ${step.of}">${Array.from(
+    { length: step.of },
+    (_, i) => `<i${i <= at ? " data-on" : ""}></i>`,
+  ).join("")}</div>`;
+}
 
 function securityHeaders(csp = CSP) {
   return {
@@ -67,11 +118,18 @@ function securityHeaders(csp = CSP) {
   };
 }
 
-export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout } = {}): Response {
+export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout } & AuthFrame = {}): Response {
   const layout = opts.layout ?? "auth";
-  const head = layout === "console" ? `${SQUIRCLES}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}` : (opts.head ?? "");
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>${STYLES}${head}</head><body class="ac" data-layout="${layout}"><div class="ac-shell">${layout === "auth" ? ART : ""}<div class="ac-main"><header class="ac-top">${BRAND}</header><main>${body}</main></div></div></body></html>`;
-  return new Response(html, { status, headers: securityHeaders(opts.csp ?? (layout === "console" ? CONSOLE_CSP : CSP)) });
+  const meta = `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>`;
+  if (layout === "auth") {
+    const at = opts.step ? ` data-step="${Math.min(Math.max(opts.step.at, 0), opts.step.of - 1)}"` : "";
+    const back = opts.back ? `<a class="ac-back" href="${esc(opts.back)}">Back</a>` : "";
+    const html = `<!doctype html><html lang="en"><head>${meta}<meta name="color-scheme" content="light dark">${AUTH_STYLES}${AUTH_SCRIPTS}${opts.head ?? ""}</head><body class="ac" data-layout="auth"${at}><div class="ac-shell">${art(opts.app)}<div class="ac-main rounded-sheet"><div class="ac-col"><header class="ac-top">${BRAND}${back}</header>${stepBar(opts.step)}<main>${body}</main></div></div></div></body></html>`;
+    return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP) });
+  }
+  const head = `${SQUIRCLES}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
+  const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}"><div class="ac-shell"><div class="ac-main"><header class="ac-top">${BRAND}</header><main>${body}</main></div></div></body></html>`;
+  return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP) });
 }
 
 export function hidden(name: string, value: string | undefined): string {
@@ -141,6 +199,12 @@ function resumeFields(r: Resume): string {
   return hidden("oauth_query", r.oauthQuery) + hidden("next", r.next);
 }
 
+/** Back to the email step, carrying the request it came from. */
+function loginHref(r: Resume): string {
+  if (r.oauthQuery) return `/login?${r.oauthQuery}`;
+  return r.next ? `/login?${new URLSearchParams({ next: r.next })}` : "/login";
+}
+
 function codeInput(id: string, name: string, label: string, err?: string): string {
   return `<p><label for="${id}">${label}</label><br><input id="${id}" name="${name}" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"${invalid(err)} required></p>`;
 }
@@ -159,16 +223,16 @@ export function loginPage(
 ): Response {
   return checkedPage(
     "Sign in with Admetos",
-    `<h1>Sign in with Admetos</h1>
-${opts.appName ? `<p>to continue to ${esc(opts.appName)}</p>` : ""}
-${error(opts.error)}
+    `<h1>Welcome to Admetos</h1>
+<p>${opts.appName ? `Continue to ${esc(opts.appName)}. ` : ""}One email signs you in or creates your account.</p>
 <form method="post" action="/login">${resumeFields(opts)}
-<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" value="${esc(opts.email ?? "")}"${invalid(opts.emailValid ? undefined : opts.error)} required></p>
-${opts.humanCheck?.body ?? ""}<p><button type="submit">Continue</button></p>
+<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" placeholder="you@company.com" value="${esc(opts.email ?? "")}"${invalid(opts.emailValid ? undefined : opts.error)} required></p>
+${opts.humanCheck?.body ?? ""}${error(opts.error)}<p><button type="submit">Continue</button></p>
 </form>${opts.google ? `
 <form method="post" action="/login/google">${resumeFields(opts)}<button type="submit">Continue with Google</button></form>` : ""}`,
     status,
     opts.humanCheck,
+    { step: { at: 0, of: 2 }, app: opts.appName },
   );
 }
 
@@ -180,16 +244,16 @@ export function codePage(opts: Resume & { email: string; error?: string; sent?: 
   else if (opts.next) password.set("next", opts.next);
   return page(
     "Sign in with Admetos",
-    `<h1>Sign in with Admetos</h1>
+    `<h1>Check your email</h1>
 <p>Enter the code we sent to <strong>${esc(opts.email)}</strong></p>
-${error(opts.error)}${notice(opts.sent ? "New code sent" : undefined)}
 <form method="post" action="/login/code">${keep}
 ${codeInput("code", "code", "Code", opts.error)}
-<p><button type="submit">Continue</button></p>
+${error(opts.error)}${notice(opts.sent ? "New code sent" : undefined)}<p><button type="submit">Continue</button></p>
 </form>
 <form method="post" action="/login/resend">${keep}<button type="submit">Send a new code</button></form>
 <p><a href="/login/password?${esc(password.toString())}">Use a password instead</a></p>`,
     status,
+    { step: { at: 1, of: 2 }, back: loginHref(opts) },
   );
 }
 
@@ -197,16 +261,17 @@ ${codeInput("code", "code", "Code", opts.error)}
 export function passwordPage(opts: Resume & { email: string; error?: string; humanCheck?: HumanCheckView | undefined }, status = 200): Response {
   return checkedPage(
     "Sign in with Admetos",
-    `<h1>Sign in with Admetos</h1>
-${error(opts.error)}
+    `<h1>Enter your password</h1>
+<p>Sign in with Admetos.</p>
 <form method="post" action="/login/password">${resumeFields(opts)}
 <p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="username" value="${esc(opts.email)}" required></p>
 <p><label for="password">Password</label><br><input id="password" name="password" type="password" autocomplete="current-password"${invalid(opts.error)} required></p>
-${opts.humanCheck?.body ?? ""}<p><button type="submit">Sign in</button></p>
+${opts.humanCheck?.body ?? ""}${error(opts.error)}<p><button type="submit">Sign in</button></p>
 </form>
 <p><a href="/forgot">Forgot password?</a></p>`,
     status,
     opts.humanCheck,
+    { step: { at: 1, of: 2 }, back: loginHref(opts) },
   );
 }
 
@@ -216,10 +281,10 @@ export function twoFactorPage(opts: Resume & { error?: string }, status = 200): 
   return page(
     "Two-step verification",
     `<h1>Two-step verification</h1>
-${error(opts.error)}
+<p>One more step to sign in.</p>
 <form method="post" action="/login/two-factor">${keep}
 ${codeInput("code", "code", "Code from your authenticator app", opts.error)}
-<p><button type="submit">Continue</button></p>
+${error(opts.error)}<p><button type="submit">Continue</button></p>
 </form>
 <details><summary>Use a backup code</summary>
 <form method="post" action="/login/two-factor">${keep}
@@ -228,6 +293,7 @@ ${codeInput("code", "code", "Code from your authenticator app", opts.error)}
 </form>
 </details>`,
     status,
+    { step: { at: 2, of: 3 }, back: loginHref(opts) },
   );
 }
 
@@ -236,12 +302,13 @@ export function namePage(opts: { next: string; error?: string }, status = 200): 
   return page(
     "Your name",
     `<h1>What&#39;s your name?</h1>
-${error(opts.error)}
+<p>This is how people and agents see you in every Admetos app.</p>
 <form method="post" action="/welcome">${hidden("next", opts.next)}
 <p><label for="name">Name</label><br><input id="name" name="name" autocomplete="name" maxlength="100"${invalid(opts.error)} required></p>
-<p><button type="submit">Continue</button></p>
+${error(opts.error)}<p><button type="submit">Continue</button></p>
 </form>`,
     status,
+    { step: { at: 2, of: 3 } },
   );
 }
 
@@ -257,6 +324,8 @@ ${scopeList(opts.scope)}
 <button type="submit" name="accept" value="true">Allow</button>
 <button type="submit" name="accept" value="false">Deny</button>
 </form>`,
+    200,
+    { app: opts.appName },
   );
 }
 
@@ -962,10 +1031,9 @@ export function checkEmailPage(opts: { email: string; next: string; sent?: boole
     "Confirm your email",
     `<h1>Confirm your email</h1>
 <p>Enter the code we sent to <strong>${esc(opts.email)}</strong></p>
-${error(opts.error)}${notice(opts.sent ? "New code sent" : undefined)}
 <form method="post" action="/verify">${next}
 ${codeInput("code", "code", "Code", opts.error)}
-<p><button type="submit">Continue</button></p>
+${error(opts.error)}${notice(opts.sent ? "New code sent" : undefined)}<p><button type="submit">Continue</button></p>
 </form>
 <form method="post" action="/verify/resend">${next}<button type="submit">Send a new code</button></form>`,
     status,
@@ -977,12 +1045,13 @@ export function forgotPage(opts: { email?: string; error?: string } = {}, status
   return page(
     "Reset your password",
     `<h1>Reset your password</h1>
-${error(opts.error)}
+<p>We&#39;ll email you a code.</p>
 <form method="post" action="/forgot">
-<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" value="${esc(opts.email ?? "")}"${invalid(opts.error)} required></p>
-<p><button type="submit">Continue</button></p>
+<p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" placeholder="you@company.com" value="${esc(opts.email ?? "")}"${invalid(opts.error)} required></p>
+${error(opts.error)}<p><button type="submit">Continue</button></p>
 </form>`,
     status,
+    { step: { at: 0, of: 2 }, back: "/login" },
   );
 }
 
@@ -993,14 +1062,14 @@ export function resetPage(opts: { email: string; error?: string; sent?: boolean 
     "Reset your password",
     `<h1>Reset your password</h1>
 <p>Enter the code we sent to <strong>${esc(opts.email)}</strong></p>
-${error(opts.error)}${notice(opts.sent ? "New code sent" : undefined)}
 <form method="post" action="/reset">${email}
 ${codeInput("code", "code", "Code")}
 <p><label for="password">New password</label><br><input id="password" name="password" type="password" autocomplete="new-password" minlength="10" required></p>
-<p><button type="submit">Set password</button></p>
+${error(opts.error)}${notice(opts.sent ? "New code sent" : undefined)}<p><button type="submit">Set password</button></p>
 </form>
 <form method="post" action="/forgot/resend">${email}<button type="submit">Send a new code</button></form>`,
     status,
+    { step: { at: 1, of: 2 }, back: "/forgot" },
   );
 }
 
@@ -1017,10 +1086,9 @@ export function deviceEntryPage(opts: { error?: string } = {}, status = 200): Re
   return page(
     "Connect a device",
     `<h1>Connect a device</h1>
-${error(opts.error)}
 <form method="get" action="/device">
 <p><label for="user_code">Code</label><br><input id="user_code" name="user_code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"${invalid(opts.error)} required></p>
-<p><button type="submit">Continue</button></p>
+${error(opts.error)}<p><button type="submit">Continue</button></p>
 </form>`,
     status,
   );
@@ -1054,6 +1122,7 @@ ${orgChoice}
 </form>
 <form method="post" action="/device">${code}<button type="submit" name="accept" value="false">Deny</button></form>`,
     status,
+    { app: opts.appName },
   );
 }
 

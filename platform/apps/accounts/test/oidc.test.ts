@@ -267,24 +267,29 @@ describe("pages", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     const html = await res.text();
-    expect(html).toContain("<h1>Sign in with Admetos</h1>");
+    expect(html).toContain("<title>Sign in with Admetos</title>");
+    expect(html).toContain("<h1>Welcome to Admetos</h1>");
     expect(html).toContain('<label for="email">Email</label>');
   });
 
-  it("draws every page in the skin's frame, with styles, fonts and images from its own origin only", async () => {
+  it("draws every sign-in page in the auth frame, with styles, fonts, images and scripts from its own origin only", async () => {
     const { app } = await setup();
     const res = await app.request(`${ISSUER}/login`);
     const csp = res.headers.get("content-security-policy")!;
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("style-src 'self'; font-src 'self'; img-src 'self'");
+    expect(csp).toContain("script-src 'self';");
     expect(csp).not.toContain("unsafe-inline");
+    expect(csp).not.toContain("unsafe-eval");
     const html = await res.text();
-    expect(html).toContain('<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/skin/accounts.css">');
-    expect(html).toContain('<body class="ac" data-layout="auth"><div class="ac-shell"><div class="ac-art" aria-hidden="true">');
+    expect(html).toContain('<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/console.css"><link rel="stylesheet" href="/assets/auth.css">');
+    expect(html).toContain('<script src="/assets/auth.js"></script>');
+    expect(html).toMatch(/<body class="ac" data-layout="auth"( data-step="\d+")?><div class="ac-shell"><div class="ac-art rounded-sheet" aria-hidden="true">/);
     expect(html).toContain('<a class="ac-brand" href="/"><img src="/brand-mark-96.png" width="28" height="28" alt="">Admetos</a>');
     // No inline style and nothing from another origin.
     expect(html).not.toMatch(/<style|style="/);
     expect(html).not.toMatch(/(src|href)="https?:/);
+    expect(html).not.toMatch(/<script(?! src="\/assets\/)/);
   });
 
   it("refuses cross-origin form posts", async () => {

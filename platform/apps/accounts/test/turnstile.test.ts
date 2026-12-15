@@ -14,8 +14,10 @@ describe("sign-in without a human check configured", () => {
     const env = await setup();
     const browser = new Browser(env);
     const page = await browser.fetch("/login");
-    expect(page.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'");
-    expect(await page.text()).not.toMatch(/<script|turnstile/);
+    expect(page.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self' data:; script-src 'self'; base-uri 'none'; frame-ancestors 'none'");
+    const html = await page.text();
+    expect(html).not.toMatch(/turnstile/);
+    expect(html).not.toMatch(/<script(?! src="\/assets\/)/);
     expect((await browser.post("/login", { email: "ada@example.com" })).status).toBe(200);
     expect(env.mail.filter((m) => m.to === "ada@example.com")).toHaveLength(1);
     await withAccount(env, "grace@example.com");
@@ -33,7 +35,7 @@ describe("sign-in with a human check", () => {
       expect(html, path).toContain(check.widget.head);
       expect(html, path).toContain(check.widget.body);
       const csp = res.headers.get("content-security-policy")!;
-      expect(csp, path).toContain("script-src https://check.example;");
+      expect(csp, path).toContain("script-src 'self' https://check.example;");
       expect(csp, path).toContain("frame-src https://check.example;");
       expect(csp, path).toContain("frame-ancestors 'none'");
     }
