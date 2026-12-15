@@ -9,7 +9,9 @@
   --pl-logo-h: 64px;
   --pl-gap: 20px;
   --pl-line: 15px;
-  --pl-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  /* The shared ease-out (lib/ease.ts); it was an expo curve of its own. Timings come from
+     PostSignInPreloader.tsx (PRELOADER) as --pl-settle, --pl-sweep, --pl-lockup and --pl-out. */
+  --pl-ease: var(--ease-out);
   position: fixed;
   inset: 0;
   z-index: 2147483000;
@@ -18,7 +20,7 @@
   background: hsl(var(--canvas));
   color: hsl(var(--foreground));
   opacity: 1;
-  transition: opacity 400ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity var(--pl-out, 400ms) cubic-bezier(0.4, 0, 0.2, 1);
   contain: strict;
 }
 @media (max-width: 640px) {
@@ -44,14 +46,16 @@
   width: var(--pl-logo-h);
   height: var(--pl-logo-h);
   overflow: hidden;
-  -webkit-mask: var(--pl-logo-mask) center / contain no-repeat;
-  mask: var(--pl-logo-mask) center / contain no-repeat;
+  /* The mark is a full-bleed circle on an opaque white square, so its own alpha masks nothing: the corners
+     showed as a white box on the canvas and the sweep lit them. Clip to the circle instead. */
+  -webkit-mask: radial-gradient(circle closest-side, black calc(100% - 0.5px), transparent);
+  mask: radial-gradient(circle closest-side, black calc(100% - 0.5px), transparent);
   translate: 0 calc((var(--pl-gap) + var(--pl-line)) / 2 + var(--pl-logo-h) * 0.02);
   scale: 1;
-  animation: pl-settle 760ms var(--pl-ease) backwards;
+  animation: pl-settle var(--pl-settle, 760ms) var(--pl-ease) backwards;
   transition:
-    translate 700ms var(--pl-ease),
-    scale 700ms var(--pl-ease);
+    translate var(--pl-lockup, 700ms) var(--pl-ease),
+    scale var(--pl-lockup, 700ms) var(--pl-ease);
 }
 .pl-mark-img {
   display: block;
@@ -64,7 +68,7 @@
   width: 300%;
   background: linear-gradient(100deg, transparent 30%, hsl(var(--brand-2) / 0.55) 42%, rgb(255 255 255 / 0.7) 50%, hsl(var(--brand-1) / 0.5) 58%, transparent 70%);
   mix-blend-mode: soft-light;
-  animation: pl-sweep 1100ms cubic-bezier(0.45, 0, 0.25, 1) both;
+  animation: pl-sweep var(--pl-sweep, 1100ms) cubic-bezier(0.45, 0, 0.25, 1) both;
 }
 .pl-lockup {
   flex: none;

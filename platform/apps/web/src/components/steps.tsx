@@ -1,18 +1,33 @@
 // One thing at a time: the step flow used by setup. Ported from Podium's apps/web/src/components/steps.tsx (our own
-// code), unchanged but for this header and the import path.
+// code); its motion values are STEPS below (live-tunable in development, lib/tuning) and the exit curves are the
+// shared ones (lib/ease.ts).
 //
 // A step slides in from the side it's coming from and leaves the way it came back, so forward and back share one
 // path. Critically damped springs, no bounce: nothing here was flicked. The outgoing step is quicker than the
-// incoming one. Reduced motion gets a short cross-fade. Focus moves to the new step's first field.
+// incoming one, and the two overlap while one leaves: it travels on the ease-in but fades on the ease-out, so it is
+// mostly gone before the new step is legible and the two never read as one jumbled screen. Reduced motion gets a
+// short cross-fade. Focus moves to the new step's first field.
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { type ReactNode, useEffect, useRef } from "react";
+import { useMotion } from "../lib/ease";
+import { type DialConfig, useDialKit } from "../lib/tuning";
 import { cx } from "./ui";
 
-const SPRING = { type: "spring", bounce: 0, duration: 0.42 } as const;
-const EXIT = { duration: 0.18, ease: [0.4, 0, 1, 1] } as const;
+export const STEPS = {
+  // The arriving step: a spring, critically damped at bounce 0. Seconds.
+  enter: { bounce: [0, 0, 0.3, 0.01], duration: [0.42, 0.2, 0.8, 0.01] },
+  // How far a step travels, in px: in from the side it comes from, out the way it came.
+  slide: { in: [28, 0, 64, 1], out: [20, 0, 64, 1] },
+  // Blur at the far end of the travel, in px.
+  blur: { in: [4, 0, 12, 0.5], out: [3, 0, 12, 0.5] },
+} satisfies DialConfig;
 
 export function Steps({ step, direction = 1, children, className }: { step: string; direction?: 1 | -1; children: ReactNode; className?: string }) {
   const reduce = useReducedMotion();
+  const t = useDialKit("Steps", STEPS, { id: "steps" });
+  const { easeIn, easeOut } = useMotion();
+  const spring = { type: "spring", bounce: t.enter.bounce, duration: t.enter.duration } as const;
+  const exit = { duration: easeIn.duration, ease: easeIn.ease, opacity: { duration: easeIn.duration, ease: easeOut.ease } };
   const ref = useRef<HTMLDivElement>(null);
   // Hand focus to the step that just arrived, so the keyboard follows the screen.
   useEffect(() => {
@@ -27,9 +42,9 @@ export function Steps({ step, direction = 1, children, className }: { step: stri
           ref={ref}
           custom={direction}
           variants={{
-            enter: (d: number) => (reduce ? { opacity: 0 } : { opacity: 0, x: d * 28, filter: "blur(4px)" }),
-            center: { opacity: 1, x: 0, filter: "blur(0px)", transition: reduce ? { duration: 0.2 } : SPRING },
-            exit: (d: number) => (reduce ? { opacity: 0, transition: { duration: 0.12 } } : { opacity: 0, x: d * -20, filter: "blur(3px)", transition: EXIT }),
+            enter: (d: number) => (reduce ? { opacity: 0 } : { opacity: 0, x: d * t.slide.in, filter: `blur(${t.blur.in}px)` }),
+            center: { opacity: 1, x: 0, filter: "blur(0px)", transition: reduce ? { duration: 0.2 } : spring },
+            exit: (d: number) => (reduce ? { opacity: 0, transition: { duration: 0.12 } } : { opacity: 0, x: d * -t.slide.out, filter: `blur(${t.blur.out}px)`, transition: exit }),
           }}
           initial="enter"
           animate="center"

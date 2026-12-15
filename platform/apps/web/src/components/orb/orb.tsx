@@ -6,9 +6,12 @@
 // Source: https://github.com/educlopez/smoothui (b6312bc), via craftwork.design
 // Modified: class names are joined locally instead of through clsx and
 // tailwind-merge, the latest props reach the loop from an effect rather than
-// during render, and a few indexed reads are guarded for strict TypeScript.
+// during render, a few indexed reads are guarded for strict TypeScript, and
+// Admetos's tuned material (tuning.ts, ORB) sits between the defaults and the
+// props.
 
 import { useEffect, useRef, useState } from "react";
+import { useOrbTuning } from "./tuning";
 
 const cn = (...names: (string | false | null | undefined)[]) =>
   names.filter(Boolean).join(" ");
@@ -403,7 +406,9 @@ const compileShader = (
   return shader;
 };
 
-export default function Orb({ className, size = 240, ...rest }: OrbProps) {
+export default function Orb({ className, size = 240, ...props }: OrbProps) {
+  const { loop, ...material } = useOrbTuning();
+  const rest = { ...material, duration: loop, ...props };
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // The fallback lives here rather than in the caller: a stand-in drawn by
   // whoever embeds the orb ends up painted over the canvas, which hides the

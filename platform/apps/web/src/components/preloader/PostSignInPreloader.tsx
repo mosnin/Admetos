@@ -5,21 +5,46 @@
 //   3. both fade into the dashboard together (0.4 s)
 // If the dashboard is not `ready` when step 2 ends it holds, breathing slowly, for up to 6 s, then fades.
 // Reduced motion: the final stack, static, then one 300 ms fade. Colours are tokens (--brand-*).
-import { type CSSProperties, useEffect, useState } from "react";
+// The choreography's timings are PRELOADER below, live-tunable in development (lib/tuning), where Replay plays
+// it again over the current screen.
+import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type DialConfig, useDialKit } from "../../lib/tuning";
 import { clearPreloaderFlag } from "./flag";
 
 type Phase = "logo" | "lockup" | "hold" | "out" | "done";
 
-const LOGO_MS = 1100;
-const CROSSFADE_MS = 700;
-const OUT_MS = 400;
+/** The sequence, in ms. Durations of CSS motion arrive as --pl-* custom properties (styles/preloader.css). */
+export const PRELOADER = {
+  // 1. The mark alone.
+  logo: [1100, 600, 1800, 10],
+  // How the mark arrives inside step 1: from a blur and 0.88 scale.
+  settle: [760, 300, 1200, 10],
+  // The band of light crossing the mark inside step 1.
+  sweep: [1100, 500, 1800, 10],
+  // 2. Mark rises, the workspace's name fades in.
+  lockup: [700, 300, 1200, 10],
+  // 3. Both fade into the dashboard.
+  out: [400, 200, 800, 10],
+  replay: { type: "action", label: "Replay" },
+} satisfies DialConfig;
+
+export type PreloaderTiming = { logo: number; settle: number; sweep: number; lockup: number; out: number };
+
+/** The preloader's timings; `replay` (development only) plays it again. Call it where the preloader is mounted. */
+export function usePreloaderTiming(replay: () => void): PreloaderTiming {
+  const ref = useRef(replay);
+  ref.current = replay;
+  const t = useDialKit("Preloader", PRELOADER, { id: "preloader", onAction: (path: string) => path === "replay" && ref.current() });
+  return { logo: t.logo, settle: t.settle, sweep: t.sweep, lockup: t.lockup, out: t.out };
+}
+
 const HOLD_MAX_MS = 6000;
 const REDUCED_MIN_MS = 700;
 const REDUCED_OUT_MS = 300;
 
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-export function PostSignInPreloader({ play, ready = true, name, onDone }: { play: boolean; ready?: boolean; name: string; onDone?: () => void }) {
+export function PostSignInPreloader({ play, ready = true, name, onDone, timing }: { play: boolean; ready?: boolean; name: string; onDone?: () => void; timing: PreloaderTiming }) {
   const [phase, setPhase] = useState<Phase>(play ? "logo" : "done");
   const [reduced] = useState(reducedMotion);
   const [holdTimedOut, setHoldTimedOut] = useState(false);
@@ -30,18 +55,18 @@ export function PostSignInPreloader({ play, ready = true, name, onDone }: { play
 
   useEffect(() => {
     if (phase === "logo") {
-      const t = setTimeout(() => setPhase("lockup"), reduced ? REDUCED_MIN_MS : LOGO_MS);
+      const t = setTimeout(() => setPhase("lockup"), reduced ? REDUCED_MIN_MS : timing.logo);
       return () => clearTimeout(t);
     }
     if (phase === "lockup") {
-      const t = setTimeout(() => setPhase("hold"), reduced ? 0 : CROSSFADE_MS);
+      const t = setTimeout(() => setPhase("hold"), reduced ? 0 : timing.lockup);
       return () => clearTimeout(t);
     }
     if (phase === "out") {
-      const t = setTimeout(() => setPhase("done"), reduced ? REDUCED_OUT_MS : OUT_MS);
+      const t = setTimeout(() => setPhase("done"), reduced ? REDUCED_OUT_MS : timing.out);
       return () => clearTimeout(t);
     }
-  }, [phase, reduced]);
+  }, [phase, reduced, timing.logo, timing.lockup, timing.out]);
 
   useEffect(() => {
     if (phase !== "hold") return;
@@ -58,9 +83,16 @@ export function PostSignInPreloader({ play, ready = true, name, onDone }: { play
 
   if (phase === "done") return null;
   return (
-    <div className="pl" data-phase={phase} data-reduced={reduced || undefined} role="status" aria-label={`Opening ${name}`}>
+    <div
+      className="pl"
+      data-phase={phase}
+      data-reduced={reduced || undefined}
+      role="status"
+      aria-label={`Opening ${name}`}
+      style={{ "--pl-settle": `${timing.settle}ms`, "--pl-sweep": `${timing.sweep}ms`, "--pl-lockup": `${timing.lockup}ms`, "--pl-out": `${timing.out}ms` } as CSSProperties}
+    >
       <div className="pl-stage" aria-hidden="true">
-        <div className="pl-logo" style={{ "--pl-logo-mask": `url("/brand-mark-96.png")` } as CSSProperties}>
+        <div className="pl-logo">
           <img className="pl-mark-img" src="/brand-mark-96.png" alt="" width={64} height={64} decoding="async" />
           <div className="pl-logo-fill" />
         </div>

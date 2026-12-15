@@ -1,6 +1,6 @@
 // The right-side sheet (a record's detail: a file, a run, a member). Ported from Podium's
 // apps/web/src/components/sheet.tsx (our own code). A native modal <dialog>, so focus is trapped and Escape
-// closes it. Slides in from the right with the modal's timing (250ms ease-out), faster out than in, and
+// closes it. Slides in from the right on lib/surfaces.ts's timing (ease-out, faster out than in), and
 // collapses under reduced motion like everything else. `aside` sits beside the close button (who else is here);
 // `footer` is the sheet's row of actions, pinned under the scroll.
 import { type ReactNode, useEffect, useRef } from "react";
@@ -27,9 +27,10 @@ export function Sheet({ open, onClose, title, children, label, aside, footer }: 
         "fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-dvh w-full max-w-full overflow-hidden bg-card p-0 text-foreground shadow-modal sm:inset-y-1.5 sm:right-1.5 sm:h-[calc(100dvh-12px)] sm:max-h-[calc(100dvh-12px)] sm:w-[400px] sm:rounded-[20px] sm:border sm:border-border",
         // Open, the sheet carries no translate at all (not even 0px): any translate makes it the containing block for the
         // fixed menus inside it, which would then be placed against the sheet instead of the viewport.
-        "translate-x-6 opacity-0 open:translate-none open:opacity-100 starting:open:translate-x-6 starting:open:opacity-0",
-        "transition-[translate,opacity,overlay,display] transition-discrete duration-200 ease-[var(--ease-out)] open:duration-250",
-        "backdrop:bg-black/0 backdrop:transition-[background-color,overlay,display] backdrop:transition-discrete backdrop:duration-250 open:backdrop:bg-black/20 starting:open:backdrop:bg-black/0",
+        // Travel, timing and scrim are lib/surfaces.ts's (--sheet-*); the backdrop keeps fallbacks, as in styles.css.
+        "translate-x-(--sheet-offset) opacity-0 open:translate-none open:opacity-100 starting:open:translate-x-(--sheet-offset) starting:open:opacity-0",
+        "transition-[translate,opacity,overlay,display] transition-discrete duration-(--sheet-close) ease-[var(--ease-out)] open:duration-(--sheet-open)",
+        "backdrop:bg-black/0 backdrop:transition-[background-color,overlay,display] backdrop:transition-discrete backdrop:duration-[var(--sheet-open,250ms)] open:backdrop:bg-[rgb(0_0_0/var(--sheet-scrim,20%))] starting:open:backdrop:bg-black/0",
       ].join(" ")}
     >
       {open && (
