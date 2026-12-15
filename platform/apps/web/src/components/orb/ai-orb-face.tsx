@@ -5,9 +5,13 @@
 // Copyright (c) 2024 Eduardo Calvo. Licensed under MIT: https://github.com/educlopez/smoothui/blob/main/LICENSE
 // Source: https://github.com/educlopez/smoothui (b6312bc), via craftwork.design
 // Modified: the double blink recurses through a local function, a `live` prop draws the painted body without the WebGL canvas, a
-// `blink` prop turns idle blinking off, and layout uses inline styles so the
-// file needs no stylesheet or class-name helpers.
+// `blink` prop turns idle blinking off, layout uses inline styles so the
+// file needs no stylesheet or class-name helpers, and the gaze, blink and
+// expression timings and curves come from Admetos's tuning (tuning.ts, FACE)
+// and motion vocabulary (lib/ease.ts).
+import { useMotion } from "../../lib/ease";
 import Orb from "./orb";
+import { useFaceTuning } from "./tuning";
 import {
   type MotionValue,
   motion,
@@ -40,12 +44,8 @@ const EYE_RADIUS = 5.5;
 const GAZE_RANGE = 5.5;
 /** Cursor distance, in px, at which the gaze reaches full deflection. */
 const GAZE_FALLOFF = 220;
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
-const EASE_IN = [0.4, 0, 1, 1] as const;
 /** A ~1.25-turn swirl; spun in place it reads as dizzy. */
 const SPIRAL = "M0 0C-0.6 -4 5 -5 6 -0.6C7 4.5 1 8 -4 6C-9 4.5 -9.5 -2 -6 -6";
-const BLINK_MIN_MS = 3200;
-const BLINK_EXTRA_MS = 2600;
 const DOUBLE_BLINK_CHANCE = 0.25;
 /** Thinking saccades: the eyes look away and up, the way people search. */
 const SACCADE_MIN_MS = 700;
@@ -238,8 +238,13 @@ const AIOrbFace = ({
   const rightLid = useAnimationControls();
   const bodyControls = useAnimationControls();
 
-  const gazeX = useSpring(0, { damping: 26, stiffness: 220 });
-  const gazeY = useSpring(0, { damping: 26, stiffness: 220 });
+  const face = useFaceTuning();
+  const { easeIn, easeOutStrong } = useMotion();
+  const gazeX = useSpring(0, face.gaze);
+  const gazeY = useSpring(0, face.gaze);
+  // Read by the blink loop through a ref, so a tuned value takes effect on the next blink without restarting it.
+  const timing = useRef({ blink: face.blink, easeIn: easeIn.ease, easeOut: easeOutStrong.ease });
+  timing.current = { blink: face.blink, easeIn: easeIn.ease, easeOut: easeOutStrong.ease };
 
   const resolvedSize = typeof size === "number" ? `${size}px` : size;
 
@@ -278,8 +283,9 @@ const AIOrbFace = ({
   const blink = useCallback(
     async (double = false) => {
       const once = async (twice: boolean): Promise<void> => {
-      const closeT = { duration: 0.07, ease: EASE_IN };
-      const openT = { duration: 0.16, ease: EASE_OUT };
+      const t = timing.current;
+      const closeT = { duration: t.blink.close, ease: t.easeIn };
+      const openT = { duration: t.blink.open, ease: t.easeOut };
       if (!mountedRef.current) {
         return;
       }
@@ -318,7 +324,7 @@ const AIOrbFace = ({
           }
           schedule();
         },
-        BLINK_MIN_MS + Math.random() * BLINK_EXTRA_MS
+        timing.current.blink.every + Math.random() * timing.current.blink.jitter
       );
     };
     schedule();
@@ -413,7 +419,7 @@ const AIOrbFace = ({
         scaleY: [1, 0.9, 1.08, 0.95, 1.02, 1],
         y: [0, 3, -9, 0, -3, 0],
       },
-      { duration: 0.85, ease: EASE_OUT, times: [0, 0.12, 0.4, 0.62, 0.82, 1] }
+      { duration: 0.85, ease: timing.current.easeOut, times: [0, 0.12, 0.4, 0.62, 0.82, 1] }
     );
   }, [bodyControls, isHappy, shouldReduceMotion]);
 
@@ -470,7 +476,7 @@ const AIOrbFace = ({
         transition={
           shouldReduceMotion
             ? { duration: 0 }
-            : { bounce: 0.1, duration: 0.25, type: "spring" }
+            : { bounce: face.expression.bounce, duration: face.expression.duration, type: "spring" }
         }
         width={width}
         x={x}

@@ -4,7 +4,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { consumePreloaderFlag } from "./components/preloader/flag";
-import { PostSignInPreloader } from "./components/preloader/PostSignInPreloader";
+import { PostSignInPreloader, usePreloaderTiming } from "./components/preloader/PostSignInPreloader";
 import { setVeiled } from "./components/preloader/veil";
 import { Discussion } from "./components/collab";
 import { PageHeader } from "./components/page";
@@ -112,6 +112,7 @@ function SignedIn() {
     return play;
   });
   usePreloadWhenIdle();
+  const preloaderTiming = usePreloaderTiming(() => setPreload(true));
   useEffect(() => {
     if (location.pathname !== "/welcome" && consumePreloaderFlag()) setPreload(true);
   }, [location.pathname]);
@@ -128,7 +129,7 @@ function SignedIn() {
     );
   return (
     <>
-      {preload ? <PostSignInPreloader play ready={viewer.status !== "loading"} name={viewer.status === "ready" ? viewer.data.workspace.name : ""} onDone={() => setPreload(false)} /> : null}
+      {preload ? <PostSignInPreloader play timing={preloaderTiming} ready={viewer.status !== "loading"} name={viewer.status === "ready" ? viewer.data.workspace.name : ""} onDone={() => setPreload(false)} /> : null}
       <Shell>
         <SignInGate />
         <Suspense fallback={<ScreenLoading />}>

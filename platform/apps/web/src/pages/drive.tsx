@@ -518,7 +518,7 @@ export function DrivePage() {
           </>
         }
       >
-        <p className="px-5 py-4 text-[0.8125rem]">
+        <p className="text-[0.8125rem]">
           {purging?.item.name} and every version of it will be gone. This cannot be undone.{purging?.lastCopy === true ? " No other copy is in Drive." : ""}
         </p>
       </Modal>
@@ -1254,7 +1254,7 @@ function MoveSheet({ item, verb = "Move", space, start, onClose, onMove }: { ite
         </>
       }
     >
-      <div className="px-5 py-4">
+      <div>
         {plan?.left ? <p className="t-meta mb-3 text-muted-foreground">{plan.left} {plan.left === 1 ? "file" : "files"} still being checked won&apos;t be copied.</p> : null}
         <div className="mb-2 flex items-center gap-2">
           {at ? (
@@ -1336,7 +1336,7 @@ function EndEditLinksSheet({ workspace, count, onDone, onClose }: { workspace: s
         </>
       }
     >
-      <div className="flex flex-col gap-2 px-5 py-4 text-[0.8125rem]">
+      <div className="flex flex-col gap-2 text-[0.8125rem]">
         <p>{count === 0 ? "No edit links are open." : `Ends ${count} edit ${count === 1 ? "link" : "links"}.`}</p>
         {error ? <p className="text-destructive">{error}</p> : null}
       </div>
@@ -1418,7 +1418,7 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
         </>
       }
     >
-      <div className="flex flex-col gap-4 px-5 py-4">
+      <div className="flex flex-col gap-4">
         <Segmented
           label="Share with"
           value={to}
