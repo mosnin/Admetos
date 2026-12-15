@@ -649,21 +649,19 @@ a.feed-a:hover {
 }
 
 /* ---------- Menus ---------- */
+/* Placed against the viewport by Menu (kit.tsx) from its trigger, so no sheet or scrolling list clips it; when even
+   the larger side is too short it scrolls within itself. */
 .menu {
-  position: absolute;
-  top: calc(100% + 6px);
+  position: fixed;
   z-index: 40;
   min-width: 200px;
+  max-width: calc(100vw - 16px);
   padding: 4px;
   background: hsl(var(--card));
   box-shadow: var(--shadow-float);
   display: grid;
-}
-.menu[data-align="end"] {
-  right: 0;
-}
-.menu[data-align="start"] {
-  left: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 /* A passing status over the page (a copy made, with its undo): a floating layer, so nothing below it moves. */
 .drive-status {
@@ -681,10 +679,6 @@ a.feed-a:hover {
   background: hsl(var(--card));
   box-shadow: var(--shadow-float);
   --origin: bottom center;
-}
-.menu[data-up] {
-  top: auto;
-  bottom: calc(100% + 6px);
 }
 .menu-i {
   display: flex;

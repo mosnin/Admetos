@@ -170,24 +170,39 @@ export interface MenuItem {
   separator?: boolean;
 }
 
-/** Room kept between a menu and the edge of the viewport. */
+/** Where a fixed element's coordinates start: the viewport, or the nearest ancestor that contains fixed elements. */
+function frameOf(el: HTMLElement): { top: number; left: number } {
+  for (let a = el.parentElement; a; a = a.parentElement) {
+    const c = getComputedStyle(a);
+    if (c.transform !== "none" || c.filter !== "none" || c.perspective !== "none" || c.backdropFilter !== "none" || /paint|layout|strict|content/.test(c.contain)) {
+      const r = a.getBoundingClientRect();
+      return { top: r.top, left: r.left };
+    }
+  }
+  return { top: 0, left: 0 };
+}
+
+/** Room kept between a menu and the edge of the viewport, and between a menu and its trigger. */
 const MENU_EDGE = 8;
+const MENU_GAP = 6;
 
 /**
- * A menu anchored to its trigger: opens from it, closes on Escape and outside click, returns focus. It opens
- * upward when there is no room below and is held inside the viewport sideways, so a phone never cuts it off.
+ * A menu anchored to its trigger: opens from it, closes on Escape and outside click, returns focus. It is placed in
+ * the viewport rather than in its container, so a sheet or a scrolling list never cuts it off: it opens upward when
+ * there is more room above, is held inside the viewport sideways, and scrolls within itself when even the larger
+ * side is too short, so every item can be reached.
  */
 export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { open: boolean; toggle: () => void; ref: React.Ref<HTMLButtonElement> }) => ReactNode; items: MenuItem[]; label: string; align?: "start" | "end" }) {
   const [open, setOpen] = useState(false);
   const [sub, setSub] = useState<MenuItem | null>(null);
-  const [place, setPlace] = useState<{ up: boolean; shift: number }>({ up: false, shift: 0 });
+  const [up, setUp] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const shown = sub?.items ?? items;
   useEffect(() => {
     if (!open) {
       setSub(null);
-      setPlace({ up: false, shift: 0 });
+      setUp(false);
       return;
     }
     const close = (e: Event) => {
@@ -210,15 +225,37 @@ export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { 
   useLayoutEffect(() => {
     if (!open || !box.current || !btn.current) return;
     // Measured from the trigger, so a menu that grows (its "More" list) is placed again from the same point.
-    const menu = box.current.getBoundingClientRect();
-    const anchor = btn.current.getBoundingClientRect();
-    const below = window.innerHeight - anchor.bottom - MENU_EDGE;
-    const above = anchor.top - MENU_EDGE;
-    const up = menu.height > below && above > below;
-    const left = align === "end" ? anchor.right - menu.width : anchor.left;
-    const shift = Math.min(0, window.innerWidth - MENU_EDGE - (left + menu.width)) + Math.max(0, MENU_EDGE - left);
-    setPlace((p) => (p.up === up && p.shift === shift ? p : { up, shift }));
-    (box.current.querySelector("[role=menuitem], [role=menuitemradio]") as HTMLElement | null)?.focus();
+    const place = (e?: Event) => {
+      const el = box.current;
+      if (e?.target instanceof Node && el?.contains(e.target)) return;
+      const anchor = btn.current?.getBoundingClientRect();
+      if (!el || !anchor) return;
+      el.style.maxHeight = "";
+      const height = el.scrollHeight;
+      const width = el.offsetWidth;
+      const below = window.innerHeight - anchor.bottom - MENU_GAP - MENU_EDGE;
+      const above = anchor.top - MENU_GAP - MENU_EDGE;
+      const opensUp = height > below && above > below;
+      const room = Math.max(0, opensUp ? above : below);
+      const shown = Math.min(height, room);
+      const left = Math.min(Math.max(MENU_EDGE, align === "end" ? anchor.right - width : anchor.left), window.innerWidth - MENU_EDGE - width);
+      const top = opensUp ? anchor.top - MENU_GAP - shown : anchor.bottom + MENU_GAP;
+      // An ancestor that is a containing block for fixed elements (a transform, a filter) moves the frame of reference.
+      const frame = frameOf(el);
+      el.style.maxHeight = height > room ? `${room}px` : "";
+      el.style.top = `${top - frame.top}px`;
+      el.style.left = `${left - frame.left}px`;
+      setUp(opensUp);
+    };
+    place();
+    (box.current.querySelector("[role=menuitem], [role=menuitemradio]") as HTMLElement | null)?.focus({ preventScroll: true });
+    // The trigger moves when what holds it scrolls or the viewport changes: the menu follows it.
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
   }, [open, sub, align]);
   return (
     <span className="relative inline-flex min-w-0">
@@ -230,8 +267,8 @@ export function Menu({ trigger, items, label, align = "end" }: { trigger: (p: { 
           aria-label={sub ? sub.label : label}
           className="menu t-pop rounded-xl"
           data-align={align}
-          data-up={place.up || undefined}
-          style={{ ["--origin" as string]: `${place.up ? "bottom" : "top"} ${align === "end" ? "right" : "left"}`, ...(place.shift ? { translate: `${place.shift}px 0` } : {}) }}
+          data-up={up || undefined}
+          style={{ ["--origin" as string]: `${up ? "bottom" : "top"} ${align === "end" ? "right" : "left"}` }}
           onKeyDown={(e) => {
             // Arrows walk the items (wrapping), Home and End jump; Right opens a sub-list, Left goes back.
             const all = [...(box.current?.querySelectorAll<HTMLElement>("[role=menuitem], [role=menuitemradio]") ?? [])];

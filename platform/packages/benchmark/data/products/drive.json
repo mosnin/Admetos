@@ -13,7 +13,7 @@
       "start": "/drive",
       "steps": [{ "click": { "role": "button", "name": "Actions for Trade show leads.csv" } }, { "click": { "role": "menuitem", "name": "Move to trash" } }],
       "gone": [{ "absent": { "role": "button", "name": "Actions for Trade show leads.csv" } }],
-      "undo": [{ "click": { "role": "button", "name": "Trash" } }, { "click": { "role": "button", "name": "Actions for Trade show leads.csv" } }, { "click": { "role": "menuitem", "name": "Restore" } }, { "click": { "role": "link", "name": "Drive", "nth": 1 } }],
+      "undo": [{ "click": { "role": "button", "name": "More" } }, { "click": { "role": "menuitem", "name": "Trash" } }, { "click": { "role": "button", "name": "Actions for Trade show leads.csv" } }, { "click": { "role": "menuitem", "name": "Restore" } }, { "click": { "role": "link", "name": "Drive", "nth": 1 } }],
       "restored": [{ "visible": { "role": "button", "name": "Actions for Trade show leads.csv" } }]
     },
     {

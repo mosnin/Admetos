@@ -79,6 +79,21 @@ export function driveSummary(items: DriveItem[]): string {
   return [`${files.length} ${files.length === 1 ? "file" : "files"} from ${apps} ${apps === 1 ? "product" : "products"}`, bytes(size) || null, fresh ? `${fresh} changed this week` : null].filter(Boolean).join(" · ");
 }
 
+/**
+ * Finishes one in-place edit: saves it, then closes it and focuses the row it named. `session` counts edits begun,
+ * read when this one finishes; if another edit began while the save was out (a rename blurred by New folder), that
+ * edit is left open and keeps focus. Resolves false when Drive refused it, so the edit can stay open.
+ */
+export async function finishEdit(session: { current: number }, save: () => Promise<string | false>, done: { close: () => void; focus: (id: string) => void }): Promise<boolean> {
+  const mine = session.current;
+  const focus = await save();
+  if (focus === false) return false;
+  if (session.current !== mine) return true;
+  done.close();
+  done.focus(focus);
+  return true;
+}
+
 /** The cache key of one listing, so the page, the move picker and tests agree on it. */
 export function driveKey(at: { folder?: string; space?: DriveSpaceChoice; trash?: boolean }): string {
   const mine = at.space && at.space !== "workspace" ? `:${at.space}` : "";
@@ -236,23 +251,31 @@ export function DrivePage() {
     });
   // A name edited in place: a new folder is made with it, a file is renamed to it; null keeps things as they were.
   // False when Drive refused it (the reason is on the page), so the edit stays open.
-  const named = async (d: DriveItem, name: string | null): Promise<boolean> => {
-    let focus = d.id;
-    if (d.id === NEW_FOLDER) {
-      if (name !== null) {
-        let made: DriveItem | null = null;
-        if (!(await act("Making the folder", async () => (made = await client.driveNewFolder({ name, parent: folder ?? null, ...(folder ? {} : { space: home }) }))))) return false;
-        focus = made!.id;
-      }
-    } else if (name !== null && name !== d.name && !(await act("Renaming", () => client.driveRename(d.id, name)))) return false;
-    setEditing(null);
-    focusRow(focus);
-    return true;
+  // Which edit is open, counted, so a save that lands after another edit began never closes or refocuses that one.
+  const session = useRef(0);
+  const edit = (id: string | null) => {
+    session.current++;
+    setEditing(id);
   };
+  const named = (d: DriveItem, name: string | null): Promise<boolean> =>
+    finishEdit(
+      session,
+      async () => {
+        if (d.id === NEW_FOLDER) {
+          if (name === null) return d.id;
+          let made: DriveItem | null = null;
+          if (!(await act("Making the folder", async () => (made = await client.driveNewFolder({ name, parent: folder ?? null, ...(folder ? {} : { space: home }) }))))) return false;
+          return made!.id;
+        }
+        if (name !== null && name !== d.name && !(await act("Renaming", () => client.driveRename(d.id, name)))) return false;
+        return d.id;
+      },
+      { close: () => edit(null), focus: focusRow },
+    );
   // A new folder's row appears at once at the top, named something nothing here is, with the name selected to type over.
   const newFolder = () => {
     setQ("");
-    setEditing(NEW_FOLDER);
+    edit(NEW_FOLDER);
   };
   const [dragging, setDragging] = useState(false);
   // Bumped when anything changes, so an open file sheet reads its versions again.
@@ -377,10 +400,10 @@ export function DrivePage() {
         {searching ? (
           // The last results stay while the next ones load, rather than skeletons.
           results ? (
-            <Files items={results} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} editing={editing} onEdit={setEditing} onName={named} onMove={(item, copy) => setMoving({ item, copy: copy === true })} onMoveTo={moveTo} onShare={setSharing} onPurge={askPurge} onTrash={toTrash} />
+            <Files items={results} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} editing={editing} onEdit={edit} onName={named} onMove={(item, copy) => setMoving({ item, copy: copy === true })} onMoveTo={moveTo} onShare={setSharing} onPurge={askPurge} onTrash={toTrash} />
           ) : (
             <Load r={found} rows={6}>
-              {(items) => <Files items={items} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} editing={editing} onEdit={setEditing} onName={named} onMove={(item, copy) => setMoving({ item, copy: copy === true })} onMoveTo={moveTo} onShare={setSharing} onPurge={askPurge} onTrash={toTrash} />}
+              {(items) => <Files items={items} title="Results" q={query} trash={false} path={null} onFolder={(id) => go({ folder: id })} onAct={act} editing={editing} onEdit={edit} onName={named} onMove={(item, copy) => setMoving({ item, copy: copy === true })} onMoveTo={moveTo} onShare={setSharing} onPurge={askPurge} onTrash={toTrash} />}
             </Load>
           )
         ) : (
@@ -400,7 +423,7 @@ export function DrivePage() {
                     onAct={act}
                     editing={editing}
                     draft={draft}
-                    onEdit={setEditing}
+                    onEdit={edit}
                     onName={named}
                     onMove={(item, copy) => setMoving({ item, copy: copy === true })}
                     onMoveTo={moveTo}

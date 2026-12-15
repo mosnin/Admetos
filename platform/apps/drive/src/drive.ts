@@ -837,7 +837,7 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
     const { results } = await d.db.prepare("SELECT f.id FROM file f JOIN file_version v ON v.id = f.version_id WHERE v.object_key = ?").bind(p.object_key).all<{ id: string }>();
     for (const f of results) await indexFile(d, f.id);
     // A PDF under a remembered folder joins Stored's memory now that its text exists.
-    if (text) for (const f of results) await rememberExtracted(d, f.id);
+    if (text) for (const f of results) await rememberExtracted(d, f.id, p.object_key);
   }
   await d.db.prepare("UPDATE preview SET state = ? WHERE object_key = ? AND state = 'pending'").bind(thumb || text ? "done" : "none", p.object_key).run();
 }
@@ -1831,10 +1831,14 @@ const memoryReady = (mediaType: string, hasText: boolean) => isText(mediaType) |
  * now rather than at the next sweep. Under the walk's single-owner rules: the row is stamped with the pass the
  * folder is in, so a pass that already read past this file without it keeps the row, and a pass that has yet to
  * reach it finds it there and says nothing. Whichever of the two writes first announces it; the other adds nothing.
+ * `objectKey` is the object whose text was extracted; a file whose current version reads other bytes is left alone.
  */
-async function rememberExtracted(d: Drive, fileId: string): Promise<void> {
+async function rememberExtracted(d: Drive, fileId: string, objectKey: string): Promise<void> {
   const file = await fileRow(d, fileId);
   if (!file || file.trashed_at !== null || file.scan !== "clean" || file.media_type !== "application/pdf") return;
+  // Only the version whose text was extracted: a replacement that landed since waits for its own extraction.
+  const v = await d.db.prepare("SELECT object_key FROM file_version WHERE id = ?").bind(file.version_id).first<{ object_key: string }>();
+  if (v?.object_key !== objectKey) return;
   const root = (await rememberedFor(d, file)) as RememberedRow | null;
   if (!root || !(await rememberStands(d, root))) return;
   const w = { folderId: root.id, versionId: file.version_id, pass: root.memory_pass ?? undefined };

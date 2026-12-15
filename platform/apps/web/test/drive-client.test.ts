@@ -5,7 +5,7 @@ import { fakeClient } from "../src/client/fake";
 import { httpClient } from "../src/client/http";
 import { ClientError } from "../src/client/port";
 import { uploadFile, uploadToRequest } from "../src/lib/upload";
-import { activityLine, activityParts, driveKey, freshFolderName, mayAllowEditLinks, moveFrom, shareLabel, spaceFrom, spaceOptions, validName } from "../src/pages/drive";
+import { activityLine, activityParts, driveKey, finishEdit, freshFolderName, mayAllowEditLinks, moveFrom, shareLabel, spaceFrom, spaceOptions, validName } from "../src/pages/drive";
 
 const MiB = 1024 * 1024;
 const blob = (size: number, name = "big.bin") => Object.assign(new Blob([new Uint8Array(size)]), { name });
@@ -171,6 +171,34 @@ describe("the Drive page's activity lines", () => {
     expect(activityParts(row("folder.remembered", { kind: "user", name: "Bob" }), true)).toEqual({ who: "Bob", before: "let agents use ", name: "Reports", after: "" });
     expect(activityParts(row("file.copied", { kind: "user", name: "Bob" }), true)).toEqual({ who: "Bob", before: "made ", name: "Reports", after: " as a copy" });
     expect(activityParts(row("file.trashed", { kind: "agent", name: null }), false)).toEqual({ who: "An agent", before: "moved it to the trash", name: "", after: "" });
+  });
+});
+
+describe("finishing an edit in place", () => {
+  it("leaves a newer edit open when an older save lands: a rename blurred by New folder keeps the draft", async () => {
+    const session = { current: 0 };
+    const closed: number[] = [];
+    const focused: string[] = [];
+    let land!: (id: string) => void;
+    // The rename is open (session 1) and blurs: its save goes out.
+    session.current++;
+    const renaming = finishEdit(session, () => new Promise<string>((r) => (land = r)), { close: () => closed.push(1), focus: (id) => focused.push(id) });
+    // New folder opens its draft (session 2) before the rename lands.
+    session.current++;
+    land("fl_report");
+    expect(await renaming).toBe(true);
+    expect(closed).toEqual([]);
+    expect(focused).toEqual([]);
+    // The draft's own save then closes it and focuses the folder it made.
+    expect(await finishEdit(session, async () => "fd_board", { close: () => closed.push(2), focus: (id) => focused.push(id) })).toBe(true);
+    expect(closed).toEqual([2]);
+    expect(focused).toEqual(["fd_board"]);
+  });
+
+  it("keeps a refused edit open", async () => {
+    const closed: number[] = [];
+    expect(await finishEdit({ current: 1 }, async () => false, { close: () => closed.push(1), focus: () => {} })).toBe(false);
+    expect(closed).toEqual([]);
   });
 });
 

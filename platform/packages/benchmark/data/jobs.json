@@ -3,7 +3,7 @@
   "jobs": [
     {
       "id": "drive-new-folder",
-      "version": 1,
+      "version": 2,
       "product": "drive",
       "sentence": "Make a folder called {name}",
       "kind": "core",
@@ -70,10 +70,7 @@
           "value": "{name}"
         },
         {
-          "click": {
-            "role": "button",
-            "name": "Save"
-          }
+          "press": "Enter"
         }
       ],
       "agent": [
@@ -90,7 +87,7 @@
           "effect": "create"
         }
       ],
-      "hash": "f7334fa16d3d95bbef2e81ebf15695769b49e2828241d2e7dd9c83c630185d79"
+      "hash": "e724b404e2fa05b1a1d8b35def12e1b5cf42154c429cf0c48e8de2a08bb747a9"
     },
     {
       "id": "drive-share-file",
@@ -226,7 +223,7 @@
     },
     {
       "id": "drive-move-file",
-      "version": 1,
+      "version": 2,
       "product": "drive",
       "sentence": "Put {file} in the {folder} folder",
       "kind": "core",
@@ -307,19 +304,14 @@
         {
           "click": {
             "role": "menuitem",
-            "name": "Move"
+            "name": "Move to",
+            "exact": true
           }
         },
         {
           "click": {
-            "role": "button",
+            "role": "menuitem",
             "name": "{folder}"
-          }
-        },
-        {
-          "click": {
-            "role": "button",
-            "name": "Move here"
           }
         }
       ],
@@ -338,11 +330,11 @@
           "effect": "update"
         }
       ],
-      "hash": "c6f11b3a5e0a4087432588425478b90482dc81fa162603dc962900d40ca789d6"
+      "hash": "b09ed06d767d1d7668b9bbb0924332005a21ba357714ec8f65a15aa4e68a04d2"
     },
     {
       "id": "drive-rename-file",
-      "version": 1,
+      "version": 2,
       "product": "drive",
       "sentence": "Rename {file} to {newName}",
       "kind": "core",
@@ -423,10 +415,7 @@
           "value": "{newName}"
         },
         {
-          "click": {
-            "role": "button",
-            "name": "Save"
-          }
+          "press": "Enter"
         }
       ],
       "agent": [
@@ -444,7 +433,7 @@
           "effect": "update"
         }
       ],
-      "hash": "bebaeaa3d20819110210204d7efe5dff54ccc3bbb70755ef3f157c0e059ad71e"
+      "hash": "67bde7d0c4b9ed8aa7b89cd800a8c4be94aa2e7af0062170b5d3a15487eccee2"
     },
     {
       "id": "drive-trash-file",
