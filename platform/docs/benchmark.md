@@ -67,7 +67,7 @@ About 30% of cards are **held out**: their sentences and fixtures are kept from 
 | 11 | **Portability** | record kinds that export to an open format and re-import to an identical end state | all | a round-trip test per record kind |
 | 12 | **Taste** | the seven gates (Job, Ecosystem, Structure, System, Components, Detail, Fit) | 7 of 7 | two independent reviewers per gate who did not build the work, using Heat Ray's design-review rubric; every finding tied to a named screenshot and a quoted note; a gate fails if either reviewer fails it with evidence |
 
-How Effort counts, in the runner: a double-click is one pointer activation; a field the page focuses within a second of the person's last press or key is the page's answer, not another focus; typing over text the page already selected needs no select-all; and a tab or radio that is already the chosen one is not clicked. Before the measured passes, each start page is visited once, unmeasured, so a cold build cannot fail a job.
+How Effort counts, in the runner: a field the page focuses within a second of the person's last press or key is the page's answer, not another focus; typing over text the page already selected needs no select-all; and a tab or radio that is already the chosen one is not clicked. Before the measured passes, each start page is visited once, unmeasured, so a cold build cannot fail a job.
 
 Taste is the one judged dimension. Its reliability is measured too: Cohen's kappa between the reviewers is reported per gate each release, and a gate below 0.6 (the conventional boundary of substantial agreement, a convention rather than a derived limit) is ambiguous and is rewritten before its score counts.
 

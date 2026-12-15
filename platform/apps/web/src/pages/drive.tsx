@@ -3,7 +3,7 @@
 // opens a sheet (deep linked by ?item=<urn>) with its versions, who it is shared with, who else has it open and
 // its discussion (the file's collab room, ADR 0073); the row menu renames,
 // moves, shares and trashes. Files dropped on the page upload into the folder being shown. A name is edited in
-// place (F2, a double-click on its name, or the row menu), Delete trashes the focused row with an undo, a row dragged onto a folder moves into
+// place (F2 or the row menu), Delete trashes the focused row with an undo, a row dragged onto a folder moves into
 // it, and a new folder is made at once with its name ready to type.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -65,35 +65,6 @@ export function recentFirst<T extends { id: string }>(folders: T[], recent: stri
 }
 /** The recent list with `id` moved to the front. */
 export const withRecent = (recent: string[], id: string): string[] => [id, ...recent.filter((x) => x !== id)].slice(0, RECENT_MAX);
-/** How long a first click on a file waits for a second before it opens the file: a double-click names it instead. */
-export const DOUBLE_CLICK_MS = 250;
-/**
- * One click opens, two name. A press from the keyboard (no click count) opens at once; a pointer's first click waits
- * for a second one, and the second cancels the open.
- */
-export function clickOrDouble(wait = DOUBLE_CLICK_MS) {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const cancel = () => {
-    if (timer !== null) clearTimeout(timer);
-    timer = null;
-  };
-  return {
-    click(detail: number, open: () => void) {
-      cancel();
-      if (detail === 0) return open();
-      if (detail === 1)
-        timer = setTimeout(() => {
-          timer = null;
-          open();
-        }, wait);
-    },
-    double(name: () => void) {
-      cancel();
-      name();
-    },
-    cancel,
-  };
-}
 /** People whose name matches what was typed: names starting with it first, then any word starting with it, then any containing it. */
 export function matchPeople<T extends { label: string }>(people: T[], q: string): T[] {
   const t = q.trim().toLowerCase();
@@ -698,9 +669,6 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, editing
   const show = (d: DriveItem) => (d.kind === "folder" ? (trash ? undefined : onFolder(d.id)) : setParams((p) => (p.set("item", d.urn), p)));
   // The folders beside a file, each one choice away in its menu (Drive moves files; a folder stays where it is).
   const near = (d: DriveItem) => (d.kind === "folder" ? [] : recentFirst(siblings, recentFolders));
-  // One click on a file opens it, a double-click names it in place.
-  const clicks = useMemo(() => clickOrDouble(), []);
-  useEffect(() => clicks.cancel, [clicks]);
   const menu = (d: DriveItem): MenuItem[] => {
     if (trash)
       return [
@@ -742,13 +710,7 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, editing
         const I = KIND_ICON[d.kind];
         if (editing === d.id && !trash) return <NameEdit d={d} icon={I} onDone={(name) => onName(d, name)} />;
         return (
-          <button
-            type="button"
-            className="cell-link w-full text-left"
-            data-item={d.id}
-            onClick={(e) => (d.kind === "folder" || trash ? show(d) : clicks.click(e.detail, () => show(d)))}
-            onDoubleClick={d.kind === "folder" || trash ? undefined : () => clicks.double(() => onEdit(d.id))}
-          >
+          <button type="button" className="cell-link w-full text-left" data-item={d.id} onClick={() => show(d)}>
             <span className="file-tile rounded-lg" data-kind={d.kind}>
               {d.thumbnail ? <img src={thumbUrl(d)} alt="" loading="lazy" decoding="async" /> : <I size={16} />}
             </span>

@@ -70,20 +70,6 @@ const RECORDER = (FOCUS_RESPONSE_MS: number) => {
     },
     true,
   );
-  // The second press of a double-click is the same gesture as the first: one interaction, not two. A pointer event
-  // carries no click count, so the press it already counted is taken back when its mouse event says it is the second.
-  addEventListener(
-    "mousedown",
-    (e) => {
-      if (!e.isTrusted || e.detail < 2) return;
-      const i = B.log.lastIndexOf("pointer");
-      if (i < 0) return;
-      B.n--;
-      B.log.splice(i, 1);
-      sink("uncount", "pointer");
-    },
-    true,
-  );
   addEventListener(
     "keydown",
     (e) => {
@@ -223,11 +209,6 @@ export function record(t: Tally, kind: string, a: unknown, b: unknown): void {
   if (kind === "count") {
     t.n++;
     t.log.push(String(a));
-  } else if (kind === "uncount") {
-    const i = t.log.lastIndexOf(String(a));
-    if (i < 0) return;
-    t.n--;
-    t.log.splice(i, 1);
   } else if (kind === "inter" && typeof b === "number" && Number.isFinite(b)) {
     const k = String(a);
     t.inter.set(k, Math.max(t.inter.get(k) ?? 0, b));
@@ -247,7 +228,7 @@ function locate(page: PW, t: Target, persona: Persona | null) {
 }
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export const stepTarget = (s: Step): Target | null => ("click" in s ? s.click : "dblclick" in s ? s.dblclick : "fill" in s ? s.fill : "upload" in s ? s.upload : null);
+export const stepTarget = (s: Step): Target | null => ("click" in s ? s.click : "fill" in s ? s.fill : "upload" in s ? s.upload : null);
 
 /**
  * What a person types into a field to get `value`, given what it holds and what of it is selected: only the part that
@@ -374,7 +355,6 @@ export async function act(page: PW, step: Step, persona: Persona, timeoutMs: num
     await loc.scrollIntoViewIfNeeded().catch(() => {});
   }
   if ("click" in step) await loc.click({ timeout: timeoutMs });
-  else if ("dblclick" in step) await loc.dblclick({ timeout: timeoutMs });
   else if ("fill" in step) {
     // A field that already has the focus is typed into, not clicked first.
     const focused = await loc.evaluate((el: Element) => el === document.activeElement).catch(() => false);

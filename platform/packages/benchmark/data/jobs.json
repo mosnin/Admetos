@@ -326,7 +326,7 @@
     },
     {
       "id": "drive-rename-file",
-      "version": 3,
+      "version": 2,
       "product": "drive",
       "sentence": "Rename {file} to {newName}",
       "kind": "core",
@@ -388,10 +388,15 @@
       ],
       "script": [
         {
-          "dblclick": {
+          "click": {
             "role": "button",
-            "name": "{file}",
-            "exact": false
+            "name": "Actions for {file}"
+          }
+        },
+        {
+          "click": {
+            "role": "menuitem",
+            "name": "Rename"
           }
         },
         {
@@ -420,7 +425,7 @@
           "effect": "update"
         }
       ],
-      "hash": "e2c6f783a67505640d70359d80c27285b6ca9c8305a5ece32b87b430a34cf78d"
+      "hash": "67bde7d0c4b9ed8aa7b89cd800a8c4be94aa2e7af0062170b5d3a15487eccee2"
     },
     {
       "id": "drive-trash-file",

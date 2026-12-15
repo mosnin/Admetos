@@ -133,14 +133,6 @@ describe.skipIf(!browser)("the runner and the detectors in a browser", () => {
     expect(r.interactions).toBe(2);
   }, 60_000);
 
-  it("counts a double-click as one interaction", async () => {
-    const card = renameCard({ dblclick: { role: "button", name: "Report.md" } });
-    const r = await runCard(browser, card, card.personas[0]!, { url: fx.url, profile: VARIANTS[0]! });
-    expect(r.error).toBeNull();
-    expect(r.finished).toBe(true);
-    expect(r.log).toEqual(["pointer", "key:Enter"]);
-  }, 60_000);
-
   it("does not click a tab that is already the chosen one, and still clicks one that is not", async () => {
     const card = (tab: string) =>
       JobCard.parse({

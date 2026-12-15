@@ -150,9 +150,9 @@ export async function startFixture(): Promise<Fixture> {
       return;
     }
     if (path === "/rename") {
-      // A name edited in place: Edit, or a double-click on the name, opens the field, and the page focuses it a moment
+      // A name edited in place: Edit opens the field, and the page focuses it a moment
       // later with the stem selected, the way a slow phone answers. Enter saves.
-      const body = `<main><button id="file">Report.md</button> <button id="edit">Edit</button><p id="slot"></p><h1 id="done" hidden></h1></main>
+      const body = `<main><button id="edit">Edit</button><p id="slot"></p><h1 id="done" hidden></h1></main>
 <script>
   const open = () => {
     const input = document.createElement("input");
@@ -168,7 +168,6 @@ export async function startFixture(): Promise<Fixture> {
     setTimeout(() => { input.focus(); input.setSelectionRange(0, 6); }, 200);
   };
   document.getElementById("edit").addEventListener("click", open);
-  document.getElementById("file").addEventListener("dblclick", open);
 </script>`;
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page("Rename", body));
       return;
