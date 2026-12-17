@@ -1432,6 +1432,22 @@ describe("who may read a record in the graph (ObjectAudience)", () => {
     expect((await get("teammate", `/v1/objects/${SECRET}`)).status).toBe(404);
   });
 
+  it("leaves events about a restricted record out of the activity feed for a reader outside it, deleted or not", async () => {
+    await seed();
+    const subjects = async (who: Who) => ((await get(who, "/v1/activity?limit=100")).json.activity as { subject: string | null }[]).map((a) => a.subject);
+    for (const who of ["member", "admin", "machine"] as const) {
+      expect(await subjects(who), who).not.toContain(SECRET);
+      expect(await subjects(who), who).not.toContain(CLAIM);
+      expect(await subjects(who), who).toContain(OPEN);
+    }
+    expect(await subjects("teammate")).toContain(SECRET);
+    expect(await subjects("teammate")).not.toContain(CLAIM);
+    expect(await subjects("owner")).toEqual(expect.arrayContaining([SECRET, CLAIM]));
+    await publish("operate", objEvent("operate", SECRET, "task.deleted", at(20), {}));
+    expect(await subjects("member")).not.toContain(SECRET);
+    expect((await subjects("owner")).filter((u) => u === SECRET)).toHaveLength(2);
+  });
+
   it("pages links over what the reader may read, so no cursor names a record they were not shown", async () => {
     await seed();
     const walk = async (who: Who) => {

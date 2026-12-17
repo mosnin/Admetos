@@ -33,7 +33,7 @@ import { outboxInsert, sendOutbox } from "./outbox.js";
 import { sealSecret, secretAad } from "./secrets.js";
 import { decodeCursor, graphStatements, readLinks, readObject } from "./graph.js";
 import { MAX_DEPTH, MAX_NODES, readNeighbours, readNodeView, searchNodes } from "./node.js";
-import { RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, readerOf } from "./audience.js";
+import { READABLE_SQL, RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, readableArgs, readerOf } from "./audience.js";
 import { deletedOrgs, forgetStatements } from "./forget.js";
 import { MAX_RANKED, readAgentFitness, readFitnessRanking } from "./fitness.js";
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
@@ -486,6 +486,7 @@ export function createApp(deps: Deps) {
     const q = ActivityQuery.safeParse(c.req.query());
     if (!q.success) return c.json({ error: "limit must be 1..100" }, 400);
     // The summary is cut out in SQL: payload, dataref and actor id never leave the store on this route.
+    // An event about a record the reader may not read (its audience, live or deleted) is left out, as the graph leaves the record out.
     const { results } = await db
       .prepare(
         `SELECT id, type, source,
@@ -493,9 +494,10 @@ export function createApp(deps: Deps) {
                 json_extract(envelope, '$.time') AS time,
                 json_extract(envelope, '$.actortype') AS actortype,
                 substr(json_extract(envelope, '$.traceparent'), 4, 32) AS traceId
-         FROM events WHERE orgid = ?${RESTRICTED_SQL} ORDER BY seq DESC LIMIT ?`,
+         FROM events LEFT JOIN objects o ON o.orgid = events.orgid AND o.urn = json_extract(events.envelope, '$.subject')
+         WHERE events.orgid = ?${RESTRICTED_SQL} AND ${READABLE_SQL} ORDER BY seq DESC LIMIT ?`,
       )
-      .bind(c.get("claims").org.id, ...RESTRICTED_ARGS, q.data.limit)
+      .bind(c.get("claims").org.id, ...RESTRICTED_ARGS, ...readableArgs(readerOf(c.get("claims"))), q.data.limit)
       .all<Record<string, unknown>>();
     const activity: ActivityItem[] = [];
     for (const r of results) {
