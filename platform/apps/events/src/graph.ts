@@ -1,4 +1,4 @@
-import { EventObjectData, ObjectCard, parseUrn, type EventEnvelope, type Link } from "@admetos/contracts";
+import { EventObjectData, ObjectAudience, ObjectCard, parseUrn, type EventEnvelope, type Link } from "@admetos/contracts";
 import { READABLE_SQL, mayRead, readableArgs, type Reader } from "./audience.js";
 
 /**
@@ -33,17 +33,19 @@ export function graphStatements(db: D1Database, e: EventEnvelope, publisherApp: 
   if (!Number.isFinite(time)) return [];
 
   if (isDeleteType(e.type)) {
+    // A delete may name the record's audience too, for when it arrives before the card that did.
+    const named = ObjectAudience.safeParse((e.data as { audience?: unknown } | undefined)?.audience);
     return [
       db
         .prepare(
           `INSERT INTO objects (orgid, urn, app, is_kind, card, audience, deleted, event_id, event_time, updated_at)
-           VALUES (?, ?, ?, NULL, NULL, NULL, 1, ?, ?, ?)
+           VALUES (?, ?, ?, NULL, NULL, ?, 1, ?, ?, ?)
            ON CONFLICT (orgid, urn) DO UPDATE SET
-             is_kind = NULL, card = NULL, deleted = 1,
+             is_kind = NULL, card = NULL, deleted = 1, audience = COALESCE(excluded.audience, objects.audience),
              event_id = excluded.event_id, event_time = excluded.event_time, updated_at = excluded.updated_at
            WHERE excluded.event_time >= objects.event_time`,
         )
-        .bind(e.orgid, urn, owner.app, e.id, time, now),
+        .bind(e.orgid, urn, owner.app, named.success ? JSON.stringify(named.data) : null, e.id, time, now),
       db.prepare("DELETE FROM links WHERE orgid = ? AND from_urn = ? AND event_time <= ?").bind(e.orgid, urn, time),
     ];
   }
@@ -67,6 +69,15 @@ export function graphStatements(db: D1Database, e: EventEnvelope, publisherApp: 
         )
         .bind(e.orgid, urn, owner.app, card.is, JSON.stringify(card), parsed.data.audience ? JSON.stringify(parsed.data.audience) : null, e.id, time, now),
     );
+    // A restricted card that arrives after the record's delete still restricts the tombstone that delete left
+    // without an audience: the record was private, and its links and events stay so.
+    if (parsed.data.audience) {
+      out.push(
+        db
+          .prepare("UPDATE objects SET audience = ? WHERE orgid = ? AND urn = ? AND deleted = 1 AND audience IS NULL AND event_time > ?")
+          .bind(JSON.stringify(parsed.data.audience), e.orgid, urn, time),
+      );
+    }
   }
   const links = dedupeLinks(parsed.data.links ?? []);
   if (links.length) {

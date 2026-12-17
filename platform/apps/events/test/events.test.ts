@@ -1449,6 +1449,22 @@ describe("who may read a record in the graph (ObjectAudience)", () => {
     expect((await subjects("owner")).filter((u) => u === SECRET)).toHaveLength(2);
   });
 
+  it("keeps a record private when its delete arrives before its card", async () => {
+    await publish("operate", objEvent("operate", PROJECT, "project.created", at(1), { object: { is: "work", title: "Launch", state: "active" }, links: [{ rel: "mentions", urn: SECRET, title: "Negotiate the Smith severance" }] }));
+    // The delete overtakes the card.
+    await publish("operate", objEvent("operate", SECRET, "task.deleted", at(9), {}));
+    await publish("operate", objEvent("operate", SECRET, "task.created", at(3), { object: { is: "work", title: "Negotiate the Smith severance", state: "open" }, audience: { principals: [OWNER] } }));
+    for (const who of ["member", "machine"] as const) {
+      expect(JSON.stringify((await get(who, `/v1/links?urn=${PROJECT}&direction=outgoing`)).json), who).not.toContain("Smith");
+      expect(((await get(who, "/v1/activity?limit=100")).json.activity as { subject: string | null }[]).map((a) => a.subject), who).not.toContain(SECRET);
+    }
+    expect(JSON.stringify((await get("owner", `/v1/links?urn=${PROJECT}&direction=outgoing`)).json)).toContain("Smith");
+    // A delete that names the audience restricts the tombstone itself.
+    const OTHER = "urn:admetos:operate:task:private2";
+    await publish("operate", objEvent("operate", OTHER, "task.deleted", at(9), { audience: { principals: [OWNER] } }));
+    expect(((await get("member", "/v1/activity?limit=100")).json.activity as { subject: string | null }[]).map((a) => a.subject)).not.toContain(OTHER);
+  });
+
   it("pages links over what the reader may read, so no cursor names a record they were not shown", async () => {
     await seed();
     const walk = async (who: Who) => {
