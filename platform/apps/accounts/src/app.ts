@@ -349,6 +349,51 @@ export function browserClientPath(path: string): boolean {
   );
 }
 
+/**
+ * The Better Auth endpoints served over HTTP as they are. Everything else it has (signing in and up,
+ * codes, two-step verification, changing a password, a name, a picture or an email, workspace settings,
+ * invitations, members and roles, OAuth client management, consent changes, device approval) is reached
+ * only through the pages above, which call it with their own limits, checks, mail and audit (callAuth),
+ * or not at all. Over HTTP those would skip them, so they answer as an unknown path. A new Better Auth
+ * endpoint is closed until it is added here; test/http-surface.test.ts holds the list to this.
+ */
+const BETTER_AUTH_HTTP_PATHS: ReadonlySet<string> = new Set([
+  // OAuth 2.1 and OpenID Connect, for apps and MCP clients (the routes above add their defaults and limits first).
+  "/oauth2/authorize",
+  "/oauth2/token",
+  "/oauth2/register",
+  "/oauth2/userinfo",
+  "/oauth2/revoke",
+  "/oauth2/introspect",
+  "/oauth2/end-session",
+  "/device/code",
+  // A person's own session and grants: read them, or end them (auth.ts audits ending them).
+  "/get-session",
+  "/sign-out",
+  "/revoke-session",
+  "/revoke-sessions",
+  "/revoke-other-sessions",
+  "/oauth2/get-consent",
+  "/oauth2/get-consents",
+  "/oauth2/delete-consent",
+  // Workspace steps whose hooks (auth.ts) do what the console does: joining by invitation, leaving, deleting.
+  "/organization/accept-invitation",
+  "/organization/leave",
+  "/organization/delete",
+  "/ok",
+  "/error",
+]);
+
+/** Whether Better Auth answers this path over HTTP: discovery, keys and the list above. */
+export function servedByBetterAuth(path: string): boolean {
+  return path.startsWith("/.well-known/") || browserClientPath(path) || BETTER_AUTH_HTTP_PATHS.has(path);
+}
+
+/** What any path nothing here serves answers. */
+function notFound(c: Context) {
+  return c.json({ error: "not_found" }, 404);
+}
+
 export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   const forgotFloorMs = options.forgotFloorMs ?? 1000;
   const mcpOrigin = options.mcpOrigin ?? MCP_ORIGIN;
@@ -1153,11 +1198,6 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     }
   });
 
-  // Approval happens on the /device page only, where the org is chosen and
-  // the email is known to be verified. The plugin's JSON routes would skip both,
-  // and its session-token route is not part of this provider.
-  for (const path of ["/device/approve", "/device/deny", "/device/token"]) app.all(path, (c) => c.json({ error: "not_found" }, 404));
-
   app.get("/device", async (c) => {
     const userCode = (c.req.query("user_code") ?? "").trim();
     const user = await verifiedUser(c, `/device${userCode ? `?user_code=${encodeURIComponent(userCode)}` : ""}`);
@@ -1264,7 +1304,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const here = encodeURIComponent(path);
     const session = await sessionUser(c);
     if (!session) return seeOther(`/login?next=${here}`, []);
-    if (!options.operators || !isOperator(options.operators, session.user.id)) return auth.handler(c.req.raw);
+    if (!options.operators || !isOperator(options.operators, session.user.id)) return notFound(c);
     if (!session.user.emailVerified) return seeOther(`/verify?next=${here}`, []);
     return session.user;
   }
@@ -2761,37 +2801,6 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return { inv, org };
   }
 
-  // Signing in, up and turning two-step verification on or off happen on the pages above, which call
-  // these through callAuth with their own limits and checks. Over HTTP they would skip them (send
-  // codes without limits, set a trusted device, turn two-step verification off with no proof).
-  // Resetting a password by link is off; by code it is the /forgot and /reset pages.
-  for (const path of [
-    "/sign-up/email",
-    "/sign-in/email",
-    "/sign-in/email-otp",
-    "/send-verification-email",
-    "/verify-email",
-    "/request-password-reset",
-    "/reset-password",
-    "/reset-password/*",
-    "/forget-password/*",
-    "/email-otp/*",
-    "/two-factor/*",
-    // The account page's /password counts wrong current passwords; over HTTP this would not.
-    "/change-password",
-    // Changing a consent's scopes would grant without the consent page. Revoking stays (auth.ts audits it).
-    "/oauth2/update-consent",
-    // Client management is the operator console's (/operator/apps), which audits it. The plugin's
-    // JSON endpoints are operator-only too, but would rotate a secret or delete a client unrecorded.
-    "/oauth2/create-client",
-    "/oauth2/update-client",
-    "/oauth2/delete-client",
-    "/oauth2/client/rotate-secret",
-    "/oauth2/client/rotate-keys",
-  ]) {
-    app.all(path, (c) => c.json({ error: "not_found" }, 404));
-  }
-
   // ---- links: an object URN to the app that opens it (resolve.ts, ADR 0015)
 
   app.get("/l/:urn", async (c) => {
@@ -3009,8 +3018,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     }
   });
 
-  // Everything else (sign-in API, /oauth2/*, discovery, JWKS) is Better Auth.
-  app.all("*", (c) => auth.handler(c.req.raw));
+  // Better Auth answers only what it is allowed to (servedByBetterAuth); every other path is not found.
+  app.all("*", (c) => (servedByBetterAuth(c.req.path) ? auth.handler(c.req.raw) : notFound(c)));
 
   return app;
 }
