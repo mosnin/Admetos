@@ -52,15 +52,16 @@ export function mayRead(reader: Reader, row: Audienced): boolean {
 }
 
 /**
- * The URNs among `urns` that `reader` may not read: records with a live card
- * whose audience leaves them out. A URN the graph holds no card for is not
- * hidden (it is a bare reference). One query, the URNs as one JSON array.
+ * The URNs among `urns` that `reader` may not read: records, live or deleted,
+ * whose audience leaves them out (a tombstone keeps its audience). A URN the
+ * graph holds no row for is not hidden (it is a bare reference). One query,
+ * the URNs as one JSON array.
  */
 export async function hiddenAmong(db: D1Database, orgid: string, urns: readonly string[], reader: Reader): Promise<Set<string>> {
   const out = new Set<string>();
   if (!urns.length) return out;
   const { results } = await db
-    .prepare(`SELECT urn, app, audience FROM objects WHERE orgid = ? AND deleted = 0 AND audience IS NOT NULL AND urn IN (SELECT value FROM json_each(?))`)
+    .prepare(`SELECT urn, app, audience FROM objects WHERE orgid = ? AND audience IS NOT NULL AND urn IN (SELECT value FROM json_each(?))`)
     .bind(orgid, JSON.stringify(urns))
     .all<{ urn: string } & Audienced>();
   for (const r of results) if (!mayRead(reader, r)) out.add(r.urn);

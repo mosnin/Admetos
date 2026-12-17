@@ -1376,7 +1376,7 @@ describe("who may read a record in the graph (ObjectAudience)", () => {
       links: [{ rel: "part_of", urn: PROJECT, title: "Launch" }],
       audience: { principals: [OWNER], teams: [TEAM] },
     }));
-    await publish("operate", objEvent("operate", OPEN, "task.updated", at(4), { links: [{ rel: "blocked_by", urn: SECRET, is: "work", title: "Negotiate the Smith severance" }] }));
+    await publish("operate", objEvent("operate", OPEN, "task.updated", at(4), { links: [{ rel: "mentions", urn: SECRET, is: "work", title: "Negotiate the Smith severance" }] }));
     await publish("operate", objEvent("operate", CLAIM, "claim.made", at(5), { object: { is: "claim", title: "Smith signs by Friday", state: "open" }, links: [{ rel: "about", urn: SECRET }], audience: { principals: [OWNER] } }));
   }
 
@@ -1417,6 +1417,7 @@ describe("who may read a record in the graph (ObjectAudience)", () => {
     expect(((await get("owner", "/v1/graph/search?q=smith")).json.nodes as { id: string }[]).map((n) => n.id).sort()).toEqual([CLAIM, SECRET].sort());
     expect(((await get("teammate", "/v1/graph/search?q=smith")).json.nodes as { id: string }[]).map((n) => n.id)).toEqual([SECRET]);
     expect(((await get("teammate", `/v1/links?urn=${PROJECT}&direction=incoming`)).json.incoming as { urn: string }[]).map((l) => l.urn).sort()).toEqual([OPEN, SECRET].sort());
+    expect(JSON.stringify((await get("teammate", `/v1/links?urn=${OPEN}&direction=outgoing`)).json)).toContain("Smith");
     // The claim names the owner alone: the team reads the task, not the claim.
     expect(((await get("owner", `/v1/graph/nodes/${SECRET}`)).json.claims as { urn: string }[]).map((c) => c.urn)).toEqual([CLAIM]);
     expect((await get("teammate", `/v1/graph/nodes/${SECRET}`)).json.claims).toEqual([]);
@@ -1429,6 +1430,27 @@ describe("who may read a record in the graph (ObjectAudience)", () => {
     await publish("operate", objEvent("operate", SECRET, "task.updated", at(11), { object: { is: "work", title: "Reopened", state: "open" }, audience: { principals: [OWNER] } }));
     expect((await get("member", `/v1/objects/${SECRET}`)).status).toBe(404);
     expect((await get("teammate", `/v1/objects/${SECRET}`)).status).toBe(404);
+  });
+
+  it("keeps a deleted restricted record restricted: its tombstone, the links to it and its history stay hidden", async () => {
+    await seed();
+    await publish("operate", objEvent("operate", SECRET, "task.deleted", at(20), {}));
+    for (const who of ["member", "machine"] as const) {
+      // The open task still holds its link to the deleted one, with the title it was given.
+      const open = await get(who, `/v1/links?urn=${OPEN}&direction=outgoing`);
+      expect(open.status, who).toBe(200);
+      expect(JSON.stringify(open.json), who).not.toContain(SECRET);
+      expect(JSON.stringify(open.json), who).not.toContain("Smith");
+      expect((await get(who, `/v1/links?urn=${SECRET}`)).status, who).toBe(404);
+      expect((await get(who, `/v1/graph/nodes/${SECRET}`)).status, who).toBe(404);
+      const around = await get(who, `/v1/graph/neighbours?urn=${OPEN}&depth=2`);
+      expect(JSON.stringify(around.json), who).not.toContain(SECRET);
+    }
+    // Its audience still sees the link to it and its history.
+    expect(JSON.stringify((await get("owner", `/v1/links?urn=${OPEN}&direction=outgoing`)).json)).toContain(SECRET);
+    const node = await get("owner", `/v1/graph/nodes/${SECRET}`);
+    expect(node.status).toBe(200);
+    expect((node.json.recent as { type: string }[]).map((e) => e.type)).toContain("com.admetos.operate.task.deleted");
   });
 
   it("keeps a remembered Drive folder's events out of the node's recent events", async () => {

@@ -9,7 +9,9 @@ import { mayRead, type Audienced, type Reader } from "./audience.js";
  * An event is indexed only when its `subject` is an object URN of the app that
  * published it: an app describes its own records, never another's. A
  * `.deleted` event drops the card (leaving a tombstone, so an older event that
- * arrives late cannot bring it back) and the record's outgoing links; links
+ * arrives late cannot bring it back; it keeps the card's audience, so a
+ * private record does not become the workspace's by being deleted) and the
+ * record's outgoing links; links
  * other records hold to it stay, because they are other products' statements.
  * Otherwise `data` must pass `EventObjectData`; when it does not, the event is
  * still accepted and nothing is indexed.
@@ -37,7 +39,7 @@ export function graphStatements(db: D1Database, e: EventEnvelope, publisherApp: 
           `INSERT INTO objects (orgid, urn, app, is_kind, card, audience, deleted, event_id, event_time, updated_at)
            VALUES (?, ?, ?, NULL, NULL, NULL, 1, ?, ?, ?)
            ON CONFLICT (orgid, urn) DO UPDATE SET
-             is_kind = NULL, card = NULL, audience = NULL, deleted = 1,
+             is_kind = NULL, card = NULL, deleted = 1,
              event_id = excluded.event_id, event_time = excluded.event_time, updated_at = excluded.updated_at
            WHERE excluded.event_time >= objects.event_time`,
         )
@@ -160,8 +162,10 @@ export async function readLinks(
   const [k1, k2] = outgoing ? ["l.rel", "l.to_urn"] : ["l.from_urn", "l.rel"];
   const other = outgoing ? "l.to_urn" : "l.from_urn";
   const params: (string | number)[] = [orgid, urn];
-  let sql = `SELECT l.rel, l.from_urn, l.to_urn, l.to_is, l.to_title, l.event_id, l.event_time, o.card, o.app, o.audience
-             FROM links l LEFT JOIN objects o ON o.orgid = l.orgid AND o.urn = ${other} AND o.deleted = 0
+  // A tombstone still says who may read the record; only a live record contributes its card.
+  let sql = `SELECT l.rel, l.from_urn, l.to_urn, l.to_is, l.to_title, l.event_id, l.event_time,
+                    CASE WHEN o.deleted = 0 THEN o.card END AS card, o.app, o.audience
+             FROM links l LEFT JOIN objects o ON o.orgid = l.orgid AND o.urn = ${other}
              WHERE l.orgid = ? AND ${outgoing ? "l.from_urn" : "l.to_urn"} = ?`;
   if (after) {
     sql += ` AND (${k1} > ? OR (${k1} = ? AND ${k2} > ?))`;
