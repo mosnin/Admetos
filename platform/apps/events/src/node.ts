@@ -1,5 +1,5 @@
 import { ActivityItem, ObjectCard, parseUrn } from "@admetos/contracts";
-import { READABLE_SQL, RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, mayRead, readableArgs, type Reader } from "./audience.js";
+import { READABLE_SQL, RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, mayRead, readableArgs, readableSql, type Reader } from "./audience.js";
 
 /**
  * The Graph (ADR 0067): the shared graph's cards and links (`graph.ts`, ADR
@@ -26,6 +26,9 @@ export const MAX_DEPTH = 3;
 export const MAX_NODES = 200;
 /** Most link rows read per step of a walk, so one busy record cannot make a walk unbounded. */
 const ROWS_PER_STEP = 500;
+// A link either end of which the reader may not read (a tombstone keeps its
+// audience) is left out in the query, so hidden neighbours never use up a step.
+const BOTH_ENDS_READABLE = `NOT EXISTS (SELECT 1 FROM objects o WHERE o.orgid = l.orgid AND o.urn IN (l.from_urn, l.to_urn) AND NOT ${readableSql(4)})`;
 /** Most recent events and open claims a node carries. */
 export const MAX_RECENT = 10;
 export const MAX_CLAIMS = 10;
@@ -330,11 +333,11 @@ export async function readNeighbours(db: D1Database, orgid: string, urn: string,
     const urns = JSON.stringify(frontier.flatMap((id) => nodes.get(id)!.urns));
     const { results } = await db
       .prepare(
-        `SELECT from_urn, rel, to_urn FROM links WHERE orgid = ?1 AND rel != 'same_as' AND from_urn IN (SELECT value FROM json_each(?2))
-         UNION SELECT from_urn, rel, to_urn FROM links WHERE orgid = ?1 AND rel != 'same_as' AND to_urn IN (SELECT value FROM json_each(?2))
+        `SELECT from_urn, rel, to_urn FROM links l WHERE orgid = ?1 AND rel != 'same_as' AND from_urn IN (SELECT value FROM json_each(?2)) AND ${BOTH_ENDS_READABLE}
+         UNION SELECT from_urn, rel, to_urn FROM links l WHERE orgid = ?1 AND rel != 'same_as' AND to_urn IN (SELECT value FROM json_each(?2)) AND ${BOTH_ENDS_READABLE}
          ORDER BY 1, 2, 3 LIMIT ?3`,
       )
-      .bind(orgid, urns, ROWS_PER_STEP + 1)
+      .bind(orgid, urns, ROWS_PER_STEP + 1, ...readableArgs(reader))
       .all<{ from_urn: string; rel: string; to_urn: string }>();
     if (results.length > ROWS_PER_STEP) truncated = true;
     const next: string[] = [];

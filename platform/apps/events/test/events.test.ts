@@ -1528,6 +1528,27 @@ describe("who may read a record in the graph (ObjectAudience)", () => {
     expect((await get("owner", `/v1/graph/nodes/${OPEN}`)).json.claims).toHaveLength(MAX_CLAIMS);
   });
 
+  it("does not let restricted neighbours use up a step of the neighbourhood", async () => {
+    const ROOT = "urn:admetos:operate:project:wide1";
+    const VISIBLE = "urn:admetos:operate:task:zz-visible";
+    await publish("operate", objEvent("operate", ROOT, "project.created", at(1), { object: { is: "work", title: "Wide", state: "active" } }));
+    await publish("operate", objEvent("operate", VISIBLE, "task.created", at(2), { object: { is: "work", title: "Open", state: "open" }, links: [{ rel: "part_of", urn: ROOT }] }));
+    // More restricted neighbours than one step reads (500 links), all ordered before the visible one.
+    for (let b = 0; b < 6; b++) {
+      const events = Array.from({ length: 100 }, (_, i) =>
+        objEvent("operate", `urn:admetos:operate:task:a${String(b * 100 + i).padStart(4, "0")}`, "task.created", at(3), {
+          object: { is: "work", title: "Private", state: "open" },
+          links: [{ rel: "part_of", urn: ROOT }],
+          audience: { principals: [OWNER] },
+        }),
+      );
+      const r = await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_A, scope: "events:publish" }), { events });
+      expect(r.status, JSON.stringify(r.json)).toBe(200);
+    }
+    const around = await get("member", `/v1/graph/neighbours?urn=${ROOT}`);
+    expect((around.json.nodes as { id: string }[]).map((n) => n.id)).toEqual([ROOT, VISIBLE]);
+  });
+
   it("keeps a restricted run's verification out of a public agent's fitness for a reader outside it", async () => {
     const AGT = "agt_publicagent01";
     const GOV = `urn:admetos:govern:agent:${AGT}`;
