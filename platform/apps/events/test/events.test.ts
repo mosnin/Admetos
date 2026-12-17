@@ -15,6 +15,7 @@ import { checkWebhookEndpoint, dohResolver, isPrivateAddress, type Resolver } fr
 import { parseTraceparent, runWithTrace, startTrace, tracedFetch } from "@admetos/sdk/trace";
 import { testD1 } from "./d1.js";
 import { ERASED, ORG_PURGE_GRACE_MS, forget } from "../src/forget.js";
+import { MAX_CLAIMS } from "../src/node.js";
 import { QuietTimer, fireQuiet, memoryQuietTimers, type QuietState } from "../src/quiet.js";
 import { deriveEvent, memoryDedupeStore, processOnce, deliveryKey } from "@admetos/sdk/safety";
 import { chainFingerprint, parseOriginChain } from "@admetos/contracts";
@@ -1487,6 +1488,41 @@ describe("who may read a record in the graph (ObjectAudience)", () => {
     expect(JSON.stringify(member.json)).not.toContain("Severance bot");
     expect((member.json.agents as { id: string }[]).map((a) => a.id)).toEqual([GOV]);
     expect(JSON.stringify((await get("owner", "/v1/fitness/agents")).json)).toContain(OPS);
+  });
+
+  it("does not let restricted claims use up a node's claims", async () => {
+    await seed();
+    await publish("operate", objEvent("operate", "urn:admetos:operate:claim:public1", "claim.made", at(6), { object: { is: "claim", title: "The venue is booked", state: "open" }, links: [{ rel: "about", urn: OPEN }] }));
+    for (let i = 0; i < MAX_CLAIMS; i++) {
+      await publish("operate", objEvent("operate", `urn:admetos:operate:claim:private${i}`, "claim.made", at(10 + i), { object: { is: "claim", title: `Private ${i}`, state: "open" }, links: [{ rel: "about", urn: OPEN }], audience: { principals: [OWNER] } }));
+    }
+    const member = await get("member", `/v1/graph/nodes/${OPEN}`);
+    expect((member.json.claims as { urn: string }[]).map((c) => c.urn)).toEqual(["urn:admetos:operate:claim:public1"]);
+    expect((await get("owner", `/v1/graph/nodes/${OPEN}`)).json.claims).toHaveLength(MAX_CLAIMS);
+  });
+
+  it("keeps a restricted run's verification out of a public agent's fitness for a reader outside it", async () => {
+    const AGT = "agt_publicagent01";
+    const GOV = `urn:admetos:govern:agent:${AGT}`;
+    const OPS = "urn:admetos:operate:agent:public1";
+    await publish("operate", objEvent("operate", OPS, "agent.updated", at(1), { object: { is: "agent", title: "Deck builder" }, links: [{ rel: "same_as", urn: GOV }] }));
+    const run = (id: string, suite: string, audience?: unknown) =>
+      objEvent("poggle", `urn:admetos:poggle:verification:${id}`, "verification.passed", new Date(h.state.clock - 86_400_000).toISOString(), {
+        subjectUrn: OPS,
+        suite,
+        verdict: "pass",
+        object: { is: "run", title: `Run ${id}`, state: "succeeded" },
+        links: [{ rel: "about", urn: OPS }],
+        ...(audience ? { audience } : {}),
+      });
+    await publish("poggle", run("r1", "deck-quality"));
+    await publish("poggle", run("r2", "severance-review", { principals: [OWNER] }));
+    for (const path of [`/v1/fitness/agents/${OPS}`, "/v1/fitness/agents"]) {
+      const member = JSON.stringify((await get("member", path)).json);
+      expect(member, path).toContain("deck-quality");
+      expect(member, path).not.toContain("severance-review");
+      expect(JSON.stringify((await get("owner", path)).json), path).toContain("severance-review");
+    }
   });
 
   it("keeps a deleted restricted record restricted: its tombstone, the links to it and its history stay hidden", async () => {

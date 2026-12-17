@@ -73,11 +73,16 @@ export async function hiddenAmong(db: D1Database, orgid: string, urns: readonly 
  * anyone may read), for reads that page: filtering after the query would let a
  * page's cursor name a record the reader was not shown. The graph writes an
  * audience only from a parsed `ObjectAudience`, so it is valid JSON. Bind
- * `readableArgs(reader)` in its place.
+ * `readableArgs(reader)` in its place (numbered from `at` when given).
  */
-export const READABLE_SQL = `(o.audience IS NULL OR o.app = ?
-  OR EXISTS (SELECT 1 FROM json_each(o.audience, '$.principals') a WHERE a.value IN (SELECT value FROM json_each(?)))
-  OR EXISTS (SELECT 1 FROM json_each(o.audience, '$.teams') t WHERE t.value IN (SELECT value FROM json_each(?))))`;
+export function readableSql(at?: number): string {
+  const [app, principals, teams] = at === undefined ? ["?", "?", "?"] : [`?${at}`, `?${at + 1}`, `?${at + 2}`];
+  return `(o.audience IS NULL OR o.app = ${app}
+  OR EXISTS (SELECT 1 FROM json_each(o.audience, '$.principals') a WHERE a.value IN (SELECT value FROM json_each(${principals})))
+  OR EXISTS (SELECT 1 FROM json_each(o.audience, '$.teams') t WHERE t.value IN (SELECT value FROM json_each(${teams}))))`;
+}
+/** `readableSql()` with plain `?` placeholders; a query with numbered ones uses `readableSql(n)`. */
+export const READABLE_SQL = readableSql();
 
 export function readableArgs(reader: Reader): string[] {
   return [reader.app, JSON.stringify(reader.principals), JSON.stringify(reader.teams)];

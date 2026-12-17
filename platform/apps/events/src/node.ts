@@ -1,5 +1,5 @@
 import { ActivityItem, ObjectCard, parseUrn } from "@admetos/contracts";
-import { RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, mayRead, type Audienced, type Reader } from "./audience.js";
+import { READABLE_SQL, RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, mayRead, readableArgs, type Audienced, type Reader } from "./audience.js";
 
 /**
  * The Graph (ADR 0067): the shared graph's cards and links (`graph.ts`, ADR
@@ -269,17 +269,18 @@ export async function readNodeView(db: D1Database, orgid: string, urn: string, r
 
   const claimRows = await db
     .prepare(
-      `SELECT DISTINCT o.urn, o.app, o.card, o.audience, o.event_time FROM links l
+      `SELECT DISTINCT o.urn, o.card, o.event_time FROM links l
        JOIN objects o ON o.orgid = l.orgid AND o.urn = l.from_urn
        WHERE l.orgid = ? AND l.rel = 'about' AND l.to_urn IN (${ph})
          AND o.deleted = 0 AND o.is_kind = 'claim' AND json_extract(o.card, '$.state') = 'open'
+         AND ${READABLE_SQL}
        ORDER BY o.event_time DESC, o.urn LIMIT ?`,
     )
-    .bind(orgid, ...node.urns, MAX_CLAIMS)
-    .all<{ urn: string; card: string; event_time: number } & Audienced>();
+    .bind(orgid, ...node.urns, ...readableArgs(reader), MAX_CLAIMS)
+    .all<{ urn: string; card: string; event_time: number }>();
   const claims: NodeView["claims"] = [];
   for (const r of claimRows.results) {
-    if (!mayRead(reader, r)) continue;
+    // Claims the reader may not read are left out in the query, so they do not use up the page.
     const card = parseCard(r.card);
     if (card) claims.push({ urn: r.urn, card, time: new Date(r.event_time).toISOString() });
   }
