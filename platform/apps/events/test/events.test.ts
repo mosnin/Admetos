@@ -1523,6 +1523,10 @@ describe("forgetting what Accounts says to (ADR 0020)", () => {
   it("deletes everything a deleted workspace left, after its last events had time to go out, then takes nothing more", async () => {
     await seed(ORG_A);
     await seed(ORG_B);
+    // A consumer holding more pending rows than one purge step takes.
+    h.raw.prepare("INSERT INTO consumers (id, orgid, app, name, filter, ack_floor, max_attempts, lease_ms, created_at) VALUES ('cns_a', ?, 'operate', 'work', '*', 0, 5, 30000, 0)").run(ORG_A.id);
+    for (let seq = 1; seq <= 5; seq++) h.raw.prepare("INSERT INTO consumer_pending (consumer_id, seq, event_id, subject, attempts, leased_until) VALUES ('cns_a', ?, ?, ?, 0, 0)").run(seq, `evt_${seq}`, TASK);
+    const pending = () => (h.raw.prepare("SELECT COUNT(*) AS n FROM consumer_pending WHERE consumer_id = 'cns_a'").get() as { n: number }).n;
     await asAccounts(ORG_A, accountsEvent(ORG_A, ACCOUNTS_EVENT_TYPES.organizationDeleted, accountsUrn("organization", ORG_A.id), { org: ORG_A.id, by: "usr_owner0001" }));
     // Within the grace nothing goes: the deletion itself is still being delivered.
     await forget(h.d1, h.state.clock + ORG_PURGE_GRACE_MS - 1);
@@ -1530,6 +1534,8 @@ describe("forgetting what Accounts says to (ADR 0020)", () => {
     h.state.clock += ORG_PURGE_GRACE_MS;
     for (let i = 0; i < 4; i++) await forget(h.d1, h.state.clock, 2);
     expect(Object.values(rowsFor(ORG_A.id)).every((n) => n === 0), JSON.stringify(rowsFor(ORG_A.id))).toBe(true);
+    expect(pending()).toBe(0);
+    expect((h.raw.prepare("SELECT COUNT(*) AS n FROM consumers WHERE orgid = ?").get(ORG_A.id) as { n: number }).n).toBe(0);
     expect((h.raw.prepare("SELECT done_at FROM org_purges WHERE orgid = ?").get(ORG_A.id) as { done_at: number | null }).done_at).not.toBeNull();
     expect(rowsFor(ORG_B.id).events).toBe(2);
     const late = await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_A, scope: "events:publish" }), { events: [ev("operate", ORG_A.id)] });

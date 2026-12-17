@@ -70,8 +70,9 @@ export async function deletedOrgs(db: D1Database, orgids: readonly string[], now
 
 /** Every table the bus keeps per workspace, as a bounded delete of up to `?2` rows for org `?1`. */
 const PURGES: readonly string[] = [
-  // Before `consumers`, which it is keyed through.
+  // Pending rows are reached only through their consumer, so a consumer goes only once none are left.
   "DELETE FROM consumer_pending WHERE rowid IN (SELECT p.rowid FROM consumer_pending p JOIN consumers c ON c.id = p.consumer_id WHERE c.orgid = ?1 LIMIT ?2)",
+  "DELETE FROM consumers WHERE rowid IN (SELECT c.rowid FROM consumers c WHERE c.orgid = ?1 AND NOT EXISTS (SELECT 1 FROM consumer_pending p WHERE p.consumer_id = c.id) LIMIT ?2)",
   ...[
     "events",
     "outbox",
@@ -79,7 +80,6 @@ const PURGES: readonly string[] = [
     "dead_letters",
     "held_deliveries",
     "subscriptions",
-    "consumers",
     "objects",
     "links",
     "receipts",
