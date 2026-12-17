@@ -18,6 +18,10 @@ describe("where a sign-in continues to", () => {
   it("refuses anything a browser would read as another origin", () => {
     for (const value of [
       "//evil.example/",
+      "/a/..//evil.example/",
+      "/a/../..//evil.example/x?y#z",
+      "/./..//evil.example/",
+      "/%2e%2e//evil.example/",
       "/\\evil.example/",
       "/\t/evil.example/",
       "/\n/evil.example/",
@@ -38,7 +42,7 @@ describe("where a sign-in continues to", () => {
   it("never sends a signed-in person to another origin from /verify", async () => {
     const env = await setup();
     const ada = await person(env, "ada@example.com");
-    for (const next of ["/\t/evil.example/", "/\\/evil.example/", "//evil.example/"]) {
+    for (const next of ["/\t/evil.example/", "/\\/evil.example/", "//evil.example/", "/a/..//evil.example/"]) {
       const res = await ada.browser.fetch(`/verify?next=${encodeURIComponent(next)}`);
       expect(res.status, JSON.stringify(next)).toBe(302);
       expect(landsOn(res.headers.get("location")), JSON.stringify(next)).toBe(new URL(ISSUER).origin);
@@ -51,5 +55,8 @@ describe("where a sign-in continues to", () => {
     const res = await new Browser(env).post("/login/password", { email: "ed@example.com", password: "correct horse battery", next: "/\t/evil.example/" });
     expect(res.status).toBe(303);
     expect(landsOn(res.headers.get("location"))).toBe(new URL(ISSUER).origin);
+    const normalized = await new Browser(env).post("/login/password", { email: "ed@example.com", password: "correct horse battery", next: "/a/..//evil.example/" });
+    expect(normalized.status).toBe(303);
+    expect(landsOn(normalized.headers.get("location"))).toBe(new URL(ISSUER).origin);
   });
 });

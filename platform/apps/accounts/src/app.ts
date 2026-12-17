@@ -191,14 +191,17 @@ const NEXT_BASE = "https://next.invalid";
  * A same-origin path to continue to, or undefined. Never another origin. The value is parsed the way
  * a browser parses a Location header (which drops tabs and newlines and reads `\` as `/`, so
  * `/\t/evil.example` would leave), and only the path, query and fragment of a same-origin answer are
- * kept. Backslashes and control characters are refused outright.
+ * kept, and only when that answer stays here too. Backslashes and control characters are refused outright.
  */
 export function safeNext(value: string | undefined | null): string | undefined {
   if (!value || !value.startsWith("/") || /[\\\u0000-\u001f\u007f]/.test(value)) return undefined;
   if (!URL.canParse(value, NEXT_BASE)) return undefined;
   const url = new URL(value, NEXT_BASE);
   if (url.origin !== NEXT_BASE) return undefined;
-  return `${url.pathname}${url.search}${url.hash}`;
+  const path = `${url.pathname}${url.search}${url.hash}`;
+  // Normalizing can leave a network path (`/a/..//evil.example/` becomes `//evil.example/`), so the
+  // answer is read once more as a browser will read it.
+  return new URL(path, NEXT_BASE).origin === NEXT_BASE ? path : undefined;
 }
 
 /** Parameters the provider adds when it signs a query for its pages. */
