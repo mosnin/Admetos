@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { rateLimitedResponseProblems } from "@admetos/conformance";
-import type { RateLimiter } from "@admetos/sdk/ratelimit";
+import { memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { LIMITS } from "../src/app.js";
 import type { InstallFlow } from "../src/installs.js";
 import { agentToken, harness, manageToken } from "./harness.js";
@@ -58,6 +58,21 @@ describe("rate limits", () => {
     // The refused request never reached the state lookup.
     expect(finished).toBe(LIMITS.unauthenticated);
     expect((await h.app.request("/v1/installs/slack/callback?state=guess&code=x", { headers: { "cf-connecting-ip": "198.51.100.1" } })).status).toBe(302);
+  });
+
+  it("writes one ratelimit.tripped line for a flood, though the Worker builds an app per request", async () => {
+    const limiter = memoryLimiter();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const bad = () => harness({ limiter }).app.request("/v1/manage/state", { headers: { "cf-connecting-ip": "192.0.2.77", authorization: "Bearer not-a-token" } });
+      for (let i = 0; i < LIMITS.credentialFailures; i++) expect((await bad()).status).toBe(401);
+      for (let i = 0; i < 5; i++) expect((await bad()).status).toBe(429);
+      const tripped = warn.mock.calls.filter(([line]) => String(line).includes("ratelimit.tripped"));
+      expect(tripped).toHaveLength(1);
+      expect(String(tripped[0]![0])).not.toContain("192.0.2");
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("refuses rather than serve uncounted when the limiter cannot answer", async () => {

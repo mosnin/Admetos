@@ -107,11 +107,16 @@ const MEMBER_ROLES = new Set(["owner", "admin", "member"]);
 const ADMIN_ROLES = new Set(["owner", "admin"]);
 const MAX_BODY_BYTES = 64 * 1024;
 
+/**
+ * Refusals noted for the `ratelimit.tripped` line. Kept per isolate, not per app: the Worker builds an app
+ * for every request, and a tracker that lived only as long as one would never see a second refusal.
+ */
+const trips = new TripTracker();
+
 export function createApp(deps: Deps) {
   const app = new Hono<Env>();
   const { core } = deps;
   const limiter = deps.limiter ?? memoryLimiter();
-  const trips = new TripTracker();
   const address = (c: Context) => addressBucket(c.req.header("cf-connecting-ip") ?? "");
 
   /**
