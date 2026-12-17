@@ -2,6 +2,7 @@ import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import { MESSAGING_APP, MESSAGING_AUDIENCE, type MessagingProvider, type OrgClaim } from "@admetos/contracts";
 import { admetosVerifier, appAudience, verifyAgentToken } from "@admetos/sdk/auth";
 import { fakeMessagingProvider, FAKE_LINES } from "@admetos/conformance";
+import type { RateLimiter } from "@admetos/sdk/ratelimit";
 import { createApp } from "../src/app.js";
 import type { InstallFlow } from "../src/installs.js";
 import { messagingManifest } from "../src/manifest.js";
@@ -68,7 +69,7 @@ export function gatewayPersonToken(opts: { user?: string; orgId?: string } = {})
   return sign({ client_id: "cl_mcp", app: "mcp", scope: "messaging:read messaging:send", org: org(opts.orgId ?? ORG_A, "member") }, opts.user ?? ALICE, appAudience(MESSAGING_APP));
 }
 
-export function harness(opts: { provider?: boolean; providers?: (db: D1Database) => MessagingProvider[]; installs?: (db: D1Database) => InstallFlow[]; slack?: (core: Core) => SlackSurfaces } = {}) {
+export function harness(opts: { provider?: boolean; providers?: (db: D1Database) => MessagingProvider[]; installs?: (db: D1Database) => InstallFlow[]; slack?: (core: Core) => SlackSurfaces; limiter?: RateLimiter } = {}) {
   const { d1, raw } = testD1();
   const provider = fakeMessagingProvider();
   // A Tuesday, 12:00 UTC.
@@ -86,6 +87,7 @@ export function harness(opts: { provider?: boolean; providers?: (db: D1Database)
     manifest: messagingManifest("https://messaging.admetos.org"),
     ...(opts.installs ? { installs: opts.installs(d1) } : {}),
     ...(opts.slack ? { slack: opts.slack(core) } : {}),
+    ...(opts.limiter ? { limiter: opts.limiter } : {}),
   });
 
   async function call(method: string, path: string, token: string | Promise<string> | null, body?: unknown) {
