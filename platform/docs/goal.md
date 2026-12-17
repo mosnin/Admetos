@@ -188,3 +188,25 @@ Wave 2 landed on 13 December 2026, with four additions from the owner: a Drive f
 Next, in dependency order: agents in residence use Stored for memory; Burst as Drive's desktop sync client; Stored ingests chosen Slack channels.
 
 Open before wave 3: migrations unapplied in production (events 0010 and 0011, Scalar lockdown and signals, Stored storehouses and consolidation, Poggle evals and ledger, Marketer 0049 to 0051, TellMe Convex, Drive 0003 to 0006, Connections 0003, Messaging 0005 and 0006, Heat Ray Convex); the Slack app and its secrets; GitHub Actions blocked by billing on several repositories; burst #3 waits on a Mac build.
+
+# Goal 3: every product secure on its live line
+
+Set 2026-12-17, after the ecosystem audit of the same day. The owner, verbatim:
+
+> Yes let's start on security fix's but make sure we are working off the recent branches there is already work across codex right now and other Claude chats. It's recent we moved all of these into a single ecosystem called admetos. Set a goal and get that taken care of
+
+## Rules for this goal
+
+- Work from the live line. Before changing a repository, fetch it and find where current work lands: the default branch, and any codex or Claude branch pushed in the last week. A fix branches from that line and merges back into it. An old draft is a specification, not a base: its fix is re-derived on the live line.
+- Never collide. If an open pull request or a recent branch from Codex or another session already fixes a finding or touches the same files, build on it or leave it and say so; never push to someone else's branch and never fix the same thing twice.
+- Verify before fixing. Each finding is re-checked on the live line first; one that is already fixed or not reachable is recorded, not patched.
+- Every fix carries a test that fails without it, passes the product's own checks (tests, typecheck, lint, build), and is reviewed by someone who did not write it before it merges.
+- What needs the owner (billing, deploy keys, provider settings) is listed once and does not block the code fixes.
+
+## Scope
+
+Every finding the audit rated security, by repository: Accounts and the platform services (open redirect, Turnstile gaps, consent impersonation, Graph visibility and taint, retention), Operate (unauthenticated public functions, private-space leaks, suspended agents, SSRF), Scalar (OAuth takeover, mass delete, wallet spend), Stored (permanent memory writes, cross-tenant memory, TOTP, membership revocation, storehouse quota), Convex Auth and Next.js advisories (Company OS, TellMe, Callix, Symbolic, Pipes, Swarms, GunkHub), Marketer tenancy, Podium spend and key exposure, Poggle, Heat Ray permissions, Cadre lifecycle events, Burst defaults, and security headers on every site.
+
+## Progress (goal 3)
+
+Each fix appends a line here when it merges.
