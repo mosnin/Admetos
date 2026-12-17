@@ -1629,6 +1629,16 @@ describe("forgetting what Accounts says to (ADR 0020)", () => {
     expect(envelope(ORG_B.id, b.follow.id).originchain).toContain(`user:${ADA}#`);
   });
 
+  it("purges an unfinished workspace before rechecking finished ones", async () => {
+    await seed(ORG_A);
+    await asAccounts(ORG_A, accountsEvent(ORG_A, ACCOUNTS_EVENT_TYPES.organizationDeleted, accountsUrn("organization", ORG_A.id), { org: ORG_A.id, by: "usr_owner0001" }));
+    h.state.clock += ORG_PURGE_GRACE_MS;
+    // More finished workspaces, due earlier, than one run takes.
+    for (let i = 0; i < 20; i++) h.raw.prepare("INSERT INTO org_purges (orgid, requested_at, purge_after, done_at) VALUES (?, 0, 1, ?)").run(`org_done${i}`, h.state.clock - 1000);
+    await forget(h.d1, h.state.clock);
+    expect(rowsFor(ORG_A.id).events).toBe(0);
+  });
+
   it("acts only on Accounts' word, about the workspace it is published in", async () => {
     await seed(ORG_A);
     // Another org named in the data is not this one.

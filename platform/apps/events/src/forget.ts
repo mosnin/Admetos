@@ -99,7 +99,8 @@ const PURGES: readonly string[] = [
  */
 async function purgeDeletedOrgs(db: D1Database, now: number, batch: number): Promise<number> {
   const { results } = await db
-    .prepare("SELECT orgid FROM org_purges WHERE purge_after <= ?1 AND (done_at IS NULL OR done_at > ?2) ORDER BY purge_after LIMIT ?3")
+    // Unfinished purges first: a finished workspace's recheck must never hold up another's deletion.
+    .prepare("SELECT orgid FROM org_purges WHERE purge_after <= ?1 AND (done_at IS NULL OR done_at > ?2) ORDER BY done_at IS NOT NULL, purge_after LIMIT ?3")
     .bind(now, now - DAY_MS, PER_RUN)
     .all<{ orgid: string }>();
   let rows = 0;
