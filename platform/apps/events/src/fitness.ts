@@ -24,7 +24,7 @@ import {
   type VerdictOutcome,
 } from "@admetos/contracts";
 import { canonical, identities, liveRecords, readNode, type NodeRecord } from "./node.js";
-import type { Reader } from "./audience.js";
+import { hiddenAmong, type Reader } from "./audience.js";
 
 /**
  * The fitness ledger (ADR 0068): each agent's track record, read from events
@@ -427,14 +427,15 @@ export async function readFitnessRanking(db: D1Database, orgid: string, days: nu
   for (const v of vs.facts) if (parseUrn(v.about)?.kind === "agent") seeds.add(v.about);
   if (!seeds.size) return { agents: [], truncated: cs.truncated || vs.truncated };
 
-  const { groups, truncated: cut } = await identities(db, orgid, [...seeds]);
-  // A record the reader may not read lends the entry no card; its evidence is the agent's, by id.
+  const { groups: all, truncated: cut } = await identities(db, orgid, [...seeds]);
+  // A record the reader may not read is left out of the entry, its URN included, as `readNode` leaves it out.
+  const hidden = await hiddenAmong(db, orgid, all.flat(), reader);
+  const groups = all.filter((g) => g.some((u) => seeds.has(u))).map((g) => g.filter((u) => !hidden.has(u))).filter((g) => g.length > 0);
   const records = await liveRecords(db, orgid, groups.flat(), reader);
   const recordsByUrn = new Map(records.map((r) => [r.urn, r]));
   const truncated = cs.truncated || vs.truncated || cut;
   const agents: AgentFitness[] = [];
   for (const urns of groups) {
-    if (!urns.some((u) => seeds.has(u))) continue;
     const mine = urns.map((u) => recordsByUrn.get(u)).filter((r): r is NodeRecord => r !== undefined);
     agents.push(ledgerEntry({ id: canonical(urns), urns, records: mine, claims, spend: cs.facts, verifications: vs.facts, window: w, truncated }));
   }

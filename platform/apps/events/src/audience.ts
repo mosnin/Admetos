@@ -69,6 +69,21 @@ export async function hiddenAmong(db: D1Database, orgid: string, urns: readonly 
 }
 
 /**
+ * `mayRead` as SQL over a joined `objects o` (absent: a bare reference, which
+ * anyone may read), for reads that page: filtering after the query would let a
+ * page's cursor name a record the reader was not shown. The graph writes an
+ * audience only from a parsed `ObjectAudience`, so it is valid JSON. Bind
+ * `readableArgs(reader)` in its place.
+ */
+export const READABLE_SQL = `(o.audience IS NULL OR o.app = ?
+  OR EXISTS (SELECT 1 FROM json_each(o.audience, '$.principals') a WHERE a.value IN (SELECT value FROM json_each(?)))
+  OR EXISTS (SELECT 1 FROM json_each(o.audience, '$.teams') t WHERE t.value IN (SELECT value FROM json_each(?))))`;
+
+export function readableArgs(reader: Reader): string[] {
+  return [reader.app, JSON.stringify(reader.principals), JSON.stringify(reader.teams)];
+}
+
+/**
  * The org-wide views leave out events only named apps may receive
  * (`EVENT_RECEIVERS`, a remembered Drive folder's events): no one app's own.
  * Append to a `WHERE` on `events` and bind `RESTRICTED_ARGS` in its place.

@@ -1432,6 +1432,47 @@ describe("who may read a record in the graph (ObjectAudience)", () => {
     expect((await get("teammate", `/v1/objects/${SECRET}`)).status).toBe(404);
   });
 
+  it("pages links over what the reader may read, so no cursor names a record they were not shown", async () => {
+    await seed();
+    const walk = async (who: Who) => {
+      const urns: string[] = [];
+      const cursors: string[] = [];
+      let after: string | null = null;
+      for (let i = 0; i < 10; i++) {
+        const r = await get(who, `/v1/links?urn=${OPEN}&direction=outgoing&limit=1${after ? `&after=${after}` : ""}`);
+        expect(r.status, who).toBe(200);
+        urns.push(...(r.json.outgoing as { urn: string }[]).map((l) => l.urn));
+        after = (r.json.next as { outgoing: string | null }).outgoing;
+        if (!after) break;
+        cursors.push(atob(after.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (after.length % 4)) % 4)));
+      }
+      return { urns, cursors: cursors.join(" ") };
+    };
+    const member = await walk("member");
+    expect(member.urns).toEqual([PROJECT]);
+    expect(member.cursors).not.toContain(SECRET);
+    const owner = await walk("owner");
+    expect(owner.urns).toEqual([SECRET, PROJECT]);
+  });
+
+  it("leaves a restricted record's URN out of the fitness ranking for a reader outside it", async () => {
+    const AGT = "agt_privateagent1";
+    const GOV = `urn:admetos:govern:agent:${AGT}`;
+    const OPS = "urn:admetos:operate:agent:hidden1";
+    const CLAIMED = "urn:admetos:operate:claim:kf1";
+    await publish("operate", objEvent("operate", OPS, "agent.updated", at(1), { object: { is: "agent", title: "Severance bot" }, links: [{ rel: "same_as", urn: GOV }], audience: { principals: [OWNER] } }));
+    const made = new Date(h.state.clock - 2 * 86_400_000).toISOString();
+    const claim = { version: 1, id: CLAIMED, subject: OPEN, claimant: { kind: "agent", id: AGT }, delegation: [], statement: "Done", check: { kind: "probe", probe: "operate.outcome", version: "1" }, madeAt: made, dueAt: new Date(h.state.clock + 5 * 86_400_000).toISOString() };
+    const verdict = { version: 1, claim: CLAIMED, outcome: "met", grader: { kind: "probe", id: "operate.outcome", version: "1" }, observed: 1, at: new Date(h.state.clock - 86_400_000).toISOString() };
+    await publish("operate", objEvent("operate", CLAIMED, "claim.graded", new Date(h.state.clock - 86_400_000).toISOString(), { claim, verdict, object: { is: "claim", title: "Done", state: "graded", outcome: "met" } }));
+    const member = await get("member", "/v1/fitness/agents");
+    expect(member.status).toBe(200);
+    expect(JSON.stringify(member.json)).not.toContain(OPS);
+    expect(JSON.stringify(member.json)).not.toContain("Severance bot");
+    expect((member.json.agents as { id: string }[]).map((a) => a.id)).toEqual([GOV]);
+    expect(JSON.stringify((await get("owner", "/v1/fitness/agents")).json)).toContain(OPS);
+  });
+
   it("keeps a deleted restricted record restricted: its tombstone, the links to it and its history stay hidden", async () => {
     await seed();
     await publish("operate", objEvent("operate", SECRET, "task.deleted", at(20), {}));

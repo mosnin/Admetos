@@ -1,5 +1,5 @@
 import { EventObjectData, ObjectCard, parseUrn, type EventEnvelope, type Link } from "@admetos/contracts";
-import { mayRead, type Audienced, type Reader } from "./audience.js";
+import { READABLE_SQL, mayRead, readableArgs, type Reader } from "./audience.js";
 
 /**
  * The workspace's shared graph (specs/events.md, "Objects and links"): the
@@ -146,8 +146,9 @@ export type Direction = "outgoing" | "incoming";
 /**
  * One page of a record's links in one direction, in a stable order with a
  * keyset cursor: outgoing by (rel, to), incoming by (from, rel). A link whose
- * other record the reader may not read is left out, title hint and all; the
- * cursor still moves past it. The caller checks the record itself.
+ * other record the reader may not read is left out, title hint and all, in the
+ * query itself (`READABLE_SQL`), so a page is full and a cursor only ever names
+ * a link the reader was shown. The caller checks the record itself.
  */
 export async function readLinks(
   db: D1Database,
@@ -161,12 +162,12 @@ export async function readLinks(
   const outgoing = direction === "outgoing";
   const [k1, k2] = outgoing ? ["l.rel", "l.to_urn"] : ["l.from_urn", "l.rel"];
   const other = outgoing ? "l.to_urn" : "l.from_urn";
-  const params: (string | number)[] = [orgid, urn];
+  const params: (string | number)[] = [orgid, urn, ...readableArgs(reader)];
   // A tombstone still says who may read the record; only a live record contributes its card.
   let sql = `SELECT l.rel, l.from_urn, l.to_urn, l.to_is, l.to_title, l.event_id, l.event_time,
-                    CASE WHEN o.deleted = 0 THEN o.card END AS card, o.app, o.audience
+                    CASE WHEN o.deleted = 0 THEN o.card END AS card
              FROM links l LEFT JOIN objects o ON o.orgid = l.orgid AND o.urn = ${other}
-             WHERE l.orgid = ? AND ${outgoing ? "l.from_urn" : "l.to_urn"} = ?`;
+             WHERE l.orgid = ? AND ${outgoing ? "l.from_urn" : "l.to_urn"} = ? AND ${READABLE_SQL}`;
   if (after) {
     sql += ` AND (${k1} > ? OR (${k1} = ? AND ${k2} > ?))`;
     params.push(after[0], after[0], after[1]);
@@ -176,9 +177,9 @@ export async function readLinks(
   const { results } = await db
     .prepare(sql)
     .bind(...params)
-    .all<{ rel: string; from_urn: string; to_urn: string; to_is: string | null; to_title: string | null; event_id: string; event_time: number; card: string | null } & Partial<Audienced>>();
+    .all<{ rel: string; from_urn: string; to_urn: string; to_is: string | null; to_title: string | null; event_id: string; event_time: number; card: string | null }>();
   const page = results.slice(0, limit);
-  const links = page.filter((r) => !r.app || mayRead(reader, { app: r.app, audience: r.audience ?? null })).map((r) => {
+  const links = page.map((r) => {
     const card = r.card ? parseCard(r.card) : null;
     return {
       rel: r.rel,
