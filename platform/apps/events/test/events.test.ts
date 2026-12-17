@@ -15,7 +15,7 @@ import { checkWebhookEndpoint, dohResolver, isPrivateAddress, type Resolver } fr
 import { parseTraceparent, runWithTrace, startTrace, tracedFetch } from "@admetos/sdk/trace";
 import { testD1 } from "./d1.js";
 import { ERASED, ORG_PURGE_GRACE_MS, forget } from "../src/forget.js";
-import { MAX_CLAIMS } from "../src/node.js";
+import { MAX_CLAIMS, MAX_IDENTITY } from "../src/node.js";
 import { QuietTimer, fireQuiet, memoryQuietTimers, type QuietState } from "../src/quiet.js";
 import { deriveEvent, memoryDedupeStore, processOnce, deliveryKey } from "@admetos/sdk/safety";
 import { chainFingerprint, parseOriginChain } from "@admetos/contracts";
@@ -1488,6 +1488,17 @@ describe("who may read a record in the graph (ObjectAudience)", () => {
     expect(JSON.stringify(member.json)).not.toContain("Severance bot");
     expect((member.json.agents as { id: string }[]).map((a) => a.id)).toEqual([GOV]);
     expect(JSON.stringify((await get("owner", "/v1/fitness/agents")).json)).toContain(OPS);
+  });
+
+  it("does not let restricted matches use up a search", async () => {
+    await publish("operate", objEvent("operate", "urn:admetos:operate:task:visible1", "task.created", at(1), { object: { is: "work", title: "Quarterly review", state: "open" } }));
+    // More than the whole scan a limit of 1 reads (MAX_IDENTITY plus a page, in pages of 30).
+    for (let i = 0; i < MAX_IDENTITY + 70; i++) {
+      await publish("operate", objEvent("operate", `urn:admetos:operate:task:hidden${i}`, "task.created", at(2 + i), { object: { is: "work", title: `Quarterly review ${i}`, state: "open" }, audience: { principals: [OWNER] } }));
+    }
+    const found = await get("member", "/v1/graph/search?q=quarterly&limit=1");
+    expect((found.json.nodes as { id: string }[]).map((n) => n.id)).toEqual(["urn:admetos:operate:task:visible1"]);
+    expect(((await get("owner", "/v1/graph/search?q=quarterly&limit=1")).json.nodes as { id: string }[])[0]!.id).not.toBe("urn:admetos:operate:task:visible1");
   });
 
   it("does not let restricted claims use up a node's claims", async () => {

@@ -1,5 +1,5 @@
 import { ActivityItem, ObjectCard, parseUrn } from "@admetos/contracts";
-import { READABLE_SQL, RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, mayRead, readableArgs, type Audienced, type Reader } from "./audience.js";
+import { READABLE_SQL, RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, mayRead, readableArgs, type Reader } from "./audience.js";
 
 /**
  * The Graph (ADR 0067): the shared graph's cards and links (`graph.ts`, ADR
@@ -380,6 +380,9 @@ export async function searchNodes(
     where.push("lower(json_extract(card, '$.title')) LIKE ? ESCAPE '\\'");
     params.push(`%${word.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`);
   }
+  // Records the reader may not read are left out here, so they use none of the scan below.
+  where.push(READABLE_SQL);
+  params.push(...readableArgs(reader));
   // Several records may collapse into one node, so read in pages until the
   // limit is met or the matches run out. A node holds at most MAX_IDENTITY
   // URNs, which bounds how far that can take.
@@ -389,12 +392,12 @@ export async function searchNodes(
   const seen = new Set<string>();
   for (let offset = 0; out.length < q.limit && offset < scanCap; offset += page) {
     const { results } = await db
-      .prepare(`SELECT urn, app, audience FROM objects WHERE ${where.join(" AND ")} ORDER BY event_time DESC, urn LIMIT ? OFFSET ?`)
+      .prepare(`SELECT urn FROM objects o WHERE ${where.join(" AND ")} ORDER BY event_time DESC, urn LIMIT ? OFFSET ?`)
       .bind(...params, page, offset)
-      .all<{ urn: string } & Audienced>();
+      .all<{ urn: string }>();
     for (const r of results) {
       if (out.length >= q.limit) break;
-      if (seen.has(r.urn) || !mayRead(reader, r)) continue;
+      if (seen.has(r.urn)) continue;
       const node = await readNode(db, orgid, r.urn, reader);
       if (!node) continue;
       for (const u of node.urns) seen.add(u);
