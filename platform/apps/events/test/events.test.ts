@@ -14,6 +14,7 @@ import { importSecretKey } from "../src/secrets.js";
 import { checkWebhookEndpoint, dohResolver, isPrivateAddress, type Resolver } from "@admetos/sdk/ssrf";
 import { parseTraceparent, runWithTrace, startTrace, tracedFetch } from "@admetos/sdk/trace";
 import { testD1 } from "./d1.js";
+import { ERASED, ORG_PURGE_GRACE_MS, forget } from "../src/forget.js";
 import { QuietTimer, fireQuiet, memoryQuietTimers, type QuietState } from "../src/quiet.js";
 import { deriveEvent, memoryDedupeStore, processOnce, deliveryKey } from "@admetos/sdk/safety";
 import { chainFingerprint, parseOriginChain } from "@admetos/contracts";
@@ -1437,6 +1438,81 @@ describe("who may read a record in the graph (ObjectAudience)", () => {
     const node = await get("member", `/v1/graph/nodes/${FOLDER}`);
     expect(node.status).toBe(200);
     expect((node.json.recent as { type: string }[]).map((e) => e.type)).toEqual(["com.admetos.drive.folder.updated"]);
+  });
+});
+
+describe("forgetting what Accounts says to (ADR 0020)", () => {
+  const ADA = "usr_ada000001";
+  const TASK = "urn:admetos:operate:task:t1";
+  const accountsTok = (org: OrgClaim) => {
+    h.state.installs.set(`${org.id}/accounts`, { scopes: ["events:publish"], subscribes: [] });
+    return token({ app: "accounts", org: { ...org, role: "app" } as unknown as OrgClaim, scope: "events:publish", sub: "accounts" });
+  };
+  const accountsEvent = (org: OrgClaim, type: string, subject: string, data: Record<string, unknown>) =>
+    createEvent({ source: "adm://accounts", type, subject, orgid: org.id, actortype: "system", actorid: "accounts", data });
+  async function asAccounts(org: OrgClaim, e: EventEnvelope) {
+    const r = await h.call("POST", "/v1/events", await accountsTok(org), { events: [e] });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+  }
+  /** Ada does things in a workspace: a task with a card, a comment that follows from it (her id in its chain), a subscription. */
+  async function seed(org: OrgClaim) {
+    const tok = await token({ app: "operate", org: { ...org, role: "member" }, scope: "events:publish events:subscribe", sub: ADA });
+    const first = ev("operate", org.id, { actorid: ADA, subject: TASK, data: { object: { is: "work", title: "Ada's task", state: "open" } } });
+    expect((await h.call("POST", "/v1/events", tok, { events: [first] })).status).toBe(200);
+    const follow = createEvent({ source: "adm://operate", type: "com.admetos.operate.comment.created", orgid: org.id, actortype: "system", actorid: "operate", causationid: first.id, data: {} });
+    expect((await h.call("POST", "/v1/events", await token({ app: "operate", org: { ...org, role: "app" } as unknown as OrgClaim, scope: "events:publish", sub: "operate" }), { events: [follow] })).status).toBe(200);
+    expect((await h.call("POST", "/v1/subscriptions", await token({ app: "operate", org, scope: "events:subscribe" }), { filter: "com.admetos.operate.*", endpoint: "https://hooks.example.com/a" })).status).toBe(201);
+    return { first, follow };
+  }
+  const rowsFor = (orgid: string) => {
+    const tables = ["events", "outbox", "subscriptions", "objects", "links", "erasures"];
+    return Object.fromEntries(tables.map((t) => [t, (h.raw.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE orgid = ?`).get(orgid) as { n: number }).n]));
+  };
+  const envelope = (orgid: string, id: string) => JSON.parse((h.raw.prepare("SELECT envelope FROM events WHERE orgid = ? AND id = ?").get(orgid, id) as { envelope: string }).envelope) as EventEnvelope;
+
+  it("takes an erased person's id out of the workspace's events, and only that workspace's", async () => {
+    const a = await seed(ORG_A);
+    const b = await seed(ORG_B);
+    expect(envelope(ORG_A.id, a.follow.id).originchain).toContain(`user:${ADA}#`);
+    await asAccounts(ORG_A, accountsEvent(ORG_A, ACCOUNTS_EVENT_TYPES.personErased, accountsUrn("person", ADA), { org: ORG_A.id, userId: ADA, by: ADA }));
+    // Small steps until it is done.
+    for (let i = 0; i < 5; i++) await forget(h.d1, h.state.clock, 1);
+    expect(envelope(ORG_A.id, a.first.id).actorid).toBe(ERASED);
+    expect(envelope(ORG_A.id, a.follow.id).originchain).toContain(`user:${ERASED}#`);
+    expect(JSON.stringify(h.raw.prepare("SELECT envelope FROM events WHERE orgid = ?").all(ORG_A.id))).not.toContain(ADA.slice(4) + '"');
+    expect(envelope(ORG_A.id, a.first.id).id).toBe(a.first.id);
+    expect((h.raw.prepare("SELECT done_at FROM erasures WHERE orgid = ?").get(ORG_A.id) as { done_at: number | null }).done_at).not.toBeNull();
+    // Globex never heard it.
+    expect(envelope(ORG_B.id, b.first.id).actorid).toBe(ADA);
+    expect(envelope(ORG_B.id, b.follow.id).originchain).toContain(`user:${ADA}#`);
+  });
+
+  it("acts only on Accounts' word, about the workspace it is published in", async () => {
+    await seed(ORG_A);
+    // Another org named in the data is not this one.
+    await asAccounts(ORG_A, accountsEvent(ORG_A, ACCOUNTS_EVENT_TYPES.organizationDeleted, accountsUrn("organization", ORG_B.id), { org: ORG_B.id, by: "usr_owner0001" }));
+    expect(h.raw.prepare("SELECT * FROM org_purges").all()).toEqual([]);
+    // No other app may publish Accounts' events at all.
+    const forged = createEvent({ source: "adm://operate", type: ACCOUNTS_EVENT_TYPES.organizationDeleted, orgid: ORG_A.id, actortype: "system", actorid: "operate", data: { org: ORG_A.id, by: "x" } });
+    expect((await h.call("POST", "/v1/events", await token({ app: "operate", org: { ...ORG_A, role: "app" } as unknown as OrgClaim, scope: "events:publish", sub: "operate" }), { events: [forged] })).status).toBe(403);
+    expect(h.raw.prepare("SELECT * FROM org_purges").all()).toEqual([]);
+  });
+
+  it("deletes everything a deleted workspace left, after its last events had time to go out, then takes nothing more", async () => {
+    await seed(ORG_A);
+    await seed(ORG_B);
+    await asAccounts(ORG_A, accountsEvent(ORG_A, ACCOUNTS_EVENT_TYPES.organizationDeleted, accountsUrn("organization", ORG_A.id), { org: ORG_A.id, by: "usr_owner0001" }));
+    // Within the grace nothing goes: the deletion itself is still being delivered.
+    await forget(h.d1, h.state.clock + ORG_PURGE_GRACE_MS - 1);
+    expect(rowsFor(ORG_A.id).events).toBeGreaterThan(0);
+    h.state.clock += ORG_PURGE_GRACE_MS;
+    for (let i = 0; i < 4; i++) await forget(h.d1, h.state.clock, 2);
+    expect(Object.values(rowsFor(ORG_A.id)).every((n) => n === 0), JSON.stringify(rowsFor(ORG_A.id))).toBe(true);
+    expect((h.raw.prepare("SELECT done_at FROM org_purges WHERE orgid = ?").get(ORG_A.id) as { done_at: number | null }).done_at).not.toBeNull();
+    expect(rowsFor(ORG_B.id).events).toBe(2);
+    const late = await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_A, scope: "events:publish" }), { events: [ev("operate", ORG_A.id)] });
+    expect(late.status).toBe(410);
+    expect((await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_B, scope: "events:publish" }), { events: [ev("operate", ORG_B.id)] })).status).toBe(200);
   });
 });
 

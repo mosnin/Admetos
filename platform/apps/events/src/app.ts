@@ -34,6 +34,7 @@ import { sealSecret, secretAad } from "./secrets.js";
 import { decodeCursor, graphStatements, readLinks, readObject } from "./graph.js";
 import { MAX_DEPTH, MAX_NODES, readNeighbours, readNodeView, searchNodes } from "./node.js";
 import { RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, readerOf } from "./audience.js";
+import { deletedOrgs, forgetStatements } from "./forget.js";
 import { MAX_RANKED, readAgentFitness, readFitnessRanking } from "./fitness.js";
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 import { createLogger, currentTrace, errorFields, formatTraceparent, setSpanAttributes } from "@admetos/sdk/trace";
@@ -325,6 +326,13 @@ export function createApp(deps: Deps) {
       }
     }
 
+    // A deleted workspace whose purge is due takes nothing more (forget.ts): what came in would outlive it.
+    const gone = await deletedOrgs(db, events.map((e) => e.orgid), now);
+    if (gone.size) {
+      const i = events.findIndex((e) => gone.has(e.orgid));
+      return c.json({ error: `events[${i}]: workspace ${events[i]!.orgid} was deleted` }, 410);
+    }
+
     // Hops and cycles (ADR 0024): the bus recomputes a derived event's chain from the cause it holds
     // (or an earlier event of this request), then refuses it past the org's hop limit or on a cycle.
     const causes = await loadCauses(db, events, claims.org.id);
@@ -417,7 +425,7 @@ export function createApp(deps: Deps) {
     for (const e of toStore) {
       statements.push(insertEvent(db, e, claims.org.id, claims.app, now, suspects.get(e.id)));
       outboxAt.push(statements.length);
-      statements.push(outboxInsert(db, e.orgid, e.id, now), ...graphStatements(db, e, claims.app, now));
+      statements.push(outboxInsert(db, e.orgid, e.id, now), ...graphStatements(db, e, claims.app, now), ...forgetStatements(db, e, claims.app, now));
     }
     const inserted = statements.length ? await db.batch(statements) : [];
     // Only rows this request created carry its lease; a duplicate publish enqueues nothing.
