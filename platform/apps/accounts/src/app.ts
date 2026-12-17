@@ -183,10 +183,21 @@ function errorMessage(json: unknown): string {
   return "Something went wrong";
 }
 
-/** A same-origin path to continue to, or undefined. Never another origin. */
+/** Stands in for this origin while a `next` is parsed, so the answer never depends on the issuer's own URL. */
+const NEXT_BASE = "https://next.invalid";
+
+/**
+ * A same-origin path to continue to, or undefined. Never another origin. The value is parsed the way
+ * a browser parses a Location header (which drops tabs and newlines and reads `\` as `/`, so
+ * `/\t/evil.example` would leave), and only the path, query and fragment of a same-origin answer are
+ * kept. Backslashes and control characters are refused outright.
+ */
 export function safeNext(value: string | undefined | null): string | undefined {
-  if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return undefined;
-  return value;
+  if (!value || !value.startsWith("/") || /[\\\u0000-\u001f\u007f]/.test(value)) return undefined;
+  if (!URL.canParse(value, NEXT_BASE)) return undefined;
+  const url = new URL(value, NEXT_BASE);
+  if (url.origin !== NEXT_BASE) return undefined;
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 /** Parameters the provider adds when it signs a query for its pages. */
