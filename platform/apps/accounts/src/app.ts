@@ -37,7 +37,7 @@ import { isPasswordCompromised } from "better-auth/plugins";
 import { BREACHED_PASSWORD, TWO_FACTOR_COOKIE, breachedPasswordCheckOn, isOperator, storedTokenHash, type Auth, type AuthEnv } from "./auth.js";
 import type { HumanCheck } from "./turnstile.js";
 import { GOOGLE_STEP_SECONDS, GoogleRefused, codeChallenge, googleAuthorizeUrl, googleIdentity, timingSafeEqual, type GoogleConfig, type GoogleRefusal } from "./google.js";
-import { appAudience } from "./apps.js";
+import { appAudience, clientAppMetadata } from "./apps.js";
 import { AGENT_STATUS, AgentColorRefused, listOrgAgents, setAgentColor, setAgentStatus } from "./agents.js";
 import { approvalsPage, autonomyPage, consoleNotice, decisionPage, type DecisionNames } from "./approvals-pages.js";
 import { autonomyPeriod, readAutonomy, readDecision, readDecisions, type AutonomySource } from "./autonomy.js";
@@ -48,7 +48,7 @@ import { appForClient, ManifestRejected, registerAppFromManifest } from "./clien
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
 import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedTools, listInstallations, machineScopes, uninstall } from "./installations.js";
 import { CODE_ATTEMPTS, CODE_TTL_SECONDS, codeMail, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
-import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, verifyGatewayToken } from "./mcp.js";
+import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, selfChosenName, verifyGatewayToken } from "./mcp.js";
 import {
   assignableRoles,
   findInvitation,
@@ -84,6 +84,7 @@ import {
   backupCodesPage,
   checkEmailPage,
   codePage,
+  ART_APPS,
   consentPage,
   deleteAccountPage,
   deviceConfirmPage,
@@ -971,14 +972,25 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const oauthQuery = new URL(c.req.url).search.slice(1);
     const app = clientId ? await appForClient(auth, clientId) : undefined;
     if (app) return consentPage({ oauthQuery, appName: app.name, scope: c.req.query("scope") });
-    // An MCP client named itself, so say where it returns to as well.
+    // An MCP client named itself: never as one of the apps on Admetos, and the page says where it returns to.
     const db = (await auth.$context).adapter;
     if (!clientId || !(await isMcpClient(db, clientId))) return errorPage("Unknown app");
     const client = await db.findOne<{ name?: string | null }>({ model: "oauthClient", where: [{ field: "clientId", value: clientId }] });
     const redirect = c.req.query("redirect_uri");
     const returnsTo = redirect && URL.canParse(redirect) ? new URL(redirect).host : undefined;
-    return consentPage({ oauthQuery, appName: client?.name || "MCP client", scope: c.req.query("scope"), ...(returnsTo ? { returnsTo } : {}) });
+    const appName = selfChosenName(client?.name, await registeredAppNames(db));
+    return consentPage({ oauthQuery, appName, scope: c.req.query("scope"), selfNamed: true, ...(returnsTo ? { returnsTo } : {}) });
   });
+
+  /** Names no self-registered client may take: Admetos, the apps it draws, and every app registered from a manifest. */
+  async function registeredAppNames(db: Awaited<typeof auth.$context>["adapter"]): Promise<string[]> {
+    const rows = await db.findMany<{ name?: string | null; metadata?: unknown }>({ model: "oauthClient", where: [{ field: "metadata", operator: "contains", value: '"admetos"' }] });
+    const apps = rows.flatMap((r) => {
+      const meta = clientAppMetadata(r.metadata);
+      return meta ? [r.name ?? meta.appId, meta.appId] : [];
+    });
+    return ["Admetos", ...ART_APPS, ...apps];
+  }
 
   app.post("/consent", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
