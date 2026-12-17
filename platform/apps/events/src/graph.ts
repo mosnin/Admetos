@@ -1,4 +1,5 @@
 import { EventObjectData, ObjectCard, parseUrn, type EventEnvelope, type Link } from "@admetos/contracts";
+import { mayRead, type Audienced, type Reader } from "./audience.js";
 
 /**
  * The workspace's shared graph (specs/events.md, "Objects and links"): the
@@ -33,10 +34,10 @@ export function graphStatements(db: D1Database, e: EventEnvelope, publisherApp: 
     return [
       db
         .prepare(
-          `INSERT INTO objects (orgid, urn, app, is_kind, card, deleted, event_id, event_time, updated_at)
-           VALUES (?, ?, ?, NULL, NULL, 1, ?, ?, ?)
+          `INSERT INTO objects (orgid, urn, app, is_kind, card, audience, deleted, event_id, event_time, updated_at)
+           VALUES (?, ?, ?, NULL, NULL, NULL, 1, ?, ?, ?)
            ON CONFLICT (orgid, urn) DO UPDATE SET
-             is_kind = NULL, card = NULL, deleted = 1,
+             is_kind = NULL, card = NULL, audience = NULL, deleted = 1,
              event_id = excluded.event_id, event_time = excluded.event_time, updated_at = excluded.updated_at
            WHERE excluded.event_time >= objects.event_time`,
         )
@@ -54,15 +55,15 @@ export function graphStatements(db: D1Database, e: EventEnvelope, publisherApp: 
     out.push(
       db
         .prepare(
-          `INSERT INTO objects (orgid, urn, app, is_kind, card, deleted, event_id, event_time, updated_at)
-           VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)
+          `INSERT INTO objects (orgid, urn, app, is_kind, card, audience, deleted, event_id, event_time, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
            ON CONFLICT (orgid, urn) DO UPDATE SET
-             is_kind = excluded.is_kind, card = excluded.card, deleted = 0,
+             is_kind = excluded.is_kind, card = excluded.card, audience = excluded.audience, deleted = 0,
              event_id = excluded.event_id, event_time = excluded.event_time, updated_at = excluded.updated_at
            WHERE excluded.event_time > objects.event_time
               OR (excluded.event_time = objects.event_time AND objects.deleted = 0)`,
         )
-        .bind(e.orgid, urn, owner.app, card.is, JSON.stringify(card), e.id, time, now),
+        .bind(e.orgid, urn, owner.app, card.is, JSON.stringify(card), parsed.data.audience ? JSON.stringify(parsed.data.audience) : null, e.id, time, now),
     );
   }
   const links = dedupeLinks(parsed.data.links ?? []);
@@ -120,18 +121,19 @@ interface ObjectRow {
   urn: string;
   app: string;
   card: string | null;
+  audience: string | null;
   deleted: number;
   event_id: string;
   event_time: number;
 }
 
-/** The record's current card in the org, or null when unknown or deleted. */
-export async function readObject(db: D1Database, orgid: string, urn: string): Promise<StoredObject | null> {
+/** The record's current card in the org, or null when unknown, deleted, or not the reader's to read. */
+export async function readObject(db: D1Database, orgid: string, urn: string, reader: Reader): Promise<StoredObject | null> {
   const row = await db
-    .prepare("SELECT urn, app, card, deleted, event_id, event_time FROM objects WHERE orgid = ? AND urn = ?")
+    .prepare("SELECT urn, app, card, audience, deleted, event_id, event_time FROM objects WHERE orgid = ? AND urn = ?")
     .bind(orgid, urn)
     .first<ObjectRow>();
-  if (!row || row.deleted || !row.card) return null;
+  if (!row || row.deleted || !row.card || !mayRead(reader, row)) return null;
   const card = parseCard(row.card);
   if (!card) return null;
   return { urn: row.urn, app: row.app, kind: parseUrn(row.urn)?.kind ?? "", card, eventId: row.event_id, time: new Date(row.event_time).toISOString() };
@@ -141,7 +143,9 @@ export type Direction = "outgoing" | "incoming";
 
 /**
  * One page of a record's links in one direction, in a stable order with a
- * keyset cursor: outgoing by (rel, to), incoming by (from, rel).
+ * keyset cursor: outgoing by (rel, to), incoming by (from, rel). A link whose
+ * other record the reader may not read is left out, title hint and all; the
+ * cursor still moves past it. The caller checks the record itself.
  */
 export async function readLinks(
   db: D1Database,
@@ -150,12 +154,13 @@ export async function readLinks(
   direction: Direction,
   limit: number,
   after: [string, string] | null,
+  reader: Reader,
 ): Promise<{ links: LinkView[]; next: string | null }> {
   const outgoing = direction === "outgoing";
   const [k1, k2] = outgoing ? ["l.rel", "l.to_urn"] : ["l.from_urn", "l.rel"];
   const other = outgoing ? "l.to_urn" : "l.from_urn";
   const params: (string | number)[] = [orgid, urn];
-  let sql = `SELECT l.rel, l.from_urn, l.to_urn, l.to_is, l.to_title, l.event_id, l.event_time, o.card
+  let sql = `SELECT l.rel, l.from_urn, l.to_urn, l.to_is, l.to_title, l.event_id, l.event_time, o.card, o.app, o.audience
              FROM links l LEFT JOIN objects o ON o.orgid = l.orgid AND o.urn = ${other} AND o.deleted = 0
              WHERE l.orgid = ? AND ${outgoing ? "l.from_urn" : "l.to_urn"} = ?`;
   if (after) {
@@ -167,9 +172,9 @@ export async function readLinks(
   const { results } = await db
     .prepare(sql)
     .bind(...params)
-    .all<{ rel: string; from_urn: string; to_urn: string; to_is: string | null; to_title: string | null; event_id: string; event_time: number; card: string | null }>();
+    .all<{ rel: string; from_urn: string; to_urn: string; to_is: string | null; to_title: string | null; event_id: string; event_time: number; card: string | null } & Partial<Audienced>>();
   const page = results.slice(0, limit);
-  const links = page.map((r) => {
+  const links = page.filter((r) => !r.app || mayRead(reader, { app: r.app, audience: r.audience ?? null })).map((r) => {
     const card = r.card ? parseCard(r.card) : null;
     return {
       rel: r.rel,

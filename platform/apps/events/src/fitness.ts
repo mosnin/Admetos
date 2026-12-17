@@ -24,6 +24,7 @@ import {
   type VerdictOutcome,
 } from "@admetos/contracts";
 import { canonical, identities, liveRecords, readNode, type NodeRecord } from "./node.js";
+import type { Reader } from "./audience.js";
 
 /**
  * The fitness ledger (ADR 0068): each agent's track record, read from events
@@ -385,10 +386,10 @@ function isAgentNode(urns: readonly string[], records: readonly NodeRecord[]): b
   return agentIdsOf(urns).length > 0 || records.some((r) => r.card.is === "agent");
 }
 
-/** One agent's ledger entry, by any URN it is known under. Null when the URN's node is not an agent. */
-export async function readAgentFitness(db: D1Database, orgid: string, urn: string, days: number, now: number): Promise<AgentFitness | null> {
-  const node = await readNode(db, orgid, urn);
-  if (!isAgentNode(node.urns, node.records)) return null;
+/** One agent's ledger entry, by any URN it is known under. Null when the URN's node is not an agent, or not the reader's to read. */
+export async function readAgentFitness(db: D1Database, orgid: string, urn: string, days: number, now: number, reader: Reader): Promise<AgentFitness | null> {
+  const node = await readNode(db, orgid, urn, reader);
+  if (!node || !isAgentNode(node.urns, node.records)) return null;
   const w = fitnessWindow(now, days);
   const ids = agentIdsOf(node.urns);
   const cs = ids.length ? await readClaimsAndSpend(db, orgid, w, ids) : { facts: [], truncated: false };
@@ -413,7 +414,7 @@ export async function readAgentFitness(db: D1Database, orgid: string, urn: strin
  * `limit`. Agents are found from what names them (claimants, billed agents,
  * verified agent records) and grouped by `same_as` in one walk.
  */
-export async function readFitnessRanking(db: D1Database, orgid: string, days: number, limit: number, now: number): Promise<{ agents: AgentFitness[]; truncated: boolean }> {
+export async function readFitnessRanking(db: D1Database, orgid: string, days: number, limit: number, now: number, reader: Reader): Promise<{ agents: AgentFitness[]; truncated: boolean }> {
   const w = fitnessWindow(now, days);
   const [cs, vs] = await Promise.all([readClaimsAndSpend(db, orgid, w, null), readVerifications(db, orgid, w, null)]);
   const claims = claimStates(cs.facts);
@@ -427,7 +428,8 @@ export async function readFitnessRanking(db: D1Database, orgid: string, days: nu
   if (!seeds.size) return { agents: [], truncated: cs.truncated || vs.truncated };
 
   const { groups, truncated: cut } = await identities(db, orgid, [...seeds]);
-  const records = await liveRecords(db, orgid, groups.flat());
+  // A record the reader may not read lends the entry no card; its evidence is the agent's, by id.
+  const records = await liveRecords(db, orgid, groups.flat(), reader);
   const recordsByUrn = new Map(records.map((r) => [r.urn, r]));
   const truncated = cs.truncated || vs.truncated || cut;
   const agents: AgentFitness[] = [];

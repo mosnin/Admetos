@@ -1339,6 +1339,107 @@ describe("the Graph: nodes, neighbours, search (ADR 0067)", () => {
   });
 });
 
+describe("who may read a record in the graph (ObjectAudience)", () => {
+  const PROJECT = "urn:admetos:operate:project:p1";
+  const SECRET = "urn:admetos:operate:task:private1";
+  const OPEN = "urn:admetos:operate:task:open1";
+  const CLAIM = "urn:admetos:operate:claim:k1";
+  const FOLDER = "urn:admetos:drive:folder:f1";
+  const TEAM = "tem_" + "a".repeat(26);
+  const OWNER = "usr_owner0001";
+  const at = (s: number) => new Date(Date.UTC(2026, 11, 7, 12, 0, s)).toISOString();
+  const objEvent = (app: string, subject: string, type: string, time: string, data: unknown) =>
+    ev(app, ORG_A.id, { type: `com.admetos.${app}.${type}`, subject, time, data: data as Record<string, unknown> });
+  async function publish(app: string, e: EventEnvelope) {
+    const r = await h.call("POST", "/v1/events", await token({ app, org: ORG_A, scope: "events:publish" }), { events: [e] });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+  }
+  const as = {
+    owner: () => token({ app: "accounts", org: { ...ORG_A, role: "member" }, scope: "events:read", sub: OWNER }),
+    teammate: () => token({ app: "accounts", org: { ...ORG_A, role: "member", teams: [TEAM] }, scope: "events:read", sub: "usr_teammate1" }),
+    member: () => token({ app: "accounts", org: { ...ORG_A, role: "member" }, scope: "events:read", sub: "usr_someone01" }),
+    admin: () => token({ app: "accounts", org: ORG_A, scope: "events:read", sub: "usr_admin0001" }),
+    // An installation reading for nobody in particular: the MCP gateway's graph token, a Slack unfurl.
+    machine: () => token({ app: "messaging", org: { ...ORG_A, role: "app" }, scope: "events:read", sub: "messaging" }),
+    ownApp: () => token({ app: "operate", org: { ...ORG_A, role: "app" }, scope: "events:read", sub: "operate" }),
+  };
+  type Who = keyof typeof as;
+  const get = async (who: Who, path: string) => h.call("GET", path, await as[who]());
+
+  /** A project with an open task and a task only its owner and one team may read, a claim about the private one. */
+  async function seed() {
+    await publish("operate", objEvent("operate", PROJECT, "project.created", at(1), { object: { is: "work", title: "Launch", state: "active" } }));
+    await publish("operate", objEvent("operate", OPEN, "task.created", at(2), { object: { is: "work", title: "Book the venue", state: "open" }, links: [{ rel: "part_of", urn: PROJECT }] }));
+    await publish("operate", objEvent("operate", SECRET, "task.created", at(3), {
+      object: { is: "work", title: "Negotiate the Smith severance", state: "open" },
+      links: [{ rel: "part_of", urn: PROJECT, title: "Launch" }],
+      audience: { principals: [OWNER], teams: [TEAM] },
+    }));
+    await publish("operate", objEvent("operate", OPEN, "task.updated", at(4), { links: [{ rel: "blocked_by", urn: SECRET, is: "work", title: "Negotiate the Smith severance" }] }));
+    await publish("operate", objEvent("operate", CLAIM, "claim.made", at(5), { object: { is: "claim", title: "Smith signs by Friday", state: "open" }, links: [{ rel: "about", urn: SECRET }], audience: { principals: [OWNER] } }));
+  }
+
+  it("serves a restricted card only to its audience and its own app", async () => {
+    await seed();
+    for (const who of ["owner", "teammate", "ownApp"] as const) {
+      const r = await get(who, `/v1/objects/${SECRET}`);
+      expect(r.status, who).toBe(200);
+      expect((r.json.card as { title: string }).title).toBe("Negotiate the Smith severance");
+    }
+    // Not an admin either: a private space is private to its people, whatever their role.
+    for (const who of ["member", "admin", "machine"] as const) expect((await get(who, `/v1/objects/${SECRET}`)).status, who).toBe(404);
+    // The workspace's cards are everyone's, as before.
+    for (const who of ["member", "machine"] as const) expect((await get(who, `/v1/objects/${OPEN}`)).status, who).toBe(200);
+  });
+
+  it("leaves the record out of every link, node, neighbourhood and search a reader outside it gets", async () => {
+    await seed();
+    for (const who of ["member", "machine"] as const) {
+      expect((await get(who, `/v1/links?urn=${SECRET}`)).status, who).toBe(404);
+      const project = await get(who, `/v1/links?urn=${PROJECT}&direction=incoming`);
+      expect((project.json.incoming as { urn: string }[]).map((l) => l.urn), who).toEqual([OPEN]);
+      const open = await get(who, `/v1/links?urn=${OPEN}&direction=outgoing`);
+      expect(JSON.stringify(open.json), who).not.toContain("Smith");
+      expect((await get(who, `/v1/graph/nodes/${SECRET}`)).status, who).toBe(404);
+      expect((await get(who, `/v1/graph/neighbours?urn=${SECRET}`)).status, who).toBe(404);
+      const around = await get(who, `/v1/graph/neighbours?urn=${PROJECT}&depth=3`);
+      expect(JSON.stringify(around.json), who).not.toContain(SECRET);
+      expect(JSON.stringify(around.json), who).not.toContain("Smith");
+      expect((await get(who, "/v1/graph/search?q=smith")).json.nodes, who).toEqual([]);
+      const node = await get(who, `/v1/graph/nodes/${OPEN}`);
+      expect(node.status).toBe(200);
+      expect(node.json.claims, who).toEqual([]);
+    }
+    // Its audience reads all of it.
+    const around = await get("owner", `/v1/graph/neighbours?urn=${PROJECT}&depth=2`);
+    expect((around.json.nodes as { id: string }[]).map((n) => n.id)).toEqual(expect.arrayContaining([SECRET, CLAIM]));
+    expect(((await get("owner", "/v1/graph/search?q=smith")).json.nodes as { id: string }[]).map((n) => n.id).sort()).toEqual([CLAIM, SECRET].sort());
+    expect(((await get("teammate", "/v1/graph/search?q=smith")).json.nodes as { id: string }[]).map((n) => n.id)).toEqual([SECRET]);
+    expect(((await get("teammate", `/v1/links?urn=${PROJECT}&direction=incoming`)).json.incoming as { urn: string }[]).map((l) => l.urn).sort()).toEqual([OPEN, SECRET].sort());
+    // The claim names the owner alone: the team reads the task, not the claim.
+    expect(((await get("owner", `/v1/graph/nodes/${SECRET}`)).json.claims as { urn: string }[]).map((c) => c.urn)).toEqual([CLAIM]);
+    expect((await get("teammate", `/v1/graph/nodes/${SECRET}`)).json.claims).toEqual([]);
+  });
+
+  it("follows the newest card: a record made public is everyone's, and made private again is not", async () => {
+    await seed();
+    await publish("operate", objEvent("operate", SECRET, "task.updated", at(10), { object: { is: "work", title: "Severance agreed", state: "done" } }));
+    expect((await get("member", `/v1/objects/${SECRET}`)).status).toBe(200);
+    await publish("operate", objEvent("operate", SECRET, "task.updated", at(11), { object: { is: "work", title: "Reopened", state: "open" }, audience: { principals: [OWNER] } }));
+    expect((await get("member", `/v1/objects/${SECRET}`)).status).toBe(404);
+    expect((await get("teammate", `/v1/objects/${SECRET}`)).status).toBe(404);
+  });
+
+  it("keeps a remembered Drive folder's events out of the node's recent events", async () => {
+    await publish("drive", objEvent("drive", FOLDER, "folder.updated", at(1), { object: { is: "document", title: "Board notes" } }));
+    const memory = ev("drive", ORG_A.id, { type: "com.admetos.drive.memory.file_added", subject: FOLDER, time: at(2), data: { org: ORG_A.id, fileId: "fil_1", folderId: "fld_1", versionId: "ver_1" } });
+    await publish("drive", memory);
+    const node = await get("member", `/v1/graph/nodes/${FOLDER}`);
+    expect(node.status).toBe(200);
+    expect((node.json.recent as { type: string }[]).map((e) => e.type)).toEqual(["com.admetos.drive.folder.updated"]);
+  });
+});
+
 describe("the fitness ledger over HTTP (ADR 0068)", () => {
   const AGT_ID = "agt_builder0001";
   const GOV = `urn:admetos:govern:agent:${AGT_ID}`;

@@ -1,0 +1,76 @@
+import { APP_ROLE, AGENT_ROLE, EVENT_RECEIVERS, ObjectAudience, agentIdFromSubject, type AccessTokenClaims } from "@admetos/contracts";
+
+/**
+ * Who reads the shared graph, and which records they may read (specs/events.md,
+ * "Shared graph"). A record whose card names an `audience` is served only to
+ * someone in it, or to its own app; every other card is the whole workspace's.
+ *
+ * A person is named by their token's `sub` and their teams (`org.teams`), an
+ * agent by its `sub` and its `agt_` id. A machine token speaks for an app, not
+ * for anyone, so it is in no audience: it reads only the workspace's cards and
+ * its own app's. That is the case for the MCP gateway's graph token and for an
+ * installation reading on someone's behalf (a Slack unfurl).
+ */
+export interface Reader {
+  app: string;
+  principals: readonly string[];
+  teams: readonly string[];
+}
+
+export function readerOf(claims: AccessTokenClaims & { app: string }): Reader {
+  const role = claims.org.role;
+  if (role === APP_ROLE) return { app: claims.app, principals: [], teams: [] };
+  if (role === AGENT_ROLE) {
+    const agent = agentIdFromSubject(claims.sub);
+    return { app: claims.app, principals: agent ? [claims.sub, agent] : [claims.sub], teams: [] };
+  }
+  return { app: claims.app, principals: [claims.sub], teams: claims.org.teams ?? [] };
+}
+
+/** A record as the graph stores it: its owning app and its `audience` column (JSON, or null for the workspace). */
+export interface Audienced {
+  app: string;
+  audience: string | null;
+}
+
+/**
+ * Whether `reader` may read the record. A stored audience that no longer parses
+ * is read as naming no one: a record never becomes the workspace's by mistake.
+ */
+export function mayRead(reader: Reader, row: Audienced): boolean {
+  if (row.audience === null) return true;
+  if (row.app === reader.app) return true;
+  let audience: ObjectAudience;
+  try {
+    const parsed = ObjectAudience.safeParse(JSON.parse(row.audience));
+    if (!parsed.success) return false;
+    audience = parsed.data;
+  } catch {
+    return false;
+  }
+  return audience.principals.some((p) => reader.principals.includes(p)) || audience.teams.some((t) => reader.teams.includes(t));
+}
+
+/**
+ * The URNs among `urns` that `reader` may not read: records with a live card
+ * whose audience leaves them out. A URN the graph holds no card for is not
+ * hidden (it is a bare reference). One query, the URNs as one JSON array.
+ */
+export async function hiddenAmong(db: D1Database, orgid: string, urns: readonly string[], reader: Reader): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!urns.length) return out;
+  const { results } = await db
+    .prepare(`SELECT urn, app, audience FROM objects WHERE orgid = ? AND deleted = 0 AND audience IS NOT NULL AND urn IN (SELECT value FROM json_each(?))`)
+    .bind(orgid, JSON.stringify(urns))
+    .all<{ urn: string } & Audienced>();
+  for (const r of results) if (!mayRead(reader, r)) out.add(r.urn);
+  return out;
+}
+
+/**
+ * The org-wide views leave out events only named apps may receive
+ * (`EVENT_RECEIVERS`, a remembered Drive folder's events): no one app's own.
+ * Append to a `WHERE` on `events` and bind `RESTRICTED_ARGS` in its place.
+ */
+export const RESTRICTED_SQL = EVENT_RECEIVERS.map(() => " AND substr(type, 1, length(?)) <> ?").join("");
+export const RESTRICTED_ARGS: readonly string[] = EVENT_RECEIVERS.flatMap((r) => [r.prefix, r.prefix]);

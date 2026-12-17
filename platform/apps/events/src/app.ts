@@ -17,7 +17,6 @@ import {
   dataBytes,
   hasScope,
   matchesFilter,
-  EVENT_RECEIVERS,
   mayReceiveEvent,
   ObjectUrn,
   UniversalKind,
@@ -34,6 +33,7 @@ import { outboxInsert, sendOutbox } from "./outbox.js";
 import { sealSecret, secretAad } from "./secrets.js";
 import { decodeCursor, graphStatements, readLinks, readObject } from "./graph.js";
 import { MAX_DEPTH, MAX_NODES, readNeighbours, readNodeView, searchNodes } from "./node.js";
+import { RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, readerOf } from "./audience.js";
 import { MAX_RANKED, readAgentFitness, readFitnessRanking } from "./fitness.js";
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 import { createLogger, currentTrace, errorFields, formatTraceparent, setSpanAttributes } from "@admetos/sdk/trace";
@@ -148,10 +148,6 @@ const FailuresQuery = z.object({
   after: z.string().regex(/^dl_\d{1,15}$/).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
-
-// The org-wide activity view leaves out events only named apps may receive (EVENT_RECEIVERS): no one app's own.
-const RESTRICTED_SQL = EVENT_RECEIVERS.map(() => " AND substr(type, 1, length(?)) <> ?").join("");
-const RESTRICTED_ARGS = EVENT_RECEIVERS.flatMap((r) => [r.prefix, r.prefix]);
 
 export function createApp(deps: Deps) {
   const app = new Hono<Env>();
@@ -506,7 +502,7 @@ export function createApp(deps: Deps) {
   app.get("/v1/objects/:urn", requires("events:read"), async (c) => {
     const urn = ObjectUrn.safeParse(c.req.param("urn"));
     if (!urn.success) return c.json({ error: "not an object urn" }, 400);
-    const object = await readObject(db, c.get("claims").org.id, urn.data);
+    const object = await readObject(db, c.get("claims").org.id, urn.data, readerOf(c.get("claims")));
     if (!object) return c.json({ error: "not found" }, 404);
     return c.json(object);
   });
@@ -523,11 +519,14 @@ export function createApp(deps: Deps) {
       if (!after) return c.json({ error: "invalid cursor" }, 400);
     }
     const orgid = c.get("claims").org.id;
+    const reader = readerOf(c.get("claims"));
+    // A record the reader may not read has no links for them: the same answer as a record the graph does not hold.
+    if ((await hiddenAmong(db, orgid, [urn], reader)).size) return c.json({ error: "not found" }, 404);
     const body: Record<string, unknown> = { urn };
     const next: Record<string, string | null> = {};
     for (const d of ["outgoing", "incoming"] as const) {
       if (direction !== "both" && direction !== d) continue;
-      const page = await readLinks(db, orgid, urn, d, limit, after);
+      const page = await readLinks(db, orgid, urn, d, limit, after, reader);
       body[d] = page.links;
       next[d] = page.next;
     }
@@ -539,7 +538,7 @@ export function createApp(deps: Deps) {
   app.get("/v1/graph/nodes/:urn", requires("events:read"), async (c) => {
     const urn = ObjectUrn.safeParse(c.req.param("urn"));
     if (!urn.success) return c.json({ error: "not an object urn" }, 400);
-    const node = await readNodeView(db, c.get("claims").org.id, urn.data);
+    const node = await readNodeView(db, c.get("claims").org.id, urn.data, readerOf(c.get("claims")));
     if (!node) return c.json({ error: "not found" }, 404);
     return c.json(node);
   });
@@ -547,7 +546,9 @@ export function createApp(deps: Deps) {
   app.get("/v1/graph/neighbours", requires("events:read"), async (c) => {
     const q = NeighboursQuery.safeParse(c.req.query());
     if (!q.success) return c.json({ error: "invalid query", issues: q.error.issues }, 400);
-    return c.json(await readNeighbours(db, c.get("claims").org.id, q.data.urn, q.data.depth, q.data.limit));
+    const around = await readNeighbours(db, c.get("claims").org.id, q.data.urn, q.data.depth, q.data.limit, readerOf(c.get("claims")));
+    if (!around) return c.json({ error: "not found" }, 404);
+    return c.json(around);
   });
 
   app.get("/v1/graph/search", requires("events:read"), async (c) => {
@@ -558,7 +559,7 @@ export function createApp(deps: Deps) {
       ...(q.data.app ? { app: q.data.app } : {}),
       ...(q.data.q ? { text: q.data.q } : {}),
       limit: q.data.limit,
-    });
+    }, readerOf(c.get("claims")));
     return c.json({ nodes });
   });
 
@@ -567,7 +568,7 @@ export function createApp(deps: Deps) {
   app.get("/v1/fitness/agents", requires("events:read"), async (c) => {
     const q = FitnessQuery.safeParse(c.req.query());
     if (!q.success) return c.json({ error: "invalid query", issues: q.error.issues }, 400);
-    return c.json(await readFitnessRanking(db, c.get("claims").org.id, q.data.days, q.data.limit, clock()));
+    return c.json(await readFitnessRanking(db, c.get("claims").org.id, q.data.days, q.data.limit, clock(), readerOf(c.get("claims"))));
   });
 
   app.get("/v1/fitness/agents/:urn", requires("events:read"), async (c) => {
@@ -575,7 +576,7 @@ export function createApp(deps: Deps) {
     if (!urn.success) return c.json({ error: "not an object urn" }, 400);
     const q = FitnessQuery.safeParse(c.req.query());
     if (!q.success) return c.json({ error: "invalid query", issues: q.error.issues }, 400);
-    const entry = await readAgentFitness(db, c.get("claims").org.id, urn.data, q.data.days, clock());
+    const entry = await readAgentFitness(db, c.get("claims").org.id, urn.data, q.data.days, clock(), readerOf(c.get("claims")));
     if (!entry) return c.json({ error: "not found" }, 404);
     return c.json(entry);
   });
