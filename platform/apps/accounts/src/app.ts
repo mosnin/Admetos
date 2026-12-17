@@ -199,8 +199,9 @@ export function safeNext(value: string | undefined | null): string | undefined {
   const url = new URL(value, NEXT_BASE);
   if (url.origin !== NEXT_BASE) return undefined;
   const path = `${url.pathname}${url.search}${url.hash}`;
-  // Normalizing can leave a network path (`/a/..//evil.example/` becomes `//evil.example/`), so the
-  // answer is read once more as a browser will read it.
+  // Normalizing can leave a network path (`/a/..//evil.example/` becomes `//evil.example/`, and
+  // `/a/..//[/` one no URL parser accepts), so the answer is read once more as a browser will read it.
+  if (path.startsWith("//") || !URL.canParse(path, NEXT_BASE)) return undefined;
   return new URL(path, NEXT_BASE).origin === NEXT_BASE ? path : undefined;
 }
 

@@ -22,6 +22,7 @@ describe("where a sign-in continues to", () => {
       "/a/../..//evil.example/x?y#z",
       "/./..//evil.example/",
       "/%2e%2e//evil.example/",
+      "/a/..//[/",
       "/\\evil.example/",
       "/\t/evil.example/",
       "/\n/evil.example/",
@@ -42,7 +43,7 @@ describe("where a sign-in continues to", () => {
   it("never sends a signed-in person to another origin from /verify", async () => {
     const env = await setup();
     const ada = await person(env, "ada@example.com");
-    for (const next of ["/\t/evil.example/", "/\\/evil.example/", "//evil.example/", "/a/..//evil.example/"]) {
+    for (const next of ["/\t/evil.example/", "/\\/evil.example/", "//evil.example/", "/a/..//evil.example/", "/a/..//[/"]) {
       const res = await ada.browser.fetch(`/verify?next=${encodeURIComponent(next)}`);
       expect(res.status, JSON.stringify(next)).toBe(302);
       expect(landsOn(res.headers.get("location")), JSON.stringify(next)).toBe(new URL(ISSUER).origin);
