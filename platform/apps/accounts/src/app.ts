@@ -298,6 +298,8 @@ const WAIT_TO_RESEND = "Wait a minute before sending another";
 const START_AGAIN = "That took too long. Start again.";
 const GOOGLE_FAILED = "Google sign-in didn't work. Try again.";
 const HUMAN_CHECK_FAILED = "We couldn't confirm you're a person. Try again.";
+/** How long a passed check covers sending a new code to the same address, from the same browser. */
+const HUMAN_PASS_SECONDS = 15 * 60;
 const GOOGLE_UNVERIFIED = "Google hasn't verified that email. Continue with email instead.";
 /** Starts of a Google sign-in per network address, per window: each one writes a row. */
 const GOOGLE_STARTS_MAX = 30;
@@ -396,6 +398,27 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   async function passedHumanCheck(c: Context, f: Record<string, string | undefined>): Promise<boolean> {
     if (!humanCheck) return true;
     return humanCheck.verify(f[humanCheck.field] || undefined, ipOf(c));
+  }
+
+  // A passed check is good for this browser and this address for a while: "Send a new code" on the code
+  // page carries no token of its own, so it needs the pass the email step earned. Signed, `__Host-` on https.
+  const humanPassCookie = issuer.startsWith("https:") ? "__Host-human_pass" : "human_pass";
+  const humanPassSecure = issuer.startsWith("https:") ? "; Secure" : "";
+
+  async function humanPass(email: string): Promise<string> {
+    const value = `${Math.floor(Date.now() / 1000) + HUMAN_PASS_SECONDS}:${email}`;
+    const signed = encodeURIComponent(`${value}.${await makeSignature(value, (await auth.$context).secret)}`);
+    return `${humanPassCookie}=${signed}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${HUMAN_PASS_SECONDS}${humanPassSecure}`;
+  }
+
+  /** With a check configured, whether this browser passed it for `email` on the email step, recently. Without one, always. */
+  async function heldHumanPass(c: Context, email: string): Promise<boolean> {
+    if (!humanCheck) return true;
+    const values = cookieValues(c.req.header("cookie"), humanPassCookie);
+    const value = values.length === 1 ? await verifiedCookieValue(values[0]!, (await auth.$context).secret) : undefined;
+    const colon = value?.indexOf(":") ?? -1;
+    if (!value || colon < 1) return false;
+    return Number(value.slice(0, colon)) > Date.now() / 1000 && value.slice(colon + 1) === email;
   }
 
   /** Count an action under `key`; false once `max` were counted in the window (limits.ts, durable in D1). */
@@ -677,7 +700,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const sent = await sendCode(c, email, "sign-in");
     if (sent === "limited") return tooManyPage();
     if (sent === "failed") return loginPage({ ...r, email, error: CODE_NOT_SENT }, 502);
-    return codePage({ ...r, email });
+    return humanCheck ? withCookies(codePage({ ...r, email }), [await humanPass(email)]) : codePage({ ...r, email });
   });
 
   app.post("/login/resend", async (c) => {
@@ -686,6 +709,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const r = resumeOf(f);
     const email = normalEmail(f.email);
     if (!email) return loginPage({ ...r, error: "Enter a valid email" }, 400);
+    // Sending a code signs a new address up, so it needs the check the email step passed.
+    if (!(await heldHumanPass(c, email))) return loginPage({ ...r, email, error: HUMAN_CHECK_FAILED, emailValid: true }, 400);
     const sent = await sendCode(c, email, "sign-in");
     if (sent === "limited") return tooManyPage();
     if (sent === "wait") return codePage({ ...r, email, error: WAIT_TO_RESEND }, 429);
