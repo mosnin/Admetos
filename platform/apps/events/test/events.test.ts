@@ -3640,6 +3640,27 @@ describe("the agent registry (ADR 0055)", () => {
     expect((await registry(ORG_B)).json.agents).toEqual([]);
   });
 
+  it("lists a restricted agent record, and identity links to it, only for its audience and its own app", async () => {
+    const HIDDEN = "urn:admetos:podium:agent:hidden1";
+    await seed();
+    await publish("podium", ev("podium", ORG_A.id, { type: "com.admetos.podium.agent.updated", subject: HIDDEN, time: at(3), data: { object: { is: "agent", title: "Severance bot", owner: { urn: accountsUrn("person", OWNER_SUB) } }, audience: { principals: [OWNER_SUB] } } }));
+    // A readable record that says it is the hidden one.
+    await publish("operate", agentEvent("operate", "urn:admetos:operate:agent:a2", 4, { title: "Helper" }, [{ rel: "same_as", urn: HIDDEN }]));
+    const listing = async (tok: string) => JSON.stringify((await h.call("GET", "/v1/agents", tok)).json);
+    const someone = await listing(await person(MEMBER, "usr_someone01"));
+    expect(someone).not.toContain(HIDDEN);
+    expect(someone).not.toContain("Severance bot");
+    expect(someone).toContain("Helper");
+    // An admin outside the audience reads the registry as anyone outside it does.
+    expect(await listing(await person(ORG_A, "usr_admin0001"))).not.toContain(HIDDEN);
+    // Its audience and its own app see it, and the link that joins it to Helper.
+    const owner = (await h.call("GET", "/v1/agents", await person(MEMBER, OWNER_SUB))).json.agents as { records: { urn: string }[] }[];
+    expect(owner.find((a) => a.records.some((r) => r.urn === HIDDEN))!.records.map((r) => r.urn)).toContain("urn:admetos:operate:agent:a2");
+    expect(await listing(await token({ app: "podium", org: { ...ORG_A, role: "app" } as unknown as OrgClaim, scope: "events:read", sub: "podium" }))).toContain(HIDDEN);
+    // A member outside it is told the record is not there, not that they may not hold it.
+    expect((await h.call("POST", "/v1/agents/holds", await person(MEMBER, "usr_someone01"), { urn: HIDDEN, kind: "pause", reason: "owner" })).status).toBe(404);
+  });
+
   it("lets an org admin hold an agent, announces it once, and shows it in the registry", async () => {
     await seed();
     const body = { urn: OPERATE, kind: "pause", reason: "admin" };
