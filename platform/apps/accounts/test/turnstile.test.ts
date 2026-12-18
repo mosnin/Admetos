@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TURNSTILE_FIELD, TURNSTILE_VERIFY_URL, fakeHumanCheck, turnstile, turnstileFromEnv } from "../src/turnstile.js";
+import { makeSignature } from "better-auth/crypto";
 import { Browser, ISSUER, setup } from "./helpers.js";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const PASSWORD = "correct horse battery";
 
@@ -55,6 +60,57 @@ describe("sign-in with a human check", () => {
     expect(ok.status).toBe(200);
     expect(env.mail.filter((m) => m.to === "ada@example.com")).toHaveLength(1);
     expect(check.asked).toEqual([undefined, "forged", "pass"]);
+  });
+
+  it("sends a new code, and so signs nobody up, only after the email step passed the check in this browser", async () => {
+    const check = fakeHumanCheck("pass");
+    const env = await setup({ humanCheck: check });
+    const sentTo = (email: string) => env.mail.filter((m) => m.to === email).length;
+
+    // Straight to "Send a new code": no pass, no code, no account.
+    const bot = await new Browser(env).post("/login/resend", { email: "bot@example.com" });
+    expect(bot.status).toBe(400);
+    expect(await bot.text()).toContain("We couldn&#39;t confirm you&#39;re a person. Try again.");
+    expect(sentTo("bot@example.com")).toBe(0);
+
+    const browser = new Browser(env);
+    expect((await browser.post("/login", { email: "ada@example.com", [check.field]: "pass" })).status).toBe(200);
+    // The pass is for that address only.
+    expect((await browser.post("/login/resend", { email: "bot@example.com" })).status).toBe(400);
+    expect(sentTo("bot@example.com")).toBe(0);
+    // And for that browser only.
+    expect((await new Browser(env).post("/login/resend", { email: "ada@example.com" })).status).toBe(400);
+    // A minute later the same browser gets a new code without a second check.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(Date.now() + 61_000));
+    const resent = await browser.post("/login/resend", { email: "ada@example.com" });
+    expect(resent.status).toBe(200);
+    expect(sentTo("ada@example.com")).toBe(2);
+    // Once the pass has run out, it is back to the email step.
+    vi.setSystemTime(new Date(Date.now() + 16 * 60_000));
+    expect((await browser.post("/login/resend", { email: "ada@example.com" })).status).toBe(400);
+    expect(sentTo("ada@example.com")).toBe(2);
+    expect(env.sqlite.prepare(`select count(*) as n from "user" where "email" = ?`).get("bot@example.com")).toEqual({ n: 0 });
+  });
+
+  it("takes a pass only from a value signed as a pass", async () => {
+    const check = fakeHumanCheck("pass");
+    const env = await setup({ humanCheck: check });
+    const secret = (await env.auth.$context).secret;
+    const resend = async (value: string) => {
+      const cookie = `__Host-human_pass=${encodeURIComponent(`${value}.${await makeSignature(value, secret)}`)}`;
+      return env.app.request(new URL("/login/resend", ISSUER).toString(), {
+        method: "POST",
+        headers: { cookie, origin: ISSUER, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ email: "ada@example.com" }).toString(),
+      });
+    };
+    const expires = Math.floor(Date.now() / 1000) + 600;
+    // Signed with the same secret, but not as a pass: refused.
+    expect((await resend(`${expires}:ada@example.com`)).status).toBe(400);
+    expect(env.mail.filter((m) => m.to === "ada@example.com")).toHaveLength(0);
+    // The same value signed as a pass is taken.
+    expect((await resend(`human_pass:${expires}:ada@example.com`)).status).toBe(200);
   });
 
   it("checks no password without a passing token", async () => {

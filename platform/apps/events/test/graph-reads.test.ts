@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { readNeighbours, searchNodes } from "../src/node.js";
 import { testD1 } from "./d1.js";
+import type { Reader } from "../src/audience.js";
+
+const MEMBER: Reader = { app: "accounts", principals: ["usr_member01"], teams: [] };
 
 const ORG = "org_graph";
 const card = (title: string) => JSON.stringify({ is: "work", title, state: "open" });
@@ -23,7 +26,7 @@ describe("graph reads at D1's limits", () => {
       g.link(task, "part_of", root);
       g.link(`urn:admetos:operate:comment:c${i}`, "part_of", task);
     }
-    const n = await readNeighbours(g.d1, ORG, root, 2, 200);
+    const n = (await readNeighbours(g.d1, ORG, root, 2, 200, MEMBER))!;
     expect(n.nodes.filter((x) => x.depth === 1)).toHaveLength(60);
     expect(n.nodes.filter((x) => x.depth === 2)).toHaveLength(60);
     expect(n.truncated).toBe(false);
@@ -35,7 +38,7 @@ describe("graph reads at D1's limits", () => {
     many.forEach((u, i) => g.obj(u, "Ada deck", 100 + i));
     for (let i = 1; i < many.length; i++) g.link(many[0]!, "same_as", many[i]!);
     g.obj("urn:admetos:operate:task:old", "Old deck", 1);
-    const found = await searchNodes(g.d1, ORG, { text: "deck", limit: 2 });
+    const found = await searchNodes(g.d1, ORG, { text: "deck", limit: 2 }, MEMBER);
     expect(found).toHaveLength(2);
     expect(found[1]!.urns).toContain("urn:admetos:operate:task:old");
   });

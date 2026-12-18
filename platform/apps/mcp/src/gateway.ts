@@ -1731,6 +1731,29 @@ export function createGateway(deps: GatewayDeps) {
     }
   }
 
+  /**
+   * A read of the workspace graph hands the caller cards, titles and link
+   * hints that products wrote, often from text that came from outside the org
+   * (a mail's subject, a contact's name, a call's notes). It labels the chain
+   * like an untrusted tool's answer (ADR 0040) and says so on the answer (ADR
+   * 0077), so what the caller does next with that text is checked as such. If
+   * the label cannot be recorded the answer is withheld. The gateway's own
+   * refusals (an error result) carry no label.
+   */
+  async function graphRead(caller: Caller, tool: string, read: Promise<ToolResult>): Promise<ToolResult> {
+    const since = new Date(now()).toISOString();
+    const result = await read;
+    if (result.isError) return result;
+    const label: TaintLabel = { since, app: GRAPH_TAINT_APP, tool };
+    try {
+      await taint.mark(taintKey(policyPrincipal(caller)), label);
+    } catch (err) {
+      log({ event: "mcp.taint_unrecorded", org: caller.org.id, app: GRAPH_TAINT_APP, tool, principal: caller.kind, reason: reason(err) });
+      return { isError: true, content: [{ type: "text", text: "The workspace graph answered, but its answer was withheld: it may carry content from outside the org and could not be labelled. Try again shortly." }] };
+    }
+    return withLabel(result as unknown as Record<string, unknown>, label) as unknown as ToolResult;
+  }
+
   function core(caller: Caller, token: string, name: string, args: Record<string, unknown>): Promise<ToolResult> {
     switch (name) {
       case "admetos_search":
@@ -1740,17 +1763,17 @@ export function createGateway(deps: GatewayDeps) {
       case "admetos_call":
         return call(caller, token, args);
       case "admetos_object":
-        return object(caller, token, args);
+        return graphRead(caller, name, object(caller, token, args));
       case "admetos_brief":
-        return brief(caller, token, args);
+        return graphRead(caller, name, brief(caller, token, args));
       case "admetos_fitness":
-        return fitness(caller, token, args);
+        return graphRead(caller, name, fitness(caller, token, args));
       case "admetos_approval":
         return followApproval(caller, token, args, true);
       case "admetos_undo":
         return undo(caller, token, args);
       default:
-        return related(caller, token, args);
+        return graphRead(caller, name, related(caller, token, args));
     }
   }
 
@@ -2082,6 +2105,9 @@ const NOTHING_RAN = new WeakSet<object>();
 /** Results that say the app could not be reached, as opposed to an answer from it. */
 const UNAVAILABLE = new WeakSet<object>();
 const RAN_WITHHELD = new WeakSet<object>();
+
+/** The app a graph read's taint label names: the platform's own graph, not any one product's tool. */
+export const GRAPH_TAINT_APP = "admetos";
 const CORE_NAMES = new Set<string>(CORE_TOOLS.map((c) => c.name));
 
 /** What the installed manifest declares about one tool, if anything. */

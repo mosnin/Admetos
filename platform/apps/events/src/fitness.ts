@@ -24,6 +24,7 @@ import {
   type VerdictOutcome,
 } from "@admetos/contracts";
 import { canonical, identities, liveRecords, readNode, type NodeRecord } from "./node.js";
+import { hiddenAmong, readableArgs, readableSql, type Reader } from "./audience.js";
 
 /**
  * The fitness ledger (ADR 0068): each agent's track record, read from events
@@ -189,7 +190,7 @@ export function verificationFact(r: VerificationRow): VerificationFact | null {
  * Claims and billing lines in the window, newest first, at most
  * `MAX_EVIDENCE_ROWS`; only those naming `agentIds` when given.
  */
-export async function readClaimsAndSpend(db: D1Database, orgid: string, w: Window, agentIds: readonly string[] | null) {
+export async function readClaimsAndSpend(db: D1Database, orgid: string, w: Window, agentIds: readonly string[] | null, reader: Reader) {
   const only = agentIds
     ? `AND (json_extract(envelope, '$.data.claim.claimant.id') IN (SELECT value FROM json_each(?4))
             OR json_extract(envelope, '$.data.agentId') IN (SELECT value FROM json_each(?4)))`
@@ -201,12 +202,12 @@ export async function readClaimsAndSpend(db: D1Database, orgid: string, w: Windo
               json_extract(envelope, '$.data.verdict') AS verdict,
               json_extract(envelope, '$.data.agentId') AS agent_id,
               json_extract(envelope, '$.data.amountMicros') AS amount
-       FROM events
-       WHERE orgid = ?1 AND received_at >= ?2 AND received_at <= ?3 AND ${EVIDENCE_TYPES_SQL}
-         AND publisher_org = ?1 AND type NOT LIKE 'com.admetos.%.verification.%' ${only}
+       FROM events ${EVIDENCE_RECORD_JOIN}
+       WHERE events.orgid = ?1 AND received_at >= ?2 AND received_at <= ?3 AND ${EVIDENCE_TYPES_SQL}
+         AND publisher_org = ?1 AND type NOT LIKE 'com.admetos.%.verification.%' ${only} AND ${readableSql(6)}
        ORDER BY received_at DESC, seq DESC LIMIT ?5`,
     )
-    .bind(orgid, w.from, w.to, JSON.stringify(agentIds ?? []), MAX_EVIDENCE_ROWS + 1)
+    .bind(orgid, w.from, w.to, JSON.stringify(agentIds ?? []), MAX_EVIDENCE_ROWS + 1, ...readableArgs(reader))
     .all<ClaimRow>();
   const facts: (ClaimFact | SpendFact)[] = [];
   for (const r of results.slice(0, MAX_EVIDENCE_ROWS)) {
@@ -216,8 +217,14 @@ export async function readClaimsAndSpend(db: D1Database, orgid: string, w: Windo
   return { facts, truncated: results.length > MAX_EVIDENCE_ROWS };
 }
 
+/**
+ * The record an evidence event is about (a claim, a run), for the reader's audience check: evidence about a
+ * record the reader may not read is left out of the ledger, as the record is left out of the graph.
+ */
+const EVIDENCE_RECORD_JOIN = "LEFT JOIN objects o ON o.orgid = events.orgid AND o.urn = events.subject";
+
 /** Verification runs in the window, newest first, at most `MAX_EVIDENCE_ROWS`; only those about `subjects` when given. */
-export async function readVerifications(db: D1Database, orgid: string, w: Window, subjects: readonly string[] | null) {
+export async function readVerifications(db: D1Database, orgid: string, w: Window, subjects: readonly string[] | null, reader: Reader) {
   const only = subjects
     ? `AND (json_extract(envelope, '$.data.subjectUrn') IN (SELECT value FROM json_each(?4))
             OR EXISTS (SELECT 1 FROM json_each(envelope, '$.data.links') AS l
@@ -229,12 +236,12 @@ export async function readVerifications(db: D1Database, orgid: string, w: Window
               json_extract(envelope, '$.data.subjectUrn') AS about,
               json_extract(envelope, '$.data.links') AS links,
               json_extract(envelope, '$.data.suite') AS suite
-       FROM events
-       WHERE orgid = ?1 AND received_at >= ?2 AND received_at <= ?3 AND ${EVIDENCE_TYPES_SQL}
-         AND publisher_org = ?1 AND (type LIKE 'com.admetos.%.verification.passed' OR type LIKE 'com.admetos.%.verification.failed') ${only}
+       FROM events ${EVIDENCE_RECORD_JOIN}
+       WHERE events.orgid = ?1 AND received_at >= ?2 AND received_at <= ?3 AND ${EVIDENCE_TYPES_SQL}
+         AND publisher_org = ?1 AND (type LIKE 'com.admetos.%.verification.passed' OR type LIKE 'com.admetos.%.verification.failed') ${only} AND ${readableSql(6)}
        ORDER BY received_at DESC, seq DESC LIMIT ?5`,
     )
-    .bind(orgid, w.from, w.to, JSON.stringify(subjects ?? []), MAX_EVIDENCE_ROWS + 1)
+    .bind(orgid, w.from, w.to, JSON.stringify(subjects ?? []), MAX_EVIDENCE_ROWS + 1, ...readableArgs(reader))
     .all<VerificationRow>();
   const facts: VerificationFact[] = [];
   for (const r of results.slice(0, MAX_EVIDENCE_ROWS)) {
@@ -385,17 +392,17 @@ function isAgentNode(urns: readonly string[], records: readonly NodeRecord[]): b
   return agentIdsOf(urns).length > 0 || records.some((r) => r.card.is === "agent");
 }
 
-/** One agent's ledger entry, by any URN it is known under. Null when the URN's node is not an agent. */
-export async function readAgentFitness(db: D1Database, orgid: string, urn: string, days: number, now: number): Promise<AgentFitness | null> {
-  const node = await readNode(db, orgid, urn);
-  if (!isAgentNode(node.urns, node.records)) return null;
+/** One agent's ledger entry, by any URN it is known under. Null when the URN's node is not an agent, or not the reader's to read. */
+export async function readAgentFitness(db: D1Database, orgid: string, urn: string, days: number, now: number, reader: Reader): Promise<AgentFitness | null> {
+  const node = await readNode(db, orgid, urn, reader);
+  if (!node || !isAgentNode(node.urns, node.records)) return null;
   const w = fitnessWindow(now, days);
   const ids = agentIdsOf(node.urns);
-  const cs = ids.length ? await readClaimsAndSpend(db, orgid, w, ids) : { facts: [], truncated: false };
+  const cs = ids.length ? await readClaimsAndSpend(db, orgid, w, ids, reader) : { facts: [], truncated: false };
   const claims = claimStates(cs.facts);
   const subjects = new Set(node.urns);
   for (const s of claims.values()) subjects.add(s.subject);
-  const vs = await readVerifications(db, orgid, w, [...subjects]);
+  const vs = await readVerifications(db, orgid, w, [...subjects], reader);
   return ledgerEntry({
     id: node.id,
     urns: node.urns,
@@ -413,9 +420,9 @@ export async function readAgentFitness(db: D1Database, orgid: string, urn: strin
  * `limit`. Agents are found from what names them (claimants, billed agents,
  * verified agent records) and grouped by `same_as` in one walk.
  */
-export async function readFitnessRanking(db: D1Database, orgid: string, days: number, limit: number, now: number): Promise<{ agents: AgentFitness[]; truncated: boolean }> {
+export async function readFitnessRanking(db: D1Database, orgid: string, days: number, limit: number, now: number, reader: Reader): Promise<{ agents: AgentFitness[]; truncated: boolean }> {
   const w = fitnessWindow(now, days);
-  const [cs, vs] = await Promise.all([readClaimsAndSpend(db, orgid, w, null), readVerifications(db, orgid, w, null)]);
+  const [cs, vs] = await Promise.all([readClaimsAndSpend(db, orgid, w, null, reader), readVerifications(db, orgid, w, null, reader)]);
   const claims = claimStates(cs.facts);
   const seeds = new Set<string>();
   const named = new Set<string>();
@@ -426,13 +433,15 @@ export async function readFitnessRanking(db: D1Database, orgid: string, days: nu
   for (const v of vs.facts) if (parseUrn(v.about)?.kind === "agent") seeds.add(v.about);
   if (!seeds.size) return { agents: [], truncated: cs.truncated || vs.truncated };
 
-  const { groups, truncated: cut } = await identities(db, orgid, [...seeds]);
-  const records = await liveRecords(db, orgid, groups.flat());
+  const { groups: all, truncated: cut } = await identities(db, orgid, [...seeds]);
+  // A record the reader may not read is left out of the entry, its URN included, as `readNode` leaves it out.
+  const hidden = await hiddenAmong(db, orgid, all.flat(), reader);
+  const groups = all.filter((g) => g.some((u) => seeds.has(u))).map((g) => g.filter((u) => !hidden.has(u))).filter((g) => g.length > 0);
+  const records = await liveRecords(db, orgid, groups.flat(), reader);
   const recordsByUrn = new Map(records.map((r) => [r.urn, r]));
   const truncated = cs.truncated || vs.truncated || cut;
   const agents: AgentFitness[] = [];
   for (const urns of groups) {
-    if (!urns.some((u) => seeds.has(u))) continue;
     const mine = urns.map((u) => recordsByUrn.get(u)).filter((r): r is NodeRecord => r !== undefined);
     agents.push(ledgerEntry({ id: canonical(urns), urns, records: mine, claims, spend: cs.facts, verifications: vs.facts, window: w, truncated }));
   }

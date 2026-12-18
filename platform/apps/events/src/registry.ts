@@ -18,6 +18,7 @@ import {
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 import { announce } from "./failures.js";
 import type { BusClaims, QueueMessage } from "./app.js";
+import { READABLE_SQL, hiddenAmong, mayRead, readableArgs, readerOf, type Reader } from "./audience.js";
 
 const log = createLogger("events");
 
@@ -30,6 +31,11 @@ const log = createLogger("events");
  *   GET    /v1/agents                (events:read)  the registry, grouped by identity
  *   POST   /v1/agents/holds          (events:read)  put a hold on one record: an org admin, or the agent's owner
  *   DELETE /v1/agents/holds?urn=...  (events:read)  release a pause; a stop is never released
+ *
+ * The registry is read as the graph is: a record whose card names an
+ * audience is listed only for a reader in it (or its own app), and an
+ * identity link to such a record is left out, so neither its card nor its URN
+ * reaches anyone else.
  *
  * A hold is announced as a bus notice (`AGENT_HOLD_TYPES`) through the
  * outbox, with an id derived from the record and the hold's seq, so a retried
@@ -50,6 +56,7 @@ interface RegistryDeps {
 }
 
 type ObjectRow = { urn: string; app: string; card: string; event_time: number };
+type CardRow = { card: string; app: string; audience: string | null };
 type HoldRow = { urn: string; kind: string; reason: string; by_sub: string; at: number; seq: number; released_at: number | null };
 
 function holdFrom(r: HoldRow): AgentHold | null {
@@ -57,11 +64,11 @@ function holdFrom(r: HoldRow): AgentHold | null {
   return h.success ? h.data : null;
 }
 
-/** The org's agent records, their `same_as` statements, live holds and the apps that honour holds. */
-export async function readRegistryInput(db: D1Database, orgid: string) {
+/** The org's agent records `reader` may read, their `same_as` statements, live holds and the apps that honour holds. */
+export async function readRegistryInput(db: D1Database, orgid: string, reader: Reader) {
   const { results: rows } = await db
-    .prepare("SELECT urn, app, card, event_time FROM objects WHERE orgid = ? AND is_kind = 'agent' AND deleted = 0 ORDER BY urn LIMIT ?")
-    .bind(orgid, MAX_REGISTRY_RECORDS + 1)
+    .prepare(`SELECT o.urn, o.app, o.card, o.event_time FROM objects o WHERE o.orgid = ? AND o.is_kind = 'agent' AND o.deleted = 0 AND ${READABLE_SQL} ORDER BY o.urn LIMIT ?`)
+    .bind(orgid, ...readableArgs(reader), MAX_REGISTRY_RECORDS + 1)
     .all<ObjectRow>();
   const truncated = rows.length > MAX_REGISTRY_RECORDS;
   const records: RegistryRecord[] = [];
@@ -73,11 +80,13 @@ export async function readRegistryInput(db: D1Database, orgid: string) {
     .prepare(
       `SELECT l.from_urn, l.to_urn FROM links l
        JOIN objects o ON o.orgid = l.orgid AND o.urn = l.from_urn AND o.is_kind = 'agent' AND o.deleted = 0
-       WHERE l.orgid = ? AND l.rel = 'same_as'`,
+       WHERE l.orgid = ? AND l.rel = 'same_as' AND ${READABLE_SQL}`,
     )
-    .bind(orgid)
+    .bind(orgid, ...readableArgs(reader))
     .all<{ from_urn: string; to_urn: string }>();
-  const links: RegistryLink[] = linkRows.map((l) => ({ from: l.from_urn, to: l.to_urn }));
+  // A statement that a readable record is the same as a hidden one would name the hidden one.
+  const hidden = await hiddenAmong(db, orgid, [...new Set(linkRows.map((l) => l.to_urn))], reader);
+  const links: RegistryLink[] = linkRows.filter((l) => !hidden.has(l.to_urn)).map((l) => ({ from: l.from_urn, to: l.to_urn }));
   const { results: holdRows } = await db
     .prepare("SELECT urn, kind, reason, by_sub, at, seq, released_at FROM agent_holds WHERE orgid = ? AND released_at IS NULL")
     .bind(orgid)
@@ -96,20 +105,24 @@ export function registryRoutes(app: Hono<Env>, deps: RegistryDeps): void {
 
   app.get("/v1/agents", requires("events:read"), async (c) => {
     const orgid = c.get("claims").org.id;
-    const input = await readRegistryInput(db, orgid);
+    const input = await readRegistryInput(db, orgid, readerOf(c.get("claims")));
     const agents = buildRegistry({ ...input, now: clock() });
     return c.json({ agents, truncated: input.truncated });
   });
 
-  /** An org admin, or the person a card names as its owner. Anyone else is told the record is not there. */
+  /**
+   * An org admin, who governs every agent in the workspace, or the person a card names as its owner. Anyone else is
+   * refused, and told the record is not there when its audience leaves them out.
+   */
   const mayHold = async (c: Context<Env>, urn: string): Promise<{ ok: true } | { ok: false; res: Response }> => {
     const claims = c.get("claims");
     const row = await db
-      .prepare("SELECT card FROM objects WHERE orgid = ? AND urn = ? AND is_kind = 'agent' AND deleted = 0")
+      .prepare("SELECT card, app, audience FROM objects WHERE orgid = ? AND urn = ? AND is_kind = 'agent' AND deleted = 0")
       .bind(claims.org.id, urn)
-      .first<{ card: string }>();
+      .first<CardRow>();
     if (!row) return { ok: false, res: c.json({ error: "no such agent" }, 404) };
     if (claims.org.role === "owner" || claims.org.role === "admin") return { ok: true };
+    if (!mayRead(readerOf(claims), row)) return { ok: false, res: c.json({ error: "no such agent" }, 404) };
     const card = ObjectCard.safeParse(JSON.parse(row.card));
     const owner = card.success && card.data.is === "agent" ? card.data.owner?.urn : undefined;
     if (owner && owner === accountsUrn("person", claims.sub)) return { ok: true };

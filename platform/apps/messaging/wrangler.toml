@@ -1,7 +1,7 @@
 name = "admetos-messaging"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
 
 [vars]
 ISSUER = "https://accounts.admetos.org"
@@ -40,6 +40,17 @@ binding = "DB"
 database_name = "admetos-messaging"
 database_id = "REPLACE_WITH_D1_ID"
 migrations_dir = "migrations"
+
+# Rate limits (ADR 0062): counters in a Durable Object per address (failing
+# tokens, failing webhook signatures, install callbacks), so every isolate
+# shares them. Without the binding each isolate counts alone.
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimitCounter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimitCounter"]
 
 # Send what quiet hours held, prompt for held calls, expire proofs and publish events every minute.
 [triggers]

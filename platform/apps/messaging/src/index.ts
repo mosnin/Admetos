@@ -1,6 +1,7 @@
 import { ADMETOS_ISSUER, MESSAGING_APP, MESSAGING_AUDIENCE, type MessagingProvider } from "@admetos/contracts";
 import { admetosVerifier, appAudience, verifyAgentToken } from "@admetos/sdk/auth";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
+import { durableObjectLimiter, memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { createLogger, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
 import { createApp } from "./app.js";
 import { BIRD_PROVIDER, birdProvider, parseBirdLines } from "./bird.js";
@@ -16,6 +17,8 @@ import { httpGraphReader, slackSurfaces, type SlackSurfaces } from "./slack-surf
 import { deliverDeferred, upkeep, type Core } from "./service.js";
 
 const log = createLogger("messaging");
+
+export { RateLimitCounter } from "@admetos/sdk/ratelimit";
 // Outbound calls carry the current trace on (ADR 0021).
 const outbound = tracedFetch((i, init) => fetch(i, init));
 
@@ -59,6 +62,17 @@ export interface Env extends TracingEnv {
   MESSAGING_CLIENT_ID?: string;
   MESSAGING_CLIENT_SECRET?: string;
   EVENTS_URL?: string;
+  /** Rate limits (ADR 0062): counters per address shared by every isolate. Unbound, each isolate counts alone. */
+  RATE_LIMITER?: DurableObjectNamespace;
+}
+
+// One limiter per isolate, rebuilt only if the binding appears or goes.
+let limiting: { bound: boolean; limiter: RateLimiter } | undefined;
+function limiterFor(env: Env): RateLimiter {
+  if (!limiting || limiting.bound !== Boolean(env.RATE_LIMITER)) {
+    limiting = { bound: Boolean(env.RATE_LIMITER), limiter: env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER) : memoryLimiter() };
+  }
+  return limiting.limiter;
 }
 
 const sealKeys = new Map<string, Promise<CryptoKey | null>>();
@@ -205,6 +219,7 @@ const handle = withTrace("messaging", async (request: Request, env: Env, ctx: Ex
     installs,
     ...(slack ? { slack } : {}),
     defer: (work) => ctx.waitUntil(work),
+    limiter: limiterFor(env),
     verify: (t) => v.service.verifyAccessToken(t),
     verifyPerson: (t) => v.person.verifyAccessToken(t),
     verifyAgent: (t) => verifyAgentToken(t, { issuer: v.issuer, audience: appAudience(MESSAGING_APP) }),

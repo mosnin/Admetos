@@ -1,4 +1,5 @@
 import { ActivityItem, ObjectCard, parseUrn } from "@admetos/contracts";
+import { READABLE_SQL, RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, mayRead, readableArgs, readableSql, type Reader } from "./audience.js";
 
 /**
  * The Graph (ADR 0067): the shared graph's cards and links (`graph.ts`, ADR
@@ -11,7 +12,10 @@ import { ActivityItem, ObjectCard, parseUrn } from "@admetos/contracts";
  * path already indexed, so the event log stays the only truth and no text
  * beyond a card is kept.
  *
- * Every query is bound to one org. There is no read that takes two.
+ * Every query is bound to one org. There is no read that takes two. Every read
+ * is also for one reader (audience.ts): a record whose audience leaves them
+ * out is not part of any node, neighbourhood, search or claim list they get,
+ * and a node asked for by such a record's URN is not found.
  */
 
 /** Most records one identity reads as. A group past this is cut, and says so. */
@@ -22,6 +26,9 @@ export const MAX_DEPTH = 3;
 export const MAX_NODES = 200;
 /** Most link rows read per step of a walk, so one busy record cannot make a walk unbounded. */
 const ROWS_PER_STEP = 500;
+// A link either end of which the reader may not read (a tombstone keeps its
+// audience) is left out in the query, so hidden neighbours never use up a step.
+const BOTH_ENDS_READABLE = `NOT EXISTS (SELECT 1 FROM objects o WHERE o.orgid = l.orgid AND o.urn IN (l.from_urn, l.to_urn) AND NOT ${readableSql(4)})`;
 /** Most recent events and open claims a node carries. */
 export const MAX_RECENT = 10;
 export const MAX_CLAIMS = 10;
@@ -188,6 +195,7 @@ interface CardRow {
   urn: string;
   app: string;
   card: string;
+  audience: string | null;
   event_time: number;
 }
 
@@ -200,15 +208,16 @@ function parseCard(raw: string): ObjectCard | null {
   }
 }
 
-/** The live records among `urns`, sorted by URN. The URNs go in as one JSON array, so any number stays one parameter. */
-export async function liveRecords(db: D1Database, orgid: string, urns: readonly string[]): Promise<NodeRecord[]> {
+/** The live records among `urns` the reader may read, sorted by URN. The URNs go in as one JSON array, so any number stays one parameter. */
+export async function liveRecords(db: D1Database, orgid: string, urns: readonly string[], reader: Reader): Promise<NodeRecord[]> {
   if (!urns.length) return [];
   const { results } = await db
-    .prepare(`SELECT urn, app, card, event_time FROM objects WHERE orgid = ? AND deleted = 0 AND card IS NOT NULL AND urn IN (SELECT value FROM json_each(?)) ORDER BY urn`)
+    .prepare(`SELECT urn, app, card, audience, event_time FROM objects WHERE orgid = ? AND deleted = 0 AND card IS NOT NULL AND urn IN (SELECT value FROM json_each(?)) ORDER BY urn`)
     .bind(orgid, JSON.stringify(urns))
     .all<CardRow>();
   const out: NodeRecord[] = [];
   for (const r of results) {
+    if (!mayRead(reader, r)) continue;
     const card = parseCard(r.card);
     if (card) out.push({ urn: r.urn, app: r.app, kind: parseUrn(r.urn)?.kind ?? "", card, time: new Date(r.event_time).toISOString() });
   }
@@ -221,30 +230,38 @@ function nodeOf(urns: string[], records: NodeRecord[], truncated: boolean): Grap
   return { id, urns, ...(named ? { card: named.card } : {}), records, ...(truncated ? { truncated: true as const } : {}) };
 }
 
-/** The node `urn` belongs to: its identity and live records. */
-export async function readNode(db: D1Database, orgid: string, urn: string): Promise<GraphNode> {
-  const { urns, truncated } = await identity(db, orgid, urn);
-  return nodeOf(urns, await liveRecords(db, orgid, urns), truncated);
+/**
+ * The node `urn` belongs to, as the reader may see it: its identity and live
+ * records, without the records they may not read. Null when `urn` is one.
+ */
+export async function readNode(db: D1Database, orgid: string, urn: string, reader: Reader): Promise<GraphNode | null> {
+  const found = await identity(db, orgid, urn);
+  const hidden = await hiddenAmong(db, orgid, found.urns, reader);
+  if (hidden.has(urn)) return null;
+  const urns = found.urns.filter((u) => !hidden.has(u));
+  return nodeOf(urns, await liveRecords(db, orgid, urns, reader), found.truncated);
 }
 
 /**
  * The node with its recent events and the open claims about it. Null when no
- * record of the node has a live card and no event names it: the org knows
- * nothing about it.
+ * record of the node has a live card and no event names it (the org knows
+ * nothing about it), or when the reader may not read `urn`.
  */
-export async function readNodeView(db: D1Database, orgid: string, urn: string): Promise<NodeView | null> {
-  const node = await readNode(db, orgid, urn);
+export async function readNodeView(db: D1Database, orgid: string, urn: string, reader: Reader): Promise<NodeView | null> {
+  const node = await readNode(db, orgid, urn, reader);
+  if (!node) return null;
   const ph = placeholders(node.urns.length);
-  // Summaries only, cut out in SQL as /v1/activity does: payload and actor id never leave the store here.
+  // Summaries only, cut out in SQL as /v1/activity does: payload and actor id never leave the store here,
+  // and neither do events only named apps may receive (a remembered Drive folder's), as on /v1/activity.
   const recentRows = await db
     .prepare(
       `SELECT id, type, source, subject,
               json_extract(envelope, '$.time') AS time,
               json_extract(envelope, '$.actortype') AS actortype,
               substr(json_extract(envelope, '$.traceparent'), 4, 32) AS traceId
-       FROM events WHERE orgid = ? AND subject IN (${ph}) ORDER BY seq DESC LIMIT ?`,
+       FROM events WHERE orgid = ? AND subject IN (${ph})${RESTRICTED_SQL} ORDER BY seq DESC LIMIT ?`,
     )
-    .bind(orgid, ...node.urns, MAX_RECENT)
+    .bind(orgid, ...node.urns, ...RESTRICTED_ARGS, MAX_RECENT)
     .all<Record<string, unknown>>();
   const recent: ActivityItem[] = [];
   for (const r of recentRows.results) {
@@ -259,12 +276,14 @@ export async function readNodeView(db: D1Database, orgid: string, urn: string): 
        JOIN objects o ON o.orgid = l.orgid AND o.urn = l.from_urn
        WHERE l.orgid = ? AND l.rel = 'about' AND l.to_urn IN (${ph})
          AND o.deleted = 0 AND o.is_kind = 'claim' AND json_extract(o.card, '$.state') = 'open'
+         AND ${READABLE_SQL}
        ORDER BY o.event_time DESC, o.urn LIMIT ?`,
     )
-    .bind(orgid, ...node.urns, MAX_CLAIMS)
+    .bind(orgid, ...node.urns, ...readableArgs(reader), MAX_CLAIMS)
     .all<{ urn: string; card: string; event_time: number }>();
   const claims: NodeView["claims"] = [];
   for (const r of claimRows.results) {
+    // Claims the reader may not read are left out in the query, so they do not use up the page.
     const card = parseCard(r.card);
     if (card) claims.push({ urn: r.urn, card, time: new Date(r.event_time).toISOString() });
   }
@@ -275,9 +294,10 @@ export async function readNodeView(db: D1Database, orgid: string, urn: string): 
  * The nodes within `depth` links of `urn`, either direction, `same_as`
  * collapsed into nodes. Breadth first, so a cut keeps the nearest. Edges are
  * between node ids, deduplicated; an edge to a node the cut left out is left
- * out with it.
+ * out with it, and so is an edge to a record the reader may not read. Null when
+ * the reader may not read `urn` itself.
  */
-export async function readNeighbours(db: D1Database, orgid: string, urn: string, depth: number, maxNodes: number): Promise<Neighbourhood> {
+export async function readNeighbours(db: D1Database, orgid: string, urn: string, depth: number, maxNodes: number, reader: Reader): Promise<Neighbourhood | null> {
   const d = Math.max(1, Math.min(MAX_DEPTH, Math.floor(depth)));
   const cap = Math.max(1, Math.min(MAX_NODES, Math.floor(maxNodes)));
   const byUrn = new Map<string, string>(); // urn -> node id
@@ -285,20 +305,27 @@ export async function readNeighbours(db: D1Database, orgid: string, urn: string,
   const edges = new Map<string, Edge>();
   let truncated = false;
 
+  const hidden = new Set<string>();
   async function admit(u: string, at: number): Promise<string | null> {
     const known = byUrn.get(u);
     if (known) return known;
+    if (hidden.has(u)) return null;
     if (nodes.size >= cap) {
       truncated = true;
       return null;
     }
-    const node = await readNode(db, orgid, u);
+    const node = await readNode(db, orgid, u, reader);
+    if (!node) {
+      hidden.add(u);
+      return null;
+    }
     for (const m of node.urns) byUrn.set(m, node.id);
     if (!nodes.has(node.id)) nodes.set(node.id, { ...node, depth: at });
     return node.id;
   }
 
-  const root = (await admit(urn, 0))!;
+  const root = await admit(urn, 0);
+  if (!root) return null;
   let frontier = [root];
   for (let level = 1; level <= d && frontier.length; level++) {
     // The frontier goes in as one JSON array: a wide frontier bound URN by URN
@@ -306,11 +333,11 @@ export async function readNeighbours(db: D1Database, orgid: string, urn: string,
     const urns = JSON.stringify(frontier.flatMap((id) => nodes.get(id)!.urns));
     const { results } = await db
       .prepare(
-        `SELECT from_urn, rel, to_urn FROM links WHERE orgid = ?1 AND rel != 'same_as' AND from_urn IN (SELECT value FROM json_each(?2))
-         UNION SELECT from_urn, rel, to_urn FROM links WHERE orgid = ?1 AND rel != 'same_as' AND to_urn IN (SELECT value FROM json_each(?2))
+        `SELECT from_urn, rel, to_urn FROM links l WHERE orgid = ?1 AND rel != 'same_as' AND from_urn IN (SELECT value FROM json_each(?2)) AND ${BOTH_ENDS_READABLE}
+         UNION SELECT from_urn, rel, to_urn FROM links l WHERE orgid = ?1 AND rel != 'same_as' AND to_urn IN (SELECT value FROM json_each(?2)) AND ${BOTH_ENDS_READABLE}
          ORDER BY 1, 2, 3 LIMIT ?3`,
       )
-      .bind(orgid, urns, ROWS_PER_STEP + 1)
+      .bind(orgid, urns, ROWS_PER_STEP + 1, ...readableArgs(reader))
       .all<{ from_urn: string; rel: string; to_urn: string }>();
     if (results.length > ROWS_PER_STEP) truncated = true;
     const next: string[] = [];
@@ -340,6 +367,7 @@ export async function searchNodes(
   db: D1Database,
   orgid: string,
   q: { is?: string; app?: string; text?: string; limit: number },
+  reader: Reader,
 ): Promise<GraphNode[]> {
   const where = ["orgid = ?", "deleted = 0", "card IS NOT NULL"];
   const params: (string | number)[] = [orgid];
@@ -355,6 +383,9 @@ export async function searchNodes(
     where.push("lower(json_extract(card, '$.title')) LIKE ? ESCAPE '\\'");
     params.push(`%${word.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`);
   }
+  // Records the reader may not read are left out here, so they use none of the scan below.
+  where.push(READABLE_SQL);
+  params.push(...readableArgs(reader));
   // Several records may collapse into one node, so read in pages until the
   // limit is met or the matches run out. A node holds at most MAX_IDENTITY
   // URNs, which bounds how far that can take.
@@ -364,13 +395,14 @@ export async function searchNodes(
   const seen = new Set<string>();
   for (let offset = 0; out.length < q.limit && offset < scanCap; offset += page) {
     const { results } = await db
-      .prepare(`SELECT urn FROM objects WHERE ${where.join(" AND ")} ORDER BY event_time DESC, urn LIMIT ? OFFSET ?`)
+      .prepare(`SELECT urn FROM objects o WHERE ${where.join(" AND ")} ORDER BY event_time DESC, urn LIMIT ? OFFSET ?`)
       .bind(...params, page, offset)
       .all<{ urn: string }>();
     for (const r of results) {
       if (out.length >= q.limit) break;
       if (seen.has(r.urn)) continue;
-      const node = await readNode(db, orgid, r.urn);
+      const node = await readNode(db, orgid, r.urn, reader);
+      if (!node) continue;
       for (const u of node.urns) seen.add(u);
       out.push(node);
     }

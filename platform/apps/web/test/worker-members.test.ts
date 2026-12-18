@@ -72,6 +72,37 @@ describe("GET /api/members", () => {
     }
   });
 
+  it("never follows a redirect with the person's token, and reads no answer past its cap", async () => {
+    const redirects: RequestInit["redirect"][] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit = {}) => {
+      redirects.push(init.redirect);
+      return new Response(JSON.stringify(ANSWER), { status: 200 });
+    });
+    expect((await (await harness())()).status).toBe(200);
+    expect(redirects).toEqual(["error"]);
+    // An answer that says it is too big, or turns out to be, is not read to the end.
+    const huge = JSON.stringify({ ...ANSWER, pad: "x".repeat(1024 * 1024) });
+    let pulled = 0;
+    for (const answer of [
+      () => new Response(huge, { status: 200, headers: { "content-length": String(huge.length) } }),
+      () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(c) {
+              pulled++;
+              c.enqueue(new Uint8Array(64 * 1024).fill(32));
+              if (pulled > 1000) c.close();
+            },
+          }),
+          { status: 200 },
+        ),
+    ]) {
+      vi.stubGlobal("fetch", answer);
+      expect(await (await harness())()).toEqual({ status: 503, body: { error: "unavailable" } });
+    }
+    expect(pulled).toBeLessThan(40);
+  });
+
   it("a session with no workspace has no members to read", async () => {
     vi.stubGlobal("fetch", () => {
       throw new Error("must not be called");

@@ -1760,6 +1760,41 @@ describe("untrusted output labels the caller (ADR 0040)", () => {
     expect(JSON.stringify(held)).not.toContain(UNTRUSTED_OUTPUT_META);
   });
 
+  it("labels a chain that read the workspace graph, since cards carry text products took from outside the org", async () => {
+    w.catalog[0]!.tools = tools();
+    const token = await personToken(ACME, "openid org:read context:read context:write events:read");
+    const meta = (r: object) => (r as { _meta?: Record<string, unknown> })._meta;
+    for (const [tool, args] of [["admetos_object", { urn: TASK }], ["admetos_related", { urn: TASK }], ["admetos_brief", { urn: TASK }], ["admetos_fitness", {}]] as const) {
+      w.advance(1000);
+      const label = { since: new Date(w.advance(0)).toISOString(), app: "admetos", tool };
+      const r = await w.tool(token, tool, args);
+      expect(r.isError, tool).toBeFalsy();
+      expect(meta(r)?.[UNTRUSTED_OUTPUT_META], tool).toEqual(label);
+      // A different call each time, so the decision is asked for afresh.
+      await w.tool(token, "operate_create_task", { title: tool });
+      expect(w.policy.requests.at(-1)!.context.taint, tool).toEqual(label);
+    }
+    // Through admetos_call too.
+    w.advance(1000);
+    const via = await w.tool(token, "admetos_call", { name: "admetos_object", arguments: { urn: TASK } });
+    expect(meta(via)?.[UNTRUSTED_OUTPUT_META]).toMatchObject({ app: "admetos", tool: "admetos_object" });
+    // The gateway's own refusal is not the graph's text and labels nothing.
+    const fresh = await agentToken();
+    const refused = await w.tool(fresh, "admetos_object", { urn: TASK });
+    expect(refused.isError).toBe(true);
+    expect(meta(refused)?.[UNTRUSTED_OUTPUT_META]).toBeUndefined();
+  });
+
+  it("withholds a graph answer it cannot label", async () => {
+    const failing: TaintLabels = { get: async () => undefined, mark: async () => Promise.reject(new Error("store down")) };
+    w = world({ taint: failing });
+    const token = await personToken(ACME, "openid org:read context:read events:read");
+    const r = await w.tool(token, "admetos_brief", { urn: TASK });
+    expect(r.isError).toBe(true);
+    expect(JSON.stringify(r)).not.toContain("Send the deck");
+    expect(w.logs.some((l) => l.event === "mcp.taint_unrecorded" && l.tool === "admetos_brief")).toBe(true);
+  });
+
   it("cannot be shed: arguments, _meta and a new session change nothing, and the label outlasts the default window only as data", async () => {
     w.catalog[0]!.tools = tools();
     const token = await agentToken();
