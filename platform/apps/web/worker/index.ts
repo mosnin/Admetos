@@ -446,13 +446,34 @@ async function chooseSlackChannels(req: Request, env: Env, vault: VaultStub, org
 
 const upstreamError = (status: number) => (status === 400 ? "invalid_request" : status === 403 ? "forbidden" : status === 404 ? "not_found" : status === 409 ? "conflict" : "unavailable");
 
-/** One platform read with the audience's token. Errors become the app's closed set, never upstream text. */
+/** The most of a platform read's answer this Worker reads. */
+const CALL_MAX_BYTES = 1024 * 1024;
+
+/**
+ * One platform read with the audience's token. Errors become the app's closed set, never upstream text.
+ * A redirect is refused rather than followed (the bearer token goes to the platform's own origin only),
+ * and an answer past `CALL_MAX_BYTES`, or one that is not JSON, is `unavailable`.
+ */
 async function call(base: string, path: string, vault: VaultStub, audience: string): Promise<unknown> {
   const grant = await vault.token(audience);
   if (!grant) return json({ error: "unauthenticated" }, 401);
-  const r = await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${grant.token}`, accept: "application/json" }, signal: AbortSignal.timeout(8_000) });
-  if (r.ok) return r.json();
-  return json({ error: r.status === 403 ? "forbidden" : r.status === 404 ? "not_found" : "unavailable" }, r.status === 403 || r.status === 404 ? r.status : 503);
+  let r: Response;
+  try {
+    r = await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${grant.token}`, accept: "application/json" }, signal: AbortSignal.timeout(8_000), redirect: "error" });
+  } catch {
+    return json({ error: "unavailable" }, 503);
+  }
+  if (!r.ok) {
+    await r.body?.cancel().catch(() => undefined);
+    return json({ error: r.status === 403 ? "forbidden" : r.status === 404 ? "not_found" : "unavailable" }, r.status === 403 || r.status === 404 ? r.status : 503);
+  }
+  const text = await readCapped(r, CALL_MAX_BYTES).catch(() => undefined);
+  if (text === undefined) return json({ error: "unavailable" }, 503);
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return json({ error: "unavailable" }, 503);
+  }
 }
 
 /**

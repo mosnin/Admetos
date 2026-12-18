@@ -30,7 +30,7 @@ The original sixteen P Wilms source files remain unchanged. The three additional
 
 ## Content and assets
 
-Recovered Admetos local source: `/Users/preston/Documents/Codex/2026-07-27/realtime-voice-chat-4/work/admetos`. Original files remain untouched. Its product/company/system wording informed the rebuild. The only reused image is `public/images/admetos-mark.png`, copied byte-for-byte to `public/brand/admetos-mark.png`. No old illustrative artwork is included.
+Recovered Admetos local source: a private working copy of the earlier Admetos site, not part of this repository. Original files remain untouched. Its product/company/system wording informed the rebuild. The only reused image is `public/images/admetos-mark.png`, copied byte-for-byte to `public/brand/admetos-mark.png`. No old illustrative artwork is included.
 
 Current ecosystem: Company OS, Stored, Govern, Cadre, Chippi, Scalar, TellMe, Operate, Marketer, Symbolic, Clusters. Product sources are recorded with each entry in `content/products.json`. Current public product identity assets came from those sites. Products without a verified downloadable mark use their written names.
 

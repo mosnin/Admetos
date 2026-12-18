@@ -55,6 +55,7 @@ Known failure modes of the chosen option: a flood from many addresses is only bo
 - Scalar `tests/rate-limit-routes.test.ts`: failing AgentPhone keys and bad Clerk signatures from one address are refused past 60 a minute with the exact `Retry-After`, and a valid key or signed delivery from that address is served; x402's 429 carries the exact wait and the contract body.
 - Accounts `apps/accounts/test/grant-limits.test.ts`: 120 failing grants for one client and grant type, from any addresses, are answered 400; the next is 429 with `Retry-After` and `no-store`; a valid grant for that client is still 200; a token request over 16 KiB is 413.
 - Connections `apps/connections/test/ratelimit.test.ts`: failing tokens on `/v1/execute` and `/mcp` from one address are refused past 60 a minute (JSON-RPC on `/mcp`) and a valid token from that address is served; per-principal caps on `/mcp` (echoing the request id) and `/v1/execute`; failing webhook signatures are counted; an `/mcp` body over 1 MiB is 413.
+- Messaging `apps/messaging/test/ratelimit.test.ts`: failing tokens on the REST routes and `/mcp` (JSON-RPC) and unsigned deliveries to `/v1/inbound` from one address are refused past 60 a minute, and a valid token or signed delivery from that address is served; the install callback is refused past 30 a minute per address before its state is read; a limiter that cannot answer refuses a failing request with 503.
 - Pipes `tests/unit/rate-limits.test.ts`: failing grants at `/api/oauth/token` are refused per client past 60 a minute with `Retry-After`, and a valid grant for that client is served; failing bearers on `/api/mcp` are refused per address with the JSON-RPC body and a valid token from that address is served; a token over its own per-minute limit gets `Retry-After` and the contract body.
 - Symbolic `packages/cloudflare-edge/src/adapters.test.ts`: two addresses without a principal do not share a bucket, and a signed-in caller from an address whose anonymous budget is spent is allowed.
 - Swarms `tests/integration/credential-failure.test.ts`: failing API keys from one address are refused past 60 a minute with `Retry-After`; another address is not, and a valid key from the spent address is served.
@@ -78,6 +79,7 @@ Nothing to do. A person using one product with one agent never comes near a limi
 5. stored.to: configure Upstash in production. Its limits depend on it entirely: without it stored.to counts nothing.
 6. Connections: deploy with the `RATE_LIMITER` Durable Object binding and its `v1` migration (`wrangler.toml`); without the binding it counts in each isolate's memory, which is no limit.
 7. Deploy the events Worker; clients that matched the bus's old `"rate limited"` string must match `rate_limited`.
+8. Messaging: deploy with the `RATE_LIMITER` Durable Object binding and its `v1` migration (`apps/messaging/wrangler.toml`); without it Messaging counts in each isolate's memory.
 
 ## Not yet
 
