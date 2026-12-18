@@ -16,6 +16,8 @@ Why: ADR 0037, ADR 0063, ADR 0066, ADR 0070. Types: `@admetos/contracts` `messag
 
 Agent tokens are refused on the REST routes: agents send through the gateway, where policy runs. A person's own token at the gateway lists no tools.
 
+Rate limits (ADR 0062): a token that fails verification (the REST routes and `/mcp`) and a delivery to `/v1/inbound` whose signature fails count against the caller's address, 60 a minute; past that a failure is answered 429 instead of 401 (`/mcp` as JSON-RPC -32029), and a valid token or signed delivery is never refused for its address. Every request to the install callback counts, 30 a minute per address, because it carries no credential until its state is read. A limiter that cannot answer refuses with 503. Counters live in the `RATE_LIMITER` Durable Object (`RateLimitCounter`, `wrangler.toml`); without the binding each isolate counts alone. `GET /v1/faces/*` is not counted: it answers one of a fixed set of pictures (one per palette colour, rendered once per isolate), immutable and cacheable, and Slack fetches it from a few addresses for every workspace.
+
 ## Manage
 
 | route | body | answer |

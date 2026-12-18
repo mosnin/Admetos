@@ -1,7 +1,7 @@
 name = "admetos-web"
 main = "worker/index.ts"
 compatibility_date = "2026-12-01"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
 
 # The SPA (vite build -> dist/). Unknown paths fall back to index.html so deep links load the app;
 # /api and /auth always reach the Worker first, and so does /r (a file request page, sent without a referrer).
