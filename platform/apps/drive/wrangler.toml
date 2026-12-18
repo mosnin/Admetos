@@ -1,7 +1,7 @@
 name = "admetos-drive"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
 
 # Production. Preview and dev below are separate Workers with their own
 # database and bucket (ADR 0052): nothing a preview writes can reach production.

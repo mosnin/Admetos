@@ -26,6 +26,7 @@ import {
   type Sender,
 } from "@admetos/contracts";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
+import { TripTracker, addressBucket, memoryLimiter, rateLimitedResponse, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { createLogger, errorFields, setSpanAttributes } from "@admetos/sdk/trace";
 import { faceSvg, faceSwatch, facePng } from "./face.js";
 import { listInstalls, type InstallFlow } from "./installs.js";
@@ -79,7 +80,26 @@ export interface Deps {
   slack?: SlackSurfaces;
   /** Runs work after the answer went (a Worker's `waitUntil`). Unset: the work runs before answering. */
   defer?: (work: Promise<void>) => void;
+  /** Rate limits (ADR 0062): a Durable Object in production; unset, each isolate counts alone (local runs and tests). */
+  limiter?: RateLimiter;
 }
+
+/**
+ * Rate limits (ADR 0062). Only what fails is counted, per address, and only it
+ * is refused: a valid token or a signed delivery from a spent address is
+ * always served, since one address carries many callers (an office, a carrier
+ * NAT, a provider delivering for every customer). The install callback has no
+ * credential until its state is checked, so every request to it counts.
+ * Every class fails closed: a limiter that cannot answer refuses with 503.
+ */
+export const LIMITS = {
+  /** Failing bearer tokens per address, a minute (the API and `/mcp`). */
+  credentialFailures: 60,
+  /** Failing webhook signatures per address, a minute (`/v1/inbound`). */
+  signatureFailures: 60,
+  /** Install callbacks per address, a minute: a person finishing an install comes back once. */
+  unauthenticated: 30,
+} as const;
 
 type Env = { Variables: { claims: AccessTokenClaims } };
 
@@ -87,9 +107,34 @@ const MEMBER_ROLES = new Set(["owner", "admin", "member"]);
 const ADMIN_ROLES = new Set(["owner", "admin"]);
 const MAX_BODY_BYTES = 64 * 1024;
 
+/**
+ * Refusals noted for the `ratelimit.tripped` line. Kept per isolate, not per app: the Worker builds an app
+ * for every request, and a tracker that lived only as long as one would never see a second refusal.
+ */
+const trips = new TripTracker();
+
 export function createApp(deps: Deps) {
   const app = new Hono<Env>();
   const { core } = deps;
+  const limiter = deps.limiter ?? memoryLimiter();
+  const address = (c: Context) => addressBucket(c.req.header("cf-connecting-ip") ?? "");
+
+  /**
+   * Count one request under `cls` for the caller's address. Returns the refusal (429 with Retry-After,
+   * JSON-RPC on `/mcp`) once the address is past `max` a minute, or null to answer as usual. Fails closed.
+   */
+  const countAddress = async (c: Context, cls: "credential_failure" | "webhook" | "unauthenticated", max: number, rpc?: { id: null }): Promise<Response | null> => {
+    const key = `messaging:${cls}:address:${address(c)}`;
+    try {
+      const d = await limiter.take(`address:${address(c)}`, [{ key, max, windowSeconds: 60 }]);
+      if (d.ok) return null;
+      if (trips.refused(key, Date.now())) log.warn("ratelimit.tripped", { class: cls, surface: "messaging" });
+      return rateLimitedResponse(d.retryAfterSeconds, rpc ? { rpc } : {});
+    } catch (err) {
+      log.warn("messaging.ratelimit_unavailable", { class: cls, ...errorFields(err) });
+      return c.json({ error: "temporarily_unavailable" }, 503, { "retry-after": "5", "cache-control": "no-store" });
+    }
+  };
   app.use("*", async (c, next) => {
     await next();
     c.res = withSecurityHeaders(c.res);
@@ -109,7 +154,7 @@ export function createApp(deps: Deps) {
     try {
       claims = await deps.verify(token);
     } catch {
-      return c.json({ error: "unauthorized", message: "invalid token" }, 401);
+      return (await countAddress(c, "credential_failure", LIMITS.credentialFailures)) ?? c.json({ error: "unauthorized", message: "invalid token" }, 401);
     }
     // Agents text people through the MCP gateway, where policy runs; never this API.
     if (isAgentToken(claims)) return c.json({ error: "forbidden", message: "agents send through the MCP gateway" }, 403);
@@ -244,6 +289,8 @@ export function createApp(deps: Deps) {
   });
   // The provider sends the admin back here; the state it carries is the only authority.
   app.get("/v1/installs/:provider/callback", async (c) => {
+    const over = await countAddress(c, "unauthenticated", LIMITS.unauthenticated);
+    if (over) return over;
     const { redirect } = await installFlow(c).finish(new URL(c.req.url).searchParams);
     return c.redirect(redirect, 302);
   });
@@ -379,8 +426,8 @@ export function createApp(deps: Deps) {
       }
     }
     const delivery: ProviderDelivery | null = provider.accept ? await provider.accept(req) : await provider.receive(req).then((messages) => (messages ? { messages, receipts: [] } : null));
-    // Not from the provider: refuse without saying why.
-    if (!delivery) return c.json({ error: "unauthorized" }, 401);
+    // Not from the provider: refuse without saying why, and count it for the address.
+    if (!delivery) return (await countAddress(c, "webhook", LIMITS.signatureFailures)) ?? c.json({ error: "unauthorized" }, 401);
     try {
       await receive(core, delivery.messages, provider.name);
       if (delivery.receipts.length) await applyReceipts(core, provider.name, delivery.receipts);
@@ -411,7 +458,7 @@ export function createApp(deps: Deps) {
       try {
         claims = await deps.verifyPerson(token);
       } catch {
-        return c.json({ error: "unauthorized" }, 401, { "www-authenticate": 'Bearer realm="messaging", error="invalid_token"' });
+        return (await countAddress(c, "credential_failure", LIMITS.credentialFailures, { id: null })) ?? c.json({ error: "unauthorized" }, 401, { "www-authenticate": 'Bearer realm="messaging", error="invalid_token"' });
       }
       if (!MEMBER_ROLES.has(claims.org.role)) return c.json({ error: "forbidden", message: "a person or an agent calls these tools" }, 403);
       caller = { orgId: claims.org.id, agent: null, scopes: claims.scope.split(/\s+/) };

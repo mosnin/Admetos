@@ -84,7 +84,8 @@ export function isSecretName(name: string): boolean {
 /**
  * What is wrong with a Worker's wrangler.toml against ADR 0052: its name, a
  * secret written as a value, and per-environment names that are not the
- * environment's own. A line reader, not a TOML parser: it reads the shapes
+ * environment's own; and a missing fetch_redirect_error flag, which the
+ * platform's redirect-refusing outbound calls need to run at all. A line reader, not a TOML parser: it reads the shapes
  * this repository writes.
  */
 export function wranglerProblems(toml: string): string[] {
@@ -93,6 +94,9 @@ export function wranglerProblems(toml: string): string[] {
   const service = name?.startsWith("admetos-") ? name.slice("admetos-".length) : undefined;
   if (!service || !SERVICE.test(service)) problems.push(`name "${name ?? ""}" is not admetos-<service>`);
   if (!/^compatibility_date\s*=/m.test(toml)) problems.push("no compatibility_date");
+  // Outbound calls refuse redirects with fetch(..., { redirect: "error" }); without this flag the
+  // Workers runtime throws on that option instead of refusing the redirect, so every such call fails.
+  if (!/^compatibility_flags\s*=\s*\[[^\]]*"fetch_redirect_error"/m.test(toml)) problems.push("no fetch_redirect_error compatibility flag");
   let section = "";
   for (const raw of toml.split("\n")) {
     const line = raw.replace(/#.*$/, "").trim();

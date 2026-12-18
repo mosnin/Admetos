@@ -37,7 +37,7 @@ import { isPasswordCompromised } from "better-auth/plugins";
 import { BREACHED_PASSWORD, TWO_FACTOR_COOKIE, breachedPasswordCheckOn, isOperator, storedTokenHash, type Auth, type AuthEnv } from "./auth.js";
 import type { HumanCheck } from "./turnstile.js";
 import { GOOGLE_STEP_SECONDS, GoogleRefused, codeChallenge, googleAuthorizeUrl, googleIdentity, timingSafeEqual, type GoogleConfig, type GoogleRefusal } from "./google.js";
-import { appAudience } from "./apps.js";
+import { appAudience, clientAppMetadata } from "./apps.js";
 import { AGENT_STATUS, AgentColorRefused, listOrgAgents, setAgentColor, setAgentStatus } from "./agents.js";
 import { approvalsPage, autonomyPage, consoleNotice, decisionPage, type DecisionNames } from "./approvals-pages.js";
 import { autonomyPeriod, readAutonomy, readDecision, readDecisions, type AutonomySource } from "./autonomy.js";
@@ -48,7 +48,7 @@ import { appForClient, ManifestRejected, registerAppFromManifest } from "./clien
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
 import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedTools, listInstallations, machineScopes, uninstall } from "./installations.js";
 import { CODE_ATTEMPTS, CODE_TTL_SECONDS, codeMail, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
-import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, verifyGatewayToken } from "./mcp.js";
+import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, selfChosenName, verifyGatewayToken } from "./mcp.js";
 import {
   assignableRoles,
   findInvitation,
@@ -84,6 +84,7 @@ import {
   backupCodesPage,
   checkEmailPage,
   codePage,
+  ART_APPS,
   consentPage,
   deleteAccountPage,
   deviceConfirmPage,
@@ -183,10 +184,25 @@ function errorMessage(json: unknown): string {
   return "Something went wrong";
 }
 
-/** A same-origin path to continue to, or undefined. Never another origin. */
+/** Stands in for this origin while a `next` is parsed, so the answer never depends on the issuer's own URL. */
+const NEXT_BASE = "https://next.invalid";
+
+/**
+ * A same-origin path to continue to, or undefined. Never another origin. The value is parsed the way
+ * a browser parses a Location header (which drops tabs and newlines and reads `\` as `/`, so
+ * `/\t/evil.example` would leave), and only the path, query and fragment of a same-origin answer are
+ * kept, and only when that answer stays here too. Backslashes and control characters are refused outright.
+ */
 export function safeNext(value: string | undefined | null): string | undefined {
-  if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return undefined;
-  return value;
+  if (!value || !value.startsWith("/") || /[\\\u0000-\u001f\u007f]/.test(value)) return undefined;
+  if (!URL.canParse(value, NEXT_BASE)) return undefined;
+  const url = new URL(value, NEXT_BASE);
+  if (url.origin !== NEXT_BASE) return undefined;
+  const path = `${url.pathname}${url.search}${url.hash}`;
+  // Normalizing can leave a network path (`/a/..//evil.example/` becomes `//evil.example/`, and
+  // `/a/..//[/` one no URL parser accepts), so the answer is read once more as a browser will read it.
+  if (path.startsWith("//") || !URL.canParse(path, NEXT_BASE)) return undefined;
+  return new URL(path, NEXT_BASE).origin === NEXT_BASE ? path : undefined;
 }
 
 /** Parameters the provider adds when it signs a query for its pages. */
@@ -287,6 +303,8 @@ const WAIT_TO_RESEND = "Wait a minute before sending another";
 const START_AGAIN = "That took too long. Start again.";
 const GOOGLE_FAILED = "Google sign-in didn't work. Try again.";
 const HUMAN_CHECK_FAILED = "We couldn't confirm you're a person. Try again.";
+/** How long a passed check covers sending a new code to the same address, from the same browser. */
+const HUMAN_PASS_SECONDS = 15 * 60;
 const GOOGLE_UNVERIFIED = "Google hasn't verified that email. Continue with email instead.";
 /** Starts of a Google sign-in per network address, per window: each one writes a row. */
 const GOOGLE_STARTS_MAX = 30;
@@ -334,6 +352,51 @@ export function browserClientPath(path: string): boolean {
     path === "/.well-known/openid-configuration" ||
     path.endsWith("/.well-known/openid-configuration")
   );
+}
+
+/**
+ * The Better Auth endpoints served over HTTP as they are. Everything else it has (signing in and up,
+ * codes, two-step verification, changing a password, a name, a picture or an email, workspace settings,
+ * invitations, members and roles, OAuth client management, consent changes, device approval) is reached
+ * only through the pages above, which call it with their own limits, checks, mail and audit (callAuth),
+ * or not at all. Over HTTP those would skip them, so they answer as an unknown path. A new Better Auth
+ * endpoint is closed until it is added here; test/http-surface.test.ts holds the list to this.
+ */
+const BETTER_AUTH_HTTP_PATHS: ReadonlySet<string> = new Set([
+  // OAuth 2.1 and OpenID Connect, for apps and MCP clients (the routes above add their defaults and limits first).
+  "/oauth2/authorize",
+  "/oauth2/token",
+  "/oauth2/register",
+  "/oauth2/userinfo",
+  "/oauth2/revoke",
+  "/oauth2/introspect",
+  "/oauth2/end-session",
+  "/device/code",
+  // A person's own session and grants: read them, or end them (auth.ts audits ending them).
+  "/get-session",
+  "/sign-out",
+  "/revoke-session",
+  "/revoke-sessions",
+  "/revoke-other-sessions",
+  "/oauth2/get-consent",
+  "/oauth2/get-consents",
+  "/oauth2/delete-consent",
+  // Workspace steps whose hooks (auth.ts) do what the console does: joining by invitation, leaving, deleting.
+  "/organization/accept-invitation",
+  "/organization/leave",
+  "/organization/delete",
+  "/ok",
+  "/error",
+]);
+
+/** Whether Better Auth answers this path over HTTP: discovery, keys and the list above. */
+export function servedByBetterAuth(path: string): boolean {
+  return path.startsWith("/.well-known/") || browserClientPath(path) || BETTER_AUTH_HTTP_PATHS.has(path);
+}
+
+/** What any path nothing here serves answers. */
+function notFound(c: Context) {
+  return c.json({ error: "not_found" }, 404);
 }
 
 export function createApp(auth: Auth, issuer: string, options: AppOptions) {
@@ -385,6 +448,31 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   async function passedHumanCheck(c: Context, f: Record<string, string | undefined>): Promise<boolean> {
     if (!humanCheck) return true;
     return humanCheck.verify(f[humanCheck.field] || undefined, ipOf(c));
+  }
+
+  // A passed check is good for this browser and this address for a while: "Send a new code" on the code
+  // page carries no token of its own, so it needs the pass the email step earned. Signed, `__Host-` on https.
+  // The signed value names its purpose, so no other value signed with the same secret can stand in for it.
+  const humanPassCookie = issuer.startsWith("https:") ? "__Host-human_pass" : "human_pass";
+  const humanPassPurpose = "human_pass:";
+  const humanPassSecure = issuer.startsWith("https:") ? "; Secure" : "";
+
+  async function humanPass(email: string): Promise<string> {
+    const value = `${humanPassPurpose}${Math.floor(Date.now() / 1000) + HUMAN_PASS_SECONDS}:${email}`;
+    const signed = encodeURIComponent(`${value}.${await makeSignature(value, (await auth.$context).secret)}`);
+    return `${humanPassCookie}=${signed}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${HUMAN_PASS_SECONDS}${humanPassSecure}`;
+  }
+
+  /** With a check configured, whether this browser passed it for `email` on the email step, recently. Without one, always. */
+  async function heldHumanPass(c: Context, email: string): Promise<boolean> {
+    if (!humanCheck) return true;
+    const values = cookieValues(c.req.header("cookie"), humanPassCookie);
+    const signed = values.length === 1 ? await verifiedCookieValue(values[0]!, (await auth.$context).secret) : undefined;
+    if (!signed?.startsWith(humanPassPurpose)) return false;
+    const value = signed.slice(humanPassPurpose.length);
+    const colon = value.indexOf(":");
+    if (colon < 1) return false;
+    return Number(value.slice(0, colon)) > Date.now() / 1000 && value.slice(colon + 1) === email;
   }
 
   /** Count an action under `key`; false once `max` were counted in the window (limits.ts, durable in D1). */
@@ -666,7 +754,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const sent = await sendCode(c, email, "sign-in");
     if (sent === "limited") return tooManyPage();
     if (sent === "failed") return loginPage({ ...r, email, error: CODE_NOT_SENT }, 502);
-    return codePage({ ...r, email });
+    return humanCheck ? withCookies(codePage({ ...r, email }), [await humanPass(email)]) : codePage({ ...r, email });
   });
 
   app.post("/login/resend", async (c) => {
@@ -675,6 +763,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const r = resumeOf(f);
     const email = normalEmail(f.email);
     if (!email) return loginPage({ ...r, error: "Enter a valid email" }, 400);
+    // Sending a code signs a new address up, so it needs the check the email step passed.
+    if (!(await heldHumanPass(c, email))) return loginPage({ ...r, email, error: HUMAN_CHECK_FAILED, emailValid: true }, 400);
     const sent = await sendCode(c, email, "sign-in");
     if (sent === "limited") return tooManyPage();
     if (sent === "wait") return codePage({ ...r, email, error: WAIT_TO_RESEND }, 429);
@@ -890,14 +980,25 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const oauthQuery = new URL(c.req.url).search.slice(1);
     const app = clientId ? await appForClient(auth, clientId) : undefined;
     if (app) return consentPage({ oauthQuery, appName: app.name, scope: c.req.query("scope") });
-    // An MCP client named itself, so say where it returns to as well.
+    // An MCP client named itself: never as one of the apps on Admetos, and the page says where it returns to.
     const db = (await auth.$context).adapter;
     if (!clientId || !(await isMcpClient(db, clientId))) return errorPage("Unknown app");
     const client = await db.findOne<{ name?: string | null }>({ model: "oauthClient", where: [{ field: "clientId", value: clientId }] });
     const redirect = c.req.query("redirect_uri");
     const returnsTo = redirect && URL.canParse(redirect) ? new URL(redirect).host : undefined;
-    return consentPage({ oauthQuery, appName: client?.name || "MCP client", scope: c.req.query("scope"), ...(returnsTo ? { returnsTo } : {}) });
+    const appName = selfChosenName(client?.name, await registeredAppNames(db));
+    return consentPage({ oauthQuery, appName, scope: c.req.query("scope"), selfNamed: true, ...(returnsTo ? { returnsTo } : {}) });
   });
+
+  /** Names no self-registered client may take: Admetos, the apps it draws, and every app registered from a manifest. */
+  async function registeredAppNames(db: Awaited<typeof auth.$context>["adapter"]): Promise<string[]> {
+    const rows = await db.findMany<{ name?: string | null; metadata?: unknown }>({ model: "oauthClient", where: [{ field: "metadata", operator: "contains", value: '"admetos"' }] });
+    const apps = rows.flatMap((r) => {
+      const meta = clientAppMetadata(r.metadata);
+      return meta ? [r.name ?? meta.appId, meta.appId] : [];
+    });
+    return ["Admetos", ...ART_APPS, ...apps];
+  }
 
   app.post("/consent", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
@@ -1117,11 +1218,6 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     }
   });
 
-  // Approval happens on the /device page only, where the org is chosen and
-  // the email is known to be verified. The plugin's JSON routes would skip both,
-  // and its session-token route is not part of this provider.
-  for (const path of ["/device/approve", "/device/deny", "/device/token"]) app.all(path, (c) => c.json({ error: "not_found" }, 404));
-
   app.get("/device", async (c) => {
     const userCode = (c.req.query("user_code") ?? "").trim();
     const user = await verifiedUser(c, `/device${userCode ? `?user_code=${encodeURIComponent(userCode)}` : ""}`);
@@ -1228,7 +1324,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const here = encodeURIComponent(path);
     const session = await sessionUser(c);
     if (!session) return seeOther(`/login?next=${here}`, []);
-    if (!options.operators || !isOperator(options.operators, session.user.id)) return auth.handler(c.req.raw);
+    if (!options.operators || !isOperator(options.operators, session.user.id)) return notFound(c);
     if (!session.user.emailVerified) return seeOther(`/verify?next=${here}`, []);
     return session.user;
   }
@@ -2725,37 +2821,6 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return { inv, org };
   }
 
-  // Signing in, up and turning two-step verification on or off happen on the pages above, which call
-  // these through callAuth with their own limits and checks. Over HTTP they would skip them (send
-  // codes without limits, set a trusted device, turn two-step verification off with no proof).
-  // Resetting a password by link is off; by code it is the /forgot and /reset pages.
-  for (const path of [
-    "/sign-up/email",
-    "/sign-in/email",
-    "/sign-in/email-otp",
-    "/send-verification-email",
-    "/verify-email",
-    "/request-password-reset",
-    "/reset-password",
-    "/reset-password/*",
-    "/forget-password/*",
-    "/email-otp/*",
-    "/two-factor/*",
-    // The account page's /password counts wrong current passwords; over HTTP this would not.
-    "/change-password",
-    // Changing a consent's scopes would grant without the consent page. Revoking stays (auth.ts audits it).
-    "/oauth2/update-consent",
-    // Client management is the operator console's (/operator/apps), which audits it. The plugin's
-    // JSON endpoints are operator-only too, but would rotate a secret or delete a client unrecorded.
-    "/oauth2/create-client",
-    "/oauth2/update-client",
-    "/oauth2/delete-client",
-    "/oauth2/client/rotate-secret",
-    "/oauth2/client/rotate-keys",
-  ]) {
-    app.all(path, (c) => c.json({ error: "not_found" }, 404));
-  }
-
   // ---- links: an object URN to the app that opens it (resolve.ts, ADR 0015)
 
   app.get("/l/:urn", async (c) => {
@@ -2973,8 +3038,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     }
   });
 
-  // Everything else (sign-in API, /oauth2/*, discovery, JWKS) is Better Auth.
-  app.all("*", (c) => auth.handler(c.req.raw));
+  // Better Auth answers only what it is allowed to (servedByBetterAuth); every other path is not found.
+  app.all("*", (c) => (servedByBetterAuth(c.req.path) ? auth.handler(c.req.raw) : notFound(c)));
 
   return app;
 }

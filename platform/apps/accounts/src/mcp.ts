@@ -434,6 +434,24 @@ async function liveDockSession(db: Db, clientId: string, userId: string, orgId: 
 }
 
 const MAX_REDIRECTS = 10;
+const UNNAMED_CLIENT = "MCP client";
+
+/** A name folded for comparison: compatibility forms, case, and everything but letters and digits dropped. */
+function folded(name: string): string {
+  return name.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+/**
+ * What the consent page calls a client that named itself: its own name, unless that name claims to be an app on
+ * Admetos (or Admetos itself), which a self-registered client never is. Then it is "MCP client", and the page's
+ * "Returns to <host>" says who it is.
+ */
+export function selfChosenName(name: string | null | undefined, reserved: readonly string[]): string {
+  const own = folded(name ?? "");
+  if (!own) return UNNAMED_CLIENT;
+  const claims = reserved.map(folded).some((r) => r && (r.length >= 4 ? own.includes(r) : own === r));
+  return claims ? UNNAMED_CLIENT : (name ?? "").trim();
+}
 
 /**
  * An RFC 7591 registration body reduced to what an MCP client may choose: its
@@ -452,7 +470,7 @@ export function registrationBody(raw: unknown): Record<string, unknown> | string
   // Loopback and custom-scheme redirects are a native client's; https-only is a web client's (still public).
   const native = (uris as string[]).some((u) => !u.startsWith("https://"));
   return {
-    client_name: name || "MCP client",
+    client_name: name || UNNAMED_CLIENT,
     redirect_uris: uris,
     token_endpoint_auth_method: "none",
     grant_types: ["authorization_code", "refresh_token"],
