@@ -1,5 +1,6 @@
--- Admetos Events. `events` and `deliveries` are append-only: the code has no
--- UPDATE or DELETE path for either. `orgid` on every row is the isolation key.
+-- Admetos Events. `events` and `deliveries` are append-only: the only UPDATE or
+-- DELETE paths for either are forgetting on Accounts' word (ADR 0020,
+-- src/forget.ts). `orgid` on every row is the isolation key.
 
 CREATE TABLE events (
   seq            INTEGER PRIMARY KEY AUTOINCREMENT, -- arrival order; the read cursor walks it

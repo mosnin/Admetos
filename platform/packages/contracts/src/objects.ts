@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Slug } from "./ids.js";
+import { TeamIds } from "./teams.js";
 
 /**
  * The shared model: what every app's records are, underneath the app's own
@@ -221,17 +222,43 @@ export const ObjectDeclaration = z.object({
 });
 export type ObjectDeclaration = z.infer<typeof ObjectDeclaration>;
 
+/** Most people and agents one record's audience may name. Past this, name a team. */
+export const MAX_AUDIENCE_PRINCIPALS = 50;
+
+/**
+ * Who may read a record's card in the shared graph, when not everyone in the
+ * workspace may: the people and agents named (`principals`, by the id their
+ * token's `sub` carries) and the members of the teams named. Absent means the
+ * whole workspace, as every card was before. Present, it is exactly the list:
+ * empty lists leave the record to its own app. The graph serves a card, the
+ * links that touch it and the events about it only to someone in its
+ * audience (or its own app), and a reader it cannot name (another app's
+ * machine token) is in no audience. A record in a private space or a
+ * restricted channel sets it with every event that carries its card.
+ */
+export const ObjectAudience = z.object({
+  principals: z
+    .array(z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/))
+    .max(MAX_AUDIENCE_PRINCIPALS)
+    .default([]),
+  teams: TeamIds.default([]),
+});
+export type ObjectAudience = z.infer<typeof ObjectAudience>;
+
 /**
  * The shared-model fields of an event's `data`. An event about a record sets
  * the envelope's `subject` to the record's URN, then:
  *   - `object`: the record's card as of this event, so subscribers can act
  *     without calling back;
- *   - `links`: the records it relates to, in any app.
- * Both are optional; an event that has neither still works as before.
+ *   - `links`: the records it relates to, in any app;
+ *   - `audience`: who may read the record in the shared graph, when not the
+ *     whole workspace (`ObjectAudience`).
+ * All are optional; an event that has none still works as before.
  */
 export const EventObjectData = z.object({
   object: ObjectCard.optional(),
   links: z.array(Link).max(MAX_LINKS).optional(),
+  audience: ObjectAudience.optional(),
 });
 export type EventObjectData = z.infer<typeof EventObjectData>;
 

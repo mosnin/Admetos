@@ -14,6 +14,8 @@ import { importSecretKey } from "../src/secrets.js";
 import { checkWebhookEndpoint, dohResolver, isPrivateAddress, type Resolver } from "@admetos/sdk/ssrf";
 import { parseTraceparent, runWithTrace, startTrace, tracedFetch } from "@admetos/sdk/trace";
 import { testD1 } from "./d1.js";
+import { ERASED, ORG_PURGE_GRACE_MS, forget } from "../src/forget.js";
+import { MAX_CLAIMS, MAX_IDENTITY } from "../src/node.js";
 import { QuietTimer, fireQuiet, memoryQuietTimers, type QuietState } from "../src/quiet.js";
 import { deriveEvent, memoryDedupeStore, processOnce, deliveryKey } from "@admetos/sdk/safety";
 import { chainFingerprint, parseOriginChain } from "@admetos/contracts";
@@ -1336,6 +1338,370 @@ describe("the Graph: nodes, neighbours, search (ADR 0067)", () => {
       expect((await h.call("GET", path, await reader(ORG_A, "events:subscribe"))).status).toBe(403);
       expect((await h.call("GET", path, null)).status).toBe(401);
     }
+  });
+});
+
+describe("who may read a record in the graph (ObjectAudience)", () => {
+  const PROJECT = "urn:admetos:operate:project:p1";
+  const SECRET = "urn:admetos:operate:task:private1";
+  const OPEN = "urn:admetos:operate:task:open1";
+  const CLAIM = "urn:admetos:operate:claim:k1";
+  const FOLDER = "urn:admetos:drive:folder:f1";
+  const TEAM = "tem_" + "a".repeat(26);
+  const OWNER = "usr_owner0001";
+  const at = (s: number) => new Date(Date.UTC(2026, 11, 7, 12, 0, s)).toISOString();
+  const objEvent = (app: string, subject: string, type: string, time: string, data: unknown) =>
+    ev(app, ORG_A.id, { type: `com.admetos.${app}.${type}`, subject, time, data: data as Record<string, unknown> });
+  async function publish(app: string, e: EventEnvelope) {
+    const r = await h.call("POST", "/v1/events", await token({ app, org: ORG_A, scope: "events:publish" }), { events: [e] });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+  }
+  const as = {
+    owner: () => token({ app: "accounts", org: { ...ORG_A, role: "member" }, scope: "events:read", sub: OWNER }),
+    teammate: () => token({ app: "accounts", org: { ...ORG_A, role: "member", teams: [TEAM] }, scope: "events:read", sub: "usr_teammate1" }),
+    member: () => token({ app: "accounts", org: { ...ORG_A, role: "member" }, scope: "events:read", sub: "usr_someone01" }),
+    admin: () => token({ app: "accounts", org: ORG_A, scope: "events:read", sub: "usr_admin0001" }),
+    // An installation reading for nobody in particular: the MCP gateway's graph token, a Slack unfurl.
+    machine: () => token({ app: "messaging", org: { ...ORG_A, role: "app" }, scope: "events:read", sub: "messaging" }),
+    ownApp: () => token({ app: "operate", org: { ...ORG_A, role: "app" }, scope: "events:read", sub: "operate" }),
+  };
+  type Who = keyof typeof as;
+  const get = async (who: Who, path: string) => h.call("GET", path, await as[who]());
+
+  /** A project with an open task and a task only its owner and one team may read, a claim about the private one. */
+  async function seed() {
+    await publish("operate", objEvent("operate", PROJECT, "project.created", at(1), { object: { is: "work", title: "Launch", state: "active" } }));
+    await publish("operate", objEvent("operate", OPEN, "task.created", at(2), { object: { is: "work", title: "Book the venue", state: "open" }, links: [{ rel: "part_of", urn: PROJECT }] }));
+    await publish("operate", objEvent("operate", SECRET, "task.created", at(3), {
+      object: { is: "work", title: "Negotiate the Smith severance", state: "open" },
+      links: [{ rel: "part_of", urn: PROJECT, title: "Launch" }],
+      audience: { principals: [OWNER], teams: [TEAM] },
+    }));
+    await publish("operate", objEvent("operate", OPEN, "task.updated", at(4), { links: [{ rel: "mentions", urn: SECRET, is: "work", title: "Negotiate the Smith severance" }] }));
+    await publish("operate", objEvent("operate", CLAIM, "claim.made", at(5), { object: { is: "claim", title: "Smith signs by Friday", state: "open" }, links: [{ rel: "about", urn: SECRET }], audience: { principals: [OWNER] } }));
+  }
+
+  it("serves a restricted card only to its audience and its own app", async () => {
+    await seed();
+    for (const who of ["owner", "teammate", "ownApp"] as const) {
+      const r = await get(who, `/v1/objects/${SECRET}`);
+      expect(r.status, who).toBe(200);
+      expect((r.json.card as { title: string }).title).toBe("Negotiate the Smith severance");
+    }
+    // Not an admin either: a private space is private to its people, whatever their role.
+    for (const who of ["member", "admin", "machine"] as const) expect((await get(who, `/v1/objects/${SECRET}`)).status, who).toBe(404);
+    // The workspace's cards are everyone's, as before.
+    for (const who of ["member", "machine"] as const) expect((await get(who, `/v1/objects/${OPEN}`)).status, who).toBe(200);
+  });
+
+  it("leaves the record out of every link, node, neighbourhood and search a reader outside it gets", async () => {
+    await seed();
+    for (const who of ["member", "machine"] as const) {
+      expect((await get(who, `/v1/links?urn=${SECRET}`)).status, who).toBe(404);
+      const project = await get(who, `/v1/links?urn=${PROJECT}&direction=incoming`);
+      expect((project.json.incoming as { urn: string }[]).map((l) => l.urn), who).toEqual([OPEN]);
+      const open = await get(who, `/v1/links?urn=${OPEN}&direction=outgoing`);
+      expect(JSON.stringify(open.json), who).not.toContain("Smith");
+      expect((await get(who, `/v1/graph/nodes/${SECRET}`)).status, who).toBe(404);
+      expect((await get(who, `/v1/graph/neighbours?urn=${SECRET}`)).status, who).toBe(404);
+      const around = await get(who, `/v1/graph/neighbours?urn=${PROJECT}&depth=3`);
+      expect(JSON.stringify(around.json), who).not.toContain(SECRET);
+      expect(JSON.stringify(around.json), who).not.toContain("Smith");
+      expect((await get(who, "/v1/graph/search?q=smith")).json.nodes, who).toEqual([]);
+      const node = await get(who, `/v1/graph/nodes/${OPEN}`);
+      expect(node.status).toBe(200);
+      expect(node.json.claims, who).toEqual([]);
+    }
+    // Its audience reads all of it.
+    const around = await get("owner", `/v1/graph/neighbours?urn=${PROJECT}&depth=2`);
+    expect((around.json.nodes as { id: string }[]).map((n) => n.id)).toEqual(expect.arrayContaining([SECRET, CLAIM]));
+    expect(((await get("owner", "/v1/graph/search?q=smith")).json.nodes as { id: string }[]).map((n) => n.id).sort()).toEqual([CLAIM, SECRET].sort());
+    expect(((await get("teammate", "/v1/graph/search?q=smith")).json.nodes as { id: string }[]).map((n) => n.id)).toEqual([SECRET]);
+    expect(((await get("teammate", `/v1/links?urn=${PROJECT}&direction=incoming`)).json.incoming as { urn: string }[]).map((l) => l.urn).sort()).toEqual([OPEN, SECRET].sort());
+    expect(JSON.stringify((await get("teammate", `/v1/links?urn=${OPEN}&direction=outgoing`)).json)).toContain("Smith");
+    // The claim names the owner alone: the team reads the task, not the claim.
+    expect(((await get("owner", `/v1/graph/nodes/${SECRET}`)).json.claims as { urn: string }[]).map((c) => c.urn)).toEqual([CLAIM]);
+    expect((await get("teammate", `/v1/graph/nodes/${SECRET}`)).json.claims).toEqual([]);
+  });
+
+  it("follows the newest card: a record made public is everyone's, and made private again is not", async () => {
+    await seed();
+    await publish("operate", objEvent("operate", SECRET, "task.updated", at(10), { object: { is: "work", title: "Severance agreed", state: "done" } }));
+    expect((await get("member", `/v1/objects/${SECRET}`)).status).toBe(200);
+    await publish("operate", objEvent("operate", SECRET, "task.updated", at(11), { object: { is: "work", title: "Reopened", state: "open" }, audience: { principals: [OWNER] } }));
+    expect((await get("member", `/v1/objects/${SECRET}`)).status).toBe(404);
+    expect((await get("teammate", `/v1/objects/${SECRET}`)).status).toBe(404);
+  });
+
+  it("leaves events about a restricted record out of the activity feed for a reader outside it, deleted or not", async () => {
+    await seed();
+    const subjects = async (who: Who) => ((await get(who, "/v1/activity?limit=100")).json.activity as { subject: string | null }[]).map((a) => a.subject);
+    for (const who of ["member", "admin", "machine"] as const) {
+      expect(await subjects(who), who).not.toContain(SECRET);
+      expect(await subjects(who), who).not.toContain(CLAIM);
+      expect(await subjects(who), who).toContain(OPEN);
+    }
+    expect(await subjects("teammate")).toContain(SECRET);
+    expect(await subjects("teammate")).not.toContain(CLAIM);
+    expect(await subjects("owner")).toEqual(expect.arrayContaining([SECRET, CLAIM]));
+    await publish("operate", objEvent("operate", SECRET, "task.deleted", at(20), {}));
+    expect(await subjects("member")).not.toContain(SECRET);
+    expect((await subjects("owner")).filter((u) => u === SECRET)).toHaveLength(2);
+  });
+
+  it("keeps a record private when its delete arrives before its card", async () => {
+    await publish("operate", objEvent("operate", PROJECT, "project.created", at(1), { object: { is: "work", title: "Launch", state: "active" }, links: [{ rel: "mentions", urn: SECRET, title: "Negotiate the Smith severance" }] }));
+    // The delete overtakes the card.
+    await publish("operate", objEvent("operate", SECRET, "task.deleted", at(9), {}));
+    await publish("operate", objEvent("operate", SECRET, "task.created", at(3), { object: { is: "work", title: "Negotiate the Smith severance", state: "open" }, audience: { principals: [OWNER] } }));
+    for (const who of ["member", "machine"] as const) {
+      expect(JSON.stringify((await get(who, `/v1/links?urn=${PROJECT}&direction=outgoing`)).json), who).not.toContain("Smith");
+      expect(((await get(who, "/v1/activity?limit=100")).json.activity as { subject: string | null }[]).map((a) => a.subject), who).not.toContain(SECRET);
+    }
+    expect(JSON.stringify((await get("owner", `/v1/links?urn=${PROJECT}&direction=outgoing`)).json)).toContain("Smith");
+    // A delete that names the audience restricts the tombstone itself.
+    const OTHER = "urn:admetos:operate:task:private2";
+    await publish("operate", objEvent("operate", OTHER, "task.deleted", at(9), { audience: { principals: [OWNER] } }));
+    expect(((await get("member", "/v1/activity?limit=100")).json.activity as { subject: string | null }[]).map((a) => a.subject)).not.toContain(OTHER);
+  });
+
+  it("pages links over what the reader may read, so no cursor names a record they were not shown", async () => {
+    await seed();
+    const walk = async (who: Who) => {
+      const urns: string[] = [];
+      const cursors: string[] = [];
+      let after: string | null = null;
+      for (let i = 0; i < 10; i++) {
+        const r = await get(who, `/v1/links?urn=${OPEN}&direction=outgoing&limit=1${after ? `&after=${after}` : ""}`);
+        expect(r.status, who).toBe(200);
+        urns.push(...(r.json.outgoing as { urn: string }[]).map((l) => l.urn));
+        after = (r.json.next as { outgoing: string | null }).outgoing;
+        if (!after) break;
+        cursors.push(atob(after.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (after.length % 4)) % 4)));
+      }
+      return { urns, cursors: cursors.join(" ") };
+    };
+    const member = await walk("member");
+    expect(member.urns).toEqual([PROJECT]);
+    expect(member.cursors).not.toContain(SECRET);
+    const owner = await walk("owner");
+    expect(owner.urns).toEqual([SECRET, PROJECT]);
+  });
+
+  it("leaves a restricted record's URN out of the fitness ranking for a reader outside it", async () => {
+    const AGT = "agt_privateagent1";
+    const GOV = `urn:admetos:govern:agent:${AGT}`;
+    const OPS = "urn:admetos:operate:agent:hidden1";
+    const CLAIMED = "urn:admetos:operate:claim:kf1";
+    await publish("operate", objEvent("operate", OPS, "agent.updated", at(1), { object: { is: "agent", title: "Severance bot" }, links: [{ rel: "same_as", urn: GOV }], audience: { principals: [OWNER] } }));
+    const made = new Date(h.state.clock - 2 * 86_400_000).toISOString();
+    const claim = { version: 1, id: CLAIMED, subject: OPEN, claimant: { kind: "agent", id: AGT }, delegation: [], statement: "Done", check: { kind: "probe", probe: "operate.outcome", version: "1" }, madeAt: made, dueAt: new Date(h.state.clock + 5 * 86_400_000).toISOString() };
+    const verdict = { version: 1, claim: CLAIMED, outcome: "met", grader: { kind: "probe", id: "operate.outcome", version: "1" }, observed: 1, at: new Date(h.state.clock - 86_400_000).toISOString() };
+    await publish("operate", objEvent("operate", CLAIMED, "claim.graded", new Date(h.state.clock - 86_400_000).toISOString(), { claim, verdict, object: { is: "claim", title: "Done", state: "graded", outcome: "met" } }));
+    const member = await get("member", "/v1/fitness/agents");
+    expect(member.status).toBe(200);
+    expect(JSON.stringify(member.json)).not.toContain(OPS);
+    expect(JSON.stringify(member.json)).not.toContain("Severance bot");
+    expect((member.json.agents as { id: string }[]).map((a) => a.id)).toEqual([GOV]);
+    expect(JSON.stringify((await get("owner", "/v1/fitness/agents")).json)).toContain(OPS);
+  });
+
+  it("does not let restricted matches use up a search", async () => {
+    await publish("operate", objEvent("operate", "urn:admetos:operate:task:visible1", "task.created", at(1), { object: { is: "work", title: "Quarterly review", state: "open" } }));
+    // More than the whole scan a limit of 1 reads (MAX_IDENTITY plus a page, in pages of 30).
+    for (let i = 0; i < MAX_IDENTITY + 70; i++) {
+      await publish("operate", objEvent("operate", `urn:admetos:operate:task:hidden${i}`, "task.created", at(2 + i), { object: { is: "work", title: `Quarterly review ${i}`, state: "open" }, audience: { principals: [OWNER] } }));
+    }
+    const found = await get("member", "/v1/graph/search?q=quarterly&limit=1");
+    expect((found.json.nodes as { id: string }[]).map((n) => n.id)).toEqual(["urn:admetos:operate:task:visible1"]);
+    expect(((await get("owner", "/v1/graph/search?q=quarterly&limit=1")).json.nodes as { id: string }[])[0]!.id).not.toBe("urn:admetos:operate:task:visible1");
+  });
+
+  it("does not let restricted claims use up a node's claims", async () => {
+    await seed();
+    await publish("operate", objEvent("operate", "urn:admetos:operate:claim:public1", "claim.made", at(6), { object: { is: "claim", title: "The venue is booked", state: "open" }, links: [{ rel: "about", urn: OPEN }] }));
+    for (let i = 0; i < MAX_CLAIMS; i++) {
+      await publish("operate", objEvent("operate", `urn:admetos:operate:claim:private${i}`, "claim.made", at(10 + i), { object: { is: "claim", title: `Private ${i}`, state: "open" }, links: [{ rel: "about", urn: OPEN }], audience: { principals: [OWNER] } }));
+    }
+    const member = await get("member", `/v1/graph/nodes/${OPEN}`);
+    expect((member.json.claims as { urn: string }[]).map((c) => c.urn)).toEqual(["urn:admetos:operate:claim:public1"]);
+    expect((await get("owner", `/v1/graph/nodes/${OPEN}`)).json.claims).toHaveLength(MAX_CLAIMS);
+  });
+
+  it("does not let restricted neighbours use up a step of the neighbourhood", async () => {
+    const ROOT = "urn:admetos:operate:project:wide1";
+    const VISIBLE = "urn:admetos:operate:task:zz-visible";
+    await publish("operate", objEvent("operate", ROOT, "project.created", at(1), { object: { is: "work", title: "Wide", state: "active" } }));
+    await publish("operate", objEvent("operate", VISIBLE, "task.created", at(2), { object: { is: "work", title: "Open", state: "open" }, links: [{ rel: "part_of", urn: ROOT }] }));
+    // More restricted neighbours than one step reads (500 links), all ordered before the visible one.
+    for (let b = 0; b < 6; b++) {
+      const events = Array.from({ length: 100 }, (_, i) =>
+        objEvent("operate", `urn:admetos:operate:task:a${String(b * 100 + i).padStart(4, "0")}`, "task.created", at(3), {
+          object: { is: "work", title: "Private", state: "open" },
+          links: [{ rel: "part_of", urn: ROOT }],
+          audience: { principals: [OWNER] },
+        }),
+      );
+      const r = await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_A, scope: "events:publish" }), { events });
+      expect(r.status, JSON.stringify(r.json)).toBe(200);
+    }
+    const around = await get("member", `/v1/graph/neighbours?urn=${ROOT}`);
+    expect((around.json.nodes as { id: string }[]).map((n) => n.id)).toEqual([ROOT, VISIBLE]);
+  });
+
+  it("keeps a restricted run's verification out of a public agent's fitness for a reader outside it", async () => {
+    const AGT = "agt_publicagent01";
+    const GOV = `urn:admetos:govern:agent:${AGT}`;
+    const OPS = "urn:admetos:operate:agent:public1";
+    await publish("operate", objEvent("operate", OPS, "agent.updated", at(1), { object: { is: "agent", title: "Deck builder" }, links: [{ rel: "same_as", urn: GOV }] }));
+    const run = (id: string, suite: string, audience?: unknown) =>
+      objEvent("poggle", `urn:admetos:poggle:verification:${id}`, "verification.passed", new Date(h.state.clock - 86_400_000).toISOString(), {
+        subjectUrn: OPS,
+        suite,
+        verdict: "pass",
+        object: { is: "run", title: `Run ${id}`, state: "succeeded" },
+        links: [{ rel: "about", urn: OPS }],
+        ...(audience ? { audience } : {}),
+      });
+    await publish("poggle", run("r1", "deck-quality"));
+    await publish("poggle", run("r2", "severance-review", { principals: [OWNER] }));
+    for (const path of [`/v1/fitness/agents/${OPS}`, "/v1/fitness/agents"]) {
+      const member = JSON.stringify((await get("member", path)).json);
+      expect(member, path).toContain("deck-quality");
+      expect(member, path).not.toContain("severance-review");
+      expect(JSON.stringify((await get("owner", path)).json), path).toContain("severance-review");
+    }
+  });
+
+  it("keeps a deleted restricted record restricted: its tombstone, the links to it and its history stay hidden", async () => {
+    await seed();
+    await publish("operate", objEvent("operate", SECRET, "task.deleted", at(20), {}));
+    for (const who of ["member", "machine"] as const) {
+      // The open task still holds its link to the deleted one, with the title it was given.
+      const open = await get(who, `/v1/links?urn=${OPEN}&direction=outgoing`);
+      expect(open.status, who).toBe(200);
+      expect(JSON.stringify(open.json), who).not.toContain(SECRET);
+      expect(JSON.stringify(open.json), who).not.toContain("Smith");
+      expect((await get(who, `/v1/links?urn=${SECRET}`)).status, who).toBe(404);
+      expect((await get(who, `/v1/graph/nodes/${SECRET}`)).status, who).toBe(404);
+      const around = await get(who, `/v1/graph/neighbours?urn=${OPEN}&depth=2`);
+      expect(JSON.stringify(around.json), who).not.toContain(SECRET);
+    }
+    // Its audience still sees the link to it and its history.
+    expect(JSON.stringify((await get("owner", `/v1/links?urn=${OPEN}&direction=outgoing`)).json)).toContain(SECRET);
+    const node = await get("owner", `/v1/graph/nodes/${SECRET}`);
+    expect(node.status).toBe(200);
+    expect((node.json.recent as { type: string }[]).map((e) => e.type)).toContain("com.admetos.operate.task.deleted");
+  });
+
+  it("keeps a remembered Drive folder's events out of the node's recent events", async () => {
+    await publish("drive", objEvent("drive", FOLDER, "folder.updated", at(1), { object: { is: "document", title: "Board notes" } }));
+    const memory = ev("drive", ORG_A.id, { type: "com.admetos.drive.memory.file_added", subject: FOLDER, time: at(2), data: { org: ORG_A.id, fileId: "fil_1", folderId: "fld_1", versionId: "ver_1" } });
+    await publish("drive", memory);
+    const node = await get("member", `/v1/graph/nodes/${FOLDER}`);
+    expect(node.status).toBe(200);
+    expect((node.json.recent as { type: string }[]).map((e) => e.type)).toEqual(["com.admetos.drive.folder.updated"]);
+  });
+});
+
+describe("forgetting what Accounts says to (ADR 0020)", () => {
+  const ADA = "usr_ada000001";
+  const TASK = "urn:admetos:operate:task:t1";
+  const accountsTok = (org: OrgClaim) => {
+    h.state.installs.set(`${org.id}/accounts`, { scopes: ["events:publish"], subscribes: [] });
+    return token({ app: "accounts", org: { ...org, role: "app" } as unknown as OrgClaim, scope: "events:publish", sub: "accounts" });
+  };
+  const accountsEvent = (org: OrgClaim, type: string, subject: string, data: Record<string, unknown>) =>
+    createEvent({ source: "adm://accounts", type, subject, orgid: org.id, actortype: "system", actorid: "accounts", data });
+  async function asAccounts(org: OrgClaim, e: EventEnvelope) {
+    const r = await h.call("POST", "/v1/events", await accountsTok(org), { events: [e] });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+  }
+  /** Ada does things in a workspace: a task with a card, a comment that follows from it (her id in its chain), a subscription. */
+  async function seed(org: OrgClaim) {
+    const tok = await token({ app: "operate", org: { ...org, role: "member" }, scope: "events:publish events:subscribe", sub: ADA });
+    const first = ev("operate", org.id, { actorid: ADA, subject: TASK, data: { object: { is: "work", title: "Ada's task", state: "open" } } });
+    expect((await h.call("POST", "/v1/events", tok, { events: [first] })).status).toBe(200);
+    const follow = createEvent({ source: "adm://operate", type: "com.admetos.operate.comment.created", orgid: org.id, actortype: "system", actorid: "operate", causationid: first.id, data: {} });
+    expect((await h.call("POST", "/v1/events", await token({ app: "operate", org: { ...org, role: "app" } as unknown as OrgClaim, scope: "events:publish", sub: "operate" }), { events: [follow] })).status).toBe(200);
+    expect((await h.call("POST", "/v1/subscriptions", await token({ app: "operate", org, scope: "events:subscribe" }), { filter: "com.admetos.operate.*", endpoint: "https://hooks.example.com/a" })).status).toBe(201);
+    return { first, follow };
+  }
+  const rowsFor = (orgid: string) => {
+    const tables = ["events", "outbox", "subscriptions", "objects", "links", "erasures"];
+    return Object.fromEntries(tables.map((t) => [t, (h.raw.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE orgid = ?`).get(orgid) as { n: number }).n]));
+  };
+  const envelope = (orgid: string, id: string) => JSON.parse((h.raw.prepare("SELECT envelope FROM events WHERE orgid = ? AND id = ?").get(orgid, id) as { envelope: string }).envelope) as EventEnvelope;
+
+  it("takes an erased person's id out of the workspace's events, and only that workspace's", async () => {
+    const a = await seed(ORG_A);
+    const b = await seed(ORG_B);
+    expect(envelope(ORG_A.id, a.follow.id).originchain).toContain(`user:${ADA}#`);
+    await asAccounts(ORG_A, accountsEvent(ORG_A, ACCOUNTS_EVENT_TYPES.personErased, accountsUrn("person", ADA), { org: ORG_A.id, userId: ADA, by: ADA }));
+    // Small steps until it is done.
+    for (let i = 0; i < 5; i++) await forget(h.d1, h.state.clock, 1);
+    expect(envelope(ORG_A.id, a.first.id).actorid).toBe(ERASED);
+    expect(envelope(ORG_A.id, a.follow.id).originchain).toContain(`user:${ERASED}#`);
+    expect(JSON.stringify(h.raw.prepare("SELECT envelope FROM events WHERE orgid = ?").all(ORG_A.id))).not.toContain(ADA.slice(4) + '"');
+    expect(envelope(ORG_A.id, a.first.id).id).toBe(a.first.id);
+    expect((h.raw.prepare("SELECT done_at FROM erasures WHERE orgid = ?").get(ORG_A.id) as { done_at: number | null }).done_at).not.toBeNull();
+    // Globex never heard it.
+    expect(envelope(ORG_B.id, b.first.id).actorid).toBe(ADA);
+    expect(envelope(ORG_B.id, b.follow.id).originchain).toContain(`user:${ADA}#`);
+  });
+
+  it("purges an unfinished workspace before rechecking finished ones", async () => {
+    await seed(ORG_A);
+    await asAccounts(ORG_A, accountsEvent(ORG_A, ACCOUNTS_EVENT_TYPES.organizationDeleted, accountsUrn("organization", ORG_A.id), { org: ORG_A.id, by: "usr_owner0001" }));
+    h.state.clock += ORG_PURGE_GRACE_MS;
+    // More finished workspaces, due earlier, than one run takes.
+    for (let i = 0; i < 20; i++) h.raw.prepare("INSERT INTO org_purges (orgid, requested_at, purge_after, done_at) VALUES (?, 0, 1, ?)").run(`org_done${i}`, h.state.clock - 1000);
+    await forget(h.d1, h.state.clock);
+    expect(rowsFor(ORG_A.id).events).toBe(0);
+  });
+
+  it("acts only on Accounts' word, about the workspace it is published in", async () => {
+    await seed(ORG_A);
+    // Another org named in the data is not this one.
+    await asAccounts(ORG_A, accountsEvent(ORG_A, ACCOUNTS_EVENT_TYPES.organizationDeleted, accountsUrn("organization", ORG_B.id), { org: ORG_B.id, by: "usr_owner0001" }));
+    expect(h.raw.prepare("SELECT * FROM org_purges").all()).toEqual([]);
+    // No other app may publish Accounts' events at all.
+    const forged = createEvent({ source: "adm://operate", type: ACCOUNTS_EVENT_TYPES.organizationDeleted, orgid: ORG_A.id, actortype: "system", actorid: "operate", data: { org: ORG_A.id, by: "x" } });
+    expect((await h.call("POST", "/v1/events", await token({ app: "operate", org: { ...ORG_A, role: "app" } as unknown as OrgClaim, scope: "events:publish", sub: "operate" }), { events: [forged] })).status).toBe(403);
+    expect(h.raw.prepare("SELECT * FROM org_purges").all()).toEqual([]);
+    // Nor may Accounts' token for one workspace speak for another under a consent grant.
+    const admin = await token({ app: "console", org: ORG_B, scope: "org:admin" });
+    const grant = await h.call("POST", "/v1/consents", admin, { granteeOrgId: ORG_A.id, granteeApp: "accounts", filter: "com.admetos.accounts.*" });
+    expect(grant.status).toBe(201);
+    const consentid = String(grant.json.id);
+    const viaConsent = (type: string, subject: string, data: Record<string, unknown>) => ({ ...accountsEvent(ORG_B, type, subject, data), consentid });
+    await asAccounts(ORG_A, viaConsent(ACCOUNTS_EVENT_TYPES.organizationDeleted, accountsUrn("organization", ORG_B.id), { org: ORG_B.id, by: "usr_owner0001" }));
+    await asAccounts(ORG_A, viaConsent(ACCOUNTS_EVENT_TYPES.personErased, accountsUrn("person", ADA), { org: ORG_B.id, userId: ADA, by: ADA }));
+    expect(h.raw.prepare("SELECT * FROM org_purges").all()).toEqual([]);
+    expect(h.raw.prepare("SELECT * FROM erasures").all()).toEqual([]);
+  });
+
+  it("deletes everything a deleted workspace left, after its last events had time to go out, then takes nothing more", async () => {
+    await seed(ORG_A);
+    await seed(ORG_B);
+    // A consumer holding more pending rows than one purge step takes.
+    h.raw.prepare("INSERT INTO consumers (id, orgid, app, name, filter, ack_floor, max_attempts, lease_ms, created_at) VALUES ('cns_a', ?, 'operate', 'work', '*', 0, 5, 30000, 0)").run(ORG_A.id);
+    for (let seq = 1; seq <= 5; seq++) h.raw.prepare("INSERT INTO consumer_pending (consumer_id, seq, event_id, subject, attempts, leased_until) VALUES ('cns_a', ?, ?, ?, 0, 0)").run(seq, `evt_${seq}`, TASK);
+    const pending = () => (h.raw.prepare("SELECT COUNT(*) AS n FROM consumer_pending WHERE consumer_id = 'cns_a'").get() as { n: number }).n;
+    await asAccounts(ORG_A, accountsEvent(ORG_A, ACCOUNTS_EVENT_TYPES.organizationDeleted, accountsUrn("organization", ORG_A.id), { org: ORG_A.id, by: "usr_owner0001" }));
+    // Within the grace nothing goes: the deletion itself is still being delivered.
+    await forget(h.d1, h.state.clock + ORG_PURGE_GRACE_MS - 1);
+    expect(rowsFor(ORG_A.id).events).toBeGreaterThan(0);
+    h.state.clock += ORG_PURGE_GRACE_MS;
+    for (let i = 0; i < 4; i++) await forget(h.d1, h.state.clock, 2);
+    expect(Object.values(rowsFor(ORG_A.id)).every((n) => n === 0), JSON.stringify(rowsFor(ORG_A.id))).toBe(true);
+    expect(pending()).toBe(0);
+    expect((h.raw.prepare("SELECT COUNT(*) AS n FROM consumers WHERE orgid = ?").get(ORG_A.id) as { n: number }).n).toBe(0);
+    expect((h.raw.prepare("SELECT done_at FROM org_purges WHERE orgid = ?").get(ORG_A.id) as { done_at: number | null }).done_at).not.toBeNull();
+    expect(rowsFor(ORG_B.id).events).toBe(2);
+    const late = await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_A, scope: "events:publish" }), { events: [ev("operate", ORG_A.id)] });
+    expect(late.status).toBe(410);
+    expect((await h.call("POST", "/v1/events", await token({ app: "operate", org: ORG_B, scope: "events:publish" }), { events: [ev("operate", ORG_B.id)] })).status).toBe(200);
   });
 });
 
@@ -3272,6 +3638,27 @@ describe("the agent registry (ADR 0055)", () => {
     expect(r.json.truncated).toBe(false);
     // Another workspace sees none of it.
     expect((await registry(ORG_B)).json.agents).toEqual([]);
+  });
+
+  it("lists a restricted agent record, and identity links to it, only for its audience and its own app", async () => {
+    const HIDDEN = "urn:admetos:podium:agent:hidden1";
+    await seed();
+    await publish("podium", ev("podium", ORG_A.id, { type: "com.admetos.podium.agent.updated", subject: HIDDEN, time: at(3), data: { object: { is: "agent", title: "Severance bot", owner: { urn: accountsUrn("person", OWNER_SUB) } }, audience: { principals: [OWNER_SUB] } } }));
+    // A readable record that says it is the hidden one.
+    await publish("operate", agentEvent("operate", "urn:admetos:operate:agent:a2", 4, { title: "Helper" }, [{ rel: "same_as", urn: HIDDEN }]));
+    const listing = async (tok: string) => JSON.stringify((await h.call("GET", "/v1/agents", tok)).json);
+    const someone = await listing(await person(MEMBER, "usr_someone01"));
+    expect(someone).not.toContain(HIDDEN);
+    expect(someone).not.toContain("Severance bot");
+    expect(someone).toContain("Helper");
+    // An admin outside the audience reads the registry as anyone outside it does.
+    expect(await listing(await person(ORG_A, "usr_admin0001"))).not.toContain(HIDDEN);
+    // Its audience and its own app see it, and the link that joins it to Helper.
+    const owner = (await h.call("GET", "/v1/agents", await person(MEMBER, OWNER_SUB))).json.agents as { records: { urn: string }[] }[];
+    expect(owner.find((a) => a.records.some((r) => r.urn === HIDDEN))!.records.map((r) => r.urn)).toContain("urn:admetos:operate:agent:a2");
+    expect(await listing(await token({ app: "podium", org: { ...ORG_A, role: "app" } as unknown as OrgClaim, scope: "events:read", sub: "podium" }))).toContain(HIDDEN);
+    // A member outside it is told the record is not there, not that they may not hold it.
+    expect((await h.call("POST", "/v1/agents/holds", await person(MEMBER, "usr_someone01"), { urn: HIDDEN, kind: "pause", reason: "owner" })).status).toBe(404);
   });
 
   it("lets an org admin hold an agent, announces it once, and shows it in the registry", async () => {
