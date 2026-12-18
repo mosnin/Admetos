@@ -1,7 +1,8 @@
 import { AppManifest, manifestProblems, WEB_APP } from "@admetos/contracts";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { JWKS_CACHE_MAX_AGE_MS } from "@admetos/sdk/auth";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { verifyIdToken, verifyLogoutToken } from "../worker/oidc";
 import { open, seal, sealKey } from "../worker/seal";
 import { collabPrincipalOf, looksPersonal, toWallet, toWorkPage, viewerOf } from "../worker/shapes";
@@ -96,6 +97,35 @@ describe("tokens from Accounts", async () => {
     await expect(verifyLogoutToken(c, await sign({ sid: "s", events }))).rejects.toThrow();
     await expect(verifyLogoutToken(c, await sign({ sid: "s" }, "logout+jwt"))).rejects.toThrow();
     await expect(verifyLogoutToken(c, await sign({ sid: "s", events, nonce: "n" }, "logout+jwt"))).rejects.toThrow();
+  });
+});
+
+describe("Accounts' signing keys", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("stops accepting a key two minutes after Accounts stops publishing it (ADR 0028)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { publicKey, privateKey } = await generateKeyPair("ES256");
+    const jwk = { ...(await exportJWK(publicKey)), kid: "rotated", alg: "ES256" };
+    const issuer = "https://rotating.example";
+    let published = [jwk];
+    const fetcher = vi.fn(async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.endsWith("/.well-known/openid-configuration")) return Response.json({ issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/jwks` });
+      if (u.endsWith("/jwks")) return Response.json({ keys: published });
+      return new Response(null, { status: 404 });
+    }) as unknown as typeof fetch;
+    vi.stubGlobal("fetch", fetcher);
+    const c = { issuer, clientId: "admetos", clientSecret: "s", fetch: fetcher };
+    const sign = () => new SignJWT({ sub: "u", sid: "s", nonce: "n" }).setProtectedHeader({ alg: "ES256", kid: "rotated" }).setIssuer(issuer).setAudience("admetos").setIssuedAt().setExpirationTime("5m").sign(privateKey);
+
+    expect((await verifyIdToken(c, await sign(), "n")).sid).toBe("s");
+    published = [];
+    vi.setSystemTime(Date.now() + JWKS_CACHE_MAX_AGE_MS + 1_000);
+    await expect(verifyIdToken(c, await sign(), "n")).rejects.toThrow();
   });
 });
 

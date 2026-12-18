@@ -1,7 +1,8 @@
 // The relying party's half of OpenID Connect with Accounts: code flow with PKCE S256 as a confidential
 // client (client_secret_basic), ID tokens and logout tokens verified against the issuer's JWKS, and
 // refresh with RFC 8707 `resource` for each service audience. Endpoints come from discovery.
-import { createRemoteJWKSet, type JWTPayload, jwtVerify } from "jose";
+import { JWKS_CACHE_MAX_AGE_MS, JWKS_COOLDOWN_MS } from "@admetos/sdk/auth";
+import { createRemoteJWKSet, customFetch, type JWTPayload, jwtVerify } from "jose";
 import type { Refresher } from "./vault";
 
 export interface Issuer {
@@ -38,9 +39,17 @@ export function discover(c: Client): Promise<Issuer> {
   return p;
 }
 
-function keys(meta: Issuer) {
+/** Cached as every Admetos verifier caches the issuer's keys (ADR 0028): a key Accounts stops publishing is refused within two minutes. */
+function keys(c: Client, meta: Issuer) {
   let k = keysets.get(meta.jwks_uri);
-  if (!k) keysets.set(meta.jwks_uri, (k = createRemoteJWKSet(new URL(meta.jwks_uri))));
+  if (!k) {
+    k = createRemoteJWKSet(new URL(meta.jwks_uri), {
+      cacheMaxAge: JWKS_CACHE_MAX_AGE_MS,
+      cooldownDuration: JWKS_COOLDOWN_MS,
+      ...(c.fetch ? { [customFetch]: c.fetch } : {}),
+    });
+    keysets.set(meta.jwks_uri, k);
+  }
   return k;
 }
 
@@ -75,7 +84,7 @@ export interface IdClaims extends JWTPayload {
 
 export async function verifyIdToken(c: Client, token: string, nonce: string): Promise<IdClaims> {
   const meta = await discover(c);
-  const { payload } = await jwtVerify<IdClaims>(token, keys(meta), { issuer: c.issuer, audience: c.clientId, algorithms: ["ES256", "RS256", "EdDSA"] });
+  const { payload } = await jwtVerify<IdClaims>(token, keys(c, meta), { issuer: c.issuer, audience: c.clientId, algorithms: ["ES256", "RS256", "EdDSA"] });
   if (payload.nonce !== nonce) throw new Error("nonce mismatch");
   if (!payload.sid) throw new Error("ID token has no sid: back-channel logout could not find this session");
   return payload;
@@ -86,7 +95,7 @@ export const BACKCHANNEL_LOGOUT_EVENT = "http://schemas.openid.net/event/backcha
 /** OIDC Back-Channel Logout 1.0 section 2.6: typ, iss, aud, iat, the event, a sid, and no nonce. */
 export async function verifyLogoutToken(c: Client, token: string): Promise<{ sid: string }> {
   const meta = await discover(c);
-  const { payload } = await jwtVerify(token, keys(meta), { issuer: c.issuer, audience: c.clientId, typ: "logout+jwt", maxTokenAge: "5m", algorithms: ["ES256", "RS256", "EdDSA"] });
+  const { payload } = await jwtVerify(token, keys(c, meta), { issuer: c.issuer, audience: c.clientId, typ: "logout+jwt", maxTokenAge: "5m", algorithms: ["ES256", "RS256", "EdDSA"] });
   const events = payload.events as Record<string, unknown> | undefined;
   if (!events || typeof events !== "object" || !(BACKCHANNEL_LOGOUT_EVENT in events)) throw new Error("not a logout token");
   if ("nonce" in payload) throw new Error("logout token carries a nonce");
