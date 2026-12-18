@@ -148,6 +148,7 @@ const ORG_AUDITED = new Set([
   "/organization/accept-invitation",
   "/organization/create",
   "/organization/delete",
+  "/organization/update",
 ]);
 
 /** The paths that end sessions on purpose (not signing out), and which sessions each ends. */
@@ -308,7 +309,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           }),
         },
         {
-          // Every path that changes who is in a workspace, console or JSON, is audited here, with the
+          // Every path that changes a workspace or who is in it, console or JSON, is audited here, with the
           // person who did it; a member leaving or removed also loses their sessions there and is published.
           matcher: (ctx) => ORG_AUDITED.has(ctx.path ?? ""),
           handler: createAuthMiddleware(async (ctx) => {
@@ -541,6 +542,12 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
             await createPersonalSpace((await auth.$context).adapter, user);
           },
         },
+        // No picture is ever set: there is no upload, and an ID token's `picture` reaches every app.
+        update: {
+          async before(data) {
+            if (data.image != null) throw new APIError("BAD_REQUEST", { message: "A picture cannot be set here" });
+          },
+        },
       },
       session: {
         delete: {
@@ -592,11 +599,18 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           beforeAddMember: async ({ organization: org }) => {
             if (isPersonal(org.metadata)) throw new APIError("BAD_REQUEST", { message: "A personal workspace has no other members" });
           },
-          // The slug travels in every token's org claim, so it must be a contract Slug.
+          // The slug travels in every token's org claim, so it must be a contract Slug. The metadata says
+          // whether a workspace is someone's personal space, which only createPersonalSpace sets.
           beforeCreateOrganization: async ({ organization: org }) => {
             if (!Slug.safeParse(org.slug).success) {
               throw new APIError("BAD_REQUEST", { message: "A handle is lowercase letters, digits and hyphens" });
             }
+            if (org.metadata != null || org.logo != null) throw new APIError("BAD_REQUEST", { message: "A workspace has a name and a handle" });
+          },
+          // A workspace is renamed, nothing more: its handle is in every token and link already issued, and
+          // its metadata is what keeps a personal space closed to other members (org.ts isPersonal).
+          beforeUpdateOrganization: async ({ organization: data }) => {
+            if (Object.keys(data).some((k) => k !== "name")) throw new APIError("BAD_REQUEST", { message: "Only a workspace's name can be changed" });
           },
         },
       }),
@@ -798,6 +812,11 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     if (path === "/organization/create") {
       const id = typeof returned.id === "string" ? returned.id : undefined;
       if (id) await security.audit.record({ action: "organization.created", actorType: "user", actorId: actor, organizationId: id, target: id, ip });
+      return;
+    }
+    if (path === "/organization/update") {
+      const id = typeof returned.id === "string" ? returned.id : undefined;
+      if (id) await security.audit.record({ action: "organization.renamed", actorType: "user", actorId: actor, organizationId: id, target: id, ip });
     }
   }
 
