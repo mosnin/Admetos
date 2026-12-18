@@ -77,7 +77,7 @@ export interface AuthFrame {
 }
 
 /** The apps one Admetos account opens (docs/product-map.md), drawn as letter tiles, never their logos. */
-const ART_APPS = ["Operate", "Podium", "Pipes", "Stored", "Cadre", "Scalar"] as const;
+export const ART_APPS = ["Operate", "Podium", "Pipes", "Stored", "Cadre", "Scalar"] as const;
 
 /**
  * The art half (Podium's sign-in): shader light, and on it the one thing Accounts does, one account that opens
@@ -312,7 +312,11 @@ ${error(opts.error)}<p><button type="submit">Continue</button></p>
   );
 }
 
-export function consentPage(opts: { oauthQuery: string; appName: string; scope: string | undefined; returnsTo?: string }): Response {
+/**
+ * The consent step. `selfNamed`: the client chose its own name (dynamic registration or a metadata document), so
+ * the art never draws it as one of the Admetos apps; the name is shown as given, and where it returns to beside it.
+ */
+export function consentPage(opts: { oauthQuery: string; appName: string; scope: string | undefined; returnsTo?: string; selfNamed?: boolean }): Response {
   const q = hidden("oauth_query", opts.oauthQuery);
   return page(
     "Sign in with Admetos",
@@ -325,7 +329,7 @@ ${scopeList(opts.scope)}
 <button type="submit" name="accept" value="false">Deny</button>
 </form>`,
     200,
-    { app: opts.appName },
+    { app: opts.selfNamed ? undefined : opts.appName },
   );
 }
 
