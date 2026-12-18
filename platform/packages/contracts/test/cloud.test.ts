@@ -26,8 +26,8 @@ describe("Admetos Cloud conventions (ADR 0052)", () => {
 
   it("finds the mistakes it is for", () => {
     const bad = `name = "drive"\n[vars]\nSTRIPE_SECRET_KEY = "sk_live_x"\n[env.staging]\nname = "x"\n[env.preview]\nd1_databases = [{ binding = "DB", database_name = "admetos-drive" }]\n`;
-    expect(wranglerProblems(bad)).toEqual(['name "drive" is not admetos-<service>', "no compatibility_date", "STRIPE_SECRET_KEY is a secret written as a value", "env.staging is not one of dev, preview, production"]);
-    const crossed = `name = "admetos-drive"\ncompatibility_date = "2026-12-01"\n[env.preview]\nd1_databases = [{ binding = "DB", database_name = "admetos-drive" }]\n`;
+    expect(wranglerProblems(bad)).toEqual(['name "drive" is not admetos-<service>', "no compatibility_date", "no fetch_redirect_error compatibility flag", "STRIPE_SECRET_KEY is a secret written as a value", "env.staging is not one of dev, preview, production"]);
+    const crossed = `name = "admetos-drive"\ncompatibility_date = "2026-12-01"\ncompatibility_flags = ["nodejs_compat", "fetch_redirect_error"]\n[env.preview]\nd1_databases = [{ binding = "DB", database_name = "admetos-drive" }]\n`;
     expect(wranglerProblems(crossed)).toEqual(['env.preview binds "admetos-drive", not its own "admetos-drive-preview"']);
   });
 
