@@ -3,8 +3,8 @@ import { HELD_MAX_AGE_MS } from "./backpressure.js";
 
 /**
  * What the bus forgets when Accounts says to (ADR 0020, specs/events.md
- * "Forgetting"). Two of Accounts' events, and only from Accounts, about the
- * org they are published in:
+ * "Forgetting"). Two of Accounts' events, and only from Accounts with a token
+ * for the org they are published in, about that org:
  *
  * - `organization.deleted`: everything the bus holds for the workspace is
  *   deleted once `ORG_PURGE_GRACE_MS` has passed, so the workspace's last
@@ -30,9 +30,12 @@ export const FORGET_BATCH = 500;
 /** Workspaces and erasures one cron run works on. */
 const PER_RUN = 10;
 
-/** The rows that record what to forget, to run in the publish batch after the event's insert. Empty for anything else. */
-export function forgetStatements(db: D1Database, e: EventEnvelope, publisherApp: string, now: number): D1PreparedStatement[] {
-  if (publisherApp !== ACCOUNTS_APP) return [];
+/**
+ * The rows that record what to forget, to run in the publish batch after the event's insert. Empty for anything else,
+ * including Accounts' word about a workspace published from another one's token under a consent grant.
+ */
+export function forgetStatements(db: D1Database, e: EventEnvelope, publisherApp: string, publisherOrg: string, now: number): D1PreparedStatement[] {
+  if (publisherApp !== ACCOUNTS_APP || publisherOrg !== e.orgid) return [];
   if (e.type === ACCOUNTS_EVENT_TYPES.organizationDeleted) {
     const data = OrganizationDeletedData.safeParse(e.data);
     if (!data.success || data.data.org !== e.orgid) return [];

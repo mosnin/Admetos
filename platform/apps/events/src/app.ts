@@ -425,7 +425,7 @@ export function createApp(deps: Deps) {
     for (const e of toStore) {
       statements.push(insertEvent(db, e, claims.org.id, claims.app, now, suspects.get(e.id)));
       outboxAt.push(statements.length);
-      statements.push(outboxInsert(db, e.orgid, e.id, now), ...graphStatements(db, e, claims.app, now), ...forgetStatements(db, e, claims.app, now));
+      statements.push(outboxInsert(db, e.orgid, e.id, now), ...graphStatements(db, e, claims.app, now), ...forgetStatements(db, e, claims.app, claims.org.id, now));
     }
     const inserted = statements.length ? await db.batch(statements) : [];
     // Only rows this request created carry its lease; a duplicate publish enqueues nothing.

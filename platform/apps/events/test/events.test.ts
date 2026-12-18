@@ -1669,6 +1669,16 @@ describe("forgetting what Accounts says to (ADR 0020)", () => {
     const forged = createEvent({ source: "adm://operate", type: ACCOUNTS_EVENT_TYPES.organizationDeleted, orgid: ORG_A.id, actortype: "system", actorid: "operate", data: { org: ORG_A.id, by: "x" } });
     expect((await h.call("POST", "/v1/events", await token({ app: "operate", org: { ...ORG_A, role: "app" } as unknown as OrgClaim, scope: "events:publish", sub: "operate" }), { events: [forged] })).status).toBe(403);
     expect(h.raw.prepare("SELECT * FROM org_purges").all()).toEqual([]);
+    // Nor may Accounts' token for one workspace speak for another under a consent grant.
+    const admin = await token({ app: "console", org: ORG_B, scope: "org:admin" });
+    const grant = await h.call("POST", "/v1/consents", admin, { granteeOrgId: ORG_A.id, granteeApp: "accounts", filter: "com.admetos.accounts.*" });
+    expect(grant.status).toBe(201);
+    const consentid = String(grant.json.id);
+    const viaConsent = (type: string, subject: string, data: Record<string, unknown>) => ({ ...accountsEvent(ORG_B, type, subject, data), consentid });
+    await asAccounts(ORG_A, viaConsent(ACCOUNTS_EVENT_TYPES.organizationDeleted, accountsUrn("organization", ORG_B.id), { org: ORG_B.id, by: "usr_owner0001" }));
+    await asAccounts(ORG_A, viaConsent(ACCOUNTS_EVENT_TYPES.personErased, accountsUrn("person", ADA), { org: ORG_B.id, userId: ADA, by: ADA }));
+    expect(h.raw.prepare("SELECT * FROM org_purges").all()).toEqual([]);
+    expect(h.raw.prepare("SELECT * FROM erasures").all()).toEqual([]);
   });
 
   it("deletes everything a deleted workspace left, after its last events had time to go out, then takes nothing more", async () => {

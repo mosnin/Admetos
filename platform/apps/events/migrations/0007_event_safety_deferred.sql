@@ -17,7 +17,8 @@ CREATE INDEX held_deliveries_inflight ON held_deliveries (inflight_at) WHERE inf
 ALTER TABLE consumer_pending ADD COLUMN redelivered_at INTEGER;
 
 -- Who asked for which dead letters to be redelivered: append-only, written in
--- the same batch as the redelivery. Never updated or deleted.
+-- the same batch as the redelivery. Changed only when Accounts says to forget
+-- (ADR 0020, src/forget.ts).
 CREATE TABLE redelivery_audit (
   seq           INTEGER PRIMARY KEY AUTOINCREMENT,
   orgid         TEXT    NOT NULL,
