@@ -452,11 +452,13 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   // A passed check is good for this browser and this address for a while: "Send a new code" on the code
   // page carries no token of its own, so it needs the pass the email step earned. Signed, `__Host-` on https.
+  // The signed value names its purpose, so no other value signed with the same secret can stand in for it.
   const humanPassCookie = issuer.startsWith("https:") ? "__Host-human_pass" : "human_pass";
+  const humanPassPurpose = "human_pass:";
   const humanPassSecure = issuer.startsWith("https:") ? "; Secure" : "";
 
   async function humanPass(email: string): Promise<string> {
-    const value = `${Math.floor(Date.now() / 1000) + HUMAN_PASS_SECONDS}:${email}`;
+    const value = `${humanPassPurpose}${Math.floor(Date.now() / 1000) + HUMAN_PASS_SECONDS}:${email}`;
     const signed = encodeURIComponent(`${value}.${await makeSignature(value, (await auth.$context).secret)}`);
     return `${humanPassCookie}=${signed}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${HUMAN_PASS_SECONDS}${humanPassSecure}`;
   }
@@ -465,9 +467,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   async function heldHumanPass(c: Context, email: string): Promise<boolean> {
     if (!humanCheck) return true;
     const values = cookieValues(c.req.header("cookie"), humanPassCookie);
-    const value = values.length === 1 ? await verifiedCookieValue(values[0]!, (await auth.$context).secret) : undefined;
-    const colon = value?.indexOf(":") ?? -1;
-    if (!value || colon < 1) return false;
+    const signed = values.length === 1 ? await verifiedCookieValue(values[0]!, (await auth.$context).secret) : undefined;
+    if (!signed?.startsWith(humanPassPurpose)) return false;
+    const value = signed.slice(humanPassPurpose.length);
+    const colon = value.indexOf(":");
+    if (colon < 1) return false;
     return Number(value.slice(0, colon)) > Date.now() / 1000 && value.slice(colon + 1) === email;
   }
 

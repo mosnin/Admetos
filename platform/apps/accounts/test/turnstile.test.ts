@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TURNSTILE_FIELD, TURNSTILE_VERIFY_URL, fakeHumanCheck, turnstile, turnstileFromEnv } from "../src/turnstile.js";
+import { makeSignature } from "better-auth/crypto";
 import { Browser, ISSUER, setup } from "./helpers.js";
 
 afterEach(() => {
@@ -90,6 +91,26 @@ describe("sign-in with a human check", () => {
     expect((await browser.post("/login/resend", { email: "ada@example.com" })).status).toBe(400);
     expect(sentTo("ada@example.com")).toBe(2);
     expect(env.sqlite.prepare(`select count(*) as n from "user" where "email" = ?`).get("bot@example.com")).toEqual({ n: 0 });
+  });
+
+  it("takes a pass only from a value signed as a pass", async () => {
+    const check = fakeHumanCheck("pass");
+    const env = await setup({ humanCheck: check });
+    const secret = (await env.auth.$context).secret;
+    const resend = async (value: string) => {
+      const cookie = `__Host-human_pass=${encodeURIComponent(`${value}.${await makeSignature(value, secret)}`)}`;
+      return env.app.request(new URL("/login/resend", ISSUER).toString(), {
+        method: "POST",
+        headers: { cookie, origin: ISSUER, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ email: "ada@example.com" }).toString(),
+      });
+    };
+    const expires = Math.floor(Date.now() / 1000) + 600;
+    // Signed with the same secret, but not as a pass: refused.
+    expect((await resend(`${expires}:ada@example.com`)).status).toBe(400);
+    expect(env.mail.filter((m) => m.to === "ada@example.com")).toHaveLength(0);
+    // The same value signed as a pass is taken.
+    expect((await resend(`human_pass:${expires}:ada@example.com`)).status).toBe(200);
   });
 
   it("checks no password without a passing token", async () => {
