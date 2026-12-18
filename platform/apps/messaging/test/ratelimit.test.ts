@@ -10,10 +10,12 @@ import { agentToken, harness, manageToken } from "./harness.js";
 // request. A limiter that cannot answer refuses.
 
 const FROM = { "cf-connecting-ip": "203.0.113.20" };
+/** A limiter on a clock that does not move: the buckets refill with time, so a slow run would otherwise get its tokens back mid-test. */
+const still = () => memoryLimiter({ now: () => 1_800_000_000_000 });
 
 describe("rate limits", () => {
   it("refuses failing tokens past the limit and still serves a valid token from the same address", async () => {
-    const h = harness();
+    const h = harness({ limiter: still() });
     const bad = () => h.app.request("/v1/manage/state", { headers: { ...FROM, authorization: "Bearer not-a-token" } });
     for (let i = 0; i < LIMITS.credentialFailures; i++) expect((await bad()).status).toBe(401);
     expect(await rateLimitedResponseProblems(await bad())).toEqual([]);
@@ -25,7 +27,7 @@ describe("rate limits", () => {
   });
 
   it("answers /mcp's failing tokens past the limit with a JSON-RPC refusal, and serves an agent behind the same address", async () => {
-    const h = harness();
+    const h = harness({ limiter: still() });
     const rpc = (token: string) =>
       h.app.request("/mcp", { method: "POST", headers: { ...FROM, authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
     for (let i = 0; i < LIMITS.credentialFailures; i++) expect((await rpc("nope")).status).toBe(401);
@@ -34,7 +36,7 @@ describe("rate limits", () => {
   });
 
   it("refuses unsigned webhook deliveries past the limit and still takes a signed one from the same address", async () => {
-    const h = harness();
+    const h = harness({ limiter: still() });
     const forged = () => h.app.request("/v1/inbound", { method: "POST", headers: { ...FROM, "content-type": "application/json" }, body: "{}" });
     for (let i = 0; i < LIMITS.signatureFailures; i++) expect((await forged()).status).toBe(401);
     expect(await rateLimitedResponseProblems(await forged())).toEqual([]);
@@ -51,7 +53,7 @@ describe("rate limits", () => {
       finish: async () => (finished++, { redirect: "https://accounts.admetos.org/messaging?install=expired" }),
       remove: async () => false,
     };
-    const h = harness({ installs: () => [flow] });
+    const h = harness({ installs: () => [flow], limiter: still() });
     const back = () => h.app.request("/v1/installs/slack/callback?state=guess&code=x", { headers: FROM });
     for (let i = 0; i < LIMITS.unauthenticated; i++) expect((await back()).status).toBe(302);
     expect(await rateLimitedResponseProblems(await back())).toEqual([]);
@@ -61,7 +63,7 @@ describe("rate limits", () => {
   });
 
   it("writes one ratelimit.tripped line for a flood, though the Worker builds an app per request", async () => {
-    const limiter = memoryLimiter();
+    const limiter = still();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
       const bad = () => harness({ limiter }).app.request("/v1/manage/state", { headers: { "cf-connecting-ip": "192.0.2.77", authorization: "Bearer not-a-token" } });
