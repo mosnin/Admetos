@@ -1,4 +1,5 @@
-import { EventObjectData, ObjectCard, parseUrn, type EventEnvelope, type Link } from "@admetos/contracts";
+import { EventObjectData, ObjectAudience, ObjectCard, parseUrn, type EventEnvelope, type Link } from "@admetos/contracts";
+import { READABLE_SQL, mayRead, readableArgs, type Reader } from "./audience.js";
 
 /**
  * The workspace's shared graph (specs/events.md, "Objects and links"): the
@@ -8,7 +9,9 @@ import { EventObjectData, ObjectCard, parseUrn, type EventEnvelope, type Link } 
  * An event is indexed only when its `subject` is an object URN of the app that
  * published it: an app describes its own records, never another's. A
  * `.deleted` event drops the card (leaving a tombstone, so an older event that
- * arrives late cannot bring it back) and the record's outgoing links; links
+ * arrives late cannot bring it back; it keeps the card's audience, so a
+ * private record does not become the workspace's by being deleted) and the
+ * record's outgoing links; links
  * other records hold to it stay, because they are other products' statements.
  * Otherwise `data` must pass `EventObjectData`; when it does not, the event is
  * still accepted and nothing is indexed.
@@ -30,17 +33,19 @@ export function graphStatements(db: D1Database, e: EventEnvelope, publisherApp: 
   if (!Number.isFinite(time)) return [];
 
   if (isDeleteType(e.type)) {
+    // A delete may name the record's audience too, for when it arrives before the card that did.
+    const named = ObjectAudience.safeParse((e.data as { audience?: unknown } | undefined)?.audience);
     return [
       db
         .prepare(
-          `INSERT INTO objects (orgid, urn, app, is_kind, card, deleted, event_id, event_time, updated_at)
-           VALUES (?, ?, ?, NULL, NULL, 1, ?, ?, ?)
+          `INSERT INTO objects (orgid, urn, app, is_kind, card, audience, deleted, event_id, event_time, updated_at)
+           VALUES (?, ?, ?, NULL, NULL, ?, 1, ?, ?, ?)
            ON CONFLICT (orgid, urn) DO UPDATE SET
-             is_kind = NULL, card = NULL, deleted = 1,
+             is_kind = NULL, card = NULL, deleted = 1, audience = COALESCE(excluded.audience, objects.audience),
              event_id = excluded.event_id, event_time = excluded.event_time, updated_at = excluded.updated_at
            WHERE excluded.event_time >= objects.event_time`,
         )
-        .bind(e.orgid, urn, owner.app, e.id, time, now),
+        .bind(e.orgid, urn, owner.app, named.success ? JSON.stringify(named.data) : null, e.id, time, now),
       db.prepare("DELETE FROM links WHERE orgid = ? AND from_urn = ? AND event_time <= ?").bind(e.orgid, urn, time),
     ];
   }
@@ -54,16 +59,25 @@ export function graphStatements(db: D1Database, e: EventEnvelope, publisherApp: 
     out.push(
       db
         .prepare(
-          `INSERT INTO objects (orgid, urn, app, is_kind, card, deleted, event_id, event_time, updated_at)
-           VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)
+          `INSERT INTO objects (orgid, urn, app, is_kind, card, audience, deleted, event_id, event_time, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
            ON CONFLICT (orgid, urn) DO UPDATE SET
-             is_kind = excluded.is_kind, card = excluded.card, deleted = 0,
+             is_kind = excluded.is_kind, card = excluded.card, audience = excluded.audience, deleted = 0,
              event_id = excluded.event_id, event_time = excluded.event_time, updated_at = excluded.updated_at
            WHERE excluded.event_time > objects.event_time
               OR (excluded.event_time = objects.event_time AND objects.deleted = 0)`,
         )
-        .bind(e.orgid, urn, owner.app, card.is, JSON.stringify(card), e.id, time, now),
+        .bind(e.orgid, urn, owner.app, card.is, JSON.stringify(card), parsed.data.audience ? JSON.stringify(parsed.data.audience) : null, e.id, time, now),
     );
+    // A restricted card that arrives after the record's delete still restricts the tombstone that delete left
+    // without an audience: the record was private, and its links and events stay so.
+    if (parsed.data.audience) {
+      out.push(
+        db
+          .prepare("UPDATE objects SET audience = ? WHERE orgid = ? AND urn = ? AND deleted = 1 AND audience IS NULL AND event_time > ?")
+          .bind(JSON.stringify(parsed.data.audience), e.orgid, urn, time),
+      );
+    }
   }
   const links = dedupeLinks(parsed.data.links ?? []);
   if (links.length) {
@@ -120,18 +134,19 @@ interface ObjectRow {
   urn: string;
   app: string;
   card: string | null;
+  audience: string | null;
   deleted: number;
   event_id: string;
   event_time: number;
 }
 
-/** The record's current card in the org, or null when unknown or deleted. */
-export async function readObject(db: D1Database, orgid: string, urn: string): Promise<StoredObject | null> {
+/** The record's current card in the org, or null when unknown, deleted, or not the reader's to read. */
+export async function readObject(db: D1Database, orgid: string, urn: string, reader: Reader): Promise<StoredObject | null> {
   const row = await db
-    .prepare("SELECT urn, app, card, deleted, event_id, event_time FROM objects WHERE orgid = ? AND urn = ?")
+    .prepare("SELECT urn, app, card, audience, deleted, event_id, event_time FROM objects WHERE orgid = ? AND urn = ?")
     .bind(orgid, urn)
     .first<ObjectRow>();
-  if (!row || row.deleted || !row.card) return null;
+  if (!row || row.deleted || !row.card || !mayRead(reader, row)) return null;
   const card = parseCard(row.card);
   if (!card) return null;
   return { urn: row.urn, app: row.app, kind: parseUrn(row.urn)?.kind ?? "", card, eventId: row.event_id, time: new Date(row.event_time).toISOString() };
@@ -141,7 +156,10 @@ export type Direction = "outgoing" | "incoming";
 
 /**
  * One page of a record's links in one direction, in a stable order with a
- * keyset cursor: outgoing by (rel, to), incoming by (from, rel).
+ * keyset cursor: outgoing by (rel, to), incoming by (from, rel). A link whose
+ * other record the reader may not read is left out, title hint and all, in the
+ * query itself (`READABLE_SQL`), so a page is full and a cursor only ever names
+ * a link the reader was shown. The caller checks the record itself.
  */
 export async function readLinks(
   db: D1Database,
@@ -150,14 +168,17 @@ export async function readLinks(
   direction: Direction,
   limit: number,
   after: [string, string] | null,
+  reader: Reader,
 ): Promise<{ links: LinkView[]; next: string | null }> {
   const outgoing = direction === "outgoing";
   const [k1, k2] = outgoing ? ["l.rel", "l.to_urn"] : ["l.from_urn", "l.rel"];
   const other = outgoing ? "l.to_urn" : "l.from_urn";
-  const params: (string | number)[] = [orgid, urn];
-  let sql = `SELECT l.rel, l.from_urn, l.to_urn, l.to_is, l.to_title, l.event_id, l.event_time, o.card
-             FROM links l LEFT JOIN objects o ON o.orgid = l.orgid AND o.urn = ${other} AND o.deleted = 0
-             WHERE l.orgid = ? AND ${outgoing ? "l.from_urn" : "l.to_urn"} = ?`;
+  const params: (string | number)[] = [orgid, urn, ...readableArgs(reader)];
+  // A tombstone still says who may read the record; only a live record contributes its card.
+  let sql = `SELECT l.rel, l.from_urn, l.to_urn, l.to_is, l.to_title, l.event_id, l.event_time,
+                    CASE WHEN o.deleted = 0 THEN o.card END AS card
+             FROM links l LEFT JOIN objects o ON o.orgid = l.orgid AND o.urn = ${other}
+             WHERE l.orgid = ? AND ${outgoing ? "l.from_urn" : "l.to_urn"} = ? AND ${READABLE_SQL}`;
   if (after) {
     sql += ` AND (${k1} > ? OR (${k1} = ? AND ${k2} > ?))`;
     params.push(after[0], after[0], after[1]);

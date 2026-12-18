@@ -17,7 +17,6 @@ import {
   dataBytes,
   hasScope,
   matchesFilter,
-  EVENT_RECEIVERS,
   mayReceiveEvent,
   ObjectUrn,
   UniversalKind,
@@ -34,6 +33,8 @@ import { outboxInsert, sendOutbox } from "./outbox.js";
 import { sealSecret, secretAad } from "./secrets.js";
 import { decodeCursor, graphStatements, readLinks, readObject } from "./graph.js";
 import { MAX_DEPTH, MAX_NODES, readNeighbours, readNodeView, searchNodes } from "./node.js";
+import { READABLE_SQL, RESTRICTED_ARGS, RESTRICTED_SQL, hiddenAmong, readableArgs, readerOf } from "./audience.js";
+import { deletedOrgs, forgetStatements } from "./forget.js";
 import { MAX_RANKED, readAgentFitness, readFitnessRanking } from "./fitness.js";
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 import { createLogger, currentTrace, errorFields, formatTraceparent, setSpanAttributes } from "@admetos/sdk/trace";
@@ -148,10 +149,6 @@ const FailuresQuery = z.object({
   after: z.string().regex(/^dl_\d{1,15}$/).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
-
-// The org-wide activity view leaves out events only named apps may receive (EVENT_RECEIVERS): no one app's own.
-const RESTRICTED_SQL = EVENT_RECEIVERS.map(() => " AND substr(type, 1, length(?)) <> ?").join("");
-const RESTRICTED_ARGS = EVENT_RECEIVERS.flatMap((r) => [r.prefix, r.prefix]);
 
 export function createApp(deps: Deps) {
   const app = new Hono<Env>();
@@ -329,6 +326,13 @@ export function createApp(deps: Deps) {
       }
     }
 
+    // A deleted workspace whose purge is due takes nothing more (forget.ts): what came in would outlive it.
+    const gone = await deletedOrgs(db, events.map((e) => e.orgid), now);
+    if (gone.size) {
+      const i = events.findIndex((e) => gone.has(e.orgid));
+      return c.json({ error: `events[${i}]: workspace ${events[i]!.orgid} was deleted` }, 410);
+    }
+
     // Hops and cycles (ADR 0024): the bus recomputes a derived event's chain from the cause it holds
     // (or an earlier event of this request), then refuses it past the org's hop limit or on a cycle.
     const causes = await loadCauses(db, events, claims.org.id);
@@ -421,7 +425,7 @@ export function createApp(deps: Deps) {
     for (const e of toStore) {
       statements.push(insertEvent(db, e, claims.org.id, claims.app, now, suspects.get(e.id)));
       outboxAt.push(statements.length);
-      statements.push(outboxInsert(db, e.orgid, e.id, now), ...graphStatements(db, e, claims.app, now));
+      statements.push(outboxInsert(db, e.orgid, e.id, now), ...graphStatements(db, e, claims.app, now), ...forgetStatements(db, e, claims.app, claims.org.id, now));
     }
     const inserted = statements.length ? await db.batch(statements) : [];
     // Only rows this request created carry its lease; a duplicate publish enqueues nothing.
@@ -482,6 +486,7 @@ export function createApp(deps: Deps) {
     const q = ActivityQuery.safeParse(c.req.query());
     if (!q.success) return c.json({ error: "limit must be 1..100" }, 400);
     // The summary is cut out in SQL: payload, dataref and actor id never leave the store on this route.
+    // An event about a record the reader may not read (its audience, live or deleted) is left out, as the graph leaves the record out.
     const { results } = await db
       .prepare(
         `SELECT id, type, source,
@@ -489,9 +494,10 @@ export function createApp(deps: Deps) {
                 json_extract(envelope, '$.time') AS time,
                 json_extract(envelope, '$.actortype') AS actortype,
                 substr(json_extract(envelope, '$.traceparent'), 4, 32) AS traceId
-         FROM events WHERE orgid = ?${RESTRICTED_SQL} ORDER BY seq DESC LIMIT ?`,
+         FROM events LEFT JOIN objects o ON o.orgid = events.orgid AND o.urn = json_extract(events.envelope, '$.subject')
+         WHERE events.orgid = ?${RESTRICTED_SQL} AND ${READABLE_SQL} ORDER BY seq DESC LIMIT ?`,
       )
-      .bind(c.get("claims").org.id, ...RESTRICTED_ARGS, q.data.limit)
+      .bind(c.get("claims").org.id, ...RESTRICTED_ARGS, ...readableArgs(readerOf(c.get("claims"))), q.data.limit)
       .all<Record<string, unknown>>();
     const activity: ActivityItem[] = [];
     for (const r of results) {
@@ -506,7 +512,7 @@ export function createApp(deps: Deps) {
   app.get("/v1/objects/:urn", requires("events:read"), async (c) => {
     const urn = ObjectUrn.safeParse(c.req.param("urn"));
     if (!urn.success) return c.json({ error: "not an object urn" }, 400);
-    const object = await readObject(db, c.get("claims").org.id, urn.data);
+    const object = await readObject(db, c.get("claims").org.id, urn.data, readerOf(c.get("claims")));
     if (!object) return c.json({ error: "not found" }, 404);
     return c.json(object);
   });
@@ -523,11 +529,14 @@ export function createApp(deps: Deps) {
       if (!after) return c.json({ error: "invalid cursor" }, 400);
     }
     const orgid = c.get("claims").org.id;
+    const reader = readerOf(c.get("claims"));
+    // A record the reader may not read has no links for them: the same answer as a record the graph does not hold.
+    if ((await hiddenAmong(db, orgid, [urn], reader)).size) return c.json({ error: "not found" }, 404);
     const body: Record<string, unknown> = { urn };
     const next: Record<string, string | null> = {};
     for (const d of ["outgoing", "incoming"] as const) {
       if (direction !== "both" && direction !== d) continue;
-      const page = await readLinks(db, orgid, urn, d, limit, after);
+      const page = await readLinks(db, orgid, urn, d, limit, after, reader);
       body[d] = page.links;
       next[d] = page.next;
     }
@@ -539,7 +548,7 @@ export function createApp(deps: Deps) {
   app.get("/v1/graph/nodes/:urn", requires("events:read"), async (c) => {
     const urn = ObjectUrn.safeParse(c.req.param("urn"));
     if (!urn.success) return c.json({ error: "not an object urn" }, 400);
-    const node = await readNodeView(db, c.get("claims").org.id, urn.data);
+    const node = await readNodeView(db, c.get("claims").org.id, urn.data, readerOf(c.get("claims")));
     if (!node) return c.json({ error: "not found" }, 404);
     return c.json(node);
   });
@@ -547,7 +556,9 @@ export function createApp(deps: Deps) {
   app.get("/v1/graph/neighbours", requires("events:read"), async (c) => {
     const q = NeighboursQuery.safeParse(c.req.query());
     if (!q.success) return c.json({ error: "invalid query", issues: q.error.issues }, 400);
-    return c.json(await readNeighbours(db, c.get("claims").org.id, q.data.urn, q.data.depth, q.data.limit));
+    const around = await readNeighbours(db, c.get("claims").org.id, q.data.urn, q.data.depth, q.data.limit, readerOf(c.get("claims")));
+    if (!around) return c.json({ error: "not found" }, 404);
+    return c.json(around);
   });
 
   app.get("/v1/graph/search", requires("events:read"), async (c) => {
@@ -558,7 +569,7 @@ export function createApp(deps: Deps) {
       ...(q.data.app ? { app: q.data.app } : {}),
       ...(q.data.q ? { text: q.data.q } : {}),
       limit: q.data.limit,
-    });
+    }, readerOf(c.get("claims")));
     return c.json({ nodes });
   });
 
@@ -567,7 +578,7 @@ export function createApp(deps: Deps) {
   app.get("/v1/fitness/agents", requires("events:read"), async (c) => {
     const q = FitnessQuery.safeParse(c.req.query());
     if (!q.success) return c.json({ error: "invalid query", issues: q.error.issues }, 400);
-    return c.json(await readFitnessRanking(db, c.get("claims").org.id, q.data.days, q.data.limit, clock()));
+    return c.json(await readFitnessRanking(db, c.get("claims").org.id, q.data.days, q.data.limit, clock(), readerOf(c.get("claims"))));
   });
 
   app.get("/v1/fitness/agents/:urn", requires("events:read"), async (c) => {
@@ -575,7 +586,7 @@ export function createApp(deps: Deps) {
     if (!urn.success) return c.json({ error: "not an object urn" }, 400);
     const q = FitnessQuery.safeParse(c.req.query());
     if (!q.success) return c.json({ error: "invalid query", issues: q.error.issues }, 400);
-    const entry = await readAgentFitness(db, c.get("claims").org.id, urn.data, q.data.days, clock());
+    const entry = await readAgentFitness(db, c.get("claims").org.id, urn.data, q.data.days, clock(), readerOf(c.get("claims")));
     if (!entry) return c.json({ error: "not found" }, 404);
     return c.json(entry);
   });

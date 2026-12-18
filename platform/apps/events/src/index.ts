@@ -13,6 +13,7 @@ import { durableObjectLimiter, memoryLimiter, type LimitPolicy, type RateLimiter
 import { DEFAULT_BUS_LIMITS, busLimits, inflightLimitFor, parseHopLimits, parseInflightLimits, type BusLimitClass } from "./limits.js";
 import { tickBackpressure } from "./backpressure.js";
 import { pruneReceipts } from "./receipts.js";
+import { forget } from "./forget.js";
 import { durableObjectQuietTimers, type QuietTimers } from "./quiet.js";
 
 // The rate limit counters (ADR 0023): one Durable Object per org.
@@ -213,7 +214,7 @@ async function consumeBatch(batch: MessageBatch<QueueMessage>, env: Env): Promis
   });
 }
 
-/** The cron: re-drain the outbox, prune it, run backpressure, prune receipts. */
+/** The cron: re-drain the outbox, prune it, run backpressure, prune receipts, forget what Accounts said to. */
 async function tick(env: Env): Promise<void> {
   const sent = await drainOutbox(env.DB, env.EVENTS_QUEUE, Date.now);
   if (sent) log.info("outbox re-drained", { events: sent });
@@ -224,4 +225,6 @@ async function tick(env: Env): Promise<void> {
   const bp = await tickBackpressure(env.DB, env.EVENTS_QUEUE, Date.now(), (org) => inflightLimitFor(limits, org));
   if (bp.probes || bp.released || bp.shed) log.info("backpressure", { ...bp });
   await pruneReceipts(env.DB, Date.now());
+  const forgot = await forget(env.DB, Date.now());
+  if (forgot.purged || forgot.erased) log.info("forgot", { ...forgot });
 }
