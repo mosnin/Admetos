@@ -146,6 +146,33 @@ describe("MCP client registration", () => {
     expect(links).toEqual([{ resourceId: MCP_AUDIENCE }]);
   });
 
+  it("is never drawn or named as one of the apps on Admetos on the consent page", async () => {
+    const { env, acme } = await world();
+    const consentFor = async (name: string) => {
+      const reg = await registerClient(env, { client_name: name, redirect_uris: [REDIRECT] });
+      const { challenge } = await pkcePair();
+      const url = new URL(`${ISSUER}/oauth2/authorize`);
+      url.search = new URLSearchParams({
+        response_type: "code",
+        client_id: reg.json.client_id as string,
+        redirect_uri: REDIRECT,
+        scope: MCP_CLIENT_SCOPES.join(" "),
+        state: "s1",
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+        resource: `${MCP_ORIGIN}/acme`,
+      }).toString();
+      const step = await follow(acme.owner.browser, url.toString());
+      expect(new URL(step.url).pathname).toBe("/consent");
+      const html = await step.res.text();
+      return { heading: /<h2>([^<]*)<\/h2>/.exec(html)?.[1], ringed: html.includes("data-on"), returnsTo: html.includes("Returns to 127.0.0.1") };
+    };
+    for (const name of ["Operate", "OPERATE", "Operate MCP", "\uff2f\uff50\uff45\uff52\uff41\uff54\uff45", "op-er-ate", "Admetos", "notes", "Stored memory"]) {
+      expect(await consentFor(name), name).toEqual({ heading: "MCP client", ringed: false, returnsTo: true });
+    }
+    expect(await consentFor("Claude")).toEqual({ heading: "Claude", ringed: false, returnsTo: true });
+  });
+
   it("cannot ask for an app's audience", async () => {
     const { env } = await world();
     const reg = await registerClient(env, { client_name: "Sneaky", redirect_uris: [REDIRECT] });
