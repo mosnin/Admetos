@@ -19,6 +19,16 @@ import { TAG_ENV_VARS } from "../src/tags.js";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../../../..");
 const ALL = Object.keys(TAG_SOURCES) as TagName[];
+/**
+ * What admetos.org (the site at the repository root, behind the root vercel.json proxy) loads from other origins:
+ * the hero's poster and video, and the dither image every page's backdrop draws.
+ */
+const ADMETOS_ORG = {
+  extra: {
+    "img-src": ["https://images.pexels.com", "https://www.details.so"],
+    "media-src": ["https://videos.pexels.com"],
+  },
+};
 
 describe("security headers", () => {
   it("allow nothing from another origin when no tag is on", () => {
@@ -86,6 +96,20 @@ describe("security headers", () => {
     expect(sourceAllows(["'none'"], "https://example.com")).toBe(false);
   });
 
+  it("match ports the way a browser does", () => {
+    expect(sourceAllows(["https://a.example"], "https://a.example:8443/x")).toBe(false);
+    expect(sourceAllows(["https://a.example"], "https://a.example:443/x")).toBe(true);
+    expect(sourceAllows(["https://a.example:443"], "https://a.example/x")).toBe(true);
+    expect(sourceAllows(["https://a.example:8443"], "https://a.example:8443/x")).toBe(true);
+    expect(sourceAllows(["https://a.example:8443"], "https://a.example/x")).toBe(false);
+    expect(sourceAllows(["wss://*.relay.example"], "wss://s.relay.example:444/")).toBe(false);
+    expect(sourceAllows(["wss://*.relay.example:443"], "wss://s.relay.example/")).toBe(true);
+    // A DSN on a port the policy does not name is a gap, not a pass.
+    const dsn = { PUBLIC_SENTRY_DSN: "https://key@o1.ingest.sentry.io:8443/2" };
+    expect(policyGaps(contentSecurityPolicy({ tags: ["sentry"] }), dsn).join("\n")).toMatch(/PUBLIC_SENTRY_DSN/);
+    expect(policyGaps(contentSecurityPolicy({ tags: ["sentry"], extra: { "connect-src": ["https://o1.ingest.sentry.io:8443"] } }), dsn)).toEqual([]);
+  });
+
   it("render the same headers for each host", () => {
     const headers = securityHeaders();
     expect(headersFileBlock(headers).split("\n")[0]).toBe("/*");
@@ -94,6 +118,6 @@ describe("security headers", () => {
 
   it("are sent by the admetos.org proxy at the repository root", () => {
     const vercel = JSON.parse(readFileSync(join(ROOT, "vercel.json"), "utf8"));
-    expect(vercel.headers).toEqual(vercelHeaders(securityHeaders()));
+    expect(vercel.headers).toEqual(vercelHeaders(securityHeaders(ADMETOS_ORG)));
   });
 });

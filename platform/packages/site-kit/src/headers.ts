@@ -214,7 +214,14 @@ export function parsePolicy(value: string): Map<string, string[]> {
   return policy;
 }
 
-/** Whether a source list allows a URL (an absolute http(s), ws(s), data: or blob: URL). */
+/** The port a scheme uses when none is written, as CSP matching reads it. */
+const DEFAULT_PORTS: Record<string, string> = { "http:": "80", "https:": "443", "ws:": "80", "wss:": "443" };
+
+/**
+ * Whether a source list allows a URL (an absolute http(s), ws(s), data: or blob: URL). Ports are matched the way a
+ * browser matches them: a source without a port allows only its scheme's default port, and a default port written
+ * out (`:443` on https) is the same as none.
+ */
 export function sourceAllows(list: string[], url: string): boolean {
   if (list.includes("'none'")) return false;
   const parsed = new URL(url);
@@ -225,7 +232,8 @@ export function sourceAllows(list: string[], url: string): boolean {
     if (!match) return false;
     const [, scheme, wildcard, host, port] = match;
     if (`${scheme!.toLowerCase()}:` !== parsed.protocol) return false;
-    if (port && port !== parsed.port) return false;
+    const fallback = DEFAULT_PORTS[parsed.protocol];
+    if ((port === undefined ? fallback : String(Number(port))) !== (parsed.port || fallback)) return false;
     const name = parsed.hostname.toLowerCase();
     return wildcard ? name.endsWith(`.${host!.toLowerCase()}`) : name === host!.toLowerCase();
   });
