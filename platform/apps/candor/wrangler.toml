@@ -5,7 +5,8 @@ compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
 
 # Candor keeps no bytes of its own: evidence lives in its app space in the
 # workspace's Drive (ADR 0078 decision 4). There is no r2_buckets binding here,
-# and test/manifest.test.ts fails if one is added.
+# and test/manifest.test.ts and test/invariants.test.ts fail if one is added.
+# Candor's Drive token (DRIVE_URL, client credentials below) holds drive:app alone.
 
 [vars]
 ISSUER = "https://accounts.admetos.org"

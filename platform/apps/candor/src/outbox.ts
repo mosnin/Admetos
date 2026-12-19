@@ -28,6 +28,20 @@ export function enqueue(db: D1Database, event: EventEnvelope, now: number): D1Pr
     .bind(e.orgid, e.id, e.type, e.subject ?? null, JSON.stringify(e), d.status, d.attempts, iso(d.nextAttemptAt), iso(now));
 }
 
+/**
+ * The statement that queues `event` only while `guard` (an SQL expression,
+ * with its own bound values) holds. Put it in the batch before the change
+ * the guard watches, so that of two writers racing to make one change only
+ * the one that made it reports it.
+ */
+export function enqueueIf(db: D1Database, event: EventEnvelope, now: number, guard: { sql: string; args: (string | number)[] }): D1PreparedStatement {
+  const e = EventEnvelope.parse(event);
+  const d = newDelivery(now);
+  return db
+    .prepare(`INSERT INTO outbox (org_id, event_id, type, subject, envelope, status, attempts, next_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql}`)
+    .bind(e.orgid, e.id, e.type, e.subject ?? null, JSON.stringify(e), d.status, d.attempts, iso(d.nextAttemptAt), iso(now), ...guard.args);
+}
+
 interface Row {
   org_id: string;
   event_id: string;

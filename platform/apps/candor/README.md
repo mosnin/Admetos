@@ -7,8 +7,10 @@ Customer security reviews: share security evidence with outside reviewers under 
 - `src/auth.ts`, `src/members.ts`: Accounts token verification through `@admetos/sdk`, and what Candor's own records refuse (a retired key, an ended workspace, a revoked agent, a removed or erased person).
 - `src/lifecycle.ts`: the Accounts lifecycle events, applied once per delivery.
 - `src/subscriptions.ts`, `src/outbox.ts`, `src/retention.ts`: the bus's subscriptions (secrets sealed at rest), the outbox (ADR 0060 delivery rules), pruning.
-- `src/tools.ts`, `src/mcp.ts`: the one tool registry and the MCP endpoint (no tools before M3).
+- `src/drive.ts`: the Drive port, Candor's `drive:app` token to its own app space (upload, file state, an in-Worker signed read, trash). No share, no link, no URL handed out.
+- `src/evidence.ts`: evidence records, the gate in front of their bytes, Drive's `file.blocked`, `file.deleted` and `file.versioned`, and the validity sweep (`evidence.expiring`).
+- `src/tools.ts`, `src/mcp.ts`: the one tool registry (`evidence_list`, `evidence_get`, `evidence_set_tier`, `evidence_restrict_tier`), which is also the manifest's `mcp.tools`, and the MCP endpoint with the floor applied to agent calls that did not come through the gateway.
 - `src/core/`: the pure core ported from Atrium (expressions, the grant gate, crypto, the log chain and anchors, changesets, theme tokens, access flows). Every file there starts with the Atrium header.
 - `src/log.ts`: the disclosure log over D1 (appends, bounded verify, anchors); `src/kek.ts`: key-encryption keys and re-wrap; `src/viewers.ts`: guests' sealed identities, keyed hashes, logged export and erasure.
 
-`pnpm test` runs offline: an in-memory D1 over `node:sqlite`, a mock Accounts issuer, and the platform's conformance kit. Provenance of every file is in `PROVENANCE.md`.
+`pnpm test` runs offline: an in-memory D1 over `node:sqlite`, a mock Accounts issuer, Drive in memory (`test/fake-drive.ts`), and the platform's conformance kit. Provenance of every file is in `PROVENANCE.md`.

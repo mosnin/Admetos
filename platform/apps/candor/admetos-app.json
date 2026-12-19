@@ -14,7 +14,12 @@
     "agents": { "scopes": ["drive:app"] }
   },
   "events": {
-    "publishes": [],
+    "publishes": [
+      { "type": "com.admetos.candor.evidence.added" },
+      { "type": "com.admetos.candor.evidence.updated" },
+      { "type": "com.admetos.candor.evidence.withdrawn" },
+      { "type": "com.admetos.candor.evidence.expiring" }
+    ],
     "subscribes": [
       { "filter": "com.admetos.accounts.organization.deleted", "endpoint": "https://candor.sh/v1/webhooks/events" },
       { "filter": "com.admetos.accounts.installation.removed", "endpoint": "https://candor.sh/v1/webhooks/events" },
@@ -23,10 +28,38 @@
       { "filter": "com.admetos.accounts.member.teams_changed", "endpoint": "https://candor.sh/v1/webhooks/events" },
       { "filter": "com.admetos.accounts.person.erased", "endpoint": "https://candor.sh/v1/webhooks/events" },
       { "filter": "com.admetos.accounts.signing_key.retired", "endpoint": "https://candor.sh/v1/webhooks/events" },
-      { "filter": "com.admetos.accounts.agent.revoked", "endpoint": "https://candor.sh/v1/webhooks/events" }
+      { "filter": "com.admetos.accounts.agent.revoked", "endpoint": "https://candor.sh/v1/webhooks/events" },
+      { "filter": "com.admetos.drive.file.blocked", "endpoint": "https://candor.sh/v1/webhooks/events" },
+      { "filter": "com.admetos.drive.file.deleted", "endpoint": "https://candor.sh/v1/webhooks/events" },
+      { "filter": "com.admetos.drive.file.versioned", "endpoint": "https://candor.sh/v1/webhooks/events" }
     ]
   },
-  "mcp": { "url": "https://candor.sh/mcp", "tools": [] },
+  "mcp": {
+    "url": "https://candor.sh/mcp",
+    "tools": [
+      { "name": "evidence_list", "effect": "read", "output": "trusted" },
+      { "name": "evidence_get", "effect": "read", "output": "trusted" },
+      {
+        "name": "evidence_set_tier",
+        "effect": "external",
+        "target": { "argument": "evidence" },
+        "cardinality": { "records": 1 },
+        "facts": [{ "name": "tier", "argument": "tier", "type": "enum", "values": ["public", "nda", "approval"] }],
+        "compensation": { "tool": "evidence_restrict_tier", "arguments": { "evidence": "/arguments/evidence", "tier": "/result/previousTier" } },
+        "observe": { "tool": "evidence_get", "arguments": { "evidence": "/arguments/evidence" }, "fields": { "/result/tier": "/arguments/tier" } },
+        "output": "trusted"
+      },
+      {
+        "name": "evidence_restrict_tier",
+        "effect": "write",
+        "target": { "argument": "evidence" },
+        "cardinality": { "records": 1 },
+        "facts": [{ "name": "tier", "argument": "tier", "type": "enum", "values": ["nda", "approval"] }],
+        "compensation": "manual",
+        "output": "trusted"
+      }
+    ]
+  },
   "objects": [
     { "kind": "trust_page", "is": "document", "url": "https://candor.sh/o/trust_page/{id}" },
     { "kind": "evidence", "is": "document", "url": "https://candor.sh/o/evidence/{id}" },

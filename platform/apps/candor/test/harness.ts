@@ -11,6 +11,7 @@ import { CANDOR_AUDIENCE } from "../src/ids.js";
 import type { CandorLimits } from "../src/limits.js";
 import { secretKey, secretsFor, storeSubscription } from "../src/subscriptions.js";
 import { testD1 } from "./d1.js";
+import { fakeDrive, type FakeDrive } from "./fake-drive.js";
 
 export const ORG_A = "org_acme0001";
 export const ORG_B = "org_globex01";
@@ -32,9 +33,10 @@ export const webhookSecretOf = (org: string) => `whsec_test_${org}`;
  * Candor wired to fakes: an in-memory D1 migrated from empty, a mock Accounts
  * issuer whose tokens are really signed and really verified (the SDK's
  * verifier over the issuer's JWKS, so `forget` reaches it), and the real
- * subscription store. Nothing leaves the process.
+ * subscription store, and Drive in memory (`drive`). Nothing leaves the
+ * process.
  */
-export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits; iss?: MockIssuer } = {}) {
+export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits; iss?: MockIssuer; drive?: FakeDrive } = {}) {
   const { d1, raw } = testD1();
   const iss = opts.iss ?? (await mockIssuer());
   const keys = issuerKeys(iss.issuer, { fetch: iss.jwksFetch });
@@ -42,6 +44,7 @@ export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits
   const key = await secretKey(KEY_B64);
   const clock = { offsetMs: 0 };
   const now = () => Date.now() + clock.offsetMs;
+  const drive = opts.drive ?? fakeDrive();
   const { app } = createApp({
     db: d1,
     verifier,
@@ -49,6 +52,7 @@ export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits
     manifest,
     limiter: opts.limiter ?? memoryLimiter({ now }),
     ...(opts.limits ? { limits: opts.limits } : {}),
+    drive: drive.port,
     now,
   });
 
@@ -89,7 +93,7 @@ export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits
   const appToken = (appId = "operate", org = ORG_A) => iss.accessToken({ audience: CANDOR_AUDIENCE, clientId: appId, sub: `app:${appId}`, org: { ...orgClaim(org, "admin"), role: "app" }, scope: "drive:app" });
 
   const rows = (sql: string, ...args: (string | number)[]) => raw.prepare(sql).all(...args) as any[];
-  return { app, d1, raw, iss, key, clock, now, call, deliver, subscribe, personToken, agentToken, appToken, rows, verifier };
+  return { app, d1, raw, iss, key, clock, now, call, deliver, subscribe, personToken, agentToken, appToken, rows, verifier, drive };
 }
 
 export type World = Awaited<ReturnType<typeof world>>;

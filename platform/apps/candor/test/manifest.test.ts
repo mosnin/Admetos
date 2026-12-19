@@ -5,6 +5,7 @@ import { checkManifest } from "@admetos/sdk/manifest";
 import { DECLARED_NOUNS } from "../src/ids.js";
 import { LIFECYCLE_TYPES } from "../src/lifecycle.js";
 import { toolDeclarations } from "../src/tools.js";
+import { DRIVE_SUBSCRIBED_TYPES, EVIDENCE_EVENT_TYPES } from "../src/evidence.js";
 import { manifest, world } from "./harness.js";
 
 const wrangler = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
@@ -39,16 +40,25 @@ describe("the manifest (ADR 0078 decision 1)", () => {
     for (const o of m.objects) expect(o.url).toBe(`https://candor.sh/o/${o.kind}/{id}`);
   });
 
-  it("subscribes to exactly the Accounts lifecycle events Candor applies, at its webhook", () => {
+  it("subscribes to exactly the Accounts lifecycle events and the Drive file events Candor applies, at its webhook", () => {
     const m = AppManifest.parse(manifest);
-    expect(m.events.subscribes.map((s) => s.filter).sort()).toEqual([...LIFECYCLE_TYPES].sort());
+    expect(m.events.subscribes.map((s) => s.filter).sort()).toEqual([...LIFECYCLE_TYPES, ...DRIVE_SUBSCRIBED_TYPES].sort());
     for (const s of m.events.subscribes) expect(s.endpoint).toBe("https://candor.sh/v1/webhooks/events");
   });
 
-  it("declares the tools the registry holds (none before M3)", () => {
+  it("declares exactly the tools the registry holds, and tools/list answers the same", async () => {
     const m = AppManifest.parse(manifest);
     expect(m.mcp?.url).toBe("https://candor.sh/mcp");
     expect(m.mcp?.tools).toEqual(toolDeclarations());
+    expect(m.mcp?.tools.map((t) => t.name)).toEqual(["evidence_list", "evidence_get", "evidence_set_tier", "evidence_restrict_tier"]);
+    const w = await world();
+    const listed = (await w.call("POST", "/mcp", await w.agentToken(), { jsonrpc: "2.0", id: 1, method: "tools/list" })).body.result.tools as { name: string }[];
+    expect(listed.map((t) => t.name)).toEqual(m.mcp!.tools.map((t) => t.name));
+  });
+
+  it("publishes exactly the evidence events M3 emits, in Candor's own namespace", () => {
+    const m = AppManifest.parse(manifest);
+    expect(m.events.publishes.map((p) => p.type).sort()).toEqual(Object.values(EVIDENCE_EVENT_TYPES).sort());
   });
 
   it("is served at the well-known path", async () => {

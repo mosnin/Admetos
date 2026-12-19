@@ -100,6 +100,7 @@ None. Candor is a new app with its own D1 database and Worker. Platform packages
 - Sign-off from the owners of Company OS, TellMe and Scalar on the boundaries in decisions 12 and 16.
 - A licence allowlist gate over transitive production dependencies and a CycloneDX SBOM per release; until GitHub Actions can run they run locally.
 - A real antivirus engine behind Drive's scan port (a Drive gap, ADR 0053 decision 7).
+- Agent attribution on Candor's events (decision 15). The outbox publishes later than the call, with Candor's machine token, after the agent's token has expired, so the bus accepts only `actortype: system` from Candor; every event is published as Candor until the bus can take an agent attribution that outlives the token. The agent and Govern's receipt stay in Candor's own rows and the disclosure log.
 - Organisation-level SOC 2 artifacts (policies, risk register, incident and recovery runbooks, vendor register, access reviews); Candor's control map cites only evidence that exists.
 
 ## Owner steps

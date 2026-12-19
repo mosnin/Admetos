@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ENDING_ORGS, formatResults, mockIssuer, runConformance, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
-import { ACCOUNTS_EVENT_TYPES, accountsUrn, type EventEnvelope } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_TYPES, accountsUrn, RECEIPT_ID_HEADER, type EventEnvelope } from "@admetos/contracts";
 import { createEvent } from "@admetos/sdk/events";
 import { liveSession, memberRole, memberTeams, signIn } from "../src/members.js";
 import { secretsFor } from "../src/subscriptions.js";
@@ -10,14 +10,15 @@ import { manifest, world } from "./harness.js";
  * The platform's offline conformance kit (packages/conformance) against
  * Candor's real routes, verifier and D1 schema. M1 runs the manifest, token,
  * webhook, lifecycle, back-channel logout and policy rules that apply to an
- * app with no tools yet; the reaction, trace and delivery rules apply once
- * Candor publishes events (M3 on), the compensation round trip once it has
- * tools that declare inverses (M5).
+ * app; M3 adds the evidence tools, so the policy rules over declarations
+ * and the compensation round trip (ADR 0032 decision 8) run against real
+ * calls. The reaction, trace and delivery rules are still to be wired (the
+ * outbox follows the delivery rules and is unit-tested in outbox.test.ts).
  */
 const TABLES_SQL = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name";
 
 describe("Admetos conformance", () => {
-  it("passes every rule that applies to the M1 skeleton", async () => {
+  it("passes every rule that applies to Candor so far", async () => {
     const iss = await mockIssuer();
     const w = await world({ iss });
     // The bus's subscriptions in every workspace the kit delivers into, as the cron makes them.
@@ -75,6 +76,26 @@ describe("Admetos conformance", () => {
         undoInbound: async (e) => {
           w.raw.prepare("DELETE FROM revoked_agents WHERE org_id = ? AND agent_id = ?").run(e.orgid, (e.data as { agentId: string }).agentId);
         },
+        roundTrip: {
+          // A new nda item each time; the call publishes it, its inverse restricts it back.
+          async arguments(tool) {
+            if (tool !== "evidence_set_tier") return undefined;
+            const f = w.drive.add({ org: TEST_ORG.id });
+            const admin = await w.personToken("usr_conformance_admin", "admin", TEST_ORG.id);
+            const r = await w.call("POST", "/v1/evidence", admin, { driveUrn: w.drive.urn(f), title: "Report", tier: "nda" });
+            return { evidence: r.body.evidence.urn, tier: "public" };
+          },
+          // As an agent through the gateway: Govern's receipt rides along, as the gateway sends it.
+          async call(tool, args) {
+            const t = await iss.agentToken({ audience: "urn:admetos:app:candor", agent: { id: TEST_AGENT.id, name: "Test" }, org: TEST_ORG.id, scope: "drive:app" });
+            const res = await w.app.request("https://candor.sh/mcp", {
+              method: "POST",
+              headers: { authorization: `Bearer ${t}`, "content-type": "application/json", [RECEIPT_ID_HEADER]: "rcp_conformance" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }),
+            });
+            return ((await res.json()) as { result: unknown }).result;
+          },
+        },
         mcpTools: async () => {
           const t = await iss.agentToken({ audience: "urn:admetos:app:candor", agent: { id: TEST_AGENT.id, name: "Test" }, org: TEST_ORG.id, scope: "drive:app" });
           const res = await w.app.request("https://candor.sh/mcp", { method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
@@ -124,6 +145,9 @@ describe("Admetos conformance", () => {
       "lifecycle.agent-revoked-ends-access",
       "policy.tools-declared",
       "policy.irreversible-declared",
+      "policy.declarations-match-tools",
+      "policy.untrusted-output-declared",
+      "policy.compensation-round-trip",
       "objects.urls-on-app-hosts",
       "logout.backchannel-accepted",
       "clients.tool-names",

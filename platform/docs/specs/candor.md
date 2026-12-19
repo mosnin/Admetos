@@ -23,7 +23,7 @@ A guest session is refused on every route but `/p/<its org>/*`. A member token i
 - `id`: `candor`. `publisher.firstParty: true`. Not a platform service.
 - `auth.scopes`: `openid profile email org:read events:publish events:subscribe wallet:read wallet:charge drive:app`. `auth.agents.scopes`: `drive:app`. No `agents:read`, `context:read`, `messaging:*` or connections scope.
 - `objects`: see Records. `url` is `https://candor.sh/o/<kind>/{id}`.
-- `events.publishes`: every type under Events, listed exactly, each added in the milestone that first publishes it (M1 publishes nothing, so the list is empty). `events.subscribes`: as under Events, each added with the code that applies it (M1: the eight Accounts lifecycle types; M3: the Drive file types).
+- `events.publishes`: every type under Events, listed exactly, each added in the milestone that first publishes it (M1 publishes nothing, so the list is empty). `events.subscribes`: as under Events, each added with the code that applies it (M1: the eight Accounts lifecycle types; M3: the Drive file types). M3 publishes the four `evidence.*` types.
 - `mcp.url`: `https://candor.sh/mcp`; `mcp.tools` generated from `src/tools.ts` (one registry, also `tools/list`).
 - `categories`: `security`, `compliance`.
 
@@ -64,7 +64,7 @@ Every table has `org_id TEXT NOT NULL`; every query filters on it. Times are ISO
 | `trust_pages` | `org_id, id, current_version, published_version, state` | |
 | `trust_page_versions` | `org_id, page_id, version, content_json, created_by, created_at, published_at` | append-only (triggers) |
 | `changesets` | `org_id, id, target_kind (trust_page, answer, evidence_meta), target_id, base_version, content_json, state, proposed_by, decided_by, decided_at` | decided at most once |
-| `evidence` | `org_id, id, drive_urn, drive_version_id, title, tier, valid_from, valid_until, watermark, allow_download, status, citation_urns_json` | no byte columns |
+| `evidence` | `org_id, id, drive_urn, drive_version_id, title, tier, valid_from, valid_until, watermark, allow_download, status, citation_urns_json, expiring_noticed_at, withdrawn_reason (member, file_blocked, file_deleted), created_by` | no byte columns; `drive_version_id` is the version a person confirmed and the only one served; `expiring_noticed_at` is cleared when `valid_until` changes (migration `0002_evidence.sql`) |
 | `answers` | `org_id, id, current_version, state` | |
 | `answer_versions` | `org_id, answer_id, version, text, citations_json, state, created_by, approved_by, approved_at` | `CHECK (state <> 'approved' OR json_array_length(citations_json) > 0)`; append-only |
 | `reviews` | `org_id, id, scalar_org_urn, deal_urn, source_drive_urn, state, submitted_at` | |
@@ -96,10 +96,13 @@ Members (OIDC session; owners and admins unless said):
 
 | route | body | answer |
 |---|---|---|
-| `GET /v1/evidence` | | `{evidence: Evidence[]}` (any member) |
-| `POST /v1/evidence` | `{driveUrn, title, tier, validFrom?, validUntil?, watermark?, allowDownload?}` | 201 `{evidence}`; the file must be in Candor's app space and scanned clean |
-| `PATCH /v1/evidence/:id` | `{tier?, validUntil?, watermark?, allowDownload?, confirmVersion?}` | `{evidence}` |
-| `POST /v1/evidence/:id/withdraw` | | `{evidence}` |
+| `GET /v1/evidence` | `?tier=&status=&cursor=&limit=` (at most 50) | `{evidence: Evidence[], cursor}` newest first (any member) |
+| `POST /v1/evidence/uploads` | `{name, bytes, mediaType?}` | 201 `{upload: {url, token, partBytes, parts, expiresAt}}`: an upload into Candor's app space; the page sends the parts to Drive with the one-upload credential, then adds the file |
+| `POST /v1/evidence` | `{driveUrn, title, tier, validFrom?, validUntil?, watermark?, allowDownload?, citations?}` | 201 `{evidence}`; the file must be in Candor's app space, scanned clean and not trashed (`file_not_ready`); `validUntil` in the future; `citations` are Company OS URNs (at most 19). Watermark defaults on for `nda` and `approval` |
+| `GET /v1/evidence/:id` | | `{evidence}` (any member) |
+| `PATCH /v1/evidence/:id` | `{title?, tier?, validFrom?, validUntil?, watermark?, allowDownload?, citations?, confirmVersion?: true}` | `{evidence}`; compare-and-set on `updatedAt` (`conflict`); a withdrawn item never changes. `confirmVersion` takes Drive's current version once it is scanned clean |
+| `POST /v1/evidence/:id/withdraw` | | `{evidence}`; for good; repeating answers the same |
+| `GET /v1/evidence/:id/content` | | the bytes, proxied through the gate below (any member); inline only for PDF and raster images, otherwise an attachment; `default-src 'none'; sandbox`. A member's preview is not a disclosure and is not in the disclosure log |
 | `GET /v1/access_requests` | `?state=` | `{requests}` (any member) |
 | `POST /v1/access_requests/:id/decide` | `{decision: grant or deny, expiresInDays? 1..90, maxViews?, allowDownload?}` | `{request, grant?}`; person only |
 | `POST /v1/grants/:id/revoke`, `/suspend`, `/resume` | | `{grant}` |
@@ -130,7 +133,9 @@ Declared names (the gateway prefixes `candor_`). Every schema is `type: object` 
 | tool | declaration | arguments |
 |---|---|---|
 | `evidence_list` | read, trusted | `tier?`, `status?`, `cursor?` |
-| `evidence_set_tier` | external, `facts: [{tier: enum}]`, `target: evidence`, `compensation: evidence_set_tier` with the previous tier | `evidence`, `tier` |
+| `evidence_get` | read, trusted; what `evidence_set_tier` is observed through | `evidence` |
+| `evidence_set_tier` | external, `facts: [{tier: enum}]`, `target: evidence`, `cardinality.records: 1`, `compensation: evidence_restrict_tier` with the previous tier, `observe: evidence_get` on `tier` | `evidence`, `tier` |
+| `evidence_restrict_tier` | write, `facts: [{tier: enum nda, approval}]`, `target: evidence`, compensation `manual`; refuses a tier that loosens the item | `evidence`, `tier` |
 | `access_requests_list` | read, untrusted | `state?`, `cursor?` |
 | `access_grant` | external, `facts: [{domain}, {count}]`, `cardinality.recipients: 1`, `target: access_request`, `compensation: access_revoke` | `access_request`, `expiresInDays?`, `maxViews?` |
 | `access_revoke` | write, `target: grant`, compensation `manual` | `grant` |
@@ -147,11 +152,11 @@ Declared names (the gateway prefixes `candor_`). Every schema is `type: object` 
 | `review_submit` | external, `irreversible: true`, `facts: [{domain}, {count}]`, `cardinality.recipients: 1`, `target: review` | `review` |
 | `disclosure_log_verify` | read, trusted | `from`, `to` |
 
-`evidence_set_tier` is declared `external` because one of its values publishes; a call that does not lower the tier to `public` is still checked as external (ADR 0025: what is declared is checked strictly). `access_grant` and `review_submit` are external because they deliver to someone outside the workspace. Agent calls to person-only operations (approving an answer, deciding a request) do not exist as tools.
+`evidence_set_tier` is declared `external` because one of its values publishes; a call that does not lower the tier to `public` is still checked as external (ADR 0025: what is declared is checked strictly). The manifest schema refuses an external tool as its own inverse (taking a call back must stay inside the app), so its inverse is `evidence_restrict_tier`, a write that only ever makes an item harder to reach: undoing a publish restricts it back; undoing a tightening would loosen it, which only the external tool does, so that undo fails and a person decides. Every tool lists `_meta["com.admetos/scopes"]: ["drive:app"]`. An agent's call that arrives without `admetos-receipt-id` (not through the gateway) is held to `floorRules` in Candor: what the floor would not simply allow (any external or irreversible tool) is refused `forbidden`; the receipt is recorded, never checked as a grant. Candor never sets `com.admetos/untrusted-output`; the gateway does, from `output`. `access_grant` and `review_submit` are external because they deliver to someone outside the workspace. Agent calls to person-only operations (approving an answer, deciding a request) do not exist as tools.
 
 ## Events
 
-From the outbox only. `subject` is the record's URN; `data` holds `{org, object, links, ...ids}` and never text, addresses or names; each event sets `idempotencykey`, `causationid`, `correlationid` and `hopcount`, and an agent-caused event carries `admetos-agent-token` (ADR 0019).
+From the outbox only. `subject` is the record's URN; `data` holds `{org, object, links, ...ids}` and never text, addresses or names (the card's title is the kind, "Security evidence", never the item's title); each event sets `idempotencykey`, `correlationid` and `hopcount`, and an event caused by another (a Drive file event) is derived from it with `deriveEvent` (its `causationid`, hop and chain). The drain publishes with Candor's machine token, which the bus lets publish only as `actortype: system`, `actorid: candor`, or as an agent with that agent's token attached; an outbox row outlives the agent's token, so every event is published as Candor, and the person or agent behind a change is in Candor's own rows and, for disclosures, the log. `links`: an evidence event links `from` its Drive file and `about` each Company OS document it cites.
 
 Publishes (`com.admetos.candor.` plus):
 
@@ -159,7 +164,7 @@ Publishes (`com.admetos.candor.` plus):
 |---|---|
 | `trust_page.published`, `trust_page.rolled_back` | `trustPageId, version` |
 | `evidence.added`, `evidence.updated`, `evidence.withdrawn` | `evidenceId, tier, driveUrn` |
-| `evidence.expiring` | `evidenceId, validUntil` (30 days before) |
+| `evidence.expiring` | `evidenceId, validUntil` (30 days before, once per `validUntil`; the cron also moves an item past its date to `expired` with `evidence.updated`) |
 | `access.requested` | `accessRequestId, evidenceCount`; the `work` card (`state: open`) |
 | `access.granted`, `access.denied`, `access.revoked`, `access.expired` | `accessRequestId?, grantId?` |
 | `nda.accepted` | `grantId, ndaHash` |
@@ -176,6 +181,12 @@ Subscribes:
 - When their publishers declare them: `com.admetos.companyos.document.committed` (dependent answers become `stale`), `com.admetos.scalar.organization.*` and `person.*` (keep links fresh), and an Operate decision on a `work` item (ADR 0078 decision 7).
 
 Each delivery is verified (`verifyWebhook`), deduplicated on `id` (`received_events`), and lifecycle events are applied in `membershipVersion` order.
+
+## Evidence bytes
+
+Built in M3 (`src/drive.ts`, `src/evidence.ts`). Candor's Drive token is minted for Drive's audience with `drive:app` alone (client credentials, `org=`), which Drive confines to Candor's app space. The Drive port has five calls: `startUpload`, `upload` (small bytes from the Worker, for renditions in M4), `file`, `read` and `remove`; it has no share, link or file-request call, and `test/invariants.test.ts` fails if the source names one. `read` asks Drive for a five-minute signed URL, checks that it is on Drive's own origin, for the same file and for exactly the confirmed version, fetches it inside the Worker and returns only the body: the URL never leaves the function.
+
+The gate (`open`) serves an item only while it is `active`, within `validFrom` and `validUntil`, and Drive reports its file in Candor's space, scanned clean, not trashed and at the confirmed version. Anything else answers `not_found`, so the reason is not information. A file Drive reports blocked at read time is withdrawn on the spot (`file_blocked`), before the event arrives. Drive's `file.blocked` and `file.deleted` withdraw every item on the file in the delivery's batch; `file.versioned` moves active items to `needs_confirmation` until an owner or admin confirms the new version. A withdrawn item never changes again.
 
 ## The disclosure log
 
@@ -226,7 +237,7 @@ The disclosure log and NDA acceptances: at least 365 days, the org's `retention_
 | M0 | ADR 0078, this spec, `PROVENANCE.md`, the Atrium notice |
 | M1 | the app skeleton from `apps/research`: OIDC token verification, migrations with triggers, outbox, cron, subscriptions, lifecycle, back-channel logout, settings, manifest without tools. The browser sign-in (`/auth/login`, `/auth/callback`, `/auth/logout`) lands with the member pages in M4; `signIn` in `src/members.ts` is what its callback calls |
 | M2 | the ported core with headers and its tests (`src/core/*`, `test/core.test.ts`); the disclosure log over D1 (`src/log.ts`), KEK re-wrap (`src/kek.ts`) and viewer identities with logged export and erasure (`src/viewers.ts`); the Atrium defects fixed, each with a test; the header and notice check. Routes, the Durable Object, the anchor cron and its event come with M4 |
-| M3 | evidence on Drive, `evidence_*` tools |
+| M3 | evidence on Drive: the Drive port (`src/drive.ts`), evidence records, routes and the gate (`src/evidence.ts`), the validity sweep in the cron, the Drive file subscriptions, the four `evidence_*` tools from one registry, the local floor on `/mcp`; `test/{evidence,invariants,mcp}.test.ts` and the policy and compensation round-trip conformance rules. The disclosure log, guests and grants still come with M4 |
 | M4 | trust page and portal: guests, codes, NDA, grants, watermarks, revocation, the log, signals, viewer export and erase, retention, the access-review CSV (first sellable release) |
 | M5 | reviews: import, matcher, opt-in drafting, cite-or-reject, approvals, submit, staleness, metering |
 | M6 | hardening: key rotation drill, the full STRIDE port, the control map; the product page once live |

@@ -5,6 +5,8 @@ import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@adm
 import manifest from "../admetos-app.json" with { type: "json" };
 import { createApp } from "./app.js";
 import { tokenVerifier, type TokenVerifier } from "./auth.js";
+import { DRIVE_TOKEN, httpDrive, type DrivePort } from "./drive.js";
+import { sweepEvidence } from "./evidence.js";
 import { DEFAULT_CANDOR_LIMITS, candorLimits, type CandorLimits } from "./limits.js";
 import { appTokens, drainOutbox, httpBusPublisher, pruneOutbox } from "./outbox.js";
 import { pruneExpired } from "./retention.js";
@@ -63,8 +65,24 @@ function limitingFor(env: Env) {
   return limiting;
 }
 
+let tokenCache: { id: string; mint: ReturnType<typeof appTokens> } | undefined;
+function tokensFor(env: Env) {
+  if (!env.CANDOR_CLIENT_ID || !env.CANDOR_CLIENT_SECRET) return null;
+  const id = `${env.ISSUER}|${env.CANDOR_CLIENT_ID}|${env.CANDOR_CLIENT_SECRET}`;
+  if (tokenCache?.id !== id) tokenCache = { id, mint: appTokens({ issuer: env.ISSUER || ADMETOS_ISSUER, clientId: env.CANDOR_CLIENT_ID, clientSecret: env.CANDOR_CLIENT_SECRET, fetch: outbound }) };
+  return tokenCache.mint;
+}
+
+/** Candor's app space in Drive, with its `drive:app` machine token; absent without Candor's client or Drive's URL. */
+function driveFor(env: Env): DrivePort | undefined {
+  const tokens = tokensFor(env);
+  if (!tokens || !env.DRIVE_URL) return undefined;
+  return httpDrive({ baseUrl: env.DRIVE_URL, tokenFor: (org) => tokens(org, DRIVE_TOKEN.audience, DRIVE_TOKEN.scopes), fetch: outbound });
+}
+
 const handle = withTrace("candor", (request: Request, env: Env, ctx: ExecutionContext) => {
   const { limiter, limits } = limitingFor(env);
+  const drive = driveFor(env);
   const { app } = createApp({
     db: env.DB,
     verifier: verifierFor(env),
@@ -75,19 +93,23 @@ const handle = withTrace("candor", (request: Request, env: Env, ctx: ExecutionCo
     manifest,
     limiter,
     limits,
+    ...(drive ? { drive } : {}),
   });
   return app.fetch(request, env, ctx);
 });
 
-/** Drain the outbox, make missing subscriptions, prune what has expired. */
+/** Notice evidence nearing or past its dates, drain the outbox, make missing subscriptions, prune what has expired. */
 function scheduled(env: Env): Promise<void> {
   return inTrace(
     "candor",
     async () => {
       const now = Date.now();
       await pruneExpired(env.DB, now);
-      if (!env.CANDOR_CLIENT_ID || !env.CANDOR_CLIENT_SECRET || !env.EVENTS_URL) return;
-      const tokens = appTokens({ issuer: env.ISSUER || ADMETOS_ISSUER, clientId: env.CANDOR_CLIENT_ID, clientSecret: env.CANDOR_CLIENT_SECRET, fetch: outbound });
+      // Validity needs nothing but D1: the events wait in the outbox if the bus cannot be reached.
+      const swept = await sweepEvidence(env.DB, now);
+      if (swept.expiring || swept.expired) log.info("evidence validity", swept);
+      const tokens = tokensFor(env);
+      if (!tokens || !env.EVENTS_URL) return;
       const bus = httpBusPublisher({ eventsUrl: env.EVENTS_URL, tokenFor: (org) => tokens(org, EVENTS_AUDIENCE, ["events:publish"]), fetch: outbound });
       const sent = await drainOutbox(env.DB, bus, now);
       if (sent) log.info("published events", { events: sent });

@@ -4,6 +4,7 @@ import { rateLimitedResponseProblems } from "@admetos/conformance";
 import { memoryLimiter } from "@admetos/sdk/ratelimit";
 import { ERROR_STATUS } from "../src/errors.js";
 import { DEFAULT_CANDOR_LIMITS } from "../src/limits.js";
+import { TOOLS } from "../src/tools.js";
 import { ADA, AGENT, ORG_A, world } from "./harness.js";
 
 describe("the edge of the app", () => {
@@ -82,14 +83,14 @@ describe("the edge of the app", () => {
   });
 });
 
-describe("the MCP endpoint (no tools before M3)", () => {
-  it("initializes and lists no tools for an agent; GET and DELETE answer 405", async () => {
+describe("the MCP endpoint", () => {
+  it("initializes and lists the registry's tools for an agent; GET and DELETE answer 405", async () => {
     const w = await world();
     const t = await w.agentToken();
     const init = await w.call("POST", "/mcp", t, { jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
     expect(init.body.result).toMatchObject({ protocolVersion: "2025-06-18", capabilities: { tools: {} } });
-    expect((await w.call("POST", "/mcp", t, { jsonrpc: "2.0", id: 2, method: "tools/list" })).body.result).toEqual({ tools: [] });
-    expect((await w.call("POST", "/mcp", t, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "evidence_list" } })).body.error.code).toBe(-32602);
+    expect((await w.call("POST", "/mcp", t, { jsonrpc: "2.0", id: 2, method: "tools/list" })).body.result.tools.map((x: { name: string }) => x.name)).toEqual(TOOLS.map((x) => x.name));
+    expect((await w.call("POST", "/mcp", t, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "no_such_tool" } })).body.error.code).toBe(-32602);
     expect((await w.call("POST", "/mcp", t, { jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
     expect((await w.call("GET", "/mcp", t)).status).toBe(405);
     expect((await w.call("DELETE", "/mcp", t)).status).toBe(405);
