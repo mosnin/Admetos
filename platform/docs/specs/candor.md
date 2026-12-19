@@ -23,7 +23,7 @@ A guest session is refused on every route but `/p/<its org>/*`. A member token i
 - `id`: `candor`. `publisher.firstParty: true`. Not a platform service.
 - `auth.scopes`: `openid profile email org:read events:publish events:subscribe wallet:read wallet:charge drive:app`. `auth.agents.scopes`: `drive:app`. No `agents:read`, `context:read`, `messaging:*` or connections scope.
 - `objects`: see Records. `url` is `https://candor.sh/o/<kind>/{id}`.
-- `events.publishes`: every type under Events, listed exactly. `events.subscribes`: as under Events.
+- `events.publishes`: every type under Events, listed exactly, each added in the milestone that first publishes it (M1 publishes nothing, so the list is empty). `events.subscribes`: as under Events, each added with the code that applies it (M1: the eight Accounts lifecycle types; M3: the Drive file types).
 - `mcp.url`: `https://candor.sh/mcp`; `mcp.tools` generated from `src/tools.ts` (one registry, also `tools/list`).
 - `categories`: `security`, `compliance`.
 
@@ -58,8 +58,8 @@ Every table has `org_id TEXT NOT NULL`; every query filters on it. Times are ISO
 
 | table | columns | rules |
 |---|---|---|
-| `members` | `org_id, account_sub, role, membership_version, erased_at` | cache from tokens and lifecycle; an erased subject is refused at sign-in and never written again |
-| `member_sessions` | `org_id, id_hash, account_sub, sid, expires_at` | keyed by `sid` for back-channel logout |
+| `members` | `org_id, account_sub, role, membership_version, teams_json, display_name, removed_at, erased_at, updated_at` | cache from tokens and lifecycle; removal and erasure keep the row so the newest `membership_version` outlives them; `display_name` (from the ID token at sign-in) is the one name Candor holds and erasure clears it; an erased subject is refused at sign-in and never written again |
+| `member_sessions` | `org_id, id_hash, account_sub, sid, expires_at, created_at` | keyed by `sid` for back-channel logout; at most 12 hours |
 | `org_settings` | `org_id, slug, retention_days (>= 365), llm_opt_in (0), domain_allow_json, domain_deny_json, nda_text_hash, nda_revision, theme_json` | |
 | `trust_pages` | `org_id, id, current_version, published_version, state` | |
 | `trust_page_versions` | `org_id, page_id, version, content_json, created_by, created_at, published_at` | append-only (triggers) |
@@ -78,10 +78,13 @@ Every table has `org_id TEXT NOT NULL`; every query filters on it. Times are ISO
 | `renditions` | `org_id, id, grant_id, evidence_id, drive_urn, created_at, deleted_at` | deleted from Drive when the grant ends |
 | `disclosure_log` | `org_id, seq, prev_hash, hash, entry_json, receipt_id, at` | `BEFORE UPDATE` and `BEFORE DELETE` `RAISE(ABORT)`; primary key `(org_id, seq)` |
 | `log_anchors` | `org_id, seq, head_hash, sig, kid, published_event_id, at` | |
-| `outbox` | `org_id, event_id, type, envelope, created_at, sent_at, attempts, next_at` | sent rows pruned after 7 days |
+| `outbox` | `org_id, event_id, type, subject, envelope, status (pending, sent, dead), attempts, next_at, claim_id, last_error, created_at, sent_at, dead_at, redriven_at` | `DeliveryState` from `@admetos/contracts` (ADR 0060); sent rows pruned after 7 days; dead letters kept until redriven |
 | `received_events` | `org_id, event_id, type, received_at` | deduplication on the bus event `id` |
-| `subscriptions` | `org_id, subscription_id, sealed_secret, created_at` | one per workspace while ADR 0013 is proposed |
-| `meter_outbox` | `org_id, key, meter, quantity, created_at, sent_at, attempts` | idempotency key per charge |
+| `subscriptions` | `org_id, subscription_id, filter, sealed_secret, created_at` | one per manifest filter per workspace while ADR 0013 is proposed; the secret sealed with AES-256-GCM under `SUBSCRIPTION_SECRET_KEY`, additional data `<org>/<subscription id>` |
+| `meter_outbox` | `org_id, idempotency_key, meter, quantity, created_at, sent_at, attempts` | idempotency key per charge |
+| `ended_orgs` | `org_id, reason (organization_deleted, installation_removed), ended_at` | every token for the workspace refused; a deletion is for good; after a removal, tokens issued more than 5 minutes later (a new installation) are let in |
+| `revoked_agents` | `org_id, agent_id, revoked_at` | `agent.revoked`; never lifted |
+| `retired_kids` | `org_id, kid, retired_at` | `signing_key.retired`, refused in every isolate, not only the one that heard the event; `org_id` is the workspace the event arrived in |
 
 ### Imported question rows
 
@@ -118,7 +121,7 @@ Members (OIDC session; owners and admins unless said):
 
 Portal (`/p/<org-slug>`, guests and the public): `GET /` the published trust page; `POST /request` `{email, evidenceIds, reason?}`; `POST /code` `{email, code}`; `POST /nda` `{accept: true, revision}`; `GET /e/:evidenceId` the viewer page; `GET /e/:evidenceId/bytes` the proxied, gated (and watermarked) bytes; `POST /logout`. Answers never reveal whether an address is known or allowed.
 
-Other: `GET /health`; `GET /.well-known/admetos-app.json`; `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`, `POST /auth/backchannel-logout`; `POST /mcp` (`GET` and `DELETE` answer 405); `POST /v1/webhooks/events`.
+Other: `GET /health`; `GET /.well-known/admetos-app.json`; `GET /v1/me` (a person with `openid` or an agent with `drive:app`: `{org, kind, id, role}`, what the token names here); `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`, `POST /auth/backchannel-logout`; `POST /mcp` (`GET` and `DELETE` answer 405); `POST /v1/webhooks/events`.
 
 ## MCP tools
 
@@ -217,7 +220,7 @@ The disclosure log and NDA acceptances: at least 365 days, the org's `retention_
 | | lands |
 |---|---|
 | M0 | ADR 0078, this spec, `PROVENANCE.md`, the Atrium notice |
-| M1 | the app skeleton from `apps/research`: OIDC, migrations with triggers, outbox, cron, subscriptions, lifecycle, manifest without tools |
+| M1 | the app skeleton from `apps/research`: OIDC token verification, migrations with triggers, outbox, cron, subscriptions, lifecycle, back-channel logout, settings, manifest without tools. The browser sign-in (`/auth/login`, `/auth/callback`, `/auth/logout`) lands with the member pages in M4; `signIn` in `src/members.ts` is what its callback calls |
 | M2 | the ported core with headers and its tests; the Atrium defects fixed |
 | M3 | evidence on Drive, `evidence_*` tools |
 | M4 | trust page and portal: guests, codes, NDA, grants, watermarks, revocation, the log, signals, viewer export and erase, retention, the access-review CSV (first sellable release) |

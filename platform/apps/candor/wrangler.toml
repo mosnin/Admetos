@@ -1,0 +1,60 @@
+name = "admetos-candor"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
+
+# Candor keeps no bytes of its own: evidence lives in its app space in the
+# workspace's Drive (ADR 0078 decision 4). There is no r2_buckets binding here,
+# and test/manifest.test.ts fails if one is added.
+
+[vars]
+ISSUER = "https://accounts.admetos.org"
+PUBLIC_URL = "https://candor.sh"
+EVENTS_URL = "https://events.admetos.org"
+BILLING_URL = "https://billing.admetos.org"
+DRIVE_URL = "https://drive.admetos.org"
+
+# Secrets (set with `wrangler secret put` from Doppler, never in this file):
+#   CANDOR_CLIENT_ID          Candor's client: machine tokens for the bus (events:publish, events:subscribe),
+#   CANDOR_CLIENT_SECRET      billing (wallet:charge) and Drive (drive:app), ADR 0010
+#   SUBSCRIPTION_SECRET_KEY   base64, 32 bytes: seals the bus's webhook secrets at rest
+#   OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS  optional spans (ADR 0029)
+# Without Candor's client the cron publishes nothing and makes no subscriptions; the outbox keeps the events.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "admetos-candor"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "migrations"
+
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimitCounter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimitCounter"]
+
+# Drain the outbox, make missing bus subscriptions and prune expired rows every minute.
+[triggers]
+crons = ["* * * * *"]
+
+[env.preview]
+name = "admetos-candor-preview"
+
+[env.preview.vars]
+ISSUER = "https://accounts.admetos.org"
+PUBLIC_URL = "https://preview.candor.sh"
+EVENTS_URL = "https://events.admetos.org"
+BILLING_URL = "https://billing.admetos.org"
+DRIVE_URL = "https://drive.admetos.org"
+
+[[env.preview.d1_databases]]
+binding = "DB"
+database_name = "admetos-candor-preview"
+database_id = "REPLACE_WITH_PREVIEW_D1_ID"
+migrations_dir = "migrations"
+
+[[env.preview.durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimitCounter"

@@ -80,6 +80,12 @@ A file that ends up taking nothing from Atrium is written without the header and
 
 **Dropped:** `apps/api/src/tools/handlers.ts`, the document and chat routes of `apps/api/src/routes/admin.ts`, the data-room tables of `apps/api/migrations/0001_init.sql`, `apps/api/src/env.ts`, `apps/web/src/{Admin,FormRenderer,icons}.tsx`, `apps/web/src/styles.css`, `deploy/coral/*`, `sim/founder-raise.sim.ts`, `sim/mcp-protocol.sim.ts` (replaced by `@admetos/mcp-check`), and Atrium's docs, whose claims (KV, Queues, Containers, runbooks, Time Travel, a recovery drill) Candor does not repeat.
 
+## What each milestone took
+
+| milestone | files | from Atrium |
+|---|---|---|
+| M1 | `README.md`, `package.json`, `tsconfig.json`, `vitest.config.ts`, `wrangler.toml`, `admetos-app.json`, `migrations/0001_init.sql`, `src/{index,app,auth,members,lifecycle,subscriptions,outbox,retention,limits,errors,ids,service,mcp,tools}.ts`, `test/{app,manifest,migrations,isolation,lifecycle,conformance,outbox,subscriptions}.test.ts` and `test/harness.ts` | nothing: written new from `docs/specs/candor.md` on the conventions of `apps/research`, with `@admetos/sdk`, `@admetos/contracts` and `@admetos/conformance`. No Atrium file was opened while writing them, and none carries the header. `test/d1.ts` and `test/node-shims.d.ts` are copied unchanged from `apps/research` (same repository, same licence). |
+
 ## The header rule
 
 Every file adapted from Atrium starts with exactly this line:

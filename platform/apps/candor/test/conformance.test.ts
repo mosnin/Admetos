@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import { ENDING_ORGS, formatResults, mockIssuer, runConformance, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
+import { ACCOUNTS_EVENT_TYPES, accountsUrn, type EventEnvelope } from "@admetos/contracts";
+import { createEvent } from "@admetos/sdk/events";
+import { liveSession, memberRole, memberTeams, signIn } from "../src/members.js";
+import { secretsFor } from "../src/subscriptions.js";
+import { manifest, world } from "./harness.js";
+
+/**
+ * The platform's offline conformance kit (packages/conformance) against
+ * Candor's real routes, verifier and D1 schema. M1 runs the manifest, token,
+ * webhook, lifecycle, back-channel logout and policy rules that apply to an
+ * app with no tools yet; the reaction, trace and delivery rules apply once
+ * Candor publishes events (M3 on), the compensation round trip once it has
+ * tools that declare inverses (M5).
+ */
+const TABLES_SQL = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name";
+
+describe("Admetos conformance", () => {
+  it("passes every rule that applies to the M1 skeleton", async () => {
+    const iss = await mockIssuer();
+    const w = await world({ iss });
+    // The bus's subscriptions in every workspace the kit delivers into, as the cron makes them.
+    for (const org of [TEST_ORG.id, ...Object.values(ENDING_ORGS)]) await w.subscribe(org);
+
+    const req = (path: string, token: string) => w.app.request(`https://candor.sh${path}`, { headers: { authorization: `Bearer ${token}` } });
+    let inbound = 0;
+
+    const { results } = await runConformance(
+      {
+        manifest,
+        acceptsToken: async (t) => (await req("/v1/me", t)).status === 200,
+        acceptsPersonToken: async (t) => (await req("/v1/settings", t)).status === 200,
+        acceptsAgentToken: async (t) => {
+          const res = await req("/v1/me", t);
+          if (res.status !== 200) return null;
+          return ((await res.json()) as { kind: string }).kind === "agent" ? "agent" : "person";
+        },
+        requiredScopes: ["openid"],
+        requiredAgentScopes: ["drive:app"],
+        receiveWebhook: async (body, headers) => (await w.app.request("https://candor.sh/v1/webhooks/events", { method: "POST", headers, body })).status,
+        webhookSecret: async (e: EventEnvelope) => (await secretsFor(w.d1, w.key, e.orgid, e.type))[0],
+        receiveLogout: async (token) =>
+          (await w.app.request("https://candor.sh/auth/backchannel-logout", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `logout_token=${encodeURIComponent(token)}` })).status,
+        snapshot: async () => {
+          const out: Record<string, unknown> = {};
+          for (const { name } of w.raw.prepare(TABLES_SQL).all() as { name: string }[]) out[name] = w.raw.prepare(`SELECT * FROM ${name}`).all();
+          return JSON.parse(JSON.stringify(out));
+        },
+        bookkeeping: ["received_events"],
+        members: {
+          async seed(m) {
+            await signIn(w.d1, { org: m.org, sub: m.userId, role: m.role, name: m.name, sid: `sid_${m.userId}`, sessionHash: `hash_${m.org}_${m.userId}` }, w.now());
+            // One piece of their work: a proposed change to the trust page.
+            w.raw
+              .prepare("INSERT INTO changesets (org_id, id, target_kind, target_id, base_version, content_json, proposed_by, created_at) VALUES (?, ?, 'trust_page', 'tp_conformance', 0, '{}', ?, ?)")
+              .run(m.org, `chg_${m.org}_${m.userId}`, m.userId, new Date(w.now()).toISOString());
+          },
+          role: (org, userId) => memberRole(w.d1, org, userId),
+          workRecords: async (org) => (w.raw.prepare("SELECT count(*) AS n FROM changesets WHERE org_id = ?").get(org) as { n: number }).n,
+        },
+        sessionLive: (org, userId) => liveSession(w.d1, org, userId, w.now()),
+        teams: (org, userId) => memberTeams(w.d1, org, userId),
+        inboundEvent: async () =>
+          createEvent({
+            source: "adm://accounts",
+            type: ACCOUNTS_EVENT_TYPES.agentRevoked,
+            subject: accountsUrn("agent", `agt_inbound_${++inbound}x`),
+            orgid: TEST_ORG.id,
+            actortype: "system",
+            actorid: "accounts",
+            data: { org: TEST_ORG.id, agentId: `agt_inbound_${inbound}x`, by: "usr_operator" },
+          }),
+        // A person could not un-revoke an agent; the closest change is the record being cleared.
+        undoInbound: async (e) => {
+          w.raw.prepare("DELETE FROM revoked_agents WHERE org_id = ? AND agent_id = ?").run(e.orgid, (e.data as { agentId: string }).agentId);
+        },
+        mcpTools: async () => {
+          const t = await iss.agentToken({ audience: "urn:admetos:app:candor", agent: { id: TEST_AGENT.id, name: "Test" }, org: TEST_ORG.id, scope: "drive:app" });
+          const res = await w.app.request("https://candor.sh/mcp", { method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+          return ((await res.json()) as { result: unknown }).result;
+        },
+      },
+      { issuer: iss },
+    );
+
+    const failed = results.filter((r) => !r.ok);
+    expect(failed, formatResults(failed)).toEqual([]);
+    const ran = results.filter((r) => r.ok && !r.notApplicable).map((r) => r.id);
+    for (const id of [
+      "manifest.valid",
+      "token.valid-accepted",
+      "token.expired-refused",
+      "token.wrong-audience-refused",
+      "token.wrong-issuer-refused",
+      "token.missing-org-refused",
+      "token.id-token-refused",
+      "token.unsigned-refused",
+      "token.missing-scope-refused",
+      "token.agent-refused-for-people",
+      "token.agent-valid-accepted",
+      "token.agent-missing-scope-refused",
+      "token.agent-person-token-refused",
+      "token.retired-kid-refused",
+      "mcp.gateway-token-refused",
+      "webhook.signed-accepted",
+      "webhook.unsigned-refused",
+      "webhook.tampered-refused",
+      "webhook.stale-refused",
+      "webhook.bad-signature-refused",
+      "webhook.replay-outside-window-refused",
+      "webhook.redelivery-idempotent",
+      "lifecycle.member-removed-ends-access",
+      "lifecycle.role-change-never-widens",
+      "lifecycle.role-change-out-of-order",
+      "lifecycle.team-footing-out-of-order",
+      "lifecycle.person-erased-replaces-names",
+      "lifecycle.cross-org-ignored",
+      "lifecycle.org-end-declared",
+      "lifecycle.agent-revoked-declared",
+      "lifecycle.organization-deleted-ends-access",
+      "lifecycle.installation-removed-ends-access",
+      "lifecycle.other-app-removal-ignored",
+      "lifecycle.agent-revoked-ends-access",
+      "policy.tools-declared",
+      "policy.irreversible-declared",
+      "objects.urls-on-app-hosts",
+      "logout.backchannel-accepted",
+      "clients.tool-names",
+      "clients.tool-schemas",
+      "clients.tool-annotations",
+    ])
+      expect(ran, id).toContain(id);
+  });
+});
