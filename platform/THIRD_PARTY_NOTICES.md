@@ -59,19 +59,21 @@ Atrium's reservation of files under an `ee/` directory is not carried over; no
 such files are used. Provenance, the similarity scan and what was rewritten
 rather than adapted: `apps/candor/PROVENANCE.md`.
 
-Derived files (Candor is being built; the files below are planned and this
-list is kept exact as each one lands, checked by `apps/candor/test/provenance.test.ts`):
+Derived files. This list is exact: it names every Candor file that starts with
+the Atrium header and no other, checked both ways by
+`apps/candor/test/provenance.test.ts`.
 
-- `apps/candor/src/core/expr.ts`
 - `apps/candor/src/core/access.ts`
-- `apps/candor/src/core/crypto.ts`
 - `apps/candor/src/core/audit.ts`
 - `apps/candor/src/core/changeset.ts`
-- `apps/candor/src/core/theme.ts`
+- `apps/candor/src/core/crypto.ts`
+- `apps/candor/src/core/expr.ts`
 - `apps/candor/src/core/flows.ts`
+- `apps/candor/src/core/theme.ts`
 - `apps/candor/src/log.ts`
-- `apps/candor/src/http.ts`
-- `apps/candor/src/execute.ts`
 - `apps/candor/test/core.test.ts`
-- `apps/candor/test/security.test.ts`
-- `apps/candor/test/guardrails.test.ts`
+
+Still planned, and added to the list above in the commit that lands each:
+`src/http.ts` (Atrium's headers and request helpers), `src/execute.ts` (the
+tool-call skeleton), `test/security.test.ts` and `test/guardrails.test.ts`
+(Atrium's security and guardrail simulations).

@@ -18,6 +18,9 @@ DRIVE_URL = "https://drive.admetos.org"
 #   CANDOR_CLIENT_ID          Candor's client: machine tokens for the bus (events:publish, events:subscribe),
 #   CANDOR_CLIENT_SECRET      billing (wallet:charge) and Drive (drive:app), ADR 0010
 #   SUBSCRIPTION_SECRET_KEY   base64, 32 bytes: seals the bus's webhook secrets at rest
+#   CANDOR_KEK                <id>:<base64url 32 bytes>[,<id>:<key>...], first is current: wraps viewers' data keys (ADR 0078 decision 5)
+#   CANDOR_HMAC_KEY           base64url, at least 32 bytes: keyed hashes of addresses, network addresses and pseudonyms
+#   CANDOR_ANCHOR_KEY         private P-256 JWK with kid: signs disclosure log anchors (ES256)
 #   OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS  optional spans (ADR 0029)
 # Without Candor's client the cron publishes nothing and makes no subscriptions; the outbox keeps the events.
 

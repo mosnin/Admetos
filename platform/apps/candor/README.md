@@ -8,5 +8,7 @@ Customer security reviews: share security evidence with outside reviewers under 
 - `src/lifecycle.ts`: the Accounts lifecycle events, applied once per delivery.
 - `src/subscriptions.ts`, `src/outbox.ts`, `src/retention.ts`: the bus's subscriptions (secrets sealed at rest), the outbox (ADR 0060 delivery rules), pruning.
 - `src/tools.ts`, `src/mcp.ts`: the one tool registry and the MCP endpoint (no tools before M3).
+- `src/core/`: the pure core ported from Atrium (expressions, the grant gate, crypto, the log chain and anchors, changesets, theme tokens, access flows). Every file there starts with the Atrium header.
+- `src/log.ts`: the disclosure log over D1 (appends, bounded verify, anchors); `src/kek.ts`: key-encryption keys and re-wrap; `src/viewers.ts`: guests' sealed identities, keyed hashes, logged export and erasure.
 
 `pnpm test` runs offline: an in-memory D1 over `node:sqlite`, a mock Accounts issuer, and the platform's conformance kit. Provenance of every file is in `PROVENANCE.md`.
