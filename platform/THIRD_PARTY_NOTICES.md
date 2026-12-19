@@ -44,3 +44,34 @@ Derived files:
 - `apps/web/src/components/orb/orb.tsx`
 - `apps/web/src/components/orb/ai-orb-face.tsx`
 - `apps/web/src/components/orb/ai-core.tsx`
+
+## Atrium
+
+Licensed under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0), from
+https://github.com/mosnin/agentic-dataroom at commit `aec71af`. Its NOTICE
+file reads:
+
+> Atrium
+> Copyright 2026 The Atrium Authors
+
+Atrium's reservation of files under an `ee/` directory is not carried over; no
+such files are used. Provenance, the similarity scan and what was rewritten
+rather than adapted: `apps/candor/PROVENANCE.md`.
+
+Derived files (Candor is being built; the files below are planned and this
+list is kept exact as each one lands, checked by `apps/candor/test/provenance.test.ts`):
+
+- `apps/candor/src/core/expr.ts`
+- `apps/candor/src/core/access.ts`
+- `apps/candor/src/core/crypto.ts`
+- `apps/candor/src/core/audit.ts`
+- `apps/candor/src/core/changeset.ts`
+- `apps/candor/src/core/theme.ts`
+- `apps/candor/src/core/flows.ts`
+- `apps/candor/src/log.ts`
+- `apps/candor/src/http.ts`
+- `apps/candor/src/execute.ts`
+- `apps/candor/test/core.test.ts`
+- `apps/candor/test/security.test.ts`
+- `apps/candor/test/guardrails.test.ts`

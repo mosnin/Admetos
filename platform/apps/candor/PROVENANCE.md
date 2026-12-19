@@ -1,0 +1,95 @@
+# Candor provenance
+
+What Candor's code was built from, what was consulted and what was not, and how that was checked. Decision record: `docs/adr/0078-candor.md` decision 17. Notices: `THIRD_PARTY_NOTICES.md`, "Atrium".
+
+## Sources
+
+| source | licence | how it was used |
+|---|---|---|
+| Atrium, `https://github.com/mosnin/agentic-dataroom` at `aec71af853d1c2279633b358bee4f60995ee804c` | Apache-2.0; NOTICE "Atrium, Copyright 2026 The Atrium Authors" | read in full; the modules marked **port** below are adapted, with the header; the rest is either dropped, replaced by the platform, or rewritten |
+| Admetos platform (`platform/apps/research`, `platform/apps/drive`, `platform/apps/accounts/src/mailer.ts`, `@admetos/sdk`, `@admetos/contracts`, `@admetos/conformance`, ADRs and specs) | Admetos's own | the template for layout, conventions and wiring; reused as dependencies, not copied |
+| Public product behaviour and documentation of data rooms and trust centers | n/a | ideas at the level of "what a reviewer expects" only (NDA before view, a record of views, watermarks), never source, templates, copy or answer libraries |
+
+Not consulted in building Candor (a rule for everyone who works on it, recorded here):
+
+- Papermark source, schema, copy or assets (`mfts/papermark`, AGPLv3 and commercial), including `ee/` and `app/(ee)`.
+- Coral Enterprise Edition (`ee/`) or any Coral image or configuration. Candor uses no Coral component.
+- Source, templates or answer libraries of any trust-center or questionnaire vendor.
+- SIG (Shared Assessments), CAIQ (CSA) or AICPA Trust Services Criteria text. Control identifiers such as "CC6.1" are used as identifiers only.
+
+The only contact with Papermark's code was the mechanical scan below, run by a script that compares normalised token fingerprints and reports numbers; nobody read the matching Papermark text.
+
+## Atrium's own provenance
+
+Atrium's NOTICE says it is a clean-room implementation that took only publicly observable behaviour from Papermark and no Coral Enterprise code. That statement is the authors' own. Four of Atrium's five commits (`ec8b473`, `187fa08`, `699ed0b`, `aec71af`, all 2026-12-02) name `Claude <noreply@anthropic.com>` as author; the first (`1f000b7`) names `mosnin`. Because who holds copyright in the AI-authored commits is uncertain, Candor does **not** rely on any relicensing: it takes Atrium under Apache-2.0 as published, keeps the notice and marks every derived file. Atrium's reserved "files under `ee/`" clause is not carried over (Atrium has no such files). Atrium's `apps/web/src/styles.css` carries colour tokens (`#FF6FFF`, `#E44DE4`) that its NOTICE attributes to yoji's design language; that file is not used.
+
+## Similarity scan (the M0 gate)
+
+**Method.** Every `.ts`, `.tsx`, `.js`, `.mjs` and `.sql` file of Atrium at `aec71af` was compared with every such file of Papermark at commit `ed19717` (1,513 reference files, 1,151,390 distinct fingerprints). Comments are removed; every identifier that is not a keyword becomes `ID`, so renamed copies still match; the token stream is cut into overlapping 40-token windows and each window hashed. A file's score is the share of its windows found anywhere in Papermark. This catches copied or lightly edited code of about 40 tokens or more; it does not catch shorter fragments, `.css` files, or ideas.
+
+**Result.** Highest score 12.9%, on `apps/api/src/env.ts` (16 of 124 windows): a 37-line TypeScript interface listing Cloudflare Worker bindings, a shape every Workers project writes. Every other file scored below 2.3%. No file Candor ports scored above 2.3%.
+
+| Atrium file | windows | matched | score | Candor |
+|---|---:|---:|---:|---|
+| `apps/api/src/env.ts` | 124 | 16 | 12.90% | dropped (Candor's `Env` follows `apps/research`) |
+| `packages/core/src/access.ts` | 1023 | 23 | 2.25% | port, reworked (link becomes grant, password gate removed) |
+| `apps/api/src/store.ts` | 2283 | 20 | 0.88% | replaced by Drive |
+| `apps/api/src/tools/handlers.ts` | 3682 | 32 | 0.87% | dropped |
+| `apps/web/src/Viewer.tsx` | 3070 | 25 | 0.81% | dropped; the portal is rewritten |
+| `packages/core/src/forms.ts` | 3788 | 26 | 0.69% | rewritten as the narrow questionnaire row |
+| `apps/web/src/Admin.tsx` | 14187 | 81 | 0.57% | dropped |
+| `packages/core/test/core.test.ts` | 5183 | 15 | 0.29% | port (tests of ported modules only) |
+| `packages/core/src/theme.ts` | 1210 | 3 | 0.25% | port |
+| `packages/core/src/flows.ts` | 1845 | 4 | 0.22% | port, reworked (closed node set) |
+| `apps/api/src/routes/mcp.ts` | 1186 | 2 | 0.17% | rewritten on `apps/research/src/mcp.ts` |
+| every other file (30) | | 0 | 0.00% | as listed below |
+
+The files at 0.00%: `vitest.config.ts`, `packages/core/src/{index,policy,expr,analytics,changeset,audit,crypto,tools,planner}.ts`, `sim/{mcp-protocol,security,founder-raise,policy-guardrails}.sim.ts`, `sim/harness.ts`, `apps/web/vite.config.ts`, `apps/web/src/api.ts`, `apps/web/src/{main,FormRenderer,icons}.tsx`, `apps/api/build.mjs`, `apps/api/src/{lib,index,guard,auth,copilot}.ts`, `apps/api/src/tools/execute.ts`, `apps/api/src/routes/{admin,viewer}.ts`, `apps/api/migrations/0001_init.sql`.
+
+**Reading.** Nothing reaches a level that suggests copying. The 2.25% on `access.ts` is 23 windows of normalised control flow in a 92-line file; it is ported only after rework (M2), and its rewritten parts are written from Candor's spec, not from Atrium's text. If a later scan of Candor's own tree finds any file above 5% against Papermark, that file is rewritten from the spec before it ships.
+
+## Port, rewrite, drop
+
+**Port** (adapted from Atrium; carries the header; listed in the notice):
+
+| Atrium | Candor (planned path) | change |
+|---|---|---|
+| `packages/core/src/expr.ts` | `src/core/expr.ts` | none beyond names; used for tier rules, flow edges and `when` |
+| `packages/core/src/access.ts` | `src/core/access.ts` | link becomes grant; password gate dropped; tiers, domain lists, view caps, expiry |
+| `packages/core/src/crypto.ts` | `src/core/crypto.ts` | ids, keyed HMAC, signed tokens, AES-GCM envelope with the row id as additional data; adds re-wrap; drops PBKDF2 |
+| `packages/core/src/audit.ts`, the serialiser in `apps/api/src/guard.ts` | `src/core/audit.ts`, `src/log.ts` | becomes the disclosure log: keyed pseudonyms, `canonicalJson`, bounded verify, signed anchors |
+| `packages/core/src/changeset.ts` | `src/core/changeset.ts` | content is `trust_page`, `answer` or `evidence_meta` |
+| `packages/core/src/theme.ts` | `src/core/theme.ts` | `--atr-*` becomes `--cnd-*`; the logo is a Drive URN; keeps the contrast lint |
+| `packages/core/src/flows.ts` | `src/core/flows.ts` | keeps the interpreter and `validateFlow`; closed node set `request_access`, `verify_email`, `agreement`, `await_approval`, `grant`, `end` |
+| `apps/api/src/index.ts` (headers), `apps/api/src/lib.ts` (`readJson`, `HttpError`) | `src/http.ts` | strict CSP, Permissions-Policy, COOP and CORP layered on `withSecurityHeaders`; `cf-connecting-ip` only |
+| `apps/api/src/tools/execute.ts` (skeleton) | `src/execute.ts` | keeps parse, authorise, run, log with an input hash and the at-most-once update; drops the approvals table and its TTL |
+| `packages/core/test/core.test.ts`, `sim/security.sim.ts`, `sim/policy-guardrails.sim.ts` | `test/core.test.ts`, `test/security.test.ts`, `test/guardrails.test.ts` | to vitest with the `node:sqlite` D1 shim; Coral and approvals-table cases dropped |
+
+A file that ends up taking nothing from Atrium is written without the header and removed from the notice in the same commit.
+
+**Rewrite** (written new from Candor's spec; Atrium's file was not used as a base and the file carries no header):
+
+- The portal and viewer (`src/portal.ts` and its page), replacing `apps/api/src/routes/viewer.ts` and `apps/web/src/Viewer.tsx`; watermarks are pdf-lib renditions, not a CSS overlay; no heartbeats or dwell time.
+- Signals and view counts (`src/core/signals.ts`), replacing `packages/core/src/analytics.ts`; no engagement score.
+- The questionnaire row (`src/core/questionnaire.ts`), replacing `packages/core/src/forms.ts`.
+- The tool registry (`src/tools.ts`) and the MCP endpoint (`src/mcp.ts`), on `apps/research`.
+- Drafting (`src/core/draft.ts`): the deterministic matcher and the `Drafter` port, replacing `packages/core/src/planner.ts` and `apps/api/src/copilot.ts`.
+- Viewer export and erasure, replacing the privacy routes in `apps/api/src/routes/admin.ts`.
+
+**Replaced by the platform:** `packages/core/src/policy.ts` (Govern, the gateway, `floorRules`), `apps/api/src/auth.ts` (Accounts OIDC; the guest code rules are rewritten from ADR 0014), the limiter in `apps/api/src/guard.ts` (`durableObjectLimiter`), `apps/api/src/store.ts` (Drive).
+
+**Dropped:** `apps/api/src/tools/handlers.ts`, the document and chat routes of `apps/api/src/routes/admin.ts`, the data-room tables of `apps/api/migrations/0001_init.sql`, `apps/api/src/env.ts`, `apps/web/src/{Admin,FormRenderer,icons}.tsx`, `apps/web/src/styles.css`, `deploy/coral/*`, `sim/founder-raise.sim.ts`, `sim/mcp-protocol.sim.ts` (replaced by `@admetos/mcp-check`), and Atrium's docs, whose claims (KV, Queues, Containers, runbooks, Time Travel, a recovery drill) Candor does not repeat.
+
+## The header rule
+
+Every file adapted from Atrium starts with exactly this line:
+
+```
+// Adapted from Atrium (Apache-2.0), mosnin/agentic-dataroom@aec71af — modified for Candor
+```
+
+Every file with that line is listed under "Atrium" in `platform/THIRD_PARTY_NOTICES.md`, and every file listed there has the line. `test/provenance.test.ts` (M2) checks both directions. A file gains the header in the commit that first copies anything from Atrium into it.
+
+## Dependencies
+
+Runtime: hono, zod, jose, pdf-lib (MIT); `@admetos/contracts`, `@admetos/sdk` (Admetos). Browser: pdf.js (Apache-2.0). Their licence texts ship with the built portal bundle. Excluded by licence: iText, MuPDF, Ghostscript, and any linked ClamAV. A licence allowlist over transitive production dependencies (MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, 0BSD, CC0-1.0; OFL-1.1 for fonts only) is planned with the SBOM (ADR 0078, "Not yet").
