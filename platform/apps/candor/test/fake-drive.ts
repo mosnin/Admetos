@@ -75,6 +75,7 @@ export function fakeDrive() {
     },
     async remove(org, fileId) {
       calls.push({ op: "remove", org, fileId });
+      if (state.down) return failure("unavailable");
       const f = visible(org, fileId);
       if (!f) return failure("not_found");
       f.trashed = true;

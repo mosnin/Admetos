@@ -16,6 +16,12 @@
  * - Verification reads a bounded `seq` range, starts from the stored hash
  *   before it, and checks the latest anchor inside the range.
  * - `anchorLog` signs the head when it moved.
+ * - An append can be guarded (`guard`): the entry and its statements land
+ *   only while a condition holds, read in the same transaction, so a
+ *   decision made twice is logged once.
+ * - Retention (`pruneLog`) removes a prefix older than the workspace's
+ *   retention, never the head; verification then starts from the first
+ *   entry kept, trusting its stored previous hash.
  */
 import { canonicalJson } from "@admetos/contracts";
 import {
@@ -41,6 +47,12 @@ export interface AppendOptions {
   receiptId?: string;
   /** Statements that must commit together with the entry. */
   with?: D1PreparedStatement[];
+  /**
+   * An SQL condition (with its own bound values) read in the same transaction
+   * as the insert: false, and the entry is not written. Guard the `with`
+   * statements on the same condition, and put the change it watches last.
+   */
+  guard?: { sql: string; args: (string | number)[] };
 }
 
 async function head(db: D1Database, org: string): Promise<{ seq: number; hash: string }> {
@@ -50,20 +62,22 @@ async function head(db: D1Database, org: string): Promise<{ seq: number; hash: s
 
 const isConflict = (err: unknown) => /UNIQUE|PRIMARY KEY|constraint failed/i.test(String((err as Error)?.message ?? err));
 
-/** Append one entry to `org`'s chain. Returns its seq and hash. */
-export async function appendLog(db: D1Database, org: string, input: LogInput, opts: AppendOptions): Promise<{ seq: number; hash: string }> {
+/** Append one entry to `org`'s chain. Returns its seq and hash, and whether it was written (false only when `guard` did not hold). */
+export async function appendLog(db: D1Database, org: string, input: LogInput, opts: AppendOptions): Promise<{ seq: number; hash: string; appended: boolean }> {
   assertLoggable(input);
   if (opts.receiptId !== undefined && !/^[A-Za-z0-9_.:-]{1,200}$/.test(opts.receiptId)) throw new Error("malformed receipt id");
   for (let attempt = 1; ; attempt++) {
     const h = await head(db, org);
     const entry: LogEntry = { ...input, seq: h.seq + 1, at: iso(opts.now), ...(opts.receiptId ? { receipt: opts.receiptId } : {}) };
     const c = await chainEntry(h.hash, entry);
-    const insert = db
-      .prepare("INSERT INTO disclosure_log (org_id, seq, prev_hash, hash, entry_json, receipt_id, at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .bind(org, entry.seq, c.prevHash, c.hash, canonicalJson(entry), opts.receiptId ?? null, entry.at);
+    const values = [org, entry.seq, c.prevHash, c.hash, canonicalJson(entry), opts.receiptId ?? null, entry.at];
+    const insert = opts.guard
+      ? db.prepare(`INSERT INTO disclosure_log (org_id, seq, prev_hash, hash, entry_json, receipt_id, at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${opts.guard.sql}`).bind(...values, ...opts.guard.args)
+      : db.prepare("INSERT INTO disclosure_log (org_id, seq, prev_hash, hash, entry_json, receipt_id, at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(...values);
     try {
-      await db.batch([insert, ...(opts.with ?? [])]);
-      return { seq: entry.seq, hash: c.hash };
+      const [first] = await db.batch([insert, ...(opts.with ?? [])]);
+      const appended = Boolean((first as D1Result | undefined)?.meta.changes);
+      return { seq: appended ? entry.seq : h.seq, hash: appended ? c.hash : h.hash, appended };
     } catch (err) {
       if (!isConflict(err) || attempt >= MAX_ATTEMPTS) throw err;
     }
@@ -82,7 +96,7 @@ export class LogWriter {
     private readonly org: string,
   ) {}
 
-  append(input: LogInput, opts: AppendOptions): Promise<{ seq: number; hash: string }> {
+  append(input: LogInput, opts: AppendOptions): Promise<{ seq: number; hash: string; appended: boolean }> {
     const run = this.queue.then(() => appendLog(this.db, this.org, input, opts));
     this.queue = run.catch(() => undefined);
     return run;
@@ -114,6 +128,19 @@ export async function readLog(db: D1Database, org: string, from: number, to: num
   return results.map(toChained);
 }
 
+/** The workspaces whose head moved past their last anchor, and whose last anchor is older than `everyMs`. */
+export async function orgsToAnchor(db: D1Database, now: number, everyMs: number, limit = 100): Promise<string[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT l.org_id FROM (SELECT org_id, max(seq) AS head FROM disclosure_log GROUP BY org_id) l
+       LEFT JOIN (SELECT org_id, max(seq) AS seq, max(at) AS at FROM log_anchors GROUP BY org_id) a ON a.org_id = l.org_id
+       WHERE a.org_id IS NULL OR (l.head > a.seq AND a.at <= ?) LIMIT ?`,
+    )
+    .bind(iso(now - everyMs), limit)
+    .all<{ org_id: string }>();
+  return results.map((r) => r.org_id);
+}
+
 export interface AnchorRow extends Anchor {
   at: string;
 }
@@ -137,6 +164,8 @@ export interface VerifyReport {
   reason?: string;
   /** Where the next page starts when the range was cut at `MAX_VERIFY`. */
   next?: number;
+  /** Entries up to this seq were removed by retention; verification started after them. */
+  prunedThrough?: number;
 }
 
 /**
@@ -151,19 +180,24 @@ export async function verifyLog(
   verifyKeys: ReadonlyMap<string, CryptoKey>,
 ): Promise<VerifyReport> {
   const top = await head(db, org);
-  const from = Math.max(1, Math.trunc(range.from ?? 1));
+  const first = await db.prepare("SELECT seq, prev_hash FROM disclosure_log WHERE org_id = ? ORDER BY seq LIMIT 1").bind(org).first<{ seq: number; prev_hash: string }>();
+  // A prefix removed by retention: start at the first entry kept, from the previous hash it stores.
+  const pruned = first && first.seq > 1 ? { through: first.seq - 1, prevHash: first.prev_hash } : null;
+  const from = Math.max(1, Math.trunc(range.from ?? 1), pruned ? pruned.through + 1 : 1);
   const wanted = Math.min(top.seq, Math.trunc(range.to ?? top.seq));
-  if (wanted < from) return { ok: true, from, to: wanted, head: null, anchor: null };
+  const prunedNote = pruned ? { prunedThrough: pruned.through } : {};
+  if (wanted < from) return { ok: true, from, to: wanted, head: null, anchor: null, ...prunedNote };
   const to = Math.min(wanted, from + MAX_VERIFY - 1);
   let before = { seq: 0, hash: GENESIS };
-  if (from > 1) {
+  if (pruned && from === pruned.through + 1) before = { seq: pruned.through, hash: pruned.prevHash };
+  else if (from > 1) {
     const prev = await db.prepare("SELECT seq, hash FROM disclosure_log WHERE org_id = ? AND seq = ?").bind(org, from - 1).first<{ seq: number; hash: string }>();
     if (!prev) return { ok: false, from, to, head: null, anchor: null, firstBad: from - 1, reason: "the entry before the range is missing" };
     before = prev;
   }
   const rows = await readLog(db, org, from, to);
   const seg = await verifySegment(before, rows);
-  const page = to < wanted ? { next: to + 1 } : {};
+  const page = { ...(to < wanted ? { next: to + 1 } : {}), ...prunedNote };
   if (!seg.ok) return { ok: false, from, to, head: null, anchor: null, firstBad: seg.firstBad, reason: seg.reason, ...page };
   if (seg.head.seq !== to) return { ok: false, from, to, head: seg.head, anchor: null, firstBad: seg.head.seq + 1, reason: "entries missing at the end of the range", ...page };
 
@@ -180,21 +214,49 @@ export async function verifyLog(
 }
 
 /**
+ * Retention (specs/candor.md, "Retention"): remove the oldest entries of
+ * `org`'s chain that are older than `retentionDays` (365 at least), stopping
+ * at the first newer entry and always keeping the head, so the chain goes on
+ * and verification starts from the first entry kept. The table's trigger
+ * refuses the deletion of anything newer, whatever this function computes.
+ */
+export async function pruneLog(db: D1Database, org: string, retentionDays: number, now: number): Promise<number> {
+  const cutoff = iso(now - Math.max(365, retentionDays) * 86_400_000);
+  const top = await head(db, org);
+  if (top.seq === 0) return 0;
+  const firstNew = await db.prepare("SELECT min(seq) AS seq FROM disclosure_log WHERE org_id = ? AND at >= ?").bind(org, cutoff).first<{ seq: number | null }>();
+  const through = Math.min(top.seq - 1, (firstNew?.seq ?? top.seq + 1) - 1);
+  if (through < 1) return 0;
+  const res = await db.prepare("DELETE FROM disclosure_log WHERE org_id = ? AND seq <= ? AND at < ?").bind(org, through, cutoff).run();
+  return res.meta.changes ?? 0;
+}
+
+/**
  * Sign `org`'s head into an anchor when it moved since the last one.
  * Returns the new anchor, or null when there was nothing to sign.
  * Publishing it as `disclosure_log.anchored` is the caller's (outbox) job.
  */
-export async function anchorLog(db: D1Database, org: string, signer: { kid: string; key: CryptoKey }, now: number): Promise<Anchor | null> {
+export async function anchorLog(
+  db: D1Database,
+  org: string,
+  signer: { kid: string; key: CryptoKey },
+  now: number,
+  /** The event announcing the anchor, queued in the same batch; its id is stored on the anchor. */
+  announce?: (a: Anchor) => { eventId: string; statement: D1PreparedStatement },
+): Promise<Anchor | null> {
   const h = await head(db, org);
   if (h.seq === 0) return null;
   const last = await latestAnchor(db, org);
   if (last && last.seq >= h.seq) return null;
   const a = await signAnchor(signer.key, { org, seq: h.seq, headHash: h.hash, kid: signer.kid });
+  const event = announce?.(a);
   try {
-    await db
-      .prepare("INSERT INTO log_anchors (org_id, seq, head_hash, sig, kid, at) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(org, a.seq, a.headHash, a.sig, a.kid, iso(now))
-      .run();
+    await db.batch([
+      db
+        .prepare("INSERT INTO log_anchors (org_id, seq, head_hash, sig, kid, published_event_id, at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(org, a.seq, a.headHash, a.sig, a.kid, event?.eventId ?? null, iso(now)),
+      ...(event ? [event.statement] : []),
+    ]);
   } catch (err) {
     if (isConflict(err)) return null; // another run anchored this head
     throw err;

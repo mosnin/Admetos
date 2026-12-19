@@ -299,6 +299,13 @@ export function createEvidence(deps: EvidenceDeps) {
       return r ? ok(view(r)) : fail("not_found", "no such evidence");
     },
 
+    /** One item of `org`, for Candor's own gates (the portal); never a route by itself. */
+    async find(org: string, ref: unknown): Promise<Evidence | null> {
+      const id = evidenceIdOf(ref);
+      const r = id ? await read(org, id) : null;
+      return r ? view(r) : null;
+    },
+
     /** An owner or admin opens an upload into Candor's app space; the page sends the parts to Drive itself. */
     async startUpload(caller: Principal, body: unknown) {
       if (!isAdmin(caller)) return fail(caller.kind === "person" ? "forbidden" : "person_required", "an owner or admin adds evidence");

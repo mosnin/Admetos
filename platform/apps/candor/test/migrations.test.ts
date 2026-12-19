@@ -13,14 +13,17 @@ const TABLES = [
   "answers",
   "changesets",
   "disclosure_log",
+  "disclosures",
   "ended_orgs",
   "evidence",
+  "grant_hits",
   "grants",
   "log_anchors",
   "member_sessions",
   "members",
   "meter_outbox",
   "nda_acceptances",
+  "nda_texts",
   "org_settings",
   "otp_codes",
   "outbox",
@@ -37,7 +40,7 @@ const TABLES = [
   "viewers",
 ];
 
-const APPEND_ONLY = ["disclosure_log", "log_anchors", "nda_acceptances", "trust_page_versions", "answer_versions"];
+const APPEND_ONLY = ["disclosure_log", "log_anchors", "nda_acceptances", "nda_texts", "trust_page_versions", "answer_versions"];
 
 function schema() {
   const { raw, d1 } = testD1();
@@ -46,7 +49,9 @@ function schema() {
   return { raw, d1, tables, columns };
 }
 
-const AT = "2026-12-19T12:00:00.000Z";
+// Recent: the log's and the NDA acceptances' DELETE triggers let rows past retention (365 days or more) go,
+// so a fixed date here would stop proving the refusal once it aged (migration 0003; test/retention.test.ts).
+const AT = new Date().toISOString();
 
 describe("the schema", () => {
   it("has exactly the listed tables", () => {
@@ -98,6 +103,7 @@ describe("append-only tables", () => {
       INSERT INTO disclosure_log (org_id, seq, prev_hash, hash, entry_json, at) VALUES ('org_a', 1, '0', 'h1', '{}', '${AT}');
       INSERT INTO log_anchors (org_id, seq, head_hash, sig, kid, at) VALUES ('org_a', 1, 'h1', 'sig', 'k1', '${AT}');
       INSERT INTO nda_acceptances (org_id, grant_id, viewer_id, nda_hash, nda_revision, at) VALUES ('org_a', 'grt_1', 'vwr_1', 'nh', 1, '${AT}');
+      INSERT INTO nda_texts (org_id, revision, text, text_hash, created_by, created_at) VALUES ('org_a', 1, 'The NDA.', 'th', 'usr_a', '${AT}');
       INSERT INTO trust_page_versions (org_id, page_id, version, content_json, created_by, created_at) VALUES ('org_a', 'tp_1', 1, '{}', 'usr_a', '${AT}');
       INSERT INTO answer_versions (org_id, answer_id, version, text, citations_json, state, created_by, created_at) VALUES ('org_a', 'ans_1', 1, 'Yes.', '["urn:x"]', 'approved', 'usr_a', '${AT}');
     `);

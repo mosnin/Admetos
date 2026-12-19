@@ -11,6 +11,9 @@ Customer security reviews: share security evidence with outside reviewers under 
 - `src/evidence.ts`: evidence records, the gate in front of their bytes, Drive's `file.blocked`, `file.deleted` and `file.versioned`, and the validity sweep (`evidence.expiring`).
 - `src/tools.ts`, `src/mcp.ts`: the one tool registry (`evidence_list`, `evidence_get`, `evidence_set_tier`, `evidence_restrict_tier`), which is also the manifest's `mcp.tools`, and the MCP endpoint with the floor applied to agent calls that did not come through the gateway.
 - `src/core/`: the pure core ported from Atrium (expressions, the grant gate, crypto, the log chain and anchors, changesets, theme tokens, access flows). Every file there starts with the Atrium header.
-- `src/log.ts`: the disclosure log over D1 (appends, bounded verify, anchors); `src/kek.ts`: key-encryption keys and re-wrap; `src/viewers.ts`: guests' sealed identities, keyed hashes, logged export and erasure.
+- `src/log.ts`: the disclosure log over D1 (appends, guarded appends, bounded verify, anchors, retention of the oldest prefix); `src/kek.ts`: key-encryption keys and re-wrap; `src/viewers.ts`: guests' sealed identities, keyed hashes, logged export and erasure.
+- `src/portal.ts`: the reviewer portal at `/p/<slug>`: the published trust page, code, NDA, the viewer page and the gated bytes, server-rendered with a strict CSP and no script. `src/http.ts` holds its headers and body reading.
+- `src/trustpage.ts`: trust page versions (propose, publish, roll back); `src/grants.ts`: requests, decisions, grants, revocation, signals, the cron's grant sweep, disclosure receipts and the access-review CSV.
+- `src/watermark.ts`: pdf-lib renditions stamped with the guest's pseudonym; watermarks deter and trace copying, they do not prevent it. `src/mailer.ts`: the guest mailer port and its Postmark adapter. `src/events.ts`: the M4 event types and the Inbox work card.
 
 `pnpm test` runs offline: an in-memory D1 over `node:sqlite`, a mock Accounts issuer, Drive in memory (`test/fake-drive.ts`), and the platform's conformance kit. Provenance of every file is in `PROVENANCE.md`.

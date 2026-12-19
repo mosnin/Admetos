@@ -22,6 +22,9 @@ DRIVE_URL = "https://drive.admetos.org"
 #   CANDOR_KEK                <id>:<base64url 32 bytes>[,<id>:<key>...], first is current: wraps viewers' data keys (ADR 0078 decision 5)
 #   CANDOR_HMAC_KEY           base64url, at least 32 bytes: keyed hashes of addresses, network addresses and pseudonyms
 #   CANDOR_ANCHOR_KEY         private P-256 JWK with kid: signs disclosure log anchors (ES256)
+#   CANDOR_ANCHOR_VERIFY_KEYS JSON array of public P-256 JWKs with kid: verifies anchors, old keys kept after rotation
+#   POSTMARK_TOKEN, MAIL_FROM the guest mailer (one-time codes and access notices; ADR 0078 decision 9)
+# Without the guest keys or the mailer the portal shows the trust page and public evidence and refuses requests.
 #   OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS  optional spans (ADR 0029)
 # Without Candor's client the cron publishes nothing and makes no subscriptions; the outbox keeps the events.
 

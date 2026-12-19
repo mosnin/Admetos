@@ -5,11 +5,19 @@ import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@adm
 import manifest from "../admetos-app.json" with { type: "json" };
 import { createApp } from "./app.js";
 import { tokenVerifier, type TokenVerifier } from "./auth.js";
-import { DRIVE_TOKEN, httpDrive, type DrivePort } from "./drive.js";
+import { DRIVE_TOKEN, httpDrive, unavailableDrive, type DrivePort } from "./drive.js";
 import { sweepEvidence } from "./evidence.js";
+import { hmacKey, importSigningKey, importVerifyKey } from "./core/crypto.js";
+import { candorEvent, LOG_EVENT_TYPES } from "./events.js";
+import { sweepGrants } from "./grants.js";
+import { parseKeyring, rewrapViewers } from "./kek.js";
+import { anchorLog, orgsToAnchor } from "./log.js";
+import { postmarkGuestMailer, type GuestMailer } from "./mailer.js";
+import { enqueue } from "./outbox.js";
+import type { GuestKeys } from "./viewers.js";
 import { DEFAULT_CANDOR_LIMITS, candorLimits, type CandorLimits } from "./limits.js";
 import { appTokens, drainOutbox, httpBusPublisher, pruneOutbox } from "./outbox.js";
-import { pruneExpired } from "./retention.js";
+import { pruneExpired, pruneRetained } from "./retention.js";
 import { ensureSubscriptions, httpSubscriptionClient, secretKey, secretsFor } from "./subscriptions.js";
 
 export { RateLimitCounter } from "@admetos/sdk/ratelimit";
@@ -35,7 +43,21 @@ export interface Env extends TracingEnv {
   SUBSCRIPTION_SECRET_KEY?: string;
   RATE_LIMITER?: DurableObjectNamespace;
   RATE_LIMITS?: string;
+  /** `<id>:<base64url 32 bytes>[,...]`, first current: wraps viewers' data keys (ADR 0078 decision 5). */
+  CANDOR_KEK?: string;
+  /** base64url, at least 32 bytes: keyed hashes of addresses, network addresses, codes, sessions and pseudonyms. */
+  CANDOR_HMAC_KEY?: string;
+  /** A private P-256 JWK with `kid`: signs the disclosure log's anchors. */
+  CANDOR_ANCHOR_KEY?: string;
+  /** Optional JSON array of public P-256 JWKs with `kid`, for anchors signed by earlier keys. */
+  CANDOR_ANCHOR_VERIFY_KEYS?: string;
+  /** Postmark server token and sender for guests' codes and notices (decision 9). */
+  POSTMARK_TOKEN?: string;
+  MAIL_FROM?: string;
 }
+
+/** Anchors are signed at most this often, when the head moved. */
+const ANCHOR_EVERY_MS = 5 * 60_000;
 
 let verifier: { issuer: string; v: TokenVerifier } | undefined;
 function verifierFor(env: Env): TokenVerifier {
@@ -80,9 +102,49 @@ function driveFor(env: Env): DrivePort | undefined {
   return httpDrive({ baseUrl: env.DRIVE_URL, tokenFor: (org) => tokens(org, DRIVE_TOKEN.audience, DRIVE_TOKEN.scopes), fetch: outbound });
 }
 
-const handle = withTrace("candor", (request: Request, env: Env, ctx: ExecutionContext) => {
+interface Secrets {
+  keys?: GuestKeys;
+  anchor?: { kid: string; key: CryptoKey };
+  anchorKeys: Map<string, CryptoKey>;
+  mailer?: GuestMailer;
+}
+let secretsCache: { id: string; value: Promise<Secrets> } | undefined;
+
+/** Guests' keys, the anchor key and the mailer, from Doppler's secrets. A malformed secret is logged and left out: the portal then takes no requests. */
+function loadSecrets(env: Env): Promise<Secrets> {
+  const id = [env.CANDOR_KEK, env.CANDOR_HMAC_KEY, env.CANDOR_ANCHOR_KEY, env.CANDOR_ANCHOR_VERIFY_KEYS, env.POSTMARK_TOKEN, env.MAIL_FROM].map((v) => v ?? "").join("|");
+  if (secretsCache?.id === id) return secretsCache.value;
+  const value = (async (): Promise<Secrets> => {
+    const out: Secrets = { anchorKeys: new Map() };
+    try {
+      if (env.CANDOR_KEK && env.CANDOR_HMAC_KEY) out.keys = { hmac: await hmacKey(env.CANDOR_HMAC_KEY), ring: await parseKeyring(env.CANDOR_KEK) };
+    } catch (err) {
+      log.error("CANDOR_KEK or CANDOR_HMAC_KEY is malformed; the portal takes no requests", errorFields(err));
+    }
+    try {
+      if (env.CANDOR_ANCHOR_KEY) {
+        const jwk = JSON.parse(env.CANDOR_ANCHOR_KEY) as JsonWebKey & { kid?: string };
+        if (!jwk.kid) throw new Error("the anchor key has no kid");
+        out.anchor = { kid: jwk.kid, key: await importSigningKey(jwk) };
+        out.anchorKeys.set(jwk.kid, await importVerifyKey(jwk));
+      }
+      for (const jwk of env.CANDOR_ANCHOR_VERIFY_KEYS ? (JSON.parse(env.CANDOR_ANCHOR_VERIFY_KEYS) as (JsonWebKey & { kid?: string })[]) : []) {
+        if (jwk.kid && !out.anchorKeys.has(jwk.kid)) out.anchorKeys.set(jwk.kid, await importVerifyKey(jwk));
+      }
+    } catch (err) {
+      log.error("an anchor key is malformed; anchors are not signed", errorFields(err));
+    }
+    if (env.POSTMARK_TOKEN && env.MAIL_FROM) out.mailer = postmarkGuestMailer({ token: env.POSTMARK_TOKEN, from: env.MAIL_FROM, fetch: outbound });
+    return out;
+  })();
+  secretsCache = { id, value };
+  return value;
+}
+
+const handle = withTrace("candor", async (request: Request, env: Env, ctx: ExecutionContext) => {
   const { limiter, limits } = limitingFor(env);
   const drive = driveFor(env);
+  const secrets = await loadSecrets(env);
   const { app } = createApp({
     db: env.DB,
     verifier: verifierFor(env),
@@ -94,11 +156,20 @@ const handle = withTrace("candor", (request: Request, env: Env, ctx: ExecutionCo
     limiter,
     limits,
     ...(drive ? { drive } : {}),
+    ...(secrets.keys ? { keys: secrets.keys } : {}),
+    ...(secrets.mailer ? { mailer: secrets.mailer } : {}),
+    anchorKeys: secrets.anchorKeys,
+    publicUrl: env.PUBLIC_URL,
   });
   return app.fetch(request, env, ctx);
 });
 
-/** Notice evidence nearing or past its dates, drain the outbox, make missing subscriptions, prune what has expired. */
+/**
+ * Every minute: prune what expired or passed retention; notice evidence nearing or past its dates; end grants
+ * past their date and delete their watermarked copies; report quiet disclosures; anchor moved log heads;
+ * re-wrap viewers' keys onto the current KEK; then drain the outbox and make missing subscriptions. Everything
+ * before the drain needs only D1 (and Drive for copies): its events wait in the outbox if the bus is down.
+ */
 function scheduled(env: Env): Promise<void> {
   return inTrace(
     "candor",
@@ -106,8 +177,26 @@ function scheduled(env: Env): Promise<void> {
       const now = Date.now();
       await pruneExpired(env.DB, now);
       // Validity needs nothing but D1: the events wait in the outbox if the bus cannot be reached.
+      const retained = await pruneRetained(env.DB, now);
+      if (retained.log || retained.ndas || retained.disclosures) log.info("retention", retained);
       const swept = await sweepEvidence(env.DB, now);
       if (swept.expiring || swept.expired) log.info("evidence validity", swept);
+      const grants = await sweepGrants(env.DB, driveFor(env) ?? unavailableDrive, now);
+      if (grants.expired || grants.requestsExpired || grants.renditionsDeleted || grants.disclosed) log.info("grants", grants);
+      const secrets = await loadSecrets(env);
+      if (secrets.anchor) {
+        const signer = secrets.anchor;
+        for (const org of await orgsToAnchor(env.DB, now, ANCHOR_EVERY_MS)) {
+          await anchorLog(env.DB, org, signer, now, (a) => {
+            const e = candorEvent({ type: LOG_EVENT_TYPES.anchored, org, key: `${org}:${a.seq}`, data: { seq: a.seq, headHash: a.headHash, sig: a.sig, kid: a.kid } });
+            return { eventId: e.id, statement: enqueue(env.DB, e, now) };
+          });
+        }
+      }
+      if (secrets.keys) {
+        const moved = await rewrapViewers(env.DB, secrets.keys.ring);
+        if (moved.rewrapped || moved.failed) log.info("re-wrapped viewers' keys", moved);
+      }
       const tokens = tokensFor(env);
       if (!tokens || !env.EVENTS_URL) return;
       const bus = httpBusPublisher({ eventsUrl: env.EVENTS_URL, tokenFor: (org) => tokens(org, EVENTS_AUDIENCE, ["events:publish"]), fetch: outbound });

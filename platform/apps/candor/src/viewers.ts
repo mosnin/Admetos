@@ -81,10 +81,28 @@ async function readIdentity(keys: GuestKeys, row: ViewerRow): Promise<{ email: s
   }
 }
 
+/** A viewer's address, unsealed; null once erased. For a notice to the guest and the access review's domain column. */
+export async function viewerEmail(db: D1Database, keys: GuestKeys, org: string, viewerId: string): Promise<string | null> {
+  const row = await db
+    .prepare("SELECT id, sealed_identity, dek_wrapped, kek_id, pseudonym, created_at, erased_at FROM viewers WHERE org_id = ? AND id = ?")
+    .bind(org, viewerId)
+    .first<ViewerRow>();
+  if (!row || row.erased_at) return null;
+  return (await readIdentity(keys, row)).email;
+}
+
+/** The viewer an address names in `org`, for a person answering a data request; null when there is none. */
+export async function findViewer(db: D1Database, keys: GuestKeys, org: string, email: string): Promise<{ id: string; pseudonym: string } | null> {
+  const hash = await emailHash(keys, org, email);
+  return db.prepare("SELECT id, pseudonym FROM viewers WHERE org_id = ? AND email_hmac = ? AND erased_at IS NULL").bind(org, hash).first<{ id: string; pseudonym: string }>();
+}
+
 export interface ViewerExport {
   viewer: { id: string; pseudonym: string; email: string; createdAt: string };
   grants: { id: string; evidenceIds: string[]; expiresAt: string; views: number; state: string; createdAt: string }[];
   ndaAcceptances: { grantId: string; ndaRevision: number; ndaHash: string; at: string; country: string | null }[];
+  requests: { id: string; evidenceIds: string[]; reason: string | null; state: string; createdAt: string }[];
+  disclosures: { id: string; evidenceId: string; evidenceVersion: string; views: number; downloads: number; firstAt: string; lastAt: string }[];
 }
 
 /**
@@ -108,18 +126,29 @@ export async function exportViewer(db: D1Database, keys: GuestKeys, org: string,
     .prepare("SELECT grant_id, nda_revision, nda_hash, at, country FROM nda_acceptances WHERE org_id = ? AND viewer_id = ? ORDER BY at")
     .bind(org, viewerId)
     .all<{ grant_id: string; nda_revision: number; nda_hash: string; at: string; country: string | null }>();
+  const requests = await db
+    .prepare("SELECT id, evidence_ids_json, reason, state, created_at FROM access_requests WHERE org_id = ? AND viewer_id = ? ORDER BY created_at")
+    .bind(org, viewerId)
+    .all<{ id: string; evidence_ids_json: string; reason: string | null; state: string; created_at: string }>();
+  const reads = await db
+    .prepare("SELECT id, evidence_id, evidence_version, views, downloads, first_at, last_at FROM disclosures WHERE org_id = ? AND viewer_id = ? ORDER BY first_at")
+    .bind(org, viewerId)
+    .all<{ id: string; evidence_id: string; evidence_version: string; views: number; downloads: number; first_at: string; last_at: string }>();
   await appendLog(db, org, { action: "viewer.exported", actor, subject: viewerId, data: { viewer: row.pseudonym } }, { now, ...(receiptId ? { receiptId } : {}) });
   return {
     viewer: { id: row.id, pseudonym: row.pseudonym, email: identity.email, createdAt: row.created_at },
     grants: grants.results.map((g) => ({ id: g.id, evidenceIds: JSON.parse(g.evidence_ids_json) as string[], expiresAt: g.expires_at, views: g.views, state: g.state, createdAt: g.created_at })),
     ndaAcceptances: ndas.results.map((n) => ({ grantId: n.grant_id, ndaRevision: n.nda_revision, ndaHash: n.nda_hash, at: n.at, country: n.country })),
+    requests: requests.results.map((r) => ({ id: r.id, evidenceIds: JSON.parse(r.evidence_ids_json) as string[], reason: r.reason, state: r.state, createdAt: r.created_at })),
+    disclosures: reads.results.map((d) => ({ id: d.id, evidenceId: d.evidence_id, evidenceVersion: d.evidence_version, views: d.views, downloads: d.downloads, firstAt: d.first_at, lastAt: d.last_at })),
   };
 }
 
 /**
  * Erase a viewer: shred the data key and the sealed address, replace the
  * address hash with a tombstone (so the address no longer finds the row),
- * drop pending codes, end sessions and revoke active grants. All of it and
+ * drop pending codes, end sessions, revoke active grants, and drop the
+ * guest's request text and any request still waiting. All of it and
  * the `viewer.erased` entry commit in one batch. The pseudonym stays, so the
  * log still reads as one person without saying who. Returns false when there
  * was nothing to erase.
@@ -142,7 +171,9 @@ export async function eraseViewer(db: D1Database, org: string, viewerId: string,
           .bind(`erased:${viewerId}`, at, org, viewerId),
         db.prepare("DELETE FROM otp_codes WHERE org_id = ? AND email_hmac = ?").bind(org, row.email_hmac),
         db.prepare("UPDATE viewer_sessions SET ended_at = ? WHERE org_id = ? AND viewer_id = ? AND ended_at IS NULL").bind(at, org, viewerId),
-        db.prepare("UPDATE grants SET state = 'revoked' WHERE org_id = ? AND viewer_id = ? AND state IN ('active', 'suspended')").bind(org, viewerId),
+        db.prepare("UPDATE grants SET state = 'revoked', updated_at = ? WHERE org_id = ? AND viewer_id = ? AND state IN ('active', 'suspended')").bind(at, org, viewerId),
+        // The guest's own words go; a request still waiting can no longer be granted.
+        db.prepare("UPDATE access_requests SET reason = NULL, state = CASE WHEN state = 'pending' THEN 'expired' ELSE state END, decided_at = coalesce(decided_at, ?) WHERE org_id = ? AND viewer_id = ?").bind(at, org, viewerId),
       ],
     },
   );

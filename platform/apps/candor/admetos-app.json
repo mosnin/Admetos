@@ -18,7 +18,18 @@
       { "type": "com.admetos.candor.evidence.added" },
       { "type": "com.admetos.candor.evidence.updated" },
       { "type": "com.admetos.candor.evidence.withdrawn" },
-      { "type": "com.admetos.candor.evidence.expiring" }
+      { "type": "com.admetos.candor.evidence.expiring" },
+      { "type": "com.admetos.candor.access.requested" },
+      { "type": "com.admetos.candor.access.granted" },
+      { "type": "com.admetos.candor.access.denied" },
+      { "type": "com.admetos.candor.access.revoked" },
+      { "type": "com.admetos.candor.access.expired" },
+      { "type": "com.admetos.candor.nda.accepted" },
+      { "type": "com.admetos.candor.evidence.disclosed" },
+      { "type": "com.admetos.candor.signal.raised" },
+      { "type": "com.admetos.candor.trust_page.published" },
+      { "type": "com.admetos.candor.trust_page.rolled_back" },
+      { "type": "com.admetos.candor.disclosure_log.anchored" }
     ],
     "subscribes": [
       { "filter": "com.admetos.accounts.organization.deleted", "endpoint": "https://candor.sh/v1/webhooks/events" },

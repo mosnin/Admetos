@@ -6,6 +6,7 @@ import { DECLARED_NOUNS } from "../src/ids.js";
 import { LIFECYCLE_TYPES } from "../src/lifecycle.js";
 import { toolDeclarations } from "../src/tools.js";
 import { DRIVE_SUBSCRIBED_TYPES, EVIDENCE_EVENT_TYPES } from "../src/evidence.js";
+import { M4_EVENT_TYPES } from "../src/events.js";
 import { manifest, world } from "./harness.js";
 
 const wrangler = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
@@ -56,9 +57,10 @@ describe("the manifest (ADR 0078 decision 1)", () => {
     expect(listed.map((t) => t.name)).toEqual(m.mcp!.tools.map((t) => t.name));
   });
 
-  it("publishes exactly the evidence events M3 emits, in Candor's own namespace", () => {
+  it("publishes exactly the events Candor emits so far (M3 evidence, M4 access, NDA, disclosure, signal, trust page, anchor), in its own namespace", () => {
     const m = AppManifest.parse(manifest);
-    expect(m.events.publishes.map((p) => p.type).sort()).toEqual(Object.values(EVIDENCE_EVENT_TYPES).sort());
+    expect(m.events.publishes.map((p) => p.type).sort()).toEqual([...Object.values(EVIDENCE_EVENT_TYPES), ...M4_EVENT_TYPES].sort());
+    for (const p of m.events.publishes) expect(p.type.startsWith("com.admetos.candor.")).toBe(true);
   });
 
   it("is served at the well-known path", async () => {

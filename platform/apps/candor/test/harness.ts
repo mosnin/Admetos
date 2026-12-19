@@ -7,6 +7,10 @@ import { signWebhook } from "@admetos/sdk/webhooks";
 import { readFileSync } from "node:fs";
 import { createApp } from "../src/app.js";
 import { tokenVerifier } from "../src/auth.js";
+import { b64url, generateSigningKey, hmacKey, importSigningKey, importVerifyKey } from "../src/core/crypto.js";
+import { parseKeyring } from "../src/kek.js";
+import { recordingGuestMailer } from "../src/mailer.js";
+import type { GuestKeys } from "../src/viewers.js";
 import { CANDOR_AUDIENCE } from "../src/ids.js";
 import type { CandorLimits } from "../src/limits.js";
 import { secretKey, secretsFor, storeSubscription } from "../src/subscriptions.js";
@@ -36,7 +40,13 @@ export const webhookSecretOf = (org: string) => `whsec_test_${org}`;
  * subscription store, and Drive in memory (`drive`). Nothing leaves the
  * process.
  */
-export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits; iss?: MockIssuer; drive?: FakeDrive } = {}) {
+/** Fixed guest keys: the HMAC key and one KEK. */
+export async function guestKeys(): Promise<GuestKeys> {
+  const bytes = (seed: number) => b64url(new Uint8Array(Array.from({ length: 32 }, (_, i) => (i * 7 + seed) & 255)));
+  return { hmac: await hmacKey(bytes(3)), ring: await parseKeyring(`k1:${bytes(11)}`) };
+}
+
+export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits; iss?: MockIssuer; drive?: FakeDrive; noGuestKeys?: boolean } = {}) {
   const { d1, raw } = testD1();
   const iss = opts.iss ?? (await mockIssuer());
   const keys = issuerKeys(iss.issuer, { fetch: iss.jwksFetch });
@@ -45,6 +55,11 @@ export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits
   const clock = { offsetMs: 0 };
   const now = () => Date.now() + clock.offsetMs;
   const drive = opts.drive ?? fakeDrive();
+  const guestKeyset = await guestKeys();
+  const mailer = recordingGuestMailer();
+  const signing = await generateSigningKey();
+  const anchor = { kid: "anc1", key: await importSigningKey(signing.privateJwk) };
+  const anchorKeys = new Map([["anc1", await importVerifyKey(signing.publicJwk)]]);
   const { app } = createApp({
     db: d1,
     verifier,
@@ -53,6 +68,10 @@ export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits
     limiter: opts.limiter ?? memoryLimiter({ now }),
     ...(opts.limits ? { limits: opts.limits } : {}),
     drive: drive.port,
+    ...(opts.noGuestKeys ? {} : { keys: guestKeyset }),
+    mailer,
+    anchorKeys,
+    publicUrl: "https://candor.sh",
     now,
   });
 
@@ -93,7 +112,7 @@ export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits
   const appToken = (appId = "operate", org = ORG_A) => iss.accessToken({ audience: CANDOR_AUDIENCE, clientId: appId, sub: `app:${appId}`, org: { ...orgClaim(org, "admin"), role: "app" }, scope: "drive:app" });
 
   const rows = (sql: string, ...args: (string | number)[]) => raw.prepare(sql).all(...args) as any[];
-  return { app, d1, raw, iss, key, clock, now, call, deliver, subscribe, personToken, agentToken, appToken, rows, verifier, drive };
+  return { app, d1, raw, iss, key, clock, now, call, deliver, subscribe, personToken, agentToken, appToken, rows, verifier, drive, keys: guestKeyset, mailer, anchor, anchorKeys };
 }
 
 export type World = Awaited<ReturnType<typeof world>>;

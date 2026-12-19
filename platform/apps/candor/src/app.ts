@@ -6,14 +6,20 @@ import { verifyWebhook } from "@admetos/sdk/webhooks";
 import { Hono, type Context } from "hono";
 import type { Principal, TokenVerifier } from "./auth.js";
 import { unavailableDrive, type DrivePort } from "./drive.js";
-import { ERROR_STATUS, type ErrorCode, type Outcome } from "./errors.js";
+import { ERROR_STATUS, fail, ok, type ErrorCode, type Outcome } from "./errors.js";
 import { createEvidence, driveStatements, DRIVE_SUBSCRIBED_TYPES } from "./evidence.js";
-import { iso } from "./ids.js";
+import { iso, isId } from "./ids.js";
 import { lifecycleStatements } from "./lifecycle.js";
 import { DEFAULT_CANDOR_LIMITS, type CandorLimitClass, type CandorLimits } from "./limits.js";
 import { handleMcp, receiptOf } from "./mcp.js";
 import { admit, endSessions } from "./members.js";
 import { createService } from "./service.js";
+import { createGrants } from "./grants.js";
+import { verifyLog } from "./log.js";
+import type { GuestMailer } from "./mailer.js";
+import { createPortal } from "./portal.js";
+import { actorOf, createTrustPages } from "./trustpage.js";
+import { eraseViewer, exportViewer, findViewer, type GuestKeys } from "./viewers.js";
 
 const log = createLogger("candor");
 
@@ -22,7 +28,9 @@ const log = createLogger("candor");
  * manifest, who-am-I, the workspace's settings, the MCP endpoint, the bus's
  * deliveries and back-channel logout. M3: evidence on Drive (list, upload,
  * add, change, withdraw, a member's preview of the bytes) and the
- * `evidence_*` tools. Every answer carries the platform's security headers
+ * `evidence_*` tools. M4: the trust page, the reviewer portal at `/p/*`,
+ * access requests and grants, disclosures, viewers' data rights, the
+ * access review and log verification. Every answer carries the platform's security headers
  * and `no-store`; every refusal is one of the closed codes in errors.ts.
  */
 export interface Deps {
@@ -36,6 +44,14 @@ export interface Deps {
   limits?: CandorLimits;
   /** Candor's app space in the workspace's Drive. Absent: Drive is unavailable, and nothing is served. */
   drive?: DrivePort;
+  /** CANDOR_HMAC_KEY and CANDOR_KEK: guests' identities. Absent, the portal takes no requests. */
+  keys?: GuestKeys;
+  /** How guests get codes and notices (ADR 0078 decision 9). Absent, the portal takes no requests. */
+  mailer?: GuestMailer;
+  /** Public keys that check the disclosure log's anchors, by key id. */
+  anchorKeys?: ReadonlyMap<string, CryptoKey>;
+  /** Candor's own origin, for the portal's same-origin check. */
+  publicUrl?: string;
   now?: () => number;
 }
 
@@ -55,7 +71,20 @@ export function createApp(deps: Deps) {
   const limiter = deps.limiter ?? memoryLimiter({ now });
   const limits = deps.limits ?? DEFAULT_CANDOR_LIMITS;
   const service = createService({ db: deps.db, now });
-  const evidence = createEvidence({ db: deps.db, drive: deps.drive ?? unavailableDrive, now });
+  const drive = deps.drive ?? unavailableDrive;
+  const evidence = createEvidence({ db: deps.db, drive, now });
+  const trustPages = createTrustPages({ db: deps.db, now });
+  const grants = createGrants({ db: deps.db, drive, now, ...(deps.keys ? { keys: deps.keys } : {}), ...(deps.mailer ? { mailer: deps.mailer } : {}) });
+  const portal = createPortal({
+    db: deps.db,
+    drive,
+    evidence,
+    limiter,
+    now,
+    publicUrl: deps.publicUrl ?? "https://candor.sh",
+    ...(deps.keys ? { keys: deps.keys } : {}),
+    ...(deps.mailer ? { mailer: deps.mailer } : {}),
+  });
   const app = new Hono<Env>();
 
   app.use("*", async (c, next) => {
@@ -199,6 +228,80 @@ export function createApp(deps: Deps) {
     return new Response(bytes.body, { status: 200, headers });
   });
 
+  // Access requests and grants (decisions 7 and 10). Deciding, revoking and suspending are a person's.
+  app.get("/v1/access_requests", route("person", (caller, _b, c) => grants.listRequests(caller, c.req.query())));
+  app.post("/v1/access_requests/:id/decide", route("person", (caller, body, c) => grants.decide(caller, (c.req.param("id") ?? ""), body)));
+  app.post("/v1/grants/:id/revoke", route("person", (caller, _b, c) => grants.revoke(caller, (c.req.param("id") ?? ""))));
+  app.post("/v1/grants/:id/suspend", route("person", (caller, _b, c) => grants.suspend(caller, (c.req.param("id") ?? ""))));
+  app.post("/v1/grants/:id/resume", route("person", (caller, _b, c) => grants.resume(caller, (c.req.param("id") ?? ""))));
+  app.get("/v1/disclosures", route("person", (caller, _b, c) => grants.disclosures(caller, c.req.query())));
+
+  /** The quarterly access review as CSV: members' roles and outside reviewers' grants (by pseudonym and domain). */
+  app.get("/v1/access_review.csv", async (c) => {
+    const p = await authenticate(c);
+    if (p instanceof Response) return p;
+    if (p.kind !== "person") return refuse(c, "person_required", "a person exports the access review");
+    if (!hasScope(p.scopes, PERSON_SCOPE)) return refuse(c, "forbidden", `this needs the ${PERSON_SCOPE} scope`);
+    const limited = await byPrincipal(p, "member");
+    if (limited) return limited;
+    const out = await grants.accessReviewCsv(p);
+    if (!out.ok) return refuse(c, out.code, out.message);
+    return new Response(out.value, { status: 200, headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="candor-access-review.csv"' } });
+  });
+
+  // The trust page: anyone proposes, an owner or admin publishes or rolls back.
+  app.get("/v1/trust_page", route("person", (caller) => trustPages.get(caller)));
+  app.get("/v1/trust_page/preview", route("person", async (caller, _b, c) => {
+    const content = await trustPages.previewContent(caller, c.req.query("changeset"));
+    if (!content.ok) return content;
+    const items = [];
+    for (const id of content.value.evidence) {
+      const e = await evidence.find(caller.org, id);
+      if (e) items.push({ id: e.id, title: e.title, tier: e.tier, status: e.status, listedOnPortal: e.status === "active" });
+    }
+    return { ok: true, value: { content: content.value, evidence: items } };
+  }));
+  app.post("/v1/trust_page/changesets", route("person", (caller, body) => trustPages.propose(caller, body), true));
+  app.post("/v1/trust_page/publish", route("person", (caller, body) => trustPages.publish(caller, body)));
+  app.post("/v1/trust_page/rollback", route("person", (caller, body) => trustPages.rollback(caller, body)));
+
+  // Guests' data rights (ADR 0020): find by address, export, erase. Both export and erasure are logged.
+  const admin = (caller: Principal) => caller.kind === "person" && (caller.role === "owner" || caller.role === "admin");
+  app.get("/v1/viewers", route("person", async (caller, _b, c) => {
+    if (!admin(caller)) return fail("forbidden", "an owner or admin answers data requests");
+    if (!deps.keys) return fail("service_unavailable", "guest keys are not configured");
+    const email = c.req.query("email") ?? "";
+    if (!email.includes("@") || email.length > 254) return fail("invalid_request", "email: an address");
+    return ok({ viewer: await findViewer(deps.db, deps.keys, caller.org, email) });
+  }));
+  app.get("/v1/viewers/:id/export", route("person", async (caller, _b, c) => {
+    if (!admin(caller)) return fail("forbidden", "an owner or admin answers data requests");
+    if (!deps.keys) return fail("service_unavailable", "guest keys are not configured");
+    const id = (c.req.param("id") ?? "");
+    const out = isId("viewer", id) ? await exportViewer(deps.db, deps.keys, caller.org, id, actorOf(caller), now()) : null;
+    return out ? ok(out) : fail("not_found", "no such viewer");
+  }));
+  app.post("/v1/viewers/:id/erase", route("person", async (caller, _b, c) => {
+    if (!admin(caller)) return fail("forbidden", "an owner or admin answers data requests");
+    const id = (c.req.param("id") ?? "");
+    const erased = isId("viewer", id) ? await eraseViewer(deps.db, caller.org, id, actorOf(caller), now()) : false;
+    if (!erased) return fail("not_found", "no such viewer");
+    const { results } = await deps.db.prepare("SELECT id FROM grants WHERE org_id = ? AND viewer_id = ?").bind(caller.org, id).all<{ id: string }>();
+    for (const g of results) await grants.deleteRenditions(caller.org, g.id);
+    return ok({ erased: true });
+  }));
+
+  app.get("/v1/log/verify", route("person", async (caller, _b, c) => {
+    const num = (v: string | undefined) => (v === undefined ? undefined : /^[0-9]{1,12}$/.test(v) ? Number(v) : NaN);
+    const from = num(c.req.query("from"));
+    const to = num(c.req.query("to"));
+    if (Number.isNaN(from) || Number.isNaN(to)) return fail("invalid_request", "from and to are entry numbers");
+    return ok(await verifyLog(deps.db, caller.org, { ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) }, deps.anchorKeys ?? new Map()));
+  }));
+
+  // The reviewer portal (decision 3): guests and the public, never a token.
+  app.route("/p", portal);
+
   app.post("/mcp", async (c) => {
     const p = await authenticate(c);
     if (p instanceof Response) return p;
@@ -292,5 +395,5 @@ export function createApp(deps: Deps) {
     return refuse(c, "candor_unavailable", "something went wrong");
   });
 
-  return { app, service, evidence };
+  return { app, service, evidence, grants, trustPages };
 }

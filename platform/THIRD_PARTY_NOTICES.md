@@ -70,10 +70,11 @@ the Atrium header and no other, checked both ways by
 - `apps/candor/src/core/expr.ts`
 - `apps/candor/src/core/flows.ts`
 - `apps/candor/src/core/theme.ts`
+- `apps/candor/src/http.ts`
 - `apps/candor/src/log.ts`
 - `apps/candor/test/core.test.ts`
+- `apps/candor/test/security.test.ts`
 
 Still planned, and added to the list above in the commit that lands each:
-`src/http.ts` (Atrium's headers and request helpers), `src/execute.ts` (the
-tool-call skeleton), `test/security.test.ts` and `test/guardrails.test.ts`
-(Atrium's security and guardrail simulations).
+`src/execute.ts` (the tool-call skeleton) and `test/guardrails.test.ts`
+(Atrium's guardrail simulation).

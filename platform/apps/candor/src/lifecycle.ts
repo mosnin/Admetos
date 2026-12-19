@@ -134,5 +134,7 @@ function endOrg(db: D1Database, org: string, reason: "organization_deleted" | "i
       )
       .bind(org, reason, at),
     db.prepare("DELETE FROM member_sessions WHERE org_id = ?").bind(org),
+    // Guests' sessions end with the workspace too; the portal also refuses an ended workspace.
+    db.prepare("UPDATE viewer_sessions SET ended_at = ? WHERE org_id = ? AND ended_at IS NULL").bind(at, org),
   ];
 }

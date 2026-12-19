@@ -56,7 +56,7 @@ Each row names the test that enforces it and the milestone that lands it (M1 to 
 | The manifest is valid, its id is not reserved, agent scopes are a non-person subset, and it declares no `claim` kind | `apps/candor/test/manifest.test.ts` (M1) |
 | Every table has `org_id`; the table list is exact; no column could hold document text, a key, a raw address or a raw network address outside `viewers.sealed_identity` | `test/migrations.test.ts` (M1) |
 | The disclosure log, NDA acceptances and versions refuse `UPDATE` and `DELETE` | `test/migrations.test.ts` (M1) |
-| A token for one org never reads or writes another org's rows; a guest of org A gets nothing from org B's portal | `test/isolation.test.ts` (M1, extended M4) |
+| A token for one org never reads or writes another org's rows; a guest of org A gets nothing from org B's portal | `test/isolation.test.ts` (M1); the portal half in `test/guests.test.ts` and `test/security.test.ts` (M4) |
 | Conformance: manifest, token refusals, lifecycle, webhooks, delivery, back-channel logout | `test/conformance.test.ts` (M1, full in M6) |
 | `person.erased` is honoured at sign-in and no profile is written again (ADR 0020 decisions 10 and 11) | `test/lifecycle.test.ts` (M1) |
 | A guest has no Admetos token: portal sessions are refused on `/v1`, `/mcp` and webhooks, and a member token is refused on the portal | `test/guests.test.ts` (M4) |
@@ -101,6 +101,7 @@ None. Candor is a new app with its own D1 database and Worker. Platform packages
 - A licence allowlist gate over transitive production dependencies and a CycloneDX SBOM per release; until GitHub Actions can run they run locally.
 - A real antivirus engine behind Drive's scan port (a Drive gap, ADR 0053 decision 7).
 - Agent attribution on Candor's events (decision 15). The outbox publishes later than the call, with Candor's machine token, after the agent's token has expired, so the bus accepts only `actortype: system` from Candor; every event is published as Candor until the bus can take an agent attribution that outlives the token. The agent and Govern's receipt stay in Candor's own rows and the disclosure log.
+- From M4: the `DisclosureLog` Durable Object (appends go to D1, whose primary key on `(org_id, seq)` already keeps one chain; the object would only queue them); pdf.js (the portal ships no script and documents open in the browser's own viewer in a same-origin frame); the logo on the trust page (the theme's colours apply, the Drive-hosted logo is not rendered); MCP tools for requests, grants, the trust page and the log (the routes exist for people; agents get tools after the M5 review tools settle the registry); the member pages and the browser sign-in (`/auth/login`, `/auth/callback`, `/auth/logout`); the trust page preview is JSON, not a rendered page.
 - Organisation-level SOC 2 artifacts (policies, risk register, incident and recovery runbooks, vendor register, access reviews); Candor's control map cites only evidence that exists.
 
 ## Owner steps

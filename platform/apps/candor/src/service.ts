@@ -1,6 +1,7 @@
 import { SlugSchema } from "@admetos/contracts";
 import { z } from "zod";
 import type { MemberRole, Principal } from "./auth.js";
+import { sha256Hex } from "./core/crypto.js";
 import { fail, ok, type Outcome } from "./errors.js";
 import { iso } from "./ids.js";
 
@@ -39,6 +40,8 @@ export const SettingsPatch = z
     llmOptIn: z.boolean().optional(),
     domainAllow: z.array(Domain).max(200).optional(),
     domainDeny: z.array(Domain).max(200).optional(),
+    /** A new NDA text: becomes the next revision; guests accept the current one (ADR 0078 decision 10). */
+    nda: z.object({ text: z.string().trim().min(20).max(20_000) }).strict().optional(),
   })
   .strict();
 
@@ -87,7 +90,8 @@ export function createService(deps: ServiceDeps) {
       if (!caller.role || !ADMINS.includes(caller.role)) return fail("forbidden", "only an owner or admin changes settings");
       const patch = SettingsPatch.safeParse(body);
       if (!patch.success) return fail("invalid_request", patch.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; "));
-      const next = { ...(await readSettings(caller.org)), ...patch.data };
+      const { nda, ...fields } = patch.data;
+      const next = { ...(await readSettings(caller.org)), ...fields };
       if (next.slug) {
         const taken = await db.prepare("SELECT 1 AS hit FROM org_settings WHERE slug = ? AND org_id <> ?").bind(next.slug, caller.org).first();
         if (taken) return fail("conflict", "that portal address is taken");
@@ -105,6 +109,21 @@ export function createService(deps: ServiceDeps) {
         // Another workspace took the address between the check and the write.
         if (err instanceof Error && /UNIQUE/.test(err.message)) return fail("conflict", "that portal address is taken");
         throw err;
+      }
+      if (nda) {
+        // The next revision, compare-and-set on the current one; earlier revisions stay, since acceptances name them.
+        const current = next.ndaRevision;
+        const hash = await sha256Hex(nda.text);
+        const at = iso(deps.now());
+        try {
+          await db.batch([
+            db.prepare("INSERT INTO nda_texts (org_id, revision, text, text_hash, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(caller.org, current + 1, nda.text, hash, caller.id, at),
+            db.prepare("UPDATE org_settings SET nda_revision = ?, nda_text_hash = ? WHERE org_id = ? AND nda_revision = ?").bind(current + 1, hash, caller.org, current),
+          ]);
+        } catch (err) {
+          if (err instanceof Error && /UNIQUE|PRIMARY KEY|constraint/i.test(err.message)) return fail("conflict", "the NDA changed meanwhile; read the settings again");
+          throw err;
+        }
       }
       return ok({ settings: await readSettings(caller.org) });
     },

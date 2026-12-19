@@ -86,6 +86,10 @@ Every table has `org_id TEXT NOT NULL`; every query filters on it. Times are ISO
 | `revoked_agents` | `org_id, agent_id, revoked_at` | `agent.revoked`; never lifted |
 | `retired_kids` | `org_id, kid, retired_at` | `signing_key.retired`, refused in every isolate, not only the one that heard the event; `org_id` is the workspace the event arrived in |
 
+### M4 tables (`migrations/0003_portal.sql`)
+
+`nda_texts` (append-only; `org_id, revision, text, text_hash`; `PUT /v1/settings {nda: {text}}` adds the next revision); `disclosures` (one per session, item and network address: views, downloads, first and last read, `reported_at`); `grant_hits` (reads and downloads per grant per minute, for the signals). `access_requests` gains the reserved `grant_id`, `tier`, `nda_revision` and `nda_accepted_at`; `viewer_sessions` gains `request_id` and `ip_hmac`; `grants` gains `suspended_reason` and `updated_at`; `otp_codes` holds the requested items and reason until the code is proven; `renditions` record the evidence version they were stamped from.
+
 ### Imported question rows
 
 `{id, section, text, answerType: "yes_no" | "text" | "choice" | "evidence_ref", options?, when?: Expr, sourceRow}`. `when` is the ported expression language; regular expressions in it must pass `isSafeRegex`. At most 2,000 rows a review, 4,000 characters a question.
@@ -104,11 +108,11 @@ Members (OIDC session; owners and admins unless said):
 | `POST /v1/evidence/:id/withdraw` | | `{evidence}`; for good; repeating answers the same |
 | `GET /v1/evidence/:id/content` | | the bytes, proxied through the gate below (any member); inline only for PDF and raster images, otherwise an attachment; `default-src 'none'; sandbox`. A member's preview is not a disclosure and is not in the disclosure log |
 | `GET /v1/access_requests` | `?state=` | `{requests}` (any member) |
-| `POST /v1/access_requests/:id/decide` | `{decision: grant or deny, expiresInDays? 1..90, maxViews?, allowDownload?}` | `{request, grant?}`; person only |
+| `POST /v1/access_requests/:id/decide` | `{decision: grant or deny, expiresInDays? 1..90, maxViews?, allowDownload?}` | `{request, grant?}`; person only; a decided request, or one whose NDA is not yet accepted, is `conflict`; the domain lists are checked again |
 | `POST /v1/grants/:id/revoke`, `/suspend`, `/resume` | | `{grant}` |
 | `GET /v1/disclosures` | `?evidence=&viewer=&cursor=` | `{disclosures, cursor}` |
-| `GET /v1/access_review.csv` | | the grants and member roles, for the quarterly access review |
-| `GET /v1/trust_page`, `GET /v1/trust_page/preview` | | the current and published versions |
+| `GET /v1/access_review.csv` | | the grants and member roles, for the quarterly access review; guests by pseudonym and domain, never an address; cells that would start a formula are neutralised |
+| `GET /v1/trust_page`, `GET /v1/trust_page/preview` | | the current version; the preview is the content as JSON with its evidence resolved (any member) |
 | `POST /v1/trust_page/changesets` | `{baseVersion, content}` | 201 `{changeset}` (any member) |
 | `POST /v1/trust_page/publish`, `/rollback` | `{changeset}` or `{version}` | `{trustPage}`; person only |
 | `POST /v1/reviews` | `{sourceDriveUrn, scalarOrgUrn?, dealUrn?}` | 201 `{review}` |
@@ -119,10 +123,23 @@ Members (OIDC session; owners and admins unless said):
 | `GET /v1/answers` | `?q=&state=` | `{answers}` (any member) |
 | `POST /v1/answers/:id/approve`, `/retire` | | `{answer}`; person only |
 | `GET`, `PUT /v1/settings` | `{retentionDays?, llmOptIn?, domainAllow?, domainDeny?, nda?}` | `{settings}` |
-| `GET /v1/viewers/:id/export`, `POST /v1/viewers/:id/erase` | | the viewer's data; 204. Both logged |
-| `GET /v1/log/verify` | `?from=&to=` (at most 10,000 entries) | `{ok, head, anchor, firstBad?}` |
+| `GET /v1/viewers?email=` | | `{viewer: {id, pseudonym} or null}`: the viewer an address names, for a data request |
+| `GET /v1/viewers/:id/export`, `POST /v1/viewers/:id/erase` | | the viewer's data (identity, requests, grants, NDA acceptances, disclosures); `{erased: true}`. Both logged; erase also deletes the viewer's renditions |
+| `GET /v1/log/verify` | `?from=&to=` (at most 10,000 entries) | `{ok, head, anchor, firstBad?, next?, prunedThrough?}` |
 
 Portal (`/p/<org-slug>`, guests and the public): `GET /` the published trust page; `POST /request` `{email, evidenceIds, reason?}`; `POST /code` `{email, code}`; `POST /nda` `{accept: true, revision}`; `GET /e/:evidenceId` the viewer page; `GET /e/:evidenceId/bytes` the proxied, gated (and watermarked) bytes; `POST /logout`. Answers never reveal whether an address is known or allowed.
+
+How the portal is built (M4, `src/portal.ts`):
+
+- Pages are server-rendered HTML with no script: `default-src 'none'; style-src 'nonce-…'; img-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`, plus COOP, CORP and `no-store`. The bytes carry `default-src 'none'; frame-ancestors 'self'` and open in the browser's own viewer in a same-origin frame. Every route answers JSON when asked (`Accept: application/json`) and HTML otherwise; forms post `application/x-www-form-urlencoded`.
+- A request with an `Authorization` header is refused (`forbidden`); a POST whose `Origin` is not Candor's is refused; every route is limited per network address.
+- The flow is the default access flow (`src/core/flows.ts`): request, code, NDA, then a grant (tier `nda`) or an Inbox work card (tier `approval`, any item in the request at that tier). The request row is made when the code is proven and reserves its grant id; the grant is inserted under that id, guarded on the request being pending with the NDA accepted, so a request yields at most one grant whoever decides it and however often.
+- An address the domain lists refuse is stored a decoy code nobody holds and no mail is sent; every later answer reads as a wrong or expired code.
+- The guest session: cookie `cnd_g` (32 random bytes, base64url), `Path=/p/<slug>; HttpOnly; Secure; SameSite=Strict`, 12 hours; stored as `HMAC(session, "<org>/<token>")`, bound to one org and one request (so one grant). It ends on logout, revocation, suspension, expiry, erasure and the end of the workspace.
+- A read of gated evidence: the gate (`checkGrant`, with the address unsealed from the viewer row), Drive's gate, the signals, the rendition (reused from Drive's app space or stamped and uploaded, `rendition.created`), then one batch with `evidence.viewed` or `evidence.downloaded`, the disclosure record and `views + 1` under the cap, guarded so a capped read writes nothing; only then the bytes. Public evidence listed on the published page is served without a session and nothing is recorded.
+- Watermarks (`src/watermark.ts`, pdf-lib): every page of a PDF, PNG or JPEG (at most 25 MB) gets a diagonal stamp and a footer with the guest's pseudonym, the company and the time. The copy says watermarks deter and trace copying; they do not prevent it.
+- Signals (`src/grants.ts`): more than 30 reads in a minute (`rapid_paging`), more than 20 downloads in an hour (`bulk_download`) or more than 4 network addresses in a day (`shared_credentials`) suspend the grant (`grant.suspended` with the reason), end its sessions and raise `signal.raised`; a person resumes or revokes it.
+- Disclosure receipts: one row per session, item and network address; the cron reports a record as `evidence.disclosed` once its session has been quiet for 30 minutes or ended.
 
 Other: `GET /health`; `GET /.well-known/admetos-app.json`; `GET /v1/me` (a person with `openid` or an agent with `drive:app`: `{org, kind, id, role}`, what the token names here); `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`, `POST /auth/backchannel-logout`; `POST /mcp` (`GET` and `DELETE` answer 405); `POST /v1/webhooks/events`.
 
@@ -190,7 +207,7 @@ The gate (`open`) serves an item only while it is `active`, within `validFrom` a
 
 ## The disclosure log
 
-One chain per org, appended through the `DisclosureLog` Durable Object. Entry: `{seq, at, action, actor, subject, data}`, `actor` being `{type: member | agent | guest | system, id}` where a guest is its pseudonym (`HMAC(viewer key, viewer id)`), never an address. `hash = SHA-256(prev_hash || canonicalJson(entry))`. Actions: `grant.issued`, `grant.changed`, `grant.suspended`, `grant.resumed`, `grant.revoked`, `grant.expired`, `nda.accepted`, `evidence.viewed`, `evidence.downloaded`, `rendition.created`, `rendition.deleted`, `viewer.exported`, `viewer.erased`, `trust_page.published`, `trust_page.rolled_back`, `review.submitted`. Anchors: the head is ES256-signed every 5 minutes when it moved. Verify reads at most 10,000 entries per call.
+One chain per org. M4 appends straight to D1: each append names its `seq` and the primary key serialises writers (see below); the `DisclosureLog` Durable Object, a queue in front of that, is not built yet. Entry: `{seq, at, action, actor, subject, data}`, `actor` being `{type: member | agent | guest | system, id}` where a guest is its pseudonym (`HMAC(viewer key, viewer id)`), never an address. `hash = SHA-256(prev_hash || canonicalJson(entry))`. Actions: `grant.issued`, `grant.changed`, `grant.suspended`, `grant.resumed`, `grant.revoked`, `grant.expired`, `nda.accepted`, `evidence.viewed`, `evidence.downloaded`, `rendition.created`, `rendition.deleted`, `viewer.exported`, `viewer.erased`, `trust_page.published`, `trust_page.rolled_back`, `review.submitted`. Anchors: the head is ES256-signed every 5 minutes when it moved. Verify reads at most 10,000 entries per call.
 
 How it is built (M2): the pure chain is `src/core/audit.ts`; the D1 layer is `src/log.ts`. A guest's pseudonym is `gst_` plus the first 32 hex characters of `HMAC(CANDOR_HMAC_KEY, "candor/pseudonym/v1\n<org>/<viewer id>")`. Every append is checked first: an unknown action, a guest named by anything but a pseudonym, or any string in `subject` or `data` (keys included) shaped like an email address or a network address is refused, and nothing is written. An append names its `seq`; the primary key refuses a second row at that place and the loser re-reads the head and retries, so two writers can never fork a chain, with or without the `DisclosureLog` object's queue. An append can carry other statements that commit in the same batch (an erasure lands with its entry or not at all). An agent's `admetos-receipt-id` is stored both in the hashed entry (`receipt`) and in `receipt_id`; a column that disagrees with the entry fails verification. Anchors sign `canonicalJson({typ: "candor.disclosure_log.anchor/v1", org, seq, headHash, kid})` with ES256 (P-256); verifiers hold the public keys by `kid`. `GET /v1/log/verify` returns `next` when the range was cut at 10,000 entries. Viewer export writes `viewer.exported` before returning anything; if the log refuses, the export fails.
 
@@ -228,7 +245,7 @@ Per minute (ADR 0062, `durableObjectLimiter`): members 300 per caller and 600 pe
 
 ## Retention
 
-The disclosure log and NDA acceptances: at least 365 days, the org's `retention_days` if longer. Codes and sessions: at expiry. Renditions: at grant end. Outbox and received events: 7 days after sending or receipt. Viewer data: until erased; erasure shreds the sealed identity.
+The disclosure log and NDA acceptances: at least 365 days, the org's `retention_days` if longer. Codes and sessions: at expiry; ended sessions an hour after they end. Renditions: at grant end (`sweepGrants`, which retries any Drive did not delete). Requests nobody decided: expired after 30 days. Reported disclosure receipts: with the log. Per-minute read counts: 2 days. The log loses only its oldest prefix and never its head; verify then starts from the first entry kept (`prunedThrough`). The tables' delete triggers refuse any row younger than the org's retention, whatever the code asks; updates are always refused. Outbox and received events: 7 days after sending or receipt. Viewer data: until erased; erasure shreds the sealed identity.
 
 ## Milestones
 
@@ -238,6 +255,6 @@ The disclosure log and NDA acceptances: at least 365 days, the org's `retention_
 | M1 | the app skeleton from `apps/research`: OIDC token verification, migrations with triggers, outbox, cron, subscriptions, lifecycle, back-channel logout, settings, manifest without tools. The browser sign-in (`/auth/login`, `/auth/callback`, `/auth/logout`) lands with the member pages in M4; `signIn` in `src/members.ts` is what its callback calls |
 | M2 | the ported core with headers and its tests (`src/core/*`, `test/core.test.ts`); the disclosure log over D1 (`src/log.ts`), KEK re-wrap (`src/kek.ts`) and viewer identities with logged export and erasure (`src/viewers.ts`); the Atrium defects fixed, each with a test; the header and notice check. Routes, the Durable Object, the anchor cron and its event come with M4 |
 | M3 | evidence on Drive: the Drive port (`src/drive.ts`), evidence records, routes and the gate (`src/evidence.ts`), the validity sweep in the cron, the Drive file subscriptions, the four `evidence_*` tools from one registry, the local floor on `/mcp`; `test/{evidence,invariants,mcp}.test.ts` and the policy and compensation round-trip conformance rules. The disclosure log, guests and grants still come with M4 |
-| M4 | trust page and portal: guests, codes, NDA, grants, watermarks, revocation, the log, signals, viewer export and erase, retention, the access-review CSV (first sellable release) |
+| M4 | trust page and portal: `migrations/0003_portal.sql`; `src/{portal,http,trustpage,grants,watermark,mailer,events}.ts`; guests, codes (through `GuestMailer`, not Messaging), versioned NDA text, requests and the Inbox work card, grants at most once, pdf-lib watermarks, revocation that ends sessions and deletes renditions, guarded log appends, signals, disclosure receipts, viewer lookup, export and erase, retention of the log's oldest prefix, anchors in the cron with their event, the access-review CSV (first sellable release); `test/{portal,grant,security,guests,availability,retention}.test.ts`. Not in M4: the `DisclosureLog` Durable Object (D1's primary key serialises appends), pdf.js, the logo on the page, MCP tools for access, the trust page and the log, and the member pages with `/auth/login` |
 | M5 | reviews: import, matcher, opt-in drafting, cite-or-reject, approvals, submit, staleness, metering |
 | M6 | hardening: key rotation drill, the full STRIDE port, the control map; the product page once live |
