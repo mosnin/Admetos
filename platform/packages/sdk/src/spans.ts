@@ -87,6 +87,9 @@ export interface TracingStats {
   exported: number;
   /** Spans lost to export requests that failed. */
   failed: number;
+  /** Explicit partial refusals and unreadable acknowledgements, present after first occurrence. */
+  rejected?: number;
+  unknown?: number;
 }
 
 export interface SpanRecorder {
@@ -243,6 +246,45 @@ function warn(msg: string, fields: Record<string, unknown>): void {
   }
 }
 
+// Keep the collector response off the application data path. Never log its body.
+async function rejectedCount(res: Response, size: number): Promise<number | undefined> {
+  const reader = res.body?.getReader();
+  if (!reader) return undefined;
+  try {
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    let bytes = 0, text = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 16384) return undefined;
+      text += decoder.decode(value, { stream: true });
+    }
+    const reply = JSON.parse(text + decoder.decode());
+    if (!reply || typeof reply !== "object" || Array.isArray(reply)) return undefined;
+    if (Object.keys(reply).some(k => k !== "partialSuccess")) return undefined;
+    if (!("partialSuccess" in reply)) return 0;
+    const partial = reply.partialSuccess;
+    if (!partial || typeof partial !== "object" || Array.isArray(partial)) return undefined;
+    if (Object.keys(partial).some(k => k !== "rejectedSpans" && k !== "errorMessage")) return undefined;
+    if ("errorMessage" in partial && typeof partial.errorMessage !== "string") return undefined;
+    const n = "rejectedSpans" in partial ? partial.rejectedSpans : 0;
+    if (typeof n !== "number" && !(typeof n === "string" && /^\d+$/.test(n))) return undefined;
+    return Number.isSafeInteger(+n) && +n >= 0 && +n <= size ? +n : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    void reader.cancel().catch(() => undefined);
+  }
+}
+
+function retryDelay(header: string | null): number {
+  if (header === null) return 50 + Math.floor(Math.random() * 100);
+  if (/^\d+$/.test(header)) return Number(header) * 1000;
+  const date = Date.parse(header);
+  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : Infinity;
+}
+
 /** A recorder that exports to `opts.endpoint`. Install it with `installRecorder`. */
 export function spanRecorder(opts: TracingOptions): SpanRecorder {
   const maxQueue = Math.max(1, Math.floor(opts.maxQueue ?? DEFAULT_MAX_QUEUE));
@@ -252,27 +294,50 @@ export function spanRecorder(opts: TracingOptions): SpanRecorder {
   const sampleRate = Number.isFinite(rate) ? Math.min(1, Math.max(0, rate)) : 1;
   const headers = { ...(opts.headers ?? {}), "content-type": "application/json" };
   const queue: FinishedSpan[] = [];
-  const counts = { dropped: 0, exported: 0, failed: 0 };
+  const counts: Omit<TracingStats, "queued"> = { dropped: 0, exported: 0, failed: 0 };
   let reportedDrops = 0;
   let flushing: Promise<void> | undefined;
 
   async function send(batch: FinishedSpan[]): Promise<boolean> {
     try {
-      const res = await (opts.fetch ?? fetch)(opts.endpoint, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(otlpJson(batch)),
-        redirect: "manual",
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      await res.body?.cancel().catch(() => undefined);
-      if (res.status >= 200 && res.status < 300) {
-        counts.exported += batch.length;
-        return true;
+      const body = JSON.stringify(otlpJson(batch));
+      const signal = AbortSignal.timeout(timeoutMs);
+      const deadline = Date.now() + timeoutMs;
+      for (let attempt = 0; ; attempt++) {
+        const res = await (opts.fetch ?? fetch)(opts.endpoint, {
+          method: "POST", headers, body, redirect: "manual", signal,
+        });
+        if (res.status === 200) {
+          const rejected = await rejectedCount(res, batch.length);
+          if (rejected === undefined) {
+            counts.unknown = (counts.unknown ?? 0) + batch.length;
+            warn("invalid trace acknowledgement", { spans: batch.length });
+            return false;
+          }
+          counts.exported += batch.length - rejected;
+          if (rejected) {
+            counts.rejected = (counts.rejected ?? 0) + rejected;
+            warn("collector rejected spans", { rejected });
+          }
+          return true;
+        }
+        void res.body?.cancel().catch(() => undefined);
+        if (res.ok) {
+          counts.unknown = (counts.unknown ?? 0) + batch.length;
+          return false;
+        }
+        // Only explicit retryable refusals. Never replay an ambiguous acceptance.
+        if (!attempt && [429, 502, 503, 504].includes(res.status)) {
+          const delay = retryDelay(res.headers.get("retry-after"));
+          if (delay <= 1000 && Date.now() + delay < deadline) {
+            if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+            if (!signal.aborted && Date.now() < deadline) continue;
+          }
+        }
+        counts.failed += batch.length;
+        warn("span export refused", { status: res.status, spans: batch.length });
+        return false;
       }
-      counts.failed += batch.length;
-      warn("span export refused", { status: res.status, spans: batch.length });
-      return false;
     } catch (err) {
       counts.failed += batch.length;
       warn("span export failed", { error: errorType(err), spans: batch.length });
