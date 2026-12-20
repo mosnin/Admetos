@@ -10,7 +10,7 @@ import { appendLog } from "./log.js";
 import { noticeMail, type GuestMailer } from "./mailer.js";
 import { enqueue, enqueueIf } from "./outbox.js";
 import { actorOf, publishedPage } from "./trustpage.js";
-import { viewerEmail, type GuestKeys } from "./viewers.js";
+import { emailHash, viewerEmail, type GuestKeys } from "./viewers.js";
 
 /**
  * Access requests and grants (ADR 0078 decisions 3, 7 and 10).
@@ -87,6 +87,24 @@ export const readGrant = (db: D1Database, org: string, id: string) => db.prepare
 export async function domainRules(db: D1Database, org: string): Promise<DomainRules> {
   const r = await db.prepare("SELECT domain_allow_json, domain_deny_json FROM org_settings WHERE org_id = ?").bind(org).first<{ domain_allow_json: string; domain_deny_json: string }>();
   return domainRulesSchema.parse({ allowDomains: r ? JSON.parse(r.domain_allow_json) : [], denyDomains: r ? JSON.parse(r.domain_deny_json) : [] });
+}
+
+/**
+ * Whether the workspace lets this address be a guest: its domain allow and deny lists, and the single
+ * addresses an owner or admin refused (kept only as keyed hashes, `deny_email_hmacs_json`). Without guest
+ * keys no address can be checked against the refused ones, and none is allowed.
+ */
+export async function addressAllowed(db: D1Database, keys: GuestKeys | undefined, org: string, email: string): Promise<boolean> {
+  if (!keys) return false;
+  if (!emailAllowed(await domainRules(db, org), email)) return false;
+  const r = await db.prepare("SELECT deny_email_hmacs_json FROM org_settings WHERE org_id = ?").bind(org).first<{ deny_email_hmacs_json: string }>();
+  const refused = r ? (JSON.parse(r.deny_email_hmacs_json) as string[]) : [];
+  return !refused.length || !refused.includes(await emailHash(keys, org, email));
+}
+
+/** Whether this reviewer has a grant that was revoked or is suspended: then a person decides any new request (decision 10). */
+export async function heldBack(db: D1Database, org: string, viewerId: string): Promise<boolean> {
+  return Boolean(await db.prepare("SELECT 1 AS hit FROM grants WHERE org_id = ? AND viewer_id = ? AND state IN ('revoked', 'suspended') LIMIT 1").bind(org, viewerId).first());
 }
 
 /** The name watermarks and emails use: the published page's company, else the portal address. */
@@ -287,7 +305,7 @@ export function createGrants(deps: GrantsDeps) {
       if (b.data.decision === "grant") {
         // The workspace's lists apply at the moment of the grant, as they stand then.
         const email = deps.keys ? await viewerEmail(db, deps.keys, caller.org, r.viewer_id) : null;
-        if (email && !emailAllowed(await domainRules(db, caller.org), email)) return fail("forbidden", "the workspace's domain lists do not allow this reviewer's address");
+        if (email && !(await addressAllowed(db, deps.keys, caller.org, email))) return fail("forbidden", "the workspace's lists do not allow this reviewer's address");
         const done = await issueGrant(db, r, actorOf(caller), caller.id, b.data, now());
         if (!done) return fail("conflict", "that request was already decided");
         await notify(caller.org, r.viewer_id, "granted");

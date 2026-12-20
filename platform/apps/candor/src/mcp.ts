@@ -10,12 +10,16 @@ import { listedTools, TOOLS, type ToolContext, type ToolServices } from "./tools
  * `urn:admetos:mcp` is refused before this module runs (ADR 0078 decision 8).
  *
  * Govern decides every agent call before the gateway forwards it and names
- * its receipt in `admetos-receipt-id`. As a second line, an agent's call that
- * arrives without a receipt (it did not come through the gateway) is held to
- * the platform floor here (`floorRules`): anything the floor would not simply
- * allow, such as an external or irreversible tool, is refused. The receipt
- * is never an authority: its presence only means Govern was asked; it is
- * recorded, never checked as a grant.
+ * its receipt in `admetos-receipt-id`. That header is not proof the call came
+ * through the gateway: an agent holding a token for Candor's audience can
+ * send any receipt-shaped value straight to this endpoint, and nothing here
+ * can check it (Govern offers no lookup, and the gateway signs nothing it
+ * forwards). So every agent call is held to the platform floor here
+ * (`floorRules`), receipt or not: anything the floor would not simply allow,
+ * such as an external or irreversible tool, is refused to agents. The
+ * receipt is only recorded, never used to authorize (contracts `policy.ts`,
+ * ADR 0078 decision 6). Until the gateway attests what it forwards, the
+ * tools the floor holds are run by people alone.
  *
  * Candor never sets `com.admetos/untrusted-output` itself: the gateway sets it
  * from each tool's declared `output` (ADR 0040), and removes any value an app
@@ -43,7 +47,7 @@ async function sha256Ref(text: string): Promise<string> {
   return `sha256:${[...d].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** What the floor decides for an agent's call of `tool` that Govern did not see. */
+/** What the platform floor decides for an agent's call of `tool`, as Candor applies it to every agent call. */
 export async function localFloor(caller: Principal, tool: (typeof TOOLS)[number], args: Record<string, unknown>) {
   const d = tool.declaration;
   // Only what the floor reads is filled in: the principal's kind and chain, the action's effect, irreversibility, areas and environment.
@@ -77,9 +81,10 @@ export async function handleMcp(services: ToolServices, ctx: ToolContext, msg: R
       const tool = TOOLS.find((t) => t.name === params.name);
       if (!tool) return reply(msg.id, { error: { code: -32602, message: "unknown tool" } });
       const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? (params.arguments as Record<string, unknown>) : {};
-      if (ctx.caller.kind === "agent" && !ctx.receipt) {
+      // Every agent call, whatever receipt header it carries: a receipt is a reference, never an authority.
+      if (ctx.caller.kind === "agent") {
         const floor = await localFloor(ctx.caller, tool, args);
-        if (floor.decision !== "allow") return reply(msg.id, { result: toolError("forbidden", "Not run: this call needs the workspace's policy decision; call it through the Admetos gateway.") });
+        if (floor.decision !== "allow") return reply(msg.id, { result: toolError("forbidden", "Not run: an agent cannot make this call here; a person in the workspace makes it.") });
       }
       const out = await tool.run(services, ctx, args);
       if (!out.ok) return reply(msg.id, { result: toolError(out.code, out.message) });

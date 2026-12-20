@@ -3,7 +3,10 @@ import { generateDek, keyedHash, openText, sealText, unwrapDek, wrapDek } from "
 import type { Actor } from "./core/audit.js";
 import { iso, newId } from "./ids.js";
 import { kekFor, type Keyring } from "./kek.js";
+import { ACCESS_EVENT_TYPES } from "./events.js";
+import { readRequest, requestEvent, type RequestRow } from "./grants.js";
 import { appendLog } from "./log.js";
+import { enqueueIf } from "./outbox.js";
 
 /**
  * Guests' identities (ADR 0078 decisions 3 and 5). A viewer row holds:
@@ -157,7 +160,17 @@ export async function eraseViewer(db: D1Database, org: string, viewerId: string,
   const row = await db.prepare("SELECT email_hmac, pseudonym, erased_at FROM viewers WHERE org_id = ? AND id = ?").bind(org, viewerId).first<{ email_hmac: string; pseudonym: string; erased_at: string | null }>();
   if (!row || row.erased_at) return false;
   const at = iso(now);
-  const revoked = await db.prepare("SELECT count(*) AS n FROM grants WHERE org_id = ? AND viewer_id = ? AND state IN ('active', 'suspended')").bind(org, viewerId).first<{ n: number }>();
+  const { results: ending } = await db.prepare("SELECT id, request_id FROM grants WHERE org_id = ? AND viewer_id = ? AND state IN ('active', 'suspended')").bind(org, viewerId).all<{ id: string; request_id: string }>();
+  const revoked = { n: ending.length };
+  // Each grant that ends and each request that can no longer be granted is announced, as `transition` and the
+  // cron do, so the Inbox card closes and subscribers learn the access ended. Guarded on the change itself.
+  const announce: D1PreparedStatement[] = [];
+  for (const g of ending) {
+    const r = await readRequest(db, org, g.request_id);
+    if (r) announce.push(enqueueIf(db, requestEvent(ACCESS_EVENT_TYPES.revoked, r, "done", "revoked", { grantId: g.id }), now, { sql: "EXISTS (SELECT 1 FROM grants WHERE org_id = ? AND id = ? AND state IN ('active', 'suspended'))", args: [org, g.id] }));
+  }
+  const { results: waiting } = await db.prepare("SELECT * FROM access_requests WHERE org_id = ? AND viewer_id = ? AND state = 'pending'").bind(org, viewerId).all<RequestRow>();
+  for (const r of waiting) announce.push(enqueueIf(db, requestEvent(ACCESS_EVENT_TYPES.expired, r, "canceled", "expired"), now, { sql: "EXISTS (SELECT 1 FROM access_requests WHERE org_id = ? AND id = ? AND state = 'pending')", args: [org, r.id] }));
   await appendLog(
     db,
     org,
@@ -171,6 +184,7 @@ export async function eraseViewer(db: D1Database, org: string, viewerId: string,
           .bind(`erased:${viewerId}`, at, org, viewerId),
         db.prepare("DELETE FROM otp_codes WHERE org_id = ? AND email_hmac = ?").bind(org, row.email_hmac),
         db.prepare("UPDATE viewer_sessions SET ended_at = ? WHERE org_id = ? AND viewer_id = ? AND ended_at IS NULL").bind(at, org, viewerId),
+        ...announce,
         db.prepare("UPDATE grants SET state = 'revoked', updated_at = ? WHERE org_id = ? AND viewer_id = ? AND state IN ('active', 'suspended')").bind(at, org, viewerId),
         // The guest's own words go; a request still waiting can no longer be granted.
         db.prepare("UPDATE access_requests SET reason = NULL, state = CASE WHEN state = 'pending' THEN 'expired' ELSE state END, decided_at = coalesce(decided_at, ?) WHERE org_id = ? AND viewer_id = ?").bind(at, org, viewerId),

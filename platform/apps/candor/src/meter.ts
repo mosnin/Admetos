@@ -88,7 +88,7 @@ export function httpWallet(opts: { billingUrl: string; tokenFor(org: string, aud
     },
     async hold(q) {
       try {
-        const res = await post(q.org, "/v1/holds", { idempotencyKey: q.idempotencyKey, micros: q.micros, meter: q.meter, description: q.meter, ttlSeconds: 900, ...(q.agentId ? { agentId: q.agentId } : {}) });
+        const res = await post(q.org, "/v1/holds", { idempotencyKey: q.idempotencyKey, micros: q.micros, meter: q.meter, description: q.meter, ttlSeconds: HOLD_LAPSE_MS / 1000, ...(q.agentId ? { agentId: q.agentId } : {}) });
         const json = (await res.json().catch(() => null)) as { hold?: { id?: string }; error?: string } | null;
         if ((res.status === 200 || res.status === 201) && json?.hold?.id) return { ok: true, holdId: json.hold.id };
         if (res.status === 402 || res.status === 403) return refusal(res.status, json);
@@ -118,12 +118,18 @@ export interface MeterCharge {
   agentId?: string | null;
 }
 
-/** The statement that records a charge, once per key; `sent` when billing already took it. */
-export function meterStatement(db: D1Database, c: MeterCharge, now: number, sent = false): D1PreparedStatement {
+/** How long a drafting hold lives at billing (`ttlSeconds` below): a capture that did not land is charged by the drain after this. */
+export const HOLD_LAPSE_MS = 900_000;
+
+/**
+ * The statement that records a charge, once per key; `sent` when billing already took it. `notBefore`: the
+ * drain leaves it alone until then (a hold's capture still in flight).
+ */
+export function meterStatement(db: D1Database, c: MeterCharge, now: number, sent = false, notBefore?: number): D1PreparedStatement {
   const micros = PRICES[c.meter] * c.quantity;
   return db
-    .prepare("INSERT OR IGNORE INTO meter_outbox (org_id, idempotency_key, meter, quantity, micros, agent_id, created_at, sent_at, attempts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(c.org, c.key, c.meter, c.quantity, micros, c.agentId ?? null, iso(now), sent ? iso(now) : null, sent ? 1 : 0);
+    .prepare("INSERT OR IGNORE INTO meter_outbox (org_id, idempotency_key, meter, quantity, micros, agent_id, created_at, sent_at, attempts, next_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(c.org, c.key, c.meter, c.quantity, micros, c.agentId ?? null, iso(now), sent ? iso(now) : null, sent ? 1 : 0, notBefore === undefined ? null : iso(notBefore));
 }
 
 interface MeterRow {
@@ -136,10 +142,17 @@ interface MeterRow {
   attempts: number;
 }
 
-/** Give up retrying a charge billing never answered after this many tries; it stays listed for a person. */
-export const MAX_METER_ATTEMPTS = 50;
+/**
+ * Give up retrying a charge billing never answered after this many tries; it stays listed for a person and
+ * is logged as an error. With the backoff below, that is about five days of billing not answering.
+ */
+export const MAX_METER_ATTEMPTS = 30;
+/** The wait before the next try after `attempts` unanswered ones: one minute, doubling, at most six hours. */
+export function meterBackoffMs(attempts: number): number {
+  return Math.min(6 * 3600_000, 60_000 * 2 ** Math.max(0, attempts - 1));
+}
 
-/** Send one recorded charge; marks it sent or refused. Billing not answering leaves it for the next run. */
+/** Send one recorded charge; marks it sent or refused. Billing not answering leaves it for a later run, backed off. */
 async function send(db: D1Database, wallet: WalletPort, r: MeterRow, now: number): Promise<"sent" | "refused" | "waiting"> {
   const out = await wallet.charge({ org: r.org_id, idempotencyKey: r.idempotency_key, meter: r.meter, micros: r.micros, quantity: r.quantity, agentId: r.agent_id });
   if (out.ok) {
@@ -150,19 +163,31 @@ async function send(db: D1Database, wallet: WalletPort, r: MeterRow, now: number
     await db.prepare("UPDATE meter_outbox SET refused_at = ?, refused_code = ?, attempts = attempts + 1 WHERE org_id = ? AND idempotency_key = ? AND sent_at IS NULL").bind(iso(now), out.code.slice(0, 64), r.org_id, r.idempotency_key).run();
     return "refused";
   }
-  await db.prepare("UPDATE meter_outbox SET attempts = attempts + 1 WHERE org_id = ? AND idempotency_key = ? AND sent_at IS NULL").bind(r.org_id, r.idempotency_key).run();
+  const attempts = r.attempts + 1;
+  await db
+    .prepare("UPDATE meter_outbox SET attempts = attempts + 1, next_at = ? WHERE org_id = ? AND idempotency_key = ? AND sent_at IS NULL")
+    .bind(iso(now + meterBackoffMs(attempts)), r.org_id, r.idempotency_key)
+    .run();
+  if (attempts >= MAX_METER_ATTEMPTS) log.error("a charge billing never answered was abandoned", { event: "candor.meter_abandoned", orgId: r.org_id, meter: r.meter, idempotencyKey: r.idempotency_key, attempts });
   return "waiting";
 }
 
-/** Send every charge still waiting, oldest first. */
+/** Send every charge still waiting and due, oldest first. */
 export async function drainMeter(db: D1Database, wallet: WalletPort, now: number, limit = 100): Promise<{ sent: number; refused: number; waiting: number }> {
   const { results } = await db
-    .prepare("SELECT org_id, idempotency_key, meter, quantity, micros, agent_id, attempts FROM meter_outbox WHERE sent_at IS NULL AND refused_at IS NULL AND attempts < ? ORDER BY created_at LIMIT ?")
-    .bind(MAX_METER_ATTEMPTS, limit)
+    .prepare(
+      "SELECT org_id, idempotency_key, meter, quantity, micros, agent_id, attempts FROM meter_outbox WHERE sent_at IS NULL AND refused_at IS NULL AND attempts < ? AND (next_at IS NULL OR next_at <= ?) ORDER BY created_at LIMIT ?",
+    )
+    .bind(MAX_METER_ATTEMPTS, iso(now), limit)
     .all<MeterRow>();
   const out = { sent: 0, refused: 0, waiting: 0 };
   for (const r of results) out[await send(db, wallet, r, now)]++;
   return out;
+}
+
+/** Mark a recorded charge as taken by billing, once something other than the drain (a hold's capture) took it. */
+export function meterSentStatement(db: D1Database, org: string, key: string, now: number): D1PreparedStatement {
+  return db.prepare("UPDATE meter_outbox SET sent_at = ?, attempts = attempts + 1 WHERE org_id = ? AND idempotency_key = ? AND sent_at IS NULL").bind(iso(now), org, key);
 }
 
 /**

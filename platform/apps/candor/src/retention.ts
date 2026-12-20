@@ -32,14 +32,19 @@ export async function pruneExpired(db: D1Database, now: number): Promise<number>
 
 /** Records past each workspace's retention: log entries (never the head), NDA acceptances, disclosure records. */
 export async function pruneRetained(db: D1Database, now: number, limit = 100): Promise<{ log: number; ndas: number; disclosures: number }> {
-  const oldest = iso(now - MIN_RETENTION_DAYS * 86_400_000);
+  // Each workspace against its own cutoff (365 days, or `retention_days` when longer), so only workspaces with
+  // something to remove come back (the log's head is never removed, so it never counts): one with a long retention never fills the page and starves the rest.
+  const nowJd = now / 86_400_000 + 2440587.5;
   const { results } = await db
     .prepare(
-      `SELECT o.org_id, coalesce(s.retention_days, ?) AS days FROM (
-         SELECT org_id FROM disclosure_log WHERE at < ? UNION SELECT org_id FROM nda_acceptances WHERE at < ? UNION SELECT org_id FROM disclosures WHERE last_at < ?
-       ) o LEFT JOIN org_settings s ON s.org_id = o.org_id LIMIT ?`,
+      `SELECT o.org_id, o.days FROM (
+         SELECT DISTINCT x.org_id, max(?, coalesce(s.retention_days, ?)) AS days
+         FROM (SELECT d.org_id, d.at FROM disclosure_log d WHERE d.seq < (SELECT max(m.seq) FROM disclosure_log m WHERE m.org_id = d.org_id) UNION ALL SELECT org_id, at FROM nda_acceptances UNION ALL SELECT org_id, last_at AS at FROM disclosures WHERE reported_at IS NOT NULL) x
+         LEFT JOIN org_settings s ON s.org_id = x.org_id
+         WHERE julianday(x.at) < ? - max(?, coalesce(s.retention_days, ?))
+       ) o ORDER BY o.org_id LIMIT ?`,
     )
-    .bind(MIN_RETENTION_DAYS, oldest, oldest, oldest, limit)
+    .bind(MIN_RETENTION_DAYS, MIN_RETENTION_DAYS, nowJd, MIN_RETENTION_DAYS, MIN_RETENTION_DAYS, limit)
     .all<{ org_id: string; days: number }>();
   const out = { log: 0, ndas: 0, disclosures: 0 };
   for (const o of results) {

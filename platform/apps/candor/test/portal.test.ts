@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import { ACCESS_EVENT_TYPES, PORTAL_EVENT_TYPES, TRUST_PAGE_EVENT_TYPES } from "../src/events.js";
 import { sweepGrants } from "../src/grants.js";
-import { ADA, BOB, ORG_A, world, type World } from "./harness.js";
+import { ADA, BOB, ORG_A, ORG_B, world, type World } from "./harness.js";
 import { guest, hexOf, lastCode, NDA_TEXT, pageText, setUpPortal } from "./portal-kit.js";
 
 /**
@@ -39,6 +39,23 @@ describe("the trust page", () => {
     // An item withdrawn after publishing drops off the page.
     await w.call("POST", `/v1/evidence/${p.approval.id}/withdraw`, await w.personToken(ADA, "owner"));
     expect(await (await w.app.request("https://candor.sh/p/acme")).text()).not.toContain("Penetration test letter");
+  });
+
+  it("one workspace's owner can neither preview nor publish another's changeset", async () => {
+    const w = await world();
+    const pA = await setUpPortal(w);
+    const ownerB = await w.personToken(ADA, "owner", ORG_B);
+    const cs = await w.call("POST", "/v1/trust_page/changesets", ownerB, { baseVersion: 0, content: { company: "Globex", sections: [{ id: "o", title: "Globex security", body: "Globex only." }], evidence: [] } });
+    expect(cs.status, JSON.stringify(cs.body)).toBe(201);
+    const id = cs.body.changeset.id;
+    const ownerA = await w.personToken(ADA, "owner", ORG_A);
+    const before = (await w.call("GET", "/v1/trust_page", ownerA)).body;
+    const preview = await w.call("GET", `/v1/trust_page/preview?changeset=${id}`, ownerA);
+    expect(preview.status).toBe(404);
+    expect(JSON.stringify(preview.body)).not.toContain("Globex");
+    expect((await w.call("POST", "/v1/trust_page/publish", ownerA, { changeset: id })).status).toBe(404);
+    expect((await w.call("GET", "/v1/trust_page", ownerA)).body).toEqual(before);
+    expect((await w.call("GET", `/p/${pA.slug}`, null, undefined, { accept: "application/json" })).body.company).toBe("Acme Inc");
   });
 
   it("escapes what people typed", async () => {

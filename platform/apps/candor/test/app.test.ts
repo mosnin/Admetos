@@ -81,6 +81,18 @@ describe("the edge of the app", () => {
     expect(res.status).toBe(429);
     expect(await rateLimitedResponseProblems(res)).toEqual([]);
   });
+
+  it("answers a rate-limited MCP call as a JSON-RPC error with its id (ADR 0062)", async () => {
+    const w = await world({ limiter: memoryLimiter(), limits: { ...DEFAULT_CANDOR_LIMITS, defaults: { ...DEFAULT_CANDOR_LIMITS.defaults, mcp: { principal: 1, org: 10 } } } });
+    const t = await w.agentToken();
+    expect((await w.call("POST", "/mcp", t, { jsonrpc: "2.0", id: 1, method: "ping" })).status).toBe(200);
+    const res = await w.app.request("https://candor.sh/mcp", { method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: "call-7", method: "ping" }) });
+    expect(res.status).toBe(429);
+    expect(await rateLimitedResponseProblems(res)).toEqual([]);
+    const body = (await res.json()) as { jsonrpc: string; id: unknown; error: { code: number; data: { retryAfter: number } } };
+    expect(body).toMatchObject({ jsonrpc: "2.0", id: "call-7", error: { code: -32029 } });
+    expect(body.error.data.retryAfter).toBeGreaterThan(0);
+  });
 });
 
 describe("the MCP endpoint", () => {

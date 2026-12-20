@@ -17,6 +17,10 @@ import { workbook } from "./zip-kit.js";
  * Company OS commit sends what cited the document back to a person.
  */
 
+/** The SQL of a batch's statements (the test adapter keeps it), to fail or interleave one particular write. */
+const sqlOf = (statements: D1PreparedStatement[]) => statements.map((x) => (x as unknown as { sql: string }).sql);
+const submitting = (statements: D1PreparedStatement[]) => sqlOf(statements).some((q) => q.includes("SET state = 'submitted'"));
+
 async function approveAll(w: World, id: string, text = "Yes, AES-256 with keys in a KMS.") {
   const t = await w.personToken(ADA, "admin");
   const { items } = await getReview(w, id);
@@ -107,6 +111,26 @@ describe("importing a questionnaire", () => {
     expect(r2.res.body.error).toBe("budget_exceeded");
   });
 
+  it("a retry after the write failed is never a second charge; a later import of the same file is", async () => {
+    const w = await world();
+    const f = w.drive.add({ org: ORG_A, data: CSV, mediaType: "text/csv" });
+    const t = await w.personToken(ADA, "admin");
+    const batch = w.d1.batch.bind(w.d1);
+    w.d1.batch = (async (statements: D1PreparedStatement[]) => {
+      if (!sqlOf(statements).some((q) => q.includes("INSERT INTO reviews"))) return batch(statements);
+      w.d1.batch = batch;
+      throw new Error("D1_ERROR: storage operation exceeded timeout");
+    }) as typeof w.d1.batch;
+    expect((await w.call("POST", "/v1/reviews", t, { sourceDriveUrn: w.drive.urn(f) })).status).toBeGreaterThanOrEqual(500);
+    expect(w.rows("SELECT count(*) AS n FROM reviews")[0].n).toBe(0);
+    expect(w.wallet.spent(ORG_A)).toBe(PRICES[METERS.review]);
+    expect((await w.call("POST", "/v1/reviews", t, { sourceDriveUrn: w.drive.urn(f) })).status).toBe(201);
+    expect(w.wallet.spent(ORG_A)).toBe(PRICES[METERS.review]);
+    expect((await w.call("POST", "/v1/reviews", t, { sourceDriveUrn: w.drive.urn(f) })).status).toBe(201);
+    expect(w.wallet.spent(ORG_A)).toBe(2 * PRICES[METERS.review]);
+    expect(w.rows("SELECT count(*) AS n FROM meter_outbox WHERE meter = ?", METERS.review)[0].n).toBe(2);
+  });
+
   it("with billing down, imports and leaves the charge waiting in the meter outbox", async () => {
     const w = await world();
     w.wallet.state.down = true;
@@ -155,6 +179,24 @@ describe("drafting from the library and approving each item (decisions 7, 12)", 
     expect(ok.status).toBe(200);
     // Approving a matched draft as it stands reuses the library answer.
     expect(ok.body.answer.id).toBe(enc.answerId);
+  });
+
+  it("cite or reject for the matcher too: a library answer whose evidence was withdrawn is not offered as approvable", async () => {
+    const w = await world();
+    const admin = await w.personToken(ADA, "admin");
+    const ev = (await w.call("POST", "/v1/evidence", admin, { driveUrn: w.drive.urn(w.drive.add({ org: ORG_A })), title: "Encryption policy", tier: "nda" })).body.evidence;
+    const first = (await importReview(w)).res.body.review;
+    for (const i of (await getReview(w, first.id)).items.filter((x) => x.applies)) {
+      expect((await w.call("POST", `/v1/reviews/${first.id}/items/${i.id}/approve`, admin, { text: i.rowId === "enc" ? "Yes." : "Every 90 days.", citations: [ev.urn] })).status).toBe(200);
+    }
+    expect((await w.call("POST", `/v1/evidence/${ev.id}/withdraw`, admin)).status).toBe(200);
+    const next = (await importReview(w)).res.body.review;
+    const d = await w.call("POST", `/v1/reviews/${next.id}/draft`, admin, {});
+    expect(d.status).toBe(200);
+    expect(d.body.drafted).toBe(0);
+    const matched = d.body.items.filter((i: { draftedBy: string | null }) => i.draftedBy === "matcher");
+    expect(matched.length).toBeGreaterThan(0);
+    for (const i of matched) expect([i.state, i.reason]).toEqual(["needs_human", "uncited"]);
   });
 
   it("cite or reject: an answer without a resolving citation is never approved", async () => {
@@ -241,6 +283,77 @@ describe("submitting (irreversible, decision 7)", () => {
     expect((await getReview(w, r.id)).review.state).toBe("approved");
   });
 
+  it("a product's machine token is refused too, and the review stays approved", async () => {
+    const w = await world();
+    const r = (await importReview(w)).res.body.review;
+    await approveAll(w, r.id);
+    expect((await w.call("POST", `/v1/reviews/${r.id}/submit`, await w.appToken(), {})).body.error).toBe("person_required");
+    expect((await getReview(w, r.id)).review.state).toBe("approved");
+    expect(w.rows("SELECT * FROM disclosure_log")).toEqual([]);
+  });
+
+  it("an approved answer citing evidence that was withdrawn since is refused as uncited, and nothing is submitted or logged", async () => {
+    const w = await world();
+    const admin = await w.personToken(ADA, "admin");
+    const f = w.drive.add({ org: ORG_A });
+    const ev = (await w.call("POST", "/v1/evidence", admin, { driveUrn: w.drive.urn(f), title: "Encryption policy", tier: "nda" })).body.evidence;
+    const r = (await importReview(w)).res.body.review;
+    for (const i of (await getReview(w, r.id)).items.filter((x) => x.applies)) {
+      const text = i.rowId === "enc" ? "Yes, AES-256." : "Keys rotate every 90 days.";
+      expect((await w.call("POST", `/v1/reviews/${r.id}/items/${i.id}/approve`, admin, { text, citations: [ev.urn] })).status).toBe(200);
+    }
+    expect((await getReview(w, r.id)).review.state).toBe("approved");
+    expect((await w.call("POST", `/v1/evidence/${ev.id}/withdraw`, admin)).status).toBe(200);
+    const s = await w.call("POST", `/v1/reviews/${r.id}/submit`, admin, {});
+    expect(s.status).toBe(422);
+    expect(s.body.error).toBe("uncited");
+    expect((await getReview(w, r.id)).review.state).toBe("approved");
+    expect(w.rows("SELECT * FROM disclosure_log")).toEqual([]);
+    expect(outbox(w, REVIEW_EVENT_TYPES.submitted)).toHaveLength(0);
+  });
+
+  it("checks and submits atomically: an item sent back to a person between the check and the write stops the submission", async () => {
+    const w = await world();
+    const r = (await importReview(w)).res.body.review;
+    await approveAll(w, r.id);
+    const item = (await getReview(w, r.id)).items.find((i) => i.applies)!;
+    // A Company OS commit lands after the completeness check, before the submission's write.
+    const batch = w.d1.batch.bind(w.d1);
+    w.d1.batch = (async (statements: D1PreparedStatement[]) => {
+      if (submitting(statements)) {
+        w.d1.batch = batch;
+        w.raw.prepare("UPDATE review_items SET state = 'needs_human', reason = 'stale', updated_at = ? WHERE item_id = ?").run(new Date(w.now() + 1).toISOString(), item.id);
+      }
+      return batch(statements);
+    }) as typeof w.d1.batch;
+    const s = await w.call("POST", `/v1/reviews/${r.id}/submit`, await w.personToken(ADA, "admin"), {});
+    expect(s.status).toBe(409);
+    expect((await getReview(w, r.id)).review.state).not.toBe("submitted");
+    expect(w.rows("SELECT * FROM disclosure_log")).toEqual([]);
+    expect(outbox(w, REVIEW_EVENT_TYPES.submitted)).toHaveLength(0);
+  });
+
+  it("checks and submits atomically: evidence withdrawn between the check and the write stops the submission", async () => {
+    const w = await world();
+    const admin = await w.personToken(ADA, "admin");
+    const ev = (await w.call("POST", "/v1/evidence", admin, { driveUrn: w.drive.urn(w.drive.add({ org: ORG_A })), title: "Encryption policy", tier: "nda" })).body.evidence;
+    const r = (await importReview(w)).res.body.review;
+    for (const i of (await getReview(w, r.id)).items.filter((x) => x.applies)) {
+      expect((await w.call("POST", `/v1/reviews/${r.id}/items/${i.id}/approve`, admin, { text: i.rowId === "enc" ? "Yes." : "Every 90 days.", citations: [ev.urn] })).status).toBe(200);
+    }
+    const batch = w.d1.batch.bind(w.d1);
+    w.d1.batch = (async (statements: D1PreparedStatement[]) => {
+      if (submitting(statements)) {
+        w.d1.batch = batch;
+        w.raw.prepare("UPDATE evidence SET status = 'withdrawn' WHERE id = ?").run(ev.id);
+      }
+      return batch(statements);
+    }) as typeof w.d1.batch;
+    expect((await w.call("POST", `/v1/reviews/${r.id}/submit`, admin, {})).status).toBe(409);
+    expect((await getReview(w, r.id)).review.state).toBe("approved");
+    expect(w.rows("SELECT * FROM disclosure_log")).toEqual([]);
+  });
+
   it("exports the approved answers as CSV, every cell neutralised", async () => {
     const w = await world();
     const r = (await importReview(w)).res.body.review;
@@ -300,6 +413,21 @@ describe("staleness (decision 12): a Company OS commit sends what cited the docu
     expect((await w.call("POST", `/v1/reviews/${next.id}/draft`, await w.personToken(ADA, "admin"), {})).body.drafted).toBe(0);
     // The same delivery again changes nothing.
     expect((await w.deliver(e)).body).toMatchObject({ duplicate: true });
+  });
+
+  it("an item approved again after a commit closes its card again: each approval has its own event key", async () => {
+    const w = await world();
+    await w.subscribe(ORG_A);
+    const r = (await importReview(w)).res.body.review;
+    await approveAll(w, r.id);
+    expect((await w.deliver(committed(ORG_A))).status).toBe(200);
+    w.clock.offsetMs += 1000;
+    await approveAll(w, r.id, "Yes, AES-256, re-checked.");
+    const item = (await getReview(w, r.id)).items.find((i) => i.rowId === "enc")!;
+    const approvals = outbox(w, REVIEW_ITEM_EVENT_TYPES.approved).filter((x) => x.e.data.itemId === item.id);
+    expect(approvals).toHaveLength(2);
+    expect(new Set(approvals.map((x) => x.e.idempotencykey)).size).toBe(2);
+    expect(approvals.every((x) => x.e.data.object.state === "done")).toBe(true);
   });
 
   it("ignores another source, another workspace's payload, and a document nothing cites", async () => {

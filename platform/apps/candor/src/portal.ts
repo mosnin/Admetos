@@ -1,7 +1,7 @@
 import { addressBucket, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 import { Hono, type Context } from "hono";
-import { checkGrant, emailAllowed, normalizeEmail, type GrantOutcome } from "./core/access.js";
+import { checkGrant, normalizeEmail, type GrantOutcome } from "./core/access.js";
 import { b64url, keyedHash, randomBytes, sha256Hex, timingSafeEqual } from "./core/crypto.js";
 import { defaultFlow, resolveCurrent, type FlowState } from "./core/flows.js";
 import { themeSchema, themeToCss, type Theme } from "./core/theme.js";
@@ -10,7 +10,7 @@ import { fileIdOf } from "./drive.js";
 import { ERROR_STATUS, PORTAL_ERROR_STATUS, type ErrorCode, type PortalErrorCode } from "./errors.js";
 import { type Evidence, type EvidenceService } from "./evidence.js";
 import { ACCESS_EVENT_TYPES, PORTAL_EVENT_TYPES } from "./events.js";
-import { companyName, countRead, domainRules, issueGrant, raiseSignal, readGrant, readRequest, requestEvent, SYSTEM, type GrantRow, type RequestRow } from "./grants.js";
+import { addressAllowed, companyName, countRead, domainRules, heldBack, issueGrant, raiseSignal, readGrant, readRequest, requestEvent, SYSTEM, type GrantRow, type RequestRow } from "./grants.js";
 import { BYTES_CSP, clientAddress, esc, newNonce, pageCsp, PORTAL_HEADERS, readBody, sameOrigin } from "./http.js";
 import { iso, isId, newId } from "./ids.js";
 import { appendLog } from "./log.js";
@@ -150,6 +150,22 @@ export function createPortal(deps: PortalDeps) {
   }
 
   const json = (status: number, body: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { ...PORTAL_HEADERS, "content-type": "application/json", ...headers } });
+
+  /**
+   * Work that must not shape the answer's timing (a code mail goes out only for an allowed address): handed to
+   * the runtime to finish after the response, or awaited where there is no runtime context (tests, a script).
+   */
+  async function background(c: Context, task: () => Promise<void>): Promise<void> {
+    let ctx: { waitUntil(p: Promise<unknown>): void } | undefined;
+    try {
+      ctx = c.executionCtx;
+    } catch {
+      ctx = undefined;
+    }
+    const run = task().catch((err) => log.error("background work failed", { event: "candor.portal_background_failed", ...errorFields(err) }));
+    if (ctx) ctx.waitUntil(run);
+    else await run;
+  }
 
   async function orgOf(slug: string): Promise<Org | null> {
     if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return null;
@@ -316,7 +332,7 @@ export function createPortal(deps: PortalDeps) {
     );
     if (wait) return rateLimited(c, wait);
 
-    const allowed = emailAllowed(await domainRules(db, org.id), input.email);
+    const allowed = await addressAllowed(db, keys, org.id, input.email);
     // A refused address gets a decoy code nobody holds: every later answer reads the same (decision 9).
     const code = sixDigits();
     const stored = allowed ? code : sixDigits() + b64url(randomBytes(8));
@@ -329,12 +345,16 @@ export function createPortal(deps: PortalDeps) {
       )
       .bind(org.id, emailHmac, await keyedHash(keys.hmac, "otp", `${org.id}/${emailHmac}/${stored}`), iso(at + CODE_MS), ipH, iso(at), JSON.stringify(input.evidenceIds), input.reason)
       .run();
+    // The mail goes out after the answer, so how long the answer takes says nothing about the address (decision 9).
+    const mailer = deps.mailer;
     if (allowed) {
-      try {
-        await deps.mailer.send(codeMail(input.email, p!.content.company, code));
-      } catch (err) {
-        log.error("a guest code was not sent", { event: "candor.guest_code_unsent", orgId: org.id, ...errorFields(err) });
-      }
+      await background(c, async () => {
+        try {
+          await mailer.send(codeMail(input.email, p!.content.company, code));
+        } catch (err) {
+          log.error("a guest code was not sent", { event: "candor.guest_code_unsent", orgId: org.id, ...errorFields(err) });
+        }
+      });
     }
     if (wantsJson(c)) return json(202, { status: "code_sent" });
     return page(
@@ -388,8 +408,9 @@ export function createPortal(deps: PortalDeps) {
       .bind(org.id, ...evidenceIds)
       .all<{ tier: string }>();
     if (tiers.results.length !== evidenceIds.length || tiers.results.some((t) => t.tier === "public")) return refuse(c, "not_found", org);
-    const tier = tiers.results.some((t) => t.tier === "approval") ? "approval" : "nda";
     const viewer = await ensureViewer(db, keys, org.id, email, now());
+    // A reviewer whose access was revoked or suspended does not get `nda`-tier access back by asking again: a person decides.
+    const tier = tiers.results.some((t) => t.tier === "approval") || (await heldBack(db, org.id, viewer.id)) ? "approval" : "nda";
     const requestId = newId("access_request");
     const token = b64url(randomBytes(32));
     const at = iso(now());
@@ -444,11 +465,12 @@ export function createPortal(deps: PortalDeps) {
     }
     const r = await readRequest(db, org.id, s.requestId);
     if (!r) return refuse(c, "access_ended", org);
-    if (r.state === "pending" && !r.nda_accepted_at) {
+    // A pending request accepts the current revision: the first time, or again after the workspace published a newer one.
+    if (r.state === "pending" && (!r.nda_accepted_at || (r.nda_revision ?? 0) < nda.revision)) {
       const at = iso(now());
       const ip = clientAddress(c.req.raw);
       const country = /^[A-Z]{2}$/.test(c.req.header("cf-ipcountry") ?? "") ? c.req.header("cf-ipcountry")! : null;
-      const guard = { sql: "EXISTS (SELECT 1 FROM access_requests WHERE org_id = ? AND id = ? AND state = 'pending' AND nda_accepted_at IS NULL)", args: [org.id, r.id] as (string | number)[] };
+      const guard = { sql: "EXISTS (SELECT 1 FROM access_requests WHERE org_id = ? AND id = ? AND state = 'pending' AND (nda_accepted_at IS NULL OR coalesce(nda_revision, 0) < ?))", args: [org.id, r.id, nda.revision] as (string | number)[] };
       const accepted = requestEvent(PORTAL_EVENT_TYPES.ndaAccepted, r, "active", `nda:${nda.revision}`, { grantId: r.grant_id, ndaHash: nda.hash });
       await appendLog(
         db,
@@ -462,28 +484,69 @@ export function createPortal(deps: PortalDeps) {
             db
               .prepare(`INSERT INTO nda_acceptances (org_id, grant_id, viewer_id, nda_hash, nda_revision, at, ip_hmac, country) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql}`)
               .bind(org.id, r.grant_id, s.viewerId, nda.hash, nda.revision, at, deps.keys ? await ipHash(deps.keys, org.id, ip) : null, country, ...guard.args),
-            db.prepare("UPDATE access_requests SET nda_revision = ?, nda_accepted_at = ? WHERE org_id = ? AND id = ? AND state = 'pending' AND nda_accepted_at IS NULL").bind(nda.revision, at, org.id, r.id),
+            db
+              .prepare("UPDATE access_requests SET nda_revision = ?, nda_accepted_at = ? WHERE org_id = ? AND id = ? AND state = 'pending' AND (nda_accepted_at IS NULL OR coalesce(nda_revision, 0) < ?)")
+              .bind(nda.revision, at, org.id, r.id, nda.revision),
           ],
         },
       );
-      const now2 = await readRequest(db, org.id, r.id);
-      if (now2 && now2.state === "pending" && now2.nda_accepted_at) {
-        if (now2.tier === "nda") {
-          // `nda`-tier evidence needs no person: granted now, if the lists still allow the address.
-          const email = deps.keys ? await viewerEmail(db, deps.keys, org.id, s.viewerId) : null;
-          if (email && emailAllowed(await domainRules(db, org.id), email)) await issueGrant(db, now2, SYSTEM, "candor", {}, now());
-        } else {
-          // A person decides: the work card goes to the Inbox from the outbox, once.
-          const guardCard = { sql: "EXISTS (SELECT 1 FROM access_requests WHERE org_id = ? AND id = ? AND state = 'pending' AND work_urn IS NULL)", args: [org.id, r.id] as (string | number)[] };
-          await db.batch([
-            enqueueIf(db, requestEvent(ACCESS_EVENT_TYPES.requested, now2, "open", "requested", { evidenceCount: (JSON.parse(now2.evidence_ids_json) as string[]).length }), now(), guardCard),
-            db.prepare("UPDATE access_requests SET work_urn = ? WHERE org_id = ? AND id = ? AND work_urn IS NULL").bind(`urn:admetos:candor:access_request:${r.id}`, org.id, r.id),
-          ]);
-        }
-      }
+      await moveOn(org, s, r.id);
     }
     return afterStep(c, org, s);
   });
+
+  /**
+   * After the NDA: the request's items are read again as they stand now (still on the published page, still
+   * active, at their current tier), so an item raised to `approval` or delisted meanwhile is not granted on the
+   * tier the code was proven at. `nda`-tier items are then granted at once when the lists allow the address and
+   * the reviewer has no revoked or suspended grant; a revoked or suspended reviewer, or an `approval` item, goes
+   * to a person as a work card; an address the lists now refuse is denied, so no request waits unseen.
+   */
+  async function moveOn(org: Org, s: Session, requestId: string) {
+    let r = await readRequest(db, org.id, requestId);
+    if (!r || r.state !== "pending" || !r.nda_accepted_at) return;
+    const pendingGuard = { sql: "EXISTS (SELECT 1 FROM access_requests WHERE org_id = ? AND id = ? AND state = 'pending')", args: [org.id, r.id] as (string | number)[] };
+    const p = await pageContent(org);
+    const gated = new Map((p ? await listed(org, p.content) : []).filter((i) => i.tier !== "public").map((i) => [i.id, i.tier]));
+    const wanted = JSON.parse(r.evidence_ids_json) as string[];
+    const keep = wanted.filter((id) => gated.has(id));
+    if (!keep.length) {
+      // Nothing asked for is on offer any more: the request ends, said once.
+      await db.batch([
+        enqueueIf(db, requestEvent(ACCESS_EVENT_TYPES.expired, r, "canceled", "expired"), now(), pendingGuard),
+        db.prepare("UPDATE access_requests SET state = 'expired', decided_at = ? WHERE org_id = ? AND id = ? AND state = 'pending'").bind(iso(now()), org.id, r.id),
+      ]);
+      return;
+    }
+    const tier: RequestRow["tier"] = r.tier === "approval" || keep.some((id) => gated.get(id) === "approval") ? "approval" : "nda";
+    if (keep.length !== wanted.length || tier !== r.tier) {
+      await db.prepare("UPDATE access_requests SET evidence_ids_json = ?, tier = ? WHERE org_id = ? AND id = ? AND state = 'pending'").bind(JSON.stringify(keep), tier, org.id, r.id).run();
+      r = await readRequest(db, org.id, r.id);
+      if (!r || r.state !== "pending") return;
+    }
+    let toPerson = r.tier === "approval";
+    if (!toPerson) {
+      const email = deps.keys ? await viewerEmail(db, deps.keys, org.id, s.viewerId) : null;
+      if (!email || !(await addressAllowed(db, deps.keys, org.id, email))) {
+        // The lists no longer allow this address: denied now, rather than left waiting with no card.
+        await db.batch([
+          enqueueIf(db, requestEvent(ACCESS_EVENT_TYPES.denied, r, "canceled", "denied"), now(), pendingGuard),
+          db.prepare("UPDATE access_requests SET state = 'denied', decided_by = ?, decided_at = ? WHERE org_id = ? AND id = ? AND state = 'pending'").bind(SYSTEM.id, iso(now()), org.id, r.id),
+        ]);
+        return;
+      }
+      if (await heldBack(db, org.id, s.viewerId)) toPerson = true;
+      else if (await issueGrant(db, r, SYSTEM, "candor", {}, now())) return;
+    }
+    // A person decides: the work card goes to the Inbox from the outbox, once.
+    const now2 = await readRequest(db, org.id, r.id);
+    if (!toPerson || !now2 || now2.state !== "pending") return;
+    const guardCard = { sql: "EXISTS (SELECT 1 FROM access_requests WHERE org_id = ? AND id = ? AND state = 'pending' AND work_urn IS NULL)", args: [org.id, r.id] as (string | number)[] };
+    await db.batch([
+      enqueueIf(db, requestEvent(ACCESS_EVENT_TYPES.requested, now2, "open", "requested", { evidenceCount: (JSON.parse(now2.evidence_ids_json) as string[]).length }), now(), guardCard),
+      db.prepare("UPDATE access_requests SET tier = 'approval', work_urn = ? WHERE org_id = ? AND id = ? AND state = 'pending' AND work_urn IS NULL").bind(`urn:admetos:candor:access_request:${r.id}`, org.id, r.id),
+    ]);
+  }
 
   /** Answer where the guest's request stands now. */
   async function afterStep(c: Context, org: Org, s: Session) {
@@ -545,6 +608,8 @@ export function createPortal(deps: PortalDeps) {
     if (!g) return { ok: false, res: refuse(c, "access_ended", org) };
     const email = await viewerEmail(db, deps.keys, org.id, s.viewerId);
     if (!email) return { ok: false, res: refuse(c, "access_ended", org) };
+    // An address the workspace refused, singly or by domain, reads nothing more, whatever its grant says.
+    if (!(await addressAllowed(db, deps.keys, org.id, email))) return { ok: false, res: refuse(c, "access_ended", org) };
     const out: GrantOutcome = checkGrant(
       await domainRules(db, org.id),
       { state: g.state, email, evidenceIds: JSON.parse(g.evidence_ids_json) as string[], expiresAt: Date.parse(g.expires_at), maxViews: g.max_views, allowDownload: g.allow_download === 1 && ev.allow_download === 1, ndaRevision: g.nda_revision },

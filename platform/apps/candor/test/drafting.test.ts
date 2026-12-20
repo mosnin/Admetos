@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { gatewayDrafter, sanitizeDrafts, type DraftRequest, type Drafter } from "../src/drafting.js";
-import { METERS, PRICES } from "../src/meter.js";
+import { drainMeter, HOLD_LAPSE_MS, METERS, PRICES } from "../src/meter.js";
 import { ADA, ORG_A, world, type World } from "./harness.js";
 import { getReview, importReview, POLICY } from "./review-kit.js";
 
@@ -59,6 +59,25 @@ describe("LLM drafting is off by default", () => {
   });
 });
 
+describe("an agent proposing onto an item, opted in", () => {
+  it("an uncited proposal goes to a person as needs_human; a cited one is drafted by the agent; neither is approved", async () => {
+    const w = await world();
+    await optIn(w);
+    const r = (await importReview(w)).res.body.review;
+    const [first, second] = (await getReview(w, r.id)).items;
+    const propose = async (item: { urn: string }, citations: string[]) =>
+      (await w.call("POST", "/mcp", await w.agentToken(), { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "answer_propose", arguments: { review: r.urn, item: item.urn, text: "Yes.", citations } } }, { "admetos-receipt-id": "rcp_0123456789" })).body.result;
+    const uncited = await propose(first!, []);
+    expect(uncited.isError).toBeUndefined();
+    expect(uncited.structuredContent.item).toMatchObject({ state: "needs_human", reason: "uncited", draftedBy: "agent" });
+    const cited = await propose(second!, [POLICY]);
+    expect(cited.structuredContent.item).toMatchObject({ state: "drafted", draftedBy: "agent", citations: [POLICY] });
+    const after = await getReview(w, r.id);
+    expect(after.items.some((i) => i.state === "approved")).toBe(false);
+    expect(after.items.find((i) => i.id === first!.id)).toMatchObject({ state: "needs_human", reason: "uncited" });
+  });
+});
+
 describe("opted in", () => {
   it("sends only text and URNs, reads nothing from Drive, and holds then captures candor.answer_draft per drafted item", async () => {
     const fake = fakeDrafter();
@@ -81,6 +100,8 @@ describe("opted in", () => {
     const [hold] = [...w.wallet.holds.values()];
     expect(hold).toMatchObject({ org: ORG_A, meter: METERS.answerDraft, micros: PRICES[METERS.answerDraft] * 3, captured: PRICES[METERS.answerDraft] * 3 });
     expect(w.rows("SELECT meter, quantity FROM meter_outbox WHERE meter = ?", METERS.answerDraft)).toEqual([{ meter: METERS.answerDraft, quantity: 3 }]);
+    // Marked taken only because the capture succeeded.
+    expect(w.rows("SELECT sent_at FROM meter_outbox WHERE meter = ?", METERS.answerDraft)[0].sent_at).not.toBeNull();
     // A draft is a proposal: a person still approves each item.
     expect((await getReview(w, r.id)).items.some((i) => i.state === "approved")).toBe(false);
   });
@@ -99,6 +120,27 @@ describe("opted in", () => {
     // Approving it as it stands is refused the same way.
     const first = d.body.items[0];
     expect((await w.call("POST", `/v1/reviews/${r.id}/items/${first.id}/approve`, await w.personToken(ADA, "admin"), {})).body.error).toBe("uncited");
+  });
+
+  it("a capture billing does not take leaves the charge unsent, and the drain charges it once after the hold lapses", async () => {
+    const fake = fakeDrafter();
+    const w = await world({ drafter: fake.drafter });
+    await optIn(w);
+    const r = (await importReview(w)).res.body.review;
+    const settle = w.wallet.port.settle;
+    w.wallet.port.settle = async () => {
+      throw new Error("billing answered 503");
+    };
+    const d = await w.call("POST", `/v1/reviews/${r.id}/draft`, await w.personToken(ADA, "admin"), { useDrafter: true });
+    expect(d.status, JSON.stringify(d.body)).toBe(200);
+    w.wallet.port.settle = settle;
+    const row = w.rows("SELECT idempotency_key, quantity, micros, sent_at, next_at FROM meter_outbox WHERE meter = ?", METERS.answerDraft)[0];
+    expect(row).toMatchObject({ quantity: 3, micros: PRICES[METERS.answerDraft] * 3, sent_at: null });
+    // Not before the hold lapses: a capture still in flight is not raced.
+    expect((await drainMeter(w.d1, w.wallet.port, w.now())).sent).toBe(0);
+    expect((await drainMeter(w.d1, w.wallet.port, w.now() + HOLD_LAPSE_MS + 1000)).sent).toBe(1);
+    expect(w.wallet.charges.get(row.idempotency_key)).toMatchObject({ micros: PRICES[METERS.answerDraft] * 3, quantity: 3 });
+    expect((await drainMeter(w.d1, w.wallet.port, w.now() + 2 * HOLD_LAPSE_MS)).sent).toBe(0);
   });
 
   it("the drafter failing releases the hold and changes nothing", async () => {

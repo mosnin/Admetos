@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ANSWER_EVENT_TYPES } from "../src/events.js";
-import { ADA, BOB, world } from "./harness.js";
+import { ADA, BOB, ORG_A, ORG_B, world } from "./harness.js";
 import { getReview, importReview, outbox, POLICY } from "./review-kit.js";
 
 /**
@@ -27,6 +27,21 @@ describe("the answer library", () => {
     expect(ok.status).toBe(200);
     expect(ok.body.answer).toMatchObject({ state: "approved", version: 2, approvedVersion: 2, citations: [POLICY] });
     expect(outbox(w, ANSWER_EVENT_TYPES.approved)).toHaveLength(1);
+  });
+
+  it("one workspace's admin can neither approve nor retire another's answer", async () => {
+    const w = await world();
+    const inB = await propose(w, [POLICY], await w.personToken(ADA, "admin", ORG_B));
+    expect(inB.status).toBe(201);
+    const id = inB.body.answer.id;
+    const before = w.rows("SELECT * FROM answers WHERE org_id = ?", ORG_B);
+    const adminA = await w.personToken(ADA, "admin", ORG_A);
+    expect((await w.call("POST", `/v1/answers/${id}/approve`, adminA, {})).status).toBe(404);
+    expect((await w.call("POST", `/v1/answers/${id}/approve`, adminA, { text: "Yes.", citations: [POLICY] })).status).toBe(404);
+    expect((await w.call("POST", `/v1/answers/${id}/retire`, adminA, {})).status).toBe(404);
+    expect(w.rows("SELECT * FROM answers WHERE org_id = ?", ORG_B)).toEqual(before);
+    expect(w.rows("SELECT count(*) AS n FROM answer_versions WHERE org_id = ?", ORG_B)[0].n).toBe(1);
+    expect(w.rows("SELECT count(*) AS n FROM answers WHERE org_id = ?", ORG_A)[0].n).toBe(0);
   });
 
   it("approval refuses an agent, another app and a member; a member may propose", async () => {

@@ -93,9 +93,13 @@ describe("Admetos conformance", () => {
             const r = await w.call("POST", "/v1/evidence", admin, { driveUrn: w.drive.urn(f), title: "Report", tier: "nda" });
             return { evidence: r.body.evidence.urn, tier: "public" };
           },
-          // As an agent through the gateway: Govern's receipt rides along, as the gateway sends it.
+          // Through the gateway, with Govern's receipt as the gateway sends it. Candor holds every agent call to the floor
+          // whatever its receipt (mcp.ts), so the external tool's round trip is a person's: an admin through the gateway.
           async call(tool, args) {
-            const t = await iss.agentToken({ audience: "urn:admetos:app:candor", agent: { id: TEST_AGENT.id, name: "Test" }, org: TEST_ORG.id, scope: "drive:app" });
+            const t =
+              tool === "evidence_set_tier"
+                ? await w.personToken("usr_conformance_admin", "admin", TEST_ORG.id)
+                : await iss.agentToken({ audience: "urn:admetos:app:candor", agent: { id: TEST_AGENT.id, name: "Test" }, org: TEST_ORG.id, scope: "drive:app" });
             const res = await w.app.request("https://candor.sh/mcp", {
               method: "POST",
               headers: { authorization: `Bearer ${t}`, "content-type": "application/json", [RECEIPT_ID_HEADER]: "rcp_conformance" },

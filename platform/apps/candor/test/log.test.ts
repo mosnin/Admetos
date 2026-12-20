@@ -53,6 +53,22 @@ describe("what may enter the log", () => {
     expect(() => assertLoggable({ ...viewed(1), data: { ip: "2001:db8:85a3:0:0:8a2e:370:7334" } })).toThrow(/network/);
   });
 
+  it("the append itself refuses an address or a network address, and writes nothing", async () => {
+    const { d1, raw } = testD1();
+    await expect(appendLog(d1, ORG, { ...viewed(1), data: { by: "x@y.example" } }, { now: NOW })).rejects.toThrow(/email/);
+    await expect(appendLog(d1, ORG, { ...viewed(1), data: { from: "203.0.113.7" } }, { now: NOW })).rejects.toThrow(/network/);
+    expect(raw.prepare("SELECT count(*) AS n FROM disclosure_log").get()).toEqual({ n: 0 });
+  });
+
+  it("takes any receipt the gateway's header may carry, '~' included, and refuses one of another shape", async () => {
+    const { d1 } = testD1();
+    const out = await appendLog(d1, ORG, viewed(1), { now: NOW, receiptId: "rcp~0123.abc:1" });
+    expect(out.appended).toBe(true);
+    expect((await readLog(d1, ORG, 1, 1))[0]!.entry.receipt).toBe("rcp~0123.abc:1");
+    await expect(appendLog(d1, ORG, viewed(2), { now: NOW, receiptId: "not a receipt" })).rejects.toThrow(/receipt/);
+    await expect(appendLog(d1, ORG, viewed(2), { now: NOW, receiptId: "r".repeat(101) })).rejects.toThrow(/receipt/);
+  });
+
   it("an export and an erasure leave no address in the stored chain", async () => {
     const { d1, raw } = testD1();
     const k = await guestKeys();
@@ -142,6 +158,32 @@ describe("the chain", () => {
     raw.prepare("DELETE FROM disclosure_log WHERE org_id = ? AND seq = 5").run(ORG);
     raw.prepare("DELETE FROM disclosure_log WHERE org_id = ? AND seq = 2").run(ORG);
     expect(await verifyLog(d1, ORG, {}, new Map())).toMatchObject({ ok: false, firstBad: 2 });
+  });
+
+  it("detects entries cut from the end after an anchor, even with nothing after them", async () => {
+    const { d1, raw } = testD1();
+    const s = await signer();
+    await fill(d1, 8);
+    await anchorLog(d1, ORG, s, NOW);
+    raw.exec("DROP TRIGGER disclosure_log_no_delete");
+    raw.prepare("DELETE FROM disclosure_log WHERE org_id = ? AND seq >= 5").run(ORG);
+    expect(await verifyLog(d1, ORG, {}, s.verify)).toMatchObject({ ok: false, firstBad: 5, reason: "the chain is shorter than a signed anchor" });
+    // A range below the cut is refused the same way: the chain as a whole is short.
+    expect((await verifyLog(d1, ORG, { from: 1, to: 2 }, s.verify)).ok).toBe(false);
+    // And every entry gone.
+    raw.prepare("DELETE FROM disclosure_log WHERE org_id = ?").run(ORG);
+    expect((await verifyLog(d1, ORG, {}, s.verify)).ok).toBe(false);
+  });
+
+  it("detects recent entries cut from the start: a missing prefix passes only where a retention pass removed it", async () => {
+    const { d1, raw } = testD1();
+    await fill(d1, 6);
+    raw.exec("DROP TRIGGER disclosure_log_no_delete");
+    raw.prepare("DELETE FROM disclosure_log WHERE org_id = ? AND seq <= 2").run(ORG);
+    expect(await verifyLog(d1, ORG, {}, new Map())).toMatchObject({ ok: false, firstBad: 1 });
+    // A prune record for a different end, or a different hash, does not cover it either.
+    raw.prepare("INSERT INTO log_prunes (org_id, through_seq, through_hash, at) VALUES (?, 1, 'x', ?)").run(ORG, new Date(NOW).toISOString());
+    expect((await verifyLog(d1, ORG, {}, new Map())).ok).toBe(false);
   });
 
   it("concurrent appends stay one chain, with or without the writer's queue", async () => {

@@ -9,7 +9,7 @@
  *
  *   - reads are allowed by default            -> read tools pass the floor without a receipt
  *   - writes need approval, executed once     -> a person approves each item, at most once; no tool approves
- *   - destructive and exfiltrating are blocked-> no tool returns bytes or a URL; external tools need Govern's receipt; submit refuses every agent
+ *   - destructive and exfiltrating are blocked-> no tool returns bytes or a URL; external tools are refused to agents, receipt or not; submit refuses every agent
  *   - agents cannot loosen their guardrails   -> no member write route answers an agent; restricting a tier never loosens it
  *   - suspension and revocation are immediate -> agent.revoked refuses the agent's next call
  *   - other workspaces are not found          -> an agent in one org sees nothing of another
@@ -99,11 +99,12 @@ describe("agent guardrails", () => {
     expect((await getReview(w, res.body.review.id)).items.find((i) => i.id === item.id)!.draft).toBe("Yes, AES-256.");
   });
 
-  it("an external tool needs Govern's receipt, and submitting refuses every agent even with one", async () => {
+  it("an external tool is refused to an agent with or without a receipt, and submitting refuses every agent", async () => {
     const w = await world();
     const ev = await seed(w);
     const t = await w.agentToken();
     expect((await callTool(w, t, "evidence_set_tier", { evidence: ev.urn, tier: "public" })).body.result).toMatchObject({ isError: true, structuredContent: { error: "forbidden" } });
+    expect((await callTool(w, t, "evidence_set_tier", { evidence: ev.urn, tier: "public" }, RECEIPT)).body.result).toMatchObject({ isError: true, structuredContent: { error: "forbidden" } });
     expect(w.rows("SELECT tier FROM evidence")).toEqual([{ tier: "nda" }]);
     const { res } = await importReview(w);
     const submit = await callTool(w, t, "review_submit", { review: res.body.review.urn }, RECEIPT);

@@ -66,7 +66,7 @@ The files at 0.00%: `vitest.config.ts`, `packages/core/src/{index,policy,expr,an
 
 A file that ends up taking nothing from Atrium is written without the header and removed from the notice in the same commit.
 
-**Planned but not adapted:** `apps/api/src/tools/execute.ts` (Atrium's tool-call skeleton with its approvals table). In Candor, Govern decides an agent's call before the gateway forwards it, the platform's `floorRules` apply to a call without a receipt, and approvals are a person's routes; `src/mcp.ts` was written new on `apps/research` and there is no `src/execute.ts`.
+**Planned but not adapted:** `apps/api/src/tools/execute.ts` (Atrium's tool-call skeleton with its approvals table). In Candor, Govern decides an agent's call before the gateway forwards it, the platform's `floorRules` apply to every agent call (a receipt header is recorded, never trusted), and approvals are a person's routes; `src/mcp.ts` was written new on `apps/research` and there is no `src/execute.ts`.
 
 **Rewrite** (written new from Candor's spec; Atrium's file was not used as a base and the file carries no header):
 

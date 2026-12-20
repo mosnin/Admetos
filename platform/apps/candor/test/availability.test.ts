@@ -9,7 +9,7 @@ import { guest, setUpPortal } from "./portal-kit.js";
  * The human paths do not wait on the platform (ADR 0078 decision 11): a
  * reviewer asks, proves a code, accepts the NDA and reads; a person decides
  * and revokes; all of it while the bus refuses every event, Operate and
- * Govern are never reached and Billing is absent. Events wait in the outbox
+ * Govern are never reached and billing does not answer (and is never called). Events wait in the outbox
  * and go out once the bus answers. Drive down stops bytes, never a revoke.
  */
 const failingBus = (): BusPublisher & { calls: number } => {
@@ -46,6 +46,9 @@ describe("with the platform failing", () => {
     const w = await world();
     const p = await setUpPortal(w);
     const bus = failingBus();
+    // Billing is down too (the wallet is a port, not fetch): no person's path may wait on it or charge.
+    w.wallet.state.down = true;
+    const callsBefore = w.wallet.calls.length;
 
     const g = guest(w, "acme");
     expect((await g.reach("rev@customer.example", [p.approval.id])).body.error).toBe("awaiting_approval");
@@ -60,6 +63,7 @@ describe("with the platform failing", () => {
     expect((await g.req("GET", `/e/${p.approval.id}/bytes`)).status).toBe(401);
 
     expect(fetch).not.toHaveBeenCalled();
+    expect(w.wallet.calls.slice(callsBefore)).toEqual([]);
     expect(bus.calls).toBeGreaterThan(0);
     expect(pending(w)).toEqual(expect.arrayContaining([ACCESS_EVENT_TYPES.requested, ACCESS_EVENT_TYPES.granted, ACCESS_EVENT_TYPES.revoked]));
     expect(w.rows("SELECT count(*) AS n FROM outbox WHERE status = 'sent'")[0].n).toBe(0);

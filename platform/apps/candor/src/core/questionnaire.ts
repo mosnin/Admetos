@@ -162,6 +162,8 @@ const clean = (s: string | undefined) => (s ?? "").replace(/[\u0000-\u0008\u000b
  * malformed `when` expressions are problems: a review is imported whole or
  * not at all, so the caller refuses a table with any.
  */
+// Problems name the row and the column, never a cell's value: they reach agents as a tool's error, and the cells
+// are the customer's words (ADR 0078 decision 8; `review_import` declares its output trusted).
 export function rowsFromTable(table: readonly (readonly string[])[]): { rows: QuestionRow[]; problems: ImportProblem[] } {
   const problems: ImportProblem[] = [];
   const header = table[0];
@@ -194,13 +196,13 @@ export function rowsFromTable(table: readonly (readonly string[])[]): { rows: Qu
     }
     const id = normalizeRowId(get("id")) || `r${sourceRow}`;
     if (seen.has(id)) {
-      problems.push({ row: sourceRow, message: `the id ${id} is used twice` });
+      problems.push({ row: sourceRow, message: "its id is used by an earlier row" });
       continue;
     }
     seen.add(id);
     const answerType = normalizeAnswerType(get("answerType"));
     if (!answerType) {
-      problems.push({ row: sourceRow, message: `unknown answer type: ${get("answerType").slice(0, 40)}` });
+      problems.push({ row: sourceRow, message: "the answer type is not one of yes/no, text, choice or evidence" });
       continue;
     }
     const row: Record<string, unknown> = { id, section: section.slice(0, QUESTIONNAIRE_LIMITS.section), text, answerType, sourceRow };
@@ -223,7 +225,7 @@ export function rowsFromTable(table: readonly (readonly string[])[]): { rows: Qu
     }
     const checked = QuestionRow.safeParse(row);
     if (!checked.success) {
-      problems.push({ row: sourceRow, message: checked.error.issues.map((i) => `${i.path.join(".") || "row"}: ${i.message}`).join("; ") });
+      problems.push({ row: sourceRow, message: [...new Set(checked.error.issues.map((i) => `${i.path.join(".") || "row"}: not valid`))].join("; ") });
       continue;
     }
     rows.push(checked.data);
@@ -243,7 +245,7 @@ export function parseWhen(cell: string): { ok: true; expr: Expr } | { ok: false;
   const e = exprSchema.safeParse(raw);
   if (!e.success) return { ok: false, message: "not an expression" };
   if (exprDepth(e.data) > MAX_EXPR_DEPTH) return { ok: false, message: "nested too deeply" };
-  for (const p of exprPaths(e.data)) if (!/^answers\.[A-Za-z0-9_]+$/.test(p)) return { ok: false, message: `reads ${p}; only answers.<row id>` };
+  for (const p of exprPaths(e.data)) if (!/^answers\.[A-Za-z0-9_]+$/.test(p)) return { ok: false, message: "reads something other than answers.<row id>" };
   return { ok: true, expr: e.data };
 }
 

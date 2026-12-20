@@ -65,7 +65,9 @@ describe("rows from a table", () => {
       ["e", "Six?", "text", "", '{"op":"eq","path":"env.SECRET","value":"x"}'],
     ]);
     expect(problems.map((p) => p.row)).toEqual([3, 4, 5, 6, 7]);
-    expect(problems[0]!.message).toContain("used twice");
+    expect(problems[0]!.message).toContain("used by an earlier row");
+    // A problem names the row and the column, never the cell: the customer's words never reach an agent as an error.
+    for (const p of problems) expect(p.message).not.toMatch(/hieroglyph|env\.SECRET|{not json/);
   });
 
   it("needs a question column, and at least one question", () => {

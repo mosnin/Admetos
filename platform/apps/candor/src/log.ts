@@ -20,10 +20,14 @@
  *   only while a condition holds, read in the same transaction, so a
  *   decision made twice is logged once.
  * - Retention (`pruneLog`) removes a prefix older than the workspace's
- *   retention, never the head; verification then starts from the first
- *   entry kept, trusting its stored previous hash.
+ *   retention, never the head, and records where it stopped in the
+ *   append-only `log_prunes`; verification then starts from the first entry
+ *   kept, and accepts the missing prefix only when a prune names exactly
+ *   that entry and hash.
+ * - A chain shorter than any signed anchor fails verification: entries cut
+ *   from the end are detected even when nothing after them remains.
  */
-import { canonicalJson } from "@admetos/contracts";
+import { canonicalJson, ReceiptId } from "@admetos/contracts";
 import {
   GENESIS,
   MAX_VERIFY,
@@ -65,7 +69,8 @@ const isConflict = (err: unknown) => /UNIQUE|PRIMARY KEY|constraint failed/i.tes
 /** Append one entry to `org`'s chain. Returns its seq and hash, and whether it was written (false only when `guard` did not hold). */
 export async function appendLog(db: D1Database, org: string, input: LogInput, opts: AppendOptions): Promise<{ seq: number; hash: string; appended: boolean }> {
   assertLoggable(input);
-  if (opts.receiptId !== undefined && !/^[A-Za-z0-9_.:-]{1,200}$/.test(opts.receiptId)) throw new Error("malformed receipt id");
+  // The same shape the gateway sends and `receiptOf` accepts (contracts' ReceiptId), so a well-formed receipt never fails an append.
+  if (opts.receiptId !== undefined && !ReceiptId.safeParse(opts.receiptId).success) throw new Error("malformed receipt id");
   for (let attempt = 1; ; attempt++) {
     const h = await head(db, org);
     const entry: LogEntry = { ...input, seq: h.seq + 1, at: iso(opts.now), ...(opts.receiptId ? { receipt: opts.receiptId } : {}) };
@@ -183,9 +188,31 @@ export async function verifyLog(
   const first = await db.prepare("SELECT seq, prev_hash FROM disclosure_log WHERE org_id = ? ORDER BY seq LIMIT 1").bind(org).first<{ seq: number; prev_hash: string }>();
   // A prefix removed by retention: start at the first entry kept, from the previous hash it stores.
   const pruned = first && first.seq > 1 ? { through: first.seq - 1, prevHash: first.prev_hash } : null;
+  const prunedNote = pruned ? { prunedThrough: pruned.through } : {};
+  const bad = (firstBad: number, reason: string): VerifyReport => ({ ok: false, from: Math.max(1, Math.trunc(range.from ?? 1)), to: top.seq, head: null, anchor: null, firstBad, reason, ...prunedNote });
+
+  // Entries cut from the end leave a chain shorter than an anchor that was signed over it.
+  const highest = await latestAnchor(db, org);
+  if (highest && highest.seq > top.seq) return bad(top.seq + 1, "the chain is shorter than a signed anchor");
+  if (!first && highest) return bad(1, "the chain is shorter than a signed anchor");
+
+  if (pruned) {
+    // A missing prefix is retention only where a prune recorded exactly this end and hash.
+    const mark = await db
+      .prepare("SELECT through_seq, through_hash FROM log_prunes WHERE org_id = ? ORDER BY through_seq DESC LIMIT 1")
+      .bind(org)
+      .first<{ through_seq: number; through_hash: string }>();
+    if (!mark || mark.through_seq !== pruned.through || mark.through_hash !== pruned.prevHash) return bad(1, "entries are missing at the start of the chain and no retention pass removed them");
+    // An anchor signed over the last entry removed must name the hash the first kept entry chains from.
+    const at = await latestAnchor(db, org, pruned.through);
+    if (at && at.seq === pruned.through) {
+      const key = verifyKeys.get(at.kid);
+      if (at.headHash !== pruned.prevHash || key === undefined || !(await verifyAnchor(key, at))) return bad(at.seq, "the anchor does not match the chain or its signature");
+    }
+  }
+
   const from = Math.max(1, Math.trunc(range.from ?? 1), pruned ? pruned.through + 1 : 1);
   const wanted = Math.min(top.seq, Math.trunc(range.to ?? top.seq));
-  const prunedNote = pruned ? { prunedThrough: pruned.through } : {};
   if (wanted < from) return { ok: true, from, to: wanted, head: null, anchor: null, ...prunedNote };
   const to = Math.min(wanted, from + MAX_VERIFY - 1);
   let before = { seq: 0, hash: GENESIS };
@@ -227,8 +254,14 @@ export async function pruneLog(db: D1Database, org: string, retentionDays: numbe
   const firstNew = await db.prepare("SELECT min(seq) AS seq FROM disclosure_log WHERE org_id = ? AND at >= ?").bind(org, cutoff).first<{ seq: number | null }>();
   const through = Math.min(top.seq - 1, (firstNew?.seq ?? top.seq + 1) - 1);
   if (through < 1) return 0;
-  const res = await db.prepare("DELETE FROM disclosure_log WHERE org_id = ? AND seq <= ? AND at < ?").bind(org, through, cutoff).run();
-  return res.meta.changes ?? 0;
+  const last = await db.prepare("SELECT hash FROM disclosure_log WHERE org_id = ? AND seq = ? AND at < ?").bind(org, through, cutoff).first<{ hash: string }>();
+  if (!last) return 0;
+  // The removal and the record of where it stopped commit together: verification accepts this prefix and no other.
+  const [res] = await db.batch([
+    db.prepare("DELETE FROM disclosure_log WHERE org_id = ? AND seq <= ? AND at < ?").bind(org, through, cutoff),
+    db.prepare("INSERT OR IGNORE INTO log_prunes (org_id, through_seq, through_hash, at) VALUES (?, ?, ?, ?)").bind(org, through, last.hash, iso(now)),
+  ]);
+  return (res as D1Result).meta.changes ?? 0;
 }
 
 /**

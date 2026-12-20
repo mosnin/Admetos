@@ -19,6 +19,7 @@ const TABLES = [
   "grant_hits",
   "grants",
   "log_anchors",
+  "log_prunes",
   "member_sessions",
   "members",
   "meter_outbox",
@@ -40,13 +41,33 @@ const TABLES = [
   "viewers",
 ];
 
-const APPEND_ONLY = ["disclosure_log", "log_anchors", "nda_acceptances", "nda_texts", "trust_page_versions", "answer_versions"];
+const APPEND_ONLY = ["disclosure_log", "log_anchors", "log_prunes", "nda_acceptances", "nda_texts", "trust_page_versions", "answer_versions"];
 
 function schema() {
   const { raw, d1 } = testD1();
   const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((t) => t.name);
   const columns = (t: string) => raw.prepare(`SELECT name, type, "notnull" AS nn FROM pragma_table_info('${t}')`).all() as { name: string; type: string; nn: number }[];
   return { raw, d1, tables, columns };
+}
+
+/** Columns whose names say they could hold bytes, document text, key material, an address or a network address. */
+function offendingColumns(s: ReturnType<typeof schema>): string[] {
+  // The two sealed viewer columns; an idempotency key, which names a charge and is no key material; and the two
+  // texts the workspace's own people write (the NDA, an approved answer), which are not document text.
+  const allowed = new Set(["viewers.sealed_identity", "viewers.dek_wrapped", "meter_outbox.idempotency_key", "nda_texts.text", "answer_versions.text"]);
+  const suspicious = /(^|_)(bytes|blob|body|content|content_bytes|file_data|text|excerpt|extract|extracted_text|key|private_key|secret|password|email|ip|ip_address|address|token|phone)$/;
+  const out: string[] = [];
+  for (const t of s.tables) {
+    for (const c of s.columns(t)) {
+      const name = `${t}.${c.name}`;
+      if (c.type.toUpperCase() === "BLOB") out.push(name);
+      if (allowed.has(name)) continue;
+      // Keyed hashes (`_hmac`, `_hash`), sealed values (`sealed_`) and wrapped keys are the allowed forms.
+      if (/_(hmac|hash)$/.test(c.name) || c.name.startsWith("sealed_")) continue;
+      if (suspicious.test(c.name)) out.push(name);
+    }
+  }
+  return out;
 }
 
 // Recent: the log's and the NDA acceptances' DELETE triggers let rows past retention (365 days or more) go,
@@ -63,21 +84,8 @@ describe("the schema", () => {
     for (const t of s.tables) expect(s.columns(t).find((c) => c.name === "org_id"), t).toMatchObject({ nn: 1 });
   });
 
-  it("has no column that could hold bytes, keys, a raw address or a raw network address", () => {
-    const s = schema();
-    // The two sealed viewer columns, and an idempotency key, which names a charge and is no key material.
-    const allowed = new Set(["viewers.sealed_identity", "viewers.dek_wrapped", "meter_outbox.idempotency_key"]);
-    const suspicious = /(^|_)(bytes|blob|body|content_bytes|file_data|key|private_key|secret|password|email|ip|ip_address|address|token|phone)$/;
-    for (const t of s.tables) {
-      for (const c of s.columns(t)) {
-        const name = `${t}.${c.name}`;
-        expect(c.type.toUpperCase(), name).not.toBe("BLOB");
-        if (allowed.has(name)) continue;
-        // Keyed hashes (`_hmac`, `_hash`), sealed values (`sealed_`) and wrapped keys are the allowed forms.
-        if (/_(hmac|hash)$/.test(c.name) || c.name.startsWith("sealed_")) continue;
-        expect(suspicious.test(c.name), name).toBe(false);
-      }
-    }
+  it("has no column that could hold bytes, document text, keys, a raw address or a raw network address", () => {
+    expect(offendingColumns(schema())).toEqual([]);
   });
 
   it("refuses an approved answer version without a citation", () => {
@@ -88,6 +96,23 @@ describe("the schema", () => {
     expect(() => insert("approved", "not json")).toThrow(/CHECK|JSON/i);
     expect(() => insert("needs_human", "[]")).not.toThrow();
     expect(() => insert("approved", '["urn:admetos:candor:evidence:ev_1"]')).not.toThrow();
+  });
+
+  it("the column check catches a new column that could hold document text", () => {
+    const s = schema();
+    s.raw.exec("ALTER TABLE evidence ADD COLUMN extracted_text TEXT; ALTER TABLE evidence ADD COLUMN excerpt TEXT; ALTER TABLE review_items ADD COLUMN content TEXT");
+    expect(offendingColumns(s)).toEqual(["evidence.extracted_text", "evidence.excerpt", "review_items.content"]);
+  });
+
+  it("keeps disclosure receipts for the retention period, in the database too", () => {
+    const { raw } = schema();
+    const old = new Date(Date.now() - 400 * 86_400_000).toISOString();
+    const insert = raw.prepare("INSERT INTO disclosures (org_id, id, grant_id, evidence_id, evidence_version, viewer_id, session_hash, ip_hmac, first_at, last_at) VALUES ('org_a', ?, 'grt_1', 'ev_1', 'v1', 'vwr_1', ?, 'iph', ?, ?)");
+    insert.run("dsc_new", "s1", AT, AT);
+    insert.run("dsc_old", "s2", old, old);
+    expect(() => raw.prepare("DELETE FROM disclosures WHERE id = 'dsc_new'").run()).toThrow(/retention/);
+    raw.prepare("DELETE FROM disclosures WHERE id = 'dsc_old'").run();
+    expect((raw.prepare("SELECT id FROM disclosures").all() as { id: string }[]).map((r) => r.id)).toEqual(["dsc_new"]);
   });
 
   it("keeps retention at 365 days or more", () => {
@@ -106,6 +131,7 @@ describe("append-only tables", () => {
       INSERT INTO nda_texts (org_id, revision, text, text_hash, created_by, created_at) VALUES ('org_a', 1, 'The NDA.', 'th', 'usr_a', '${AT}');
       INSERT INTO trust_page_versions (org_id, page_id, version, content_json, created_by, created_at) VALUES ('org_a', 'tp_1', 1, '{}', 'usr_a', '${AT}');
       INSERT INTO answer_versions (org_id, answer_id, version, text, citations_json, state, created_by, created_at) VALUES ('org_a', 'ans_1', 1, 'Yes.', '["urn:x"]', 'approved', 'usr_a', '${AT}');
+      INSERT INTO log_prunes (org_id, through_seq, through_hash, at) VALUES ('org_a', 1, 'h1', '${AT}');
     `);
     return s;
   }

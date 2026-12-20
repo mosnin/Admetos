@@ -3,7 +3,7 @@ import { orgClaim } from "@admetos/conformance";
 import { AppManifest, compensationFor, MCP_TOOL_SCOPES_META, RECEIPT_ID_HEADER, UNTRUSTED_OUTPUT_META } from "@admetos/contracts";
 import { CANDOR_AUDIENCE } from "../src/ids.js";
 import { TOOLS, toolDeclarations } from "../src/tools.js";
-import { ADA, BOB, ORG_A, ORG_B, manifest, world, type World } from "./harness.js";
+import { ADA, AGENT, BOB, ORG_A, ORG_B, manifest, world, type World } from "./harness.js";
 
 /**
  * The MCP surface (ADR 0078 decision 8, "Invariants, as tests"): the
@@ -100,15 +100,31 @@ describe("an agent's calls", () => {
     expect((await callTool(w, t, "evidence_restrict_tier", { evidence: ev.urn, tier: "approval" })).body.result.structuredContent).toEqual({ evidence: ev.urn, tier: "approval", previousTier: "nda" });
   });
 
-  it("with the gateway's receipt, sets the tier, answers the previous one, and its declared inverse puts it back", async () => {
+  it("a receipt header does not lift the floor: a forged one, or a real one, never lets an agent publish", async () => {
     const w = await world();
     const ev = await seed(w);
     const t = await w.agentToken();
+    // Any receipt-shaped value is accepted by the header's shape check; none of them is an authority.
+    for (const receipt of [RECEIPT, { [RECEIPT_ID_HEADER]: "x" }, { [RECEIPT_ID_HEADER]: "rcp~forged" }]) {
+      expect((await callTool(w, t, "evidence_set_tier", { evidence: ev.urn, tier: "public" }, receipt)).body.result).toMatchObject({ isError: true, structuredContent: { error: "forbidden" } });
+    }
+    expect(w.rows("SELECT tier FROM evidence")).toEqual([{ tier: "nda" }]);
+    expect(w.rows("SELECT type FROM outbox WHERE type LIKE '%evidence.updated'")).toHaveLength(0);
+    // Even past the floor, the service itself never lets an agent make an item public.
+    const { createEvidence } = await import("../src/evidence.js");
+    const direct = await createEvidence({ db: w.d1, drive: w.drive.port, now: w.now }).setTier({ org: ORG_A, kind: "agent", id: AGENT.id, app: null, scopes: ["drive:app"], role: null, issuedAt: 0, kid: null }, ev.urn, "public");
+    expect(direct).toMatchObject({ ok: false, code: "forbidden" });
+  });
+
+  it("an owner sets the tier through the gateway, answers the previous one, and its declared inverse puts it back", async () => {
+    const w = await world();
+    const ev = await seed(w);
+    const t = await w.personToken(ADA, "admin");
     const r = await callTool(w, t, "evidence_set_tier", { evidence: ev.urn, tier: "public" }, RECEIPT);
     expect(r.body.result.structuredContent).toEqual({ evidence: ev.urn, tier: "public", previousTier: "nda" });
     expect((await callTool(w, t, "evidence_get", { evidence: ev.urn })).body.result.structuredContent.tier).toBe("public");
     expect(w.rows("SELECT type FROM outbox WHERE type LIKE '%evidence.updated'")).toHaveLength(1);
-    const back = await callTool(w, t, "evidence_restrict_tier", { evidence: ev.urn, tier: r.body.result.structuredContent.previousTier });
+    const back = await callTool(w, await w.agentToken(), "evidence_restrict_tier", { evidence: ev.urn, tier: r.body.result.structuredContent.previousTier });
     expect(back.body.result.structuredContent).toEqual({ evidence: ev.urn, tier: "nda", previousTier: "public" });
   });
 

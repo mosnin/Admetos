@@ -95,6 +95,10 @@ Every table has `org_id TEXT NOT NULL`; every query filters on it. Times are ISO
 
 `answers` gains `question`, `question_norm`, `section_norm`, `answer_type`, `approved_version` (the version offered to reviews), `created_by` and `updated_at`, with an index for the matcher; `reviews` gains `recipient_domain`, `item_count`, `source_version_id` (the Drive version read), `submitted_by`, `archived_at` and `updated_at`; `review_items` gains `position`, `drafted_by` (`matcher`, `drafter`, `agent`, `person`), `reason` (`no_match`, `uncited`, `stale`, `drafting_disabled`), `approved_by`, `approved_at` and `updated_at`, unique on `(org_id, item_id)`; `meter_outbox` gains `micros`, `agent_id`, `refused_at` and `refused_code`.
 
+### Review round 1 (`migrations/0005_hardening.sql`)
+
+`org_settings.deny_email_hmacs_json` (single refused addresses, as the workspace-scoped keyed hash `viewers.email_hmac` uses; `PUT /v1/settings {denyEmails: {add?, remove?}}`, owners and admins; the settings answer only `deniedEmails`, a count); `meter_outbox.next_at` (an unanswered charge backs off from one minute, doubling, to six hours, for 30 tries, about five days, then is logged as abandoned; a drafting charge is recorded unsent and marked sent when its capture succeeds, and the drain charges it with the capture's key after the hold lapses); `log_prunes` (append-only); a retention delete trigger on `disclosures`.
+
 ### Imported question rows
 
 `{id, section, text, answerType: "yes_no" | "text" | "choice" | "evidence_ref", options?, when?: Expr, sourceRow}`. `when` is the ported expression language, reading only `answers.<row id>` (the approved answers so far; a yes/no answer reads as `yes` or `no`); the language has no regular-expression operator, so `isSafeRegex` has nothing to check. At most 2,000 rows a review, 4,000 characters a question, 5 MB a file.
@@ -136,7 +140,7 @@ Members (OIDC session; owners and admins unless said):
 | `POST /v1/answers` | `{text, citations, question?, section?, answerType?, review?, item?}` | 201; a library proposal (`draft`, or `needs_human` without a resolving citation), or a draft onto one item of a review (any member) |
 | `POST /v1/answers/:id/approve` | `{text?, citations?}` | `{answer}`; person only; a new approved version, cite or reject |
 | `POST /v1/answers/:id/retire` | | `{answer}`; person only; drafts that came from it go back to a person |
-| `GET`, `PUT /v1/settings` | `{retentionDays?, llmOptIn?, domainAllow?, domainDeny?, nda?}` | `{settings}` |
+| `GET`, `PUT /v1/settings` | `{retentionDays?, llmOptIn?, domainAllow?, domainDeny?, denyEmails?: {add?, remove?}, nda?}` | `{settings}` (`deniedEmails` is a count; refused addresses are never shown) |
 | `GET /v1/viewers?email=` | | `{viewer: {id, pseudonym} or null}`: the viewer an address names, for a data request |
 | `GET /v1/viewers/:id/export`, `POST /v1/viewers/:id/erase` | | the viewer's data (identity, requests, grants, NDA acceptances, disclosures); `{erased: true}`. Both logged; erase also deletes the viewer's renditions |
 | `GET /v1/log/verify` | `?from=&to=` (at most 10,000 entries) | `{ok, head, anchor, firstBad?, next?, prunedThrough?}` |
@@ -167,23 +171,23 @@ Declared names (the gateway prefixes `candor_`). Every schema is `type: object` 
 | `evidence_get` | read, trusted; what `evidence_set_tier` is observed through | `evidence` |
 | `evidence_set_tier` | external, `facts: [{tier: enum}]`, `target: evidence`, `cardinality.records: 1`, `compensation: evidence_restrict_tier` with the previous tier, `observe: evidence_get` on `tier` | `evidence`, `tier` |
 | `evidence_restrict_tier` | write, `facts: [{tier: enum nda, approval}]`, `target: evidence`, compensation `manual`; refuses a tier that loosens the item | `evidence`, `tier` |
-| `access_requests_list` | read, untrusted | `state?`, `cursor?` |
-| `access_grant` | external, `facts: [{domain}, {count}]`, `cardinality.recipients: 1`, `target: access_request`, `compensation: access_revoke` | `access_request`, `expiresInDays?`, `maxViews?` |
-| `access_revoke` | write, `target: grant`, compensation `manual` | `grant` |
-| `disclosures_list` | read, untrusted | `evidence?`, `cursor?` |
-| `trust_page_propose` | write, `target: trust_page` | `baseVersion`, `content` |
-| `trust_page_publish` | external, `compensation: trust_page_rollback` | `changeset` |
-| `trust_page_rollback` | write | `version` |
+| `access_requests_list` | *deferred (Not yet)*: read, untrusted | `state?`, `cursor?` |
+| `access_revoke` | *deferred (Not yet)*: write, `target: grant`, compensation `manual` | `grant` |
+| `disclosures_list` | *deferred (Not yet)*: read, untrusted | `evidence?`, `cursor?` |
+| `trust_page_propose` | *deferred (Not yet)*: write, `target: trust_page` | `baseVersion`, `content` |
+| `trust_page_rollback` | *deferred (Not yet)*: write | `version` |
 | `review_list`, `review_get` | read, untrusted (the counterparty's questions) | `state?`, `cursor?`; `review` |
 | `review_import` | write, `cardinality.records: 1`, `compensation: review_archive` on `/result/review/urn`, `observe: review_get` on `state`, trusted | `source` (a Drive file URN), `scalarOrgUrn?`, `dealUrn?`, `recipientDomain?` |
 | `review_archive` | write, `target: review`, compensation `manual`, trusted | `review` |
 | `review_draft` | write, `target: review`, compensation `manual`, untrusted | `review`, `useDrafter?` |
-| `answers_search` | read, trusted (approved answers only) | `query`, `limit?` |
+| `answers_search` | read, untrusted (approved answers only; each carries the customer's question it answered) | `query`, `limit?` |
 | `answer_propose` | write, compensation `manual`, untrusted; onto an item only when the workspace opted in to drafting | `text`, `citations`, `review?`, `item?`, `question?`, `section?`, `answerType?` |
 | `review_submit` | external, `irreversible: true`, `facts: [{domain: recipientDomain}, {count: itemCount}]`, `cardinality: {records: 1, recipients: 1}`, `target: review`, compensation `none`, trusted; refuses every agent (`person_required`), so it exists only for the gateway's policy to see | `review`, `recipientDomain`, `itemCount` |
-| `disclosure_log_verify` | read, trusted | `from`, `to` |
+| `disclosure_log_verify` | *deferred (Not yet)*: read, trusted | `from`, `to` |
 
-`evidence_set_tier` is declared `external` because one of its values publishes; a call that does not lower the tier to `public` is still checked as external (ADR 0025: what is declared is checked strictly). The manifest schema refuses an external tool as its own inverse (taking a call back must stay inside the app), so its inverse is `evidence_restrict_tier`, a write that only ever makes an item harder to reach: undoing a publish restricts it back; undoing a tightening would loosen it, which only the external tool does, so that undo fails and a person decides. Every tool lists `_meta["com.admetos/scopes"]: ["drive:app"]`. An agent's call that arrives without `admetos-receipt-id` (not through the gateway) is held to `floorRules` in Candor: what the floor would not simply allow (any external or irreversible tool) is refused `forbidden`; the receipt is recorded, never checked as a grant. Candor never sets `com.admetos/untrusted-output`; the gateway does, from `output`. `access_grant` and `review_submit` are external because they deliver to someone outside the workspace. Agent calls to person-only operations (approving an answer, deciding a request) do not exist as tools.
+The tools marked deferred are not in `src/tools.ts` or the manifest's `mcp.tools`; the routes exist for people (ADR 0078 "Not yet", from M4). Deciding a request, granting access and publishing the trust page are a person's and get no tool at all (decision 7).
+
+`evidence_set_tier` is declared `external` because one of its values publishes; a call that does not lower the tier to `public` is still checked as external (ADR 0025: what is declared is checked strictly). The manifest schema refuses an external tool as its own inverse (taking a call back must stay inside the app), so its inverse is `evidence_restrict_tier`, a write that only ever makes an item harder to reach: undoing a publish restricts it back; undoing a tightening would loosen it, which only the external tool does, so that undo fails and a person decides. Every tool lists `_meta["com.admetos/scopes"]: ["drive:app"]`. Every agent call is held to `floorRules` in Candor, whatever `admetos-receipt-id` it carries: the header has a receipt's shape or not, and nothing more can be checked, so it is recorded, never taken as a grant. What the floor would not simply allow (any external or irreversible tool) is refused `forbidden` to an agent: `evidence_set_tier` and `review_submit` are run by people through the gateway until the gateway attests what it forwards (ADR 0078 decision 8). Candor never sets `com.admetos/untrusted-output`; the gateway does, from `output`. `review_submit` is external because it delivers to someone outside the workspace. Person-only operations (approving an answer, deciding a request, granting access, publishing the trust page) have no tool. A tool's error never repeats a questionnaire's cells: an import problem names the row and the column.
 
 ## Events
 
@@ -264,7 +268,7 @@ Per minute (ADR 0062, `durableObjectLimiter`): members 300 per caller and 600 pe
 
 ## Retention
 
-The disclosure log and NDA acceptances: at least 365 days, the org's `retention_days` if longer. Codes and sessions: at expiry; ended sessions an hour after they end. Renditions: at grant end (`sweepGrants`, which retries any Drive did not delete). Requests nobody decided: expired after 30 days. Reported disclosure receipts: with the log. Per-minute read counts: 2 days. The log loses only its oldest prefix and never its head; verify then starts from the first entry kept (`prunedThrough`). The tables' delete triggers refuse any row younger than the org's retention, whatever the code asks; updates are always refused. Outbox and received events: 7 days after sending or receipt. Viewer data: until erased; erasure shreds the sealed identity.
+The disclosure log, NDA acceptances and disclosure receipts: at least 365 days, the org's `retention_days` if longer. Codes and sessions: at expiry; ended sessions an hour after they end. Renditions: at grant end (`sweepGrants`, which retries any Drive did not delete). Requests nobody decided: expired after 30 days. Reported disclosure receipts: with the log. Per-minute read counts: 2 days. The log loses only its oldest prefix and never its head; each pass records the last entry it removed and that entry's hash in the append-only `log_prunes`, and verify starts from the first entry kept (`prunedThrough`) only when a pass recorded exactly that end; a chain shorter than any signed anchor fails. The delete triggers on the log, NDA acceptances and disclosure receipts refuse any row younger than the org's retention, whatever the code asks; updates are always refused on the log and NDA acceptances (a receipt's view and download counters change in place while its session reads). The cron picks only workspaces with rows past their own cutoff, in org order, so a long retention never starves another workspace. Outbox and received events: 7 days after sending or receipt. Viewer data: until erased; erasure removes the sealed identity and its wrapped key from the live database (D1 backups and Time Travel keep them until they age out; ADR 0078 decision 5).
 
 ## Milestones
 

@@ -79,7 +79,7 @@ export function createApp(deps: Deps) {
   const now = deps.now ?? Date.now;
   const limiter = deps.limiter ?? memoryLimiter({ now });
   const limits = deps.limits ?? DEFAULT_CANDOR_LIMITS;
-  const service = createService({ db: deps.db, now });
+  const service = createService({ db: deps.db, now, ...(deps.keys ? { keys: deps.keys } : {}) });
   const drive = deps.drive ?? unavailableDrive;
   const evidence = createEvidence({ db: deps.db, drive, now });
   const trustPages = createTrustPages({ db: deps.db, now });
@@ -127,14 +127,15 @@ export function createApp(deps: Deps) {
   }
 
   /** Limited per caller and per workspace; fails open, logged, since the token already passed. */
-  async function byPrincipal(p: Principal, cls: CandorLimitClass): Promise<Response | undefined> {
+  async function byPrincipal(p: Principal, cls: CandorLimitClass, rpc?: { id: string | number | null }): Promise<Response | undefined> {
     const tier = tierFor(limits, cls, p.org);
     try {
       const d = await limiter.take(`org:${p.org}`, [
         { key: `candor:${cls}:p:${p.org}:${p.kind}:${p.id}`, max: tier.principal, windowSeconds: limits.windowSeconds },
         { key: `candor:${cls}:org:${p.org}`, max: tier.org, windowSeconds: limits.windowSeconds },
       ]);
-      return d.ok ? undefined : rateLimitedResponse(d.retryAfterSeconds);
+      // A JSON-RPC request is refused in JSON-RPC (ADR 0062): code -32029 with `data.retryAfter`, and its id.
+      return d.ok ? undefined : rateLimitedResponse(d.retryAfterSeconds, rpc ? { rpc } : {});
     } catch (err) {
       log.error("rate limiter unavailable; let through", { event: "candor.ratelimit_unavailable", class: cls, failed: "open", ...errorFields(err) });
       return undefined;
@@ -350,9 +351,11 @@ export function createApp(deps: Deps) {
     // The gateway calls with an agent's token or a person's carrying installation scopes; a product's own token has no business here.
     if (p.kind === "app") return refuse(c, "forbidden", "products use the HTTP API");
     if (!hasScope(p.scopes, AGENT_SCOPE)) return refuse(c, "forbidden", `this needs the ${AGENT_SCOPE} scope`);
-    const limited = await byPrincipal(p, "mcp");
-    if (limited) return limited;
+    // The body (already capped) is read first, so a refusal for rate can name the request's id.
     const body = await readJson(c);
+    const rpcId = body && typeof body === "object" && !Array.isArray(body) ? (body as { id?: unknown }).id : undefined;
+    const limited = await byPrincipal(p, "mcp", { id: typeof rpcId === "string" || typeof rpcId === "number" ? rpcId : null });
+    if (limited) return limited;
     if (typeof body === "symbol" || !body || typeof body !== "object" || Array.isArray(body)) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, 400);
     const out = await handleMcp({ evidence, reviews }, { caller: p, receipt: receiptOf(c.req.header(RECEIPT_ID_HEADER)) }, body as Record<string, unknown>);
     return out ? c.json(out) : c.body(null, 202);

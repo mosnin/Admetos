@@ -407,6 +407,8 @@ export function createEvidence(deps: EvidenceDeps) {
       if (!r) return fail("not_found", "no such evidence");
       if (r.status === "withdrawn") return fail("conflict", "a withdrawn item does not change");
       if (opts.restrictOnly && TIER_RANK[t.data] < TIER_RANK[r.tier]) return fail("conflict", `that would loosen the item from ${r.tier} to ${t.data}; only evidence_set_tier loosens`);
+      // Publishing to the open trust page is a person's: an agent never loosens an item to public, whatever reached this far.
+      if (caller.kind === "agent" && t.data === "public" && r.tier !== "public") return fail("forbidden", "an agent never makes evidence public; an owner or admin does");
       const out = r.tier === t.data ? ok(view(r)) : await write(r, { ...r, tier: t.data }, "updated");
       if (!out.ok) return out;
       return ok({ evidence: out.value.urn, tier: t.data, previousTier: r.tier });

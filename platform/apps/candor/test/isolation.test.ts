@@ -14,7 +14,7 @@ describe("cross-org isolation", () => {
     const b = await w.personToken(BOB, "owner", ORG_B);
     expect((await w.call("PUT", "/v1/settings", a, { slug: "acme", llmOptIn: true, domainAllow: ["customer.example"] })).status).toBe(200);
     const fromB = await w.call("GET", "/v1/settings", b);
-    expect(fromB.body.settings).toEqual({ slug: null, retentionDays: 365, llmOptIn: false, domainAllow: [], domainDeny: [], ndaRevision: 0 });
+    expect(fromB.body.settings).toEqual({ slug: null, retentionDays: 365, llmOptIn: false, domainAllow: [], domainDeny: [], deniedEmails: 0, ndaRevision: 0 });
     // B writes its own row; A's is as A left it.
     expect((await w.call("PUT", "/v1/settings", b, { retentionDays: 730 })).status).toBe(200);
     expect((await w.call("GET", "/v1/settings", a)).body.settings).toMatchObject({ slug: "acme", retentionDays: 365, llmOptIn: true, domainAllow: ["customer.example"] });

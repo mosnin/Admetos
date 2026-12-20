@@ -12,7 +12,8 @@ import { COMPANY_OS_APP, evidenceIdOf } from "./evidence.js";
 import { csvCell } from "./grants.js";
 import { CANDOR_APP, candorUrn, iso, isId, newId, randomBase62 } from "./ids.js";
 import { appendLog } from "./log.js";
-import { meterStatement, METERS, PRICES, type WalletPort } from "./meter.js";
+import { HOLD_LAPSE_MS, meterSentStatement, meterStatement, METERS, PRICES, type WalletPort } from "./meter.js";
+import { sha256Hex } from "./core/crypto.js";
 import { enqueue, enqueueIf } from "./outbox.js";
 import { actorOf } from "./trustpage.js";
 import { looksLikeZip, readXlsxTable, XlsxError } from "./xlsx.js";
@@ -514,7 +515,11 @@ export function createReviews(deps: ReviewDeps) {
       if (problems.length) return fail("invalid_request", problems.slice(0, 10).map((p) => `row ${p.row}: ${p.message}`).join("; ") + (problems.length > 10 ? `; and ${problems.length - 10} more` : ""));
 
       const reviewId = newId("review");
-      const key = `${METERS.review}:${reviewId}`;
+      // Stable across a retry of the same import: the same file version, and the number of reviews already made from it.
+      // A retry after a failed write reuses the key (billing replays it, no second charge); a later import of the
+      // same file is a new review and a new charge.
+      const made = await db.prepare("SELECT count(*) AS n FROM reviews WHERE org_id = ? AND source_drive_urn = ? AND source_version_id IS ?").bind(caller.org, f.value.urn, f.value.versionId).first<{ n: number }>();
+      const key = `${METERS.review}:${(await sha256Hex(`${caller.org}/${f.value.urn}/${f.value.versionId}/${made?.n ?? 0}`)).slice(0, 40)}`;
       const agentId = caller.kind === "agent" ? caller.id : null;
       const charged = await wallet.charge({ org: caller.org, idempotencyKey: key, meter: METERS.review, micros: PRICES[METERS.review], quantity: 1, agentId });
       if (!charged.ok && charged.refused) return billingRefused(charged.status, charged.body);
@@ -628,8 +633,14 @@ export function createReviews(deps: ReviewDeps) {
         const q = questionOf(i);
         const m = matchQuestion(q, lib.entries);
         const a = m ? lib.byId.get(m.answerId) : undefined;
-        if (m && a) setItem(i, { state: "drafted", draft: a.text, citations: a.citations, answerId: m.answerId, answerVersion: m.version, draftedBy: "matcher", reason: null });
-        else left.push(i);
+        if (!m || !a) {
+          left.push(i);
+          continue;
+        }
+        // Cite or reject for the matcher too: an approved answer whose citations no longer resolve (withdrawn evidence) is not offered as approvable.
+        const cited = await resolveCitations(caller.org, a.citations);
+        if (cited.ok) setItem(i, { state: "drafted", draft: a.text, citations: cited.citations, answerId: m.answerId, answerVersion: m.version, draftedBy: "matcher", reason: null });
+        else setItem(i, { state: "needs_human", draft: a.text, citations: a.citations, answerId: null, answerVersion: null, draftedBy: "matcher", reason: "uncited" });
       }
 
       let hold: { holdId: string; key: string; asked: number } | null = null;
@@ -670,16 +681,23 @@ export function createReviews(deps: ReviewDeps) {
         setItem(i, { state: "needs_human", draft: null, citations: [], answerId: null, answerVersion: null, draftedBy: null, reason: "no_match" });
       }
 
-      if (hold && draftedByLlm.length) statements.push(meterStatement(db, { org: caller.org, key: hold.key, meter: METERS.answerDraft, quantity: draftedByLlm.length, agentId: caller.kind === "agent" ? caller.id : null }, now(), true));
+      // Recorded as not yet taken: marked sent only once the capture succeeds. If the capture fails, the hold lapses
+      // (15 minutes) and the drain charges the same key through usage instead, so the charge is neither lost nor taken twice.
+      const captureKey = hold ? `${hold.key}.capture` : "";
+      if (hold && draftedByLlm.length) statements.push(meterStatement(db, { org: caller.org, key: captureKey, meter: METERS.answerDraft, quantity: draftedByLlm.length, agentId: caller.kind === "agent" ? caller.id : null }, now(), false, now() + HOLD_LAPSE_MS));
       const reviewGuard = { sql: "EXISTS (SELECT 1 FROM reviews WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved'))", args: [r.org_id, r.id] };
       statements.push(enqueueIf(db, reviewEvent(REVIEW_EVENT_TYPES.drafted, r, "in_review", `${r.id}:${runId}`, { drafted, needsHuman }), now(), reviewGuard));
       statements.push(db.prepare("UPDATE reviews SET state = CASE WHEN state = 'approved' THEN state ELSE 'in_review' END, updated_at = ? WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved')").bind(at, r.org_id, r.id));
       await db.batch(statements);
       if (hold) {
-        // Capture what was drafted, release the rest; a capture billing does not take lapses with the hold.
-        await wallet
-          .settle({ org: caller.org, holdId: hold.holdId, idempotencyKey: `${hold.key}.capture`, meter: METERS.answerDraft, micros: PRICES[METERS.answerDraft] * draftedByLlm.length })
-          .catch((err) => log.warn("settling a drafting hold failed; it lapses", { orgId: caller.org, reviewId: r.id, ...errorFields(err) }));
+        // Capture what was drafted, release the rest. A capture billing does not take lapses with the hold, and the
+        // meter outbox row recorded above stays unsent, so the drain charges it later.
+        try {
+          await wallet.settle({ org: caller.org, holdId: hold.holdId, idempotencyKey: captureKey, meter: METERS.answerDraft, micros: PRICES[METERS.answerDraft] * draftedByLlm.length });
+          if (draftedByLlm.length) await meterSentStatement(db, caller.org, captureKey, now()).run();
+        } catch (err) {
+          log.warn("settling a drafting hold failed; the charge waits in the meter outbox", { orgId: caller.org, reviewId: r.id, ...errorFields(err) });
+        }
       }
       if (receipt) log.info("drafted through the gateway", { orgId: caller.org, reviewId: r.id, receipt });
       const now2 = await readReview(caller.org, r.id);
@@ -731,7 +749,8 @@ export function createReviews(deps: ReviewDeps) {
       }
       const draftedBy = text === i.draft && b.data.citations === undefined ? (i.drafted_by ?? "person") : "person";
       statements.push(
-        enqueueIf(db, itemEvent(REVIEW_ITEM_EVENT_TYPES.approved, caller.org, r.id, i.item_id, "done", i.item_id, answer.id, cited.citations), now(), guard),
+        // Keyed per approval: an item can be approved again after Company OS sends it back, and that card must close too.
+        enqueueIf(db, itemEvent(REVIEW_ITEM_EVENT_TYPES.approved, caller.org, r.id, i.item_id, "done", `${i.item_id}:${at}`, answer.id, cited.citations), now(), guard),
         db
           .prepare(
             `UPDATE review_items SET state = 'approved', draft = ?, citations_json = ?, answer_id = ?, answer_version = ?, drafted_by = ?, reason = NULL, approved_by = ?, approved_at = ?, updated_at = ?
@@ -774,7 +793,18 @@ export function createReviews(deps: ReviewDeps) {
         if (!cited.ok) return fail("uncited", `row ${questionOf(i).sourceRow}: ${cited.message}`);
       }
       const at = iso(now());
-      const guard = { sql: "EXISTS (SELECT 1 FROM reviews WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved'))", args: [caller.org, r.id] as (string | number)[] };
+      // What was checked above must still hold when the submission commits: every item exactly as read (state and
+      // updated_at), and every cited evidence record not withdrawn. A Company OS commit, a withdrawal or a retire in
+      // between makes the guard fail and nothing is submitted.
+      const seen = JSON.stringify(items.map((i) => [i.item_id, i.state, i.updated_at]));
+      const evidenceCited = JSON.stringify([...new Set(approved.flatMap((i) => citationsOf(i.citations_json)).map((c) => evidenceIdOf(c)).filter((x): x is string => Boolean(x)))]);
+      const guard = {
+        sql: `EXISTS (SELECT 1 FROM reviews WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved'))
+          AND (SELECT count(*) FROM review_items WHERE org_id = ? AND review_id = ?) = ?
+          AND (SELECT count(*) FROM review_items ri JOIN json_each(?) j ON ri.item_id = json_extract(j.value, '$[0]') AND ri.state = json_extract(j.value, '$[1]') AND ri.updated_at IS json_extract(j.value, '$[2]') WHERE ri.org_id = ? AND ri.review_id = ?) = ?
+          AND NOT EXISTS (SELECT 1 FROM json_each(?) c WHERE NOT EXISTS (SELECT 1 FROM evidence e WHERE e.org_id = ? AND e.id = c.value AND e.status <> 'withdrawn'))`,
+        args: [caller.org, r.id, caller.org, r.id, items.length, seen, caller.org, r.id, items.length, evidenceCited, caller.org] as (string | number)[],
+      };
       const appended = await appendLog(
         db,
         caller.org,
@@ -785,7 +815,7 @@ export function createReviews(deps: ReviewDeps) {
           ...(receipt ? { receiptId: receipt } : {}),
           with: [
             enqueueIf(db, reviewEvent(REVIEW_EVENT_TYPES.submitted, r, "submitted", r.id), now(), guard),
-            db.prepare("UPDATE reviews SET state = 'submitted', submitted_at = ?, submitted_by = ?, updated_at = ? WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved')").bind(at, caller.id, at, caller.org, r.id),
+            db.prepare(`UPDATE reviews SET state = 'submitted', submitted_at = ?, submitted_by = ?, updated_at = ? WHERE org_id = ? AND id = ? AND ${guard.sql}`).bind(at, caller.id, at, caller.org, r.id, ...guard.args),
           ],
         },
       );

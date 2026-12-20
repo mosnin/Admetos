@@ -93,6 +93,24 @@ describe("past retention", () => {
     expect((await pruneRetained(w.d1, w.now())).log).toBe(0);
   });
 
+  it("workspaces with a long retention and nothing yet to remove never crowd out one that has", async () => {
+    const w = await world();
+    const at = new Date(w.now()).toISOString();
+    // More long-retention workspaces than one pass takes, each with entries past 365 days but inside its own retention.
+    for (let i = 0; i < 6; i++) {
+      const org = `org_long${String(i).padStart(4, "0")}`;
+      w.raw.prepare("INSERT INTO org_settings (org_id, retention_days, updated_at) VALUES (?, 1000, ?)").run(org, at);
+      await seedLog(w, org, [800, 700, 1]);
+    }
+    // A workspace whose old entries are due, sorting after all of them.
+    await seedLog(w, "org_zzzz0001", [800, 700, 1]);
+    const out = await pruneRetained(w.d1, w.now(), 5);
+    expect(out.log).toBe(2);
+    expect(w.rows("SELECT seq FROM disclosure_log WHERE org_id = 'org_zzzz0001'").map((r) => r.seq)).toEqual([3]);
+    expect(w.rows("SELECT count(*) AS n FROM disclosure_log WHERE org_id LIKE 'org_long%'")[0].n).toBe(18);
+    expect(await verifyLog(w.d1, "org_zzzz0001", {}, w.anchorKeys)).toMatchObject({ ok: true, prunedThrough: 2 });
+  });
+
   it("a longer retention is honoured, and a shorter one cannot go under 365 days", async () => {
     const w = await world();
     const owner = await w.personToken(ADA, "owner");

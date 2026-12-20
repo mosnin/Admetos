@@ -94,7 +94,7 @@
       },
       { "name": "review_archive", "effect": "write", "target": { "argument": "review" }, "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
       { "name": "review_draft", "effect": "write", "target": { "argument": "review" }, "cardinality": { "records": 1 }, "compensation": "manual", "output": "untrusted" },
-      { "name": "answers_search", "effect": "read", "output": "trusted" },
+      { "name": "answers_search", "effect": "read", "output": "untrusted" },
       { "name": "answer_propose", "effect": "write", "compensation": "manual", "output": "untrusted" },
       {
         "name": "review_submit",
