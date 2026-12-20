@@ -23,7 +23,7 @@ A guest session is refused on every route but `/p/<its org>/*`. A member token i
 - `id`: `candor`. `publisher.firstParty: true`. Not a platform service.
 - `auth.scopes`: `openid profile email org:read events:publish events:subscribe wallet:read wallet:charge drive:app`. `auth.agents.scopes`: `drive:app`. No `agents:read`, `context:read`, `messaging:*` or connections scope.
 - `objects`: see Records. `url` is `https://candor.sh/o/<kind>/{id}`.
-- `events.publishes`: every type under Events, listed exactly, each added in the milestone that first publishes it (M1 publishes nothing, so the list is empty). `events.subscribes`: as under Events, each added with the code that applies it (M1: the eight Accounts lifecycle types; M3: the Drive file types). M3 publishes the four `evidence.*` types.
+- `events.publishes`: every type under Events, listed exactly, each added in the milestone that first publishes it (M1 publishes nothing, so the list is empty). `events.subscribes`: as under Events, each added with the code that applies it (M1: the eight Accounts lifecycle types; M3: the Drive file types). M3 publishes the four `evidence.*` types. M5 publishes the `review.*`, `review_item.*` and `answer.*` types and subscribes to `com.admetos.companyos.document.committed`.
 - `mcp.url`: `https://candor.sh/mcp`; `mcp.tools` generated from `src/tools.ts` (one registry, also `tools/list`).
 - `categories`: `security`, `compliance`.
 
@@ -47,10 +47,11 @@ URN `urn:admetos:candor:<noun>:<id>`. Ids are `<prefix>_` plus 22 base62 charact
 | `evidence` | `document` | `ev` | one Drive file URN and version, `tier` (`public`, `nda`, `approval`), `validFrom`, `validUntil`, `watermark`, `allowDownload`, `status` (`active`, `needs_confirmation`, `expired`, `withdrawn`) |
 | `answer` | `document` | `ans` | approved text, `citations` (at least one Company OS document URN or evidence URN), `state` (`draft`, `needs_human`, `approved`, `stale`, `retired`), versions |
 | `review` | `work` | `rev` | one inbound security review: `about` a Scalar organization, `part_of` a Scalar deal, `state` (`received`, `drafting`, `in_review`, `approved`, `submitted`, `archived`) |
+| `review_item` | `work` | `itm` | one question of a review awaiting a person's approval (from M5, so each approval is its own Inbox card; ADR 0078 decision 2 as amended): `part_of` its review, `state` (`open`, `drafted`, `needs_human`, `approved`) |
 | `access_request` | `work` | `arq` | a guest's request while `pending`; `granted`, `denied` or `expired` once decided |
 | `disclosure` | `run` | `dsc` | one view or download session, `about` the evidence, with the viewer's pseudonym |
 
-Private rows (never declared): `grant` (`grt`), `viewer` (`vwr`), `nda_acceptance`, `review_item` (`itm`), `changeset` (`chg`), `rendition` (`rnd`), disclosure log entries.
+Private rows (never declared): `grant` (`grt`), `viewer` (`vwr`), `nda_acceptance`, `changeset` (`chg`), `rendition` (`rnd`), disclosure log entries.
 
 ## Tables (`migrations/0001_init.sql`)
 
@@ -90,9 +91,17 @@ Every table has `org_id TEXT NOT NULL`; every query filters on it. Times are ISO
 
 `nda_texts` (append-only; `org_id, revision, text, text_hash`; `PUT /v1/settings {nda: {text}}` adds the next revision); `disclosures` (one per session, item and network address: views, downloads, first and last read, `reported_at`); `grant_hits` (reads and downloads per grant per minute, for the signals). `access_requests` gains the reserved `grant_id`, `tier`, `nda_revision` and `nda_accepted_at`; `viewer_sessions` gains `request_id` and `ip_hmac`; `grants` gains `suspended_reason` and `updated_at`; `otp_codes` holds the requested items and reason until the code is proven; `renditions` record the evidence version they were stamped from.
 
+### M5 tables (`migrations/0004_reviews.sql`)
+
+`answers` gains `question`, `question_norm`, `section_norm`, `answer_type`, `approved_version` (the version offered to reviews), `created_by` and `updated_at`, with an index for the matcher; `reviews` gains `recipient_domain`, `item_count`, `source_version_id` (the Drive version read), `submitted_by`, `archived_at` and `updated_at`; `review_items` gains `position`, `drafted_by` (`matcher`, `drafter`, `agent`, `person`), `reason` (`no_match`, `uncited`, `stale`, `drafting_disabled`), `approved_by`, `approved_at` and `updated_at`, unique on `(org_id, item_id)`; `meter_outbox` gains `micros`, `agent_id`, `refused_at` and `refused_code`.
+
 ### Imported question rows
 
-`{id, section, text, answerType: "yes_no" | "text" | "choice" | "evidence_ref", options?, when?: Expr, sourceRow}`. `when` is the ported expression language; regular expressions in it must pass `isSafeRegex`. At most 2,000 rows a review, 4,000 characters a question.
+`{id, section, text, answerType: "yes_no" | "text" | "choice" | "evidence_ref", options?, when?: Expr, sourceRow}`. `when` is the ported expression language, reading only `answers.<row id>` (the approved answers so far; a yes/no answer reads as `yes` or `no`); the language has no regular-expression operator, so `isSafeRegex` has nothing to check. At most 2,000 rows a review, 4,000 characters a question, 5 MB a file.
+
+How a file becomes rows (M5, `src/core/questionnaire.ts`, `src/xlsx.ts`): CSV is RFC 4180 (quotes, doubled quotes, line breaks in a cell, CRLF or LF, a byte-order mark); XLSX is read without a dependency (the ZIP central directory, stored or deflated parts through the platform's `DecompressionStream`, the first sheet through the workbook's relationship, shared and inline strings; ZIP64 and encrypted workbooks refused; every inflated part counted against a cap). The first row is the header; column names are matched case-insensitively against short alias lists (`question`, `text`, `prompt`; `section`, `category`, `control`; `id`, `ref`; `type`, `answer type`; `options`, `choices`; `when`, `condition`). A row with a section and no question starts a section the following rows inherit. Ids become letters, digits and underscores (`r<row>` when empty). Cells are never evaluated. Any problem (a duplicate id, an unknown type, a choice with fewer than two options, a `when` that is not an expression or reads anything but `answers.*`, a row over the limits) refuses the whole file, naming the rows.
+
+The matcher (`matchQuestion`): text is NFKC, lower case, runs of non-letters as one space. A library answer of the same answer type scores 1000 for the same normalised question, otherwise the Jaccard similarity of their content words (a short stopword list removed) in thousandths, plus 50 when the sections agree, capped at 999. The best score at or above 750 wins, ties to the smaller answer id, so the result never depends on the library's order. Only `approved` answers, at their approved version, are offered; `stale` and `retired` never are.
 
 ## Routes
 
@@ -115,13 +124,18 @@ Members (OIDC session; owners and admins unless said):
 | `GET /v1/trust_page`, `GET /v1/trust_page/preview` | | the current version; the preview is the content as JSON with its evidence resolved (any member) |
 | `POST /v1/trust_page/changesets` | `{baseVersion, content}` | 201 `{changeset}` (any member) |
 | `POST /v1/trust_page/publish`, `/rollback` | `{changeset}` or `{version}` | `{trustPage}`; person only |
-| `POST /v1/reviews` | `{sourceDriveUrn, scalarOrgUrn?, dealUrn?}` | 201 `{review}` |
-| `GET /v1/reviews/:id` | | `{review, items}` (any member) |
-| `POST /v1/reviews/:id/draft` | | `{review, items}`; the matcher, and the drafter when opted in |
-| `POST /v1/reviews/:id/items/:item/approve` | `{text, citations}` | `{item, answer}`; person only |
-| `POST /v1/reviews/:id/submit` | | `{review}`; person only; every item approved |
+| `GET /v1/reviews` | `?state=&cursor=&limit=` | `{reviews, cursor}` newest first (any member) |
+| `POST /v1/reviews` | `{sourceDriveUrn, scalarOrgUrn?, dealUrn?, recipientDomain?}` | 201 `{review, problems: []}`; the file must be in Candor's app space and scanned clean (`file_not_ready`); any problem in the file refuses it whole (`invalid_request`, naming rows); `candor.review` is charged before anything is written and billing's refusal passes through |
+| `GET /v1/reviews/:id` | | `{review, items}` (any member); each item says whether it `applies` under its `when` |
+| `POST /v1/reviews/:id/draft` | `{useDrafter?}` | `{review, items, drafted, needsHuman}`; the matcher first; with `useDrafter` the LLM drafter for what is left, only when the workspace opted in (`drafting_disabled`) and a drafter is set up (`service_unavailable`); open and needs-human items only |
+| `POST /v1/reviews/:id/items/:item/approve` | `{text?, citations?}` | `{item, answer}`; person only; the draft as it stands, or the person's own; cite or reject (`uncited`); the type holds (yes/no starts with yes or no; a choice is one of the options); at most once |
+| `POST /v1/reviews/:id/submit` | `{recipientDomain?, itemCount?}` | `{review}`; person only; every applicable item approved (`review_incomplete`); citations resolve again; facts given must be the review's; logged as `review.submitted`; at most once |
+| `POST /v1/reviews/:id/archive` | | `{review}`; cancels every open item's card; a submitted review is never archived |
+| `GET /v1/reviews/:id/answers.csv` | | the approved answers, one row per applicable item, formula cells neutralised (any member) |
 | `GET /v1/answers` | `?q=&state=` | `{answers}` (any member) |
-| `POST /v1/answers/:id/approve`, `/retire` | | `{answer}`; person only |
+| `POST /v1/answers` | `{text, citations, question?, section?, answerType?, review?, item?}` | 201; a library proposal (`draft`, or `needs_human` without a resolving citation), or a draft onto one item of a review (any member) |
+| `POST /v1/answers/:id/approve` | `{text?, citations?}` | `{answer}`; person only; a new approved version, cite or reject |
+| `POST /v1/answers/:id/retire` | | `{answer}`; person only; drafts that came from it go back to a person |
 | `GET`, `PUT /v1/settings` | `{retentionDays?, llmOptIn?, domainAllow?, domainDeny?, nda?}` | `{settings}` |
 | `GET /v1/viewers?email=` | | `{viewer: {id, pseudonym} or null}`: the viewer an address names, for a data request |
 | `GET /v1/viewers/:id/export`, `POST /v1/viewers/:id/erase` | | the viewer's data (identity, requests, grants, NDA acceptances, disclosures); `{erased: true}`. Both logged; erase also deletes the viewer's renditions |
@@ -160,13 +174,13 @@ Declared names (the gateway prefixes `candor_`). Every schema is `type: object` 
 | `trust_page_propose` | write, `target: trust_page` | `baseVersion`, `content` |
 | `trust_page_publish` | external, `compensation: trust_page_rollback` | `changeset` |
 | `trust_page_rollback` | write | `version` |
-| `review_list`, `review_get` | read, untrusted | `state?`, `cursor?`; `review` |
-| `review_import` | write, `facts: [{count}]`, `compensation: review_archive` | `source` (a Drive file URN) |
-| `review_archive` | write | `review` |
-| `review_draft` | write, `target: review` | `review` |
+| `review_list`, `review_get` | read, untrusted (the counterparty's questions) | `state?`, `cursor?`; `review` |
+| `review_import` | write, `cardinality.records: 1`, `compensation: review_archive` on `/result/review/urn`, `observe: review_get` on `state`, trusted | `source` (a Drive file URN), `scalarOrgUrn?`, `dealUrn?`, `recipientDomain?` |
+| `review_archive` | write, `target: review`, compensation `manual`, trusted | `review` |
+| `review_draft` | write, `target: review`, compensation `manual`, untrusted | `review`, `useDrafter?` |
 | `answers_search` | read, trusted (approved answers only) | `query`, `limit?` |
-| `answer_propose` | write | `text`, `citations`, `review?`, `item?` |
-| `review_submit` | external, `irreversible: true`, `facts: [{domain}, {count}]`, `cardinality.recipients: 1`, `target: review` | `review` |
+| `answer_propose` | write, compensation `manual`, untrusted; onto an item only when the workspace opted in to drafting | `text`, `citations`, `review?`, `item?`, `question?`, `section?`, `answerType?` |
+| `review_submit` | external, `irreversible: true`, `facts: [{domain: recipientDomain}, {count: itemCount}]`, `cardinality: {records: 1, recipients: 1}`, `target: review`, compensation `none`, trusted; refuses every agent (`person_required`), so it exists only for the gateway's policy to see | `review`, `recipientDomain`, `itemCount` |
 | `disclosure_log_verify` | read, trusted | `from`, `to` |
 
 `evidence_set_tier` is declared `external` because one of its values publishes; a call that does not lower the tier to `public` is still checked as external (ADR 0025: what is declared is checked strictly). The manifest schema refuses an external tool as its own inverse (taking a call back must stay inside the app), so its inverse is `evidence_restrict_tier`, a write that only ever makes an item harder to reach: undoing a publish restricts it back; undoing a tightening would loosen it, which only the external tool does, so that undo fails and a person decides. Every tool lists `_meta["com.admetos/scopes"]: ["drive:app"]`. An agent's call that arrives without `admetos-receipt-id` (not through the gateway) is held to `floorRules` in Candor: what the floor would not simply allow (any external or irreversible tool) is refused `forbidden`; the receipt is recorded, never checked as a grant. Candor never sets `com.admetos/untrusted-output`; the gateway does, from `output`. `access_grant` and `review_submit` are external because they deliver to someone outside the workspace. Agent calls to person-only operations (approving an answer, deciding a request) do not exist as tools.
@@ -187,15 +201,17 @@ Publishes (`com.admetos.candor.` plus):
 | `nda.accepted` | `grantId, ndaHash` |
 | `evidence.disclosed` | `disclosureId, evidenceId, viewer` (pseudonym), `views`, `downloads`; batched per session |
 | `signal.raised` | `grantId, signal` (`bulk_download`, `shared_credentials`, `rapid_paging`) |
-| `review.received`, `review.drafted`, `review.approved`, `review.submitted`, `review.archived` | `reviewId, itemCount` |
-| `answer.proposed`, `answer.approved`, `answer.stale`, `answer.retired` | `answerId, version` |
+| `review.received`, `review.drafted`, `review.approved`, `review.submitted`, `review.archived` | `reviewId, itemCount` (`drafted, needsHuman` on `review.drafted`); the review's `work` card |
+| `review_item.proposed`, `review_item.approved`, `review_item.canceled` | `reviewId, itemId`; each item's `work` card (`open` until a person approves it, or the review is archived); `links` `part_of` the review and `about` each citation |
+| `answer.proposed`, `answer.approved`, `answer.stale`, `answer.retired` | `answerId, version`; `links` `about` each citation |
 | `disclosure_log.anchored` | `seq, headHash, sig, kid` |
 
 Subscribes:
 
 - `com.admetos.accounts.organization.deleted`, `installation.removed`, `member.removed`, `member.role_changed`, `member.teams_changed`, `person.erased`, `signing_key.retired`, `agent.revoked`.
 - `com.admetos.drive.file.blocked`, `file.deleted` (withdraw), `file.versioned` (needs confirmation).
-- When their publishers declare them: `com.admetos.companyos.document.committed` (dependent answers become `stale`), `com.admetos.scalar.organization.*` and `person.*` (keep links fresh), and an Operate decision on a `work` item (ADR 0078 decision 7).
+- `com.admetos.companyos.document.committed` (M5, source `adm://companyos`, the document's URN as `subject`): every approved answer citing it becomes `stale` (`answer.stale`, derived), and every drafted or approved item of a review not yet submitted that cites it goes back to a person (`needs_human`, reason `stale`; `review_item.proposed`, derived), an approved review back to `in_review`. A submitted review is never changed.
+- When their publishers declare them: `com.admetos.scalar.organization.*` and `person.*` (keep links fresh), and an Operate decision on a `work` item (ADR 0078 decision 7).
 
 Each delivery is verified (`verifyWebhook`), deduplicated on `id` (`received_events`), and lifecycle events are applied in `membershipVersion` order.
 
@@ -217,6 +233,8 @@ Keys (Doppler, set as Worker secrets): `CANDOR_KEK` is `<id>:<base64url 32 bytes
 
 Integer micro-dollars through the wallet, keyed for idempotency: `candor.review` (one per imported review), `candor.answer_draft` (per drafted item, LLM drafting only), `candor.trust_page_day` (one per org per day with a published page). Billing refusals pass through unchanged (402 with the x402 challenge, 403 `budget_exceeded`). Billing being unavailable never blocks a guest view or a revocation; charges retry from `meter_outbox`.
 
+How it is built (M5, `src/meter.ts`). Prices, provisional until the owner sets them: `candor.review` 2,000,000 (two dollars), `candor.answer_draft` 20,000 per drafted item, `candor.trust_page_day` 50,000. Candor charges with its machine token for billing's audience (`wallet:charge`): `POST /v1/usage` for a charge, `POST /v1/holds`, `/capture` and `/release` for a hold. An import charges `candor.review:<review id>` before writing anything: a refusal is the answer, unchanged; billing not answering still imports and leaves the charge in `meter_outbox` for the cron. Opted-in drafting holds the price of every question it sends, captures what was drafted and releases the rest; a refused hold is the answer and the drafter is never called. Each charge is written to `meter_outbox` once by its key (`INSERT OR IGNORE`); the cron records one `candor.trust_page_day:<org>:<UTC date>` per workspace with a published page and sends every waiting charge, at most 50 tries; a refusal is recorded (`refused_at`, `refused_code`) and not retried. Billing takes a key at most once, so a resend after a lost answer spends nothing more.
+
 ## Errors
 
 `{error, message}`:
@@ -230,12 +248,13 @@ Integer micro-dollars through the wallet, keyed for idempotency: `candor.review`
 | `not_found` | 404 | missing, in another org, withdrawn, expired or blocked (existence is information) |
 | `conflict` | 409 | the record changed state (a decided request, a stale base version) |
 | `precondition_failed` | 412 | an `If-Match` (ADR 0032) no longer matches |
-| `uncited` | 422 | an answer with no citation, or a citation that does not resolve in the org |
+| `uncited` | 422 | an answer with no citation, or a citation that does not resolve in the org (a Candor evidence record must be the org's and not withdrawn; a Company OS URN is accepted by its shape until Company OS can be asked) |
+| `billing_refused` | 402 or 403 | billing refused a charge or hold; the answer is billing's own status and body, unchanged |
 | `review_incomplete` | 409 | submit before every item is approved |
 | `drafting_disabled` | 403 | LLM drafting asked for while the workspace has not opted in |
 | `file_not_ready` | 409 | the Drive file is not in Candor's space, not scanned clean, or blocked |
 | `rate_limited` | 429 | with `Retry-After` and `{error, retryAfter}` (ADR 0062) |
-| `drive_unavailable`, `billing_unavailable` | 503 | a platform dependency did not answer |
+| `drive_unavailable`, `billing_unavailable`, `service_unavailable` | 503 | a platform dependency did not answer (`service_unavailable`: the drafting agent, or none is set up) |
 
 Portal codes (same shape, no enumeration): `code_expired`, `wrong_code`, `too_many_attempts`, `nda_required`, `awaiting_approval` (202), `access_ended`.
 
@@ -256,5 +275,5 @@ The disclosure log and NDA acceptances: at least 365 days, the org's `retention_
 | M2 | the ported core with headers and its tests (`src/core/*`, `test/core.test.ts`); the disclosure log over D1 (`src/log.ts`), KEK re-wrap (`src/kek.ts`) and viewer identities with logged export and erasure (`src/viewers.ts`); the Atrium defects fixed, each with a test; the header and notice check. Routes, the Durable Object, the anchor cron and its event come with M4 |
 | M3 | evidence on Drive: the Drive port (`src/drive.ts`), evidence records, routes and the gate (`src/evidence.ts`), the validity sweep in the cron, the Drive file subscriptions, the four `evidence_*` tools from one registry, the local floor on `/mcp`; `test/{evidence,invariants,mcp}.test.ts` and the policy and compensation round-trip conformance rules. The disclosure log, guests and grants still come with M4 |
 | M4 | trust page and portal: `migrations/0003_portal.sql`; `src/{portal,http,trustpage,grants,watermark,mailer,events}.ts`; guests, codes (through `GuestMailer`, not Messaging), versioned NDA text, requests and the Inbox work card, grants at most once, pdf-lib watermarks, revocation that ends sessions and deletes renditions, guarded log appends, signals, disclosure receipts, viewer lookup, export and erase, retention of the log's oldest prefix, anchors in the cron with their event, the access-review CSV (first sellable release); `test/{portal,grant,security,guests,availability,retention}.test.ts`. Not in M4: the `DisclosureLog` Durable Object (D1's primary key serialises appends), pdf.js, the logo on the page, MCP tools for access, the trust page and the log, and the member pages with `/auth/login` |
-| M5 | reviews: import, matcher, opt-in drafting, cite-or-reject, approvals, submit, staleness, metering |
+| M5 | reviews: `migrations/0004_reviews.sql`; `src/core/questionnaire.ts` (written new: the row shape, CSV, the matcher), `src/xlsx.ts` (XLSX without a dependency), `src/reviews.ts` (import, draft, per-item approval as `review_item` work cards, cite-or-reject, submit once and logged, archive, the answer library, staleness on Company OS commits), `src/drafting.ts` (the `Drafter` port, off by default, and its gateway adapter), `src/meter.ts` (the wallet port, the meter outbox, trust-page days); eight review tools with their policy declarations; `test/{questionnaire,review,answers,drafting,meter,review-tools,mcpjam}.test.ts` and the committed MCP surface `test/mcp-surface.json`. Not in M5: a production drafting agent (its token comes from Govern; `index.ts` wires none, so opted-in drafting answers `service_unavailable`), a Company OS lookup for citations, delivery of submitted answers to the reviewer's portal (the answers are exported as CSV), an Operate decision event, and the member pages |
 | M6 | hardening: key rotation drill, the full STRIDE port, the control map; the product page once live |

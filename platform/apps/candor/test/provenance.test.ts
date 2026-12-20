@@ -5,10 +5,16 @@ import { describe, expect, it } from "vitest";
  * PROVENANCE.md, "The header rule": a file that takes anything from Atrium
  * starts with the exact header line, and the files with that line are
  * exactly the derived files listed under "Atrium" in
- * platform/THIRD_PARTY_NOTICES.md. Every file in src/core is ported, so every
- * one of them carries the header.
+ * platform/THIRD_PARTY_NOTICES.md. Every file in src/core is ported and
+ * carries the header, except the ones PROVENANCE.md lists under "Written new
+ * in src/core": those start with the written-new line instead, and carry no
+ * Atrium header.
  */
 const HEADER = "// Adapted from Atrium (Apache-2.0), mosnin/agentic-dataroom@aec71af — modified for Candor";
+const WRITTEN_NEW_LINE = '// Written for Candor, not derived from Atrium (PROVENANCE.md, "Written new in src/core")';
+/** src/core files written for Candor without opening Atrium's source (PROVENANCE.md). */
+const WRITTEN_NEW = ["src/core/questionnaire.ts"];
+const PROVENANCE = new URL("../PROVENANCE.md", import.meta.url);
 
 const APP = new URL("../", import.meta.url);
 const NOTICES = new URL("../../../THIRD_PARTY_NOTICES.md", import.meta.url);
@@ -38,10 +44,16 @@ function listedInNotices(): string[] {
 describe("provenance", () => {
   const all = [...files("src/"), ...files("test/"), ...files("migrations/")];
 
-  it("every file in src/core starts with the Atrium header", () => {
+  it("every file in src/core starts with the Atrium header, or is listed as written new and says so", () => {
     const core = files("src/core/");
     expect(core.length).toBeGreaterThan(0);
-    for (const f of core) expect(firstLine(f), f).toBe(HEADER);
+    for (const f of core) expect(firstLine(f), f).toBe(WRITTEN_NEW.includes(f) ? WRITTEN_NEW_LINE : HEADER);
+    // The list here and PROVENANCE.md's list agree.
+    const text = readFileSync(PROVENANCE, "utf8");
+    const start = text.indexOf("Written new in src/core");
+    expect(start, "PROVENANCE.md has a 'Written new in src/core' section").toBeGreaterThan(-1);
+    const listed = [...text.slice(start).split("\n## ")[0]!.matchAll(/^- `(src\/core\/[^`]+)`/gm)].map((m) => m[1]!).sort();
+    expect(listed).toEqual([...WRITTEN_NEW].sort());
   });
 
   it("the header is only ever the exact line, and only on the first line", () => {

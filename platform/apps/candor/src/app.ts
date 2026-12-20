@@ -20,6 +20,9 @@ import type { GuestMailer } from "./mailer.js";
 import { createPortal } from "./portal.js";
 import { actorOf, createTrustPages } from "./trustpage.js";
 import { eraseViewer, exportViewer, findViewer, type GuestKeys } from "./viewers.js";
+import type { Drafter } from "./drafting.js";
+import { unavailableWallet, type WalletPort } from "./meter.js";
+import { companyOsStatements, COMPANY_OS_SUBSCRIBED_TYPES, createReviews } from "./reviews.js";
 
 const log = createLogger("candor");
 
@@ -30,7 +33,9 @@ const log = createLogger("candor");
  * add, change, withdraw, a member's preview of the bytes) and the
  * `evidence_*` tools. M4: the trust page, the reviewer portal at `/p/*`,
  * access requests and grants, disclosures, viewers' data rights, the
- * access review and log verification. Every answer carries the platform's security headers
+ * access review and log verification. M5: security reviews (import, draft,
+ * per-item approval, submit, export), the answer library, Company OS's
+ * commits, and the review tools. Every answer carries the platform's security headers
  * and `no-store`; every refusal is one of the closed codes in errors.ts.
  */
 export interface Deps {
@@ -52,6 +57,10 @@ export interface Deps {
   anchorKeys?: ReadonlyMap<string, CryptoKey>;
   /** Candor's own origin, for the portal's same-origin check. */
   publicUrl?: string;
+  /** The workspace wallet (decision 15). Absent: every charge waits in the meter outbox. */
+  wallet?: WalletPort;
+  /** The LLM drafter (decision 13), used only for an opted-in workspace that asks. */
+  drafter?: Drafter;
   now?: () => number;
 }
 
@@ -74,6 +83,7 @@ export function createApp(deps: Deps) {
   const drive = deps.drive ?? unavailableDrive;
   const evidence = createEvidence({ db: deps.db, drive, now });
   const trustPages = createTrustPages({ db: deps.db, now });
+  const reviews = createReviews({ db: deps.db, drive, wallet: deps.wallet ?? unavailableWallet, now, ...(deps.drafter ? { drafter: deps.drafter } : {}) });
   const grants = createGrants({ db: deps.db, drive, now, ...(deps.keys ? { keys: deps.keys } : {}), ...(deps.mailer ? { mailer: deps.mailer } : {}) });
   const portal = createPortal({
     db: deps.db,
@@ -97,6 +107,8 @@ export function createApp(deps: Deps) {
 
   function answer<T>(c: Context, out: Outcome<T>, created = false): Response {
     if (out.ok) return c.json(out.value as object, created ? 201 : 200);
+    // Billing's refusal passes through unchanged: its status and body, the x402 challenge included.
+    if (out.code === "billing_refused" && out.billing) return c.json((out.billing.body ?? { error: out.code, message: out.message }) as object, out.billing.status);
     return refuse(c, out.code, out.message);
   }
 
@@ -265,6 +277,32 @@ export function createApp(deps: Deps) {
   app.post("/v1/trust_page/publish", route("person", (caller, body) => trustPages.publish(caller, body)));
   app.post("/v1/trust_page/rollback", route("person", (caller, body) => trustPages.rollback(caller, body)));
 
+  // Security reviews (decisions 7, 12, 13, 16): import, draft, a person approves each item, a person submits.
+  app.get("/v1/reviews", route("person", (caller, _b, c) => reviews.list(caller, c.req.query())));
+  app.post("/v1/reviews", route("person", (caller, body) => reviews.import(caller, body), true));
+  app.get("/v1/reviews/:id", route("person", (caller, _b, c) => reviews.get(caller, c.req.param("id"))));
+  app.post("/v1/reviews/:id/draft", route("person", (caller, body, c) => reviews.draft(caller, c.req.param("id"), body)));
+  app.post("/v1/reviews/:id/items/:item/approve", route("person", (caller, body, c) => reviews.approveItem(caller, c.req.param("id"), c.req.param("item"), body)));
+  app.post("/v1/reviews/:id/submit", route("person", (caller, body, c) => reviews.submit(caller, c.req.param("id"), body)));
+  app.post("/v1/reviews/:id/archive", route("person", (caller, _b, c) => reviews.archive(caller, c.req.param("id"))));
+  app.get("/v1/reviews/:id/answers.csv", async (c) => {
+    const p = await authenticate(c);
+    if (p instanceof Response) return p;
+    if (p.kind !== "person") return refuse(c, "person_required", "a person exports a review");
+    if (!hasScope(p.scopes, PERSON_SCOPE)) return refuse(c, "forbidden", `this needs the ${PERSON_SCOPE} scope`);
+    const limited = await byPrincipal(p, "member");
+    if (limited) return limited;
+    const out = await reviews.exportCsv(p, c.req.param("id"));
+    if (!out.ok) return refuse(c, out.code, out.message);
+    return new Response(out.value, { status: 200, headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="candor-review-answers.csv"' } });
+  });
+
+  // The answer library (decision 12): proposals by anyone, approval and retirement by an owner or admin, as a person.
+  app.get("/v1/answers", route("person", (caller, _b, c) => reviews.listAnswers(caller, c.req.query())));
+  app.post("/v1/answers", route("person", (caller, body) => reviews.propose(caller, body), true));
+  app.post("/v1/answers/:id/approve", route("person", (caller, body, c) => reviews.approveAnswer(caller, c.req.param("id"), body)));
+  app.post("/v1/answers/:id/retire", route("person", (caller, _b, c) => reviews.retireAnswer(caller, c.req.param("id"))));
+
   // Guests' data rights (ADR 0020): find by address, export, erase. Both export and erasure are logged.
   const admin = (caller: Principal) => caller.kind === "person" && (caller.role === "owner" || caller.role === "admin");
   app.get("/v1/viewers", route("person", async (caller, _b, c) => {
@@ -304,7 +342,11 @@ export function createApp(deps: Deps) {
 
   app.post("/mcp", async (c) => {
     const p = await authenticate(c);
-    if (p instanceof Response) return p;
+    if (p instanceof Response) {
+      // An MCP client learns from the challenge that it needs a bearer token (RFC 6750, the MCP check's auth.missing-token-401).
+      if (p.status === 401) p.headers.set("www-authenticate", 'Bearer error="invalid_token"');
+      return p;
+    }
     // The gateway calls with an agent's token or a person's carrying installation scopes; a product's own token has no business here.
     if (p.kind === "app") return refuse(c, "forbidden", "products use the HTTP API");
     if (!hasScope(p.scopes, AGENT_SCOPE)) return refuse(c, "forbidden", `this needs the ${AGENT_SCOPE} scope`);
@@ -312,7 +354,7 @@ export function createApp(deps: Deps) {
     if (limited) return limited;
     const body = await readJson(c);
     if (typeof body === "symbol" || !body || typeof body !== "object" || Array.isArray(body)) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, 400);
-    const out = await handleMcp({ evidence }, { caller: p, receipt: receiptOf(c.req.header(RECEIPT_ID_HEADER)) }, body as Record<string, unknown>);
+    const out = await handleMcp({ evidence, reviews }, { caller: p, receipt: receiptOf(c.req.header(RECEIPT_ID_HEADER)) }, body as Record<string, unknown>);
     return out ? c.json(out) : c.body(null, 202);
   });
   app.get("/mcp", (c) => refuse(c, "method_not_allowed", "POST JSON-RPC to this endpoint"));
@@ -356,7 +398,9 @@ export function createApp(deps: Deps) {
     if (seen) return c.json({ ok: true, duplicate: true });
     const plan: { statements: D1PreparedStatement[]; retiredKid?: string; ignored?: string } = (DRIVE_SUBSCRIBED_TYPES as readonly string[]).includes(e.type)
       ? await driveStatements(deps.db, e, now())
-      : await lifecycleStatements(deps.db, e, now());
+      : (COMPANY_OS_SUBSCRIBED_TYPES as readonly string[]).includes(e.type)
+        ? await companyOsStatements(deps.db, e, now())
+        : await lifecycleStatements(deps.db, e, now());
     const mark = deps.db.prepare("INSERT INTO received_events (org_id, event_id, type, received_at) VALUES (?, ?, ?, ?)").bind(e.orgid, e.id, e.type, iso(now()));
     try {
       await deps.db.batch([...plan.statements, mark]);
@@ -395,5 +439,5 @@ export function createApp(deps: Deps) {
     return refuse(c, "candor_unavailable", "something went wrong");
   });
 
-  return { app, service, evidence, grants, trustPages };
+  return { app, service, evidence, grants, trustPages, reviews };
 }

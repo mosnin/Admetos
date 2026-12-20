@@ -16,6 +16,8 @@ import type { CandorLimits } from "../src/limits.js";
 import { secretKey, secretsFor, storeSubscription } from "../src/subscriptions.js";
 import { testD1 } from "./d1.js";
 import { fakeDrive, type FakeDrive } from "./fake-drive.js";
+import { fakeWallet, type FakeWallet } from "./fake-wallet.js";
+import type { Drafter } from "../src/drafting.js";
 
 export const ORG_A = "org_acme0001";
 export const ORG_B = "org_globex01";
@@ -46,7 +48,10 @@ export async function guestKeys(): Promise<GuestKeys> {
   return { hmac: await hmacKey(bytes(3)), ring: await parseKeyring(`k1:${bytes(11)}`) };
 }
 
-export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits; iss?: MockIssuer; drive?: FakeDrive; noGuestKeys?: boolean } = {}) {
+/** Every workspace in the tests starts with $1,000 in its wallet. */
+export const TEST_BALANCE = 1_000_000_000;
+
+export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits; iss?: MockIssuer; drive?: FakeDrive; noGuestKeys?: boolean; wallet?: FakeWallet; drafter?: Drafter } = {}) {
   const { d1, raw } = testD1();
   const iss = opts.iss ?? (await mockIssuer());
   const keys = issuerKeys(iss.issuer, { fetch: iss.jwksFetch });
@@ -55,6 +60,7 @@ export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits
   const clock = { offsetMs: 0 };
   const now = () => Date.now() + clock.offsetMs;
   const drive = opts.drive ?? fakeDrive();
+  const wallet = opts.wallet ?? fakeWallet(new Proxy({} as Record<string, number>, { get: () => TEST_BALANCE }));
   const guestKeyset = await guestKeys();
   const mailer = recordingGuestMailer();
   const signing = await generateSigningKey();
@@ -72,6 +78,8 @@ export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits
     mailer,
     anchorKeys,
     publicUrl: "https://candor.sh",
+    wallet: wallet.port,
+    ...(opts.drafter ? { drafter: opts.drafter } : {}),
     now,
   });
 
@@ -112,7 +120,7 @@ export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits
   const appToken = (appId = "operate", org = ORG_A) => iss.accessToken({ audience: CANDOR_AUDIENCE, clientId: appId, sub: `app:${appId}`, org: { ...orgClaim(org, "admin"), role: "app" }, scope: "drive:app" });
 
   const rows = (sql: string, ...args: (string | number)[]) => raw.prepare(sql).all(...args) as any[];
-  return { app, d1, raw, iss, key, clock, now, call, deliver, subscribe, personToken, agentToken, appToken, rows, verifier, drive, keys: guestKeyset, mailer, anchor, anchorKeys };
+  return { app, d1, raw, iss, key, clock, now, call, deliver, subscribe, personToken, agentToken, appToken, rows, verifier, drive, wallet, keys: guestKeyset, mailer, anchor, anchorKeys };
 }
 
 export type World = Awaited<ReturnType<typeof world>>;

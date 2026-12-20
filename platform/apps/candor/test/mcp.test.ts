@@ -50,8 +50,11 @@ describe("one registry", () => {
     expect(by.get("evidence_restrict_tier")!.effect).toBe("write");
     expect(compensationFor(by.get("evidence_set_tier"), (t) => by.has(t))).toBe("inverse");
     expect(compensationFor(by.get("evidence_restrict_tier"), (t) => by.has(t))).toBe("manual");
-    // No tool approves, decides or submits: those are a person's (decision 7).
-    for (const t of TOOLS) expect(t.name).not.toMatch(/approve|decide|submit|grant|share|download|url|bytes/);
+    // No tool approves, decides, grants or hands out bytes: those are a person's (decision 7). The one tool that
+    // submits is external and irreversible, and refuses every agent token (test/review.test.ts).
+    for (const t of TOOLS) expect(t.name).not.toMatch(/approve|decide|grant|share|download|url|bytes/);
+    expect(TOOLS.filter((t) => /submit/.test(t.name)).map((t) => t.name)).toEqual(["review_submit"]);
+    expect(by.get("review_submit")).toMatchObject({ effect: "external", irreversible: true, compensation: "none" });
   });
 });
 

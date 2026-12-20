@@ -36,6 +36,33 @@ export const LOG_EVENT_TYPES = {
 /** Every type M4 adds, for the manifest. */
 export const M4_EVENT_TYPES = [...Object.values(ACCESS_EVENT_TYPES), ...Object.values(PORTAL_EVENT_TYPES), ...Object.values(TRUST_PAGE_EVENT_TYPES), ...Object.values(LOG_EVENT_TYPES)];
 
+/** M5: a security review's life, as a `work` card (ADR 0078 decision 7). */
+export const REVIEW_EVENT_TYPES = {
+  received: "com.admetos.candor.review.received",
+  drafted: "com.admetos.candor.review.drafted",
+  approved: "com.admetos.candor.review.approved",
+  submitted: "com.admetos.candor.review.submitted",
+  archived: "com.admetos.candor.review.archived",
+} as const;
+
+/** M5: one item's approval, its own `work` card in the Inbox (decision 7, amended in M5: review_item is declared). */
+export const REVIEW_ITEM_EVENT_TYPES = {
+  proposed: "com.admetos.candor.review_item.proposed",
+  approved: "com.admetos.candor.review_item.approved",
+  canceled: "com.admetos.candor.review_item.canceled",
+} as const;
+
+/** M5: the library of approved answers (decision 12). */
+export const ANSWER_EVENT_TYPES = {
+  proposed: "com.admetos.candor.answer.proposed",
+  approved: "com.admetos.candor.answer.approved",
+  stale: "com.admetos.candor.answer.stale",
+  retired: "com.admetos.candor.answer.retired",
+} as const;
+
+/** Every type M5 adds, for the manifest. */
+export const M5_EVENT_TYPES = [...Object.values(REVIEW_EVENT_TYPES), ...Object.values(REVIEW_ITEM_EVENT_TYPES), ...Object.values(ANSWER_EVENT_TYPES)];
+
 export type WorkState = "open" | "active" | "done" | "canceled";
 
 /** The card an access request's events carry: a `work` item the Inbox shows while it is `open` (ADR 0016 #14). */

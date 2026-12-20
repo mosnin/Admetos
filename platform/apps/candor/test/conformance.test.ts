@@ -12,8 +12,11 @@ import { manifest, world } from "./harness.js";
  * webhook, lifecycle, back-channel logout and policy rules that apply to an
  * app; M3 adds the evidence tools, so the policy rules over declarations
  * and the compensation round trip (ADR 0032 decision 8) run against real
- * calls. The reaction, trace and delivery rules are still to be wired (the
- * outbox follows the delivery rules and is unit-tested in outbox.test.ts).
+ * calls; M5 adds the review tools, so the round trip also imports a review
+ * and archives it, and the irreversible and untrusted-output rules read real
+ * declarations (review_submit, review_get). The reaction, trace and delivery
+ * rules are still to be wired (the outbox follows the delivery rules and is
+ * unit-tested in outbox.test.ts).
  */
 const TABLES_SQL = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name";
 
@@ -79,6 +82,11 @@ describe("Admetos conformance", () => {
         roundTrip: {
           // A new nda item each time; the call publishes it, its inverse restricts it back.
           async arguments(tool) {
+            // A questionnaire in Candor's space each time; the import makes a review, its inverse archives it.
+            if (tool === "review_import") {
+              const f = w.drive.add({ org: TEST_ORG.id, mediaType: "text/csv", data: "id,section,question,type\nA1,Access,Do you enforce MFA for all staff?,yes/no\n" });
+              return { source: w.drive.urn(f) };
+            }
             if (tool !== "evidence_set_tier") return undefined;
             const f = w.drive.add({ org: TEST_ORG.id });
             const admin = await w.personToken("usr_conformance_admin", "admin", TEST_ORG.id);

@@ -6,7 +6,8 @@ import { DECLARED_NOUNS } from "../src/ids.js";
 import { LIFECYCLE_TYPES } from "../src/lifecycle.js";
 import { toolDeclarations } from "../src/tools.js";
 import { DRIVE_SUBSCRIBED_TYPES, EVIDENCE_EVENT_TYPES } from "../src/evidence.js";
-import { M4_EVENT_TYPES } from "../src/events.js";
+import { M4_EVENT_TYPES, M5_EVENT_TYPES } from "../src/events.js";
+import { COMPANY_OS_SUBSCRIBED_TYPES } from "../src/reviews.js";
 import { manifest, world } from "./harness.js";
 
 const wrangler = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
@@ -33,17 +34,17 @@ describe("the manifest (ADR 0078 decision 1)", () => {
     }
   });
 
-  it("declares the six records, none of them a claim, each opening on Candor's own host", () => {
+  it("declares the seven records (review_item from M5), none of them a claim, each opening on Candor's own host", () => {
     const m = AppManifest.parse(manifest);
     expect(m.objects.map((o) => o.kind)).toEqual([...DECLARED_NOUNS]);
     expect(m.objects.some((o) => o.kind === "claim" || o.is === "claim")).toBe(false);
-    expect(m.objects.map((o) => o.is)).toEqual(["document", "document", "document", "work", "work", "run"]);
+    expect(m.objects.map((o) => o.is)).toEqual(["document", "document", "document", "work", "work", "run", "work"]);
     for (const o of m.objects) expect(o.url).toBe(`https://candor.sh/o/${o.kind}/{id}`);
   });
 
-  it("subscribes to exactly the Accounts lifecycle events and the Drive file events Candor applies, at its webhook", () => {
+  it("subscribes to exactly the Accounts lifecycle events, the Drive file events and Company OS's commits Candor applies, at its webhook", () => {
     const m = AppManifest.parse(manifest);
-    expect(m.events.subscribes.map((s) => s.filter).sort()).toEqual([...LIFECYCLE_TYPES, ...DRIVE_SUBSCRIBED_TYPES].sort());
+    expect(m.events.subscribes.map((s) => s.filter).sort()).toEqual([...LIFECYCLE_TYPES, ...DRIVE_SUBSCRIBED_TYPES, ...COMPANY_OS_SUBSCRIBED_TYPES].sort());
     for (const s of m.events.subscribes) expect(s.endpoint).toBe("https://candor.sh/v1/webhooks/events");
   });
 
@@ -51,15 +52,28 @@ describe("the manifest (ADR 0078 decision 1)", () => {
     const m = AppManifest.parse(manifest);
     expect(m.mcp?.url).toBe("https://candor.sh/mcp");
     expect(m.mcp?.tools).toEqual(toolDeclarations());
-    expect(m.mcp?.tools.map((t) => t.name)).toEqual(["evidence_list", "evidence_get", "evidence_set_tier", "evidence_restrict_tier"]);
+    expect(m.mcp?.tools.map((t) => t.name)).toEqual([
+      "evidence_list",
+      "evidence_get",
+      "evidence_set_tier",
+      "evidence_restrict_tier",
+      "review_list",
+      "review_get",
+      "review_import",
+      "review_archive",
+      "review_draft",
+      "answers_search",
+      "answer_propose",
+      "review_submit",
+    ]);
     const w = await world();
     const listed = (await w.call("POST", "/mcp", await w.agentToken(), { jsonrpc: "2.0", id: 1, method: "tools/list" })).body.result.tools as { name: string }[];
     expect(listed.map((t) => t.name)).toEqual(m.mcp!.tools.map((t) => t.name));
   });
 
-  it("publishes exactly the events Candor emits so far (M3 evidence, M4 access, NDA, disclosure, signal, trust page, anchor), in its own namespace", () => {
+  it("publishes exactly the events Candor emits so far (M3 evidence, M4 access, NDA, disclosure, signal, trust page, anchor, M5 reviews, items, answers), in its own namespace", () => {
     const m = AppManifest.parse(manifest);
-    expect(m.events.publishes.map((p) => p.type).sort()).toEqual([...Object.values(EVIDENCE_EVENT_TYPES), ...M4_EVENT_TYPES].sort());
+    expect(m.events.publishes.map((p) => p.type).sort()).toEqual([...Object.values(EVIDENCE_EVENT_TYPES), ...M4_EVENT_TYPES, ...M5_EVENT_TYPES].sort());
     for (const p of m.events.publishes) expect(p.type.startsWith("com.admetos.candor.")).toBe(true);
   });
 

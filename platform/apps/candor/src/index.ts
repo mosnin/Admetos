@@ -13,6 +13,7 @@ import { sweepGrants } from "./grants.js";
 import { parseKeyring, rewrapViewers } from "./kek.js";
 import { anchorLog, orgsToAnchor } from "./log.js";
 import { postmarkGuestMailer, type GuestMailer } from "./mailer.js";
+import { drainMeter, httpWallet, recordTrustPageDays, type WalletPort } from "./meter.js";
 import { enqueue } from "./outbox.js";
 import type { GuestKeys } from "./viewers.js";
 import { DEFAULT_CANDOR_LIMITS, candorLimits, type CandorLimits } from "./limits.js";
@@ -95,6 +96,13 @@ function tokensFor(env: Env) {
   return tokenCache.mint;
 }
 
+/** The workspace wallet, with Candor's `wallet:charge` machine token; absent without Candor's client or billing's URL. */
+function walletFor(env: Env): WalletPort | undefined {
+  const tokens = tokensFor(env);
+  if (!tokens || !env.BILLING_URL) return undefined;
+  return httpWallet({ billingUrl: env.BILLING_URL, tokenFor: (org, audience, scopes) => tokens(org, audience, scopes), fetch: outbound });
+}
+
 /** Candor's app space in Drive, with its `drive:app` machine token; absent without Candor's client or Drive's URL. */
 function driveFor(env: Env): DrivePort | undefined {
   const tokens = tokensFor(env);
@@ -144,7 +152,10 @@ function loadSecrets(env: Env): Promise<Secrets> {
 const handle = withTrace("candor", async (request: Request, env: Env, ctx: ExecutionContext) => {
   const { limiter, limits } = limitingFor(env);
   const drive = driveFor(env);
+  const wallet = walletFor(env);
   const secrets = await loadSecrets(env);
+  // No drafter is wired: LLM drafting needs a drafting agent Govern vouches for (ADR 0078 "Owner steps"), so an
+  // opted-in workspace that asks for it is answered service_unavailable and the matcher still drafts.
   const { app } = createApp({
     db: env.DB,
     verifier: verifierFor(env),
@@ -156,6 +167,7 @@ const handle = withTrace("candor", async (request: Request, env: Env, ctx: Execu
     limiter,
     limits,
     ...(drive ? { drive } : {}),
+    ...(wallet ? { wallet } : {}),
     ...(secrets.keys ? { keys: secrets.keys } : {}),
     ...(secrets.mailer ? { mailer: secrets.mailer } : {}),
     anchorKeys: secrets.anchorKeys,
@@ -167,7 +179,8 @@ const handle = withTrace("candor", async (request: Request, env: Env, ctx: Execu
 /**
  * Every minute: prune what expired or passed retention; notice evidence nearing or past its dates; end grants
  * past their date and delete their watermarked copies; report quiet disclosures; anchor moved log heads;
- * re-wrap viewers' keys onto the current KEK; then drain the outbox and make missing subscriptions. Everything
+ * re-wrap viewers' keys onto the current KEK; record the day's trust page charge and send waiting charges; then
+ * drain the outbox and make missing subscriptions. Everything
  * before the drain needs only D1 (and Drive for copies): its events wait in the outbox if the bus is down.
  */
 function scheduled(env: Env): Promise<void> {
@@ -196,6 +209,13 @@ function scheduled(env: Env): Promise<void> {
       if (secrets.keys) {
         const moved = await rewrapViewers(env.DB, secrets.keys.ring);
         if (moved.rewrapped || moved.failed) log.info("re-wrapped viewers' keys", moved);
+      }
+      // Money: one charge per workspace and day with a published page; charges billing did not answer are sent again.
+      await recordTrustPageDays(env.DB, now);
+      const wallet = walletFor(env);
+      if (wallet) {
+        const billed = await drainMeter(env.DB, wallet, now);
+        if (billed.sent || billed.refused) log.info("charges", billed);
       }
       const tokens = tokensFor(env);
       if (!tokens || !env.EVENTS_URL) return;

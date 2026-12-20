@@ -9,6 +9,8 @@ export const ERROR_STATUS = {
   forbidden: 403,
   person_required: 403,
   drafting_disabled: 403,
+  /** Billing refused a charge: answered with billing's own status (402 or 403) and body, unchanged (specs/candor.md "Money"). */
+  billing_refused: 402,
   not_found: 404,
   method_not_allowed: 405,
   conflict: 409,
@@ -37,8 +39,13 @@ export const PORTAL_ERROR_STATUS = {
 
 export type PortalErrorCode = keyof typeof PORTAL_ERROR_STATUS;
 
-/** What a service operation returns: a value, or one closed error. */
-export type Outcome<T> = { ok: true; value: T } | { ok: false; code: ErrorCode; message: string };
+/**
+ * What a service operation returns: a value, or one closed error. `billing` is
+ * set only with `billing_refused`: billing's status and body, which the route
+ * answers unchanged so the x402 challenge reaches the caller.
+ */
+export type Outcome<T> = { ok: true; value: T } | { ok: false; code: ErrorCode; message: string; billing?: { status: 402 | 403; body: unknown } };
 
 export const ok = <T>(value: T): Outcome<T> => ({ ok: true, value });
 export const fail = (code: ErrorCode, message: string): Outcome<never> => ({ ok: false, code, message });
+export const billingRefused = (status: 402 | 403, body: unknown): Outcome<never> => ({ ok: false, code: "billing_refused", message: "the workspace's wallet refused the charge", billing: { status, body } });

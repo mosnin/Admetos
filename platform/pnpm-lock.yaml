@@ -110,6 +110,9 @@ importers:
       '@admetos/conformance':
         specifier: workspace:*
         version: link:../../packages/conformance
+      '@admetos/mcp-check':
+        specifier: workspace:*
+        version: link:../../packages/mcp-check
       '@cloudflare/workers-types':
         specifier: ^5.20261203.1
         version: 5.20261203.1

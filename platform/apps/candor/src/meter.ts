@@ -1,0 +1,179 @@
+import { BILLING_AUDIENCE, type Scope } from "@admetos/contracts";
+import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { iso } from "./ids.js";
+
+const log = createLogger("candor");
+
+/**
+ * Money (ADR 0078 decision 15, specs/candor.md "Money"): integer
+ * micro-dollars through the workspace's wallet, every charge keyed for
+ * idempotency so a retry is never a second charge.
+ *
+ *  - `candor.review`: one per imported review, charged before the review is
+ *    made. A refusal (402 with billing's x402 challenge, 403 `budget_exceeded`)
+ *    passes through unchanged and nothing is made; billing not answering does
+ *    not block a person, and the charge waits in `meter_outbox`.
+ *  - `candor.answer_draft`: per item the LLM drafter drafted (decision 13),
+ *    through a hold for the most the run may cost, captured for what was
+ *    drafted and the rest released. Never for the deterministic matcher.
+ *  - `candor.trust_page_day`: one per workspace per UTC day with a published
+ *    trust page, from the cron.
+ *
+ * Billing being down never blocks a guest's view or a revocation: nothing on
+ * those paths charges.
+ */
+export const METERS = {
+  review: "candor.review",
+  answerDraft: "candor.answer_draft",
+  trustPageDay: "candor.trust_page_day",
+} as const;
+export type MeterName = (typeof METERS)[keyof typeof METERS];
+
+/** Provisional prices in micro-dollars (an owner decision before launch; specs/candor.md "Money"). */
+export const PRICES: Record<MeterName, number> = {
+  "candor.review": 2_000_000,
+  "candor.answer_draft": 20_000,
+  "candor.trust_page_day": 50_000,
+};
+
+/** Billing's answer to a charge. `refused`: billing said no (its status and body, unchanged); otherwise it did not answer. */
+export type ChargeOutcome = { ok: true } | { ok: false; refused: true; status: 402 | 403; code: string; body: unknown } | { ok: false; refused: false };
+export type HoldOutcome = { ok: true; holdId: string } | { ok: false; refused: true; status: 402 | 403; code: string; body: unknown } | { ok: false; refused: false };
+
+/** The workspace wallet, as Candor uses it. */
+export interface WalletPort {
+  /** `POST /v1/usage`: charge now. */
+  charge(q: { org: string; idempotencyKey: string; meter: MeterName; micros: number; quantity: number; agentId?: string | null }): Promise<ChargeOutcome>;
+  /** `POST /v1/holds`: reserve the most a run may cost. */
+  hold(q: { org: string; idempotencyKey: string; meter: MeterName; micros: number; agentId?: string | null }): Promise<HoldOutcome>;
+  /** Capture `micros` of a hold (release it all when 0). Throws when billing did not take it. */
+  settle(q: { org: string; holdId: string; idempotencyKey: string; meter: MeterName; micros: number }): Promise<void>;
+}
+
+/** No wallet configured: every charge reads as billing not answering. */
+export const unavailableWallet: WalletPort = {
+  charge: async () => ({ ok: false, refused: false }),
+  hold: async () => ({ ok: false, refused: false }),
+  settle: async () => {
+    throw new Error("billing is not configured");
+  },
+};
+
+/** Billing over HTTP, with Candor's machine token for the wallet's audience (`wallet:charge` alone). */
+export function httpWallet(opts: { billingUrl: string; tokenFor(org: string, audience: string, scopes: Scope[]): Promise<string>; fetch: typeof fetch }): WalletPort {
+  const base = opts.billingUrl.replace(/\/$/, "");
+  async function post(org: string, path: string, body: unknown): Promise<Response> {
+    return opts.fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${await opts.tokenFor(org, BILLING_AUDIENCE, ["wallet:charge" as Scope])}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+    });
+  }
+  const refusal = (status: number, json: { error?: string } | null) =>
+    ({ ok: false, refused: true, status: status as 402 | 403, code: json?.error ?? (status === 402 ? "insufficient_funds" : "budget_exceeded"), body: json }) as const;
+  return {
+    async charge(q) {
+      try {
+        const res = await post(q.org, "/v1/usage", { idempotencyKey: q.idempotencyKey, micros: q.micros, meter: q.meter, quantity: String(q.quantity), description: q.meter, ...(q.agentId ? { agentId: q.agentId } : {}) });
+        const json = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (res.ok) return { ok: true };
+        if (res.status === 402 || res.status === 403) return refusal(res.status, json);
+        return { ok: false, refused: false };
+      } catch (err) {
+        log.warn("billing unreachable; the charge waits", errorFields(err));
+        return { ok: false, refused: false };
+      }
+    },
+    async hold(q) {
+      try {
+        const res = await post(q.org, "/v1/holds", { idempotencyKey: q.idempotencyKey, micros: q.micros, meter: q.meter, description: q.meter, ttlSeconds: 900, ...(q.agentId ? { agentId: q.agentId } : {}) });
+        const json = (await res.json().catch(() => null)) as { hold?: { id?: string }; error?: string } | null;
+        if ((res.status === 200 || res.status === 201) && json?.hold?.id) return { ok: true, holdId: json.hold.id };
+        if (res.status === 402 || res.status === 403) return refusal(res.status, json);
+        return { ok: false, refused: false };
+      } catch (err) {
+        log.warn("billing unreachable; no hold", errorFields(err));
+        return { ok: false, refused: false };
+      }
+    },
+    async settle(q) {
+      const path = `/v1/holds/${encodeURIComponent(q.holdId)}`;
+      const res = q.micros > 0 ? await post(q.org, `${path}/capture`, { idempotencyKey: q.idempotencyKey, micros: q.micros, meter: q.meter, final: true }) : await post(q.org, `${path}/release`, {});
+      if (!res.ok) throw new Error(`billing ${q.micros > 0 ? "capture" : "release"} answered ${res.status}`);
+      await res.body?.cancel();
+    },
+  };
+}
+
+// ---- the meter outbox ------------------------------------------------------------------
+
+export interface MeterCharge {
+  org: string;
+  /** Names the charge for life: a second write of the same key is the same charge. */
+  key: string;
+  meter: MeterName;
+  quantity: number;
+  agentId?: string | null;
+}
+
+/** The statement that records a charge, once per key; `sent` when billing already took it. */
+export function meterStatement(db: D1Database, c: MeterCharge, now: number, sent = false): D1PreparedStatement {
+  const micros = PRICES[c.meter] * c.quantity;
+  return db
+    .prepare("INSERT OR IGNORE INTO meter_outbox (org_id, idempotency_key, meter, quantity, micros, agent_id, created_at, sent_at, attempts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(c.org, c.key, c.meter, c.quantity, micros, c.agentId ?? null, iso(now), sent ? iso(now) : null, sent ? 1 : 0);
+}
+
+interface MeterRow {
+  org_id: string;
+  idempotency_key: string;
+  meter: MeterName;
+  quantity: number;
+  micros: number;
+  agent_id: string | null;
+  attempts: number;
+}
+
+/** Give up retrying a charge billing never answered after this many tries; it stays listed for a person. */
+export const MAX_METER_ATTEMPTS = 50;
+
+/** Send one recorded charge; marks it sent or refused. Billing not answering leaves it for the next run. */
+async function send(db: D1Database, wallet: WalletPort, r: MeterRow, now: number): Promise<"sent" | "refused" | "waiting"> {
+  const out = await wallet.charge({ org: r.org_id, idempotencyKey: r.idempotency_key, meter: r.meter, micros: r.micros, quantity: r.quantity, agentId: r.agent_id });
+  if (out.ok) {
+    await db.prepare("UPDATE meter_outbox SET sent_at = ?, attempts = attempts + 1 WHERE org_id = ? AND idempotency_key = ? AND sent_at IS NULL").bind(iso(now), r.org_id, r.idempotency_key).run();
+    return "sent";
+  }
+  if (out.refused) {
+    await db.prepare("UPDATE meter_outbox SET refused_at = ?, refused_code = ?, attempts = attempts + 1 WHERE org_id = ? AND idempotency_key = ? AND sent_at IS NULL").bind(iso(now), out.code.slice(0, 64), r.org_id, r.idempotency_key).run();
+    return "refused";
+  }
+  await db.prepare("UPDATE meter_outbox SET attempts = attempts + 1 WHERE org_id = ? AND idempotency_key = ? AND sent_at IS NULL").bind(r.org_id, r.idempotency_key).run();
+  return "waiting";
+}
+
+/** Send every charge still waiting, oldest first. */
+export async function drainMeter(db: D1Database, wallet: WalletPort, now: number, limit = 100): Promise<{ sent: number; refused: number; waiting: number }> {
+  const { results } = await db
+    .prepare("SELECT org_id, idempotency_key, meter, quantity, micros, agent_id, attempts FROM meter_outbox WHERE sent_at IS NULL AND refused_at IS NULL AND attempts < ? ORDER BY created_at LIMIT ?")
+    .bind(MAX_METER_ATTEMPTS, limit)
+    .all<MeterRow>();
+  const out = { sent: 0, refused: 0, waiting: 0 };
+  for (const r of results) out[await send(db, wallet, r, now)]++;
+  return out;
+}
+
+/**
+ * One `candor.trust_page_day` per workspace per UTC day with a published
+ * page, recorded once by key whatever the number of runs, then sent with the
+ * rest. Returns how many days it recorded.
+ */
+export async function recordTrustPageDays(db: D1Database, now: number): Promise<number> {
+  const day = iso(now).slice(0, 10);
+  const { results } = await db.prepare("SELECT DISTINCT org_id FROM trust_pages WHERE state = 'published' AND published_version IS NOT NULL LIMIT 1000").all<{ org_id: string }>();
+  if (!results.length) return 0;
+  const done = await db.batch(results.map((r) => meterStatement(db, { org: r.org_id, key: `${METERS.trustPageDay}:${r.org_id}:${day}`, meter: METERS.trustPageDay, quantity: 1 }, now)));
+  return done.reduce((n, d) => n + ((d as D1Result).meta.changes ? 1 : 0), 0);
+}
