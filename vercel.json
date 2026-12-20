@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": { "codex/private-runtime-20261220": false } },
   "framework": null,
   "installCommand": "true",
   "buildCommand": "mkdir -p proxy-only && touch proxy-only/.keep",
