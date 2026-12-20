@@ -90,6 +90,60 @@ describe("deciding a request", () => {
     expect(actions(w).filter((a) => a === "grant.issued").length).toBe(decidedBy === "granted" ? 1 : 0);
   });
 
+  /**
+   * Two decisions in a fixed order: `second` decides fully while `first` has read the request as pending and is
+   * about to write. Patching the batch makes the interleaving certain rather than left to the scheduler.
+   */
+  async function interleaved(first: Record<string, unknown>, second: Record<string, unknown>) {
+    const w = await world();
+    const p = await setUpPortal(w);
+    const { id } = await waiting(w, p);
+    const [a, b] = [await w.personToken(ADA, "admin"), await w.personToken(BOB, "owner")];
+    const batch = w.d1.batch.bind(w.d1);
+    const writes = (q: string) => (first.decision === "deny" ? q.includes("SET state = 'denied'") : q.includes("INSERT INTO grants"));
+    let late: { status: number; body: any } | null = null;
+    w.d1.batch = (async (statements: D1PreparedStatement[]) => {
+      if (statements.some((st) => writes((st as unknown as { sql: string }).sql))) {
+        w.d1.batch = batch;
+        late = await w.call("POST", `/v1/access_requests/${id}/decide`, b, second);
+      }
+      return batch(statements);
+    }) as typeof w.d1.batch;
+    const early = await w.call("POST", `/v1/access_requests/${id}/decide`, a, first);
+    return { w, early, late: late! };
+  }
+
+  it("a deny that read the request as pending, landing after a grant committed, is a conflict and changes nothing", async () => {
+    const { w, early, late } = await interleaved({ decision: "deny" }, { decision: "grant" });
+    expect(late.status).toBe(200);
+    expect(early.status).toBe(409);
+    expect(w.rows("SELECT state FROM access_requests")[0].state).toBe("granted");
+    expect(w.rows("SELECT state FROM grants")).toEqual([{ state: "active" }]);
+    expect(outbox(w, ACCESS_EVENT_TYPES.granted)).toHaveLength(1);
+    expect(outbox(w, ACCESS_EVENT_TYPES.denied)).toHaveLength(0);
+    expect(w.rows("SELECT count(*) AS n FROM viewer_sessions WHERE ended_at IS NOT NULL")[0].n).toBe(0);
+  });
+
+  it("a grant that read the request as pending, landing after a deny committed, is a conflict and issues nothing", async () => {
+    const { w, early, late } = await interleaved({ decision: "grant" }, { decision: "deny" });
+    expect(late.status).toBe(200);
+    expect(early.status).toBe(409);
+    expect(w.rows("SELECT state FROM access_requests")[0].state).toBe("denied");
+    expect(w.rows("SELECT count(*) AS n FROM grants")[0].n).toBe(0);
+    expect(actions(w)).not.toContain("grant.issued");
+    expect(outbox(w, ACCESS_EVENT_TYPES.granted)).toHaveLength(0);
+    expect(outbox(w, ACCESS_EVENT_TYPES.denied)).toHaveLength(1);
+  });
+
+  it("of two grants, the one that commits second is a conflict: one grant, on the first one's terms", async () => {
+    const { w, early, late } = await interleaved({ decision: "grant" }, { decision: "grant", maxViews: 1 });
+    expect(late.status).toBe(200);
+    expect(early.status).toBe(409);
+    expect(w.rows("SELECT max_views FROM grants")).toEqual([{ max_views: 1 }]);
+    expect(actions(w).filter((x) => x === "grant.issued")).toHaveLength(1);
+    expect(outbox(w, ACCESS_EVENT_TYPES.granted)).toHaveLength(1);
+  });
+
   it("is a person's, an owner's or admin's: members, agents and products are refused", async () => {
     const w = await world();
     const p = await setUpPortal(w);

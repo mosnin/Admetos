@@ -195,13 +195,27 @@ export function meterSentStatement(db: D1Database, org: string, key: string, now
  * page, recorded once by key whatever the number of runs, then sent with the
  * rest. Returns how many days it recorded.
  */
-export async function recordTrustPageDays(db: D1Database, now: number): Promise<number> {
+export async function recordTrustPageDays(db: D1Database, now: number, opts: { batch?: number; maxBatches?: number } = {}): Promise<number> {
   const day = iso(now).slice(0, 10);
-  // A workspace that ended (deleted, or Candor removed) is never charged, whatever its page's state.
-  const { results } = await db
-    .prepare("SELECT DISTINCT org_id FROM trust_pages p WHERE state = 'published' AND published_version IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ended_orgs e WHERE e.org_id = p.org_id) LIMIT 1000")
-    .all<{ org_id: string }>();
-  if (!results.length) return 0;
-  const done = await db.batch(results.map((r) => meterStatement(db, { org: r.org_id, key: `${METERS.trustPageDay}:${r.org_id}:${day}`, meter: METERS.trustPageDay, quantity: 1 }, now)));
-  return done.reduce((n, d) => n + ((d as D1Result).meta.changes ? 1 : 0), 0);
+  const batch = opts.batch ?? 1000;
+  const maxBatches = opts.maxBatches ?? 50;
+  let recorded = 0;
+  // Each pass leaves out the workspaces already recorded for the day, so the next pass reaches the ones after them.
+  for (let pass = 0; pass < maxBatches; pass++) {
+    // A workspace that ended (deleted, or Candor removed) is never charged, whatever its page's state.
+    const { results } = await db
+      .prepare(
+        `SELECT DISTINCT org_id FROM trust_pages p WHERE state = 'published' AND published_version IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM ended_orgs e WHERE e.org_id = p.org_id)
+           AND NOT EXISTS (SELECT 1 FROM meter_outbox m WHERE m.org_id = p.org_id AND m.idempotency_key = ? || p.org_id || ?)
+         ORDER BY org_id LIMIT ?`,
+      )
+      .bind(`${METERS.trustPageDay}:`, `:${day}`, batch)
+      .all<{ org_id: string }>();
+    if (!results.length) break;
+    const done = await db.batch(results.map((r) => meterStatement(db, { org: r.org_id, key: `${METERS.trustPageDay}:${r.org_id}:${day}`, meter: METERS.trustPageDay, quantity: 1 }, now)));
+    recorded += done.reduce((n, d) => n + ((d as D1Result).meta.changes ? 1 : 0), 0);
+    if (results.length < batch) break;
+  }
+  return recorded;
 }

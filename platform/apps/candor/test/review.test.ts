@@ -202,7 +202,7 @@ describe("drafting from the library and approving each item (decisions 7, 12)", 
     // A matched draft is still only a proposal: nothing is approved until a person approves it.
     expect((await getReview(w, second.id)).review.state).toBe("in_review");
     const enc = drafted[0];
-    const ok = await w.call("POST", `/v1/reviews/${second.id}/items/${enc.id}/approve`, t, {});
+    const ok = await w.call("POST", `/v1/reviews/${second.id}/items/${enc.id}/approve`, t, { seen: enc.version });
     expect(ok.status).toBe(200);
     // Approving a matched draft as it stands reuses the library answer.
     expect(ok.body.answer.id).toBe(enc.answerId);

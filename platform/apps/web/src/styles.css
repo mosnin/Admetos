@@ -348,7 +348,7 @@ dialog.t-modal[open]::backdrop {
 }
 
 /*
- * The shell and grouped lists. Adapted from yoji (Apache-2.0); see NOTICE.
+ * The shell and grouped lists. Adapted from yoji (Apache-2.0); see THIRD_PARTY_NOTICES.md.
  *
  * The window is the canvas. The sidebar sits on it with no card behind it,
  * and the content is one inset card whose top edge catches the light. Lists

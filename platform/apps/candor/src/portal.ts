@@ -321,16 +321,20 @@ export function createPortal(deps: PortalDeps) {
     const emailHmac = await keyedHash(keys.hmac, "email", `${org.id}/${input.email}`);
     const ip = clientAddress(c.req.raw);
     const ipH = await ipHash(keys, org.id, ip);
-    const wait = await limited(
-      `portal:code:${org.id}`,
-      [
-        { key: `candor:code:addr1:${emailHmac}`, max: PORTAL_LIMITS.codePerAddressMinute, windowSeconds: 60 },
-        { key: `candor:code:addr60:${emailHmac}`, max: PORTAL_LIMITS.codePerAddressHour, windowSeconds: 3600 },
-        { key: `candor:code:ip60:${addressBucket(ip)}`, max: PORTAL_LIMITS.codePerNetworkHour, windowSeconds: 3600 },
-        { key: `candor:portal:org:${org.id}`, max: PORTAL_LIMITS.perOrgMinute, windowSeconds: 60 },
-      ],
-      true,
-    );
+    // A limiter keeps one set of counters per scope, so the network's hourly limit has a scope of its own: it holds
+    // across every workspace, not once in each (specs/candor.md, Limits).
+    const bucket = addressBucket(ip);
+    const wait =
+      (await limited(`portal:codeip:${bucket}`, [{ key: `candor:code:ip60:${bucket}`, max: PORTAL_LIMITS.codePerNetworkHour, windowSeconds: 3600 }], true)) ??
+      (await limited(
+        `portal:code:${org.id}`,
+        [
+          { key: `candor:code:addr1:${emailHmac}`, max: PORTAL_LIMITS.codePerAddressMinute, windowSeconds: 60 },
+          { key: `candor:code:addr60:${emailHmac}`, max: PORTAL_LIMITS.codePerAddressHour, windowSeconds: 3600 },
+          { key: `candor:portal:org:${org.id}`, max: PORTAL_LIMITS.perOrgMinute, windowSeconds: 60 },
+        ],
+        true,
+      ));
     if (wait) return rateLimited(c, wait);
 
     const allowed = await addressAllowed(db, keys, org.id, input.email);
@@ -691,12 +695,23 @@ export function createPortal(deps: PortalDeps) {
     const org = await orgOf(c.req.param("slug"));
     if (!org) return refuse(c, "not_found");
     const id = c.req.param("id");
-    const download = c.req.query("download") === "1";
-    const g = await gate(c, org, id, download);
+    let download = c.req.query("download") === "1";
+    let g = await gate(c, org, id, download);
     if (!g.ok) return g.res;
     const opened = await deps.evidence.open(org.id, id);
     if (!opened.ok) return refuse(c, opened.code === "drive_unavailable" ? "drive_unavailable" : "not_found", org);
     const { evidence, bytes } = opened.value;
+    // A type a browser cannot show inline leaves as a file whatever the query says, so it is a download: it passes
+    // the download switch and counts as one. A copy that is watermarked becomes a PDF and is shown, not saved.
+    const willStamp = g.grant ? g.grant.watermark === 1 || evidence.watermark : false;
+    if (!download && !willStamp && !INLINE_TYPES.has(bytes.mediaType.split(";")[0]!.trim().toLowerCase())) {
+      download = true;
+      g = await gate(c, org, id, true);
+      if (!g.ok) {
+        await bytes.body.cancel().catch(() => undefined);
+        return g.res;
+      }
+    }
 
     // Public evidence: no grant, no guest, nothing to record about anyone.
     if (!g.grant || !g.session) return serve(bytes.body, bytes.mediaType, bytes.versionId, download, bytes.bytes);

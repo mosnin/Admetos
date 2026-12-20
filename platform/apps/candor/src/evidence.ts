@@ -392,7 +392,17 @@ export function createEvidence(deps: EvidenceDeps) {
         next.drive_version_id = f.value.versionId;
         if (next.status === "needs_confirmation") next.status = "active";
       }
-      next.status = dated(next.status === "expired" ? "active" : next.status, next.valid_until);
+      if (next.status === "expired" && dated("active", next.valid_until) === "active") {
+        // Renewed. Expiry does not keep a version that waited for confirmation, and Drive's file.versioned passes an
+        // expired item by, so the item is served again only if Drive still holds the version a person confirmed.
+        if (p.confirmVersion) next.status = "active";
+        else {
+          const f = await drive.file(caller.org, fileIdOf(r.drive_urn) ?? "");
+          if (!f.ok && f.code === "unavailable") return fail(driveRefusal(f.code).code, driveRefusal(f.code).message);
+          next.status = f.ok && servable(f.value) && f.value.versionId === next.drive_version_id ? "active" : "needs_confirmation";
+        }
+      }
+      next.status = dated(next.status, next.valid_until);
       const out = await write(r, next, "updated");
       return out.ok ? ok({ evidence: out.value }) : out;
     },

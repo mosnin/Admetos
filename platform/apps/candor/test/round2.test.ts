@@ -120,16 +120,18 @@ describe("an evidence item's watermark switch (decision 10)", () => {
     const p = await setUpPortal(w);
     const admin = await w.personToken(ADA, "owner");
     const sheet = w.drive.add({ org: ORG_A, data: "control,status\nMFA,on\n", mediaType: "text/csv" });
-    const ev = await w.call("POST", "/v1/evidence", admin, { driveUrn: w.drive.urn(sheet), title: "Control status", tier: "nda", watermark: false });
+    const ev = await w.call("POST", "/v1/evidence", admin, { driveUrn: w.drive.urn(sheet), title: "Control status", tier: "nda", watermark: false, allowDownload: true });
     expect(ev.status, JSON.stringify(ev.body)).toBe(201);
     await p.publish([p.pub.id, p.nda.id, p.approval.id, ev.body.evidence.id]);
     const g = guest(w, "acme");
     await g.reach("sheet@customer.example", [ev.body.evidence.id]);
+    // A CSV is not shown in the browser, so it leaves as a file: a download, which the grant must allow (round 3).
+    w.raw.prepare("UPDATE grants SET allow_download = 1").run();
     const read = await g.req("GET", `/e/${ev.body.evidence.id}/bytes`);
     expect(read.status).toBe(200);
     expect(read.body).toContain("MFA,on");
     const viewed = w.rows("SELECT entry_json FROM disclosure_log ORDER BY seq DESC LIMIT 1").map((r) => JSON.parse(r.entry_json))[0];
-    expect(viewed).toMatchObject({ action: "evidence.viewed", data: { watermarked: false } });
+    expect(viewed).toMatchObject({ action: "evidence.downloaded", data: { watermarked: false } });
   });
 });
 

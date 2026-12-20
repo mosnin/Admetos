@@ -159,6 +159,8 @@ export interface ReviewItem {
   applies: boolean;
   approvedBy: string | null;
   approvedAt: string | null;
+  /** Changes whenever the item does: an approval of the draft as it stands sends it back as `seen`. */
+  version: string;
 }
 
 export interface Answer {
@@ -211,6 +213,7 @@ function itemView(r: ItemRow, applicable: boolean): ReviewItem {
     applies: applicable,
     approvedBy: r.approved_by,
     approvedAt: r.approved_at,
+    version: r.updated_at ?? "",
   };
 }
 
@@ -248,7 +251,11 @@ export const SetRecipient = z.object({ recipientDomain: Domain }).strict();
 const Citations = z.array(z.string().max(256)).max(MAX_CITATIONS);
 const AnswerText = z.string().trim().min(1).max(DRAFT_LIMITS.text);
 
-export const ApproveItem = z.object({ text: AnswerText.optional(), citations: Citations.optional() }).strict();
+/**
+ * `seen` is the item's `version` as the person saw it. Approving the draft as it stands (no text, or no citations)
+ * needs it, so an approval signs off on exactly what was shown: a draft replaced since makes it a conflict.
+ */
+export const ApproveItem = z.object({ text: AnswerText.optional(), citations: Citations.optional(), seen: z.string().max(64).optional() }).strict();
 export const DraftBody = z.object({ useDrafter: z.boolean().optional() }).strict();
 export const SubmitBody = z.object({ recipientDomain: Domain.optional(), itemCount: z.number().int().min(0).optional() }).strict();
 export const ProposeAnswer = z
@@ -464,6 +471,16 @@ export function createReviews(deps: ReviewDeps) {
     }
   }
 
+  /** An approved review some of whose applicable items are no longer approved goes back to `in_review`. */
+  async function reopenIfIncomplete(org: string, reviewId: string): Promise<void> {
+    const r = await readReview(org, reviewId);
+    if (!r || r.state !== "approved") return;
+    const items = await readItems(org, reviewId);
+    const applicable = applicability(items);
+    if (items.every((i) => i.state === "approved" || applicable.get(i.item_id) === false)) return;
+    await db.prepare("UPDATE reviews SET state = 'in_review', updated_at = ? WHERE org_id = ? AND id = ? AND state = 'approved' AND updated_at IS ?").bind(iso(now()), org, reviewId, r.updated_at).run();
+  }
+
   /** The statements that put a library answer in place at version 1 (or the next version of `existing`), guarded. */
   function answerStatements(
     org: string,
@@ -508,15 +525,21 @@ export function createReviews(deps: ReviewDeps) {
     // Where each item's UPDATE sits in the batch, and what it would make the item: the counts answered are of what applied.
     const updates: { index: number; state: ItemState; itemId: string }[] = [];
     const left: ItemRow[] = [];
-    const itemGuard = (i: ItemRow) => ({ sql: "EXISTS (SELECT 1 FROM review_items WHERE org_id = ? AND item_id = ? AND state = ? AND updated_at IS ?)", args: [i.org_id, i.item_id, i.state, i.updated_at as string] });
+    // Every write of the run holds only while the review is still open: an archive or a submission that lands while a
+    // drafter call is out leaves the review as it was left, its cards closed and nothing charged.
+    const reviewOpen = "EXISTS (SELECT 1 FROM reviews WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved'))";
+    const itemGuard = (i: ItemRow) => ({
+      sql: `EXISTS (SELECT 1 FROM review_items WHERE org_id = ? AND item_id = ? AND state = ? AND updated_at IS ?) AND ${reviewOpen}`,
+      args: [i.org_id, i.item_id, i.state, i.updated_at as string, r.org_id, r.id],
+    });
     const setItem = (i: ItemRow, to: { state: ItemState; draft: string | null; citations: string[]; answerId: string | null; answerVersion: number | null; draftedBy: ItemRow["drafted_by"]; reason: ItemRow["reason"] }) => {
       const g = itemGuard(i);
       // Only a change of draft or state opens (or re-opens) the item's card.
       if (to.state !== i.state || to.draft !== i.draft) statements.push(enqueueIf(db, itemEvent(REVIEW_ITEM_EVENT_TYPES.proposed, i.org_id, i.review_id, i.item_id, "open", `${i.item_id}:${runId}`, to.answerId, to.citations), now(), g));
       statements.push(
         db
-          .prepare("UPDATE review_items SET state = ?, draft = ?, citations_json = ?, answer_id = ?, answer_version = ?, drafted_by = ?, reason = ?, updated_at = ? WHERE org_id = ? AND item_id = ? AND state = ? AND updated_at IS ?")
-          .bind(to.state, to.draft, JSON.stringify(to.citations), to.answerId, to.answerVersion, to.draftedBy, to.reason, at, i.org_id, i.item_id, i.state, i.updated_at),
+          .prepare(`UPDATE review_items SET state = ?, draft = ?, citations_json = ?, answer_id = ?, answer_version = ?, drafted_by = ?, reason = ?, updated_at = ? WHERE org_id = ? AND item_id = ? AND state = ? AND updated_at IS ? AND ${reviewOpen}`)
+          .bind(to.state, to.draft, JSON.stringify(to.citations), to.answerId, to.answerVersion, to.draftedBy, to.reason, at, i.org_id, i.item_id, i.state, i.updated_at, r.org_id, r.id),
       );
       updates.push({ index: statements.length - 1, state: to.state, itemId: i.item_id });
     };
@@ -577,22 +600,38 @@ export function createReviews(deps: ReviewDeps) {
     // (15 minutes) and the drain charges the same key through usage instead, so the charge is neither lost nor taken
     // twice. The claim keeps a second run of this review from drafting (and charging for) the same items meanwhile.
     const captureKey = hold ? `${hold.key}.capture` : "";
-    if (hold && draftedByLlm.length) statements.push(meterStatement(db, { org: caller.org, key: captureKey, meter: METERS.answerDraft, quantity: draftedByLlm.length, agentId: caller.kind === "agent" ? caller.id : null }, now(), false, now() + HOLD_LAPSE_MS));
+    // The quantity is what applied, counted in the batch after the item writes: a draft dropped because a person (or a
+    // proposal) changed the item meanwhile, or because the review closed, is not charged.
+    if (hold && draftedByLlm.length) {
+      statements.push(
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO meter_outbox (org_id, idempotency_key, meter, quantity, micros, agent_id, created_at, sent_at, attempts, next_at)
+             SELECT ?, ?, ?, n, n * ?, ?, ?, NULL, 0, ? FROM (SELECT count(*) AS n FROM review_items WHERE org_id = ? AND item_id IN (SELECT value FROM json_each(?)) AND drafted_by = 'drafter' AND updated_at = ?) WHERE n > 0`,
+          )
+          .bind(caller.org, captureKey, METERS.answerDraft, PRICES[METERS.answerDraft], caller.kind === "agent" ? caller.id : null, iso(now()), iso(now() + HOLD_LAPSE_MS), caller.org, JSON.stringify(draftedByLlm), at),
+      );
+    }
     const planned = { drafted: updates.filter((u) => u.state === "drafted").length, needsHuman: updates.filter((u) => u.state !== "drafted").length };
     const reviewGuard = { sql: "EXISTS (SELECT 1 FROM reviews WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved'))", args: [r.org_id, r.id] };
     statements.push(enqueueIf(db, reviewEvent(REVIEW_EVENT_TYPES.drafted, r, "in_review", `${r.id}:${runId}`, planned), now(), reviewGuard));
     // The claim ends here: back to where the review stood (in review, or approved), unless a person's approval moved it meanwhile.
     statements.push(db.prepare("UPDATE reviews SET state = ?, updated_at = ? WHERE org_id = ? AND id = ? AND state = 'drafting' AND updated_at = ?").bind(after, at, r.org_id, r.id, claimAt));
+    const releaseIndex = statements.length - 1;
     const results = await db.batch(statements);
     const applied = updates.filter((u) => ((results[u.index] as D1Result).meta.changes ?? 0) > 0);
     const drafted = applied.filter((u) => u.state === "drafted").length;
     const needsHuman = applied.length - drafted;
+    const charged = applied.filter((u) => draftedByLlm.includes(u.itemId)).length;
+    // The claim ended with the state the review had before it; if a Company OS commit sent an approved item back
+    // meanwhile, an approved review is not approved any more.
+    if (after === "approved" && ((results[releaseIndex] as D1Result).meta.changes ?? 0) > 0) await reopenIfIncomplete(caller.org, r.id);
     if (hold) {
       // Capture what was drafted, release the rest. A capture billing does not take lapses with the hold, and the
       // meter outbox row recorded above stays unsent, so the drain charges it later.
       try {
-        await wallet.settle({ org: caller.org, holdId: hold.holdId, idempotencyKey: captureKey, meter: METERS.answerDraft, micros: PRICES[METERS.answerDraft] * draftedByLlm.length });
-        if (draftedByLlm.length) await meterSentStatement(db, caller.org, captureKey, now()).run();
+        await wallet.settle({ org: caller.org, holdId: hold.holdId, idempotencyKey: captureKey, meter: METERS.answerDraft, micros: PRICES[METERS.answerDraft] * charged });
+        if (charged) await meterSentStatement(db, caller.org, captureKey, now()).run();
       } catch (err) {
         log.warn("settling a drafting hold failed; the charge waits in the meter outbox", { orgId: caller.org, reviewId: r.id, ...errorFields(err) });
       }
@@ -780,6 +819,11 @@ export function createReviews(deps: ReviewDeps) {
       if (!i) return fail("not_found", "no such item");
       if (!OPEN_STATES.includes(r.state)) return fail("conflict", `the review is ${r.state}`);
       if (i.state === "approved") return fail("conflict", "that item is already approved");
+      // Whatever the server holds is not necessarily what the person saw: an agent may have proposed a new draft since.
+      // Anything taken from the stored item needs the version they saw; their own text and citations need nothing more.
+      const ownStatement = b.data.text !== undefined && b.data.citations !== undefined;
+      if (!ownStatement && b.data.seen === undefined) return fail("invalid_request", "seen: approving the draft as it stands needs the item's version as you saw it");
+      if (b.data.seen !== undefined && b.data.seen !== (i.updated_at ?? "")) return fail("conflict", "the item changed since you saw it; read it again");
       const q = questionOf(i);
       const text = (b.data.text ?? i.draft ?? "").trim();
       if (!text) return fail("invalid_request", "text: nothing is drafted for this item; write the answer");

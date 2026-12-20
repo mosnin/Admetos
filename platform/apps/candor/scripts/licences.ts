@@ -1,8 +1,11 @@
 /**
- * The licence gate and SBOM for Candor's production dependencies (PROVENANCE.md, "Dependencies"; plan section 9,
- * M0 acceptance). Walks the installed production tree from apps/candor/package.json (dependencies only, never
- * devDependencies), workspace packages included, and checks every third-party package's declared licence against
- * the allowlist. Exits non-zero on anything else, naming the package and the path that brought it in.
+ * The licence gate and SBOM for Candor's dependencies (PROVENANCE.md, "Dependencies"; plan sections 7 and 9,
+ * M0 acceptance). Walks the installed production tree from apps/candor/package.json, workspace packages included,
+ * and checks every third-party package's declared licence against the allowlist; then walks the development tree
+ * (devDependencies, transitively, the conformance kit and `@mcpjam/sdk` included) against the same list plus
+ * LGPL and MPL-2.0, which a tool that is never shipped may carry. Exits non-zero on anything else (AGPL, GPL,
+ * SSPL, BUSL, `SEE LICENSE IN`, `LicenseRef-`, no licence), naming the package and the path that brought it in.
+ * The SBOM is of the production tree: development packages are not shipped.
  *
  *   node apps/candor/scripts/licences.ts [--sbom <file>]
  *
@@ -14,6 +17,10 @@ import { fileURLToPath } from "node:url";
 
 /** SPDX ids a production dependency may carry (PROVENANCE.md). OFL-1.1 is for fonts only, so it is not here. */
 export const ALLOWED_LICENCES = ["MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "0BSD", "CC0-1.0", "Zlib"] as const;
+
+/** What a development-only package may carry besides: weak copyleft, never strong copyleft or source-available. */
+export const DEV_ONLY_LICENCES = ["LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later", "MPL-2.0"] as const;
+export const DEV_ALLOWED_LICENCES: readonly string[] = [...ALLOWED_LICENCES, ...DEV_ONLY_LICENCES];
 
 export interface Pkg {
   name: string;
@@ -32,6 +39,7 @@ interface Manifest {
   licenses?: unknown;
   dependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
 }
 
 const readJson = (file: string) => JSON.parse(readFileSync(file, "utf8")) as Manifest;
@@ -105,11 +113,28 @@ function locate(name: string, fromDir: string): string | null {
 
 /** The production dependency tree under `root` (a package directory), each package once, with how it was reached. */
 export function productionTree(root: string): { packages: Pkg[]; missing: string[] } {
+  return tree(root, "production");
+}
+
+/**
+ * The development tree under `root`: every package reached from its devDependencies, transitively (through
+ * each package's own dependencies), that the production tree does not already hold.
+ */
+export function developmentTree(root: string): { packages: Pkg[]; missing: string[] } {
+  const prod = new Set(productionTree(root).packages.map((p) => `${p.name}@${p.version}`));
+  const dev = tree(root, "development");
+  return { packages: dev.packages.filter((p) => !prod.has(`${p.name}@${p.version}`)), missing: dev.missing };
+}
+
+function tree(root: string, kind: "production" | "development"): { packages: Pkg[]; missing: string[] } {
   const seen = new Map<string, Pkg>();
   const missing: string[] = [];
   const rootManifest = readJson(join(root, "package.json"));
-  const walk = (dir: string, m: Manifest, via: string[]) => {
-    const deps = { ...(m.dependencies ?? {}), ...(m.optionalDependencies ?? {}) };
+  // In the development tree, a first-party package's devDependencies count too: the conformance kit and the MCP
+  // check run inside Candor's tests with theirs (`@mcpjam/sdk` is one of `@admetos/mcp-check`'s).
+  const walk = (dir: string, m: Manifest, via: string[], firstParty: boolean) => {
+    const runtime = { ...(m.dependencies ?? {}), ...(m.optionalDependencies ?? {}) };
+    const deps = kind === "production" ? runtime : via.length === 1 ? { ...(m.devDependencies ?? {}) } : firstParty ? { ...runtime, ...(m.devDependencies ?? {}) } : runtime;
     for (const [name, spec] of Object.entries(deps)) {
       const at = locate(name, dir);
       if (!at) {
@@ -120,10 +145,10 @@ export function productionTree(root: string): { packages: Pkg[]; missing: string
       const pm = readJson(join(at, "package.json"));
       const pkg: Pkg = { name: pm.name ?? name, version: pm.version ?? "0.0.0", licence: licenceOf(pm), workspace: spec.startsWith("workspace:"), via: [...via, name] };
       seen.set(at, pkg);
-      walk(at, pm, pkg.via);
+      walk(at, pm, pkg.via, pkg.workspace);
     }
   };
-  walk(root, rootManifest, [rootManifest.name ?? "candor"]);
+  walk(root, rootManifest, [rootManifest.name ?? "candor"], true);
   return { packages: [...seen.values()].sort((a, b) => (a.name === b.name ? a.version.localeCompare(b.version) : a.name.localeCompare(b.name))), missing };
 }
 
@@ -165,12 +190,16 @@ function main(argv: string[]) {
   }
   for (const p of packages) console.log(`${p.workspace ? "first-party" : (p.licence ?? "NO LICENCE").padEnd(11)} ${p.name}@${p.version}`);
   if (missing.length) console.error(`not installed: ${missing.join("; ")}`);
-  if (bad.length) {
+  const dev = developmentTree(root);
+  const badDev = refused(dev.packages, DEV_ALLOWED_LICENCES);
+  if (dev.missing.length) console.error(`not installed (development): ${dev.missing.join("; ")}`);
+  if (bad.length || badDev.length) {
     for (const p of bad) console.error(`refused: ${p.name}@${p.version} is ${p.licence ?? "unlicensed"} (via ${p.via.join(" > ")})`);
+    for (const p of badDev) console.error(`refused (development): ${p.name}@${p.version} is ${p.licence ?? "unlicensed"} (via ${p.via.join(" > ")})`);
     process.exit(1);
   }
-  if (missing.length) process.exit(1);
-  console.log(`${packages.length} production packages, every licence allowed`);
+  if (missing.length || dev.missing.length) process.exit(1);
+  console.log(`${packages.length} production packages and ${dev.packages.length} development packages, every licence allowed`);
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));

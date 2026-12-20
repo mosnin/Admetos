@@ -14,6 +14,11 @@ Derived files:
 
 - `apps/accounts/src/ui.ts`
 - `apps/accounts/public/assets/console.css`
+- `apps/web/src/shell.tsx`
+- `apps/web/src/components/group-list.tsx`
+- `apps/web/src/components/page.tsx`
+- `apps/web/src/styles/shell.css`
+- `apps/web/src/styles.css`
 
 ## figma-squircle
 

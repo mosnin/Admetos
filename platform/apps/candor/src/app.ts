@@ -8,7 +8,7 @@ import type { Principal, TokenVerifier } from "./auth.js";
 import { unavailableDrive, type DrivePort } from "./drive.js";
 import { ERROR_STATUS, fail, ok, type ErrorCode, type Outcome } from "./errors.js";
 import { createEvidence, driveStatements, DRIVE_SUBSCRIBED_TYPES } from "./evidence.js";
-import { iso, isId } from "./ids.js";
+import { candorUrn, DECLARED_NOUNS, iso, isId, type DeclaredNoun } from "./ids.js";
 import { lifecycleStatements } from "./lifecycle.js";
 import { DEFAULT_CANDOR_LIMITS, type CandorLimitClass, type CandorLimits } from "./limits.js";
 import { handleMcp, receiptOf } from "./mcp.js";
@@ -340,6 +340,18 @@ export function createApp(deps: Deps) {
     return ok(await verifyLog(deps.db, caller.org, { ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) }, deps.anchorKeys ?? new Map()));
   }));
 
+  // A declared object's URL (the manifest's `objects`, ADR 0015): what Accounts' resolver opens for an Inbox card.
+  // A member's token reads where the record lives in Candor's API; the record must be in the caller's workspace.
+  app.get("/o/:kind/:id", route("person", async (caller, _b, c) => {
+    const kind = c.req.param("kind") as DeclaredNoun;
+    const id = c.req.param("id") ?? "";
+    const at = OBJECT_ROWS[kind];
+    if (!(DECLARED_NOUNS as readonly string[]).includes(kind) || !at || !isId(kind, id)) return fail("not_found", "no such record");
+    const row = await deps.db.prepare(`SELECT ${at.select} AS ref FROM ${at.table} WHERE org_id = ? AND ${at.column} = ?`).bind(caller.org, id).first<{ ref: string | null }>();
+    if (!row) return fail("not_found", "no such record");
+    return ok({ object: { kind, id, urn: candorUrn(kind, id) }, href: at.href(id, row.ref) });
+  }));
+
   // The reviewer portal (decision 3): guests and the public, never a token.
   app.route("/p", portal);
 
@@ -446,3 +458,15 @@ export function createApp(deps: Deps) {
 
   return { app, service, evidence, grants, trustPages, reviews };
 }
+
+/** Where each declared noun's record lives, and the API path that reads it. */
+const OBJECT_ROWS: Record<DeclaredNoun, { table: string; column: string; select: string; href: (id: string, ref: string | null) => string }> = {
+  trust_page: { table: "trust_pages", column: "id", select: "id", href: () => "/v1/trust_page" },
+  changeset: { table: "changesets", column: "id", select: "id", href: () => "/v1/trust_page" },
+  evidence: { table: "evidence", column: "id", select: "id", href: (id) => `/v1/evidence/${id}` },
+  answer: { table: "answers", column: "id", select: "id", href: () => "/v1/answers" },
+  review: { table: "reviews", column: "id", select: "id", href: (id) => `/v1/reviews/${id}` },
+  review_item: { table: "review_items", column: "item_id", select: "review_id", href: (_id, review) => `/v1/reviews/${review}` },
+  access_request: { table: "access_requests", column: "id", select: "id", href: () => "/v1/access_requests" },
+  disclosure: { table: "disclosures", column: "id", select: "id", href: () => "/v1/disclosures" },
+};

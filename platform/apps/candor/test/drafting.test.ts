@@ -119,7 +119,7 @@ describe("opted in", () => {
     ]);
     // Approving it as it stands is refused the same way.
     const first = d.body.items[0];
-    expect((await w.call("POST", `/v1/reviews/${r.id}/items/${first.id}/approve`, await w.personToken(ADA, "admin"), {})).body.error).toBe("uncited");
+    expect((await w.call("POST", `/v1/reviews/${r.id}/items/${first.id}/approve`, await w.personToken(ADA, "admin"), { seen: first.version })).body.error).toBe("uncited");
   });
 
   it("a capture billing does not take leaves the charge unsent, and the drain charges it once after the hold lapses", async () => {

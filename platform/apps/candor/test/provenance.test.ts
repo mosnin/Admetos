@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -69,5 +69,29 @@ describe("provenance", () => {
   it("the files with the header are exactly the derived files the NOTICE lists", () => {
     const headed = all.filter((f) => firstLine(f) === HEADER).sort();
     expect(headed).toEqual(listedInNotices());
+  });
+
+  it("every platform file that says it is adapted from yoji is in the NOTICE's yoji list, and points at it", () => {
+    const platform = new URL("../../../", import.meta.url);
+    const found: string[] = [];
+    const walk = (rel: string) => {
+      const at = new URL(rel, platform);
+      if (!existsSync(at)) return;
+      for (const name of readdirSync(at)) {
+        if (name === "node_modules" || name === "dist" || name.startsWith(".")) continue;
+        const child = `${rel}${name}`;
+        if (statSync(new URL(child, platform)).isDirectory()) walk(`${child}/`);
+        else if (/\.(ts|tsx|css|js|html)$/.test(name) && /adapted from yoji/i.test(readFileSync(new URL(child, platform), "utf8"))) found.push(child);
+      }
+    };
+    for (const top of ["apps/", "packages/"]) for (const name of readdirSync(new URL(top, platform))) for (const sub of ["src/", "public/"]) walk(`${top}${name}/${sub}`);
+    const text = readFileSync(NOTICES, "utf8");
+    const start = text.indexOf("\n## yoji\n");
+    expect(start, "THIRD_PARTY_NOTICES.md has a yoji section").toBeGreaterThan(-1);
+    const rest = text.slice(start + 1);
+    const section = rest.slice(0, rest.indexOf("\n## ", 3));
+    const listed = [...section.matchAll(/^- `([^`]+)`$/gm)].map((m) => m[1]!).sort();
+    expect(found.sort()).toEqual(listed);
+    for (const f of found) expect(readFileSync(new URL(f, platform), "utf8"), f).not.toMatch(/yoji[^\n]*see NOTICE\b/);
   });
 });

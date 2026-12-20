@@ -29,8 +29,8 @@ async function signer(kid = "anchor-1") {
 
 const viewed = (i: number): LogInput => ({ action: "evidence.viewed", actor: { type: "guest", id: `gst_${"a".repeat(32)}` }, subject: "ev_0123456789012345678901", data: { views: i } });
 
-async function fill(db: D1Database, n: number, org = ORG) {
-  for (let i = 1; i <= n; i++) await appendLog(db, org, viewed(i), { now: NOW + i });
+async function fill(db: D1Database, n: number, org = ORG, base = NOW) {
+  for (let i = 1; i <= n; i++) await appendLog(db, org, viewed(i), { now: base + i });
 }
 
 describe("what may enter the log", () => {
@@ -136,7 +136,9 @@ describe("keyed hashes", () => {
 describe("the chain", () => {
   it("verifies from the start, and tampering below the triggers is detected", async () => {
     const { d1, raw } = testD1();
-    await fill(d1, 6);
+    // Dated now, not at the fixed NOW: the delete trigger reads SQLite's real clock and lets go of a row past its
+    // year, so entries from a fixed date would make this refusal pass only until a year after that date.
+    await fill(d1, 6, ORG, Date.now());
     expect(await verifyLog(d1, ORG, {}, new Map())).toMatchObject({ ok: true, from: 1, to: 6, head: { seq: 6 } });
     expect(() => raw.exec("UPDATE disclosure_log SET entry_json = '{}' WHERE seq = 3")).toThrow(/append-only/);
     expect(() => raw.exec("DELETE FROM disclosure_log WHERE seq = 3")).toThrow(/append-only/);

@@ -140,7 +140,7 @@ Members (OIDC session; owners and admins unless said):
 | `GET /v1/reviews/:id` | | `{review, items}` (any member); each item says whether it `applies` under its `when` |
 | `PATCH /v1/reviews/:id` | `{recipientDomain}` | `{review}`; person only, owners and admins; while the review is not submitted or archived |
 | `POST /v1/reviews/:id/draft` | `{useDrafter?}` | `{review, items, drafted, needsHuman}`; claims the review (`drafting`) for at most 10 minutes, so a second run is `conflict` and a crashed run lapses; the counts are what applied; the matcher first; with `useDrafter` the LLM drafter for what is left, only when the workspace opted in (`drafting_disabled`) and a drafter is set up (`service_unavailable`); open and needs-human items only |
-| `POST /v1/reviews/:id/items/:item/approve` | `{text?, citations?}` | `{item, answer}`; person only; the draft as it stands, or the person's own; cite or reject (`uncited`); the type holds (yes/no starts with yes or no; a choice is one of the options); at most once |
+| `POST /v1/reviews/:id/items/:item/approve` | `{text?, citations?, seen?}` | `{item, answer}`; person only; the draft as it stands (with `seen`, the item's `version` as shown; a draft replaced since is `conflict`), or the person's own text and citations; cite or reject (`uncited`); the type holds (yes/no starts with yes or no; a choice is one of the options); at most once |
 | `POST /v1/reviews/:id/submit` | `{recipientDomain?, itemCount?}` | `{review}`; person only; the review must have a recipient domain (set it with `PATCH`); every applicable item approved (`review_incomplete`); citations resolve again; facts given must be the review's; logged as `review.submitted`; at most once |
 | `POST /v1/reviews/:id/archive` | | `{review}`; cancels every open item's card; a submitted review is never archived |
 | `GET /v1/reviews/:id/answers.csv` | | the approved answers, one row per applicable item, formula cells neutralised (any member) |
@@ -167,7 +167,7 @@ How the portal is built (M4, `src/portal.ts`):
 - Signals (`src/grants.ts`): more than 30 reads in a minute (`rapid_paging`), more than 20 downloads in an hour (`bulk_download`) or more than 4 network addresses in a day (`shared_credentials`) suspend the grant (`grant.suspended` with the reason), end its sessions and raise `signal.raised`; a person resumes or revokes it.
 - Disclosure receipts: one row per session, item and network address; the cron reports a record as `evidence.disclosed` once its session has been quiet for 30 minutes or ended.
 
-Other: `GET /health`; `GET /.well-known/admetos-app.json`; `GET /v1/me` (a person with `openid` or an agent with `drive:app`: `{org, kind, id, role}`, what the token names here); `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`, `POST /auth/backchannel-logout`; `POST /mcp` (`GET` and `DELETE` answer 405); `POST /v1/webhooks/events`.
+Other: `GET /health`; `GET /.well-known/admetos-app.json`; `GET /v1/me` (a person with `openid` or an agent with `drive:app`: `{org, kind, id, role}`, what the token names here); `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`, `POST /auth/backchannel-logout`; `POST /mcp` (`GET` and `DELETE` answer 405); `POST /v1/webhooks/events`; `GET /o/:kind/:id` (a person's token: each declared object's URL from the manifest, which Accounts' resolver opens for an Inbox card; answers `{object: {kind, id, urn}, href}`, the API path that reads the record, for a record in the caller's workspace, otherwise `not_found`).
 
 ## MCP tools
 
