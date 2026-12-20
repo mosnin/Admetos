@@ -116,27 +116,51 @@ export interface SignIn {
   issuedAt?: number | undefined;
 }
 
-/** Record a sign-in: the member's footing and display name, and their session. Refused for an erased person or an ended workspace. */
+/**
+ * Record a sign-in: the member's footing and display name, and their session. Refused for an erased person, an ended
+ * workspace, and a person whose row no longer admits them when the batch runs.
+ *
+ * `admit` and this run as separate steps, so a lifecycle event can land between them. Everything here is therefore
+ * guarded in the one batch by the same rules `admit` applies: the footing is written only when it is at least as new
+ * as the one Candor holds (a removed person only on a newer one, as `admit` lets them back), the membership version
+ * never goes backwards, and the session row is inserted only while the person's row is still live with a role and
+ * the workspace has not ended. A removal or demotion applied in between therefore stands, and a removed person gets
+ * no session.
+ */
 export async function signIn(db: D1Database, s: SignIn, now: number): Promise<boolean> {
   const blocked = await db
     .prepare("SELECT (SELECT 1 FROM ended_orgs WHERE org_id = ?1) AS ended, (SELECT 1 FROM members WHERE org_id = ?1 AND account_sub = ?2 AND erased_at IS NOT NULL) AS erased")
     .bind(s.org, s.sub)
     .first<{ ended: number | null; erased: number | null }>();
   if (blocked?.ended || blocked?.erased) return false;
-  await db.batch([
+  const issuedAt = s.issuedAt ?? Math.floor(now / 1000);
+  // `admit`'s rules, in SQL: ?4 is the token's membership version, ?8 when it was issued.
+  const applies = `(CASE WHEN members.removed_at IS NOT NULL
+      THEN (?4 IS NOT NULL AND (members.membership_version IS NULL OR ?4 > members.membership_version))
+        OR (?4 IS NULL AND members.membership_version IS NULL AND ?8 > members.removed_at)
+      ELSE (?4 IS NULL AND members.membership_version IS NULL) OR (?4 IS NOT NULL AND (members.membership_version IS NULL OR ?4 >= members.membership_version)) END)`;
+  const live = "SELECT 1 FROM members m WHERE m.org_id = ?1 AND m.account_sub = ?2 AND m.removed_at IS NULL AND m.erased_at IS NULL AND m.role IS NOT NULL";
+  const [, , session] = await db.batch([
     db
       .prepare(
-        `INSERT INTO members (org_id, account_sub, role, membership_version, teams_json, display_name, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO members (org_id, account_sub, role, membership_version, teams_json, display_name, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT (org_id, account_sub) DO UPDATE SET role = excluded.role, membership_version = coalesce(excluded.membership_version, members.membership_version),
            teams_json = excluded.teams_json, display_name = excluded.display_name, removed_at = NULL, updated_at = excluded.updated_at
-         WHERE members.erased_at IS NULL`,
+         WHERE members.erased_at IS NULL AND ${applies}`,
       )
-      .bind(s.org, s.sub, s.role, s.membershipVersion ?? null, JSON.stringify([...(s.teams ?? [])].sort()), s.name, iso(now)),
+      .bind(s.org, s.sub, s.role, s.membershipVersion ?? null, JSON.stringify([...(s.teams ?? [])].sort()), s.name, iso(now), iso(issuedAt * 1000)),
+    // A token older than a change Candor applied keeps the cached footing; only the name it carries is taken.
     db
-      .prepare("INSERT INTO member_sessions (org_id, id_hash, account_sub, sid, expires_at, created_at, scope, kid, issued_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(s.org, s.sessionHash, s.sub, s.sid, iso(now + MEMBER_SESSION_MS), iso(now), (s.scopes ?? []).join(" "), s.kid ?? null, s.issuedAt ?? Math.floor(now / 1000)),
+      .prepare("UPDATE members SET display_name = ?3 WHERE org_id = ?1 AND account_sub = ?2 AND removed_at IS NULL AND erased_at IS NULL AND display_name IS NOT ?3")
+      .bind(s.org, s.sub, s.name),
+    db
+      .prepare(
+        `INSERT INTO member_sessions (org_id, id_hash, account_sub, sid, expires_at, created_at, scope, kid, issued_at)
+         SELECT ?1, ?3, ?2, ?4, ?5, ?6, ?7, ?8, ?9 WHERE EXISTS (${live}) AND NOT EXISTS (SELECT 1 FROM ended_orgs e WHERE e.org_id = ?1)`,
+      )
+      .bind(s.org, s.sub, s.sessionHash, s.sid, iso(now + MEMBER_SESSION_MS), iso(now), (s.scopes ?? []).join(" "), s.kid ?? null, issuedAt),
   ]);
-  return true;
+  return (session?.meta.changes ?? 0) === 1;
 }
 
 /** Whether the person has a session that would let their next request in. */

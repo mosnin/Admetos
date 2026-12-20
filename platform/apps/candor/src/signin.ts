@@ -4,7 +4,7 @@ import { createLogger, errorFields } from "@admetos/sdk/trace";
 import { jwtVerify, type JWTVerifyGetKey } from "jose";
 import type { Principal, TokenVerifier } from "./auth.js";
 import { b64url, hmacHex, randomBytes, sha256Hex, signToken, timingSafeEqual, verifyToken } from "./core/crypto.js";
-import { esc } from "./http.js";
+import { esc, postOriginAllowed } from "./http.js";
 import { CANDOR_APP } from "./ids.js";
 import { admit, endSession, MEMBER_SESSION_MS, memberSession, signIn, type MemberSession } from "./members.js";
 import { htmlPage, seeOther } from "./shell.js";
@@ -27,8 +27,9 @@ const log = createLogger("candor");
  *   `__Host-candor` cookie (`Secure; HttpOnly; SameSite=Lax`, 12 hours); Candor keeps only its SHA-256.
  *   No token is kept anywhere: the session acts with the scopes and key its sign-in verified, and the role
  *   Candor holds now, which lifecycle events keep current.
- * - `POST /auth/logout`: ends the session (same-origin form with the session's CSRF token), then sends the
- *   browser to Accounts' end-session endpoint. Back-channel logout (`/auth/backchannel-logout`) ends sessions
+ * - `POST /auth/logout`: ends the session (same-origin form with the session's CSRF token), then answers with a
+ *   same-origin page that sends the browser on (a `Refresh` and a link) to Accounts' end-session endpoint: a 303 there
+ *   would be blocked by the form page's `form-action 'self'`. Back-channel logout (`/auth/backchannel-logout`) ends sessions
  *   by `sid`, the ID token's session id that `signIn` stored.
  *
  * Every state-changing form under `/app` carries a CSRF token, an HMAC of the session value under Candor's
@@ -122,12 +123,13 @@ export function createSignIn(deps: { db: D1Database; verifier: TokenVerifier; co
     return { session: s, principal: admitted.principal, csrf: await csrfToken(cfg.key, value) };
   }
 
-  /** A form post from Candor's own page in this session: same origin, and the session's CSRF token. */
+  /**
+   * A form post from Candor's own page in this session: same origin, and the session's CSRF token. Candor's pages
+   * are `Referrer-Policy: no-referrer`, under which a browser sends `Origin: null` on a form post (Fetch, "append a
+   * request Origin header"); that is accepted only with `Sec-Fetch-Site: same-origin` (`postOriginAllowed`).
+   */
   function formAllowed(req: Request, m: Member, form: Record<string, unknown>): boolean {
-    const o = req.headers.get("origin");
-    if (o !== null && o !== origin) return false;
-    const site = req.headers.get("sec-fetch-site");
-    if (site !== null && site !== "same-origin") return false;
+    if (!postOriginAllowed(req, [origin])) return false;
     const sent = typeof form.csrf === "string" ? form.csrf : "";
     return sent.length > 0 && timingSafeEqual(sent, m.csrf);
   }
@@ -248,8 +250,20 @@ export function createSignIn(deps: { db: D1Database; verifier: TokenVerifier; co
       if (!formAllowed(req, m, form)) return problem(403, "Sign-out failed", "Sign out from Candor's own page.");
       await endSession(db, m.session.idHash);
     }
-    const to = cfg ? `${cfg.issuer}/oauth2/end-session?${new URLSearchParams({ client_id: cfg.clientId, post_logout_redirect_uri: `${origin}/` })}` : "/";
-    return seeOther(to, { "set-cookie": clearSessionCookie() });
+    if (!cfg) return seeOther("/", { "set-cookie": clearSessionCookie() });
+    // Not a 303 to Accounts: the sign-out form's page is under `form-action 'self'`, which a browser enforces on every
+    // redirect after a form submission, so a redirect to the issuer would be blocked and Accounts' session would live
+    // on. This same-origin page ends the form submission; its `Refresh` (no script runs here) and its link are new
+    // navigations, which `form-action` does not govern, to Accounts' end-session endpoint.
+    const to = `${cfg.issuer}/oauth2/end-session?${new URLSearchParams({ client_id: cfg.clientId, post_logout_redirect_uri: `${origin}/` })}`;
+    const r = htmlPage(
+      200,
+      "Signing out",
+      `<h1>You are signed out of Candor</h1><p>Finishing at Admetos Accounts. If nothing happens, <a href="${esc(to)}">continue to Admetos Accounts</a>.</p>`,
+      { headers: { refresh: `0; url=${to}` } },
+    );
+    r.headers.append("set-cookie", clearSessionCookie());
+    return r;
   }
 
   return { member, formAllowed, login, callback, logout, configured: () => Boolean(deps.config) };

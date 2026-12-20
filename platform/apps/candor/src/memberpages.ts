@@ -32,7 +32,7 @@ import type { TrustPages } from "./trustpage.js";
  *   `/app/trust-page/preview` renders the content as reviewers would see it, with the page's theme.
  * - `/app/reviews`, `/app/reviews/:id`: draft, approve an item's draft as shown, reject it by answering in
  *   one's own words with citations, name the recipient, submit; the answers CSV.
- * - `/app/log`: verify the disclosure log's chain and anchors; `/app/log/export.json`: an owner's or admin's
+ * - `/app/log`: verify the disclosure log's chain and anchors; `POST /app/log/export.json`: an owner's or admin's
  *   export of the whole chain, a page at a time, itself logged.
  * - `/app/evidence`, `/app/evidence/:id`: the evidence with its ids and URNs (what trust page content and
  *   citations name); an owner or admin uploads a file into Candor's space in Drive and adds it, adds a file
@@ -787,20 +787,28 @@ export function createMemberPages(deps: MemberPagesDeps) {
       r.next ? `<p class="muted">Verified the first part; the chain continues from entry ${r.next} (the API's /v1/log/verify takes a range).</p>` : "",
       `<p><a href="/app/log">Verify again</a></p></section>`,
       isAdmin(p)
-        ? `<section><h2>Export</h2><p>The whole chain as JSON, with its hashes and signed anchors, ${MAX_EXPORT} entries a file; each export is itself recorded in the log.</p><p><a href="/app/log/export.json">Download the first ${MAX_EXPORT} entries</a></p></section>`
+        ? `<section><h2>Export</h2><p>The whole chain as JSON, with its hashes and signed anchors, ${MAX_EXPORT} entries a file; each export is itself recorded in the log.</p><form method="post" action="/app/log/export.json">${csrfField(c.get("member").csrf)}<label>From entry <input type="number" name="from" min="0" placeholder="the first"></label> <button type="submit">Download ${MAX_EXPORT} entries</button></form></section>`
         : "",
     ].join("");
     return page(c, "Disclosure log", body);
   });
 
-  /** One page of the log as a JSON download, an owner's or admin's, logged before it is returned; `next` names the following page. */
-  app.get("/log/export.json", async (c) => {
-    const q = c.req.query("from");
-    const from = q === undefined ? undefined : /^[0-9]{1,12}$/.test(q) ? Number(q) : Number.NaN;
+  /**
+   * One page of the log as a JSON download, an owner's or admin's, logged before it is returned; `next` names the
+   * entry the following page starts from (post it as `from`). A POST of the page's form, with the session's CSRF
+   * token: every export writes a `log.exported` entry that can never be removed, so another site must not be able to
+   * cause one by sending an admin's browser to a link.
+   */
+  app.get("/log/export.json", (c) => page(c, "Export the disclosure log", `<h1>Export the disclosure log</h1><p>Export from the <a href="/app/log">disclosure log</a> page.</p>`, 405));
+  app.post("/log/export.json", async (c) => {
+    const f = await form(c);
+    if (f instanceof Response) return f;
+    const q = str(f.from).trim();
+    const from = q === "" ? undefined : /^[0-9]{1,12}$/.test(q) ? Number(q) : Number.NaN;
     const out = await deps.log.export(c.get("member").principal, { from });
     if (!out.ok) return refusal(c, out, "/app/log");
     const name = `candor-disclosure-log-${out.value.from}-${out.value.to}.json`;
-    return new Response(JSON.stringify({ ...out.value, nextUrl: out.value.next === null ? null : `/app/log/export.json?from=${out.value.next}` }, null, 2), {
+    return new Response(JSON.stringify(out.value, null, 2), {
       status: 200,
       headers: { ...MEMBER_PAGE_HEADERS, "content-type": "application/json; charset=utf-8", "content-disposition": `attachment; filename="${name}"` },
     });

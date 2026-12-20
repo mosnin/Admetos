@@ -249,18 +249,41 @@ describe("the log export", () => {
     await setUpPortal(w);
     const b = browser(w);
     await b.signIn({ sub: ADA, org: ORG_A, role: "admin", name: "Ada Lovelace" });
-    expect((await b.get("/app/log")).text).toContain('href="/app/log/export.json"');
-    const r = await b.get("/app/log/export.json");
+    expect((await b.get("/app/log")).text).toContain('<form method="post" action="/app/log/export.json">');
+    const r = await b.post("/app/log/export.json");
     expect(r.status).toBe(200);
     expect(r.headers.get("content-type")).toMatch(/^application\/json/);
     expect(r.headers.get("content-disposition")).toMatch(/^attachment; filename="candor-disclosure-log-1-\d+\.json"$/);
     const body = JSON.parse(r.text);
     expect(body.entries.length).toBeGreaterThan(0);
-    expect(body.nextUrl).toBeNull();
+    expect(body.next).toBeNull();
     expect(log(w).at(-1)).toMatchObject({ action: "log.exported", actor: { type: "member", id: ADA } });
     const m = browser(w);
     await m.signIn({ sub: BOB, org: ORG_A, role: "member", name: "Bob Member" });
     expect((await m.get("/app/log")).text).not.toContain("/app/log/export.json");
-    expect((await m.get("/app/log/export.json")).status).toBe(403);
+    expect((await m.post("/app/log/export.json")).status).toBe(403);
+  });
+
+  it("is never written by a link or another site: a GET, a cross-site post or one without the CSRF token logs nothing", async () => {
+    const w = await world();
+    await setUpPortal(w);
+    const b = browser(w);
+    await b.signIn({ sub: ADA, org: ORG_A, role: "admin", name: "Ada Lovelace" });
+    await b.get("/app/log");
+    const exported = () => log(w).filter((e) => e.action === "log.exported").length;
+    const before = exported();
+    // A top-level navigation from another site carries the Lax cookie; it must not append an entry.
+    const nav = await b.get("/app/log/export.json?from=1", { "sec-fetch-site": "cross-site" });
+    expect(nav.status).toBe(405);
+    expect((await b.get("/app/log/export.json")).status).toBe(405);
+    expect((await b.post("/app/log/export.json", {}, { origin: "https://evil.example", headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
+    expect((await b.post("/app/log/export.json", {}, { origin: null, headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
+    expect((await b.post("/app/log/export.json", { csrf: "0".repeat(64) })).status).toBe(403);
+    expect(exported()).toBe(before);
+    // From Candor's own page (a no-referrer page posts `Origin: null` with `Sec-Fetch-Site: same-origin`), with `from`.
+    const r = await b.post("/app/log/export.json", { from: "2" }, { origin: "null", headers: { "sec-fetch-site": "same-origin" } });
+    expect(r.status).toBe(200);
+    expect(JSON.parse(r.text).from).toBe(2);
+    expect(exported()).toBe(before + 1);
   });
 });

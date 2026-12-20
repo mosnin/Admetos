@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mockIssuer } from "@admetos/conformance";
 import { ACCOUNTS_EVENT_TYPES, accountsUrn, type EventEnvelope } from "@admetos/contracts";
 import { sha256Hex } from "../src/core/crypto.js";
-import { MEMBER_SESSION_MS } from "../src/members.js";
+import { MEMBER_SESSION_MS, memberRole, signIn } from "../src/members.js";
 import { FLOW_COOKIE, returnPath, SESSION_COOKIE } from "../src/signin.js";
 import worker from "../src/index.js";
 import { testD1 } from "./d1.js";
@@ -319,8 +319,15 @@ describe("POST /auth/logout", () => {
     expect((await b.get("/app")).status).toBe(200);
 
     const out = await b.post("/auth/logout");
-    expect(out.status).toBe(303);
-    const to = new URL(out.location!);
+    // Not a redirect: the form's page is under `form-action 'self'`, which a browser enforces on redirects after a
+    // form post, so a 303 to the issuer would be blocked. A same-origin page sends the browser on instead.
+    expect(out.status).toBe(200);
+    expect(out.location).toBeNull();
+    const refresh = /^0; url=(.+)$/.exec(out.headers.get("refresh") ?? "");
+    expect(refresh).not.toBeNull();
+    const to = new URL(refresh![1]!);
+    expect(out.text).toContain(`href="${to.href.replace(/&/g, "&#38;")}"`);
+    expect(out.headers.get("content-security-policy")).toContain("form-action 'self'");
     expect(to.origin + to.pathname).toBe(`${w.iss.issuer}/oauth2/end-session`);
     expect(to.searchParams.get("client_id")).toBe(CLIENT_ID);
     expect(to.searchParams.get("post_logout_redirect_uri")).toBe("https://candor.sh/");
@@ -338,6 +345,58 @@ describe("POST /auth/logout", () => {
     expect(ada.csrf).not.toBe(bob.csrf);
     expect((await ada.post("/auth/logout", { csrf: bob.csrf })).status).toBe(403);
     expect(w.rows("SELECT count(*) AS n FROM member_sessions")).toEqual([{ n: 2 }]);
+  });
+});
+
+describe("forms from Candor's own pages", () => {
+  it("are taken with `Origin: null`, which a browser sends from a no-referrer page, only when `Sec-Fetch-Site` is same-origin", async () => {
+    const w = await world();
+    const b = browser(w);
+    await b.signIn({ sub: ADA, org: ORG_A, role: "owner", name: "Ada Lovelace" });
+    const settings = await b.get("/app/settings");
+    expect(settings.text).toContain('<meta name="referrer" content="no-referrer">');
+    for (const headers of [{}, { "sec-fetch-site": "cross-site" }, { "sec-fetch-site": "same-site" }, { "sec-fetch-site": "none" }] as Record<string, string>[]) {
+      expect((await b.post("/app/settings", { slug: "acme" }, { origin: "null", headers })).status, JSON.stringify(headers)).toBe(403);
+    }
+    expect(w.rows("SELECT count(*) AS n FROM org_settings WHERE slug IS NOT NULL")).toEqual([{ n: 0 }]);
+    // The CSRF token is still required.
+    expect((await b.post("/app/settings", { slug: "acme", csrf: "0".repeat(64) }, { origin: "null", headers: { "sec-fetch-site": "same-origin" } })).status).toBe(403);
+    expect((await b.post("/app/settings", { slug: "acme" }, { origin: "null", headers: { "sec-fetch-site": "same-origin" } })).status).toBe(303);
+    expect(w.rows("SELECT count(*) AS n FROM org_settings WHERE slug = 'acme'")).toEqual([{ n: 1 }]);
+    await b.get("/app");
+    const out = await b.post("/auth/logout", {}, { origin: "null", headers: { "sec-fetch-site": "same-origin" } });
+    expect(out.status).toBe(200);
+    expect(w.rows("SELECT count(*) AS n FROM member_sessions")).toEqual([{ n: 0 }]);
+  });
+});
+
+describe("signIn after admit", () => {
+  it("a removal applied between admit and signIn stands: no session, no role, the version never goes back", async () => {
+    const w = await world();
+    await w.subscribe(ORG_A);
+    expect(await signIn(w.d1, { org: ORG_A, sub: ADA, role: "admin", name: "Ada", membershipVersion: 1, sid: "s1", sessionHash: "h1" }, w.now())).toBe(true);
+    // The callback admitted a version-1 token; Accounts' removal (version 2) lands before signIn runs.
+    expect((await w.deliver(removed(ORG_A, ADA, 2))).status).toBe(200);
+    expect(await signIn(w.d1, { org: ORG_A, sub: ADA, role: "admin", name: "Ada", membershipVersion: 1, sid: "s2", sessionHash: "h2" }, w.now())).toBe(false);
+    expect(w.rows("SELECT role, membership_version, removed_at IS NOT NULL AS removed FROM members WHERE account_sub = ?", ADA)).toEqual([{ role: null, membership_version: 2, removed: 1 }]);
+    expect(w.rows("SELECT count(*) AS n FROM member_sessions")).toEqual([{ n: 0 }]);
+    // A token without a version, issued no later than the removal, does not bring them back either.
+    expect(await signIn(w.d1, { org: ORG_A, sub: ADA, role: "admin", name: "Ada", sid: "s3", sessionHash: "h3", issuedAt: Math.floor(w.now() / 1000) - 60 }, w.now())).toBe(false);
+    expect(await memberRole(w.d1, ORG_A, ADA)).toBeNull();
+    // A footing newer than the removal is a new membership.
+    expect(await signIn(w.d1, { org: ORG_A, sub: ADA, role: "member", name: "Ada", membershipVersion: 3, sid: "s4", sessionHash: "h4" }, w.now())).toBe(true);
+    expect(w.rows("SELECT role, membership_version, removed_at FROM members WHERE account_sub = ?", ADA)).toEqual([{ role: "member", membership_version: 3, removed_at: null }]);
+  });
+
+  it("a demotion applied between admit and signIn stands, and a stale token's version does not overwrite it", async () => {
+    const w = await world();
+    await w.subscribe(ORG_A);
+    expect(await signIn(w.d1, { org: ORG_A, sub: BOB, role: "admin", name: "Bob", membershipVersion: 1, sid: "s1", sessionHash: "h1" }, w.now())).toBe(true);
+    expect((await w.deliver(roleChanged(ORG_A, BOB, "member", "admin", 2))).status).toBe(200);
+    expect(await signIn(w.d1, { org: ORG_A, sub: BOB, role: "admin", name: "Bob B", membershipVersion: 1, sid: "s2", sessionHash: "h2" }, w.now())).toBe(true);
+    expect(w.rows("SELECT role, membership_version, display_name FROM members WHERE account_sub = ?", BOB)).toEqual([{ role: "member", membership_version: 2, display_name: "Bob B" }]);
+    // Another stale token still acts with the role Candor applied.
+    expect((await w.call("GET", "/v1/me", await w.personToken(BOB, "admin", ORG_A, { membershipVersion: 1 }))).body.role).toBe("member");
   });
 });
 

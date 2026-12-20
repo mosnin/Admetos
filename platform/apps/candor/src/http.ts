@@ -84,12 +84,26 @@ export function clientAddress(req: Request): string {
   return req.headers.get("cf-connecting-ip") ?? "unknown";
 }
 
-/** A state-changing request from another origin is refused; a request without `Origin` (not a browser) passes. */
+/**
+ * Whether a state-changing request's `Origin` and `Sec-Fetch-Site` let it in: an `Origin` must be one of `origins`,
+ * and a `Sec-Fetch-Site` must be `same-origin`. Candor's pages are `Referrer-Policy: no-referrer`, and under that
+ * policy a browser sends the literal `Origin: null` on a form post from its own page (Fetch, "append a request Origin
+ * header"); `null` is therefore accepted only together with `Sec-Fetch-Site: same-origin`, which a browser sets and a
+ * page cannot. A request with neither header (not a browser) passes.
+ */
+export function postOriginAllowed(req: Request, origins: readonly string[]): boolean {
+  const o = req.headers.get("origin");
+  const site = req.headers.get("sec-fetch-site");
+  if (site !== null && site !== "same-origin") return false;
+  if (o === null) return true;
+  if (o === "null") return site === "same-origin";
+  return origins.includes(o);
+}
+
+/** A state-changing request from another origin is refused; a request without `Origin` (not a browser) passes (`postOriginAllowed`). */
 export function sameOrigin(req: Request, publicUrl: string): boolean {
-  const origin = req.headers.get("origin");
-  if (!origin) return true;
   try {
-    return origin === new URL(publicUrl).origin || origin === new URL(req.url).origin;
+    return postOriginAllowed(req, [new URL(publicUrl).origin, new URL(req.url).origin]);
   } catch {
     return false;
   }

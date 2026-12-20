@@ -233,6 +233,33 @@ describe("a reviewer's way in", () => {
     expect(html).not.toContain("download=1");
   });
 
+  it("takes the forms of its own no-referrer pages, which a browser posts with `Origin: null`, and nothing cross-site", async () => {
+    const w = await world();
+    const p = await setUpPortal(w);
+    const page = await w.app.request("https://candor.sh/p/acme", { headers: { accept: "text/html" } });
+    expect(await page.text()).toContain('<meta name="referrer" content="no-referrer">');
+    // Under no-referrer a browser serializes the form post's origin as the literal `null` (Fetch, "append a request Origin header").
+    const form = (body: Record<string, string | string[]>, headers: Record<string, string>, cookie = "") => {
+      const u = new URLSearchParams();
+      for (const [k, v] of Object.entries(body)) for (const x of [v].flat()) u.append(k, x);
+      return { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "cf-connecting-ip": "198.51.100.4", ...headers, ...(cookie ? { cookie } : {}) }, body: u.toString() };
+    };
+    const own = { origin: "null", "sec-fetch-site": "same-origin" };
+    for (const other of [{ origin: "null", "sec-fetch-site": "cross-site" }, { origin: "null" }, { origin: "https://evil.example", "sec-fetch-site": "cross-site" }, { origin: "https://candor.sh", "sec-fetch-site": "same-site" }] as Record<string, string>[]) {
+      const r = await w.app.request("https://candor.sh/p/acme/request", form({ email: "a@customer.example", evidenceIds: [p.nda.id] }, other));
+      expect(r.status, JSON.stringify(other)).toBe(403);
+    }
+    expect(lastCode(w, "a@customer.example")).toBeNull();
+    const r1 = await w.app.request("https://candor.sh/p/acme/request", form({ email: "a@customer.example", evidenceIds: [p.nda.id] }, own));
+    expect(r1.status).toBe(202);
+    const r2 = await w.app.request("https://candor.sh/p/acme/code", form({ email: "a@customer.example", code: lastCode(w, "a@customer.example")! }, own));
+    expect(r2.status).toBe(200);
+    const cookie = r2.headers.get("set-cookie")!.split(";")[0]!;
+    const r3 = await w.app.request("https://candor.sh/p/acme/nda", form({ accept: "true", revision: "1" }, own, cookie));
+    expect(r3.status).toBe(303);
+    expect(r3.headers.get("location")).toBe("/p/acme");
+  });
+
   it("raises a work card for approval-tier evidence after the NDA, and grants only when a person decides", async () => {
     const w = await world();
     const p = await setUpPortal(w);
