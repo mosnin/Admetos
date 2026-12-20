@@ -40,6 +40,7 @@ export const LOG_ACTIONS = [
   "rendition.deleted",
   "viewer.exported",
   "viewer.erased",
+  "log.exported",
   "trust_page.published",
   "trust_page.rolled_back",
   "trust_page.withdrawn",

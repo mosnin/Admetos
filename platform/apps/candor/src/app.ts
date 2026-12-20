@@ -15,7 +15,7 @@ import { handleMcp, receiptOf } from "./mcp.js";
 import { admit, endSessions } from "./members.js";
 import { createService } from "./service.js";
 import { createGrants } from "./grants.js";
-import { verifyLog } from "./log.js";
+import { createDisclosureLog } from "./disclosurelog.js";
 import type { GuestMailer } from "./mailer.js";
 import { createPortal } from "./portal.js";
 import { actorOf, createTrustPages } from "./trustpage.js";
@@ -102,6 +102,11 @@ export function createApp(deps: Deps) {
     ...(deps.keys ? { keys: deps.keys } : {}),
     ...(deps.mailer ? { mailer: deps.mailer } : {}),
   });
+  const disclosureLog = createDisclosureLog({ db: deps.db, anchorKeys: deps.anchorKeys ?? new Map(), now });
+  const logExport = (caller: Principal, query: Record<string, string>) => {
+    const num = (v: string | undefined) => (v === undefined ? undefined : /^[0-9]{1,12}$/.test(v) ? Number(v) : NaN);
+    return disclosureLog.export(caller, { from: num(query.from), limit: num(query.limit) });
+  };
   const signin = createSignIn({ db: deps.db, verifier: deps.verifier, config: deps.signin, publicUrl: deps.publicUrl ?? "https://candor.sh", now });
   const app = new Hono<Env>();
 
@@ -215,7 +220,7 @@ export function createApp(deps: Deps) {
   app.post("/auth/logout", async (c) => (await byAddress(c, "unauthenticated")) ?? signin.logout(c.req.raw));
   app.route(
     "/app",
-    createMemberPages({ db: deps.db, signin, grants, trustPages, reviews, evidence, anchorKeys: deps.anchorKeys ?? new Map(), limit: (p) => byPrincipal(p, "member") }),
+    createMemberPages({ db: deps.db, signin, grants, trustPages, reviews, evidence, log: disclosureLog, limit: (p) => byPrincipal(p, "member") }),
   );
   app.get("/.well-known/admetos-app.json", (c) => c.json(deps.manifest as object));
 
@@ -355,11 +360,14 @@ export function createApp(deps: Deps) {
 
   app.get("/v1/log/verify", route("person", async (caller, _b, c) => {
     const num = (v: string | undefined) => (v === undefined ? undefined : /^[0-9]{1,12}$/.test(v) ? Number(v) : NaN);
-    const from = num(c.req.query("from"));
-    const to = num(c.req.query("to"));
-    if (Number.isNaN(from) || Number.isNaN(to)) return fail("invalid_request", "from and to are entry numbers");
-    return ok(await verifyLog(deps.db, caller.org, { ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) }, deps.anchorKeys ?? new Map()));
+    return disclosureLog.verify(caller, { from: num(c.req.query("from")), to: num(c.req.query("to")) });
   }));
+
+  /**
+   * The whole disclosure log, a page at a time (specs/candor.md, "Disclosure log"): an owner or admin, as a person.
+   * Each page is itself logged (`log.exported`) before it is returned.
+   */
+  app.get("/v1/log/export", route("person", async (caller, _b, c) => logExport(caller, c.req.query())));
 
   // A declared object's URL (the manifest's `objects`, ADR 0015): what Accounts' resolver opens for an Inbox card.
   // A member's token reads where the record lives in Candor's API; the record must be in the caller's workspace.
@@ -403,7 +411,7 @@ export function createApp(deps: Deps) {
     const limited = await byPrincipal(p, "mcp", { id: typeof rpcId === "string" || typeof rpcId === "number" ? rpcId : null });
     if (limited) return limited;
     if (typeof body === "symbol" || !body || typeof body !== "object" || Array.isArray(body)) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, 400);
-    const out = await handleMcp({ evidence, reviews }, { caller: p, receipt: receiptOf(c.req.header(RECEIPT_ID_HEADER)) }, body as Record<string, unknown>);
+    const out = await handleMcp({ evidence, reviews, grants, trustPages, log: disclosureLog }, { caller: p, receipt: receiptOf(c.req.header(RECEIPT_ID_HEADER)) }, body as Record<string, unknown>);
     return out ? c.json(out) : c.body(null, 202);
   });
   app.get("/mcp", (c) => refuse(c, "method_not_allowed", "POST JSON-RPC to this endpoint"));

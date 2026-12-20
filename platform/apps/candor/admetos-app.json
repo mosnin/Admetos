@@ -109,7 +109,13 @@
         "facts": [{ "name": "domain", "argument": "recipientDomain", "type": "domain" }, { "name": "count", "argument": "itemCount", "type": "count" }],
         "compensation": "none",
         "output": "trusted"
-      }
+      },
+      { "name": "access_requests_list", "effect": "read", "output": "untrusted" },
+      { "name": "access_revoke", "effect": "write", "target": { "argument": "accessRequest" }, "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
+      { "name": "disclosures_list", "effect": "read", "output": "trusted" },
+      { "name": "trust_page_propose", "effect": "write", "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
+      { "name": "trust_page_rollback", "effect": "external", "environment": "production", "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
+      { "name": "disclosure_log_verify", "effect": "read", "output": "trusted" }
     ]
   },
   "objects": [

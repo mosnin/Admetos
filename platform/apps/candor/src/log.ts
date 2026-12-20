@@ -26,6 +26,8 @@
  *   that entry and hash.
  * - A chain shorter than any signed anchor fails verification: entries cut
  *   from the end are detected even when nothing after them remains.
+ * - An owner's or admin's export (`exportLog`) pages through the whole chain
+ *   with its hashes and anchors, and is itself logged (`log.exported`).
  */
 import { canonicalJson, ReceiptId } from "@admetos/contracts";
 import {
@@ -36,6 +38,7 @@ import {
   signAnchor,
   verifyAnchor,
   verifySegment,
+  type Actor,
   type Anchor,
   type ChainedEntry,
   type LogEntry,
@@ -295,4 +298,58 @@ export async function anchorLog(
     throw err;
   }
   return a;
+}
+
+/** The most entries one page of an export holds. */
+export const MAX_EXPORT = 1000;
+
+export interface LogExport {
+  org: string;
+  from: number;
+  /** The last entry on this page; `from - 1` when the page is empty. */
+  to: number;
+  /** The head when the page was read: the export's own entry comes after it. */
+  head: number;
+  entries: { seq: number; prevHash: string; hash: string; entry: LogEntry }[];
+  /** Signed heads inside the page, so the page can be checked offline with the anchor keys. */
+  anchors: { seq: number; headHash: string; kid: string; sig: string; at: string }[];
+  /** Where the next page starts, or null when this page reached the head as it was read. */
+  next: number | null;
+  /** Entries up to this seq were removed by retention; the export starts after them. */
+  prunedThrough?: number;
+  /** The `log.exported` entry this page wrote. */
+  exported: { seq: number };
+}
+
+/**
+ * One page of `org`'s whole chain, for an owner's or admin's export (specs/candor.md, "Disclosure log"): the
+ * entries `from`.. in order, at most `limit` (`MAX_EXPORT`), each with the hashes that chain it, and the anchors
+ * inside the page. Reading is itself disclosed: a `log.exported` entry naming the range is appended before
+ * anything is returned, and if the log refuses it the export fails. Paging from `next` reaches the head as it
+ * stood; the export entries written on the way are in the last page or the next export.
+ */
+export async function exportLog(db: D1Database, org: string, actor: Actor, range: { from?: number; limit?: number }, now: number, receiptId?: string): Promise<LogExport> {
+  const top = await head(db, org);
+  const first = await db.prepare("SELECT seq FROM disclosure_log WHERE org_id = ? ORDER BY seq LIMIT 1").bind(org).first<{ seq: number }>();
+  const prunedThrough = first && first.seq > 1 ? first.seq - 1 : 0;
+  const from = Math.max(1, Math.trunc(range.from ?? 1), prunedThrough + 1);
+  const limit = Math.min(MAX_EXPORT, Math.max(1, Math.trunc(range.limit ?? MAX_EXPORT)));
+  const rows = from <= top.seq ? await readLog(db, org, from, Math.min(top.seq, from + limit - 1)) : [];
+  const to = rows.length ? rows[rows.length - 1]!.entry.seq : from - 1;
+  const { results: anchors } = await db
+    .prepare("SELECT seq, head_hash, sig, kid, at FROM log_anchors WHERE org_id = ? AND seq >= ? AND seq <= ? ORDER BY seq")
+    .bind(org, from, to)
+    .all<{ seq: number; head_hash: string; sig: string; kid: string; at: string }>();
+  const written = await appendLog(db, org, { action: "log.exported", actor, subject: "disclosure_log", data: { from, to, entries: rows.length } }, { now, ...(receiptId ? { receiptId } : {}) });
+  return {
+    org,
+    from,
+    to,
+    head: top.seq,
+    entries: rows.map((r) => ({ seq: r.entry.seq, prevHash: r.prevHash, hash: r.hash, entry: r.entry })),
+    anchors: anchors.map((a) => ({ seq: a.seq, headHash: a.head_hash, kid: a.kid, sig: a.sig, at: a.at })),
+    next: to < top.seq ? to + 1 : null,
+    ...(prunedThrough ? { prunedThrough } : {}),
+    exported: { seq: written.seq },
+  };
 }

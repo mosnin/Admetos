@@ -218,7 +218,7 @@ export function createGrants(deps: GrantsDeps) {
   }
 
   /** Move a grant from one of `from` to `to`, logged and announced once; sessions end unless it resumes. */
-  async function transition(caller: Actor, org: string, grantId: string, from: GrantRow["state"][], to: GrantRow["state"], reason: string | null) {
+  async function transition(caller: Actor, org: string, grantId: string, from: GrantRow["state"][], to: GrantRow["state"], reason: string | null, receiptId?: string) {
     const action = ({ revoked: "grant.revoked", suspended: "grant.suspended", active: "grant.resumed", expired: "grant.expired" } as const)[to];
     const g = await readGrant(db, org, grantId);
     if (!g) return null;
@@ -233,7 +233,7 @@ export function createGrants(deps: GrantsDeps) {
     }
     if (to !== "active") statements.push(db.prepare(`UPDATE viewer_sessions SET ended_at = ? WHERE org_id = ? AND request_id = ? AND ended_at IS NULL AND ${guard.sql}`).bind(at, org, g.request_id, ...guard.args));
     statements.push(db.prepare(`UPDATE grants SET state = ?, suspended_reason = ?, updated_at = ? WHERE org_id = ? AND id = ? AND state IN (${marks})`).bind(to, to === "suspended" ? reason : null, at, org, grantId, ...from));
-    const out = await appendLog(db, org, { action, actor: caller, subject: grantId, data: { request: g.request_id, ...(reason ? { reason } : {}) } }, { now: now(), guard, with: statements });
+    const out = await appendLog(db, org, { action, actor: caller, subject: grantId, data: { request: g.request_id, ...(reason ? { reason } : {}) } }, { now: now(), guard, with: statements, ...(receiptId ? { receiptId } : {}) });
     return { g, changed: out.appended };
   }
 
@@ -259,7 +259,7 @@ export function createGrants(deps: GrantsDeps) {
     };
   }
 
-  return {
+  const api = {
     deleteRenditions,
     transition,
 
@@ -327,16 +327,31 @@ export function createGrants(deps: GrantsDeps) {
       return ok({ request: { id: r.id, state: "denied" } });
     },
 
-    /** An owner or admin ends a grant: sessions end and watermarked copies are deleted, at once. */
-    async revoke(caller: Principal, id: string): Promise<Outcome<unknown>> {
-      if (caller.kind !== "person") return fail("person_required", "a person revokes access here");
-      if (!isAdmin(caller)) return fail("forbidden", "an owner or admin revokes access");
+    /**
+     * An owner or admin, or an agent under the workspace's policy (the `access_revoke` tool), ends a grant: sessions
+     * end and watermarked copies are deleted, at once. Revoking only ever narrows access, so it is not a person's
+     * alone, unlike granting (ADR 0078 decision 8); a revoked grant never resumes, and access again is a new
+     * request a person decides. An agent's call records the gateway's receipt in the log entry.
+     */
+    async revoke(caller: Principal, id: string, receipt?: string | null): Promise<Outcome<unknown>> {
+      if (caller.kind === "app") return fail("person_required", "the workspace's people and agents revoke access");
+      if (caller.kind === "person" && !isAdmin(caller)) return fail("forbidden", "an owner or admin revokes access");
       if (!isId("grant", id)) return fail("not_found", "no such grant");
-      const t = await transition(actorOf(caller), caller.org, id, ["active", "suspended"], "revoked", null);
+      const t = await transition(actorOf(caller), caller.org, id, ["active", "suspended"], "revoked", null, receipt ?? undefined);
       if (!t) return fail("not_found", "no such grant");
       await deleteRenditions(caller.org, id);
       if (t.changed) await notify(caller.org, t.g.viewer_id, "ended");
       return ok({ grant: await grantView(caller.org, id) });
+    },
+
+    /** Revoke the grant an access request became, named by the request's URN or id (what `access_requests_list` answers). */
+    async revokeForRequest(caller: Principal, ref: unknown, receipt?: string | null): Promise<Outcome<unknown>> {
+      const id = typeof ref === "string" ? ref.replace(/^urn:admetos:candor:access_request:/, "") : "";
+      const r = isId("access_request", id) && caller.kind !== "app" ? await readRequest(db, caller.org, id) : null;
+      if (caller.kind === "app") return fail("person_required", "the workspace's people and agents revoke access");
+      if (!r) return fail("not_found", "no such request");
+      if (r.state !== "granted") return fail("conflict", `the request was not granted (it is ${r.state})`);
+      return api.revoke(caller, r.grant_id, receipt);
     },
 
     async suspend(caller: Principal, id: string): Promise<Outcome<unknown>> {
@@ -414,6 +429,7 @@ export function createGrants(deps: GrantsDeps) {
       return ok(rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n");
     },
   };
+  return api;
 }
 
 export type Grants = ReturnType<typeof createGrants>;

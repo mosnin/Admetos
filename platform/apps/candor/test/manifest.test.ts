@@ -65,6 +65,12 @@ describe("the manifest (ADR 0078 decision 1)", () => {
       "answers_search",
       "answer_propose",
       "review_submit",
+      "access_requests_list",
+      "access_revoke",
+      "disclosures_list",
+      "trust_page_propose",
+      "trust_page_rollback",
+      "disclosure_log_verify",
     ]);
     const w = await world();
     const listed = (await w.call("POST", "/mcp", await w.agentToken(), { jsonrpc: "2.0", id: 1, method: "tools/list" })).body.result.tools as { name: string }[];

@@ -6,7 +6,8 @@ import type { EvidenceService } from "./evidence.js";
 import type { Grants } from "./grants.js";
 import { esc, newNonce, pageCsp, readBody } from "./http.js";
 import { candorUrn, DECLARED_NOUNS, isId, type DeclaredNoun } from "./ids.js";
-import { verifyLog } from "./log.js";
+import type { DisclosureLog } from "./disclosurelog.js";
+import { MAX_EXPORT } from "./log.js";
 import { BASE_CSS, paragraphs } from "./portal.js";
 import type { ReviewService } from "./reviews.js";
 import { csrfField, htmlPage, MEMBER_PAGE_HEADERS, seeOther } from "./shell.js";
@@ -30,7 +31,8 @@ import type { TrustPages } from "./trustpage.js";
  *   `/app/trust-page/preview` renders the content as reviewers would see it, with the page's theme.
  * - `/app/reviews`, `/app/reviews/:id`: draft, approve an item's draft as shown, reject it by answering in
  *   one's own words with citations, name the recipient, submit; the answers CSV.
- * - `/app/log`: verify the disclosure log's chain and anchors.
+ * - `/app/log`: verify the disclosure log's chain and anchors; `/app/log/export.json`: an owner's or admin's
+ *   export of the whole chain, a page at a time, itself logged.
  * - `/o/<kind>/<id>` (app.ts): a declared object's page for a signed-in browser.
  */
 export interface MemberPagesDeps {
@@ -40,7 +42,7 @@ export interface MemberPagesDeps {
   trustPages: TrustPages;
   reviews: ReviewService;
   evidence: EvidenceService;
-  anchorKeys: ReadonlyMap<string, CryptoKey>;
+  log: DisclosureLog;
   /** The member route limit (per person and workspace); a Response when it refuses. */
   limit(p: Principal): Promise<Response | undefined>;
 }
@@ -462,7 +464,9 @@ export function createMemberPages(deps: MemberPagesDeps) {
 
   app.get("/log", async (c) => {
     const p = c.get("member").principal;
-    const r = await verifyLog(db, p.org, {}, deps.anchorKeys);
+    const v = await deps.log.verify(p, {});
+    if (!v.ok) return refusal(c, v, "/app");
+    const r = v.value;
     const body = [
       "<h1>Disclosure log</h1><section>",
       r.ok ? `<p class="ok"><strong>The chain verifies.</strong></p>` : `<p class="bad"><strong>The chain does not verify</strong> at entry ${r.firstBad ?? "?"}: ${esc(r.reason ?? "")}</p>`,
@@ -471,8 +475,24 @@ export function createMemberPages(deps: MemberPagesDeps) {
       r.prunedThrough ? `<p class="muted">Entries up to ${r.prunedThrough} were removed by retention.</p>` : "",
       r.next ? `<p class="muted">Verified the first part; the chain continues from entry ${r.next} (the API's /v1/log/verify takes a range).</p>` : "",
       `<p><a href="/app/log">Verify again</a></p></section>`,
+      isAdmin(p)
+        ? `<section><h2>Export</h2><p>The whole chain as JSON, with its hashes and signed anchors, ${MAX_EXPORT} entries a file; each export is itself recorded in the log.</p><p><a href="/app/log/export.json">Download the first ${MAX_EXPORT} entries</a></p></section>`
+        : "",
     ].join("");
     return page(c, "Disclosure log", body);
+  });
+
+  /** One page of the log as a JSON download, an owner's or admin's, logged before it is returned; `next` names the following page. */
+  app.get("/log/export.json", async (c) => {
+    const q = c.req.query("from");
+    const from = q === undefined ? undefined : /^[0-9]{1,12}$/.test(q) ? Number(q) : Number.NaN;
+    const out = await deps.log.export(c.get("member").principal, { from });
+    if (!out.ok) return refusal(c, out, "/app/log");
+    const name = `candor-disclosure-log-${out.value.from}-${out.value.to}.json`;
+    return new Response(JSON.stringify({ ...out.value, nextUrl: out.value.next === null ? null : `/app/log/export.json?from=${out.value.next}` }, null, 2), {
+      status: 200,
+      headers: { ...MEMBER_PAGE_HEADERS, "content-type": "application/json; charset=utf-8", "content-disposition": `attachment; filename="${name}"` },
+    });
   });
 
   app.notFound((c) => page(c, "Not found", "<h1>Not found</h1><p><a href=\"/app\">Back to Candor</a></p>", 404));

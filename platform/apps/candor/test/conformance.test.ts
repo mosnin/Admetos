@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { ENDING_ORGS, formatResults, mockIssuer, RULE_IDS, runConformance, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
+import { CONFORMANCE_TEAMS, ENDING_ORGS, formatResults, mockIssuer, RULE_IDS, runConformance, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
 import { ACCOUNTS_EVENT_TYPES, accountsUrn, EVENTS_AUDIENCE, RECEIPT_ID_HEADER, type EventEnvelope } from "@admetos/contracts";
 import { createEvent } from "@admetos/sdk/events";
 import { inTrace, tracedFetch } from "@admetos/sdk/trace";
 import { appTokens, drainOutbox, httpBusPublisher } from "../src/outbox.js";
 import { liveSession, memberRole, memberTeams, signIn } from "../src/members.js";
 import { secretsFor } from "../src/subscriptions.js";
-import { manifest, world } from "./harness.js";
+import { accountsEvent, manifest, world } from "./harness.js";
 
 /**
  * The platform's offline conformance kit (packages/conformance) against
@@ -17,8 +17,11 @@ import { manifest, world } from "./harness.js";
  * calls; M5 adds the review tools, so the round trip also imports a review
  * and archives it, and the irreversible and untrusted-output rules read real
  * declarations (review_submit, review_get). The delivery rules run against
- * the real outbox in delivery.test.ts (M6); the reaction and trace rules are
- * still to be wired.
+ * the real outbox in delivery.test.ts (M6). The publish hook runs Candor's
+ * own drain in the cron's trace (trace.self-initiated-traceparent), and the
+ * ordering hook delivers a person's footing out of order
+ * (webhook.out-of-order-converges). The reaction rules (REACTION_RULES) are
+ * still to be wired, and say so with their reason.
  */
 const TABLES_SQL = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name";
 
@@ -64,6 +67,28 @@ describe("Admetos conformance", () => {
           },
           role: (org, userId) => memberRole(w.d1, org, userId),
           workRecords: async (org) => (w.raw.prepare("SELECT count(*) AS n FROM changesets WHERE org_id = ?").get(org) as { n: number }).n,
+        },
+        // Candor keeps the bus's order for one record where it has one: a person's footing (role and teams), which
+        // Accounts numbers with membershipVersion. Each key is a person; their footing changes three times, each event
+        // carrying the whole footing at its version, and Candor keeps the newest version applied and drops an older
+        // one (membershipChangeApplies), so any order the bus delivers in ends the same. The bus's subjectseq rises
+        // with the version here, as it does when Accounts publishes them.
+        ordering: {
+          async events(key) {
+            const userId = key === "conformance-a" ? "usr_ordering_a" : "usr_ordering_b";
+            await signIn(w.d1, { org: TEST_ORG.id, sub: userId, role: "member", membershipVersion: 1, name: "Ordered Person", sid: `sid_${userId}`, sessionHash: `hash_${userId}` }, w.now());
+            const subject = accountsUrn("person", userId);
+            const [t1, t2] = [CONFORMANCE_TEAMS.design, CONFORMANCE_TEAMS.support];
+            return [
+              accountsEvent(ACCOUNTS_EVENT_TYPES.memberRoleChanged, TEST_ORG.id, subject, { memberId: `mem_${userId}`, userId, role: "admin", previousRole: "member", by: "usr_admin", membershipVersion: 2, teams: [t1] }),
+              accountsEvent(ACCOUNTS_EVENT_TYPES.memberTeamsChanged, TEST_ORG.id, subject, { userId, role: "admin", teams: [t1, t2], by: "usr_admin", membershipVersion: 3 }),
+              accountsEvent(ACCOUNTS_EVENT_TYPES.memberRoleChanged, TEST_ORG.id, subject, { memberId: `mem_${userId}`, userId, role: "member", previousRole: "admin", by: "usr_admin", membershipVersion: 4, teams: [t2] }),
+            ];
+          },
+          state: async (subject) => {
+            const userId = subject.slice(subject.lastIndexOf(":") + 1);
+            return w.raw.prepare("SELECT role, teams_json, membership_version FROM members WHERE org_id = ? AND account_sub = ?").get(TEST_ORG.id, userId) ?? null;
+          },
         },
         sessionLive: (org, userId) => liveSession(w.d1, org, userId, w.now()),
         teams: (org, userId) => memberTeams(w.d1, org, userId),
@@ -146,7 +171,6 @@ describe("Admetos conformance", () => {
         },
         // Every rule is accounted for (ADR 0078: conformance in full from M6); each one Candor does not run says why.
         notApplicable: {
-          "webhook.out-of-order-converges": "Candor declares no ordered handling: every event it applies (Accounts lifecycle, Drive file, Company OS commit) is a one-way end or mark that converges in any order",
           REACTION_RULES:
             "not wired to the kit yet: Candor's reactions (Drive file.blocked, Company OS commits) are derived with deriveEvent and published from the outbox; their cause, hop and key are tested in evidence.test.ts and answers.test.ts, and the outbox's delivery rules in delivery.test.ts",
           CLIENT_PROFILE_RULES: "Candor's MCP endpoint is reached through the gateway only (ADR 0078 decision 8); people connect their clients to the gateway, not to Candor",
@@ -183,6 +207,7 @@ describe("Admetos conformance", () => {
       "webhook.bad-signature-refused",
       "webhook.replay-outside-window-refused",
       "webhook.redelivery-idempotent",
+      "webhook.out-of-order-converges",
       "lifecycle.member-removed-ends-access",
       "lifecycle.role-change-never-widens",
       "lifecycle.role-change-out-of-order",
