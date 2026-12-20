@@ -14,9 +14,9 @@ import { manifest, world } from "./harness.js";
  * and the compensation round trip (ADR 0032 decision 8) run against real
  * calls; M5 adds the review tools, so the round trip also imports a review
  * and archives it, and the irreversible and untrusted-output rules read real
- * declarations (review_submit, review_get). The reaction, trace and delivery
- * rules are still to be wired (the outbox follows the delivery rules and is
- * unit-tested in outbox.test.ts).
+ * declarations (review_submit, review_get). The delivery rules run against
+ * the real outbox in delivery.test.ts (M6); the reaction and trace rules are
+ * still to be wired.
  */
 const TABLES_SQL = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name";
 

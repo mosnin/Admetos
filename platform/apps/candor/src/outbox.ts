@@ -82,8 +82,11 @@ export async function drainOutbox(db: D1Database, bus: BusPublisher, now: number
       .prepare("UPDATE outbox SET status = ?, attempts = ?, next_at = ?, claim_id = NULL, last_error = ?, sent_at = ?, dead_at = ? WHERE event_id = ? AND claim_id = ?")
       .bind(settled.status, settled.attempts, iso(settled.nextAttemptAt), settled.lastError ?? null, settled.sentAt ? iso(settled.sentAt) : null, settled.deadAt ? iso(settled.deadAt) : null, row.event_id, claimId)
       .run();
-    if (settled.status === "sent") sent++;
-    else log.warn("publishing an event failed", { event: "candor.outbox_failed", eventId: row.event_id, orgId: row.org_id, verdict, attempts: settled.attempts, dead: settled.status === "dead" });
+    // One line per call, in the drain's trace (ADR 0060's delivery.calls-logged); ids only, never data or a token.
+    if (settled.status === "sent") {
+      sent++;
+      log.info("published an event", { event: "candor.outbox_sent", eventId: row.event_id, orgId: row.org_id, attempts: settled.attempts });
+    } else log.warn("publishing an event failed", { event: "candor.outbox_failed", eventId: row.event_id, orgId: row.org_id, verdict, attempts: settled.attempts, dead: settled.status === "dead" });
   }
   return sent;
 }

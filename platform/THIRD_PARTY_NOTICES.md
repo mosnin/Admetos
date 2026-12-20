@@ -73,8 +73,10 @@ the Atrium header and no other, checked both ways by
 - `apps/candor/src/http.ts`
 - `apps/candor/src/log.ts`
 - `apps/candor/test/core.test.ts`
+- `apps/candor/test/guardrails.test.ts`
 - `apps/candor/test/security.test.ts`
 
-Still planned, and added to the list above in the commit that lands each:
-`src/execute.ts` (the tool-call skeleton) and `test/guardrails.test.ts`
-(Atrium's guardrail simulation).
+This is the final set for the first release. Atrium's tool-call skeleton
+(`apps/api/src/tools/execute.ts`) was not adapted: in Candor, Govern decides
+agent calls and the platform's policy floor applies (`apps/candor/src/mcp.ts`,
+written new).

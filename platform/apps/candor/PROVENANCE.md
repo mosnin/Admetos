@@ -52,7 +52,7 @@ The files at 0.00%: `vitest.config.ts`, `packages/core/src/{index,policy,expr,an
 
 **Port** (adapted from Atrium; carries the header; listed in the notice):
 
-| Atrium | Candor (planned path) | change |
+| Atrium | Candor path | change |
 |---|---|---|
 | `packages/core/src/expr.ts` | `src/core/expr.ts` | none beyond names; used for tier rules, flow edges and `when` |
 | `packages/core/src/access.ts` | `src/core/access.ts` | link becomes grant; password gate dropped; tiers, domain lists, view caps, expiry |
@@ -62,15 +62,16 @@ The files at 0.00%: `vitest.config.ts`, `packages/core/src/{index,policy,expr,an
 | `packages/core/src/theme.ts` | `src/core/theme.ts` | `--atr-*` becomes `--cnd-*`; the logo is a Drive URN; keeps the contrast lint |
 | `packages/core/src/flows.ts` | `src/core/flows.ts` | keeps the interpreter and `validateFlow`; closed node set `request_access`, `verify_email`, `agreement`, `await_approval`, `grant`, `end` |
 | `apps/api/src/index.ts` (headers), `apps/api/src/lib.ts` (`readJson`, `HttpError`) | `src/http.ts` | strict CSP, Permissions-Policy, COOP and CORP layered on `withSecurityHeaders`; `cf-connecting-ip` only |
-| `apps/api/src/tools/execute.ts` (skeleton) | `src/execute.ts` | keeps parse, authorise, run, log with an input hash and the at-most-once update; drops the approvals table and its TTL |
-| `packages/core/test/core.test.ts`, `sim/security.sim.ts`, `sim/policy-guardrails.sim.ts` | `test/core.test.ts`, `test/security.test.ts`, `test/guardrails.test.ts` | to vitest with the `node:sqlite` D1 shim; Coral and approvals-table cases dropped |
+| `packages/core/test/core.test.ts`, `sim/security.sim.ts`, `sim/policy-guardrails.sim.ts` | `test/core.test.ts`, `test/security.test.ts`, `test/guardrails.test.ts` | to vitest with the `node:sqlite` D1 shim; Coral and approvals-table cases dropped; the guardrail scenarios are checked against Govern's receipt, Candor's floor and its person-only routes (M6) |
 
 A file that ends up taking nothing from Atrium is written without the header and removed from the notice in the same commit.
+
+**Planned but not adapted:** `apps/api/src/tools/execute.ts` (Atrium's tool-call skeleton with its approvals table). In Candor, Govern decides an agent's call before the gateway forwards it, the platform's `floorRules` apply to a call without a receipt, and approvals are a person's routes; `src/mcp.ts` was written new on `apps/research` and there is no `src/execute.ts`.
 
 **Rewrite** (written new from Candor's spec; Atrium's file was not used as a base and the file carries no header):
 
 - The portal and viewer (`src/portal.ts` and its page), replacing `apps/api/src/routes/viewer.ts` and `apps/web/src/Viewer.tsx`; watermarks are pdf-lib renditions, not a CSS overlay; no heartbeats or dwell time.
-- Signals and view counts (`src/core/signals.ts`), replacing `packages/core/src/analytics.ts`; no engagement score.
+- Signals and view counts (in `src/grants.ts`: `rapid_paging`, `bulk_download`, `shared_credentials`, and the per-minute `grant_hits`), replacing `packages/core/src/analytics.ts`; no engagement score.
 - The questionnaire row and the deterministic matcher (`src/core/questionnaire.ts`), replacing `packages/core/src/forms.ts` and the matching half of `packages/core/src/planner.ts`.
 - The tool registry (`src/tools.ts`) and the MCP endpoint (`src/mcp.ts`), on `apps/research`.
 - Drafting: the `Drafter` port and its gateway adapter (`src/drafting.ts`, M5; planned as `src/core/draft.ts`), replacing `apps/api/src/copilot.ts`; the matcher lives with the row shape in `src/core/questionnaire.ts`.
@@ -97,6 +98,12 @@ Files in `src/core` are ported from Atrium and carry the header, except these, w
 | M4 | `migrations/0003_portal.sql`, `src/{portal,trustpage,grants,watermark,mailer,events}.ts`, `test/{portal,grant,guests,availability,retention}.test.ts`, `test/portal-kit.ts`; changes to `src/{app,index,log,viewers,evidence,service,lifecycle,retention}.ts`, `admetos-app.json`, `test/{migrations,manifest}.test.ts`, `test/harness.ts` and `test/fake-drive.ts` | nothing: written new from ADR 0078 decisions 3, 5 to 11 and `docs/specs/candor.md`. The portal, viewer and signals are the rewrite the plan names: Atrium's `routes/viewer.ts`, `Viewer.tsx` and `analytics.ts` were not opened while writing them, and no data room or trust-center vendor source was consulted. Signals live in `src/grants.ts` (`countRead`, `raiseSignal`) rather than a separate `src/core/signals.ts`. `fake-drive.ts`'s `remove` now honours the down switch like every other call. |
 | M5 | `migrations/0004_reviews.sql`, `src/core/questionnaire.ts` (see "Written new in src/core"), `src/{reviews,xlsx,meter,drafting}.ts`, `test/{questionnaire,review,answers,drafting,meter,review-tools,mcpjam}.test.ts`, `test/{fake-wallet,review-kit,zip-kit}.ts`, `test/mcp-surface.json`; changes to `src/{app,index,tools,events,errors,ids}.ts`, `admetos-app.json`, `test/{manifest,mcp,provenance,conformance}.test.ts` and `test/harness.ts` | nothing: written new from ADR 0078 decisions 7, 12, 13, 15 and 16, `docs/specs/candor.md`, the plan's section 5.5, the contracts (`ToolPolicyDeclaration`, `UsageRequest`, `HoldRequest`) and `apps/{research,drive}/src/meter.ts` for the wallet calls. Atrium's `forms.ts`, `planner.ts`, `copilot.ts` and `tools/handlers.ts` were not opened. The XLSX reader is Candor's own (a ZIP central directory and the sheet XML, inflated with the platform's `DecompressionStream`); it adds no dependency. No file carries the header. |
 | M3 | `migrations/0002_evidence.sql`, `src/{drive,evidence}.ts`, `src/{tools,mcp}.ts` (rewritten), `test/{evidence,invariants,mcp}.test.ts`, `test/fake-drive.ts`; changes to `src/{app,index,outbox}.ts`, `admetos-app.json`, `test/{app,manifest,conformance}.test.ts` and `test/harness.ts` | nothing: written new from ADR 0078 decisions 4, 8 and 10, `docs/specs/candor.md`, `docs/specs/drive.md` and the contracts (`DriveFile`, `DRIVE_EVENT_DATA`, `ToolPolicyDeclaration`, `floorRules`). The plan marks Atrium's `tools.ts`, `routes/mcp.ts` and `store.ts` as rewrite or replace-with-platform; none of them was opened. `src/mcp.ts` follows `apps/research/src/mcp.ts`. No file carries the header. |
+| M6 | `test/guardrails.test.ts` (header; listed in the notice) | the scenarios of `sim/policy-guardrails.sim.ts` (reads allowed, writes approved once by a person, destructive and exfiltrating calls blocked, no loosening of one's own guardrails, revocation at once, other workspaces not found), re-expressed against Candor's routes and tools; none of Atrium's harness or engine code |
+| M6 | `docs/{threat-model,control-map}.md`, `test/{kek-drill,docs,copy,delivery,xlsx-hostile}.test.ts`; a log line per published event in `src/outbox.ts` | nothing: written new from ADR 0078 and plan section 8. The threat model is not a port of Atrium's `docs/security.md`, whose overclaims are the reason for the control map's evidence rule |
+
+## Final file set (M6)
+
+Adapted from Atrium, with the header, and listed in the notice (12 files): `src/core/{access,audit,changeset,crypto,expr,flows,theme}.ts`, `src/http.ts`, `src/log.ts`, `test/{core,guardrails,security}.test.ts`. Everything else under `apps/candor` (the other `src` and `test` files, `src/core/questionnaire.ts`, the migrations, the manifest, `docs/`) was written for Candor. `test/provenance.test.ts` holds the header set and the notice equal.
 
 ## The header rule
 

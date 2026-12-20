@@ -17,4 +17,21 @@ Customer security reviews: share security evidence with outside reviewers under 
 - `src/watermark.ts`: pdf-lib renditions stamped with the guest's pseudonym; watermarks deter and trace copying, they do not prevent it. `src/mailer.ts`: the guest mailer port and its Postmark adapter. `src/events.ts`: the event types and the Inbox work card.
 - `src/reviews.ts`: security reviews (M5): import from Drive (CSV, or XLSX through `src/xlsx.ts`, which needs no dependency), drafting by the deterministic matcher, a person approving each item (cite or reject), submit once and logged, the answer library, and staleness when Company OS commits a cited document. `src/drafting.ts`: the LLM `Drafter` port, off unless the workspace opts in, and its gateway adapter. `src/meter.ts`: the wallet port and the meter outbox (`candor.review`, `candor.answer_draft`, `candor.trust_page_day`).
 
-`pnpm test` runs offline: an in-memory D1 over `node:sqlite`, a mock Accounts issuer, Drive and the wallet in memory (`test/fake-drive.ts`, `test/fake-wallet.ts`), a fake drafter, and the platform's conformance kit. `test/mcpjam.test.ts` runs the MCP check and holds the tool surface to `test/mcp-surface.json` (`MCP_CHECK_UPDATE=1` rewrites it). Provenance of every file is in `PROVENANCE.md`.
+## Security and compliance documents
+
+- `docs/threat-model.md`: STRIDE over the portal, the log, evidence, members, agents and imports; every row names the test that shows its mitigation, and the accepted risks are stated.
+- `docs/control-map.md`: what Candor does, mapped to Trust Services Criteria identifiers. A readiness map, not an attestation: Admetos holds no SOC 2 report, and `test/copy.test.ts` fails on any claim of certification or compliance in Candor's code or docs. Every row cites evidence that exists; `test/docs.test.ts` enforces it.
+
+## Subprocessors
+
+Candor itself sends data to: Cloudflare (Workers, D1, Durable Objects: hosting and storage), Doppler (secrets: the KEK, HMAC, anchor and mail keys) and Postmark (one-time codes and notices to outside reviewers: their address and the message, with no links or tracking), and the platform's trace exporter when one is configured (ADR 0029). Evidence bytes stay in Admetos Drive. A model provider receives question text and citation URNs only if a workspace opts in to drafting, through Govern's gateway; none is wired today.
+
+## Key rotation (KEK)
+
+`CANDOR_KEK` is `<id>:<base64url 32 bytes>[,...]`, first current. To rotate: put the new key first and keep the old one second; the cron re-wraps up to 200 guests' data keys a minute; when `pendingRewrap` is 0 (no row has another `kek_id`), drop the old key. Dropping it earlier leaves those guests unreadable until it is put back. `test/kek-drill.test.ts` runs this drill through the Worker's real scheduled handler.
+
+## Not in the Admetos app yet
+
+Candor adds no surface to `apps/web`. ADR 0050 decision 12 and ADR 0051 decision 6 have the app link product records through Accounts' resolver and call a service only with a person token for that service's audience; a Candor surface would need a `SURFACES` entry, a Worker route, Candor's audience among the app's tokens and Candor serving its object links (`/o/<kind>/<id>`, declared in the manifest but not served until the member pages exist). That is a follow-up once Candor is live, recorded in ADR 0078.
+
+`pnpm test` runs offline: an in-memory D1 over `node:sqlite`, a mock Accounts issuer, Drive and the wallet in memory (`test/fake-drive.ts`, `test/fake-wallet.ts`), a fake drafter, and the platform's conformance kit. `test/conformance.test.ts` and `test/delivery.test.ts` run the platform's conformance kit (including all ten delivery rules against the real outbox); `test/mcpjam.test.ts` runs the MCP check and holds the tool surface to `test/mcp-surface.json` (`MCP_CHECK_UPDATE=1` rewrites it). Provenance of every file is in `PROVENANCE.md`.
