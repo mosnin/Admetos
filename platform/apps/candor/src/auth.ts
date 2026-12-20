@@ -39,12 +39,15 @@ export interface TokenVerifier {
  * Accounts OIDC verification through the SDK: a person's or an app's access
  * token at Candor's audience, or an agent token (`verifyAgentToken`) minted
  * for Candor alone. The gateway's own token (`urn:admetos:mcp`) and every
- * other audience fail here. Back-channel logout tokens are addressed to the
- * client id, the manifest id.
+ * other audience fail here. Back-channel logout tokens are addressed to
+ * Candor's OAuth client id at Accounts (`CANDOR_CLIENT_ID`, the id its own
+ * sign-in uses; Accounts sets `aud` to it), so `clientId` must be that id.
+ * Only without one (no sign-in configured, or the conformance kit, which
+ * stands the manifest id in for it) is the manifest id the audience.
  */
-export function tokenVerifier(opts: { issuer?: string; jwks?: JWTVerifyGetKey & { forget?(kid: string): void } } = {}): TokenVerifier {
+export function tokenVerifier(opts: { issuer?: string; jwks?: JWTVerifyGetKey & { forget?(kid: string): void }; clientId?: string } = {}): TokenVerifier {
   const issuer = opts.issuer ?? ADMETOS_ISSUER;
-  const v = admetosVerifier({ issuer, audience: CANDOR_AUDIENCE, clientId: CANDOR_APP, ...(opts.jwks ? { jwks: opts.jwks } : {}) });
+  const v = admetosVerifier({ issuer, audience: CANDOR_AUDIENCE, clientId: opts.clientId || CANDOR_APP, ...(opts.jwks ? { jwks: opts.jwks } : {}) });
   return {
     async verify(token) {
       let unverified: Record<string, unknown>;

@@ -28,7 +28,8 @@ const TABLES_SQL = "SELECT name FROM sqlite_master WHERE type = 'table' AND name
 describe("Admetos conformance", () => {
   it("passes every rule that applies to Candor so far", async () => {
     const iss = await mockIssuer();
-    const w = await world({ iss });
+    // The kit addresses logout tokens to the manifest id in place of the OAuth client id (packages/conformance).
+    const w = await world({ iss, clientId: "candor" });
     // The bus's subscriptions in every workspace the kit delivers into, as the cron makes them.
     for (const org of [TEST_ORG.id, ...Object.values(ENDING_ORGS)]) await w.subscribe(org);
 

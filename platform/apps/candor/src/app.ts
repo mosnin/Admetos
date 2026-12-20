@@ -220,7 +220,7 @@ export function createApp(deps: Deps) {
   app.post("/auth/logout", async (c) => (await byAddress(c, "unauthenticated")) ?? signin.logout(c.req.raw));
   app.route(
     "/app",
-    createMemberPages({ db: deps.db, signin, grants, trustPages, reviews, evidence, log: disclosureLog, limit: (p) => byPrincipal(p, "member") }),
+    createMemberPages({ db: deps.db, signin, grants, trustPages, reviews, evidence, service, log: disclosureLog, publicUrl: deps.publicUrl ?? "https://candor.sh", limit: (p) => byPrincipal(p, "member") }),
   );
   app.get("/.well-known/admetos-app.json", (c) => c.json(deps.manifest as object));
 

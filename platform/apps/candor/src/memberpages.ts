@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import type { Principal } from "./auth.js";
 import { themeSchema, themeToCss } from "./core/theme.js";
 import { ERROR_STATUS, type Outcome } from "./errors.js";
-import type { EvidenceService } from "./evidence.js";
+import { EVIDENCE_TIERS, MAX_PAGE_UPLOAD_BYTES, type Evidence, type EvidenceService } from "./evidence.js";
 import type { Grants } from "./grants.js";
 import { esc, newNonce, pageCsp, readBody } from "./http.js";
 import { candorUrn, DECLARED_NOUNS, isId, type DeclaredNoun } from "./ids.js";
@@ -10,6 +10,7 @@ import type { DisclosureLog } from "./disclosurelog.js";
 import { MAX_EXPORT } from "./log.js";
 import { BASE_CSS, paragraphs } from "./portal.js";
 import type { ReviewService } from "./reviews.js";
+import type { Service, Settings } from "./service.js";
 import { csrfField, htmlPage, MEMBER_PAGE_HEADERS, seeOther } from "./shell.js";
 import type { Member, SignIn } from "./signin.js";
 import type { TrustPages } from "./trustpage.js";
@@ -33,6 +34,12 @@ import type { TrustPages } from "./trustpage.js";
  *   one's own words with citations, name the recipient, submit; the answers CSV.
  * - `/app/log`: verify the disclosure log's chain and anchors; `/app/log/export.json`: an owner's or admin's
  *   export of the whole chain, a page at a time, itself logged.
+ * - `/app/evidence`, `/app/evidence/:id`: the evidence with its ids and URNs (what trust page content and
+ *   citations name); an owner or admin uploads a file into Candor's space in Drive and adds it, adds a file
+ *   already there, changes an item, confirms a new Drive version after looking at it, withdraws; a preview of
+ *   the confirmed bytes.
+ * - `/app/settings`: the portal address and its URL, the NDA text (a new text is the next revision), retention,
+ *   domain lists and the drafting opt-in.
  * - `/o/<kind>/<id>` (app.ts): a declared object's page for a signed-in browser.
  */
 export interface MemberPagesDeps {
@@ -42,7 +49,10 @@ export interface MemberPagesDeps {
   trustPages: TrustPages;
   reviews: ReviewService;
   evidence: EvidenceService;
+  service: Service;
   log: DisclosureLog;
+  /** Candor's own origin: the portal's address is `<publicUrl>/p/<slug>`. */
+  publicUrl: string;
   /** The member route limit (per person and workspace); a Response when it refuses. */
   limit(p: Principal): Promise<Response | undefined>;
 }
@@ -69,11 +79,46 @@ const DONE: Record<string, string> = {
   approved: "Answer approved.",
   recipient: "Recipient saved.",
   submitted: "Review submitted.",
+  evidence_added: "Evidence added.",
+  evidence_updated: "Evidence changed.",
+  evidence_confirmed: "The file's current version is confirmed and served.",
+  evidence_withdrawn: "Evidence withdrawn: it is no longer served to anyone.",
+  settings: "Settings saved.",
 };
+
+/** Media types a member's preview shows in the page; everything else downloads. Never SVG or HTML. */
+const INLINE_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"]);
+/** An upload's form: the file and a few fields around it. */
+const MAX_UPLOAD_FORM_BYTES = MAX_PAGE_UPLOAD_BYTES + 64 * 1024;
+
+/** Read at most `max` bytes of a body; null when it is longer. */
+async function readCapped(req: Request, max: number): Promise<Uint8Array | null> {
+  const declared = Number(req.headers.get("content-length") ?? "0");
+  if (declared > max) return null;
+  if (!req.body) return new Uint8Array(0);
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) (out.set(c, at), (at += c.length));
+  return out;
+}
 
 export function createMemberPages(deps: MemberPagesDeps) {
   const { db, signin } = deps;
   const app = new Hono<Env>();
+  const portalUrl = (slug: string) => `${deps.publicUrl.replace(/\/+$/, "")}/p/${slug}`;
 
   const page = (c: Context<Env>, title: string, body: string, status = 200) => {
     const m = c.get("member");
@@ -126,12 +171,21 @@ export function createMemberPages(deps: MemberPagesDeps) {
       )
       .bind(p.org)
       .first<{ requests: number; reviews: number; proposals: number }>();
+    const waiting = await db.prepare("SELECT count(*) AS n FROM evidence WHERE org_id = ? AND status = 'needs_confirmation'").bind(p.org).first<{ n: number }>();
+    const s = await deps.service.getSettings(p);
+    const settings = s.ok ? s.value.settings : null;
+    const setup = [
+      settings?.slug ? `<li>Your portal: <a href="${esc(portalUrl(settings.slug))}">${esc(portalUrl(settings.slug))}</a></li>` : `<li><a href="/app/settings">Choose a portal address</a>: reviewers have nowhere to go until you do.</li>`,
+      settings && settings.ndaRevision > 0 ? "" : `<li><a href="/app/settings">Set the NDA text</a>: the portal takes no requests until there is one.</li>`,
+    ].join("");
     const body = [
       "<h1>Candor</h1>",
+      `<section><h2>Set up</h2><ul>${setup}<li><a href="/app/evidence">Evidence</a>: upload reports and choose who may see them.</li></ul></section>`,
       `<section><h2>Waiting for a person</h2><ul>`,
       `<li><a href="/app/access">${counts?.requests ?? 0} access request(s)</a> to decide</li>`,
       `<li><a href="/app/reviews">${counts?.reviews ?? 0} open security review(s)</a></li>`,
-      `<li><a href="/app/trust-page">${counts?.proposals ?? 0} proposed trust page change(s)</a></li></ul></section>`,
+      `<li><a href="/app/trust-page">${counts?.proposals ?? 0} proposed trust page change(s)</a></li>`,
+      `<li><a href="/app/evidence?status=needs_confirmation">${waiting?.n ?? 0} evidence item(s)</a> with a new Drive version to confirm</li></ul></section>`,
       `<section><h2>Records</h2><ul><li><a href="/app/log">Verify the disclosure log</a></li>`,
       isAdmin(p) ? `<li><a href="/app/access-review.csv">Download the access review (CSV)</a></li>` : "",
       "</ul></section>",
@@ -263,6 +317,8 @@ export function createMemberPages(deps: MemberPagesDeps) {
     const admin = isAdmin(p);
     const current = trustPage?.currentVersion ?? 0;
     const draft = JSON.stringify(trustPage?.content ?? { company: "", sections: [], evidence: [] }, null, 2);
+    const listed = await deps.evidence.list(p, { status: "active" });
+    const listable = listed.ok ? listed.value.evidence : [];
     const body = [
       "<h1>Trust page</h1>",
       `<section><p>${trustPage ? `Version ${current}, ${esc(trustPage.state)}.` : "Nothing is published yet."}</p>`,
@@ -285,7 +341,11 @@ export function createMemberPages(deps: MemberPagesDeps) {
         : `<p class="muted">No open proposals.</p>`,
       "</section>",
       `<section><h2>Propose a change</h2><form method="post" action="/app/trust-page/changesets">${csrfField(csrf)}<input type="hidden" name="baseVersion" value="${current}">` +
-        `<label>Content (JSON: company, theme, sections, evidence ids) <textarea name="content" rows="16">${esc(draft)}</textarea></label><button type="submit">Propose</button></form></section>`,
+        `<label>Content (JSON: company, theme, sections, evidence ids) <textarea name="content" rows="16">${esc(draft)}</textarea></label><button type="submit">Propose</button></form>` +
+        (listable.length
+          ? `<p class="muted">Evidence ids to list (<a href="/app/evidence">all evidence</a>):</p><table><tbody>${listable.map((e) => `<tr><td><code>${esc(e.id)}</code></td><td>${esc(e.title)}</td><td>${esc(e.tier)}</td></tr>`).join("")}</tbody></table>`
+          : `<p class="muted">No evidence in service yet: <a href="/app/evidence">add some</a> to list it on the page.</p>`) +
+        `</section>`,
     ].join("");
     return page(c, "Trust page", body);
   });
@@ -391,7 +451,7 @@ export function createMemberPages(deps: MemberPagesDeps) {
           : "";
       const own =
         `<details><summary>${i.draft !== null ? "Reject the draft and answer in your own words" : "Answer"}</summary><form method="post" action="${base}/items/${esc(i.id)}/approve">${csrfField(csrf)}<input type="hidden" name="mode" value="own">` +
-        `<label>Answer <textarea name="text" rows="3" required></textarea></label><label>Citations (evidence or Company OS URNs, one per line; at least one) <textarea name="citations" rows="2" required></textarea></label>` +
+        `<label>Answer <textarea name="text" rows="3" required></textarea></label><label>Citations (evidence or Company OS URNs, one per line; at least one; <a href="/app/evidence">evidence URNs</a>) <textarea name="citations" rows="2" required></textarea></label>` +
         `<button type="submit">Approve my answer</button></form></details>`;
       return `${head}${approve}${own}</div>`;
     };
@@ -460,6 +520,257 @@ export function createMemberPages(deps: MemberPagesDeps) {
     return after(c, await deps.reviews.submit(c.get("member").principal, id, { recipientDomain, ...(itemCount !== undefined ? { itemCount } : {}) }), back, "submitted");
   });
 
+  // ---- evidence ---------------------------------------------------------------------------------
+
+  const tierOptions = (selected: string) => EVIDENCE_TIERS.map((t) => `<option value="${t}"${t === selected ? " selected" : ""}>${t}</option>`).join("");
+  const dateOf = (v: string | null) => (v ? v.slice(0, 10) : "");
+  /** A date field as the service's timestamp: the start of that day in UTC. Empty is nothing. */
+  const dayOrNothing = (v: unknown): string | null | undefined => {
+    const t = str(v).trim();
+    if (!t) return undefined;
+    return /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(t) && !Number.isNaN(Date.parse(`${t}T00:00:00.000Z`)) ? `${t}T00:00:00.000Z` : null;
+  };
+  const lines = (v: unknown) =>
+    str(v)
+      .split(/[\s,]+/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+
+  /** The fields an item is described by, filled from `e` (or the defaults for a new one). */
+  const itemFields = (e: Partial<Pick<Evidence, "title" | "tier" | "validUntil" | "watermark" | "allowDownload" | "citations">> = {}) =>
+    `<label>Title <input type="text" name="title" maxlength="200" value="${esc(e.title ?? "")}" required></label>` +
+    `<label>Who may see it <select name="tier">${tierOptions(e.tier ?? "nda")}</select></label>` +
+    `<p class="muted">public: anyone at the portal; nda: a reviewer who proved their address and accepted the NDA; approval: also needs an owner's or admin's grant.</p>` +
+    `<label>Valid until (optional) <input type="date" name="validUntil" value="${esc(dateOf(e.validUntil ?? null))}"></label>` +
+    `<label><input type="checkbox" name="watermark"${e.watermark ?? true ? " checked" : ""}> Watermark copies with the reviewer's pseudonym</label>` +
+    `<label><input type="checkbox" name="allowDownload"${e.allowDownload ? " checked" : ""}> Allow download</label>` +
+    `<label>Company OS documents it is evidence of (URNs, one per line; optional) <textarea name="citations" rows="2">${esc((e.citations ?? []).join("\n"))}</textarea></label>`;
+
+  /** The service's body for an item from a form; a refusal message when a field does not parse. */
+  function itemBody(f: Record<string, unknown>, opts: { clearable: boolean }): Record<string, unknown> | string {
+    const body: Record<string, unknown> = { title: str(f.title), tier: str(f.tier), watermark: f.watermark === "on", allowDownload: f.allowDownload === "on", citations: lines(f.citations) };
+    const until = dayOrNothing(f.validUntil);
+    if (until === null) return "validUntil: a date";
+    if (until !== undefined) body.validUntil = until;
+    else if (opts.clearable) body.validUntil = null;
+    return body;
+  }
+
+  /** The upload's add form again, for a file Drive has not finished scanning, or a field to put right. */
+  const addAgain = (c: Context<Env>, driveUrn: string, f: Record<string, unknown>, note: string, status = 200) => {
+    const csrf = c.get("member").csrf;
+    const e = { title: str(f.title), tier: (EVIDENCE_TIERS as readonly string[]).includes(str(f.tier)) ? (str(f.tier) as Evidence["tier"]) : "nda", watermark: f.watermark === "on", allowDownload: f.allowDownload === "on", citations: lines(f.citations) };
+    return page(
+      c,
+      "Add evidence",
+      `<h1>Add evidence</h1><p class="notice" role="status">${esc(note)}</p><section><p>File: <code>${esc(driveUrn)}</code></p>` +
+        `<form method="post" action="/app/evidence/add">${csrfField(csrf)}<input type="hidden" name="driveUrn" value="${esc(driveUrn)}">${itemFields(e)}<button type="submit">Add as evidence</button></form></section><p><a href="/app/evidence">Back to evidence</a></p>`,
+      status,
+    );
+  };
+
+  app.get("/evidence", async (c) => {
+    const p = c.get("member").principal;
+    const csrf = c.get("member").csrf;
+    const status = c.req.query("status");
+    const cursor = c.req.query("cursor");
+    const listed = await deps.evidence.list(p, { ...(status ? { status } : {}), ...(cursor ? { cursor } : {}) });
+    if (!listed.ok) return refusal(c, listed, "/app/evidence");
+    const { evidence, cursor: next } = listed.value;
+    const admin = isAdmin(p);
+    const body = [
+      "<h1>Evidence</h1>",
+      `<section><p class="muted">Each item is one file in Candor's space in Drive. Trust page content lists items by id; answers cite them by URN.</p>`,
+      evidence.length
+        ? `<table><thead><tr><th>Title</th><th>Id</th><th>URN</th><th>Tier</th><th>Status</th><th>Valid until</th></tr></thead><tbody>${evidence
+            .map(
+              (e) =>
+                `<tr id="${esc(e.id)}"><td><a href="/app/evidence/${esc(e.id)}">${esc(e.title)}</a></td><td><code>${esc(e.id)}</code></td><td><code>${esc(e.urn)}</code></td><td>${esc(e.tier)}</td><td>${esc(e.status)}</td><td>${esc(e.validUntil ?? "")}</td></tr>`,
+            )
+            .join("")}</tbody></table>`
+        : `<p class="muted">${status ? "Nothing in that state." : "No evidence yet."}</p>`,
+      next ? `<p><a href="/app/evidence?${esc(new URLSearchParams({ ...(status ? { status } : {}), cursor: next }).toString())}">Older items</a></p>` : "",
+      "</section>",
+      admin
+        ? `<section><h2>Upload a file</h2><form method="post" action="/app/evidence/upload" enctype="multipart/form-data">${csrfField(csrf)}` +
+          `<label>File (at most ${MAX_PAGE_UPLOAD_BYTES / 1024 ** 2} MiB) <input type="file" name="file" required></label>${itemFields()}<button type="submit">Upload and add</button></form>` +
+          `<p class="muted">The file goes to Candor's space in your Drive. Drive scans it before Candor serves it.</p></section>` +
+          `<section><h2>Add a file already in Candor's space in Drive</h2><form method="post" action="/app/evidence/add">${csrfField(csrf)}` +
+          `<label>Drive file URN <input type="text" name="driveUrn" placeholder="urn:admetos:drive:file:fil_..." required></label>${itemFields()}<button type="submit">Add as evidence</button></form></section>`
+        : `<p class="muted">An owner or admin adds and changes evidence.</p>`,
+    ].join("");
+    return page(c, "Evidence", body);
+  });
+
+  /** An upload from the page: the file to Drive through the Worker, then added as evidence once Drive scanned it clean. */
+  app.post("/evidence/upload", async (c) => {
+    const m = c.get("member");
+    if (!(c.req.header("content-type") ?? "").toLowerCase().startsWith("multipart/form-data")) return htmlPage(415, "That did not work", "<h1>Send the page's form</h1>");
+    const raw = await readCapped(c.req.raw, MAX_UPLOAD_FORM_BYTES);
+    if (!raw) return refusal(c, { code: "invalid_request", message: `file: at most ${MAX_PAGE_UPLOAD_BYTES / 1024 ** 2} MiB from this page` }, "/app/evidence");
+    let fd: FormData;
+    try {
+      fd = await new Response(raw as Uint8Array<ArrayBuffer>, { headers: { "content-type": c.req.header("content-type")! } }).formData();
+    } catch {
+      return htmlPage(400, "That did not work", "<h1>Send the page's form</h1>");
+    }
+    const f: Record<string, unknown> = {};
+    for (const [k, v] of fd) if (typeof v === "string") f[k] = v;
+    if (!signin.formAllowed(c.req.raw, m, f)) return htmlPage(403, "That did not work", "<h1>This form did not come from Candor's own page</h1><p>Reload the page and try again.</p>");
+    const file = fd.get("file");
+    if (!file || typeof file === "string") return refusal(c, { code: "invalid_request", message: "file: choose a file" }, "/app/evidence");
+    const up = await deps.evidence.uploadFile(m.principal, { name: file.name, data: new Uint8Array(await file.arrayBuffer()), mediaType: file.type });
+    if (!up.ok) return refusal(c, up, "/app/evidence");
+    const body = itemBody(f, { clearable: false });
+    if (typeof body === "string") return addAgain(c, up.value.file.urn, f, `The file is uploaded. ${body}`, 400);
+    const added = await deps.evidence.add(m.principal, { driveUrn: up.value.file.urn, ...body });
+    if (added.ok) return seeOther(`/app/evidence/${encodeURIComponent(added.value.evidence.id)}?done=evidence_added`);
+    if (added.code === "file_not_ready") return addAgain(c, up.value.file.urn, f, "The file is uploaded. Drive has not finished scanning it: add it once the scan is done.", 202);
+    return addAgain(c, up.value.file.urn, f, `The file is uploaded, but was not added: ${added.message}`, ERROR_STATUS[added.code]);
+  });
+
+  app.post("/evidence/add", async (c) => {
+    const f = await form(c);
+    if (f instanceof Response) return f;
+    const body = itemBody(f, { clearable: false });
+    if (typeof body === "string") return refusal(c, { code: "invalid_request", message: body }, "/app/evidence");
+    const added = await deps.evidence.add(c.get("member").principal, { driveUrn: str(f.driveUrn).trim(), ...body });
+    if (added.ok) return seeOther(`/app/evidence/${encodeURIComponent(added.value.evidence.id)}?done=evidence_added`);
+    if (added.code === "file_not_ready" && str(f.driveUrn).trim()) return addAgain(c, str(f.driveUrn).trim(), f, added.message, 409);
+    return refusal(c, added, "/app/evidence");
+  });
+
+  app.get("/evidence/:id", async (c) => {
+    const p = c.get("member").principal;
+    const csrf = c.get("member").csrf;
+    const got = await deps.evidence.get(p, c.req.param("id"));
+    if (!got.ok) return refusal(c, got, "/app/evidence");
+    const e = got.value;
+    const base = `/app/evidence/${esc(e.id)}`;
+    const admin = isAdmin(p) && e.status !== "withdrawn";
+    const body = [
+      `<h1>${esc(e.title)}</h1><section><dl>`,
+      `<dt>Id</dt><dd><code>${esc(e.id)}</code></dd><dt>URN</dt><dd><code>${esc(e.urn)}</code></dd>`,
+      `<dt>Drive file</dt><dd><code>${esc(e.driveUrn)}</code>, confirmed version <code>${esc(e.driveVersionId ?? "none")}</code></dd>`,
+      `<dt>Tier</dt><dd>${esc(e.tier)}</dd><dt>Status</dt><dd>${esc(e.status)}${e.withdrawnReason ? ` (${esc(e.withdrawnReason)})` : ""}</dd>`,
+      `<dt>Valid</dt><dd>${esc(e.validFrom ?? "from now")} to ${esc(e.validUntil ?? "no end")}</dd>`,
+      `<dt>Watermark</dt><dd>${e.watermark ? "yes" : "no"}</dd><dt>Download</dt><dd>${e.allowDownload ? "allowed" : "not allowed"}</dd>`,
+      e.citations.length ? `<dt>Evidence of</dt><dd>${e.citations.map((u) => `<code>${esc(u)}</code>`).join(", ")}</dd>` : "",
+      `</dl>`,
+      e.status === "active" ? `<p><a href="${base}/content">Open the confirmed version</a></p>` : "",
+      "</section>",
+      admin && e.status === "needs_confirmation"
+        ? `<section><h2>A new version waits</h2><p>The file changed in Drive. Reviewers see nothing of it until a person confirms the current version.</p>` +
+          `<form method="post" action="${base}/confirm">${csrfField(csrf)}<button type="submit">Confirm Drive's current version</button></form></section>`
+        : "",
+      admin
+        ? `<section><h2>Change</h2><form method="post" action="${base}/edit">${csrfField(csrf)}${itemFields(e)}<button type="submit">Save</button></form></section>` +
+          `<section><h2>Withdraw</h2><p>Withdrawing is for good: the item is served to no one again.</p><form method="post" action="${base}/withdraw">${csrfField(csrf)}<button type="submit">Withdraw</button></form></section>`
+        : "",
+      `<p><a href="/app/evidence">Back to evidence</a></p>`,
+    ].join("");
+    return page(c, e.title, body);
+  });
+
+  app.post("/evidence/:id/edit", async (c) => {
+    const f = await form(c);
+    if (f instanceof Response) return f;
+    const id = c.req.param("id");
+    const back = `/app/evidence/${encodeURIComponent(id)}`;
+    const body = itemBody(f, { clearable: true });
+    if (typeof body === "string") return refusal(c, { code: "invalid_request", message: body }, back);
+    return after(c, await deps.evidence.update(c.get("member").principal, id, body), back, "evidence_updated");
+  });
+
+  app.post("/evidence/:id/confirm", async (c) => {
+    const f = await form(c);
+    if (f instanceof Response) return f;
+    const id = c.req.param("id");
+    return after(c, await deps.evidence.update(c.get("member").principal, id, { confirmVersion: true }), `/app/evidence/${encodeURIComponent(id)}`, "evidence_confirmed");
+  });
+
+  app.post("/evidence/:id/withdraw", async (c) => {
+    const f = await form(c);
+    if (f instanceof Response) return f;
+    const id = c.req.param("id");
+    return after(c, await deps.evidence.withdraw(c.get("member").principal, id), `/app/evidence/${encodeURIComponent(id)}`, "evidence_withdrawn");
+  });
+
+  /** A member's preview of the confirmed bytes, through the same gate as the portal; inline only as a PDF or a raster image, in a sandbox. */
+  app.get("/evidence/:id/content", async (c) => {
+    const out = await deps.evidence.open(c.get("member").principal.org, c.req.param("id"));
+    if (!out.ok) return refusal(c, out, "/app/evidence");
+    const { bytes } = out.value;
+    const type = bytes.mediaType.split(";")[0]!.trim().toLowerCase();
+    const inline = INLINE_TYPES.has(type);
+    const headers: Record<string, string> = {
+      ...MEMBER_PAGE_HEADERS,
+      "content-type": inline ? type : "application/octet-stream",
+      "content-disposition": inline ? "inline" : "attachment",
+      "content-security-policy": "default-src 'none'; sandbox",
+      "x-content-type-options": "nosniff",
+    };
+    if (bytes.bytes !== null) headers["content-length"] = String(bytes.bytes);
+    return new Response(bytes.body, { status: 200, headers });
+  });
+
+  // ---- settings ---------------------------------------------------------------------------------
+
+  app.get("/settings", async (c) => {
+    const p = c.get("member").principal;
+    const csrf = c.get("member").csrf;
+    const got = await deps.service.getSettings(p);
+    if (!got.ok) return refusal(c, got, "/app");
+    const s: Settings = got.value.settings;
+    const nda = s.ndaRevision > 0 ? await db.prepare("SELECT text FROM nda_texts WHERE org_id = ? AND revision = ?").bind(p.org, s.ndaRevision).first<{ text: string }>() : null;
+    const admin = isAdmin(p);
+    const body = [
+      "<h1>Settings</h1><section><dl>",
+      `<dt>Portal</dt><dd>${s.slug ? `<a href="${esc(portalUrl(s.slug))}">${esc(portalUrl(s.slug))}</a>` : "No address yet: reviewers have nowhere to go."}</dd>`,
+      `<dt>NDA</dt><dd>${s.ndaRevision > 0 ? `revision ${s.ndaRevision}` : "No NDA text yet: the portal takes no requests until there is one."}</dd>`,
+      `<dt>Retention</dt><dd>${s.retentionDays} days</dd>`,
+      `<dt>Refused single addresses</dt><dd>${s.deniedEmails}</dd>`,
+      "</dl></section>",
+      admin
+        ? `<section><h2>Change</h2><form method="post" action="/app/settings">${csrfField(csrf)}` +
+          `<label>Portal address (lower-case letters, digits and hyphens) <input type="text" name="slug" value="${esc(s.slug ?? "")}" maxlength="63"></label>` +
+          `<label>NDA text (saving a changed text makes it the next revision; reviewers accept the current one) <textarea name="ndaText" rows="10">${esc(nda?.text ?? "")}</textarea></label>` +
+          `<label>Keep the disclosure log and NDA acceptances for (days, 365 to 3650) <input type="number" name="retentionDays" min="365" max="3650" value="${s.retentionDays}"></label>` +
+          `<label>Only these reviewer domains may ask (one per line; empty for any) <textarea name="domainAllow" rows="3">${esc(s.domainAllow.join("\n"))}</textarea></label>` +
+          `<label>These reviewer domains may not ask (one per line) <textarea name="domainDeny" rows="3">${esc(s.domainDeny.join("\n"))}</textarea></label>` +
+          `<label><input type="checkbox" name="llmOptIn"${s.llmOptIn ? " checked" : ""}> Let a model draft answers (question text and citation URNs only, through Govern's gateway)</label>` +
+          `<button type="submit">Save</button></form></section>`
+        : `<p class="muted">An owner or admin changes the settings.</p>`,
+    ].join("");
+    return page(c, "Settings", body);
+  });
+
+  app.post("/settings", async (c) => {
+    const f = await form(c);
+    if (f instanceof Response) return f;
+    const p = c.get("member").principal;
+    const got = await deps.service.getSettings(p);
+    if (!got.ok) return refusal(c, got, "/app/settings");
+    const current = got.value.settings;
+    const body: Record<string, unknown> = {
+      domainAllow: lines(f.domainAllow).map((d) => d.toLowerCase()),
+      domainDeny: lines(f.domainDeny).map((d) => d.toLowerCase()),
+      llmOptIn: f.llmOptIn === "on",
+    };
+    const slug = str(f.slug).trim().toLowerCase();
+    if (slug && slug !== current.slug) body.slug = slug;
+    if (!slug && current.slug) return refusal(c, { code: "invalid_request", message: "slug: a portal address cannot be removed, only changed" }, "/app/settings");
+    const days = intOrNothing(f.retentionDays);
+    if (days !== undefined) body.retentionDays = days;
+    // Only a changed text is a new revision: saving the page as it was does not ask every reviewer to accept again.
+    const ndaText = str(f.ndaText).replace(/\r\n/g, "\n").trim();
+    if (ndaText) {
+      const nda = current.ndaRevision > 0 ? await db.prepare("SELECT text FROM nda_texts WHERE org_id = ? AND revision = ?").bind(p.org, current.ndaRevision).first<{ text: string }>() : null;
+      if (ndaText !== nda?.text) body.nda = { text: ndaText };
+    }
+    return after(c, await deps.service.putSettings(p, body), "/app/settings", "settings");
+  });
+
   // ---- the disclosure log -----------------------------------------------------------------------
 
   app.get("/log", async (c) => {
@@ -506,7 +817,7 @@ export function createMemberPages(deps: MemberPagesDeps) {
 const OBJECT_PAGES: Record<DeclaredNoun, { label: string; sql: string; fields(r: Record<string, unknown>): [string, string][]; href(id: string, r: Record<string, unknown>): string }> = {
   trust_page: { label: "Trust page", sql: "SELECT state, current_version FROM trust_pages WHERE org_id = ? AND id = ?", fields: (r) => [["State", String(r.state)], ["Version", String(r.current_version)]], href: () => "/app/trust-page" },
   changeset: { label: "Proposed trust page change", sql: "SELECT state, base_version FROM changesets WHERE org_id = ? AND id = ?", fields: (r) => [["State", String(r.state)], ["Proposed on version", String(r.base_version)]], href: (id) => `/app/trust-page/preview?changeset=${id}` },
-  evidence: { label: "Evidence", sql: "SELECT title, tier, status FROM evidence WHERE org_id = ? AND id = ?", fields: (r) => [["Title", String(r.title)], ["Tier", String(r.tier)], ["Status", String(r.status)]], href: () => "/app/trust-page" },
+  evidence: { label: "Evidence", sql: "SELECT title, tier, status FROM evidence WHERE org_id = ? AND id = ?", fields: (r) => [["Title", String(r.title)], ["Tier", String(r.tier)], ["Status", String(r.status)]], href: (id) => `/app/evidence/${id}` },
   answer: { label: "Library answer", sql: "SELECT state FROM answers WHERE org_id = ? AND id = ?", fields: (r) => [["State", String(r.state)]], href: () => "/app/reviews" },
   review: { label: "Security review", sql: "SELECT id AS review_id, state, item_count FROM reviews WHERE org_id = ? AND id = ?", fields: (r) => [["State", String(r.state)], ["Items", String(r.item_count)]], href: (id) => `/app/reviews/${id}` },
   review_item: { label: "Review item", sql: "SELECT review_id, state FROM review_items WHERE org_id = ? AND item_id = ?", fields: (r) => [["State", String(r.state)]], href: (id, r) => `/app/reviews/${String(r.review_id)}#${id}` },

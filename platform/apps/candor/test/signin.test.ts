@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { mockIssuer } from "@admetos/conformance";
 import { ACCOUNTS_EVENT_TYPES, accountsUrn, type EventEnvelope } from "@admetos/contracts";
 import { sha256Hex } from "../src/core/crypto.js";
 import { MEMBER_SESSION_MS } from "../src/members.js";
 import { FLOW_COOKIE, returnPath, SESSION_COOKIE } from "../src/signin.js";
+import worker from "../src/index.js";
+import { testD1 } from "./d1.js";
 import { browser } from "./browser-kit.js";
 import { CLIENT_ID } from "./fake-accounts.js";
 import { accountsEvent, ADA, BOB, erased, ORG_A, ORG_B, orgDeleted, removed, roleChanged, world } from "./harness.js";
@@ -274,11 +277,23 @@ describe("a member's session", () => {
     const bob = browser(w);
     await ada.signIn(ADA_ADMIN);
     await bob.signIn({ sub: BOB, org: ORG_A, role: "member" });
-    const token = await w.iss.logoutToken({ audience: "candor", sid: `sid_${ADA}`, sub: ADA });
+    // Accounts addresses the token to Candor's OAuth client id (backchannel.ts `aud: row.clientId`), not the manifest id.
+    expect(CLIENT_ID).not.toBe("candor");
+    const token = await w.iss.logoutToken({ audience: CLIENT_ID, sid: `sid_${ADA}`, sub: ADA });
     const r = await w.app.request("https://candor.sh/auth/backchannel-logout", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `logout_token=${encodeURIComponent(token)}` });
     expect(r.status).toBe(200);
     expect((await ada.get("/app")).status).toBe(303);
     expect((await bob.get("/app")).status).toBe(200);
+  });
+
+  it("refuses a logout token addressed to the manifest id or another client", async () => {
+    const w = await world();
+    const ada = browser(w);
+    await ada.signIn(ADA_ADMIN);
+    const post = (token: string) => w.app.request("https://candor.sh/auth/backchannel-logout", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `logout_token=${encodeURIComponent(token)}` });
+    expect((await post(await w.iss.logoutToken({ audience: "candor", sid: `sid_${ADA}`, sub: ADA }))).status).toBe(400);
+    expect((await post(await w.iss.logoutToken({ audience: "another-client", sid: `sid_${ADA}`, sub: ADA }))).status).toBe(400);
+    expect((await ada.get("/app")).status).toBe(200);
   });
 
   it("ends when the key that signed its sign-in is retired", async () => {
@@ -335,5 +350,29 @@ describe("GET /", () => {
     expect(home.text).toContain('href="/auth/login"');
     await b.signIn(ADA_ADMIN);
     expect((await b.get("/")).location).toBe("/app");
+  });
+});
+
+describe("the Worker's wiring of back-channel logout", () => {
+  it("verifies logout tokens against CANDOR_CLIENT_ID, the client id sign-in uses, not the manifest id", async () => {
+    const iss = await mockIssuer();
+    const { d1 } = testD1();
+    vi.stubGlobal("fetch", iss.jwksFetch);
+    try {
+      const env = { DB: d1, ISSUER: iss.issuer, CANDOR_CLIENT_ID: "oc_7GkQ2pZr9XwL4mNb", CANDOR_CLIENT_SECRET: "s3cret", CANDOR_HMAC_KEY: "A".repeat(43) } as unknown as Parameters<typeof worker.fetch>[1];
+      const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+      const post = async (aud: string) =>
+        (
+          await worker.fetch(
+            new Request("https://candor.sh/auth/backchannel-logout", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "cf-connecting-ip": "203.0.113.7" }, body: `logout_token=${encodeURIComponent(await iss.logoutToken({ audience: aud, sid: "sid_x", sub: ADA }))}` }) as Parameters<typeof worker.fetch>[0],
+            env,
+            ctx,
+          )
+        ).status;
+      expect(await post("oc_7GkQ2pZr9XwL4mNb")).toBe(200);
+      expect(await post("candor")).toBe(400);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

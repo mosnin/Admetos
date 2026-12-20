@@ -22,7 +22,7 @@ export interface ShellOptions {
 export function htmlPage(status: number, title: string, body: string, opts: ShellOptions = {}): Response {
   const nonce = newNonce();
   const nav = opts.nav
-    ? `<nav><a href="/app">Candor</a> <a href="/app/access">Access</a> <a href="/app/trust-page">Trust page</a> <a href="/app/reviews">Reviews</a> <a href="/app/log">Disclosure log</a>` +
+    ? `<nav><a href="/app">Candor</a> <a href="/app/evidence">Evidence</a> <a href="/app/access">Access</a> <a href="/app/trust-page">Trust page</a> <a href="/app/reviews">Reviews</a> <a href="/app/log">Disclosure log</a> <a href="/app/settings">Settings</a>` +
       `<span class="who">${esc(opts.nav.name ?? "Signed in")}${opts.nav.role ? ` (${esc(opts.nav.role)})` : ""}</span>` +
       `<form method="post" action="/auth/logout" class="inline">${csrfField(opts.nav.csrf)}<button type="submit">Sign out</button></form></nav>`
     : "";
@@ -48,5 +48,5 @@ const MEMBER_CSS =
   "section,.card{background:#fff;border:1px solid #ddd;border-radius:6px;padding:1rem;margin:1rem 0}" +
   "table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.35rem .5rem;border-bottom:1px solid #eee;vertical-align:top}" +
   "form.inline{display:inline;margin:0}label{display:block;margin:.4rem 0}textarea{width:100%;min-height:6rem;font:inherit}" +
-  "input[type=text],input[type=number]{padding:.3rem;font:inherit}button{font:inherit;padding:.35rem .8rem;cursor:pointer}" +
+  "input[type=text],input[type=number],input[type=date],select{padding:.3rem;font:inherit}button{font:inherit;padding:.35rem .8rem;cursor:pointer}" +
   ".ok{color:#0a6b2d}.bad{color:#a11}.notice{background:#eef6ee;border:1px solid #9c9;padding:.5rem 1rem;border-radius:6px}.error{background:#fbeaea;border:1px solid #d99;padding:.5rem 1rem;border-radius:6px}";

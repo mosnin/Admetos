@@ -18,7 +18,7 @@ import { testD1 } from "./d1.js";
 import { fakeDrive, type FakeDrive } from "./fake-drive.js";
 import { fakeWallet, type FakeWallet } from "./fake-wallet.js";
 import type { Drafter } from "../src/drafting.js";
-import { fakeAccounts, type FakeAccounts } from "./fake-accounts.js";
+import { CLIENT_ID, fakeAccounts, type FakeAccounts } from "./fake-accounts.js";
 
 export const ORG_A = "org_acme0001";
 export const ORG_B = "org_globex01";
@@ -52,11 +52,12 @@ export async function guestKeys(): Promise<GuestKeys> {
 /** Every workspace in the tests starts with $1,000 in its wallet. */
 export const TEST_BALANCE = 1_000_000_000;
 
-export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits; iss?: MockIssuer; drive?: FakeDrive; noGuestKeys?: boolean; wallet?: FakeWallet; drafter?: Drafter; noSignIn?: boolean } = {}) {
+export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits; iss?: MockIssuer; drive?: FakeDrive; noGuestKeys?: boolean; wallet?: FakeWallet; drafter?: Drafter; noSignIn?: boolean; clientId?: string } = {}) {
   const { d1, raw } = testD1();
   const iss = opts.iss ?? (await mockIssuer());
   const keys = issuerKeys(iss.issuer, { fetch: iss.jwksFetch });
-  const verifier = tokenVerifier({ issuer: iss.issuer, jwks: keys });
+  // Logout tokens are verified against Candor's OAuth client id at Accounts, as index.ts wires it (CANDOR_CLIENT_ID).
+  const verifier = tokenVerifier({ issuer: iss.issuer, jwks: keys, clientId: opts.clientId ?? CLIENT_ID });
   const key = await secretKey(KEY_B64);
   // `frozenAt` stops the clock at one instant, for a test that must not straddle a minute or a day.
   const clock: { offsetMs: number; frozenAt?: number } = { offsetMs: 0 };

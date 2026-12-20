@@ -4,6 +4,7 @@ import { RETIRING_KID } from "@admetos/conformance";
 import { issuerKeys } from "@admetos/sdk/auth";
 import { createApp } from "../src/app.js";
 import { tokenVerifier } from "../src/auth.js";
+import { CLIENT_ID } from "./fake-accounts.js";
 import { REINSTALL_GRACE_MS, liveSession, memberRole, signIn } from "../src/members.js";
 import { secretsFor } from "../src/subscriptions.js";
 import { ADA, AGENT, BOB, ORG_A, accountsEvent, agentRevoked, erased, installationRemoved, manifest, orgDeleted, removed, roleChanged, world, type World } from "./harness.js";
@@ -190,7 +191,7 @@ describe("back-channel logout", () => {
     await signedIn(w, ADA);
     await signedIn(w, BOB);
     const post = (token: string) => w.app.request("https://candor.sh/auth/backchannel-logout", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `logout_token=${encodeURIComponent(token)}` });
-    expect((await post(await w.iss.logoutToken({ audience: "candor", sid: `sid_${ADA}` }))).status).toBe(200);
+    expect((await post(await w.iss.logoutToken({ audience: CLIENT_ID, sid: `sid_${ADA}` }))).status).toBe(200);
     expect(await liveSession(w.d1, ORG_A, ADA, w.now())).toBe(false);
     expect(await liveSession(w.d1, ORG_A, BOB, w.now())).toBe(true);
     expect((await post(await w.iss.logoutToken({ audience: "some-other-app", sid: `sid_${BOB}` }))).status).toBe(400);

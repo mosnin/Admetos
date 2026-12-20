@@ -24,7 +24,8 @@ const pad = (n: number, len = 20) => String(n).padStart(len, "0");
 export function fakeDrive() {
   const files = new Map<string, FakeFile>();
   const calls: { op: string; org: string; fileId?: string; versionId?: string }[] = [];
-  const state = { down: false };
+  /** `uploadScan`: the scan state a file uploaded through the port starts in (Drive scans asynchronously). */
+  const state: { down: boolean; uploadScan?: FakeFile["scan"] } = { down: false };
 
   const failure = <T>(code: "not_found" | "blocked" | "conflict" | "unavailable", message = code): DriveOutcome<T> => ({ ok: false, code, message });
   const info = (f: FakeFile): DriveFileInfo => ({
@@ -53,7 +54,7 @@ export function fakeDrive() {
     async upload(org, input) {
       calls.push({ op: "upload", org });
       if (state.down) return failure("unavailable");
-      const f = add({ org, data: input.data, mediaType: input.mediaType ?? "application/octet-stream" });
+      const f = add({ org, data: input.data, mediaType: input.mediaType ?? "application/octet-stream", scan: state.uploadScan ?? "clean" });
       return { ok: true, value: info(f) };
     },
     async file(org, fileId) {

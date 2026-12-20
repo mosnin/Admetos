@@ -13,7 +13,11 @@ import type { SignInConfig } from "../src/signin.js";
  * endpoint (`fetch`) does what Accounts does with a code: client_secret_basic, the code once, the same redirect
  * URI, and the PKCE verifier against the S256 challenge. Nothing leaves the process.
  */
-export const CLIENT_ID = "candor";
+/**
+ * Candor's OAuth client id at this Accounts: random, as Better Auth generates it, and not the manifest id
+ * (`candor`). Sign-in names it, ID tokens and back-channel logout tokens are addressed to it.
+ */
+export const CLIENT_ID = "qT4vXk9mRz2LpN7wYc3sBd8h";
 export const CLIENT_SECRET = "candor-test-secret";
 const ID_KID = "accounts-id";
 

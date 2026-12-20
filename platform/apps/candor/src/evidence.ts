@@ -54,6 +54,11 @@ export const COMPANY_OS_APP = "companyos";
 export const MAX_CITATIONS = 19;
 const PAGE = 50;
 const SWEEP_BATCH = 200;
+/**
+ * The largest file a member page uploads through the Worker (which holds it in memory while it sends the parts to
+ * Drive). Larger reports go through `/v1/evidence/uploads`, whose client sends the parts to Drive itself.
+ */
+export const MAX_PAGE_UPLOAD_BYTES = 25 * 1024 ** 2;
 
 export interface Evidence {
   id: string;
@@ -315,6 +320,23 @@ export function createEvidence(deps: EvidenceDeps) {
       if (!r.ok) return fail(r.code === "unavailable" ? "drive_unavailable" : "invalid_request", r.code === "unavailable" ? "Drive did not answer; try again" : "Drive refused the upload");
       const t = r.value;
       return ok({ upload: { url: t.url, token: t.token, partBytes: t.partBytes, parts: t.parts, expiresAt: t.expiresAt } });
+    },
+
+    /**
+     * An owner or admin uploads a file's bytes into Candor's app space from the Worker itself (the member pages,
+     * which run no script, post the file here). Answers the Drive file; it becomes evidence through `add` once
+     * Drive has scanned it clean.
+     */
+    async uploadFile(caller: Principal, input: { name: string; data: Uint8Array; mediaType?: string }): Promise<Outcome<{ file: DriveFileInfo }>> {
+      if (!isAdmin(caller)) return fail(caller.kind === "person" ? "forbidden" : "person_required", "an owner or admin adds evidence");
+      const name = input.name.trim().slice(0, 255);
+      if (!name) return fail("invalid_request", "file: choose a file");
+      if (input.data.length < 1 || input.data.length > MAX_PAGE_UPLOAD_BYTES) return fail("invalid_request", `file: between 1 byte and ${MAX_PAGE_UPLOAD_BYTES / 1024 ** 2} MiB`);
+      const mediaType = (input.mediaType ?? "").split(";")[0]!.trim().toLowerCase();
+      const r = await drive.upload(caller.org, { name, data: input.data, ...(/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mediaType) && mediaType.length <= 100 ? { mediaType } : {}) });
+      if (!r.ok) return fail(r.code === "unavailable" ? "drive_unavailable" : "invalid_request", r.code === "unavailable" ? "Drive did not answer; try again" : "Drive refused the upload");
+      if (!r.value.inCandorSpace) return fail("file_not_ready", "Drive put the file outside Candor's space");
+      return ok({ file: r.value });
     },
 
     /** An owner or admin makes a file in Candor's space into evidence. The file must be scanned clean. */

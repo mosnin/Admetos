@@ -39,7 +39,7 @@ describe("the pages", () => {
   it("are server-rendered with a strict CSP: no script, one nonce'd style, no framing, forms only to Candor", async () => {
     const w = await world();
     const b = await signedIn(w);
-    for (const path of ["/app", "/app/access", "/app/trust-page", "/app/reviews", "/app/log"]) {
+    for (const path of ["/app", "/app/access", "/app/trust-page", "/app/reviews", "/app/log", "/app/evidence", "/app/settings"]) {
       const r = await b.get(path);
       expect(r.status, path).toBe(200);
       expect(r.headers.get("content-type")).toBe("text/html; charset=utf-8");

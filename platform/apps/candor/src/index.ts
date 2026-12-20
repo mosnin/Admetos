@@ -62,10 +62,13 @@ export interface Env extends TracingEnv {
 /** Anchors are signed at most this often, when the head moved. */
 const ANCHOR_EVERY_MS = 5 * 60_000;
 
-let verifier: { issuer: string; v: TokenVerifier } | undefined;
+let verifier: { id: string; v: TokenVerifier } | undefined;
+/** Access tokens at Candor's audience; back-channel logout tokens at Candor's OAuth client id, the one sign-in uses. */
 function verifierFor(env: Env): TokenVerifier {
   const issuer = env.ISSUER || ADMETOS_ISSUER;
-  if (verifier?.issuer !== issuer) verifier = { issuer, v: tokenVerifier({ issuer }) };
+  const clientId = env.CANDOR_CLIENT_ID || undefined;
+  const id = `${issuer}|${clientId ?? ""}`;
+  if (verifier?.id !== id) verifier = { id, v: tokenVerifier({ issuer, ...(clientId ? { clientId } : {}) }) };
   return verifier.v;
 }
 
