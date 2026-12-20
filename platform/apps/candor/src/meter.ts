@@ -197,7 +197,10 @@ export function meterSentStatement(db: D1Database, org: string, key: string, now
  */
 export async function recordTrustPageDays(db: D1Database, now: number): Promise<number> {
   const day = iso(now).slice(0, 10);
-  const { results } = await db.prepare("SELECT DISTINCT org_id FROM trust_pages WHERE state = 'published' AND published_version IS NOT NULL LIMIT 1000").all<{ org_id: string }>();
+  // A workspace that ended (deleted, or Candor removed) is never charged, whatever its page's state.
+  const { results } = await db
+    .prepare("SELECT DISTINCT org_id FROM trust_pages p WHERE state = 'published' AND published_version IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ended_orgs e WHERE e.org_id = p.org_id) LIMIT 1000")
+    .all<{ org_id: string }>();
   if (!results.length) return 0;
   const done = await db.batch(results.map((r) => meterStatement(db, { org: r.org_id, key: `${METERS.trustPageDay}:${r.org_id}:${day}`, meter: METERS.trustPageDay, quantity: 1 }, now)));
   return done.reduce((n, d) => n + ((d as D1Result).meta.changes ? 1 : 0), 0);

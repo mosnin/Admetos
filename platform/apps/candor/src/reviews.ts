@@ -61,12 +61,15 @@ export const COMPANY_OS_SUBSCRIBED_TYPES = [COMPANY_OS_EVENT_TYPES.documentCommi
 const MAX_CITATIONS = 19;
 const PAGE = 50;
 const OPEN_STATES: readonly ReviewState[] = ["received", "drafting", "in_review", "approved"];
+/** A drafting run's claim on its review lapses after this long, so a run that crashed does not hold the review. */
+export const DRAFT_LEASE_MS = 10 * 60_000;
 
 // ---- rows and views --------------------------------------------------------------------
 
 interface ReviewRow {
   org_id: string;
   id: string;
+  idempotency_key?: string | null;
   scalar_org_urn: string | null;
   deal_urn: string | null;
   source_drive_urn: string;
@@ -232,8 +235,15 @@ export const ImportReview = z
     scalarOrgUrn: Urn("scalar", "Scalar").optional(),
     dealUrn: Urn("scalar", "Scalar").optional(),
     recipientDomain: Domain.optional(),
+    /**
+     * The caller's key for this import: a retry with the same key answers the review it made and is never a
+     * second charge; two imports racing under one key make one review. Without it, each import is its own.
+     */
+    idempotencyKey: z.string().regex(/^[A-Za-z0-9._:-]{8,128}$/, "8 to 128 letters, digits, '.', '_', ':' or '-'").optional(),
   })
   .strict();
+
+export const SetRecipient = z.object({ recipientDomain: Domain }).strict();
 
 const Citations = z.array(z.string().max(256)).max(MAX_CITATIONS);
 const AnswerText = z.string().trim().min(1).max(DRAFT_LIMITS.text);
@@ -305,7 +315,8 @@ function itemEvent(type: string, org: string, reviewId: string, itemId: string, 
 
 function answerEvent(type: string, org: string, answerId: string, version: number, citations: readonly string[], key: string): EventEnvelope {
   const links: Link[] = citations.filter(isUrn).slice(0, 20).map((c) => ({ rel: "about", urn: c }));
-  const card = EventObjectData.parse({ object: { is: "document", title: "Approved answer" }, links });
+  // A library proposal is not an Inbox card (ADR 0078 decision 7, amended): it waits in the library as `draft` or `needs_human`.
+  const card = EventObjectData.parse({ object: { is: "document", title: type === ANSWER_EVENT_TYPES.proposed ? "Proposed answer" : "Approved answer" }, links });
   return candorEvent({ type, org, subject: { noun: "answer", id: answerId }, key, data: { answerId, version, ...card } });
 }
 
@@ -487,6 +498,110 @@ export function createReviews(deps: ReviewDeps) {
     return { statements, version };
   }
 
+  /** The drafting run itself, once `draft` holds the review's claim (`claimAt`). Ends the claim in its own batch. */
+  async function draftClaimed(caller: Principal, r: ReviewRow, useDrafter: boolean, claimAt: string, after: ReviewState): Promise<Outcome<{ review: Review; items: ReviewItem[]; drafted: number; needsHuman: number }>> {
+    const items = (await readItems(caller.org, r.id)).filter((i) => i.state === "open" || i.state === "needs_human");
+    const lib = await library(caller.org);
+    const runId = randomBase62(12);
+    const at = iso(now());
+    const statements: D1PreparedStatement[] = [];
+    // Where each item's UPDATE sits in the batch, and what it would make the item: the counts answered are of what applied.
+    const updates: { index: number; state: ItemState; itemId: string }[] = [];
+    const left: ItemRow[] = [];
+    const itemGuard = (i: ItemRow) => ({ sql: "EXISTS (SELECT 1 FROM review_items WHERE org_id = ? AND item_id = ? AND state = ? AND updated_at IS ?)", args: [i.org_id, i.item_id, i.state, i.updated_at as string] });
+    const setItem = (i: ItemRow, to: { state: ItemState; draft: string | null; citations: string[]; answerId: string | null; answerVersion: number | null; draftedBy: ItemRow["drafted_by"]; reason: ItemRow["reason"] }) => {
+      const g = itemGuard(i);
+      // Only a change of draft or state opens (or re-opens) the item's card.
+      if (to.state !== i.state || to.draft !== i.draft) statements.push(enqueueIf(db, itemEvent(REVIEW_ITEM_EVENT_TYPES.proposed, i.org_id, i.review_id, i.item_id, "open", `${i.item_id}:${runId}`, to.answerId, to.citations), now(), g));
+      statements.push(
+        db
+          .prepare("UPDATE review_items SET state = ?, draft = ?, citations_json = ?, answer_id = ?, answer_version = ?, drafted_by = ?, reason = ?, updated_at = ? WHERE org_id = ? AND item_id = ? AND state = ? AND updated_at IS ?")
+          .bind(to.state, to.draft, JSON.stringify(to.citations), to.answerId, to.answerVersion, to.draftedBy, to.reason, at, i.org_id, i.item_id, i.state, i.updated_at),
+      );
+      updates.push({ index: statements.length - 1, state: to.state, itemId: i.item_id });
+    };
+
+    for (const i of items) {
+      const q = questionOf(i);
+      const m = matchQuestion(q, lib.entries);
+      const a = m ? lib.byId.get(m.answerId) : undefined;
+      if (!m || !a) {
+        left.push(i);
+        continue;
+      }
+      // Cite or reject for the matcher too: an approved answer whose citations no longer resolve (withdrawn evidence) is not offered as approvable.
+      const cited = await resolveCitations(caller.org, a.citations);
+      if (cited.ok) setItem(i, { state: "drafted", draft: a.text, citations: cited.citations, answerId: m.answerId, answerVersion: m.version, draftedBy: "matcher", reason: null });
+      else setItem(i, { state: "needs_human", draft: a.text, citations: a.citations, answerId: null, answerVersion: null, draftedBy: "matcher", reason: "uncited" });
+    }
+
+    let hold: { holdId: string; key: string; asked: number } | null = null;
+    const forDrafter = useDrafter ? left.slice(0, DRAFT_LIMITS.questions) : [];
+    const draftedByLlm: string[] = [];
+    let receipt: string | null = null;
+    if (forDrafter.length) {
+      const key = `${METERS.answerDraft}:${r.id}:${runId}`;
+      const agentId = caller.kind === "agent" ? caller.id : null;
+      const held = await wallet.hold({ org: caller.org, idempotencyKey: `${key}.hold`, meter: METERS.answerDraft, micros: PRICES[METERS.answerDraft] * forDrafter.length, agentId });
+      if (!held.ok && held.refused) return billingRefused(held.status, held.body);
+      if (!held.ok) return fail("billing_unavailable", "billing did not answer; LLM drafting waits for it");
+      hold = { holdId: held.holdId, key, asked: forDrafter.length };
+      const questions: DraftQuestion[] = forDrafter.map((i) => {
+        const q = questionOf(i);
+        return { itemId: i.item_id, section: q.section, text: q.text, answerType: q.answerType, ...(q.options ? { options: q.options } : {}) };
+      });
+      const sources = [...lib.byId.entries()].slice(0, DRAFT_LIMITS.library).map(([answerId, v]) => ({ answerId, version: lib.entries.find((e) => e.answerId === answerId)!.version, question: v.question, text: v.text, citations: v.citations }));
+      const out = await deps.drafter!.draft({ org: caller.org, reviewId: r.id, questions, library: sources });
+      if (!out.ok) {
+        await wallet.settle({ org: caller.org, holdId: held.holdId, idempotencyKey: `${key}.capture`, meter: METERS.answerDraft, micros: 0 }).catch((err) => log.warn("releasing a drafting hold failed", errorFields(err)));
+        return fail("service_unavailable", out.message);
+      }
+      receipt = out.receipt;
+      const byItem = new Map(out.drafts.map((d) => [d.itemId, d]));
+      for (const i of forDrafter) {
+        const d = byItem.get(i.item_id);
+        if (!d) continue;
+        draftedByLlm.push(i.item_id);
+        const cited = await resolveCitations(caller.org, d.citations);
+        // An uncited or unresolvable draft is kept for a person to finish, never offered as approvable.
+        setItem(i, cited.ok ? { state: "drafted", draft: d.text, citations: cited.citations, answerId: null, answerVersion: null, draftedBy: "drafter", reason: null } : { state: "needs_human", draft: d.text, citations: d.citations, answerId: null, answerVersion: null, draftedBy: "drafter", reason: "uncited" });
+      }
+    }
+    for (const i of left) {
+      if (draftedByLlm.includes(i.item_id)) continue;
+      if (i.state === "needs_human") continue;
+      setItem(i, { state: "needs_human", draft: null, citations: [], answerId: null, answerVersion: null, draftedBy: null, reason: "no_match" });
+    }
+
+    // Recorded as not yet taken: marked sent only once the capture succeeds. If the capture fails, the hold lapses
+    // (15 minutes) and the drain charges the same key through usage instead, so the charge is neither lost nor taken
+    // twice. The claim keeps a second run of this review from drafting (and charging for) the same items meanwhile.
+    const captureKey = hold ? `${hold.key}.capture` : "";
+    if (hold && draftedByLlm.length) statements.push(meterStatement(db, { org: caller.org, key: captureKey, meter: METERS.answerDraft, quantity: draftedByLlm.length, agentId: caller.kind === "agent" ? caller.id : null }, now(), false, now() + HOLD_LAPSE_MS));
+    const planned = { drafted: updates.filter((u) => u.state === "drafted").length, needsHuman: updates.filter((u) => u.state !== "drafted").length };
+    const reviewGuard = { sql: "EXISTS (SELECT 1 FROM reviews WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved'))", args: [r.org_id, r.id] };
+    statements.push(enqueueIf(db, reviewEvent(REVIEW_EVENT_TYPES.drafted, r, "in_review", `${r.id}:${runId}`, planned), now(), reviewGuard));
+    // The claim ends here: back to where the review stood (in review, or approved), unless a person's approval moved it meanwhile.
+    statements.push(db.prepare("UPDATE reviews SET state = ?, updated_at = ? WHERE org_id = ? AND id = ? AND state = 'drafting' AND updated_at = ?").bind(after, at, r.org_id, r.id, claimAt));
+    const results = await db.batch(statements);
+    const applied = updates.filter((u) => ((results[u.index] as D1Result).meta.changes ?? 0) > 0);
+    const drafted = applied.filter((u) => u.state === "drafted").length;
+    const needsHuman = applied.length - drafted;
+    if (hold) {
+      // Capture what was drafted, release the rest. A capture billing does not take lapses with the hold, and the
+      // meter outbox row recorded above stays unsent, so the drain charges it later.
+      try {
+        await wallet.settle({ org: caller.org, holdId: hold.holdId, idempotencyKey: captureKey, meter: METERS.answerDraft, micros: PRICES[METERS.answerDraft] * draftedByLlm.length });
+        if (draftedByLlm.length) await meterSentStatement(db, caller.org, captureKey, now()).run();
+      } catch (err) {
+        log.warn("settling a drafting hold failed; the charge waits in the meter outbox", { orgId: caller.org, reviewId: r.id, ...errorFields(err) });
+      }
+    }
+    if (receipt) log.info("drafted through the gateway", { orgId: caller.org, reviewId: r.id, receipt });
+    const now2 = await readReview(caller.org, r.id);
+    return ok({ ...(await full(caller.org, now2!)), drafted, needsHuman });
+  }
+
   const service = {
     // ---- reviews -------------------------------------------------------------------
 
@@ -504,6 +619,18 @@ export function createReviews(deps: ReviewDeps) {
       const f = await drive.file(caller.org, fileId);
       if (!f.ok) return f.code === "unavailable" ? fail("drive_unavailable", "Drive did not answer; try again") : fail("file_not_ready", "the file is not in Candor's space in Drive, not scanned clean, or blocked");
       if (!f.value.inCandorSpace || f.value.scan !== "clean" || f.value.trashed) return fail("file_not_ready", "the file is not in Candor's space in Drive, not scanned clean, or blocked");
+      // Evidence lives in the same app space. Importing an evidence file (or a watermarked copy of one) would hand its
+      // cells to whoever reads the review, past the grants, the NDA and the disclosure log: a questionnaire is never evidence.
+      const isEvidence = await db
+        .prepare("SELECT 1 AS hit FROM evidence WHERE org_id = ?1 AND drive_urn = ?2 UNION ALL SELECT 1 FROM renditions WHERE org_id = ?1 AND drive_urn = ?2 LIMIT 1")
+        .bind(caller.org, f.value.urn)
+        .first();
+      if (isEvidence) return fail("invalid_request", "sourceDriveUrn: that file is security evidence, not a questionnaire; upload the customer's questionnaire on its own");
+      const clientKey = b.data.idempotencyKey ?? null;
+      if (clientKey) {
+        const replay = await db.prepare("SELECT * FROM reviews WHERE org_id = ? AND idempotency_key = ?").bind(caller.org, clientKey).first<ReviewRow>();
+        if (replay) return replay.source_drive_urn === f.value.urn ? ok({ review: reviewView(replay), problems: [] }) : fail("invalid_request", "idempotencyKey: already used for another import");
+      }
       if (f.value.bytes > QUESTIONNAIRE_LIMITS.bytes) return fail("invalid_request", `a questionnaire is at most ${QUESTIONNAIRE_LIMITS.bytes} bytes`);
       const read = await drive.read(caller.org, fileId, f.value.versionId);
       if (!read.ok) return read.code === "unavailable" ? fail("drive_unavailable", "Drive did not answer; try again") : fail("file_not_ready", "the file could not be read from Candor's space");
@@ -515,11 +642,9 @@ export function createReviews(deps: ReviewDeps) {
       if (problems.length) return fail("invalid_request", problems.slice(0, 10).map((p) => `row ${p.row}: ${p.message}`).join("; ") + (problems.length > 10 ? `; and ${problems.length - 10} more` : ""));
 
       const reviewId = newId("review");
-      // Stable across a retry of the same import: the same file version, and the number of reviews already made from it.
-      // A retry after a failed write reuses the key (billing replays it, no second charge); a later import of the
-      // same file is a new review and a new charge.
-      const made = await db.prepare("SELECT count(*) AS n FROM reviews WHERE org_id = ? AND source_drive_urn = ? AND source_version_id IS ?").bind(caller.org, f.value.urn, f.value.versionId).first<{ n: number }>();
-      const key = `${METERS.review}:${(await sha256Hex(`${caller.org}/${f.value.urn}/${f.value.versionId}/${made?.n ?? 0}`)).slice(0, 40)}`;
+      // The charge's key names this import (specs/candor.md "Money"): the caller's key when it gave one, so a retry or a
+      // race under it is one charge and (by the unique key on reviews) one review; else the new review's own id.
+      const key = clientKey ? `${METERS.review}:${(await sha256Hex(`${caller.org}/${clientKey}`)).slice(0, 40)}` : `${METERS.review}:${reviewId}`;
       const agentId = caller.kind === "agent" ? caller.id : null;
       const charged = await wallet.charge({ org: caller.org, idempotencyKey: key, meter: METERS.review, micros: PRICES[METERS.review], quantity: 1, agentId });
       if (!charged.ok && charged.refused) return billingRefused(charged.status, charged.body);
@@ -529,6 +654,7 @@ export function createReviews(deps: ReviewDeps) {
       const row: ReviewRow = {
         org_id: caller.org,
         id: reviewId,
+        idempotency_key: clientKey,
         scalar_org_urn: b.data.scalarOrgUrn ?? null,
         deal_urn: b.data.dealUrn ?? null,
         source_drive_urn: f.value.urn,
@@ -546,10 +672,10 @@ export function createReviews(deps: ReviewDeps) {
       const statements: D1PreparedStatement[] = [
         db
           .prepare(
-            `INSERT INTO reviews (org_id, id, scalar_org_urn, deal_urn, source_drive_urn, source_version_id, recipient_domain, state, item_count, created_by, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?)`,
+            `INSERT INTO reviews (org_id, id, idempotency_key, scalar_org_urn, deal_urn, source_drive_urn, source_version_id, recipient_domain, state, item_count, created_by, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?, ?, ?)`,
           )
-          .bind(row.org_id, row.id, row.scalar_org_urn, row.deal_urn, row.source_drive_urn, row.source_version_id, row.recipient_domain, row.item_count, row.created_by, at, at),
+          .bind(row.org_id, row.id, clientKey, row.scalar_org_urn, row.deal_urn, row.source_drive_urn, row.source_version_id, row.recipient_domain, row.item_count, row.created_by, at, at),
         meterStatement(db, { org: caller.org, key, meter: METERS.review, quantity: 1, agentId }, now(), charged.ok),
         enqueue(db, reviewEvent(REVIEW_EVENT_TYPES.received, row, "received", reviewId), now()),
       ];
@@ -560,7 +686,14 @@ export function createReviews(deps: ReviewDeps) {
             .bind(caller.org, reviewId, newId("review_item"), JSON.stringify(q), position, at),
         );
       });
-      await db.batch(statements);
+      try {
+        await db.batch(statements);
+      } catch (err) {
+        // Another import under the same key committed first: its review is this one's answer, under the one charge.
+        const winner = clientKey ? await db.prepare("SELECT * FROM reviews WHERE org_id = ? AND idempotency_key = ?").bind(caller.org, clientKey).first<ReviewRow>() : null;
+        if (winner) return ok({ review: reviewView(winner), problems: [] });
+        throw err;
+      }
       return ok({ review: reviewView(row), problems: [] });
     },
 
@@ -607,101 +740,27 @@ export function createReviews(deps: ReviewDeps) {
       if (useDrafter && !(await llmOptIn(caller.org))) return fail("drafting_disabled", "LLM drafting is off for this workspace; an owner or admin turns it on in settings");
       if (useDrafter && !deps.drafter) return fail("service_unavailable", "no drafting agent is set up for Candor yet");
 
-      const items = (await readItems(caller.org, r.id)).filter((i) => i.state === "open" || i.state === "needs_human");
-      const lib = await library(caller.org);
-      const runId = randomBase62(12);
-      const at = iso(now());
-      const statements: D1PreparedStatement[] = [];
-      let drafted = 0;
-      let needsHuman = 0;
-      const left: ItemRow[] = [];
-      const itemGuard = (i: ItemRow) => ({ sql: "EXISTS (SELECT 1 FROM review_items WHERE org_id = ? AND item_id = ? AND state = ? AND updated_at IS ?)", args: [i.org_id, i.item_id, i.state, i.updated_at as string] });
-      const setItem = (i: ItemRow, to: { state: ItemState; draft: string | null; citations: string[]; answerId: string | null; answerVersion: number | null; draftedBy: ItemRow["drafted_by"]; reason: ItemRow["reason"] }) => {
-        const g = itemGuard(i);
-        // Only a change of draft or state opens (or re-opens) the item's card.
-        if (to.state !== i.state || to.draft !== i.draft) statements.push(enqueueIf(db, itemEvent(REVIEW_ITEM_EVENT_TYPES.proposed, i.org_id, i.review_id, i.item_id, "open", `${i.item_id}:${runId}`, to.answerId, to.citations), now(), g));
-        statements.push(
-          db
-            .prepare("UPDATE review_items SET state = ?, draft = ?, citations_json = ?, answer_id = ?, answer_version = ?, drafted_by = ?, reason = ?, updated_at = ? WHERE org_id = ? AND item_id = ? AND state = ? AND updated_at IS ?")
-            .bind(to.state, to.draft, JSON.stringify(to.citations), to.answerId, to.answerVersion, to.draftedBy, to.reason, at, i.org_id, i.item_id, i.state, i.updated_at),
-        );
-        if (to.state === "drafted") drafted++;
-        else needsHuman++;
+      // One drafting run per review at a time: the run claims the review (`drafting`) before it reads the items, holds
+      // money or calls the drafter, so a double click or a retry is refused rather than drafted and charged twice. A
+      // claim a crashed run left behind lapses after DRAFT_LEASE_MS.
+      const claimAt = iso(now());
+      const claimed = await db
+        .prepare("UPDATE reviews SET state = 'drafting', updated_at = ? WHERE org_id = ? AND id = ? AND (state IN ('received', 'in_review', 'approved') OR (state = 'drafting' AND updated_at < ?))")
+        .bind(claimAt, r.org_id, r.id, iso(now() - DRAFT_LEASE_MS))
+        .run();
+      if (!claimed.meta.changes) return fail("conflict", "the review is being drafted; try again when that run ends");
+      const settled: ReviewState = r.state === "approved" ? "approved" : r.state === "received" ? "received" : "in_review";
+      const release = async () => {
+        await db.prepare("UPDATE reviews SET state = ?, updated_at = ? WHERE org_id = ? AND id = ? AND state = 'drafting' AND updated_at = ?").bind(settled, iso(now()), r.org_id, r.id, claimAt).run();
       };
-
-      for (const i of items) {
-        const q = questionOf(i);
-        const m = matchQuestion(q, lib.entries);
-        const a = m ? lib.byId.get(m.answerId) : undefined;
-        if (!m || !a) {
-          left.push(i);
-          continue;
-        }
-        // Cite or reject for the matcher too: an approved answer whose citations no longer resolve (withdrawn evidence) is not offered as approvable.
-        const cited = await resolveCitations(caller.org, a.citations);
-        if (cited.ok) setItem(i, { state: "drafted", draft: a.text, citations: cited.citations, answerId: m.answerId, answerVersion: m.version, draftedBy: "matcher", reason: null });
-        else setItem(i, { state: "needs_human", draft: a.text, citations: a.citations, answerId: null, answerVersion: null, draftedBy: "matcher", reason: "uncited" });
+      try {
+        const out = await draftClaimed(caller, r, useDrafter, claimAt, settled === "received" ? "in_review" : settled);
+        if (!out.ok) await release();
+        return out;
+      } catch (err) {
+        await release();
+        throw err;
       }
-
-      let hold: { holdId: string; key: string; asked: number } | null = null;
-      const forDrafter = useDrafter ? left.slice(0, DRAFT_LIMITS.questions) : [];
-      const draftedByLlm: string[] = [];
-      let receipt: string | null = null;
-      if (forDrafter.length) {
-        const key = `${METERS.answerDraft}:${r.id}:${runId}`;
-        const agentId = caller.kind === "agent" ? caller.id : null;
-        const held = await wallet.hold({ org: caller.org, idempotencyKey: `${key}.hold`, meter: METERS.answerDraft, micros: PRICES[METERS.answerDraft] * forDrafter.length, agentId });
-        if (!held.ok && held.refused) return billingRefused(held.status, held.body);
-        if (!held.ok) return fail("billing_unavailable", "billing did not answer; LLM drafting waits for it");
-        hold = { holdId: held.holdId, key, asked: forDrafter.length };
-        const questions: DraftQuestion[] = forDrafter.map((i) => {
-          const q = questionOf(i);
-          return { itemId: i.item_id, section: q.section, text: q.text, answerType: q.answerType, ...(q.options ? { options: q.options } : {}) };
-        });
-        const sources = [...lib.byId.entries()].slice(0, DRAFT_LIMITS.library).map(([answerId, v]) => ({ answerId, version: lib.entries.find((e) => e.answerId === answerId)!.version, question: v.question, text: v.text, citations: v.citations }));
-        const out = await deps.drafter!.draft({ org: caller.org, reviewId: r.id, questions, library: sources });
-        if (!out.ok) {
-          await wallet.settle({ org: caller.org, holdId: held.holdId, idempotencyKey: `${key}.capture`, meter: METERS.answerDraft, micros: 0 }).catch((err) => log.warn("releasing a drafting hold failed", errorFields(err)));
-          return fail("service_unavailable", out.message);
-        }
-        receipt = out.receipt;
-        const byItem = new Map(out.drafts.map((d) => [d.itemId, d]));
-        for (const i of forDrafter) {
-          const d = byItem.get(i.item_id);
-          if (!d) continue;
-          draftedByLlm.push(i.item_id);
-          const cited = await resolveCitations(caller.org, d.citations);
-          // An uncited or unresolvable draft is kept for a person to finish, never offered as approvable.
-          setItem(i, cited.ok ? { state: "drafted", draft: d.text, citations: cited.citations, answerId: null, answerVersion: null, draftedBy: "drafter", reason: null } : { state: "needs_human", draft: d.text, citations: d.citations, answerId: null, answerVersion: null, draftedBy: "drafter", reason: "uncited" });
-        }
-      }
-      for (const i of left) {
-        if (draftedByLlm.includes(i.item_id)) continue;
-        if (i.state === "needs_human") continue;
-        setItem(i, { state: "needs_human", draft: null, citations: [], answerId: null, answerVersion: null, draftedBy: null, reason: "no_match" });
-      }
-
-      // Recorded as not yet taken: marked sent only once the capture succeeds. If the capture fails, the hold lapses
-      // (15 minutes) and the drain charges the same key through usage instead, so the charge is neither lost nor taken twice.
-      const captureKey = hold ? `${hold.key}.capture` : "";
-      if (hold && draftedByLlm.length) statements.push(meterStatement(db, { org: caller.org, key: captureKey, meter: METERS.answerDraft, quantity: draftedByLlm.length, agentId: caller.kind === "agent" ? caller.id : null }, now(), false, now() + HOLD_LAPSE_MS));
-      const reviewGuard = { sql: "EXISTS (SELECT 1 FROM reviews WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved'))", args: [r.org_id, r.id] };
-      statements.push(enqueueIf(db, reviewEvent(REVIEW_EVENT_TYPES.drafted, r, "in_review", `${r.id}:${runId}`, { drafted, needsHuman }), now(), reviewGuard));
-      statements.push(db.prepare("UPDATE reviews SET state = CASE WHEN state = 'approved' THEN state ELSE 'in_review' END, updated_at = ? WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved')").bind(at, r.org_id, r.id));
-      await db.batch(statements);
-      if (hold) {
-        // Capture what was drafted, release the rest. A capture billing does not take lapses with the hold, and the
-        // meter outbox row recorded above stays unsent, so the drain charges it later.
-        try {
-          await wallet.settle({ org: caller.org, holdId: hold.holdId, idempotencyKey: captureKey, meter: METERS.answerDraft, micros: PRICES[METERS.answerDraft] * draftedByLlm.length });
-          if (draftedByLlm.length) await meterSentStatement(db, caller.org, captureKey, now()).run();
-        } catch (err) {
-          log.warn("settling a drafting hold failed; the charge waits in the meter outbox", { orgId: caller.org, reviewId: r.id, ...errorFields(err) });
-        }
-      }
-      if (receipt) log.info("drafted through the gateway", { orgId: caller.org, reviewId: r.id, receipt });
-      const now2 = await readReview(caller.org, r.id);
-      return ok({ ...(await full(caller.org, now2!)), drafted, needsHuman });
     },
 
     /**
@@ -729,9 +788,11 @@ export function createReviews(deps: ReviewDeps) {
       if (!cited.ok) return fail("uncited", cited.message);
 
       const at = iso(now());
+      // The item exactly as read: a Company OS commit that sent it back as stale, or a proposal that replaced its draft,
+      // between the read and this batch makes the approval a conflict rather than approving what the person did not see.
       const guard = {
-        sql: "EXISTS (SELECT 1 FROM review_items WHERE org_id = ? AND item_id = ? AND state <> 'approved') AND EXISTS (SELECT 1 FROM reviews WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved'))",
-        args: [caller.org, i.item_id, caller.org, r.id] as (string | number)[],
+        sql: "EXISTS (SELECT 1 FROM review_items WHERE org_id = ? AND item_id = ? AND state = ? AND updated_at IS ? AND state <> 'approved') AND EXISTS (SELECT 1 FROM reviews WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved'))",
+        args: [caller.org, i.item_id, i.state, i.updated_at as string, caller.org, r.id] as (string | number)[],
       };
       const statements: D1PreparedStatement[] = [];
       // Reuse the matched answer only when the statement is exactly its own; otherwise this question gets its own.
@@ -754,9 +815,9 @@ export function createReviews(deps: ReviewDeps) {
         db
           .prepare(
             `UPDATE review_items SET state = 'approved', draft = ?, citations_json = ?, answer_id = ?, answer_version = ?, drafted_by = ?, reason = NULL, approved_by = ?, approved_at = ?, updated_at = ?
-             WHERE org_id = ? AND item_id = ? AND state <> 'approved' AND EXISTS (SELECT 1 FROM reviews WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved'))`,
+             WHERE org_id = ? AND item_id = ? AND state = ? AND updated_at IS ? AND state <> 'approved' AND EXISTS (SELECT 1 FROM reviews WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved'))`,
           )
-          .bind(text, JSON.stringify(cited.citations), answer.id, answer.version, draftedBy, caller.id, at, at, caller.org, i.item_id, caller.org, r.id),
+          .bind(text, JSON.stringify(cited.citations), answer.id, answer.version, draftedBy, caller.id, at, at, caller.org, i.item_id, i.state, i.updated_at, caller.org, r.id),
       );
       const results = await db.batch(statements);
       if (!(results[results.length - 1] as D1Result).meta.changes) return fail("conflict", "the item or its review changed meanwhile");
@@ -781,6 +842,7 @@ export function createReviews(deps: ReviewDeps) {
       if (!r) return fail("not_found", "no such review");
       if (r.state === "submitted") return fail("conflict", "the review was already submitted");
       if (r.state === "archived") return fail("conflict", "the review is archived");
+      if (b.data.recipientDomain !== undefined && r.recipient_domain === null) return fail("invalid_request", "recipientDomain: the review names no recipient domain yet; an owner or admin sets it on the review first");
       if (b.data.recipientDomain !== undefined && b.data.recipientDomain !== r.recipient_domain) return fail("invalid_request", "recipientDomain: not the review's");
       if (b.data.itemCount !== undefined && b.data.itemCount !== r.item_count) return fail("invalid_request", "itemCount: not the review's");
       const items = await readItems(caller.org, r.id);
@@ -799,11 +861,11 @@ export function createReviews(deps: ReviewDeps) {
       const seen = JSON.stringify(items.map((i) => [i.item_id, i.state, i.updated_at]));
       const evidenceCited = JSON.stringify([...new Set(approved.flatMap((i) => citationsOf(i.citations_json)).map((c) => evidenceIdOf(c)).filter((x): x is string => Boolean(x)))]);
       const guard = {
-        sql: `EXISTS (SELECT 1 FROM reviews WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved'))
+        sql: `EXISTS (SELECT 1 FROM reviews WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved') AND recipient_domain IS ?)
           AND (SELECT count(*) FROM review_items WHERE org_id = ? AND review_id = ?) = ?
           AND (SELECT count(*) FROM review_items ri JOIN json_each(?) j ON ri.item_id = json_extract(j.value, '$[0]') AND ri.state = json_extract(j.value, '$[1]') AND ri.updated_at IS json_extract(j.value, '$[2]') WHERE ri.org_id = ? AND ri.review_id = ?) = ?
           AND NOT EXISTS (SELECT 1 FROM json_each(?) c WHERE NOT EXISTS (SELECT 1 FROM evidence e WHERE e.org_id = ? AND e.id = c.value AND e.status <> 'withdrawn'))`,
-        args: [caller.org, r.id, caller.org, r.id, items.length, seen, caller.org, r.id, items.length, evidenceCited, caller.org] as (string | number)[],
+        args: [caller.org, r.id, r.recipient_domain as string, caller.org, r.id, items.length, seen, caller.org, r.id, items.length, evidenceCited, caller.org] as (string | number)[],
       };
       const appended = await appendLog(
         db,
@@ -820,6 +882,26 @@ export function createReviews(deps: ReviewDeps) {
         },
       );
       if (!appended.appended) return fail("conflict", "the review changed meanwhile");
+      return ok({ review: reviewView((await readReview(caller.org, r.id))!) });
+    },
+
+    /**
+     * An owner or admin, as a person, names (or corrects) the customer's domain a review will be submitted to, until
+     * it is submitted. The `review_submit` tool states it as a policy fact, which must be the review's own.
+     */
+    async setRecipient(caller: Principal, ref: unknown, body: unknown): Promise<Outcome<{ review: Review }>> {
+      if (caller.kind !== "person") return fail("person_required", "a person names a review's recipient");
+      if (!isAdmin(caller)) return fail("forbidden", "an owner or admin names a review's recipient");
+      const b = SetRecipient.safeParse(body ?? {});
+      if (!b.success) return fail("invalid_request", issues(b.error));
+      const r = await reviewFor(caller, ref);
+      if (!r) return fail("not_found", "no such review");
+      if (!OPEN_STATES.includes(r.state)) return fail("conflict", `the review is ${r.state}`);
+      const done = await db
+        .prepare("UPDATE reviews SET recipient_domain = ?, updated_at = ? WHERE org_id = ? AND id = ? AND state IN ('received', 'drafting', 'in_review', 'approved')")
+        .bind(b.data.recipientDomain, iso(now()), caller.org, r.id)
+        .run();
+      if (!done.meta.changes) return fail("conflict", "the review changed meanwhile");
       return ok({ review: reviewView((await readReview(caller.org, r.id))!) });
     },
 

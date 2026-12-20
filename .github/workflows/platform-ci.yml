@@ -45,6 +45,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+      # Candor's production dependencies: every licence on the allowlist (apps/candor/PROVENANCE.md), and an SBOM.
+      - name: Candor licence gate and SBOM
+        run: node apps/candor/scripts/licences.ts --sbom "$RUNNER_TEMP/candor-sbom.cdx.json"
+      - name: Keep Candor's SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candor-sbom
+          path: ${{ runner.temp }}/candor-sbom.cdx.json
+          if-no-files-found: error
       - name: Build the published packages
         run: pnpm build:packages
       - name: Pack the published packages

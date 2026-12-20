@@ -34,11 +34,11 @@ describe("the manifest (ADR 0078 decision 1)", () => {
     }
   });
 
-  it("declares the seven records (review_item from M5), none of them a claim, each opening on Candor's own host", () => {
+  it("declares the eight records (review_item from M5, changeset from review round 2), none of them a claim, each opening on Candor's own host", () => {
     const m = AppManifest.parse(manifest);
     expect(m.objects.map((o) => o.kind)).toEqual([...DECLARED_NOUNS]);
     expect(m.objects.some((o) => o.kind === "claim" || o.is === "claim")).toBe(false);
-    expect(m.objects.map((o) => o.is)).toEqual(["document", "document", "document", "work", "work", "run", "work"]);
+    expect(m.objects.map((o) => o.is)).toEqual(["document", "document", "document", "work", "work", "run", "work", "work"]);
     for (const o of m.objects) expect(o.url).toBe(`https://candor.sh/o/${o.kind}/{id}`);
   });
 

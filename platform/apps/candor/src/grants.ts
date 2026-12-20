@@ -42,6 +42,8 @@ export const Decide = z
     expiresInDays: z.number().int().min(1).max(MAX_GRANT_DAYS).optional(),
     maxViews: z.number().int().min(1).max(10_000).optional(),
     allowDownload: z.boolean().optional(),
+    /** Stamp every item of the grant, whatever each item's own switch says. Without it, each item's switch decides. */
+    watermark: z.boolean().optional(),
   })
   .strict();
 
@@ -134,6 +136,8 @@ export interface GrantTermsInput {
   expiresInDays?: number;
   maxViews?: number;
   allowDownload?: boolean;
+  /** Stamp every item; otherwise each evidence item's own watermark switch decides (decision 10). */
+  watermark?: boolean;
 }
 
 /**
@@ -152,7 +156,7 @@ export async function issueGrant(db: D1Database, r: RequestRow, actor: Actor, by
   const out = await appendLog(
     db,
     r.org_id,
-    { action: "grant.issued", actor, subject: r.grant_id, data: { request: r.id, viewer: r.viewer_id, evidence: evidenceIds, expiresAt: expires, maxViews: terms.maxViews ?? null, allowDownload: terms.allowDownload ?? false, ndaRevision: r.nda_revision ?? 0 } },
+    { action: "grant.issued", actor, subject: r.grant_id, data: { request: r.id, viewer: r.viewer_id, evidence: evidenceIds, expiresAt: expires, maxViews: terms.maxViews ?? null, allowDownload: terms.allowDownload ?? false, watermark: terms.watermark ?? false, ndaRevision: r.nda_revision ?? 0 } },
     {
       now,
       guard,
@@ -161,9 +165,9 @@ export async function issueGrant(db: D1Database, r: RequestRow, actor: Actor, by
         db
           .prepare(
             `INSERT INTO grants (org_id, id, viewer_id, request_id, evidence_ids_json, expires_at, max_views, views, allow_download, watermark, nda_revision, state, created_by, created_at, updated_at)
-             SELECT ?, ?, ?, ?, ?, ?, ?, 0, ?, 1, ?, 'active', ?, ?, ? WHERE ${guard.sql}`,
+             SELECT ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'active', ?, ?, ? WHERE ${guard.sql}`,
           )
-          .bind(r.org_id, r.grant_id, r.viewer_id, r.id, r.evidence_ids_json, expires, terms.maxViews ?? null, terms.allowDownload ? 1 : 0, r.nda_revision ?? 0, by, at, at, ...guard.args),
+          .bind(r.org_id, r.grant_id, r.viewer_id, r.id, r.evidence_ids_json, expires, terms.maxViews ?? null, terms.allowDownload ? 1 : 0, terms.watermark ? 1 : 0, r.nda_revision ?? 0, by, at, at, ...guard.args),
         db.prepare("UPDATE access_requests SET state = 'granted', decided_by = ?, decided_at = ? WHERE org_id = ? AND id = ? AND state = 'pending' AND nda_accepted_at IS NOT NULL").bind(by, at, r.org_id, r.id),
       ],
     },

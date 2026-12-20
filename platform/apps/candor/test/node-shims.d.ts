@@ -17,9 +17,21 @@ declare module "node:fs" {
   export function readdirSync(path: URL | string): string[];
   export function statSync(path: URL | string): { isDirectory(): boolean };
   export function existsSync(path: URL | string): boolean;
+  export function realpathSync(path: string): string;
+  export function writeFileSync(path: string, data: string): void;
+  export function mkdtempSync(prefix: string): string;
+  export function mkdirSync(path: string, options?: { recursive?: boolean }): void;
+  export function rmSync(path: string, options?: { recursive?: boolean; force?: boolean }): void;
 }
 declare module "node:path" {
   export function join(...parts: string[]): string;
+  export function dirname(path: string): string;
+}
+declare module "node:os" {
+  export function tmpdir(): string;
+}
+declare module "node:child_process" {
+  export function spawnSync(command: string, args: string[], options?: { encoding: "utf8"; cwd?: string }): { status: number | null; stdout: string; stderr: string };
 }
 declare module "node:url" {
   export function fileURLToPath(url: URL | string): string;

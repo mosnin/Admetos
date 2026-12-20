@@ -111,7 +111,7 @@ describe("importing a questionnaire", () => {
     expect(r2.res.body.error).toBe("budget_exceeded");
   });
 
-  it("a retry after the write failed is never a second charge; a later import of the same file is", async () => {
+  it("a retry under the caller's key after the write failed is never a second charge; a new import of the same file is", async () => {
     const w = await world();
     const f = w.drive.add({ org: ORG_A, data: CSV, mediaType: "text/csv" });
     const t = await w.personToken(ADA, "admin");
@@ -121,14 +121,41 @@ describe("importing a questionnaire", () => {
       w.d1.batch = batch;
       throw new Error("D1_ERROR: storage operation exceeded timeout");
     }) as typeof w.d1.batch;
-    expect((await w.call("POST", "/v1/reviews", t, { sourceDriveUrn: w.drive.urn(f) })).status).toBeGreaterThanOrEqual(500);
+    const body = { sourceDriveUrn: w.drive.urn(f), idempotencyKey: "import-0001" };
+    expect((await w.call("POST", "/v1/reviews", t, body)).status).toBeGreaterThanOrEqual(500);
     expect(w.rows("SELECT count(*) AS n FROM reviews")[0].n).toBe(0);
     expect(w.wallet.spent(ORG_A)).toBe(PRICES[METERS.review]);
-    expect((await w.call("POST", "/v1/reviews", t, { sourceDriveUrn: w.drive.urn(f) })).status).toBe(201);
+    const made = await w.call("POST", "/v1/reviews", t, body);
+    expect(made.status).toBe(201);
     expect(w.wallet.spent(ORG_A)).toBe(PRICES[METERS.review]);
-    expect((await w.call("POST", "/v1/reviews", t, { sourceDriveUrn: w.drive.urn(f) })).status).toBe(201);
+    // The same key again (the answer was lost): the same review, no charge.
+    const again = await w.call("POST", "/v1/reviews", t, body);
+    expect(again.body.review.id).toBe(made.body.review.id);
+    expect(w.rows("SELECT count(*) AS n FROM reviews")[0].n).toBe(1);
+    expect(w.wallet.spent(ORG_A)).toBe(PRICES[METERS.review]);
+    // A key is for one import: another file under it is refused.
+    const other = w.drive.add({ org: ORG_A, data: CSV, mediaType: "text/csv" });
+    expect((await w.call("POST", "/v1/reviews", t, { sourceDriveUrn: w.drive.urn(other), idempotencyKey: "import-0001" })).status).toBe(400);
+    // A new import of the same file is a new review and a new charge.
+    expect((await w.call("POST", "/v1/reviews", t, { sourceDriveUrn: w.drive.urn(f), idempotencyKey: "import-0002" })).status).toBe(201);
     expect(w.wallet.spent(ORG_A)).toBe(2 * PRICES[METERS.review]);
     expect(w.rows("SELECT count(*) AS n FROM meter_outbox WHERE meter = ?", METERS.review)[0].n).toBe(2);
+  });
+
+  it("imports that race: under one key, one review for the one charge; without a key, one charge per review", async () => {
+    const w = await world();
+    const f = w.drive.add({ org: ORG_A, data: CSV, mediaType: "text/csv" });
+    const t = await w.personToken(ADA, "admin");
+    const keyed = await Promise.all([1, 2, 3].map(() => w.call("POST", "/v1/reviews", t, { sourceDriveUrn: w.drive.urn(f), idempotencyKey: "race-key-1" })));
+    expect(keyed.map((r) => r.status)).toEqual([201, 201, 201]);
+    expect(new Set(keyed.map((r) => r.body.review.id)).size).toBe(1);
+    expect(w.rows("SELECT count(*) AS n FROM reviews")[0].n).toBe(1);
+    expect(w.wallet.spent(ORG_A)).toBe(PRICES[METERS.review]);
+    const bare = await Promise.all([1, 2].map(() => w.call("POST", "/v1/reviews", t, { sourceDriveUrn: w.drive.urn(f) })));
+    expect(bare.map((r) => r.status)).toEqual([201, 201]);
+    expect(w.rows("SELECT count(*) AS n FROM reviews")[0].n).toBe(3);
+    expect(w.wallet.spent(ORG_A)).toBe(3 * PRICES[METERS.review]);
+    expect(w.rows("SELECT count(*) AS n FROM meter_outbox WHERE meter = ?", METERS.review)[0].n).toBe(3);
   });
 
   it("with billing down, imports and leaves the charge waiting in the meter outbox", async () => {

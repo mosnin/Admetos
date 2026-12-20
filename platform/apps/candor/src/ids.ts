@@ -21,8 +21,11 @@ export const ID_PREFIX = {
 } as const;
 
 export type IdNoun = keyof typeof ID_PREFIX;
-/** The nouns the manifest declares; the rest are private rows. `review_item` is declared from M5 so each item's approval is its own Inbox card. */
-export const DECLARED_NOUNS = ["trust_page", "evidence", "answer", "review", "access_request", "disclosure", "review_item"] as const;
+/**
+ * The nouns the manifest declares; the rest are private rows. `review_item` is declared from M5 so each item's
+ * approval is its own Inbox card; `changeset` (a proposed trust page change) so publishing it is one too.
+ */
+export const DECLARED_NOUNS = ["trust_page", "evidence", "answer", "review", "access_request", "disclosure", "review_item", "changeset"] as const;
 export type DeclaredNoun = (typeof DECLARED_NOUNS)[number];
 
 const ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";

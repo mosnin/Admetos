@@ -136,5 +136,7 @@ function endOrg(db: D1Database, org: string, reason: "organization_deleted" | "i
     db.prepare("DELETE FROM member_sessions WHERE org_id = ?").bind(org),
     // Guests' sessions end with the workspace too; the portal also refuses an ended workspace.
     db.prepare("UPDATE viewer_sessions SET ended_at = ? WHERE org_id = ? AND ended_at IS NULL").bind(at, org),
+    // The page comes down and its daily charge stops. After a reinstall an owner or admin publishes it again.
+    db.prepare("UPDATE trust_pages SET state = 'withdrawn' WHERE org_id = ? AND state = 'published'").bind(org),
   ];
 }

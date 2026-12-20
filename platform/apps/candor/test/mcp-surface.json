@@ -350,6 +350,12 @@
             "maxLength": 256,
             "type": "string"
           },
+          "idempotencyKey": {
+            "description": "Your key for this import: a retry with the same key answers the same review and is never charged twice.",
+            "maxLength": 128,
+            "minLength": 8,
+            "type": "string"
+          },
           "recipientDomain": {
             "description": "The customer's domain, which submitting will name.",
             "maxLength": 253,
@@ -401,7 +407,7 @@
       "name": "review_list"
     },
     {
-      "description": "Submit a review's approved answers to the customer. Irreversible: it cannot be taken back. Refused unless every item that applies has been approved by a person and every citation still resolves. A person submits; an agent's token is refused. recipientDomain and itemCount must be the review's own.",
+      "description": "Submit a review's approved answers to the customer. Irreversible: it cannot be taken back. Refused unless every item that applies has been approved by a person and every citation still resolves. A person submits; an agent's token is refused. recipientDomain and itemCount must be the review's own; a review imported without a domain has it set by an owner or admin first.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

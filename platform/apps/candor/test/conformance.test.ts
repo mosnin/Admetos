@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { ENDING_ORGS, formatResults, mockIssuer, runConformance, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
-import { ACCOUNTS_EVENT_TYPES, accountsUrn, RECEIPT_ID_HEADER, type EventEnvelope } from "@admetos/contracts";
+import { ENDING_ORGS, formatResults, mockIssuer, RULE_IDS, runConformance, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
+import { ACCOUNTS_EVENT_TYPES, accountsUrn, EVENTS_AUDIENCE, RECEIPT_ID_HEADER, type EventEnvelope } from "@admetos/contracts";
 import { createEvent } from "@admetos/sdk/events";
+import { inTrace, tracedFetch } from "@admetos/sdk/trace";
+import { appTokens, drainOutbox, httpBusPublisher } from "../src/outbox.js";
 import { liveSession, memberRole, memberTeams, signIn } from "../src/members.js";
 import { secretsFor } from "../src/subscriptions.js";
 import { manifest, world } from "./harness.js";
@@ -97,7 +99,7 @@ describe("Admetos conformance", () => {
           // whatever its receipt (mcp.ts), so the external tool's round trip is a person's: an admin through the gateway.
           async call(tool, args) {
             const t =
-              tool === "evidence_set_tier"
+              tool === "evidence_set_tier" || tool === "review_import"
                 ? await w.personToken("usr_conformance_admin", "admin", TEST_ORG.id)
                 : await iss.agentToken({ audience: "urn:admetos:app:candor", agent: { id: TEST_AGENT.id, name: "Test" }, org: TEST_ORG.id, scope: "drive:app" });
             const res = await w.app.request("https://candor.sh/mcp", {
@@ -113,12 +115,50 @@ describe("Admetos conformance", () => {
           const res = await w.app.request("https://candor.sh/mcp", { method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
           return ((await res.json()) as { result: unknown }).result;
         },
+        // Both charge the workspace's wallet: declared external, in the billing area.
+        spendingTools: ["review_import", "review_draft"],
+        // One event of each kind Candor publishes about its records, from its own outbox after real calls.
+        objectEvents: async () => {
+          const admin = await w.personToken("usr_conformance_admin", "admin", TEST_ORG.id);
+          const f = w.drive.add({ org: TEST_ORG.id });
+          const ev = await w.call("POST", "/v1/evidence", admin, { driveUrn: w.drive.urn(f), title: "Report", tier: "nda" });
+          const page = (await w.call("GET", "/v1/trust_page", admin)).body.trustPage;
+          const cs = await w.call("POST", "/v1/trust_page/changesets", admin, { baseVersion: page?.currentVersion ?? 0, content: { company: "Conformance Inc", evidence: [ev.body.evidence.id] } });
+          await w.call("POST", "/v1/trust_page/changesets", admin, { baseVersion: page?.currentVersion ?? 0, content: { company: "Superseded Inc" } });
+          await w.call("POST", "/v1/trust_page/publish", admin, { changeset: cs.body.changeset.id });
+          await w.call("POST", "/v1/answers", admin, { question: "Do you encrypt data at rest?", answerType: "yes_no", text: "Yes.", citations: ["urn:admetos:companyos:document:pol_1"] });
+          const q = w.drive.add({ org: TEST_ORG.id, mediaType: "text/csv", data: "id,section,question,type\nA1,Access,Do you enforce MFA for all staff?,yes/no\n" });
+          const rv = await w.call("POST", "/v1/reviews", admin, { sourceDriveUrn: w.drive.urn(q) });
+          await w.call("POST", `/v1/reviews/${rv.body.review.id}/draft`, admin, {});
+          const item = (await w.call("GET", `/v1/reviews/${rv.body.review.id}`, admin)).body.items[0];
+          await w.call("POST", `/v1/reviews/${rv.body.review.id}/items/${item.id}/approve`, admin, { text: "Yes.", citations: ["urn:admetos:companyos:document:pol_1"] });
+          const rows = w.raw.prepare("SELECT type, envelope FROM outbox ORDER BY rowid").all() as { type: string; envelope: string }[];
+          const one = new Map<string, unknown>();
+          for (const r of rows) if (!one.has(r.type)) one.set(r.type, JSON.parse(r.envelope));
+          return [...one.values()];
+        },
+        // Candor's own calls: the cron's drain of the outbox, through the platform, in the cron's trace.
+        publish: async (platform) => {
+          const outbound = tracedFetch((i, init) => platform.fetch(i, init));
+          const tokens = appTokens({ issuer: platform.issuer, clientId: "candor", clientSecret: "candor-secret", fetch: outbound });
+          const bus = httpBusPublisher({ eventsUrl: platform.eventsUrl, tokenFor: (org) => tokens(org, EVENTS_AUDIENCE, ["events:publish"]), fetch: outbound });
+          await inTrace("candor", () => drainOutbox(w.d1, bus, w.now()), undefined, { name: "candor.scheduled" });
+        },
+        // Every rule is accounted for (ADR 0078: conformance in full from M6); each one Candor does not run says why.
+        notApplicable: {
+          "webhook.out-of-order-converges": "Candor declares no ordered handling: every event it applies (Accounts lifecycle, Drive file, Company OS commit) is a one-way end or mark that converges in any order",
+          REACTION_RULES:
+            "not wired to the kit yet: Candor's reactions (Drive file.blocked, Company OS commits) are derived with deriveEvent and published from the outbox; their cause, hop and key are tested in evidence.test.ts and answers.test.ts, and the outbox's delivery rules in delivery.test.ts",
+          CLIENT_PROFILE_RULES: "Candor's MCP endpoint is reached through the gateway only (ADR 0078 decision 8); people connect their clients to the gateway, not to Candor",
+        },
       },
       { issuer: iss },
     );
 
     const failed = results.filter((r) => !r.ok);
     expect(failed, formatResults(failed)).toEqual([]);
+    // Full accounting: every rule of the suite left a result, run or not applicable with its reason.
+    expect([...new Set(results.map((r) => r.id))].sort()).toEqual([...RULE_IDS].sort());
     const ran = results.filter((r) => r.ok && !r.notApplicable).map((r) => r.id);
     for (const id of [
       "manifest.valid",
@@ -160,7 +200,10 @@ describe("Admetos conformance", () => {
       "policy.declarations-match-tools",
       "policy.untrusted-output-declared",
       "policy.compensation-round-trip",
+      "policy.spend-declared",
       "objects.urls-on-app-hosts",
+      "objects.events-name-their-record",
+      "trace.self-initiated-traceparent",
       "logout.backchannel-accepted",
       "clients.tool-names",
       "clients.tool-schemas",

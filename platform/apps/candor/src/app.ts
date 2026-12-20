@@ -277,6 +277,7 @@ export function createApp(deps: Deps) {
   app.post("/v1/trust_page/changesets", route("person", (caller, body) => trustPages.propose(caller, body), true));
   app.post("/v1/trust_page/publish", route("person", (caller, body) => trustPages.publish(caller, body)));
   app.post("/v1/trust_page/rollback", route("person", (caller, body) => trustPages.rollback(caller, body)));
+  app.post("/v1/trust_page/withdraw", route("person", (caller) => trustPages.withdraw(caller)));
 
   // Security reviews (decisions 7, 12, 13, 16): import, draft, a person approves each item, a person submits.
   app.get("/v1/reviews", route("person", (caller, _b, c) => reviews.list(caller, c.req.query())));
@@ -284,6 +285,7 @@ export function createApp(deps: Deps) {
   app.get("/v1/reviews/:id", route("person", (caller, _b, c) => reviews.get(caller, c.req.param("id"))));
   app.post("/v1/reviews/:id/draft", route("person", (caller, body, c) => reviews.draft(caller, c.req.param("id"), body)));
   app.post("/v1/reviews/:id/items/:item/approve", route("person", (caller, body, c) => reviews.approveItem(caller, c.req.param("id"), c.req.param("item"), body)));
+  app.patch("/v1/reviews/:id", route("person", (caller, body, c) => reviews.setRecipient(caller, c.req.param("id"), body)));
   app.post("/v1/reviews/:id/submit", route("person", (caller, body, c) => reviews.submit(caller, c.req.param("id"), body)));
   app.post("/v1/reviews/:id/archive", route("person", (caller, _b, c) => reviews.archive(caller, c.req.param("id"))));
   app.get("/v1/reviews/:id/answers.csv", async (c) => {

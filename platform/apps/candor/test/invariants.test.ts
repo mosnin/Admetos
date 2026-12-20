@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { DRIVE_TOKEN, httpDrive } from "../src/drive.js";
 
@@ -22,14 +23,30 @@ function sources(dir: URL = SRC): { path: string; code: string }[] {
   return out;
 }
 
-/** The code without its comments, so a comment that says "never share()" is not mistaken for a call. */
+/**
+ * The code without its comments, so a comment that says "never share()" is not mistaken for a call. TypeScript's
+ * own printer drops them: a regular expression would also take a string such as "/:slug/*" for the start of a
+ * comment and hide the real code after it.
+ */
+const printer = ts.createPrinter({ removeComments: true });
 function code(text: string): string {
-  return text
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .split("\n")
-    .map((l) => l.replace(/(^|\s)\/\/.*$/, ""))
-    .join("\n");
+  return printer.printFile(ts.createSourceFile("scan.ts", text, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS));
 }
+
+describe("the comment stripper", () => {
+  it("keeps code that follows a string containing a comment opener", () => {
+    const src = 'app.use("/:slug/*", h);\ndrive.share(file);\n// share( in a comment\nconst x = "*/";\n/* share( in a block */\n';
+    const out = code(src);
+    expect(out).toMatch(/drive\.share\(file\)/);
+    expect(out).not.toMatch(/in a comment|in a block/);
+  });
+
+  it("scans every line of the portal's middleware", () => {
+    const portal = readFileSync(new URL("../src/portal.ts", import.meta.url), "utf8");
+    expect(code(portal)).toContain('app.use("/:slug/*"');
+    expect(code(portal)).toContain("sameOrigin(c.req.raw, deps.publicUrl)");
+  });
+});
 
 describe("no second byte store", () => {
   it("binds no R2 bucket in any environment, and the source names no R2 type", () => {

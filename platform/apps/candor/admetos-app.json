@@ -29,6 +29,9 @@
       { "type": "com.admetos.candor.signal.raised" },
       { "type": "com.admetos.candor.trust_page.published" },
       { "type": "com.admetos.candor.trust_page.rolled_back" },
+      { "type": "com.admetos.candor.trust_page.withdrawn" },
+      { "type": "com.admetos.candor.trust_page.proposed" },
+      { "type": "com.admetos.candor.trust_page.proposal_closed" },
       { "type": "com.admetos.candor.disclosure_log.anchored" },
       { "type": "com.admetos.candor.review.received" },
       { "type": "com.admetos.candor.review.drafted" },
@@ -86,14 +89,15 @@
       { "name": "review_get", "effect": "read", "output": "untrusted" },
       {
         "name": "review_import",
-        "effect": "write",
+        "effect": "external",
+        "areas": ["billing"],
         "cardinality": { "records": 1 },
         "compensation": { "tool": "review_archive", "arguments": { "review": "/result/review/urn" } },
         "observe": { "tool": "review_get", "arguments": { "review": "/result/review/urn" }, "fields": { "/result/review/state": "/result/review/state" } },
         "output": "trusted"
       },
       { "name": "review_archive", "effect": "write", "target": { "argument": "review" }, "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
-      { "name": "review_draft", "effect": "write", "target": { "argument": "review" }, "cardinality": { "records": 1 }, "compensation": "manual", "output": "untrusted" },
+      { "name": "review_draft", "effect": "external", "areas": ["billing"], "target": { "argument": "review" }, "cardinality": { "records": 1 }, "compensation": "manual", "output": "untrusted" },
       { "name": "answers_search", "effect": "read", "output": "untrusted" },
       { "name": "answer_propose", "effect": "write", "compensation": "manual", "output": "untrusted" },
       {
@@ -115,7 +119,8 @@
     { "kind": "review", "is": "work", "url": "https://candor.sh/o/review/{id}" },
     { "kind": "access_request", "is": "work", "url": "https://candor.sh/o/access_request/{id}" },
     { "kind": "disclosure", "is": "run", "url": "https://candor.sh/o/disclosure/{id}" },
-    { "kind": "review_item", "is": "work", "url": "https://candor.sh/o/review_item/{id}" }
+    { "kind": "review_item", "is": "work", "url": "https://candor.sh/o/review_item/{id}" },
+    { "kind": "changeset", "is": "work", "url": "https://candor.sh/o/changeset/{id}" }
   ],
   "categories": ["security", "compliance"]
 }

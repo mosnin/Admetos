@@ -7,7 +7,7 @@ import { fail, ok, type Outcome } from "./errors.js";
 import { candorEvent, TRUST_PAGE_EVENT_TYPES } from "./events.js";
 import { candorUrn, iso, isId, newId } from "./ids.js";
 import { appendLog } from "./log.js";
-import { enqueueIf } from "./outbox.js";
+import { enqueue, enqueueIf } from "./outbox.js";
 
 /**
  * The trust page (specs/candor.md, "Records"): one per workspace, at
@@ -79,6 +79,17 @@ export async function publishedPage(db: D1Database, org: string): Promise<Publis
   return { pageId: r.id, version: r.version, content: JSON.parse(r.content_json) as TrustPageContent, publishedAt: r.published_at };
 }
 
+/** A proposed change's `work` card (decision 7): open until it is published or superseded. The title is the kind, never content. */
+function proposalEvent(org: string, changesetId: string, state: "open" | "done" | "canceled") {
+  return candorEvent({
+    type: state === "open" ? TRUST_PAGE_EVENT_TYPES.proposed : TRUST_PAGE_EVENT_TYPES.proposalClosed,
+    org,
+    subject: { noun: "changeset", id: changesetId },
+    key: `${changesetId}:${state}`,
+    data: { changesetId, object: { is: "work", title: "Trust page change", state } },
+  });
+}
+
 export function createTrustPages(deps: { db: D1Database; now: () => number }) {
   const { db, now } = deps;
 
@@ -103,7 +114,7 @@ export function createTrustPages(deps: { db: D1Database; now: () => number }) {
   }
 
   /** Write version `next` with `content` and publish it, logged and announced, only if the page is still at `base`. */
-  async function writeVersion(caller: Principal, p: PageRow | null, content: TrustPageContent, opts: { createdBy: string; action: "trust_page.published" | "trust_page.rolled_back"; extra: (guard: { sql: string; args: (string | number)[] }) => D1PreparedStatement[]; from?: number }) {
+  async function writeVersion(caller: Principal, p: PageRow | null, content: TrustPageContent, opts: { createdBy: string; action: "trust_page.published" | "trust_page.rolled_back"; extra: (guard: { sql: string; args: (string | number)[] }) => D1PreparedStatement[]; from?: number; applied?: string }) {
     const org = caller.org;
     const at = iso(now());
     const pageId = p?.id ?? newId("trust_page");
@@ -120,8 +131,15 @@ export function createTrustPages(deps: { db: D1Database; now: () => number }) {
       key: `${pageId}:${next}`,
       data: { trustPageId: pageId, version: next, object: { is: "document", title: "Trust page" } },
     });
+    // Every open proposal but the one applied was made against an older version and can never apply: superseded, its card closed.
+    const { results: open } = await db
+      .prepare("SELECT id FROM changesets WHERE org_id = ? AND target_kind = 'trust_page' AND state = 'proposed' AND id <> ? LIMIT 200")
+      .bind(org, opts.applied ?? "")
+      .all<{ id: string }>();
     const statements: D1PreparedStatement[] = [
       enqueueIf(db, event, now(), guard),
+      ...open.map((cs) => enqueueIf(db, proposalEvent(org, cs.id, "canceled"), now(), { sql: `EXISTS (SELECT 1 FROM changesets WHERE org_id = ? AND id = ? AND state = 'proposed') AND ${guard.sql}`, args: [org, cs.id, ...guard.args] })),
+      db.prepare(`UPDATE changesets SET state = 'superseded' WHERE org_id = ? AND target_kind = 'trust_page' AND state = 'proposed' AND id <> ? AND ${guard.sql}`).bind(org, opts.applied ?? "", ...guard.args),
       db
         .prepare(`INSERT INTO trust_page_versions (org_id, page_id, version, content_json, created_by, created_at, published_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql}`)
         .bind(org, pageId, next, JSON.stringify(content), opts.createdBy, at, at, ...guard.args),
@@ -175,10 +193,13 @@ export function createTrustPages(deps: { db: D1Database; now: () => number }) {
       const before = p ? await versionContent(caller.org, p.id, current) : null;
       const id = newId("changeset");
       const at = iso(now());
-      await db
-        .prepare("INSERT INTO changesets (org_id, id, target_kind, target_id, base_version, content_json, proposed_by, created_at) VALUES (?, ?, 'trust_page', ?, ?, ?, ?, ?)")
-        .bind(caller.org, id, p?.id ?? "new", current, JSON.stringify(checked.value.content), caller.id, at)
-        .run();
+      // The proposal and its Inbox card for an owner or admin commit together.
+      await db.batch([
+        db
+          .prepare("INSERT INTO changesets (org_id, id, target_kind, target_id, base_version, content_json, proposed_by, created_at) VALUES (?, ?, 'trust_page', ?, ?, ?, ?, ?)")
+          .bind(caller.org, id, p?.id ?? "new", current, JSON.stringify(checked.value.content), caller.id, at),
+        enqueue(db, proposalEvent(caller.org, id, "open"), now()),
+      ]);
       return ok({ changeset: { id, baseVersion: current, summary: summarizeDiff(diff(before ?? {}, checked.value.content)), warnings: checked.value.warnings } });
     },
 
@@ -203,8 +224,9 @@ export function createTrustPages(deps: { db: D1Database; now: () => number }) {
       const out = await writeVersion(caller, p, checked.value.content, {
         createdBy: cs.proposed_by,
         action: "trust_page.published",
+        applied: cs.id,
         extra: (guard) => [
-          db.prepare(`UPDATE changesets SET state = 'superseded' WHERE org_id = ? AND target_kind = 'trust_page' AND state = 'proposed' AND id <> ? AND ${guard.sql}`).bind(caller.org, cs.id, ...guard.args),
+          enqueueIf(db, proposalEvent(caller.org, cs.id, "done"), now(), { sql: `EXISTS (SELECT 1 FROM changesets WHERE org_id = ? AND id = ? AND state = 'proposed') AND ${guard.sql}`, args: [caller.org, cs.id, ...guard.args] }),
           db.prepare(`UPDATE changesets SET state = 'applied', decided_by = ?, decided_at = ? WHERE org_id = ? AND id = ? AND state = 'proposed' AND ${guard.sql}`).bind(caller.id, at, caller.org, cs.id, ...guard.args),
         ],
       });
@@ -224,6 +246,25 @@ export function createTrustPages(deps: { db: D1Database; now: () => number }) {
       const at = iso(now());
       const out = await writeVersion(caller, p, content, { createdBy: caller.id, action: "trust_page.rolled_back", extra: () => [], from: b.data.version });
       return out.ok ? ok({ trustPage: { id: out.value.pageId, version: out.value.version, publishedAt: at } }) : out;
+    },
+
+    /**
+     * An owner or admin takes the published page down: `/p/<slug>` answers not found, public items stop opening,
+     * and the daily charge stops. The versions stay; publishing again (a proposal, or a rollback) puts it back.
+     */
+    async withdraw(caller: Principal): Promise<Outcome<unknown>> {
+      if (caller.kind !== "person") return fail("person_required", "a person withdraws the trust page");
+      if (!caller.role || !ADMINS.includes(caller.role)) return fail("forbidden", "an owner or admin withdraws the trust page");
+      const p = await page(caller.org);
+      if (!p || p.state !== "published") return fail("conflict", "the trust page is not published");
+      const guard = { sql: "EXISTS (SELECT 1 FROM trust_pages WHERE org_id = ? AND id = ? AND state = 'published')", args: [caller.org, p.id] as (string | number)[] };
+      const event = candorEvent({ type: TRUST_PAGE_EVENT_TYPES.withdrawn, org: caller.org, subject: { noun: "trust_page", id: p.id }, key: `${p.id}:${p.current_version}:withdrawn`, data: { trustPageId: p.id, version: p.current_version, object: { is: "document", title: "Trust page" } } });
+      const r = await appendLog(db, caller.org, { action: "trust_page.withdrawn", actor: actorOf(caller), subject: candorUrn("trust_page", p.id), data: { version: p.current_version } }, {
+        now: now(),
+        guard,
+        with: [enqueueIf(db, event, now(), guard), db.prepare("UPDATE trust_pages SET state = 'withdrawn' WHERE org_id = ? AND id = ? AND state = 'published'").bind(caller.org, p.id)],
+      });
+      return r.appended ? ok({ trustPage: { id: p.id, state: "withdrawn" } }) : fail("conflict", "the page changed meanwhile");
     },
   };
 }

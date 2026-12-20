@@ -35,7 +35,7 @@ Scopes, and why:
 | `org:read` | member and team names when a person names an approver |
 | `events:publish`, `events:subscribe` | the outbox; lifecycle and Drive events |
 | `wallet:read`, `wallet:charge` | metering |
-| `drive:app` | Candor's own space in the workspace's Drive |
+| `drive:app` | Candor's own space in the workspace's Drive; also the scope an agent's token must carry to call Candor's MCP tools (`_meta["com.admetos/scopes"]`) and `GET /v1/me`. One scope serves both because the contracts vocabulary has no app-tool scope yet; an agent holding it reaches Candor's tools, never Drive files outside Candor's space. Candor-specific tool scopes are a follow-up (ADR 0078, Not yet) |
 
 ## Records
 
@@ -51,7 +51,9 @@ URN `urn:admetos:candor:<noun>:<id>`. Ids are `<prefix>_` plus 22 base62 charact
 | `access_request` | `work` | `arq` | a guest's request while `pending`; `granted`, `denied` or `expired` once decided |
 | `disclosure` | `run` | `dsc` | one view or download session, `about` the evidence, with the viewer's pseudonym |
 
-Private rows (never declared): `grant` (`grt`), `viewer` (`vwr`), `nda_acceptance`, `changeset` (`chg`), `rendition` (`rnd`), disclosure log entries.
+| `changeset` | `work` | `chg` | a proposed trust page change (round 2): the Inbox card a publisher decides; `open` while proposed, done when published, canceled when superseded |
+
+Private rows (never declared): `grant` (`grt`), `viewer` (`vwr`), `nda_acceptance`, `rendition` (`rnd`), disclosure log entries.
 
 ## Tables (`migrations/0001_init.sql`)
 
@@ -99,6 +101,10 @@ Every table has `org_id TEXT NOT NULL`; every query filters on it. Times are ISO
 
 `org_settings.deny_email_hmacs_json` (single refused addresses, as the workspace-scoped keyed hash `viewers.email_hmac` uses; `PUT /v1/settings {denyEmails: {add?, remove?}}`, owners and admins; the settings answer only `deniedEmails`, a count); `meter_outbox.next_at` (an unanswered charge backs off from one minute, doubling, to six hours, for 30 tries, about five days, then is logged as abandoned; a drafting charge is recorded unsent and marked sent when its capture succeeds, and the drain charges it with the capture's key after the hold lapses); `log_prunes` (append-only); a retention delete trigger on `disclosures`.
 
+### Review round 2 (`migrations/0006_review_round2.sql`)
+
+`reviews.idempotency_key` (a client's retry key, unique per org where set); `disclosures` rebuilt unique on `(org_id, session_hash, evidence_id, evidence_version, ip_hmac)`, so each confirmed version a session reads has its own receipt, with a `BEFORE UPDATE` trigger that refuses any change but the view and download counters and `last_at`.
+
 ### Imported question rows
 
 `{id, section, text, answerType: "yes_no" | "text" | "choice" | "evidence_ref", options?, when?: Expr, sourceRow}`. `when` is the ported expression language, reading only `answers.<row id>` (the approved answers so far; a yes/no answer reads as `yes` or `no`); the language has no regular-expression operator, so `isSafeRegex` has nothing to check. At most 2,000 rows a review, 4,000 characters a question, 5 MB a file.
@@ -128,12 +134,14 @@ Members (OIDC session; owners and admins unless said):
 | `GET /v1/trust_page`, `GET /v1/trust_page/preview` | | the current version; the preview is the content as JSON with its evidence resolved (any member) |
 | `POST /v1/trust_page/changesets` | `{baseVersion, content}` | 201 `{changeset}` (any member) |
 | `POST /v1/trust_page/publish`, `/rollback` | `{changeset}` or `{version}` | `{trustPage}`; person only |
+| `POST /v1/trust_page/withdraw` | | `{trustPage}`; person only, owners and admins; takes the page down (`trust_page.withdrawn`, logged); a later publish puts it back |
 | `GET /v1/reviews` | `?state=&cursor=&limit=` | `{reviews, cursor}` newest first (any member) |
-| `POST /v1/reviews` | `{sourceDriveUrn, scalarOrgUrn?, dealUrn?, recipientDomain?}` | 201 `{review, problems: []}`; the file must be in Candor's app space and scanned clean (`file_not_ready`); any problem in the file refuses it whole (`invalid_request`, naming rows); `candor.review` is charged before anything is written and billing's refusal passes through |
+| `POST /v1/reviews` | `{sourceDriveUrn, scalarOrgUrn?, dealUrn?, recipientDomain?, idempotencyKey?}` | 201 `{review, problems: []}`; the file must be in Candor's app space and scanned clean (`file_not_ready`) and must not be the file of any evidence item or rendition (`invalid_request`); a repeated `idempotencyKey` answers the review it made and is charged once; any problem in the file refuses it whole (`invalid_request`, naming rows); `candor.review` is charged before anything is written and billing's refusal passes through |
 | `GET /v1/reviews/:id` | | `{review, items}` (any member); each item says whether it `applies` under its `when` |
-| `POST /v1/reviews/:id/draft` | `{useDrafter?}` | `{review, items, drafted, needsHuman}`; the matcher first; with `useDrafter` the LLM drafter for what is left, only when the workspace opted in (`drafting_disabled`) and a drafter is set up (`service_unavailable`); open and needs-human items only |
+| `PATCH /v1/reviews/:id` | `{recipientDomain}` | `{review}`; person only, owners and admins; while the review is not submitted or archived |
+| `POST /v1/reviews/:id/draft` | `{useDrafter?}` | `{review, items, drafted, needsHuman}`; claims the review (`drafting`) for at most 10 minutes, so a second run is `conflict` and a crashed run lapses; the counts are what applied; the matcher first; with `useDrafter` the LLM drafter for what is left, only when the workspace opted in (`drafting_disabled`) and a drafter is set up (`service_unavailable`); open and needs-human items only |
 | `POST /v1/reviews/:id/items/:item/approve` | `{text?, citations?}` | `{item, answer}`; person only; the draft as it stands, or the person's own; cite or reject (`uncited`); the type holds (yes/no starts with yes or no; a choice is one of the options); at most once |
-| `POST /v1/reviews/:id/submit` | `{recipientDomain?, itemCount?}` | `{review}`; person only; every applicable item approved (`review_incomplete`); citations resolve again; facts given must be the review's; logged as `review.submitted`; at most once |
+| `POST /v1/reviews/:id/submit` | `{recipientDomain?, itemCount?}` | `{review}`; person only; the review must have a recipient domain (set it with `PATCH`); every applicable item approved (`review_incomplete`); citations resolve again; facts given must be the review's; logged as `review.submitted`; at most once |
 | `POST /v1/reviews/:id/archive` | | `{review}`; cancels every open item's card; a submitted review is never archived |
 | `GET /v1/reviews/:id/answers.csv` | | the approved answers, one row per applicable item, formula cells neutralised (any member) |
 | `GET /v1/answers` | `?q=&state=` | `{answers}` (any member) |
@@ -177,9 +185,9 @@ Declared names (the gateway prefixes `candor_`). Every schema is `type: object` 
 | `trust_page_propose` | *deferred (Not yet)*: write, `target: trust_page` | `baseVersion`, `content` |
 | `trust_page_rollback` | *deferred (Not yet)*: write | `version` |
 | `review_list`, `review_get` | read, untrusted (the counterparty's questions) | `state?`, `cursor?`; `review` |
-| `review_import` | write, `cardinality.records: 1`, `compensation: review_archive` on `/result/review/urn`, `observe: review_get` on `state`, trusted | `source` (a Drive file URN), `scalarOrgUrn?`, `dealUrn?`, `recipientDomain?` |
+| `review_import` | external, `areas: [billing]` (it spends), `cardinality.records: 1`, `compensation: review_archive` on `/result/review/urn`, `observe: review_get` on `state`, trusted | `source` (a Drive file URN), `scalarOrgUrn?`, `dealUrn?`, `recipientDomain?`, `idempotencyKey?` |
 | `review_archive` | write, `target: review`, compensation `manual`, trusted | `review` |
-| `review_draft` | write, `target: review`, compensation `manual`, untrusted | `review`, `useDrafter?` |
+| `review_draft` | external, `areas: [billing]` (opted-in drafting spends), `target: review`, compensation `manual`, untrusted | `review`, `useDrafter?` |
 | `answers_search` | read, untrusted (approved answers only; each carries the customer's question it answered) | `query`, `limit?` |
 | `answer_propose` | write, compensation `manual`, untrusted; onto an item only when the workspace opted in to drafting | `text`, `citations`, `review?`, `item?`, `question?`, `section?`, `answerType?` |
 | `review_submit` | external, `irreversible: true`, `facts: [{domain: recipientDomain}, {count: itemCount}]`, `cardinality: {records: 1, recipients: 1}`, `target: review`, compensation `none`, trusted; refuses every agent (`person_required`), so it exists only for the gateway's policy to see | `review`, `recipientDomain`, `itemCount` |
@@ -187,7 +195,7 @@ Declared names (the gateway prefixes `candor_`). Every schema is `type: object` 
 
 The tools marked deferred are not in `src/tools.ts` or the manifest's `mcp.tools`; the routes exist for people (ADR 0078 "Not yet", from M4). Deciding a request, granting access and publishing the trust page are a person's and get no tool at all (decision 7).
 
-`evidence_set_tier` is declared `external` because one of its values publishes; a call that does not lower the tier to `public` is still checked as external (ADR 0025: what is declared is checked strictly). The manifest schema refuses an external tool as its own inverse (taking a call back must stay inside the app), so its inverse is `evidence_restrict_tier`, a write that only ever makes an item harder to reach: undoing a publish restricts it back; undoing a tightening would loosen it, which only the external tool does, so that undo fails and a person decides. Every tool lists `_meta["com.admetos/scopes"]: ["drive:app"]`. Every agent call is held to `floorRules` in Candor, whatever `admetos-receipt-id` it carries: the header has a receipt's shape or not, and nothing more can be checked, so it is recorded, never taken as a grant. What the floor would not simply allow (any external or irreversible tool) is refused `forbidden` to an agent: `evidence_set_tier` and `review_submit` are run by people through the gateway until the gateway attests what it forwards (ADR 0078 decision 8). Candor never sets `com.admetos/untrusted-output`; the gateway does, from `output`. `review_submit` is external because it delivers to someone outside the workspace. Person-only operations (approving an answer, deciding a request, granting access, publishing the trust page) have no tool. A tool's error never repeats a questionnaire's cells: an import problem names the row and the column.
+`evidence_set_tier` is declared `external` because one of its values publishes; a call that does not lower the tier to `public` is still checked as external (ADR 0025: what is declared is checked strictly). The manifest schema refuses an external tool as its own inverse (taking a call back must stay inside the app), so its inverse is `evidence_restrict_tier`, a write that only ever makes an item harder to reach: undoing a publish restricts it back; undoing a tightening would loosen it, which only the external tool does, so that undo fails and a person decides. Every tool lists `_meta["com.admetos/scopes"]: ["drive:app"]`. Every agent call is held to `floorRules` in Candor, whatever `admetos-receipt-id` it carries: the header has a receipt's shape or not, and nothing more can be checked, so it is recorded, never taken as a grant. What the floor would not simply allow (any external or irreversible tool) is refused `forbidden` to an agent: `evidence_set_tier`, `review_submit`, and the spending tools `review_import` and `review_draft` (billing needs a person's approval) are run by people through the gateway until the gateway attests what it forwards (ADR 0078 decision 8). Candor never sets `com.admetos/untrusted-output`; the gateway does, from `output`. `review_submit` is external because it delivers to someone outside the workspace. Person-only operations (approving an answer, deciding a request, granting access, publishing the trust page) have no tool. A tool's error never repeats a questionnaire's cells: an import problem names the row and the column.
 
 ## Events
 
@@ -197,7 +205,8 @@ Publishes (`com.admetos.candor.` plus):
 
 | type | `data` beyond `org`, `object`, `links` |
 |---|---|
-| `trust_page.published`, `trust_page.rolled_back` | `trustPageId, version` |
+| `trust_page.published`, `trust_page.rolled_back`, `trust_page.withdrawn` | `trustPageId, version` |
+| `trust_page.proposed`, `trust_page.proposal_closed` | `changesetId`; the changeset's `work` card (`open` when proposed; `done` when published, `canceled` when another version is written) |
 | `evidence.added`, `evidence.updated`, `evidence.withdrawn` | `evidenceId, tier, driveUrn` |
 | `evidence.expiring` | `evidenceId, validUntil` (30 days before, once per `validUntil`; the cron also moves an item past its date to `expired` with `evidence.updated`) |
 | `access.requested` | `accessRequestId, evidenceCount`; the `work` card (`state: open`) |
@@ -227,7 +236,7 @@ The gate (`open`) serves an item only while it is `active`, within `validFrom` a
 
 ## The disclosure log
 
-One chain per org. M4 appends straight to D1: each append names its `seq` and the primary key serialises writers (see below); the `DisclosureLog` Durable Object, a queue in front of that, is not built yet. Entry: `{seq, at, action, actor, subject, data}`, `actor` being `{type: member | agent | guest | system, id}` where a guest is its pseudonym (`HMAC(viewer key, viewer id)`), never an address. `hash = SHA-256(prev_hash || canonicalJson(entry))`. Actions: `grant.issued`, `grant.changed`, `grant.suspended`, `grant.resumed`, `grant.revoked`, `grant.expired`, `nda.accepted`, `evidence.viewed`, `evidence.downloaded`, `rendition.created`, `rendition.deleted`, `viewer.exported`, `viewer.erased`, `trust_page.published`, `trust_page.rolled_back`, `review.submitted`. Anchors: the head is ES256-signed every 5 minutes when it moved. Verify reads at most 10,000 entries per call.
+One chain per org. M4 appends straight to D1: each append names its `seq` and the primary key serialises writers (see below); the `DisclosureLog` Durable Object, a queue in front of that, is not built yet. Entry: `{seq, at, action, actor, subject, data}`, `actor` being `{type: member | agent | guest | system, id}` where a guest is its pseudonym (`HMAC(viewer key, viewer id)`), never an address. `hash = SHA-256(prev_hash || canonicalJson(entry))`. Actions: `grant.issued`, `grant.changed`, `grant.suspended`, `grant.resumed`, `grant.revoked`, `grant.expired`, `nda.accepted`, `evidence.viewed`, `evidence.downloaded`, `rendition.created`, `rendition.deleted`, `viewer.exported`, `viewer.erased`, `trust_page.published`, `trust_page.rolled_back`, `trust_page.withdrawn`, `review.submitted`. Anchors: the head is ES256-signed every 5 minutes when it moved. Verify reads at most 10,000 entries per call.
 
 How it is built (M2): the pure chain is `src/core/audit.ts`; the D1 layer is `src/log.ts`. A guest's pseudonym is `gst_` plus the first 32 hex characters of `HMAC(CANDOR_HMAC_KEY, "candor/pseudonym/v1\n<org>/<viewer id>")`. Every append is checked first: an unknown action, a guest named by anything but a pseudonym, or any string in `subject` or `data` (keys included) shaped like an email address or a network address is refused, and nothing is written. An append names its `seq`; the primary key refuses a second row at that place and the loser re-reads the head and retries, so two writers can never fork a chain, with or without the `DisclosureLog` object's queue. An append can carry other statements that commit in the same batch (an erasure lands with its entry or not at all). An agent's `admetos-receipt-id` is stored both in the hashed entry (`receipt`) and in `receipt_id`; a column that disagrees with the entry fails verification. Anchors sign `canonicalJson({typ: "candor.disclosure_log.anchor/v1", org, seq, headHash, kid})` with ES256 (P-256); verifiers hold the public keys by `kid`. `GET /v1/log/verify` returns `next` when the range was cut at 10,000 entries. Viewer export writes `viewer.exported` before returning anything; if the log refuses, the export fails.
 
@@ -237,7 +246,7 @@ Keys (Doppler, set as Worker secrets): `CANDOR_KEK` is `<id>:<base64url 32 bytes
 
 Integer micro-dollars through the wallet, keyed for idempotency: `candor.review` (one per imported review), `candor.answer_draft` (per drafted item, LLM drafting only), `candor.trust_page_day` (one per org per day with a published page). Billing refusals pass through unchanged (402 with the x402 challenge, 403 `budget_exceeded`). Billing being unavailable never blocks a guest view or a revocation; charges retry from `meter_outbox`.
 
-How it is built (M5, `src/meter.ts`). Prices, provisional until the owner sets them: `candor.review` 2,000,000 (two dollars), `candor.answer_draft` 20,000 per drafted item, `candor.trust_page_day` 50,000. Candor charges with its machine token for billing's audience (`wallet:charge`): `POST /v1/usage` for a charge, `POST /v1/holds`, `/capture` and `/release` for a hold. An import charges `candor.review:<review id>` before writing anything: a refusal is the answer, unchanged; billing not answering still imports and leaves the charge in `meter_outbox` for the cron. Opted-in drafting holds the price of every question it sends, captures what was drafted and releases the rest; a refused hold is the answer and the drafter is never called. Each charge is written to `meter_outbox` once by its key (`INSERT OR IGNORE`); the cron records one `candor.trust_page_day:<org>:<UTC date>` per workspace with a published page and sends every waiting charge, at most 50 tries; a refusal is recorded (`refused_at`, `refused_code`) and not retried. Billing takes a key at most once, so a resend after a lost answer spends nothing more.
+How it is built (M5, `src/meter.ts`). Prices, provisional until the owner sets them: `candor.review` 2,000,000 (two dollars), `candor.answer_draft` 20,000 per drafted item, `candor.trust_page_day` 50,000. Candor charges with its machine token for billing's audience (`wallet:charge`): `POST /v1/usage` for a charge, `POST /v1/holds`, `/capture` and `/release` for a hold. An import charges `candor.review:<review id>`, or `candor.review:<SHA-256 of org and idempotencyKey>` when the client gives a key, before writing anything: a refusal is the answer, unchanged; billing not answering still imports and leaves the charge in `meter_outbox` for the cron. Opted-in drafting holds the price of every question it sends, captures what was drafted and releases the rest; a refused hold is the answer and the drafter is never called. Each charge is written to `meter_outbox` once by its key (`INSERT OR IGNORE`); the cron records one `candor.trust_page_day:<org>:<UTC date>` per workspace with a published page and sends every waiting charge, at most 50 tries; a refusal is recorded (`refused_at`, `refused_code`) and not retried. Billing takes a key at most once, so a resend after a lost answer spends nothing more.
 
 ## Errors
 
@@ -264,7 +273,7 @@ Portal codes (same shape, no enumeration): `code_expired`, `wrong_code`, `too_ma
 
 ## Limits
 
-Per minute (ADR 0062, `durableObjectLimiter`): members 300 per caller and 600 per workspace; `/mcp` 120 per caller; portal 60 per address and 600 per org; code requests as ADR 0014 (one a minute and 10 an hour per address, 100 an hour per network address); failed tokens 60 a minute per address, then 429.
+Per minute (ADR 0062, `durableObjectLimiter`): members 300 per caller and 600 per workspace; `/mcp` 120 per caller; portal 60 per address and 600 per org; code requests as ADR 0014 (one a minute and 10 an hour per address, 100 an hour per network address); failed tokens 60 a minute per address, then 429; code guesses 60 a minute per network address, counted before the code is checked, and each code's five tries claimed atomically. A workspace's removal withdraws its published page and stops the page-day charge; reinstalling restores the portal, and the page stays down until a person publishes it again.
 
 ## Retention
 

@@ -72,7 +72,8 @@ export const PORTAL_LIMITS = {
   codePerAddressMinute: 1,
   codePerAddressHour: 10,
   codePerNetworkHour: 100,
-  failedPerNetworkMinute: 60,
+  /** Code guesses per network address, each counted before it is checked. */
+  guessesPerNetworkMinute: 60,
 } as const;
 
 const INLINE_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -379,28 +380,32 @@ export function createPortal(deps: PortalDeps) {
     if (!email || !/^[0-9]{6}$/.test(code)) return refuse(c, "invalid_request", org);
     const ip = clientAddress(c.req.raw);
     const emailHmac = await keyedHash(keys.hmac, "email", `${org.id}/${email}`);
+    // Every guess counts against its network's limit before it is checked, right or wrong, so the limit bounds
+    // guessing itself rather than only the answers to wrong guesses.
+    const bucket = addressBucket(ip);
+    const wait = await limited(`portal:guess:${bucket}`, [{ key: `candor:codeguess:ip:${bucket}`, max: PORTAL_LIMITS.guessesPerNetworkMinute, windowSeconds: 60 }], true);
+    if (wait) return rateLimited(c, wait);
+    // One of the code's tries is claimed atomically before the comparison: guesses sent at once cannot share a try,
+    // so a code is compared at most CODE_TRIES times whatever the concurrency.
+    const at0 = iso(now());
     const row = await db
-      .prepare("SELECT code_hash, expires_at, attempts, evidence_ids_json, reason FROM otp_codes WHERE org_id = ? AND email_hmac = ?")
-      .bind(org.id, emailHmac)
-      .first<{ code_hash: string; expires_at: string; attempts: number; evidence_ids_json: string; reason: string | null }>();
-    const failed = async (why: PortalErrorCode) => {
-      const wait = await limited(`portal:fail:${addressBucket(ip)}`, [{ key: `candor:codefail:ip:${addressBucket(ip)}`, max: PORTAL_LIMITS.failedPerNetworkMinute, windowSeconds: 60 }], true);
-      return wait ? rateLimited(c, wait) : refuse(c, why, org);
-    };
-    if (!row || row.expires_at <= iso(now())) return failed("code_expired");
-    if (row.attempts >= CODE_TRIES) {
-      await db.prepare("DELETE FROM otp_codes WHERE org_id = ? AND email_hmac = ?").bind(org.id, emailHmac).run();
-      return failed("too_many_attempts");
+      .prepare("UPDATE otp_codes SET attempts = attempts + 1 WHERE org_id = ? AND email_hmac = ? AND attempts < ? AND expires_at > ? RETURNING code_hash, attempts, evidence_ids_json, reason")
+      .bind(org.id, emailHmac, CODE_TRIES, at0)
+      .first<{ code_hash: string; attempts: number; evidence_ids_json: string; reason: string | null }>();
+    if (!row) {
+      const spent = await db.prepare("SELECT attempts, expires_at FROM otp_codes WHERE org_id = ? AND email_hmac = ?").bind(org.id, emailHmac).first<{ attempts: number; expires_at: string }>();
+      if (spent) await db.prepare("DELETE FROM otp_codes WHERE org_id = ? AND email_hmac = ? AND (attempts >= ? OR expires_at <= ?)").bind(org.id, emailHmac, CODE_TRIES, at0).run();
+      return refuse(c, spent && spent.expires_at > at0 ? "too_many_attempts" : "code_expired", org);
     }
     const given = await keyedHash(keys.hmac, "otp", `${org.id}/${emailHmac}/${code}`);
     if (!timingSafeEqual(given, row.code_hash)) {
-      const tried = await db.prepare("UPDATE otp_codes SET attempts = attempts + 1 WHERE org_id = ? AND email_hmac = ? AND code_hash = ? RETURNING attempts").bind(org.id, emailHmac, row.code_hash).first<{ attempts: number }>();
-      if ((tried?.attempts ?? CODE_TRIES) >= CODE_TRIES) await db.prepare("DELETE FROM otp_codes WHERE org_id = ? AND email_hmac = ?").bind(org.id, emailHmac).run();
-      return failed((tried?.attempts ?? CODE_TRIES) >= CODE_TRIES ? "too_many_attempts" : "wrong_code");
+      if (row.attempts < CODE_TRIES) return refuse(c, "wrong_code", org);
+      await db.prepare("DELETE FROM otp_codes WHERE org_id = ? AND email_hmac = ? AND code_hash = ?").bind(org.id, emailHmac, row.code_hash).run();
+      return refuse(c, "too_many_attempts", org);
     }
-    // Single use: whoever deletes the row proved it.
-    const used = await db.prepare("DELETE FROM otp_codes WHERE org_id = ? AND email_hmac = ? AND code_hash = ?").bind(org.id, emailHmac, row.code_hash).run();
-    if (!used.meta.changes) return failed("code_expired");
+    // Single use: whoever deletes the row proved it, and only within the tries it claimed.
+    const used = await db.prepare("DELETE FROM otp_codes WHERE org_id = ? AND email_hmac = ? AND code_hash = ? AND attempts <= ?").bind(org.id, emailHmac, row.code_hash, CODE_TRIES).run();
+    if (!used.meta.changes) return refuse(c, "code_expired", org);
 
     const evidenceIds = JSON.parse(row.evidence_ids_json) as string[];
     const tiers = await db
@@ -409,25 +414,65 @@ export function createPortal(deps: PortalDeps) {
       .all<{ tier: string }>();
     if (tiers.results.length !== evidenceIds.length || tiers.results.some((t) => t.tier === "public")) return refuse(c, "not_found", org);
     const viewer = await ensureViewer(db, keys, org.id, email, now());
+    const token = b64url(randomBytes(32));
+    const at = iso(now());
+    const idHash = await keyedHash(keys.hmac, "session", `${org.id}/${token}`);
+    const cookie = sessionCookie(org, token, SESSION_MS / 1000);
+    const ipH = await ipHash(keys, org.id, ip);
+    const openSession = (requestId: string) =>
+      db
+        .prepare("INSERT INTO viewer_sessions (org_id, id_hash, viewer_id, grant_id, request_id, ip_hmac, expires_at, created_at) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)")
+        .bind(org.id, idHash, viewer.id, requestId, ipH, iso(now() + SESSION_MS), at);
+
+    // A reviewer who signs in again reaches what they already have: a live grant, or a request still in progress,
+    // that covers every item asked for. Sessions are short and grants are long, so without this a reviewer whose
+    // session ended could never reach their grant again, nor one a person approved after it ended.
+    const prior = await reusableRequest(org, viewer.id, evidenceIds);
+    if (prior) {
+      await openSession(prior).run();
+      const s: Session = { idHash, viewerId: viewer.id, requestId: prior, pseudonym: viewer.pseudonym };
+      const res = await afterStep(c, org, s);
+      res.headers.set("set-cookie", cookie);
+      return res;
+    }
+
     // A reviewer whose access was revoked or suspended does not get `nda`-tier access back by asking again: a person decides.
     const tier = tiers.results.some((t) => t.tier === "approval") || (await heldBack(db, org.id, viewer.id)) ? "approval" : "nda";
     const requestId = newId("access_request");
-    const token = b64url(randomBytes(32));
-    const at = iso(now());
     await db.batch([
       db
         .prepare("INSERT INTO access_requests (org_id, id, viewer_id, evidence_ids_json, reason, state, grant_id, tier, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)")
         .bind(org.id, requestId, viewer.id, JSON.stringify(evidenceIds), row.reason, newId("grant"), tier, at),
-      db
-        .prepare("INSERT INTO viewer_sessions (org_id, id_hash, viewer_id, grant_id, request_id, ip_hmac, expires_at, created_at) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)")
-        .bind(org.id, await keyedHash(keys.hmac, "session", `${org.id}/${token}`), viewer.id, requestId, await ipHash(keys, org.id, ip), iso(now() + SESSION_MS), at),
+      openSession(requestId),
     ]);
-    const cookie = sessionCookie(org, token, SESSION_MS / 1000);
     if (wantsJson(c)) return json(200, { status: "nda_required", nda: await ndaOf(org) }, { "set-cookie": cookie });
     const res = await ndaPage(c, org);
     res.headers.set("set-cookie", cookie);
     return res;
   });
+
+  /**
+   * The viewer's request a new session should continue, if any: an active, unexpired grant covering every item
+   * asked for, else the newest pending request covering them. A suspended, revoked or expired grant is not
+   * continued; asking again then goes to a person.
+   */
+  async function reusableRequest(org: Org, viewerId: string, asked: readonly string[]): Promise<string | null> {
+    const at = iso(now());
+    const { results } = await db
+      .prepare(
+        `SELECT r.id, r.state, coalesce(g.evidence_ids_json, r.evidence_ids_json) AS covers FROM access_requests r
+         LEFT JOIN grants g ON g.org_id = r.org_id AND g.id = r.grant_id
+         WHERE r.org_id = ? AND r.viewer_id = ? AND (r.state = 'pending' OR (r.state = 'granted' AND g.state = 'active' AND g.expires_at > ?))
+         ORDER BY CASE r.state WHEN 'granted' THEN 0 ELSE 1 END, r.created_at DESC LIMIT 50`,
+      )
+      .bind(org.id, viewerId, at)
+      .all<{ id: string; state: string; covers: string }>();
+    for (const r of results) {
+      const covers = new Set(JSON.parse(r.covers) as string[]);
+      if (asked.every((id) => covers.has(id))) return r.id;
+    }
+    return null;
+  }
 
   async function ndaOf(org: Org) {
     const r = await db.prepare("SELECT revision, text, text_hash FROM nda_texts WHERE org_id = ? AND revision = ?").bind(org.id, org.ndaRevision).first<{ revision: number; text: string; text_hash: string }>();
@@ -636,7 +681,7 @@ export function createPortal(deps: PortalDeps) {
       c,
       200,
       g.evidence.title,
-      `<p><a href="/p/${esc(org.slug)}">Back</a></p><h1>${esc(g.evidence.title)}</h1>${g.grant ? '<p class="muted">This copy is watermarked for you. Watermarks deter and trace copying.</p>' : ""}<iframe class="doc" src="${base}" title="${esc(g.evidence.title)}"></iframe>${canDownload ? `<p><a href="${base}?download=1">Download</a></p>` : ""}`,
+      `<p><a href="/p/${esc(org.slug)}">Back</a></p><h1>${esc(g.evidence.title)}</h1>${g.grant && (g.grant.watermark === 1 || g.evidence.watermark) ? '<p class="muted">This copy is watermarked for you. Watermarks deter and trace copying.</p>' : ""}<iframe class="doc" src="${base}" title="${esc(g.evidence.title)}"></iframe>${canDownload ? `<p><a href="${base}?download=1">Download</a></p>` : ""}`,
       p?.theme,
     );
   });
@@ -682,8 +727,8 @@ export function createPortal(deps: PortalDeps) {
     // and only while the grant is still active, unexpired and under its cap.
     const at = iso(now());
     const existing = await db
-      .prepare("SELECT id FROM disclosures WHERE org_id = ? AND session_hash = ? AND evidence_id = ? AND ip_hmac = ?")
-      .bind(org.id, s.idHash, id, ipH)
+      .prepare("SELECT id FROM disclosures WHERE org_id = ? AND session_hash = ? AND evidence_id = ? AND evidence_version = ? AND ip_hmac = ?")
+      .bind(org.id, s.idHash, id, evidence.driveVersionId ?? "", ipH)
       .first<{ id: string }>();
     const disclosureId = existing?.id ?? newId("disclosure");
     const guard = {
@@ -702,7 +747,7 @@ export function createPortal(deps: PortalDeps) {
             .prepare(
               `INSERT INTO disclosures (org_id, id, grant_id, evidence_id, evidence_version, viewer_id, session_hash, ip_hmac, views, downloads, first_at, last_at)
                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql}
-               ON CONFLICT (org_id, session_hash, evidence_id, ip_hmac) DO UPDATE SET views = views + excluded.views, downloads = downloads + excluded.downloads, last_at = excluded.last_at, reported_at = NULL`,
+               ON CONFLICT (org_id, session_hash, evidence_id, evidence_version, ip_hmac) DO UPDATE SET views = views + excluded.views, downloads = downloads + excluded.downloads, last_at = max(last_at, excluded.last_at), reported_at = NULL`,
             )
             .bind(org.id, disclosureId, grant.id, id, evidence.driveVersionId ?? "", s.viewerId, s.idHash, ipH, download ? 0 : 1, download ? 1 : 0, at, at, ...guard.args),
           db.prepare("UPDATE grants SET views = views + 1 WHERE org_id = ? AND id = ? AND state = 'active' AND expires_at > ? AND (max_views IS NULL OR views < max_views)").bind(org.id, grant.id, at),

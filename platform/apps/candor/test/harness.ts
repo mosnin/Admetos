@@ -57,8 +57,9 @@ export async function world(opts: { limiter?: RateLimiter; limits?: CandorLimits
   const keys = issuerKeys(iss.issuer, { fetch: iss.jwksFetch });
   const verifier = tokenVerifier({ issuer: iss.issuer, jwks: keys });
   const key = await secretKey(KEY_B64);
-  const clock = { offsetMs: 0 };
-  const now = () => Date.now() + clock.offsetMs;
+  // `frozenAt` stops the clock at one instant, for a test that must not straddle a minute or a day.
+  const clock: { offsetMs: number; frozenAt?: number } = { offsetMs: 0 };
+  const now = () => clock.frozenAt ?? Date.now() + clock.offsetMs;
   const drive = opts.drive ?? fakeDrive();
   const wallet = opts.wallet ?? fakeWallet(new Proxy({} as Record<string, number>, { get: () => TEST_BALANCE }));
   const guestKeyset = await guestKeys();

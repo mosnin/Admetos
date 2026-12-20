@@ -52,9 +52,9 @@ function schema() {
 
 /** Columns whose names say they could hold bytes, document text, key material, an address or a network address. */
 function offendingColumns(s: ReturnType<typeof schema>): string[] {
-  // The two sealed viewer columns; an idempotency key, which names a charge and is no key material; and the two
+  // The two sealed viewer columns; idempotency keys, which name a charge or an import and are no key material; and the two
   // texts the workspace's own people write (the NDA, an approved answer), which are not document text.
-  const allowed = new Set(["viewers.sealed_identity", "viewers.dek_wrapped", "meter_outbox.idempotency_key", "nda_texts.text", "answer_versions.text"]);
+  const allowed = new Set(["viewers.sealed_identity", "viewers.dek_wrapped", "meter_outbox.idempotency_key", "reviews.idempotency_key", "nda_texts.text", "answer_versions.text"]);
   const suspicious = /(^|_)(bytes|blob|body|content|content_bytes|file_data|text|excerpt|extract|extracted_text|key|private_key|secret|password|email|ip|ip_address|address|token|phone)$/;
   const out: string[] = [];
   for (const t of s.tables) {
@@ -113,6 +113,28 @@ describe("the schema", () => {
     expect(() => raw.prepare("DELETE FROM disclosures WHERE id = 'dsc_new'").run()).toThrow(/retention/);
     raw.prepare("DELETE FROM disclosures WHERE id = 'dsc_old'").run();
     expect((raw.prepare("SELECT id FROM disclosures").all() as { id: string }[]).map((r) => r.id)).toEqual(["dsc_new"]);
+  });
+
+  it("lets a disclosure receipt change only its counters, and only forward", () => {
+    const { raw } = schema();
+    const old = new Date(Date.now() - 10 * 86_400_000).toISOString();
+    raw.prepare("INSERT INTO disclosures (org_id, id, grant_id, evidence_id, evidence_version, viewer_id, session_hash, ip_hmac, views, first_at, last_at) VALUES ('org_a', 'dsc_1', 'grt_1', 'ev_1', 'v1', 'vwr_1', 's1', 'iph', 2, ?, ?)").run(old, AT);
+    // What the portal and the batch report do.
+    raw.prepare("UPDATE disclosures SET views = views + 1, last_at = ?, reported_at = NULL WHERE id = 'dsc_1'").run(AT);
+    raw.prepare("UPDATE disclosures SET reported_at = ? WHERE id = 'dsc_1'").run(AT);
+    for (const change of ["grant_id = 'grt_2'", "evidence_id = 'ev_2'", "evidence_version = 'v2'", "viewer_id = 'vwr_2'", "ip_hmac = 'other'", "session_hash = 's2'", `first_at = '${AT}'`, "views = 0", "downloads = -1", `last_at = '${old}'`]) {
+      expect(() => raw.prepare(`UPDATE disclosures SET ${change} WHERE id = 'dsc_1'`).run(), change).toThrow(/only its counters/);
+    }
+    // Moving last_at back would have let the retention trigger delete it early; that is refused above, and so is the delete.
+    expect(() => raw.prepare("DELETE FROM disclosures WHERE id = 'dsc_1'").run()).toThrow(/retention/);
+  });
+
+  it("keys a receipt by the version read, so each version a session reads has its own", () => {
+    const { raw } = schema();
+    const insert = raw.prepare("INSERT INTO disclosures (org_id, id, grant_id, evidence_id, evidence_version, viewer_id, session_hash, ip_hmac, first_at, last_at) VALUES ('org_a', ?, 'grt_1', 'ev_1', ?, 'vwr_1', 's1', 'iph', ?, ?)");
+    insert.run("dsc_1", "v1", AT, AT);
+    insert.run("dsc_2", "v2", AT, AT);
+    expect(() => insert.run("dsc_3", "v1", AT, AT)).toThrow(/UNIQUE/);
   });
 
   it("keeps retention at 365 days or more", () => {

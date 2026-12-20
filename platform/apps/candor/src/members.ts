@@ -8,7 +8,8 @@ import { iso } from "./ids.js";
  * narrows what a token says, never widens it:
  *
  * - a token signed by a retired key is refused (`retired_kids`);
- * - a token for a workspace that was deleted, or that removed Candor, is refused (`ended_orgs`);
+ * - a token for a workspace that was deleted, or that removed Candor, is refused (`ended_orgs`); after a
+ *   removal, the first token issued past the grace is a reinstall, which clears the removal;
  * - a revoked agent is refused (`revoked_agents`);
  * - an erased person is refused and never written again (ADR 0020 decisions 10 and 11);
  * - a removed person's token older than the removal is refused, and a token
@@ -49,6 +50,7 @@ export async function admit(db: D1Database, p: Principal, now: number): Promise<
   if (end) {
     if (end.reason === "organization_deleted") return { ok: false, reason: "the workspace was deleted" };
     if (p.issuedAt * 1000 <= Date.parse(end.ended_at) + REINSTALL_GRACE_MS) return { ok: false, reason: "Candor was removed from the workspace" };
+    await reinstalled(db, p.org, end.ended_at);
   }
   if (p.kind === "agent" && revoked!.results.length) return { ok: false, reason: "the agent was revoked" };
   if (p.kind !== "person") return { ok: true, principal: p };
@@ -77,6 +79,21 @@ export async function admit(db: D1Database, p: Principal, now: number): Promise<
     .bind(p.org, p.id, p.role, p.membershipVersion ?? null, JSON.stringify([...(p.teams ?? [])].sort()), iso(now))
     .run();
   return { ok: true, principal: p };
+}
+
+/**
+ * The first token Accounts minted after a removal's grace is a new installation: the removal no longer applies to
+ * anything. Its end is cleared, so the portal serves the workspace's slug again, and the old installation's
+ * subscription rows go, so the cron subscribes the workspace afresh (the bus dropped them with the installation).
+ * The trust page stays withdrawn until an owner or admin publishes it again. Only the end that was read is cleared:
+ * a deletion, or a newer removal, recorded meanwhile stands.
+ */
+async function reinstalled(db: D1Database, org: string, endedAt: string): Promise<void> {
+  const guard = "EXISTS (SELECT 1 FROM ended_orgs WHERE org_id = ? AND reason = 'installation_removed' AND ended_at = ?)";
+  await db.batch([
+    db.prepare(`DELETE FROM subscriptions WHERE org_id = ? AND ${guard}`).bind(org, org, endedAt),
+    db.prepare("DELETE FROM ended_orgs WHERE org_id = ? AND reason = 'installation_removed' AND ended_at = ?").bind(org, endedAt),
+  ]);
 }
 
 /** What sign-in knows about a person, from the ID token (M4's `/auth/callback` calls `signIn` with it). */

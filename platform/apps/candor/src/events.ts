@@ -27,6 +27,11 @@ export const PORTAL_EVENT_TYPES = {
 export const TRUST_PAGE_EVENT_TYPES = {
   published: "com.admetos.candor.trust_page.published",
   rolledBack: "com.admetos.candor.trust_page.rolled_back",
+  withdrawn: "com.admetos.candor.trust_page.withdrawn",
+  /** A proposed change: a `work` card about the changeset for an owner or admin to publish (decision 7). */
+  proposed: "com.admetos.candor.trust_page.proposed",
+  /** The proposal's card closes: `done` when it was published, `canceled` when another version superseded it. */
+  proposalClosed: "com.admetos.candor.trust_page.proposal_closed",
 } as const;
 
 export const LOG_EVENT_TYPES = {

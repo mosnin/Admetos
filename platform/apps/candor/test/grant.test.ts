@@ -207,6 +207,8 @@ describe("limits on a grant", () => {
     const p = await setUpPortal(w);
     const g = guest(w, "acme");
     await g.reach("rev@customer.example", [p.nda.id]);
+    // Every read inside one UTC minute, whenever the test runs: the signal counts reads per minute.
+    w.clock.frozenAt = Math.floor(w.now() / 60_000) * 60_000 + 60_000 + 1_000;
     let last = 200;
     for (let i = 0; i <= SIGNAL_LIMITS.rapidViewsPerMinute; i++) last = (await g.req("GET", `/e/${p.nda.id}/bytes`)).status;
     expect(last).toBe(403);

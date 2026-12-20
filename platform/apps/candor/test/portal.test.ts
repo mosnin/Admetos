@@ -162,7 +162,7 @@ describe("a reviewer's way in", () => {
     expect(acceptance).toMatchObject({ viewer_id: viewer.id, nda_revision: 1 });
     expect(acceptance.ip_hmac).toMatch(/^[0-9a-f]{64}$/);
     const grant = w.rows("SELECT * FROM grants")[0];
-    expect(grant).toMatchObject({ state: "active", watermark: 1, allow_download: 0, created_by: "candor" });
+    expect(grant).toMatchObject({ state: "active", watermark: 0, allow_download: 0, created_by: "candor" });
     expect(grant.id).toBe(acceptance.grant_id);
 
     const bytes = await g.req("GET", `/e/${p.nda.id}/bytes`);

@@ -71,22 +71,32 @@ describe("policy declarations mirror the conformance checks", () => {
 });
 
 describe("the review tools at /mcp", () => {
-  it("an agent imports through the gateway, the charge names it, and the declared inverse archives what it imported", async () => {
+  it("spending tools are a person's: an agent's import or draft is refused and charges nothing; a person imports through the gateway and the agent archives it", async () => {
     const w = await world();
     const f = w.drive.add({ org: ORG_A, data: CSV, mediaType: "text/csv" });
-    const t = await w.agentToken();
-    const imp = await callTool(w, t, "review_import", { source: w.drive.urn(f), recipientDomain: "customer.example" });
+    const agent = await w.agentToken();
+    for (const headers of [RECEIPT, {}]) {
+      const refused = await callTool(w, agent, "review_import", { source: w.drive.urn(f), recipientDomain: "customer.example" }, headers);
+      expect(refused.body.result.isError).toBe(true);
+      expect(refused.body.result.structuredContent.error).toBe("forbidden");
+    }
+    expect(w.rows("SELECT count(*) AS n FROM reviews")[0].n).toBe(0);
+    expect(w.wallet.charges.size).toBe(0);
+
+    const person = await w.personToken(ADA, "admin");
+    const imp = await callTool(w, person, "review_import", { source: w.drive.urn(f), recipientDomain: "customer.example", idempotencyKey: "gateway-import-1" }, RECEIPT);
     expect(imp.body.result.isError, JSON.stringify(imp.body)).toBeUndefined();
     const review = imp.body.result.structuredContent.review;
     expect(review.state).toBe("received");
-    expect([...w.wallet.charges.values()][0]!.agentId).toBe("agt_drafter01");
-    const got = await callTool(w, t, "review_get", { review: review.urn });
+    expect([...w.wallet.charges.values()][0]!.agentId).toBeNull();
+    expect((await callTool(w, agent, "review_draft", { review: review.urn })).body.result.structuredContent.error).toBe("forbidden");
+    const got = await callTool(w, agent, "review_get", { review: review.urn });
     // The counterparty's questions come back as data; the gateway labels them untrusted from the declaration.
     expect(got.body.result.structuredContent.items).toHaveLength(3);
     expect(got.body.result._meta?.[UNTRUSTED_OUTPUT_META]).toBeUndefined();
-    const back = await callTool(w, t, "review_archive", { review: review.urn });
+    const back = await callTool(w, agent, "review_archive", { review: review.urn });
     expect(back.body.result.isError).toBeUndefined();
-    expect((await callTool(w, t, "review_get", { review: review.urn })).body.result.structuredContent.review.state).toBe("archived");
+    expect((await callTool(w, agent, "review_get", { review: review.urn })).body.result.structuredContent.review.state).toBe("archived");
   });
 
   it("review_submit refuses every agent, with or without a receipt, and nothing is logged", async () => {

@@ -42,6 +42,7 @@ export const LOG_ACTIONS = [
   "viewer.erased",
   "trust_page.published",
   "trust_page.rolled_back",
+  "trust_page.withdrawn",
   "review.submitted",
 ] as const;
 export type LogAction = (typeof LOG_ACTIONS)[number];

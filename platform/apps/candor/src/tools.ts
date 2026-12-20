@@ -166,20 +166,24 @@ export const TOOLS: ToolDef[] = [
         scalarOrgUrn: { type: "string", maxLength: 256, description: "The customer's organization in Scalar, if known." },
         dealUrn: { type: "string", maxLength: 256, description: "The Scalar deal the review is part of, if known." },
         recipientDomain: { type: "string", maxLength: 253, description: "The customer's domain, which submitting will name." },
+        idempotencyKey: { type: "string", minLength: 8, maxLength: 128, description: "Your key for this import: a retry with the same key answers the same review and is never charged twice." },
       },
       required: ["source"],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    // It charges the workspace's wallet (candor.review), so it is declared as spending: external, in the billing
+    // area. The floor then asks a person to approve it, so Candor runs it for people only (mcp.ts).
     declaration: {
       name: "review_import",
-      effect: "write",
+      effect: "external",
+      areas: ["billing"],
       cardinality: { records: 1 },
       compensation: { tool: "review_archive", arguments: { review: "/result/review/urn" } },
       observe: { tool: "review_get", arguments: { review: "/result/review/urn" }, fields: { "/result/review/state": "/result/review/state" } },
       output: "trusted",
     },
-    run: (s, ctx, a) => s.reviews.import(ctx.caller, pick(a, { source: "sourceDriveUrn", scalarOrgUrn: "scalarOrgUrn", dealUrn: "dealUrn", recipientDomain: "recipientDomain" })),
+    run: (s, ctx, a) => s.reviews.import(ctx.caller, pick(a, { source: "sourceDriveUrn", scalarOrgUrn: "scalarOrgUrn", dealUrn: "dealUrn", recipientDomain: "recipientDomain", idempotencyKey: "idempotencyKey" })),
   },
   {
     name: "review_archive",
@@ -200,7 +204,8 @@ export const TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    declaration: { name: "review_draft", effect: "write", target: { argument: "review" }, cardinality: { records: 1 }, compensation: "manual", output: "untrusted" },
+    // With useDrafter it holds and captures money (candor.answer_draft): declared as spending, so a person runs it.
+    declaration: { name: "review_draft", effect: "external", areas: ["billing"], target: { argument: "review" }, cardinality: { records: 1 }, compensation: "manual", output: "untrusted" },
     run: (s, ctx, a) => s.reviews.draft(ctx.caller, a.review, pick(a, { useDrafter: "useDrafter" })),
   },
   {
@@ -243,7 +248,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "review_submit",
     description:
-      "Submit a review's approved answers to the customer. Irreversible: it cannot be taken back. Refused unless every item that applies has been approved by a person and every citation still resolves. A person submits; an agent's token is refused. recipientDomain and itemCount must be the review's own.",
+      "Submit a review's approved answers to the customer. Irreversible: it cannot be taken back. Refused unless every item that applies has been approved by a person and every citation still resolves. A person submits; an agent's token is refused. recipientDomain and itemCount must be the review's own; a review imported without a domain has it set by an owner or admin first.",
     inputSchema: {
       type: "object",
       properties: {
