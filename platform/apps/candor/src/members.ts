@@ -96,7 +96,7 @@ async function reinstalled(db: D1Database, org: string, endedAt: string): Promis
   ]);
 }
 
-/** What sign-in knows about a person, from the ID token (M4's `/auth/callback` calls `signIn` with it). */
+/** What sign-in knows about a person, from the ID token and the verified access token (`/auth/callback`, src/signin.ts). */
 export interface SignIn {
   org: string;
   sub: string;
@@ -108,6 +108,12 @@ export interface SignIn {
   sid: string | null;
   /** SHA-256 of the session cookie's value; the value itself is never stored. */
   sessionHash: string;
+  /** The access token's scopes, which the session acts with. */
+  scopes?: readonly string[] | undefined;
+  /** The kid that signed the access token: retiring it ends the session. */
+  kid?: string | null | undefined;
+  /** The access token's `iat`, seconds. */
+  issuedAt?: number | undefined;
 }
 
 /** Record a sign-in: the member's footing and display name, and their session. Refused for an erased person or an ended workspace. */
@@ -127,8 +133,8 @@ export async function signIn(db: D1Database, s: SignIn, now: number): Promise<bo
       )
       .bind(s.org, s.sub, s.role, s.membershipVersion ?? null, JSON.stringify([...(s.teams ?? [])].sort()), s.name, iso(now)),
     db
-      .prepare("INSERT INTO member_sessions (org_id, id_hash, account_sub, sid, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(s.org, s.sessionHash, s.sub, s.sid, iso(now + MEMBER_SESSION_MS), iso(now)),
+      .prepare("INSERT INTO member_sessions (org_id, id_hash, account_sub, sid, expires_at, created_at, scope, kid, issued_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(s.org, s.sessionHash, s.sub, s.sid, iso(now + MEMBER_SESSION_MS), iso(now), (s.scopes ?? []).join(" "), s.kid ?? null, s.issuedAt ?? Math.floor(now / 1000)),
   ]);
   return true;
 }
@@ -163,4 +169,56 @@ export async function endSessions(db: D1Database, claims: { sid?: string | undef
     ? await db.prepare("DELETE FROM member_sessions WHERE sid = ?").bind(claims.sid).run()
     : await db.prepare("DELETE FROM member_sessions WHERE account_sub = ?").bind(claims.sub ?? "").run();
   return r.meta.changes ?? 0;
+}
+
+/** A member's browser session as Candor holds it: who, in which workspace, acting with what. */
+export interface MemberSession {
+  idHash: string;
+  org: string;
+  sub: string;
+  sid: string | null;
+  name: string | null;
+  principal: Principal;
+}
+
+/**
+ * The live session a cookie's hash names, as a principal: the scopes and kid its sign-in verified, and the role,
+ * teams and membership version Candor holds now (lifecycle events keep them current). Null when it expired, was
+ * ended, or the person or workspace has gone; the caller still runs `admit` on the principal.
+ */
+export async function memberSession(db: D1Database, idHash: string, now: number): Promise<MemberSession | null> {
+  const r = await db
+    .prepare(
+      `SELECT s.id_hash, s.org_id, s.account_sub, s.sid, s.scope, s.kid, s.issued_at, m.role, m.membership_version, m.teams_json, m.display_name
+       FROM member_sessions s JOIN members m ON m.org_id = s.org_id AND m.account_sub = s.account_sub
+       WHERE s.id_hash = ? AND s.expires_at > ? AND m.removed_at IS NULL AND m.erased_at IS NULL AND m.role IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM ended_orgs e WHERE e.org_id = s.org_id)`,
+    )
+    .bind(idHash, iso(now))
+    .first<{ id_hash: string; org_id: string; account_sub: string; sid: string | null; scope: string; kid: string | null; issued_at: number; role: MemberRole; membership_version: number | null; teams_json: string; display_name: string | null }>();
+  if (!r) return null;
+  return {
+    idHash: r.id_hash,
+    org: r.org_id,
+    sub: r.account_sub,
+    sid: r.sid,
+    name: r.display_name,
+    principal: {
+      org: r.org_id,
+      kind: "person",
+      id: r.account_sub,
+      app: null,
+      scopes: r.scope.split(" ").filter(Boolean),
+      role: r.role,
+      ...(r.membership_version !== null ? { membershipVersion: r.membership_version } : {}),
+      teams: JSON.parse(r.teams_json) as string[],
+      issuedAt: r.issued_at,
+      kid: r.kid,
+    },
+  };
+}
+
+/** End one browser session (`POST /auth/logout`). */
+export async function endSession(db: D1Database, idHash: string): Promise<void> {
+  await db.prepare("DELETE FROM member_sessions WHERE id_hash = ?").bind(idHash).run();
 }

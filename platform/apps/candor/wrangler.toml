@@ -17,16 +17,19 @@ DRIVE_URL = "https://drive.admetos.org"
 
 # Secrets (set with `wrangler secret put` from Doppler, never in this file):
 #   CANDOR_CLIENT_ID          Candor's client: machine tokens for the bus (events:publish, events:subscribe),
-#   CANDOR_CLIENT_SECRET      billing (wallet:charge) and Drive (drive:app), ADR 0010
+#   CANDOR_CLIENT_SECRET      billing (wallet:charge) and Drive (drive:app), ADR 0010; and members' browser sign-in
+#                             (the code exchange at Accounts; ID tokens are addressed to this client id)
 #   SUBSCRIPTION_SECRET_KEY   base64, 32 bytes: seals the bus's webhook secrets at rest
 #   CANDOR_KEK                <id>:<base64url 32 bytes>[,<id>:<key>...], first is current: wraps viewers' data keys (ADR 0078 decision 5)
-#   CANDOR_HMAC_KEY           base64url, at least 32 bytes: keyed hashes of addresses, network addresses and pseudonyms
+#   CANDOR_HMAC_KEY           base64url, at least 32 bytes: keyed hashes of addresses, network addresses and pseudonyms;
+#                             signs members' sign-in flow cookie and derives their CSRF tokens
 #   CANDOR_ANCHOR_KEY         private P-256 JWK with kid: signs disclosure log anchors (ES256)
 #   CANDOR_ANCHOR_VERIFY_KEYS JSON array of public P-256 JWKs with kid: verifies anchors, old keys kept after rotation
 #   POSTMARK_TOKEN, MAIL_FROM the guest mailer (one-time codes and access notices; ADR 0078 decision 9)
 # Without the guest keys or the mailer the portal shows the trust page and public evidence and refuses requests.
 #   OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS  optional spans (ADR 0029)
 # Without Candor's client the cron publishes nothing and makes no subscriptions; the outbox keeps the events.
+# Without Candor's client or CANDOR_HMAC_KEY, /auth/login answers that sign-in is not set up and /app has no way in.
 
 [[d1_databases]]
 binding = "DB"

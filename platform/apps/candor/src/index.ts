@@ -1,4 +1,5 @@
 import { ADMETOS_ISSUER, EVENTS_AUDIENCE } from "@admetos/contracts";
+import { issuerKeys } from "@admetos/sdk/auth";
 import { durableObjectLimiter, memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
 import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
@@ -19,6 +20,7 @@ import type { GuestKeys } from "./viewers.js";
 import { DEFAULT_CANDOR_LIMITS, candorLimits, type CandorLimits } from "./limits.js";
 import { appTokens, drainOutbox, httpBusPublisher, pruneOutbox } from "./outbox.js";
 import { pruneExpired, pruneRetained } from "./retention.js";
+import type { SignInConfig } from "./signin.js";
 import { ensureSubscriptions, httpSubscriptionClient, secretKey, secretsFor } from "./subscriptions.js";
 
 export { RateLimitCounter } from "@admetos/sdk/ratelimit";
@@ -112,6 +114,8 @@ function driveFor(env: Env): DrivePort | undefined {
 
 interface Secrets {
   keys?: GuestKeys;
+  /** CANDOR_HMAC_KEY alone: members' sign-in signs its flow cookie and derives CSRF tokens with it. */
+  hmac?: CryptoKey;
   anchor?: { kid: string; key: CryptoKey };
   anchorKeys: Map<string, CryptoKey>;
   mailer?: GuestMailer;
@@ -125,9 +129,10 @@ function loadSecrets(env: Env): Promise<Secrets> {
   const value = (async (): Promise<Secrets> => {
     const out: Secrets = { anchorKeys: new Map() };
     try {
-      if (env.CANDOR_KEK && env.CANDOR_HMAC_KEY) out.keys = { hmac: await hmacKey(env.CANDOR_HMAC_KEY), ring: await parseKeyring(env.CANDOR_KEK) };
+      if (env.CANDOR_HMAC_KEY) out.hmac = await hmacKey(env.CANDOR_HMAC_KEY);
+      if (env.CANDOR_KEK && out.hmac) out.keys = { hmac: out.hmac, ring: await parseKeyring(env.CANDOR_KEK) };
     } catch (err) {
-      log.error("CANDOR_KEK or CANDOR_HMAC_KEY is malformed; the portal takes no requests", errorFields(err));
+      log.error("CANDOR_KEK or CANDOR_HMAC_KEY is malformed; the portal takes no requests and members cannot sign in", errorFields(err));
     }
     try {
       if (env.CANDOR_ANCHOR_KEY) {
@@ -149,11 +154,24 @@ function loadSecrets(env: Env): Promise<Secrets> {
   return value;
 }
 
+let idKeys: { issuer: string; keys: ReturnType<typeof issuerKeys> } | undefined;
+/**
+ * Members' sign-in: Candor's client at Accounts and the HMAC key. Without either, `/auth/login` says sign-in is
+ * not set up; nothing falls back to a fake. ID tokens are checked against the issuer's published keys.
+ */
+function signinFor(env: Env, secrets: Secrets): SignInConfig | undefined {
+  if (!env.CANDOR_CLIENT_ID || !env.CANDOR_CLIENT_SECRET || !secrets.hmac) return undefined;
+  const issuer = env.ISSUER || ADMETOS_ISSUER;
+  if (idKeys?.issuer !== issuer) idKeys = { issuer, keys: issuerKeys(issuer, { fetch: outbound }) };
+  return { issuer, clientId: env.CANDOR_CLIENT_ID, clientSecret: env.CANDOR_CLIENT_SECRET, key: secrets.hmac, idTokenKeys: idKeys.keys, fetch: outbound };
+}
+
 const handle = withTrace("candor", async (request: Request, env: Env, ctx: ExecutionContext) => {
   const { limiter, limits } = limitingFor(env);
   const drive = driveFor(env);
   const wallet = walletFor(env);
   const secrets = await loadSecrets(env);
+  const signin = signinFor(env, secrets);
   // No drafter is wired: LLM drafting needs a drafting agent Govern vouches for (ADR 0078 "Owner steps"), so an
   // opted-in workspace that asks for it is answered service_unavailable and the matcher still drafts.
   const { app } = createApp({
@@ -172,6 +190,7 @@ const handle = withTrace("candor", async (request: Request, env: Env, ctx: Execu
     ...(secrets.mailer ? { mailer: secrets.mailer } : {}),
     anchorKeys: secrets.anchorKeys,
     publicUrl: env.PUBLIC_URL,
+    ...(signin ? { signin } : {}),
   });
   return app.fetch(request, env, ctx);
 });

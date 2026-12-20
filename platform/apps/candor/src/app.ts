@@ -23,6 +23,9 @@ import { eraseViewer, exportViewer, findViewer, type GuestKeys } from "./viewers
 import type { Drafter } from "./drafting.js";
 import { unavailableWallet, type WalletPort } from "./meter.js";
 import { companyOsStatements, COMPANY_OS_SUBSCRIBED_TYPES, createReviews } from "./reviews.js";
+import { createSignIn, type SignInConfig } from "./signin.js";
+import { createMemberPages, objectPage } from "./memberpages.js";
+import { htmlPage, seeOther } from "./shell.js";
 
 const log = createLogger("candor");
 
@@ -35,8 +38,10 @@ const log = createLogger("candor");
  * access requests and grants, disclosures, viewers' data rights, the
  * access review and log verification. M5: security reviews (import, draft,
  * per-item approval, submit, export), the answer library, Company OS's
- * commits, and the review tools. Every answer carries the platform's security headers
- * and `no-store`; every refusal is one of the closed codes in errors.ts.
+ * commits, and the review tools. Sign-in and the member pages: `/auth/login`,
+ * `/auth/callback`, `/auth/logout` (src/signin.ts) and `/app` (src/memberpages.ts), and
+ * `/o/<kind>/<id>` as a page for a signed-in browser. Every answer carries the platform's
+ * security headers and `no-store`; every refusal is one of the closed codes in errors.ts.
  */
 export interface Deps {
   db: D1Database;
@@ -61,6 +66,8 @@ export interface Deps {
   wallet?: WalletPort;
   /** The LLM drafter (decision 13), used only for an opted-in workspace that asks. */
   drafter?: Drafter;
+  /** Members' browser sign-in with Accounts (src/signin.ts). Absent: `/auth/login` answers that it is not set up, and `/app` has no way in. */
+  signin?: SignInConfig;
   now?: () => number;
 }
 
@@ -95,6 +102,7 @@ export function createApp(deps: Deps) {
     ...(deps.keys ? { keys: deps.keys } : {}),
     ...(deps.mailer ? { mailer: deps.mailer } : {}),
   });
+  const signin = createSignIn({ db: deps.db, verifier: deps.verifier, config: deps.signin, publicUrl: deps.publicUrl ?? "https://candor.sh", now });
   const app = new Hono<Env>();
 
   app.use("*", async (c, next) => {
@@ -196,6 +204,19 @@ export function createApp(deps: Deps) {
   }
 
   app.get("/health", (c) => c.json({ ok: true, service: "candor" }));
+
+  // Members' browser sign-in (src/signin.ts) and their pages (src/memberpages.ts).
+  app.get("/", async (c) => {
+    if (await signin.member(c.req.raw)) return seeOther("/app");
+    return htmlPage(200, "Candor", `<h1>Candor</h1><p>Share security evidence under NDA, prove who saw it, and answer security reviews from approved sources.</p><p><a href="/auth/login">Sign in with Admetos</a></p>`);
+  });
+  app.get("/auth/login", async (c) => (await byAddress(c, "unauthenticated")) ?? signin.login(c.req.raw));
+  app.get("/auth/callback", async (c) => (await byAddress(c, "unauthenticated")) ?? signin.callback(c.req.raw));
+  app.post("/auth/logout", async (c) => (await byAddress(c, "unauthenticated")) ?? signin.logout(c.req.raw));
+  app.route(
+    "/app",
+    createMemberPages({ db: deps.db, signin, grants, trustPages, reviews, evidence, anchorKeys: deps.anchorKeys ?? new Map(), limit: (p) => byPrincipal(p, "member") }),
+  );
   app.get("/.well-known/admetos-app.json", (c) => c.json(deps.manifest as object));
 
   app.get("/v1/me", route("person_or_agent", (caller) => service.me(caller)));
@@ -342,6 +363,17 @@ export function createApp(deps: Deps) {
 
   // A declared object's URL (the manifest's `objects`, ADR 0015): what Accounts' resolver opens for an Inbox card.
   // A member's token reads where the record lives in Candor's API; the record must be in the caller's workspace.
+  // A browser (no bearer token) with a member's session gets the record's page; without one, a page request signs in first.
+  app.get("/o/:kind/:id", async (c, next) => {
+    if (c.req.header("authorization")) return next();
+    const m = await signin.member(c.req.raw);
+    if (m) {
+      const limited = await byPrincipal(m.principal, "member");
+      return limited ?? objectPage(deps.db, m, c.req.param("kind"), c.req.param("id"));
+    }
+    if ((c.req.header("accept") ?? "").includes("text/html")) return seeOther(`/auth/login?${new URLSearchParams({ return_to: new URL(c.req.url).pathname })}`);
+    return next();
+  });
   app.get("/o/:kind/:id", route("person", async (caller, _b, c) => {
     const kind = c.req.param("kind") as DeclaredNoun;
     const id = c.req.param("id") ?? "";
@@ -428,12 +460,15 @@ export function createApp(deps: Deps) {
       log.error("applying a delivery failed; the bus retries it", { eventId: e.id, type: e.type, orgId: e.orgid, ...errorFields(err) });
       return refuse(c, "service_unavailable", "try again");
     }
-    if (plan.retiredKid) deps.verifier.forget(plan.retiredKid);
+    if (plan.retiredKid) {
+      deps.verifier.forget(plan.retiredKid);
+      deps.signin?.idTokenKeys.forget?.(plan.retiredKid);
+    }
     if (plan.ignored) log.info("delivery acknowledged without change", { eventId: e.id, type: e.type, orgId: e.orgid, why: plan.ignored });
     return c.json({ ok: true });
   });
 
-  /** OIDC back-channel logout from Accounts: end the sessions the token names. */
+  /** OIDC back-channel logout from Accounts: end the sessions the token names (by `sid`, which sign-in stored), so `/app` lets them in no more. */
   app.post("/auth/backchannel-logout", async (c) => {
     const limited = await byAddress(c, "inbound");
     if (limited) return limited;

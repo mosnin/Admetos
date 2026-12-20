@@ -844,7 +844,8 @@ export function createPortal(deps: PortalDeps) {
 
 // ---- markup --------------------------------------------------------------------------------
 
-function paragraphs(text: string): string {
+/** Paragraphs of a section's body, escaped; the member pages' preview renders sections the same way. */
+export function paragraphs(text: string): string {
   return text
     .split(/\n{2,}/)
     .map((p) => p.trim())
@@ -863,7 +864,8 @@ function sessionBlock(org: Org, mine: { step: string; evidenceIds: string[] }, i
   return `<section class="mine"><h2>Your request</h2><p>${text}</p>${signOut}</section>`;
 }
 
-const BASE_CSS =
+/** The portal's stylesheet over the theme's variables; the member pages' preview of the trust page uses it too. */
+export const BASE_CSS =
   "*{box-sizing:border-box}body{margin:0;background:var(--cnd-bg);color:var(--cnd-text);font-family:var(--cnd-font);line-height:1.5}" +
   "main{max-width:52rem;margin:0 auto;padding:calc(var(--cnd-pad)*3) var(--cnd-pad)}footer{max-width:52rem;margin:0 auto;padding:var(--cnd-pad);font-size:.85rem}" +
   "h1{margin:0 0 .25rem}h2{margin-top:2rem}.muted{color:var(--cnd-muted)}.company{font-weight:600}" +
