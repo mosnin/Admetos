@@ -65,11 +65,14 @@ async function main() {
     const db = await mf.getD1Database("DB");
     for (const statement of migrations()) await db.prepare(statement).run();
     const jar = new Map();
-    async function request(path, form) {
+    async function request(path, form, document) {
       const headers = { cookie: [...jar].map(([k, v]) => k + "=" + v).join("; ") };
       const options = { redirect: "manual", headers };
       if (form) {
-        headers.origin = issuer;
+        // A native form POST under no-referrer serializes its Origin as null.
+        // Follow the policy of the page that supplied each form, including POST responses.
+        assert(document?.body.includes('action="' + path + '"'), "Missing form for " + path);
+        headers.origin = document.policy === "no-referrer" ? "null" : issuer;
         headers["content-type"] = "application/x-www-form-urlencoded";
         options.method = "POST";
         options.body = new URLSearchParams(form).toString();
@@ -81,29 +84,31 @@ async function main() {
       }
       const body = await res.text();
       assert(res.status < 500, "Unexpected server error on " + path);
-      return { status: res.status, loc: res.headers.get("location"), body };
+      return { status: res.status, loc: res.headers.get("location"), body, policy: res.headers.get("referrer-policy") };
     }
     // A cold request that never awaits auth initialization must not break subsequent calls.
     assert.equal((await request("/healthz")).status, 200);
-    assert.equal((await request("/login")).status, 200);
+    const login = await request("/login?next=%2Faccount");
+    assert.equal(login.status, 200);
     assert.equal((await request("/")).loc, "/login");
     const metadata = JSON.parse((await request("/.well-known/openid-configuration")).body);
     assert.equal(metadata.issuer, issuer);
     assert(JSON.parse((await request("/.well-known/jwks.json")).body).keys.length);
-    const start = await request("/login", { email, next: "/account" });
+    const start = await request("/login", { email, next: "/account" }, login);
     assert.equal(start.status, 200);
     assert.equal(messages.length, 1);
     assert.equal(messages[0].to, email);
     const code = messages[0].text.match(/^\d{6}/)[0];
-    const first = await request("/login/code", { email, code, next: "/account" });
+    const first = await request("/login/code", { email, code, next: "/account" }, start);
     assert.equal(first.loc, "/welcome?next=%2Faccount");
-    assert.equal((await request(first.loc)).status, 200);
-    const finish = await request("/welcome", { name: "Example Pilot", next: "/account" });
+    const welcome = await request(first.loc);
+    assert.equal(welcome.status, 200);
+    const finish = await request("/welcome", { name: "Example Pilot", next: "/account" }, welcome);
     assert.equal(finish.loc, "/account");
     const account = await request("/");
     assert.equal(account.status, 200);
     assert(account.body.includes("Example Pilot"));
-    const org = await request("/orgs", { name: "Pilot Workspace", slug: "pilot-workspace" });
+    const org = await request("/orgs", { name: "Pilot Workspace", slug: "pilot-workspace" }, account);
     assert.equal(org.loc, "/orgs/pilot-workspace");
     assert.equal((await request(org.loc)).status, 200);
     assert([403, 404].includes((await request("/operator/apps")).status));

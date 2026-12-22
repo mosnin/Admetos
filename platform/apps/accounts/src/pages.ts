@@ -108,13 +108,15 @@ function stepBar(step: { at: number; of: number } | undefined): string {
   ).join("")}</div>`;
 }
 
-function securityHeaders(csp = CSP) {
+function securityHeaders(csp = CSP, body = "") {
   return {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
     "content-security-policy": csp,
     "x-content-type-options": "nosniff",
-    "referrer-policy": "no-referrer",
+    // A form navigation with no-referrer sends Origin: null. Send only the origin,
+    // never the URL path or query, so the server can verify each same-origin POST.
+    "referrer-policy": /<form\b/i.test(body) ? "strict-origin" : "no-referrer",
   };
 }
 
@@ -125,11 +127,11 @@ export function page(title: string, body: string, status = 200, opts: { csp?: st
     const at = opts.step ? ` data-step="${Math.min(Math.max(opts.step.at, 0), opts.step.of - 1)}"` : "";
     const back = opts.back ? `<a class="ac-back" href="${esc(opts.back)}">Back</a>` : "";
     const html = `<!doctype html><html lang="en"><head>${meta}<meta name="color-scheme" content="light dark">${AUTH_STYLES}${AUTH_SCRIPTS}${opts.head ?? ""}</head><body class="ac" data-layout="auth"${at}><div class="ac-shell">${art(opts.app)}<div class="ac-main rounded-sheet"><div class="ac-col"><header class="ac-top">${BRAND}${back}</header>${stepBar(opts.step)}<main>${body}</main></div></div></div></body></html>`;
-    return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP) });
+    return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP, body) });
   }
   const head = `${SQUIRCLES}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
   const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}"><div class="ac-shell"><div class="ac-main"><header class="ac-top">${BRAND}</header><main>${body}</main></div></div></body></html>`;
-  return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP) });
+  return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP, body) });
 }
 
 export function hidden(name: string, value: string | undefined): string {

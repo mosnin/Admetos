@@ -1,14 +1,16 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CSP, SECURITY_HEADERS } from "@admetos/sdk/headers";
+import { DEFAULT_CSP, SECURITY_HEADERS, withSecurityHeaders } from "@admetos/sdk/headers";
+import { codePage, namePage, page, passwordPage } from "../src/pages.js";
 import { setup } from "./helpers.js";
 
 const BASE = SECURITY_HEADERS;
 
-function expectBaseline(res: Response, label: string) {
-  for (const name of ["strict-transport-security", "x-content-type-options", "x-frame-options", "permissions-policy", "referrer-policy"]) {
+function expectBaseline(res: Response, label: string, policy = BASE["referrer-policy"]) {
+  for (const name of ["strict-transport-security", "x-content-type-options", "x-frame-options", "permissions-policy"]) {
     expect(res.headers.get(name), `${label}: ${name}`).toBe(BASE[name]);
   }
+  expect(res.headers.get("referrer-policy"), label).toBe(policy);
   const csp = res.headers.get("content-security-policy") ?? "";
   expect(csp, `${label}: csp`).toContain("frame-ancestors 'none'");
   expect(csp, `${label}: csp`).toContain("default-src 'none'");
@@ -20,10 +22,24 @@ describe("security headers on every Accounts answer", () => {
     const res = await env.app.request("/login");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/^text\/html/);
-    expectBaseline(res, "GET /login");
+    expectBaseline(res, "GET /login", "strict-origin");
     // The page's own policy (same-origin styles), not the API default.
     expect(res.headers.get("content-security-policy")).toContain("style-src 'self'");
     expect(res.headers.get("content-security-policy")).not.toBe(DEFAULT_CSP);
+  });
+
+  it("preserves the browser origin for forms without disclosing the path or query", () => {
+    const email = "pilot@example.com";
+    for (const res of [
+      codePage({ email }),
+      passwordPage({ email }),
+      namePage({ next: "/account" }),
+      page("Account", '<form method="post" action="/orgs"></form>', 200, { layout: "console" }),
+    ]) {
+      expectBaseline(withSecurityHeaders(res), "form document", "strict-origin");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+    }
+    expectBaseline(withSecurityHeaders(page("Info", "<p>Read only</p>")), "no form");
   });
 
   it("JSON, redirects and Better Auth's own endpoints get the default set", async () => {
