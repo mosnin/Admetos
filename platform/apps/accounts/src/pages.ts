@@ -174,6 +174,7 @@ function workspaceName(o: { name: string; personal?: boolean | undefined }): str
  */
 const SCOPE_GROUPS: readonly { label: string; weight?: "money" | "acts" | "admin"; scopes: readonly string[] }[] = [
   { label: "About you", scopes: ["openid", "profile", "email", "offline_access"] },
+  { label: "Private Poggle", scopes: ["poggle:read", "poggle:checkpoint"] },
   { label: "The workspace", scopes: ["org:read", "events:read", "events:subscribe", "context:read", "agents:read", "connections:read", "realtime:subscribe", "messaging:read"] },
   { label: "Money", weight: "money", scopes: ["wallet:read", "wallet:charge", "cards:pay", "research:read", "research:run", "catalog:call"] },
   { label: "Acting for you", weight: "acts", scopes: ["events:publish", "context:write", "agents:act", "connections:use", "messaging:send"] },

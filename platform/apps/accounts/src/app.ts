@@ -1,3 +1,5 @@
+import { openLibrary, libraryView } from "./library.js";
+import { handleLibrary, metadata, permissions } from "./library-mcp.js";
 import { downloadBox, pogglePage, type PoggleReader } from "./poggle.js";
 import { productPage } from "./products.js";
 import { missionPage } from "./mission.js";
@@ -273,6 +275,7 @@ export interface AppOptions {
   /** The card vault (apps/cards, ADR 0036), over its service binding. Absent: no Cards pages or links. */
   cards?: CardsVaultService;
   poggle?: PoggleReader;
+  library?: D1Database;
   /** Who may use `/operator/*`: the same list that may manage OAuth clients (auth.ts). Absent: nobody. */
   operators?: Pick<AuthEnv, "OPERATOR_USER_IDS" | "PLATFORM_OWNER_IDS">;
   /** How `/operator/apps` fetches a manifest. Defaults to the global fetch and DNS over HTTPS. */
@@ -650,7 +653,14 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     // An MCP client names the gateway address it connects to, `<origin>/<org slug>`:
     // that is the gateway's one audience, in that org (ADR 0012).
     const resources = url.searchParams.getAll("resource");
-    const gateway = resources.map((r) => gatewayResource(r, mcpOrigin));
+    const personal = options.library && resources.includes(origin + "/mcp");
+    if (personal) {
+      if (resources.length !== 1 || !clientId || !(await isMcpClient((await auth.$context).adapter, clientId))) return c.json({error:"invalid_target"},400);
+      const requested=(url.searchParams.get("scope")??"").split(/\s+/).filter(Boolean);
+      if (requested.some(s=>!permissions.includes(s))) return c.json({error:"invalid_scope"},400);
+      url.searchParams.set("scope", [...new Set(["openid","poggle:read",...requested])].join(" "));
+    }
+    const gateway = resources.map((r) => personal ? {slug:undefined} : gatewayResource(r, mcpOrigin));
     if (gateway.some(Boolean)) {
       url.searchParams.delete("resource");
       resources.forEach((r, i) => url.searchParams.append("resource", gateway[i] ? MCP_AUDIENCE : r));
@@ -1192,7 +1202,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const form = (req.headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded");
     const params = form ? new URLSearchParams(await req.clone().text()) : null;
     const clientId = params?.get("client_id") ?? basicClientId(req.headers.get("authorization"));
-    const res = params && clientId ? await tokenGrant(auth, req, params, clientId, mcpOrigin) : await auth.handler(req);
+    const res = params && clientId ? await tokenGrant(auth, req, params, clientId, mcpOrigin, options.library ? origin + "/mcp" : undefined) : await auth.handler(req);
     if (!(await failedGrant(res))) return res;
     const key = `grant-failure:client:${(params?.get("grant_type") ?? "unknown").slice(0, 128)}:${(clientId ?? "none").slice(0, 128)}`;
     if (await allow(key, GRANT_FAILURES_MAX, GRANT_FAILURES_WINDOW_SECONDS)) return res;
@@ -1224,6 +1234,38 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   // The installed apps the gateway may reach for the bearer of a gateway token, with
   // the scopes an exchange would give there. Only ever presented to its own issuer.
+  if(options.library){
+    app.get("/.well-known/oauth-protected-resource/mcp", c=>c.json(metadata(origin),200,{"cache-control":"no-store","access-control-allow-origin":"*"}));
+    app.all("/mcp",async c=>{
+      c.header("cache-control","private, no-store");
+      const from=c.req.header("origin");
+      if(from && ![origin,"https://chatgpt.com","https://claude.ai"].includes(from))return c.text("Forbidden",403);
+      if(from){
+        c.header("access-control-allow-origin",from);c.header("vary","Origin");
+        c.header("access-control-allow-methods","GET, POST, OPTIONS");
+        c.header("access-control-allow-headers","authorization, content-type, accept, mcp-protocol-version");
+        c.header("access-control-expose-headers","www-authenticate");
+      }
+      if(c.req.method==="OPTIONS")return c.body(null,204);
+      const unauthorized=()=>c.json({error:"invalid_token"},401,{"www-authenticate":'Bearer resource_metadata="'+origin+'/.well-known/oauth-protected-resource/mcp", scope="poggle:read"'});
+      const token=/^Bearer (\S+)$/i.exec(c.req.header("authorization")??"")?.[1];
+      if(!token)return unauthorized();
+      const db=(await auth.$context).adapter;
+      try{
+        const jwks=createLocalJWKSet((await auth.api.getJwks()) as unknown as JSONWebKeySet);
+        const sub=await resolveSubject(db,await verifyGatewayToken(token,jwks,issuer));
+        if(sub.kind!=="person"||!sub.scopes.includes("poggle:read")||sub.org.role!=="owner"||!isPlatformOwner(options.operators,sub.userId)||!await isMcpClient(db,sub.clientId))return c.json({error:"insufficient_scope"},403);
+        const personal=(await listUserOrgs(db,sub.userId)).find(o=>o.personal && o.id===sub.org.id);
+        if(!personal)return c.json({error:"select_personal_workspace"},403);
+        const lib=await openLibrary(options.library!,personal.id,sub.userId);
+        if(!lib)return notFound(c);
+        const response=await handleLibrary(c.req.raw,lib,sub.scopes.includes("poggle:checkpoint"));
+        response.headers.set("cache-control","private, no-store");
+        if(from){response.headers.set("access-control-allow-origin",from);response.headers.set("vary","Origin")}
+        return response;
+      }catch(e){if(e instanceof Refused)return unauthorized();throw e}
+    });
+  }
   app.get("/mcp/apps", async (c) => {
     const bearer = /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
     const unauthorized = (description: string) =>
@@ -1370,9 +1412,13 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const poggle = owner && space.personal && claim.role === "owner" ? options.poggle : undefined;
     const product = c.req.param("product");
     const mode = url.searchParams.get("view");
-    if (product === "poggle" && (mode === "context" || mode === "export")) {
+    if (product === "poggle" && (mode === "context" || mode === "export" || mode === "briefs")) {
       c.header("cache-control", "private, no-store");
       if (!poggle) return notFound(c);
+      if(options.library && mode!=="briefs" && !url.searchParams.has("note") && !url.searchParams.has("area")){
+        const lib=await openLibrary(options.library,space.id,user.id);
+        if(lib)return mode==="export" ? lib.archive() : libraryView(lib,space.slug,url.searchParams);
+      }
       const data = await poggle(space.id, user.id, mode === "export");
       if (!data) return notFound(c);
       if (mode === "export") return downloadBox(data);

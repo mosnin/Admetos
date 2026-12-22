@@ -139,7 +139,7 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
     app: createApp(auth, env.ISSUER, {
       mailer,
       operators: env,
-      ...(env.POGGLE_CONTEXT ? { poggle: poggleReader(env.POGGLE_CONTEXT) } : {}),
+      ...(env.POGGLE_CONTEXT ? { poggle: poggleReader(env.POGGLE_CONTEXT), library: env.POGGLE_CONTEXT } : {}),
       ...(env.MCP_ORIGIN ? { mcpOrigin: env.MCP_ORIGIN } : {}),
       ...(activity ? { activity: { ...activity, fetch: tracedFetch(fetch) } } : {}),
       ...(env.GATEWAY_METERS ? { autonomy: env.GATEWAY_METERS } : {}),

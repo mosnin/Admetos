@@ -63,3 +63,5 @@
   .ad-rail .ad-menu:popover-open { animation:ad-slide 190ms cubic-bezier(.2,.7,.3,1); }
   @keyframes ad-slide { from { transform:translateX(-100%); } }
 }
+
+.poggle-body {padding:clamp(16px,4vw,42px);overflow-wrap:anywhere;line-height:1.65;max-inline-size:100%}.poggle-body p,.poggle-body h3{max-width:82ch;margin-inline:auto;white-space:pre-wrap}.poggle-body h3{margin-top:1.75em}.ui-row-meta{overflow-wrap:anywhere}

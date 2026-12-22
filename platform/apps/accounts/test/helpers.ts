@@ -67,6 +67,7 @@ export async function setup(
     connections?: AppOptions["connections"];
     autonomy?: AppOptions["autonomy"];
     poggle?: AppOptions["poggle"];
+    library?: D1Database;
     cards?: AppOptions["cards"];
     wallet?: AppOptions["wallet"];
     messaging?: AppOptions["messaging"];

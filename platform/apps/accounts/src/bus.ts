@@ -64,13 +64,13 @@ import { gatewayResource, isMcpClient } from "./mcp.js";
  * ADR 0035, with `CONNECTIONS_SCOPES`) follow them, for a manifest that
  * requests one of their scopes.
  */
-export async function tokenGrant(auth: Auth, req: Request, params: URLSearchParams, clientId: string, mcpOrigin = MCP_ORIGIN): Promise<Response> {
+export async function tokenGrant(auth: Auth, req: Request, params: URLSearchParams, clientId: string, mcpOrigin = MCP_ORIGIN, personalResource?: string): Promise<Response> {
   if (params.get("grant_type") === "client_credentials") return machineGrant(auth, req, params, clientId);
   // Agent tokens, token exchange and access keys name their audience and are checked whole by their grants (agents.ts, mcp.ts, access-keys.ts).
   const grant = params.get("grant_type");
   if (grant === AGENT_TOKEN_GRANT || grant === TOKEN_EXCHANGE_GRANT || grant === MCP_ACCESS_KEY_GRANT) return auth.handler(req);
   // An MCP client names the gateway address it connects to; that is the gateway's one audience (ADR 0012).
-  const resources = params.getAll("resource").map((r) => (gatewayResource(r, mcpOrigin) ? MCP_AUDIENCE : r));
+  const resources = params.getAll("resource").map((r) => ((r === personalResource || gatewayResource(r, mcpOrigin)) ? MCP_AUDIENCE : r));
   params.delete("resource");
   for (const r of resources) params.append("resource", r);
   if (resources.includes(MCP_AUDIENCE) && (await isAgentLayerClient(auth, clientId))) return agentsGatewayRefresh(auth, req, params, clientId, resources);
