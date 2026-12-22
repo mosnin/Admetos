@@ -25,6 +25,8 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
     return go(url.href, 308);
   }
   const p = url.pathname;
+  if (p === "/app") return read ? go("/dashboard") : closed(405);
+  if (p === "/orgs" && read) return go("/dashboard/workspaces");
   if (p === "/sign-in" || p === "/signup") return read ? go("/dashboard") : closed(405);
   // Even asset-like paths below /admin belong exclusively to Accounts.
   if (p === "/admin" || p.startsWith("/admin/")) return env.ACCOUNTS.fetch(request);
@@ -42,8 +44,11 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
   }
   if (web.test(p)) {
     if (env.DASHBOARD_READY !== "true" || !env.WEB) {
-      // Accounts serves the native workspace overview while the separate OAuth client is offline.
-      if (read && (p === "/dashboard" || p === "/dashboard/" || p === "/dashboard/new")) return env.ACCOUNTS.fetch(request);
+      // Accounts serves the native workspace pages while the separate OAuth client is offline.
+      if (read && p.startsWith("/dashboard/") && p !== "/dashboard/" && p.endsWith("/")) {
+        return go(p.replace(/\/+$/, "") + url.search);
+      }
+      if (read && (p === "/dashboard" || p === "/dashboard/" || /^\/dashboard\/(?:new|workspaces|agents|activity|approvals|products(?:\/[a-z0-9_-]+)?)$/.test(p))) return env.ACCOUNTS.fetch(request);
       if (read && (p === "/auth/login" || p.startsWith("/dashboard/"))) return go("/dashboard");
       return closed(503);
     }

@@ -13,11 +13,20 @@ describe("apex", () => {
     expect((await visit("/auth/callback")).status).toBe(503);
     expect(await (await visit("/dashboard")).text()).toBe("accounts|"+origin+"/dashboard|true");
   });
-  it.each(["/dashboard/new","/assets/platform.css","/admin","/admin/users/example","/admin/example.html","/login","/welcome","/orgs","/.well-known/jwks.json","/oauth2/token","/assets/auth.css"])("routes %s to Accounts", async p => {
+  it.each(["/dashboard/workspaces","/dashboard/products","/dashboard/products/govern","/dashboard/agents?org=example","/dashboard/activity","/dashboard/approvals","/dashboard/new","/assets/platform.css","/admin","/admin/users/example","/admin/example.html","/login","/welcome","/.well-known/jwks.json","/oauth2/token","/assets/auth.css"])("routes %s to Accounts", async p => {
     expect(await (await visit(p)).text()).toBe("accounts|"+origin+p+"|true");
+  });
+  it("normalizes native paths without losing the selected workspace", async () => {
+    const path = "/dashboard/products/govern///?org=team";
+    expect((await visit(path)).headers.get("location")).toBe("/dashboard/products/govern?org=team");
+    expect((await visit(path,env,"POST")).status).toBe(503);
+    expect(await (await visit(path,{ ...env, DASHBOARD_READY:"true" })).text()).toBe("web|"+origin+"/|false");
   });
   it("keeps Accounts at /account and retains its cookie", async () => {
     expect(await (await visit("/account")).text()).toBe("accounts|"+origin+"/|true");
+    expect((await visit("/orgs")).headers.get("location")).toBe("/dashboard/workspaces");
+    expect(await (await visit("/orgs",env,"POST")).text()).toBe("accounts|"+origin+"/orgs|true");
+    expect((await visit("/app")).headers.get("location")).toBe("/dashboard");
     expect((await visit("/signup")).headers.get("location")).toBe("/dashboard");
   });
   it("normalizes only the expected host for public reads", async () => {

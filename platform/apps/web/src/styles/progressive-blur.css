@@ -122,14 +122,8 @@
 
 /* Align with the content column. Mobile navigation and menus paint above layer 10. */
 body.platform > .progressive-blur { left: 232px; }
-body.platform > aside {
-  background-color: var(--fu-page);
-  background-image: linear-gradient(160deg, color-mix(in srgb, var(--fu-accent) 8%, var(--fu-page)), var(--fu-page) 47%);
-  z-index: 11;
-}
 @media (max-width: 950px) {
   body.platform > .progressive-blur { left: 0; }
-  body.platform > aside { position: relative; }
 }
 body.platform main .ui-view { padding-bottom: max(106px, env(safe-area-inset-bottom)); }
 .ac[data-layout="console"] main { padding-bottom: max(106px, env(safe-area-inset-bottom)); }

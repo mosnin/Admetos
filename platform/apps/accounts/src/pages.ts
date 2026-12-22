@@ -1,3 +1,5 @@
+import { floorArt } from "../../../packages/site-kit/src/gradient-floor.js";
+import { navigation, navigationStyle } from "./navigation.js";
 import { edges, edgeStyle } from "./edges.js";
 import { SCOPES, parseScopes } from "@admetos/contracts";
 import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
@@ -10,10 +12,9 @@ import { brandLogo } from "./brand-logo.js";
  * stylesheets and optional same-origin enhancements.
  *
  * The frame is the skin's markup contract: `body.ac[data-layout]`, `.ac-shell`,
- * `.ac-art`, `.ac-main`, `header.ac-top` with `.ac-brand`, then `main`. The
- * skin itself (/assets/skin/) is built from a licensed theme in a private
- * repository and copied in at deploy; /assets/base.css is a public fallback,
- * in a CSS layer so the skin always wins over it.
+ * `.ac-main` and `main`. Auth adds `.ac-art` and `header.ac-top` with `.ac-brand`.
+ * The console shares the dashboard sidebar. Both layouts load the public base
+ * layer first so the component styles can override it.
  */
 
 export function esc(value: string): string {
@@ -54,7 +55,7 @@ const TABS_SCRIPT = `<script src="/assets/tabs.js" defer></script>`;
 /** `auth`: sign-in and every step around it. `console`: the signed-in pages. */
 export type Layout = "auth" | "console";
 
-const STYLES = `<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/skin/accounts.css"><link rel="stylesheet" href="/assets/console.css">`;
+const STYLES = `<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/console.css">`;
 /**
  * The sign-in pages draw in Admetos's own public styles (auth.css, after Podium's sign-in), not the console's
  * licensed skin. Two same-origin scripts, both optional: auth.js runs the shader light, the step direction and
@@ -78,7 +79,7 @@ export interface AuthFrame {
 }
 
 /** The apps one Admetos account opens (docs/product-map.md), drawn as letter tiles, never their logos. */
-export const ART_APPS = ["Operate", "Podium", "Pipes", "Stored", "Cadre", "Scalar"] as const;
+export const ART_APPS = ["Operate", "Podium", "Fabric1", "Stored", "Cadre", "Scalar"] as const;
 
 /**
  * The art half (Podium's sign-in): shader light, and on it the one thing Accounts does, one account that opens
@@ -92,7 +93,7 @@ function art(app: string | undefined): string {
   const apps: string[] = asked && !known ? [asked, ...ART_APPS.slice(0, 5)] : [...ART_APPS];
   const tiles = apps
     .map((name) => {
-      const slug = ART_APPS.find((a) => a === name)?.toLowerCase();
+      const slug = name === "Fabric1" ? "pipes" : ART_APPS.find((a) => a === name)?.toLowerCase();
       const on = asked !== undefined && name.toLowerCase() === asked.toLowerCase();
       return `<li${on ? " data-on" : ""}><span class="ac-app-mark"${slug ? ` data-app="${slug}"` : ""}>${esc(([...name][0] ?? "").toUpperCase())}</span><span class="ac-app-name">${esc(name)}</span></li>`;
     })
@@ -121,17 +122,20 @@ export function securityHeaders(csp = CSP, body = "") {
   };
 }
 
-export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout } & AuthFrame = {}): Response {
+export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout; owner?: boolean; workspace?: string } & AuthFrame = {}): Response {
   const layout = opts.layout ?? "auth";
   const meta = `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>`;
   if (layout === "auth") {
+    const entrance = /action="\/(?:login(?:\/[^"]*)?|welcome|verify|two-factor)"/.test(body);
+    const light = entrance ? '<link rel="stylesheet" href="/assets/floor.css"><script src="/assets/floor.js" defer></script>' : "";
+    const floor = entrance ? `<div class="ui-gf" aria-hidden="true">${floorArt()}</div>` : "";
     const at = opts.step ? ` data-step="${Math.min(Math.max(opts.step.at, 0), opts.step.of - 1)}"` : "";
     const back = opts.back ? `<a class="ac-back" href="${esc(opts.back)}">Back</a>` : "";
-    const html = `<!doctype html><html lang="en"><head>${meta}<meta name="color-scheme" content="light dark">${AUTH_STYLES}${AUTH_SCRIPTS}${opts.head ?? ""}</head><body class="ac" data-layout="auth"${at}><div class="ac-shell">${art(opts.app)}<div class="ac-main rounded-sheet"><div class="ac-col"><header class="ac-top">${BRAND}${back}</header>${stepBar(opts.step)}<main>${body}</main></div></div></div></body></html>`;
+    const html = `<!doctype html><html lang="en"><head>${meta}<meta name="color-scheme" content="light dark">${AUTH_STYLES}${AUTH_SCRIPTS}${light}${opts.head ?? ""}</head><body class="ac" data-layout="auth"${at}><div class="ac-shell">${art(opts.app)}<div class="ac-main rounded-sheet">${floor}<div class="ac-col"><header class="ac-top">${BRAND}${back}</header>${stepBar(opts.step)}<main>${body}</main></div></div></div></body></html>`;
     return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP, body) });
   }
-  const head = `${edgeStyle}${SQUIRCLES}${FEEDBACK}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
-  const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}"><div class="ac-shell"><div class="ac-main"><header class="ac-top">${BRAND}<a href="/dashboard">Dashboard</a></header><main>${body}</main></div></div>${edges}</body></html>`;
+  const head = `${edgeStyle}${navigationStyle}${SQUIRCLES}${FEEDBACK}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
+  const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}">${navigation(opts.workspace ? "team" : "", opts.owner, false, opts.workspace)}<div class="ac-shell"><div class="ac-main"><main>${body}</main></div></div>${edges}</body></html>`;
   return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP, body) });
 }
 
@@ -459,7 +463,6 @@ ${opts.hasPassword ? `<p><label for="two-factor-password">Password</label><br><i
     "Your account",
     `<h1>${esc(opts.name)}</h1>
 <p>${esc(opts.email)}</p>
-<p><a href="/dashboard">Open dashboard</a>${opts.platformOwner ? ' · <a href="/admin">Platform administration</a>' : ""}</p>
 ${error(opts.error)}${notice(opts.notice)}
 <section hidden id="feedback" aria-label="Sound and touch">
 <h2>Sound and touch</h2>
@@ -492,7 +495,7 @@ ${opts.messaging ? `<h2>Messaging</h2>\n<p><a href="/messaging">Text your agents
 <details${opts.eraseError ? " open" : ""}><summary>Delete account</summary>${erase}</details>
 ${signOut()}`,
     status,
-    { layout: "console", head: '<link rel="stylesheet" href="/assets/feedback.css">' },
+    { layout: "console", owner: opts.platformOwner, head: '<link rel="stylesheet" href="/assets/feedback.css">' },
   );
 }
 
@@ -786,7 +789,7 @@ export function orgPage(
     opts.org.name,
     view({ title: opts.org.name, ...(opts.org.personal ? { answer: "Personal workspace" } : {}), toolsHtml: nav, bodyHtml: body, stack: true }),
     status,
-    manager ? { layout: "console", head: `<script src="/assets/members.js" defer></script>` } : { layout: "console" },
+    { layout: "console", workspace: opts.org.slug, head: manager ? `<script src="/assets/members.js" defer></script>` : undefined },
   );
 }
 
@@ -1266,7 +1269,7 @@ ${opts.unavailable ? `<p role="alert" id="activity-error">Activity is unavailabl
   );
 }
 
-const AUDIT_LABEL: Record<AuditAction, string> = {
+export const AUDIT_LABEL: Record<AuditAction, string> = {
   sign_in: "Signed in",
   "sign_in.failed": "Sign-in failed",
   "sign_in.locked": "Sign-in refused, too many tries",

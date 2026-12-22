@@ -1,0 +1,65 @@
+/* Both signed in layouts share a rail. The compact menu is an auto popover. */
+.ac[data-layout="console"] {
+  display:grid; grid-template-columns:232px minmax(0,1fr); margin:0;
+  min-height:100dvh; color:var(--ui-ink); background:var(--ui-surface);
+}
+.ac[data-layout="console"] > .ac-shell { min-width:0; }
+.ac[data-layout="console"] > .progressive-blur { left:232px; }
+.ac .ad-rail {
+  --rail:var(--fu-page,var(--ui-canvas));
+  --rail-accent:var(--fu-accent,var(--ui-accent));
+  --rail-line:var(--fu-line,var(--ui-line));
+  position:sticky; top:0; z-index:11; height:100dvh; min-width:0;
+  background-color:var(--rail);
+  background-image:linear-gradient(160deg,color-mix(in srgb,var(--rail-accent) 8%,var(--rail)),var(--rail) 47%);
+  font:14px/1.45 Geist,system-ui,sans-serif; letter-spacing:-.015em; color:var(--ui-ink);
+}
+.ad-rail *, .ad-rail { box-sizing:border-box; }
+.ad-rail .ad-mobile, .ad-rail .ad-top button { display:none; }
+.ad-rail .ad-menu {
+  height:100%; width:100%; max-width:none; max-height:none; overflow-y:auto;
+  padding:0; margin:0; border:none; color:inherit; background:transparent;
+}
+.ad-rail .ad-menu:is(:not([popover]),:popover-open) { display:flex; flex-direction:column; }
+.ad-rail .ad-top { display:flex; align-items:center; justify-content:space-between; min-height:60px; padding:0 18px; border-bottom:1px solid var(--rail-line); }
+.ad-logo img { border-radius:50%; }
+.ad-rail .ad-logo { display:flex; align-items:center; gap:9px; color:inherit; font-size:19px; letter-spacing:-.05em; font-weight:550; text-decoration:none; }
+.ad-rail [role=navigation], .ad-rail .ad-exit { padding:0 14px; }
+.ad-rail [role=navigation] { display:grid; gap:2px; padding-bottom:18px; }
+.ad-rail [role=navigation] > span { color:var(--ui-ink-2); margin:22px 10px 6px; font-size:11px; text-transform:uppercase; letter-spacing:.105em; }
+.ad-rail [role=navigation] a, .ad-rail button {
+  display:flex; align-items:center; justify-content:flex-start; gap:10px; min-height:40px; padding:8px 10px;
+  border:1px solid transparent; border-radius:9px; font:inherit; background:none;
+  cursor:pointer; color:var(--ui-ink-2); text-decoration:none;
+}
+.ad-rail :is([role=navigation] a,button):hover { color:var(--ui-ink); background:var(--ui-hover); }
+.ad-rail [role=navigation] a[aria-current] {
+  color:var(--ui-ink); background:var(--ui-surface); border-color:var(--rail-line); box-shadow:0 1px 3px #00000008;
+}
+.ad-rail [aria-current] svg { color:var(--rail-accent); }
+.ad-rail .ad-exit { margin:auto 0 16px; }
+.ad-rail :is(a,button):focus-visible { outline:2px solid var(--rail-accent); outline-offset:2px; }
+@media (max-width:950px) {
+  .ac[data-layout="console"] { display:block; }
+  .ac[data-layout="console"] > .progressive-blur { left:0; }
+  body.ac .ad-rail { position:relative; height:auto; border-bottom:1px solid var(--rail-line); }
+  .ad-mobile .ad-logo::before {
+    content:""; width:28px; height:28px; border-radius:50%; background:url(/brand-mark-96.png) center/cover;
+  }
+  .ad-rail:has([popover]) .ad-mobile {
+    display:flex; align-items:center; justify-content:space-between; padding:6px 16px 6px 8px;
+  }
+  .ad-rail .ad-menu[popover] {
+    position:fixed; inset:0 auto 0 0; width:min(306px,88vw); height:100dvh; overscroll-behavior:contain;
+    padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); background:inherit; border-right:1px solid var(--rail-line);
+  }
+  .ad-rail .ad-menu::backdrop { background:rgb(9 16 34 / .28); }
+  .ad-rail .ad-menu[popover] .ad-top button { display:flex; }
+  .ad-rail button, .ad-rail [role=navigation] a { min-height:44px; }
+  .ad-rail .ad-menu:not([popover]) [role=navigation] { display:flex; flex-wrap:wrap; padding:6px; }
+  .ad-rail .ad-menu:not([popover]) [role=navigation] > span { display:none; }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .ad-rail .ad-menu:popover-open { animation:ad-slide 190ms cubic-bezier(.2,.7,.3,1); }
+  @keyframes ad-slide { from { transform:translateX(-100%); } }
+}

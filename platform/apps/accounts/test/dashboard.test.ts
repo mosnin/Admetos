@@ -1,5 +1,7 @@
+import { bindAgent } from "../src/agents.js";
+import type { AutonomySource } from "../src/autonomy.js";
 import { describe, expect, it } from "vitest";
-import { Browser, cheapPasswordHasher, ISSUER, lastCode, location, person, setup } from "./helpers.js";
+import { Browser, cheapPasswordHasher, ISSUER, lastCode, location, org, person, setup } from "./helpers.js";
 
 describe("native dashboard", () => {
   it("sends visitors back to the overview and uses one private shell", async () => {
@@ -88,4 +90,78 @@ it("only hands off the button geometry on successful first setup at the dashboar
   expect((await browser.post("/welcome",{...input,name:" "})).status).toBe(400);
   expect(location(await browser.post("/welcome",input))).toBe(ISSUER+"/dashboard#arrival="+input.entrance);
   expect(location(await browser.post("/welcome",input))).toBe(ISSUER+"/dashboard");
+});
+
+describe("workspace navigation", () => {
+  it("keeps each destination through sign in, and the floor away from signed in data", async () => {
+    const env = await setup({ passwordHasher:cheapPasswordHasher });
+    const guest = new Browser(env);
+    const login = await (await guest.fetch("/login")).text();
+    expect(login).toContain('class="ui-gf" aria-hidden="true"');
+    expect(login).toContain("ui-gf-light");
+    expect(login).toContain('/assets/floor.js');
+    for (const path of ["/dashboard/products","/dashboard/products/govern","/dashboard/workspaces","/dashboard/agents?org=pilot","/dashboard/approvals","/dashboard/activity"]) {
+      expect(location(await guest.fetch(path))).toBe(ISSUER+"/login?next="+encodeURIComponent(path));
+    }
+    const me = await person(env,"visitor@example.com");
+    for (const path of ["/dashboard","/","/dashboard/products","/dashboard/agents","/dashboard/activity","/dashboard/approvals","/dashboard/workspaces"]) {
+      const page = await me.browser.fetch(path);
+      expect(page.status).toBe(200);
+      const html = await page.text();
+      expect(html.match(/id="ad-menu"/g)).toHaveLength(1);
+      expect(html).toContain('aria-label="Open sidebar"');
+      expect(html).not.toContain('/assets/floor.js');
+      expect(html).not.toContain('/assets/skin/accounts.css');
+      expect(html.match(/<img [^>]*src="\/brand-mark-96.png"/g)).toHaveLength(1);
+      expect(html).not.toContain('href="/admin"');
+    }
+  });
+
+  it("distinguishes catalog entries from grants, scopes the roster and protects the ledger", async () => {
+    const reports:string[] = [];
+    const gateway:AutonomySource = {
+      async report(id) { reports.push(id); return null; },
+      async decisions(orgId) {
+        const entry = { id:"decision",orgId,at:"2026-12-21T02:04:06Z",principal:{kind:"agent",id:"agt_test"},
+          app:"govern",tool:"review_request",action:{effect:"write",irreversible:false,areas:[],declared:true},
+          decision:"require_approval",reasons:[],obligations:[],argumentsHash:"private-hash",traceId:"sensitive",
+          handle:"apr_example",status:"held",expiresAt:new Date(Date.now()+60000).toISOString() };
+        return [entry,{...entry,orgId:"other",tool:"must_not_appear"}];
+      },
+    };
+    const env = await setup({ passwordHasher:cheapPasswordHasher, autonomy:gateway });
+    const team = await org(env,"pilot");
+    const db = (await env.auth.$context).adapter;
+    await bindAgent(db,{orgId:team.id,agentId:"agt_test",name:"Review <bot>",appId:"govern"});
+    await bindAgent(db,{orgId:team.id,agentId:"agt_other",name:"Other bot",appId:"govern"});
+    const read = async (path:string, owner=false) => {
+      const r=await (owner ? team.owner : team.member).browser.fetch("/dashboard/"+path);
+      expect(r.status).toBe(200);
+      return r.text();
+    };
+    const product = await read("products/govern?org=pilot");
+    expect(product).toContain("Not connected");
+    expect(product).not.toContain("/install?");
+    env.sqlite.prepare("insert into appInstallation(id,organizationId,appId,scopes,status,installedBy,createdAt,updatedAt) values('test',?,'govern','[]','active',?,1,1)").run(team.id,team.owner.id);
+    const installed = await read("products?org=pilot&category=connected");
+    expect(installed).toContain("/dashboard/products/govern?org=pilot");
+    expect(installed).not.toContain("/dashboard/products/operate");
+    expect(await read("products/govern?org=pilot")).toContain("View access");
+    expect(await read("products/govern?org=pilot",true)).toContain("Manage access");
+    const fleet = await read("agents?org=pilot&filter=waiting");
+    expect(fleet).toContain("Review &lt;bot&gt;");
+    expect(fleet).not.toContain("Other bot");
+    expect(fleet).toContain("/orgs/pilot/approvals/apr_example");
+    expect(fleet).not.toMatch(/must_not_appear|private-hash|sensitive|<bot>/);
+    expect(await read("agents?org=pilot&agent=agt_other")).not.toContain("review_request");
+    expect(await read("activity?org=pilot")).not.toContain("Full audit log");
+    expect(reports).toHaveLength(0);
+    expect(await read("activity?org=pilot",true)).toContain("/orgs/pilot/audit");
+    await read("agents?org=pilot",true);
+    expect(reports).toEqual([team.id]);
+    const outside=await person(env,"outside@example.com");
+    for (const view of ["products","agents","activity","approvals"]) {
+      expect((await outside.browser.fetch("/dashboard/"+view+"?org=pilot")).status).toBe(403);
+    }
+  });
 });

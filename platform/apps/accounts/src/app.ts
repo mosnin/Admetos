@@ -1,3 +1,5 @@
+import { productPage } from "./products.js";
+import { missionPage } from "./mission.js";
 import { dashboard } from "./dashboard.js";
 import { platformStyle } from "./platform-style.js";
 import { geist } from "./geist.js";
@@ -80,6 +82,7 @@ import {
   andList,
   activityFragment,
   activityPage,
+  esc,
   connectionPage,
   connectionsPage,
   type ConnectionRow,
@@ -1334,11 +1337,44 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   async function overview(c: Context) {
     const user = await verifiedUser(c, c.req.path);
     if (user instanceof Response) return user;
-    return dashboard(auth.security.db, user, isPlatformOwner(options.operators, user.id), c.req.path === "/dashboard/new");
+    return dashboard(auth.security.db, user, isPlatformOwner(options.operators, user.id), {
+      create: c.req.path === "/dashboard/new",
+      directoryOnly: c.req.path === "/dashboard/workspaces",
+    });
   }
   app.get("/dashboard", overview);
   app.get("/dashboard/", overview);
   app.get("/dashboard/new", overview);
+  app.get("/dashboard/workspaces", overview);
+
+  async function workspacePage(c: Context) {
+    const url = new URL(c.req.url);
+    const user = await verifiedUser(c, url.pathname + url.search);
+    if (user instanceof Response) return user;
+    const db = (await auth.$context).adapter;
+    const spaces = await listUserOrgs(db, user.id);
+    const requested = c.req.query("org");
+    const space = requested === undefined ? spaces[0] : spaces.find(s => s.slug === requested);
+    if (!space) return requested === undefined ? seeOther("/dashboard/workspaces", []) : forbiddenPage(NOT_MEMBER);
+    const claim = await findOrgClaim(db, space.id, user.id);
+    if (!claim || claim.role === "app" || claim.role === "agent") return forbiddenPage(NOT_MEMBER);
+    const owner = isPlatformOwner(options.operators, user.id);
+    const manager = isManager(claim.role);
+    const picker = spaces.length < 2 ? "" : `<form class="space-picker" method="get" action="${esc(url.pathname)}">
+      <label for="space">Workspace</label><select id="space" name="org">${spaces.map(o =>
+        `<option value="${esc(o.slug)}"${o.id === space.id ? " selected" : ""}>${esc(o.name)}</option>`).join("")}</select>
+      <button class="ui-btn" type="submit">Switch</button></form>`;
+    const common = { space, owner, manager, picker, db };
+    if (url.pathname.startsWith("/dashboard/products"))
+      return productPage(common, c.req.param("product"), c.req.query("category"));
+    const tab = url.pathname === "/dashboard/agents" ? "agents" : url.pathname === "/dashboard/approvals" ? "approvals" : "activity";
+    return missionPage(common, { tab, audit, gateway:options.autonomy, filter:c.req.query("filter"), agent:c.req.query("agent") });
+  }
+  app.get("/dashboard/products", workspacePage);
+  app.get("/dashboard/products/:product", workspacePage);
+  app.get("/dashboard/agents", workspacePage);
+  app.get("/dashboard/activity", workspacePage);
+  app.get("/dashboard/approvals", workspacePage);
 
   // Platform administration has a distinct grant from OAuth registration and workspace ownership.
   function recentSignIn(created: Date) {
@@ -1777,7 +1813,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const created = await callAuth(c, "/organization/create", { name: f.name ?? "", slug: f.slug ?? "", keepCurrentActiveOrganization: true });
     const slug = created.json && typeof created.json === "object" && "slug" in created.json ? created.json.slug : undefined;
     if (created.status >= 400 || typeof slug !== "string") {
-      if (f.from === "dashboard") return dashboard(auth.security.db, user, isPlatformOwner(options.operators, user.id), true, true, f);
+      if (f.from === "dashboard") return dashboard(auth.security.db, user, isPlatformOwner(options.operators, user.id), { create: true, failed: true, values: f });
       return renderAccount(c, errorMessage(created.json), 400);
     }
     if (f.from === "dashboard") return seeOther("/dashboard#workspaces", created.cookies);
@@ -3127,7 +3163,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   });
 
   // Better Auth answers only what it is allowed to (servedByBetterAuth); every other path is not found.
-  app.all("*", (c) => (servedByBetterAuth(c.req.path) ? auth.handler(c.req.raw) : notFound(c)));
+  app.all("*", async (c) => (servedByBetterAuth(c.req.path) ? auth.handler(c.req.raw) : notFound(c)));
 
   return app;
 }

@@ -1,5 +1,4 @@
-// Native Accounts pages share the React app's interaction code. Build two
-// independent entry points so ordinary navigation never loads React or WebGL.
+// Native Accounts pages share the React app's interaction code. Build independent entry points so ordinary navigation never loads React or WebGL.
 import { build } from "esbuild";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -11,12 +10,13 @@ const folder = resolve(accounts, "public/assets");
 const assets = {};
 const source = path => readFile(resolve(web, path), "utf8");
 for (const [name, entry, licenses] of [
+  ["floor","floor-entry.ts",[]],
   ["feedback","accounts.ts",["web-haptics"]],
   ["signup-wave","wave.tsx",["distortion-waves","react","react-dom"]],
 ]) {
   const notices = await Promise.all(licenses.map(pkg => source("node_modules/"+pkg+"/LICENSE")));
   const result = await build({
-    entryPoints: [resolve(web, "src/lib/feedback",entry)], bundle:true, format:"esm", target:"es2022",
+    entryPoints: [resolve(web, "src/lib/feedback",entry)], bundle:true, format:name==="floor" ? "iife" : "esm", target:"es2022",
     minify:true, legalComments:"inline", jsx:"automatic", write:false,
     banner: {js:"/*!\n" + notices.join("\n") + "\n*/"},
     define: {"process.env.NODE_ENV":'"production"'},
@@ -24,10 +24,12 @@ for (const [name, entry, licenses] of [
   assets[name+".js"] = result.outputFiles[0].text;
 }
 assets["progressive-blur.css"] = await source("src/styles/progressive-blur.css");
+assets["navigation.css"] = await readFile(resolve(accounts,"src/navigation.css"),"utf8");
+assets["floor.css"] = await source("src/lib/feedback/floor.css");
 assets["feedback.css"] = await source("src/lib/feedback/accounts.css");
 
 // Wrangler ships public/ by default. Existing asset manifests can instead be
-// retained when deploying a single Worker module with the same four new routes.
+// retained when deploying a single Worker module with the same asset routes.
 if (process.argv[2] === "--worker") {
   const outfile = resolve(process.argv[3]);
   await mkdir(dirname(outfile),{recursive:true});

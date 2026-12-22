@@ -94,8 +94,24 @@ Place the two decorative containers after the scrolling content, once per shell.
 
 Keep the bottom present and reveal the top across the first 48 px of scroll. The native view uses the root timeline. The React shell exposes its scrolling panel with a named timeline. Without CSS scroll timeline support the top stays clear. Without masking or backdrop filters omit both effects. Maintain clear edges for forced colors, reduced transparency and print. Reserve space after the last action. Use the content offset for the sidebar, keep persistent controls above level 10 and let the sidebar blend an 8% accent tint into its own surface by 47% of the gradient.
 
+### Navigation and product access
+
+Use one sidebar for the workspace, its products, operations and settings. The Accounts layout reserves 232 px for it. At 950 px or narrower, Menu opens a native drawer with Escape and outside dismissal. If the browser cannot open a popover, keep the links in the page. Preserve the selected workspace between product, agent, activity and approval views. Authorize membership on every request.
+
+Keep catalog availability, installation and permission separate. Use the shared ecosystem registry for product sites. Show connection status from active workspace installations. Let administrators review permissions before connecting an available product. Keep the full list reachable even in a new workspace.
+
+### Sign in and first entry
+
+Use the shared two layer SVG floor behind the form. The colors come from the sign in artwork and meet the blue of the arrival wave. Sample the same phase for the transition. Keep animation below 31 frames per second and pause off screen, in hidden tabs and with reduced motion. Keep both layers decorative. Never copy form inputs into the transition.
+
+### Agent activity
+
+Group the roster, pending approvals and decision timeline by workspace and agent. Active and revoked describe access. Show execution only from events. Managers can read workspace changes and call totals. Members can open reviewable requests within their existing permissions. Govern records approval decisions. An unavailable feed must stay distinct from an empty one.
+
+Use task spans for parallel lanes and a real session stream for live steering. Only display latency, budgets, confidence and sources with supporting observations. A history view can offer undo once an application provides a verified reversal and a dependency check.
+
 ### Building and checking
 
-From the platform directory, run `node apps/web/scripts/build-feedback.mjs` to create the four static assets used by Accounts. The Accounts Wrangler build runs this automatically. The alternative `--worker <output.mjs>` embeds those same assets in a single Worker module for deployments retaining an existing asset manifest. The React dashboard bundles the shared sources directly.
+From the platform directory, run `node apps/web/scripts/build-feedback.mjs` to create the shared static assets used by Accounts. The Accounts Wrangler build runs this automatically. The alternative `--worker <output.mjs>` embeds those same assets in a single Worker module for deployments retaining an existing asset manifest. The React dashboard bundles the shared sources directly.
 
 Test setup once and verify an ordinary return stays still. Preview every sound, mute both channels independently, and reload. On a physical phone compare the two intensities. On a narrow phone and a desktop scroll to the last action and back, then check focus at both edges. Test both themes and the reduced motion setting.

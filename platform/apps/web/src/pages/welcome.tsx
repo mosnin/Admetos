@@ -1,3 +1,5 @@
+import { floorArt } from "../../../../packages/site-kit/src/gradient-floor";
+import { animateFloor } from "../lib/feedback/floor";
 // Setup (/welcome): one question per screen, then the dashboard. Name the workspace, turn on products, make the
 // first agent, connect an AI client, invite people, read back what was done. The frame, the step motion, the
 // progress bar and focus handling are Podium's onboarding (apps/web/src/pages/Welcome.tsx and components/steps.tsx
@@ -58,9 +60,12 @@ export function WelcomePage() {
 
 /** Podium's onboarding frame: the canvas, one card, the mark and name, and Back on the right. */
 function Frame({ back, children }: { back?: () => void; children: React.ReactNode }) {
+  const floor = useRef<HTMLDivElement>(null);
+  useEffect(() => floor.current ? animateFloor(floor.current) : undefined, []);
   return (
     <main className="min-h-dvh bg-canvas p-2">
-      <div className="flex min-h-[calc(100dvh-1rem)] flex-col rounded-[20px] bg-background px-6 py-8 shadow-panel sm:px-10">
+      <div className="ad-setup flex min-h-[calc(100dvh-1rem)] flex-col rounded-[20px] bg-background px-6 py-8 shadow-panel sm:px-10">
+        <div className="ui-gf" aria-hidden="true" ref={floor} dangerouslySetInnerHTML={{__html:floorArt()}} />
         <header className="mx-auto flex h-8 w-full max-w-160 items-center justify-between">
           <div className="flex items-center gap-2">
             <BrandLogo brand="admetos" size={28} />

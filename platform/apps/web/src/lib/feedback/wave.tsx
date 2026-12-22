@@ -1,3 +1,5 @@
+import { floorArt } from "../../../../../packages/site-kit/src/gradient-floor";
+import { phase } from "./floor";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { DistortionWave, type DistortionWaveHandle, type Rect } from "distortion-waves";
@@ -29,6 +31,7 @@ function copyOverview(container: HTMLElement, native: boolean) {
 function Arrival({ source, native, finish }: { source: Rect; native: boolean; finish: () => void }) {
   const wave = useRef<DistortionWaveHandle>(null);
   const screen = useRef<HTMLDivElement>(null);
+  const [floor] = useState(() => floorArt(phase()));
   const [ready, reveal] = useState(false);
   const dark = native ? matchMedia("(prefers-color-scheme: dark)").matches : document.documentElement.classList.contains("dark");
   const color = dark ? "#8bb6ff" : "#2563eb";
@@ -56,9 +59,10 @@ function Arrival({ source, native, finish }: { source: Rect; native: boolean; fi
       style={{ width:"100%", height:"100%", overflow:"hidden", background }}
       revealedContent={<div ref={screen} style={{ width:"100%",height:"100%",background,overflow:"hidden" }} />}
       onFinish={shown => { if (shown) finish(); }}>
-      <div style={{ display:"grid", placeItems:"center", width:"100%", height:"100%", background,
+      <div style={{ position:"relative", display:"grid", placeItems:"center", width:"100%", height:"100%", background,
         color: dark ? "#fafafc" : "#19191b", fontFamily:"Geist,system-ui,sans-serif" }}>
-        <div style={{ textAlign:"center", fontSize:"clamp(22px,3vw,34px)", letterSpacing:"-.04em", fontWeight:510 }}>
+        <div className="ui-gf ui-gf-arrival" aria-hidden="true" data-dark={dark ? "" : undefined} dangerouslySetInnerHTML={{ __html:floor }} />
+        <div style={{ position:"relative", textAlign:"center", fontSize:"clamp(22px,3vw,34px)", letterSpacing:"-.04em", fontWeight:510 }}>
           <svg width="52" height="52" viewBox="0 0 52 52" fill="none" style={{display:"block",margin:"0 auto 16px"}}>
             <circle cx="26" cy="26" r="25" fill={color} fillOpacity=".1"/>
             <path d="m16 26 7 7 14-15" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>

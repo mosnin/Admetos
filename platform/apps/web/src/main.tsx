@@ -19,6 +19,7 @@ import { startSquircles } from "./lib/squircles";
 import { applyTheme } from "./lib/theme";
 import { TuningRoot } from "./lib/tuning";
 import "./styles.css";
+import "./lib/feedback/floor.css";
 
 applyTheme();
 startSquircles();

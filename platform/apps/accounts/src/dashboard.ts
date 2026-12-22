@@ -1,34 +1,16 @@
+import { navigationStyle, navigation, link } from "./navigation.js";
 import { edges, edgeStyle } from "./edges.js";
 import { sql } from "kysely";
 import type { Sql } from "./limits.js";
 import { esc, FEEDBACK, securityHeaders } from "./pages.js";
 import { button, emptyState, formRow, input, kpis, panel, primaryLink, row, rows, stateWord, view } from "./ui.js";
 
-// SVG parts from Ingot UI’s icon registry, adapted to server rendering.
-const icons = {
-  overview: '<path d="M3.75 10.25 L12 3.75 L20.25 10.25 V18.25 Q20.25 20.25 18.25 20.25 H5.75 Q3.75 20.25 3.75 18.25 Z"/><path d="M9.75 20.25 V15.75 Q9.75 13.75 12 13.75 Q14.25 13.75 14.25 15.75 V20.25"/>',
-  team: '<path d="M12 3.75 L20.25 8 L12 12.25 L3.75 8 Z"/><path d="M3.75 12 L12 16.25 L20.25 12"/><path d="M3.75 16 L12 20.25 L20.25 16"/>',
-  key: '<path d="M8.25 7.75 L3.75 12 L8.25 16.25"/><path d="M15.75 7.75 L20.25 12 L15.75 16.25"/><path d="M13.25 4.75 L10.75 19.25"/>',
-  person: '<circle cx="12" cy="8" r="3.75" /><path d="M4.75 20.25 Q4.75 14.25 12 14.25 Q19.25 14.25 19.25 20.25 Z"/>',
-  shield: '<rect x="4.75" y="10.25" width="14.5" height="10" rx="2" /><path d="M12 14.25 V16.25"/><path d="M8 10.25 V7.75 A4 4 0 0 1 16 7.75 V10.25"/>',
-  exit: '<path d="M10 3H4v18h6 M9 12h12l-5-5 M21 12l-5 5"/>',
-};
-function icon(key: keyof typeof icons) {
-  return `<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${icons[key]}</svg>`;
-}
-function link(key: keyof typeof icons, href: string, label: string, selected = false) {
-  return `<a href="${esc(href)}"${selected ? ' aria-current="page"' : ""}>${icon(key)}${esc(label)}</a>`;
-}
-
-export function shell(title: string, body: string, opts: { overview?: boolean; admin?: boolean; owner?: boolean; status?: number } = {}) {
+export function shell(title: string, body: string, opts: { org?: string; current?: string; overview?: boolean; admin?: boolean; owner?: boolean; status?: number } = {}) {
   const admin = !!opts.admin;
-  const nav = `<aside><a class="wordmark" href="/dashboard"><img src="/brand-mark-96.png" width="26" height="26" alt="">Admetos</a>
-  <nav aria-label="Main"><span>Workspace</span>${link("overview","/dashboard","Overview",!admin)}${link("team","/dashboard#workspaces","Workspaces")}${link("key","/mcp-keys","AI clients")}
-  <span>Manage</span>${link("person","/account","My account")}${admin || opts.owner ? link("shield","/admin","Administration",admin) : ""}</nav>
-  <form class="exit" method="post" action="/logout"><button>${icon("exit")}Sign out</button></form></aside>`;
+  const nav = navigation(admin ? "shield" : opts.current ?? "overview", admin || opts.owner, true, opts.org);
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${esc(title)} · Admetos</title><link rel="icon" href="/brand-mark-96.png">
-    <link rel="stylesheet" href="/assets/console.css"><link rel="stylesheet" href="/assets/platform.css">${edgeStyle}${FEEDBACK}</head>
+    <link rel="stylesheet" href="/assets/console.css"><link rel="stylesheet" href="/assets/platform.css">${edgeStyle}${navigationStyle}${opts.overview ? '<link rel="stylesheet" href="/assets/floor.css">' : ""}${FEEDBACK}</head>
     <body class="ac platform"${opts.overview ? " data-overview" : ""}><a class="skip" href="#main">Skip to content</a>${nav}<main id="main">
     <div class="bar"><span>${admin ? "Administration" : "Workspace"} <b>/</b> ${esc(title)}</span>${link("person","/account","Account")}</div>
     ${body}</main>${edges}</body></html>`;
@@ -44,7 +26,15 @@ export function shell(title: string, body: string, opts: { overview?: boolean; a
 type Space = { slug: string; name: string; role: string; personal: number; members: number; apps: number; agents: number };
 type User = { id: string; name: string; twoFactorEnabled?: boolean | null };
 
-export async function dashboard(db: Sql, user: User, owner: boolean, create: boolean, failed = false, values?: Record<string, string>) {
+type DashboardOptions = {
+  create?: boolean;
+  failed?: boolean;
+  values?: Record<string, string>;
+  directoryOnly?: boolean;
+};
+
+export async function dashboard(db: Sql, user: User, owner: boolean, options: DashboardOptions = {}) {
+  const { create = false, failed = false, values, directoryOnly = false } = options;
   // Authorize each aggregate through the signed in person's membership.
   const { rows: spaces } = await sql<Space>`
     select o.name, o.slug, m.role,
@@ -57,9 +47,9 @@ export async function dashboard(db: Sql, user: User, owner: boolean, create: boo
   const sum = (key: "apps" | "agents") => spaces.reduce((total,s) => total + s[key], 0);
   const hasTeam = spaces.some(s => !s.personal);
   const cards = kpis([
-    { label: "Workspaces", value: String(spaces.length), note: hasTeam ? "Personal and shared" : "Personal" },
-    { label: "Connected apps", value: String(sum("apps")), note: "Active installations" },
-    { label: "Active agents", value: String(sum("agents")), note: "Across workspaces" },
+    { label: "Workspaces", value: String(spaces.length), note: hasTeam ? "Personal and shared" : "Personal", href: "/dashboard/workspaces" },
+    { label: "Connected apps", value: String(sum("apps")), note: "Active installations", href: "/dashboard/products" },
+    { label: "Active agents", value: String(sum("agents")), note: "Across workspaces", href: "/dashboard/agents" },
     { label: "Two step verification", value: user.twoFactorEnabled ? "On" : "Off", note: "Account protection", href: owner ? "/admin" : "/account" },
   ]);
   const createPath = "/dashboard/new";
@@ -82,8 +72,12 @@ export async function dashboard(db: Sql, user: User, owner: boolean, create: boo
   const connect = row({ title: "Connect an AI client", href: "/mcp-keys", metaHtml: ["Choose a workspace and limit what the client can do."] });
   const details = panel({ id: "workspaces", label: "Your workspaces", note: String(spaces.length),
     bodyHtml: directory ? rows(directory) : emptyState("Create your first workspace.") });
+  if (directoryOnly) return shell("Workspaces", view({ title:"Workspaces", wide:true, stack:true,
+    answer:"Open a workspace to manage people, teams and connected products.",
+    actionHtml:primaryLink("+ New workspace", createPath), bodyHtml: details,
+  }), { owner, current:"team" });
   const admin = owner ? row({ title: "Platform administration", href: "/admin", metaHtml: ["Find an account, review access or register an app."] }) : "";
-  const more = panel({ id: "next", label: "Quick actions", bodyHtml: rows(protect + next + connect + admin) });
+  const more = panel({ id: "next", label: "Quick actions", bodyHtml: rows(row({ title: "Browse products", href: "/dashboard/products", metaHtml: ["Explore the catalog and review workspace access."] }) + protect + next + connect + admin) });
   return shell("Overview", view({ title: "Overview", wide: true, stack: true,
     answer: "Manage your workspaces, connect applications and give agents access to the tools they need.",
     actionHtml: create ? "" : primaryLink("+ New workspace", createPath), toolsHtml: cards,
