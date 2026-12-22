@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { dispatch, type Apex } from "../src/apex";
+const origin = "https://admetos.si";
+const endpoint = (name: string) => ({ fetch: async (r: Request) =>
+  new Response([name, r.url, r.headers.has("cookie")].join("|")) }) as unknown as Fetcher;
+const env: Apex = { ASSETS: endpoint("public"), ACCOUNTS: endpoint("accounts"), WEB: endpoint("web") };
+const visit = (p: string, e = env, method = "GET") => dispatch(new Request(origin+p, { method, headers: { cookie: "example=test" } }), e);
+describe("apex", () => {
+  it("keeps the public site separate", async () => {
+    expect(await (await visit("/?ref=launch")).text()).toBe("public|"+origin+"/|false");
+    expect((await visit("/", env, "POST")).status).toBe(405);
+    expect((await visit("/admin")).status).toBe(404);
+    expect((await visit("/auth/callback")).status).toBe(503);
+    expect((await visit("/dashboard")).headers.get("location")).toBe("/account");
+  });
+  it.each(["/login","/welcome","/orgs","/.well-known/jwks.json","/oauth2/token","/assets/auth.css"])("routes %s to Accounts", async p => {
+    expect(await (await visit(p)).text()).toBe("accounts|"+origin+p+"|true");
+  });
+  it("keeps Accounts at /account and retains its cookie", async () => {
+    expect(await (await visit("/account")).text()).toBe("accounts|"+origin+"/|true");
+    expect((await visit("/signup")).headers.get("location")).toBe("/login?next=%2Faccount");
+  });
+  it("normalizes only the expected host for public reads", async () => {
+    expect((await dispatch(new Request("https://www.admetos.si/login"),env)).headers.get("location")).toBe(origin+"/login");
+    expect((await dispatch(new Request("https://other.example/"),env)).status).toBe(421);
+  });
+  it("keeps a separate dashboard base and a fixed callback", async () => {
+    const ready = { ...env, DASHBOARD_READY: "true" };
+    expect(await (await visit("/dashboard/welcome",ready)).text()).toBe("web|"+origin+"/|false");
+    expect(await (await visit("/dashboard/assets/app.js",ready)).text()).toBe("web|"+origin+"/assets/app.js|false");
+    expect(await (await visit("/auth/callback?code=sample",ready)).text()).toBe("web|"+origin+"/auth/callback?code=sample|true");
+  });
+});

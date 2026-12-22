@@ -362,7 +362,7 @@ export function DrivePage() {
           back={
             up ? (
               <a
-                href="/drive"
+                href={`${import.meta.env.BASE_URL}drive`}
                 onClick={(e) => {
                   e.preventDefault();
                   up();
@@ -680,7 +680,7 @@ function Files({ items, title, q, trash, path, onCrumb, onFolder, onAct, editing
         ...(d.kind === "folder" ? [] : [{ label: "Delete forever", danger: true, onSelect: () => onPurge(d) }]),
       ];
     const file = d.kind !== "folder";
-    const link = { label: "Copy link", onSelect: () => void navigator.clipboard?.writeText(`${location.origin}/drive?${file ? `item=${encodeURIComponent(d.urn)}` : `folder=${encodeURIComponent(d.id)}`}`) };
+    const link = { label: "Copy link", onSelect: () => void navigator.clipboard?.writeText(`${location.origin}${import.meta.env.BASE_URL}drive?${file ? `item=${encodeURIComponent(d.urn)}` : `folder=${encodeURIComponent(d.id)}`}`) };
     const copy = { label: "Make a copy", onSelect: () => onMove(d, true) };
     const toTrash = { label: "Move to trash", danger: true, separator: true, onSelect: () => onTrash(d) };
     const rename = { label: "Rename", onSelect: () => onEdit(d.id) };

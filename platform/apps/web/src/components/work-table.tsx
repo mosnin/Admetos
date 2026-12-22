@@ -117,7 +117,7 @@ export function WorkTable({ work, title = "Work across products", size = 8, init
             { label: "Details", onSelect: () => show(w) },
             { label: `Open in ${appName(w.app)}`, href: `/l/${w.urn}` },
             { label: `Open ${w.agent.name}`, href: `/agents/${w.agent.id}` },
-            { label: "Copy link", onSelect: () => void navigator.clipboard?.writeText(`${location.origin}/l/${w.urn}`) },
+            { label: "Copy link", onSelect: () => void navigator.clipboard?.writeText(`${location.origin}${import.meta.env.BASE_URL}l/${w.urn}`) },
           ]}
         />
       ),

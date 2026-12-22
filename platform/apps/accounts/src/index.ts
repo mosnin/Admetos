@@ -37,6 +37,7 @@ export interface Env extends TracingEnv {
   OPERATOR_USER_IDS?: string;
   /** Postmark server token (secret). With MAIL_FROM, enables email. */
   POSTMARK_TOKEN?: string;
+  EMAIL?: SendEmail;
   MAIL_FROM?: string;
   /** The MCP gateway's public origin; defaults to https://mcp.admetos.org. */
   MCP_ORIGIN?: string;
@@ -113,44 +114,39 @@ function busFor(env: Env, auth: Auth): BusPublisher | undefined {
   });
 }
 
-let cached: { db: D1Database; app: Hono; auth: Auth; bus: BusPublisher | undefined } | undefined;
-
-/** One auth instance per isolate and database binding. */
+/** Better Auth starts asynchronous initialization. Keep it in the request, RPC call or
+ * scheduled event that owns that work, including after a static login or health response. */
 function appFor(env: Env): Hono {
   return instanceFor(env).app;
 }
 
 function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | undefined } {
-  if (cached?.db !== env.DB) {
-    const mailer = mailerFromEnv(env);
-    const activity = activityFor(env);
-    const auth = createAuth(env, { dialect: new D1Dialect({ database: env.DB }), mailer });
-    // Lifecycle events also go straight to the card vault and Drive, so a grant ends without waiting on the bus.
-    const bus = handOver(withCardVault(busFor(env, auth), env.CARDS), env.DRIVE, DRIVE_CONSUMED_EVENTS, "Drive");
-    const google = googleFromEnv(env);
-    const human = turnstileFromEnv(env, env.ISSUER);
-    if (!human && (env.TURNSTILE_SITE_KEY?.trim() || env.TURNSTILE_SECRET_KEY?.trim())) log.warn("turnstile is off: set both TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY");
-    cached = {
-      db: env.DB,
-      auth,
-      bus,
-      app: createApp(auth, env.ISSUER, {
-        mailer,
-        operators: env,
-        ...(env.MCP_ORIGIN ? { mcpOrigin: env.MCP_ORIGIN } : {}),
-        ...(activity ? { activity: { ...activity, fetch: tracedFetch(fetch) } } : {}),
-        ...(env.GATEWAY_METERS ? { autonomy: env.GATEWAY_METERS } : {}),
-        ...(env.CARDS ? { cards: env.CARDS } : {}),
-        ...(env.WALLET ? { wallet: env.WALLET } : {}),
-        ...(bus ? { bus } : {}),
-        ...(google ? { google: { ...google, fetch: tracedFetch(fetch) } } : {}),
-        ...(human ? { humanCheck: turnstile({ ...human, fetch: tracedFetch(fetch) }) } : {}),
-        ...(env.CONNECTIONS_URL ? { connections: { url: env.CONNECTIONS_URL, fetch: tracedFetch(fetch) } } : {}),
-        ...(env.MESSAGING_URL ? { messaging: { url: env.MESSAGING_URL, fetch: tracedFetch(fetch) } } : {}),
-      }),
-    };
-  }
-  return cached;
+  const mailer = mailerFromEnv(env);
+  const activity = activityFor(env);
+  const auth = createAuth(env, { dialect: new D1Dialect({ database: env.DB }), mailer });
+  // Lifecycle events also go straight to the card vault and Drive, so a grant ends without waiting on the bus.
+  const bus = handOver(withCardVault(busFor(env, auth), env.CARDS), env.DRIVE, DRIVE_CONSUMED_EVENTS, "Drive");
+  const google = googleFromEnv(env);
+  const human = turnstileFromEnv(env, env.ISSUER);
+  if (!human && (env.TURNSTILE_SITE_KEY?.trim() || env.TURNSTILE_SECRET_KEY?.trim())) log.warn("turnstile is off: set both TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY");
+  return {
+    auth,
+    bus,
+    app: createApp(auth, env.ISSUER, {
+      mailer,
+      operators: env,
+      ...(env.MCP_ORIGIN ? { mcpOrigin: env.MCP_ORIGIN } : {}),
+      ...(activity ? { activity: { ...activity, fetch: tracedFetch(fetch) } } : {}),
+      ...(env.GATEWAY_METERS ? { autonomy: env.GATEWAY_METERS } : {}),
+      ...(env.CARDS ? { cards: env.CARDS } : {}),
+      ...(env.WALLET ? { wallet: env.WALLET } : {}),
+      ...(bus ? { bus } : {}),
+      ...(google ? { google: { ...google, fetch: tracedFetch(fetch) } } : {}),
+      ...(human ? { humanCheck: turnstile({ ...human, fetch: tracedFetch(fetch) }) } : {}),
+      ...(env.CONNECTIONS_URL ? { connections: { url: env.CONNECTIONS_URL, fetch: tracedFetch(fetch) } } : {}),
+      ...(env.MESSAGING_URL ? { messaging: { url: env.MESSAGING_URL, fetch: tracedFetch(fetch) } } : {}),
+    }),
+  };
 }
 
 /**

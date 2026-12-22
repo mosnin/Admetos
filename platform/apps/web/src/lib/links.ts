@@ -7,7 +7,7 @@
 /** Same pattern as OBJECT_URN_PATTERN in @admetos/contracts (a test keeps them equal; the app does not ship zod). */
 export const URN_PATTERN = /^urn:admetos:([a-z][a-z0-9-]*[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$/;
 
-export const ISSUER = "https://accounts.admetos.org";
+export const ISSUER = "https://admetos.si";
 
 export type Destination = { kind: "app"; path: string } | { kind: "product"; href: string } | { kind: "invalid" };
 
@@ -52,7 +52,7 @@ export function accountsUrl(ws: { slug: string; personal: boolean }, surface: Ac
   const org = `${issuer}/orgs/${encodeURIComponent(ws.slug)}`;
   switch (surface) {
     case "account":
-      return `${issuer}/`;
+      return issuer === "https://admetos.si" ? `${issuer}/account` : `${issuer}/`;
     case "members":
       return org;
     case "cards":

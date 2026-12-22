@@ -56,7 +56,7 @@ createRoot(document.getElementById("root")!).render(
     <TunedTokens />
     {/* The live tuning panel in development; nothing at all in a build (lib/tuning). */}
     <TuningRoot />
-    <BrowserRouter>
+    <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, "") || "/"}>
       <DataProvider client={client} feed={feed}>
         <CollabRoot connect={connectCollab}>
           <App />

@@ -18,6 +18,9 @@ export interface Env {
   VAULT: DurableObjectNamespace<SessionVault>;
   ISSUER: string;
   APP_ORIGIN: string;
+  ACCOUNTS?: Fetcher;
+  EVENTS?: Fetcher;
+  DASHBOARD_BASE?: string;
   CLIENT_ID: string;
   EVENTS_URL: string;
   BILLING_URL: string;
@@ -52,7 +55,9 @@ const PENDING: [RegExp, string][] = [
   [/^\/api\/chat\/[^/]+$/, "agent layer conversation (ADR 0027, 0054)"],
 ];
 
-const client = (env: Env): Client => ({ issuer: env.ISSUER, clientId: env.CLIENT_ID, clientSecret: env.CLIENT_SECRET });
+const client = (env: Env): Client => ({ issuer: env.ISSUER, clientId: env.CLIENT_ID, clientSecret: env.CLIENT_SECRET,
+  ...(env.ACCOUNTS ? { fetch: ((input, init) => env.ACCOUNTS!.fetch(input, init)) as typeof fetch } : {}),
+});
 const json = (body: unknown, status = 200, headers: HeadersInit = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
 
 export default {
@@ -92,7 +97,7 @@ async function login(req: Request, env: Env, url: URL): Promise<Response> {
   const verifier = randomToken(48);
   const state = randomToken();
   const nonce = randomToken();
-  const flow = { verifier, state, nonce, returnTo: returnPath(url.searchParams.get("return_to")) };
+  const flow = { verifier, state, nonce, returnTo: (env.DASHBOARD_BASE || "") + returnPath(url.searchParams.get("return_to")) };
   const to = new URL(meta.authorization_endpoint);
   to.search = new URLSearchParams({
     response_type: "code",
@@ -184,7 +189,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const openers = async (urn: string, mediaType: string) => {
     const orgId = record.org?.id;
     if (!orgId) return null;
-    const v = await call(env.ISSUER, `/v1/orgs/${encodeURIComponent(orgId)}/openers?${new URLSearchParams({ urn, type: mediaType })}`, vault, AUDIENCE.accounts);
+    const v = await call(env.ISSUER, `/v1/orgs/${encodeURIComponent(orgId)}/openers?${new URLSearchParams({ urn, type: mediaType })}`, vault, AUDIENCE.accounts, env.ACCOUNTS);
     if (v instanceof Response) return null;
     const list = (v as { openers?: unknown }).openers;
     return (Array.isArray(list) ? (list as { app: string; label: string; url: string }[]) : []).filter((o) => typeof o?.url === "string" && o.url.startsWith("https://"));
@@ -211,7 +216,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
   if (p === "/api/session") return json(viewerOf(record));
   if (p === "/api/work") {
-    const r = await call(env.EVENTS_URL, "/v1/activity?limit=100", vault, AUDIENCE.events);
+    const r = await call(env.EVENTS_URL, "/v1/activity?limit=100", vault, AUDIENCE.events, env.EVENTS);
     if (r instanceof Response) return r;
     return json(toWorkPage(r as { activity: unknown[] }, url.searchParams.get("filter")));
   }
@@ -245,7 +250,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
   if (p === "/api/setup") {
     if (!record.org) return json({ error: "not_found" }, 404);
-    const r = await call(env.ISSUER, setupPath(record.org.id), vault, AUDIENCE.accounts);
+    const r = await call(env.ISSUER, setupPath(record.org.id), vault, AUDIENCE.accounts, env.ACCOUNTS);
     return r instanceof Response ? r : json(r);
   }
   return json({ error: "pending", waitingOn: "ADR 0051" }, 501);
@@ -308,7 +313,7 @@ async function saveSetup(req: Request, env: Env, vault: VaultStub, orgId: string
   if (!key || !input) return json({ error: "invalid_request" }, 400);
   const grant = await vault.token(AUDIENCE.accounts);
   if (!grant) return json({ error: "unauthenticated" }, 401);
-  const r = await fetch(`${env.ISSUER}${setupPath(orgId)}`, {
+  const r = await (env.ACCOUNTS ? env.ACCOUNTS.fetch.bind(env.ACCOUNTS) : fetch)(`${env.ISSUER}${setupPath(orgId)}`, {
     method: "POST",
     headers: { authorization: `Bearer ${grant.token}`, "content-type": "application/json", accept: "application/json", "idempotency-key": key },
     body: JSON.stringify(input),
@@ -331,7 +336,7 @@ async function setAgentColor(req: Request, env: Env, vault: VaultStub, orgId: st
   if (orb !== null && (typeof orb !== "number" || orbColor(orb) === null)) return json({ error: "invalid_request" }, 400);
   const grant = await vault.token(AUDIENCE.accounts);
   if (!grant) return json({ error: "unauthenticated" }, 401);
-  const r = await fetch(`${env.ISSUER}/v1/orgs/${encodeURIComponent(orgId)}/agents/${encodeURIComponent(agentId)}/color`, {
+  const r = await (env.ACCOUNTS ? env.ACCOUNTS.fetch.bind(env.ACCOUNTS) : fetch)(`${env.ISSUER}/v1/orgs/${encodeURIComponent(orgId)}/agents/${encodeURIComponent(agentId)}/color`, {
     method: "PUT",
     headers: { authorization: `Bearer ${grant.token}`, "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ color: orb === null ? null : orbColor(orb) }),
@@ -351,7 +356,7 @@ async function setAgentColor(req: Request, env: Env, vault: VaultStub, orgId: st
 async function workspaceMembers(env: Env, vault: VaultStub, orgId: string | undefined): Promise<WorkspaceMembers | Response> {
   if (!orgId) return json({ error: "not_found" }, 404);
   try {
-    const r = await call(env.ISSUER, `/v1/orgs/${encodeURIComponent(orgId)}/members`, vault, AUDIENCE.accounts);
+    const r = await call(env.ISSUER, `/v1/orgs/${encodeURIComponent(orgId)}/members`, vault, AUDIENCE.accounts, env.ACCOUNTS);
     if (r instanceof Response) return r;
     const parsed = WorkspaceMembers.safeParse(r);
     return parsed.success ? parsed.data : json({ error: "unavailable" }, 503);
@@ -403,7 +408,7 @@ async function accountsConnections(env: Env, vault: VaultStub, orgId: string | u
   if (!orgId) return json({ error: "not_found" }, 404);
   const grant = await vault.token(AUDIENCE.accounts);
   if (!grant) return json({ error: "unauthenticated" }, 401);
-  const r = await fetch(`${env.ISSUER}/v1/orgs/${encodeURIComponent(orgId)}/connections${path}`, {
+  const r = await (env.ACCOUNTS ? env.ACCOUNTS.fetch.bind(env.ACCOUNTS) : fetch)(`${env.ISSUER}/v1/orgs/${encodeURIComponent(orgId)}/connections${path}`, {
     method,
     headers: { authorization: `Bearer ${grant.token}`, accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -454,12 +459,12 @@ const CALL_MAX_BYTES = 1024 * 1024;
  * A redirect is refused rather than followed (the bearer token goes to the platform's own origin only),
  * and an answer past `CALL_MAX_BYTES`, or one that is not JSON, is `unavailable`.
  */
-async function call(base: string, path: string, vault: VaultStub, audience: string): Promise<unknown> {
+async function call(base: string, path: string, vault: VaultStub, audience: string, service?: Fetcher): Promise<unknown> {
   const grant = await vault.token(audience);
   if (!grant) return json({ error: "unauthenticated" }, 401);
   let r: Response;
   try {
-    r = await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${grant.token}`, accept: "application/json" }, signal: AbortSignal.timeout(8_000), redirect: "error" });
+    r = await (service ? service.fetch.bind(service) : fetch)(`${base}${path}`, { headers: { authorization: `Bearer ${grant.token}`, accept: "application/json" }, signal: AbortSignal.timeout(8_000), redirect: "error" });
   } catch {
     return json({ error: "unavailable" }, 503);
   }

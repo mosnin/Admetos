@@ -1,0 +1,116 @@
+// Run from platform with an already bundled Worker. Every binding here is local.
+// Use the Miniflare 4 harness with the repository's workerd binary, see docs/signup-pilot.md.
+const { Miniflare } = require(process.env.PILOT_MINIFLARE || "miniflare");
+const fs = require("node:fs");
+const assert = require("node:assert/strict");
+const { randomBytes } = require("node:crypto");
+const { execFileSync } = require("node:child_process");
+const issuer = "https://admetos.si";
+const email = "trial@example.com";
+
+function migrations() {
+  // Preserve complete SQLite statements, including triggers with internal delimiters.
+  return JSON.parse(execFileSync("python3", ["-c", `
+import json, sqlite3, pathlib
+statements = []
+statement = ""
+for file in sorted(pathlib.Path("apps/accounts/migrations").glob("*.sql")):
+    for char in file.read_text() + "\\n":
+        statement += char
+        if char == ";" and sqlite3.complete_statement(statement):
+            statements.append(statement.strip())
+            statement = ""
+assert statements
+print(json.dumps(statements))
+`], { encoding: "utf8" }));
+}
+
+async function main() {
+  assert(process.argv[2], "Pass the bundled Accounts module");
+  const messages = [];
+  const mf = new Miniflare({
+    modules: [
+      { type: "ESModule", path: "main.mjs", contents: `
+        import accounts from "./accounts.mjs";
+        export default {
+          fetch(request, env, ctx) {
+            const EMAIL = { async send(message) {
+              const result = await env.CAPTURE.fetch("https://example.invalid/", {
+                method: "POST", body: JSON.stringify(message)
+              });
+              return result.json();
+            }};
+            return accounts.fetch(request, { ...env, EMAIL }, ctx);
+          }
+        };` },
+      { type: "ESModule", path: "accounts.mjs", contents: fs.readFileSync(process.argv[2], "utf8") },
+    ],
+    compatibilityDate: "2026-12-01",
+    compatibilityFlags: ["fetch_redirect_error"],
+    d1Databases: ["DB"],
+    serviceBindings: {
+      CAPTURE: async (request) => {
+        messages.push(await request.json());
+        return Response.json({ messageId: "local" });
+      },
+    },
+    bindings: {
+      ISSUER: issuer,
+      BETTER_AUTH_SECRET: randomBytes(32).toString("base64"),
+      OPERATOR_USER_IDS: "",
+      MAIL_FROM: "accounts@notify.admetos.si",
+    },
+  });
+  try {
+    const db = await mf.getD1Database("DB");
+    for (const statement of migrations()) await db.prepare(statement).run();
+    const jar = new Map();
+    async function request(path, form) {
+      const headers = { cookie: [...jar].map(([k, v]) => k + "=" + v).join("; ") };
+      const options = { redirect: "manual", headers };
+      if (form) {
+        headers.origin = issuer;
+        headers["content-type"] = "application/x-www-form-urlencoded";
+        options.method = "POST";
+        options.body = new URLSearchParams(form).toString();
+      }
+      const res = await mf.dispatchFetch(issuer + path, options);
+      for (const line of res.headers.getSetCookie()) {
+        const entry = line.split(";")[0], sep = entry.indexOf("=");
+        jar.set(entry.slice(0, sep), entry.slice(sep + 1));
+      }
+      const body = await res.text();
+      assert(res.status < 500, "Unexpected server error on " + path);
+      return { status: res.status, loc: res.headers.get("location"), body };
+    }
+    // A cold request that never awaits auth initialization must not break subsequent calls.
+    assert.equal((await request("/healthz")).status, 200);
+    assert.equal((await request("/login")).status, 200);
+    assert.equal((await request("/")).loc, "/login");
+    const metadata = JSON.parse((await request("/.well-known/openid-configuration")).body);
+    assert.equal(metadata.issuer, issuer);
+    assert(JSON.parse((await request("/.well-known/jwks.json")).body).keys.length);
+    const start = await request("/login", { email, next: "/account" });
+    assert.equal(start.status, 200);
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].to, email);
+    const code = messages[0].text.match(/^\d{6}/)[0];
+    const first = await request("/login/code", { email, code, next: "/account" });
+    assert.equal(first.loc, "/welcome?next=%2Faccount");
+    assert.equal((await request(first.loc)).status, 200);
+    const finish = await request("/welcome", { name: "Example Pilot", next: "/account" });
+    assert.equal(finish.loc, "/account");
+    const account = await request("/");
+    assert.equal(account.status, 200);
+    assert(account.body.includes("Example Pilot"));
+    const org = await request("/orgs", { name: "Pilot Workspace", slug: "pilot-workspace" });
+    assert.equal(org.loc, "/orgs/pilot-workspace");
+    assert.equal((await request(org.loc)).status, 200);
+    assert([403, 404].includes((await request("/operator/apps")).status));
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM user").first()).n, 1);
+    console.log("PASS local signup, organization creation and operator separation");
+  } finally {
+    await mf.dispose();
+  }
+}
+main().catch((error) => { console.error(error); process.exitCode = 1; });

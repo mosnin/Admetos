@@ -19,9 +19,10 @@ export interface Mailer {
 
 export interface MailEnv {
   ISSUER: string;
+  EMAIL?: { send(message: { from: string; to: string; subject: string; text: string; html?: string }): Promise<{ messageId: string }> };
   /** Postmark server token. Secret binding. */
   POSTMARK_TOKEN?: string;
-  /** Sender, e.g. "Admetos <accounts@example.com>". Must be a Postmark sender signature. */
+  /** Sender, e.g. "Admetos <accounts@example.com>". Must be verified with the configured provider. */
   MAIL_FROM?: string;
 }
 
@@ -93,8 +94,17 @@ export function isLocalIssuer(issuer: string): boolean {
   return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
 }
 
-/** Postmark when configured; the console on a localhost issuer; otherwise fail closed. */
+/** Prefer the scoped Worker binding. A failed send must never trigger a duplicate delivery. */
 export function mailerFromEnv(env: MailEnv): Mailer {
+  const { EMAIL, MAIL_FROM } = env;
+  if (EMAIL && MAIL_FROM) {
+    return {
+      async send({ to, subject, text, html }) {
+        const result = await EMAIL.send({ from: MAIL_FROM, to, subject, text, ...(html ? { html } : {}) }).catch(() => null);
+        if (!result?.messageId) throw new Error("Email delivery failed");
+      },
+    };
+  }
   if (env.POSTMARK_TOKEN && env.MAIL_FROM) return postmarkMailer({ token: env.POSTMARK_TOKEN, from: env.MAIL_FROM });
   if (isLocalIssuer(env.ISSUER)) return consoleMailer();
   const missing = [!env.POSTMARK_TOKEN && "the POSTMARK_TOKEN secret", !env.MAIL_FROM && "the MAIL_FROM var"].filter(Boolean).join(" and ");

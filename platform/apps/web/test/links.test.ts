@@ -13,7 +13,7 @@ describe("links", () => {
     expect(destinationFor("urn:admetos:govern:mandate:mnd_1")).toEqual({ kind: "app", path: "/governance/mandates?mandate=mnd_1" });
     expect(destinationFor("urn:admetos:govern:agent:agt_1")).toEqual({ kind: "app", path: "/agents/agt_1" });
     expect(destinationFor("urn:admetos:connections:connection:con_1")).toEqual({ kind: "app", path: "/connections?connection=con_1" });
-    expect(destinationFor("urn:admetos:operate:task:tsk_1")).toEqual({ kind: "product", href: "https://accounts.admetos.org/l/urn%3Aadmetos%3Aoperate%3Atask%3Atsk_1" });
+    expect(destinationFor("urn:admetos:operate:task:tsk_1")).toEqual({ kind: "product", href: "https://admetos.si/l/urn%3Aadmetos%3Aoperate%3Atask%3Atsk_1" });
     expect(destinationFor("javascript:alert(1)")).toEqual({ kind: "invalid" });
     expect(destinationFor("urn:admetos:operate:task:../../x")).toEqual({ kind: "invalid" });
   });
@@ -28,8 +28,8 @@ describe("links", () => {
 
   it("links to the Accounts surfaces other teams own", () => {
     const team = { slug: "northwind", personal: false };
-    expect(accountsUrl(team, "members")).toBe("https://accounts.admetos.org/orgs/northwind");
-    expect(accountsUrl(team, "approvals")).toBe("https://accounts.admetos.org/orgs/northwind/approvals");
-    expect(accountsUrl({ slug: "p-8k2m4q7xw1za", personal: true }, "cards")).toBe("https://accounts.admetos.org/cards");
+    expect(accountsUrl(team, "members")).toBe("https://admetos.si/orgs/northwind");
+    expect(accountsUrl(team, "approvals")).toBe("https://admetos.si/orgs/northwind/approvals");
+    expect(accountsUrl({ slug: "p-8k2m4q7xw1za", personal: true }, "cards")).toBe("https://admetos.si/cards");
   });
 });
