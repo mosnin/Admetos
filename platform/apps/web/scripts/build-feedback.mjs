@@ -28,23 +28,37 @@ assets["navigation.css"] = await readFile(resolve(accounts,"src/navigation.css")
 assets["floor.css"] = await source("src/lib/feedback/floor.css");
 assets["feedback.css"] = await source("src/lib/feedback/accounts.css");
 
-// Wrangler ships public/ by default. Existing asset manifests can instead be
-// retained when deploying a single Worker module with the same asset routes.
+// A module upload may have no Workers Assets binding. Package the public
+// dependencies of both Accounts and the dashboard with the generated assets.
 if (process.argv[2] === "--worker") {
   const outfile = resolve(process.argv[3]);
   await mkdir(dirname(outfile),{recursive:true});
+  const types = {css:"text/css",js:"text/javascript",txt:"text/plain",woff2:"font/woff2",png:"image/png"};
+  const files = {};
+  const paths = ["auth.css","base.css","console.css","auth.js","squircles.js","tabs.js",
+    ...Object.keys(assets),"fonts/inter-latin-opsz.woff2","fonts/Inter-LICENSE.txt"].map(name=>"/assets/"+name);
+  paths.push("/brand-mark-96.png");
+  for (const path of paths) {
+    const ext=path.split(".").at(-1);
+    const name=path.slice(8);
+    const binary=["woff2","png"].includes(ext);
+    const data=Object.hasOwn(assets,name) ? Buffer.from(assets[name]) : await readFile(resolve(accounts,"public",path.slice(1)));
+    if (!types[ext] || !data.length) throw new Error("Missing public asset " + path);
+    files[path]=[types[ext]+(binary?"":"; charset=utf-8"),binary,data.toString(binary?"base64":"utf8")];
+  }
   await build({
     stdin: { resolveDir:accounts, sourcefile:"with-feedback.ts", loader:"ts", contents: `
+      import { Buffer } from "node:buffer";
       import worker from "./src/index.ts";
       export * from "./src/index.ts";
-      const files = ${JSON.stringify(assets)};
+      const files = ${JSON.stringify(files)};
       export default { ...worker, fetch(request, env, ctx) {
         const path = new URL(request.url).pathname;
-        const file = path.slice(8);
-        if (path.startsWith("/assets/") && Object.hasOwn(files,file) && ["GET","HEAD"].includes(request.method)) {
-          return new Response(request.method === "HEAD" ? null : files[file], { headers: {
-            "Content-Type": (file.endsWith(".js") ? "text/javascript" : "text/css") + "; charset=utf-8",
-            "Cache-Control":"public, max-age=300", "X-Content-Type-Options":"nosniff"
+        if (Object.hasOwn(files,path) && ["GET","HEAD"].includes(request.method)) {
+          const [mime,binary,data]=files[path];
+          return new Response(request.method === "HEAD" ? null : binary ? new Uint8Array(Buffer.from(data,"base64")) : data, { headers: {
+            "Content-Type":mime,"Cache-Control":"public, max-age=300, must-revalidate","X-Content-Type-Options":"nosniff",
+            "Cross-Origin-Resource-Policy":"same-origin","Strict-Transport-Security":"max-age=63072000; includeSubDomains"
           }});
         }
         return worker.fetch(request, env, ctx);
