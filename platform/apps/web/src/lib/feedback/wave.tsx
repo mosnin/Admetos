@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { DistortionWave, type DistortionWaveHandle, type Rect } from "distortion-waves";
-import { direction, motionAllowed, place } from "./geometry";
+import { canRenderWave, direction, motionAllowed, place } from "./geometry";
 
 // Copy just the visible overview into a short lived, inert layer. The real page
 // remains in charge of keyboard focus and navigation throughout the reveal.
@@ -49,7 +49,7 @@ function Arrival({ source, native, finish }: { source: Rect; native: boolean; fi
     <DistortionWave ref={wave} revealed={ready} source={source} palette={color}
       type={direction(source,innerWidth,innerHeight)}
       live={false} prewarm={false} reducedMotion="system"
-      resolution={Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(2_200_000 / (innerWidth*innerHeight)))}
+      resolution={Math.min(devicePixelRatio || 1, 1.5, Math.sqrt(1_400_000 / (innerWidth*innerHeight)))}
       waveStyle={{ anticipation: .09, travel: .94, linger: .16, rimFade: .56, hairlineLinger: .08,
         hairlineFade: .55, particleLife: .69, amplitude: compact ? 11 : 15, lensWidth: compact ? 65 : 94,
         aberration: .17, blur: 5, rimWidth: compact ? 5 : 8, particleCount: compact ? 9 : 18 }}
@@ -74,9 +74,7 @@ export function showArrival(value: string, native: boolean) {
   const source = place(value,innerWidth,innerHeight);
   if (!source || !motionAllowed() || document.querySelector("[data-arrival]") || scrollY > 1) return;
   if (native && !document.body.hasAttribute("data-overview")) return;
-  const gl = document.createElement("canvas").getContext("webgl2");
-  if (!gl) return;
-  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  if (!canRenderWave(document.createElement("canvas"))) return;
   const host = document.createElement("div");
   host.dataset.arrival = "";
   host.inert = true;

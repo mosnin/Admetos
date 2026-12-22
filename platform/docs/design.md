@@ -69,7 +69,7 @@ The implementation lives in the Accounts dashboard, platform style and administr
 
 When a new user finishes setup, the dashboard opens from the action they pressed. The native form submits only four normalized coordinates for the effect. Successful setup at the dashboard returns them in a fragment. Consume and clear it immediately. The React setup flow passes the rectangle in memory. The regular login, OAuth handoff and administration keep their existing destinations.
 
-Use [Distortion Waves](https://libraries.dev/waves) on the overview only. Favor a vertical wave for an action in the bottom portion of the viewport and a horizontal wave on the left edge. Use a ring elsewhere. The accent is #2563EB in light mode and #8BB6FF in dark mode. The interactive shell remains underneath the temporary inert copy. Skip the effect for reduced motion and missing WebGL2. Input, resizing or leaving the page ends it. Never capture passwords, account settings, administrative details or verification codes.
+Use [Distortion Waves](https://libraries.dev/waves) on the overview only. Favor a vertical wave for an action in the bottom portion of the viewport and a horizontal wave on the left edge. Use a ring elsewhere. The accent is #2563EB in light mode and #8BB6FF in dark mode. The interactive shell remains underneath the temporary inert copy. Skip the effect for reduced motion, missing WebGL2 or a major graphics performance caveat. Cap the render target at 1.4 million pixels. Input, resizing or leaving the page ends it. Never capture passwords, account settings, administrative details or verification codes.
 
 ### Feedback
 

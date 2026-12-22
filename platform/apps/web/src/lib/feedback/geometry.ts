@@ -22,3 +22,15 @@ export function direction(source: Rect, width: number, height: number) {
 export function motionAllowed() {
   return !document.hidden && typeof matchMedia === "function" && !matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
+
+// Ask the browser before mounting an overlay or taking any DOM snapshots.
+export function canRenderWave(canvas: HTMLCanvasElement): boolean {
+  try {
+    const gl = canvas.getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+    if (!gl) return false;
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
