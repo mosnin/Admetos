@@ -12,6 +12,7 @@ import { Empty } from "./components/ui";
 import { chunk } from "./lib/chunk";
 import { useResource } from "./lib/data";
 import { destinationFor, safeReturnPath } from "./lib/links";
+import { Feedback, useArrival } from "./lib/feedback/react";
 import { Shell, useShell } from "./shell";
 import { GroupSkeleton } from "./components/group-list";
 
@@ -99,13 +100,14 @@ export function App() {
         </Routes>
       </Suspense>
     );
-  return <SignedIn />;
+  return <><Feedback /><SignedIn /></>;
 }
 
 function SignedIn() {
   const location = useLocation();
   const viewer = useResource("viewer", (c) => c.viewer());
-  // The preloader plays once after sign-in, and once when setup hands over to the dashboard.
+  useArrival(location.pathname, viewer.status === "ready");
+  // Ordinary sign in has its own preloader. Completed setup uses the wave.
   const [preload, setPreload] = useState(() => {
     const play = consumePreloaderFlag();
     setVeiled(play); // before any dialog's first effect runs

@@ -21,6 +21,7 @@
     "@admetos/sdk": "workspace:*",
     "@admetos/site-kit": "workspace:*",
     "@number-flow/react": "0.6.0",
+    "distortion-waves": "0.1.0",
     "figma-squircle": "^1.1.0",
     "jiggicons": "0.1.3",
     "jiggicons-react": "0.1.2",
@@ -28,7 +29,8 @@
     "motion": "^12.43.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-router": "^7.9.0"
+    "react-router": "^7.9.0",
+    "web-haptics": "0.0.6"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261203.1",
@@ -37,6 +39,7 @@
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^5.0.0",
     "dialkit": "3.0.1",
+    "esbuild": "0.28.2",
     "tailwindcss": "^4.0.0",
     "vite": "^7.0.0",
     "wrangler": "^4.171.0"

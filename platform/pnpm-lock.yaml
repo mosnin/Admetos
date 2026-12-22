@@ -328,6 +328,9 @@ importers:
       '@number-flow/react':
         specifier: 0.6.0
         version: 0.6.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      distortion-waves:
+        specifier: 0.1.0
+        version: 0.1.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       figma-squircle:
         specifier: ^1.1.0
         version: 1.1.0
@@ -352,6 +355,9 @@ importers:
       react-router:
         specifier: ^7.9.0
         version: 7.18.7(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      web-haptics:
+        specifier: 0.0.6
+        version: 0.0.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261203.1
@@ -371,6 +377,9 @@ importers:
       dialkit:
         specifier: 3.0.1
         version: 3.0.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       tailwindcss:
         specifier: ^4.0.0
         version: 4.3.5
@@ -1964,6 +1973,12 @@ packages:
       vue:
         optional: true
 
+  distortion-waves@0.1.0:
+    resolution: {integrity: sha512-Y+UgvTq+KtvPOp26piB940ikKKWIf3MOMA8PoaFrSwOskbCDjNSwWW8vo0x6UvB2a9IjNGLBgu+f9+ORm0/sYg==}
+    peerDependencies:
+      react: '>=18.0.0'
+      react-dom: '>=18.0.0'
+
   dotenv@16.3.1:
     resolution: {integrity: sha512-IPzF4w4/Rd94bA9imS68tZBaYyBWSCE47V1RGuMrB94iyTOIEwRmVL2x/4An+6mETpLrKJ5hQkB8W4kFAadeIQ==}
     engines: {node: '>=12'}
@@ -2950,6 +2965,23 @@ packages:
       happy-dom:
         optional: true
       jsdom:
+        optional: true
+
+  web-haptics@0.0.6:
+    resolution: {integrity: sha512-eCzcf1LDi20+Fr0x9V3OkX92k0gxEQXaHajmhXHitsnk6SxPeshv8TBtBRqxyst8HI1uf2FyFVE7QS3jo1gkrw==}
+    peerDependencies:
+      react: '>=18'
+      react-dom: '>=18'
+      svelte: '>=4'
+      vue: '>=3'
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
+        optional: true
+      svelte:
+        optional: true
+      vue:
         optional: true
 
   web-streams-polyfill@4.0.0-beta.3:
@@ -4240,6 +4272,11 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
       vite: 7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1)
 
+  distortion-waves@0.1.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+
   dotenv@16.3.1: {}
 
   dunder-proto@1.0.1:
@@ -5181,6 +5218,11 @@ snapshots:
       '@types/node': 26.6.11
     transitivePeerDependencies:
       - msw
+
+  web-haptics@0.0.6(react-dom@19.3.1(react@19.3.1)):
+    optionalDependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
 
   web-streams-polyfill@4.0.0-beta.3: {}
 

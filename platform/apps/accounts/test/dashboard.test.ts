@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Browser, cheapPasswordHasher, ISSUER, location, person, setup } from "./helpers.js";
+import { Browser, cheapPasswordHasher, ISSUER, lastCode, location, person, setup } from "./helpers.js";
 
 describe("native dashboard", () => {
   it("sends visitors back to the overview and uses one private shell", async () => {
@@ -9,10 +9,26 @@ describe("native dashboard", () => {
     const user = await person(env,"owner@example.com");
     const page = await user.browser.fetch("/dashboard");
     expect(page.status).toBe(200);
+    expect(page.headers.get("content-security-policy")).toContain("connect-src 'self'");
+    const privatePage = await user.browser.fetch("/dashboard/new");
+    expect(privatePage.headers.get("content-security-policy")).not.toContain("connect-src");
+    expect(privatePage.headers.get("content-security-policy")).not.toContain("style-src-attr");
+    expect(page.headers.get("content-security-policy")).not.toContain("unsafe-inline");
+    expect(page.headers.get("content-security-policy")).toContain("style-src-attr 'unsafe-hashes' 'sha256-aqNNdDLnnrDOnTNdkJpYlAxKVJtLt9CtFLklmInuUAE='");
+    expect(await privatePage.text()).not.toContain("data-overview");
+    const settings = await (await user.browser.fetch("/")).text();
+    expect(settings).toContain('data-setting="touch"');
+    expect(settings.match(/data-sample=/g)).toHaveLength(8);
     expect(page.headers.get("cache-control")).toBe("no-store");
     expect(page.headers.get("content-security-policy")).toContain("form-action 'self'");
     const html = await page.text();
     for (const text of ["Overview","Workspaces","Connected apps","Active agents","Create a shared workspace","/assets/platform.css","/mcp-keys"]) expect(html).toContain(text);
+    expect(html).toContain("data-overview");
+    for (const side of ["top","bottom"]) {
+      const layers=Array.from({length:8},(_,n)=>`<div class="layer blur-${n+1}"></div>`).join("");
+      expect(html).toContain(`<div class="progressive-blur ${side}-blur" aria-hidden="true">${layers}</div>`);
+    }
+    expect(html).toContain("/assets/feedback.js");
     expect(html).not.toContain('href="/admin"');
     expect(await (await user.browser.fetch("/")).text()).toContain('href="/dashboard"');
     env.config.PLATFORM_OWNER_IDS = user.id;
@@ -58,4 +74,18 @@ describe("native dashboard", () => {
     expect(html).toContain('value="example"');
     expect(await (await browser.fetch("/dashboard")).text()).toContain('href="/orgs/example"');
   });
+});
+
+it("only hands off the button geometry on successful first setup at the dashboard", async () => {
+  const env = await setup({ passwordHasher:cheapPasswordHasher });
+  const next = "/dashboard", email = "arrival@example.com";
+  const browser = new Browser(env);
+  await browser.post("/login",{email,next});
+  const step = await browser.post("/login/code",{email, code:lastCode(env,email),next});
+  const welcome = await browser.fetch(location(step));
+  expect(await welcome.text()).toContain("/assets/feedback.js");
+  const input = {next, name:"Example",entrance:"200,700,600,45"};
+  expect((await browser.post("/welcome",{...input,name:" "})).status).toBe(400);
+  expect(location(await browser.post("/welcome",input))).toBe(ISSUER+"/dashboard#arrival="+input.entrance);
+  expect(location(await browser.post("/welcome",input))).toBe(ISSUER+"/dashboard");
 });

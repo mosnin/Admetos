@@ -1,3 +1,4 @@
+import { edges, edgeStyle } from "./edges.js";
 import { SCOPES, parseScopes } from "@admetos/contracts";
 import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
@@ -6,8 +7,7 @@ import { brandLogo } from "./brand-logo.js";
 
 /**
  * Server-rendered pages: semantic HTML in one frame, styled only by same-origin
- * stylesheets, and no scripts except the activity page's one same-origin script
- * (activity.ts).
+ * stylesheets and optional same-origin enhancements.
  *
  * The frame is the skin's markup contract: `body.ac[data-layout]`, `.ac-shell`,
  * `.ac-art`, `.ac-main`, `header.ac-top` with `.ac-brand`, then `main`. The
@@ -46,6 +46,7 @@ function checkedPage(title: string, body: string, status: number, check: HumanCh
  */
 export const CONSOLE_ASSET_SOURCES = "style-src 'self'; font-src 'self'; img-src 'self' data:";
 const CONSOLE_CSP = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
+export const FEEDBACK = '<script type="module" src="/assets/feedback.js"></script>';
 const SQUIRCLES = `<script src="/assets/squircles.js" defer></script>`;
 /** Loaded only on pages that draw a tab row (ui.ts `tabs`). */
 const TABS_SCRIPT = `<script src="/assets/tabs.js" defer></script>`;
@@ -129,8 +130,8 @@ export function page(title: string, body: string, status = 200, opts: { csp?: st
     const html = `<!doctype html><html lang="en"><head>${meta}<meta name="color-scheme" content="light dark">${AUTH_STYLES}${AUTH_SCRIPTS}${opts.head ?? ""}</head><body class="ac" data-layout="auth"${at}><div class="ac-shell">${art(opts.app)}<div class="ac-main rounded-sheet"><div class="ac-col"><header class="ac-top">${BRAND}${back}</header>${stepBar(opts.step)}<main>${body}</main></div></div></div></body></html>`;
     return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP, body) });
   }
-  const head = `${SQUIRCLES}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
-  const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}"><div class="ac-shell"><div class="ac-main"><header class="ac-top">${BRAND}<a href="/dashboard">Dashboard</a></header><main>${body}</main></div></div></body></html>`;
+  const head = `${edgeStyle}${SQUIRCLES}${FEEDBACK}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
+  const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}"><div class="ac-shell"><div class="ac-main"><header class="ac-top">${BRAND}<a href="/dashboard">Dashboard</a></header><main>${body}</main></div></div>${edges}</body></html>`;
   return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP, body) });
 }
 
@@ -310,7 +311,7 @@ export function namePage(opts: { next: string; error?: string }, status = 200): 
 ${error(opts.error)}<p><button type="submit">Continue</button></p>
 </form>`,
     status,
-    { step: { at: 2, of: 3 } },
+    { step: { at: 2, of: 3 }, head: FEEDBACK },
   );
 }
 
@@ -460,6 +461,20 @@ ${opts.hasPassword ? `<p><label for="two-factor-password">Password</label><br><i
 <p>${esc(opts.email)}</p>
 <p><a href="/dashboard">Open dashboard</a>${opts.platformOwner ? ' · <a href="/admin">Platform administration</a>' : ""}</p>
 ${error(opts.error)}${notice(opts.notice)}
+<section hidden id="feedback" aria-label="Sound and touch">
+<h2>Sound and touch</h2>
+<div class="feedback-card">
+<div><span>Interface sounds</span><button type="button" role="switch" aria-label="Interface sounds" data-setting="sound" aria-checked="true">On</button></div>
+<div><span>Volume</span><div class="level"><button type="button" aria-label="Volume down" data-setting="down">−</button><output aria-label="Volume"></output><button type="button" aria-label="Volume up" data-setting="up">+</button></div></div>
+<div><span>Mobile haptics<small>On supported touch devices</small></span><button type="button" role="switch" aria-label="Mobile haptics" data-setting="touch" aria-checked="true">On</button></div>
+<details><summary>Preview sounds</summary><div class="samples">${[
+  ["clothTouch","Cloth Touch"],["ripple","Ripple"],["trashDrop","Trash Drop"],["sunrise","Sunrise"],
+  ["deepThink","Deep Think"],["checkout01","Checkout 01"],["checkout02","Checkout 02"],["tapePeel","Tape Peel"],
+].map(([key,label])=>`<button type="button" data-sample="${key}">${label}</button>`).join("")}</div></details>
+<div><span>Dashboard entrance</span><a data-preview href="/dashboard">Preview wave</a></div>
+</div>
+<small data-preference-note>Preferences stay in this browser.</small>
+</section>
 <h2>Workspaces</h2>
 <ul>${orgs}</ul>
 <details${opts.error && !opts.eraseError ? " open" : ""}><summary>Create a workspace</summary>${create}</details>
@@ -477,7 +492,7 @@ ${opts.messaging ? `<h2>Messaging</h2>\n<p><a href="/messaging">Text your agents
 <details${opts.eraseError ? " open" : ""}><summary>Delete account</summary>${erase}</details>
 ${signOut()}`,
     status,
-    { layout: "console" },
+    { layout: "console", head: '<link rel="stylesheet" href="/assets/feedback.css">' },
   );
 }
 
@@ -494,7 +509,7 @@ ${codeInput("code", "code", "Code", opts.error)}
 <p><button type="submit">Delete account</button></p>
 </form>
 <form method="post" action="/account/delete">${hidden("resend", "1")}<button type="submit">Send a new code</button></form>
-<p><a href="/">Keep my account</a></p>`,
+<p><a href="/" data-cue="sunrise">Keep my account</a></p>`,
     status,
     { layout: "console" },
   );

@@ -248,7 +248,7 @@ describe("the members table (Ingot 03)", () => {
     expect(member).not.toContain("/members/role");
     expect(member).not.toContain("/assets/members.js");
     expect(member).not.toContain("data-autosubmit");
-    expect(member.match(/<script\b[^>]*>/g)).toEqual(['<script src="/assets/squircles.js" defer>', '<script src="/assets/tabs.js" defer>']);
+    expect(member.match(/<script\b[^>]*>/g)).toEqual(['<script src="/assets/squircles.js" defer>', '<script type="module" src="/assets/feedback.js">', '<script src="/assets/tabs.js" defer>']);
     expect(member).not.toMatch(/<script\b[^>]*>[^<]/);
     const memberCsp = memberRes.headers.get("content-security-policy") ?? "";
     expect(memberCsp).toContain("script-src 'self';");

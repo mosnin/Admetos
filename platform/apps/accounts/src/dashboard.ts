@@ -1,6 +1,7 @@
+import { edges, edgeStyle } from "./edges.js";
 import { sql } from "kysely";
 import type { Sql } from "./limits.js";
-import { esc, securityHeaders } from "./pages.js";
+import { esc, FEEDBACK, securityHeaders } from "./pages.js";
 import { button, emptyState, formRow, input, kpis, panel, primaryLink, row, rows, stateWord, view } from "./ui.js";
 
 // SVG parts from Ingot UI’s icon registry, adapted to server rendering.
@@ -19,7 +20,7 @@ function link(key: keyof typeof icons, href: string, label: string, selected = f
   return `<a href="${esc(href)}"${selected ? ' aria-current="page"' : ""}>${icon(key)}${esc(label)}</a>`;
 }
 
-export function shell(title: string, body: string, opts: { admin?: boolean; owner?: boolean; status?: number } = {}) {
+export function shell(title: string, body: string, opts: { overview?: boolean; admin?: boolean; owner?: boolean; status?: number } = {}) {
   const admin = !!opts.admin;
   const nav = `<aside><a class="wordmark" href="/dashboard"><img src="/brand-mark-96.png" width="26" height="26" alt="">Admetos</a>
   <nav aria-label="Main"><span>Workspace</span>${link("overview","/dashboard","Overview",!admin)}${link("team","/dashboard#workspaces","Workspaces")}${link("key","/mcp-keys","AI clients")}
@@ -27,11 +28,16 @@ export function shell(title: string, body: string, opts: { admin?: boolean; owne
   <form class="exit" method="post" action="/logout"><button>${icon("exit")}Sign out</button></form></aside>`;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${esc(title)} · Admetos</title><link rel="icon" href="/brand-mark-96.png">
-    <link rel="stylesheet" href="/assets/console.css"><link rel="stylesheet" href="/assets/platform.css"></head>
-    <body class="ac platform"><a class="skip" href="#main">Skip to content</a>${nav}<main id="main">
+    <link rel="stylesheet" href="/assets/console.css"><link rel="stylesheet" href="/assets/platform.css">${edgeStyle}${FEEDBACK}</head>
+    <body class="ac platform"${opts.overview ? " data-overview" : ""}><a class="skip" href="#main">Skip to content</a>${nav}<main id="main">
     <div class="bar"><span>${admin ? "Administration" : "Workspace"} <b>/</b> ${esc(title)}</span>${link("person","/account","Account")}</div>
-    ${body}</main></body></html>`;
-  const policy = "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+    ${body}</main>${edges}</body></html>`;
+  // Distortion Waves measures its DOM snapshot inside a hidden frame.
+  // Allow only its exact "display:none" attribute on the overview.
+  const media = opts.overview
+    ? "img-src 'self' data:; connect-src 'self'; style-src-attr 'unsafe-hashes' 'sha256-aqNNdDLnnrDOnTNdkJpYlAxKVJtLt9CtFLklmInuUAE=';"
+    : "img-src 'self';";
+  const policy = "default-src 'none'; script-src 'self'; " + media + " style-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
   return new Response(html, { status: opts.status ?? 200, headers: securityHeaders(policy, html) });
 }
 
@@ -62,7 +68,7 @@ export async function dashboard(db: Sql, user: User, owner: boolean, create: boo
       formRow({ action: "/orgs", hiddenHtml: '<input type="hidden" name="from" value="dashboard">',
         fieldsHtml: input({ id: "name", label: "Organization name", attrs: `name="name" required maxlength="100" placeholder="Admetos" value="${esc(values?.name ?? "")}"` }) +
           input({ id: "slug", label: "Handle", attrs: `name="slug" required pattern="[a-z][a-z0-9\\-]*[a-z0-9]" minlength="2" maxlength="40" autocapitalize="none" placeholder="admetos" value="${esc(values?.slug ?? "")}"` }),
-        buttonHtml: button("Create workspace","data-primary") }), footHtml: '<a href="/dashboard">Cancel</a>' });
+        buttonHtml: button("Create workspace","data-primary") }), footHtml: '<a href="/dashboard" data-cue="sunrise">Cancel</a>' });
   const directory = spaces.map(space => {
     const path = "/orgs/" + encodeURIComponent(space.slug);
     return row({ title: space.name, href: path,
@@ -82,5 +88,5 @@ export async function dashboard(db: Sql, user: User, owner: boolean, create: boo
     answer: "Manage your workspaces, connect applications and give agents access to the tools they need.",
     actionHtml: create ? "" : primaryLink("+ New workspace", createPath), toolsHtml: cards,
     bodyHtml: (create ? add : "") + details + more,
-  }), { owner, status: failed ? 400 : 200 });
+  }), { owner, overview: !create, status: failed ? 400 : 200 });
 }

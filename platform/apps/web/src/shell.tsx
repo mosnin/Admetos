@@ -1,3 +1,4 @@
+import { Edges } from "./components/edges";
 // The window, on Podium's structure (apps/web/src/pages/Shell.tsx there, our own code): the sidebar sits on the
 // window itself, the view is one inset card with its 52px header on top. At 981px and wider the sidebar can fold
 // to a rail of glyphs; between 768 and 980px the rail is all there is; on a phone the sidebar is a drawer and the
@@ -89,13 +90,14 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <ShellContext.Provider value={ctx}>
-      <div className="fixed inset-0 flex overflow-hidden bg-canvas">
+      <div className="dashboard-shell fixed inset-0 flex overflow-hidden bg-canvas" data-folded={folded || undefined}>
         {!folded ? <Sidebar open={drawer} onClose={() => setDrawer(false)} onFold={() => setFolded(true)} onSearch={() => setSearch(true)} viewer={v} nav={nav} agents={roster} setup={pending} /> : null}
         <Rail onExpand={() => setFolded(false)} onSearch={() => setSearch(true)} viewer={v} nav={nav} agents={roster} className={cx(!folded && "min-[981px]:hidden")} />
         <main className="my-2 mr-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background shadow-lit max-md:m-0 max-md:rounded-none max-md:border-0 max-md:shadow-none">
           <div ref={setSlot} className="contents" />
           <div className="flex min-h-0 flex-1 flex-col">{children}</div>
         </main>
+        <Edges />
       </div>
       <AgentDockSheet agents={roster} />
       <SearchDialog open={search} onClose={() => setSearch(false)} places={places} agents={roster} />
@@ -186,7 +188,7 @@ function signOut() {
 
 function IconBtn({ label, onClick, children, className }: { label: string; onClick: () => void; children: ReactNode; className?: string }) {
   return (
-    <button type="button" onClick={onClick} aria-label={label} title={label} className={cx("press hit grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground", className)}>
+    <button type="button" data-cue={onClick === toggleTheme ? "ripple" : undefined} onClick={onClick} aria-label={label} title={label} className={cx("press hit grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground", className)}>
       {children}
     </button>
   );
@@ -344,7 +346,7 @@ function Rail({ onExpand, onSearch, viewer, nav, agents, className }: { onExpand
         </>
       ) : null}
       <div className="mt-auto flex flex-col items-center gap-1 pt-2">
-        <button type="button" onClick={toggleTheme} className={railCls({ isActive: false })} aria-label="Switch theme" title="Switch theme">
+        <button type="button" data-cue="ripple" onClick={toggleTheme} className={railCls({ isActive: false })} aria-label="Switch theme" title="Switch theme">
           <Theme size={16} />
         </button>
         {viewer ? (

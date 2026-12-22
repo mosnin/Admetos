@@ -1,0 +1,149 @@
+/* Keep the layer order, mask stops and radii in sync across product shells. */
+.progressive-blur {
+  position: fixed;
+  z-index: 10;
+  right: 0;
+  left: 0;
+  height: 200px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.progressive-blur.top-blur {
+  --blur-direction: to bottom;
+  top: -32px;
+}
+
+.progressive-blur.bottom-blur {
+  --blur-direction: to top;
+  bottom: -32px;
+}
+
+.progressive-blur .layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.progressive-blur .blur-1 {
+  z-index: 1;
+  -webkit-backdrop-filter: blur(0.078125px);
+  backdrop-filter: blur(0.078125px);
+  -webkit-mask-image: linear-gradient(var(--blur-direction), transparent 87.5%, #000 100%);
+  mask-image: linear-gradient(var(--blur-direction), transparent 87.5%, #000 100%);
+}
+
+.progressive-blur .blur-2 {
+  z-index: 2;
+  -webkit-backdrop-filter: blur(0.15625px);
+  backdrop-filter: blur(0.15625px);
+  -webkit-mask-image: linear-gradient(var(--blur-direction), transparent 75%, #000 87.5% 100%);
+  mask-image: linear-gradient(var(--blur-direction), transparent 75%, #000 87.5% 100%);
+}
+
+.progressive-blur .blur-3 {
+  z-index: 3;
+  -webkit-backdrop-filter: blur(0.3125px);
+  backdrop-filter: blur(0.3125px);
+  -webkit-mask-image: linear-gradient(var(--blur-direction), transparent 62.5%, #000 75% 87.5%, transparent 100%);
+  mask-image: linear-gradient(var(--blur-direction), transparent 62.5%, #000 75% 87.5%, transparent 100%);
+}
+
+.progressive-blur .blur-4 {
+  z-index: 4;
+  -webkit-backdrop-filter: blur(0.625px);
+  backdrop-filter: blur(0.625px);
+  -webkit-mask-image: linear-gradient(var(--blur-direction), transparent 50%, #000 62.5% 75%, transparent 87.5%);
+  mask-image: linear-gradient(var(--blur-direction), transparent 50%, #000 62.5% 75%, transparent 87.5%);
+}
+
+.progressive-blur .blur-5 {
+  z-index: 5;
+  -webkit-backdrop-filter: blur(1.25px);
+  backdrop-filter: blur(1.25px);
+  -webkit-mask-image: linear-gradient(var(--blur-direction), transparent 37.5%, #000 50% 62.5%, transparent 75%);
+  mask-image: linear-gradient(var(--blur-direction), transparent 37.5%, #000 50% 62.5%, transparent 75%);
+}
+
+.progressive-blur .blur-6 {
+  z-index: 6;
+  -webkit-backdrop-filter: blur(2.5px);
+  backdrop-filter: blur(2.5px);
+  -webkit-mask-image: linear-gradient(var(--blur-direction), transparent 25%, #000 37.5% 50%, transparent 62.5%);
+  mask-image: linear-gradient(var(--blur-direction), transparent 25%, #000 37.5% 50%, transparent 62.5%);
+}
+
+.progressive-blur .blur-7 {
+  z-index: 7;
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+  -webkit-mask-image: linear-gradient(var(--blur-direction), transparent 12.5%, #000 25% 37.5%, transparent 50%);
+  mask-image: linear-gradient(var(--blur-direction), transparent 12.5%, #000 25% 37.5%, transparent 50%);
+}
+
+.progressive-blur .blur-8 {
+  z-index: 8;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  -webkit-mask-image: linear-gradient(var(--blur-direction), transparent 0%, #000 12.5% 25%, transparent 37.5%);
+  mask-image: linear-gradient(var(--blur-direction), transparent 0%, #000 12.5% 25%, transparent 37.5%);
+}
+
+@media (max-width: 680px) {
+  .progressive-blur { height: 160px; }
+}
+
+/* An unsupported mask must never produce a solid band of blur. */
+@supports not (((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and
+               ((mask-image: linear-gradient(transparent,black)) or (-webkit-mask-image: linear-gradient(transparent,black)))) {
+  .progressive-blur { display: none; }
+}
+@media print, (forced-colors: active), (prefers-reduced-transparency: reduce) {
+  .progressive-blur { display: none; }
+}
+
+/* Slide the fixed container itself. Animating opacity would isolate the
+   backdrop and leave the eight layers with no content to sample. */
+.progressive-blur.top-blur { transform: translateY(-100%); }
+@keyframes reveal-top-edge {
+  from { transform: translateY(-100%); }
+  to { transform: translateY(0); }
+}
+@supports (animation-timeline: scroll(root block)) and (animation-range: 0px 48px) {
+  .ac > .top-blur, .dashboard-shell > .top-blur {
+    animation: reveal-top-edge auto linear both;
+    animation-timeline: scroll(root block);
+    animation-range: 0px 48px;
+  }
+  .dashboard-shell { timeline-scope: --content-scroll; }
+  .dashboard-shell main .panel-scroll { scroll-timeline: --content-scroll block; }
+  .dashboard-shell > .top-blur { animation-timeline: --content-scroll; }
+}
+
+/* Align with the content column. Mobile navigation and menus paint above layer 10. */
+body.platform > .progressive-blur { left: 232px; }
+body.platform > aside {
+  background-color: var(--fu-page);
+  background-image: linear-gradient(160deg, color-mix(in srgb, var(--fu-accent) 8%, var(--fu-page)), var(--fu-page) 47%);
+  z-index: 11;
+}
+@media (max-width: 950px) {
+  body.platform > .progressive-blur { left: 0; }
+  body.platform > aside { position: relative; }
+}
+body.platform main .ui-view { padding-bottom: max(106px, env(safe-area-inset-bottom)); }
+.ac[data-layout="console"] main { padding-bottom: max(106px, env(safe-area-inset-bottom)); }
+.ac :is(input,select,textarea,a,button,summary):focus { scroll-margin-block: 96px; }
+.dashboard-shell > aside {
+  background-color: hsl(var(--canvas));
+  background-image: linear-gradient(160deg, color-mix(in srgb, #2563eb 8%, hsl(var(--canvas))), hsl(var(--canvas)) 47%);
+}
+.dashboard-shell > .progressive-blur { left: var(--nav-width); }
+.dashboard-shell { --nav-width: 236px; }
+@media (max-width: 1240px) { .dashboard-shell { --nav-width: 200px; } }
+.dashboard-shell[data-folded] { --nav-width: 60px; }
+@media (max-width: 980px) { .dashboard-shell { --nav-width: 60px; } }
+@media (max-width: 767px) { .dashboard-shell, .dashboard-shell[data-folded] { --nav-width: 0px; } }
+.dashboard-shell main > .contents > header { position: relative; z-index: 11; background: hsl(var(--background)); }
+.dashboard-shell main .panel-scroll { scroll-padding-block: 96px; }
+.dashboard-shell main .panel-scroll > .page { padding-bottom: max(106px, env(safe-area-inset-bottom)); }

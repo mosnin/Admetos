@@ -62,3 +62,40 @@ The original entry opened personal settings. A guided checklist would make setup
 Validate on a 390 px phone and a 1440 px desktop. Check both color schemes and keyboard navigation. A new user should find their workspace without assistance, recover from a duplicate handle and explain what is connected. Ask a platform owner to find administration and describe which account a confirmation will affect. If either person cannot identify the destination or target, revise the navigation before adding more metrics.
 
 The implementation lives in the Accounts dashboard, platform style and administration modules. The product record in `docs/product/dashboard.json` tracks the remaining independent verification work.
+
+## Motion, sound and touch
+
+[Shared product guidance](https://chatgpt.com/space/page_8e9acb9067c4819185d4c5b0cd730a43) · [Sound engine](../apps/web/src/lib/feedback/sounds.js) · [Progressive blur](../apps/web/src/styles/progressive-blur.css)
+
+When a new user finishes setup, the dashboard opens from the action they pressed. The native form submits only four normalized coordinates for the effect. Successful setup at the dashboard returns them in a fragment. Consume and clear it immediately. The React setup flow passes the rectangle in memory. The regular login, OAuth handoff and administration keep their existing destinations.
+
+Use [Distortion Waves](https://libraries.dev/waves) on the overview only. Favor a vertical wave for an action in the bottom portion of the viewport and a horizontal wave on the left edge. Use a ring elsewhere. The accent is #2563EB in light mode and #8BB6FF in dark mode. The interactive shell remains underneath the temporary inert copy. Skip the effect for reduced motion and missing WebGL2. Input, resizing or leaving the page ends it. Never capture passwords, account settings, administrative details or verification codes.
+
+### Feedback
+
+Use one audio context for [Cue Sounds](https://sounds.cuedesign.space). Preserve the MIT notice for the jiggicons renderer. Give a control one semantic cue per action. Keep previews separate from mutations. A tap on a destructive control communicates intent. Only a visible result can confirm the change.
+
+| Event | Voice | Mobile touch |
+| --- | --- | --- |
+| Button or disclosure | clothTouch | Light |
+| Setting applied | ripple | Medium |
+| Destructive action | trashDrop | Medium |
+| Cancel or dismiss | sunrise | Light |
+| New alert | deepThink | None |
+| Increase | checkout01 | Light |
+| Decrease | checkout02 | Light |
+| Page navigation | tapePeel | Light |
+
+Use [Web Haptics](https://haptics.lochie.me) with 15 ms at intensity 0.4 for light touch and 25 ms at 0.7 for medium. Leave debug audio off. In My account, provide separate sound and touch switches. Start audio at 40% and permit changes in steps of 10. Audio follows user interaction. Muting stops the graph. Playback and touch are optional and cannot delay a submission or navigation.
+
+### Content edges
+
+Place the two decorative containers after the scrolling content, once per shell. Each has eight children from blur 1 through 8 with both standard and prefixed masks and backdrop filters. Keep the authored stops, radii and order in the shared CSS. Height is 200 px or 160 px through 680 px viewport width. Each edge extends 32 px beyond the viewport. Set pointer events to none and hide both edges from assistive technology.
+
+Keep the bottom present and reveal the top across the first 48 px of scroll. The native view uses the root timeline. The React shell exposes its scrolling panel with a named timeline. Without CSS scroll timeline support the top stays clear. Without masking or backdrop filters omit both effects. Maintain clear edges for forced colors, reduced transparency and print. Reserve space after the last action. Use the content offset for the sidebar, keep persistent controls above level 10 and let the sidebar blend an 8% accent tint into its own surface by 47% of the gradient.
+
+### Building and checking
+
+From the platform directory, run `node apps/web/scripts/build-feedback.mjs` to create the four static assets used by Accounts. The Accounts Wrangler build runs this automatically. The alternative `--worker <output.mjs>` embeds those same assets in a single Worker module for deployments retaining an existing asset manifest. The React dashboard bundles the shared sources directly.
+
+Test setup once and verify an ordinary return stays still. Preview every sound, mute both channels independently, and reload. On a physical phone compare the two intensities. On a narrow phone and a desktop scroll to the last action and back, then check focus at both edges. Test both themes and the reduced motion setting.

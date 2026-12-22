@@ -12,7 +12,7 @@ import type { AiClient, SetupLedgerEntry, SetupState } from "../client/types";
 import { Orb, ORB_CHOICES } from "../components/agent";
 import { BrandLogo } from "../components/brand-logo";
 import { ArrowRight, Check, ChevronLeft, Copy } from "../components/icons";
-import { setPreloaderFlag } from "../components/preloader/flag";
+import { leaveSetup } from "../lib/feedback/react";
 import { Choice, StepHead, StepProgress, Steps } from "../components/steps";
 import { Button, cx, Empty, ErrorText, Field, FieldGroup, Input } from "../components/ui";
 import { intentKey, useClient, useResource } from "../lib/data";
@@ -130,8 +130,8 @@ function Flow({ state, personal, onSaved }: { state: SetupState; personal: boole
       setBusy(false);
     }
   };
-  const finish = () => {
-    setPreloaderFlag();
+  const finish = (event: React.MouseEvent<HTMLButtonElement>) => {
+    leaveSetup(event.currentTarget);
     navigate("/");
   };
   const toggleProduct = (id: string) => patch({ products: draft.products.includes(id) ? draft.products.filter((p) => p !== id) : [...draft.products, id] });

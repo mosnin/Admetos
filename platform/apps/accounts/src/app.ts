@@ -947,6 +947,12 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const updated = await callAuth(c, "/update-user", { name });
     if (updated.status >= 400) return namePage({ next, error: errorMessage(updated.json) }, 400);
     await namePersonalSpace((await auth.$context).adapter, session.user.id, name);
+    // The optional fragment carries only a bounded button rectangle in thousandths
+    // of the viewport. Never forward it into OAuth, invitations or app callbacks.
+    const rect = f.entrance ?? "";
+    const overview = next === "/dashboard" || next === "/dashboard/" || (next === "/" && new URL(c.req.url).hostname === "admetos.si");
+    if (overview && /^\d{1,4}(?:,\d{1,4}){3}$/.test(rect) && rect.split(",").every(n => Number(n) <= 1000))
+      return seeOther("/dashboard#arrival=" + rect, updated.cookies);
     return seeOther(next, updated.cookies);
   });
 
