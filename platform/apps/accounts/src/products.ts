@@ -12,10 +12,11 @@ export interface WorkspaceView {
   manager:boolean;
   picker:string;
   hasPoggle?:boolean;
+  signInSetup?:string;
 }
 
 // The catalog describes products. Installation comes exclusively from the workspace.
-const catalog = [
+export const catalog = [
   ...registry.brands.filter(b => b.id !== "admetos").map(b => ({
     ...b, name:b.id === "overkill" ? "Heat Ray" : b.id === "pipes" ? "Fabric1" : b.name,
   })),
@@ -23,7 +24,7 @@ const catalog = [
   { id:"sulphur", name:"Sulphur", tagline:"Design interfaces on a shared canvas and compare variations.", category:"Applications", domain:null },
 ];
 
-export async function productPage({ db, space, owner, manager, picker, hasPoggle }: WorkspaceView, id?:string, category?:string) {
+export async function productPage({ db, space, owner, manager, picker, hasPoggle, signInSetup }: WorkspaceView, id?:string, category?:string) {
   const installed = await listInstallations(db,space.id);
   const active = new Map(installed.map(i => [i.appId,i]));
   const org = encodeURIComponent(space.slug);
@@ -49,6 +50,7 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
       title:"Open build context", href:base + "/poggle?org=" + org + "&view=context",
       metaHtml:["Search your private snapshot or download it for Poggle. Live verification is separate."],
     }) : "") + (product.domain ? row({title:"Visit " + product.name, href:"https://" + product.domain, metaHtml:[esc(product.domain)]}) : "") +
+      (signInSetup ? row({title:"Application sign in",href:signInSetup,metaHtml:["Review platform settings"]}) : "") +
       row({title:"View workspace activity",href:"/dashboard/activity?org="+org}) +
       row({title:"Review approvals",href:"/dashboard/approvals?org="+org});
     return shell(product.name,view({

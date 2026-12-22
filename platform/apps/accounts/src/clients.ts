@@ -118,11 +118,15 @@ export const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
  * `headers` must carry a platform operator's session: the provider plugin
  * ties client management to a signed-in, privileged principal.
  */
-export async function registerAppFromManifest(auth: Auth, input: unknown, opts: { headers: Headers; rotateSecret?: boolean }): Promise<RegisteredApp> {
+export async function registerAppFromManifest(auth: Auth, input: unknown, opts: { headers: Headers; rotateSecret?: boolean; signInOnly?: boolean }): Promise<RegisteredApp> {
   const parsed = AppManifest.safeParse(input);
   if (!parsed.success) throw new ManifestRejected(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
   const manifest = parsed.data;
   const problems = manifestProblems(manifest);
+  if (opts.signInOnly && (opts.rotateSecret || manifest.publisher.firstParty || manifest.mcp || manifest.auth.native ||
+      manifest.auth.agents || manifest.auth.scopes.some(s => !["openid", "profile", "email", "org:read", "offline_access"].includes(s)))) {
+    problems.push("This registration is limited to user sign in.");
+  }
   const bcl = manifest.auth.backchannelLogoutUri;
   // Both are fetched by Admetos itself (logout tokens from Accounts, tool calls from the gateway), so
   // neither may name a private, loopback or link-local host (ADR 0028). Deliveries check again, resolved.
@@ -211,15 +215,15 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   const webResources = [...resources, ...(webApp || agentLayer ? [ACCOUNTS_AUDIENCE] : []), ...(mcpGateway ? [POLICY_AUDIENCE] : []), ...(agentLayer ? [AGENTS_AUDIENCE, SPECIALISTS_AUDIENCE, MCP_AUDIENCE] : [])];
   const web = await upsertClient(auth, db, headers, manifest.id, webResources, "web", {
     ...fields,
-    grant_types: [
+    grant_types: opts.signInOnly ? (scopes.includes("offline_access") ? fields.grant_types : ["authorization_code"]) : [
       ...fields.grant_types,
       "client_credentials",
       ...(agentAuthority ? [AGENT_TOKEN_GRANT] : []),
       ...(mcpGateway ? [TOKEN_EXCHANGE_GRANT, MCP_ACCESS_KEY_GRANT] : []),
     ],
-    client_credentials_scopes: [...machineScopes(scopes), ...(mcpGateway ? [POLICY_SCOPE] : []), ...(agentLayer ? [SPECIALISTS_SCOPE] : [])],
+    client_credentials_scopes: opts.signInOnly ? [] : [...machineScopes(scopes), ...(mcpGateway ? [POLICY_SCOPE] : []), ...(agentLayer ? [SPECIALISTS_SCOPE] : [])],
     token_endpoint_auth_method: "client_secret_basic",
-  });
+  }, opts.signInOnly);
 
   let rotated: string | undefined;
   if (!web.created && opts.rotateSecret) {
@@ -317,6 +321,7 @@ async function upsertClient(
   resources: string[],
   applicationType: "web" | "native",
   fields: ClientFields,
+  createOnly = false,
 ): Promise<{ clientId: string; clientSecret?: string; created: boolean }> {
   const { token_endpoint_auth_method, ...update } = fields;
   const existing = await db.findOne<{ clientId: string }>({
@@ -327,6 +332,7 @@ async function upsertClient(
     ],
   });
   if (existing) {
+    if (createOnly) throw new ManifestRejected(["This app is already registered. Its settings are unchanged."]);
     const clientId = existing.clientId;
     await auth.api.adminUpdateOAuthClient({ headers, body: { client_id: clientId, update } });
     const links = await db.findMany<{ resourceId: string }>({ model: "oauthClientResource", where: [{ field: "clientId", value: clientId }] });

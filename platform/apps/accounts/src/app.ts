@@ -4,6 +4,7 @@ import { missionPage } from "./mission.js";
 import { dashboard } from "./dashboard.js";
 import { platformStyle } from "./platform-style.js";
 import { geist } from "./geist.js";
+import { signInApps, signInAppsPage, signInManifest, signInPath } from "./sign-in-apps.js";
 import { adminConsole, challenge, renewEnrollment, hasProof, grantProof, isPlatformOwner } from "./admin.js";
 import { Hono, type Context } from "hono";
 import { APIError } from "better-auth/api";
@@ -1378,8 +1379,14 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       return pogglePage(data, space.slug, url.searchParams);
     }
     const common = { space, owner, manager, picker, db, hasPoggle: !!poggle };
-    if (url.pathname.startsWith("/dashboard/products"))
+    if (url.pathname.startsWith("/dashboard/products")) {
+      if (product && options.operators && isOperator(options.operators, user.id)) {
+        const signInSetup = signInApps.some(app => app.id === product)
+          ? signInPath + "?app=" + encodeURIComponent(product) : signInPath + "#pending";
+        return productPage({ ...common, signInSetup }, product, c.req.query("category"));
+      }
       return productPage(common, product, c.req.query("category"));
+    }
     const tab = url.pathname === "/dashboard/agents" ? "agents" : url.pathname === "/dashboard/approvals" ? "approvals" : "activity";
     return missionPage(common, { tab, audit, gateway:options.autonomy, filter:c.req.query("filter"), agent:c.req.query("agent") });
   }
@@ -1449,6 +1456,12 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return session.user;
   }
 
+  app.get(signInPath, async (c) => {
+    const user = await operator(c, signInPath);
+    if (user instanceof Response) return user;
+    return signInAppsPage((await auth.$context).adapter, isPlatformOwner(options.operators, user.id), issuer, c.req.query("app"));
+  });
+
   app.get("/operator/apps", async (c) => {
     const user = await operator(c);
     return user instanceof Response ? user : operatorAppsPage();
@@ -1514,9 +1527,13 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const user = await operator(c);
     if (user instanceof Response) return user;
     const f = await form(c);
+    const preset = signInApps.find(app => app.id === f.preset);
+    if (f.preset !== undefined && (!preset || f.confirmed !== "yes" || f.manifest !== undefined || f.rotate || f.move)) {
+      return c.text("Review the application addresses before registering.", 400);
+    }
     let json: unknown;
     try {
-      json = JSON.parse(f.manifest ?? "");
+      json = preset ? signInManifest(preset) : JSON.parse(f.manifest ?? "");
     } catch {
       return operatorAppsPage({ problems: ["Not JSON"] }, 400);
     }
@@ -1530,7 +1547,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     }
     let registered;
     try {
-      registered = await registerAppFromManifest(auth, json, { headers: c.req.raw.headers, rotateSecret });
+      registered = await registerAppFromManifest(auth, json, { headers: c.req.raw.headers, rotateSecret, signInOnly: !!preset });
     } catch (err) {
       if (err instanceof ManifestRejected) return operatorAppsPage({ manifest: f.manifest, problems: err.problems }, 400);
       throw err;
@@ -1554,6 +1571,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         target: registered.appId,
         detail: { installationId: t.installationId, added: names("added"), loosened: names("loosened"), tightened: names("tightened"), removed: names("removed"), pending: t.pending },
       });
+    }
+    if (preset) {
+      return signInAppsPage((await auth.$context).adapter, isPlatformOwner(options.operators, user.id), issuer, preset.id, registered);
     }
     const name = (await findApp((await auth.$context).adapter, registered.appId))?.name ?? registered.appId;
     return operatorDonePage({

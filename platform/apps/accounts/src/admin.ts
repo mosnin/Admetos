@@ -83,7 +83,9 @@ async function directory(db: Sql, grants: Grants, actor: Actor, index: number, f
       { label: "Active sessions", value: String(totals!.sessions) },
       { label: "Suspended", value: String(totals!.suspended), tone: totals!.suspended ? "warn" : "neutral" },
     ]),
-    bodyHtml: panel({ id: "directory", label: query ? "Search results" : "Newest accounts", note: query ? String(people.length) : "Page " + (index + 1),
+    bodyHtml: (isOperator(grants, actor.userId) ? rows(row({
+      title: "Application sign in", href: "/operator/apps/sign-in", metaHtml: ["Manage sign in with Admetos"],
+    })) : "") + panel({ id: "directory", label: query ? "Search results" : "Newest accounts", note: query ? String(people.length) : "Page " + (index + 1),
       bodyHtml: `<div class="ui-foot">${search}</div>` + (items ? rows(items) : emptyState(query ? "No matching account" : "No accounts on this page")), footHtml: nav }),
   });
 }

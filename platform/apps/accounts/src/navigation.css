@@ -22,7 +22,7 @@
 }
 .ad-rail .ad-menu:is(:not([popover]),:popover-open) { display:flex; flex-direction:column; }
 .ad-rail .ad-top { display:flex; align-items:center; justify-content:space-between; min-height:60px; padding:0 18px; border-bottom:1px solid var(--rail-line); }
-.ad-logo img { border-radius:50%; }
+.ad-logo img, .ad-mobile .ad-logo::before { border-radius:50%; }
 .ad-rail .ad-logo { display:flex; align-items:center; gap:9px; color:inherit; font-size:19px; letter-spacing:-.05em; font-weight:550; text-decoration:none; }
 .ad-rail [role=navigation], .ad-rail .ad-exit { padding:0 14px; }
 .ad-rail [role=navigation] { display:grid; gap:2px; padding-bottom:18px; }
@@ -44,7 +44,7 @@
   .ac[data-layout="console"] > .progressive-blur { left:0; }
   body.ac .ad-rail { position:relative; height:auto; border-bottom:1px solid var(--rail-line); }
   .ad-mobile .ad-logo::before {
-    content:""; width:28px; height:28px; border-radius:50%; background:url(/brand-mark-96.png) center/cover;
+    content:""; width:28px; height:28px; background:url(/brand-mark-96.png) center/cover;
   }
   .ad-rail:has([popover]) .ad-mobile {
     display:flex; align-items:center; justify-content:space-between; padding:6px 16px 6px 8px;
