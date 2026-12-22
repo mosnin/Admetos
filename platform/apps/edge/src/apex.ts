@@ -25,17 +25,26 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
     return go(url.href, 308);
   }
   const p = url.pathname;
-  if (p === "/sign-in" || p === "/signup") return read ? go("/login?next=%2Faccount") : closed(405);
+  if (p === "/sign-in" || p === "/signup") return read ? go("/dashboard") : closed(405);
+  // Even asset-like paths below /admin belong exclusively to Accounts.
+  if (p === "/admin" || p.startsWith("/admin/")) return env.ACCOUNTS.fetch(request);
   if (p === "/.well-known/admetos-app.json" || site.test(p) || /^\/[a-z0-9/-]+\.(?:md|html)$/.test(p)) {
     if (!read) return closed(405);
     // Never forward an Accounts session, query or OAuth response to marketing.
     const asset = new Request(origin + p, { method: request.method });
-    return env.ASSETS.fetch(asset);
+    const res = await env.ASSETS.fetch(asset);
+    if (request.method !== "GET" || !res.body || !res.headers.get("content-type")?.startsWith("text/html")) return res;
+    // The same visible entry serves signed in users and visitors. No personal cache variation.
+    return new HTMLRewriter().on('a[href="/login"]', {
+      element(el) { el.setAttribute("href", "/dashboard"); },
+      text(chunk) { if (chunk.text.trim() === "Sign in") chunk.replace("Dashboard"); },
+    }).transform(res);
   }
-  if (p === "/admin" || p.startsWith("/admin/")) return closed(404);
   if (web.test(p)) {
     if (env.DASHBOARD_READY !== "true" || !env.WEB) {
-      if (read && (p === "/auth/login" || p === "/dashboard" || p.startsWith("/dashboard/"))) return go("/account");
+      // Accounts serves the native workspace overview while the separate OAuth client is offline.
+      if (read && (p === "/dashboard" || p === "/dashboard/" || p === "/dashboard/new")) return env.ACCOUNTS.fetch(request);
+      if (read && (p === "/auth/login" || p.startsWith("/dashboard/"))) return go("/dashboard");
       return closed(503);
     }
     // A Vite build mounted under /dashboard keeps its own /welcome and assets.
@@ -54,7 +63,7 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
   const loc = res.headers.get("Location");
   if (loc === "/" || loc === origin + "/") {
     const result = new Response(res.body, res);
-    result.headers.set("Location", "/account");
+    result.headers.set("Location", p.startsWith("/login") || p === "/welcome" || p === "/verify" ? "/dashboard" : "/account");
     return result;
   }
   if (res.headers.get("content-type")?.startsWith("text/html") && read && res.body) {

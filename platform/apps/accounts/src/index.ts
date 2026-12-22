@@ -35,6 +35,7 @@ export interface Env extends TracingEnv {
   ISSUER: string;
   BETTER_AUTH_SECRET: string;
   OPERATOR_USER_IDS?: string;
+  PLATFORM_OWNER_IDS?: string;
   /** Postmark server token (secret). With MAIL_FROM, enables email. */
   POSTMARK_TOKEN?: string;
   EMAIL?: SendEmail;

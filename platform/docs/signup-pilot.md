@@ -4,9 +4,9 @@
 
 ## Public entry
 
-The apex site serves the platform marketing build. The Admetos Labs site stays on admetos.org. The www host redirects reads to the apex. Use https://admetos.si/signup to create an account by email. After the code and name steps the Accounts console opens at `/account`. Here a person can create an organization.
+The apex site serves the platform marketing build. The Admetos Labs site stays on admetos.org. The www host redirects reads to the apex. Use https://admetos.si/signup to create an account by email. After the code and name steps the overview opens at `/dashboard`. Settings remain at `/account`.
 
-`/dashboard` leads to Accounts during initial registration. Keep the dashboard switch off until an authenticated operator registers the web client and a real callback works. The gateway also requires its own registration and a verified workspace grant. No first signup receives platform privileges. Organization membership alone never makes someone a platform operator.
+`/dashboard` serves the native Accounts overview while `DASHBOARD_READY=false`. Keep the separate web client off until an authenticated operator registers it and validates the callback, workspace selection and logout. Preserve the native overview, creation page and owner link when moving routes. The gateway also requires its own registration and a verified workspace grant. No first signup receives platform privileges. Organization membership alone never makes someone a platform operator.
 
 ## Cloudflare configuration
 
@@ -17,6 +17,12 @@ The following settings describe the December pilot. The general portfolio Wrangl
 3. Build the web client with `vite build --base=/dashboard/`. Use its dist assets and the web Worker entry in `apps/web/worker/index.ts`. Bind `ACCOUNTS`, `EVENTS`, `ASSETS` and the SQLite session vault. Set the issuer and app origin to https://admetos.si and `DASHBOARD_BASE=/dashboard`. Keep the client secret in the Worker secret store after registration.
 4. Use `apps/edge/src/apex.ts` for the two Admetos host routes only. Bind `ACCOUNTS` and `WEB` to their Workers. Bind `ASSETS` to the static platform site with the Worker first for all paths. Publish the current web manifest at `/.well-known/admetos-app.json`. Build site sign in links to `/login`. Check CSS, script hashes and fonts after refreshing the marketing snapshot. Leave `DASHBOARD_READY=false` for signup.
 5. For rollback preserve the D1 stores, users, keys and queues. If the dashboard fails, restore the Accounts route. Never select the Accounts build that failed the consecutive request test below.
+
+## Platform access
+
+Apply migration 0018 before deploying Accounts. Maintain a list of verified user IDs in `PLATFORM_OWNER_IDS` separately from `OPERATOR_USER_IDS`. Owner access requires authenticator enrollment within ten minutes of sign in. The first visit to `/admin` guides enrollment. Save the recovery codes privately. Owners with both grants must also unlock administration before opening app registration. An owner cannot turn off or replace the enrolled factor through settings. Handle loss of a device through a separate verified recovery process. Remove privileged grants before manual recovery.
+
+The database proof expires after ten minutes and is bound to one session. Recheck grants at the next request. Grant removal should also end the existing proof before a future grant. The account change and audit entry commit together. Send app logout notifications after commit. A signed token already issued can remain valid until expiry. The local receipt has no independent Poggle attestation yet.
 
 ## Runtime regression
 

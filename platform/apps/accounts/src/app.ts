@@ -1,3 +1,7 @@
+import { dashboard } from "./dashboard.js";
+import { platformStyle } from "./platform-style.js";
+import { geist } from "./geist.js";
+import { adminConsole, challenge, renewEnrollment, hasProof, grantProof, isPlatformOwner } from "./admin.js";
 import { Hono, type Context } from "hono";
 import { APIError } from "better-auth/api";
 import { constantTimeEqual, generateRandomString, makeSignature } from "better-auth/crypto";
@@ -264,7 +268,7 @@ export interface AppOptions {
   /** The card vault (apps/cards, ADR 0036), over its service binding. Absent: no Cards pages or links. */
   cards?: CardsVaultService;
   /** Who may use `/operator/*`: the same list that may manage OAuth clients (auth.ts). Absent: nobody. */
-  operators?: Pick<AuthEnv, "OPERATOR_USER_IDS">;
+  operators?: Pick<AuthEnv, "OPERATOR_USER_IDS" | "PLATFORM_OWNER_IDS">;
   /** How `/operator/apps` fetches a manifest. Defaults to the global fetch and DNS over HTTPS. */
   manifestFetcher?: ManifestFetcher;
   /** Where platform events go (outbox.ts). Absent: they wait in the outbox for the cron. */
@@ -625,6 +629,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   }
 
   app.get("/healthz", (c) => c.text("ok"));
+  app.get("/assets/platform.css", () => new Response(platformStyle, { headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" } }));
+  app.get("/assets/geist-latin.woff2", () => new Response(Uint8Array.from(atob(geist), c => c.charCodeAt(0)), { headers: { "content-type": "font/woff2", "cache-control": "public, max-age=604800" } }));
 
   app.post("/logout", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
@@ -740,6 +746,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const clientId = c.req.query("client_id");
     const app = clientId ? await appForClient(auth, clientId) : undefined;
     const next = safeNext(c.req.query("next"));
+    if (!query && origin === "https://admetos.si") {
+      const session = await sessionUser(c);
+      if (session) return seeOther("/dashboard", []);
+      return loginPage({ next: "/dashboard" });
+    }
     return loginPage(next ? { next } : { oauthQuery: query || undefined, appName: app?.name });
   });
 
@@ -1314,6 +1325,57 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return seeOther(`/orgs/${encodeURIComponent(org.slug)}`, []);
   });
 
+  async function overview(c: Context) {
+    const user = await verifiedUser(c, c.req.path);
+    if (user instanceof Response) return user;
+    return dashboard(auth.security.db, user, isPlatformOwner(options.operators, user.id), c.req.path === "/dashboard/new");
+  }
+  app.get("/dashboard", overview);
+  app.get("/dashboard/", overview);
+  app.get("/dashboard/new", overview);
+
+  // Platform administration has a distinct grant from OAuth registration and workspace ownership.
+  function recentSignIn(created: Date) {
+    const age = Date.now() - new Date(created).getTime();
+    return age >= 0 && age <= 600_000;
+  }
+
+  async function administration(c: Context) {
+    c.header("cache-control", "no-store");
+    const session = await sessionUser(c);
+    if (!session) return seeOther("/login?next=%2Fadmin", []);
+    const grants = options.operators;
+    if (!grants || !session.user.emailVerified || !isPlatformOwner(grants, session.user.id)) return notFound(c);
+    const post = c.req.method === "POST";
+    if (post && !sameOrigin(c)) return c.text("forbidden", 403);
+    if (!(await allow(`admin:${session.user.id}`, 90, 60))) return tooManyPage();
+    const enrolled = !!session.user.twoFactorEnabled;
+    if (!enrolled && !recentSignIn(session.session.createdAt)) return renewEnrollment();
+    if (!enrolled) return challenge(false, false, post ? 403 : 200);
+    const verified = await hasProof(auth.security.db, session.session.id);
+    if (!verified && post && c.req.path === "/admin/verify") {
+      const userId = session.user.id;
+      if (!(await allow(`admin-verify:${userId}`, 5, 300)) || await guessesExhausted(c, "two-step", userId, userId)) return tooManyPage();
+      const code = (await form(c)).code?.trim() ?? "";
+      const proof = CODE_FORMAT.test(code) ? await callAuth(c, "/two-factor/verify-totp", { code }) : undefined;
+      if (!proof || proof.status >= 400 || !await grantProof(auth.security.db, session.session.id, userId)) {
+        await guessFailed(c, "two-step", userId, userId);
+        return challenge(true, true, 403);
+      }
+      return seeOther("/admin", proof.cookies);
+    }
+    if (!verified) return challenge(true, false, post ? 403 : 200);
+    if (c.req.path === "/admin/verify") return seeOther("/admin", []);
+    return adminConsole(auth, grants, { id: session.session.id, userId: session.user.id, verified }, c.req.param("id"), c.req.query("page"),
+      post ? await form(c) : undefined);
+  }
+  app.get("/admin", administration);
+  app.get("/admin/", administration);
+  app.post("/admin/search", administration);
+  app.post("/admin/verify", administration);
+  app.get("/admin/users/:id", administration);
+  app.post("/admin/users/:id", administration);
+
   // ---- operators: register an app from its manifest (operator.ts, specs/console.md "Operators")
 
   /**
@@ -1326,6 +1388,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!session) return seeOther(`/login?next=${here}`, []);
     if (!options.operators || !isOperator(options.operators, session.user.id)) return notFound(c);
     if (!session.user.emailVerified) return seeOther(`/verify?next=${here}`, []);
+    if (isPlatformOwner(options.operators, session.user.id) && (!session.user.twoFactorEnabled || !await hasProof(auth.security.db, session.session.id))) {
+      return seeOther("/admin", []);
+    }
     return session.user;
   }
 
@@ -1568,6 +1633,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         email: session.user.email,
         orgs,
         sessions,
+        platformOwner: session.user.emailVerified && isPlatformOwner(options.operators, session.user.id),
         hasPassword: Boolean(await passwordHash(session.user.id)),
         twoFactor: Boolean(session.user.twoFactorEnabled),
         messaging: Boolean(options.messaging),
@@ -1625,10 +1691,19 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   // ---- two-step verification: an authenticator app and backup codes (Better Auth's twoFactor plugin)
 
+  async function ownerEnrollmentCheck(c: Context, user: { id: string; twoFactorEnabled?: boolean | null }) {
+    if (!isPlatformOwner(options.operators, user.id)) return;
+    if (user.twoFactorEnabled) return c.text("Platform owners must keep their authenticator active.", 403);
+    const active = await sessionUser(c);
+    if (!active || active.user.id !== user.id || !recentSignIn(active.session.createdAt)) return renewEnrollment();
+  }
+
   app.post("/two-step/setup", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const user = await verifiedUser(c, "/");
     if (user instanceof Response) return user;
+    const blocked = await ownerEnrollmentCheck(c, user);
+    if (blocked) return blocked;
     const f = await form(c);
     const account = user.email.toLowerCase();
     if (f.password && (await guessesExhausted(c, "password", account, user.id))) return tooManyPage();
@@ -1646,6 +1721,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const user = await verifiedUser(c, "/");
     if (user instanceof Response) return user;
+    const blocked = await ownerEnrollmentCheck(c, user);
+    if (blocked) return blocked;
     const f = await form(c);
     const uri = (f.uri ?? "").startsWith("otpauth://") ? f.uri! : "";
     const code = (f.code ?? "").trim();
@@ -1657,7 +1734,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const { backupCodes } = await auth.api.viewBackupCodes({ body: { userId: user.id } });
     await record(c, { action: "two_factor.enabled", actorType: "user", actorId: user.id, userId: user.id });
     // Turning it on replaces the session (Better Auth rotates it on the change).
-    return withCookies(backupCodesPage(backupCodes), confirmed.cookies);
+    return withCookies(backupCodesPage(backupCodes, isPlatformOwner(options.operators, user.id)), confirmed.cookies);
   });
 
   // Turning it off takes a current authenticator code, a backup code, or the password.
@@ -1665,6 +1742,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const user = await verifiedUser(c, "/");
     if (user instanceof Response) return user;
+    if (isPlatformOwner(options.operators, user.id) && user.twoFactorEnabled) return c.text("Platform owners must keep their authenticator active.", 403);
     if (!(await allow(`two-step-off:${user.id}`, TWO_FACTOR_OFF_MAX, TWO_FACTOR_OFF_WINDOW_SECONDS))) return tooManyPage();
     const proof = (await form(c)).proof ?? "";
     let proven = false;
@@ -1692,7 +1770,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     // The console does not change which org the next sign-in picks.
     const created = await callAuth(c, "/organization/create", { name: f.name ?? "", slug: f.slug ?? "", keepCurrentActiveOrganization: true });
     const slug = created.json && typeof created.json === "object" && "slug" in created.json ? created.json.slug : undefined;
-    if (created.status >= 400 || typeof slug !== "string") return renderAccount(c, errorMessage(created.json), 400);
+    if (created.status >= 400 || typeof slug !== "string") {
+      if (f.from === "dashboard") return dashboard(auth.security.db, user, isPlatformOwner(options.operators, user.id), true, true, f);
+      return renderAccount(c, errorMessage(created.json), 400);
+    }
+    if (f.from === "dashboard") return seeOther("/dashboard#workspaces", created.cookies);
     return seeOther(`/orgs/${encodeURIComponent(slug)}`, created.cookies);
   });
 

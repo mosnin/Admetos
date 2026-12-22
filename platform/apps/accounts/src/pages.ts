@@ -108,7 +108,7 @@ function stepBar(step: { at: number; of: number } | undefined): string {
   ).join("")}</div>`;
 }
 
-function securityHeaders(csp = CSP, body = "") {
+export function securityHeaders(csp = CSP, body = "") {
   return {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
@@ -130,7 +130,7 @@ export function page(title: string, body: string, status = 200, opts: { csp?: st
     return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP, body) });
   }
   const head = `${SQUIRCLES}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
-  const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}"><div class="ac-shell"><div class="ac-main"><header class="ac-top">${BRAND}</header><main>${body}</main></div></div></body></html>`;
+  const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}"><div class="ac-shell"><div class="ac-main"><header class="ac-top">${BRAND}<a href="/dashboard">Dashboard</a></header><main>${body}</main></div></div></body></html>`;
   return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP, body) });
 }
 
@@ -396,6 +396,7 @@ export function accountPage(
     orgs: { slug: string; name: string; role: RoleName; personal?: boolean }[];
     sessions: { id: string; userAgent?: string | null; createdAt: Date; current: boolean }[];
     hasPassword: boolean;
+    platformOwner?: boolean;
     twoFactor: boolean;
     /** The messaging service is configured: link to the Messaging page. */
     messaging?: boolean;
@@ -440,7 +441,9 @@ ${newOrgFields()}
 <p><label for="new-password">New password</label><br><input id="new-password" name="password" type="password" autocomplete="new-password" minlength="10" required></p>
 <p><button type="submit">Set password</button></p>
 </form>`;
-  const twoFactor = opts.twoFactor
+  const twoFactor = opts.platformOwner
+    ? (opts.twoFactor ? "<p>On · Required for platform administration</p>" : '<p><a href="/admin">Set up Google Authenticator</a></p>')
+    : opts.twoFactor
     ? `<p>On</p>
 <form method="post" action="/two-step/off">
 <p><label for="two-factor-proof">Authenticator code, backup code or password</label><br><input id="two-factor-proof" name="proof" type="password" autocomplete="off" required></p>
@@ -455,6 +458,7 @@ ${opts.hasPassword ? `<p><label for="two-factor-password">Password</label><br><i
     "Your account",
     `<h1>${esc(opts.name)}</h1>
 <p>${esc(opts.email)}</p>
+<p><a href="/dashboard">Open dashboard</a>${opts.platformOwner ? ' · <a href="/admin">Platform administration</a>' : ""}</p>
 ${error(opts.error)}${notice(opts.notice)}
 <h2>Workspaces</h2>
 <ul>${orgs}</ul>
@@ -507,7 +511,7 @@ export function twoFactorSetupPage(opts: { uri: string; key: string; error?: str
     "Two-step verification",
     `
 <h1>Two-step verification</h1>
-<p>Add this key to your authenticator app, then enter the code it shows.</p>
+<p>In Google Authenticator, tap + and choose Enter a setup key. Name the account Admetos, use the time based option and paste the key below. Then enter the code the app shows.</p>
 ${error(opts.error)}
 <dl>
 <dt>Key</dt><dd><code id="totp-key">${esc(opts.key)}</code></dd>
@@ -523,13 +527,13 @@ ${codeInput("code", "code", "Code")}
 }
 
 /** Shown once, right after two-step verification is turned on. */
-export function backupCodesPage(codes: readonly string[]): Response {
+export function backupCodesPage(codes: readonly string[], owner = false): Response {
   return page(
     "Backup codes",
     `<h1>Two-step verification is on</h1>
 <p>Save these backup codes. Each one works once, if you lose your authenticator.</p>
 <ul id="backup-codes">${codes.map((c) => `<li><code>${esc(c)}</code></li>`).join("")}</ul>
-<p><a href="/">Done</a></p>`,
+<p>${owner ? '<a href="/admin">Continue to administration</a>' : '<a href="/">Done</a>'}</p>`,
     200,
     { layout: "console" },
   );
@@ -1286,6 +1290,9 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "account.erased": "Account deleted",
   "consent.revoked": "App access revoked",
   "session.revoked": "Signed out elsewhere",
+  "account.sessions_ended": "Platform owner ended sessions",
+  "account.suspended": "Platform owner suspended access",
+  "account.restored": "Platform owner restored access",
   "signing_key.rotated": "Signing key rotated",
   "signing_key.retired": "Signing key retired",
   "team.created": "Team created",

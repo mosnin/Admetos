@@ -1,0 +1,113 @@
+{
+  "id": "admetos_dashboard",
+  "promise": "Open Admetos and see where your people, apps and agents can work.",
+  "audience": "A new Admetos user on a phone and a platform owner returning to manage access.",
+  "workaround": "The previous dashboard entry redirected to profile and password settings.",
+  "insight": "The first verified account had a personal space, but its owner reported seeing no dashboard. Display real workspaces and the next available action on entry.",
+  "outcome": "Observe whether a new user finds their workspace, creates a team and returns to its row without assistance. Separately measure owner verification and mistakes.",
+  "boundary": "Only memberships visible to the viewer. Only an explicitly authorized, recently verified platform owner can administer users.",
+  "distribution": "Dashboard in the main site navigation, the account page and the return from sign in.",
+  "scale": "Watch time to first action, account list latency and access errors across large workspaces. Check phones before expanding navigation.",
+  "harm": "A platform control shown as a workspace role could disclose customer information or interrupt the wrong account.",
+  "concepts": {
+    "Overview": {
+      "mechanism": "Open an inventory of real workspaces, installations and agents with inline next actions.",
+      "moment": "Create a workspace and return directly to its row.",
+      "sacrifice": "The first visit includes inactive counts.",
+      "kill": "New users cannot identify what to do after sign in."
+    },
+    "Checklist": {
+      "mechanism": "Guide a new user through a setup sequence.",
+      "moment": "Resume interrupted team setup from the last incomplete step.",
+      "sacrifice": "Extra steps block a returning operator.",
+      "kill": "Experienced owners need to skip setup repeatedly."
+    },
+    "Commands": {
+      "mechanism": "Open a command field and route the stated task to its exact form.",
+      "moment": "Ask for an account and open its controls.",
+      "sacrifice": "A blank field hides possible actions and authority boundaries.",
+      "kill": "People have to guess available commands or the intended account."
+    }
+  },
+  "direction": "Overview",
+  "rationale": "Make the missing destination visible first. Keep personal settings separate and show elevated actions only after identity checks.",
+  "experiment": "On a phone and desktop, have the owner find the dashboard, create a team, recover from a duplicate handle and open the protected console. Record time, missteps and the first unexplained stop. No human observation is claimed yet.",
+  "map": {
+    "landing": {
+      "name": "Find the dashboard",
+      "area": "Accounts",
+      "owner": "Admetos",
+      "requirement": "Find the dashboard",
+      "acceptance": "A normal login lands on real workspace counts and an action.",
+      "failure": "The user lands in settings or sees other accounts.",
+      "needs": [],
+      "horizon": "Now",
+      "job": "landing"
+    },
+    "workspace": {
+      "name": "Create a team",
+      "area": "Accounts",
+      "owner": "Admetos",
+      "requirement": "Create a team",
+      "acceptance": "Preserve typed values on failure and return to the team list on success.",
+      "failure": "An unavailable handle discards input.",
+      "needs": [
+        "landing"
+      ],
+      "horizon": "Now",
+      "job": "workspace"
+    },
+    "identity": {
+      "name": "Verify the owner",
+      "area": "Accounts",
+      "owner": "Admetos",
+      "requirement": "Verify the owner",
+      "acceptance": "Check platform grant and session bound authenticator proof on each visit.",
+      "failure": "A grant without a current proof reveals the directory.",
+      "needs": [
+        "landing"
+      ],
+      "horizon": "Now",
+      "job": "identity"
+    },
+    "controls": {
+      "name": "Manage access",
+      "area": "Accounts",
+      "owner": "Admetos",
+      "requirement": "Manage access",
+      "acceptance": "Apply each confirmed action once and record actor, target, reason and time.",
+      "failure": "Repeat action affects a newer session or audit loss changes access.",
+      "needs": [
+        "identity"
+      ],
+      "horizon": "Now",
+      "job": "controls"
+    },
+    "receipt": {
+      "name": "Independently verify",
+      "area": "Accounts",
+      "owner": "Admetos",
+      "requirement": "Independently verify",
+      "acceptance": "Poggle attests the observed result of an authorized change.",
+      "failure": "The application accepts its own audit log as independent evidence.",
+      "needs": [
+        "controls"
+      ],
+      "horizon": "Next",
+      "job": "receipt"
+    }
+  },
+  "journeys": {
+    "team": [
+      "landing",
+      "workspace"
+    ],
+    "owner": [
+      "landing",
+      "identity",
+      "controls",
+      "receipt"
+    ]
+  },
+  "evidence": {}
+}

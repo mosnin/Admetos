@@ -1,6 +1,7 @@
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { deleteSessionCookie, setSessionCookie } from "better-auth/cookies";
+import { sql } from "kysely";
 import { revokeUnprovenAccountAccess } from "better-auth/db";
 import type { GenericEndpointContext } from "better-auth";
 import { generateRandomString } from "better-auth/crypto";
@@ -53,6 +54,8 @@ export interface AuthEnv {
   BETTER_AUTH_SECRET: string;
   /** Comma-separated user ids allowed to register and manage OAuth clients. */
   OPERATOR_USER_IDS?: string;
+  /** Platform owners may administer accounts. This is independent of OAuth registration. */
+  PLATFORM_OWNER_IDS?: string;
 }
 
 /** How long the second step of a sign-in (the authenticator code) may take (seconds). */
@@ -550,6 +553,12 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         },
       },
       session: {
+        create: {
+          async before(session) {
+            const suspended = await sql`select 1 from "platformControl" where "userId" = ${session.userId} and "action" = 'account.suspended'`.execute(security.db);
+            if (suspended.rows.length) throw new APIError("FORBIDDEN", { message: "This account is unavailable" });
+          },
+        },
         delete: {
           async after(session, ctx) {
             if (ctx) await deliverBackchannelLogout(ctx, jwtOptions, session, deliver);

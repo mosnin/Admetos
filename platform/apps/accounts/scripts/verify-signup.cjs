@@ -3,10 +3,22 @@
 const { Miniflare } = require(process.env.PILOT_MINIFLARE || "miniflare");
 const fs = require("node:fs");
 const assert = require("node:assert/strict");
-const { randomBytes } = require("node:crypto");
+const { createHmac, randomBytes } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
 const issuer = "https://admetos.si";
 const email = "trial@example.com";
+
+function totp(key, at = Date.now()) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const ch of key.replace(/=+$/, "").toUpperCase()) bits += alphabet.indexOf(ch).toString(2).padStart(5, "0");
+  const secret = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 1000 / 30)));
+  const mac = createHmac("sha1", secret).update(counter).digest();
+  const offset = mac[mac.length - 1] & 0xf;
+  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
 
 function migrations() {
   // Preserve complete SQLite statements, including triggers with internal delimiters.
@@ -28,19 +40,21 @@ print(json.dumps(statements))
 async function main() {
   assert(process.argv[2], "Pass the bundled Accounts module");
   const messages = [];
+  let grant = "";
   const mf = new Miniflare({
     modules: [
       { type: "ESModule", path: "main.mjs", contents: `
         import accounts from "./accounts.mjs";
         export default {
-          fetch(request, env, ctx) {
+          async fetch(request, env, ctx) {
+            const owner = await (await env.TEST_ROLE.fetch("https://example.invalid/")).text();
             const EMAIL = { async send(message) {
               const result = await env.CAPTURE.fetch("https://example.invalid/", {
                 method: "POST", body: JSON.stringify(message)
               });
               return result.json();
             }};
-            return accounts.fetch(request, { ...env, EMAIL }, ctx);
+            return accounts.fetch(request, { ...env, EMAIL, PLATFORM_OWNER_IDS: owner, OPERATOR_USER_IDS: owner }, ctx);
           }
         };` },
       { type: "ESModule", path: "accounts.mjs", contents: fs.readFileSync(process.argv[2], "utf8") },
@@ -49,6 +63,7 @@ async function main() {
     compatibilityFlags: ["fetch_redirect_error"],
     d1Databases: ["DB"],
     serviceBindings: {
+      TEST_ROLE: async () => new Response(grant),
       CAPTURE: async (request) => {
         messages.push(await request.json());
         return Response.json({ messageId: "local" });
@@ -88,6 +103,8 @@ async function main() {
     }
     // A cold request that never awaits auth initialization must not break subsequent calls.
     assert.equal((await request("/healthz")).status, 200);
+    assert.equal((await request("/dashboard")).loc, "/login?next=%2Fdashboard");
+    assert((await request("/login")).body.includes('value="/dashboard"'));
     const login = await request("/login?next=%2Faccount");
     assert.equal(login.status, 200);
     assert.equal((await request("/")).loc, "/login");
@@ -108,12 +125,53 @@ async function main() {
     const account = await request("/");
     assert.equal(account.status, 200);
     assert(account.body.includes("Example Pilot"));
+    assert(account.body.includes('href="/dashboard"'));
+    const dashboard = await request("/dashboard");
+    assert.equal(dashboard.status, 200);
+    assert(dashboard.body.includes("Create a shared workspace"));
+    assert(!dashboard.body.includes('href="/admin"'));
+    assert.equal((await request("/admin")).status, 404);
+    assert.equal((await request("/assets/platform.css")).status, 200);
+    assert.equal((await request("/login")).loc, "/dashboard");
     const org = await request("/orgs", { name: "Pilot Workspace", slug: "pilot-workspace" }, account);
     assert.equal(org.loc, "/orgs/pilot-workspace");
     assert.equal((await request(org.loc)).status, 200);
+    assert((await request("/dashboard")).body.includes("Pilot Workspace"));
     assert([403, 404].includes((await request("/operator/apps")).status));
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM user").first()).n, 1);
-    console.log("PASS local signup, organization creation and operator separation");
+    console.log("PASS local signup, dashboard, organization creation and operator separation");
+    // Only this isolated database and fake binding participate in enrollment.
+    grant = (await db.prepare("SELECT id FROM user WHERE email=?").bind(email).first()).id;
+    const gate = await request("/admin");
+    assert(gate.body.includes("Google Authenticator"));
+    assert.equal((await request("/operator/apps")).loc, "/admin");
+    const enroll = await request("/two-step/setup", {}, gate);
+    const key = /id="totp-key">([^<]+)/.exec(enroll.body)?.[1];
+    assert(key);
+    const saved = await request("/two-step/confirm", { code: totp(key) }, enroll);
+    assert.equal(saved.status, 200);
+    assert(saved.body.includes("Continue to administration"));
+    const prompt = await request("/admin");
+    assert.equal((await request("/admin/verify", { code: totp(key) }, prompt)).loc, "/admin");
+    assert.equal((await request("/operator/apps")).status, 200);
+    const now = new Date().toISOString();
+    await db.prepare("INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES(?,?,?,1,?,?)")
+      .bind("usr_fixture","Local Fixture","fixture@example.com",now,now).run();
+    const admin = await request("/admin");
+    assert(admin.body.includes("fixture@example.com"));
+    const path = "/admin/users/usr_fixture";
+    const detail = await request(path);
+    const change = { action: "suspend", confirm: "fixture@example.com", revision: "initial", reason: "request" };
+    assert.equal((await request(path, change, detail)).status, 303);
+    assert.equal((await request(path, change, detail)).status, 409);
+    const suspended = await request(path);
+    const revision = /name="revision" value="([^"]+)"/.exec(suspended.body)?.[1];
+    assert(revision && suspended.body.includes("Restore access"));
+    assert.equal((await request(path, { ...change, action: "restore", revision }, suspended)).status, 303);
+    assert.equal((await db.prepare("SELECT count(*) as n FROM auditLog WHERE userId='usr_fixture'").first()).n, 2);
+    grant = "";
+    assert.equal((await request("/admin")).status, 404);
+    console.log("PASS local owner enrollment, app access, suspension, duplicate refusal, restoration, audit and removal");
   } finally {
     await mf.dispose();
   }

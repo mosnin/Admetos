@@ -9,16 +9,16 @@ describe("apex", () => {
   it("keeps the public site separate", async () => {
     expect(await (await visit("/?ref=launch")).text()).toBe("public|"+origin+"/|false");
     expect((await visit("/", env, "POST")).status).toBe(405);
-    expect((await visit("/admin")).status).toBe(404);
+    expect(await (await visit("/admin/search", env, "POST")).text()).toBe("accounts|"+origin+"/admin/search|true");
     expect((await visit("/auth/callback")).status).toBe(503);
-    expect((await visit("/dashboard")).headers.get("location")).toBe("/account");
+    expect(await (await visit("/dashboard")).text()).toBe("accounts|"+origin+"/dashboard|true");
   });
-  it.each(["/login","/welcome","/orgs","/.well-known/jwks.json","/oauth2/token","/assets/auth.css"])("routes %s to Accounts", async p => {
+  it.each(["/dashboard/new","/assets/platform.css","/admin","/admin/users/example","/admin/example.html","/login","/welcome","/orgs","/.well-known/jwks.json","/oauth2/token","/assets/auth.css"])("routes %s to Accounts", async p => {
     expect(await (await visit(p)).text()).toBe("accounts|"+origin+p+"|true");
   });
   it("keeps Accounts at /account and retains its cookie", async () => {
     expect(await (await visit("/account")).text()).toBe("accounts|"+origin+"/|true");
-    expect((await visit("/signup")).headers.get("location")).toBe("/login?next=%2Faccount");
+    expect((await visit("/signup")).headers.get("location")).toBe("/dashboard");
   });
   it("normalizes only the expected host for public reads", async () => {
     expect((await dispatch(new Request("https://www.admetos.si/login"),env)).headers.get("location")).toBe(origin+"/login");
