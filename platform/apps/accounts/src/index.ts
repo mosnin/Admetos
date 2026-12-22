@@ -1,3 +1,4 @@
+import { poggleReader } from "./poggle.js";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { D1Dialect } from "kysely-d1";
 import { DRIVE_CONSUMED_EVENTS, type CallApprovalReactor, type CardsVaultService, type DriveService, type InstallationGrant, type RemovedInstallationGrant } from "@admetos/contracts";
@@ -32,6 +33,8 @@ export interface Env extends TracingEnv {
    */
   COLLAB?: NoticeSink;
   DB: D1Database;
+  /** Dedicated Poggle build box, optional and read only here. */
+  POGGLE_CONTEXT?: D1Database;
   ISSUER: string;
   BETTER_AUTH_SECRET: string;
   OPERATOR_USER_IDS?: string;
@@ -136,6 +139,7 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
     app: createApp(auth, env.ISSUER, {
       mailer,
       operators: env,
+      ...(env.POGGLE_CONTEXT ? { poggle: poggleReader(env.POGGLE_CONTEXT) } : {}),
       ...(env.MCP_ORIGIN ? { mcpOrigin: env.MCP_ORIGIN } : {}),
       ...(activity ? { activity: { ...activity, fetch: tracedFetch(fetch) } } : {}),
       ...(env.GATEWAY_METERS ? { autonomy: env.GATEWAY_METERS } : {}),

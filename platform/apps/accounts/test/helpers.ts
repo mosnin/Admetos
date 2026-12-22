@@ -66,6 +66,7 @@ export async function setup(
     later?: AppOptions["later"];
     connections?: AppOptions["connections"];
     autonomy?: AppOptions["autonomy"];
+    poggle?: AppOptions["poggle"];
     cards?: AppOptions["cards"];
     wallet?: AppOptions["wallet"];
     messaging?: AppOptions["messaging"];

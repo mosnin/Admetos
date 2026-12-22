@@ -1,3 +1,4 @@
+import { downloadBox, pogglePage, type PoggleReader } from "./poggle.js";
 import { productPage } from "./products.js";
 import { missionPage } from "./mission.js";
 import { dashboard } from "./dashboard.js";
@@ -270,6 +271,7 @@ export interface AppOptions {
   wallet?: WalletSource;
   /** The card vault (apps/cards, ADR 0036), over its service binding. Absent: no Cards pages or links. */
   cards?: CardsVaultService;
+  poggle?: PoggleReader;
   /** Who may use `/operator/*`: the same list that may manage OAuth clients (auth.ts). Absent: nobody. */
   operators?: Pick<AuthEnv, "OPERATOR_USER_IDS" | "PLATFORM_OWNER_IDS">;
   /** How `/operator/apps` fetches a manifest. Defaults to the global fetch and DNS over HTTPS. */
@@ -1364,9 +1366,20 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       <label for="space">Workspace</label><select id="space" name="org">${spaces.map(o =>
         `<option value="${esc(o.slug)}"${o.id === space.id ? " selected" : ""}>${esc(o.name)}</option>`).join("")}</select>
       <button class="ui-btn" type="submit">Switch</button></form>`;
-    const common = { space, owner, manager, picker, db };
+    const poggle = owner && space.personal && claim.role === "owner" ? options.poggle : undefined;
+    const product = c.req.param("product");
+    const mode = url.searchParams.get("view");
+    if (product === "poggle" && (mode === "context" || mode === "export")) {
+      c.header("cache-control", "private, no-store");
+      if (!poggle) return notFound(c);
+      const data = await poggle(space.id, user.id, mode === "export");
+      if (!data) return notFound(c);
+      if (mode === "export") return downloadBox(data);
+      return pogglePage(data, space.slug, url.searchParams);
+    }
+    const common = { space, owner, manager, picker, db, hasPoggle: !!poggle };
     if (url.pathname.startsWith("/dashboard/products"))
-      return productPage(common, c.req.param("product"), c.req.query("category"));
+      return productPage(common, product, c.req.query("category"));
     const tab = url.pathname === "/dashboard/agents" ? "agents" : url.pathname === "/dashboard/approvals" ? "approvals" : "activity";
     return missionPage(common, { tab, audit, gateway:options.autonomy, filter:c.req.query("filter"), agent:c.req.query("agent") });
   }
