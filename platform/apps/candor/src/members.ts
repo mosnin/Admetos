@@ -66,19 +66,39 @@ export async function admit(db: D1Database, p: Principal, now: number): Promise<
     // The token predates a change Candor already applied: the cached role stands.
     return { ok: true, principal: { ...p, role: row.role } };
   }
-  // Written only when the footing differs, so reading with an unchanged token changes nothing.
-  await db
-    .prepare(
-      `INSERT INTO members (org_id, account_sub, role, membership_version, teams_json, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT (org_id, account_sub) DO UPDATE SET role = excluded.role, membership_version = coalesce(excluded.membership_version, members.membership_version),
-         teams_json = excluded.teams_json, removed_at = NULL, updated_at = excluded.updated_at
-       WHERE members.erased_at IS NULL
-         AND (members.role IS NOT excluded.role OR members.teams_json IS NOT excluded.teams_json OR members.removed_at IS NOT NULL
-           OR members.membership_version IS NOT coalesce(excluded.membership_version, members.membership_version))`,
-    )
-    .bind(p.org, p.id, p.role, p.membershipVersion ?? null, JSON.stringify([...(p.teams ?? [])].sort()), iso(now))
-    .run();
+  // Written only when the footing differs, so reading with an unchanged token changes nothing. A lifecycle event can
+  // land between the read above and this write, so the write repeats the same rules in SQL (`footingApplies`), and
+  // admission is decided from the row as it stands after the write, read in the same transaction.
+  const [, after] = await db.batch<Record<string, unknown>>([
+    db
+      .prepare(
+        `INSERT INTO members (org_id, account_sub, role, membership_version, teams_json, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (org_id, account_sub) DO UPDATE SET role = excluded.role, membership_version = coalesce(excluded.membership_version, members.membership_version),
+           teams_json = excluded.teams_json, removed_at = NULL, updated_at = excluded.updated_at
+         WHERE members.erased_at IS NULL AND ${footingApplies("?4", "?7")}
+           AND (members.role IS NOT excluded.role OR members.teams_json IS NOT excluded.teams_json OR members.removed_at IS NOT NULL
+             OR members.membership_version IS NOT coalesce(excluded.membership_version, members.membership_version))`,
+      )
+      .bind(p.org, p.id, p.role, p.membershipVersion ?? null, JSON.stringify([...(p.teams ?? [])].sort()), iso(now), iso(p.issuedAt * 1000)),
+    db.prepare("SELECT role, membership_version, removed_at, erased_at FROM members WHERE org_id = ? AND account_sub = ?").bind(p.org, p.id),
+  ]);
+  const cur = after!.results[0] as MemberRow | undefined;
+  if (cur?.erased_at) return { ok: false, reason: "the person was erased" };
+  if (cur?.removed_at) return { ok: false, reason: "the person was removed from the workspace" };
+  if (cur && !membershipChangeApplies(cur.membership_version ?? undefined, p.membershipVersion)) return { ok: true, principal: { ...p, role: cur.role } };
   return { ok: true, principal: p };
+}
+
+/**
+ * `admit`'s rules for writing a token's footing, in SQL, for an upsert's `ON CONFLICT ... WHERE`: `version` and `issued`
+ * name the token's membership version and its issue time (ISO). A removed person is written back only on a newer
+ * footing; anyone else only on one at least as new as the one held.
+ */
+export function footingApplies(version: string, issued: string): string {
+  return `(CASE WHEN members.removed_at IS NOT NULL
+      THEN (${version} IS NOT NULL AND (members.membership_version IS NULL OR ${version} > members.membership_version))
+        OR (${version} IS NULL AND members.membership_version IS NULL AND ${issued} > members.removed_at)
+      ELSE (${version} IS NULL AND members.membership_version IS NULL) OR (${version} IS NOT NULL AND (members.membership_version IS NULL OR ${version} >= members.membership_version)) END)`;
 }
 
 /**
@@ -135,10 +155,7 @@ export async function signIn(db: D1Database, s: SignIn, now: number): Promise<bo
   if (blocked?.ended || blocked?.erased) return false;
   const issuedAt = s.issuedAt ?? Math.floor(now / 1000);
   // `admit`'s rules, in SQL: ?4 is the token's membership version, ?8 when it was issued.
-  const applies = `(CASE WHEN members.removed_at IS NOT NULL
-      THEN (?4 IS NOT NULL AND (members.membership_version IS NULL OR ?4 > members.membership_version))
-        OR (?4 IS NULL AND members.membership_version IS NULL AND ?8 > members.removed_at)
-      ELSE (?4 IS NULL AND members.membership_version IS NULL) OR (?4 IS NOT NULL AND (members.membership_version IS NULL OR ?4 >= members.membership_version)) END)`;
+  const applies = footingApplies("?4", "?8");
   const live = "SELECT 1 FROM members m WHERE m.org_id = ?1 AND m.account_sub = ?2 AND m.removed_at IS NULL AND m.erased_at IS NULL AND m.role IS NOT NULL";
   const [, , session] = await db.batch([
     db
