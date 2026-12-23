@@ -435,6 +435,7 @@ function Home({
               ? "Recent checks"
               : choices[0];
   const defaultView =
+    page === "agents" && d.finishFirstAgent && !example ? "Registered identities" :
     page === "telemetry" && !rows.length && !events.length && d.audit
       ? "Audit history"
       : page === "integrations" && !d.sources.connections && !d.sources.composio && d.installations?.length
@@ -1602,7 +1603,11 @@ function Home({
             )}
             {datasetName === "Registered identities" && (
               <>
-                <Ledger
+                {d.finishFirstAgent && !example && !registered.length ? (
+                  <form method="post" action="/welcome/agent" className="empty">
+                    <button type="submit" className="primary">Create your first agent</button>
+                  </form>
+                ) : <Ledger
                   rows={registered}
                   empty="No registered identities."
                   label="Registered identities"
@@ -1625,7 +1630,7 @@ function Home({
                       get: (x) => x.calls ?? "Unavailable",
                     },
                   ]}
-                />
+                />}
               </>
             )}
           </>

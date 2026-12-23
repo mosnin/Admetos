@@ -1,0 +1,102 @@
+/* Inherit Accounts typography, fields and actions. The mark belongs to the prompt. */
+*{box-sizing:border-box}
+body.ac.ad-login[data-layout="auth"] #frame{
+ position:relative;display:flex;flex-direction:column;align-items:stretch;gap:0;isolation:isolate;
+ overflow:clip;min-height:100svh;background:var(--screen)
+}
+#frame .ac-main{flex:none;z-index:2}
+.arrival-head{
+ --mark:48px;position:relative;display:grid;place-items:center;
+ width:min(100% - 40px,392px);margin:max(env(safe-area-inset-top),clamp(32px,calc(17svh - 70px),124px)) auto 0;
+ border:0
+}
+.arrival-mark,.arrival-provider,.arrival-provider .tile{display:block;width:var(--mark);height:var(--mark)}
+.arrival-mark{border-radius:50%}
+.arrival-actions{position:absolute;inset-inline-start:-8px;display:flex;align-items:center}
+.arrival-actions:empty{display:none}
+.arrival-actions .ac-back{min-width:44px;min-height:44px;margin:0}
+body.ac.ad-login[data-layout="auth"] #scene{margin-top:20px;padding-bottom:0}
+@media(max-width:680px),(max-height:720px){
+ .arrival-head{--mark:40px;margin-top:max(env(safe-area-inset-top),clamp(28px,calc(12svh - 33px),88px))}
+ body.ac.ad-login[data-layout="auth"] #scene{margin-top:16px}
+}
+@media(max-width:334px){.arrival-head{width:calc(100% - 20px)}}
+#scene>h1{outline:none}
+#scene>h1+p{text-wrap:balance}
+button.ac-back{appearance:none;border:0;background:none;font-family:inherit;cursor:pointer}
+#frame .ac-back:hover{color:var(--ui-ink)}
+#world{pointer-events:none;position:absolute;z-index:0;transform-origin:0 0;mix-blend-mode:lighten}
+#world canvas{display:block;width:100%;height:100%}
+#frame .ad-field{z-index:-1;opacity:.36;transition:opacity .85s}
+#frame[data-screen=identity] .ad-field{opacity:.29}
+#frame[data-screen=ready] .ad-field{opacity:.23}
+.vista{width:100%;flex:1 0 0;position:relative;display:grid;place-items:center;pointer-events:none;user-select:none;min-height:clamp(92px,calc(100svh - 551px),152px);min-width:0;container-type:size}
+#frame:is([data-screen=ready],[data-screen=identity]) .vista{min-height:228px}
+#frame[data-screen=agent]:has(.picker[aria-expanded="true"]) .vista{min-height:92px}
+#frame[data-screen=ready]{touch-action:pan-x pinch-zoom}
+#frame[data-screen=ready] .vista{transform:translateY(calc(-44px * var(--lift,0)))}
+#frame[data-screen=ready] #scene{transform:translateY(calc(-20px * var(--lift,0)))}
+#frame.depart .ac-main,#frame.depart .orrery{transition:opacity .37s ease,filter .38s ease;filter:blur(6px);opacity:0}
+.tile{width:var(--sz);height:var(--sz);display:inline-grid;place-items:center;flex-shrink:0}
+.tile img{width:100%;height:100%;object-fit:contain}
+.tile.github img{filter:brightness(0) invert(1)}
+#scene .explain{font-size:13px;line-height:1.5;color:var(--dim);text-align:center;text-wrap:balance}
+#scene .explain{font-size:14px;color:var(--ui-ink);margin:0 auto 24px;max-width:330px}
+#scene .note{margin:16px auto 0}
+#scene .services{margin:0 0 20px}
+#scene .services .service{position:relative}
+#scene .services .service[data-linked]{background:var(--screen);color:var(--ui-accent);box-shadow:inset 0 0 0 1px var(--edge)}
+#scene .service[data-linked] svg{position:absolute;right:18px;top:10px}
+#scene .service[data-linked]:hover{background:#171717}
+#scene :is(button.quiet,button.picker){
+ width:auto;padding:0 4px;min-height:36px;height:36px;background:none;
+ color:var(--ui-ink);box-shadow:none;font-size:13px;font-weight:400;letter-spacing:0;border:0
+}
+#scene :is(.quiet,.picker,.inline):hover{text-decoration:underline;text-underline-offset:3px}
+#scene button.quiet,#scene button.picker{display:flex;margin:5px auto 0}
+#scene button.picker{color:var(--dim)}
+#scene button.inline{padding:0}
+#scene .portrait{display:grid;place-items:center;width:100%;height:clamp(95px,15.5svh,152px);position:relative;margin:-4px auto 0}
+.face-slot{display:grid;place-items:center;width:160px;height:160px;position:absolute;transform:scale(var(--ratio,1))}
+.portrait .face-slot{--ratio:.79}
+#scene .tint{margin:0 0 12px}
+#scene #colors{display:grid;grid-template-columns:repeat(6,1fr);gap:4px 0;justify-items:center;margin:0 auto 20px;max-width:346px}
+#scene #colors .color{display:grid;place-items:center;height:44px;min-height:44px;width:44px;padding:0;margin:0;background:none;border-radius:50%;box-shadow:none}
+#colors span,[data-small]{display:grid;place-items:center}
+#scene #colors .color[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--ui-accent)}
+/* The night study and the genuine Admetos agent face share one visual origin. */
+.orrery{
+ width:min(96%,526px);height:min(100%,365px);position:absolute;top:50%;translate:0 -50%;isolation:isolate;
+ --orb:clamp(52px,29cqh,115px);--app:clamp(24px,12cqh,41px);
+ --ratio:.9
+}
+.orrery:before,.orrery:after{position:absolute;content:"";width:70%;height:43%;left:15%;top:18%;border-radius:50%;
+ transform:rotate(-9deg);border:1px solid transparent;border-top-color:rgb(166 189 249/.28);border-bottom-color:rgb(174 202 252/.4);
+ border-left-color:#adc8ff1c;border-right-color:#adc8ff33;mask-image:linear-gradient(118deg,transparent 4%,black 27%,transparent 85%)}
+.orrery:after{width:76%;left:12%;height:54%;top:15%;transform:rotate(14deg);opacity:.72;mask-image:linear-gradient(70deg,transparent 8%,black 70%)}
+.disk,.satellites,.satellite{position:absolute;display:grid;place-items:center}
+.disk{left:50%;top:42%;width:var(--orb);height:var(--orb);margin:calc(-.5 * var(--orb));z-index:1;filter:drop-shadow(0 7px 22px #0005);animation:appear .66s var(--au-ease-out) both}
+.disk>.avatar{width:100%;height:100%}
+.avatar{font:400 calc(var(--orb) * .38)/1 InterDisplay,sans-serif;letter-spacing:-.025em;display:grid;place-items:center;border-radius:50%;color:var(--ui-ink);
+ background:radial-gradient(ellipse at 35% 23%,#d4edff44 2%,transparent 48%),radial-gradient(ellipse at 65% 93%,#5b87e6,#203b72 30%,#111a38 68%,#75839f);box-shadow:inset .5px .5px 2px #fff9,inset -.5px -1px 3px #8d9af594,0 0 32px #608dff18}
+.satellites{inset:0;z-index:2}
+.satellite{margin:calc(-.5 * var(--app));transition:top .68s var(--au-ease-out),left .68s var(--au-ease-out);width:var(--app);height:var(--app)}
+.satellite .tile{width:100%;height:100%;padding:21%;border-radius:50%;background:#171717;box-shadow:inset 0 0 0 1px var(--edge),0 5px 23px #0008;animation:float 6.5s ease-in-out var(--lag) infinite}
+@container (height < 175px){.satellite:nth-child(5){top:83%!important}}
+@container (height < 146px){.orrery{--orb:43px}.disk{top:37%}}
+@container (height < 340px){.orrery{--ratio:.7}}
+@container (height < 275px){.orrery{--ratio:.56}}
+@media(min-height:956px){#scene .portrait .face-slot{--ratio:.92}}
+@media(max-height:720px){#scene .portrait .face-slot{--ratio:.62}#scene .tint{margin-bottom:4px}}
+@media(max-height:600px){#scene .portrait .face-slot{--ratio:.55}}
+@keyframes appear{from{opacity:.15;scale:.73;filter:blur(8px)}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(forced-colors:active){#world,.ad-field{display:none}#scene button,#scene #colors .color[aria-pressed=true]{border:1px solid ButtonText}}
+
+#issue{max-width:352px;margin:14px auto 0;padding:0 12px;font-size:14px;color:var(--ui-ink);text-align:center}
+#issue a{display:inline-block;padding:8px;color:var(--ui-accent)}
+#scene h1,#scene p{overflow-wrap:anywhere}
+#scene [data-linked]{cursor:default}
+#scene[aria-busy=true] button{cursor:progress}
+#scene[aria-busy=true] button[type=submit]{opacity:.6}

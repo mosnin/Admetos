@@ -1,3 +1,5 @@
+import { orbitPage } from "./orbit.js";
+import { deferredAgent, orbitStep, orbitTicket, clearOrbit, ticketName, validOrbit } from "./orbit-steps.js";
 import {agentCommands,RefusedCommand} from "./cloud-agents.js";
 import {AgentsApiError} from "@admetos/sdk/agents";
 import {AGENT_LAYER_APP as CLOUD_AGENTS, WEB_APP, WorkspaceAudit} from "@admetos/contracts";
@@ -1001,6 +1003,10 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     });
   }
 
+  // Only a new, direct Accounts signup. Preserve every app, invite and consent return.
+  const directOrbit = (next:string) => options.companyHome && (next === "/dashboard" || next === "/dashboard/" ||
+    (next === "/" && origin === "https://admetos.si"));
+
   // A new account's name: asked once, before anything that shows it (tokens, invitations, the personal space).
   app.get("/welcome", async (c) => {
     const session = await sessionUser(c);
@@ -1008,7 +1014,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!session) return c.redirect(`/login?next=${encodeURIComponent(next)}`, 302);
     if (!session.user.emailVerified) return c.redirect(`/verify?next=${encodeURIComponent(next)}`, 302);
     if (session.user.name?.trim()) return c.redirect(next, 302);
-    return namePage({ next });
+    return directOrbit(next) ? orbitPage() : namePage({ next });
   });
 
   app.post("/welcome", async (c) => {
@@ -1017,12 +1023,18 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const next = safeNext(f.next) ?? "/";
     const session = await sessionUser(c);
     if (!session) return seeOther(`/login?next=${encodeURIComponent(next)}`, []);
+    if (!session.user.emailVerified) return seeOther(`/verify?next=${encodeURIComponent(next)}`, []);
     if (session.user.name?.trim()) return seeOther(next, []);
+    const orbit = directOrbit(next) && f.orbit === "1";
     const name = (f.name ?? "").trim().slice(0, 100);
-    if (!name) return namePage({ next, error: "Enter your name" }, 400);
+    if (!name) return orbit ? orbitPage({error:"Enter your display name."}) : namePage({ next, error: "Enter your name" }, 400);
     const updated = await callAuth(c, "/update-user", { name });
-    if (updated.status >= 400) return namePage({ next, error: errorMessage(updated.json) }, 400);
+    if (updated.status >= 400) return orbit ? orbitPage({error:"Your name could not be saved. Try again."}) : namePage({ next, error: errorMessage(updated.json) }, 400);
     await namePersonalSpace((await auth.$context).adapter, session.user.id, name);
+    if (orbit) {
+      const ticket = await orbitTicket(session.session.id, (await auth.$context).secret);
+      return seeOther("/welcome/steps", [...updated.cookies, ticket]);
+    }
     // The optional fragment carries only a bounded button rectangle in thousandths
     // of the viewport. Never forward it into OAuth, invitations or app callbacks.
     const rect = f.entrance ?? "";
@@ -1031,6 +1043,53 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       return seeOther("/dashboard#arrival=" + rect, updated.cookies);
     return seeOther(next, updated.cookies);
   });
+
+  if (options.companyHome) {
+    async function entrant(c: Context) {
+      const session = await sessionUser(c);
+      if (!session?.user.emailVerified || !session.user.name?.trim()) return;
+      const values = cookieValues(c.req.header("cookie"),ticketName);
+      const { secret } = await auth.$context;
+      const later = await validOrbit(values, "later:"+session.session.id, secret);
+      if (!later && !await validOrbit(values, session.session.id, secret)) return;
+      return {user:session.user, later};
+    }
+    app.post("/welcome/agent", async c => {
+      if (!sameOrigin(c)) return c.text("forbidden",403);
+      const session = await sessionUser(c);
+      if (!session?.user.emailVerified || !session.user.name?.trim()) return seeOther("/dashboard", []);
+      const {adapter,secret} = await auth.$context;
+      const org = (await listUserOrgs(adapter,session.user.id)).find(o=>o.personal);
+      if (!org || (await findOrgClaim(adapter,org.id,session.user.id))?.role !== "owner" ||
+          !await deferredAgent(auth.security.db,org.id)) return seeOther("/dashboard", []);
+      return seeOther("/welcome/steps", [await orbitTicket(session.session.id,secret,true)]);
+    });
+    app.get("/welcome/steps", async c => {
+      const entry = await entrant(c);
+      if (!entry) return seeOther("/dashboard", []);
+      return orbitPage({name:entry.user.name, tools:!entry.later && !!options.composioKey});
+    });
+    app.post("/welcome/steps", async c => {
+      if (!sameOrigin(c) || c.req.header("content-type")?.split(";")[0] !== "application/json")
+        return c.json({error:"request"},403,privateHeaders);
+      const entry = await entrant(c);
+      if (!entry) return c.json({error:"session"},401,privateHeaders);
+      const input:unknown = await c.req.json().catch(()=>null);
+      try {
+        const result = await orbitStep({db:(await auth.$context).adapter, security:auth.security, mailer:options.mailer, issuer, mcpOrigin},
+          entry.user, input, options.composioKey, entry.later);
+        const response = c.json(result,200,privateHeaders);
+        if ("done" in result && result.done) {
+          publishSoon(c);
+          return withCookies(response,[clearOrbit]);
+        }
+        return response;
+      } catch (ex) {
+        const status = ex instanceof SetupRefused ? ex.status : ex instanceof InvalidIntegration ? 400 : 502;
+        return c.json({error:"setup"}, status, privateHeaders);
+      }
+    });
+  }
 
   app.get("/select-org", async (c) => {
     const session = await sessionUser(c);
@@ -1480,7 +1539,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         gateway:options.autonomy,wallet:options.wallet,activity:options.cloudEvents ?? options.activity,
         token:async()=> (await auth.api.consoleBusToken({body:{org:{id:space.id,slug:space.slug,name:space.name}}})).token,
         connections:!!options.connections,composio:manager&&!!options.composioKey});
-      return c.json({...data,subject:user.id},200,privateHeaders);
+      const finishFirstAgent = !!personalOwner && !data.sources.runtime && !data.agents.length &&
+        await deferredAgent(auth.security.db,space.id);
+      return c.json({...data,subject:user.id,finishFirstAgent},200,privateHeaders);
     });
     app.post("/company/:org/:action",async c=>{
       if(!sameOrigin(c)||c.req.header("content-type")?.split(";")[0]!=="application/json")

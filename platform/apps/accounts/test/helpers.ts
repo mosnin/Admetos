@@ -57,6 +57,7 @@ export const cheapPasswordHasher: NonNullable<AuthDeps["passwordHasher"]> = {
 export async function setup(
   opts: {
     companyHome?:boolean;
+    composioKey?: string;
     cloudAgents?:boolean;
     cloudEvents?:ActivityOptions;
     activity?: ActivityOptions;

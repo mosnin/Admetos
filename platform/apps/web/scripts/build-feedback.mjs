@@ -28,6 +28,24 @@ assets["navigation.css"] = await readFile(resolve(accounts,"src/navigation.css")
 assets["floor.css"] = await source("src/lib/feedback/floor.css");
 assets["feedback.css"] = await source("src/lib/feedback/accounts.css");
 
+if (process.argv[2] !== "--worker" || process.argv.includes("--company")) {
+  // Orbit uses the same face, swatches, login styles and display fonts as Accounts.
+  const orbit = resolve(web,"src/onboarding");
+  const face = await build({
+    entryPoints:[resolve(orbit,"agent.tsx")],bundle:true,format:"esm",target:"es2021",minify:true,
+    jsx:"automatic",write:false,legalComments:"inline",
+    plugins:[{name:"production-tuning",setup(b){
+      b.onResolve({filter:/^\.\/dev$/},args=>args.resolveDir.endsWith("/lib/tuning")
+        ?{path:resolve(args.resolveDir,"stand-in.ts")}:undefined);
+    }}],
+    define:{"process.env.NODE_ENV":'"production"',"import.meta.env.DEV":"false"},
+  });
+  assets["orbit/agent.js"] = "/*!\n" + await source("src/onboarding/NOTICES.txt") + "\n*/\n" + face.outputFiles[0].text;
+  for (const name of ["start.js","account.js","sky.js","marks.js","welcome.css","night.js","night.webp","night-still.webp"]) {
+    assets["orbit/"+name] = await readFile(resolve(orbit,name));
+  }
+}
+
 // A module upload may have no Workers Assets binding. Package the public
 // dependencies of both Accounts and the dashboard with the generated assets.
 if (process.argv[2] === "--worker") {
@@ -78,6 +96,18 @@ if (process.argv[2] === "--worker") {
     external:["cloudflare:*"],minify:true,target:"es2022",outfile,
   });
 } else {
-  await mkdir(folder,{recursive:true});
+  // The public host routes these to Access and the brand assets at the edge.
+  // Only copy the same resources for local dev and the Accounts asset tests.
+  const access = (await import("../../../access/accounts.mjs")).default;
+  for (const path of ["/assets/account-v1.css","/login/admetos-v5.css","/login/admetos-prism-v5.js",
+      "/login/field-v3.webp","/login/field-wide-v3.webp"]) {
+    const response = await access.fetch(new Request("https://admetos.si"+path),{});
+    if (!response.ok) throw Error("Access asset missing "+path);
+    const file = resolve(accounts,"public",path.slice(1));
+    await mkdir(dirname(file),{recursive:true});
+    await writeFile(file,new Uint8Array(await response.arrayBuffer()));
+  }
+  await writeFile(resolve(accounts,"public/admetos-mark-96.png"),await readFile(resolve(accounts,"public/brand-mark-96.png")));
+  await mkdir(resolve(folder,"orbit"),{recursive:true});
   await Promise.all(Object.entries(assets).map(([name, text]) => writeFile(resolve(folder,name),text)));
 }
