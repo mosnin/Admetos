@@ -5,6 +5,9 @@ import {reduced,showSky,emblem,trackConnections,lift} from './sky.js'
 const $=(q,p=document)=>p.querySelector(q), $$=(q,p=document)=>Array.from(p.querySelectorAll(q))
 const frame=$('#frame'),main=$('main'),nav=$('.arrival-actions'),sky=$('.vista')
 
+// Set only by the opt-in build that packages the licensed component bundle.
+const withReveal=false
+let arrival,ticket
 const issue=$('#issue')
 const s={name:frame.dataset.name,step:frame.dataset.screen,connections:[],agentName:'',orb:0,addAgent:false}
 let available=[],busy=false,departing=false,dragStart=null,faces
@@ -40,7 +43,7 @@ function agent(){
 }
 function ready(){
  const subtitle=s.addAgent?s.agentName+' is your first agent.':'Your personal workspace is ready.'
- return title('Welcome, '+first(s.name)+'.',subtitle)+'<form>'+submit('enter','Open workspace')+'</form>'
+ return title((ticket?'You’re all set, ':'Welcome, ')+first(s.name)+'.',subtitle)+'<form>'+submit('enter','Open workspace')+'</form>'
 }
 function mountFaces(){
  if($('[data-live]'))faces.renderFace($('[data-live]'),s.orb,160,!reduced.matches)
@@ -144,7 +147,14 @@ async function startup(){
 }
 function launch(){
  if(departing||s.step!=='ready')return
- departing=true;lift(1)
+ departing=true;dragStart=null
+ if(ticket&&arrival){
+  const receipt=ticket;ticket=null
+  try{arrival.arrive(s,receipt,()=>location.replace('/dashboard'))}
+  catch{location.replace('/dashboard')}
+  return
+ }
+ lift(1)
  frame.classList.add('depart')
  setTimeout(()=>location.replace('/dashboard'),reduced.matches?0:390)
 }
@@ -168,11 +178,16 @@ async function handle(action){
  if(input)input.readOnly=true
  try{
   const result=await request(id==='link'?{op:'link',config:current().config}:
-    {op:'finish',agent:id==='create'?{name,orb:s.orb}:null})
+    {op:'finish',...(withReveal?{reveal:true}:{}),agent:id==='create'?{name,orb:s.orb}:null})
   if(!result)return
   if(result.done){
+   if(withReveal&&result.reveal){
+    ticket=result.reveal
+    // An immediate click before preload finishes still enters the account.
+    import('./arrival.js').then(module=>{if(!departing){module.warm();arrival=module}}).catch(()=>{})
+   }
    s.addAgent=!!result.agent
-   if(result.agent){s.agentName=result.agent.name;s.orb=result.agent.orb}
+   if(result.agent){s.agentId=result.agent.id;s.agentName=result.agent.name;s.orb=result.agent.orb}
    view('ready');return
   }
   if(id==='link'&&result.url){location.assign(result.url);return}
@@ -199,7 +214,7 @@ document.addEventListener('keydown',ev=>{
  back()
 })
 frame.addEventListener('pointerdown',ev=>{
- if(s.step!=='ready'||ev.button||!ev.isPrimary||ev.target.closest('button'))return
+ if(departing||s.step!=='ready'||ev.button||!ev.isPrimary||ev.target.closest('button'))return
  dragStart=ev.clientY;frame.setPointerCapture(ev.pointerId)
 })
 frame.addEventListener('pointermove',ev=>{

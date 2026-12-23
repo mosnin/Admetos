@@ -64,6 +64,32 @@ describe("Orbit · a new account entering its own workspace",()=>{
     expect(await (await b.fetch("/company/state")).json()).toMatchObject({finishFirstAgent:false,agents:[{name:"Piper"}]});
     expect(location(await b.post("/welcome/agent",{}))).toBe(ISSUER+"/dashboard");
   });
+  it("gives the first confirmed signup exactly one reveal, never a duplicate finish or deferred creation",async()=>{
+    const env=await setup(opts);
+    const {b}=await signup(env);
+    const cookie=b.cookieHeader();
+    const initial = await (await post(b,{op:"finish",agent:null,reveal:true})).json() as any;
+    expect(initial).toMatchObject({done:true,agent:null,reveal:{first:true,verified:true,committed:true,claimed:true,entry:"direct",destination:"workspace",event:"signup.completed"}});
+    const cloud = await (await b.fetch("/company/state")).json() as any;
+    expect(initial.reveal.subject).toBe(cloud.subject);
+    expect(initial.reveal.workspace).toBe(cloud.workspace.slug);
+    expect(JSON.stringify(env.sqlite.prepare("select response from workspaceSetupIntent").all())).not.toContain(initial.reveal.id);
+    const repeat=await env.app.request(ISSUER+steps,{method:"POST",headers:{cookie,origin:ISSUER,"content-type":"application/json"},body:JSON.stringify({op:"finish",agent:null,reveal:true})});
+    expect(await repeat.json()).toEqual({done:true,agent:null});
+    const later=await b.post("/welcome/agent",{});
+    expect(location(later)).toBe(ISSUER+steps);
+    expect(await (await post(b,{...finish,reveal:true})).json()).not.toHaveProperty("reveal");
+  });
+  it("does not present a second reveal to another tab finishing the same signup",async()=>{
+    const env=await setup(opts);
+    const {b}=await signup(env);
+    const cookie=b.cookieHeader();
+    const send=()=>env.app.request(ISSUER+steps,{method:"POST",headers:{cookie,origin:ISSUER,"content-type":"application/json"},body:JSON.stringify({...finish,reveal:true})});
+    const replies=await Promise.all([send(),send()]);
+    const rows=await Promise.all(replies.map(r=>r.json() as Promise<{reveal?:unknown}>));
+    expect(rows.filter(row=>row.reveal)).toHaveLength(1);
+    expect(env.sqlite.prepare("select count(*) as n from agentPrincipal").get()).toEqual({n:1});
+  });
   it("keeps app and invitation destinations outside setup",async()=>{
     for (const next of ["/oauth2/authorize?client_id=poggle&state=keep","/invite/abc","/install?app=notes"]) {
       const env=await setup(opts);

@@ -141,6 +141,14 @@ const INVITES_PER_HOUR = 20;
 
 /** Apply setup's answers as `caller`, once per `key`. */
 export async function saveSetup(deps: SetupDeps, caller: SetupCaller, raw: unknown, key: string): Promise<{ state: WorkspaceSetup }> {
+  const { state } = await commitSetup(deps, caller, raw, key);
+  return { state };
+}
+
+// Keep the idempotent setup response identical. Only the invocation that
+// inserts the intent and persists its result can present a first-run reveal.
+// This bit is never included in a cached reply or the general setup API.
+export async function commitSetup(deps: SetupDeps, caller: SetupCaller, raw: unknown, key: string): Promise<{ state: WorkspaceSetup; fresh: boolean }> {
   if (!isManager(caller.role)) throw new SetupRefused(403, "forbidden", "only owners and admins set up a workspace");
   const parsed = WorkspaceSetupInput.safeParse(raw);
   if (!parsed.success) throw new SetupRefused(400, "invalid_request", parsed.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; "));
@@ -150,7 +158,7 @@ export async function saveSetup(deps: SetupDeps, caller: SetupCaller, raw: unkno
   const hash = await sha256(JSON.stringify({ ...input, products: [...new Set(input.products)].sort(), invites: [...new Set(input.invites)].sort() }));
 
   const seen = await intent(security.db, orgId, key);
-  if (seen) return replay(seen, hash);
+  if (seen) return { ...replay(seen, hash), fresh: false };
 
   // Refusals that depend only on the input and the workspace come before any work.
   if (input.invites.length && isPersonal(caller.org.metadata)) throw new SetupRefused(400, "personal_workspace", "a personal workspace has no invitations");
@@ -169,14 +177,15 @@ export async function saveSetup(deps: SetupDeps, caller: SetupCaller, raw: unkno
     values (${orgId}, ${key}, ${hash}, '', ${Date.now()}) on conflict do nothing`.execute(security.db);
   if (!numAffectedRows) {
     const other = await intent(security.db, orgId, key);
-    if (other) return replay(other, hash);
+    if (other) return { ...replay(other, hash), fresh: false };
+    throw new SetupRefused(409, "conflict", "Retry the setup request");
   }
   try {
     const org = await apply(deps, caller, input, apps);
     const state = await readSetup(deps, org);
     const out = { state };
     await sql`update "workspaceSetupIntent" set "response" = ${JSON.stringify(out)} where "organizationId" = ${orgId} and "key" = ${key}`.execute(security.db);
-    return out;
+    return { ...out, fresh: true };
   } catch (err) {
     await sql`delete from "workspaceSetupIntent" where "organizationId" = ${orgId} and "key" = ${key}`.execute(security.db);
     throw err;

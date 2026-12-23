@@ -8,7 +8,7 @@ void main(){gl_Position = vec4(xy,0.,1.);}`;
 const fs = `#version 300 es
 precision highp float;
 uniform vec2 size;
-uniform float clock,ready,drift;
+uniform float clock,ready,drift,flight;
 uniform sampler2D map;
 out vec4 color;
 
@@ -35,7 +35,7 @@ void main(){
   if(s.y<.19||s.y>.79){color=vec4(0.,0.,0.,1.);return;}
   float ratio=size.x/size.y;
   float wide=smoothstep(.41,1.66,ratio);
-  float rise=mix(.072,.157,wide);
+  float rise=mix(.072,.157,wide)*(1.-.29*flight);
   float r=ratio*ratio*.125/rise+.5*rise;
   float crest=.459-.027*clock+.002*sin(drift*.16);
   vec2 p=vec2((s.x-.5)*ratio, s.y-crest-r);
@@ -44,8 +44,8 @@ void main(){
   float dx=p.x;
   float px=1./size.y;
   float k=mix(.68,1.,wide);
-  float sunX=ratio*mix(-.205,.065,clock);
-  float sunY = -sqrt(max(.0001,r*r-sunX*sunX)) + k*mix(.143,-.023,pow(clock,2.7));
+  float sunX=ratio*mix(-.205,.065,clock)*(1.-flight);
+  float sunY = -sqrt(max(.0001,r*r-sunX*sunX)) + k*mix(.143,-.023,pow(clock,2.7))-.016*flight;
   vec2 sun=(p-vec2(sunX,sunY))/k;
   float radius=length(sun);
   float dawn=smoothstep(.22,1.,clock);
@@ -67,7 +67,7 @@ void main(){
     float incl=radians(55.)-1.570796*span;
     float lat=asin(-tang.y*cos(incl)+cos(alpha)*sin(incl));
     float lon=atan(tang.x,cos(alpha)*cos(incl)+tang.y*sin(incl));
-    vec2 coord=vec2((degrees(lon)+44.+10.*clock+1.3*sin(drift*.055))/96.,(66.-degrees(lat))/64.);
+    vec2 coord=vec2((degrees(lon)+44.+10.*clock+6.*flight+1.3*sin(drift*.055))/96.,(66.-degrees(lat))/64.);
     vec2 uv=clamp(coord,.001,.999);
     float tile=smoothstep(.001,.065,min(min(coord.x,1.-coord.x),min(coord.y,1.-coord.y)));
     vec3 ground=textureLod(map,uv,mix(.1,1.8,1.-smoothstep(0.,.014,surf))).rgb*ready;
@@ -113,6 +113,8 @@ void main(){
   col+=vec3(1.6,1.3,.97)*shine*exp(-radius*39.)*sunUp;
   col+=vec3(.65,.83,1.)*shine*exp(-abs(sun.y)*620.-abs(sun.x)*10.)*sunUp;
   col+=vec3(2.3)*shine*(1.-smoothstep(.008,.011,radius))*smoothstep(-.0015,.0008,horizon);
+  col+=flight*vec3(.17,.38,.75)*exp(-radius*6.)*smoothstep(-.04,.04,horizon);
+  col+=flight*vec3(.48,.7,1.)*exp(-abs(horizon-.004)*191.)*arch;
   col=1.-exp(-col);
   col*=mix(.53,1.,vignet);
   col*=smoothstep(.19,.427,s.y)*(1.-smoothstep(.575,.79,s.y));
@@ -165,7 +167,7 @@ export function night(canvas){
   let gl;
   try { gl=canvas.getContext('webgl2',{alpha:true,depth:false,antialias:false,stencil:false,powerPreference:'low-power'}); } catch{}
   if(!gl)return fallback(canvas,0);
-  let frame=0,t=0,dead=false,watch,visibility,tex,pr,buf,phase=0,ready=0,last=0,visible=true,still;
+  let frame=0,t=0,flight=0,dead=false,watch,visibility,tex,pr,buf,phase=0,ready=0,last=0,visible=true,still;
   const image=new Image();
   function set(v){
     if(dead)return;
@@ -203,7 +205,7 @@ export function night(canvas){
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
   const id=gl.getAttribLocation(pr,'xy');
   gl.enableVertexAttribArray(id);gl.vertexAttribPointer(id,2,gl.FLOAT,false,0,0);
-  const u=Object.fromEntries(['size','clock','ready','drift'].map(key=>[key,gl.getUniformLocation(pr,key)]));
+  const u=Object.fromEntries(['size','clock','ready','drift','flight'].map(key=>[key,gl.getUniformLocation(pr,key)]));
   tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));
   gl.generateMipmap(gl.TEXTURE_2D);
@@ -224,7 +226,7 @@ export function night(canvas){
       gl.viewport(0,0,w,h);
       if(!reduced.matches)phase+=dt*.001;
       if(ready>0)ready=reduced.matches?1:Math.min(1,ready+dt*.0025);
-      gl.uniform2f(u.size,w,h);gl.uniform1f(u.clock,t);gl.uniform1f(u.ready,ready);gl.uniform1f(u.drift,phase);
+      gl.uniform2f(u.size,w,h);gl.uniform1f(u.clock,t);gl.uniform1f(u.ready,ready);gl.uniform1f(u.drift,phase);gl.uniform1f(u.flight,flight);
       gl.drawArrays(gl.TRIANGLES,0,3);
     }
     if(!reduced.matches)frame=requestAnimationFrame(run);
@@ -244,5 +246,5 @@ export function night(canvas){
   canvas.addEventListener('webglcontextlost',lost);
   document.addEventListener('visibilitychange',again);
   reduced.addEventListener?.('change',again);
-  return {set,destroy};
+  return {set,destroy,fly(v){flight=clamp(v);}};
 }

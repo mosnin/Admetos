@@ -221,6 +221,36 @@ function Home({
     [count, limit] = useState(12),
     [metric, metricSet] = useState("Tool calls");
   const [dataset, switchData] = useState("");
+  // Consume once, before any imports. This short-lived receipt is cosmetic.
+  // Resolve the actual identity and its color only from the signed-in workspace.
+  useEffect(() => {
+    if (example) return;
+    try {
+      const key = "admetos.arrived.v1";
+      const raw = sessionStorage.getItem(key);
+      if (!raw) return;
+      sessionStorage.removeItem(key);
+      const arrival = JSON.parse(raw);
+      if (!d.workspace.personal || arrival.workspace !== d.workspace.slug || arrival.subject !== d.subject ||
+          !Number.isFinite(arrival.expires) || arrival.expires < Date.now() ||
+          arrival.expires > Date.now() + 30000 || typeof arrival.first !== "string" || document.hidden) return;
+      const agent = d.agents.find(x => x.id === arrival.agent && !x.revoked);
+      if (!agent && (arrival.agent !== null || !d.finishFirstAgent)) return;
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        document.querySelector("#company")?.animate([{opacity:0},{opacity:1}],{duration:810,easing:"ease-out"});
+      }
+      const path = "/assets/orbit/greeting.js";
+      const current = location.href;
+      void import(path).then(module => {
+        if (location.href === current && !document.hidden && Date.now() < arrival.expires) {
+          return module.greet({person:arrival.first,agent,mountField:mount,open:()=>{
+            go("agents");
+            switchData("Registered identities");
+          }});
+        }
+      }).catch(()=>{ /* The dashboard is usable without an introduction. */ });
+    } catch { /* Missing storage or graphics never prevent entry. */ }
+  }, []);
   const [extra, more] = useState<Run[]>([]);
   const list = d.residents,
     view = stack.at(-1),
@@ -511,7 +541,14 @@ function Home({
       : "Agent hosting isn’t connected.";
   const empty = (
     <section className="empty">
-      <h2>Create your first agent</h2>
+      <h2>{registered.length ? "Your agents" : "Create your first agent"}</h2>
+      {registered.length > 0 && (
+        <button className="row" onClick={()=>{go("agents");switchData("Registered identities")}}>
+          {drawAgent(registered[0]!.id)}
+          <span className="rvalue">{registered[0]!.revoked ? "Revoked" : "Registered"}</span>
+          <Icon name="next" />
+        </button>
+      )}
       <div className="cluster controls">
         {create}
         <button className="link" onClick={() => go("integrations")}>

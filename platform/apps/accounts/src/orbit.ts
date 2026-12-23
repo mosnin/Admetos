@@ -49,7 +49,7 @@ export function orbitPage(options: { name?: string; tools?: boolean; error?: str
   return new Response(page.toString(), {
     status: options.error ? 400 : 200,
     headers: { ...privateHeaders, "Content-Type": "text/html;charset=utf-8", "Referrer-Policy": "same-origin",
-      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+      "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
     },
   });
 }

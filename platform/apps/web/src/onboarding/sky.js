@@ -84,3 +84,5 @@ export function lift(amount){
  set(.94+amount*.06)
  holder.style.setProperty('--lift',String(amount))
 }
+
+export function fly(amount){globe.fly?.(amount)}

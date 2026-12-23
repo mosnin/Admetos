@@ -5,7 +5,7 @@ import { makeSignature, constantTimeEqual } from "better-auth/crypto";
 import { ORB_COUNT, SETUP_AGENT_NAME_MAX, SETUP_NAME_MAX } from "@admetos/contracts";
 import { integrations } from "./company-integrations.js";
 import { findOrgClaim, listUserOrgs } from "./org.js";
-import { readSetup, saveSetup, SetupRefused, type SetupDeps } from "./setup.js";
+import { readSetup, commitSetup, SetupRefused, type SetupDeps } from "./setup.js";
 
 const life = 3600;
 export const ticketName = "__Host-admetos_orbit";
@@ -47,7 +47,7 @@ export async function deferredAgent(db: Sql, orgId: string) {
 const action = z.discriminatedUnion("op", [
   z.object({op:z.literal("list")}).strict(),
   z.object({op:z.literal("link"), config:z.string().regex(/^[\w-]{1,128}$/)}).strict(),
-  z.object({op:z.literal("finish"), agent:z.object({
+  z.object({op:z.literal("finish"), reveal:z.literal(true).optional(), agent:z.object({
     name:z.string().trim().min(1).max(SETUP_AGENT_NAME_MAX),
     orb:z.number().int().min(0).max(ORB_COUNT-1)
   }).strict().nullable()}).strict(),
@@ -77,7 +77,13 @@ export async function orbitStep(deps: SetupDeps, user: {id:string; name:string},
     const first = user.name.trim().split(/\s+/u)[0]!;
     workspaceName = Array.from(first).slice(0,23).join("") + "'s workspace";
   }
-  const result = await saveSetup(deps, {org,userId:user.id,name:user.name,role:"owner",scopes:[]},
+  const result = await commitSetup(deps, {org,userId:user.id,name:user.name,role:"owner",scopes:[]},
     {workspaceName,agent:input.agent,products:[],client:later ? state.client : null,invites:[]}, later ? "accounts.orbit.deferred.v1" : firstIntent);
+  if (input.reveal && result.fresh && !later && result.state.done) {
+    return {done:true,agent:result.state.agent,reveal:{
+      id:crypto.randomUUID(), event:"signup.completed", entry:"direct", destination:"workspace",
+      first:true, committed:true, verified:true, claimed:true, subject:user.id, workspace:org.slug
+    }};
+  }
   return {done:true,agent:result.state.agent};
 }
