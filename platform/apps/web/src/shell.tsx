@@ -17,6 +17,7 @@ import { type Place, SearchDialog } from "./components/search-dialog";
 import { Avatar, cx } from "./components/ui";
 import { useResource } from "./lib/data";
 import { accountsUrl } from "./lib/links";
+import { dashboardPilot, switchWorkspaceUrl, workspacePage } from "./lib/dashboard";
 import { SETUP_STEPS, stepsDone } from "./lib/onboarding/steps";
 import { type ShellCtx, ShellContext, useShell } from "./lib/shell-context";
 import { setSidebarFolded, sidebarFolded, toggleTheme } from "./lib/theme";
@@ -47,7 +48,7 @@ export function Shell({ children }: { children: ReactNode }) {
   // A workspace that has not been set up opens on setup; once it is, home is home.
   const fresh = setup.status === "ready" && !setup.data.done;
   useEffect(() => {
-    if (fresh && location.pathname === "/") navigate(`/welcome${location.search}`, { replace: true });
+    if (!dashboardPilot && fresh && location.pathname === "/") navigate(`/welcome${location.search}`, { replace: true });
   }, [fresh, location.pathname, location.search, navigate]);
   useEffect(() => setSidebarFolded(folded), [folded]);
   useEffect(() => {
@@ -82,6 +83,14 @@ export function Shell({ children }: { children: ReactNode }) {
     ],
     team ? [{ to: "/org", label: "Members", icon: Org }] : [],
   ];
+  // Use the existing Accounts directories while web reads are pending.
+  if (dashboardPilot && v) {
+    const main = nav[0]!;
+    for (const row of main) {
+      if (row.to === "/agents") row.to = workspacePage(v.workspace.slug, "agents");
+      if (row.to === "/governance") row.to = workspacePage(v.workspace.slug, "approvals");
+    }
+  }
   // Connections and billing are managed on Accounts (ADR 0050), so they are not rows here: the workspace
   // menu and search reach the app's summaries of them.
   const places: Place[] = [...nav.flat(), ...WORKSPACE_PLACES].map(({ to, label, icon }) => ({ to, label, icon }));
@@ -115,6 +124,10 @@ function NavGlyph({ icon: I, to }: { icon: Icon; to: string }) {
 }
 
 function NavRow({ to, label, icon, count, attention }: Nav) {
+  if (to.startsWith("/dashboard/")) {
+    const Icon = icon;
+    return <a href={to} className={rowCls({ isActive: false })}><Icon size={16} /><span>{label}</span></a>;
+  }
   return (
     <NavLink to={to} end={to === "/"} className={rowCls}>
       <NavGlyph icon={icon} to={to} />
@@ -147,11 +160,17 @@ function WorkspaceMenu({ viewer, compact }: { viewer: Viewer | null; compact?: b
   const name = viewer?.workspace.name ?? "Admetos";
   const items = viewer
     ? [
-        ...viewer.workspaces.map((w) => ({ label: w.name, checked: w.id === viewer.workspace.id, href: w.id === viewer.workspace.id ? undefined : accountsUrl(w, "members") })),
+        ...viewer.workspaces.map((w) => ({ label: w.name, checked: w.id === viewer.workspace.id, href: w.id === viewer.workspace.id ? undefined : "/auth/login?org=" + encodeURIComponent(w.slug) })),
+        ...(dashboardPilot ? [
+          { label: "Switch workspace", href: switchWorkspaceUrl },
+          { label: "Manage workspaces", href: "/dashboard/workspaces" },
+          { label: "Create workspace", href: "/dashboard/new" },
+          { label: "Account overview", href: "/dashboard/overview" },
+        ] : []),
         // A rule between the workspaces and what can be done in this one.
         ...[
-          ...(viewer.workspace.personal ? [] : [{ label: "Invite people", href: "/org" }]),
-          ...WORKSPACE_PLACES.map(({ to, label }) => ({ label, href: to })),
+          ...(viewer.workspace.personal ? [] : [{ label: "Invite people", href: accountsUrl(viewer.workspace, "members") }]),
+          ...WORKSPACE_PLACES.map(({ to, label }) => ({ label, href: dashboardPilot ? "/dashboard" + to : to })),
           { label: "Account", href: accountsUrl(viewer.workspace, "account") },
         ].map((it, i) => (i === 0 ? { ...it, separator: true } : it)),
         { label: "Sign out", onSelect: signOut },
@@ -328,6 +347,8 @@ function Rail({ onExpand, onSearch, viewer, nav, agents, className }: { onExpand
           <div key={gi} className="flex flex-col items-center gap-0.5">
             <div className="my-1 h-px w-6 bg-border" />
             {group.map(({ to, label, icon, count, attention }) => (
+              to.startsWith("/dashboard/") ?
+              <a key={to} href={to} className={railCls({ isActive: false })} title={label} aria-label={label}><NavGlyph icon={icon} to={to} /></a> :
               <NavLink key={to} to={to} end={to === "/"} className={railCls} title={label} aria-label={attention && count ? `${label}, ${count} waiting on you` : label}>
                 <NavGlyph icon={icon} to={to} />
                 {attention && count ? <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-card px-1 text-center text-[10px] leading-4 font-semibold text-accent shadow-hairline tabular">{count}</span> : null}

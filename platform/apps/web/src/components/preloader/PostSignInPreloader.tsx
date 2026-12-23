@@ -93,7 +93,7 @@ export function PostSignInPreloader({ play, ready = true, name, onDone, timing }
     >
       <div className="pl-stage" aria-hidden="true">
         <div className="pl-logo">
-          <img className="pl-mark-img" src="/brand-mark-96.png" alt="" width={64} height={64} decoding="async" />
+          <img className="pl-mark-img" src={import.meta.env.BASE_URL + "brand-mark-96.png"} alt="" width={64} height={64} decoding="async" />
           <div className="pl-logo-fill" />
         </div>
         <div className="pl-lockup">

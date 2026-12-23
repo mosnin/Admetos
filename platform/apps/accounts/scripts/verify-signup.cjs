@@ -47,6 +47,12 @@ async function main() {
         import accounts from "./accounts.mjs";
         export default {
           async fetch(request, env, ctx) {
+            // Miniflare dispatch uses fetch mode even for simulated document navigations.
+            if (request.headers.get("accept") === "text/html") {
+              request = new Request(request);
+              request.headers.set("sec-fetch-mode", "navigate");
+              request.headers.set("sec-fetch-dest", "document");
+            }
             const owner = await (await env.TEST_ROLE.fetch("https://example.invalid/")).text();
             const EMAIL = { async send(message) {
               const result = await env.CAPTURE.fetch("https://example.invalid/", {
@@ -62,6 +68,7 @@ async function main() {
     compatibilityDate: "2026-12-01",
     compatibilityFlags: ["fetch_redirect_error"],
     d1Databases: ["DB"],
+    outboundService: () => new Response("External traffic disabled", { status: 503 }),
     serviceBindings: {
       TEST_ROLE: async () => new Response(grant),
       CAPTURE: async (request) => {
@@ -169,9 +176,25 @@ async function main() {
     assert(revision && suspended.body.includes("Restore access"));
     assert.equal((await request(path, { ...change, action: "restore", revision }, suspended)).status, 303);
     assert.equal((await db.prepare("SELECT count(*) as n FROM auditLog WHERE userId='usr_fixture'").first()).n, 2);
+    assert((await request("/dashboard")).body.includes('href="/admin"'));
+    let dashboardClient;
+    if (process.argv[3]) {
+      const manifest = fs.readFileSync("apps/web/admetos-app.json", "utf8");
+      const review = await request("/operator/apps/review", { manifest }, await request("/operator/apps"));
+      const registered = await request("/operator/apps", { manifest }, review);
+      const clientId = /id="client-id">([^<]+)/.exec(registered.body)?.[1];
+      const clientSecret = /id="client-secret">([^<]+)/.exec(registered.body)?.[1];
+      assert(clientId && clientSecret, "Local registration failed");
+      dashboardClient = { clientId, clientSecret };
+    }
     grant = "";
     assert.equal((await request("/admin")).status, 404);
     console.log("PASS local owner enrollment, app access, suspension, duplicate refusal, restoration, audit and removal");
+    if (dashboardClient) {
+      await require("../../web/scripts/verify-dashboard.cjs")({
+        accounts: mf, db, jar: new Map(jar), issuer, ...dashboardClient, Miniflare
+      });
+    }
   } finally {
     await mf.dispose();
   }

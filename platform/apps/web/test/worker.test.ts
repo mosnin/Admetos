@@ -60,6 +60,25 @@ describe("session vault", () => {
     expect(await dead.session()).toBeUndefined();
   });
 
+  it("keeps a delayed refresh in the old workspace and rejects a stale tab", async () => {
+    const { fn } = refresher();
+    const v = new Vault(memoryStorage(), fn);
+    await v.create({ ...record, context: "first" });
+    const prior = v.token("events", "first");
+    const switchOrg = v.create({ ...record, context: "second", refreshToken: "other" });
+    expect((await prior)?.token).toBe("at_1");
+    await switchOrg;
+    expect(await v.token("events", "first")).toBeNull();
+    expect((await v.token("events", "second"))?.token).toBe("at_2");
+    expect((await v.session())?.context).toBe("second");
+    const pending = v.token("accounts", "second");
+    const logout = v.end();
+    await pending;
+    await logout;
+    expect(await v.session()).toBeUndefined();
+    expect(await v.token("accounts", "second")).toBeNull();
+  });
+
   it("logout empties the vault and hands back the refresh token to revoke", async () => {
     const storage = memoryStorage();
     const v = new Vault(storage, refresher().fn);

@@ -97,7 +97,10 @@ async function login(req: Request, env: Env, url: URL): Promise<Response> {
   const verifier = randomToken(48);
   const state = randomToken();
   const nonce = randomToken();
-  const flow = { verifier, state, nonce, returnTo: (env.DASHBOARD_BASE || "") + returnPath(url.searchParams.get("return_to")) };
+  // A switch always starts at the new workspace root. Never carry an
+  // object, pending action or old org hint across the choice.
+  const switching = url.searchParams.get("switch") === "1";
+  const flow = { verifier, state, nonce, returnTo: (env.DASHBOARD_BASE || "") + (switching ? "/" : returnPath(url.searchParams.get("return_to"))) };
   const to = new URL(meta.authorization_endpoint);
   to.search = new URLSearchParams({
     response_type: "code",
@@ -108,7 +111,7 @@ async function login(req: Request, env: Env, url: URL): Promise<Response> {
     nonce,
     code_challenge: await sha256url(verifier),
     code_challenge_method: "S256",
-    ...(url.searchParams.get("org") ? { org_hint: url.searchParams.get("org")! } : {}),
+    ...(switching ? { prompt: "select_account" } : url.searchParams.get("org") ? { org_hint: url.searchParams.get("org")! } : {}),
   }).toString();
   const key = await sealKey(env.SESSION_KEY);
   return new Response(null, { status: 302, headers: { location: to.toString(), "set-cookie": cookie(FLOW_COOKIE, await seal(key, FLOW_COOKIE, flow, FLOW_TTL_S), FLOW_TTL_S), "cache-control": "no-store" } });
@@ -122,12 +125,16 @@ async function callback(req: Request, env: Env, url: URL): Promise<Response> {
   const c = client(env);
   const tokens = await exchangeCode(c, code, flow.verifier, `${env.APP_ORIGIN}/auth/callback`);
   const claims = await verifyIdToken(c, tokens.idToken, flow.nonce);
+  if (!claims.org?.id || !claims.org.slug || !claims.sub || !claims.sid) {
+    return new Response("Choose a workspace to continue.", { status: 403, headers: { "cache-control": "no-store" } });
+  }
   const record: SessionRecord = {
+    context: crypto.randomUUID(),
     sub: claims.sub,
-    sid: claims.sid!,
+    sid: claims.sid,
     name: claims.name ?? claims.email ?? "",
     email: claims.email ?? "",
-    org: claims.org ? { id: claims.org.id, slug: claims.org.slug ?? "", name: claims.org.name ?? "", role: claims.org.role ?? "member", personal: false } : null,
+    org: { id: claims.org.id, slug: claims.org.slug, name: claims.org.name ?? claims.org.slug, role: claims.org.role ?? "member", personal: claims.org.personal ?? false },
     refreshToken: tokens.refreshToken,
     createdAt: Date.now(),
   };
@@ -151,7 +158,27 @@ async function logout(req: Request, env: Env): Promise<Response> {
   const s = await sessionOf(req, env);
   if (s) {
     const refreshToken = await vaultFor(env, s.sid).end();
-    if (refreshToken) await revoke(client(env), refreshToken);
+    if (refreshToken) {
+      try {
+        await revoke(client(env), refreshToken);
+      } catch (error) {
+        // Continue to the issuer's own logout even if revocation is unavailable.
+        if (!(env.ACCOUNTS && env.ISSUER === env.APP_ORIGIN && env.DASHBOARD_BASE === "/dashboard")) throw error;
+        console.warn("Dashboard refresh token revocation failed during logout");
+      }
+    }
+  }
+  if (env.ACCOUNTS && env.ISSUER === env.APP_ORIGIN && env.DASHBOARD_BASE === "/dashboard") {
+    // Use Accounts' existing same-origin POST. Its public router does not
+    // serve the provider's separate end-session confirmation form.
+    const signedOut = await env.ACCOUNTS.fetch(env.ISSUER + "/logout", {
+      method: "POST", redirect: "manual",
+      headers: { origin: env.APP_ORIGIN, cookie: req.headers.get("cookie") ?? "" },
+    });
+    const result = new Response(signedOut.body, signedOut);
+    result.headers.append("set-cookie", cookie(SESSION_COOKIE, "", 0));
+    result.headers.set("cache-control", "no-store");
+    return result;
   }
   const meta = await discover(client(env)).catch(() => null);
   const to = meta?.end_session_endpoint ? `${meta.end_session_endpoint}?client_id=${encodeURIComponent(env.CLIENT_ID)}&post_logout_redirect_uri=${encodeURIComponent(env.APP_ORIGIN)}` : env.ISSUER;
@@ -174,9 +201,14 @@ async function backchannel(req: Request, env: Env): Promise<Response> {
 async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const s = await sessionOf(req, env);
   if (!s) return json({ error: "unauthenticated" }, 401);
-  const vault = vaultFor(env, s.sid);
-  const record = await vault.session();
+  const store = vaultFor(env, s.sid);
+  const record = await store.session();
   if (!record || record.sub !== s.sub) return json({ error: "unauthenticated" }, 401, { "set-cookie": cookie(SESSION_COOKIE, "", 0) });
+  const context = req.headers.get("x-admetos-context");
+  if (context && context !== record.context) {
+    return json({ error: "workspace_changed" }, 409, { "x-admetos-changed": "1" });
+  }
+  const vault: VaultStub = { token: (resource) => store.token(resource, record.context) };
   const p = url.pathname;
   // Accounts' members, asked at most once per request and only by a route that needs them.
   let members: Promise<WorkspaceMembers | Response> | undefined;
@@ -214,7 +246,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     for (const [re, waitingOn] of PENDING) if (re.test(p)) return json({ error: "pending", waitingOn }, 501);
     return json({ error: "not_found" }, 404);
   }
-  if (p === "/api/session") return json(viewerOf(record));
+  if (p === "/api/session") return json(viewerOf(record), 200, record.context ? { "x-admetos-context": record.context } : {});
   if (p === "/api/work") {
     const r = await call(env.EVENTS_URL, "/v1/activity?limit=100", vault, AUDIENCE.events, env.EVENTS);
     if (r instanceof Response) return r;
@@ -502,10 +534,10 @@ async function realtime(env: Env, vault: VaultStub, orgId: string | undefined): 
   return json({ url: typeof body.token === "string" ? ablyBrowserFeed().url(body.token, [channel]) : null });
 }
 
-type VaultStub = Pick<Vault, "session" | "token" | "end" | "create">;
+type VaultStub = Pick<Vault, "token">;
 
-function vaultFor(env: Env, sid: string): VaultStub {
-  return env.VAULT.get(env.VAULT.idFromName(sid)) as unknown as VaultStub;
+function vaultFor(env: Env, sid: string): Pick<Vault, "session" | "token" | "end" | "create"> {
+  return env.VAULT.get(env.VAULT.idFromName(sid)) as unknown as Pick<Vault, "session" | "token" | "end" | "create">;
 }
 
 /** One vault per Accounts session: strongly consistent storage, and every refresh for it runs here, in order. */
@@ -522,8 +554,8 @@ export class SessionVault extends DurableObject<Env> {
   session() {
     return this.vault.session();
   }
-  token(resource: string) {
-    return this.vault.token(resource);
+  token(resource: string, context?: string) {
+    return this.vault.token(resource, context);
   }
   end() {
     return this.vault.end();

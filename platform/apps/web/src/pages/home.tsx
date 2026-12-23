@@ -16,7 +16,8 @@ import { PageHead, Section, Sparkbars, StatTile, TickMeter } from "../components
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
 import { useResource } from "../lib/data";
-import { money, short } from "../lib/format";
+import { dashboardPilot, switchWorkspaceUrl, workspacePage } from "../lib/dashboard";
+import { appName, money, short } from "../lib/format";
 import { accountsUrl } from "../lib/links";
 import { useShell } from "../shell";
 import { Badge, buttonCls } from "../components/ui";
@@ -39,6 +40,9 @@ export function HomePage() {
   const [open, setOpen] = useState<Approval | null>(null);
   const resolve = (a: Approval) => home.status === "ready" && home.set({ ...home.data, waiting: home.data.waiting.map((w) => (w.handle === a.handle ? a : w)).filter((w) => w.status === "pending") });
   const deep = params.get("approval");
+  if (dashboardPilot && viewer && home.status === "error" && home.error.code === "pending") {
+    return <WorkspaceHome slug={viewer.workspace.slug} name={viewer.workspace.name} />;
+  }
   const shown = open ?? (deep && home.status === "ready" ? (home.data.waiting.find((a) => a.handle === deep) ?? null) : null);
 
   return (
@@ -86,6 +90,51 @@ export function HomePage() {
         onDone={resolve}
         queueHref={viewer ? accountsUrl(viewer.workspace, "approvals") : "#"}
       />
+    </div>
+  );
+}
+
+// The aggregate Home API is pending. Keep the existing sections usable
+// independently. An absent feed says nothing about agent health or spend.
+function WorkspaceHome({ slug, name }: { slug: string; name: string }) {
+  const setup = useResource("setup", (c) => c.setup());
+  const activity = useResource("work:everything", (c) => c.work("everything"));
+  const products = workspacePage(slug, "products");
+  return (
+    <div className="panel-scroll">
+      <div className="page">
+        <PageHead title="Home" sub={name} actions={
+          <a href={switchWorkspaceUrl} className={buttonCls("secondary", "sm")}>Switch workspace</a>
+        } />
+        <Section title={name} actions={
+          <a className={buttonCls("secondary", "sm")} href="/dashboard/overview">Account overview</a>
+        }>
+          <ol className="setup grid-cols-1">
+            <li className="setup-r min-w-0 rounded-xl max-sm:flex-wrap">
+              <Connections size={16} />
+              <span className="min-w-0 flex-1">
+                <span className="cell-t">Products</span>
+                <span className="cell-s">{setup.status === "ready" && !setup.error
+                  ? setup.data.products.map(appName).join(", ") || "No products installed in this workspace."
+                  : "View products and workspace access."}</span>
+              </span>
+              <a href={products} className={buttonCls("secondary", "sm", "max-sm:w-full")}>Browse products</a>
+            </li>
+            <li className="setup-r min-w-0 rounded-xl max-sm:flex-wrap">
+              <Agents size={16} />
+              <span className="min-w-0 flex-1">
+                <span className="cell-t">Agents</span>
+                <span className="cell-s">View access and recent activity.</span>
+              </span>
+              <a href={workspacePage(slug, "agents")} className={buttonCls("secondary", "sm", "max-sm:w-full")}>View agents</a>
+            </li>
+          </ol>
+        </Section>
+        <Load r={activity} rows={3}>
+          {(page) => <Activity changes={page.items.slice(0, 5)} agents={[]} />}
+        </Load>
+        <a href={workspacePage(slug, "activity")} className={buttonCls("secondary", "sm")}>Workspace activity</a>
+      </div>
     </div>
   );
 }
@@ -268,7 +317,7 @@ function Activity({ changes, agents }: { changes: WorkItem[]; agents: Agent[] })
   return (
     <Section
       title="Recent activity"
-      meta="Across every product"
+      meta={dashboardPilot ? "Connected products" : "Across every product"}
       actions={
         <Link to="/work" className={buttonCls("ghost", "sm")}>
           All work
@@ -283,7 +332,7 @@ function Activity({ changes, agents }: { changes: WorkItem[]; agents: Agent[] })
           ))}
         </ol>
       ) : (
-        <EmptyNote>Nothing changed across your products.</EmptyNote>
+        <EmptyNote>{dashboardPilot ? "No product activity has been reported for this workspace." : "Nothing changed across your products."}</EmptyNote>
       )}
     </Section>
   );

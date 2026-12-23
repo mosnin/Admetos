@@ -43,12 +43,20 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
     }).transform(res);
   }
   if (web.test(p)) {
+    // Preserve the native directory, product detail (including Poggle), agent
+    // directory and governance pages on both sides of the rollout.
+    if (read && p.startsWith("/dashboard/") && p !== "/dashboard/" && p.endsWith("/")) {
+      return go(p.replace(/\/+$/, "") + url.search);
+    }
+    if (read && /^\/dashboard\/(?:new|workspaces|agents|activity|approvals|products(?:\/[a-z0-9_-]+)?)$/.test(p)) {
+      return env.ACCOUNTS.fetch(request);
+    }
+    if (read && p === "/dashboard/overview") {
+      url.pathname = "/dashboard";
+      return env.ACCOUNTS.fetch(new Request(url.href, request));
+    }
     if (env.DASHBOARD_READY !== "true" || !env.WEB) {
-      // Accounts serves the native workspace pages while the separate OAuth client is offline.
-      if (read && p.startsWith("/dashboard/") && p !== "/dashboard/" && p.endsWith("/")) {
-        return go(p.replace(/\/+$/, "") + url.search);
-      }
-      if (read && (p === "/dashboard" || p === "/dashboard/" || /^\/dashboard\/(?:new|workspaces|agents|activity|approvals|products(?:\/[a-z0-9_-]+)?)$/.test(p))) return env.ACCOUNTS.fetch(request);
+      if (read && (p === "/dashboard" || p === "/dashboard/")) return env.ACCOUNTS.fetch(request);
       if (read && (p === "/auth/login" || p.startsWith("/dashboard/"))) return go("/dashboard");
       return closed(503);
     }
@@ -57,7 +65,7 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
       if (!read) return closed(405);
       const suffix = p.slice("/dashboard".length);
       if (suffix.startsWith("//")) return closed(400);
-      if (/^\/(assets\/|theme-init\.js$|favicon\.svg$)/.test(suffix)) return env.WEB.fetch(new Request(origin + suffix, { method: request.method }));
+      if (/^\/(assets\/|theme-init\.js$|brand-mark-96\.png$|favicon\.svg$)/.test(suffix)) return env.WEB.fetch(new Request(origin + suffix, { method: request.method }));
       return env.WEB.fetch(new Request(origin + "/", { method: request.method }));
     }
     return env.WEB.fetch(request);

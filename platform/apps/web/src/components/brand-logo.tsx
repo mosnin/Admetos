@@ -39,7 +39,7 @@ const PLATFORM = new Set(["billing", "connections", "drive", "accounts", "events
 export function BrandLogo({ brand, size = 20, className = "" }: { brand: string; size?: number; className?: string }) {
   const key = brand.toLowerCase();
   const box = { width: size, height: size };
-  if (PLATFORM.has(key)) return <img src="/brand-mark-96.png" alt="" width={size} height={size} className={`shrink-0 rounded-full ${className}`} data-shape="circle" />;
+  if (PLATFORM.has(key)) return <img src={import.meta.env.BASE_URL + "brand-mark-96.png"} alt="" width={size} height={size} className={`shrink-0 rounded-full ${className}`} data-shape="circle" />;
   const d = PATHS[key];
   if (d)
     return (

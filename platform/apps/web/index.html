@@ -6,6 +6,11 @@
     <meta name="color-scheme" content="light dark" />
     <title>Admetos</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!-- Accept the Accounts picker handoff without replaying its snapshot over the preloader. -->
+    <style id="accounts-arrival">
+      @view-transition { navigation: auto; }
+      ::view-transition { display: none; }
+    </style>
     <script src="/theme-init.js"></script>
   </head>
   <body>

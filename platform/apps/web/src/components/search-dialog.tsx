@@ -42,7 +42,7 @@ export function SearchDialog({ open, onClose, places, agents }: { open: boolean;
   const items = useMemo<Item[]>(() => {
     const t = q.trim().toLowerCase();
     const all: Item[] = [
-      ...places.map((p) => ({ key: p.to, label: p.label, hint: "Page", lead: <p.icon size={16} />, go: () => nav(p.to) })),
+      ...places.map((p) => ({ key: p.to, label: p.label, hint: "Page", lead: <p.icon size={16} />, go: () => p.to.startsWith("/dashboard/") ? window.location.assign(p.to) : nav(p.to) })),
       ...agents.map((a) => ({ key: a.id, label: a.name, hint: `Agent in ${a.home.label}`, lead: <Orb agent={a} size={16} />, go: () => nav(`/agents/${encodeURIComponent(a.id)}`) })),
     ];
     const found = t ? all.filter((i) => i.label.toLowerCase().includes(t)) : all.slice(0, 12);

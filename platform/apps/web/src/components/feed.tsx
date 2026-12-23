@@ -15,7 +15,7 @@ export function FeedRow({ w, byName }: { w: WorkItem; byName: Map<string, Agent>
   const who = actorName(w);
   const agent = w.actor.kind === "agent" ? byName.get(who) : undefined;
   const dest = w.subject ? destinationFor(w.subject) : null;
-  const href = dest?.kind === "app" ? dest.path : dest?.kind === "product" ? dest.href : undefined;
+  const href = dest?.kind === "app" ? import.meta.env.BASE_URL.replace(/\/$/, "") + dest.path : dest?.kind === "product" ? dest.href : undefined;
   const when = short(w.time) === "now" ? "just now" : `${short(w.time)} ago`;
   const body = (
     <>

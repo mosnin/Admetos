@@ -3,3 +3,11 @@ try {
   var t = localStorage.getItem("admetos.theme");
   if (t === "dark" || (!t && matchMedia("(prefers-color-scheme: dark)").matches)) document.documentElement.classList.add("dark");
 } catch (e) {}
+
+// Only the incoming Accounts step opts into a document transition. Keep
+// outgoing navigation to native pages independent of the login preloader.
+window.addEventListener("pagereveal", (event) => {
+  const clear = () => document.getElementById("accounts-arrival")?.remove();
+  if (event.viewTransition) event.viewTransition.finished.then(clear, clear);
+  else clear();
+}, { once: true });

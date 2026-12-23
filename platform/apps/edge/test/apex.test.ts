@@ -20,7 +20,7 @@ describe("apex", () => {
     const path = "/dashboard/products/govern///?org=team";
     expect((await visit(path)).headers.get("location")).toBe("/dashboard/products/govern?org=team");
     expect((await visit(path,env,"POST")).status).toBe(503);
-    expect(await (await visit(path,{ ...env, DASHBOARD_READY:"true" })).text()).toBe("web|"+origin+"/|false");
+    expect((await visit(path,{ ...env, DASHBOARD_READY:"true" })).headers.get("location")).toBe("/dashboard/products/govern?org=team");
   });
   it("keeps Accounts at /account and retains its cookie", async () => {
     expect(await (await visit("/account")).text()).toBe("accounts|"+origin+"/|true");
@@ -32,6 +32,18 @@ describe("apex", () => {
   it("normalizes only the expected host for public reads", async () => {
     expect((await dispatch(new Request("https://www.admetos.si/login"),env)).headers.get("location")).toBe(origin+"/login");
     expect((await dispatch(new Request("https://other.example/"),env)).status).toBe(421);
+  });
+  it.each(["workspaces", "new", "agents", "products", "products/poggle", "activity", "approvals"])("preserves the signed-in Accounts route for %s when web is active", async page => {
+    const path = "/dashboard/" + page + "?org=team&view=context";
+    expect(await (await visit(path, { ...env, DASHBOARD_READY: "true" })).text()).toBe("accounts|" + origin + path + "|true");
+  });
+  it("preserves overview, administration and the rollback path", async () => {
+    const ready = { ...env, DASHBOARD_READY: "true" };
+    expect(await (await visit("/dashboard/overview",ready)).text()).toBe("accounts|"+origin+"/dashboard|true");
+    expect(await (await visit("/admin",ready)).text()).toBe("accounts|"+origin+"/admin|true");
+    expect(await (await visit("/dashboard",ready)).text()).toBe("web|"+origin+"/|false");
+    expect(await (await visit("/dashboard",{ACCOUNTS: env.ACCOUNTS, ASSETS: env.ASSETS, DASHBOARD_READY: "true"})).text()).toBe("accounts|"+origin+"/dashboard|true");
+    expect(await (await visit("/dashboard/agents/agt_1",ready)).text()).toBe("web|"+origin+"/|false");
   });
   it("keeps a separate dashboard base and a fixed callback", async () => {
     const ready = { ...env, DASHBOARD_READY: "true" };

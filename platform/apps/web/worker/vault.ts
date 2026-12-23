@@ -12,6 +12,8 @@ export interface VaultStorage {
 }
 
 export interface SessionRecord {
+  /** Random per authorization. Distinguishes tabs after an Accounts session switches org. */
+  context?: string;
   sub: string;
   sid: string;
   name: string;
@@ -40,9 +42,19 @@ export class Vault {
     private readonly now: () => number = Date.now,
   ) {}
 
-  async create(record: SessionRecord): Promise<void> {
-    await this.storage.deleteAll();
-    await this.storage.put("session", record);
+  // A refresh may still be in flight at logout or when reusing a sid for
+  // another workspace. Serialize replacement with refresh and invalidate grants.
+  private serial<T>(run: () => Promise<T>): Promise<T> {
+    const step = this.lock.then(run);
+    this.lock = step.then(() => undefined, () => undefined);
+    return step;
+  }
+
+  create(record: SessionRecord): Promise<void> {
+    return this.serial(async () => {
+      await this.storage.deleteAll();
+      await this.storage.put("session", record);
+    });
   }
 
   session(): Promise<SessionRecord | undefined> {
@@ -50,42 +62,32 @@ export class Vault {
   }
 
   /** Ends the session: the record and every token go. Back-channel logout and sign-out both land here. */
-  async end(): Promise<string | null> {
-    const s = await this.session();
-    await this.storage.deleteAll();
-    this.inflight.clear();
-    this.lock = Promise.resolve();
-    return s?.refreshToken ?? null;
+  end(): Promise<string | null> {
+    return this.serial(async () => {
+      const s = await this.session();
+      await this.storage.deleteAll();
+      return s?.refreshToken ?? null;
+    });
   }
 
-  /**
-   * An access token for one audience, from the cache or one refresh. null: the session is gone or the
-   * issuer refused the refresh token (revoked, replayed, expired), which ends the session here too.
-   * Throws only when the issuer could not be reached, so a network blip never signs anyone out.
-   */
-  token(resource: string): Promise<Grant | null> {
-    const running = this.inflight.get(resource);
+  /** One rotation per audience and authorization. Never reuse another
+   * workspace's grant even when both tabs share a browser session. */
+  token(resource: string, context?: string): Promise<Grant | null> {
+    const key = JSON.stringify([resource, context]);
+    const running = this.inflight.get(key);
     if (running) return running;
-    const p = this.mint(resource).finally(() => this.inflight.delete(resource));
-    this.inflight.set(resource, p);
+    const p = this.serial(() => this.refreshFor(resource, context)).finally(() => this.inflight.delete(key));
+    this.inflight.set(key, p);
     return p;
-  }
-
-  private async mint(resource: string): Promise<Grant | null> {
-    const cached = await this.storage.get<Grant>(`grant:${resource}`);
-    if (cached && cached.expiresAt - SKEW_MS > this.now()) return cached;
-    // Rotation means one refresh at a time for the whole vault, whatever the audience: queue behind the last.
-    const step = this.lock.then(() => this.refreshFor(resource));
-    this.lock = step.catch(() => undefined);
-    return step;
   }
 
   private lock: Promise<unknown> = Promise.resolve();
 
-  private async refreshFor(resource: string): Promise<Grant | null> {
-    // Read the session inside the lock: the refresh token may have rotated while this call waited.
+  private async refreshFor(resource: string, context?: string): Promise<Grant | null> {
     const s = await this.session();
-    if (!s) return null;
+    if (!s || s.context !== context) return null;
+    const cached = await this.storage.get<Grant>(`grant:${resource}`);
+    if (cached && cached.expiresAt - SKEW_MS > this.now()) return cached;
     const out = await this.refresh(s.refreshToken, resource);
     if ("error" in out) {
       if (out.error === "invalid_grant") {

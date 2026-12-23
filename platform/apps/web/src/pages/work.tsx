@@ -2,7 +2,8 @@
 // the piece of work that needs them. The records are one table (state tabs, search, product, agent, date);
 // under it, the activity feed says who did what, day by day.
 import { useMemo, useState } from "react";
-import { Link } from "react-router";
+import { dashboardPilot } from "../lib/dashboard";
+import { Link, useSearchParams } from "react-router";
 import type { WorkFilter } from "../client/port";
 import type { Agent, LiveWork, WorkItem } from "../client/types";
 import { actorName, FeedRow } from "../components/feed";
@@ -71,7 +72,9 @@ export function WorkPage() {
             ) : null
           }
         />
-        <Load r={records} rows={8}>
+        {dashboardPilot && records.status === "error" && records.error.code === "pending"
+          ? <Activity agents={agents.status === "ready" ? agents.data : []} />
+          : <Load r={records} rows={8}>
           {(list) =>
             list.length ? (
               <>
@@ -83,7 +86,7 @@ export function WorkPage() {
               <Empty title="No work yet">What your agents do in any product shows up here as it happens: deals, pull requests, calls, tasks.</Empty>
             )
           }
-        </Load>
+        </Load>}
       </div>
     </div>
   );
@@ -178,7 +181,11 @@ const FEEDS: { value: WorkFilter; label: string }[] = [
 function Activity({ agents }: { agents: Agent[] }) {
   const client = useClient();
   const [filter, setFilter] = useState<WorkFilter>("everything");
-  const [q, setQ] = useState("");
+  const [params] = useSearchParams();
+  const query = params.get("q") ?? "";
+  const [search, setSearch] = useState({ query, text: query });
+  const q = search.query === query ? search.text : query;
+  const setQ = (text: string) => setSearch({ query, text });
   const first = useResource(`work:${filter}`, (c) => c.work(filter));
   const [more, setMore] = useState<{ key: string; items: WorkItem[]; next: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -197,9 +204,9 @@ function Activity({ agents }: { agents: Agent[] }) {
     }
   };
   return (
-    <Section title="Activity" meta="Who did what, across every product" flush>
+    <Section title="Activity" meta={dashboardPilot ? "Connected products" : "Who did what, across every product"} flush>
       <div className="tbar">
-        <Segmented label="Whose activity" value={filter} onChange={setFilter} options={FEEDS} />
+        <Segmented label="Whose activity" value={filter} onChange={setFilter} options={dashboardPilot ? FEEDS.filter((f) => f.value !== "mine") : FEEDS} />
         <div className="tbar-r">
           <SearchField label="Search activity" value={q} onChange={setQ} className="w-44 max-md:w-full" />
         </div>
@@ -227,7 +234,7 @@ function Activity({ agents }: { agents: Agent[] }) {
                   ))}
                 </div>
               ) : (
-                <EmptyNote>{needle ? `Nothing matches “${q}”.` : filter === "mine" ? "You have not changed anything yet." : "Nothing has happened yet."}</EmptyNote>
+                <EmptyNote>{needle ? `Nothing matches “${q}”.` : filter === "mine" ? "You have not changed anything yet." : dashboardPilot ? "No matching product activity has been reported." : "Nothing has happened yet."}</EmptyNote>
               )}
               <div className="tfoot">
                 <span className="t-meta tabular text-faint">
