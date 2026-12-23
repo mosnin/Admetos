@@ -79,6 +79,9 @@ export async function lifecycleStatements(db: D1Database, e: EventEnvelope, now:
   const row = await db.prepare("SELECT membership_version, removed_at, erased_at FROM members WHERE org_id = ? AND account_sub = ?").bind(org, userId).first<MemberMark>();
   const mark = row?.membership_version ?? undefined;
   const endSessions = db.prepare("DELETE FROM member_sessions WHERE org_id = ? AND account_sub = ?").bind(org, userId);
+  // The checks above read the row before the statements run, and another event's statements can commit in between,
+  // so each update repeats `membershipChangeApplies` in SQL: ?3 is this event's membership version.
+  const applies = "((?3 IS NULL AND membership_version IS NULL) OR (?3 IS NOT NULL AND (membership_version IS NULL OR ?3 >= membership_version)))";
 
   switch (e.type) {
     case ACCOUNTS_EVENT_TYPES.memberRemoved: {
@@ -87,9 +90,13 @@ export async function lifecycleStatements(db: D1Database, e: EventEnvelope, now:
       return {
         statements: [
           db
-            .prepare("UPDATE members SET role = NULL, teams_json = '[]', removed_at = coalesce(removed_at, ?), membership_version = coalesce(?, membership_version), updated_at = ? WHERE org_id = ? AND account_sub = ?")
-            .bind(at, version ?? null, at, org, userId),
-          endSessions,
+            .prepare(`UPDATE members SET role = NULL, teams_json = '[]', removed_at = coalesce(removed_at, ?4), membership_version = coalesce(?3, membership_version), updated_at = ?4
+              WHERE org_id = ?1 AND account_sub = ?2 AND erased_at IS NULL AND ${applies}`)
+            .bind(org, userId, version ?? null, at),
+          // Sessions end only when the removal stands.
+          db
+            .prepare("DELETE FROM member_sessions WHERE org_id = ?1 AND account_sub = ?2 AND EXISTS (SELECT 1 FROM members m WHERE m.org_id = ?1 AND m.account_sub = ?2 AND m.removed_at IS NOT NULL)")
+            .bind(org, userId),
         ],
       };
     }
@@ -101,8 +108,9 @@ export async function lifecycleStatements(db: D1Database, e: EventEnvelope, now:
       return {
         statements: [
           db
-            .prepare("UPDATE members SET role = ?, teams_json = coalesce(?, teams_json), membership_version = coalesce(?, membership_version), updated_at = ? WHERE org_id = ? AND account_sub = ?")
-            .bind(data.role as string, teams ? JSON.stringify([...teams].sort()) : null, version ?? null, at, org, userId),
+            .prepare(`UPDATE members SET role = ?4, teams_json = coalesce(?5, teams_json), membership_version = coalesce(?3, membership_version), updated_at = ?6
+              WHERE org_id = ?1 AND account_sub = ?2 AND removed_at IS NULL AND erased_at IS NULL AND ${applies}`)
+            .bind(org, userId, version ?? null, data.role as string, teams ? JSON.stringify([...teams].sort()) : null, at),
         ],
       };
     }
