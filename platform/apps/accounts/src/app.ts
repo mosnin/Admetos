@@ -635,10 +635,31 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return c.req.header("origin") === origin;
   }
 
+  // A product sign-in can span multiple documents and browser restores. Keep
+  // the provider request with this navigation, never in a shared "last app"
+  // cookie. This only identifies a request. /oauth2/authorize validates the
+  // client, registered callback, permissions and PKCE again after sign-in.
+  function appRequest(c: Context): string | undefined {
+    const url = new URL(c.req.url);
+    const params = url.searchParams;
+    if (params.get("response_type") !== "code" || !params.get("client_id") ||
+        !params.get("redirect_uri") || !params.get("sig")) return undefined;
+    return url.search.slice(1);
+  }
+
   async function form(c: Context): Promise<Record<string, string>> {
     const body = await c.req.parseBody();
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(body)) if (typeof v === "string") out[k] = v;
+    if (/^\/(?:login(?:\/(?:code|resend|password|two-factor|google))?|select-org|consent)$/.test(c.req.path)) {
+      const request = appRequest(c);
+      if (request && !out.oauth_query) out.oauth_query = request;
+      const next = safeNext(c.req.query("next"));
+      if (!request && !out.oauth_query && !out.next && next?.startsWith("/oauth2/authorize?")) out.next = next;
+    } else if (/^\/(?:welcome|verify(?:\/resend)?)$/.test(c.req.path)) {
+      const next = safeNext(c.req.query("next"));
+      if (!out.next && next?.startsWith("/oauth2/authorize?")) out.next = next;
+    }
     return out;
   }
 
@@ -770,6 +791,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const query = new URL(c.req.url).search.slice(1);
     const clientId = c.req.query("client_id");
     const app = clientId ? await appForClient(auth, clientId) : undefined;
+    if (appRequest(c)) return loginPage({ oauthQuery: query, appName: app?.name });
     const next = safeNext(c.req.query("next"));
     if (!query && origin === "https://admetos.si") {
       const session = await sessionUser(c);
@@ -778,6 +800,15 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     }
     return loginPage(next ? { next } : { oauthQuery: query || undefined, appName: app?.name });
   });
+
+  // A browser can restore a submitted document as a GET after mail or MFA.
+  // Restart authorization in the same app without resending a code.
+  for (const path of ["/login/code", "/login/resend", "/login/two-factor"]) {
+    app.get(path, (c) => {
+      const query = appRequest(c);
+      return query ? seeOther(resumeAuthorize(query), []) : notFound(c);
+    });
+  }
 
   // Email first. Every address gets the same answer: the code page.
   app.post("/login", async (c) => {
@@ -828,7 +859,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   });
 
   app.get("/login/password", (c) => {
-    const r = resumeOf({ oauth_query: c.req.query("oauth_query"), next: c.req.query("next") });
+    const r = resumeOf({ oauth_query: appRequest(c) ?? c.req.query("oauth_query"), next: c.req.query("next") });
     return passwordPage({ ...r, email: c.req.query("email") ?? "" });
   });
 

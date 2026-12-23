@@ -193,3 +193,23 @@ test('both entry modes keep verification without reserving a widget slot', async
  const script=await (await worker.fetch(new Request(url('/login/admetos-prism-v4.js')),{})).text();
  assert.doesNotMatch(script,/1000\s*\/\s*30|Math.min\(\(now/);
 });
+
+test('product sign-in keeps the original authorization request on native form navigation',async()=>{
+  const query='response_type=code&client_id=public-fixture&redirect_uri=https%3A%2F%2Fwww.poggle.xyz%2Fapp%2Fspaces%2Fcallback&state=a%2Bb&ba_param=x&ba_param=y&sig=fixture'
+  const escaped=query.replaceAll('&','&amp;')
+  const scoped=signIn.replace('a=1&amp;b=2',escaped)
+  for(const path of ['/login','/login/code','/login/resend','/login/password','/login/two-factor','/login/google']){
+    const form=scoped.replace('action="/login"','action="'+path+'"')
+    const body=await (await pass('/login?'+query,html(form))).text()
+    assert.ok(body.includes('action="'+path+'?'+escaped+'"'),path)
+    assert.ok(body.includes('name="oauth_query" value="'+escaped+'"'))
+    assert.doesNotMatch(body,/form data-entry/)
+  }
+  const login=await (await pass('/login?'+query,html(scoped))).text()
+  assert.ok(login.includes('href="/forgot?'+escaped+'"'))
+  const done=await (await pass('/reset?'+query,html(scoped.replace(/<main>[\s\S]*<\/main>/,'<main><a href="/login">Sign in</a></main>')))).text()
+  assert.ok(done.includes('href="/login?'+escaped+'"'))
+  const native=await finalStep('/login/code?'+query,redirect('/dashboard'))
+  assert.equal(native.status,303)
+  assert.equal(native.headers.get('x-admetos-next'),null)
+});

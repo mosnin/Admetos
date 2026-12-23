@@ -294,10 +294,10 @@ body.ad-login.ac[data-layout="auth"] main form>p:has(>button[type=submit]){margi
 body.ad-login.ac[data-layout="auth"] main form p>button[type=submit],body.ad-login.ac[data-layout="auth"] main form>button[type=submit],body.ad-login.ac[data-layout="auth"] main .ad-alt{
  height:36px;min-height:36px;display:flex;align-items:center;justify-content:center;gap:9px;box-sizing:border-box;width:100%;font-size:12px;font-weight:500;letter-spacing:0;border-radius:999px!important;line-height:16px;padding:0 24px;
  color:#0a0a0a;border:0;box-shadow:none;text-decoration:none;background-blend-mode:overlay, normal, normal, normal, normal, normal;background-color:#b2f5e0;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 2000 2000' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E"),radial-gradient(circle at 7% 81%,#9ec7fa 16%,#0000 53%),radial-gradient(circle at 5% 1%,#5055e7 7%,#0000 84%),radial-gradient(circle at 39% 52%,#4ee2f9 6%,#0000 68%),radial-gradient(circle at 11% 29%,#81d2fd 8%,#0000 74%),radial-gradient(circle at 90%,#c9fbfd 2%,#0000 85%)}
-@media(hover:hover){body.ad-login.ac[data-layout="auth"] main form:not([action="/login/resend"],[action="/login/google"]) button[type=submit]:hover{background-blend-mode:overlay, normal, normal, normal, normal;background-color:#8577ca;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 1227 1227' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E"),radial-gradient(circle at 98% 97%,#faf9bd 15%,#0000 50.2876%),radial-gradient(circle at 43% 92%,#b2b3dc 30.7808%,#0000 69%),radial-gradient(circle at 95% 18%,#facdcc 20%,#0000 80%),radial-gradient(circle at 72% 71%,#68c8ed 11%,#0000 69%)}}
-body.ad-login.ac[data-layout="auth"] main .ad-alt,body.ad-login.ac[data-layout="auth"] main form[action="/login/resend"]>button[type=submit],body.ad-login.ac[data-layout="auth"] main form[action="/login/google"]>button{
+@media(hover:hover){body.ad-login.ac[data-layout="auth"] main form:not([action^="/login/resend"],[action^="/login/google"]) button[type=submit]:hover{background-blend-mode:overlay, normal, normal, normal, normal;background-color:#8577ca;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 1227 1227' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E"),radial-gradient(circle at 98% 97%,#faf9bd 15%,#0000 50.2876%),radial-gradient(circle at 43% 92%,#b2b3dc 30.7808%,#0000 69%),radial-gradient(circle at 95% 18%,#facdcc 20%,#0000 80%),radial-gradient(circle at 72% 71%,#68c8ed 11%,#0000 69%)}}
+body.ad-login.ac[data-layout="auth"] main .ad-alt,body.ad-login.ac[data-layout="auth"] main form[action^="/login/resend"]>button[type=submit],body.ad-login.ac[data-layout="auth"] main form[action^="/login/google"]>button{
  color:#fafafa;background:#262626;border:0;box-shadow:none;margin:0 0 10px;font-weight:500}
-body.ad-login.ac[data-layout="auth"] main form[action="/login/resend"]>button[type=submit]{margin-top:12px}
+body.ad-login.ac[data-layout="auth"] main form[action^="/login/resend"]>button[type=submit]{margin-top:12px}
 body.ad-login.ac[data-layout="auth"] main .ad-alt:hover,.ad-signup:hover{background:#303030}
 body.ad-login.ac[data-layout="auth"] .cf-turnstile{margin:0 auto;line-height:0;max-width:100%}
 body.ad-login.ac[data-layout="auth"] main .ad-or{display:flex;align-items:center;gap:16px;margin:20px 0;letter-spacing:0;color:var(--dim);font-size:12px;font-weight:500}
@@ -336,7 +336,7 @@ body:not(.intro) #ad-orb{display:none}
 body.ad-login.ac[data-layout="auth"] main .ad-copy.ad-existing:has(+h1.ad-new){margin-bottom:32px}
 body.ad-login.ac[data-layout="auth"] main:has(p.ad-existing) h1.ad-existing{margin-bottom:12px}
 body.ad-login.ac[data-layout="auth"] main p.ad-copy.ad-existing{text-align:center;color:var(--dim);margin:0 0 25px}
-.ad-login form[action="/login/google"]{margin-bottom:10px}
+.ad-login form[action^="/login/google"]{margin-bottom:10px}
 body.ad-login.ac[data-layout="auth"] main .ad-legal{display:flex;justify-content:center;flex-wrap:wrap;margin:26px auto 0;gap:8px 20px}
 body.ad-login.ac[data-layout="auth"] main .ad-legal a:not(.ad-alt){font-size:12px;color:#a1a1a1;text-decoration:none;padding-block:8px}
 body.ad-login.ac[data-layout="auth"] main .ad-legal a:hover{text-decoration:underline}
@@ -429,6 +429,33 @@ export function personal(html){
  if(allowed.length!==1)return html
  return html.replace(match[0],()=>'<ul>'+allowed[0]+'</ul>').replace(/<details[^>]*><summary>Create a workspace<\/summary>[\s\S]*?<\/details>/,'').replace('<h1>Choose a workspace</h1>','<h1>Open your Spaces</h1><p>Poggle stores your private Spaces in your personal workspace.</p>')
 }
+// The email form posts to /login. A restored tab must still identify the
+// requesting product when the browser reloads that POST as a GET. Reuse the
+// issuer's query on the form's own path. Never send credentials, OTPs, or a
+// provider response to the callback ourselves.
+function keepAppRequest(html,url){
+ const encoded=html.match(/<input type="hidden" name="oauth_query" value="([^"]+)"/)?.[1]
+ const recovery=url.pathname==="/forgot"||url.pathname.startsWith("/forgot/")||url.pathname==="/reset"
+ const raw=encoded?encoded.replaceAll("&amp;","&").replaceAll("&#39;","'").replaceAll("&quot;",'"')
+   :recovery?url.search.slice(1):""
+ const params=new URLSearchParams(raw)
+ if(params.get("response_type")==="code"&&params.get("client_id")&&params.get("redirect_uri")&&params.get("sig")){
+  // Keep the exact byte ordering of the signed request, including repeated
+  // parameters. Only propagate an authorization request, never a grant.
+  if(["code","code_verifier","access_token","password","id_token"].some(k=>params.has(k)))return html
+  const query=raw.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll("#","%23")
+  return html
+   .replace(/<form method="post" action="(\/(?:login(?:\/(?:password|code|resend|two-factor|google))?|select-org|consent|forgot(?:\/resend)?|reset))">/g,
+    (_,path)=>'<form method="post" action="'+path+'?'+query+'">')
+   .replace(/href="(\/(?:forgot|login))"/g,(_,path)=>'href="'+path+'?'+query+'"')
+ }
+ const next=html.match(/<input type="hidden" name="next" value="(\/oauth2\/authorize\?[^"]+)"/)?.[1]
+ if(!next)return html
+ const query=new URLSearchParams({next:next.replaceAll("&amp;","&").replaceAll("&#39;","'").replaceAll("&quot;",'"')})
+ return html.replace(/<form method="post" action="(\/(?:login(?:\/(?:password|code|resend|two-factor|google))?|welcome|verify(?:\/resend)?))">/g,
+  (_,path)=>'<form method="post" action="'+path+'?'+query+'">')
+}
+
 export function render(html,url,client){
  if(!html.includes('data-layout="auth"'))return html
  const p=url.searchParams
@@ -442,7 +469,7 @@ export function render(html,url,client){
   html=authPage(html,isPoggle).replace("<h1>Welcome to Admetos</h1>","<h1>Sign in</h1>")
  }
  if(isPoggle&&url.pathname==="/select-org")html=personal(html)
- return html
+ return keepAppRequest(html,url)
 }
 const tokens=["etag","last-modified","content-length","content-encoding"]
 export default {async fetch(req,env){
@@ -460,7 +487,7 @@ export default {async fetch(req,env){
  // A same-origin enhancement of the existing direct form. The identity service
  // always receives the original request and remains the sole redirect authority.
  const direct=["/login/code","/login/password","/login/two-factor"]
- const enhanced=intro&&req.method==="POST"&&direct.includes(path)&&
+ const enhanced=intro&&req.method==="POST"&&direct.includes(path)&&!url.search&&
   req.headers.get("origin")===url.origin&&req.headers.get("X-Admetos-Entry")==="orb-v2"
  if([302,303].includes(r.status)){
   const loc=r.headers.get("location")||""

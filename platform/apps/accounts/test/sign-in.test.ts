@@ -270,6 +270,49 @@ async function signInFrom(browser: Browser, env: Env, code: string, resume: Reco
   return browser.post("/login/code", { email: "ada@example.com", code, ...resume });
 }
 
+describe("return to the requesting application", () => {
+  it("retains each tab's request when code entry loses the hidden fields", async () => {
+    const env = await setup();
+    const app = await register(env, manifest());
+    const browser = new Browser(env);
+    const first = await startAuthorize(app);
+    const other = await startAuthorize(app);
+    const login = await follow(browser, first.url);
+    const query = queryOf(login.url);
+    const email = "ada@example.com";
+    await browser.post("/login?" + query, { email });
+    const second = await follow(browser, other.url);
+    expect(queryOf(second.url)).not.toBe(query);
+
+    const verified = await browser.post("/login/code?" + query, {
+      email, code: lastCode(env, email), next: "/dashboard",
+    });
+    const welcome = await follow(browser, location(verified));
+    expect(new URL(welcome.url).pathname).toBe("/welcome");
+    const named = await browser.post(welcome.url, { name: "Ada Lovelace" });
+    const approval = await follow(browser, location(named));
+    expect(new URL(approval.url).pathname).toBe("/consent");
+    const accepted = await browser.post(approval.url, { accept: "true" });
+    const callback = new URL(location(accepted));
+    expect(callback.origin + callback.pathname).toBe("https://notes.example.com/callback");
+    expect(callback.searchParams.get("state")).toBe(first.state);
+    expect((await exchange(env, app, callback.searchParams.get("code")!, first.verifier)).status).toBe(200);
+  });
+
+  it("reopens interrupted code entry through the issuer and never jumps to a supplied callback", async () => {
+    const env = await setup();
+    const browser = new Browser(env);
+    const pending = await startAuthorize(await register(env, manifest()));
+    const login = await follow(browser, pending.url);
+    const resumed = await browser.fetch("/login/code?" + queryOf(login.url));
+    const target = new URL(location(resumed), ISSUER);
+    expect(target.origin).toBe(new URL(ISSUER).origin);
+    expect(target.pathname).toBe("/oauth2/authorize");
+    expect(target.searchParams.get("state")).toBe(pending.state);
+    expect((await browser.fetch("/login/code?redirect_uri=https://other.example")).status).toBe(404);
+  });
+});
+
 describe("a personal workspace by default", () => {
   it("lets a new person sign up by code, give their name, and authorize an app without making an org", async () => {
     const env = await setup();
