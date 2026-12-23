@@ -2,7 +2,7 @@
   "$comment": "One source of truth for every Admetos marketing, docs and help site. A site reads its own entry by id and the rest for cross-links. A null domain means the domain is not yet confirmed; sites render that brand without a link until it is.",
   "company": {
     "name": "Admetos",
-    "domain": "admetos.org",
+    "domain": "admetos.si",
     "legalName": null,
     "address": null,
     "privacyEmail": null,
@@ -13,7 +13,7 @@
     {
       "id": "admetos",
       "name": "Admetos",
-      "domain": "admetos.org",
+      "domain": "admetos.si",
       "theme": "flabbergasted-theme",
       "tagline": "One account for the agent economy.",
       "category": "Platform"

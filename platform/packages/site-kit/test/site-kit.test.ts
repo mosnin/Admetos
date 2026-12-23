@@ -15,6 +15,17 @@ describe("ecosystem", () => {
     });
     expect(hosts(brand("pipes"))).toBeNull();
   });
+  it("keeps the Admetos website, Help and Docs on the public .si domain", async () => {
+    const { company, quickstart } = await import("../src/ecosystem.js");
+    const admetos = brand("admetos");
+    expect(company.domain).toBe("admetos.si");
+    expect(hosts(admetos)).toMatchObject({
+      site: "https://admetos.si",
+      help: "https://help.admetos.si",
+      docs: "https://docs.admetos.si",
+    });
+    expect(quickstart(admetos)).toBe("https://docs.admetos.si/docs/getting-started/quickstart");
+  });
   it("points every quickstart at the docs engine's path", async () => {
     const { quickstart } = await import("../src/ecosystem.js");
     expect(quickstart(brand("govern"))).toBe("https://docs.govern.sh/docs/getting-started/quickstart");

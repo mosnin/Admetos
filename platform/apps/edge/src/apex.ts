@@ -25,6 +25,7 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
     return go(url.href, 308);
   }
   const p = url.pathname;
+  if (p === "/helpcenter" || p === "/helpcenter/") return read ? go("https://help.admetos.si/", 308) : closed(405);
   if (p === "/app") return read ? go("/dashboard") : closed(405);
   if (p === "/orgs" && read) return go("/dashboard/workspaces");
   if (p === "/sign-in" || p === "/signup") return read ? go("/dashboard") : closed(405);
@@ -35,12 +36,24 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
     // Never forward an Accounts session, query or OAuth response to marketing.
     const asset = new Request(origin + p, { method: request.method });
     const res = await env.ASSETS.fetch(asset);
-    if (request.method !== "GET" || !res.body || !res.headers.get("content-type")?.startsWith("text/html")) return res;
+    if (request.method !== "GET" || res.status !== 200 || !res.body) return res;
+    const type = res.headers.get("content-type") ?? "";
+    const html = type.startsWith("text/html");
+    if (!html && !p.endsWith(".md")) return res;
+    // Older marketing snapshots include public hosts in links, FAQ text, JSON-LD
+    // and Markdown. Leave service hosts, mail addresses and unrelated domains alone.
+    const body = (await res.text()).replace(
+      /(?<![\w.@-])((?:help|docs)\.admetos|https:\/\/admetos)\.org(?![\w@:-]|\.[\w-])/g, "$1.si",
+    );
+    const headers = new Headers(res.headers);
+    for (const key of ["content-length", "content-encoding", "etag", "last-modified"]) headers.delete(key);
+    const page = new Response(body, { headers });
+    if (!html) return page;
     // The same visible entry serves signed in users and visitors. No personal cache variation.
     return new HTMLRewriter().on('a[href="/login"]', {
       element(el) { el.setAttribute("href", "/dashboard"); },
       text(chunk) { if (chunk.text.trim() === "Sign in") chunk.replace("Dashboard"); },
-    }).transform(res);
+    }).transform(page);
   }
   if (web.test(p)) {
     if (env.DASHBOARD_READY !== "true" || !env.WEB) {
