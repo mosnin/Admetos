@@ -33,8 +33,13 @@ export interface Env extends TracingEnv {
    */
   COLLAB?: NoticeSink;
   DB: D1Database;
-  /** Dedicated Poggle build box, optional and read only here. */
+  /** Dedicated Poggle build box. The personal owner can add checkpoints to their own snapshot. */
   POGGLE_CONTEXT?: D1Database;
+  COMPANY_HOME?: string;
+  CLOUD_AGENTS?: string;
+  /** Optional read path for the opt-in cloud console only. */
+  CLOUD_EVENTS?: Fetcher;
+  COMPOSIO_API_KEY?: string;
   ISSUER: string;
   BETTER_AUTH_SECRET: string;
   OPERATOR_USER_IDS?: string;
@@ -137,6 +142,8 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
     auth,
     bus,
     app: createApp(auth, env.ISSUER, {
+      cloudEvents:env.CLOUD_EVENTS ? {eventsUrl:"https://events.admetos.org",fetch:(input,init)=>env.CLOUD_EVENTS!.fetch(input,init)} : undefined,
+      companyHome:env.COMPANY_HOME==="true",cloudAgents:env.CLOUD_AGENTS==="true",composioKey:env.COMPOSIO_API_KEY,
       mailer,
       operators: env,
       ...(env.POGGLE_CONTEXT ? { poggle: poggleReader(env.POGGLE_CONTEXT), library: env.POGGLE_CONTEXT } : {}),

@@ -1,6 +1,6 @@
 // Native Accounts pages share the React app's interaction code. Build independent entry points so ordinary navigation never loads React or WebGL.
 import { build } from "esbuild";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,15 +33,25 @@ assets["feedback.css"] = await source("src/lib/feedback/accounts.css");
 if (process.argv[2] === "--worker") {
   const outfile = resolve(process.argv[3]);
   await mkdir(dirname(outfile),{recursive:true});
-  const types = {css:"text/css",js:"text/javascript",txt:"text/plain",woff2:"font/woff2",png:"image/png"};
+  const types = {css:"text/css",js:"text/javascript",txt:"text/plain",woff2:"font/woff2",png:"image/png",svg:"image/svg+xml",webp:"image/webp"};
   const files = {};
   const paths = ["auth.css","base.css","console.css","auth.js","squircles.js","tabs.js",
     ...Object.keys(assets),"fonts/inter-latin-opsz.woff2","fonts/Inter-LICENSE.txt"].map(name=>"/assets/"+name);
   paths.push("/brand-mark-96.png");
+  if (process.argv.includes("--company")) {
+    // Only ship the application and its public design assets. No preview entry points.
+    const names = ["company.js","company.css","chart.css","poggle.png","admetos.png","inter.woff2",
+      "squircle-LICENSE.txt","Bklit-LICENSE.txt","Inter-LICENSE.txt"];
+    for (const [folder, ext] of [["marks",".svg"],["src",".webp"]]) {
+      const entries = await readdir(resolve(accounts,"../../company",folder));
+      names.push(...entries.filter(name=>name.endsWith(ext)).sort());
+    }
+    paths.push(...names.map(name=>"/assets/company/"+name));
+  }
   for (const path of paths) {
     const ext=path.split(".").at(-1);
     const name=path.slice(8);
-    const binary=["woff2","png"].includes(ext);
+    const binary=["woff2","png","webp"].includes(ext);
     const data=Object.hasOwn(assets,name) ? Buffer.from(assets[name]) : await readFile(resolve(accounts,"public",path.slice(1)));
     if (!types[ext] || !data.length) throw new Error("Missing public asset " + path);
     files[path]=[types[ext]+(binary?"":"; charset=utf-8"),binary,data.toString(binary?"base64":"utf8")];

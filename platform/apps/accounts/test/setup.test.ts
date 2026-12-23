@@ -344,3 +344,26 @@ describe("openers (ADR 0053 decision 25)", () => {
     expect(await listed(await call(env, path(acme.id, FILE, "text/plain"), token))).toEqual([]);
   });
 });
+
+describe("workspace audit summaries", () => {
+  it("uses a current manager membership in the selected workspace and strips private fields", async () => {
+    const w = await world();
+    const owner = await accountsToken(w, w.acme.owner, "acme", w.acme.id);
+    const member = await accountsToken(w, w.acme.member, "acme", w.acme.id);
+    const path = "/v1/orgs/acme/audit";
+    expect((await call(w.env, path, member)).status).toBe(403);
+    expect((await call(w.env, "/v1/orgs/globex/audit", owner)).status).toBe(403);
+    expect((await call(w.env, path + "?before=-1", owner)).status).toBe(400);
+    const save = await call(w.env, "/v1/orgs/acme/setup", owner, input);
+    expect(save.status).toBe(200);
+    const res = await call(w.env, path, owner);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    const data = await res.json() as { items: {seq:number}[] };
+    expect(data.items.length).toBeGreaterThan(1);
+    expect(JSON.stringify(data)).not.toMatch(/@|detail|actorId|userId|organizationId|ipAddress/);
+    const seq = data.items[0]!.seq;
+    const older = await (await call(w.env, path + "?before=" + seq, owner)).json() as typeof data;
+    expect(older.items.every(e => e.seq < seq)).toBe(true);
+  });
+});

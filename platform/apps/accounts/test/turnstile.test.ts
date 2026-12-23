@@ -149,7 +149,7 @@ describe("turnstile", () => {
   it("verifies the token server-side, for this host only", async () => {
     const { calls, check } = server(() => Response.json({ success: true, hostname: "accounts.admetos.org" }));
     expect(check.field).toBe(TURNSTILE_FIELD);
-    expect(check.widget.body).toBe('<div class="cf-turnstile" data-sitekey="site-key"></div>');
+    expect(check.widget.body).toBe('<div class="cf-turnstile" data-sitekey="site-key" data-appearance="interaction-only"></div>');
     expect(await check.verify("token", "203.0.113.9")).toBe(true);
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe(TURNSTILE_VERIFY_URL);

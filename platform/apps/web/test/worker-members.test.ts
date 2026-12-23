@@ -23,13 +23,13 @@ const ANSWER = {
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function harness(r: SessionRecord = record) {
+async function harness(r: SessionRecord = record, path = "/api/members") {
   const vault = new Vault(memoryStorage(), async () => ({ accessToken: "at_accounts", expiresIn: 300, refreshToken: null }));
   await vault.create(r);
   const env = { APP_ORIGIN: ORIGIN, SESSION_KEY: KEY, ISSUER, VAULT: { idFromName: (s: string) => s, get: () => vault } } as unknown as Env;
   const cookie = `${SESSION_COOKIE}=${await seal(await sealKey(KEY), SESSION_COOKIE, { sid: r.sid, sub: r.sub }, 600)}`;
   return async () => {
-    const res = await worker.fetch(new Request(`${ORIGIN}/api/members`, { headers: { cookie } }), env);
+    const res = await worker.fetch(new Request(`${ORIGIN}${path}`, { headers: { cookie } }), env);
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   };
 }
@@ -108,5 +108,21 @@ describe("GET /api/members", () => {
       throw new Error("must not be called");
     });
     expect((await (await harness({ ...record, org: null }))()).status).toBe(404);
+  });
+});
+
+describe("GET /api/audit", () => {
+  it("uses the vault workspace, validates cursors and strips unknown fields", async () => {
+    const fetcher = vi.fn(async () => Response.json({items:[],next:"45",privateDetail:"excluded"}));
+    vi.stubGlobal("fetch", fetcher);
+    const request = await harness(record,"/api/audit?org=ignored&cursor=123");
+    expect(await request()).toEqual({status:200,body:{items:[],next:"45"}});
+    expect(fetcher).toHaveBeenCalledWith(ISSUER+"/v1/orgs/org_1/audit?before=123",expect.objectContaining({redirect:"error"}));
+    expect((await (await harness(record,"/api/audit?cursor=0"))()).status).toBe(400);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    vi.stubGlobal("fetch", async () => Response.json({items:[{}],next:null}));
+    expect((await request()).status).toBe(503);
+    vi.stubGlobal("fetch", async () => new Response("",{status:403}));
+    expect((await request()).status).toBe(403);
   });
 });

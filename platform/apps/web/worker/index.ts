@@ -6,7 +6,7 @@ import { DurableObject } from "cloudflare:workers";
 import { type Client, discover, exchangeCode, refresher, revoke, verifyIdToken, verifyLogoutToken } from "./oidc";
 import { cookie, open, randomToken, readCookie, seal, sealKey, sha256url } from "./seal";
 import { type SessionRecord, Vault, type VaultStorage } from "./vault";
-import { ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, orbColor, orgEventsChannel, PersonConnections, SlackChannelsPageView, SlackChoiceView, WorkspaceMembers } from "@admetos/contracts";
+import { ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, orbColor, orgEventsChannel, PersonConnections, SlackChannelsPageView, SlackChoiceView, WorkspaceAudit, WorkspaceMembers } from "@admetos/contracts";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { returnPath } from "./paths";
 import { driveApi, requestApi } from "./drive";
@@ -274,6 +274,16 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const r = await accountsConnections(env, vault, record.org?.id, "GET", `/${channels[1]}/slack/channels${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
     if (r instanceof Response) return r;
     const parsed = SlackChannelsPageView.safeParse(r);
+    return parsed.success ? json(parsed.data) : json({ error: "unavailable" }, 503);
+  }
+  if (p === "/api/audit") {
+    if (!record.org) return json({ error: "not_found" }, 404);
+    const cursor = url.searchParams.get("cursor");
+    if (cursor !== null && (!/^[1-9][0-9]{0,15}$/.test(cursor) || !Number.isSafeInteger(Number(cursor)))) return json({ error: "invalid" }, 400);
+    const path = `/v1/orgs/${encodeURIComponent(record.org.id)}/audit` + (cursor ? "?before=" + cursor : "");
+    const result = await call(env.ISSUER, path, vault, AUDIENCE.accounts, env.ACCOUNTS);
+    if (result instanceof Response) return result;
+    const parsed = WorkspaceAudit.safeParse(result);
     return parsed.success ? json(parsed.data) : json({ error: "unavailable" }, 503);
   }
   if (p === "/api/members") {

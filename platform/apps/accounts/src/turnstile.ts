@@ -63,7 +63,7 @@ export function turnstile(config: TurnstileConfig): HumanCheck {
     field: TURNSTILE_FIELD,
     widget: {
       head: `<script src="${TURNSTILE_ORIGIN}/turnstile/v0/api.js" async defer></script>`,
-      body: `<div class="cf-turnstile" data-sitekey="${attr(config.siteKey)}"></div>`,
+      body: `<div class="cf-turnstile" data-sitekey="${attr(config.siteKey)}" data-appearance="interaction-only"></div>`,
       origins: [TURNSTILE_ORIGIN],
     },
     async verify(token, ip) {

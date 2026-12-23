@@ -5,7 +5,7 @@ import { sql } from "kysely";
 import { revokeUnprovenAccountAccess } from "better-auth/db";
 import type { GenericEndpointContext } from "better-auth";
 import { generateRandomString } from "better-auth/crypto";
-import { clientAppMetadata } from "./apps.js";
+import { appAudience, clientAppMetadata } from "./apps.js";
 import { emailOTP, haveIBeenPwned, jwt, organization, signJWT, twoFactor, type JwtOptions } from "better-auth/plugins";
 import { z } from "zod";
 import { oauthProvider, type OAuthClaimExtensionInput } from "@better-auth/oauth-provider";
@@ -388,6 +388,19 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         async (ctx) => {
           const payload = platformBusClaims(env.ISSUER, ctx.body.org, generateRandomString(32, "a-z", "A-Z", "0-9"));
           return ctx.json({ token: await signJWT(ctx, { options: jwtOptions, header: { typ: "at+jwt" }, payload }) });
+        },
+      ),
+      /** Scoped as the signed-in person. Only the opt-in console calls this after checking membership and installation. */
+      consoleAgentsToken: createAuthEndpoint.serverOnly(
+        { method: "POST", body: z.object({
+          org: z.object({ id:z.string().min(1), slug:Slug, name:z.string().min(1) }),
+          person: z.object({ id:z.string().min(1), role:z.enum(["owner","admin","member"]) }),
+        }) },
+        async (ctx) => {
+          const {org,person}=ctx.body, iat=Math.floor(Date.now()/1000);
+          const payload={iss:env.ISSUER,aud:appAudience(AGENT_LAYER_APP),sub:person.id,client_id:"accounts",app:"accounts",
+            scope:"",org:{...org,role:person.role},iat,exp:iat+60,jti:generateRandomString(32,"a-z","A-Z","0-9")};
+          return ctx.json({token:await signJWT(ctx,{options:jwtOptions,header:{typ:"at+jwt"},payload})});
         },
       ),
       /**

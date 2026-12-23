@@ -60,14 +60,14 @@ async function main() {
               });
               return result.json();
             }};
-            return accounts.fetch(request, { ...env, EMAIL, PLATFORM_OWNER_IDS: owner, OPERATOR_USER_IDS: owner }, ctx);
+            return accounts.fetch(request, { ...env, EMAIL, COMPANY_HOME:request.headers.get("x-test-home"), PLATFORM_OWNER_IDS: owner, OPERATOR_USER_IDS: owner }, ctx);
           }
         };` },
       { type: "ESModule", path: "accounts.mjs", contents: fs.readFileSync(process.argv[2], "utf8") },
     ],
     compatibilityDate: "2026-12-01",
     compatibilityFlags: ["fetch_redirect_error"],
-    d1Databases: ["DB"],
+    d1Databases: ["DB","POGGLE_CONTEXT"],
     outboundService: () => new Response("External traffic disabled", { status: 503 }),
     serviceBindings: {
       TEST_ROLE: async () => new Response(grant),
@@ -149,6 +149,37 @@ async function main() {
     console.log("PASS local signup, dashboard, organization creation and operator separation");
     // Only this isolated database and fake binding participate in enrollment.
     grant = (await db.prepare("SELECT id FROM user WHERE email=?").bind(email).first()).id;
+    // The same verified session on the opt-in company build. No external traffic.
+    const library = await mf.getD1Database("POGGLE_CONTEXT");
+    const personal = await db.prepare("SELECT id,slug FROM organization WHERE metadata LIKE '%personal%'").first();
+    assert(personal);
+    for (const sql of [
+      "CREATE TABLE poggle_library(organization TEXT,subject TEXT,revision TEXT)",
+      "CREATE TABLE poggle_pages(organization TEXT,subject TEXT,revision TEXT,id TEXT,title TEXT,space TEXT,parent TEXT,version INTEGER,updated TEXT,url TEXT,body TEXT)",
+      "CREATE TABLE poggle_checkpoints(organization TEXT,subject TEXT,id TEXT,page TEXT,title TEXT,body TEXT,updated TEXT,PRIMARY KEY(organization,subject,id))"
+    ]) await library.prepare(sql).run();
+    await library.prepare("INSERT INTO poggle_library VALUES(?,?,'test')").bind(personal.id,grant).run();
+    await library.prepare("INSERT INTO poggle_pages VALUES(?,?,'test','brief','Example plan','Studio',null,3,?,'','private body')")
+      .bind(personal.id,grant,new Date().toISOString()).run();
+    async function company(path, body) {
+      const headers = {cookie:[...jar].map(([k,v])=>k+"="+v).join("; "), "x-test-home":"true", origin:issuer, "content-type":"application/json"};
+      return mf.dispatchFetch(issuer+path, {headers,redirect:"manual",...(body ? {method:"POST",body:JSON.stringify(body)}:{})});
+    }
+    assert((await (await company("/dashboard")).text()).includes("/assets/company/company.js"));
+    const pathState="/company/state?org="+personal.slug;
+    const snapshot=await (await company(pathState)).json();
+    assert(!("products" in snapshot));
+    assert(!JSON.stringify(snapshot).includes("Example plan"));
+    assert(!JSON.stringify(snapshot).includes("private body"));
+    assert.equal(snapshot.sources.runtime,false);
+    assert.equal(snapshot.hasPoggle,true);
+    assert(Array.isArray(snapshot.signIns));
+    assert.equal((await company("/assets/company/example.js")).status,404);
+    assert.equal((await company("/assets/company/account.js")).status,404);
+    assert.equal((await company("/company/"+personal.slug+"/agents",{op:"list"})).status,404);
+    assert.equal((await company("/company/"+personal.slug+"/note",{})).status,404);
+    console.log("PASS cloud excludes private notes and product directory, no runtime without grant");
+    if(process.env.COMPANY_BROWSER==="1")await require("./verify-company.cjs")({mf,issuer,jar,personal,library});
     const gate = await request("/admin");
     assert(gate.body.includes("Google Authenticator"));
     assert.equal((await request("/operator/apps")).loc, "/admin");

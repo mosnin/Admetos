@@ -1,3 +1,8 @@
+import {agentCommands,RefusedCommand} from "./cloud-agents.js";
+import {AgentsApiError} from "@admetos/sdk/agents";
+import {AGENT_LAYER_APP as CLOUD_AGENTS, WEB_APP, WorkspaceAudit} from "@admetos/contracts";
+import {companyPage,companyView,privateHeaders} from "./company.js";
+import {integrations,InvalidIntegration} from "./company-integrations.js";
 import { openLibrary, libraryView } from "./library.js";
 import { handleLibrary, metadata, permissions } from "./library-mcp.js";
 import { downloadBox, pogglePage, type PoggleReader } from "./poggle.js";
@@ -49,14 +54,14 @@ import type { HumanCheck } from "./turnstile.js";
 import { GOOGLE_STEP_SECONDS, GoogleRefused, codeChallenge, googleAuthorizeUrl, googleIdentity, timingSafeEqual, type GoogleConfig, type GoogleRefusal } from "./google.js";
 import { appAudience, clientAppMetadata } from "./apps.js";
 import { AGENT_STATUS, AgentColorRefused, listOrgAgents, setAgentColor, setAgentStatus } from "./agents.js";
-import { approvalsPage, autonomyPage, consoleNotice, decisionPage, type DecisionNames } from "./approvals-pages.js";
+import { isWaiting, approvalsPage, autonomyPage, consoleNotice, decisionPage, type DecisionNames } from "./approvals-pages.js";
 import { autonomyPeriod, readAutonomy, readDecision, readDecisions, type AutonomySource } from "./autonomy.js";
 import { readWallet, walletPage, type WalletSource } from "./wallet.js";
 import { tokenGrant } from "./bus.js";
 import { registerCardRoutes } from "./cards.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
-import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedTools, listInstallations, machineScopes, uninstall } from "./installations.js";
+import { activeInstallation, approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedTools, listInstallations, machineScopes, uninstall } from "./installations.js";
 import { CODE_ATTEMPTS, CODE_TTL_SECONDS, codeMail, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
 import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, selfChosenName, verifyGatewayToken } from "./mcp.js";
 import {
@@ -260,6 +265,10 @@ const CODE_FORMAT = /^[0-9]{6}$/;
 const BACKUP_CODE_FORMAT = /^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/;
 
 export interface AppOptions {
+  companyHome?:boolean;
+  cloudEvents?:ActivityOptions;
+  cloudAgents?:boolean;
+  composioKey?:string;
   /** Invitation mail. Code mail goes through Better Auth (auth.ts). */
   mailer: Mailer;
   /** Floor on /forgot response time, so it does not reveal whether a code was sent. */
@@ -1382,9 +1391,76 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   async function overview(c: Context) {
     const user = await verifiedUser(c, c.req.path);
     if (user instanceof Response) return user;
+    if(options.companyHome && /^\/dashboard\/?$/.test(c.req.path) && c.req.query("view")!=="directory")return companyPage();
     return dashboard(auth.security.db, user, isPlatformOwner(options.operators, user.id), {
       create: c.req.path === "/dashboard/new",
       directoryOnly: c.req.path === "/dashboard/workspaces",
+    });
+  }
+  if(options.companyHome){
+    app.get("/company/state",async c=>{
+      const session=await sessionUser(c);
+      if(!session?.user.emailVerified||!session.user.name?.trim())return c.json({error:"login"},401,privateHeaders);
+      const user=session.user, db=(await auth.$context).adapter;
+      const spaces=await listUserOrgs(db,user.id), slug=c.req.query("org");
+      const space=slug===undefined ? spaces[0] : spaces.find(o=>o.slug===slug);
+      const claim=space && await findOrgClaim(db,space.id,user.id);
+      if(!space || !claim || !isMemberRole(claim.role))return c.json({error:"workspace"},403,privateHeaders);
+      const owner=isPlatformOwner(options.operators,user.id),manager=isManager(claim.role);
+      const handle=c.req.query("approval");
+      if(handle!==undefined){
+        if(!options.autonomy||!/^apr_[0-9a-z]{26}$/.test(handle))return c.json({error:"approval"},404,privateHeaders);
+        const detail=await readDecision(options.autonomy,space.id,handle);
+        if(!detail||detail==="unavailable"||detail.record.handle!==handle||detail.record.decision!=="require_approval")
+          return c.json({error:"approval"},404,privateHeaders);
+        const approval=detail.approval;
+        if(!approval||approval.handle!==handle||approval.argumentsHash!==detail.record.argumentsHash)
+          return c.json({error:"approval"},409,privateHeaders);
+        const canAnswer=approval.status==="pending"&&isWaiting(detail.record,Date.now())&&Date.parse(approval.expiresAt)>Date.now();
+        const urn="urn:admetos:govern:call_approval:"+handle;
+        const available=canAnswer&&(await resolveUrn(db,urn)).ok;
+        return c.json({status:approval.status,expires:approval.expiresAt,available,
+          votes:approval.votes.map(v=>({who:v.principal.kind,decision:v.decision,at:v.at}))},200,privateHeaders);
+      }
+      const personalOwner=space.personal && claim.role==="owner" ? user.id : undefined;
+      const data=await companyView({db,space,spaces,owner,manager,colors:auth.security.db,
+        role:claim.role,personalOwner,hasPoggle:!!(owner && personalOwner && options.poggle),
+        runtime:!!options.cloudAgents && !!(await activeInstallation(db,space.id,CLOUD_AGENTS)),
+        gateway:options.autonomy,wallet:options.wallet,activity:options.cloudEvents ?? options.activity,
+        token:async()=> (await auth.api.consoleBusToken({body:{org:{id:space.id,slug:space.slug,name:space.name}}})).token,
+        connections:!!options.connections,composio:manager&&!!options.composioKey});
+      return c.json({...data,subject:user.id},200,privateHeaders);
+    });
+    app.post("/company/:org/:action",async c=>{
+      if(!sameOrigin(c)||c.req.header("content-type")?.split(";")[0]!=="application/json")
+        return c.json({error:"request"},403,privateHeaders);
+      const session=await sessionUser(c);
+      if(!session?.user.emailVerified||!session.user.name?.trim())return c.json({error:"login"},401,privateHeaders);
+      const user=session.user, db=(await auth.$context).adapter;
+      const space=(await listUserOrgs(db,user.id)).find(s=>s.slug===c.req.param("org"));
+      const claim=space && await findOrgClaim(db,space.id,user.id);
+      if(!space||!claim||!isMemberRole(claim.role))return c.json({error:"workspace"},403,privateHeaders);
+      const input:unknown=await c.req.json().catch(()=>null);
+      if(c.req.param("action")==="agents"){
+        if(!options.cloudAgents||!await activeInstallation(db,space.id,CLOUD_AGENTS))return c.json({error:"runtime"},404,privateHeaders);
+        const person={id:user.id,role:claim.role};
+        const api=agentCommands(async()=> (await auth.api.consoleAgentsToken({body:{
+          org:{id:space.id,slug:space.slug,name:space.name},person}})).token);
+        try{return c.json(await api(input,user.id,isManager(claim.role)),200,privateHeaders)}
+        catch(e){
+          const code=e instanceof RefusedCommand?400:e instanceof AgentsApiError?e.status:502;
+          return c.json({error:"runtime"},code===400||code===403||code===404||code===409||code===429?code:502,privateHeaders);
+        }
+      }
+      if(!isManager(claim.role))return c.json({error:"workspace"},403,privateHeaders);
+      if(c.req.param("action")==="integrations"&&options.composioKey){
+        try{
+          const result=await integrations(options.composioKey,{person:user.id,org:space.id,
+            callback:origin+"/dashboard?org="+encodeURIComponent(space.slug)+"#integrations"},input);
+          return c.json(result,200,privateHeaders);
+        }catch(e){return c.json({error:"integration"},e instanceof InvalidIntegration?400:502,privateHeaders)}
+      }
+      return c.json({error:"unavailable"},404,privateHeaders);
     });
   }
   app.get("/dashboard", overview);
@@ -3060,6 +3136,32 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     try {
       const { db, caller } = await setupAs(c);
       return c.json(await readSetup({ db, security: auth.security, mcpOrigin }, caller.org), 200, { "cache-control": "no-store" });
+    } catch (err) {
+      return setupRefusal(c, err);
+    }
+  });
+
+  // Read only the selected workspace. Account-wide sign-ins, IPs, details
+  // and targets stay in Accounts. A general org:read client cannot read this.
+  app.get("/v1/orgs/:org/audit", async (c) => {
+    try {
+      const { caller } = await setupAs(c);
+      const app = caller.webClientId ? await appForClient(auth, caller.webClientId) : undefined;
+      if (!isManager(caller.role) || !app?.metadata.firstParty || app.metadata.appId !== WEB_APP)
+        throw new SetupRefused(403, "forbidden", "audit history requires a manager in the Admetos app");
+      const cursor = c.req.query("before");
+      if (cursor !== undefined && (!/^[1-9][0-9]{0,15}$/.test(cursor) || !Number.isSafeInteger(Number(cursor))))
+        throw new SetupRefused(400, "invalid_request", "invalid cursor");
+      const page = await audit.forWorkspace(caller.org.id, { limit: 50, ...(cursor ? { before: Number(cursor) } : {}) });
+      const result = WorkspaceAudit.parse({
+        items: page.entries.map(e => ({
+          seq: e.seq, at: new Date(e.at).toISOString(), action: e.action,
+          actor: { kind: e.actorType, name: e.actorType === "user" && e.actorId === caller.userId ? "You" : null },
+          target: null, ok: e.outcome === "success", traceId: null,
+        })),
+        next: page.next ? String(page.next) : null,
+      });
+      return c.json(result, 200, { "cache-control": "private, no-store" });
     } catch (err) {
       return setupRefusal(c, err);
     }
