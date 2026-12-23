@@ -6,6 +6,25 @@ const endpoint = (name: string) => ({ fetch: async (r: Request) =>
 const env: Apex = { ASSETS: endpoint("public"), ACCOUNTS: endpoint("accounts"), WEB: endpoint("web") };
 const visit = (p: string, e = env, method = "GET") => dispatch(new Request(origin+p, { method, headers: { cookie: "example=test" } }), e);
 describe("apex", () => {
+  it("sends the former help page to the Help center without forwarding private query values", async () => {
+    for (const path of ["/helpcenter", "/helpcenter/"]) {
+      const result = await visit(path + "?code=example");
+      expect(result.status).toBe(308);
+      expect(result.headers.get("location")).toBe("https://help.admetos.si/");
+      expect((await visit(path, env, "POST")).status).toBe(405);
+    }
+  });
+  it("fixes public hosts in archived Markdown and preserves service hosts and paths", async () => {
+    const fixed = "https://docs.admetos.si/docs/topic?mode=1#step help.admetos.si. https://admetos.si/contact";
+    const unchanged = " https://accounts.admetos.org hello@admetos.org docs.admetos.org.example sub.help.admetos.org";
+    const ASSETS = { fetch: async () => new Response(fixed.replaceAll(".si", ".org") + unchanged, {
+      headers: { "content-type": "text/markdown", etag: '"old"', "x-content-type-options": "nosniff" },
+    }) } as unknown as Fetcher;
+    const result = await visit("/index.md", { ...env, ASSETS });
+    expect(await result.text()).toBe(fixed + unchanged);
+    expect(result.headers.has("etag")).toBe(false);
+    expect(result.headers.get("x-content-type-options")).toBe("nosniff");
+  });
   it("keeps the public site separate", async () => {
     expect(await (await visit("/?ref=launch")).text()).toBe("public|"+origin+"/|false");
     expect((await visit("/", env, "POST")).status).toBe(405);
