@@ -51,7 +51,8 @@ import { checkManifest } from "@admetos/sdk/manifest";
 import { isPasswordCompromised } from "better-auth/plugins";
 import { BREACHED_PASSWORD, TWO_FACTOR_COOKIE, breachedPasswordCheckOn, isOperator, storedTokenHash, type Auth, type AuthEnv } from "./auth.js";
 import type { HumanCheck } from "./turnstile.js";
-import { GOOGLE_STEP_SECONDS, GoogleRefused, codeChallenge, googleAuthorizeUrl, googleIdentity, timingSafeEqual, type GoogleConfig, type GoogleRefusal } from "./google.js";
+import { AGENTID_ISSUER, agentIdAuthorizeUrl, agentIdIdentity } from "./agentid.js";
+import { GoogleRefused, codeChallenge, googleAuthorizeUrl, googleIdentity, timingSafeEqual, type GoogleConfig, type GoogleRefusal } from "./google.js";
 import { appAudience, clientAppMetadata } from "./apps.js";
 import { AGENT_STATUS, AgentColorRefused, listOrgAgents, setAgentColor, setAgentStatus } from "./agents.js";
 import { isWaiting, approvalsPage, autonomyPage, consoleNotice, decisionPage, type DecisionNames } from "./approvals-pages.js";
@@ -293,6 +294,7 @@ export interface AppOptions {
   bus?: BusPublisher;
   /** Sign in with Google (google.ts, ADR 0018). Absent: no button, and its routes answer 404. */
   google?: GoogleConfig;
+  agentId?: boolean;
   /**
    * A check that a person is signing in (turnstile.ts). Absent: the sign-in pages carry no widget and
    * nothing is verified. Present: the email and password steps need a token it passes.
@@ -328,9 +330,11 @@ const HUMAN_CHECK_FAILED = "We couldn't confirm you're a person. Try again.";
 /** How long a passed check covers sending a new code to the same address, from the same browser. */
 const HUMAN_PASS_SECONDS = 15 * 60;
 const GOOGLE_UNVERIFIED = "Google hasn't verified that email. Continue with email instead.";
-/** Starts of a Google sign-in per network address, per window: each one writes a row. */
-const GOOGLE_STARTS_MAX = 30;
-const GOOGLE_STARTS_WINDOW_SECONDS = 10 * 60;
+const AGENTID_FAILED = "AgentID sign-in didn’t work. Try again or use email.";
+const UPSTREAM_STEP_SECONDS = 600;
+/** Each sign-in start writes a single-use verification row. */
+const UPSTREAM_STARTS_MAX = 30;
+const UPSTREAM_STARTS_WINDOW_SECONDS = 10 * 60;
 const DEVICE_LOOKUPS_MAX = 10;
 const DEVICE_WINDOW_SECONDS = 10 * 60;
 const INVITES_MAX = 20;
@@ -460,10 +464,10 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   const { limits, audit, outbox } = auth.security;
   const log = createLogger("accounts");
   const google = options.google;
-  /** The sign-in page, with "Continue with Google" when Google is configured. */
+  const agentId = Boolean(options.agentId && origin.startsWith("https://"));
   const humanCheck = options.humanCheck;
   const loginPage = (opts: Parameters<typeof loginPageView>[0], status?: number) =>
-    loginPageView({ ...opts, google: Boolean(google), humanCheck: humanCheck?.widget }, status);
+    loginPageView({ ...opts, google: Boolean(google), agentId, humanCheck: humanCheck?.widget }, status);
   const passwordPage = (opts: Parameters<typeof passwordPageView>[0], status?: number) => passwordPageView({ ...opts, humanCheck: humanCheck?.widget }, status);
 
   /** With a check configured, whether this form carries a token it passes. Without one, always. */
@@ -651,7 +655,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const body = await c.req.parseBody();
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(body)) if (typeof v === "string") out[k] = v;
-    if (/^\/(?:login(?:\/(?:code|resend|password|two-factor|google))?|select-org|consent)$/.test(c.req.path)) {
+    if (/^\/(?:login(?:\/(?:code|resend|password|two-factor|google|agentid))?|select-org|consent)$/.test(c.req.path)) {
       const request = appRequest(c);
       if (request && !out.oauth_query) out.oauth_query = request;
       const next = safeNext(c.req.query("next"));
@@ -911,75 +915,91 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return afterFirstFactor(c, result, r, backup ? "backup_code" : "authenticator");
   });
 
-  // ---- Sign in with Google (google.ts, ADR 0018): an optional upstream, off unless both secrets are set.
-
-  const googleRedirectUri = `${origin}/login/google/callback`;
-  /** Binds the round trip to this browser: the state, signed. `__Host-` on https, so no subdomain can set it. */
-  const googleCookie = issuer.startsWith("https:") ? "__Host-google_state" : "google_state";
-
-  function googleCookieHeader(value: string, maxAge: number): string {
-    const secure = issuer.startsWith("https:") ? "; Secure" : "";
-    return `${googleCookie}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
-  }
-
-  // Leaving for Google: a state, a nonce and a PKCE verifier, kept here for 10 minutes with where to come back to.
-  app.post("/login/google", async (c) => {
-    if (!google) return c.json({ error: "not_found" }, 404);
-    if (!sameOrigin(c)) return c.text("forbidden", 403);
-    const r = resumeOf(await form(c));
-    if (!(await allow(`google-start:${ipOf(c)}`, GOOGLE_STARTS_MAX, GOOGLE_STARTS_WINDOW_SECONDS))) return tooManyPage();
-    const state = generateRandomString(32, "a-z", "A-Z", "0-9");
-    const nonce = generateRandomString(32, "a-z", "A-Z", "0-9");
-    const verifier = generateRandomString(64, "a-z", "A-Z", "0-9");
-    const context = await auth.$context;
-    await context.internalAdapter.createVerificationValue({
-      identifier: `google-${state}`,
-      value: JSON.stringify({ nonce, verifier, ...r }),
-      expiresAt: new Date(Date.now() + GOOGLE_STEP_SECONDS * 1000),
-    });
-    const signed = encodeURIComponent(`${state}.${await makeSignature(state, context.secret)}`);
-    const to = googleAuthorizeUrl({ clientId: google.clientId, redirectUri: googleRedirectUri, state, nonce, codeChallenge: await codeChallenge(verifier) });
-    return seeOther(to, [googleCookieHeader(signed, GOOGLE_STEP_SECONDS)]);
-  });
-
-  // Back from Google. The state must match this browser's cookie and a live, unused round trip; the ID token must verify.
-  app.get("/login/google/callback", async (c) => {
-    if (!google) return c.json({ error: "not_found" }, 404);
-    const clear = googleCookieHeader("", 0);
-    const refuse = async (reason: GoogleRefusal | "state", r: Resume, message: string) => {
-      await limits.hit(guessLimits("google", undefined, ipOf(c)));
-      await record(c, { action: "sign_in.failed", actorType: "anonymous", actorId: "anonymous", outcome: "failure", detail: { kind: "google", reason } });
-      return withCookies(loginPage({ ...r, error: message, emailValid: true }, 400), [clear]);
-    };
-    if (await guessesExhausted(c, "google", undefined)) return withCookies(tooManyPage(), [clear]);
-    const context = await auth.$context;
-    const state = c.req.query("state") ?? "";
-    const values = cookieValues(c.req.header("cookie"), googleCookie);
-    const bound = values.length === 1 ? await verifiedCookieValue(values[0]!, context.secret) : undefined;
-    if (!state || !bound || !timingSafeEqual(bound, state)) return refuse("state", {}, START_AGAIN);
-    // Single use: the row is consumed before anything else, so a replayed callback finds nothing.
-    const row = await context.internalAdapter.consumeVerificationValue(`google-${state}`);
-    if (!row || new Date(row.expiresAt) <= new Date()) return refuse("state", {}, START_AGAIN);
-    const saved = JSON.parse(row.value) as { nonce: string; verifier: string } & Resume;
-    const r: Resume = saved.oauthQuery ? { oauthQuery: saved.oauthQuery } : { next: safeNext(saved.next) };
-    // Cancelled at Google: back to the sign-in page, nothing to say.
-    if (c.req.query("error")) return withCookies(loginPage(r), [clear]);
-    const code = c.req.query("code");
-    if (!code) return refuse("token_exchange", r, GOOGLE_FAILED);
-    let identity;
-    try {
-      identity = await googleIdentity(google, { code, verifier: saved.verifier, redirectUri: googleRedirectUri, nonce: saved.nonce });
-    } catch (err) {
-      if (!(err instanceof GoogleRefused)) throw err;
-      return refuse(err.reason, r, err.reason === "email_unverified" ? GOOGLE_UNVERIFIED : GOOGLE_FAILED);
+  // Bind each upstream to its own callback, signed browser cookie and
+  // single-use state. The downstream app request stays on our server.
+  for (const providerId of ["google", "agentid"] as const) {
+    const redirectUri = `${origin}/login/${providerId}/callback`;
+    const failed = providerId === "google" ? GOOGLE_FAILED : AGENTID_FAILED;
+    const secure = issuer.startsWith("https:");
+    const cookieName = `${secure ? "__Host-" : ""}${providerId}_state`;
+    function stateCookie(value: string, maxAge: number): string {
+      return `${cookieName}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
     }
-    const { headers, response } = await auth.api.googleSignIn({
-      body: { sub: identity.sub, email: identity.email },
-      headers: new Headers(forwarded(c, ["user-agent", "cf-connecting-ip"])),
-      returnHeaders: true,
+
+    app.post(`/login/${providerId}`, async (c) => {
+      if (providerId === "google" ? !google : !agentId) return c.json({ error: "not_found" }, 404);
+      if (!sameOrigin(c)) return c.text("forbidden", 403);
+      const r = resumeOf(await form(c));
+      if (!(await allow(`${providerId}-start:${ipOf(c)}`, UPSTREAM_STARTS_MAX, UPSTREAM_STARTS_WINDOW_SECONDS))) return tooManyPage();
+      const state = generateRandomString(32, "a-z", "A-Z", "0-9");
+      const nonce = providerId === "google" ? generateRandomString(32, "a-z", "A-Z", "0-9") : "";
+      const verifier = generateRandomString(64, "a-z", "A-Z", "0-9");
+      let to: string;
+      try {
+        to = providerId === "agentid"
+          ? await agentIdAuthorizeUrl(auth, origin, state, verifier)
+          : googleAuthorizeUrl({ clientId: google!.clientId, redirectUri, state, nonce, codeChallenge: await codeChallenge(verifier) });
+      } catch {
+        return loginPage({ ...r, error: failed, emailValid: true }, 503);
+      }
+      const context = await auth.$context;
+      await context.internalAdapter.createVerificationValue({
+        identifier: `${providerId}-${state}`,
+        value: JSON.stringify({ nonce, verifier, ...r }),
+        expiresAt: new Date(Date.now() + UPSTREAM_STEP_SECONDS * 1000),
+      });
+      const signed = encodeURIComponent(`${state}.${await makeSignature(state, context.secret)}`);
+      return seeOther(to, [stateCookie(signed, UPSTREAM_STEP_SECONDS)]);
     });
-    return withCookies(await afterFirstFactor(c, { status: 200, json: response, cookies: headers.getSetCookie() }, r, "google"), [clear]);
-  });
+
+    // Back from the provider. The state must match this browser's cookie and a live, unused round trip; the ID token must verify.
+    app.get(`/login/${providerId}/callback`, async (c) => {
+      if (providerId === "google" ? !google : !agentId) return c.json({ error: "not_found" }, 404);
+      const clear = stateCookie("", 0);
+      const refuse = async (reason: GoogleRefusal | "state" | "conflict", r: Resume, message: string) => {
+        await limits.hit(guessLimits(providerId, undefined, ipOf(c)));
+        await record(c, { action: "sign_in.failed", actorType: "anonymous", actorId: "anonymous", outcome: "failure", detail: { kind: providerId, reason } });
+        return withCookies(loginPage({ ...r, error: message, emailValid: true }, 400), [clear]);
+      };
+      if (await guessesExhausted(c, providerId, undefined)) return withCookies(tooManyPage(), [clear]);
+      const context = await auth.$context;
+      const state = c.req.query("state") ?? "";
+      const values = cookieValues(c.req.header("cookie"), cookieName);
+      const bound = values.length === 1 ? await verifiedCookieValue(values[0]!, context.secret) : undefined;
+      if (!state || !bound || !timingSafeEqual(bound, state)) return refuse("state", {}, START_AGAIN);
+      // Single use: the row is consumed before anything else, so a replayed callback finds nothing.
+      const row = await context.internalAdapter.consumeVerificationValue(`${providerId}-${state}`);
+      if (!row || new Date(row.expiresAt) <= new Date()) return refuse("state", {}, START_AGAIN);
+      const saved = JSON.parse(row.value) as { nonce: string; verifier: string } & Resume;
+      const r: Resume = saved.oauthQuery ? { oauthQuery: saved.oauthQuery } : { next: safeNext(saved.next) };
+      // Cancelled upstream: back to the sign-in page, nothing to say.
+      if (c.req.query("error")) return withCookies(loginPage(r), [clear]);
+      const code = c.req.query("code");
+      if (!code) return refuse("token_exchange", r, failed);
+      let identity;
+      try {
+        if (providerId === "agentid") {
+          const iss = c.req.query("iss");
+          if (iss !== undefined && iss !== AGENTID_ISSUER) return refuse("id_token", r, failed);
+          identity = await agentIdIdentity(auth, origin, code, saved.verifier);
+          if (!identity) return refuse("id_token", r, failed);
+        } else {
+          identity = await googleIdentity(google!, { code, verifier: saved.verifier, redirectUri, nonce: saved.nonce });
+        }
+      } catch (err) {
+        if (providerId === "agentid") return refuse("token_exchange", r, failed);
+        if (!(err instanceof GoogleRefused)) throw err;
+        return refuse(err.reason, r, err.reason === "email_unverified" ? GOOGLE_UNVERIFIED : failed);
+      }
+      const { headers, response } = await auth.api.upstreamSignIn({
+        body: { providerId, sub: identity.sub, email: identity.email },
+        headers: new Headers(forwarded(c, ["user-agent", "cf-connecting-ip"])),
+        returnHeaders: true,
+      });
+      if ("conflict" in response) return refuse("conflict", r, "Use email to sign in to this existing account.");
+      return withCookies(await afterFirstFactor(c, { status: 200, json: response, cookies: headers.getSetCookie() }, r, providerId), [clear]);
+    });
+  }
 
   // A new account's name: asked once, before anything that shows it (tokens, invitations, the personal space).
   app.get("/welcome", async (c) => {

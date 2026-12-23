@@ -48,6 +48,7 @@ const script=String.raw`(()=>{
     ['Sign in to Admetos','Inicia sesión en Admetos'],['Create your account','Crea tu cuenta'],
     ['Sign up','Regístrate'],['Sign in','Inicia sesión'],['Email','Correo electrónico'],
     ['Use your password','Usa tu contraseña'],['Continue with Google','Continúa con Google'],
+    ['Continue with AgentID','Continúa con AgentID'],
     ['or','o'],['Email me a code','Enviarme un código'],['Don’t have an account?','¿No tienes cuenta?'],
     ['Already have an account?','¿Ya tienes cuenta?'],['Trouble signing in?','¿Problemas para entrar?'],
     ['Continue to Poggle','Continuar a Poggle'],['We’ll send a code to verify your email.','Te enviaremos un código para verificar tu correo.'],
@@ -294,8 +295,8 @@ body.ad-login.ac[data-layout="auth"] main form>p:has(>button[type=submit]){margi
 body.ad-login.ac[data-layout="auth"] main form p>button[type=submit],body.ad-login.ac[data-layout="auth"] main form>button[type=submit],body.ad-login.ac[data-layout="auth"] main .ad-alt{
  height:36px;min-height:36px;display:flex;align-items:center;justify-content:center;gap:9px;box-sizing:border-box;width:100%;font-size:12px;font-weight:500;letter-spacing:0;border-radius:999px!important;line-height:16px;padding:0 24px;
  color:#0a0a0a;border:0;box-shadow:none;text-decoration:none;background-blend-mode:overlay, normal, normal, normal, normal, normal;background-color:#b2f5e0;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 2000 2000' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E"),radial-gradient(circle at 7% 81%,#9ec7fa 16%,#0000 53%),radial-gradient(circle at 5% 1%,#5055e7 7%,#0000 84%),radial-gradient(circle at 39% 52%,#4ee2f9 6%,#0000 68%),radial-gradient(circle at 11% 29%,#81d2fd 8%,#0000 74%),radial-gradient(circle at 90%,#c9fbfd 2%,#0000 85%)}
-@media(hover:hover){body.ad-login.ac[data-layout="auth"] main form:not([action^="/login/resend"],[action^="/login/google"]) button[type=submit]:hover{background-blend-mode:overlay, normal, normal, normal, normal;background-color:#8577ca;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 1227 1227' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E"),radial-gradient(circle at 98% 97%,#faf9bd 15%,#0000 50.2876%),radial-gradient(circle at 43% 92%,#b2b3dc 30.7808%,#0000 69%),radial-gradient(circle at 95% 18%,#facdcc 20%,#0000 80%),radial-gradient(circle at 72% 71%,#68c8ed 11%,#0000 69%)}}
-body.ad-login.ac[data-layout="auth"] main .ad-alt,body.ad-login.ac[data-layout="auth"] main form[action^="/login/resend"]>button[type=submit],body.ad-login.ac[data-layout="auth"] main form[action^="/login/google"]>button{
+@media(hover:hover){body.ad-login.ac[data-layout="auth"] main form:not([action^="/login/resend"],[action^="/login/google"],[action^="/login/agentid"]) button[type=submit]:hover{background-blend-mode:overlay, normal, normal, normal, normal;background-color:#8577ca;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 1227 1227' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E"),radial-gradient(circle at 98% 97%,#faf9bd 15%,#0000 50.2876%),radial-gradient(circle at 43% 92%,#b2b3dc 30.7808%,#0000 69%),radial-gradient(circle at 95% 18%,#facdcc 20%,#0000 80%),radial-gradient(circle at 72% 71%,#68c8ed 11%,#0000 69%)}}
+body.ad-login.ac[data-layout="auth"] main .ad-alt,body.ad-login.ac[data-layout="auth"] main form[action^="/login/resend"]>button[type=submit],body.ad-login.ac[data-layout="auth"] main form:is([action^="/login/google"],[action^="/login/agentid"])>button[type=submit]{
  color:#fafafa;background:#262626;border:0;box-shadow:none;margin:0 0 10px;font-weight:500}
 body.ad-login.ac[data-layout="auth"] main form[action^="/login/resend"]>button[type=submit]{margin-top:12px}
 body.ad-login.ac[data-layout="auth"] main .ad-alt:hover,.ad-signup:hover{background:#303030}
@@ -336,7 +337,10 @@ body:not(.intro) #ad-orb{display:none}
 body.ad-login.ac[data-layout="auth"] main .ad-copy.ad-existing:has(+h1.ad-new){margin-bottom:32px}
 body.ad-login.ac[data-layout="auth"] main:has(p.ad-existing) h1.ad-existing{margin-bottom:12px}
 body.ad-login.ac[data-layout="auth"] main p.ad-copy.ad-existing{text-align:center;color:var(--dim);margin:0 0 25px}
-.ad-login form[action^="/login/google"]{margin-bottom:10px}
+body.ad-login.ac[data-layout="auth"] main form:is([action^="/login/google"],[action^="/login/agentid"]){margin:0 0 10px}
+body.ad-login.ac[data-layout="auth"] main form:is([action^="/login/google"],[action^="/login/agentid"])>button[type=submit]{margin:0}
+body.ad-login.ac[data-layout="auth"] main form:is([action^="/login/google"],[action^="/login/agentid"])>button[type=submit]:hover{background:#303030}
+.ad-login form button svg{flex-shrink:0}
 body.ad-login.ac[data-layout="auth"] main .ad-legal{display:flex;justify-content:center;flex-wrap:wrap;margin:26px auto 0;gap:8px 20px}
 body.ad-login.ac[data-layout="auth"] main .ad-legal a:not(.ad-alt){font-size:12px;color:#a1a1a1;text-decoration:none;padding-block:8px}
 body.ad-login.ac[data-layout="auth"] main .ad-legal a:hover{text-decoration:underline}
@@ -362,7 +366,7 @@ body.ac.ad-login{position:relative;min-height:100svh}
 .ad-lockup img{width:7.5cqw;height:7.5cqw;border-radius:50%}
 `
 const playerCss=/*__ORB_CSS__*/""
-const loginSheet="/login/admetos-v4.css",motion="/login/admetos-prism-v4.js",orb="/login/logo-orb-v4.js"
+const loginSheet="/login/admetos-v5.css",motion="/login/admetos-prism-v5.js",orb="/login/logo-orb-v4.js"
 const intro=/*__ORB__*/""
 const field='<div class="ad-field" aria-hidden="true"><picture><source media="(min-width:681px)" srcset="/login/field-wide-v3.webp"><img src="/login/field-v3.webp" alt=""></picture><canvas id="ad-prism"></canvas></div>'
 const lockup='<div class="ad-lockup"><img data-orb src="/admetos-mark-96.png" alt=""><span data-wordmark>Admetos</span></div>'
@@ -379,15 +383,27 @@ const assets='<link rel="preload" href="/_astro/InterDisplay-Regular-subset.DjZS
 function asset(req,type,body){
  return new Response(req.method==="HEAD"?null:body,{headers:{"content-type":type,"cache-control":"public, max-age=3600","x-content-type-options":"nosniff","cross-origin-resource-policy":"same-origin"}})
 }
+// Vendor artwork served inline so login makes no third-party image requests.
+// https://www.gstatic.com/images/branding/productlogos/googleg/v6/24px.svg
+const googleMark=`<svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" height="18" viewBox="0 0 24 24" width="18"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/><path d="M1 1h22v22H1z" fill="none"/></svg>`
+// https://www.agentid.com/brand/icon-white.svg
+const agentIdMark=`<svg aria-hidden="true" focusable="false" width="17" height="17" viewBox="0 0 351 339" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M318.029 88.3407C196.474 115.33 153.48 115.321 33.9244 88.3271C30.6216 87.5814 27.1432 88.9727 25.3284 91.8313L1.24109 129.774C-1.76483 134.509 0.965276 140.798 6.46483 141.898C152.613 171.13 197.678 171.182 343.903 141.835C349.304 140.751 352.064 134.641 349.247 129.907L326.719 92.0479C324.95 89.0744 321.407 87.5907 318.029 88.3407Z" fill="#FAFAFA"/>
+<path d="M75.9931 246.6L149.939 311.655C151.973 313.444 151.633 316.969 149.281 318.48L119.141 337.84C117.283 339.034 114.951 338.412 113.933 336.452L70.1276 252.036C68.0779 248.086 72.7553 243.751 75.9931 246.6Z" fill="#FAFAFA"/>
+<path d="M274.025 246.6L200.08 311.655C198.046 313.444 198.385 316.969 200.737 318.48L230.877 337.84C232.736 339.034 235.068 338.412 236.085 336.452L279.891 252.036C281.941 248.086 277.263 243.751 274.025 246.6Z" fill="#FAFAFA"/>
+<path d="M138.75 198.472L152.436 192.983C155.238 191.918 157.77 191.918 158.574 191.918C164.115 192.126 169.564 192.232 175.009 192.235C180.454 192.232 185.904 192.126 191.444 191.918C192.248 191.918 194.78 191.918 197.583 192.983L211.269 198.472C212.645 199.025 214.082 199.382 215.544 199.448C218.585 199.587 221.733 199.464 224.63 198.811C225.706 198.568 226.728 198.103 227.704 197.545L243.046 188.784C244.81 187.777 246.726 187.138 248.697 186.9L258.276 185.5H259.242H263.556L262.713 190.965L256.679 234.22C255.957 238.31 254.25 242.328 250.443 245.834L187.376 299.258C184.555 301.648 181.107 302.942 177.562 302.942H175.009H172.457C168.911 302.942 165.464 301.648 162.643 299.258L99.5761 245.834C95.7684 242.328 94.0614 238.31 93.3393 234.22L87.3059 190.965L86.4624 185.5H90.7771H91.7429L101.322 186.9C103.293 187.138 105.208 187.777 106.972 188.784L122.314 197.545C123.291 198.103 124.313 198.568 125.389 198.811C128.286 199.464 131.434 199.587 134.474 199.448C135.936 199.382 137.373 199.025 138.75 198.472Z" fill="#FAFAFA"/>
+<path d="M102.47 0.847827C205.434 44.796 156.456 42.1015 248.434 1.63153C252.885 -1.09955 258.353 1.88915 259.419 7.69219L269.235 61.1686L270.819 69.7893L263.592 71.8231L263.582 71.8259C190.588 92.3069 165.244 92.0078 86.7576 71.7428L79.1971 69.7905L80.9925 60.8681L91.8401 6.91975C92.9559 1.3706 98.105 -1.55777 102.47 0.847827Z" fill="#FAFAFA"/>
+</svg>`
+
 // Only use the original form's validated resume fields. Keep user input out of URLs.
-function passwordLink(html){
+function passwordLink(html,hasProviders){
  const fields=html.match(/<form method="post" action="\/login">([\s\S]*?)<\/form>/)?.[1]||""
  const args=new URLSearchParams()
  for(const v of fields.matchAll(/<input type="hidden" name="(oauth_query|next)" value="([^"]*)"/g)){
   if(v[2])args.set(v[1],v[2].replaceAll("&amp;","&").replaceAll("&#39;","'").replaceAll("&quot;",'"'))
  }
  const href="/login/password"+(args.size?"?"+args.toString().replaceAll("&","&amp;"):"")
- return '<a href="'+href+'" class="ad-alt ad-existing">'+lock+'<span class="ad-copy">Use your password</span></a><div class="ad-or ad-existing"><span class="ad-copy">or</span></div>'
+ return '<a href="'+href+'" class="ad-alt ad-existing">'+lock+'<span class="ad-copy">Use your password</span></a><div class="ad-or'+(hasProviders?'':' ad-existing')+'"><span class="ad-copy">or</span></div>'
 }
 function authPage(html,isPoggle){
  if(!html.includes('<body class="ac" data-layout="auth"')||!html.includes('<div class="ac-shell">')||!html.includes('</head>'))return html
@@ -404,17 +420,24 @@ function authPage(html,isPoggle){
  }
  if(!html.includes('<h1>Welcome to Admetos</h1>')||!html.includes('action="/login"'))return html
  const title='<h1 class="ad-copy ad-existing">Sign in to Admetos</h1><h1 class="ad-copy ad-new">Create your account</h1>'
- const google=html.match(/<form method="post" action="\/login\/google">[\s\S]*?<\/form>/)?.[0]
- const alt=passwordLink(html)
+ // Only display forms the issuer actually offered. Keep resume fields
+ // and submit via native navigation so the browser follows the provider.
+ const providers=[]
+ html=html.replace(/<form method="post" action="\/login\/(google|agentid)">[\s\S]*?<\/form>/g,(form,id)=>{
+  const mark=id==="google"?googleMark:agentIdMark
+  providers.push(form.replace(/(Continue with (?:Google|AgentID))<\/button>/,
+   (_,text)=>mark+'<span class="ad-copy">'+text+'</span></button>'))
+  return ''
+ })
+ const alt=passwordLink(html,providers.length>0)
  const copy=/<p>(?:Continue to ([^<]*?)\. )?One email signs you in or creates your account\.<\/p>/
  const app=html.match(copy)?.[1]
  const context=isPoggle?'Continue to Poggle':app?'Continue to '+app:''
- if(google)html=html.replace(google,'')
  return html.replace('</header>',()=>actions+'</header>')
   .replace('<main>','<main id="sign-in"><span id="create-account"></span>')
   .replace('<h1>Welcome to Admetos</h1>',()=>title)
   .replace(copy,()=>'<p class="ad-copy ad-new">We’ll send a code to verify your email.</p>'+(context?'<p class="ad-copy ad-existing">'+context+'</p>':''))
-  .replace('<form method="post" action="/login">',m=>(google||'')+alt+m)
+  .replace('<form method="post" action="/login">',m=>providers.join('')+alt+m)
   .replace('<button type="submit">Continue</button>','<button type="submit">Email me a code</button>')
   .replace('</main>',()=>help+'</main>')
 }
@@ -445,14 +468,14 @@ function keepAppRequest(html,url){
   if(["code","code_verifier","access_token","password","id_token"].some(k=>params.has(k)))return html
   const query=raw.replaceAll("&","&amp;").replaceAll('"',"&quot;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll("#","%23")
   return html
-   .replace(/<form method="post" action="(\/(?:login(?:\/(?:password|code|resend|two-factor|google))?|select-org|consent|forgot(?:\/resend)?|reset))">/g,
+   .replace(/<form method="post" action="(\/(?:login(?:\/(?:password|code|resend|two-factor|google|agentid))?|select-org|consent|forgot(?:\/resend)?|reset))">/g,
     (_,path)=>'<form method="post" action="'+path+'?'+query+'">')
    .replace(/href="(\/(?:forgot|login))"/g,(_,path)=>'href="'+path+'?'+query+'"')
  }
  const next=html.match(/<input type="hidden" name="next" value="(\/oauth2\/authorize\?[^"]+)"/)?.[1]
  if(!next)return html
  const query=new URLSearchParams({next:next.replaceAll("&amp;","&").replaceAll("&#39;","'").replaceAll("&quot;",'"')})
- return html.replace(/<form method="post" action="(\/(?:login(?:\/(?:password|code|resend|two-factor|google))?|welcome|verify(?:\/resend)?))">/g,
+ return html.replace(/<form method="post" action="(\/(?:login(?:\/(?:password|code|resend|two-factor|google|agentid))?|welcome|verify(?:\/resend)?))">/g,
   (_,path)=>'<form method="post" action="'+path+'?'+query+'">')
 }
 
@@ -465,7 +488,7 @@ export function render(html,url,client){
   .replace(/<div class="ui-gf" aria-hidden="true">[\s\S]*?(?=<div class="ac-col">)/,'')
   .replace('<script src="/assets/floor.js" defer></script>','')
  html=html.replace(/(<a class="ac-brand" [^>]*>)(<img[^>]+>)Admetos<\/a>/g,'$1$2</a>').replace('class="ac-brand"','class="ac-brand" aria-label="Admetos"')
- if(/^\/login(?:\/(?:code|resend|password|two-factor))?\/?$/.test(url.pathname)){
+ if(/^\/login(?:\/(?:code|resend|password|two-factor|(?:google|agentid)(?:\/callback)?))?\/?$/.test(url.pathname)){
   html=authPage(html,isPoggle).replace("<h1>Welcome to Admetos</h1>","<h1>Sign in</h1>")
  }
  if(isPoggle&&url.pathname==="/select-org")html=personal(html)
@@ -476,8 +499,8 @@ export default {async fetch(req,env){
  const url=new URL(req.url),path=url.pathname
  if(path===sheet)return new Response(css,{headers:{"content-type":"text/css; charset=utf-8","cache-control":"public, max-age=600","x-content-type-options":"nosniff"}})
  if(req.method==="GET"||req.method==="HEAD"){
-  if(path===motion)return asset(req,"text/javascript; charset=utf-8",script)
-  if(path===loginSheet)return asset(req,"text/css; charset=utf-8",loginCss+playerCss)
+  if(path===motion||path==="/login/admetos-prism-v4.js")return asset(req,"text/javascript; charset=utf-8",script)
+  if(path===loginSheet||path==="/login/admetos-v4.css")return asset(req,"text/css; charset=utf-8",loginCss+playerCss)
   if(path===orb&&intro)return asset(req,"text/javascript; charset=utf-8",intro)
   if(path==="/login/field-wide-v3.webp")return asset(req,"image/webp",Uint8Array.from(atob(widePoster),c=>c.charCodeAt(0)))
   if(path==="/login/field-v3.webp")return asset(req,"image/webp",Uint8Array.from(atob(poster),c=>c.charCodeAt(0)))

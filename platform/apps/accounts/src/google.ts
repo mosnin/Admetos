@@ -16,8 +16,6 @@ export const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.c
 /** The account row's provider id (Better Auth's `account.providerId`). */
 export const GOOGLE_PROVIDER = "google";
 
-/** How long the round trip through Google may take, start to callback (seconds). */
-export const GOOGLE_STEP_SECONDS = 600;
 /** Deadline for each call to Google: the token exchange and a key fetch. */
 export const GOOGLE_TIMEOUT_MS = 5000;
 /** Google's keys are kept this long before they are fetched again (they rotate over days). */

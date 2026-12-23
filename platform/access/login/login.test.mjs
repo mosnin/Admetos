@@ -46,11 +46,22 @@ test('preserves original account fields, Turnstile, return context and policy',a
   assert.equal(response.headers.get('cache-control'),'private, no-store');
 });
 
-test('preserves a Google form exactly once only when issued',async()=>{
+test('renders each issued provider form once with its own mark and resume fields',async()=>{
   const google = '<form method="post" action="/login/google"><input type="hidden" name="next" value="/dashboard"><button type="submit">Continue with Google</button></form>';
-  const body = await (await pass('/login',html(signIn.replace('</main>',google+'</main>')))).text();
-  assert.equal(body.split(google).length,2);
-  assert.ok(body.indexOf(google)<body.indexOf('action="/login"'));
+  const agent = google.replace('/login/google','/login/agentid').replace('Google','AgentID');
+  for(const path of ['/login','/login/agentid/callback','/login/google/callback']){
+    const body = await (await pass(path,html(signIn.replace('</main>',google+agent+'</main>')))).text();
+    for(const provider of ['Google','AgentID']){
+      const action='action="/login/'+provider.toLowerCase()+'"';
+      assert.equal(body.split(action).length,2);
+      assert.ok(body.indexOf(action)<body.indexOf('action="/login"'));
+      const form=body.split(action)[1].split('</form>')[0];
+      assert.ok(form.includes('name="next" value="/dashboard"'));
+      assert.ok(form.includes('aria-hidden="true"'));
+      assert.ok(form.includes(provider==='Google'?'#4285F4':'viewBox="0 0 351 339"'));
+      assert.ok(form.includes('<span class="ad-copy">Continue with '+provider+'</span>'));
+    }
+  }
 });
 
 test('wrong code, partial sign-in, unrelated destinations and product redirects stay silent',async()=>{
@@ -66,7 +77,7 @@ test('wrong code, partial sign-in, unrelated destinations and product redirects 
 });
 
 test('native redirects pass through with the original account cookies only',async()=>{
-  for(const path of ['/login/password','/login/code','/login/two-factor','/login/google/callback','/welcome','/verify']){
+  for(const path of ['/login/password','/login/code','/login/two-factor','/login/google/callback','/login/agentid/callback','/welcome','/verify']){
     const upstream=redirect(path.endsWith('callback')?url('/dashboard'):'/dashboard');
     assert.equal(await pass(path,upstream,path.endsWith('callback')?'GET':'POST'),upstream);
     assert.deepEqual(upstream.headers.getSetCookie(),['upstream=unchanged; Secure; HttpOnly']);
@@ -92,8 +103,8 @@ test('normal dashboard, access denied, logged-out and non-HTML requests pass thr
 });
 
 test('same-origin assets support HEAD and serve the built player without an upstream call',async()=>{
-  for(const [file,type] of [['admetos-v4.css','text/css'],['field-v3.webp','image/webp'],['field-wide-v3.webp','image/webp'],
-    ['logo-orb-v4.js','text/javascript'],['admetos-prism-v4.js','text/javascript']]){
+  for(const [file,type] of [['admetos-v5.css','text/css'],['field-v3.webp','image/webp'],['field-wide-v3.webp','image/webp'],
+    ['logo-orb-v4.js','text/javascript'],['admetos-prism-v5.js','text/javascript']]){
     for(const method of ['GET','HEAD']){
       const res=await worker.fetch(new Request(url('/login/'+file),{method}),{});
       assert.equal(res.status,200);
@@ -158,7 +169,7 @@ test('no success signal for failed sign-in, new verification, external redirects
 });
 
 test('login and wordmark share the homepage font assets and lower shader',async()=>{
-  const css=await (await worker.fetch(new Request(url('/login/admetos-v4.css')),{})).text();
+  const css=await (await worker.fetch(new Request(url('/login/admetos-v5.css')),{})).text();
   assert.match(css,/InterDisplay-Regular-subset/);
   assert.match(css,/InterVariable-subset/);
   assert.match(css,/\.ad-lockup.+InterDisplay/);
@@ -172,7 +183,7 @@ test('login and wordmark share the homepage font assets and lower shader',async(
 });
 
 test('the lower canvas uses the complete OpenShaders field and four-tap pixel pass',async()=>{
-  const script=await (await worker.fetch(new Request(url('/login/admetos-prism-v4.js')),{})).text();
+  const script=await (await worker.fetch(new Request(url('/login/admetos-prism-v5.js')),{})).text();
   assert.doesNotThrow(()=>new Function(script));
   assert.match(script,/const float LAYERS = 70.0;/);
   assert.match(script,/const float FLOW_SPEED = 0.388939738;/);
@@ -190,7 +201,7 @@ test('both entry modes keep verification without reserving a widget slot', async
   assert.match(body,/data-appearance="interaction-only"/);
   assert.match(body,/data-sitekey="test"/);
  }
- const script=await (await worker.fetch(new Request(url('/login/admetos-prism-v4.js')),{})).text();
+ const script=await (await worker.fetch(new Request(url('/login/admetos-prism-v5.js')),{})).text();
  assert.doesNotMatch(script,/1000\s*\/\s*30|Math.min\(\(now/);
 });
 
@@ -198,7 +209,7 @@ test('product sign-in keeps the original authorization request on native form na
   const query='response_type=code&client_id=public-fixture&redirect_uri=https%3A%2F%2Fwww.poggle.xyz%2Fapp%2Fspaces%2Fcallback&state=a%2Bb&ba_param=x&ba_param=y&sig=fixture'
   const escaped=query.replaceAll('&','&amp;')
   const scoped=signIn.replace('a=1&amp;b=2',escaped)
-  for(const path of ['/login','/login/code','/login/resend','/login/password','/login/two-factor','/login/google']){
+  for(const path of ['/login','/login/code','/login/resend','/login/password','/login/two-factor','/login/google','/login/agentid']){
     const form=scoped.replace('action="/login"','action="'+path+'"')
     const body=await (await pass('/login?'+query,html(form))).text()
     assert.ok(body.includes('action="'+path+'?'+escaped+'"'),path)

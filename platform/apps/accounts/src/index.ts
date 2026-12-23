@@ -57,6 +57,7 @@ export interface Env extends TracingEnv {
   /** Sign in with Google (secrets, both or neither). Without them there is no Google button. */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  AGENTID_ENABLED?: string;
   /**
    * Turnstile on sign-in (infra/cloudflare): the widget's site key (var) and secret (secret). Both or
    * neither; without them the sign-in pages carry no widget and nothing is verified.
@@ -153,6 +154,8 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
       ...(env.CARDS ? { cards: env.CARDS } : {}),
       ...(env.WALLET ? { wallet: env.WALLET } : {}),
       ...(bus ? { bus } : {}),
+      // Open clients must use our own HTTPS origin, never an incoming Host header.
+      agentId: env.AGENTID_ENABLED === "true" || (env.ISSUER === "https://admetos.si" && env.AGENTID_ENABLED !== "false"),
       ...(google ? { google: { ...google, fetch: tracedFetch(fetch) } } : {}),
       ...(human ? { humanCheck: turnstile({ ...human, fetch: tracedFetch(fetch) }) } : {}),
       ...(env.CONNECTIONS_URL ? { connections: { url: env.CONNECTIONS_URL, fetch: tracedFetch(fetch) } } : {}),

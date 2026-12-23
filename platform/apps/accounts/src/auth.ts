@@ -329,27 +329,26 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
       ],
     },
     endpoints: {
-      /**
-       * Sign in as the account behind an address Google verified (google.ts has
-       * checked the ID token; app.ts the state). Server-only: there is no HTTP
-       * route, so nobody can claim an address without Google's signature.
-       *
-       * The account is found by its Google link, else by the address (and linked),
-       * else created exactly as a code sign-in creates one: verified, without a
-       * name, its personal workspace made by the user hook. An unverified account
-       * with that address loses what nobody had proven (its password and sessions),
-       * as on a code sign-in. With two-step verification on, the answer is the
-       * challenge, not a session.
-       */
-      googleSignIn: createAuthEndpoint.serverOnly(
-        { method: "POST", body: z.object({ sub: z.string().min(1), email: z.email() }) },
+      // Server-only. app.ts verifies the upstream round trip first. AgentID
+      // subjects have their own accounts, never authority over a user's
+      // existing email account, owner, or delegated Admetos agent principal.
+      upstreamSignIn: createAuthEndpoint.serverOnly(
+        { method: "POST", body: z.object({ providerId: z.enum([GOOGLE_PROVIDER, "agentid"]), sub: z.string().min(1), email: z.email() }) },
         async (ctx) => {
           const internal = ctx.context.internalAdapter;
           const email = ctx.body.email.toLowerCase();
-          const key = { providerId: GOOGLE_PROVIDER, accountId: ctx.body.sub };
+          const key = { providerId: ctx.body.providerId, accountId: ctx.body.sub };
           const linked = await internal.findAccountByKey(key);
           let user = linked ? await internal.findUserById(linked.userId) : null;
-          if (!user) {
+          if (key.providerId === "agentid") {
+            if (linked && (!user || !user.emailVerified || user.email.toLowerCase() !== email)) return ctx.json({ conflict: true });
+            if (!linked) {
+              if (await internal.findUserByEmail(email)) return ctx.json({ conflict: true });
+              user = (await internal.createOAuthUser({ email, emailVerified: true, name: "" }, key)).user;
+            }
+            if (!user) return ctx.json({ conflict: true });
+          } else if (!user) {
+            // Google's verified addresses retain the existing email linking policy.
             const found = (await internal.findUserByEmail(email))?.user ?? null;
             user = found && !found.emailVerified ? await revokeUnprovenAccountAccess(ctx, found.id) : found;
             if (!user) user = await internal.createUser({ email, emailVerified: true, name: "" }, { method: "oauth", oauth: { providerId: GOOGLE_PROVIDER } });

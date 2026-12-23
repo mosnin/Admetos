@@ -224,6 +224,7 @@ export function loginPage(
     email?: string;
     error?: string;
     google?: boolean;
+    agentId?: boolean;
     /** The error is not about the address (Google, an expired step). */ emailValid?: boolean;
     humanCheck?: HumanCheckView | undefined;
   },
@@ -237,7 +238,8 @@ export function loginPage(
 <p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" placeholder="you@company.com" value="${esc(opts.email ?? "")}"${invalid(opts.emailValid ? undefined : opts.error)} required></p>
 ${opts.humanCheck?.body ?? ""}${error(opts.error)}<p><button type="submit">Continue</button></p>
 </form>${opts.google ? `
-<form method="post" action="/login/google">${resumeFields(opts)}<button type="submit">Continue with Google</button></form>` : ""}`,
+<form method="post" action="/login/google">${resumeFields(opts)}<button type="submit">Continue with Google</button></form>` : ""}${opts.agentId ? `
+<form method="post" action="/login/agentid">${resumeFields(opts)}<button type="submit">Continue with AgentID</button></form>` : ""}`,
     status,
     opts.humanCheck,
     { step: { at: 0, of: 2 }, app: opts.appName },
