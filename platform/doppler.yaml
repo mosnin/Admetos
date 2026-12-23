@@ -7,6 +7,9 @@ setup:
   - project: admetos-billing
     config: dev
     path: apps/billing/
+  - project: admetos-candor
+    config: dev
+    path: apps/candor/
   - project: admetos-cards
     config: dev
     path: apps/cards/

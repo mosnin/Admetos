@@ -1,0 +1,132 @@
+{
+  "$schema": "https://admetos.org/schemas/admetos.app.schema.json",
+  "manifestVersion": 1,
+  "id": "candor",
+  "name": "Candor",
+  "description": "Share security evidence under NDA, prove who saw it, and answer security reviews from approved sources.",
+  "homepage": "https://candor.sh",
+  "publisher": { "name": "Admetos", "url": "https://admetos.org", "firstParty": true },
+  "auth": {
+    "redirectUris": ["https://candor.sh/auth/callback"],
+    "postLogoutRedirectUris": ["https://candor.sh/"],
+    "backchannelLogoutUri": "https://candor.sh/auth/backchannel-logout",
+    "scopes": ["openid", "profile", "email", "org:read", "events:publish", "events:subscribe", "wallet:read", "wallet:charge", "drive:app"],
+    "agents": { "scopes": ["drive:app"] }
+  },
+  "events": {
+    "publishes": [
+      { "type": "com.admetos.candor.evidence.added" },
+      { "type": "com.admetos.candor.evidence.updated" },
+      { "type": "com.admetos.candor.evidence.withdrawn" },
+      { "type": "com.admetos.candor.evidence.expiring" },
+      { "type": "com.admetos.candor.access.requested" },
+      { "type": "com.admetos.candor.access.granted" },
+      { "type": "com.admetos.candor.access.denied" },
+      { "type": "com.admetos.candor.access.revoked" },
+      { "type": "com.admetos.candor.access.expired" },
+      { "type": "com.admetos.candor.nda.accepted" },
+      { "type": "com.admetos.candor.evidence.disclosed" },
+      { "type": "com.admetos.candor.signal.raised" },
+      { "type": "com.admetos.candor.trust_page.published" },
+      { "type": "com.admetos.candor.trust_page.rolled_back" },
+      { "type": "com.admetos.candor.trust_page.withdrawn" },
+      { "type": "com.admetos.candor.trust_page.proposed" },
+      { "type": "com.admetos.candor.trust_page.proposal_closed" },
+      { "type": "com.admetos.candor.disclosure_log.anchored" },
+      { "type": "com.admetos.candor.review.received" },
+      { "type": "com.admetos.candor.review.drafted" },
+      { "type": "com.admetos.candor.review.approved" },
+      { "type": "com.admetos.candor.review.submitted" },
+      { "type": "com.admetos.candor.review.archived" },
+      { "type": "com.admetos.candor.review_item.proposed" },
+      { "type": "com.admetos.candor.review_item.approved" },
+      { "type": "com.admetos.candor.review_item.canceled" },
+      { "type": "com.admetos.candor.answer.proposed" },
+      { "type": "com.admetos.candor.answer.approved" },
+      { "type": "com.admetos.candor.answer.stale" },
+      { "type": "com.admetos.candor.answer.retired" }
+    ],
+    "subscribes": [
+      { "filter": "com.admetos.accounts.organization.deleted", "endpoint": "https://candor.sh/v1/webhooks/events" },
+      { "filter": "com.admetos.accounts.installation.removed", "endpoint": "https://candor.sh/v1/webhooks/events" },
+      { "filter": "com.admetos.accounts.member.removed", "endpoint": "https://candor.sh/v1/webhooks/events" },
+      { "filter": "com.admetos.accounts.member.role_changed", "endpoint": "https://candor.sh/v1/webhooks/events" },
+      { "filter": "com.admetos.accounts.member.teams_changed", "endpoint": "https://candor.sh/v1/webhooks/events" },
+      { "filter": "com.admetos.accounts.person.erased", "endpoint": "https://candor.sh/v1/webhooks/events" },
+      { "filter": "com.admetos.accounts.signing_key.retired", "endpoint": "https://candor.sh/v1/webhooks/events" },
+      { "filter": "com.admetos.accounts.agent.revoked", "endpoint": "https://candor.sh/v1/webhooks/events" },
+      { "filter": "com.admetos.drive.file.blocked", "endpoint": "https://candor.sh/v1/webhooks/events" },
+      { "filter": "com.admetos.drive.file.deleted", "endpoint": "https://candor.sh/v1/webhooks/events" },
+      { "filter": "com.admetos.drive.file.versioned", "endpoint": "https://candor.sh/v1/webhooks/events" },
+      { "filter": "com.admetos.companyos.document.committed", "endpoint": "https://candor.sh/v1/webhooks/events" }
+    ]
+  },
+  "mcp": {
+    "url": "https://candor.sh/mcp",
+    "tools": [
+      { "name": "evidence_list", "effect": "read", "output": "trusted" },
+      { "name": "evidence_get", "effect": "read", "output": "trusted" },
+      {
+        "name": "evidence_set_tier",
+        "effect": "external",
+        "target": { "argument": "evidence" },
+        "cardinality": { "records": 1 },
+        "facts": [{ "name": "tier", "argument": "tier", "type": "enum", "values": ["public", "nda", "approval"] }],
+        "compensation": { "tool": "evidence_restrict_tier", "arguments": { "evidence": "/arguments/evidence", "tier": "/result/previousTier" } },
+        "observe": { "tool": "evidence_get", "arguments": { "evidence": "/arguments/evidence" }, "fields": { "/result/tier": "/arguments/tier" } },
+        "output": "trusted"
+      },
+      {
+        "name": "evidence_restrict_tier",
+        "effect": "write",
+        "target": { "argument": "evidence" },
+        "cardinality": { "records": 1 },
+        "facts": [{ "name": "tier", "argument": "tier", "type": "enum", "values": ["nda", "approval"] }],
+        "compensation": "manual",
+        "output": "trusted"
+      },
+      { "name": "review_list", "effect": "read", "output": "untrusted" },
+      { "name": "review_get", "effect": "read", "output": "untrusted" },
+      {
+        "name": "review_import",
+        "effect": "external",
+        "areas": ["billing"],
+        "cardinality": { "records": 1 },
+        "compensation": { "tool": "review_archive", "arguments": { "review": "/result/review/urn" } },
+        "observe": { "tool": "review_get", "arguments": { "review": "/result/review/urn" }, "fields": { "/result/review/state": "/result/review/state" } },
+        "output": "trusted"
+      },
+      { "name": "review_archive", "effect": "write", "target": { "argument": "review" }, "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
+      { "name": "review_draft", "effect": "external", "areas": ["billing"], "target": { "argument": "review" }, "cardinality": { "records": 1 }, "compensation": "manual", "output": "untrusted" },
+      { "name": "answers_search", "effect": "read", "output": "untrusted" },
+      { "name": "answer_propose", "effect": "write", "compensation": "manual", "output": "untrusted" },
+      {
+        "name": "review_submit",
+        "effect": "external",
+        "irreversible": true,
+        "target": { "argument": "review" },
+        "cardinality": { "records": 1, "recipients": 1 },
+        "facts": [{ "name": "domain", "argument": "recipientDomain", "type": "domain" }, { "name": "count", "argument": "itemCount", "type": "count" }],
+        "compensation": "none",
+        "output": "trusted"
+      },
+      { "name": "access_requests_list", "effect": "read", "output": "untrusted" },
+      { "name": "access_revoke", "effect": "write", "target": { "argument": "accessRequest" }, "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
+      { "name": "disclosures_list", "effect": "read", "output": "trusted" },
+      { "name": "trust_page_propose", "effect": "write", "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
+      { "name": "trust_page_rollback", "effect": "external", "environment": "production", "cardinality": { "records": 1 }, "compensation": "manual", "output": "trusted" },
+      { "name": "disclosure_log_verify", "effect": "read", "output": "trusted" }
+    ]
+  },
+  "objects": [
+    { "kind": "trust_page", "is": "document", "url": "https://candor.sh/o/trust_page/{id}" },
+    { "kind": "evidence", "is": "document", "url": "https://candor.sh/o/evidence/{id}" },
+    { "kind": "answer", "is": "document", "url": "https://candor.sh/o/answer/{id}" },
+    { "kind": "review", "is": "work", "url": "https://candor.sh/o/review/{id}" },
+    { "kind": "access_request", "is": "work", "url": "https://candor.sh/o/access_request/{id}" },
+    { "kind": "disclosure", "is": "run", "url": "https://candor.sh/o/disclosure/{id}" },
+    { "kind": "review_item", "is": "work", "url": "https://candor.sh/o/review_item/{id}" },
+    { "kind": "changeset", "is": "work", "url": "https://candor.sh/o/changeset/{id}" }
+  ],
+  "categories": ["security", "compliance"]
+}
