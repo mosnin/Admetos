@@ -10,7 +10,7 @@ const withReveal=false
 let arrival,ticket
 const issue=$('#issue')
 const s={name:frame.dataset.name,step:frame.dataset.screen,connections:[],agentName:'',orb:0,addAgent:false}
-let available=[],busy=false,departing=false,dragStart=null,faces
+let available=[],busy=false,departing=false,dragStart=null,orbUI
 const current=()=>available.find(t=>s.provider===t.id)
 const title=(heading,detail)=>'<h1 tabindex="-1">'+e(heading)+'</h1>'+(detail?'<p>'+e(detail)+'</p>':'')
 const button=(go,label,cls='quiet',attrs='')=>'<button type="button" class="'+cls+'" data-go="'+go+'" '+attrs+'>'+label+'</button>'
@@ -31,10 +31,10 @@ function connect(){
    '<div class="note">Choose an account and review permissions with '+e(t.provider)+'.</div>'
 }
 function agent(){
- const swatches=faces.colors.map((c,i)=>button('color:'+i,'<span data-swatch="'+i+'"></span>','color',
+ const swatches=orbUI.colors.map((c,i)=>button('color:'+i,'<span data-swatch="'+i+'"></span>','color',
   'aria-pressed="'+(s.orb===i)+'" aria-label="'+e(c.name[0].toUpperCase()+c.name.slice(1))+'"')).join('')
  return title('Your first agent','Choose a name and color. You can give your agent access to tools later.')+
-  '<div class="portrait"><div class="face-slot" data-live aria-hidden="true"></div></div>'+
+  '<div class="portrait"><div class="orb-slot" data-live aria-hidden="true"></div></div>'+
   '<div class="tint">'+button('palette','Change color','picker','aria-expanded="false" aria-controls="colors"')+'</div>'+
   '<div id="colors" hidden role="group" aria-label="Agent color">'+swatches+'</div>'+
   '<form novalidate>'+field('agent','Agent name',s.agentName,40,'Choose a name')+
@@ -45,20 +45,20 @@ function ready(){
  const subtitle=s.addAgent?s.agentName+' is your first agent.':'Your personal workspace is ready.'
  return title((ticket?'You’re all set, ':'Welcome, ')+first(s.name)+'.',subtitle)+'<form>'+submit('enter','Open workspace')+'</form>'
 }
-function mountFaces(){
- if($('[data-live]'))faces.renderFace($('[data-live]'),s.orb,160,!reduced.matches)
- if($('#colors')&&!$('#colors').hidden)for(const el of $$('[data-swatch]'))faces.renderFace(el,Number(el.dataset.swatch),32,false)
+function mountOrbs(){
+ if($('[data-live]'))orbUI.renderOrb($('[data-live]'),s.orb,160,!reduced.matches)
+ if($('#colors')&&!$('#colors').hidden)for(const el of $$('[data-swatch]'))orbUI.renderOrb(el,Number(el.dataset.swatch),32,false)
 }
 function changeColor(index){
  s.orb=index
  for(const el of $$('.color'))el.setAttribute('aria-pressed',String(Number(el.dataset.go.split(':')[1])===index))
- mountFaces()
+ mountOrbs()
 }
 function palette(state){
  $('#colors').hidden=!state
  $('.picker').setAttribute('aria-expanded',String(state))
  $('.picker').textContent=state?'Done':'Change color'
- if(state)mountFaces()
+ if(state)mountOrbs()
 }
 function view(step,direction='forward'){
  issue.hidden=true
@@ -78,8 +78,8 @@ function view(step,direction='forward'){
  // Keep one sky and coordinate system as the form changes. One orbit per account.
  const sameOrbit=['connections','connect'].includes(step)&&['connections','connect'].includes(previous)
  if(!sameOrbit)sky.innerHTML=['connections','connect','ready'].includes(step)?emblem(s,step):''
- faces?.clearFaces()
- mountFaces()
+ orbUI?.releaseOrbs()
+ mountOrbs()
  trackConnections(s)
  const value={identity:.035,connections:.25+chosen(s).length*.036,connect:.32,agent:.55,ready:.95,}[step]
  showSky(value,step==='ready'?2000:820)
@@ -132,7 +132,7 @@ async function startup(){
  try{
   const [render,links]=await Promise.all([import('./agent.js'),frame.dataset.tools==='yes'?
    request({op:'list'}).catch(()=>{lookupError=true;return null}):null])
-  faces=render
+  orbUI=render
   if(links?.done){location.replace('/dashboard');return}
   if(links?.catalog){
    available=tools.flatMap(t=>{
@@ -225,7 +225,7 @@ frame.addEventListener('pointerup',ev=>{
  const enter=dragStart-ev.clientY>58;dragStart=null;enter?launch():lift(0)
 })
 frame.addEventListener('pointercancel',()=>{if(dragStart!==null){dragStart=null;lift(0)}})
-reduced.addEventListener('change',mountFaces)
+reduced.addEventListener('change',mountOrbs)
 
 addEventListener('pageshow',ev=>{if(ev.persisted)location.reload()})
 startup()

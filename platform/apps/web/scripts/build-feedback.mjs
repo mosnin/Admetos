@@ -32,9 +32,9 @@ assets["floor.css"] = await source("src/lib/feedback/floor.css");
 assets["feedback.css"] = await source("src/lib/feedback/accounts.css");
 
 if (process.argv[2] !== "--worker" || process.argv.includes("--company")) {
-  // Orbit uses the same face, swatches, login styles and display fonts as Accounts.
+  // Orbit uses the same orb, swatches, login styles and display fonts as Accounts.
   const orbit = resolve(web,"src/onboarding");
-  const face = await build({
+  const lens = await build({
     entryPoints:[resolve(orbit,"agent.tsx")],bundle:true,format:"esm",target:"es2021",minify:true,
     jsx:"automatic",write:false,legalComments:"inline",
     plugins:[{name:"production-tuning",setup(b){
@@ -43,7 +43,7 @@ if (process.argv[2] !== "--worker" || process.argv.includes("--company")) {
     }}],
     define:{"process.env.NODE_ENV":'"production"',"import.meta.env.DEV":"false"},
   });
-  assets["orbit/agent.js"] = "/*!\n" + await source("src/onboarding/NOTICES.txt") + "\n*/\n" + face.outputFiles[0].text;
+  assets["orbit/agent.js"] = "/*!\n" + await source("src/onboarding/NOTICES.txt") + "\n*/\n" + lens.outputFiles[0].text;
   for (const name of ["start.js","account.js","sky.js","marks.js","welcome.css","night.js","night.webp","night-still.webp"]) {
     assets["orbit/"+name] = await readFile(resolve(orbit,name));
   }
@@ -56,7 +56,7 @@ if (process.argv[2] !== "--worker" || process.argv.includes("--company")) {
       throw Error("Check the licensed motion build and AAC mix");
     assets["orbit/arrival.m4a"] = mix;
     assets["orbit/titles.js"] = titles;
-    for (const name of ["arrival.js","greeting.js","reveal.css","constellation.js","reveal.mjs"]) {
+    for (const name of ["arrival.js","greeting.js","reveal.css","reveal.mjs"]) {
       assets["orbit/"+name] = await readFile(resolve(orbit,name));
     }
     assets["orbit/start.js"] = assets["orbit/start.js"].toString().replace("const withReveal=false", "const withReveal=true");

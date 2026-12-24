@@ -23,4 +23,4 @@ Run the Accounts tests, including test/orbit.test.ts, and check the sign-in and 
 
 The release target is the admetos-accounts Worker. Keep its existing runtime, named handlers and bindings. Check the active deployment before shifting traffic. To revert the UI, redeploy the previous Accounts version. No schema or credential change is required. Existing saved records stay in their normal tables.
 
-The Admetos agent face uses the product's own palette and components. Third-party notices accompany the face bundle. Earth lights use NASA Earth Observatory Black Marble 2016 imagery by Joshua Stevens, using Suomi NPP VIIRS data from Miguel Román at NASA GSFC. See the source citation in apps/web/src/onboarding/night.js.
+The private candidate uses the existing glass orb and the same saved color palette through agent creation and the optional [overnight reveal](orbit-reveal.md). Third-party notices accompany the orb bundle. Earth lights use NASA Earth Observatory Black Marble 2016 imagery by Joshua Stevens, using Suomi NPP VIIRS data from Miguel Román at NASA GSFC. See the source citation in apps/web/src/onboarding/night.js.

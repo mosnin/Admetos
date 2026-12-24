@@ -57,14 +57,14 @@ button.ac-back{appearance:none;border:0;background:none;font-family:inherit;curs
 #scene button.picker{color:var(--dim)}
 #scene button.inline{padding:0}
 #scene .portrait{display:grid;place-items:center;width:100%;height:clamp(95px,15.5svh,152px);position:relative;margin:-4px auto 0}
-.face-slot{display:grid;place-items:center;width:160px;height:160px;position:absolute;transform:scale(var(--ratio,1))}
-.portrait .face-slot{--ratio:.79}
+.orb-slot{display:grid;place-items:center;width:160px;height:160px;position:absolute;transform:scale(var(--ratio,1))}
+.portrait .orb-slot{--ratio:.79}
 #scene .tint{margin:0 0 12px}
 #scene #colors{display:grid;grid-template-columns:repeat(6,1fr);gap:4px 0;justify-items:center;margin:0 auto 20px;max-width:346px}
 #scene #colors .color{display:grid;place-items:center;height:44px;min-height:44px;width:44px;padding:0;margin:0;background:none;border-radius:50%;box-shadow:none}
 #colors span,[data-small]{display:grid;place-items:center}
 #scene #colors .color[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--ui-accent)}
-/* The night study and the genuine Admetos agent face share one visual origin. */
+/* The night study and the Admetos orb share one visual origin. */
 .orrery{
  width:min(96%,526px);height:min(100%,365px);position:absolute;top:50%;translate:0 -50%;isolation:isolate;
  --orb:clamp(52px,29cqh,115px);--app:clamp(24px,12cqh,41px);
@@ -86,9 +86,9 @@ button.ac-back{appearance:none;border:0;background:none;font-family:inherit;curs
 @container (height < 146px){.orrery{--orb:43px}.disk{top:37%}}
 @container (height < 340px){.orrery{--ratio:.7}}
 @container (height < 275px){.orrery{--ratio:.56}}
-@media(min-height:956px){#scene .portrait .face-slot{--ratio:.92}}
-@media(max-height:720px){#scene .portrait .face-slot{--ratio:.62}#scene .tint{margin-bottom:4px}}
-@media(max-height:600px){#scene .portrait .face-slot{--ratio:.55}}
+@media(min-height:956px){#scene .portrait .orb-slot{--ratio:.92}}
+@media(max-height:720px){#scene .portrait .orb-slot{--ratio:.62}#scene .tint{margin-bottom:4px}}
+@media(max-height:600px){#scene .portrait .orb-slot{--ratio:.55}}
 @keyframes appear{from{opacity:.15;scale:.73;filter:blur(8px)}}
 @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -100,3 +100,16 @@ button.ac-back{appearance:none;border:0;background:none;font-family:inherit;curs
 #scene [data-linked]{cursor:default}
 #scene[aria-busy=true] button{cursor:progress}
 #scene[aria-busy=true] button[type=submit]{opacity:.6}
+
+/* On the final step, the chosen material is the only object in view. */
+#frame[data-screen=ready] .orrery:before,#frame[data-screen=ready] .orrery:after{display:none}
+#frame[data-screen=ready] .orrery.has-orb .disk{top:37%}
+#frame[data-screen=ready] .orrery.has-orb .disk:before{position:absolute;content:"";width:305%;height:188%;border-radius:50%;background:radial-gradient(ellipse,#07122975,transparent 66%);pointer-events:none}
+.orb-lens{position:relative;width:var(--orb-px);height:var(--orb-px);isolation:isolate}
+.orb-lens:before,.orb-lens:after{content:"";position:absolute;inset:7.1%;border-radius:100%;pointer-events:none}
+.orb-lens:before{z-index:-1;background:radial-gradient(ellipse at 65% 92%,var(--orb-b),var(--orb-a) 44%,#050617 90%);box-shadow:0 0 calc(.33 * var(--orb-px)) color-mix(in srgb,var(--orb-b) 32%,transparent),0 0 var(--orb-px) color-mix(in srgb,var(--orb-a) 30%,transparent)}
+.orb-lens:after{box-shadow:inset .5px -1px 4px var(--orb-c),inset -1px 2px 15px color-mix(in srgb,var(--orb-b) 42%,transparent);background:radial-gradient(ellipse 87% 62% at 72% 37%,#010611aa 5%,#02061480 49%,#030a1e00 89%),radial-gradient(ellipse 63% 24% at 45% 104%,var(--orb-c),transparent 93%);border:1px solid #e5f7ff35}
+.orb-lens>div{scale:.86}
+.orb-lens canvas{filter:contrast(1.08) saturate(1.18)}
+.orb-paint{position:relative;width:var(--orb-px);height:var(--orb-px);border-radius:50%}
+.orb-paint:before{content:"";position:absolute;inset:7%;border-radius:inherit;box-shadow:inset 0 0 1px var(--orb-c),inset 1px 1px 3px #ffffff4d;background:radial-gradient(ellipse at 68% 85%,var(--orb-c) -22%,var(--orb-b) 31%,#0000 71%),radial-gradient(ellipse at 34% 12%,var(--orb-a),#11141f 88%)}

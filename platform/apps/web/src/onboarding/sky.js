@@ -41,8 +41,8 @@ export function showSky(to,duration){
 }
 export function emblem(state,role){
  const agent=role==='agent'||(role==='ready'&&state.addAgent)
- const core=agent?'<div class="face-slot" data-live></div>':avatar(initials(state.name))
- return '<div class="orrery '+(agent?'has-face':'')+'"><div class="disk">'+core+'</div><div class="satellites"></div></div>'
+ const core=agent?'<div class="orb-slot" data-live></div>':avatar(initials(state.name))
+ return '<div class="orrery '+(agent?'has-orb':'')+'"><div class="disk">'+core+'</div><div class="satellites"></div></div>'
 }
 const positions={
  1:[[.78,.32]],
