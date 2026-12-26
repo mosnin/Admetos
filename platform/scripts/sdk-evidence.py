@@ -198,6 +198,64 @@ def delivery():
     return dict(eventsPerTrial=n, calls=calls)
 
 
+def connectors():
+    checks = {}
+    for version, library, http in (("1.30.0", "httpx", "0.29.0"), ("2.4.1", "httpx2", "2.18.2")):
+        row = load("mcp-python-" + version)
+        check((row["mcp"], row["transport"], row["httpVersion"]) == (version, library, http), "MCP client")
+        check(row["calls"] == dict(get=3, receipt=2, save=4), "connector calls")
+        check(row["methods"] == {"initialize": 5, "notifications/initialized": 4, "tools/list": 4, "tools/call": 9},
+              "connector messages")
+        check(row["protocols"] == {"2025-11-25": 4}, "negotiated protocol")
+        check(row["lost"] == row["events"] == row["version"] == 1 and row["withdrawal"] == 403, "connector effects")
+        check(row["controls"] == ["replay", "conflict", "precondition_failed", "personal_receipt", "read_only",
+                                  "withdrawal"], "connector controls")
+        checks[version] = row["requestHash"]
+    check(set(checks.values()) == {"sha256:b857340be269b54bea41e00e8ab7758735cd55dc32bb9dacd33b805d335ac6bd"},
+          "connector receipt binding")
+    return dict(clients=list(checks), callsPerClient=9, acceptedPerClient=1, eventsPerClient=1)
+
+
+def compatibility():
+    r = load("compatibility")
+    trio = ["@admetos/" + name for name in ("contracts", "sdk", "conformance")]
+    check(r["experiment"] == 1 and (r["compiler"], r["node"]) == ("5.9.3", "v22.24.0"), "comparison tools")
+    deps = dict(jose="6.3.0", zod="4.6.7")
+    check(r["from"] == {**dict(zip(trio, ["0.1.0", "0.1.0", "0.8.0"])), **deps}, "previous versions")
+    check(r["to"] == {**dict.fromkeys(trio, "0.9.0"), **deps}, "compared versions")
+    for side in ("before", "after"):
+        hashes = r["fingerprints"][side]
+        check(set(hashes) == set(trio) and all(len(h) == 64 and h == bytes.fromhex(h).hex()
+                                                 for h in hashes.values()), "package fingerprints")
+    entries, prior, total = r["entries"], r["previous"], r["total"]
+    added = set(entries["added"])
+    check(entries["old"] == len(prior) == 20 and len(added) == len(entries["added"]) == 14, "compared paths")
+    check(not set(prior).intersection(added) and len(prior) + len(added) == entries["current"] == 34, "new paths")
+    check(set(prior).issuperset(trio), "missing package")
+    check(total == dict(runtime=1122, declarations=1373, values=1122, types=498, generic=19, any=0, added=17),
+          "original interface")
+    for field in total:
+        check(total[field] == sum(row[field] for row in prior.values()), "comparison total " + field)
+    check(all(item["runtime"] == item["values"] and item["declarations"] <= item["values"] + item["types"]
+              for item in prior.values()), "comparison counts")
+    generics = r["generics"]
+    check(len({(entry, name) for entry, name, mode in generics}) == total["generic"] and
+          Counter(mode for entry, name, mode in generics) == dict(quantified=10, callable=9), "generic controls")
+    check(r["failureControls"] == ["missing", "return", "input and output type", "generic result"] and
+          r["failures"] == [], "compatibility controls")
+    identities = {"CURRENT_TRACEPARENT", "TokenBuckets", "RateLimitCounter", "TripTracker", "DedupeLedger",
+                  "Coalescer", "FanInBarrier", "FlapGuard", "SubjectSequencer"}
+    check(len(r["controls"]) == len(identities) and
+          {name for entry, name, issues in r["controls"] if entry in prior and issues} == identities,
+          "separate installations")
+    check(r["changedDeclarations"] == [[trio[0], "CARDS_EVENT_DATA"], [trio[0], "DRIVE_EVENT_DATA"]],
+          "changed declarations")
+    check(r["examples"] == dict(urn=11, hash=8, canonical=7, manifest=2, event=2, trace=5, publish=14),
+          "observations")
+    return dict(previousEntries=len(prior), declarations=total["declarations"], runtime=total["runtime"],
+                duplicateInstallControls=len(identities), observations=sum(r["examples"].values()))
+
+
 def bundles():
     final = {}
     for name in ("bundles", "bundles-offline"):
@@ -219,14 +277,15 @@ def main():
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
-                handoff=handoff(), offlineBundleBytes=bundles())
+                handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility(),
+                pythonMcp=connectors())
     path = BASE / "summary.json"
     output = json.dumps(data, indent=2, sort_keys=True) + "\n"
     if args.check:
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, capacity, membership, physical subdivision, bundles, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, capacity, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":

@@ -269,3 +269,51 @@ transaction, including reads and scheduler work.
    SQLite adapter. This is a bounded maintenance exercise. It cannot validate
    another host, a network filesystem, power loss, replicas or a restored
    backup allowed to serve without fresh external fencing.
+
+## Follow-up protocol · compare published interfaces
+
+Before comparing installed builds, freeze the reference under test. Pack the
+three original packages from `7b600ce` and the preview from the development
+line. Install each trio independently with the same Zod and JOSE revisions.
+Use TypeScript 5.9.3 in strict mode. Inspect their actual export maps, runtime
+names and emitted declarations with a single checker that resolves both sets
+of published modules.
+
+Require every older entry point, callable value and type export to remain
+available. Compare candidate values against prior value types. For exposed
+type definitions check both directions. Report any unconstrained or generic
+case separately. Require a removed member and an incompatible function result
+to fail a control. Include behavioral checks for portable object identifiers,
+representative manifests, canonical arguments, event rules and tracing.
+Report changed defaults separately. Static assignability cannot establish all
+runtime behavior or prove source compatibility for a particular application.
+Preserve the published name counts and the exact source and dependency versions.
+
+## Follow-up protocol · independent connector clients
+
+Use both the 1.30.0 and 2.4.1 releases of the official Python MCP package.
+Connect through their Streamable HTTP transports to a generated, installed
+Field Notes project. Route HTTP through a private test pipe, with no listening
+server or network requests. Use only the shipped conformance issuer, an
+in-memory record owner and the recording bus. Keep this test independent of
+the Admetos gateway client. The gateway itself has separate end-to-end tests.
+
+1. Require a negotiated protocol version, initialization notification and
+   listing of exactly the tools appropriate to each fixture's scopes.
+2. Read as an agent. Prepare the operation, current tag and expected receipt
+   independently in Python. Lose the first successful save response in the
+   transport. Count every save request, including any automatic replay.
+3. Reconnect as the same agent and require the confirmed receipt, exact
+   intent binding, expected version and changed note. Replay explicitly and
+   require the same evidence. A changed command with the original key and a
+   new command with the old precondition must both fail.
+4. A person in the workspace can read the saved note but cannot obtain the
+   agent's private operation evidence. A read-only principal cannot see the
+   save tool. Deny a withdrawn agent. Count one accepted event after a drain
+   and a fresh second drain.
+
+Fail on silent data or identity loss, repeated effects, automatic dispatch
+of the lost mutation or a client that cannot consume the result schema.
+Record every version-specific limitation. These tests do not establish the
+behavior of other connectors, proxies, hosted services or arbitrary JSON
+number codecs.

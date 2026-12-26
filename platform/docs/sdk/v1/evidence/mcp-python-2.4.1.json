@@ -1,0 +1,32 @@
+{
+  "calls": {
+    "get": 3,
+    "receipt": 2,
+    "save": 4
+  },
+  "controls": [
+    "replay",
+    "conflict",
+    "precondition_failed",
+    "personal_receipt",
+    "read_only",
+    "withdrawal"
+  ],
+  "events": 1,
+  "httpVersion": "2.18.2",
+  "lost": 1,
+  "mcp": "2.4.1",
+  "methods": {
+    "initialize": 5,
+    "notifications/initialized": 4,
+    "tools/call": 9,
+    "tools/list": 4
+  },
+  "protocols": {
+    "2025-11-25": 4
+  },
+  "requestHash": "sha256:b857340be269b54bea41e00e8ab7758735cd55dc32bb9dacd33b805d335ac6bd",
+  "transport": "httpx2",
+  "version": 1,
+  "withdrawal": 403
+}

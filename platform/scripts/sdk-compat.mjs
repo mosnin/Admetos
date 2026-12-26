@@ -1,0 +1,221 @@
+// Compare three installed package sets using one TypeScript compiler. Only run trusted builds.
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import ts from "typescript";
+
+const json = (path) => JSON.parse(readFileSync(path, "utf8"));
+const fixtures = json(new URL("../docs/sdk/v1/interop.json", import.meta.url));
+const names = ["@admetos/contracts", "@admetos/sdk", "@admetos/conformance"];
+async function installed(path) {
+  const root = resolve(path, "node_modules");
+  const versions = {}, modules = new Map(), fingerprints = {};
+  const consumer = createRequire(join(root, "..", "consumer.mjs"));
+  for (const name of [...names, "zod", "jose"]) {
+    const dir = join(root, name);
+    const pkg = json(join(dir, "package.json"));
+    assert.equal(pkg.name, name);
+    versions[name] = pkg.version;
+    if (!names.includes(name)) continue;
+    // Identify the code, declarations and entry map used in this run independently
+    // of tar timestamps, installed paths or the preview version label.
+    const dist = readdirSync(join(dir, "dist"), { recursive: true }).filter((file) => /\.(js|d\.ts)$/.test(file)).sort();
+    assert(dist.length > 0);
+    const sha = createHash("sha256");
+    for (const file of ["package.json", ...dist.map((f) => "dist/" + f)]) {
+      const digest = createHash("sha256").update(readFileSync(join(dir, file))).digest("hex");
+      sha.update(JSON.stringify([file.replaceAll("\\", "/"), digest]));
+    }
+    fingerprints[name] = sha.digest("hex");
+    for (const [subpath, target] of Object.entries(pkg.exports)) {
+      const key = name + subpath.slice(1);
+      const types = join(dir, target.types);
+      const path = consumer.resolve(key);
+      assert.equal(path, join(dir, target.default), key);
+      const runtime = await import(pathToFileURL(path).href);
+      modules.set(key, { types, runtime });
+    }
+  }
+  return { versions, modules, fingerprints, root };
+}
+
+const [prior, twin, current] = await Promise.all(process.argv.slice(2).map(installed));
+assert.deepEqual(prior.versions, twin.versions);
+assert.deepEqual(prior.fingerprints, twin.fingerprints);
+for (const name of ["zod", "jose"]) assert.equal(prior.versions[name], current.versions[name]);
+// Compare exposed generic types using the *same* universally quantified
+// parameter on both sides. Bare T and U symbols belong to independent scopes.
+// Public constraints are repeated on purpose for this v0.1/v0.8 migration.
+const samples = [
+  ["@admetos/contracts", "VaultResult"],
+  ["@admetos/contracts", "DriveResult"],
+  ["@admetos/contracts", "Scrubbed"],
+  ["@admetos/sdk/ratelimit", "LimitPolicy", "string"],
+  ...["CoalesceOptions", "Flush", "Coalescer", "FanInResult", "FanInBarrier"].map((name) => ["@admetos/sdk/safety", name]),
+  ["@admetos/sdk/safety", "SubjectSequencer", 'Pick<import("@admetos/contracts").EventEnvelope, "subject" | "subjectseq">'],
+];
+const wrappers = samples.map(([entry, name, bound]) => {
+  const param = bound ? "T extends " + bound : "T";
+  return `export type ${name} = <${param}>(seed: T) => import("${entry}").${name}<T>;`;
+}).join("\n");
+const virtual = new Map();
+function provide(build, name, text) {
+  const path = join(build.root, "..", name + ".d.mts");
+  virtual.set(path, text);
+  return path;
+}
+const positive = provide(prior, "before",
+  "export declare function answer(key: string): number; export type Work = {id: string}; export declare const needed: number; export type Box = <T>(seed: T) => {value: T};");
+const negative = provide(prior, "after",
+  "export declare function answer(key: string): boolean; export type Work = {id: number}; export type Box = <T>(seed: T) => {value: string};");
+for (const build of [prior, twin, current]) build.wrapper = provide(build, "consumer", wrappers);
+const options = {
+  noEmit: true, strict: true, skipLibCheck: false, types: [],
+  target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
+};
+const host = ts.createCompilerHost(options);
+const sourceFile = host.getSourceFile;
+host.getSourceFile = (file, target, ...rest) => virtual.has(file)
+  ? ts.createSourceFile(file, virtual.get(file), target, true)
+  : sourceFile(file, target, ...rest);
+host.resolveModuleNameLiterals = (specifiers, source, _redirected, opts, sourceFile) => specifiers.map((literal) => {
+  const mode = ts.getModeForUsageLocation(sourceFile, literal, opts);
+  const found = ts.resolveModuleName(literal.text, source, opts, host, undefined, undefined, mode);
+  // Preserve distinct identity for the twin instead of redirecting it to the original by version.
+  if (found.resolvedModule?.resolvedFileName.includes("/node_modules/@admetos/")) {
+    return { ...found, resolvedModule: { ...found.resolvedModule, packageId: undefined } };
+  }
+  return found;
+});
+const files = [prior, twin, current].flatMap((build) => [build.wrapper, ...Array.from(build.modules.values(), (m) => m.types)]);
+const program = ts.createProgram([...files, positive, negative], options, host);
+const checker = program.getTypeChecker();
+const diagnostics = ts.getPreEmitDiagnostics(program);
+if (diagnostics.length) throw new Error(ts.formatDiagnostics(diagnostics.slice(0, 4), host));
+const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
+
+function surface(file) {
+  const source = program.getSourceFile(file);
+  assert(source && checker.getSymbolAtLocation(source), file);
+  const out = new Map();
+  for (const exp of checker.getExportsOfModule(checker.getSymbolAtLocation(source))) {
+    const s = exp.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exp) : exp;
+    const declarations = s.getDeclarations() ?? [];
+    const generic = declarations.some((d) => d.typeParameters?.length);
+    const text = declarations.map((d) => printer.printNode(ts.EmitHint.Unspecified, d, d.getSourceFile())).join("\n");
+    const value = s.flags & ts.SymbolFlags.Value ? checker.getTypeOfSymbolAtLocation(s, s.valueDeclaration ?? source) : null;
+    const type = s.flags & ts.SymbolFlags.Type ? checker.getDeclaredTypeOfSymbol(s) : null;
+    out.set(exp.getName(), { value, type, generic, text });
+  }
+  return out;
+}
+
+function checkSymbol(was, replacement) {
+  if (!replacement) return ["missing"];
+  const issues = [];
+  for (const kind of ["value", "type"]) {
+    const a = was[kind], b = replacement[kind];
+    if (!a) continue;
+    if (!b) { issues.push("lost " + kind); continue; }
+    if (!(a.flags & ts.TypeFlags.Any) && b.flags & ts.TypeFlags.Any) issues.push("unconstrained " + kind);
+    if (!checker.isTypeAssignableTo(b, a)) issues.push("new " + kind + " to old");
+    if (kind === "type" && !checker.isTypeAssignableTo(a, b)) issues.push("old type to new");
+  }
+  return issues;
+}
+
+const before = surface(positive), after = surface(negative);
+assert.deepEqual(checkSymbol(before.get("needed"), after.get("needed")), ["missing"]);
+assert.deepEqual(checkSymbol(before.get("answer"), after.get("answer")), ["new value to old"]);
+assert.deepEqual(checkSymbol(before.get("Work"), after.get("Work")), ["new type to old", "old type to new"]);
+
+assert.deepEqual(checkSymbol(before.get("Box"), after.get("Box")), ["new type to old", "old type to new"]);
+for (const build of [prior, twin, current]) build.bound = surface(build.wrapper);
+const generics = [];
+function bound(build, entry, name, row) {
+  if (!row?.type || !row.generic) return row;
+  assert(samples.some(([key, id]) => entry === key && id === name), "Supply a generic consumer for " + name);
+  const sample = build.bound.get(name);
+  assert(sample.type && !(sample.type.flags & ts.TypeFlags.Any), "Unresolved parameter " + name);
+  return { ...row, type: sample.type };
+}
+
+const previous = {}, changes = [], controls = [], failures = [];
+const added = [...current.modules.keys()].filter((name) => !prior.modules.has(name)).sort();
+for (const [entry, a] of prior.modules) {
+  const copy = twin.modules.get(entry), b = current.modules.get(entry);
+  assert(copy && b, "Missing entry point " + entry);
+  const old = surface(a.types), control = surface(copy.types), candidate = surface(b.types);
+  const oldNames = Object.keys(a.runtime).sort();
+  assert.deepEqual(oldNames, Object.keys(copy.runtime).sort());
+  assert.deepEqual([...old.keys()].sort(), [...control.keys()].sort());
+  for (const name of oldNames) {
+    if (!Object.hasOwn(b.runtime, name)) failures.push([entry, name, "missing JS export"]);
+    else if (typeof a.runtime[name] !== typeof b.runtime[name]) failures.push([entry, name, "changed JS kind"]);
+  }
+  const stats = { runtime: oldNames.length, declarations: old.size, values: 0, types: 0, generic: 0, any: 0, added: 0 };
+  for (const [name, symbol] of old) {
+    const match = candidate.get(name), original = control.get(name);
+    if (symbol.value) stats.values++;
+    if (symbol.type) stats.types++;
+    if (symbol.generic) {
+      stats.generic++;
+      generics.push([entry, name, symbol.type ? "quantified" : "callable"]);
+    }
+    if ([symbol.type, symbol.value].some((t) => t && t.flags & ts.TypeFlags.Any)) stats.any++;
+    const source = bound(prior, entry, name, symbol);
+    const comparison = checkSymbol(source, bound(current, entry, name, match));
+    const repeated = checkSymbol(source, bound(twin, entry, name, original));
+    if (symbol.text !== match?.text) changes.push([entry, name]);
+    if (comparison.length) {
+      if (symbol.text === match?.text && comparison.every((x) => repeated.includes(x))) {
+        controls.push([entry, name, comparison]);
+      } else {
+        failures.push([entry, name, comparison]);
+      }
+    }
+  }
+  stats.added = [...candidate.keys()].filter((key) => !old.has(key)).length;
+  previous[entry] = stats;
+}
+const total = Object.fromEntries(Object.keys(Object.values(previous)[0]).map((k) => [
+  k, Object.values(previous).reduce((n, stats) => n + stats[k], 0),
+]));
+
+function behavior(build) {
+  const contracts = build.modules.get("@admetos/contracts").runtime;
+  const sdk = build.modules.get("@admetos/sdk").runtime;
+  const trace = build.modules.get("@admetos/sdk/trace").runtime;
+  const manifests = fixtures.contracts.filter((x) => x.schema === "admetos.app.schema.json");
+  const events = fixtures.contracts.filter((x) => x.schema === "event.schema.json");
+  const traces = [null, "invalid", "00-11111111111111111111111111111111-2222222222222222-01",
+    "00-11111111111111111111111111111111-2222222222222222-00",
+    "00-00000000000000000000000000000000-2222222222222222-01"];
+  const samples = [
+    ["urn", [...fixtures.placement.map((r) => r.subject), "", "urn:admetos:a:note:x", "no"], (s) => contracts.parseUrn(s)],
+    ["hash", fixtures.placement, (r) => contracts.stableHash(JSON.stringify([r.orgId, r.subject]))],
+    ["canonical", fixtures.json, (r) => contracts.canonicalJson(r.value)],
+    ["manifest", manifests, (r) => sdk.checkManifest(r.value)],
+    ["event", events, (r) => contracts.EventEnvelope.safeParse(r.value).success],
+    ["trace", traces, (t) => trace.parseTraceparent(t)],
+    ["publish", [null, 200, 201, 400, 401, 403, 404, 408, 409, 422, 425, 429, 500, 503],
+      (status) => [contracts.publishVerdict(status), contracts.publishVerdict(status, { code: "unlinked_budget" })]],
+  ];
+  return Object.fromEntries(samples.map(([kind, cases, project]) => [kind, cases.map(project)]));
+}
+
+const observations = behavior(prior);
+assert.deepEqual(behavior(current), observations);
+const examples = Object.fromEntries(Object.entries(observations).map(([name, values]) => [name, values.length]));
+assert(Object.values(examples).every((n) => n > 0));
+console.log(JSON.stringify({
+  experiment: 1, compiler: ts.version, node: process.version, from: prior.versions, to: current.versions,
+  fingerprints: { before: prior.fingerprints, after: current.fingerprints },
+  entries: { old: prior.modules.size, current: current.modules.size, added },
+  total, previous, generics, controls, changedDeclarations: changes, failureControls: ["missing", "return", "input and output type", "generic result"],
+  examples, failures,
+}, null, 2));
+if (failures.length) process.exitCode = 1;
