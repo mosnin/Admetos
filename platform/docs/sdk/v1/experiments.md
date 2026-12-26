@@ -47,3 +47,31 @@ simultaneous requests, writes, storage, fan-out and the spread of demand.
   consumer and run its commands offline after dependency installation.
 - Record negative results, the tested revision, workload, commands, what is
   still unmeasured and the next reason to revise the design with the report.
+
+## Follow-up protocol · real owner contention
+
+Recorded before this separate run, 2026-12-26. Use four worker threads with
+one independent SQLite connection per file per worker. Use WAL mode and
+FULL synchronous commits. Start each round behind a barrier. Compare one
+file with four files selected by fixed high home bits, keeping this mapping
+static for an entire run. These are physical hosts of homes. Cell changes
+are independent of those hosts. Do not move a database during the experiment.
+
+1. Generate unique records and then four concurrent deliveries of identical
+   intents. A replay must return exactly the first receipt.
+2. Send four distinct operation keys for each of a set of version-zero records.
+   Exactly one must commit per record. The other three must be refused.
+3. Interrupt one writer between SQL statements and one after commit before
+   sending a reply. Reopen from another connection. Require all or none of
+   the record, operation and event. Reconcile the committed operation.
+4. Admit under an old grant. From another connection withdraw and regrant
+   before the change. Require a refusal and no durable mutation.
+5. Compare global admission alone with an explicit tenant cap under a burst.
+   A second tenant must be served with the cap and spare cell capacity.
+   Saturate a single cell separately and show what remains blocked.
+
+Recount durable rows after closing every worker. Record all elapsed samples
+in distributions including tail latency. Separate correctness assertions from
+the host's observed speed. This measures local record operations including
+validation, hashing, lock wait and persistence. It excludes credentials, network,
+external publication and replicas. No timing threshold or required speedup.
