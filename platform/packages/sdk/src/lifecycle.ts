@@ -5,6 +5,7 @@ import {
   OrganizationDeletedData, PersonErasedData, Scope, SigningKeyRetiredData, TeamIds, accountsUrn, canonicalJson,
   membershipChangeApplies, type EventEnvelope,
 } from "@admetos/contracts";
+import { footing, principalReader, requestDirectory, type DirectoryOptions, type Footing } from "./directory.js";
 import { erasePage, erasures } from "./erasure.js";
 import type { AccessRequest } from "./app.js";
 import type { Application } from "./definition.js";
@@ -12,6 +13,8 @@ import { storeKey, type StoreReader, type Transaction } from "./storage.js";
 
 const Id = z.string().min(1).max(128);
 export { InstallationSnapshot };
+export { MAX_DIRECTORY_AGE_MS, PrincipalDecision, PrincipalQuery } from "@admetos/contracts";
+export { principalHome, type DirectoryOptions } from "./directory.js";
 const Installation = InstallationSnapshot.shape.installation.extend({
   copy: z.strictObject({ observedAt: z.number().int().nonnegative(), expiresAt: z.number().int().positive() }).optional(),
 });
@@ -165,26 +168,48 @@ export function lifecycle(app: Application) {
     return true;
   }
 
-  function authorize(tx: StoreReader, request: AccessRequest): GrantRevision | null {
-    const { principal, action } = request;
-    const org = principal.org.id;
+  // Owners using the directory can lack a local enrollment. Any local denial
+  // still wins. Directory owners and the default local path require enrollment.
+  function eligible(tx: StoreReader, facts: Footing, requireEnrollment: boolean): InstallationState | null {
+    const { actor, orgId: org, keyId, issuedAt, expiresAt } = facts;
     const entry = active(tx, org);
-    if (!entry || request.appId !== id || request.signal.aborted || principal.issuedAt < entry.validFrom ||
-        principal.expiresAt * 1000 <= Date.now() || (principal.keyId && tx.get(retired(principal.keyId)))) return null;
+    const now = Date.now();
+    if (!entry || issuedAt < entry.validFrom || issuedAt > Math.floor(now / 1000) + 30 || issuedAt >= expiresAt ||
+        expiresAt * 1000 <= now || (keyId && tx.get(retired(keyId)))) return null;
+    if (actor.kind === "agent") {
+      const mark = tx.get(agentKey(org, actor.id));
+      return app.manifest.auth.agents && (mark === entry.grant.installationId || (!requireEnrollment && mark === undefined)) ? entry : null;
+    }
+    const held = stored(tx, org, actor.id);
+    if (!held) return requireEnrollment ? null : entry;
+    if (held.installationId !== entry.grant.installationId || held.erased || held.role !== actor.role ||
+        held.membershipVersion !== actor.membershipVersion || !sameTeams(held.teams, actor.teams) || issuedAt < held.validFrom) return null;
+    return entry;
+  }
+
+  function access(tx: StoreReader, request: AccessRequest, requireEnrollment: boolean): GrantRevision | null {
+    const { principal, action } = request;
+    if (request.appId !== id || request.signal.aborted) return null;
+    const entry = eligible(tx, footing(principal), requireEnrollment);
+    if (!entry) return null;
     if (action) {
       const tool = Object.hasOwn(app.tools, action.tool) ? app.tools[action.tool] : undefined;
       if (!tool || action.app !== id || tool.policy.effect !== action.effect ||
           (principal.kind === "agent" && !tool.agents) ||
           !tool.scopes.every((s) => entry.scopes.includes(s) && principal.scopes.includes(s))) return null;
     }
-    if (principal.kind === "agent") {
-      return tx.get(agentKey(org, principal.id)) === entry.grant.installationId ? entry.grant : null;
-    }
-    const held = stored(tx, org, principal.id);
-    if (!held || held.installationId !== entry.grant.installationId || held.erased || held.role !== principal.role ||
-        held.membershipVersion !== principal.membershipVersion || !sameTeams(held.teams, principal.teams ?? []) ||
-        principal.issuedAt < held.validFrom) return null;
     return entry.grant;
+  }
+
+  function authorize(tx: StoreReader, request: AccessRequest): GrantRevision | null {
+    return access(tx, request, true);
+  }
+
+  const checkPrincipal = principalReader(id, (tx, query) => eligible(tx, query, true));
+
+  /** Opt in only where a bounded gap between the roster check and the record commit is acceptable. */
+  function directory(options: DirectoryOptions) {
+    return requestDirectory(id, (tx, request) => access(tx, request, false), options);
   }
 
   /** Apply only after authenticating the publisher. Reconcile omitted events separately. */
@@ -250,5 +275,5 @@ export function lifecycle(app: Application) {
     return erasePage(tx, id, limit, (org, person) => stored(tx, org, person)?.erased === true);
   }
 
-  return { state, grant, install, snapshot, applySnapshot, enroll, member, admitAgent, authorize, apply, eraseReceipts };
+  return { state, grant, install, snapshot, applySnapshot, enroll, member, admitAgent, authorize, apply, eraseReceipts, checkPrincipal, directory };
 }

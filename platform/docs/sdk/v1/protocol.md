@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Quickstart](quickstart.md) · [Operations](operations.md)
 
-This profile defines the SDK's supported path through manifest v1, Admetos OAuth, JSON-RPC over MCP Streamable HTTP and the existing event bus. It adds three versioned application data structures, `CellLayout`, `InstallationSnapshot` and `RecordReceipt`. The index in [api.json](api.json) covers the TypeScript surface. Wire behavior lives in `@admetos/contracts` and the service specifications under `platform/docs/specs/`.
+This profile defines the SDK's supported path through manifest v1, Admetos OAuth, JSON-RPC over MCP Streamable HTTP and the existing event bus. It adds five versioned application data structures. `CellLayout` controls grouping, `RecordReceipt` identifies an observed commit and `InstallationSnapshot`, `PrincipalQuery` and `PrincipalDecision` carry private access information. The index in [api.json](api.json) covers the TypeScript surface. Wire behavior lives in `@admetos/contracts` and the service specifications under `platform/docs/specs/`.
 
 ## 1. Declare once
 
@@ -46,6 +46,19 @@ This profile defines the SDK's supported path through manifest v1, Admetos OAuth
 An installation revision identifies a grant **inside the product**. It is distinct from the Accounts row id, membership version, credential timestamps, cell revision and record version. Accounts may reuse an installation id after removal. A verified removal followed by installation must yield a new local lifetime and rotate secrets. A deleted organization remains closed. On refresh require a freshly issued token. Use authoritative reconciliation to detect a missed removal before refreshing a projection.
 
 A valid snapshot confirms only what its issuer observed. It is plain structured data without a signature. Never accept one from a user, agent, URL, tool argument or public header. A deployment must authenticate the directory, bound its replication lag, deliver withdrawals, check key retirement on every owner and refuse work if evidence is stale. A locally atomic access check cannot see a remote change that has yet to arrive.
+
+### Optional partitioned directory
+
+The default path keeps membership next to the record. Use the private directory path only where a bounded delay in observing a withdrawal is acceptable. This can remove the need to replicate a large workspace's roster to each record owner.
+
+1. Use a separate, private set of bindings. Compute `principalHome(appId, orgId, actor)` with the verified workspace and actor. Its subject is the app's `principal` URN with id `stableHash(JSON.stringify([kind, id]))`, both unsigned lanes as eight lowercase hex digits each. Place that URN by [geometry v1](geometry.md). Collisions are normal. Store and check the exact workspace, actor kind and id.
+2. Install the current private observation on each active owner. Only the authoritative principal directory needs that person's verified enrollment or agent admission. Sync withdrawals and key retirement. The host authenticates each private hop and checks the actual service binding against the requested name.
+3. At ingress and separately at the record owner, call `registry.directory({ store, maxAgeMs, check, permit })`. Use its `authorize` as the service check and its `current` inside `records`. The trusted `check(home, question, signal)` callback calls `registry.checkPrincipal(store, boundName, question, signal)` at **one** directory owner. A typical routed tool call therefore takes two principal checks. Discovery and handshakes can add more.
+4. The v1 question carries a fresh UUID nonce, application, workspace, token times in seconds, optional signing key id, actor kind and id, and for a person the role, teams and available membership version. No bearer, product arguments, action or scopes cross this interface. The answer binds the question by its canonical hash and returns the current grant, check time and expiry in milliseconds. It is usable only on the authenticated private channel.
+5. Supply `maxAgeMs` explicitly from 1 through 5,000. Charge the full local round trip against it. Stop at the first limit among this deadline, the directory decision's expiry, either installation lease and token expiry. Never use a caller's clock. A failed refresh replaces earlier evidence. A new request requires a new observation even for the same action. A known local withdrawal always wins. The synchronous `permit(tx, request)` must return true for the current record and product rules.
+6. A remote removal **after** the directory read can be invisible to a transaction already in flight. A test demonstrates the surviving request at 999 ms and denial at 1,000 ms. Source event lag and clock error add to the exposure. A short deadline cannot compensate for stale enrollment at the directory. If there must be no gap, serialize the relevant access mutation and the product operation under one authority.
+
+The live fixture in `e2e/test/sdk-owner.worker.ts` shows the two private SQLite-backed Durable Object namespaces. Its environment injects synthetic enrollment and a fixed short-lived installation snapshot. A deployment must implement an authenticated refresh and reconciliation path.
 
 ## 4. Negotiate and invoke
 

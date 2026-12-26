@@ -36,8 +36,12 @@ it("keeps one SQLite owner through runtime restarts, pressure and a reversible s
         INSTALLATION: { type: "text", value: JSON.stringify(directory.transaction((tx) => registry.snapshot(tx, orgId, 60_000))) },
         MODE: { type: "text", value: mode },
         RECORDS: { type: "durable-object", worker: name, exportName: "RecordHome" },
+        PRINCIPALS: { type: "durable-object", worker: name, exportName: "DirectoryHome" },
       },
-      exports: { RecordHome: { type: "durable-object", storage: "sqlite" } },
+      exports: {
+        RecordHome: { type: "durable-object", storage: "sqlite" },
+        DirectoryHome: { type: "durable-object", storage: "sqlite" },
+      },
     } }],
   });
   const mf = new Miniflare(options("initial"));
@@ -75,7 +79,7 @@ it("keeps one SQLite owner through runtime restarts, pressure and a reversible s
     expect(await call("get", { urn })).toMatchObject({ version: 2 });
     expect(await call("get", { urn: two })).toMatchObject({ version: 1 });
     expect(await call("save", save)).toEqual(first);
-    for (const mode of ["misroute", "stale", "revoked"]) {
+    for (const mode of ["misroute", "wrong-directory", "stale", "revoked"]) {
       await mf.setOptions(options(mode));
       expect(await call("save", { ...save, requestId: "new", version: 2 })).toMatchObject({ status: 403 });
     }

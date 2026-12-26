@@ -59,7 +59,7 @@ All three packages are versioned together. JavaScript and TypeScript consumers c
 | `@admetos/sdk/app` | `defineApp`, inferred handlers, discovery, `serveApp`, `routeApp`, principal verification and typed refusals |
 | `@admetos/sdk/gateway` | Workspace discovery, typed and dynamic calls, approvals, outcome and trace handling |
 | `@admetos/sdk/signin` | Confidential web authorization code flow, PKCE, browser binding and token verification |
-| `@admetos/sdk/lifecycle` | Installation lifetimes, bounded installation observations, explicit enrollment and verified withdrawal |
+| `@admetos/sdk/lifecycle` | Installation lifetimes, bounded installation observations, optional partitioned membership, explicit enrollment and verified withdrawal |
 | `@admetos/sdk/geometry` · `/capacity` | Fixed home, changeable prefix groups, local admission and offline refinement advice |
 | `@admetos/sdk/storage` · `/records` | Transaction port, in-memory fixture, SQLite adapters, versions, receipts, `commitLog` and reconciliation |
 | `@admetos/sdk/outbox` · `/inbox` | Durable publish attempts, dead letters, authenticated webhooks and paged log reads |

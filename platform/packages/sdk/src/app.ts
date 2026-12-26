@@ -1,12 +1,13 @@
 import {
   ETAG_META, GrantRevision, IDEMPOTENCY_META, IF_MATCH_META, MANIFEST_WELL_KNOWN_PATH,
   MCP_PROTOCOL_VERSIONS, OperationKey, RECEIPT_ID_HEADER, ReceiptId, acceptableOrigin,
-  argumentsHash, floorRules, formatUrn, parseUrn, stableHash, strongEtag, toolAction, type PolicyAction,
+  argumentsHash, floorRules, parseUrn, strongEtag, toolAction, type PolicyAction,
 } from "@admetos/contracts";
 import type { z } from "zod";
 import { liveReports, type AgentEventOptions, type AgentFact } from "./agent-events.js";
 import { formatTraceparent, startTrace } from "./context.js";
 import { freezeJson, validateShape, type Application, type OutputOf, type ToolDefinitions } from "./definition.js";
+import { principalSubject } from "./directory.js";
 import { hasCommit } from "./effects.js";
 import { admission, homeName, type AdmissionController, type Route } from "./geometry.js";
 import { SECURITY_HEADERS } from "./headers.js";
@@ -250,7 +251,7 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
     }
     // Non-record work partitions by caller only for admission. It never
     // becomes a storage key or confers ownership of a record.
-    const subject = action?.target ?? formatUrn(manifest.id, "principal", stableHash(JSON.stringify([principal.kind, principal.id])));
+    const subject = action?.target ?? principalSubject(manifest.id, principal);
     const ticket = gate.enter(principal.org.id, subject);
     if (!ticket.ok) return empty(429, { "retry-after": "1" });
     try {
