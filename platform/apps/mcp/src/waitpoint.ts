@@ -27,6 +27,8 @@ export interface HeldCall {
   tool: string;
   /** The arguments' canonical JSON: exactly what runs. */
   arguments: string;
+  /** Original caller's deduplication key. No other caller metadata is forwarded. */
+  idempotencyKey?: string;
   argumentsHash: string;
   /** The policy request as it was asked (no arguments in it), for the re-check. */
   request: PolicyRequest;
