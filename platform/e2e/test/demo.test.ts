@@ -534,14 +534,6 @@ describe("application SDK", () => {
     expect(await client.call(notes, "get", { urn })).toMatchObject({
       kind: "result", value: { version: 1, value: { text: "First note" } }, untrusted: { app: "fieldnotes", tool: "get" },
     });
-    const publisher = createPublisher({
-      store, issuer: ISSUER, eventsUrl: EVENTS_URL,
-      clientId: registered.clientId, clientSecret: registered.clientSecret!,
-      fetch: (input, init) => String(input).startsWith(ISSUER + "/") ? w.accountsFetch(input, init) : w.busFetch(input, init),
-      onRequest: () => {},
-    });
-    expect(await publisher.drain()).toMatchObject({ sent: 1 });
-    expect(await publisher.drain()).toMatchObject({ claimed: 0 });
     // A host pins a single exact change, independently of any proposal or returned content.
     const edit = { urn, version: 1, requestId: "request-2", value: { text: "Reviewed edit" } };
     const agentHost = {
@@ -562,8 +554,38 @@ describe("application SDK", () => {
     const again = await openNoteTurn(agentHost, edit);
     expect(await again.submit("save", edit, second)).toMatchObject({ kind: "observe" });
     expect(saves).toBe(2);
-    expect(await publisher.drain()).toMatchObject({ sent: 1 });
+    // Send both committed record versions, lose the first real acknowledgement
+    // and retry only when due. The bus must fan each durable id out once.
+    let now = Date.now(), tokenRequests = 0;
+    const attempted: EventEnvelope[][] = [];
+    const accepted: string[][] = [];
+    const publisher = createPublisher({
+      store, issuer: ISSUER, eventsUrl: EVENTS_URL, now: () => now,
+      clientId: registered.clientId, clientSecret: registered.clientSecret!,
+      fetch: async (input, init) => {
+        if (String(input).startsWith(ISSUER + "/")) {
+          tokenRequests++;
+          return w.accountsFetch(input, init);
+        }
+        attempted.push(JSON.parse(String(init?.body)).events);
+        const result = await w.busFetch(input, init);
+        accepted.push((await result.clone().json() as { accepted: string[] }).accepted);
+        if (attempted.length === 1) throw new Error("lost event acknowledgement");
+        return result;
+      },
+      onRequest: () => {},
+    });
+    expect(await publisher.drain({ batchSize: 16 })).toMatchObject({ claimed: 2, pending: 2 });
+    expect(await publisher.drain({ batchSize: 16 })).toMatchObject({ claimed: 0 });
+    now = publisher.nextAttemptAt()!;
+    expect(await publisher.drain({ batchSize: 16 })).toMatchObject({ claimed: 2, sent: 2 });
     expect(await publisher.drain()).toMatchObject({ claimed: 0 });
+    expect(tokenRequests).toBe(2);
+    expect(attempted[0]?.map((e) => e.data?.version).sort()).toEqual([1, 2]);
+    const byId = (events: EventEnvelope[]) => Object.fromEntries(events.map((event) => [event.id, event]));
+    expect(byId(attempted[0]!)).toEqual(byId(attempted[1]!));
+    expect(accepted).toEqual(attempted.map((events) => events.map((event) => event.id)));
+    for (const id of accepted[0]!) expect(w.queued.filter((m) => m.kind === "fanout" && m.id === id)).toHaveLength(1);
     const wrong = { slug: "elsewhere", token, fetch: fetchGateway };
     await expect(connectGateway(wrong)).rejects.toMatchObject({ code: "forbidden" });
     expect((await owner.browser.post("/orgs/acme/apps/remove", { app: notes.manifest.id })).status).toBe(303);

@@ -46,8 +46,14 @@ export interface LetterPage {
 }
 
 export interface Outbox {
-  /** Run from a durable alarm, cron or equivalent. Claims one due row at a time. */
-  drain(opts?: { limit?: number; signal?: AbortSignal }): Promise<DrainReport>;
+  /** One scheduled sweep. Counts events. A permanent refusal affects the entire submitted batch. */
+  drain(opts?: {
+    /** Maximum events claimed across the sweep, 1–100. Defaults to 25. */
+    limit?: number;
+    /** Compatible adjacent events per request, 1–100. Defaults to one for failure isolation. */
+    batchSize?: number;
+    signal?: AbortSignal;
+  }): Promise<DrainReport>;
   nextAttemptAt(): number | undefined;
   /** These operator functions require the host to authorize the operator for this workspace. */
   deadLetters(orgId: string, opts?: { limit?: number; after?: DueKey }): LetterPage;
@@ -59,6 +65,17 @@ interface Attempt {
   reason?: string;
   retryAfterMs?: number;
 }
+
+interface Claim {
+  key: string;
+  claimId: string;
+  grant: GrantRevision;
+  envelope: string;
+  excluded?: Attempt | "superseded";
+}
+
+const MAX_POST_BYTES = 256 * 1024;
+const encoder = new TextEncoder();
 
 function policyFor(override?: Partial<DeliveryPolicy>) {
   const policy = { ...DEFAULT_DELIVERY_POLICY, ...override };
@@ -82,8 +99,8 @@ export function outbox(options: OutboxOptions): Outbox {
     onRequest: options.onRequest ?? ((m: RequestMetric) => console.info(JSON.stringify(m))),
   };
 
-  function load(tx: StoreReader, key: string): QueueEntry {
-    const row = JSON.parse(tx.get(key)!) as QueueEntry;
+  function load(tx: StoreReader, key: string, raw = tx.get(key)): QueueEntry {
+    const row = JSON.parse(raw!) as QueueEntry;
     const event = EventEnvelope.parse(row.event);
     const grant = GrantRevision.parse(row.grant);
     if (key !== deliveryKey(appId, event.orgid, event.id) || event.actorid !== appId ||
@@ -99,31 +116,76 @@ export function outbox(options: OutboxOptions): Outbox {
     return sameGrant(row.grant, GrantRevision.safeParse(stamp).data ?? null);
   }
 
-  function claim(tx: Transaction) {
+  function claim(tx: Transaction, size: number): Claim[] {
     const time = now();
-    const first = tx.due(queue, time, 1)[0];
-    if (!first) return;
-    const row = load(tx, first.key);
-    const claimId = crypto.randomUUID();
-    const delivery = claimDelivery(row.delivery, time, claimId, policy);
-    if (!delivery) throw new Error("Inconsistent outbox index");
-    storeDelivery(tx, appId, { ...row, delivery });
-    return { key: first.key, claimId };
+    const held: Claim[] = [];
+    let first: QueueEntry | undefined;
+    let bytes = '{"events":[]}'.length;
+    for (const { key } of tx.due(queue, time, size)) {
+      const row = load(tx, key);
+      // Never skip an intervening owner or mix a redrive with unrelated attempts.
+      if (first && (first.event.orgid !== row.event.orgid || first.event.type !== row.event.type ||
+          !sameGrant(first.grant, row.grant) || row.delivery.redrivenAt !== undefined)) break;
+      first ??= row;
+      const envelope = JSON.stringify(row.event);
+      bytes += encoder.encode(envelope).length + (held.length ? 1 : 0);
+      if (bytes > MAX_POST_BYTES && held.length) break;
+      const claimId = crypto.randomUUID();
+      const delivery = claimDelivery(row.delivery, time, claimId, policy);
+      if (!delivery) throw new Error("Inconsistent outbox index");
+      storeDelivery(tx, appId, { ...row, delivery });
+      const item: Claim = { key, claimId, grant: row.grant, envelope };
+      if (bytes > MAX_POST_BYTES) item.excluded = { verdict: "dead", reason: "payload_too_large" };
+      held.push(item);
+      if (delivery.redrivenAt !== undefined) break;
+    }
+    return held;
   }
 
-  async function publish(key: string, claimId: string, signal?: AbortSignal): Promise<Attempt> {
-    // Recheck the lease and installation on both sides of token acquisition.
-    const check = () => store.transaction((tx) => {
-      const row = load(tx, key);
-      if (row.delivery.claimId !== claimId || row.delivery.nextAttemptAt <= now() || !allowed(tx, row)) return;
-      return row.event;
+  function owned(tx: StoreReader, item: Claim, time: number): QueueEntry | undefined {
+    const raw = tx.get(item.key);
+    if (raw === undefined) return;
+    const row = load(tx, item.key, raw);
+    if (row.delivery.claimId !== item.claimId || row.delivery.nextAttemptAt <= time) return;
+    if (!sameGrant(item.grant, row.grant) || item.envelope !== JSON.stringify(row.event)) {
+      throw new Error("Claimed envelope changed");
+    }
+    return row;
+  }
+
+  // Check each row independently. Retire an excluded row under its own verdict,
+  // even if its peers receive an unrelated network or authorization failure.
+  function eligible(held: Claim[]) {
+    return store.transaction((tx) => {
+      const events: EventEnvelope[] = [];
+      const time = now();
+      let expires = Infinity;
+      for (const item of held) {
+        if (item.excluded) continue;
+        const row = owned(tx, item, time);
+        if (!row) { item.excluded = "superseded"; continue; }
+        try {
+          if (!allowed(tx, row)) {
+            item.excluded = { verdict: "dead", reason: "grant_changed" };
+            continue;
+          }
+        } catch {
+          item.excluded = { verdict: "retry", reason: "access_unavailable" };
+          continue;
+        }
+        events.push(row.event);
+        expires = Math.min(expires, row.delivery.nextAttemptAt);
+      }
+      return expires <= now() ? [] : events;
     });
-    const event = check();
-    if (!event) return { verdict: "dead", reason: "grant_changed" };
-    const { traceparent } = event;
+  }
+
+  async function publish(held: Claim[], signal?: AbortSignal): Promise<Attempt> {
+    const first = eligible(held)[0];
+    if (!first) return { verdict: "retry", reason: "expired_claim" };
     const token = await postOnce(http, {
-      operation: "token", url: issuer + "/oauth2/token", authorization: auth, signal, traceparent,
-      body: machineForm({ org: event.orgid, resource: EVENTS_AUDIENCE, scopes: ["events:publish"] }).toString(),
+      operation: "token", url: issuer + "/oauth2/token", authorization: auth, signal, traceparent: first.traceparent,
+      body: machineForm({ org: first.orgid, resource: EVENTS_AUDIENCE, scopes: ["events:publish"] }).toString(),
     });
     if (token.status !== 200) {
       const verdict = publishVerdict(token.status);
@@ -135,55 +197,63 @@ export function outbox(options: OutboxOptions): Outbox {
         typeof data.scope !== "string" || !hasScope(data.scope, "events:publish")) {
       return { verdict: "retry", reason: "invalid_token_response" };
     }
-    if (!check()) return { verdict: "dead", reason: "grant_changed" };
+    const events = eligible(held);
+    if (!events.length) return { verdict: "retry", reason: "expired_claim" };
     const response = await postOnce(http, {
-      operation: "publish", url: bus + "/v1/events", authorization: "Bearer " + data.access_token, signal, traceparent,
-      body: JSON.stringify({ events: [event] }),
+      operation: "publish", url: bus + "/v1/events", authorization: "Bearer " + data.access_token, signal,
+      traceparent: events[0]!.traceparent, body: JSON.stringify({ events }),
     });
     const verdict = publishVerdict(response.status, response.data);
     if (verdict === "published") {
       const ids = isObject(response.data) && response.data.accepted;
-      if (!Array.isArray(ids) || ids.length !== 1 || ids[0] !== event.id) return { verdict: "retry", reason: "missing_acknowledgement" };
+      if (!Array.isArray(ids) || ids.length !== events.length || events.some((event, index) => ids[index] !== event.id)) {
+        return { verdict: "retry", reason: "missing_acknowledgement" };
+      }
       return { verdict };
     }
     return { verdict, reason: "events_http_" + response.status, retryAfterMs: response.retryAfterMs };
+  }
+
+  function settle(tx: Transaction, item: Claim, shared: Attempt, time: number) {
+    if (item.excluded === "superseded") return "superseded";
+    const row = owned(tx, item, time);
+    if (!row) return "superseded";
+    const attempt = item.excluded ?? shared;
+    const delivery = settleDelivery(row.delivery, item.claimId, attempt.verdict, time, attempt.reason, policy);
+    if (!delivery) return "superseded";
+    if (delivery.status === "sent") {
+      // The operation receipt retains the event id. Discard the acknowledged envelope.
+      tx.delete(item.key);
+    } else {
+      if (delivery.status === "pending" && attempt.retryAfterMs) {
+        delivery.nextAttemptAt = Math.max(delivery.nextAttemptAt, time + Math.min(86_400_000, attempt.retryAfterMs));
+      }
+      storeDelivery(tx, appId, { ...row, delivery });
+    }
+    return delivery.status;
   }
 
   return {
     nextAttemptAt: () => store.transaction((tx) => tx.due(queue, Number.MAX_SAFE_INTEGER, 1)[0]?.at),
     async drain(opts = {}) {
       const limit = boundedInteger(opts.limit ?? 25, 100);
+      const batchSize = boundedInteger(opts.batchSize ?? 1, 100);
       const report: DrainReport = { claimed: 0, sent: 0, pending: 0, dead: 0, superseded: 0 };
       while (report.claimed < limit && !opts.signal?.aborted) {
-        const held = store.transaction(claim);
-        if (!held) break;
-        report.claimed++;
-        const { key, claimId } = held;
+        const held = store.transaction((tx) => claim(tx, Math.min(batchSize, limit - report.claimed)));
+        if (!held.length) break;
+        report.claimed += held.length;
         let attempt: Attempt;
         try {
-          attempt = await publish(key, claimId, opts.signal);
+          attempt = await publish(held, opts.signal);
         } catch (error) {
           attempt = { verdict: "retry", reason: error instanceof AdmetosError ? error.code : "unavailable" };
         }
-        const status = store.transaction((tx) => {
+        const outcomes = store.transaction((tx) => {
           const time = now();
-          if (tx.get(key) === undefined) return "superseded";
-          const row = load(tx, key);
-          if (row.delivery.nextAttemptAt <= time) return "superseded";
-          const delivery = settleDelivery(row.delivery, claimId, attempt.verdict, time, attempt.reason, policy);
-          if (!delivery) return "superseded";
-          if (delivery.status === "sent") {
-            // The permanent operation receipt retains the event id. No payload retention after acknowledgement.
-            tx.delete(key);
-          } else {
-            if (delivery.status === "pending" && attempt.retryAfterMs) {
-              delivery.nextAttemptAt = Math.max(delivery.nextAttemptAt, time + Math.min(86_400_000, attempt.retryAfterMs));
-            }
-            storeDelivery(tx, appId, { ...row, delivery });
-          }
-          return delivery.status;
+          return held.map((item) => settle(tx, item, attempt, time));
         });
-        report[status]++;
+        for (const status of outcomes) report[status]++;
       }
       return report;
     },
