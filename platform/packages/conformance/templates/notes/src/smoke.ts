@@ -1,6 +1,6 @@
 // Test-only identity and storage. Never import this module into the deployed server.
-import { mockIssuer, orgClaim, TEST_AGENT, TEST_ORG, formatResults, runConformance, recordingBus } from "@admetos/conformance";
-import { ACCOUNTS_EVENT_TYPES, RecordReceipt, accountsUrn, formatUrn } from "@admetos/contracts";
+import { mockIssuer, orgClaim, TEST_AGENT, TEST_ORG, formatResults, runConformance, recordingBus, checkDelivery, type FakePlatform } from "@admetos/conformance";
+import { ACCOUNTS_EVENT_TYPES, RecordReceipt, accountsUrn, formatUrn, parseUrn } from "@admetos/contracts";
 import { createEvent } from "@admetos/sdk/events";
 import { appAudience } from "@admetos/sdk/auth";
 import { memoryStore } from "@admetos/sdk/storage";
@@ -36,8 +36,8 @@ const scope = "context:read context:write";
 const human = await issuer.accessToken({ audience, scope });
 const agent = await issuer.agentToken({ audience, scope });
 
-async function request(token: string, method: string, params: object) {
-  const response = await service.fetch(new Request(notes.manifest.mcp.url, {
+async function request(token: string, method: string, params: object, endpoint = service) {
+  const response = await endpoint.fetch(new Request(notes.manifest.mcp.url, {
     method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   }));
@@ -72,8 +72,60 @@ console.log("One saved note, one receipt and one event.");
 // Only the offline store exposes a snapshot. Count real rows, including tombstones and delivery bookkeeping.
 const part = (key: string) => key.startsWith("[") ? JSON.parse(key) as string[] : [];
 const lookup = (org: string, user: string) => store.transaction((tx) => registry.member(tx, org, user));
+// Each recovery starts with a new publisher. Only the owner's committed storage survives.
+const start = Date.now();
+function fresh() {
+  const store = memoryStore();
+  const orgId = TEST_ORG.id;
+  store.transaction((tx) => {
+    registry.install(tx, { orgId, accountsId, scopes: notes.manifest.auth.scopes, expectedRevision: 0 });
+    registry.admitAgent(tx, orgId, TEST_AGENT.id);
+  });
+  const endpoint = createService({
+    issuer: issuer.issuer, jwks: issuer.jwks, store, now: () => start,
+    permit: () => true, lookup: () => null,
+  });
+  const credentials = { clientId: notes.manifest.id, clientSecret: "offline-test-only" };
+  const admin = (now: number) => createPublisher({ store, ...credentials, now: () => now });
+  return {
+    async change() {
+      const result = await request(agent, "tools/call", { name: "save", arguments: args }, endpoint);
+      RecordReceipt.parse(result?.structuredContent);
+    },
+    async recover(platform: FakePlatform, now: number) {
+      await createPublisher({ store, ...credentials, ...platform, now: () => now }).drain();
+    },
+    async deadLetters() { return admin(start).deadLetters(orgId).letters; },
+    async redrive(id: string, now: number) { admin(now).redrive(orgId, id); },
+  };
+}
+
 const suite = await runConformance({
-  manifest: notes.manifest,
+  manifest: notes.manifest, spendingTools: [],
+  // Account for every rule. Remove each exception when adding the corresponding capability.
+  notApplicable: {
+    CLIENT_PROFILE_RULES: "People and agents connect at the workspace gateway. This endpoint is a downstream app.",
+    REACTION_RULES: "Access events update local permissions only. This app emits events only for saved notes.",
+    "logout.backchannel-accepted": "The sample serves bearer calls only and has no session or logout endpoint.",
+  },
+  publish: async (platform) => {
+    const host = fresh();
+    await host.change();
+    await host.recover(platform, start);
+  },
+  ordering: {
+    async events(key) {
+      const org = TEST_ORG.id, userId = "usr_" + key.replaceAll("-", "");
+      store.transaction((tx) => enrollMember(tx, { orgId: org, userId, role: "member", membershipVersion: 1 }));
+      return ["admin", "member", "admin"].map((role, n) => createEvent({
+        source: "adm://accounts", type: ACCOUNTS_EVENT_TYPES.memberRoleChanged, subject: accountsUrn("person", userId),
+        orgid: org, actortype: "system", actorid: "accounts",
+        data: { org, memberId: "mem_" + userId, userId, role, previousRole: n === 1 ? "admin" : "member",
+          by: "usr_test0001", membershipVersion: n + 2 },
+      }));
+    },
+    async state(subject) { return lookup(TEST_ORG.id, parseUrn(subject)!.id); },
+  },
   webhookSecret: (e) => secret(e.orgid, e.type),
   receiveWebhook: async (body, headers) => (await service.fetch(new Request(webhook, { method: "POST", body, headers }))).status,
   members: {
@@ -128,3 +180,6 @@ const suite = await runConformance({
 }, { issuer });
 console.log(formatResults(suite.results));
 if (!suite.ok) throw new Error("Conformance failed");
+const delivery = await checkDelivery({ app: notes.manifest.id, fresh, now: start });
+console.log(formatResults(delivery));
+if (delivery.some((check) => !check.ok)) throw new Error("Delivery failed");

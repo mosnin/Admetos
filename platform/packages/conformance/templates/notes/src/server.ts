@@ -19,13 +19,15 @@ export function enrollMember(tx: Transaction, entry: Enrollment, displayName?: s
 
 export interface Host extends VerifierOptions {
   store: AtomicStore;
+  /** Used to replay delivery scenarios in the offline suite. Leave unset in a running service. */
+  now?: () => number;
   /** Lookup by tenant and event type. Keep subscription secrets on the server. */
   lookup: InboxOptions["lookup"];
   /** Enforce product-specific policy and note access, in addition to the lifecycle checks. */
   permit(tx: StoreReader, request: AccessRequest): boolean;
 }
 
-export function createService({ store, lookup, permit, ...auth }: Host) {
+export function createService({ store, now, lookup, permit, ...auth }: Host) {
   const access = (tx: StoreReader, request: AccessRequest) => {
     const grant = registry.authorize(tx, request);
     return grant && permit(tx, request) === true ? grant : null;
@@ -43,7 +45,7 @@ export function createService({ store, lookup, permit, ...auth }: Host) {
   });
   const db = records({
     app: notes, kind: "note", schema: Note, schemaVersion: 1,
-    store, current: access, event: "changed",
+    store, now, current: access, event: "changed",
   });
   const service = serveApp(notes, {
     ...auth,
