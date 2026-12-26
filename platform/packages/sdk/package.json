@@ -39,7 +39,8 @@
     "./records": "./src/records.ts",
     "./outbox": "./src/outbox.ts",
     "./inbox": "./src/inbox.ts",
-    "./lifecycle": "./src/lifecycle.ts"
+    "./lifecycle": "./src/lifecycle.ts",
+    "./signin": "./src/signin.ts"
   },
   "files": [
     "dist",
@@ -152,6 +153,10 @@
       "./lifecycle": {
         "types": "./dist/lifecycle.d.ts",
         "default": "./dist/lifecycle.js"
+      },
+      "./signin": {
+        "types": "./dist/signin.d.ts",
+        "default": "./dist/signin.js"
       }
     }
   },

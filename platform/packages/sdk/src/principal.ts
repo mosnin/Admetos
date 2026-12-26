@@ -1,6 +1,6 @@
 import { decodeJwt, decodeProtectedHeader } from "jose";
 import {
-  AGENT_AUTHORITY_APP, APP_ROLE, MemberRole, PolicyPrincipal, isAgentToken, parseScopes,
+  ADMETOS_ISSUER, AGENT_AUTHORITY_APP, APP_ROLE, MemberRole, PolicyPrincipal, isAgentToken, parseScopes,
   type AppManifest, type MemberRole as Role,
 } from "@admetos/contracts";
 import { admetosVerifier, appAudience, verifyAgentToken, type AdmetosAuthOptions } from "./auth.js";
@@ -15,6 +15,14 @@ export type Principal = PolicyPrincipal & {
 } & ({ kind: "person"; role: Role } | { kind: "agent"; role: "agent" });
 
 export type VerifierOptions = Pick<AdmetosAuthOptions, "issuer" | "jwks" | "clientId">;
+
+/** Accounts adds its own UserInfo endpoint when issuing an OpenID person token. */
+export function appAccessAudience(claims: { aud: string | string[]; scope: string }, app: string, issuer = ADMETOS_ISSUER): boolean {
+  const { aud } = claims;
+  if (!Array.isArray(aud)) return aud === appAudience(app);
+  if (!aud.includes(appAudience(app))) return false;
+  return aud.length === 1 || (aud.length === 2 && aud.includes(issuer + "/oauth2/userinfo") && parseScopes(claims.scope).includes("openid"));
+}
 
 /** Authentication for app endpoints that serve people and explicitly enabled agents. */
 export function principalVerifier(manifest: AppManifest, opts: VerifierOptions = {}) {
@@ -35,7 +43,7 @@ export function principalVerifier(manifest: AppManifest, opts: VerifierOptions =
           : undefined;
         const claims = verifiedAgent ?? await verifier.verifyAccessToken(bearer);
         const now = Math.floor(Date.now() / 1000);
-        if ((Array.isArray(claims.aud) && claims.aud.length !== 1) ||
+        if ((!agent && !appAccessAudience(claims, manifest.id, opts.issuer)) ||
             claims.exp <= now || claims.iat > now + 30 || claims.iat >= claims.exp ||
             claims.act || claims.org.role === APP_ROLE || claims.org.id.length > 128) throw new Error();
         const offered = agent ? manifest.auth.agents!.scopes : manifest.auth.scopes;
