@@ -23,7 +23,7 @@ export interface Route extends RecordAddress {
  * This is a load distribution function. Collisions are normal.
  */
 export function homeOf(orgId: string, subject: string): number {
-  if (typeof orgId !== "string" || !orgId || orgId.length > 128 || /[\x00-\x1f\x7f]/u.test(orgId)) throw new TypeError("Invalid workspace id");
+  checkWorkspace(orgId);
   if (typeof subject !== "string" || subject.length > 256 || !parseUrn(subject)) throw new TypeError("Expected a record URN");
   const [a, b] = stableHashLanes(JSON.stringify([orgId, subject]));
   let x = a ^ ((b << 13) | (b >>> 19));
@@ -41,6 +41,10 @@ export function address(orgId: string, subject: string): RecordAddress {
 export function homeName(home: number): string {
   checkHome(home);
   return "v1/" + home.toString(16).padStart(HOME_BITS / 4, "0");
+}
+
+function checkWorkspace(orgId: string) {
+  if (typeof orgId !== "string" || !orgId || orgId.length > 128 || /[\x00-\x1f\x7f]/u.test(orgId)) throw new TypeError("Invalid workspace id");
 }
 
 function checkHome(home: number) {
@@ -115,6 +119,16 @@ export type Admission =
   | { readonly ok: false; readonly reason: "total" | "workspace" | "cell" }
   | { readonly ok: true; readonly route: Route; release(): void };
 
+/** One total slot during authentication. Bind a verified workspace before reading the body. */
+export interface AdmissionReservation {
+  /** Once only. False releases the entire reservation when the tenant is at its limit. */
+  identify(orgId: string): boolean;
+  /** Attach the exact record once known, using the current cut. A cell refusal releases the reservation. */
+  enter(subject: string): Admission;
+  /** Safe in finally at every stage. Both handles release the same slot. */
+  release(): void;
+}
+
 export type RegroupResult =
   | { kind: "applied"; revision: number; active: number; regrouped: number }
   | { kind: "hold"; revision: number; reason: "revision" | "cell_capacity" };
@@ -140,33 +154,53 @@ export function admission(limits: AdmissionLimits, initial: Geometry = geometry(
     if (left) counts.set(key, left);
     else counts.delete(key);
   }
+  function prepare(): AdmissionReservation | undefined {
+    if (active >= total) return;
+    active++;
+    let held = true, org: string | undefined, route: Route | undefined;
+    function release() {
+      if (!held) return;
+      held = false;
+      active--;
+      if (org !== undefined) decrement(workspaces, org);
+      if (!route) return;
+      decrement(homes, route.home);
+      // The published ticket remembers its original route for tracing.
+      // The charge follows its home through every successful regroup.
+      decrement(cells, current.layout.revision === route.revision ? route.cell : current.cell(route.home));
+    }
+    return Object.freeze<AdmissionReservation>({
+      identify(orgId) {
+        if (!held || org !== undefined) throw new Error("Reservation cannot change workspace");
+        try { checkWorkspace(orgId); } catch (error) { release(); throw error; }
+        const count = workspaces.get(orgId) ?? 0;
+        if (count >= perWorkspace) { release(); return false; }
+        org = orgId;
+        workspaces.set(orgId, count + 1);
+        return true;
+      },
+      enter(subject) {
+        if (!held || org === undefined || route) throw new Error("Expected an identified, unrouted reservation");
+        let next: Route;
+        try { next = current.route(org, subject); } catch (error) { release(); throw error; }
+        const count = cells.get(next.cell) ?? 0;
+        if (count >= perCell) { release(); return { ok: false, reason: "cell" }; }
+        route = next;
+        cells.set(route.cell, count + 1);
+        homes.set(route.home, (homes.get(route.home) ?? 0) + 1);
+        return { ok: true, route, release };
+      },
+      release,
+    });
+  }
   return {
+    /** Returns undefined at the total limit. Charge pending checks until the underlying work settles. */
+    prepare,
     enter(orgId: string, subject: string): Admission {
-      if (active >= total) return { ok: false, reason: "total" };
-      const workspaceCount = workspaces.get(orgId) ?? 0;
-      if (workspaceCount >= perWorkspace) return { ok: false, reason: "workspace" };
-      const route = current.route(orgId, subject);
-      const count = cells.get(route.cell) ?? 0;
-      if (count >= perCell) return { ok: false, reason: "cell" };
-      active++;
-      workspaces.set(orgId, workspaceCount + 1);
-      cells.set(route.cell, count + 1);
-      homes.set(route.home, (homes.get(route.home) ?? 0) + 1);
-      let held = true;
-      return {
-        ok: true,
-        route,
-        release() {
-          if (!held) return;
-          held = false;
-          active--;
-          decrement(workspaces, orgId);
-          decrement(homes, route.home);
-          // The ticket remembers its original route for tracing. The charge
-          // follows this home through every successful local change.
-          decrement(cells, current.layout.revision === route.revision ? route.cell : current.cell(route.home));
-        },
-      };
+      const slot = prepare();
+      if (!slot) return { ok: false, reason: "total" };
+      if (!slot.identify(orgId)) return { ok: false, reason: "workspace" };
+      return slot.enter(subject);
     },
     /** False leaves the old cut and every counter intact. */
     reconfigure(expectedRevision: number, next: Geometry): boolean {

@@ -9,8 +9,9 @@ import { formatTraceparent, startTrace } from "./context.js";
 import { freezeJson, validateShape, type Application, type OutputOf, type ToolDefinitions } from "./definition.js";
 import { principalSubject } from "./directory.js";
 import { hasCommit } from "./effects.js";
-import { admission, homeName, type AdmissionController, type Route } from "./geometry.js";
+import { admission, homeName, type AdmissionController, type AdmissionReservation, type Route } from "./geometry.js";
 import { SECURITY_HEADERS } from "./headers.js";
+import { rateLimitedResponse } from "./ratelimit.js";
 import { principalVerifier, type Principal, type VerifierOptions } from "./principal.js";
 import { AdmetosError, boundedInteger, deadline, isObject, parseJson, readBody } from "./transport.js";
 import { SDK_VERSION } from "./version.js";
@@ -108,6 +109,13 @@ function empty(status: number, extra: Record<string, string> = {}): Response {
   return new Response(null, { status, headers: { ...responseHeaders, ...extra } });
 }
 
+function busy(id: unknown, delay?: string | null): Response {
+  const seconds = delay && /^\d+$/.test(delay) ? Number(delay) : 1;
+  return rateLimitedResponse(Number.isSafeInteger(seconds) ? seconds : 1, {
+    rpc: { id: typeof id === "number" || typeof id === "string" ? id : null }, headers: SECURITY_HEADERS,
+  });
+}
+
 function answer(id: unknown, fields: object): Response {
   const body = JSON.stringify({ jsonrpc: "2.0", id, ...fields });
   if (new TextEncoder().encode(body).length > OUTPUT_LIMIT) return empty(500);
@@ -175,7 +183,10 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
         return [name, t.keyArgument ?? null, !!t.agents, !!t.acceptsIfMatch];
       }),
     });
-    return argumentsHash({ v: 1, contract, action: ctx.action, grant: ctx.grant, org: ctx.route.orgId, home: ctx.route.home });
+    return argumentsHash({
+      v: 1, contract, action: ctx.action, grant: ctx.grant, principal: ctx.principal, home: ctx.route.home,
+      key: ctx.idempotencyKey ?? null, condition: ctx.ifMatch ?? null, receipt: ctx.receiptId ?? null,
+    });
   }
 
   async function handle(req: Request, signal: AbortSignal, traceparent: string): Promise<Response> {
@@ -185,6 +196,15 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
     const version = req.headers.get("mcp-protocol-version");
     if (version !== null && !supported.has(version)) return empty(400);
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers.get("content-type") ?? "")) return empty(415);
+    const slot = gate.prepare();
+    if (!slot) return busy(null);
+    // Hold capacity until the real work ends, even if the caller has already timed out.
+    try { return await dispatch(req, signal, traceparent, slot); }
+    finally { slot.release(); }
+  }
+
+  async function dispatch(req: Request, signal: AbortSignal, traceparent: string, slot: AdmissionReservation) {
+    const version = req.headers.get("mcp-protocol-version");
     const token = /^Bearer (\S+)$/i.exec(req.headers.get("authorization") ?? "")?.[1];
     let principal: Principal;
     try {
@@ -192,6 +212,8 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
     } catch {
       return empty(401, { "www-authenticate": 'Bearer error="invalid_token"' });
     }
+    signal.throwIfAborted();
+    if (!slot.identify(principal.org.id)) return busy(null);
     let msg: unknown;
     try {
       msg = parseJson(await readBody(req, INPUT_LIMIT, signal));
@@ -252,8 +274,8 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
     // Non-record work partitions by caller only for admission. It never
     // becomes a storage key or confers ownership of a record.
     const subject = action?.target ?? principalSubject(manifest.id, principal);
-    const ticket = gate.enter(principal.org.id, subject);
-    if (!ticket.ok) return empty(429, { "retry-after": "1" });
+    const ticket = slot.enter(subject);
+    if (!ticket.ok) return busy(id);
     try {
       signal.throwIfAborted();
       const access = Object.freeze({ principal, appId: manifest.id, action, signal });
@@ -304,7 +326,7 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
         // Never propagate a private owner's headers, redirects or exception text.
         if (reply.status !== 200) {
           void reply.body?.cancel().catch(() => {});
-          if (reply.status === 429) return empty(429, { "retry-after": "1" });
+          if (reply.status === 429) return busy(id, reply.headers.get("retry-after"));
           return empty([400, 401, 403, 413, 504].includes(reply.status) ? reply.status : 502);
         }
         const rpc = parseJson(await readBody(reply, OUTPUT_LIMIT, signal));
@@ -347,8 +369,6 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
     } catch (error) {
       if (error instanceof ToolRefusal && !hasCommit(signal)) return refused(id, error.code);
       throw error;
-    } finally {
-      ticket.release();
     }
   }
 

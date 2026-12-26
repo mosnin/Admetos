@@ -78,6 +78,26 @@ if (!gate.reconfigure(1, next)) throw new Error("Lost the expected revision");
 
 `geometry()` starts with revision 1, depth zero and no exceptions. It can represent all 16,777,216 singleton cells with depth 24 and zero exceptions. Metadata scales with the explicit split count. Lookup cost depends on the input lengths and the fixed 24-bit path. Admission counters exist only for active requests. A cut can change the cell for a record. Its durable home and the data key stay fixed.
 
+### Reserve capacity before you know the target
+
+`serveApp` and `routeApp` reserve from the same total before token verification, attach the verified workspace before consuming its body and charge a cell once the subject is known. A timeout can finish the HTTP reply while unfinished work still holds capacity. This keeps a slow lookup from disappearing from the budget. An installation with one shared endpoint still needs edge protection and the platform's rate limits. A local process cannot guarantee fair allocation among unknown callers.
+
+For custom ingress code, `gate.prepare()` returns a reservation or `undefined` at the total limit. Call `identify` exactly once with the authenticated org. A false result rejects the workspace and releases the reservation. After validating the body, `enter` binds the subject against the current cut. Release in `finally` even after a failure. A ticket and its reservation release the same slot at most once. The synchronous `gate.enter(orgId, subject)` shorthand remains available for work with known identity and target.
+
+```ts
+const pending = gate.prepare();
+if (!pending) throw new Error("Process is busy");
+try {
+  if (!pending.identify(point.orgId)) throw new Error("Workspace is busy");
+  const ready = pending.enter(point.subject);
+  if (!ready.ok) throw new Error("Group is busy");
+  if (ready.route.home !== point.home) throw new Error("Record moved");
+} finally {
+  pending.release();
+}
+if (gate.stats().active !== 0) throw new Error("Capacity leaked");
+```
+
 ## Advising a split
 
 Use one **closed observation window**. Pick a single additive unit appropriate to the bottleneck, such as writes, bytes or service microseconds. Aggregate positive demand per home, sort the distinct rows by ascending home and supply independent control totals. Define the maximum permissible units per cell and a change budget. Do not feed this planner percentages, averages or latency percentiles.
@@ -150,7 +170,7 @@ There are two adoption methods.
 - `reconfigure` requires a drained gate. When an owner can drain cheaply this is the simplest method.
 - `regroup` can act while calls are in progress. It folds counts of the currently occupied homes under the new grouping. If any resulting group would exceed the cell cap or the revision check fails, it leaves the old layout and all counters unchanged. Otherwise one synchronous swap adopts the complete projection. This requires a temporary map of occupied groups and at most 24 prefix decisions per occupied home per layout. Bound this pause using the process concurrency limit. A release discharges the **current** group for that home exactly once. Its original route stays readable for tracing.
 
-**Why this preserves admission.** Every active ticket adds one unit at its home. A cut partitions all homes, so summing their counts under any cut counts every active ticket exactly once. Testing the proposed sums before swapping preserves every cell limit. The process and workspace counts are untouched. A replacement controller initialized with zero counts can exceed the cap immediately. The two colliding records above are an executable example. Neither method changes identity, ordering, storage placement or an active caller's authority.
+**Why this preserves admission.** Every routed ticket adds one unit at its home. A cut partitions all homes, so summing their counts under any cut counts every routed ticket exactly once. Preparing requests already count toward the total and any attached workspace. They join a cell only after routing against the current cut. Testing the proposed sums before swapping preserves every cell limit. The process and workspace counts are untouched. A replacement controller initialized with zero counts can exceed the cap immediately. The two colliding records above are an executable example. Neither method changes identity, ordering, storage placement or an active caller's authority.
 
 These checks apply to one controller. A fleet can temporarily contain several revisions during rollout. Use an independent global budget and [the operational checklist](operations.md) to manage skew, process restarts and change approval.
 

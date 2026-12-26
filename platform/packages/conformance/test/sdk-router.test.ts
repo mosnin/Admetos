@@ -4,6 +4,7 @@ import { defineApp, routeApp, serveApp, ToolRefusal, type Handlers, type ToolCon
 import { appAudience } from "@admetos/sdk/auth";
 import { admission, geometry, homeName, homeOf } from "@admetos/sdk/geometry";
 import { mockIssuer, TEST_ORG, type MockIssuer } from "../src/issuer.js";
+import { rateLimitedResponseProblems } from "../src/ratelimit.js";
 import { app, manifest, urn } from "./sdk-fixture.js";
 
 let issuer: MockIssuer, token: string;
@@ -111,5 +112,49 @@ it("treats an unusable reply as ambiguous, drops private details and never retri
     expect(res.status).toBe(502);
     expect(res.headers.has("location") || res.headers.has("x-debug")).toBe(false);
     expect(await res.text()).toBe("");
+  }
+});
+
+it("binds the same principal, conditional tag, key and decision reference at both private hops", async () => {
+  const alternative = await issuer.agentToken({
+    audience: appAudience("demo"), scope: "context:write", agent: { id: "agt_other0002", name: "Another agent" },
+  });
+  let effects = 0;
+  const service = serveApp(app, {
+    ...auth(), owns: (name) => name === point,
+    handlers: tools(() => { effects++; return { version: 1 }; }),
+  });
+  expect((await service.verify(alternative)).id).toBe("agt_other0002");
+  for (const field of ["actor", "tag", "key", "decision"]) {
+    const res = await routeApp(app, {
+      ...auth(), owner: () => ({ async fetch(req) {
+        const headers = new Headers(req.headers);
+        const rpc = await req.json() as { params: { _meta: Record<string, string> } };
+        if (field === "actor") headers.set("authorization", "Bearer " + alternative);
+        if (field === "decision") headers.set(RECEIPT_ID_HEADER, "ref2");
+        if (field === "tag") rpc.params._meta[IF_MATCH_META] = '"V2"';
+        if (field === "key") rpc.params._meta[IDEMPOTENCY_META] = "other";
+        return service.fetch(new Request(req.url, { headers, method: "POST", body: JSON.stringify(rpc) }));
+      } }),
+    }).fetch(request());
+    expect(res.status, field).toBe(403);
+  }
+  expect(effects).toBe(0);
+});
+
+it("returns the common overload envelope for a busy private owner and preserves only a valid wait", async () => {
+  for (const [raw, wait] of [["12", 12], ["0", 1], ["unknown", 1], ["4.2", 1], ["9".repeat(46), 1]] as const) {
+    const ingress = routeApp(app, {
+      ...auth(), owner: () => ({ async fetch() {
+        return new Response("private", { status: 429, headers: { "retry-after": raw, "x-internal": "private" } });
+      } }),
+    });
+    const reply = await ingress.fetch(request());
+    expect(await rateLimitedResponseProblems(reply)).toEqual([]);
+    expect(reply.headers.has("x-internal")).toBe(false);
+    expect(reply.headers.get("cache-control")).toBe("no-store");
+    expect(reply.headers.get("retry-after")).toBe(String(wait));
+    expect(await reply.json()).toMatchObject({ jsonrpc: "2.0", id: 17,
+      error: { code: -32029, data: { error: "rate_limited", retryAfter: wait } } });
   }
 });

@@ -8,6 +8,7 @@ import { records } from "@admetos/sdk/records";
 import { memoryStore } from "@admetos/sdk/storage";
 import { admission } from "@admetos/sdk/geometry";
 import { mockIssuer, TEST_AGENT, TEST_ORG, type MockIssuer } from "../src/issuer.js";
+import { rateLimitedResponseProblems } from "../src/ratelimit.js";
 import { app, manifest, urn } from "./sdk-fixture.js";
 
 const audience = appAudience("demo");
@@ -22,12 +23,12 @@ beforeAll(async () => {
   agent = await issuer.agentToken({ audience, scope });
 });
 
-function make(override: Partial<Handlers<typeof app.tools>> = {}, timeoutMs?: number) {
+function make(override: Partial<Handlers<typeof app.tools>> = {}, timeoutMs?: number, jwks = issuer.jwks) {
   const calls: ToolContext[] = [];
   const grant = { installationId: "x", revision: 1 };
   const gate = admission({ total: 3, perWorkspace: 1, perCell: 3 });
   const service = serveApp(app, {
-    jwks: issuer.jwks, admission: gate, timeoutMs,
+    jwks, admission: gate, timeoutMs,
     authorize: ({ principal }) => principal.org.id === TEST_ORG.id ? grant : null,
     handlers: {
       read: (ctx) => { calls.push(ctx); return withEtag({ title: "ok" }, '"v1"'); },
@@ -192,4 +193,57 @@ describe("SDK app contract", () => {
     expect((await call("write", change, { [IDEMPOTENCY_META]: "k" })).status).toBe(500);
     expect(gate.stats().active).toBe(0);
   });
+});
+
+const ping = JSON.stringify({ jsonrpc: "2.0", id: "sample", method: "ping" });
+
+it("reserves before credential verification and keeps the slot after a timeout until lookup settles", async () => {
+  let release!: () => void, count = 0;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const { send, gate } = make({}, 120, async (header, signed) => {
+    count++;
+    await held;
+    return issuer.jwks(header, signed);
+  });
+  const delayed = [send(person, ping), send(person, ping), send(person, ping)];
+  try {
+    const limit = await send(person, ping);
+    expect(await rateLimitedResponseProblems(limit)).toEqual([]);
+    expect(await limit.json()).toMatchObject({ id: null });
+    expect(gate.stats()).toMatchObject({ active: 3, workspaces: 0, cells: 0 });
+    expect((await Promise.all(delayed)).map((r) => r.status)).toEqual([504, 504, 504]);
+    expect((await send(person, ping)).status).toBe(429);
+    expect(count).toBe(3);
+  } finally { release(); }
+  await expect.poll(() => gate.stats().active).toBe(0);
+  expect((await send(person, ping)).ok).toBe(true);
+  expect(gate.stats().active).toBe(0);
+});
+
+it("binds a verified workspace before body reads and releases it after cancellation or malformed input", async () => {
+  const { service, gate, send } = make();
+  let reading!: () => void;
+  const started = new Promise<void>((resolve) => { reading = resolve; });
+  const controller = new AbortController();
+  const stream = new ReadableStream({ pull() { reading(); } }, { highWaterMark: 0 });
+  const first = service.fetch(new Request(url, {
+    method: "POST", body: stream, duplex: "half", signal: controller.signal,
+    headers: { "content-type": "application/json", authorization: "Bearer " + person },
+  } as RequestInit));
+  try {
+    await started;
+    expect(gate.stats()).toMatchObject({ active: 1, workspaces: 1, cells: 0 });
+    const refused = await send(agent, ping);
+    expect(await rateLimitedResponseProblems(refused)).toEqual([]);
+    expect(await refused.json()).toMatchObject({ id: null });
+    // An independent workspace reaches its own policy rather than the other workspace's cap.
+    const other = await issuer.accessToken({ audience, scope, org: { ...TEST_ORG, id: "org_elsewhere" } });
+    expect((await send(other, ping)).status).toBe(403);
+    expect((await send("invalid", ping)).status).toBe(401);
+  } finally { controller.abort(); }
+  expect((await first).status).toBe(504);
+  await expect.poll(() => gate.stats().active).toBe(0);
+  expect((await send(person, "{")).status).toBe(200);
+  expect((await send(person, ping)).ok).toBe(true);
+  expect(gate.stats()).toMatchObject({ active: 0, workspaces: 0, cells: 0 });
 });

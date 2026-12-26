@@ -90,6 +90,12 @@ An operation key matches `^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$`. Use opaque rando
 
 The app constructs the same `toolAction` as the gateway from the actual validated arguments. The gateway may ask for approvals and later re-evaluate. The SDK server conservatively refuses any local floor decision other than allow, even with a decision id. This preview has no approval attestation that would discharge a local obligation. Keep those effects on a service with verified enforcement. Never interpret `admetos-receipt-id`, a mandate id, a declared role, a caller-supplied tag or an approval URL as permission.
 
+### Private routing and pressure
+
+`routeApp` selects a private binding from the recomputed `homeName`. It forwards only the approved request components. The owner verifies the app bearer independently, repeats declaration, scope, policy and grant checks and confirms its own binding. The private comparison digest includes the product contract, normalized principal, action, grant, home, operation key, conditional tag and optional decision reference. A changed principal, condition or key cannot inherit the previous comparison. It excludes the changing cell and revision so rolling admission changes can coexist. The digest is an equality check inside a protected product network. Authenticate the private transport separately. Mixed builds that compute different digests must fail closed until both ends agree.
+
+Admission begins before credential verification. If the total or authenticated workspace is full before parsing, the server uses JSON-RPC id `null`. Once parsed it returns the request id. ADR 0062 responses use HTTP 429, `Cache-Control: no-store`, `Retry-After` in whole seconds and JSON-RPC error `-32029` with the same `data.retryAfter` and `data.error = "rate_limited"`. A private owner's positive integer wait is preserved. Missing or malformed waits become one second. These concurrency limits run alongside the platform's separate distributed rate limits.
+
 ### A bounded agent turn
 
 `openAgentTurn(app, options)` creates one server-side session for an independently identified agent. It does not mint tokens, impersonate a person, provision a resident, grant spending authority or call a model. Use `@admetos/sdk/agents` for the existing registry and resident management clients. A specialist working on behalf of a person follows the platform's separate delegated profile.
