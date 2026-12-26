@@ -12,8 +12,8 @@ import { Browser, ISSUER, follow, location, manifest, org, queryOf, register, se
 
 const WEB_SCOPES = ["openid", "profile", "email", "offline_access", "org:read"];
 
-async function world() {
-  const env = await setup();
+async function world(mcpOrigin?: string) {
+  const env = await setup(mcpOrigin ? { mcpOrigin } : {});
   const web = await register(env, manifest({ id: WEB_APP, firstParty: true, scopes: WEB_SCOPES }));
   await register(env, manifest({ id: "operate", firstParty: true, scopes: ["openid", "org:read", "context:read"] }));
   await register(env, manifest({ id: "notes", firstParty: false }));
@@ -52,13 +52,13 @@ const count = (env: Env, query: string, ...args: unknown[]) => (env.sqlite.prepa
 const input = { workspaceName: "  Acme Works ", products: ["operate", "unknown-app"], agent: { name: "Scout", orb: 3 }, client: "codex", invites: ["Ada@Example.com", "bo@example.com"] };
 
 describe("workspace setup", () => {
-  it("a fresh workspace reads as not set up", async () => {
-    const w = await world();
+  it.each(["https://mcp.admetos.org", ISSUER + "/mcp/workspaces"])("a fresh workspace advertises the server under %s", async (base) => {
+    const w = await world(base);
     const token = await accountsToken(w, w.acme.owner, "acme", w.acme.id);
     const res = await call(w.env, "/v1/orgs/acme/setup", token);
     expect(res.status).toBe(200);
     const state = WorkspaceSetup.parse(await res.json());
-    expect(state).toEqual({ done: false, workspaceName: "ACME", products: [], agent: null, client: null, invited: 0, mcpUrl: "https://mcp.admetos.org/acme" });
+    expect(state).toEqual({ done: false, workspaceName: "ACME", products: [], agent: null, client: null, invited: 0, mcpUrl: base + "/acme" });
   });
 
   it("an owner saves it once: the name, the product, the first agent, the client and the invitations", async () => {

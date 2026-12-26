@@ -1717,7 +1717,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     for (const o of await listUserOrgs(db, user.id)) {
       if (await findOrgClaim(db, o.id, user.id)) workspaces.push({ id: o.id, slug: o.slug, name: o.name, personal: o.personal });
     }
-    return accessKeysPage({ keys: await listAccessKeys(auth.security.db, user.id), workspaces, ...extra }, status);
+    return accessKeysPage({ mcpOrigin, keys: await listAccessKeys(auth.security.db, user.id), workspaces, ...extra }, status);
   }
 
   app.get("/mcp-keys", async (c) => {

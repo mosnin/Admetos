@@ -10,7 +10,7 @@ import { PERSON_SCOPES, SCOPES, type Scope } from "./scopes.js";
 /** The gateway's access-token audience. Never an app's, so a gateway token verifies at no app. */
 export const MCP_AUDIENCE = "urn:admetos:mcp";
 
-/** The gateway's public origin. Accounts maps any `resource` on it to `MCP_AUDIENCE`. */
+/** Default gateway base. Accounts maps a valid workspace resource to `MCP_AUDIENCE`. */
 export const MCP_ORIGIN = "https://mcp.admetos.org";
 
 /** The manifest id of the gateway's own client: the only client that may exchange tokens. */
@@ -62,9 +62,29 @@ export function isMcpAccessKey(bearer: string): boolean {
  */
 export const MCP_TOOL_SCOPES_META = "com.admetos/scopes";
 
+/** A gateway can have its own host, or its own path on the Accounts host.
+ * The configured base is the single source for resource and approval URLs.
+ * Keep the metadata at the RFC 9728 well-known path for that resource.
+ */
+export function mcpMount(base: string = MCP_ORIGIN) {
+  const url = new URL(base);
+  const path = url.pathname.replace(/\/+$/, "");
+  if (url.username || url.password || url.search || url.hash ||
+      !["https:", "http:"].includes(url.protocol) ||
+      !/^(?:\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$/.test(path)) {
+    throw new TypeError("Invalid MCP base URL");
+  }
+  return {
+    origin: url.origin,
+    base: url.origin + path,
+    path,
+    metadata: "/.well-known/oauth-protected-resource" + path,
+  };
+}
+
 /** The address of an org's gateway. */
 export function mcpAddress(slug: string, origin: string = MCP_ORIGIN): string {
-  return `${origin}/${slug}`;
+  return `${mcpMount(origin).base}/${slug}`;
 }
 
 /**

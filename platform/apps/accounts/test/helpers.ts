@@ -61,6 +61,7 @@ export async function setup(
     passwordHasher?: AuthDeps["passwordHasher"];
     clientMetadataFetcher?: AuthDeps["clientMetadataFetcher"];
     google?: GoogleConfig;
+    mcpOrigin?: string;
     bus?: AppOptions["bus"];
     later?: AppOptions["later"];
     connections?: AppOptions["connections"];

@@ -29,8 +29,8 @@ const OPERATE_TOOLS = [
   { name: "delete_task", effect: "destructive", target: { argument: "urn" } },
 ];
 
-async function world() {
-  const env = await setup();
+async function world(mcpOrigin: string = MCP_ORIGIN) {
+  const env = await setup({ mcpOrigin });
   const govern = await register(env, manifest({ id: "govern", firstParty: true, scopes: GOVERN_SCOPES }));
   const gateway = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
   const operate = await register(
@@ -44,7 +44,7 @@ async function world() {
   const acme = await org(env, "acme");
   const seed = (appId: string, slug = "acme") => installFirstPartyApp(env.auth, env.config, { org: slug, appId }, { headers: env.operator });
   for (const app of ["govern", "operate", "stored"]) await seed(app);
-  return { env, govern, gateway, operate, acme, seed };
+  return { env, govern, gateway, operate, acme, seed, mcpOrigin };
 }
 
 async function registerClient(env: Env, body: Record<string, unknown>) {
@@ -71,7 +71,7 @@ async function personToken(w: Awaited<ReturnType<typeof world>>, who = w.acme.ow
     state: "s1",
     code_challenge: challenge,
     code_challenge_method: "S256",
-    resource: `${MCP_ORIGIN}/acme`,
+    resource: `${w.mcpOrigin}/acme`,
   }).toString();
   const step = await follow(who.browser, url.toString());
   expect(new URL(step.url).pathname).toBe("/consent");
@@ -83,7 +83,7 @@ async function personToken(w: Awaited<ReturnType<typeof world>>, who = w.acme.ow
   const res = await env.app.request(`${ISSUER}/oauth2/token`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, code_verifier: verifier, client_id: clientId, resource: `${MCP_ORIGIN}/acme` }).toString(),
+    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, code_verifier: verifier, client_id: clientId, resource: `${w.mcpOrigin}/acme` }).toString(),
   });
   const json = (await res.json()) as Record<string, unknown>;
   expect(res.status, JSON.stringify(json)).toBe(200);
@@ -247,8 +247,8 @@ describe("MCP clients in a browser (ADR 0058)", () => {
 });
 
 describe("a person through the gateway", () => {
-  it("signs in once for the org named by the address and gets a gateway token", async () => {
-    const w = await world();
+  it.each([MCP_ORIGIN, ISSUER + "/mcp/workspaces"])("signs in once and refreshes for the org at %s", async (base) => {
+    const w = await world(base);
     const { token, refresh, clientId } = await personToken(w);
     const claims = decodeJwt(token);
     expect([claims.aud].flat()).toContain(MCP_AUDIENCE);
@@ -256,9 +256,12 @@ describe("a person through the gateway", () => {
     expect((claims.scope as string).split(" ").every((s) => (MCP_CLIENT_SCOPES as string[]).includes(s))).toBe(true);
     expect(claims.scope).not.toMatch(/profile|email|org:admin/);
     expect(refresh).toBeTruthy();
+    const { status, json } = await catalog(w.env, token);
+    expect(status).toBe(200);
+    expect(json.org?.slug).toBe("acme");
     // Refreshing, with the address as resource or none, keeps the gateway's audience.
     let current = refresh!;
-    for (const resource of [`${MCP_ORIGIN}/acme`, undefined]) {
+    for (const resource of [`${w.mcpOrigin}/acme`, undefined]) {
       const res = await w.env.app.request(`${ISSUER}/oauth2/token`, {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -266,7 +269,9 @@ describe("a person through the gateway", () => {
       });
       const json = (await res.json()) as Record<string, unknown>;
       expect(res.status, `${resource} ${JSON.stringify(json)}`).toBe(200);
-      expect([decodeJwt(json.access_token as string).aud].flat()).toContain(MCP_AUDIENCE);
+      const rotated = decodeJwt(json.access_token as string);
+      expect([rotated.aud].flat()).toContain(MCP_AUDIENCE);
+      expect(rotated.org).toMatchObject({ slug: "acme", role: "owner" });
       current = json.refresh_token as string;
     }
     // Not an app's token.

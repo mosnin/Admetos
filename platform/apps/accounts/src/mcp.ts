@@ -5,6 +5,7 @@ import type { OAuthExtensionGrantHandler } from "@better-auth/oauth-provider";
 import { jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
 import {
   ACCESS_TOKEN_TYPE,
+  mcpMount,
   AGENT_AUTHORITY_APP,
   AGENT_LAYER_APP,
   AGENTS_GATEWAY_SCOPE,
@@ -368,9 +369,9 @@ function grantError(error: string, description: string): APIError {
 }
 
 /**
- * A `resource` on the gateway's origin (an MCP client sends the address it
- * connects to, RFC 9728/8707) stands for `MCP_AUDIENCE`; the path's first
- * segment, when it is a slug, names the org.
+ * The workspace is the first segment after the gateway's configured mount.
+ * A shared-host gateway must never treat another application on the
+ * Accounts origin as its own resource (RFC 9728/8707).
  */
 export function gatewayResource(resource: string, mcpOrigin: string): { slug?: string } | undefined {
   let url: URL;
@@ -379,9 +380,15 @@ export function gatewayResource(resource: string, mcpOrigin: string): { slug?: s
   } catch {
     return undefined;
   }
-  if (url.origin !== new URL(mcpOrigin).origin) return undefined;
-  const first = url.pathname.split("/")[1] ?? "";
-  return Slug.safeParse(first).success ? { slug: first } : {};
+  const mount = mcpMount(mcpOrigin);
+  if (url.origin !== mount.origin || url.username || url.password || url.hash) return undefined;
+  if (!url.pathname.startsWith(mount.path + "/")) return undefined;
+  const path = url.pathname.slice(mount.path.length + 1);
+  // Retain origin-only addresses on a dedicated gateway host.
+  if (!mount.path && !path) return {};
+  const target = /^([^/]+)(?:\/all)?\/?$/.exec(path);
+  if (!target || !Slug.safeParse(target[1]).success) return undefined;
+  return { slug: target[1]! };
 }
 
 /** A client an MCP client registered for itself: no app behind it, linked to the gateway's audience. */

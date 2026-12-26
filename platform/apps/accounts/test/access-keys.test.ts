@@ -11,8 +11,8 @@ import { ISSUER, appAudience, manifest, org, person, register, setup, tokenReque
 
 const APP_SCOPES = ["openid", "profile", "email", "org:read", "context:read", "context:write", "events:publish"];
 
-async function world() {
-  const env = await setup();
+async function world(mcpOrigin?: string) {
+  const env = await setup(mcpOrigin ? { mcpOrigin } : {});
   const gateway = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
   const govern = await register(env, manifest({ id: "govern", firstParty: true, scopes: ["openid", "org:read"] }));
   await register(env, { ...(manifest({ id: "operate", firstParty: true, scopes: APP_SCOPES }) as object), mcp: { url: "https://operate.example.com/api/mcp" } });
@@ -219,8 +219,9 @@ describe("MCP access keys", () => {
   });
 
   it("offer the key and the server URL behind Copy buttons the page's own script turns on", async () => {
-    const w = await world();
+    const w = await world(ISSUER + "/mcp/workspaces/");
     const { html } = await mint(w.acme.owner.browser);
+    expect(html).toContain(`value="${ISSUER}/mcp/workspaces/acme"`);
     expect(html).toContain(`data-copy="minted-key"`);
     expect(html).toContain(`data-copy="minted-url"`);
     expect(html).toContain(`<script src="/assets/access-keys.js" defer></script>`);
