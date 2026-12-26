@@ -1,0 +1,167 @@
+import { CellLayout, CellPrefix, HOME_BITS, parseUrn, stableHash } from "@admetos/contracts";
+
+export { HOME_BITS };
+export type { CellLayout };
+export interface RecordAddress {
+  readonly orgId: string;
+  readonly subject: string;
+  /** Placement hint. Always store, compare and authorize the full (orgId, subject). */
+  readonly home: number;
+}
+
+export interface Route extends RecordAddress {
+  /** Binary prefix of the home. The root is "". */
+  readonly cell: string;
+  readonly revision: number;
+}
+
+/**
+ * Coordinate v1. JSON's two-element array preserves the boundary, including
+ * quotes and controls. Mix both lanes of the platform's stableHash, then apply
+ * MurmurHash3's public-domain fmix32 to spread nearby IDs across high bits.
+ * This is a load distribution function. Collisions are normal.
+ */
+export function homeOf(orgId: string, subject: string): number {
+  if (typeof orgId !== "string" || !orgId || orgId.length > 128 || /[\x00-\x1f\x7f]/u.test(orgId)) throw new TypeError("Invalid workspace id");
+  if (typeof subject !== "string" || subject.length > 256 || !parseUrn(subject)) throw new TypeError("Expected a record URN");
+  const hash = stableHash(JSON.stringify([orgId, subject]));
+  const a = Number.parseInt(hash.slice(0, 8), 16);
+  const b = Number.parseInt(hash.slice(8), 16);
+  let x = a ^ ((b << 13) | (b >>> 19));
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  return (x ^ (x >>> 16)) >>> (32 - HOME_BITS);
+}
+
+/** The complete logical key, independent of caller, token, operation and revision. */
+export function address(orgId: string, subject: string): RecordAddress {
+  return Object.freeze({ orgId, subject, home: homeOf(orgId, subject) });
+}
+
+/** A stable, versioned name for a host's private shard binding, for example a Durable Object. */
+export function homeName(home: number): string {
+  checkHome(home);
+  return "v1/" + home.toString(16).padStart(HOME_BITS / 4, "0");
+}
+
+function checkHome(home: number) {
+  if (!Number.isInteger(home) || home < 0 || home >= 2 ** HOME_BITS) throw new RangeError("Invalid home");
+}
+
+type Layout = Readonly<Omit<CellLayout, "splits"> & { splits: readonly string[] }>;
+export interface Geometry {
+  readonly layout: Layout;
+  readonly cellCount: number;
+  cell(home: number): string;
+  route(orgId: string, subject: string): Route;
+  /** Plan a change. Persist with compare-and-set on the previous revision. */
+  split(leaf: string): Geometry;
+  /** Merge two sibling leaves. Even a reversal advances the revision. */
+  merge(parent: string): Geometry;
+}
+
+const SINGLE: Layout = { geometryVersion: 1, revision: 1, depth: 0, splits: [] };
+
+/** O(exceptions) configuration, O(address length + 24) per lookup, no population table. */
+export function geometry(input: Layout = SINGLE): Geometry {
+  const parsed = CellLayout.parse(input);
+  const layout = Object.freeze({ ...parsed, splits: Object.freeze(parsed.splits.sort()) });
+  const { revision, depth, splits } = layout;
+  const internal = new Set(splits);
+  function cell(home: number): string {
+    checkHome(home);
+    if (!depth && !internal.size) return "";
+    const path = home.toString(2).padStart(HOME_BITS, "0");
+    let end = depth;
+    while (internal.has(path.slice(0, end))) end++;
+    return path.slice(0, end);
+  }
+  const change = (splits: string[]) => geometry({ ...layout, revision: revision + 1, splits });
+  return Object.freeze({
+    layout,
+    cellCount: 2 ** depth + splits.length,
+    cell,
+    route(orgId: string, subject: string): Route {
+      const key = address(orgId, subject);
+      return Object.freeze({ ...key, cell: cell(key.home), revision });
+    },
+    split(leaf: string) {
+      CellPrefix.parse(leaf);
+      if (leaf.length === HOME_BITS || cell(parseInt(leaf.padEnd(HOME_BITS, "0"), 2)) !== leaf) {
+        throw new RangeError("Expected a splittable leaf");
+      }
+      return change([...splits, leaf]);
+    },
+    merge(parent: string) {
+      CellPrefix.parse(parent);
+      if (!internal.has(parent) || internal.has(parent + "0") || internal.has(parent + "1")) {
+        throw new RangeError("Expected two sibling leaves");
+      }
+      return change(splits.filter((prefix) => prefix !== parent));
+    },
+  });
+}
+
+export interface AdmissionLimits {
+  total: number;
+  perWorkspace: number;
+  perCell: number;
+}
+
+export type Admission =
+  | { readonly ok: false; readonly reason: "total" | "workspace" | "cell" }
+  | { readonly ok: true; readonly route: Route; release(): void };
+
+/**
+ * Local concurrency, separate from platform rate limits. No waiting queue or
+ * per-user history. Acquire synchronously, release in finally even on abort.
+ * A drained instance can take a later cut without resetting a live counter.
+ */
+export function admission(limits: AdmissionLimits, initial: Geometry = geometry()) {
+  const { total, perWorkspace, perCell } = limits;
+  if (![total, perWorkspace, perCell].every((n) => Number.isSafeInteger(n) && n > 0)) {
+    throw new RangeError("Concurrency limits must be positive integers");
+  }
+  let current = initial;
+  let active = 0;
+  const workspaces = new Map<string, number>();
+  const cells = new Map<string, number>();
+  function decrement(counts: Map<string, number>, key: string) {
+    const left = counts.get(key)! - 1;
+    if (left) counts.set(key, left);
+    else counts.delete(key);
+  }
+  return {
+    enter(orgId: string, subject: string): Admission {
+      if (active >= total) return { ok: false, reason: "total" };
+      const workspaceCount = workspaces.get(orgId) ?? 0;
+      if (workspaceCount >= perWorkspace) return { ok: false, reason: "workspace" };
+      const route = current.route(orgId, subject);
+      const count = cells.get(route.cell) ?? 0;
+      if (count >= perCell) return { ok: false, reason: "cell" };
+      active++;
+      workspaces.set(orgId, workspaceCount + 1);
+      cells.set(route.cell, count + 1);
+      let held = true;
+      return {
+        ok: true,
+        route,
+        release() {
+          if (!held) return;
+          held = false;
+          active--;
+          decrement(workspaces, orgId);
+          decrement(cells, route.cell);
+        },
+      };
+    },
+    /** False leaves the old cut and every counter intact. */
+    reconfigure(expectedRevision: number, next: Geometry): boolean {
+      if (active || current.layout.revision !== expectedRevision || next.layout.revision <= expectedRevision) return false;
+      current = next;
+      return true;
+    },
+    stats: () => ({ active, workspaces: workspaces.size, cells: cells.size, revision: current.layout.revision }),
+  };
+}
+export type AdmissionController = ReturnType<typeof admission>;

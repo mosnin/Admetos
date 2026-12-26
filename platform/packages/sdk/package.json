@@ -1,14 +1,14 @@
 {
   "name": "@admetos/sdk",
-  "version": "0.1.0",
-  "description": "Building blocks for products on Admetos: Sign in with Admetos, token verification, events, webhooks, realtime and manifests.",
+  "version": "0.9.0",
+  "description": "Build Admetos apps and agents with typed tools, workspace access, event delivery and record storage.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mosnin/Admetos.git",
     "directory": "platform/packages/sdk"
   },
-  "homepage": "https://github.com/mosnin/Admetos/blob/main/platform/docs/specs/sdk.md",
+  "homepage": "https://github.com/mosnin/Admetos/blob/codex/admetos-pwilms/platform/docs/specs/sdk.md",
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -31,7 +31,8 @@
     "./connections": "./src/connections.ts",
     "./agents": "./src/agents.ts",
     "./messaging": "./src/messaging.ts",
-    "./logs": "./src/logs.ts"
+    "./logs": "./src/logs.ts",
+    "./geometry": "./src/geometry.ts"
   },
   "files": [
     "dist",
@@ -112,6 +113,10 @@
       "./logs": {
         "types": "./dist/logs.d.ts",
         "default": "./dist/logs.js"
+      },
+      "./geometry": {
+        "types": "./dist/geometry.d.ts",
+        "default": "./dist/geometry.js"
       }
     }
   },
