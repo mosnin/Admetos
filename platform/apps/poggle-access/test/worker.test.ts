@@ -7,6 +7,8 @@ import { register, manifest, tokenRequest } from '../../accounts/test/helpers.js
 import { installFirstPartyApp } from '../../accounts/src/clients.js'
 import { createGateway, gatewayTokenVerifier } from '../../mcp/src/gateway.js'
 import { httpAccounts } from '../../mcp/src/accounts.js'
+import { memoryApprovals } from '../../mcp/src/govern.js'
+import { memoryWaitpoints } from '../../mcp/src/waitpoint.js'
 import { memoryPolicy } from '../../mcp/src/policy.js'
 import { d1 } from './d1.js'
 import { expect, it, vi } from 'vitest'
@@ -338,6 +340,8 @@ it.skipIf(!project)(
         await auth.app.request(issuer + '/.well-known/jwks.json')
       ).json()) as JSONWebKeySet
       const policy = memoryPolicy()
+      const waitpoints = memoryWaitpoints()
+      const approvals = memoryApprovals()
       const accounts = httpAccounts({
         issuer,
         clientId: client.clientId,
@@ -354,6 +358,8 @@ it.skipIf(!project)(
         verify: gatewayTokenVerifier({ issuer, jwks: createLocalJWKSet(keys) }),
         log: () => {},
         policy,
+        waitpoints,
+        approvals,
         resolve: async () => ['93.184.216.34'],
         fetch: async (input, init) => {
           const req = new Request(input, init)
@@ -371,16 +377,26 @@ it.skipIf(!project)(
           )
         },
       })
-      const wrongService = {fetch: async () => { throw Error('Wrong authority') }} as unknown as Fetcher
-      const mounted=(req:Request)=>apex(req,{
-        ACCOUNTS:wrongService,ASSETS:wrongService,MCP:gateway as unknown as Fetcher,
-      })
-      const address=issuer + '/mcp/' + team.slug
-      const meta=issuer+'/.well-known/oauth-protected-resource/mcp/'+team.slug
-      const unauthenticated=await mounted(new Request(address,{method:'POST',body:'{}'}))
+      const wrongService = {
+        fetch: async () => {
+          throw Error('Wrong authority')
+        },
+      } as unknown as Fetcher
+      const mounted = (req: Request) =>
+        apex(req, {
+          ACCOUNTS: wrongService,
+          ASSETS: wrongService,
+          MCP: gateway as unknown as Fetcher,
+        })
+      const address = issuer + '/mcp/' + team.slug
+      const meta = issuer + '/.well-known/oauth-protected-resource/mcp/' + team.slug
+      const unauthenticated = await mounted(new Request(address, { method: 'POST', body: '{}' }))
       expect(unauthenticated.status).toBe(401)
       expect(unauthenticated.headers.get('www-authenticate')).toContain(meta)
-      expect(await (await mounted(new Request(meta))).json()).toMatchObject({resource:address,authorization_servers:[issuer]})
+      expect(await (await mounted(new Request(meta))).json()).toMatchObject({
+        resource: address,
+        authorization_servers: [issuer],
+      })
       const tool = async (name: string, args: Record<string, unknown>) => {
         const response = await mounted(
           new Request(address, {
@@ -439,7 +455,101 @@ it.skipIf(!project)(
       const report = await tool('admetos_call', { name: 'poggle_report', arguments: args })
       expect(report.content[0]?.text).toContain('review')
       expect((await command('task', { id: task })).body.data.state).toBe('review')
-      expect(policy.requests.length).toBeGreaterThanOrEqual(3)
+      // Exercise the distributed kit with real Accounts token exchange,
+      // policy, discovery, both service bindings and the compiled Worker.
+      const script = pathToFileURL(
+        resolve(project!, 'generated/site/skills/poggle/scripts/poggle.mjs'),
+      ).href
+      const { Poggle, runWave } = await import(/* @vite-ignore */ script)
+      const sdk = new Poggle({
+        transport: 'admetos',
+        team: team.slug,
+        org: team.id,
+        project: projects.body.data.id,
+        gatewayToken: String(ticket.json.access_token),
+        fetch: (url: string, options: RequestInit) => {
+          expect(options.method === 'GET' ? url.startsWith(address + '/approvals/') : url === address).toBe(
+            true,
+          )
+          return mounted(new Request(url, options))
+        },
+      })
+      expect(await sdk.doctor()).toMatchObject({
+        transport: 'admetos',
+        org: team.id,
+        project: projects.body.data.id,
+        actor: bind.body.data.grant.actor,
+        active: true,
+        pinned: false,
+        fingerprint: expect.stringMatching(/^[a-zA-Z0-9_-]{43}$/),
+      })
+      expect(await sdk.focus()).toMatchObject({
+        org: team.id,
+        project: projects.body.data.id,
+        actor: bind.body.data.grant.actor,
+      })
+      const [gatewayTask, gatewayReceipt] = await sdk.readMany([
+        { op: 'task', input: { id: task } },
+        { op: 'receipt', input: { key: args.key } },
+      ])
+      expect(gatewayTask.state).toBe('review')
+      expect(gatewayReceipt.result).toMatchObject({ session: assignment.session, task })
+      const secondPlan = await command('work.plan', {
+        project: projects.body.data.id,
+        tasks: [{ title: 'Runner exercise', acceptance: 'Check the result' }],
+      })
+      const secondTask = secondPlan.body.data.tasks[0].id
+      const wave = await runWave(sdk, {
+        task: secondTask,
+        perform: async () => ({
+          action: 'submit',
+          artifact: { output: 'complete' },
+          usage: { tokens: 0, cents: 0 },
+          progress: 'Checked',
+        }),
+      })
+      expect(wave.jobs).toHaveLength(1)
+      expect(wave.jobs[0]).toMatchObject({ state: 'review', task: secondTask })
+      expect((await sdk.receipt(wave.jobs[0].key)).result).toMatchObject({
+        state: 'review',
+        task: secondTask,
+      })
+      // Govern's irreversible-action floor holds an agent's verify.
+      // A read stays a read even after two independent votes.
+      const heldKey = crypto.randomUUID()
+      const stopped = await sdk
+        .verify(
+          {
+            urn: 'urn:admetos:poggle:fixture:verified',
+            suite: 'exact',
+            output: 12,
+          },
+          { key: heldKey },
+        )
+        .catch((e: unknown) => e)
+      expect(stopped).toMatchObject({
+        code: 'pending_approval',
+        key: heldKey,
+        approval: expect.stringMatching(/^apr_/),
+      })
+      const pending = await sdk.approvalStatus(stopped.approval)
+      expect(pending).toMatchObject({
+        status: 'pending',
+        tool: 'poggle_verify',
+        argumentsHash: expect.stringMatching(/^sha256:/),
+      })
+      for (const [id, role] of [
+        ['usr_reviewer01', 'member'],
+        ['usr_reviewer02', 'admin'],
+      ] as const)
+        approvals.vote(stopped.approval, {
+          principal: { kind: 'person', id, role },
+          decision: 'approve',
+          at: new Date().toISOString(),
+        })
+      expect((await sdk.approvalStatus(stopped.approval)).status).toBe('approved')
+      expect(waitpoints.calls.get(stopped.approval)?.status).toBe('held')
+      expect(policy.requests.length).toBeGreaterThanOrEqual(8)
       expect([...requestHosts]).toEqual([origin + '/api/mcp'])
       await api.post(
         '/api/v1/grants',
@@ -449,6 +559,7 @@ it.skipIf(!project)(
         headers,
       )
       expect((await read()).isError).toBe(true)
+      await expect(sdk.focus()).rejects.toHaveProperty('code')
       await verifyEventRoundTrip(command, bus.sent)
       const closed = await api.post('/auth/logout', {}, null, team.id, headers)
       expect(closed.status).toBe(200)
