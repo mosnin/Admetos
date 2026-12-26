@@ -24,6 +24,25 @@ export const catalog = [
   { id:"sulphur", name:"Sulphur", tagline:"Design interfaces on a shared canvas and compare variations.", category:"Applications", domain:null },
 ];
 
+/** Only an installed first-party Scalar can receive a workspace hint. The
+ * destination is the published Scalar web origin, independent of metadata.
+ * Scalar verifies the signed organization claim at the OAuth callback. */
+async function scalarLinks(db:Db, space:WorkspaceView["space"], installed:boolean):Promise<string> {
+  const client = installed ? await findApp(db,"scalar") : undefined;
+  const launchable = client?.firstParty && client.mcpUrl === "https://www.tryscalar.xyz/api/mcp/mcp";
+  const entry = (redirect_url:string) => "https://www.tryscalar.xyz/api/auth/admetos/login?" +
+    new URLSearchParams({org_hint:space.id,redirect_url});
+  const launch = launchable ? row({
+    title:"Open Sales desk", href:entry("/sales"), metaHtml:[esc(space.name),"Continue with Admetos"],
+  }) + row({
+    title:"Review agent access", href:entry("/settings?tab=agent"),
+    metaHtml:["Workspace keys, permissions and call history"],
+  }) : "";
+  return panel({id:"sales",label:"Scalar",bodyHtml:rows(launch + row({
+    title:"Scalar documentation", href:"https://docs.admetos.si/#product/scalar",
+  }))});
+}
+
 export async function productPage({ db, space, owner, manager, picker, hasPoggle, signInSetup }: WorkspaceView, id?:string, category?:string) {
   const installed = await listInstallations(db,space.id);
   const active = new Map(installed.map(i => [i.appId,i]));
@@ -57,6 +76,7 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
       title:product.name, answer:product.tagline, back:{label:"Products",href:back}, wide:true, stack:true,
       actionHtml:install ? primaryLink(accessLabel,manage) : registered ? primaryLink("Review installation","/install?app="+encodeURIComponent(id)+"&org="+org) : "",
       bodyHtml:picker + panel({id:"access",label:"Workspace access",bodyHtml:rows(connection)}) +
+        (id === "scalar" ? await scalarLinks(db,space,!!install) : "") +
         (scopeList ? panel({id:"permissions",label:"Granted permissions",bodyHtml:rows(scopeList)}) : "") +
         panel({id:"links",label:"Explore",bodyHtml:rows(links)}),
     }),options);
