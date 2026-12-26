@@ -1,0 +1,262 @@
+import {
+  ETAG_META, GrantRevision, IDEMPOTENCY_META, IF_MATCH_META, MANIFEST_WELL_KNOWN_PATH,
+  MCP_PROTOCOL_VERSIONS, OperationKey, RECEIPT_ID_HEADER, ReceiptId, acceptableOrigin,
+  floorRules, formatUrn, parseUrn, stableHash, strongEtag, toolAction, type PolicyAction,
+} from "@admetos/contracts";
+import type { z } from "zod";
+import { formatTraceparent, startTrace } from "./context.js";
+import { freezeJson, validateShape, type Application, type OutputOf, type ToolDefinitions } from "./definition.js";
+import { admission, type AdmissionController, type Route } from "./geometry.js";
+import { SECURITY_HEADERS } from "./headers.js";
+import { principalVerifier, type Principal, type VerifierOptions } from "./principal.js";
+import { AdmetosError, boundedInteger, deadline, isObject, parseJson, readBody } from "./transport.js";
+import { SDK_VERSION } from "./version.js";
+
+export { z } from "zod";
+export { SDK_VERSION };
+export { defineApp, type Application, type ToolDefinition, type ToolDefinitions, type InputOf, type OutputOf, type ListedTool, type ManifestInput } from "./definition.js";
+export { principalVerifier, type Principal, type VerifierOptions } from "./principal.js";
+export { AdmetosError } from "./transport.js";
+
+/** A reference for logs only. Neither a receipt header nor a successful handshake grants authority. */
+export interface AccessRequest {
+  readonly principal: Principal;
+  readonly appId: string;
+  readonly action?: PolicyAction;
+  readonly signal: AbortSignal;
+}
+
+export interface ToolContext extends AccessRequest {
+  readonly action: PolicyAction;
+  readonly grant: GrantRevision;
+  readonly route: Route;
+  readonly traceparent: string;
+  readonly receiptId?: string;
+  readonly idempotencyKey?: string;
+  readonly ifMatch?: string;
+}
+
+/** A known refusal *before* an effect. Unexpected exceptions are always ambiguous to the gateway. */
+export type RefusalCode =
+  | "forbidden" | "invalid_argument" | "precondition_failed" | "conflict"
+  | "not_found" | "idempotency_key_required" | "capacity_exhausted";
+
+export class ToolRefusal extends Error {
+  constructor(readonly code: RefusalCode) { super(code); }
+}
+
+class Tagged<T> {
+  constructor(readonly value: T, readonly tag: string) {}
+}
+
+/** Return the record's strong entity tag with an observing tool's result. */
+export function withEtag<T>(value: T, etag: string): Tagged<T> {
+  if (!strongEtag(etag)) throw new TypeError("Expected a strong HTTP entity tag");
+  return new Tagged(value, etag);
+}
+
+type Awaitable<T> = T | Promise<T>;
+export type Handlers<T extends ToolDefinitions> = {
+  [K in keyof T]: (ctx: ToolContext, input: z.output<T[K]["input"]>) => Awaitable<OutputOf<T[K]> | Tagged<OutputOf<T[K]>>>;
+};
+
+export interface AppOptions<T extends ToolDefinitions> extends VerifierOptions {
+  /**
+   * Read current installation and access, including local policy, membership
+   * and lifecycle marks. Null refuses. Check the same stamp INSIDE a write.
+   * Handshakes and discovery have no action. No result is cached here.
+   */
+  authorize(request: AccessRequest): Awaitable<GrantRevision | null>;
+  handlers: Handlers<T>;
+  admission?: AdmissionController;
+  timeoutMs?: number;
+  /** Browser origins permitted to POST directly. Defaults to none. */
+  origins?: readonly string[];
+}
+
+const INPUT_LIMIT = 256 * 1024;
+const OUTPUT_LIMIT = 1024 * 1024;
+const PAGE_SIZE = 50; // the gateway follows ten pages, manifests have at most 500 tools
+const protocol = "2025-06-18";
+const supported = new Set<string>(MCP_PROTOCOL_VERSIONS);
+const responseHeaders = { ...SECURITY_HEADERS, "cache-control": "no-store" };
+
+function empty(status: number, extra: Record<string, string> = {}): Response {
+  return new Response(null, { status, headers: { ...responseHeaders, ...extra } });
+}
+
+function answer(id: unknown, fields: object): Response {
+  const body = JSON.stringify({ jsonrpc: "2.0", id, ...fields });
+  if (new TextEncoder().encode(body).length > OUTPUT_LIMIT) return empty(500);
+  return new Response(body, { headers: { ...responseHeaders, "content-type": "application/json" } });
+}
+
+function refused(id: unknown, code: RefusalCode): Response {
+  return answer(id, { result: {
+    isError: true, content: [{ type: "text", text: code }], structuredContent: { error: { code } },
+  } });
+}
+
+/** A stateless Streamable HTTP MCP endpoint and a public discovery manifest, behind Web Request/Response. */
+export function serveApp<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<NoInfer<T>>) {
+  const { manifest, catalog, tools } = app;
+  const mcp = new URL(manifest.mcp.url);
+  const discovery = new URL(MANIFEST_WELL_KNOWN_PATH, manifest.homepage);
+  if (mcp.href === discovery.href) throw new TypeError("MCP and manifest require different URLs");
+  const timeout = boundedInteger(opts.timeoutMs ?? 10_000, 120_000);
+  const auth = principalVerifier(manifest, opts);
+  const gate = opts.admission ?? admission({ total: 64, perWorkspace: 16, perCell: 64 });
+  const origins = new Set(opts.origins);
+  const handlers = new Map(Object.entries(opts.handlers));
+  const declarations = new Map(manifest.mcp.tools.map((tool) => [tool.name, tool]));
+  if (handlers.size !== declarations.size || [...declarations.keys()].some((name) => typeof handlers.get(name) !== "function")) {
+    throw new TypeError("Provide exactly one handler for each tool");
+  }
+  if (typeof opts.authorize !== "function") throw new TypeError("A live access check is required");
+  const authorize = opts.authorize;
+
+  async function handle(req: Request, signal: AbortSignal, traceparent: string): Promise<Response> {
+    const origin = req.headers.get("origin");
+    if (origin !== null && (!acceptableOrigin(origin) || !origins.has(origin))) return empty(403);
+    if (req.method !== "POST") return empty(405, { allow: "POST" });
+    const version = req.headers.get("mcp-protocol-version");
+    if (version !== null && !supported.has(version)) return empty(400);
+    if (!/^application\/json(?:\s*;|$)/i.test(req.headers.get("content-type") ?? "")) return empty(415);
+    const token = /^Bearer (\S+)$/i.exec(req.headers.get("authorization") ?? "")?.[1];
+    let principal: Principal;
+    try {
+      principal = await auth.verify(token ?? "");
+    } catch {
+      return empty(401, { "www-authenticate": 'Bearer error="invalid_token"' });
+    }
+    let msg: unknown;
+    try {
+      msg = parseJson(await readBody(req, INPUT_LIMIT, signal));
+    } catch (error) {
+      if (error instanceof AdmetosError && error.code === "payload_too_large") return empty(413);
+      return answer(null, { error: { code: -32700, message: "Parse error" } });
+    }
+    if (!isObject(msg) || msg.jsonrpc !== "2.0" || typeof msg.method !== "string" ||
+        (msg.id !== undefined && !(typeof msg.id === "string" && msg.id.length <= 256) && !Number.isSafeInteger(msg.id))) {
+      return answer(null, { error: { code: -32600, message: "Invalid request" } });
+    }
+    const { id, method } = msg;
+    const params = msg.params === undefined ? {} : msg.params;
+    const invalid = () => answer(id, { error: { code: -32602, message: "Invalid parameters" } });
+    if (id === undefined) return empty(202); // no tool ever runs on a notification
+    if (!isObject(params)) return invalid();
+    const permitted = (name: string) => {
+      const spec = tools[name]!;
+      return (principal.kind === "person" || spec.agents === true) &&
+        spec.scopes.every((scope) => principal.scopes.includes(scope));
+    };
+
+    let action: PolicyAction | undefined;
+    let input: Record<string, unknown> | undefined;
+    let idempotencyKey: string | undefined;
+    let ifMatch: string | undefined;
+    if (method === "tools/call") {
+      const name = params.name;
+      if (typeof name !== "string" || !declarations.has(name) || !permitted(name)) return invalid();
+      const spec = tools[name]!;
+      const args = params.arguments === undefined ? {} : params.arguments;
+      input = validateShape(spec.input, args);
+      if (!input) return invalid();
+      const meta = params._meta === undefined ? {} : params._meta;
+      if (!isObject(meta)) return invalid();
+      const argument = spec.keyArgument !== undefined ? input[spec.keyArgument] : undefined;
+      const key = meta[IDEMPOTENCY_META] ?? argument;
+      if (argument !== undefined && key !== argument) return invalid();
+      if (key !== undefined) {
+        idempotencyKey = OperationKey.safeParse(key).data;
+        if (!idempotencyKey) return invalid();
+      }
+      if (meta[IF_MATCH_META] !== undefined) {
+        ifMatch = strongEtag(meta[IF_MATCH_META]);
+        if (!ifMatch || !spec.acceptsIfMatch) return refused(id, "precondition_failed");
+      }
+      const declared = declarations.get(name)!;
+      action = freezeJson(await toolAction(manifest.id, name, declared, input));
+      if (declared.target) {
+        const target = action.target && parseUrn(action.target);
+        if (!target || !manifest.objects.some((obj) => obj.kind === target.kind)) return invalid();
+      }
+      if (action.effect !== "read" && !idempotencyKey) return refused(id, "idempotency_key_required");
+      // A decision reference is not an attestation. A direct request cannot
+      // satisfy an approval obligation. Never infer a mandate from metadata.
+      if (floorRules({ principal, action }).decision !== "allow") return refused(id, "forbidden");
+    }
+    // Non-record work partitions by caller only for admission. It never
+    // becomes a storage key or confers ownership of a record.
+    const subject = action?.target ?? formatUrn(manifest.id, "principal", stableHash(JSON.stringify([principal.kind, principal.id])));
+    const ticket = gate.enter(principal.org.id, subject);
+    if (!ticket.ok) return empty(429, { "retry-after": "1" });
+    try {
+      signal.throwIfAborted();
+      const access = Object.freeze({ principal, appId: manifest.id, action, signal });
+      const grant = GrantRevision.safeParse(await authorize(access));
+      if (!grant.success || Date.now() >= principal.expiresAt * 1000) return empty(403);
+      signal.throwIfAborted();
+      if (method === "initialize") {
+        const asked = params.protocolVersion;
+        return answer(id, { result: {
+          protocolVersion: typeof asked === "string" && supported.has(asked) ? asked : protocol,
+          serverInfo: { name: manifest.id, version: SDK_VERSION }, capabilities: { tools: { listChanged: false } },
+        } });
+      }
+      if (method === "ping") return answer(id, { result: {} });
+      if (method === "tools/list") {
+        const cursor = params.cursor;
+        const available = catalog.filter((tool) => permitted(tool.name));
+        const offset = cursor === undefined ? 0 : available.findIndex((s) => s.name === cursor) + 1;
+        if (cursor !== undefined && !offset) return invalid();
+        const page = available.slice(offset, offset + PAGE_SIZE);
+        return answer(id, { result: {
+          tools: page, ...(offset + page.length < available.length ? { nextCursor: page.at(-1)!.name } : {}),
+        } });
+      }
+      if (!action || !input) return answer(id, { error: { code: -32601, message: "Method not found" } });
+      const ctx = Object.freeze({
+        ...access, action, grant: Object.freeze(grant.data), route: ticket.route, traceparent,
+        receiptId: ReceiptId.safeParse(req.headers.get(RECEIPT_ID_HEADER)).data,
+        idempotencyKey, ifMatch,
+      });
+      const output = await handlers.get(action.tool)!(ctx, freezeJson(input));
+      const tag = output instanceof Tagged ? output.tag : undefined;
+      const data = output instanceof Tagged ? output.value : output;
+      const value = validateShape(tools[action.tool]!.output, data);
+      // A broken reply can follow a committed write. Report a transport
+      // failure so the gateway returns indeterminate instead of inviting retry.
+      if (!value) return empty(500);
+      return answer(id, { result: {
+        content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value,
+        ...(tag ? { _meta: { [ETAG_META]: tag } } : {}),
+      } });
+    } catch (error) {
+      if (error instanceof ToolRefusal) return refused(id, error.code);
+      throw error;
+    } finally {
+      ticket.release();
+    }
+  }
+
+  return {
+    verify: auth.verify,
+    verifyLogoutToken: auth.verifyLogoutToken,
+    forget: auth.forget,
+    async fetch(request: Request): Promise<Response> {
+      const url = new URL(request.url);
+      if (url.href === discovery.href && request.method === "GET") return Response.json(manifest, { headers: SECURITY_HEADERS });
+      if (url.href !== mcp.href) return empty(404);
+      const traceparent = formatTraceparent(startTrace(request.headers.get("traceparent")));
+      let res: Response;
+      try {
+        res = await deadline(timeout, request.signal, (signal) => handle(request, signal, traceparent));
+      } catch (error) {
+        res = empty(error instanceof AdmetosError && ["deadline_exceeded", "aborted"].includes(error.code) ? 504 : 500);
+      }
+      res.headers.set("traceparent", traceparent);
+      return res;
+    },
+  };
+}

@@ -21,6 +21,7 @@
  * with `openSpan`.
  */
 
+import { SDK_VERSION } from "./version.js";
 import { hasCredentialPrefix } from "@admetos/contracts";
 import { axiomTracesConfig, flushLogs, logsFromEnv, type LogsEnv } from "./logs.js";
 
@@ -103,7 +104,7 @@ export const DEFAULT_MAX_BATCH = 512;
 export const DEFAULT_EXPORT_TIMEOUT_MS = 5000;
 const MAX_STRING = 256;
 const MAX_NAME = 128;
-const SCOPE = { name: "@admetos/sdk", version: "0.1.0" };
+const SCOPE = { name: "@admetos/sdk", version: SDK_VERSION };
 const KIND_CODE: Record<SpanKind, number> = { internal: 1, server: 2, client: 3, producer: 4, consumer: 5 };
 const STATUS_CODE: Record<SpanStatus, number> = { unset: 0, ok: 1, error: 2 };
 const ALLOWED = new Set<string>(SPAN_ATTRIBUTES);

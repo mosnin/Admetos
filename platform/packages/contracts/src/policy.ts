@@ -1112,3 +1112,38 @@ export async function toolsDigest(declarations: readonly ToolPolicyDeclaration[]
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(sorted)));
   return `sha256:${[...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
+
+/** SHA-256 of the arguments' canonical JSON, as `sha256:<hex>`. */
+export async function argumentsHash(args: unknown): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(args)));
+  return `sha256:${[...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * What a call does, from the app's installed manifest and nothing the caller
+ * says about it. A tool the manifest does not declare is assumed destructive
+ * and irreversible. An environment read from an argument that is missing or
+ * holds anything but a known name is production; a target that is not a URN
+ * of this app is left out.
+ */
+export async function toolAction(app: string, tool: string, declared: ToolPolicyDeclaration | undefined, args: Record<string, unknown>): Promise<PolicyAction> {
+  const effect = declared?.effect ?? UNDECLARED_TOOL.effect;
+  const env = declared?.environment;
+  const environment = typeof env === "string" ? env : env ? (PolicyEnvironment.safeParse(args[env.argument]).data ?? "production") : undefined;
+  const target = declared?.target ? ObjectUrn.safeParse(args[declared.target.argument]).data : undefined;
+  const facts = callFacts(declared, args);
+  const cardinality = callCardinality(declared, args);
+  return {
+    app,
+    tool,
+    ...(target && target.startsWith(`urn:admetos:${app}:`) ? { target } : {}),
+    effect,
+    irreversible: !declared || isIrreversibleEffect(effect) || declared.irreversible === true,
+    areas: [...new Set(declared?.areas ?? UNDECLARED_TOOL.areas)],
+    ...(environment ? { environment } : {}),
+    declared: Boolean(declared),
+    argumentsHash: await argumentsHash(args),
+    ...(facts ? { facts } : {}),
+    ...(cardinality ? { cardinality } : {}),
+  };
+}

@@ -32,7 +32,9 @@
     "./agents": "./src/agents.ts",
     "./messaging": "./src/messaging.ts",
     "./logs": "./src/logs.ts",
-    "./geometry": "./src/geometry.ts"
+    "./geometry": "./src/geometry.ts",
+    "./app": "./src/app.ts",
+    "./gateway": "./src/gateway.ts"
   },
   "files": [
     "dist",
@@ -117,6 +119,14 @@
       "./geometry": {
         "types": "./dist/geometry.d.ts",
         "default": "./dist/geometry.js"
+      },
+      "./app": {
+        "types": "./dist/app.d.ts",
+        "default": "./dist/app.js"
+      },
+      "./gateway": {
+        "types": "./dist/gateway.d.ts",
+        "default": "./dist/gateway.js"
       }
     }
   },

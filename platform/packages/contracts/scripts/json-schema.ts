@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { z } from "zod";
-import { AppManifest, CellLayout, EventEnvelope } from "../src/index.js";
+import { AppManifest, CellLayout, EventEnvelope, RecordReceipt } from "../src/index.js";
 
 const out = new URL("../../../schemas/", import.meta.url);
 const write = (name: string, schema: z.ZodType) =>
@@ -8,3 +8,4 @@ const write = (name: string, schema: z.ZodType) =>
 write("admetos.app.schema.json", AppManifest);
 write("event.schema.json", EventEnvelope);
 write("cell-layout.v1.schema.json", CellLayout);
+write("record-receipt.v1.schema.json", RecordReceipt);
