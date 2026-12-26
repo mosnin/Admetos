@@ -1,0 +1,97 @@
+{
+  "experiment": 1,
+  "sdk": "0.9.0",
+  "node": "v24.22.3",
+  "population": "6078b9e0cc5c52f998f4cd1e43c885534bec5b7eb0dd9b32d18d31e3229669b0",
+  "controls": {
+    "small": {
+      "kind": "fits",
+      "stats": {
+        "homes": 5,
+        "units": 5,
+        "peakBefore": 5,
+        "peakAfter": 5,
+        "requiredSplits": 0,
+        "overloadedHomes": 0,
+        "examples": []
+      }
+    },
+    "hot": {
+      "kind": "hold",
+      "reason": "overloaded_home",
+      "stats": {
+        "homes": 1,
+        "units": 9990000000,
+        "peakBefore": 9990000000,
+        "peakAfter": 9990000000,
+        "requiredSplits": 12,
+        "overloadedHomes": 1,
+        "examples": [
+          1
+        ]
+      }
+    }
+  },
+  "results": [
+    {
+      "weight": 1,
+      "capacity": 250000,
+      "maxNewSplits": 4096,
+      "elapsedMs": 868,
+      "startingGroups": 1,
+      "stats": {
+        "homes": 16777216,
+        "units": 1000000000,
+        "peakBefore": 1000000000,
+        "peakAfter": 245818,
+        "requiredSplits": 4095,
+        "overloadedHomes": 0,
+        "examples": []
+      },
+      "kind": "review",
+      "groups": 4096,
+      "base": 12,
+      "extra": 0,
+      "layoutSha256": "23afd595b554d875b69c7e048a30946c8828e2f86f5a1cc4dc8f0cc6f637cd3d"
+    },
+    {
+      "weight": 8991,
+      "capacity": 2500000,
+      "maxNewSplits": 4096,
+      "elapsedMs": 2086,
+      "startingGroups": 4096,
+      "stats": {
+        "homes": 16777216,
+        "units": 9990000000,
+        "peakBefore": 2905876,
+        "peakAfter": 2499995,
+        "requiredSplits": 1394,
+        "overloadedHomes": 0,
+        "examples": []
+      },
+      "kind": "review",
+      "groups": 5490,
+      "base": 12,
+      "extra": 1394,
+      "layoutSha256": "ee83effa43241208f6d2f57932e74105c5cc96ec095f8ba8ec0cbc71e4fc4eb6"
+    },
+    {
+      "weight": 8991,
+      "capacity": 2500000,
+      "maxNewSplits": 1,
+      "elapsedMs": 1514,
+      "startingGroups": 4096,
+      "stats": {
+        "homes": 16777216,
+        "units": 9990000000,
+        "peakBefore": 2905876,
+        "peakAfter": 2499995,
+        "requiredSplits": 1394,
+        "overloadedHomes": 0,
+        "examples": []
+      },
+      "kind": "hold",
+      "reason": "change_limit"
+    }
+  ]
+}
