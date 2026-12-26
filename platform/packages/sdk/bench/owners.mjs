@@ -272,8 +272,9 @@ else if (process.argv[2] === "--interrupt") {
     const interrupted = await controls(dir);
     const admission = pressure();
     const results = [];
+    const order = process.argv.includes("--reverse") ? [4, 1] : [1, 4];
     for (const [round, n] of [["independent", 5000], ["duplicates", 1000], ["race", 1000]]) {
-      for (const count of [1, 4]) results.push(await bench(dir, round, full ? n : 25, count));
+      for (const count of order) results.push(await bench(dir, round, full ? n : 25, count));
     }
     console.log(JSON.stringify({
       experiment: 1, sdk: SDK_VERSION, node: process.version, sqlite: process.versions.sqlite, workers, full,
