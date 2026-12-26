@@ -13,7 +13,7 @@ function add(schema, validator, name, value, structural = true, runtime = struct
   tests.push({ name, schema: schema + ".schema.json", structural, runtime, value });
 }
 const { AppManifest, CellLayout, EventEnvelope, InstallationSnapshot, LayoutEntry, PrincipalQuery, PrincipalDecision,
-  OwnerBinding, OwnerSplit, RecordReceipt, canonicalJson, argumentsHash } = contracts;
+  OwnerBinding, OwnerSplit, WorkloadWindow, WorkloadReport, RecordReceipt, canonicalJson, argumentsHash } = contracts;
 const app = read("packages/conformance/test/fixtures/admetos-app.json");
 const time = "2026-12-26T00:00:00.000Z";
 const now = Date.parse(time);
@@ -78,6 +78,27 @@ add("owner-split.v1", OwnerSplit, "missing copied row", { ...split, counts: { ..
 add("owner-split.v1", OwnerSplit, "outside shared row review", { ...split, review: { ...review, maxSharedRows: 2 } }, true, false);
 add("record-receipt.v1", RecordReceipt, "committed record after restart", receipt);
 add("record-receipt.v1", RecordReceipt, "version zero is not a commit", { ...receipt, version: 0 }, false);
+const window = {
+  windowVersion: 1, appId, domain: "production", snapshot: "immutable-sample-24",
+  start: now, end: now + 60_000, layout: { geometryVersion: 1, revision: 8, depth: 0, splits: [] },
+  expectedHomes: 2, maxNewSplits: 4,
+  metrics: [{ name: "records", capacity: 4, expectedUnits: 8 }, { name: "calls", capacity: 3, expectedUnits: 3 }],
+};
+const report = {
+  reportVersion: 1, windowHash: await argumentsHash({ protocol: "admetos.workload.window.v1", window }),
+  prefix: "", homes: 2, units: [8, 3], peakBefore: [8, 3], peakAfter: [4, 2],
+  overloadedHomes: 0, examples: [], requiredSplits: 1, splits: [""],
+};
+add("workload-window.v1", WorkloadWindow, "joint demand interval", window);
+add("workload-window.v1", WorkloadWindow, "unknown window version", { ...window, windowVersion: 2 }, false);
+add("workload-window.v1", WorkloadWindow, "two columns with the same name", { ...window, metrics: [window.metrics[0], window.metrics[0]] }, true, false);
+add("workload-window.v1", WorkloadWindow, "reversed time", { ...window, end: now - 1 }, true, false);
+add("workload-window.v1", WorkloadWindow, "insufficient units for claimed homes", { ...window, expectedHomes: 12 }, true, false);
+add("workload-report.v1", WorkloadReport, "two complete demand columns", report);
+add("workload-report.v1", WorkloadReport, "nonbinary range", { ...report, prefix: "x" }, false);
+add("workload-report.v1", WorkloadReport, "a missing peak", { ...report, peakAfter: [4] }, true, false);
+add("workload-report.v1", WorkloadReport, "increased peak after refinement", { ...report, peakAfter: [9, 2] }, true, false);
+add("workload-report.v1", WorkloadReport, "refinement outside the covered range", { ...report, prefix: "0", splits: ["1"] }, true, false);
 const { requestHash, ...incomplete } = receipt;
 add("record-receipt.v1", RecordReceipt, "legacy evidence without request binding", incomplete, false);
 const request = {

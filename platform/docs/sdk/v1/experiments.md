@@ -317,3 +317,37 @@ of the lost mutation or a client that cannot consume the result schema.
 Record every version-specific limitation. These tests do not establish the
 behavior of other connectors, proxies, hosted services or arbitrary JSON
 number codecs.
+
+## Follow-up protocol · joint limits and distributed evidence
+
+A population limit and an activity limit may select different groups. Test
+whether independent observers can return bounded reports over disjoint binary
+prefixes of the **same** closed interval and reconstruct the smallest legal
+refinement satisfying every resource limit simultaneously.
+
+- Require 1–8 nonnegative, safe integer resource quantities per occupied home
+  and positive capacities. Zeros in individual columns are allowed. Preserve
+  existing groups. Compare the direct fold, ordered coordinator and sibling
+  reduction trees, including empty regions and boundaries strictly inside a
+  current group. The same experiment with one column must agree with
+  `capacitySurvey`.
+- Enumerate all 26 binary cuts of eight ordered positions against a
+  two-resource grid. Include three-way pressure that every pair can satisfy.
+  Compare the full candidate, leaf count and both old and actual new peaks.
+  Check changed dimensions, holes, overlaps, reorder, duplicate ranges, bad
+  totals, stale revisions, mismatched snapshots, arithmetic overflow, exhausted
+  revision and split limits, and individual homes over limit. Never accept a
+  partial change. Keep an independent oracle for small populations.
+- Use the independently counted billion profiles and million popular profiles.
+  The first resource is one unit per profile, capacity 244,300 per group. The
+  second is one unit per profile plus another 8,990 per popular profile,
+  capacity 2,500,000. Start at depth 12. Compare the two individual plans
+  against joint limits. Recount the chosen cut from every home. Test a
+  single stream and 4,096 separate range reports crossing a JSON boundary.
+  Measure encoded report volume, work per report and the number of changes.
+  Include a five-user case and a single indivisible overloaded home.
+- Reports are private summaries from trusted workers. Require a versioned
+  scope, layout, closed snapshot, ceilings, expected global counts and a
+  complete cover even when the totals coincide by accident. Counterexamples
+  must distinguish what the coordinator can detect from what only the
+  underlying source can prove. A result is advice for review only.

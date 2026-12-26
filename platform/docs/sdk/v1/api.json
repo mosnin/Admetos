@@ -787,6 +787,8 @@
           "Wake",
           "WakeKind",
           "Wallet",
+          "WorkloadReport",
+          "WorkloadWindow",
           "WorkspaceAudit",
           "WorkspaceMember",
           "WorkspaceMembers",
@@ -1055,7 +1057,7 @@
         "fitness.d.ts": "5334816411b0f03127d0e302d7c35ebca5400742f9b0aced9a996e87bfa3f988",
         "geometry.d.ts": "aaa4b6fa64ba558171ca304e9165f128e7a4744d083084b7fca85f0b96acdcac",
         "ids.d.ts": "aed1ab3f8027ccf25a94c7a9ec3becfe91b3e4dd7575dd94bda7ca47a575dbf8",
-        "index.d.ts": "4fd747aa21042293575fa8b3720e6c0c8dfad09813b2e000906b5dacce720d4c",
+        "index.d.ts": "d9b0f174a38dca47d42d4f19dabd7872f149585bbcbf1ef638a1fde704e2bc1c",
         "knowledge.d.ts": "3227583a1011192946ac625b6503ced18e1b43afd0df6fb804f23dffe55aaae6",
         "mandates.d.ts": "3962c56b620f17b60af97dae437471ce861cd53aaf32e3b9ed5bb8adb163c7bf",
         "manifest.d.ts": "838514b863c7da70c0869ed272e0c158d732feb83193e0c7757be9226599d29e",
@@ -1077,7 +1079,8 @@
         "scrub.d.ts": "8f13687d26164db6d9378ebb2bf0310d6b34f3d692b85a9981818e2c2e794f4d",
         "setup.d.ts": "7a6e5956a6ca936e664227624f902083d8fae041404ed932d25975b994a1f529",
         "teams.d.ts": "1a1e869d2bbaf772060593ab88d71dc052297c8686bef229ca630c773406a64e",
-        "tokens.d.ts": "35ff9789585ab22e5f4ddc656bfe4d69d333710ebbc65362ed54109804e935b5"
+        "tokens.d.ts": "35ff9789585ab22e5f4ddc656bfe4d69d333710ebbc65362ed54109804e935b5",
+        "workload.d.ts": "f46a9bf81656302f8d0217e73794d8c397416a3f28ec2b52221804a587253055"
       }
     },
     "@admetos/sdk": {
@@ -1295,7 +1298,14 @@
           "LayoutEntry",
           "LayoutJournalOptions",
           "LayoutResult",
-          "layoutJournal"
+          "WorkloadOptions",
+          "WorkloadPlan",
+          "WorkloadReport",
+          "WorkloadStats",
+          "WorkloadSurvey",
+          "WorkloadWindow",
+          "layoutJournal",
+          "workloadSurvey"
         ],
         "@admetos/sdk/lifecycle": [
           "ACCESS_EVENTS",
@@ -1585,7 +1595,7 @@
         "inbox.d.ts": "8126a3607d4a0b475fc5e6b6c36d3ada608b75bbeb40d34bb5efc3b24146e176",
         "index.d.ts": "cb0322e5552ccb983f8421b304b6aab75286142080ed070158791aa6491a3965",
         "jwks.d.ts": "8a25c93de9eb203f6fda98fcdb80eaf2680f6f53cfb1c98f2d82ab40b740bdd4",
-        "layouts.d.ts": "42f113228002bdbd2a64928711ae9ab68474aa93b7f3092ba5fd6f982317e3a8",
+        "layouts.d.ts": "35572f8f237c9ca3aefe20fb98dc45765e154363e53727c488ca133146c02aac",
         "lifecycle.d.ts": "913da86d8c4edf1417e076851cf1fdffa0ca6d07cba4b66f91720146d2bfa498",
         "local-rows.d.ts": "fadf444999526e441786f0c61b4dc59936e1bc7fbe2b9574fc9222f96e3c187b",
         "logs.d.ts": "4c67d3e8aa93751e22bcb4661dc7aaa1b68e04f6a0a3f7524487a64d89b1a142",
@@ -1602,6 +1612,7 @@
         "realtime.d.ts": "a4c4f4ea106fe082754887019bc84d5552019270fcb7664fcebf986639ebc017",
         "receipts.d.ts": "863425cf536eb071d2c0bb311001ff99b0d82b120baf848873aeb3afb9ebe95d",
         "records.d.ts": "5fd45642bf8ce9b2dc4e342e6bd66c2239b6c14502b2a51209b7047f1fa1b2e0",
+        "refinement.d.ts": "3c230c7fdc8ebfcccb45992fb54677f5b01bd94c0c174d6e29d8d2bf9a4434eb",
         "safety.d.ts": "2c97d9d4f1b5ab2d7167a1cb88731f6baa9011d21a829523be073dbfd67176b2",
         "signin.d.ts": "44bc2be400bc9bbe21fc49ca890380dde272bafe31462fc50a385d7385259252",
         "spans.d.ts": "97467684fadc0f865d947a716bf457ef8e78acb9edda0a4284f2353a448aa781",
@@ -1611,7 +1622,8 @@
         "trace.d.ts": "84cb4d8f54a8b6e523b9abc848e726ce69368a297eec2d260b9f48665fe1d438",
         "transport.d.ts": "e4d3a0d8c5da51bc0be7525c63c1d330af2d2f3ab4256ade171fd0cb5a4f44cd",
         "version.d.ts": "11b77ff0388876e8fe45b9e353581715b6ee3b5073cd9c25d601826833d24b4b",
-        "webhooks.d.ts": "23b0dba8a0b5bc6505178a8987d5588507206414d783adb8a3b2e4f4493ffd44"
+        "webhooks.d.ts": "23b0dba8a0b5bc6505178a8987d5588507206414d783adb8a3b2e4f4493ffd44",
+        "workload.d.ts": "154aedfe022092c37091da8a2f1881dab738bcb6d1adedc9d1f4f90d3b447019"
       }
     },
     "@admetos/conformance": {

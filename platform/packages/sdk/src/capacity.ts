@@ -1,5 +1,6 @@
 import { HOME_BITS, MAX_CELL_SPLITS } from "@admetos/contracts/placement";
 import { geometry, type Geometry } from "./geometry.js";
+import { refinement } from "./refinement.js";
 
 export interface CapacityWindow {
   /** Positive, additive units over one closed interval. All ceilings use those same units. */
@@ -44,7 +45,8 @@ const bits = (code: number) => code.toString(2).slice(1);
  * Fold siblings as their ranges close, retaining one path plus bounded exceptions.
  */
 export function capacitySurvey(current: Geometry, window: CapacityWindow) {
-  const { depth, revision, splits } = geometry(current.layout).layout;
+  const layout = geometry(current.layout).layout;
+  const { depth, revision, splits } = layout;
   const { capacity, expectedHomes, expectedUnits, maxNewSplits } = window;
   if (![capacity, expectedHomes, expectedUnits, maxNewSplits].every(Number.isSafeInteger) ||
       capacity < 1 || expectedHomes < 0 || expectedHomes > limit || expectedUnits < expectedHomes ||
@@ -116,20 +118,8 @@ export function capacitySurvey(current: Geometry, window: CapacityWindow) {
     if (requiredSplits > maxNewSplits) return { kind: "hold", reason: "change_limit", stats };
     if (!requiredSplits) return { kind: "fits", stats };
 
-    // Encode fully split levels implicitly. The set of leaves is unchanged.
-    const all = [...existing, ...added];
-    const counts = new Uint32Array(HOME_BITS);
-    for (const prefix of all) {
-      const at = 31 - Math.clz32(prefix);
-      counts[at] = counts[at]! + 1;
-    }
-    let base = depth;
-    while (base < HOME_BITS && counts[base] === 2 ** base) base++;
-    const exceptions = all.filter((prefix) => prefix >= 2 ** base);
-    if (exceptions.length > MAX_CELL_SPLITS || revision === Number.MAX_SAFE_INTEGER) {
-      return { kind: "hold", reason: "layout_limit", stats };
-    }
-    const proposed = geometry({ geometryVersion: 1, revision: revision + 1, depth: base, splits: exceptions.map(bits) });
+    const proposed = refinement(layout, added.map(bits));
+    if (!proposed) return { kind: "hold", reason: "layout_limit", stats };
     return { kind: "review", expectedRevision: revision, proposed, stats };
   }
 

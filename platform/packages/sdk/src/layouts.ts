@@ -4,6 +4,10 @@ import { geometry, type Geometry } from "./geometry.js";
 import { storeKey, type AtomicStore, type StoreReader } from "./storage.js";
 
 export { LayoutEntry };
+export {
+  WorkloadReport, WorkloadWindow, workloadSurvey, type WorkloadOptions, type WorkloadPlan,
+  type WorkloadStats, type WorkloadSurvey,
+} from "./workload.js";
 
 export interface LayoutJournalOptions {
   /** The one authoritative transaction owner for this app and independent rollout domain. */
