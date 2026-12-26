@@ -69,11 +69,18 @@
     },
     {
       "id": "pipes",
-      "name": "Pipes",
-      "domain": null,
+      "name": "Fabric1",
+      "domain": "fabric1.si",
+      "signIn": "/login",
+      "mcp": "https://fabric1.si/api/mcp",
+      "guides": {
+        "docs": "https://docs.admetos.si/pipes",
+        "quickstart": "https://docs.admetos.si/pipes/first-project",
+        "help": "https://docs.admetos.si/pipes"
+      },
       "theme": "alfred-theme",
       "repo": "Pipes",
-      "tagline": "System design for agentic systems, visual and machine-readable.",
+      "tagline": "Design workflows, run projects with agents and measure their results.",
       "category": "Infrastructure"
     },
     {

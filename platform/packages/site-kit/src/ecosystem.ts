@@ -13,6 +13,8 @@ export interface Brand {
   mcp?: string;
   /** The product's own sign-in route (it hands off to Admetos). Defaults to /sign-in. */
   signIn?: string;
+  /** Products using a shared documentation host can publish at a subpath. */
+  guides?: { docs: string; quickstart: string; help: string };
 }
 
 export interface Company {
@@ -34,21 +36,22 @@ export function brand(id: string): Brand {
   return found;
 }
 
-/** Where each surface of a brand lives. Docs and help are subdomains; the app shares the apex. */
+/** The app shares the apex. Documentation defaults to the product's own subdomains. */
 export function hosts(b: Brand) {
   if (!b.domain) return null;
   return {
     site: `https://${b.domain}`,
     app: `https://${b.domain}`,
-    docs: `https://docs.${b.domain}`,
-    help: `https://help.${b.domain}`,
+    docs: b.guides?.docs ?? `https://docs.${b.domain}`,
+    help: b.guides?.help ?? `https://help.${b.domain}`,
   };
 }
 
-/** The docs quickstart every "get started" link points at. One path, served by the shared docs engine. */
+/** Resolve the first guide, retaining the default path on the shared docs engine. */
 export function quickstart(b: Brand): string | null {
   const h = hosts(b);
-  return h ? `${h.docs}/docs/getting-started/quickstart` : null;
+  if (!h) return null;
+  return b.guides?.quickstart ?? `${h.docs}/docs/getting-started/quickstart`;
 }
 
 /** The ecosystem strip for a footer: every other brand with a confirmed domain. */
