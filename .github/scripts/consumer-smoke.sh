@@ -6,6 +6,7 @@
 set -euo pipefail
 tarballs="$(cd "$1" && pwd)"
 fixtures="$(cd "$2" && pwd)"
+guide="$(cd "$(dirname "$0")/../../platform/docs/sdk/v1" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/consumer"
@@ -68,6 +69,19 @@ test ! -e "$work/bad"
 cd "$work/field-notes"
 npm install --no-audit --no-fund --ignore-scripts >/dev/null
 npm test
+# Compile the examples readers copy from the guide using only the packed declarations.
+node --input-type=module - "$guide" <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+for (const [name, count] of [["quickstart", 4], ["geometry", 2]]) {
+  const doc = readFileSync(process.argv[2] + "/" + name + ".md", "utf8");
+  const examples = [...doc.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
+  assert(examples.length >= count, "Missing examples in " + name);
+  writeFileSync("src/" + name + ".ts", examples.map(m => m[1]).join("\n"), { flag: "wx" });
+}
+JS
+npx --no-install tsc -p .
+node dist/geometry.js
 node --input-type=module <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

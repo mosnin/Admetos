@@ -1,0 +1,132 @@
+# Geometry v1
+
+[Architecture](README.md) · [Measured results](verification.md) · [Operating a cut](operations.md)
+
+A team should be able to start on one transactional store and keep its record names and operation semantics as it grows. The invariant is **one authoritative writer for each exact record at any instant**. An increase in traffic may change the way work is grouped, admitted and scheduled. It must never create a second ledger for a record.
+
+## Three different coordinates
+
+| Coordinate | Example | Permitted use |
+|---|---|---|
+| Record | `("org_example1","urn:admetos:demo:profile:0")` | Ownership, authorization and exact reads. The persisted version is further scoped to the installation lifetime. |
+| Home | `7,557,636` or `v1/735204` | Stable placement within an app's private namespace. Many records can share it. |
+| Cell | `""` at the root, `011100110101` at depth 12 | Capacity budgets, admission and reporting for a particular layout revision. |
+
+At any time, read and change, agent and person, retry and receipt lookup all compute the same home for the record. The actor *does* enter the operation key. Replacing the actor can change which evidence is visible without changing record placement.
+
+For example, profiles `3642` and `6899` in `org_example1` both reach `v1/2960cf`. They must have separate versions, operations and access decisions. Full-key isolation for that pair is a regression test. Authorization never depends on knowing a home name.
+
+## Coordinate function
+
+1. Take the exact verified workspace id and the exact record URN accepted by `parseUrn`. The workspace string is 1–128 JavaScript code units without C0 controls or DEL. The URN is at most 256 code units. Use the workspace **id** even if a slug or display name changes. Retain case and Unicode spelling.
+2. Serialize the ordered pair with ECMAScript `JSON.stringify([orgId, subject])`. No spaces or Unicode normalization. Iterate UTF-16 code units, including both halves of a supplementary character.
+3. Use the two unsigned 32-bit lanes of the platform's `stableHash`. With every operation modulo 2³², start `a = 0x811c9dc5` and `b = 0x01000193`. For each code unit `c` update `a = (a xor c) * 0x01000193` and `b = (b xor c) * 0x5bd1e995`.
+4. Set `x = a xor rotl32(b, 13)`. Apply the public-domain MurmurHash3 `fmix32` finalizer. Take the high 24 bits as an unsigned integer. The wire name is `v1/` followed by exactly six lowercase hexadecimal digits.
+
+```text
+x = (x xor (x >>> 16)) * 0x85ebca6b
+x = (x xor (x >>> 13)) * 0xc2b2ae35
+x =  x xor (x >>> 16)
+home = x >>> 8
+```
+
+This is a deterministic load distribution function. It offers no authentication, secrecy or protection from deliberately concentrated demand. The independent vectors include quotes, backslashes, Unicode, a change in tenant, a change in app and a collision. See `packages/sdk/test/fixtures/geometry-v1.json` and `scripts/geometry-vectors.py`.
+
+The uniform-placement planning estimate for a billion independent records is 59.6 records per home. Many orders of magnitude more logical records than groups are ordinary. The observed maximum in this particular population was 104. A 24-bit coordinate makes a complete 32-bit counter census 64 MiB. A production point lookup allocates no such table. A different width or coordinate algorithm requires a new geometry version and migration.
+
+## Grouping homes
+
+`CellLayout` is a complete binary tree represented by a **cut**. Every bit string shorter than `depth` is implicitly split. `splits` adds up to 4,096 distinct internal prefixes of length `depth` through 23. Every deeper prefix must have its parent in that set. Revision is a positive safe integer. Unknown fields, invalid bits, duplicates, gaps and attempts to split complete homes are rejected by the runtime validator.
+
+```json
+{ "geometryVersion": 1, "revision": 7, "depth": 1, "splits": ["0", "01"] }
+```
+
+```text
+                    root
+                 /        \
+                0          1          ← 1/2
+              /   \
+             00    01                 ← 00 covers 1/4
+                  /  \
+                010  011              ← each covers 1/8
+```
+
+Begin at the first `depth` bits of a zero-padded, 24-bit big-endian path. While the current prefix is internal, append one bit. The stopping prefix is the cell. Every path terminates in at most 24 decisions and has exactly one stopping prefix. No leaf can be an ancestor of another leaf, so the cells are disjoint and cover every home. Cell count is `2^depth + splits.length`. A split replaces one leaf with its two children. An explicit sibling merge reverses that grouping and still advances the revision.
+
+```ts
+import { admission, geometry, homeName } from "@admetos/sdk/geometry";
+
+const start = geometry();
+const point = start.route("org_example1", "urn:admetos:demo:profile:0");
+const first = start.split("");
+const next = first.split("0").split("01");
+if (homeName(point.home) !== "v1/735204" || next.cell(point.home) !== "011") {
+  throw new Error("Geometry v1 disagrees with the reference vector");
+}
+const gate = admission({ total: 64, perWorkspace: 8, perCell: 24 }, start);
+const ticket = gate.enter(point.orgId, point.subject);
+if (ticket.ok) {
+  try {
+    if (gate.reconfigure(1, next)) throw new Error("Changed a busy cut");
+  } finally {
+    ticket.release();
+  }
+}
+if (!gate.reconfigure(1, next)) throw new Error("Lost the expected revision");
+```
+
+`geometry()` starts with revision 1, depth zero and no exceptions. It can represent all 16,777,216 singleton cells with depth 24 and zero exceptions. Metadata scales with the explicit split count. Lookup cost depends on the input lengths and the fixed 24-bit path. Admission counters exist only for active requests. A cut can change the cell for a record. Its durable home and the data key stay fixed.
+
+## Advising a split
+
+Use one **closed observation window**. Pick a single additive unit appropriate to the bottleneck, such as writes, bytes or service microseconds. Aggregate positive demand per home, sort the distinct rows by ascending home and supply independent control totals. Define the maximum permissible units per cell and a change budget. Do not feed this planner percentages, averages or latency percentiles.
+
+```ts
+import { capacitySurvey } from "@admetos/sdk/capacity";
+
+const survey = capacitySurvey(start, {
+  capacity: 8, expectedHomes: 3, expectedUnits: 15, maxNewSplits: 2,
+});
+survey.add(0x000001, 5);
+survey.add(0x400001, 5);
+survey.add(0x800001, 5);
+const result = survey.finish();
+if (result.kind !== "review" || result.proposed.cellCount !== 3 ||
+    result.stats.peakBefore !== 15 || result.stats.peakAfter !== 5) {
+  throw new Error("Unexpected capacity recommendation");
+}
+```
+
+**Why the proposal is minimal.** For each current leaf, retaining it when its total exceeds the ceiling violates the constraint. Its split is therefore compulsory in every feasible refinement. Apply the same argument recursively. When a node fits, all its descendants fit because demand is nonnegative. Splitting it further is unnecessary. An overloaded single home has no solution within v1. This proves minimality of the *number of additional binary splits* among refinements of this cut, for the observed additive demand and ceiling. It assumes no redistribution between homes. It says nothing about minimum cost, number of servers, future demand, reclaiming cold groups or joint latency objectives.
+
+The streaming implementation closes sibling ranges as they leave the input, retains a path of 25 counters per measure, the current exceptions, a bounded proposal and up to eight hot examples. It uses O(24 × populated homes) time plus bounded layout construction and O(24 + current exceptions + change budget) auxiliary space. Sorting and collecting the input occur upstream. Total checks catch truncation. Equal totals do not prove that an observation is fresh or honest.
+
+| Decision | Operator response |
+|---|---|
+| `fits` | Leave the layout alone. Examine other resources separately. |
+| `review` | Recount independently. Inspect costs, skew, tenant fairness and headroom. Compare-and-set the proposed layout only after review. |
+| `hold/incomplete` | Rebuild the source window. Never extrapolate omitted rows silently. |
+| `hold/change_limit` or `hold/layout_limit` | No partial proposal. Use a separately reviewed staged layout or a larger uniform depth, then resurvey. |
+| `hold/overloaded_home` | Inspect the exact hot records. More cell splits cannot solve the bottleneck. |
+
+Invalid input ordering, duplicate homes, overflow or nonpositive demand throws and closes the survey. The method never modifies a running controller. For several bottlenecks evaluate independent windows on the **same** population, review a common refinement and recount every constraint. Avoid claiming a single scalar measure proves all budgets.
+
+## From one process to a fleet
+
+| Stage | Placement | What changes |
+|---|---|---|
+| Five people | One process with a dedicated SQLite connection or a small hosted owner | One root cell. No cluster controller, user directory lookup for routing or empty-shard provisioning. |
+| Many records | Fixed groups of homes assigned to independent SQLite writers, or one lazy Durable Object per home | Scale by demand. Send the request to the correct writer before a transaction starts. Keep all of a record's operations and event state together. |
+| Large population | App-specific private owner namespace, distributed ingress, bounded access projections and separate asynchronous read models | Direct one-home routing. Reconfigure admission locally and enforce global ceilings separately. Distribute membership withdrawals and reconcile lag. |
+| One dominant record | One single-writer history regardless of cell depth | Shed optional work, coalesce loss-tolerant updates, batch operations or redesign the domain into independently valid records. Preserve each required order. |
+
+A split never copies data. A move from one SQLite database to several, or a change of physical binding for a home, **is** a data migration. Fence the old writer, drain pending work, capture a complete consistent image, verify versions, receipts, inbox, schedules and grants, cut over once and deny writes at the old owner. Never dual-write or fall back to a second writer on timeout. See [the migration runbook](operations.md).
+
+### A workload budget for a billion accounts
+
+Treat the following as a sizing example. Assume 1,000,000,000 accounts, 1% active in a busy minute and three record calls per active account in that minute. That gives 500,000 calls/s on average during that minute. A 3× instantaneous burst gives 1,500,000 calls/s. At 100 ms mean service time, Little's law gives approximately 150,000 concurrent calls at sustained burst load. At 4,096 balanced cells, the mean is about 366 calls/s per cell. Each additional receipt read, approval, token exchange, CRDT room or event fan-out adds separate work. A cell may contain thousands of distinct physical writers.
+
+If 10% of the busy-minute calls are writes, 50,000 writes/s at one KiB of retained evidence per operation would generate 4.42 TB per day at that sustained rate, before indexes, backups and replication. This makes retention, archival lookup, cardinality and revocation distribution first-order design constraints. Never drop evidence and then accept an old command as new. Establish a product-specific replay horizon and a refusal rule for retired keys, or preserve exact evidence permanently. This preview implements retention and explicit erasure. It does not silently age out operation keys.
+
+Measure **per-home** contention, application permit cost, effective workspace limits and every dependency before setting an SLO. The census proves address coverage for its inputs. A commercial deployment still needs provisioned capacity, a demand trace, destructive-failure rehearsals in an isolated environment, real key sizes, a cost model and staged production evidence.

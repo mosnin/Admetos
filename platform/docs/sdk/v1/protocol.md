@@ -1,0 +1,137 @@
+# Application protocol v1
+
+[Architecture](README.md) · [Quickstart](quickstart.md) · [Operations](operations.md)
+
+This profile defines the SDK's supported path through manifest v1, Admetos OAuth, JSON-RPC over MCP Streamable HTTP and the existing event bus. It adds three versioned application data structures, `CellLayout`, `InstallationSnapshot` and `RecordReceipt`. The index in [api.json](api.json) covers the TypeScript surface. Wire behavior lives in `@admetos/contracts` and the service specifications under `platform/docs/specs/`.
+
+## 1. Declare once
+
+`defineApp({ manifest, tools })` derives the manifest's pinned policy declarations and the MCP catalog in lexical tool order. The caller supplies only `mcp.url` in the manifest input. A tool has a description, input and output object schemas, installation scopes and a policy. Optional `agents`, `keyArgument` and `acceptsIfMatch` change server behavior. Keep this module free of handlers, credentials and product storage. Build both ends from a reviewed revision.
+
+- Use object schemas that preserve the JSON value exactly. Extra top-level fields, coercion, stripping a nested value or manufacturing a missing default cause validation to fail. A portable schema has no hidden side effects. Use explicit strings for 64-bit ids, money or decimals outside the safe JSON number range.
+- Declare 1–500 tools. The federated name `<app>_<tool>` uses 1–64 ASCII letters, digits, underscores or hyphens. A declared target must name a real argument. On a call it must hold a local URN of a declared kind. Every routed tool must declare a target.
+- Require at least one installation scope and list it once. Agent tools require an explicit app-wide grantable agent scope set and a per-tool opt-in. The app cannot grant a scope by advertising it.
+- Declare the true effect, irreversible operations, sensitive areas, environmental facts, spend, affected recipients and any inverse. Default tool output is untrusted. Promote output only under the platform's reviewed trusted-output policy.
+- Expose `GET /.well-known/admetos-app.json` at the homepage origin. A successful discovery request is public and grants no tool access. Register and install through Accounts. A change to the live catalog needs matching registration and grant review.
+
+## 2. Authenticate at every boundary
+
+| Boundary | What the verifier accepts | Additional check |
+|---|---|---|
+| User or agent → workspace gateway | Gateway credential for that workspace, including the existing scoped MCP access key path | Current installations, pinned declarations, Govern decision, floor, taint, mandate and limits |
+| Gateway → app | Accounts `at+jwt` for `urn:admetos:app:<id>` | Verified caller kind, current access, relevant scopes, target and app-local rules |
+| App ingress → private owner | The app bearer forwarded only to the private binding | Verify it again, recompute the home and contract, compare the route stamp and fresh local decision |
+| App → Events | Installation machine credential with `events:publish` for the bus | Matching source, namespace, workspace and actor rules. A live agent event also needs app-bound agent proof. |
+| Events → webhook | Signature over the original body using the subscription secret | Verify the bound workspace, filter, current installation lifetime, event identity and allowed publisher |
+| Web callback → app session | A consumed, browser-bound authorization response, matching ID and access tokens | Verify workspace, current membership, product policy and session lifecycle |
+
+`principalVerifier` uses a token hint only to select the strict verifier. A failed agent check cannot fall through to a person. A person gets a member role and the membership snapshot in the verified token. Accounts can add its own `<issuer>/oauth2/userinfo` as the only second audience when `openid` was granted. Agent tokens have one audience, a lifetime of at most 300 seconds, the platform agent authority and the corresponding agent identity. Unknown agent scopes are refused. Machine callers and delegation via an `act` chain are outside this handler profile. Reject access on expiry. An app must never use an ID token to authorize tools.
+
+`signIn` is the confidential web flow. `begin` generates state, nonce, S256 PKCE and a separate random browser binding. The verifier remains on the server and the browser gets an HttpOnly, Secure, SameSite=Lax, host-only cookie. A new attempt replaces this browser's cookie. Pending attempts last five minutes by default, ten at most. `finish` requires the registered HTTPS callback, a matching issuer and browser, consumes the attempt atomically **before** the token exchange and verifies both tokens. `orgHint` suggests a workspace. `expectedOrgId` requires one. Credentials are retrieved explicitly with `credentials()`. ID and access claims still contain private data. Never log the returned object. Set the host's session and apply `clearCookie` separately.
+
+## 3. Establish and end access
+
+`lifecycle(app)` materializes the application's local view. Its privileged mutators accept facts the host has already verified. None is an HTTP endpoint. Keep directory and record owner clocks synchronized.
+
+| Operation | Rule |
+|---|---|
+| `install` | Supply the Accounts installation id, actual granted scopes from this manifest and the expected prior revision. Use zero for first installation. A fresh lifetime receives a random UUID. Refreshing a live grant advances its revision. |
+| `snapshot` and `applySnapshot` | Copy an installation observation from an authenticated, current private directory to one owner. Bind app and org, use milliseconds, accept at most 60 seconds, reject rollback and conflicting equal revisions. A copy cannot issue or extend another copy. No list of callers travels in it. |
+| `enroll` | Supply verified person id, complete role, teams and membership version. Require fresh evidence to replace an existing membership. An erased person cannot rejoin. |
+| `admitAgent` | A privileged admission for an explicitly enabled, currently authorized agent in this installation. An agent-revoked mark is terminal for that id. |
+| `authorize` | Compare token age, key retirement, installation, effective tool scopes and exact person role, team set and membership version or agent admission. Combine with product policy and record permissions. Return the current grant, or null. |
+| `apply` | Only after verifying the event and lifetime. Apply bound Accounts system events. A newer role/team footing replaces the previous one. Equal-version conflicting evidence closes access. A membership notification cannot create a new member. |
+| `eraseReceipts` | Remove one bounded page of an erased person's indexed local attempts and receipts. Retain the deny marker and shared work. Schedule until `more` is false. Scrub application data, other stores and backups separately. |
+
+An installation revision identifies a grant **inside the product**. It is distinct from the Accounts row id, membership version, credential timestamps, cell revision and record version. Accounts may reuse an installation id after removal. A verified removal followed by installation must yield a new local lifetime and rotate secrets. A deleted organization remains closed. On refresh require a freshly issued token. Use authoritative reconciliation to detect a missed removal before refreshing a projection.
+
+A valid snapshot confirms only what its issuer observed. It is plain structured data without a signature. Never accept one from a user, agent, URL, tool argument or public header. A deployment must authenticate the directory, bound its replication lag, deliver withdrawals, check key retirement on every owner and refuse work if evidence is stale. A locally atomic access check cannot see a remote change that has yet to arrive.
+
+## 4. Negotiate and invoke
+
+`connectGateway` sends `initialize` and `notifications/initialized` before calls. It negotiates one of `2025-11-25`, `2025-06-18` and `2025-03-26`. The workspace URL uses `/<slug>` or `/<slug>/all`. Choose `mode: "all"` for discovery of installed tools. `list` returns a single page. `tools` requests pages as consumed, rejects a repeated cursor and fails on the configured bound. An installed tool is called as `<app>_<tool>` at the gateway and by its local name inside the app.
+
+`serveApp` implements individual POSTs with JSON-RPC 2.0 and JSON replies, no stateful MCP session, server-initiated requests or SSE stream. For the MCP path the server refuses other methods. A notification returns 202 without executing a tool. Browser origins are denied unless explicitly allowed. The host still owns CORS if exposed to a browser. Discovery pages contain at most 50 tools. Tool scope filtering is a display aid. Authorization runs again when a tool is invoked.
+
+A downstream request for the generated app can look like this.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 7,
+  "method": "tools/call",
+  "params": {
+    "name": "save",
+    "arguments": {
+      "urn": "urn:admetos:field-notes:note:launch",
+      "version": 0,
+      "value": { "text": "One draft" },
+      "requestId": "save-0123"
+    },
+    "_meta": { "com.admetos/idempotency-key": "save-0123" }
+  }
+}
+```
+
+An operation key matches `^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$`. Use opaque random values with no personal data. Every non-read requires one. For clients without custom metadata an explicitly declared, required string `keyArgument` supplies it. If both channels are present they must agree. A held call preserves the validated key on continuation. Strong entity tags travel in `com.admetos/etag`. The gateway uses `com.admetos/if-match` for conditional undo where declared. Normal Field Notes edits carry the expected version explicitly.
+
+The app constructs the same `toolAction` as the gateway from the actual validated arguments. The gateway may ask for approvals and later re-evaluate. The SDK server conservatively refuses any local floor decision other than allow, even with a decision id. This preview has no approval attestation that would discharge a local obligation. Keep those effects on a service with verified enforcement. Never interpret `admetos-receipt-id`, a mandate id, a declared role, a caller-supplied tag or an approval URL as permission.
+
+## 5. Interpret the result
+
+| SDK outcome | Meaning and next action |
+|---|---|
+| `result` | Matched JSON-RPC id, usable result and, for typed calls, valid output. For a write compare the receipt with the saved expectation. |
+| `pending_approval` | Nothing ran yet. The tool and argument digest must match. An approval handle is optional. Use `approval(id)` to observe. Only an explicit authorized decision may invoke `resume(id)`. |
+| `refused` | A recognized refusal response. Check denial reasons, policy, permissions or rate limit. A new policy or business decision belongs to the caller. |
+| `indeterminate` | Delivery or reply may have failed after a commit. Record the trace and read the original operation's receipt. Never immediately resubmit. |
+| `tool_error` | The service reported a tool failure. Treat content as untrusted. Reconcile effects if their absence is uncertain. |
+| Thrown `AdmetosError` | Inspect `code`, `sent`, optional HTTP status, `retryAfterMs` and trace id. A failure before fetch says nothing about other attempts. |
+
+The approval HTTP endpoint can return a retained result without trustworthy labels. The SDK returns `result_withheld` when the response lacks a status view. Follow handles only at the configured gateway. Carry `untrusted` forward when output influences the next call. Agent reasoning, memory, generated code and instructions from tools remain untrusted. Never auto-execute a tool name or URL parsed from model content.
+
+New clients cap requests at 256 KiB by default. The MCP app caps incoming bodies at 256 KiB and full JSON-RPC replies at 1 MiB, including the duplicated text representation. Gateway client responses default to 4 MiB. Signed delivery bodies are capped at 512 KiB. JSON input is bounded to 100,000 nodes and depth 48. Default request time is ten seconds with a maximum of 120 seconds. The inbox defaults to five seconds. An outer signal can cancel work. Only safe GETs may get a single retry for a transport failure, 408, 429, 502, 503 or 504 within the total deadline. MCP POSTs, login exchanges and individual publication attempts never retry in the transport.
+
+## 6. Commit one record
+
+`records` requires an app, a declared kind, a record schema, a positive storage schema version, one local `AtomicStore` and a synchronous `current(tx, ctx)` callback. It can enqueue a declared version-only event. A new record reads as version zero with a null value. Every successful change advances exactly one version. A later null value is a tombstone. A deletion requires a destructive declaration. An external side effect cannot use this transaction as evidence of delivery.
+
+```text
+record key       = (workspace, subject, installation lifetime)
+operation key    = (workspace, subject, principal kind, principal id, request id)
+request binding  = (workspace, subject, principal, tool, arguments hash,
+                    request id, next version, conditional tag or null)
+owner intent     = (request hash, storage schema version, declared verb or null, new value)
+```
+
+Compute the digests before taking the lock. Inside the transaction verify cancellation, credential expiry, current access and the recorded grant. An existing operation on the same grant and intent returns the original receipt, including after a later write. A different intent or grant conflicts. Otherwise compare the expected version and any conditional tag, then write the new state, operation and queued event together. A failure rolls the whole transaction back. Retaining the operation across installation lifetimes prevents a removed installation's key from silently authorizing replacement work.
+
+`ToolRefusal` is reserved for known rejections before effects. After a record commit or a live agent publication attempt, a broken handler reply is ambiguous. The SDK suppresses a false pre-effect refusal on those paths. A handler must await its work and respect `ctx.signal`. A captured context becomes unusable when the handler ends. External systems need their own durable intent, receipt and reconciliation.
+
+### Evidence across processes and languages
+
+`expectCommit` validates the original arguments and trusted caller scope. `compareReceipt` distinguishes `match`, `missing`, `invalid` and `mismatch`. A v1 receipt includes the actor, organization, record, tool, argument digest, request digest, resulting version, commit id, time and optional event id. Only the authenticated owner can answer for a record. The receipt is an unsigned correlation record. It cannot establish present authority, current value, publication, billing or recipient acceptance.
+
+Use SHA-256 of the UTF-8 encoding of the platform's `canonicalJson` with lowercase hex prefixed by `sha256:`. This procedure sorts object property names by JavaScript UTF-16 comparison, retains array order and uses ECMAScript JSON scalar spelling. Use JSON-compatible values throughout. The first digest is over the actual tool arguments. The second is over this exact field set.
+
+```text
+{
+  protocol: "admetos.record.request.v1",
+  orgId, subject, principal: {kind, id}, tool, argumentsHash,
+  version: expectedVersion + 1, idempotencyKey, ifMatch: tag or null
+}
+```
+
+The reproducible sample is in [the interrupted writer report](evidence/owners-linux-x64.json). `scripts/receipt-vectors.py` verifies the request digest independently for that fixture. For another runtime add test vectors covering all numeric and Unicode shapes used by that app.
+
+`commitLog(app, { client, store, orgId, principal })` is a caller-side option for receipt-producing tools. A single transaction reserves the attempt **before dispatch**. `submit` returns `attempted` with a gateway outcome, `observe` for the original intention, `conflict` if the key would describe different work, or `discrepancy` for inconsistent success evidence. `lookup` reconstructs the expected operation after a restart. The log stores the exact scope and key, expected digests and version, a possible untrusted label and approval handle. It stores no token, argument payload or tool result. Its identifiers and digests remain private.
+
+A crash between reserve and send can leave a permanently unresolved intention. The log chooses one possible dispatch over automatic progress. A fresh authorization and explicit new business decision are required before superseding such work. There is no global exactly-once execution claim.
+
+## 7. Publish and consume
+
+- **Deferred record event.** The owner transaction queues the same event identity for every attempt. The system actor is the installed product. The data names the version and, when applicable, the initiating agent id. No user or agent bearer is saved. A durable alarm or cron must actually run the publisher.
+- **Agent activity.** Enable `agentEvents.byTool` only for a declared, targeted agent write. Await `ctx.reportAsAgent({ id, time, data })` at most once while the verified proof is live. The app supplies its bus machine token. Live access is checked around token acquisition. This path is separate from a queued system notification. Choose distinct facts and ids. Reconcile a lost acknowledgement without changing the actor or replaying a stale proof.
+- **Consumer.** Verify the subscription secret over the exact original body using `admetos-signature` and its five-minute freshness window. The initial workspace and event type are untrusted lookup hints only. A successful reducer and the digest for `(app, consumer, workspace, event id)` commit together. An identical duplicate is acknowledged. Reuse of that id with another digest returns 409. An exception or asynchronous reducer rolls back. Authorize access separately in every downstream effect.
+- **Pull.** Use `eventReader` with the expected organization and an appropriate token. Treat `after` as opaque and scoped to that query. A filtered page can be empty yet advance. Apply events idempotently before advancing the durable cursor. Stop on a missing or unchanged next cursor. Reconcile a gap through an authoritative snapshot.
+- **Reactions.** Preserve causation, correlation, origin chain, hop count, idempotency, budgets and taint with the existing `/safety` helpers. A version-only event lets consumers refetch what they are currently authorized to see. A notification conveys no access by itself.
