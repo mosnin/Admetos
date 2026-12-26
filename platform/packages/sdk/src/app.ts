@@ -7,6 +7,7 @@ import type { z } from "zod";
 import { liveReports, type AgentEventOptions, type AgentFact } from "./agent-events.js";
 import { formatTraceparent, startTrace } from "./context.js";
 import { freezeJson, validateShape, type Application, type OutputOf, type ToolDefinitions } from "./definition.js";
+import { hasCommit } from "./effects.js";
 import { admission, homeName, type AdmissionController, type Route } from "./geometry.js";
 import { SECURITY_HEADERS } from "./headers.js";
 import { principalVerifier, type Principal, type VerifierOptions } from "./principal.js";
@@ -343,7 +344,7 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
       if (!value) return empty(500);
       return success(id, value, tag);
     } catch (error) {
-      if (error instanceof ToolRefusal) return refused(id, error.code);
+      if (error instanceof ToolRefusal && !hasCommit(signal)) return refused(id, error.code);
       throw error;
     } finally {
       ticket.release();
@@ -360,10 +361,14 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
       if (url.href !== mcp.href) return empty(404);
       const traceparent = formatTraceparent(startTrace(request.headers.get("traceparent")));
       let res: Response;
+      const lifetime = new AbortController();
       try {
-        res = await deadline(timeout, request.signal, (signal) => handle(request, signal, traceparent));
+        res = await deadline(timeout, request.signal, (signal) => handle(request, AbortSignal.any([signal, lifetime.signal]), traceparent));
       } catch (error) {
         res = empty(error instanceof AdmetosError && ["deadline_exceeded", "aborted"].includes(error.code) ? 504 : 500);
+      } finally {
+        // A saved context must not let background work outlive its handler.
+        lifetime.abort();
       }
       res.headers.set("traceparent", traceparent);
       return res;

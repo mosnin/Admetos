@@ -2,6 +2,7 @@ import { z } from "zod";
 import { GrantRevision, OperationKey, RecordReceipt, argumentsHash, parseUrn } from "@admetos/contracts";
 import { ToolRefusal, type ToolContext } from "./app.js";
 import { freezeJson, validateShape, type Application } from "./definition.js";
+import { noteCommit } from "./effects.js";
 import { eventId } from "./events.js";
 import { address, type RecordAddress } from "./geometry.js";
 import { objectEvent } from "./objects.js";
@@ -155,7 +156,7 @@ export function records<S extends z.ZodObject>(options: RecordOptions<S>): Recor
         argumentsHash: ctx.action.argumentsHash, version,
       }, ctx.idempotencyKey!, ctx.ifMatch);
       const intent = await argumentsHash({ requestHash: binding.requestHash, schemaVersion, event: event ?? null, value: next });
-      return transaction(ctx, (tx, key, id) => {
+      const committed = transaction(ctx, (tx, key, id) => {
         const previous = tx.get(opKey);
         if (previous !== undefined) {
           const saved = Operation.parse(JSON.parse(previous));
@@ -188,6 +189,8 @@ export function records<S extends z.ZodObject>(options: RecordOptions<S>): Recor
         }
         return freezeJson(receipt);
       });
+      noteCommit(ctx.signal);
+      return committed;
     },
   };
 }

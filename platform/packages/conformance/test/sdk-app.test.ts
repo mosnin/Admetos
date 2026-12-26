@@ -4,6 +4,8 @@ import {
 } from "@admetos/contracts";
 import { defineApp, serveApp, ToolRefusal, withEtag, z, type ToolContext, type Handlers } from "@admetos/sdk/app";
 import { appAudience } from "@admetos/sdk/auth";
+import { records } from "@admetos/sdk/records";
+import { memoryStore } from "@admetos/sdk/storage";
 import { admission } from "@admetos/sdk/geometry";
 import { mockIssuer, TEST_AGENT, TEST_ORG, type MockIssuer } from "../src/issuer.js";
 import { app, manifest, urn } from "./sdk-fixture.js";
@@ -155,6 +157,28 @@ describe("SDK app contract", () => {
     } finally { release(); }
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(gate.stats().active).toBe(0);
+  });
+
+  it("closes contexts on return and never treats a post-commit refusal as permission to retry", async () => {
+    let retained!: ToolContext;
+    const db = records({
+      app, kind: "profile", schema: z.strictObject({ title: z.string() }), schemaVersion: 1,
+      store: memoryStore(), current: (_, ctx) => ctx.grant,
+    });
+    const { call, gate } = make({
+      write: async (ctx, args) => {
+        retained = ctx;
+        await db.change(ctx, args.version, { title: args.title });
+        throw new ToolRefusal("conflict");
+      },
+      read: (ctx) => ({ title: db.read(ctx).value!.title }),
+    });
+    const res = await call("write", change, { [IDEMPOTENCY_META]: "committed" });
+    expect(res.status).toBe(500);
+    expect(gate.stats().active).toBe(0);
+    expect(retained.signal.aborted).toBe(true);
+    await expect(db.change(retained, 0, { title: "First" })).rejects.toThrow();
+    expect((await call("read", { urn })).result.structuredContent).toEqual({ title: "First" });
   });
 
   it("separates known refusals from broken or uncertain replies without leaking exceptions", async () => {

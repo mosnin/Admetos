@@ -1175,6 +1175,12 @@
           "pkcePair",
           "verifyAgentToken"
         ],
+        "@admetos/sdk/capacity": [
+          "CapacityStats",
+          "CapacityWindow",
+          "CellPlan",
+          "capacitySurvey"
+        ],
         "@admetos/sdk/cards": [
           "Checkout",
           "CheckoutAnswer",
@@ -1497,14 +1503,17 @@
         "agents.d.ts": "bea8e2ec275ee7b8a4fe10e635068bb1330f2b35fa0f901b51f1511fd537d66b",
         "app.d.ts": "b0a70a5b467147e0fb83fbe94236b0c1e5c70403ea1d2ed6703f040e41cbe412",
         "auth.d.ts": "4ac5d64a916fd80a24f0b93442a41fd8d01d2f638653788ee93054c5938d42de",
+        "capacity.d.ts": "3ae008935e8401db1b3d8011c34c4bde7ae4f8207c74ce9503d9b92c557f9bcc",
         "cards.d.ts": "4d132adcdcece806c5506b7e3a84bcecccca6a5172538d31dc985cfcab1c9663",
         "connections.d.ts": "9547f9361f3b470d682e3522bc607db0e86c0ed97c903d0c80a2591a62f7130a",
         "context.d.ts": "4c88671e9ffbb8cb07bcadda7bcc3c926c86f810bfaea252f4a50dc005aed830",
         "definition.d.ts": "666f95df2355a673aeadf34e02885d98555b9084e8fbbb6263aab8a87e6611da",
+        "effects.d.ts": "43787e29a9e84101ceb5afc28a4cecf0df6c87b8ffc2c78e368f0b9e9fe3dc61",
         "events.d.ts": "820c411c85d84b70aa1dabfa0e74a9a281a8737f16a9fecf3a78f130e3c2d571",
         "gateway.d.ts": "05419c1827d4f682b2af35e8485000ba578c41ae77aabe1274c046da6acde6af",
         "geometry.d.ts": "70861aec2293284dc9852560b87218ac4e883a85a37bcd51f811d2980667efc6",
         "headers.d.ts": "a2420eddbc903957c25b48d52331ec14752a08f50aa339f060324b1320e2005e",
+        "http.d.ts": "5248fd4d25bda42b93f4f6c743271e6ba35866a6c6aa2cd0aab9be6bb67ddf0f",
         "inbox.d.ts": "8126a3607d4a0b475fc5e6b6c36d3ada608b75bbeb40d34bb5efc3b24146e176",
         "index.d.ts": "cb0322e5552ccb983f8421b304b6aab75286142080ed070158791aa6491a3965",
         "jwks.d.ts": "8a25c93de9eb203f6fda98fcdb80eaf2680f6f53cfb1c98f2d82ab40b740bdd4",
