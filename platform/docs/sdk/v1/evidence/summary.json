@@ -118,5 +118,14 @@
     "weightedGroups": 5490,
     "weightedPeakAfter": 2499995,
     "weightedPeakBefore": 2905876
+  },
+  "pythonMcp": {
+    "acceptedPerClient": 1,
+    "callsPerClient": 9,
+    "clients": [
+      "1.30.0",
+      "2.4.1"
+    ],
+    "eventsPerClient": 1
   }
 }

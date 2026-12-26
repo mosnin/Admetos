@@ -93,6 +93,12 @@ This count experiment used memory journals with sync disabled, skipped service l
 - `e2e/test/sdk-owner.test.ts` uses Miniflare, SQLite-backed Durable Objects, private roster and record bindings, concurrent requests, pressure, a reversible split and a fresh runtime on retained storage. The local fixture cannot establish hosted latency, quotas, regional behavior or recovery guarantees.
 - The generated project runs the manifest CLI, strict applicable app checks and ten delivery cases against its publisher. Non-applicable rules are printed individually. Passing the sample establishes neither a product's access policy nor its eligibility for listing.
 
+## Two independent MCP clients
+
+The official Python MCP clients [1.30.0](evidence/mcp-python-1.30.0.json) and [2.4.1](evidence/mcp-python-2.4.1.json) negotiated `2025-11-25` with a generated and installed Field Notes service. Both used their own Streamable HTTP implementation and validated the structured output. An HTTPX test transport delivered messages to the Node process over pipes. The test used a mock issuer and recording bus, with no live credentials, gateway, network socket or hosted service.
+
+Each client made nine tool calls across four sessions. After reading an empty note, the Python host computed the expected request hash including the read tag. The transport dropped the successful save reply. Neither client resent it automatically. A new agent session confirmed the receipt and a deliberate replay returned exactly the same evidence. The changed command failed with `conflict`. A fresh key and correct next version carrying the old tag failed with `precondition_failed`. A person could read the shared note and saw no agent receipt. A read-only caller saw two tools. The withdrawn agent received HTTP 403 at the fifth initialization. Two publisher drains yielded one event. Repeat with the [kit](kit.md) to check a build. This study covers one direct app, a fixed JSON subset and two client releases.
+
 ## Model and transport checks
 
 `specs/tla/SdkCommit.tla` explored 56,601 distinct states with the checked configuration. Removing the current-grant, version, operation-key, stable-owner or atomic-event guard gave the five intended counterexamples. Four reachability checks exercised races, old work, a reversal and a lost reply. The model describes a bounded state machine. It cannot certify the implementation or the scheduling and liveness of a production system.

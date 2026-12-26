@@ -30,6 +30,22 @@ npm test
 
 The generator writes a private project with the same three packages. It never registers or hosts your app. Use the `field-notes/README.md` guide in your copy to adapt the contract, permissions, storage, agent client and delivery schedule.
 
+## Optional test with a Python MCP client
+
+Run from the extracted kit root after `npm test`. This separate integration test uses Python 3.12 and Bash. The optional Python dependencies need access to a package index or preloaded wheels. They are outside the offline npm installation.
+
+```sh
+temp="$(mktemp -d)"
+for v in 1.30.0 2.4.1; do
+  python3 -m venv "$temp/$v"
+  py="$temp/$v/bin/python"
+  "$py" -m pip install --only-binary=:all: -r "checks/sdk-mcp-$v.txt"
+  "$py" -IB checks/sdk-connector.py field-notes --check architecture/evidence
+done
+```
+
+The official Python clients contact the example service over a local test pipe. They use a mock issuer, recover a lost save reply by reading its receipt, distinguish a replay from a conflict, and check agent withdrawal and event delivery. Compare against the originals before editing the starter. A different app id changes the expected receipt. Never expose the fixture or supply production credentials.
+
 ## Read next
 
 - `architecture/README.md` maps the SDK and its decisions. It contains the guide from `platform/docs/sdk/v1/` and the proposed architecture decision in `architecture/decision.md`. Source paths in the text refer to the companion source checkout.

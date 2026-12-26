@@ -198,6 +198,24 @@ def delivery():
     return dict(eventsPerTrial=n, calls=calls)
 
 
+def connectors():
+    checks = {}
+    for version, library, http in (("1.30.0", "httpx", "0.29.0"), ("2.4.1", "httpx2", "2.18.2")):
+        row = load("mcp-python-" + version)
+        check((row["mcp"], row["transport"], row["httpVersion"]) == (version, library, http), "MCP client")
+        check(row["calls"] == dict(get=3, receipt=2, save=4), "connector calls")
+        check(row["methods"] == {"initialize": 5, "notifications/initialized": 4, "tools/list": 4, "tools/call": 9},
+              "connector messages")
+        check(row["protocols"] == {"2025-11-25": 4}, "negotiated protocol")
+        check(row["lost"] == row["events"] == row["version"] == 1 and row["withdrawal"] == 403, "connector effects")
+        check(row["controls"] == ["replay", "conflict", "precondition_failed", "personal_receipt", "read_only",
+                                  "withdrawal"], "connector controls")
+        checks[version] = row["requestHash"]
+    check(set(checks.values()) == {"sha256:b857340be269b54bea41e00e8ab7758735cd55dc32bb9dacd33b805d335ac6bd"},
+          "connector receipt binding")
+    return dict(clients=list(checks), callsPerClient=9, acceptedPerClient=1, eventsPerClient=1)
+
+
 def compatibility():
     r = load("compatibility")
     trio = ["@admetos/" + name for name in ("contracts", "sdk", "conformance")]
@@ -259,14 +277,15 @@ def main():
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
-                handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility())
+                handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility(),
+                pythonMcp=connectors())
     path = BASE / "summary.json"
     output = json.dumps(data, indent=2, sort_keys=True) + "\n"
     if args.check:
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, capacity, membership, physical subdivision, bundles, compatibility, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, capacity, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":
