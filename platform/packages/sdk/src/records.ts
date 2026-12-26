@@ -12,6 +12,7 @@ import { enqueue } from "./queue.js";
 import { StoreFull, storeKey, type AtomicStore, type StoreReader, type Transaction } from "./storage.js";
 
 export { RecordReceipt, OperationKey, GrantRevision };
+export { commitLog, type Attempt, type Submission, type SubmitOptions, type CommitLogOptions } from "./attempts.js";
 export { expectCommit, compareReceipt, type ExpectedCommit, type ReceiptComparison, type CommitScope } from "./receipts.js";
 
 export interface Snapshot<T> {

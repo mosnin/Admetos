@@ -19,7 +19,7 @@ import { connectGateway } from "@admetos/sdk/gateway";
 import { memoryStore } from "@admetos/sdk/storage";
 import { Note, notes, webhook } from "../../packages/conformance/templates/notes/src/contract.js";
 import { createService, createPublisher, registry } from "../../packages/conformance/templates/notes/src/server.js";
-import { saveNote } from "../../packages/conformance/templates/notes/src/client.js";
+import { saveNote, recoverNote } from "../../packages/conformance/templates/notes/src/client.js";
 
 /**
  * The demo (docs/demo.md), end to end and offline: the real Accounts, event
@@ -512,14 +512,23 @@ describe("application SDK", () => {
     for await (const tool of client.tools()) names.push(tool.name);
     expect(names).toContain("fieldnotes_save");
     const urn = "urn:admetos:fieldnotes:note:first";
-    const saved = await saveNote(client, { orgId: owner.orgId, principal: { kind: "agent", id: AGENT.id } },
-      urn, "First note", "request-1");
+    const caller = { orgId: owner.orgId, principal: { kind: "agent" as const, id: AGENT.id }, store: memoryStore() };
+    const saved = await saveNote(client, caller, urn, "First note", "request-1");
     expect(saved).toMatchObject({
       kind: "reconciliation", saved: { kind: "indeterminate" }, evidence: { kind: "match" },
       check: { kind: "result", value: { receipt: {
         subject: urn, orgId: owner.orgId, principal: { id: AGENT.id, kind: "agent" }, version: 1,
       } } },
     });
+    expect(saves).toBe(1);
+    const other = await connectGateway({ slug: "acme", token, mode: "all", fetch: fetchGateway });
+    expect(await recoverNote(other, caller, urn, "request-1")).toMatchObject({ kind: "reconciliation", evidence: { kind: "match" } });
+    expect(await saveNote(other, caller, urn, "First note", "request-1")).toMatchObject({ kind: "reconciliation", evidence: { kind: "match" } });
+    expect(await saveNote(other, caller, urn, "New text", "request-1")).toEqual({ kind: "conflict" });
+    expect(await recoverNote(other, caller, urn, "different")).toEqual({ kind: "unknown" });
+    const logged = JSON.stringify(caller.store.snapshotForTests());
+    expect(logged).not.toContain("First note");
+    expect(logged).not.toContain(token);
     expect(saves).toBe(1);
     expect(await client.call(notes, "get", { urn })).toMatchObject({
       kind: "result", value: { version: 1, value: { text: "First note" } }, untrusted: { app: "fieldnotes", tool: "get" },
@@ -544,6 +553,8 @@ describe("application SDK", () => {
     expect(store.transaction((tx) => registry.state(tx, owner.orgId)?.status)).toBe("removed");
     expect((await listDirect()).status).toBe(403);
     expect((await client.call(notes, "get", { urn })).kind).not.toBe("result");
+    const recovered = await recoverNote(client, caller, urn, "request-1");
+    expect(recovered).toMatchObject({ kind: "reconciliation", evidence: undefined });
     expect(saves).toBe(1);
     expect(JSON.stringify(w.gatewayLog)).not.toContain(token);
   }, 15_000);

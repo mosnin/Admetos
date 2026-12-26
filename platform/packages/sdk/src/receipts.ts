@@ -4,7 +4,7 @@ import {
 import { freezeJson, validateShape, type Application, type InputOf, type ToolDefinitions } from "./definition.js";
 import { AdmetosError } from "./transport.js";
 
-const Expected = RecordReceipt.pick({
+export const Expected = RecordReceipt.pick({
   orgId: true, subject: true, tool: true, principal: true, argumentsHash: true, requestHash: true, version: true,
 });
 const Fields = Expected.omit({ requestHash: true });

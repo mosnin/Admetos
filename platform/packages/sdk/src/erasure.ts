@@ -8,7 +8,7 @@ export const erasures = (app: string) => storeKey("person-erasure", app);
 
 const prefix = [z.literal("admetos"), z.literal(1)] as const;
 const MemberKey = z.tuple([...prefix, z.literal("member"), z.string(), z.string(), z.string()]);
-const ReceiptKey = z.tuple([...prefix, z.literal("operation"), z.string(), z.string(), z.literal("person"), z.string(), OperationKey]);
+const ReceiptKey = z.tuple([...prefix, z.enum(["operation", "attempt"]), z.string(), z.string(), z.literal("person"), z.string(), OperationKey]);
 
 /** The tombstone is the job. Its schedule disappears only after the last local receipt does. */
 export function erasePage(tx: Transaction, app: string, limit: number, isErased: (org: string, person: string) => boolean) {
