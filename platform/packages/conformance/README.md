@@ -9,11 +9,11 @@ Preview 0.9.0 includes `admetos-create` alongside the existing `admetos-conforma
 ```sh
 npx --no-install admetos-create ../team-log --id team-log --origin https://log.example.org --packs ../packs
 cd ../team-log
-npm install --ignore-scripts --no-audit --no-fund
+npm install --offline --ignore-scripts --no-audit --no-fund
 npm test
 ```
 
-The generator claims a fresh directory and writes sources. It does no installation, registration or deployment. Omit `--packs` to pin the same three versions for an organization with configured registry access. Replace the sample issuer, ownership, policy, storage and delivery schedule before running a service.
+The generator claims a fresh directory and writes sources. It does no installation, registration or deployment. The kit includes three third-party dependencies under `packs/vendor/` for offline installs. A directory containing only Admetos tarballs uses npm for those dependencies. Omit `--packs` to pin the same three versions for an organization with configured registry access. Replace the sample issuer, ownership, policy, storage and delivery schedule before running a service.
 
 See the [quickstart](../../docs/sdk/v1/quickstart.md) or `architecture/quickstart.md` in the kit. Keep the checks below wired to your own handlers as the app changes.
 

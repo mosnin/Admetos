@@ -92,4 +92,13 @@ assert.equal(m.publisher.firstParty, false);
 assert.equal(m.mcp.url, "https://notes.example.org/mcp");
 assert.deepEqual(m.mcp.tools.map(t => t.name), ["get", "receipt", "save"]);
 JS
+# Check a relocatable, cold install without giving the starter an npm registry.
+# Build the kit's vendor directory separately so release artifacts stay untouched.
+mkdir "$work/packs"
+cp "$tarballs"/admetos-*.tgz "$work/packs/"
+node "$guide/../../../scripts/sdk-vendor.mjs" "$work/packs/vendor"
+"$create" "$work/offline-notes" --packs "$work/packs"
+cd "$work/offline-notes"
+npm install --offline --cache "$work/empty-cache" --ignore-scripts --no-fund --no-audit
+npm test
 echo "consumer smoke passed"

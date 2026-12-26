@@ -1,6 +1,6 @@
 # Field Notes
 
-Run `npm install` and `npm test` with Node 22 or later. After installation the test runs offline. It issues local person and agent tokens, checks the live tool catalog, repeats one save and verifies one event at the test bus. No workspace or paid services are needed.
+Use Node 22 or later. Run `npm install --offline --ignore-scripts --no-audit --no-fund` with the complete local developer kit or `npm install` with registry access. Run `npm test` offline. It issues local person and agent tokens, checks the live tool catalog, repeats one save and verifies one event at the test bus. No workspace or paid services are needed.
 
 - Edit `src/contract.ts` to change the object and tool definitions, scopes or policy. `npm run build` writes the discovery document to `dist/admetos-app.json`.
 - Connect `src/server.ts` to a Web Request/Response host. Supply the real issuer and a durable owner store. For a small deployment start with `sqliteStore` on one dedicated SQLite connection. Use `durableObjectStore` inside a SQLite-backed Durable Object when partitioning.

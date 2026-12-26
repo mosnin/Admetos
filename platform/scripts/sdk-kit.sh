@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a self-contained Admetos preview. Third-party dependencies still come from npm.
+# Assemble from the lockfile and public registry. The resulting kit installs offline.
 set -euo pipefail
 if [[ $# -ne 1 || -z "$1" ]]; then
   echo "Usage: pnpm sdk:kit <new directory>" >&2
@@ -16,12 +16,13 @@ mkdir "$dest/packs"
 for part in contracts sdk conformance; do
   (cd "packages/$part" && pnpm pack --pack-destination "$dest/packs")
 done
+node scripts/sdk-vendor.mjs "$dest/packs/vendor"
 bootstrap="$(mktemp -d)"
 trap 'rm -rf "$bootstrap"' EXIT
 (
   cd "$bootstrap"
   echo '{"private":true,"type":"module"}' > package.json
-  npm install --ignore-scripts --no-fund --no-audit "$dest"/packs/*.tgz
+  npm install --offline --ignore-scripts --no-fund --no-audit "$dest"/packs/*.tgz "$dest"/packs/vendor/*.tgz
   ./node_modules/.bin/admetos-create "$dest/field-notes" --packs "$dest/packs" --origin https://notes.example.org
 )
 cp docs/sdk/v1/kit.md "$dest/README.md"
@@ -33,7 +34,16 @@ sed 's|(../../adr/0079-application-sdk.md)|(decision.md)|g' docs/sdk/v1/README.m
 cp scripts/verify-kit.mjs "$dest/verify.mjs"
 (
   cd "$dest/field-notes"
-  npm install --package-lock-only --ignore-scripts --no-fund --no-audit
+  npm install --offline --package-lock-only --ignore-scripts --no-fund --no-audit
+  node --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const { packages } = JSON.parse(readFileSync("package-lock.json", "utf8"));
+for (const [name, pkg] of Object.entries(packages)) {
+  if (!name) continue;
+  assert(pkg.resolved.startsWith("file:../packs/") && pkg.integrity.startsWith("sha512-"), name);
+}
+JS
   cd ..
   node verify.mjs --record
   node verify.mjs

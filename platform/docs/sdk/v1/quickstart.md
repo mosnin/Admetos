@@ -17,11 +17,11 @@ pnpm sdk:kit ../../admetos-kit
 cd ../../admetos-kit
 node verify.mjs
 cd field-notes
-npm ci --ignore-scripts --no-fund --no-audit
+npm ci --offline --ignore-scripts --no-fund --no-audit
 npm test
 ```
 
-The kit builds all three packages, checks their API and wire schemas, packs them and runs the installed generator. Only public third-party dependencies need npm access. The generated project has a lockfile and relative `file:` dependencies on its sibling `packs/`. Move the parent directory as a unit.
+The kit builds all three packages, checks their API and wire schemas, packs them and runs the installed generator. Building the kit requires the pinned third-party packages from npm or a populated cache. Their archives are checked against the workspace lockfile and included in `packs/vendor/` with licences. The generated project has a lockfile and relative `file:` dependencies on its sibling `packs/`. It installs and runs offline. Move the parent directory as a unit.
 
 The test prints `One saved note, one receipt and one event.` The local issuer supplies app tokens for a person and an agent. The second identical save returns the first receipt. A test bus records one notification. The suite runs the real handlers against signed deliveries, removal, role changes and erasure. It also drives a scheduled publisher through controlled outages, rejection and redrive. The 422 and 503 log records are intentional fixtures. The final manifest check reads `dist/admetos-app.json`.
 
@@ -32,11 +32,11 @@ From the installed `field-notes/` directory, generate a sibling project.
 ```sh
 npx --no-install admetos-create ../team-log --id team-log --origin https://log.example.org --packs ../packs
 cd ../team-log
-npm install --ignore-scripts --no-audit --no-fund
+npm install --offline --ignore-scripts --no-audit --no-fund
 npm test
 ```
 
-Pick a non-reserved lowercase slug, an HTTPS origin you control and a new directory. The generator writes files without installing, registering or publishing anything. Omitting `--packs` pins the three matching package versions for an organization with a configured registry.
+Pick a non-reserved lowercase slug, an HTTPS origin you control and a new directory. The generator writes files without installing, registering or publishing anything. With the full kit, `--packs` includes the local compiler and runtime dependencies. A packs directory with just the Admetos tarballs uses npm for external dependencies. Omitting `--packs` pins the three matching Admetos versions for an organization with a configured registry.
 
 | File in the generated application | First change |
 |---|---|

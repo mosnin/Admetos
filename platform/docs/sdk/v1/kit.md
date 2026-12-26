@@ -7,11 +7,11 @@ Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the 
 ```sh
 node verify.mjs
 cd field-notes
-npm ci --ignore-scripts --no-audit --no-fund
+npm ci --offline --ignore-scripts --no-audit --no-fund
 npm test
 ```
 
-The three Admetos packages are local tarballs. Keep `packs/` next to `field-notes/`. The first install needs the public npm registry or a populated cache for the remaining dependencies. After installation the tests need no network, account, secret, cloud resources or payment. The checksum inventory detects changes to these files. It cannot authenticate their origin.
+Keep `packs/` next to `field-notes/`. The three Admetos tarballs and their three external dependencies install from local files, even with an empty npm cache. No network, account, secret, cloud resources or payment are needed. `packs/vendor/NOTICE.md` lists versions, licences and integrity values. The file inventory detects changes. It cannot authenticate the source.
 
 A successful run prints `One saved note, one receipt and one event.`, checks the app and its publisher, and validates `dist/admetos-app.json`. The delivery tests deliberately cause failed requests to a local test bus. Look for the ten passing `delivery.` lines at the end.
 
@@ -22,7 +22,7 @@ From `field-notes/` after the install, choose a fresh directory and a non-reserv
 ```sh
 npx --no-install admetos-create ../team-log --id team-log --origin https://log.example.org --packs ../packs
 cd ../team-log
-npm install --ignore-scripts --no-audit --no-fund
+npm install --offline --ignore-scripts --no-audit --no-fund
 npm test
 ```
 
