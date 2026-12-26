@@ -22,4 +22,12 @@ This is an Admetos service binding. Only the Poggle platform Worker is a caller.
 6. Check `https://poggle.admetos.si/api/ready`, a fresh sign-in at the Admetos issuer and the aggregate acknowledgement after the minute closes. The readiness response checks the directory and service bindings. It does not exercise an individual membership or app installation.
 7. Roll back code with a previous Worker version and keep both databases and the Durable Object namespace. Decline incompatible writes before deploying an older protocol. Do not drop a table or session namespace as a rollback step.
 
+## Outcome windows
+
+The receiver reads both formats. Version 1 contains traffic bins. Version 2 adds a sorted list of numeric facts to the signed-off digest input. The list of valid counters is closed in `src/metrics.ts`. An event-only minute can omit traffic. Unknown dimensions, duplicate bins and changed retries cannot produce a new acknowledgement. A digest is an integrity check against readback through the private binding. External verification uses Poggle's separate signed evidence.
+
+Deploy the compatible receiver before adding a sender counter. Keep the receiver compatible while any new-format windows could remain unsent. During a rollback restore the public sender first. Verify a real closed minute with `POGGLE_METRICS_E2E=1` and `POGGLE_RUNTIME` set for the cross-repository test. The test compares the local digest to the D1 record and confirms the workspace owner can read the aggregate without exposing the test task body.
+
+Use the session's server-resolved workspace to partition every report. Never accept a client-selected partition. The open minute and current slot, budget, review and tool pressure remain in the workspace object. The receiver serves only acknowledged history in bounded pages. Durations are measured at the request boundary and assigned to each item. A failed request can contribute to traffic counts while changing no operational fact.
+
 Grant audit and proof retention are distinct from aggregate retention. A workspace's activity setting applies to operational checkpoint and preference events only. Expired or revoked grant metadata is retained for audit. Directory access, retention approval and production sign-in are operational controls that need ongoing review.
