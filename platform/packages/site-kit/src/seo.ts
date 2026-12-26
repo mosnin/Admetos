@@ -133,7 +133,11 @@ export function llmsTxt(b: Brand, summary: string, sections: LlmsSection[]): str
   const h = hosts(b);
   const abs = (href: string) => (h && href.startsWith("/") ? `${h.site}${href}` : href);
   const out = [`# ${b.name}`, "", `> ${b.tagline ?? summary}`, "", summary, ""];
-  if (b.mcp) out.push(`Agents connect over MCP at ${b.mcp}.`, "");
+  if (b.mcp) {
+    if (b.guides?.agentSetup) {
+      out.push(`Read [agent setup](${b.guides.agentSetup}) for access to ${b.mcp}. Check tools/list for the current grant.`, "");
+    } else out.push(`Agents connect over MCP at ${b.mcp}.`, "");
+  }
   if (h) out.push(`Docs: ${h.docs}`, "");
   for (const s of sections) {
     if (!s.links.length) continue;

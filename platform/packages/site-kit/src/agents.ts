@@ -21,7 +21,9 @@ export interface AgentInstall {
 const slug = (b: Brand) => b.id.replace(/[^a-z0-9-]/g, "");
 
 export function agentInstalls(b: Brand): AgentInstall[] | null {
-  if (!b.mcp) return null;
+  // With a scoped key or workspace grant, a command containing the server
+  // URL alone would imply working access. Send users through setup instead.
+  if (!b.mcp || b.guides?.agentSetup) return null;
   const url = b.mcp;
   const name = slug(b);
   return [
