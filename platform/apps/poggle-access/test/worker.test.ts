@@ -150,7 +150,7 @@ it.skipIf(!project)(
           key: crypto.randomUUID(),
           name: 'Verifier',
           project: projects.body.data.id,
-          permissions: ['read', 'verify'],
+          permissions: ['read', 'verify', 'observe'],
           hours: 2,
         },
         null,
@@ -158,6 +158,7 @@ it.skipIf(!project)(
         headers,
       )
       expect(grant.status).toBe(200)
+      expect(grant.body.data.grant.permissions).toContain('observe')
       const token = grant.body.data.secret
       expect((await api.command('focus', {}, token, undefined, team.id)).status).toBe(200)
       const scopeCheck = await api.post('/api/v1/library', { action: 'status' }, null, team.id, headers)
@@ -220,7 +221,7 @@ it.skipIf(!project)(
         read: true,
         write: true,
       })
-      expect(liveCatalog.pinned).toEqual(expect.arrayContaining(['claim', 'view', 'propose']))
+      expect(liveCatalog.pinned).toEqual(expect.arrayContaining(['claim', 'view', 'propose', 'sample']))
       expect(JSON.stringify(liveCatalog)).not.toContain('govern')
       const runner = 'agt_lab_poggle_01'
       const ticket = await tokenRequest(

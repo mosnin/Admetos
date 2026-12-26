@@ -14,7 +14,7 @@ export const scope = 'openid offline_access org:read context:read context:write'
 export const capabilities = ['read', 'work', 'plan', 'verify'] as const
 // Browser capabilities stay stable across releases so existing operation
 // receipts retain the exact authority under which they were committed.
-export const grantCapabilities = [...capabilities, 'propose'] as const
+export const grantCapabilities = [...capabilities, 'propose', 'observe'] as const
 export type Capability = (typeof grantCapabilities)[number] | 'witness'
 export type Actor = {
   org: string
@@ -25,6 +25,7 @@ export type Actor = {
   name: string
   kind: 'person' | 'agent'
   browser: boolean
+  grantVersion: number
   expires: number
   permissions: Capability[]
   project?: string

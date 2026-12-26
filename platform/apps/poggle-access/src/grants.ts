@@ -305,6 +305,7 @@ export async function resolveToken(env: Env, token: string, now = Date.now()): P
     workspace: current.name,
     personal: !!current.personal,
     kind: 'agent',
+    grantVersion: grant.membership_version,
     role: 'agent',
     browser: false,
     name: grant.name,

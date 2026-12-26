@@ -244,6 +244,7 @@ export async function browserIdentity(
       actor: 'user:' + claims.sub,
       name: account.username || 'Member',
       kind: 'person',
+      grantVersion: account.version,
       permissions: [...capabilities],
       gateway,
       browser: true,
