@@ -135,7 +135,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
   };
 }
 
-function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels; decisions?: boolean } = {}) {
+function world(opts: { catalogStatus?: number; hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels; decisions?: boolean } = {}) {
   const seen: Seen[] = [];
   const logs: Record<string, unknown>[] = [];
   const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "slow" };
@@ -202,6 +202,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
     const verifyGatewayToken = async (token: string) =>
       (await jwtVerify(token, jwks, { issuer: ISSUER, audience: MCP_AUDIENCE, typ: "at+jwt" })).payload;
     if (url.pathname === "/mcp/apps") {
+      if (opts.catalogStatus) return Response.json({ error: "private upstream details" }, { status: opts.catalogStatus });
       const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";
       const ok = await verifyGatewayToken(bearer).catch(() => undefined);
       if (!ok) return Response.json({ error: "invalid_token" }, { status: 401 });
@@ -471,6 +472,35 @@ describe("sign-in", () => {
       expect(res.status).toBe(401);
       expect(res.headers.get("www-authenticate")).toContain('error="invalid_token"');
     }
+  });
+
+  it("challenges a previously valid token refused by Accounts at catalog lookup", async () => {
+    const token = await agentToken();
+    for (const status of [401, 403]) {
+      const h = world({ catalogStatus: status });
+      for (const slug of ["acme", "acme/all"]) {
+        const { res, json } = await h.rpc(token, "tools/call", { name: "operate_complete_task", arguments: {} }, slug);
+        expect(res.status).toBe(status);
+        expect(res.headers.get("cache-control")).toBe("no-store");
+        expect(res.headers.get("www-authenticate")).toContain("oauth-protected-resource/" + slug);
+        expect(res.headers.get("www-authenticate")).toContain(status === 401 ? "invalid_token" : "insufficient_scope");
+        expect(JSON.stringify(json)).not.toContain("private upstream");
+      }
+      expect((await h.rpc(token, "tools/list")).res.status).toBe(status);
+      expect(h.exchanges).toHaveLength(0);
+      expect(h.connected).toHaveLength(0);
+    }
+  });
+
+  it("distinguishes a catalog outage from a revoked principal without dispatch", async () => {
+    const h = world({ catalogStatus: 500 });
+    const { res, json } = await h.rpc(await personToken(), "tools/list");
+    expect(res.status).toBe(503);
+    expect(res.headers.get("www-authenticate")).toBeNull();
+    expect(res.headers.get("retry-after")).toBe("5");
+    expect(json).toMatchObject({ id: 7, error: { code: -32603 } });
+    expect(JSON.stringify(json)).not.toContain("private upstream");
+    expect(h.exchanges).toHaveLength(0);
   });
 
   it("refuses another org's token at this address", async () => {

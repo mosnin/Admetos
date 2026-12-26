@@ -431,8 +431,21 @@ export function createGateway(deps: GatewayDeps) {
     );
   }
 
+  // A signed token can still be within its lifetime after Accounts revokes
+  // its principal. Keep this distinct from a temporary directory outage.
+  class CatalogFailure extends Error {
+    constructor(readonly status: 401 | 403 | 503) {
+      super("Workspace catalog unavailable");
+    }
+  }
   async function catalog(token: string): Promise<CatalogApp[]> {
-    return deps.accounts.catalog(token, AbortSignal.timeout(t.accounts));
+    try {
+      return await deps.accounts.catalog(token, AbortSignal.timeout(t.accounts));
+    } catch (err) {
+      if (err instanceof TokenRequestError && err.code === "invalid_token") throw new CatalogFailure(401);
+      if (err instanceof TokenRequestError && err.code === "http_403") throw new CatalogFailure(403);
+      throw new CatalogFailure(503);
+    }
   }
 
   /** The app's tools this caller may use, filtered by the downstream token's scopes. Cached briefly. */
@@ -1866,7 +1879,17 @@ export function createGateway(deps: GatewayDeps) {
     }
     // Notifications and responses get no answer.
     if (m.id === undefined || m.id === null || typeof m.method !== "string") return new Response(null, { status: 202 });
-    return handleRpc(caller, bearer, m, mode);
+    try {
+      return await handleRpc(caller, bearer, m, mode);
+    } catch (err) {
+      if (!(err instanceof CatalogFailure)) throw err;
+      if (err.status === 401) return challenge(path, 401, "invalid_token", "Accounts no longer accepts this token");
+      if (err.status === 403) return challenge(path, 403, "insufficient_scope", "Accounts refused workspace access");
+      return Response.json(
+        { jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "The workspace catalog is temporarily unavailable." } },
+        { status: 503, headers: { "cache-control": "no-store", "retry-after": "5" } },
+      );
+    }
   }
 
   /** `<slug>` or `<slug>/all`; anything else is not an address. */
