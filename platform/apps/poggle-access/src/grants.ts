@@ -158,6 +158,7 @@ export async function control(env: Env, identity: BrowserIdentity, a: GrantActio
   const digest = secret ? await hash(secret) : null
   const expires = now + a.hours * 3600000
   const perms = [...new Set(a.permissions)]
+  allow(!perms.includes('invoke') || perms.includes('work'), 400, 'work_required')
   // A completed issuance cannot be replayed to retrieve its secret. The
   // listing exposes the grant id so a lost creation can be revoked safely.
   const saved = await db

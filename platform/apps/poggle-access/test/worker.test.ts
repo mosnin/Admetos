@@ -221,7 +221,9 @@ it.skipIf(!project)(
         read: true,
         write: true,
       })
-      expect(liveCatalog.pinned).toEqual(expect.arrayContaining(['claim', 'view', 'propose', 'sample']))
+      expect(liveCatalog.pinned).toEqual(
+        expect.arrayContaining(['claim', 'view', 'propose', 'sample', 'tool_call']),
+      )
       expect(JSON.stringify(liveCatalog)).not.toContain('govern')
       const runner = 'agt_lab_poggle_01'
       const ticket = await tokenRequest(
@@ -255,7 +257,7 @@ it.skipIf(!project)(
         key: crypto.randomUUID(),
         name: 'Govern verifier',
         project: projects.body.data.id,
-        permissions: ['read', 'work', 'verify'],
+        permissions: ['read', 'work', 'verify', 'invoke'],
         hours: 2,
         subject: 'agent:' + runner,
       }
