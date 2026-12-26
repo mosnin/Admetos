@@ -24,9 +24,10 @@ def load(name):
 def placement():
     original = load("geometry-linux-x64")
     repeated = load("geometry-placement-v1")
+    offline = load("geometry-offline-node22")
     cpp = load("geometry-crosscheck")
     catalog = []
-    for run in (original, repeated):
+    for run in (original, repeated, offline):
         check(run["homeBits"] == 24 and run["layout"]["depth"] == 12 and run["split"] == "0" * 12, "geometry")
         rows = []
         for row in run["rows"]:
@@ -37,7 +38,8 @@ def placement():
             if b["mean"] >= 1000 and row["mode"] == "team":
                 check(b["max"] < 2 * b["mean"], "uniform population regression")
         catalog.append(rows)
-    check(catalog[0] == catalog[1], "population changed on second SDK pass")
+    check(catalog[0] == catalog[1] == catalog[2], "population changed between SDK passes")
+    check(offline["node"].startswith("v22.") and repeated["node"].startswith("v24."), "cross-runtime comparison")
     rows = catalog[0]
     million = [r for r in rows if r["users"] == 10**6 and r["mode"] == "team"]
     check([r["parts"] for r in million] == [1, 3], "missing partition comparison")
@@ -77,7 +79,7 @@ def placement():
         "groupMean": big["before"]["mean"], "excessPercent": round((big["before"]["max"] / big["before"]["mean"] - 1) * 100, 6),
         "prefixChanges": big["prefixChanges"], "moduloChanges": big["moduloChanges"],
         "weightedPeakBefore": weighted["stats"]["peakBefore"], "weightedPeakAfter": weighted["stats"]["peakAfter"],
-        "weightedGroups": weighted["groups"],
+        "weightedGroups": weighted["groups"], "sdkCensuses": len(catalog),
     }
 
 
@@ -139,6 +141,35 @@ def access():
     return dict(lookups=r["regular"]["lookups"], memberships=r["rosterRows"], fullReplicas=r["fullReplicaRowsCalculated"])
 
 
+def handoff():
+    r = load("handoff-linux-x64")
+    check((r["journal"], r["synchronous"], r["initialRecords"], r["owners"]) == ("DELETE", "FULL", 5, 4),
+          "physical settings")
+    ids = [*range(4101), 6899]
+    positions = {i: home("org_example1", f"urn:admetos:demo:profile:{i}") for i in ids}
+    check(positions[3642] == positions[6899], "missing coordinate collision")
+    owners = [sum(1 for n in positions.values() if n >> 22 == j) for j in range(4)]
+    shared = 5
+    expected = [3*count + shared + (2 if j == positions[2] >> 22 else 0) for j, count in enumerate(owners)]
+    check(r["documentsByOwner"] == owners and r["rowsByOwner"] == expected, "physical distribution")
+    check(r["counts"] == dict(record=len(ids), operation=len(ids)+1, event=len(ids)+1), "local rows")
+    check(r["accessBefore"] == shared and r["accessAfter"] == shared * 4, "access copy accounting")
+    original = sum(expected) - 3*shared
+    check(r["unchangedRows"] == original, "comparison coverage")
+    before, after = r["interruption"]["before"], r["interruption"]["after"]
+    check(before == dict(source=original, children=[0, 0], decided=False), "rollback after interruption")
+    check(after == dict(source=0, children=[sum(expected[:2])-shared, sum(expected[2:])-shared], decided=True),
+          "split after lost result")
+    check(r["readable"] == len(ids)-1 and r["erasedReceipts"] == 1, "erasure after move")
+    check(r["replayed"] == sum(i != 4100 and (i % 97 == 0 or i in (2, 3642, 6899)) for i in ids), "replay")
+    check(r["firstCollisionVersion"] == r["tombstoneVersion"] == 2 and r["secondCollisionVersion"] == 1,
+          "independent records")
+    check(r["published"] == len(ids)+2 and r["redriven"] == 1, "post-move delivery")
+    check(set(r["refused"]) == {"active_claim", "access_copy_limit", "retired_writer", "erased_member", "revoked_agent"},
+          "handoff controls")
+    return dict(records=len(ids), compared=original, owners=owners, accessCopies=r["accessAfter"], replayed=r["replayed"])
+
+
 def delivery():
     r = load("delivery-linux-x64")
     n, cap = r["events"], r["limit"]
@@ -171,14 +202,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery())
+    data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
+                handoff=handoff())
     path = BASE / "summary.json"
     output = json.dumps(data, indent=2, sort_keys=True) + "\n"
     if args.check:
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified two SDK censuses, independent counts, capacity, membership, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, capacity, membership, physical subdivision, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":

@@ -25,6 +25,18 @@
     "memberships": 10000
   },
   "evidenceVersion": 1,
+  "handoff": {
+    "accessCopies": 20,
+    "compared": 12313,
+    "owners": [
+      1041,
+      1015,
+      1026,
+      1020
+    ],
+    "records": 4102,
+    "replayed": 46
+  },
   "owners": {
     "calls": 224000,
     "independent": {
@@ -88,6 +100,7 @@
     "moduloChanges": 999755753,
     "prefixChanges": 244247,
     "profiles": 1000000000,
+    "sdkCensuses": 3,
     "weightedGroups": 5490,
     "weightedPeakAfter": 2499995,
     "weightedPeakBefore": 2905876

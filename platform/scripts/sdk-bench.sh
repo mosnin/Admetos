@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 bench="$1"
 shift
-case "$bench" in geometry|owners|capacity|directory|delivery) ;; *) echo "unknown SDK benchmark" >&2; exit 2;; esac
+case "$bench" in geometry|owners|capacity|directory|delivery|handoff) ;; *) echo "unknown SDK benchmark" >&2; exit 2;; esac
 dir="$(mktemp -d)"
 trap 'rm -rf "$dir"' EXIT
 pnpm --filter @admetos/contracts --filter @admetos/sdk run build >&2
