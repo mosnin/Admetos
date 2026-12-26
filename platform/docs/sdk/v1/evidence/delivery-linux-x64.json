@@ -1,0 +1,180 @@
+{
+  "experiment": 1,
+  "sdk": "0.9.0",
+  "node": "v24.22.3",
+  "events": 4096,
+  "limit": 100,
+  "cases": [
+    {
+      "name": "local",
+      "owners": 1,
+      "workspaces": 1,
+      "rows": [
+        4096
+      ],
+      "trials": [
+        {
+          "batchSize": 1,
+          "sweeps": 41,
+          "tokens": 4096,
+          "posts": 4096,
+          "checks": 8192,
+          "accepted": 4096,
+          "sizes": {
+            "1": 4096
+          },
+          "largest": 1,
+          "peakBytes": 449
+        },
+        {
+          "batchSize": 16,
+          "sweeps": 41,
+          "tokens": 286,
+          "posts": 286,
+          "checks": 8192,
+          "accepted": 4096,
+          "sizes": {
+            "4": 40,
+            "16": 246
+          },
+          "largest": 16,
+          "peakBytes": 7004
+        },
+        {
+          "batchSize": 100,
+          "sweeps": 41,
+          "tokens": 41,
+          "posts": 41,
+          "checks": 8192,
+          "accepted": 4096,
+          "sizes": {
+            "96": 1,
+            "100": 40
+          },
+          "largest": 100,
+          "peakBytes": 43712
+        }
+      ]
+    },
+    {
+      "name": "dispersed",
+      "owners": 8,
+      "workspaces": 1,
+      "rows": [
+        530,
+        508,
+        486,
+        528,
+        520,
+        506,
+        525,
+        493
+      ],
+      "trials": [
+        {
+          "batchSize": 1,
+          "sweeps": 46,
+          "tokens": 4096,
+          "posts": 4096,
+          "checks": 8192,
+          "accepted": 4096,
+          "sizes": {
+            "1": 4096
+          },
+          "largest": 1,
+          "peakBytes": 449
+        },
+        {
+          "batchSize": 16,
+          "sweeps": 46,
+          "tokens": 288,
+          "posts": 288,
+          "checks": 8192,
+          "accepted": 4096,
+          "sizes": {
+            "4": 39,
+            "6": 2,
+            "8": 1,
+            "9": 1,
+            "12": 1,
+            "13": 1,
+            "14": 1,
+            "16": 242
+          },
+          "largest": 16,
+          "peakBytes": 7004
+        },
+        {
+          "batchSize": 100,
+          "sweeps": 46,
+          "tokens": 46,
+          "posts": 46,
+          "checks": 8192,
+          "accepted": 4096,
+          "sizes": {
+            "6": 1,
+            "8": 1,
+            "20": 1,
+            "25": 1,
+            "28": 1,
+            "30": 1,
+            "86": 1,
+            "93": 1,
+            "100": 38
+          },
+          "largest": 100,
+          "peakBytes": 43712
+        }
+      ]
+    },
+    {
+      "name": "alternating",
+      "owners": 1,
+      "workspaces": 2,
+      "rows": [
+        4096
+      ],
+      "trials": [
+        {
+          "batchSize": 1,
+          "sweeps": 41,
+          "tokens": 4096,
+          "posts": 4096,
+          "checks": 8192,
+          "accepted": 4096,
+          "sizes": {
+            "1": 4096
+          },
+          "largest": 1,
+          "peakBytes": 449
+        },
+        {
+          "batchSize": 16,
+          "sweeps": 41,
+          "tokens": 4096,
+          "posts": 4096,
+          "checks": 8192,
+          "accepted": 4096,
+          "sizes": {
+            "1": 4096
+          },
+          "largest": 1,
+          "peakBytes": 449
+        },
+        {
+          "batchSize": 100,
+          "sweeps": 41,
+          "tokens": 4096,
+          "posts": 4096,
+          "checks": 8192,
+          "accepted": 4096,
+          "sizes": {
+            "1": 4096
+          },
+          "largest": 1,
+          "peakBytes": 449
+        }
+      ]
+    }
+  ]
+}

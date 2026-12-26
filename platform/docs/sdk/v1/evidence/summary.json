@@ -1,4 +1,24 @@
 {
+  "delivery": {
+    "calls": {
+      "alternating": {
+        "1": 8192,
+        "100": 8192,
+        "16": 8192
+      },
+      "dispersed": {
+        "1": 8192,
+        "100": 92,
+        "16": 576
+      },
+      "local": {
+        "1": 8192,
+        "100": 82,
+        "16": 572
+      }
+    },
+    "eventsPerTrial": 4096
+  },
   "directory": {
     "fullReplicas": 640000,
     "lookups": 40000,

@@ -59,6 +59,20 @@ Across independent writes, duplicate deliveries and version races there were **2
 
 The [pre-binding trial](evidence/owners-before-intent.json), [bound-receipt trial](evidence/owners-linux-x64.json) and [first indexed trial](evidence/owners-indexed-linux-x64.json) preserve the development sequence. The first indexed measurement overlapped other compilation. The row checker was corrected to count the newly added erasure index separately from queued events. The paired trials use the corrected checker.
 
+## Publisher request counts
+
+The [delivery experiment](evidence/delivery-linux-x64.json) committed 4,096 independent changes for each workload. Each trial started from a copy of the same closed SQLite files for that workload. The public publisher drained up to 100 events per sweep. The columns count **machine token and publish calls combined** against an in-process recorder. Every trial checked 8,192 individual grants and confirmed all 4,096 distinct ids in due order within each owner.
+
+| Workload | One per request | Up to 16 | Up to 100 |
+|---|---:|---:|---:|
+| One workspace on one owner | 8,192 | 572 | 82 |
+| One workspace on eight owners | 8,192 | 576 | 92 |
+| Two alternating workspaces on one owner | 8,192 | 8,192 | 8,192 |
+
+The one-workspace, one-owner trial at width 100 used 41 token requests and 41 publishes. The largest body was 43,712 bytes. The alternating run shared no requests. A single permanent refusal can affect every envelope in the request. At width 100 an operator may have to resolve 100 dead letters together. Single-event isolation remains the default.
+
+This count experiment used memory journals with sync disabled, skipped service latency and did not measure durability or downstream work. In a separate integration, the actual in-process Events service accepted two versions, lost its first reply and accepted the retry with the same ids. It queued one fan-out per id. The conformance tests additionally cover incomplete and reordered responses, per-record withdrawal, expiry while another worker makes progress and isolated redrive.
+
 ## Access and participation
 
 - [Membership experiment](evidence/directory-linux-x64.json). Five thousand people and five thousand agents each visited four of 64 record partitions. Each of the 40,000 checks matched the expected decision. There were 10,000 roster rows across 64 directory partitions, zero replicated membership rows at record owners and 129 installation rows including the source. The 640,000 full-replica figure is calculated. One principal repeated 1,000 times hit one home 1,000 times. Deployment still has to pay for the lookup, trusted roster updates, clock error, expiry and loss of availability.
@@ -86,6 +100,7 @@ pnpm test
 bash specs/tla/run.sh SdkCommit
 bash scripts/sdk-geometry.sh > short.json
 bash scripts/sdk-directory.sh > directory.json
+bash scripts/sdk-delivery.sh > delivery.json
 bash scripts/sdk-owners.sh > owners.json
 ```
 

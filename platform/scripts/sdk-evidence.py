@@ -1,5 +1,6 @@
 """Check retained v1 evidence for internal consistency. Does not rerun a census or benchmark."""
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 import runpy
@@ -138,18 +139,46 @@ def access():
     return dict(lookups=r["regular"]["lookups"], memberships=r["rosterRows"], fullReplicas=r["fullReplicaRowsCalculated"])
 
 
+def delivery():
+    r = load("delivery-linux-x64")
+    n, cap = r["events"], r["limit"]
+    check((n, cap) == (4096, 100), "delivery fixture")
+    counts = [0] * 8
+    for i in range(n):
+        counts[home("org_example1", f"urn:admetos:demo:profile:{i}") >> 21] += 1
+    cases = [("local", [n], 1), ("dispersed", counts, 1), ("alternating", [n], 2)]
+    check([case["name"] for case in r["cases"]] == [name for name, _, _ in cases], "publisher workloads")
+    calls = {}
+    for case, (name, expected, domains) in zip(r["cases"], cases):
+        check(case["owners"] == len(expected) and case["workspaces"] == domains, "publisher boundary")
+        check(case["rows"] == expected, "owner distribution")
+        sweeps = [min(cap, count - start) for count in expected for start in range(0, count, cap)]
+        check([trial["batchSize"] for trial in case["trials"]] == [1, 16, 100], "test widths")
+        calls[name] = {}
+        for trial in case["trials"]:
+            width = trial["batchSize"] if domains == 1 else 1
+            batches = Counter(min(width, size - start) for size in sweeps for start in range(0, size, width))
+            check({str(k): v for k, v in batches.items()} == trial["sizes"], "publisher sequence")
+            check(trial["largest"] == max(batches) and 0 < trial["peakBytes"] <= 256*1024, "request bound")
+            check(trial["sweeps"] == len(sweeps) and trial["tokens"] == trial["posts"] == sum(batches.values()),
+                  "request accounting")
+            check(trial["accepted"] == n and trial["checks"] == 2*n, "missing authorization or event")
+            calls[name][str(trial["batchSize"])] = trial["tokens"] + trial["posts"]
+    return dict(eventsPerTrial=n, calls=calls)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners())
+    data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery())
     path = BASE / "summary.json"
     output = json.dumps(data, indent=2, sort_keys=True) + "\n"
     if args.check:
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified two SDK censuses, independent counts, capacity, membership, six receipt bindings and four paired trials.")
+    print("Verified two SDK censuses, independent counts, capacity, membership, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":
