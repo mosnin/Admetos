@@ -27,6 +27,9 @@ trap 'rm -rf "$bootstrap"' EXIT
 cp docs/sdk/v1/kit.md "$dest/README.md"
 cp -R schemas "$dest/schemas"
 cp -R docs/sdk/v1 "$dest/architecture"
+# Preserve cross-references when the versioned guide travels without the repository.
+sed 's|(../sdk/v1/|(|g' docs/adr/0079-application-sdk.md > "$dest/architecture/decision.md"
+sed 's|(../../adr/0079-application-sdk.md)|(decision.md)|g' docs/sdk/v1/README.md > "$dest/architecture/README.md"
 cp scripts/verify-kit.mjs "$dest/verify.mjs"
 (
   cd "$dest/field-notes"

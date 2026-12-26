@@ -1,0 +1,84 @@
+# Compatibility and history
+
+[Architecture](README.md) · [Protocol](protocol.md) · [Evidence](verification.md) · [Research](research.md)
+
+**Architecture 1.0 · SDK 0.9.0 preview · 26 December 2026**
+
+Status is proposed for internal development and pilot review. No package release, listing or change in production authority is implied. The three packages move together. The wire and storage rules have their own lifetimes.
+
+## What has a version
+
+| Surface | Current identity | Compatibility obligation |
+|---|---|---|
+| This decision record | `docs/sdk/v1/`, revision 1.0 | Keep the context, rejected choices, measurements, open questions and dated amendments with the design. Preserve v1 when starting v2. |
+| JavaScript packages | `@admetos/contracts`, `@admetos/sdk`, `@admetos/conformance` 0.9.0 | Pin the same release and run a packed consumer. Review the [entry points and declarations](api.json), CLI, defaults and observable behavior. |
+| Platform protocols | Manifest v1, Accounts, shared model, negotiated MCP versions, application events | Their owning specifications govern compatibility. The SDK cannot upgrade an issuer, change policy or add permission by itself. |
+| Placement | `geometryVersion: 1` | Keep framing, accepted identity spelling, exact arithmetic, bit order, home name and full keys stable. A placement change requires a new version and an ownership migration. |
+| Load groups | `CellLayout.revision` and `LayoutEntry.entryVersion: 1` | Compare with the current head per app and domain. A reversal advances the revision. Reuse a layout shape only under a new decision. |
+| Access | `snapshotVersion`, `queryVersion`, `decisionVersion` all 1 | Reject incompatible shapes. Match the installed lifetime, revision, source and freshness. Membership and token issuance have separate ordering. |
+| A committed record | `receiptVersion: 1` and the record's increasing `version` | Preserve operation scope, canonical input and receipt interpretation across upgrades and tombstones for the supported retention period. |
+| Stored rows | SDK private versioned keys and product data schemas | Only one current writer. Product owners control migration, backup, retention, compatible readers and restoration. A package reinstall cannot migrate stored rows. |
+| Fixtures and results | [Interop cases](interop.json), [evidence](evidence/summary.json) and [test protocol](experiments.md) | Preserve negative examples, original workloads and raw observations. Record an amended experiment before changing its success conditions. |
+
+Independent versions prevent an application deploy from quietly changing the address of a receipt or treating a stale grant as current.
+
+## Adoption from the repository baseline
+
+The previous manifests specified 0.1.0 for contracts and SDK, and 0.8.0 for conformance. This preview aligns them at 0.9.0 and retains the previous package imports and CLI. `@admetos/sdk/agents` manages agents. Singular `@admetos/sdk/agent` hosts a restricted turn. New application APIs use explicit subpaths, so existing products can adopt one boundary at a time.
+
+1. **Keep the working path.** Save a lockfile, current manifest, example discovery replies, downlevel consumer tests and the relevant gateway and schema revision. Confirm you are using the correct branch. Keep registration and installed grants unchanged while preparing the upgrade.
+2. **Install the trio.** Use packed tarballs for this preview. Remove overrides to old copies and run TypeScript, application tests and strict applicable conformance rules. Token and event requests now use manual redirects, omit ambient credentials and disable caching. Supply final issuer and service URLs. OTLP reports the aligned SDK version.
+3. **Upgrade the gateway before relying on held recovery.** New waitpoints preserve a validated caller operation key when one was present. Existing held rows may lack that field. Reconcile those cases individually with the owner. Never guess a replacement key or replay an unresolved action during the change.
+4. **Adapt a read first.** Describe the same object and tool, emit the manifest and compare its discovery output and policy facts with production. Verify audiences, revocation, least privilege and the target product's deny cases. Run a person and a separately enrolled agent through the same route.
+5. **Introduce state deliberately.** Choose the record boundary and owner map. Make and restore a backup. Backfill any per-person erasure indexes, trusted lifetimes, revisions, tombstones and operation evidence before enabling a writer. Missing prior evidence is an unknown outcome. Avoid two writers to compare behavior.
+6. **Enable one reversible operation.** Bind its original intention before dispatch, keep the same key through holds and timeouts, test interruption and observe the publisher and inbox. Stop on an unexplained mismatch. Use the [operations guide](operations.md) for rollback, erasure and migration.
+7. **Expand by workload.** Add directory partitions or more cells after a measured need. Retain the original control measurements. A new grouping must preserve the exact owner and operation keys. Physical movement needs a separate procedure.
+
+The runtime manifests keep `node >=20`. The checked project and full development workflow target recent Node 22 and Node 24. Durable storage is adapter-specific. The built-in `node:sqlite` experiments require a runtime with that module. The portable entry points also compile against the repository's Worker declarations. Avoid private deep imports, especially `dist/*.js` files outside the export map.
+
+## How to change this version
+
+Treat all four dimensions as review questions. Can an existing caller still compile and run? Can both directions read old and new bytes? Will a previously valid call still have the same meaning and authority? Can a restarted process safely interpret every active key, queued event and unknown result?
+
+- A documentation clarification, compatible repair or narrower implementation of an existing guarantee can use a patch. Record changed error handling, credential transport or telemetry explicitly.
+- Add optional APIs through named subpaths with a minor release. During preview, require a new minor release and a migration note for an incompatible source change. After 1.0 use a major release for source or behavior breaks.
+- A strict reader can reject an extra field. A new required field, enum value, canonicalization rule, receipt hash, subject scope, default effect, retry behavior or previously unknown success meaning can break consumers even if TypeScript compiles. Introduce distinct wire versions and an explicit compatibility plan when needed.
+- Never silently accept an unfamiliar authority, owner or outcome. Roll out readers first, prove both directions, then opt writers into the new shape. Preserve old decoding through the longest valid retry, hold, retention and restore window. Announce deprecations with an owner, replacement and evidence that old traffic has drained.
+- Document unresolved choices with a decision owner and the evidence required for resolution. A review date or target version alone cannot demonstrate readiness.
+
+## Rebuilding the baseline
+
+Work from `platform/`. Compare a clean checkout's checks with the proposed diff. Run `pnpm sdk:check` first. If a declaration, schema or example must change, inspect the generated delta and migration impact before refreshing that baseline. Regeneration is an explicit action.
+
+```sh
+pnpm build:packages
+node packages/contracts/scripts/json-schema.mjs
+node scripts/sdk-api.mjs --write
+node scripts/sdk-wire.mjs --write
+git diff -- schemas docs/sdk/v1
+pnpm sdk:check
+```
+
+Re-run the packed project, independent schema and receipt checks, relevant integration tests and [verification procedures](verification.md). Test mixed versions and restart with stored fixtures. Regenerating digests only records the interface. It cannot judge compatibility. If changing the release number, update the three manifests, `packages/sdk/src/version.ts`, templates, tests, example paths, inventory and release notes together. Preserve historical evidence under the version measured.
+
+The existing release workflow requires a supported ref and repository owner for the `@admetos` scope. The source repository at this snapshot is owned by `mosnin`. Local preview archives have a file inventory and lack the provenance attestation of a published build. Keep private review materials out of the product tarballs.
+
+## Decision history
+
+Commit references follow the development line based on `7b600ce`. A port may have different commit identifiers. The decision, source paths, wire examples and measured inputs travel together.
+
+| Checkpoint | Change and reason |
+|---|---|
+| `6d1db76`, `4fdcae7`, `a1c4a6e` | Specified controls, separated the permanent address from transient load and reproduced the billion-profile census independently. |
+| `af97673`, `639e879`, `74cd725` | Retained keys across held calls, shared policy derivation and committed ordered records, receipts and queued events in one transaction. |
+| `06e899a`, `c4771b8`, `d9e0793`, `3d16db1` | Generated the first consumer, tested a real installation and a restartable owner, added the bounded model and tested OAuth against Accounts. |
+| `827e536`, `0682f02`, `fa81d68`, `687814b` | Required live agent proof for attribution and retained an independent pre-dispatch expectation after finding ambiguous receipts insufficient. |
+| `9959074`, `dffd773`, `d1bfbb6`, `74c7f2a` | Measured minimal refinements, removed schema runtime from placement and checked every resulting histogram again. |
+| `ddb410c`, `5ddbb30`, `5274b71` | Separated lifetime from row id, added bounded receipt cleanup, then separated per-principal enrollment from record partitions. |
+| `9b96aa1`, `bae9cca`, `0ba2830` | Tested every applicable starter rule, assembled a relocatable kit and limited an agent turn by target, identity, time and submission. |
+| `7a8ded3`, `4f6ba5b` | Repeated independent storage trials in alternating order and required active requests to remain charged during a change. |
+| `345424f`, `2f4e8eb`, `bdd0d88` | Captured operational procedure, cross-checked retained evidence and provided portable wire examples. |
+
+## Graduation criteria
+
+Before external distribution, have the platform and product owners approve the protocol and authority boundaries, resolve the package publishing identity, establish a release and deprecation policy, and pass an independently built integration. Test migration and rollback on data with unresolved effects. Demonstrate revocation and erasure including replicas and backups. Run a production-shaped deployment under realistic skew, partial failure and cost limits with published objectives and on-call ownership. Extend the reference only where the evidence calls for it.

@@ -30,7 +30,7 @@ The generator writes a private project with the same three packages. It never re
 
 ## Read next
 
-- `architecture/README.md` maps the SDK and its decisions. It is a copy of `platform/docs/sdk/v1/`. Relative links from that directory into the rest of the repository refer to the companion source checkout.
+- `architecture/README.md` maps the SDK and its decisions. It contains the guide from `platform/docs/sdk/v1/` and the proposed architecture decision in `architecture/decision.md`. Source paths in the text refer to the companion source checkout.
 - `architecture/protocol.md` explains authenticated calls, ambiguous outcomes, agent activity and lifecycle handling.
 - `architecture/geometry.md` works from a single owner through a billion synthetic addresses. `architecture/verification.md` records the evidence and its limits.
 - `schemas/` contains the machine-readable wire shapes. Use the runtime validators too. The package tarballs contain the public TypeScript declarations and licences.

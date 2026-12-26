@@ -12,7 +12,7 @@ An app owns a product decision, its records and its tools. Admetos supplies the 
 | Implement the protocol in another runtime | [Application protocol](protocol.md) · [API inventory](api.json) |
 | Size a deployment or change its grouping | [Geometry and capacity](geometry.md) |
 | Prepare a pilot or diagnose an incident | [Operations](operations.md) |
-| Understand what was reused and why | [Research and design decisions](research.md) · ADR 0079 |
+| Understand what was reused and why | [Research and design decisions](research.md) · [ADR 0079](../../adr/0079-application-sdk.md) |
 | Challenge the scale and reliability claims | [Experiments](experiments.md) · [Verification and limitations](verification.md) |
 | Propose a change or ship another version | [Compatibility and history](versions.md) |
 
