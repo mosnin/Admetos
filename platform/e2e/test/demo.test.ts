@@ -13,9 +13,11 @@ import { testD1 } from "@admetos/events/test/d1.js";
 import { httpAccounts } from "@admetos/mcp/src/accounts.js";
 import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js";
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
+import { serveApp } from "@admetos/sdk/app";
+import { records } from "@admetos/sdk/records";
 import { connectGateway } from "@admetos/sdk/gateway";
 import { memoryStore } from "@admetos/sdk/storage";
-import { notes, webhook } from "../../packages/conformance/templates/notes/src/contract.js";
+import { Note, notes, webhook } from "../../packages/conformance/templates/notes/src/contract.js";
 import { createService, createPublisher, registry } from "../../packages/conformance/templates/notes/src/server.js";
 import { saveNote } from "../../packages/conformance/templates/notes/src/client.js";
 
@@ -403,6 +405,53 @@ describe("the demo", () => {
 });
 
 describe("application SDK", () => {
+  it("reports a live agent action from a typed handler with a verified machine publisher", async () => {
+    const w = await world();
+    const product = await w.register(notes.manifest);
+    const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
+    await installApp(owner.browser, "govern", "Govern", owner.orgId);
+    await installApp(owner.browser, product.appId, notes.manifest.name, owner.orgId);
+    const installation = await activeInstallation((await w.env.auth.$context).adapter, owner.orgId, product.appId);
+    const store = memoryStore();
+    store.transaction((tx) => {
+      registry.install(tx, { orgId: owner.orgId, accountsId: installation!.id, scopes: installation!.scopes, expectedRevision: 0 });
+      registry.admitAgent(tx, owner.orgId, AGENT.id);
+    });
+    // This live action and the starter's deferred system notice are separate examples.
+    const db = records({ app: notes, kind: "note", schema: Note, schemaVersion: 1, store, current: registry.authorize });
+    const service = serveApp(notes, {
+      issuer: ISSUER, jwks: w.jwks, authorize: (req) => store.transaction((tx) => registry.authorize(tx, req)),
+      agentEvents: {
+        byTool: { save: notes.manifest.events.publishes[0]!.type }, eventsUrl: EVENTS_URL,
+        fetch: w.busFetch, onRequest: () => {},
+        machineToken: async (org) => (await appToken({ issuer: ISSUER, clientId: product.clientId, clientSecret: product.clientSecret!,
+          org, resource: EVENTS_AUDIENCE, scopes: ["events:publish"], fetch: w.accountsFetch })).access_token,
+      },
+      handlers: {
+        async save(ctx, input) {
+          const receipt = await db.change(ctx, input.version, input.value);
+          await ctx.reportAsAgent?.({ id: receipt.id, time: receipt.committedAt, data: { version: receipt.version } });
+          return receipt;
+        },
+        get(ctx) { const { version, value } = db.read(ctx); return { version, value }; },
+        receipt(ctx, input) { return { receipt: db.receipt(ctx, input.requestId) }; },
+      },
+    });
+    w.appsByHost[new URL(notes.manifest.mcp.url).host] = service.fetch;
+    const token = (await w.governMints("acme", MCP_AUDIENCE)).access_token;
+    const client = await connectGateway({ slug: "acme", token, mode: "all", fetch: (url, init) => w.gateway.fetch(new Request(url, init)) });
+    const urn = "urn:admetos:fieldnotes:note:announcement";
+    const save = { urn, requestId: "announce", version: 0, value: { text: "One" } };
+    const saved = await client.call(notes, "save", save);
+    expect(saved).toMatchObject({ kind: "result", value: { principal: { kind: "agent", id: AGENT.id } } });
+    const retry = await client.call(notes, "save", save);
+    if (saved.kind !== "result") throw new Error("Expected a receipt");
+    expect(retry).toMatchObject({ kind: "result", value: saved.value });
+    const activity = await (await owner.browser.fetch("/orgs/acme/activity")).text();
+    expect(activity).toContain(" <span>Agent</span></li>");
+    expect(rowIds(activity)).toHaveLength(1);
+  }, 15_000);
+
   it("installs a third-party app, discovers it, reconciles an agent's lost reply, publishes once and withdraws access", async () => {
     const w = await world();
     const registered = await w.register(notes.manifest);

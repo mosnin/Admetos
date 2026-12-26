@@ -1,3 +1,4 @@
+import { AGENT_TOKEN_HEADER } from "@admetos/contracts";
 import { activeTraceparent, formatTraceparent, startTrace } from "./context.js";
 
 export type ErrorCode =
@@ -265,7 +266,7 @@ export async function requestJson(opts: ClientOptions, spec: RequestSpec): Promi
 /** One POST for an OAuth exchange or a durable outbox attempt. The service interprets the status. */
 export async function postOnce(
   opts: Pick<ClientOptions, "fetch" | "onRequest" | "timeoutMs">,
-  spec: CallOptions & { url: string; operation: "token" | "publish"; authorization?: string; body: string },
+  spec: CallOptions & { url: string; operation: "token" | "publish"; authorization?: string; agentProof?: string; body: string },
 ): Promise<{ status: number; data: unknown; retryAfterMs?: number }> {
   const start = Date.now();
   const trace = startTrace(spec.traceparent ?? activeTraceparent());
@@ -279,6 +280,7 @@ export async function postOnce(
         headers: {
           "content-type": spec.operation === "token" ? "application/x-www-form-urlencoded" : "application/json",
           ...(spec.authorization ? { authorization: spec.authorization } : {}),
+          ...(spec.operation === "publish" && spec.agentProof ? { [AGENT_TOKEN_HEADER]: spec.agentProof } : {}),
           accept: "application/json", traceparent: formatTraceparent(trace),
         },
         body: spec.body,

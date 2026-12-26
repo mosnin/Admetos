@@ -4,6 +4,7 @@ import {
   argumentsHash, floorRules, formatUrn, parseUrn, stableHash, strongEtag, toolAction, type PolicyAction,
 } from "@admetos/contracts";
 import type { z } from "zod";
+import { liveReports, type AgentEventOptions, type AgentFact } from "./agent-events.js";
 import { formatTraceparent, startTrace } from "./context.js";
 import { freezeJson, validateShape, type Application, type OutputOf, type ToolDefinitions } from "./definition.js";
 import { admission, homeName, type AdmissionController, type Route } from "./geometry.js";
@@ -13,6 +14,7 @@ import { AdmetosError, boundedInteger, deadline, isObject, parseJson, readBody }
 import { SDK_VERSION } from "./version.js";
 
 export { z } from "zod";
+export type { AgentEventOptions, AgentFact };
 export { SDK_VERSION };
 export { defineApp, type Application, type ToolDefinition, type ToolDefinitions, type InputOf, type OutputOf, type ListedTool, type ManifestInput } from "./definition.js";
 export { principalVerifier, type Principal, type VerifierOptions } from "./principal.js";
@@ -34,6 +36,8 @@ export interface ToolContext extends AccessRequest {
   readonly receiptId?: string;
   readonly idempotencyKey?: string;
   readonly ifMatch?: string;
+  /** Available only during an opted-in agent write. Await once for a live, declared event. */
+  readonly reportAsAgent?: (fact: AgentFact) => Promise<string>;
 }
 
 /** A known refusal *before* an effect. Unexpected exceptions are always ambiguous to the gateway. */
@@ -77,6 +81,7 @@ interface ServiceOptions extends VerifierOptions {
 
 export interface AppOptions<T extends ToolDefinitions> extends ServiceOptions {
   handlers: Handlers<T>;
+  agentEvents?: AgentEventOptions<keyof T & string>;
   /** For a private owner behind routeApp. Compare against the actual binding's identity. */
   owns?: (home: string) => boolean;
 }
@@ -156,6 +161,7 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
   }
   if (typeof opts.authorize !== "function") throw new TypeError("A live access check is required");
   const authorize = opts.authorize;
+  const reports = "agentEvents" in opts && opts.agentEvents ? liveReports(app, opts.agentEvents, authorize) : undefined;
   let contract: string | undefined;
   // An equality check between two independently authorized decisions. This
   // stamp is neither a secret nor a substitute for token or local access checks.
@@ -317,7 +323,18 @@ function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<
       if (owns && (owns(homeName(ctx.route.home)) !== true || req.headers.get(STAMP) !== await stamp(ctx))) return empty(403);
       if (!owns && req.headers.has(STAMP)) return empty(403);
       signal.throwIfAborted();
-      const output = await handlers.get(action.tool)!(ctx, freezeJson(input));
+      const live = reports?.(ctx, token);
+      let output;
+      try {
+        const context = live ? Object.freeze({ ...ctx, reportAsAgent: live.report }) : ctx;
+        output = await handlers.get(action.tool)!(context, freezeJson(input));
+        if (live?.unresolved()) return empty(500);
+      } catch (error) {
+        if (live?.attempted()) return empty(500);
+        throw error;
+      } finally {
+        live?.close();
+      }
       const tag = output instanceof Tagged ? output.tag : undefined;
       const data = output instanceof Tagged ? output.value : output;
       const value = validateShape(tools[action.tool]!.output, data);
