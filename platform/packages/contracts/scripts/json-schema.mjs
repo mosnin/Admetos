@@ -1,7 +1,7 @@
 // Use the very same emitted module that ships to consumers.
 import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
-import { AppManifest, CellLayout, EventEnvelope, RecordReceipt } from "../dist/index.js";
+import { AppManifest, CellLayout, EventEnvelope, InstallationSnapshot, RecordReceipt } from "../dist/index.js";
 
 const out = new URL("../../../schemas/", import.meta.url);
 const check = process.argv.includes("--check");
@@ -10,6 +10,7 @@ for (const [name, schema] of Object.entries({
   "event.schema.json": EventEnvelope,
   "cell-layout.v1.schema.json": CellLayout,
   "record-receipt.v1.schema.json": RecordReceipt,
+  "installation-snapshot.v1.schema.json": InstallationSnapshot,
 })) {
   const text = JSON.stringify(z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }), null, 2) + "\n";
   const path = new URL(name, out);

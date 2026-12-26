@@ -3,6 +3,8 @@ import { build } from "esbuild";
 import { Miniflare, type MiniflareOptions } from "miniflare";
 import { mockIssuer } from "@admetos/conformance";
 import { appAudience } from "@admetos/sdk/auth";
+import { lifecycle } from "@admetos/sdk/lifecycle";
+import { memoryStore } from "@admetos/sdk/storage";
 import { homeOf } from "@admetos/sdk/geometry";
 import { notes } from "../../packages/conformance/templates/notes/src/contract.js";
 
@@ -18,6 +20,12 @@ it("keeps one SQLite owner through runtime restarts, pressure and a reversible s
   const token = await issuer.agentToken(opts);
   const person = await issuer.accessToken({ ...opts, sub: "user_owner" });
   const name = "sdk-records-test";
+  const registry = lifecycle(notes);
+  const directory = memoryStore();
+  const orgId = "org_test0001";
+  directory.transaction((tx) => registry.install(tx, {
+    orgId, accountsId: "ins_fixture", expectedRevision: 0, scopes: notes.manifest.auth.scopes,
+  }));
   const options = (mode: string): MiniflareOptions => ({
     cf: false, logRequests: false, enableDevRegistry: false, telemetry: { enabled: false },
     workers: [{ config: {
@@ -25,6 +33,7 @@ it("keeps one SQLite owner through runtime restarts, pressure and a reversible s
       manifest: { mainModule: "worker.js", modulesRoot: new URL(".", import.meta.url).pathname, modules: { "worker.js": { type: "esm", contents } } },
       env: {
         PUBLIC_KEYS: { type: "text", value: JSON.stringify(issuer.publicJwks) },
+        INSTALLATION: { type: "text", value: JSON.stringify(directory.transaction((tx) => registry.snapshot(tx, orgId, 60_000))) },
         MODE: { type: "text", value: mode },
         RECORDS: { type: "durable-object", worker: name, exportName: "RecordHome" },
       },

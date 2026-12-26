@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ACCOUNTS_EVENT_TYPES as types, accountsUrn, type EventEnvelope } from "@admetos/contracts";
 import { createEvent, signWebhook } from "@admetos/sdk";
 import { lifecycle } from "@admetos/sdk/lifecycle";
@@ -143,6 +143,56 @@ describe("owner lifecycle", () => {
       registry.apply(tx, notice(types.organizationDeleted, accountsUrn("organization", orgId), {}));
       expect(() => registry.install(tx, { ...bind, expectedRevision: 4 })).toThrow(/closed/);
     });
+  });
+
+  it("shares one expiring installation across owners without creating any person or agent access", () => {
+    vi.useFakeTimers();
+    const source = memoryStore();
+    const copies = [memoryStore(), memoryStore()];
+    try {
+      source.transaction((tx) => registry.install(tx, bind));
+      const project = () => source.transaction((tx) => registry.snapshot(tx, orgId, 5000)!);
+      const first = project();
+      const old = request();
+      for (const store of copies) store.transaction((tx) => {
+        expect(registry.applySnapshot(tx, "org_other001", first)).toBe(false);
+        expect(registry.applySnapshot(tx, orgId, { ...first, appId: "other" })).toBe(false);
+        expect(registry.applySnapshot(tx, orgId, { ...first, expiresAt: first.observedAt + 60_001 })).toBe(false);
+        expect(registry.applySnapshot(tx, orgId, first)).toBe(true);
+        expect(registry.snapshot(tx, orgId, 60_000)).toBeNull();
+        expect(registry.authorize(tx, old)).toBeNull();
+        expect(registry.authorize(tx, request(true))).toBeNull();
+        expect(registry.enroll(tx, who)).toBe(true);
+        expect(registry.authorize(tx, old)).toEqual(first.installation.grant);
+        expect(() => registry.install(tx, { ...bind, expectedRevision: 1 })).toThrow(/cannot issue/);
+        const conflict = { ...first, installation: { ...first.installation, scopes: ["openid" as const] } };
+        expect(registry.applySnapshot(tx, orgId, conflict)).toBe(false);
+      });
+      expect(source.transaction((tx) => registry.applySnapshot(tx, orgId, first))).toBe(false);
+      vi.advanceTimersByTime(5000);
+      const renewal = project();
+      for (const store of copies) store.transaction((tx) => {
+        expect(registry.grant(tx, orgId)).toBeNull();
+        expect(registry.authorize(tx, old)).toBeNull();
+        expect(registry.applySnapshot(tx, orgId, first)).toBe(false);
+        expect(registry.applySnapshot(tx, orgId, renewal)).toBe(true);
+        expect(registry.authorize(tx, old)).toEqual(first.installation.grant);
+      });
+      const remove = notice(types.installationRemoved, accountsUrn("installation", accountsId), { installationId: accountsId, appId: "demo" });
+      source.transaction((tx) => registry.apply(tx, remove));
+      const off = project();
+      source.transaction((tx) => registry.install(tx, { ...bind, expectedRevision: 2 }));
+      const on = project();
+      for (const store of copies) store.transaction((tx) => {
+        expect(registry.applySnapshot(tx, orgId, off)).toBe(true);
+        expect(registry.authorize(tx, old)).toBeNull();
+        expect(registry.applySnapshot(tx, orgId, renewal)).toBe(false);
+        expect(registry.applySnapshot(tx, orgId, on)).toBe(true);
+        expect(registry.applySnapshot(tx, orgId, off)).toBe(false);
+        expect(registry.authorize(tx, old)).toBeNull();
+        expect(registry.member(tx, orgId, userId)).toBeNull();
+      });
+    } finally { vi.useRealTimers(); }
   });
 
   it("treats revocation and key retirement as independent vetoes, even after renewal", () => {

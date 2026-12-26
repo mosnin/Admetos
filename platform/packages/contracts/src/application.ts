@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { AppId } from "./ids.js";
+import { Scope } from "./scopes.js";
 import { ObjectUrn } from "./objects.js";
 import { Sha256Ref, ToolName } from "./policy.js";
 
@@ -15,6 +17,25 @@ export const GrantRevision = z.strictObject({
   revision: z.number().int().positive(),
 });
 export type GrantRevision = z.infer<typeof GrantRevision>;
+
+/** Private replication between a product's own trusted installation directory and its owners. */
+export const InstallationSnapshot = z.strictObject({
+  snapshotVersion: z.literal(1),
+  appId: AppId,
+  orgId: z.string().min(1).max(128),
+  observedAt: z.number().int().nonnegative(),
+  expiresAt: z.number().int().positive(),
+  installation: z.strictObject({
+    accountsId: z.string().min(1).max(128),
+    grant: GrantRevision,
+    scopes: z.array(Scope).min(1).max(128),
+    status: z.enum(["active", "removed", "deleted"]),
+    /** Earliest accepted token iat in seconds. Observation and expiry use milliseconds. */
+    validFrom: z.number().int().nonnegative(),
+  }),
+}).refine((s) => s.expiresAt > s.observedAt && s.expiresAt - s.observedAt <= 60_000,
+  "Use a positive snapshot lifetime of at most 60 seconds");
+export type InstallationSnapshot = z.infer<typeof InstallationSnapshot>;
 
 /** Evidence of a single local record commit. It says nothing about current state or delivery. */
 export const RecordReceipt = z.strictObject({

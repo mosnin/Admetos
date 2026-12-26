@@ -1,8 +1,8 @@
 import { z } from "zod";
 import {
-  ACCOUNTS_EVENT_TYPES as types, AgentId, AgentRevokedData, GrantRevision, InstallationRemovedData,
+  ACCOUNTS_EVENT_TYPES as types, AgentId, AgentRevokedData, GrantRevision, InstallationRemovedData, InstallationSnapshot,
   MemberRemovedData, MemberRole, MemberRoleChangedData, MemberTeamsChangedData, MembershipVersion,
-  OrganizationDeletedData, PersonErasedData, Scope, SigningKeyRetiredData, TeamIds, accountsUrn,
+  OrganizationDeletedData, PersonErasedData, Scope, SigningKeyRetiredData, TeamIds, accountsUrn, canonicalJson,
   membershipChangeApplies, type EventEnvelope,
 } from "@admetos/contracts";
 import type { AccessRequest } from "./app.js";
@@ -10,9 +10,9 @@ import type { Application } from "./definition.js";
 import { storeKey, type StoreReader, type Transaction } from "./storage.js";
 
 const Id = z.string().min(1).max(128);
-const Installation = z.strictObject({
-  accountsId: Id, grant: GrantRevision, scopes: z.array(Scope), status: z.enum(["active", "removed", "deleted"]),
-  validFrom: z.number().int().nonnegative(),
+export { InstallationSnapshot };
+const Installation = InstallationSnapshot.shape.installation.extend({
+  copy: z.strictObject({ observedAt: z.number().int().nonnegative(), expiresAt: z.number().int().positive() }).optional(),
 });
 export type InstallationState = z.infer<typeof Installation>;
 const Membership = z.strictObject({
@@ -66,7 +66,8 @@ export function lifecycle(app: Application) {
 
   function active(tx: StoreReader, orgId: string): InstallationState | null {
     const value = state(tx, orgId);
-    return value?.status === "active" ? value : null;
+    return value?.status === "active" && (!value.copy || (value.copy.observedAt <= Date.now() && value.copy.expiresAt > Date.now()))
+      ? value : null;
   }
 
   function grant(tx: StoreReader, orgId: string, scope?: Scope): GrantRevision | null {
@@ -77,6 +78,7 @@ export function lifecycle(app: Application) {
   function install(tx: Transaction, input: InstallationInput): GrantRevision {
     const { orgId, accountsId, scopes, expectedRevision } = input;
     const previous = state(tx, orgId);
+    if (previous?.copy) throw new Error("An owner copy cannot issue installation grants");
     if (previous?.status === "deleted" || (previous?.grant.revision ?? 0) !== expectedRevision) {
       throw new Error("Installation closed or revision changed");
     }
@@ -91,6 +93,40 @@ export function lifecycle(app: Application) {
     });
     tx.put(installationKey(orgId), JSON.stringify(entry));
     return entry.grant;
+  }
+
+  /** Only the authoritative local directory can issue an observation. Copies cannot extend their lease. */
+  function snapshot(tx: StoreReader, orgId: string, ttlMs: number): InstallationSnapshot | null {
+    const entry = state(tx, orgId);
+    if (!entry || entry.copy) return null;
+    const observedAt = Date.now();
+    return InstallationSnapshot.parse({
+      snapshotVersion: 1, appId: id, orgId, observedAt, expiresAt: observedAt + ttlMs, installation: entry,
+    });
+  }
+
+  /**
+   * Accept only from an authenticated private directory after its own freshness check.
+   * An installation observation is not signed, grants no membership, and must never
+   * come from a caller or become a bearer credential. Keep enrollment separate.
+   */
+  function applySnapshot(tx: Transaction, orgId: string, observation: InstallationSnapshot): boolean {
+    const parsed = InstallationSnapshot.safeParse(observation);
+    if (!parsed.success || parsed.data.appId !== id || parsed.data.orgId !== orgId) return false;
+    const { observedAt, expiresAt, installation: incoming } = parsed.data;
+    const now = Date.now();
+    if (observedAt > now || now >= expiresAt || incoming.scopes.some((s) => !app.manifest.auth.scopes.includes(s))) return false;
+    const current = state(tx, orgId);
+    if (current) {
+      const { copy, ...old } = current;
+      if (!copy || observedAt < copy.observedAt || incoming.grant.revision < old.grant.revision) return false;
+      if (old.status === "deleted" && incoming.status !== "deleted") return false;
+      if (old.status !== "active" && incoming.status === "active" && old.grant.installationId === incoming.grant.installationId) return false;
+      if (incoming.grant.revision === old.grant.revision &&
+          (canonicalJson(incoming) !== canonicalJson(old) || expiresAt < copy.expiresAt)) return false;
+    }
+    tx.put(installationKey(orgId), JSON.stringify(Installation.parse({ ...incoming, copy: { observedAt, expiresAt } })));
+    return true;
   }
 
   function stored(tx: StoreReader, orgId: string, userId: string): Membership | null {
@@ -154,8 +190,8 @@ export function lifecycle(app: Application) {
   function apply(tx: Transaction, e: EventEnvelope): void {
     if (e.source !== "adm://accounts" || e.actortype !== "system" || e.actorid !== "accounts") return;
     const org = e.orgid;
-    const entry = active(tx, org);
-    if (!entry) return;
+    const entry = state(tx, org);
+    if (entry?.status !== "active") return;
     const lifetime = entry.grant.installationId;
     if (e.type === types.signingKeyRetired) {
       const d = SigningKeyRetiredData.parse(e.data);
@@ -203,5 +239,5 @@ export function lifecycle(app: Application) {
     tx.put(memberKey(org, d.userId), JSON.stringify(row));
   }
 
-  return { state, grant, install, enroll, member, admitAgent, authorize, apply };
+  return { state, grant, install, snapshot, applySnapshot, enroll, member, admitAgent, authorize, apply };
 }
