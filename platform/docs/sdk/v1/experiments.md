@@ -269,3 +269,22 @@ transaction, including reads and scheduler work.
    SQLite adapter. This is a bounded maintenance exercise. It cannot validate
    another host, a network filesystem, power loss, replicas or a restored
    backup allowed to serve without fresh external fencing.
+
+## Follow-up protocol · compare published interfaces
+
+Before comparing installed builds, freeze the reference under test. Pack the
+three original packages from `7b600ce` and the preview from the development
+line. Install each trio independently with the same Zod and JOSE revisions.
+Use TypeScript 5.9.3 in strict mode. Inspect their actual export maps, runtime
+names and emitted declarations with a single checker that resolves both sets
+of published modules.
+
+Require every older entry point, callable value and type export to remain
+available. Compare candidate values against prior value types. For exposed
+type definitions check both directions. Report any unconstrained or generic
+case separately. Require a removed member and an incompatible function result
+to fail a control. Include behavioral checks for portable object identifiers,
+representative manifests, canonical arguments, event rules and tracing.
+Report changed defaults separately. Static assignability cannot establish all
+runtime behavior or prove source compatibility for a particular application.
+Preserve the published name counts and the exact source and dependency versions.
