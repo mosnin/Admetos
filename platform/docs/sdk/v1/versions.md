@@ -37,6 +37,31 @@ The previous manifests specified 0.1.0 for contracts and SDK, and 0.8.0 for conf
 
 The runtime manifests keep `node >=20`. The checked project and full development workflow target recent Node 22 and Node 24. Durable storage is adapter-specific. The built-in `node:sqlite` experiments require a runtime with that module. The portable entry points also compile against the repository's Worker declarations. Avoid private deep imports, especially `dist/*.js` files outside the export map.
 
+## What was checked across versions
+
+The [installed comparison](evidence/compatibility.json) uses the default branch at `7b600ce`, a second install of those packages and the preview trio built at `1f1aadc`. Node 22.24.0 loaded all public paths. TypeScript 5.9.3 checked the declarations with strict mode and library checking enabled. Both builds used Zod 4.6.7 and jose 6.3.0.
+
+| Check | Result |
+|---|---|
+| Entry points and exports | Retained 20 paths, 1,122 runtime names with matching JavaScript kinds and 1,373 declared names. The preview added 14 paths and 17 names on existing paths. Counts include re-exports per path. |
+| Source shape | Compared new values to prior value types and exposed types both ways. Checked ten generic types with a shared type parameter and nine generic callables. No prior top-level export had an unconstrained `any` type. |
+| Controls | Detected a removed declaration, a changed function result, a changed field type and a generic result independent of its input. Nine other comparisons failed identically with two original installs and unchanged declarations. |
+| Inspection | The only two edited declaration bodies were property order in inferred Zod enums in `CARDS_EVENT_DATA` and `DRIVE_EVENT_DATA`. Both passed the type check. |
+| Behavior | Matched all 49 selected cases across URN parsing, hashing, canonical JSON, manifests, event validation, trace parsing and publishing verdicts. |
+
+Keep a **single installed SDK instance** for symbols, private classes and values using them. Even two copies of the same release can have distinct identities. The report lists each case and the affected direction. This check cannot prove compatibility for all generic instantiations, defaults or consumers. Test the application and heed the transport and held-operation changes above.
+
+To repeat against the default branch, set `KIT` to the absolute path of an installed kit and run from `platform/` in a trusted Git checkout containing the indicated commit. The comparison packs the base and installs it offline with the same two runtime dependency archives as the preview.
+
+```sh
+older="$(mktemp -d)/original"
+git worktree add --detach "$older" 7b600ce579038d2934da151039b18c8d3190d6a5
+(cd "$older/platform" && pnpm install --frozen-lockfile --ignore-scripts && pnpm build:packages)
+bash scripts/sdk-compat.sh "$older/platform" "$KIT/field-notes" > comparison.json
+```
+
+A port must compare against its own base. The retained report remains the historical default-branch measurement. The fingerprints identify the reviewed package manifests, emitted JavaScript and declaration files.
+
 ## How to change this version
 
 Treat all four dimensions as review questions. Can an existing caller still compile and run? Can both directions read old and new bytes? Will a previously valid call still have the same meaning and authority? Can a restarted process safely interpret every active key, queued event and unknown result?

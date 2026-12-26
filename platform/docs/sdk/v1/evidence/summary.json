@@ -1,4 +1,11 @@
 {
+  "compatibility": {
+    "declarations": 1373,
+    "duplicateInstallControls": 9,
+    "observations": 49,
+    "previousEntries": 20,
+    "runtime": 1122
+  },
   "delivery": {
     "calls": {
       "alternating": {
