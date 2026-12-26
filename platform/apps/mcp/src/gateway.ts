@@ -184,7 +184,7 @@ export interface Graph {
 }
 
 export interface GatewayDeps {
-  /** Public origin, e.g. https://mcp.admetos.org. */
+  /** Public base with optional mount, e.g. https://admetos.si/mcp. */
   origin: string;
   issuer: string;
   /** Verify a gateway token; throw if it is not one. */
@@ -315,7 +315,11 @@ interface RpcMessage {
 type Tool = Record<string, unknown> & { name: string };
 
 export function createGateway(deps: GatewayDeps) {
-  const origin = new URL(deps.origin).origin;
+  // Service bindings strip a public mount before dispatch. Keep it on
+  // canonical resource and approval URLs and after RFC 9728's well-known path.
+  const base = new URL(deps.origin);
+  const mount = base.pathname.replace(/\/+$/, "");
+  const origin = base.origin + mount;
   const now = deps.now ?? Date.now;
   const rawLog = deps.log ?? ((entry) => console.log(JSON.stringify(entry)));
   // Every line the gateway logs is scrubbed of credential shapes (ADR 0075): a reason can quote an app's answer.
@@ -402,7 +406,7 @@ export function createGateway(deps: GatewayDeps) {
     return tooMany(id, d.retryAfterSeconds);
   }
 
-  const metadataUrl = (path: string) => `${origin}/.well-known/oauth-protected-resource/${path}`;
+  const metadataUrl = (path: string) => `${base.origin}/.well-known/oauth-protected-resource${mount}/${path}`;
   const issuer = deps.issuer.replace(/\/+$/, "");
 
   function challenge(path: string, status: 401 | 403, error?: string, description?: string): Response {

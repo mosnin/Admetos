@@ -44,3 +44,24 @@ The private `EVENTS` service binding has two independently gated operations. Bot
 - Two fixed, public HTTPS documents support bounded readiness checks. The private service returns only status, match state and timing to the workspace. Response bodies and credentials stay outside the caller.
 
 Exercise the local Accounts → Events round trip and metrics receipt with `POGGLE_RUNTIME` set as above and `POGGLE_METRICS_E2E=1 pnpm test`. This uses local bindings and synthetic identities. For rollback pause affected subscriptions, reconcile in-flight event IDs at the receiver, remove the relevant installation permission and revoke the product credential when rotating it. Check the last confirmed cursor before resuming. A confirmed event does not itself establish the downstream business effect.
+
+## Serving the Admetos team gateway
+
+The shared mount is opt-in. It is separate from the existing Poggle project endpoint and Personal reader.
+
+| Public path | Authority |
+| --- | --- |
+| `/mcp` and `/.well-known/oauth-protected-resource/mcp` | Accounts and Personal Spaces |
+| `/mcp/apps` | Accounts catalog |
+| `/mcp/apps/poggle` | Poggle project Worker with a project credential |
+| `/mcp/<team>` and `/mcp/<team>/all` | Admetos gateway with the team's credential and Govern decisions |
+| `/.well-known/oauth-protected-resource/mcp/<team>` | Gateway discovery for that team |
+
+Use the actual organization slug. The shared base reserves `apps` for the catalog. Workspaces with conflicting slugs need the dedicated gateway address. Existing dedicated-origin deployments continue to support `https://mcp.admetos.org/<team>`.
+
+1. An Admetos operator registers the gateway through Accounts following `docs/specs/mcp-gateway.md`. Store the gateway client ID and secret on that service, separate from Poggle’s product registration. Configure the correct Govern policy service, issuer and Events service. Confirm these bindings and the organization's effective installation before enabling calls.
+2. Keep Accounts `MCP_ORIGIN` and the gateway `PUBLIC_ORIGIN` equal to `https://admetos.si/mcp` for this mount. The gateway serves internal requests at `/<team>`. The apex edge Worker needs the opt-in `MCP` service binding to that gateway. It removes only the external mount and forwards the original method, body, bearer and protocol headers. Account cookies and query parameters do not cross that binding. Keep the more specific direct Poggle route intact.
+3. Verify the access challenge and RFC 9728 resource URL for the actual team. Check that the issuer is `https://admetos.si`. Use the registered client for that team. Discover Poggle, inspect its tools, then read focus. Compare organization, project and actor before requesting a write. Confirm both a denied operation and the result of a separately authorized task. An approved installation does not create a project assignment.
+4. On cutover failure withdraw the optional binding first. Keep the direct Worker and Personal reader intact. Reconcile any held approval at Govern before retrying a write.
+
+The local integration test uses isolated identities, a real consent flow, the shared-path router, the gateway and the compiled Poggle Worker. It cannot confirm a live installation.

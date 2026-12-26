@@ -4,6 +4,9 @@ export interface Apex {
   ACCOUNTS: Fetcher;
   ASSETS: Fetcher;
   WEB?: Fetcher;
+  // Optional until the team gateway has both its Accounts registration
+  // and Govern policy binding. The separate Personal reader stays on Accounts.
+  MCP?: Fetcher;
   DASHBOARD_READY?: string;
 }
 const origin = "https://admetos.si";
@@ -25,6 +28,10 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
     return go(url.href, 308);
   }
   const p = url.pathname;
+  if (env.MCP && (p.startsWith("/mcp/") || p.startsWith("/.well-known/oauth-protected-resource/mcp/"))) {
+    const teamPath = gatewayPath(p);
+    if (teamPath) return forwardGateway(request, env.MCP, teamPath);
+  }
   if (p === "/app") return read ? go("/dashboard") : closed(405);
   if (p === "/orgs" && read) return go("/dashboard/workspaces");
   if (p === "/sign-in" || p === "/signup") return read ? go("/dashboard") : closed(405);
@@ -83,6 +90,38 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
     return new HTMLRewriter().on('a[href="/"]', { element(el) { el.setAttribute("href", "/account"); } }).transform(res);
   }
   return res;
+}
+
+// Match only paths owned by the organization gateway. /mcp/apps is the
+// Accounts catalog, /mcp/apps/poggle has its own direct Worker route.
+const teamRoute = /^\/(?!apps(?:\/|$))[a-z][a-z0-9-]{0,38}[a-z0-9](?:\/all|\/approvals\/[a-zA-Z0-9_-]{1,180})?\/?$/;
+const discovery = "/.well-known/oauth-protected-resource";
+export function gatewayPath(path: string): string | undefined {
+  const metadata = path.startsWith(discovery + "/mcp/") || path.startsWith("/mcp" + discovery + "/");
+  const tail = metadata ? path.slice(discovery.length + 4) : path.slice(4);
+  if ((!metadata && !path.startsWith("/mcp/")) || !teamRoute.test(tail) || (metadata && tail.includes("/approvals/"))) return;
+  return (metadata ? discovery : "") + tail.replace(/\/$/, "");
+}
+const gatewayHeaders = new Set([
+  "authorization", "content-type", "accept", "origin", "mcp-protocol-version", "mcp-session-id",
+  "cf-connecting-ip", "access-control-request-method", "access-control-request-headers", "traceparent",
+]);
+async function forwardGateway(request: Request, service: Fetcher, path: string) {
+  const next = new Request(origin + path, request);
+  for (const key of Array.from(next.headers.keys())) {
+    if (!gatewayHeaders.has(key.toLowerCase())) next.headers.delete(key);
+  }
+  try {
+    const res = await service.fetch(next);
+    if (res.status >= 300 && res.status < 400) return closed(502);
+    if (!res.headers.has("set-cookie")) return res;
+    const filtered = new Response(res.body, res);
+    filtered.headers.delete("set-cookie");
+    return filtered;
+  } catch {
+    // A product write may already have been attempted. Never resend it.
+    return closed(503);
+  }
 }
 
 export default { fetch: dispatch } satisfies ExportedHandler<Apex>;

@@ -52,3 +52,43 @@ describe("apex", () => {
     expect(await (await visit("/auth/callback?code=sample",ready)).text()).toBe("web|"+origin+"/auth/callback?code=sample|true");
   });
 });
+
+describe("the team MCP mount", () => {
+  const active = { ...env, MCP: endpoint("team") };
+  it.each(["/mcp", "/mcp/apps", "/mcp/apps/poggle", "/.well-known/oauth-protected-resource/mcp", "/mcp/suite/cards"])("keeps the existing authority for %s", async p => {
+    expect(await (await visit(p,active)).text()).toBe("accounts|"+origin+p+"|true");
+  });
+  it.each([
+    ["/mcp/team-a","/team-a"],
+    ["/mcp/team-a/all","/team-a/all"],
+    ["/mcp/atlas/approvals/req_01","/atlas/approvals/req_01"],
+    ["/.well-known/oauth-protected-resource/mcp/superior","/.well-known/oauth-protected-resource/superior"],
+    ["/mcp/.well-known/oauth-protected-resource/superior/all","/.well-known/oauth-protected-resource/superior/all"],
+  ])("forwards %s once without account cookies or query parameters",async (input,expected)=>{
+    expect(await (await visit(input+"?a=b",active)).text()).toBe("team|"+origin+expected+"|false");
+  });
+  it("keeps the bearer, original body, trace and origin through the service binding",async()=>{
+    const seen:Request[]=[];
+    const MCP = {fetch:async(request:Request)=>{
+      seen.push(request);
+      return new Response("ok",{headers:{"set-cookie":"demo=example"}});
+    }} as unknown as Fetcher;
+    const reply=await dispatch(new Request(origin+"/mcp/orion",{
+      method:"POST",headers:{cookie:"private=fixture",authorization:"Bearer test",traceparent:"sample",origin,"x-user":"person",referer:"https://example.com/demo"},
+      body:"request",
+    }),{...active,MCP});
+    expect(reply.headers.has("set-cookie")).toBe(false);
+    expect(seen).toHaveLength(1);
+    expect(await seen[0]!.text()).toBe("request");
+    expect(Object.fromEntries(seen[0]!.headers)).toEqual({authorization:"Bearer test",origin,traceparent:"sample","content-type":"text/plain;charset=UTF-8"});
+  });
+  it("never retries a failed forwarding or follows an upstream redirect",async()=>{
+    let n=0;
+    const MCP={fetch:async()=>{if(++n===1)throw Error("offline");return Response.redirect(origin)}} as unknown as Fetcher;
+    const first=await visit("/mcp/orion",{...env,MCP},"POST");
+    expect([first.status,n]).toEqual([503,1]);
+    const second=await visit("/mcp/orion",{...env,MCP},"POST");
+    expect([second.status,n]).toEqual([502,2]);
+    expect(second.headers.has("location")).toBe(false);
+  });
+});

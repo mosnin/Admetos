@@ -368,20 +368,31 @@ function grantError(error: string, description: string): APIError {
 }
 
 /**
- * A `resource` on the gateway's origin (an MCP client sends the address it
- * connects to, RFC 9728/8707) stands for `MCP_AUDIENCE`; the path's first
- * segment, when it is a slug, names the org.
+ * Match a resource against the configured gateway base. On a shared
+ * origin /mcp is the Personal reader and /mcp/apps is an Accounts
+ * endpoint. Only the path after the mount identifies the organization.
  */
 export function gatewayResource(resource: string, mcpOrigin: string): { slug?: string } | undefined {
-  let url: URL;
+  let url: URL, base: URL;
   try {
     url = new URL(resource);
+    base = new URL(mcpOrigin);
   } catch {
     return undefined;
   }
-  if (url.origin !== new URL(mcpOrigin).origin) return undefined;
-  const first = url.pathname.split("/")[1] ?? "";
-  return Slug.safeParse(first).success ? { slug: first } : {};
+  if (url.origin !== base.origin || url.username || url.password || url.hash) return undefined;
+  const prefix = base.pathname.replace(/\/+$/, "");
+  // Preserve dedicated gateway origins and their existing address forms.
+  if (!prefix) {
+    const first = url.pathname.split("/")[1] ?? "";
+    return Slug.safeParse(first).success ? { slug: first } : {};
+  }
+  if (!url.pathname.startsWith(prefix + "/") || url.search) return undefined;
+  const segments = url.pathname.slice(prefix.length + 1).replace(/\/$/, "").split("/");
+  if (segments.length !== 1 && !(segments.length === 2 && segments[1] === "all")) return undefined;
+  const slug = Slug.safeParse(segments[0]);
+  if (!slug.success || (prefix === "/mcp" && slug.data === "apps")) return undefined;
+  return { slug: slug.data };
 }
 
 /** A client an MCP client registered for itself: no app behind it, linked to the gateway's audience. */

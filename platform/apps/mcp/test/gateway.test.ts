@@ -135,7 +135,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
   };
 }
 
-function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels; decisions?: boolean } = {}) {
+function world(opts: { origin?: string; hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels; decisions?: boolean } = {}) {
   const seen: Seen[] = [];
   const logs: Record<string, unknown>[] = [];
   const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "slow" };
@@ -334,7 +334,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
   const dns: Record<string, string[]> = {};
   const connected: { host: string; address: string }[] = [];
   const gateway = createGateway({
-    origin: ORIGIN,
+    origin: opts.origin ?? ORIGIN,
     issuer: ISSUER,
     verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
     accounts: httpAccounts({ issuer: ISSUER, clientId: GATEWAY.id, clientSecret: GATEWAY.secret, fetch: net }),
@@ -437,6 +437,14 @@ const GRAPH: Record<
 };
 
 describe("sign-in", () => {
+  it("advertises the canonical team resource through a public mount", async () => {
+    const { gateway } = world({ origin: "https://admetos.si/mcp/" });
+    const challenge = await gateway.fetch(new Request(ORIGIN + "/acme/all", { method: "POST", body: "{}" }));
+    expect(challenge.status).toBe(401);
+    expect(challenge.headers.get("www-authenticate")).toContain('resource_metadata="https://admetos.si/.well-known/oauth-protected-resource/mcp/acme/all"');
+    const meta = await gateway.fetch(new Request(ORIGIN + "/.well-known/oauth-protected-resource/acme/all"));
+    expect(await meta.json()).toMatchObject({ resource: "https://admetos.si/mcp/acme/all", authorization_servers: [ISSUER] });
+  });
   it("publishes protected resource metadata naming Accounts", async () => {
     const res = await w.gateway.fetch(new Request(`${ORIGIN}/.well-known/oauth-protected-resource/acme`));
     expect(res.status).toBe(200);

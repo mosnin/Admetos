@@ -1,4 +1,5 @@
 import { localBus } from './events.js'
+import { dispatch as apex } from '../../edge/src/apex.js'
 import Database from 'better-sqlite3'
 import { createLocalJWKSet, type JSONWebKeySet } from 'jose'
 import { AGENT_TOKEN_GRANT, EventObjectData, MCP_AUDIENCE } from '@admetos/contracts'
@@ -31,6 +32,7 @@ it.skipIf(!project)(
     const auth = await setup({
       passwordHasher: cheapPasswordHasher,
       library: d1(personalDB),
+      mcpOrigin: 'https://admetos.si/mcp',
       poggle: async () => null,
     })
     const team = await org(auth, 'orion')
@@ -369,9 +371,19 @@ it.skipIf(!project)(
           )
         },
       })
+      const wrongService = {fetch: async () => { throw Error('Wrong authority') }} as unknown as Fetcher
+      const mounted=(req:Request)=>apex(req,{
+        ACCOUNTS:wrongService,ASSETS:wrongService,MCP:gateway as unknown as Fetcher,
+      })
+      const address=issuer + '/mcp/' + team.slug
+      const meta=issuer+'/.well-known/oauth-protected-resource/mcp/'+team.slug
+      const unauthenticated=await mounted(new Request(address,{method:'POST',body:'{}'}))
+      expect(unauthenticated.status).toBe(401)
+      expect(unauthenticated.headers.get('www-authenticate')).toContain(meta)
+      expect(await (await mounted(new Request(meta))).json()).toMatchObject({resource:address,authorization_servers:[issuer]})
       const tool = async (name: string, args: Record<string, unknown>) => {
-        const response = await gateway.fetch(
-          new Request(issuer + '/' + team.slug, {
+        const response = await mounted(
+          new Request(address, {
             method: 'POST',
             headers: {
               authorization: 'Bearer ' + String(ticket.json.access_token),
