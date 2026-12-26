@@ -1,12 +1,12 @@
 import {
   ETAG_META, GrantRevision, IDEMPOTENCY_META, IF_MATCH_META, MANIFEST_WELL_KNOWN_PATH,
   MCP_PROTOCOL_VERSIONS, OperationKey, RECEIPT_ID_HEADER, ReceiptId, acceptableOrigin,
-  floorRules, formatUrn, parseUrn, stableHash, strongEtag, toolAction, type PolicyAction,
+  argumentsHash, floorRules, formatUrn, parseUrn, stableHash, strongEtag, toolAction, type PolicyAction,
 } from "@admetos/contracts";
 import type { z } from "zod";
 import { formatTraceparent, startTrace } from "./context.js";
 import { freezeJson, validateShape, type Application, type OutputOf, type ToolDefinitions } from "./definition.js";
-import { admission, type AdmissionController, type Route } from "./geometry.js";
+import { admission, homeName, type AdmissionController, type Route } from "./geometry.js";
 import { SECURITY_HEADERS } from "./headers.js";
 import { principalVerifier, type Principal, type VerifierOptions } from "./principal.js";
 import { AdmetosError, boundedInteger, deadline, isObject, parseJson, readBody } from "./transport.js";
@@ -37,9 +37,11 @@ export interface ToolContext extends AccessRequest {
 }
 
 /** A known refusal *before* an effect. Unexpected exceptions are always ambiguous to the gateway. */
-export type RefusalCode =
-  | "forbidden" | "invalid_argument" | "precondition_failed" | "conflict"
-  | "not_found" | "idempotency_key_required" | "capacity_exhausted";
+const refusalCodes = [
+  "forbidden", "invalid_argument", "precondition_failed", "conflict",
+  "not_found", "idempotency_key_required", "capacity_exhausted",
+] as const;
+export type RefusalCode = typeof refusalCodes[number];
 
 export class ToolRefusal extends Error {
   constructor(readonly code: RefusalCode) { super(code); }
@@ -60,20 +62,34 @@ export type Handlers<T extends ToolDefinitions> = {
   [K in keyof T]: (ctx: ToolContext, input: z.output<T[K]["input"]>) => Awaitable<OutputOf<T[K]> | Tagged<OutputOf<T[K]>>>;
 };
 
-export interface AppOptions<T extends ToolDefinitions> extends VerifierOptions {
+interface ServiceOptions extends VerifierOptions {
   /**
    * Read current installation and access, including local policy, membership
    * and lifecycle marks. Null refuses. Check the same stamp INSIDE a write.
    * Handshakes and discovery have no action. No result is cached here.
    */
   authorize(request: AccessRequest): Awaitable<GrantRevision | null>;
-  handlers: Handlers<T>;
   admission?: AdmissionController;
   timeoutMs?: number;
   /** Browser origins permitted to POST directly. Defaults to none. */
   origins?: readonly string[];
 }
 
+export interface AppOptions<T extends ToolDefinitions> extends ServiceOptions {
+  handlers: Handlers<T>;
+  /** For a private owner behind routeApp. Compare against the actual binding's identity. */
+  owns?: (home: string) => boolean;
+}
+
+export interface RouterOptions extends ServiceOptions {
+  /**
+   * Resolve only within this app's private service bindings. Receives a
+   * versioned name from homeName(), never a URL or caller-selected endpoint.
+   */
+  owner(home: string): { fetch(request: Request): Promise<Response> };
+}
+
+const STAMP = "admetos-internal-route";
 const INPUT_LIMIT = 256 * 1024;
 const OUTPUT_LIMIT = 1024 * 1024;
 const PAGE_SIZE = 50; // the gateway follows ten pages, manifests have at most 500 tools
@@ -97,8 +113,28 @@ function refused(id: unknown, code: RefusalCode): Response {
   } });
 }
 
+function success(id: unknown, value: object, tag?: string) {
+  return answer(id, { result: {
+    content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value,
+    ...(tag ? { _meta: { [ETAG_META]: tag } } : {}),
+  } });
+}
+
 /** A stateless Streamable HTTP MCP endpoint and a public discovery manifest, behind Web Request/Response. */
 export function serveApp<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<NoInfer<T>>) {
+  return mount(app, opts);
+}
+
+/**
+ * Route a record app to private owners. Discovery stays at ingress. A call goes
+ * to exactly one home, without a redirect, retry, or fallback to local writes.
+ */
+export function routeApp(app: Application, opts: RouterOptions) {
+  if (typeof opts.owner !== "function") throw new TypeError("A private owner binding is required");
+  return mount(app, opts);
+}
+
+function mount<T extends ToolDefinitions>(app: Application<T>, opts: AppOptions<T> | RouterOptions) {
   const { manifest, catalog, tools } = app;
   const mcp = new URL(manifest.mcp.url);
   const discovery = new URL(MANIFEST_WELL_KNOWN_PATH, manifest.homepage);
@@ -107,13 +143,32 @@ export function serveApp<T extends ToolDefinitions>(app: Application<T>, opts: A
   const auth = principalVerifier(manifest, opts);
   const gate = opts.admission ?? admission({ total: 64, perWorkspace: 16, perCell: 64 });
   const origins = new Set(opts.origins);
-  const handlers = new Map(Object.entries(opts.handlers));
+  const router = "owner" in opts ? opts.owner.bind(opts) : undefined;
+  const owns = "owns" in opts ? opts.owns : undefined;
+  const handlers = new Map(Object.entries("handlers" in opts ? opts.handlers : {} as Handlers<T>));
   const declarations = new Map(manifest.mcp.tools.map((tool) => [tool.name, tool]));
-  if (handlers.size !== declarations.size || [...declarations.keys()].some((name) => typeof handlers.get(name) !== "function")) {
+  if ((router || owns) && manifest.mcp.tools.some((tool) => !tool.target)) {
+    throw new TypeError("Every routed tool must declare a record target");
+  }
+  if (router && ("handlers" in opts || owns)) throw new TypeError("Routing and handling require separate services");
+  if (!router && (handlers.size !== declarations.size || [...declarations.keys()].some((name) => typeof handlers.get(name) !== "function"))) {
     throw new TypeError("Provide exactly one handler for each tool");
   }
   if (typeof opts.authorize !== "function") throw new TypeError("A live access check is required");
   const authorize = opts.authorize;
+  let contract: string | undefined;
+  // An equality check between two independently authorized decisions. This
+  // stamp is neither a secret nor a substitute for token or local access checks.
+  async function stamp(ctx: ToolContext) {
+    contract ??= await argumentsHash({
+      manifest, catalog,
+      rules: catalog.map(({ name }) => {
+        const t = tools[name]!;
+        return [name, t.keyArgument ?? null, !!t.agents, !!t.acceptsIfMatch];
+      }),
+    });
+    return argumentsHash({ v: 1, contract, action: ctx.action, grant: ctx.grant, org: ctx.route.orgId, home: ctx.route.home });
+  }
 
   async function handle(req: Request, signal: AbortSignal, traceparent: string): Promise<Response> {
     const origin = req.headers.get("origin");
@@ -221,6 +276,47 @@ export function serveApp<T extends ToolDefinitions>(app: Application<T>, opts: A
         receiptId: ReceiptId.safeParse(req.headers.get(RECEIPT_ID_HEADER)).data,
         idempotencyKey, ifMatch,
       });
+      if (router) {
+        const hop = await stamp(ctx);
+        const binding = router(homeName(ctx.route.home));
+        const headers: Record<string, string> = {
+          "content-type": "application/json", accept: "application/json, text/event-stream",
+          authorization: "Bearer " + token, traceparent, "mcp-protocol-version": version ?? protocol, [STAMP]: hop,
+        };
+        if (ctx.receiptId) headers[RECEIPT_ID_HEADER] = ctx.receiptId;
+        const body = JSON.stringify({ jsonrpc: "2.0", id, method, params: {
+          name: action.tool, arguments: input,
+          _meta: { [IDEMPOTENCY_META]: idempotencyKey, [IF_MATCH_META]: ifMatch },
+        } });
+        signal.throwIfAborted();
+        let reply: Response;
+        try {
+          reply = await binding.fetch(new Request(mcp.href, { method: "POST", headers, body, signal, redirect: "manual" }));
+        } catch { return empty(502); }
+        // Never propagate a private owner's headers, redirects or exception text.
+        if (reply.status !== 200) {
+          void reply.body?.cancel().catch(() => {});
+          if (reply.status === 429) return empty(429, { "retry-after": "1" });
+          return empty([400, 401, 403, 413, 504].includes(reply.status) ? reply.status : 502);
+        }
+        const rpc = parseJson(await readBody(reply, OUTPUT_LIMIT, signal));
+        if (!isObject(rpc) || rpc.id !== id || rpc.jsonrpc !== "2.0" || !isObject(rpc.result) ||
+            rpc.error !== undefined || !Array.isArray(rpc.result.content)) return empty(502);
+        const { isError, structuredContent, _meta: meta } = rpc.result;
+        if (isError === true) {
+          const e = isObject(structuredContent) && structuredContent.error;
+          const code = isObject(e) && e.code;
+          const reason = refusalCodes.find((candidate) => candidate === code);
+          return reason ? refused(id, reason) : empty(502);
+        }
+        if (isError !== undefined && isError !== false) return empty(502);
+        const value = validateShape(tools[action.tool]!.output, structuredContent);
+        const tag = isObject(meta) ? strongEtag(meta[ETAG_META]) : undefined;
+        return value ? success(id, value, tag) : empty(502);
+      }
+      if (owns && (owns(homeName(ctx.route.home)) !== true || req.headers.get(STAMP) !== await stamp(ctx))) return empty(403);
+      if (!owns && req.headers.has(STAMP)) return empty(403);
+      signal.throwIfAborted();
       const output = await handlers.get(action.tool)!(ctx, freezeJson(input));
       const tag = output instanceof Tagged ? output.tag : undefined;
       const data = output instanceof Tagged ? output.value : output;
@@ -228,10 +324,7 @@ export function serveApp<T extends ToolDefinitions>(app: Application<T>, opts: A
       // A broken reply can follow a committed write. Report a transport
       // failure so the gateway returns indeterminate instead of inviting retry.
       if (!value) return empty(500);
-      return answer(id, { result: {
-        content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value,
-        ...(tag ? { _meta: { [ETAG_META]: tag } } : {}),
-      } });
+      return success(id, value, tag);
     } catch (error) {
       if (error instanceof ToolRefusal) return refused(id, error.code);
       throw error;

@@ -144,7 +144,7 @@ export function defineApp<const T extends ToolDefinitions>(app: { manifest: Mani
 
 /** A policy sees the wire arguments. Never strip, coerce or default a field behind its back. */
 export function validateShape(schema: z.ZodObject, raw: unknown): Record<string, unknown> | undefined {
-  if (!isObject(raw)) return;
+  if (!isObject(raw) || Object.keys(raw).some((key) => !Object.hasOwn(schema.shape, key))) return;
   const wire = JSON.parse(encodeJson(raw, 1024 * 1024)) as Record<string, unknown>;
   const before = canonicalJson(wire);
   const result = schema.safeParse(wire);
