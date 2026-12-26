@@ -778,6 +778,325 @@
       }
     },
     {
+      "name": "joint demand interval",
+      "schema": "workload-window.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "windowVersion": 1,
+        "appId": "demo",
+        "domain": "production",
+        "snapshot": "immutable-sample-24",
+        "start": 1798243200000,
+        "end": 1798243260000,
+        "layout": {
+          "geometryVersion": 1,
+          "revision": 8,
+          "depth": 0,
+          "splits": []
+        },
+        "expectedHomes": 2,
+        "maxNewSplits": 4,
+        "metrics": [
+          {
+            "name": "records",
+            "capacity": 4,
+            "expectedUnits": 8
+          },
+          {
+            "name": "calls",
+            "capacity": 3,
+            "expectedUnits": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown window version",
+      "schema": "workload-window.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "windowVersion": 2,
+        "appId": "demo",
+        "domain": "production",
+        "snapshot": "immutable-sample-24",
+        "start": 1798243200000,
+        "end": 1798243260000,
+        "layout": {
+          "geometryVersion": 1,
+          "revision": 8,
+          "depth": 0,
+          "splits": []
+        },
+        "expectedHomes": 2,
+        "maxNewSplits": 4,
+        "metrics": [
+          {
+            "name": "records",
+            "capacity": 4,
+            "expectedUnits": 8
+          },
+          {
+            "name": "calls",
+            "capacity": 3,
+            "expectedUnits": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "two columns with the same name",
+      "schema": "workload-window.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "windowVersion": 1,
+        "appId": "demo",
+        "domain": "production",
+        "snapshot": "immutable-sample-24",
+        "start": 1798243200000,
+        "end": 1798243260000,
+        "layout": {
+          "geometryVersion": 1,
+          "revision": 8,
+          "depth": 0,
+          "splits": []
+        },
+        "expectedHomes": 2,
+        "maxNewSplits": 4,
+        "metrics": [
+          {
+            "name": "records",
+            "capacity": 4,
+            "expectedUnits": 8
+          },
+          {
+            "name": "records",
+            "capacity": 4,
+            "expectedUnits": 8
+          }
+        ]
+      }
+    },
+    {
+      "name": "reversed time",
+      "schema": "workload-window.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "windowVersion": 1,
+        "appId": "demo",
+        "domain": "production",
+        "snapshot": "immutable-sample-24",
+        "start": 1798243200000,
+        "end": 1798243199999,
+        "layout": {
+          "geometryVersion": 1,
+          "revision": 8,
+          "depth": 0,
+          "splits": []
+        },
+        "expectedHomes": 2,
+        "maxNewSplits": 4,
+        "metrics": [
+          {
+            "name": "records",
+            "capacity": 4,
+            "expectedUnits": 8
+          },
+          {
+            "name": "calls",
+            "capacity": 3,
+            "expectedUnits": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "insufficient units for claimed homes",
+      "schema": "workload-window.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "windowVersion": 1,
+        "appId": "demo",
+        "domain": "production",
+        "snapshot": "immutable-sample-24",
+        "start": 1798243200000,
+        "end": 1798243260000,
+        "layout": {
+          "geometryVersion": 1,
+          "revision": 8,
+          "depth": 0,
+          "splits": []
+        },
+        "expectedHomes": 12,
+        "maxNewSplits": 4,
+        "metrics": [
+          {
+            "name": "records",
+            "capacity": 4,
+            "expectedUnits": 8
+          },
+          {
+            "name": "calls",
+            "capacity": 3,
+            "expectedUnits": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "two complete demand columns",
+      "schema": "workload-report.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "reportVersion": 1,
+        "windowHash": "sha256:5fc07c4472bca424892a141bdfe4e0ccfcf8c6a94395d748337bdec38f03e468",
+        "prefix": "",
+        "homes": 2,
+        "units": [
+          8,
+          3
+        ],
+        "peakBefore": [
+          8,
+          3
+        ],
+        "peakAfter": [
+          4,
+          2
+        ],
+        "overloadedHomes": 0,
+        "examples": [],
+        "requiredSplits": 1,
+        "splits": [
+          ""
+        ]
+      }
+    },
+    {
+      "name": "nonbinary range",
+      "schema": "workload-report.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "reportVersion": 1,
+        "windowHash": "sha256:5fc07c4472bca424892a141bdfe4e0ccfcf8c6a94395d748337bdec38f03e468",
+        "prefix": "x",
+        "homes": 2,
+        "units": [
+          8,
+          3
+        ],
+        "peakBefore": [
+          8,
+          3
+        ],
+        "peakAfter": [
+          4,
+          2
+        ],
+        "overloadedHomes": 0,
+        "examples": [],
+        "requiredSplits": 1,
+        "splits": [
+          ""
+        ]
+      }
+    },
+    {
+      "name": "a missing peak",
+      "schema": "workload-report.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "reportVersion": 1,
+        "windowHash": "sha256:5fc07c4472bca424892a141bdfe4e0ccfcf8c6a94395d748337bdec38f03e468",
+        "prefix": "",
+        "homes": 2,
+        "units": [
+          8,
+          3
+        ],
+        "peakBefore": [
+          8,
+          3
+        ],
+        "peakAfter": [
+          4
+        ],
+        "overloadedHomes": 0,
+        "examples": [],
+        "requiredSplits": 1,
+        "splits": [
+          ""
+        ]
+      }
+    },
+    {
+      "name": "increased peak after refinement",
+      "schema": "workload-report.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "reportVersion": 1,
+        "windowHash": "sha256:5fc07c4472bca424892a141bdfe4e0ccfcf8c6a94395d748337bdec38f03e468",
+        "prefix": "",
+        "homes": 2,
+        "units": [
+          8,
+          3
+        ],
+        "peakBefore": [
+          8,
+          3
+        ],
+        "peakAfter": [
+          9,
+          2
+        ],
+        "overloadedHomes": 0,
+        "examples": [],
+        "requiredSplits": 1,
+        "splits": [
+          ""
+        ]
+      }
+    },
+    {
+      "name": "refinement outside the covered range",
+      "schema": "workload-report.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "reportVersion": 1,
+        "windowHash": "sha256:5fc07c4472bca424892a141bdfe4e0ccfcf8c6a94395d748337bdec38f03e468",
+        "prefix": "0",
+        "homes": 2,
+        "units": [
+          8,
+          3
+        ],
+        "peakBefore": [
+          8,
+          3
+        ],
+        "peakAfter": [
+          4,
+          2
+        ],
+        "overloadedHomes": 0,
+        "examples": [],
+        "requiredSplits": 1,
+        "splits": [
+          "1"
+        ]
+      }
+    },
+    {
       "name": "legacy evidence without request binding",
       "schema": "record-receipt.v1.schema.json",
       "structural": false,
