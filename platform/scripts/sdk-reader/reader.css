@@ -239,6 +239,8 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #cover .fine{font-size:9pt;color:var(--muted)}
  #columns{padding:0}
  .chapter{break-before:page}
+ #geometry,#experiments,#verification{line-height:1.42}
+ #verification td,#verification th{padding:4pt}
  #kit{font-size:9.6pt;line-height:1.4}
  #kit li{margin-top:4pt;margin-bottom:4pt}
  #kit .snippet figcaption{display:none}
