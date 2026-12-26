@@ -82,6 +82,7 @@ it.skipIf(!project)(
       }
       await provision('CONTROL', '../migrations/0001_access.sql')
       await provision('METRICS', '../telemetry/0001_poggle_windows.sql')
+      await provision('METRICS', '../telemetry/0002_poggle_receipts.sql')
       const dir = await database('DIRECTORY')
       for (const [table, columns] of [
         ['user', 'id,name,emailVerified'],
@@ -102,6 +103,9 @@ it.skipIf(!project)(
       }
       const open = async (url: string, cookie?: string) =>
         m.dispatchFetch(url, { redirect: 'manual', headers: cookie ? { cookie } : {} })
+      const readiness = await open(origin + '/api/ready')
+      expect(readiness.status).toBe(200)
+      expect(await readiness.json()).toMatchObject({ service: 'poggle', status: 'ready' })
       const start = await open(
         origin +
           '/auth/start?workspace=' +

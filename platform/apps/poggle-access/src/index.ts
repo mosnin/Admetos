@@ -1,7 +1,17 @@
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import type { SpaceInput } from './library.js'
 import { workspaces, type BrowserIdentity } from './accounts.js'
-import { allow, Denied, hash, random, safe, type Env, type Credential, type Answer } from './shared.js'
+import {
+  issuer,
+  allow,
+  Denied,
+  hash,
+  random,
+  safe,
+  type Env,
+  type Credential,
+  type Answer,
+} from './shared.js'
 import { control, resolveToken, type GrantAction } from './grants.js'
 import { ingest, monitor, prune, type Frame } from './metrics.js'
 export { BrowserSession } from './session.js'
@@ -87,10 +97,39 @@ export class PoggleAccess extends WorkerEntrypoint<Env> {
       return control(this.env, user, operation)
     })
   }
+  // This check reads no workspace content and returns no directory, account
+  // or configuration data. It tests the same bindings the user path uses.
+  async ready() {
+    return safe(async () => {
+      const [discovery] = await Promise.all([
+        this.env.ACCOUNTS.fetch(issuer + '/.well-known/openid-configuration', {
+          method: 'GET',
+          redirect: 'error',
+          signal: AbortSignal.timeout(4000),
+        }),
+        this.env.DIRECTORY.prepare(
+          'SELECT m.organizationId,m.userId,v.version FROM member m LEFT JOIN membershipVersion v ON m.userId=v.userId WHERE 0',
+        ).all(),
+        this.env.CONTROL.prepare('SELECT id,project,membership_version FROM project_grants WHERE 0').all(),
+        this.env.METRICS.prepare(
+          'SELECT partition,digest,start_ms FROM poggle_worker_windows WHERE 0',
+        ).all(),
+      ])
+      allow(discovery.ok, 503, 'issuer_unavailable')
+      const info = await discovery.json<{ issuer: string; authorization_endpoint: string }>()
+      allow(
+        info.issuer === issuer && info.authorization_endpoint === issuer + '/oauth2/authorize',
+        503,
+        'issuer_unavailable',
+      )
+      return true
+    })
+  }
   async metrics(frame: Frame) {
     return safe(async () => {
       const result = await ingest(this.env, frame)
-      if (frame.start % 3600000 === 0) this.ctx.waitUntil(prune(this.env).catch(() => {}))
+      // Sweep via the time index on ingestion even in a quiet installation.
+      this.ctx.waitUntil(prune(this.env).catch(() => console.warn('poggle.window_cleanup_delayed')))
       return result
     })
   }

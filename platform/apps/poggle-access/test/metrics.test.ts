@@ -7,6 +7,7 @@ import type { Env } from '../src/shared.js'
 it('accepts only aggregate windows, checks a receipt once, partitions by workspace and prunes old snapshots', async () => {
   const db = new Database(':memory:')
   db.exec(readFileSync(new URL('../telemetry/0001_poggle_windows.sql', import.meta.url), 'utf-8'))
+  db.exec(readFileSync(new URL('../telemetry/0002_poggle_receipts.sql', import.meta.url), 'utf-8'))
   const env = { METRICS: d1(db) } as Env
   const start = Math.floor(Date.now() / 60000) * 60000
   const bin = {
@@ -25,6 +26,7 @@ it('accepts only aggregate windows, checks a receipt once, partitions by workspa
   const frame = { id: 'a'.repeat(32), org: 'org_private', start, bins: [bin] }
   const receipt = await ingest(env, frame)
   expect(await ingest(env, frame)).toMatchObject(receipt)
+  await expect(ingest(env, { ...frame, bins: [{ ...bin, denied: 0 }] })).rejects.toThrow()
   const saved = JSON.stringify(db.prepare('SELECT * FROM poggle_worker_windows').all())
   expect(saved).not.toContain('org_private')
   expect(saved).not.toContain('secret value')
