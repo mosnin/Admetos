@@ -1,0 +1,117 @@
+# Pilot and operations
+
+[Architecture](README.md) · [Protocol](protocol.md) · [Geometry](geometry.md) · [Version policy](versions.md)
+
+**Decision for v1.0** — suitable for local development and a separately approved, bounded pilot. No hosted app or organizational grant comes with the SDK. The example uses a test issuer, example domains, test grants and synthetic data. Replace all of them before an installation.
+
+## Minimum deployment
+
+Start with a single Web Request/Response service, a dedicated SQLite owner, a protected credential store and a scheduler that survives process failure. One single-record change needs no cluster lookup. Grow past this configuration only when measurement or fault isolation calls for it.
+
+| Responsibility | Smallest useful implementation | Before adding owners |
+|---|---|---|
+| Installations and sessions | Commit the verified grant in the owner transaction store. Set an opaque server session after verifying the callback and current membership. | Separate an authoritative installation directory from its short-lived observations. Bound withdrawal lag and monitor clock drift. |
+| People and agents | Explicitly enroll verified members and admit only currently authorized agents. Recheck product and record access synchronously. | Choose colocated authorization or the [optional partitioned directory](protocol.md). Keep one exact identity and deny stale or unknown grants. |
+| Writes | Single dedicated SQLite file with backups, a connection busy timeout chosen for the deadline, durable commits and capacity monitoring. | One fenced writer for each exact record. Maintain fixed home-to-owner bindings. Never choose another owner because the first is slow. |
+| Applications | Serve the declared manifest, HTTPS callback, tool endpoint and signed webhook endpoints. Keep private operations inaccessible from this router. | Use `routeApp` only with private bindings. A downstream `serveApp` must compare `owns` with the runtime binding's identity. Both services verify credentials and current authority. |
+| Delivery | Per-owner scheduled publication, erasure and reconciliation. Persist subscription bindings and dead letters. | Stagger work, cap concurrent drains, isolate critical control traffic and ensure every owner with pending work has a durable wake. |
+| Caller state | Persist `commitLog` in a private transactional store shared by processes for the same workflow. | Route attempts by their full caller scope. Keep independent erasure and recovery paths. Never let a public caller select another caller's log. |
+| Changes | Keep a reviewed code version, storage schema version, active configuration and restore plan. | Retain the authorized, versioned layout at one control owner. Roll out to the fleet independently of the record path. |
+
+`memoryStore` is an offline fixture with default limits of 10,000 rows and 16 MiB of key, value and queue payloads. Its snapshots can reveal **all** data. Use `sqliteStore` for a dedicated `node:sqlite` or compatible synchronous connection. It takes `BEGIN IMMEDIATE` before local reads, including the current grant. Busy waiting blocks the owning JS thread. Measure contention and keep unrelated event loops separate. For a SQLite-backed Durable Object, `durableObjectStore` uses the host's `transactionSync`. The host still supplies alarms, backups, secrets, private service authentication and refresh.
+
+### Storage contract
+
+Implement `AtomicStore` only on a synchronous, serializable owner. Never make network calls, perform external side effects or return a Promise inside the callback. A throw must roll back all operations. The adapter should invalidate captured handles at return. UTF-8 keys are nonempty, at most 4,096 bytes. Values are at most 256 KiB. All times in `Schedule` are nonnegative safe integer epoch milliseconds. A row has zero or one schedule. Overwriting without a schedule removes the old one. `due` returns 1–500 results at most, ordered by time then binary UTF-8 key, strictly after its optional cursor. Test ties across supplementary Unicode characters.
+
+The SQLite implementation stores rows in `admetos_sdk_v1` with a partial index on `(queue, at, k)`. JSON array keys beginning with `["admetos",1,…]` are reserved. Use a separate product prefix such as `app/`. A scheduled row can represent a pending event, a dead letter, a pending sign-in, an erasure job or a receipt index. Count by queue purpose. A count of all scheduled rows is not an event backlog.
+
+## Installation checklist
+
+1. **Set ownership.** Name the service operator, policy approver, data rights owner and escalation path. Record the supported users, peak workload, data categories and largest individual record. Choose a deployment and an isolated test tenant.
+2. **Review the manifest.** Pin product id, domain, callbacks, object URLs, scopes, agent tool subset, effects, targets, compensation, webhook filters and publisher identity. Compare emitted discovery with the served catalog. Test normal and unknown tools from an installed workspace. Do not request first-party treatment for an external app.
+3. **Register and bind.** An authorized platform operator registers the app with Accounts. A workspace owner or admin installs it. Read actual grants from an authorized source. Use `install` with the current revision. Persist each subscription secret bound to its workspace, filter and application-local installation lifetime. Rotate after every reinstall. Do not use a bearer as enrollment evidence by itself.
+4. **Complete sign-in.** Keep secrets, PKCE verifier, state records, tokens, pending attempts and sessions on the server. Verify the exact callback, issuer, workspace, session and role. Enforce session expiry, request origin checks, CSRF protection, local logout and replay-safe back-channel logout. Consume signing-key retirement and invalidate the verifier's cached key material. Use the existing platform rate limiter ahead of costly verification and body handling.
+5. **Set agent boundaries.** Provision identities through the existing authority. Bind an agent to a workspace, target set and budget. Require a trusted host rule for `openAgentTurn`. Carry untrusted input from messages, memory and tool returns. An application cannot authorize itself by holding a registry reference, policy receipt or approval id.
+6. **Install withdrawal and erasure controls.** Deliver the declared Accounts events. Reconcile membership, team, agent, installation, key and organization state from the authority after any gap. Record the last current observation. Deny new work while its freshness is uncertain. Verify access closes at every active binding before expanding the pilot.
+7. **Exercise the service.** Save as a person and an agent, lose the reply, look up the receipt after restart, redeliver the event, remove a member, withdraw an agent, erase a test person, remove and reinstall the app, then restore from a backup in isolation. Verify the old credentials, receipts, subscriptions and private bindings cannot resume work.
+8. **Set a go/no-go rule.** Require successful packed-consumer tests, critical service drills, a reviewed rollback path, production-representative measurements and explicit operator approval for the chosen traffic ceiling. Halt expansion on an authority gap, duplicate effect, recovery discrepancy or exhausted error budget.
+
+## A bounded maintenance pass
+
+The following checked example uses the same store for the example login and application. In a real deployment perform each step on its actual owner. The host controls the deadline, logs, alarm and periodic fallback scan. Ensure control cleanup can still run during bus outages.
+
+```ts
+import type { Outbox } from "@admetos/sdk/outbox";
+import type { signIn } from "@admetos/sdk/signin";
+import type { AtomicStore } from "@admetos/sdk/storage";
+import { registry } from "./server.js";
+
+export async function maintainOwner(
+  store: AtomicStore, login: ReturnType<typeof signIn>,
+  publisher: Outbox, signal: AbortSignal,
+) {
+  const expired = login.clearExpired(50);
+  const erased = store.transaction(tx => registry.eraseReceipts(tx, 50));
+  const report = await publisher.drain({ limit: 5, signal });
+  const nextPublish = publisher.nextAttemptAt();
+  return {
+    expired, erased, report, nextPublish,
+    continueCleanup: expired === 50 || erased.more,
+  };
+}
+```
+
+Persist a near-term wake when `continueCleanup` is true. Respect `nextPublish` even after a timeout. An empty pass cannot rule out a new write arriving after the check. A periodic sweep or a wake committed with the new work closes the scheduling gap. Test process loss between the owner commit and scheduling. The SDK does not run an always-on scheduler.
+
+### Delivery and redrive
+
+The default policy claims one row at a time, with a maximum of 25 rows per drain by default and 100 at most. Each claim holds an 11-minute lease. Token acquisition and publication each have a ten-second deadline. Limit the batch to the host's execution window. Eight failed attempts can exhaust a row. Backoff starts at 30 seconds and doubles up to one hour. A server retry hint can extend it. Recheck the same installation revision before and after token acquisition.
+
+A successful bus acknowledgement must name the expected event. After success the publisher deletes the payload row while retaining the event id in the operation receipt. On a lost acknowledgement it keeps the event identity. Local acceptance and subscriber completion remain separate. The platform classifies some refusals as permanent, including 403 and a 429 with `unlinked_budget`. Inspect `deadLetters(orgId)` as an authorized operator, repair the cause, reconcile the receiver and use `redrive(orgId,eventId)` only with current authority. A grant change can require stopping permanently. Never manufacture a new event id to escape the dead-letter state.
+
+## Observe and intervene
+
+Use `onRequest` for client request metrics and the existing SDK tracing, logging and rate-limit ports. A trace id follows the call. It is useful in restricted logs and traces, never as a metric dimension. The following are proposed service measurements. The application must instrument its business and control paths. Choose numeric alert thresholds and objectives from its own traffic and impact.
+
+| Observe | Investigate first | Immediate response |
+|---|---|---|
+| Invalid, refused and indeterminate outcomes by broad reason, service and principal kind | Grant state, token scope and expiry, decision references, rate limits and dependency health | Withhold unclear effects. Reconcile the original key. Never redeliver a tool POST automatically. |
+| Caller intentions without an answer, oldest unresolved time and receipt discrepancies | Compare the original full scope and expected digest with the authenticated owner's response | Isolate discrepancies. An absent receipt can mean an unreceived request, loss of access, pending work or a missing record. Require a new business decision to supersede it. |
+| Withdrawal lag, key age, missing membership versions, lease expiry and directory holds | Authoritative roster, subscription health, retired keys and clock offset on each owner | Suspend the affected scope and refresh from an authenticated source. Do not extend an expired copy locally. |
+| Queued age, claim expiry, dead-letter counts, duplicate rate and recipient lag | Scheduled wake, machine grant, bus acknowledgement, event identity and subscription health | Reconcile the receiver before authorized redrive. Do not change an event's actor to obtain delivery. |
+| Request latency, writer lock duration, concurrency, denial reason and CPU | Compare saturation by process, workspace, cell and home. Look at the top few in a restricted sample. | Shed optional work at the bottleneck. Protect control traffic. Split only when multiple independent homes are responsible. |
+| Layout revision skew, group holds, owner mismatches and evidence of a second writer | Authoritative control record and actual private binding | Stop writes to the affected range on any ownership ambiguity. A historical admission revision alone does not change the owner. |
+| Storage bytes, tombstone count, erasure queue age, backup lag and last verified restore | Retention decisions, per-record evidence growth, oldest unserved deletion and backup coverage | Increase capacity or stop admitting writes before running out of durable space. Do not evict operation evidence to make a request fit. |
+
+Keep labels low in cardinality. Never attach raw subjects, tenants, credential material, arguments, tool output, names, arbitrary errors, email, event payloads, digests or operation keys to metrics. Redact traces and logs at origin. A digest of a predictable payload can still disclose information. Apply retention and access policy to diagnostic traces, dumps and backup copies.
+
+### Permission or privacy incident
+
+1. Stop affected entry points, agent turns and publisher activity. Revoke compromised credentials at the authority, invalidate sessions and refresh affected installation, key and membership state. A local gate is only a secondary control.
+2. Preserve authorized audit evidence. Use authenticated event and receipt observations to determine committed work. A timeout or a revoked grant alone cannot establish whether an earlier action completed.
+3. Apply verified removal and erasure facts at affected owners. The starter removes its local display record. `eraseReceipts` reduces owner receipts and local caller attempts in pages of 1–500, with a default of 100. A separate caller store needs its own authenticated deletion process. The SDK does not discover all owners containing a person's data. Maintain a protected reverse index or an auditable bounded sweep.
+4. The retained deny marker contains an identifier and must itself have a lawful retention policy. Review personal information inside shared product records, object names, event payloads, browser sessions, projections, exports, indexes and backups. Restrict restored systems until applicable deletion state has been re-applied. If a product must delete an identifier, preserve a safe refusal rule for any retired operation namespace.
+5. Resume only after checking withdrawal convergence, pending effects and fresh grant provenance. Escalate unresolved external or regulated actions to the responsible operator.
+
+## Roll out a grouping
+
+1. Measure a complete time window with independent totals, one additive demand unit and explicit headroom. Identify the hottest single record and owner. Compare a static grouping with the proposed refinement over a separate window containing a burst and a quiet period.
+2. Review the [capacity plan](geometry.md), including per-home contention, added services, withdrawal fan-out and operational cost. Use one authoritative journal per independent rollout domain. Record a non-secret review reference. Supply the expected head and exactly the next revision. On conflict, read the current revision and recompute the proposal.
+3. Stage the complete immutable cut over authenticated control channels. Check application and domain. Verify the new process starts on a current head. Pin a global ceiling outside the process so a partial rollout, restart or extra replica cannot multiply the allowed load.
+4. Apply to a small cohort and observe. For a drained gate call `reconfigure`. For active gates ask `regroup` to project outstanding charges and hold unsafe combinations. A hold keeps the old revision. Wait for enough completions or drain the process intentionally. Do not reset counters to force adoption.
+5. Expand while workload, correctness and authority checks hold. Reconcile each process against the desired revision. For reversal, copy the last good cut into a new next revision and repeat the review. A rollback of grouping cannot undo a record mutation.
+
+## Move a physical writer or storage schema
+
+Moving rows between stores is independent of changing grouping. Use a maintenance window for the first migration. The SDK does not supply a distributed fencing service or a live data mover.
+
+1. **Fence.** Identify the exact source, destination and full key range including collisions. Prevent new writes at both ends through the authoritative ownership mechanism. Drain active requests, claims and erasure work. Record a cutover generation outside the data being moved. Require the old writer to stay closed even after a restart.
+2. **Capture.** Use the storage engine's consistent backup facility. Include records, tombstones, grant state, negative markers, original operations, per-person indexes, inbox, outbox, claims, dead letters, schedules and product data. Do not copy an open SQLite main database without its committed WAL state.
+3. **Check.** Preserve record identity, versions and replay semantics. Rebuild indexes, verify counts and content digests in a protected environment, reconcile subscription lifetimes and rotate bindings as needed. An application record schema change requires a version-aware transformation. A schema mismatch stops reads and writes in this adapter.
+4. **Activate once.** Confirm the source remains fenced. Update the private binding generation, reconcile all authority and erasure projections, verify sampled receipt reads and resume on the destination alone. Re-arm scheduled work. Resolve any outstanding remote acknowledgements against original identities.
+5. **Recover.** If the destination has already served writes, treat a return move as another migration of its newest complete state. Restoring an older snapshot in place can lose duplicate markers, reopen denied access or issue a second effect. Keep both sides closed when a single source of truth cannot be established.
+
+### Evidence needed to grow
+
+A provider pilot should measure at least three workload shapes, including concentrated tenant and hot-record cases. Model user demand, passive reads, active agents, token exchange, approval waits, publication and subscriber amplification separately. Record p50, p95, p99, errors, queue age and cost by stage. Exercise a delayed authority, missing directory, rolling restart, lost region, clock skew, slow consumer, full disk and restored owner in a controlled test environment. Compare with the handwritten budgets in [Geometry](geometry.md). Define sustainable limits, incident ownership and a rollback trigger before increasing accepted load.

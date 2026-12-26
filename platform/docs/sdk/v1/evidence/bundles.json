@@ -7,33 +7,41 @@
     {
       "name": "home",
       "minifiedBytes": 729,
-      "gzipBytes": 491,
+      "gzipBytes": 490,
       "sources": 3,
       "nonAdmetosSources": 0,
       "ceiling": 4096
     },
     {
       "name": "routing",
-      "minifiedBytes": 5453,
-      "gzipBytes": 2542,
+      "minifiedBytes": 5953,
+      "gzipBytes": 2711,
       "sources": 4,
       "nonAdmetosSources": 0,
       "ceiling": 16384
     },
     {
       "name": "gateway",
-      "minifiedBytes": 488909,
-      "gzipBytes": 104297,
-      "sources": 117,
+      "minifiedBytes": 490850,
+      "gzipBytes": 104830,
+      "sources": 118,
       "nonAdmetosSources": 95,
       "ceiling": 655360
     },
     {
       "name": "app",
-      "minifiedBytes": 568585,
-      "gzipBytes": 129212,
-      "sources": 148,
+      "minifiedBytes": 570314,
+      "gzipBytes": 129746,
+      "sources": 150,
       "nonAdmetosSources": 109,
+      "ceiling": 655360
+    },
+    {
+      "name": "agent",
+      "minifiedBytes": 521151,
+      "gzipBytes": 115398,
+      "sources": 137,
+      "nonAdmetosSources": 107,
       "ceiling": 655360
     }
   ]

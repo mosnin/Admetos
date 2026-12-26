@@ -112,6 +112,48 @@ The streaming implementation closes sibling ranges as they leave the input, reta
 
 Invalid input ordering, duplicate homes, overflow or nonpositive demand throws and closes the survey. The method never modifies a running controller. For several bottlenecks evaluate independent windows on the **same** population, review a common refinement and recount every constraint. Avoid claiming a single scalar measure proves all budgets.
 
+## Changing a live layout
+
+The SDK separates the planner, the retained operator decision and each running gate. A planner cannot install its own recommendation. A running process never reads the journal on the routing path. Authenticate the control channel and make the application and rollout domain explicit. A typical domain is `production` with an independent journal for `staging`.
+
+```ts
+import { layoutJournal } from "@admetos/sdk/layouts";
+import { memoryStore } from "@admetos/sdk/storage";
+
+// In production, place the journal on one durable administrative owner.
+const journal = layoutJournal({
+  store: memoryStore(), appId: "demo", domain: "production",
+});
+const live = admission({ total: 32, perWorkspace: 8, perCell: 8 }, start);
+journal.record(0, start.layout, "initial");
+const active = live.enter(point.orgId, point.subject);
+if (!active.ok) throw new Error("Expected a permit");
+try {
+  // The operator has reviewed the proposal from the preceding example.
+  const saved = journal.record(result.expectedRevision, result.proposed.layout, "review-024");
+  if (saved.kind === "conflict") throw new Error("Review the newer head");
+  const head = journal.read();
+  if (!head) throw new Error("Missing control record");
+  const applied = live.regroup(live.stats().revision, geometry(head.layout));
+  if (applied.kind !== "applied" || applied.active !== 1) throw new Error("Hold rollout");
+  if (active.route.revision !== 1) throw new Error("Original ticket changed");
+} finally {
+  active.release();
+}
+if (live.stats().cells !== 0) throw new Error("Leaked charge");
+```
+
+`layoutJournal` requires a dedicated `AtomicStore`, app id and rollout domain. The initial revision is one. Each new record requires the expected head, exactly the next revision and a unique opaque review reference. A repeat of the same reference and normalized layout can recover the old entry after an ambiguous response. Conflicting references and stale proposals return `conflict`. Every accepted entry is retained. Read the current head explicitly before rollout. Reversing a grouping is another reviewed change at a higher revision.
+
+There are two adoption methods.
+
+- `reconfigure` requires a drained gate. When an owner can drain cheaply this is the simplest method.
+- `regroup` can act while calls are in progress. It folds counts of the currently occupied homes under the new grouping. If any resulting group would exceed the cell cap or the revision check fails, it leaves the old layout and all counters unchanged. Otherwise one synchronous swap adopts the complete projection. This requires a temporary map of occupied groups and at most 24 prefix decisions per occupied home per layout. Bound this pause using the process concurrency limit. A release discharges the **current** group for that home exactly once. Its original route stays readable for tracing.
+
+**Why this preserves admission.** Every active ticket adds one unit at its home. A cut partitions all homes, so summing their counts under any cut counts every active ticket exactly once. Testing the proposed sums before swapping preserves every cell limit. The process and workspace counts are untouched. A replacement controller initialized with zero counts can exceed the cap immediately. The two colliding records above are an executable example. Neither method changes identity, ordering, storage placement or an active caller's authority.
+
+These checks apply to one controller. A fleet can temporarily contain several revisions during rollout. Use an independent global budget and [the operational checklist](operations.md) to manage skew, process restarts and change approval.
+
 ## From one process to a fleet
 
 | Stage | Placement | What changes |

@@ -2,7 +2,7 @@
 
 [Architecture](README.md) · [Quickstart](quickstart.md) · [Operations](operations.md)
 
-This profile defines the SDK's supported path through manifest v1, Admetos OAuth, JSON-RPC over MCP Streamable HTTP and the existing event bus. It adds five versioned application data structures. `CellLayout` controls grouping, `RecordReceipt` identifies an observed commit and `InstallationSnapshot`, `PrincipalQuery` and `PrincipalDecision` carry private access information. The index in [api.json](api.json) covers the TypeScript surface. Wire behavior lives in `@admetos/contracts` and the service specifications under `platform/docs/specs/`.
+This profile defines the SDK's supported path through manifest v1, Admetos OAuth, JSON-RPC over MCP Streamable HTTP and the existing event bus. It adds six versioned data structures. `CellLayout` controls grouping, `LayoutEntry` records a reviewed change, `RecordReceipt` identifies an observed commit and `InstallationSnapshot`, `PrincipalQuery` and `PrincipalDecision` carry private access information. The index in [api.json](api.json) covers the TypeScript surface. Wire behavior lives in `@admetos/contracts` and the service specifications under `platform/docs/specs/`.
 
 ## 1. Declare once
 

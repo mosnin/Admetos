@@ -62,6 +62,7 @@ All three packages are versioned together. JavaScript and TypeScript consumers c
 | `@admetos/sdk/signin` | Confidential web authorization code flow, PKCE, browser binding and token verification |
 | `@admetos/sdk/lifecycle` | Installation lifetimes, bounded installation observations, optional partitioned membership, explicit enrollment and verified withdrawal |
 | `@admetos/sdk/geometry` · `/capacity` | Fixed home, changeable prefix groups, local admission and offline refinement advice |
+| `@admetos/sdk/layouts` | Private, versioned journal of reviewed cell layouts and forward-only changes |
 | `@admetos/sdk/storage` · `/records` | Transaction port, in-memory fixture, SQLite adapters, versions, receipts, `commitLog` and reconciliation |
 | `@admetos/sdk/outbox` · `/inbox` | Durable publish attempts, dead letters, authenticated webhooks and paged log reads |
 | Existing SDK entry points | Auth, events, agents, cards, connections, messaging, objects, realtime, safety, tracing, rate limits and other platform clients |
