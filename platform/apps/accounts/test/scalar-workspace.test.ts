@@ -29,7 +29,10 @@ describe("Scalar workspace launch",()=>{
     await install();
     for (const person of [team.owner,team.member]) {
       const open=await (await person.browser.fetch(page)).text();
+      expect(open).toContain('data-primary href="'+entry);
       expect(open).toContain("Open Sales desk");
+      expect(open).toContain(person === team.owner ? "Manage access" : "View access");
+      expect(open).toContain("/orgs/sellers#apps");
       expect(open.indexOf("Open Sales desk")).toBeLessThan(open.indexOf("Granted permissions"));
       expect(open).toContain(entry+"org_hint="+team.id+"&amp;redirect_url=%2Fsales");
       expect(open).toContain(entry+"org_hint="+team.id+"&amp;redirect_url=%2Fsettings%3Ftab%3Dagent");
