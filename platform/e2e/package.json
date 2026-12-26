@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc -p .",
+    "typecheck": "tsc -p . && tsc -p tsconfig.worker.json",
     "test": "vitest run",
     "mcp:check": "MCP_CHECK_VERBOSE=1 vitest run test/mcp-oauth.test.ts test/mcp-clients.test.ts"
   },
