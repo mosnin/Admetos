@@ -41,7 +41,8 @@
     "./inbox": "./src/inbox.ts",
     "./lifecycle": "./src/lifecycle.ts",
     "./signin": "./src/signin.ts",
-    "./capacity": "./src/capacity.ts"
+    "./capacity": "./src/capacity.ts",
+    "./agent": "./src/agent.ts"
   },
   "files": [
     "dist",
@@ -162,6 +163,10 @@
       "./capacity": {
         "types": "./dist/capacity.d.ts",
         "default": "./dist/capacity.js"
+      },
+      "./agent": {
+        "types": "./dist/agent.d.ts",
+        "default": "./dist/agent.js"
       }
     }
   },

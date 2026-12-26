@@ -90,6 +90,17 @@ An operation key matches `^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$`. Use opaque rando
 
 The app constructs the same `toolAction` as the gateway from the actual validated arguments. The gateway may ask for approvals and later re-evaluate. The SDK server conservatively refuses any local floor decision other than allow, even with a decision id. This preview has no approval attestation that would discharge a local obligation. Keep those effects on a service with verified enforcement. Never interpret `admetos-receipt-id`, a mandate id, a declared role, a caller-supplied tag or an approval URL as permission.
 
+### A bounded agent turn
+
+`openAgentTurn(app, options)` creates one server-side session for an independently identified agent. It does not mint tokens, impersonate a person, provision a resident, grant spending authority or call a model. Use `@admetos/sdk/agents` for the existing registry and resident management clients. A specialist working on behalf of a person follows the platform's separate delegated profile.
+
+- The host pins one app contract, workspace id, workspace slug, agent id, optional mandate, explicit local tool names and a synchronous `permit` function. Run it in trusted code. Never give the model the host, credentials, approval API or a callback that grants requests by default.
+- Verify the identity of each replacement token **before** sending it. Require a valid Accounts agent token for the gateway with the expected id, tenant and slug. The gateway and downstream app still enforce current service policy and grant scope.
+- The local catalog exposes only selected names. Require per-tool agent opt-in. Exclude irreversible, destructive, external and credential-returning tools. A write must target a record and declare the `RecordReceipt` output schema. This catalog describes reviewed capabilities. Their availability can change on any request.
+- A turn has one active operation at a time, 1–100 attempted tool calls and a 1–120,000 ms deadline including initialization and time between calls. Overlap returns a local conflict. Serializing reads prevents a later write from racing an earlier result's input label. A labeled result updates the retained source if it is newer. The SDK supplies a conservative label for an unmarked, locally untrusted read. Persist relevant input provenance when retaining data across turns.
+- `permit` receives a frozen copy of the exact validated arguments, policy action, scope, label and, for a change, the host-supplied operation key and expected receipt binding. Only literal true allows the call. Apply the host's current intent restrictions, target and budget. The local decision cannot fulfill an approval, grant or mandate.
+- A successful read can precede another call within budget. Any non-successful read or a submission ends the turn. `submit` uses the durable caller log. It can return a previous attempt without dispatch. A stopped or closed turn cannot resume approval or send another call. Reconcile with a separate, authorized client. Per-turn limits do not impose global quotas. Use the gateway, product controls and a durable host budget for those.
+
 ## 5. Interpret the result
 
 | SDK outcome | Meaning and next action |

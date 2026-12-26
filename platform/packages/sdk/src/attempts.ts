@@ -30,7 +30,7 @@ export type Submission =
   | { kind: "discrepancy"; attempt: Attempt; evidence: Exclude<ReceiptComparison, { kind: "match" }> }
   | { kind: "attempted"; attempt: Attempt; outcome: ToolOutcome<RecordReceipt> };
 
-type ReceiptTool<T extends ToolDefinitions> = {
+export type ReceiptTool<T extends ToolDefinitions> = {
   [K in keyof T & string]: OutputOf<T[K]> extends RecordReceipt ? K : never
 }[keyof T & string];
 
@@ -97,7 +97,8 @@ export function commitLog<T extends ToolDefinitions>(app: Application<T>, option
     const call = { signal, traceparent, timeoutMs, mandate, untrusted, idempotencyKey: operation };
     const result = await client.call(app as Application, tool, args, call);
     const approval = result.kind === "pending_approval" ? result.pending.approval?.id : undefined;
-    const latest = result.untrusted ?? untrusted;
+    const latest = result.untrusted && (!untrusted || Date.parse(result.untrusted.since) > Date.parse(untrusted.since))
+      ? result.untrusted : untrusted;
     let saved = attempt;
     if (approval || latest !== untrusted) {
       saved = freezeJson(Entry.parse({ ...attempt, approval, untrusted: latest }));

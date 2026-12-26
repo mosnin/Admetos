@@ -1133,6 +1133,13 @@
           "verifyAgentToken",
           "verifyWebhook"
         ],
+        "@admetos/sdk/agent": [
+          "AgentReview",
+          "AgentTool",
+          "AgentTurn",
+          "AgentTurnOptions",
+          "openAgentTurn"
+        ],
         "@admetos/sdk/agents": [
           "AgentsApiError",
           "agentRegistryClient",
@@ -1530,9 +1537,10 @@
       "bin": {},
       "declarations": {
         "agent-events.d.ts": "778c346b58d97cb702eb8028ec08e65570e37d84a24095479466db2417befd9a",
+        "agent.d.ts": "366b7be3c2f8e6a081be6b4c7138ac876027778228a19949bab96a8a7c6945c1",
         "agents.d.ts": "bea8e2ec275ee7b8a4fe10e635068bb1330f2b35fa0f901b51f1511fd537d66b",
         "app.d.ts": "b0a70a5b467147e0fb83fbe94236b0c1e5c70403ea1d2ed6703f040e41cbe412",
-        "attempts.d.ts": "125aae9996744cc09291e29f1c3820b26cf17cc703db6309aefa9a1c33573fb2",
+        "attempts.d.ts": "40d345b81eedc7f7d5d9f223fb8c13011b220889d3279922e7f952839f26945d",
         "auth.d.ts": "4ac5d64a916fd80a24f0b93442a41fd8d01d2f638653788ee93054c5938d42de",
         "capacity.d.ts": "3ae008935e8401db1b3d8011c34c4bde7ae4f8207c74ce9503d9b92c557f9bcc",
         "cards.d.ts": "4d132adcdcece806c5506b7e3a84bcecccca6a5172538d31dc985cfcab1c9663",

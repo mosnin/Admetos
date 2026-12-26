@@ -19,6 +19,7 @@ import { connectGateway } from "@admetos/sdk/gateway";
 import { memoryStore } from "@admetos/sdk/storage";
 import { Note, notes, webhook } from "../../packages/conformance/templates/notes/src/contract.js";
 import { createService, createPublisher, registry } from "../../packages/conformance/templates/notes/src/server.js";
+import { openNoteTurn } from "../../packages/conformance/templates/notes/src/agent.js";
 import { saveNote, recoverNote } from "../../packages/conformance/templates/notes/src/client.js";
 
 /**
@@ -541,6 +542,28 @@ describe("application SDK", () => {
     });
     expect(await publisher.drain()).toMatchObject({ sent: 1 });
     expect(await publisher.drain()).toMatchObject({ claimed: 0 });
+    // A host pins a single exact change, independently of any proposal or returned content.
+    const edit = { urn, version: 1, requestId: "request-2", value: { text: "Reviewed edit" } };
+    const agentHost = {
+      issuer: ISSUER, jwks: w.jwks, slug: "acme", orgId: owner.orgId, agentId: AGENT.id, store: caller.store,
+      token: () => token, durationMs: 10_000, fetch: fetchGateway,
+    };
+    const second = { expectedVersion: 1, idempotencyKey: "request-2" };
+    const denied = await openNoteTurn(agentHost, edit);
+    await expect(denied.submit("save", { ...edit, value: { text: "Different" } }, second)).rejects.toMatchObject({ code: "forbidden" });
+    expect(saves).toBe(1);
+    const turn = await openNoteTurn(agentHost, edit);
+    expect(await turn.read("get", { urn })).toMatchObject({ kind: "result", value: { version: 1 } });
+    expect(turn.status().untrusted).toMatchObject({ app: "fieldnotes", tool: "get" });
+    expect(await turn.submit("save", edit, second)).toMatchObject({
+      kind: "attempted", outcome: { kind: "result", value: { version: 2, principal: { kind: "agent", id: AGENT.id } } },
+    });
+    expect(turn.status().phase).toBe("closed");
+    const again = await openNoteTurn(agentHost, edit);
+    expect(await again.submit("save", edit, second)).toMatchObject({ kind: "observe" });
+    expect(saves).toBe(2);
+    expect(await publisher.drain()).toMatchObject({ sent: 1 });
+    expect(await publisher.drain()).toMatchObject({ claimed: 0 });
     const wrong = { slug: "elsewhere", token, fetch: fetchGateway };
     await expect(connectGateway(wrong)).rejects.toMatchObject({ code: "forbidden" });
     expect((await owner.browser.post("/orgs/acme/apps/remove", { app: notes.manifest.id })).status).toBe(303);
@@ -555,7 +578,7 @@ describe("application SDK", () => {
     expect((await client.call(notes, "get", { urn })).kind).not.toBe("result");
     const recovered = await recoverNote(client, caller, urn, "request-1");
     expect(recovered).toMatchObject({ kind: "reconciliation", evidence: undefined });
-    expect(saves).toBe(1);
+    expect(saves).toBe(2);
     expect(JSON.stringify(w.gatewayLog)).not.toContain(token);
   }, 15_000);
 });

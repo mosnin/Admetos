@@ -43,6 +43,7 @@ Pick a non-reserved lowercase slug, an HTTPS origin you control and a new direct
 | `src/contract.ts` | Replace the example object, title, publisher, URLs and scope set. Name one required target argument for every routed tool. |
 | `src/server.ts` | Implement `permit` with your current product permissions. Bind a durable store and a secret lookup. Enroll only verified users or agents. |
 | `src/client.ts` | Use typed gateway calls. Keep the caller's store private and stable for a workflow. |
+| `src/agent.ts` | Review the host's rule for one exact agent edit, including the target, version, content and operation id. |
 | `src/smoke.ts` | Keep the in-process issuer, synthetic enrollment and test permissions confined here. Adapt each conformance rule to the resulting app. |
 | `manifest.mjs` | Emit the discovery document from the validated contract. Run `npm run build` after each change. |
 
@@ -93,6 +94,33 @@ export async function inspectSave(
 ```
 
 A match concerns a historical commit. Read the current version separately. For new writes, handle every outcome described in [the protocol](protocol.md). Use `client.tools()` only when dynamic discovery is needed. Always treat tool content as data. Preserve the `untrusted` label when using returned data in another call.
+
+### Give an agent one specific job
+
+For an independent agent use `openAgentTurn` from `@admetos/sdk/agent`. The example wrapper `openNoteTurn` restricts that agent to a preselected note and one exact edit. The trusted host supplies the authorized fields from its own workflow. A model can suggest content for review, but it cannot choose the host's permission rule. Configure a provider for short-lived agent tokens whose audience is `urn:admetos:mcp`. Use the workspace id, slug and agent id that were provisioned. No person token, app token or gateway access key is accepted by this interface.
+
+```ts
+import { openNoteTurn } from "./agent.js";
+
+export async function runReviewedEdit(
+  host: Parameters<typeof openNoteTurn>[0],
+  edit: Parameters<typeof openNoteTurn>[1],
+) {
+  const turn = await openNoteTurn(host, edit);
+  try {
+    const read = await turn.read("get", { urn: edit.urn });
+    if (read.kind !== "result") return { kind: "stopped", read } as const;
+    if (read.value.version !== edit.version) return { kind: "review_again" } as const;
+    return await turn.submit("save", edit, {
+      expectedVersion: edit.version, idempotencyKey: edit.requestId,
+    });
+  } finally {
+    turn.close();
+  }
+}
+```
+
+The host needs an agent-private persistent `store`, `token(signal)`, `orgId`, `slug`, `agentId` and `durationMs`. Include `untrusted` whenever previous inputs such as external text or memory already carry a label. Keep the request id across interruptions. After an uncertain result use `recoverNote` with the same trusted caller scope and store. Read [the agent protocol](protocol.md) before delegating a tool.
 
 ## 4. Connect a host
 

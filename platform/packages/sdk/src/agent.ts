@@ -1,0 +1,209 @@
+import { z } from "zod";
+import {
+  AGENT_AUTHORITY_APP, AgentId, MCP_AUDIENCE, MandateId, OperationKey, RecordReceipt, TaintLabel,
+  canonicalJson, parseUrn, toolAction, type PolicyAction,
+} from "@admetos/contracts";
+import { verifyAgentToken, type AdmetosAuthOptions } from "./auth.js";
+import { commitLog, type ReceiptTool, type Submission } from "./attempts.js";
+import {
+  freezeJson, validateShape, type Application, type InputOf, type ListedTool, type OutputOf, type ToolDefinition, type ToolDefinitions,
+} from "./definition.js";
+import { connectGateway, type GatewayOptions, type ToolOutcome } from "./gateway.js";
+import { expectCommit, type ExpectedCommit } from "./receipts.js";
+import type { AtomicStore } from "./storage.js";
+import { AdmetosError, boundedInteger } from "./transport.js";
+
+type Eligible<T extends ToolDefinitions, Effect extends "read" | "write"> = {
+  [K in keyof T & string]: T[K] extends { agents: true; policy: { effect: Effect } }
+    ? T[K]["policy"] extends { credential: true } | { irreversible: true } ? never : K
+    : never
+}[keyof T & string];
+type Reader<T extends ToolDefinitions> = Eligible<T, "read">;
+type Writer<T extends ToolDefinitions> = Eligible<T, "write"> & ReceiptTool<T>;
+export type AgentTool<T extends ToolDefinitions> = Reader<T> | Writer<T>;
+
+export interface AgentReview {
+  readonly orgId: string;
+  readonly agentId: string;
+  readonly action: PolicyAction;
+  readonly input: Readonly<Record<string, unknown>>;
+  readonly untrusted?: TaintLabel;
+  readonly mandate?: string;
+  /** Present on a proposed write. Compare with the host's intended action and new version. */
+  readonly expected?: ExpectedCommit;
+  readonly operation?: string;
+}
+
+export interface AgentTurnOptions<K extends string>
+  extends Omit<GatewayOptions, "mode" | "token">, Pick<AdmetosAuthOptions, "issuer" | "jwks"> {
+  readonly orgId: string;
+  readonly agentId: string;
+  /** Return a gateway credential for this agent only. Reverified before every dispatch. */
+  token(signal: AbortSignal): string | Promise<string>;
+  /** Local tool names from a reviewed application contract. Keep this outside the model. */
+  readonly allow: readonly K[];
+  /** Synchronous review of the exact call by trusted host code. Only true permits a submission. */
+  permit(request: AgentReview): boolean;
+  /** A private, persistent log for this agent. Reuse it across process restarts. */
+  readonly store: AtomicStore;
+  /** Maximum attempted tool calls, 1–100. A single submission always ends the turn. */
+  readonly maxCalls: number;
+  /** Entire turn, including setup and time spent thinking, 1–120000 ms. */
+  readonly durationMs: number;
+  readonly signal?: AbortSignal;
+  readonly traceparent?: string;
+  readonly mandate?: string;
+  /** Include any untrusted input already held by this turn, including model memory. */
+  readonly untrusted?: TaintLabel;
+}
+
+export interface AgentTurn<T extends ToolDefinitions, K extends AgentTool<T>> {
+  /** The reviewed local schemas. The service and gateway make the actual access decisions. */
+  readonly catalog: readonly ListedTool[];
+  read<N extends K & Reader<T>>(name: N, input: InputOf<T[N]>): Promise<ToolOutcome<OutputOf<T[N]>>>;
+  /** One record submission at most. Supply the operation id independently of the proposed input. */
+  submit<N extends K & Writer<T>>(name: N, input: InputOf<T[N]>, intent: {
+    expectedVersion: number; idempotencyKey: string;
+  }): Promise<Submission>;
+  status(): { phase: "open" | "busy" | "closed"; remaining: number; untrusted?: TaintLabel };
+  close(): void;
+}
+
+/**
+ * A bounded agent host for a single reviewed app. Run serial reads and at most one
+ * receipt-producing change. No discovery of other products, credential tools,
+ * approvals, raw invocation or automatic continuation is exposed on this port.
+ */
+export async function openAgentTurn<T extends ToolDefinitions, const K extends AgentTool<T>>(
+  app: Application<T>, options: AgentTurnOptions<K>,
+): Promise<AgentTurn<T, K>> {
+  const { orgId, agentId, slug, issuer, jwks, store, token, permit, signal: parent, traceparent } = options;
+  const maximum = boundedInteger(options.maxCalls, 100);
+  const duration = boundedInteger(options.durationMs, 120_000);
+  const mandate = options.mandate === undefined ? undefined : MandateId.parse(options.mandate);
+  let label = options.untrusted === undefined ? undefined : freezeJson(TaintLabel.parse(options.untrusted));
+  if (!AgentId.safeParse(agentId).success || typeof orgId !== "string" || !orgId || orgId.length > 128 ||
+      typeof token !== "function" || typeof permit !== "function" || typeof store?.transaction !== "function" ||
+      !Array.isArray(options.allow) || !options.allow.length) throw new AdmetosError("invalid_argument");
+  const names = new Set<string>(options.allow);
+  const catalog = Object.freeze(app.catalog.filter((entry) => names.has(entry.name)));
+  if (catalog.length !== options.allow.length) throw new AdmetosError("invalid_argument");
+  for (const item of catalog) {
+    const tool = app.tools[item.name]!;
+    const { effect, irreversible, credential, target } = tool.policy;
+    if (tool.agents !== true || credential || irreversible || (effect !== "read" && effect !== "write") ||
+        (effect === "write" && (!target || canonicalJson(item.outputSchema) !== canonicalJson(z.toJSONSchema(RecordReceipt))))) {
+      throw new AdmetosError("forbidden");
+    }
+  }
+
+  const started = Date.now();
+  const until = started + duration;
+  const stop = new AbortController();
+  const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(duration), ...(parent ? [parent] : [])]);
+  const ended = () => signal.aborted || Date.now() < started || Date.now() >= until;
+  const close = () => stop.abort();
+  const ensureLive = () => {
+    if (ended()) throw new AdmetosError(Date.now() >= until ? "deadline_exceeded" : "aborted");
+  };
+  const client = await connectGateway({
+    slug, mode: "all", baseUrl: options.baseUrl, timeoutMs: options.timeoutMs, fetch: options.fetch, onRequest: options.onRequest,
+    async token(requestSignal) {
+      const raw = await token(requestSignal);
+      try {
+        if (typeof raw !== "string" || !raw || raw.length > 16_384) throw new Error();
+        const claims = await verifyAgentToken(raw, { issuer, jwks, audience: MCP_AUDIENCE });
+        const now = Math.floor(Date.now() / 1000);
+        if (claims.org.id !== orgId || claims.org.slug !== slug || claims.agent.id !== agentId ||
+            claims.app !== AGENT_AUTHORITY_APP || claims.exp <= now || claims.iat > now + 30 || claims.iat >= claims.exp) {
+          throw new Error();
+        }
+      } catch {
+        throw new AdmetosError("unauthenticated");
+      }
+      ensureLive();
+      return raw;
+    },
+  }, { signal, traceparent });
+  const log = commitLog(app, { orgId, client, store, principal: { kind: "agent", id: agentId } });
+  let used = 0, busy = false;
+
+  async function run<R>(last: boolean, work: () => Promise<R>): Promise<R> {
+    ensureLive();
+    if (busy) throw new AdmetosError("conflict");
+    if (used >= maximum) throw new AdmetosError("capacity_exhausted");
+    used++;
+    busy = true;
+    try {
+      return await work();
+    } catch (error) {
+      close();
+      throw error;
+    } finally {
+      busy = false;
+      if (last || used >= maximum) close();
+    }
+  }
+
+  async function review(name: string, input: unknown, intent?: { expectedVersion: number; idempotencyKey: string }) {
+    const spec = names.has(name) && app.tools[name];
+    if (!spec || spec.policy.effect !== (intent ? "write" : "read")) throw new AdmetosError("forbidden");
+    const args = validateShape(spec.input, input);
+    if (!args) throw new AdmetosError("invalid_argument");
+    const declared = app.manifest.mcp.tools.find((item) => item.name === name)!;
+    const action = await toolAction(app.manifest.id, name, declared, args);
+    const target = action.target && parseUrn(action.target);
+    if (declared.target && (!target || !app.manifest.objects.some((o) => o.kind === target.kind))) {
+      throw new AdmetosError("invalid_argument");
+    }
+    const expected = intent && await expectCommit(app, name, args as InputOf<T[string]>, {
+      orgId, principal: { kind: "agent", id: agentId }, ...intent,
+    });
+    ensureLive();
+    const request = freezeJson({
+      orgId, agentId, input: args, action, untrusted: label, mandate, expected, operation: intent?.idempotencyKey,
+    });
+    if (permit(request) !== true) throw new AdmetosError("forbidden");
+    ensureLive();
+    return args;
+  }
+
+  function remember(next?: TaintLabel) {
+    if (next && (!label || Date.parse(next.since) > Date.parse(label.since))) label = freezeJson(TaintLabel.parse(next));
+  }
+
+  return Object.freeze<AgentTurn<T, K>>({
+    catalog, close,
+    status: () => ({
+      phase: ended() ? "closed" : busy ? "busy" : "open",
+      remaining: ended() ? 0 : maximum - used, untrusted: label,
+    }),
+    read<N extends K & Reader<T>>(name: N, input: InputOf<T[N]>) {
+      return run(false, async () => {
+        const args = await review(name, input);
+        // review() checked the selected name and effect. Narrow that one entry for the gateway overload.
+        type ReadContract = Record<string, ToolDefinition & { policy: { effect: "read" } }>;
+        const reviewed = app as Application<ReadContract>;
+        const result = await client.call<ReadContract, string>(reviewed, name, args, { signal, traceparent, mandate, untrusted: label });
+        // Even if an older gateway omitted its label, retain an untrusted read locally.
+        const supplied = result.untrusted;
+        if (!supplied && result.kind === "result" && app.tools[name]!.policy.output !== "trusted") {
+          remember({ app: app.manifest.id, tool: name, since: new Date().toISOString() });
+        } else remember(supplied);
+        if (result.kind !== "result") close();
+        return { ...result, untrusted: label } as ToolOutcome<OutputOf<T[N]>>;
+      });
+    },
+    submit<N extends K & Writer<T>>(name: N, input: InputOf<T[N]>, intent: { expectedVersion: number; idempotencyKey: string }) {
+      return run(true, async () => {
+        if (!OperationKey.safeParse(intent?.idempotencyKey).success) throw new AdmetosError("invalid_argument");
+        const fixed = { idempotencyKey: intent.idempotencyKey, expectedVersion: intent.expectedVersion };
+        const args = await review(name, input, fixed);
+        const submission = await log.submit(name, args as InputOf<T[N]>, { ...fixed, signal, traceparent, mandate, untrusted: label });
+        if (submission.kind !== "conflict") remember(submission.attempt.untrusted);
+        if (submission.kind === "attempted") remember(submission.outcome.untrusted);
+        return submission;
+      });
+    },
+  });
+}
