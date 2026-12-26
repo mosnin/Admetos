@@ -104,8 +104,23 @@ function totals(files) {
         assert(Object.hasOwn(counts, kind));
         counts[kind] += n;
       }
-      const pending = db.prepare("SELECT count(*) AS n FROM admetos_sdk_v1 WHERE queue IS NOT NULL").get().n;
+      // Person operations are indexed for erasure independently of the pending publisher.
+      const scheduled = db.prepare("SELECT k, queue FROM admetos_sdk_v1 WHERE queue IS NOT NULL").iterate();
+      let pending = 0, indexed = 0;
+      for (const { k, queue } of scheduled) {
+        const [, , kind, tenant, , actor, id] = JSON.parse(k);
+        if (kind === "event") {
+          assert.deepEqual(JSON.parse(queue), ["admetos", 1, "pending", "demo"]);
+          pending++;
+        } else {
+          assert.equal(kind, "operation");
+          assert.equal(actor, "person");
+          assert.deepEqual(JSON.parse(queue), ["admetos", 1, "person-receipts", "demo", tenant, id]);
+          indexed++;
+        }
+      }
       assert.equal(pending, byKind.find((r) => r.kind === "event")?.n ?? 0);
+      assert.equal(indexed, byKind.find((r) => r.kind === "operation")?.n ?? 0);
     } finally { db.close(); }
   }
   return { ...counts, distribution, databaseBytes: files.reduce((n, file) => n + statSync(file).size, 0) };
