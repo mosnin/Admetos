@@ -12,7 +12,10 @@ export const resource = 'urn:admetos:app:poggle'
 export const callback = 'https://poggle.admetos.si/auth/callback'
 export const scope = 'openid offline_access org:read context:read context:write'
 export const capabilities = ['read', 'work', 'plan', 'verify'] as const
-export type Capability = (typeof capabilities)[number] | 'witness'
+// Browser capabilities stay stable across releases so existing operation
+// receipts retain the exact authority under which they were committed.
+export const grantCapabilities = [...capabilities, 'propose'] as const
+export type Capability = (typeof grantCapabilities)[number] | 'witness'
 export type Actor = {
   org: string
   workspace: string
@@ -27,6 +30,14 @@ export type Actor = {
   project?: string
   sponsor?: string
   subject?: string
+  gateway?: {
+    listed: boolean
+    registeredEndpoint: boolean
+    read: boolean
+    write: boolean
+    pinned: string[]
+    slug: string
+  }
 }
 export type Credential = { type: 'browser' | 'bearer'; value: string }
 export type Answer<T> = { ok: true; value: T } | { ok: false; status: number; code: string }

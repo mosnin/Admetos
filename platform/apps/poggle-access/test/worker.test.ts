@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3'
 import { createLocalJWKSet, type JSONWebKeySet } from 'jose'
-import { AGENT_TOKEN_GRANT, MCP_AUDIENCE } from '@admetos/contracts'
+import { AGENT_TOKEN_GRANT, EventObjectData, MCP_AUDIENCE } from '@admetos/contracts'
 import { register, manifest, tokenRequest } from '../../accounts/test/helpers.js'
 import { installFirstPartyApp } from '../../accounts/src/clients.js'
 import { createGateway, gatewayTokenVerifier } from '../../mcp/src/gateway.js'
@@ -140,6 +140,7 @@ it.skipIf(!project)(
         api.post('/api/v1/command', { op, input, key: crypto.randomUUID() }, null, team.id, headers)
       const current = await command('workspace')
       expect(current.body.data.actor.role).toBe('owner')
+      expect(current.body.data.actor.gateway).toMatchObject({ listed: false, pinned: [], write: false })
       const projects = await command('project.create', { name: 'First', goal: 'Test the connection' })
       expect(projects.status).toBe(200)
       const grant = await api.post(
@@ -171,6 +172,30 @@ it.skipIf(!project)(
       const issuer = 'https://admetos.si'
       const publicApp = await (await open(origin + '/.well-known/admetos-app.json')).json()
       await register(auth, publicApp)
+      for (const [kind, is, view] of [
+        ['project', 'work', 'project'],
+        ['task', 'work', 'task'],
+        ['note', 'document', 'note'],
+        ['run', 'run', 'evals/runs'],
+        ['proposal', 'work', 'change'],
+      ]) {
+        const urn = 'urn:admetos:poggle:' + kind + ':example_1'
+        const res = await auth.app.request(issuer + '/v1/resolve?urn=' + encodeURIComponent(urn))
+        expect(res.status).toBe(200)
+        expect(await res.json()).toMatchObject({
+          urn,
+          kind,
+          is,
+          url: origin + '/app/' + view + '/example_1',
+        })
+        const followLink = await auth.app.request(issuer + '/l/' + urn)
+        expect(followLink.headers.get('location')).toBe(origin + '/app/' + view + '/example_1')
+      }
+      const card = (await command('object', { urn: 'urn:admetos:poggle:project:' + projects.body.data.id }))
+        .body.data
+      expect(EventObjectData.parse(card.data)).toMatchObject({
+        object: { is: 'work', title: 'First', state: 'active' },
+      })
       const authority = await register(
         auth,
         manifest({
@@ -187,6 +212,16 @@ it.skipIf(!project)(
           { org: team.slug, appId },
           { headers: auth.operator },
         )
+      const liveCatalog = (await command('workspace')).body.data.actor.gateway
+      expect(liveCatalog).toMatchObject({
+        slug: team.slug,
+        listed: true,
+        registeredEndpoint: true,
+        read: true,
+        write: true,
+      })
+      expect(liveCatalog.pinned).toEqual(expect.arrayContaining(['claim', 'view', 'propose']))
+      expect(JSON.stringify(liveCatalog)).not.toContain('govern')
       const runner = 'agt_lab_poggle_01'
       const ticket = await tokenRequest(
         auth,

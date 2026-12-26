@@ -173,7 +173,15 @@ export async function browserIdentity(
     redirect: 'error',
   })
   authorizeError(check)
-  const info = await check.json<{ org?: { id?: string } }>()
+  const info = await check.json<{
+    org?: { id?: string }
+    apps?: Array<{
+      id: string
+      mcp: string
+      scopes?: string[]
+      tools?: Array<{ name: string; effect: string }>
+    }>
+  }>()
   const claims = decodeJwt(token)
   const org = claims.org as { id?: string; membershipVersion?: number; role?: string }
   const granted = scopes(claims.scope)
@@ -208,6 +216,25 @@ export async function browserIdentity(
   allow(!expected || expected === org.id, 403, 'workspace_mismatch')
   const account = await member(env, claims.sub, org.id)
   if (org.membershipVersion != null) allow(org.membershipVersion === account.version)
+  // Reuse Accounts' live consent ∩ installation and pinned declarations. Never
+  // disclose other installed apps or use this summary to authorize a call.
+  const app = Array.isArray(info.apps) ? info.apps.find((a) => a.id === 'poggle') : undefined
+  const registeredEndpoint = app?.mcp === 'https://poggle.admetos.si/api/mcp'
+  const eligible = registeredEndpoint && Array.isArray(app?.scopes)
+  const gateway = {
+    slug: account.slug,
+    listed: !!app,
+    registeredEndpoint,
+    read: !!(eligible && app?.scopes?.includes('context:read')),
+    write: !!(eligible && app?.scopes?.includes('context:write')),
+    pinned:
+      registeredEndpoint && Array.isArray(app?.tools)
+        ? app.tools
+            .filter((t) => /^[a-z_]{1,48}$/.test(t.name) && ['read', 'write'].includes(t.effect))
+            .slice(0, 100)
+            .map((t) => t.name)
+        : [],
+  }
   return {
     user: claims.sub,
     member: account,
@@ -218,6 +245,7 @@ export async function browserIdentity(
       name: account.username || 'Member',
       kind: 'person',
       permissions: [...capabilities],
+      gateway,
       browser: true,
       role: role(account),
       personal: !!account.personal,

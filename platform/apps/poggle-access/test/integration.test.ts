@@ -264,3 +264,18 @@ it('keeps blind witness credentials exclusive and subject to issuer membership',
   await control(env, identity, { action: 'revoke', id: result.grant!.id })
   await expect(resolveToken(env, result.secret)).rejects.toThrow('reauthorize')
 })
+
+it('grants permission to stage proposals separately from execution and witness access', async () => {
+  const { env, identity } = await world()
+  const issue = { ...request, permissions: ['read', 'propose'] as ('read' | 'propose')[] }
+  const result = await control(env, identity, issue)
+  if (!('secret' in result && result.secret)) throw Error('Expected one-time grant')
+  const a = await resolveToken(env, result.secret)
+  expect(a.permissions).toEqual(['read', 'propose'])
+  expect(a.sponsor).toBe(identity.actor.actor)
+  await expect(control(env, identity, { ...request, permissions: ['propose', 'witness'] })).rejects.toThrow(
+    'invalid_scope',
+  )
+  await control(env, identity, { action: 'revoke', id: result.grant!.id })
+  await expect(resolveToken(env, result.secret)).rejects.toThrow('reauthorize')
+})

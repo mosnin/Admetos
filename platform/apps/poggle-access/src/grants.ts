@@ -3,7 +3,7 @@ import { AgentTokenClaims } from '@admetos/contracts'
 import { keys, member, role, type BrowserIdentity } from './accounts.js'
 import {
   allow,
-  capabilities,
+  grantCapabilities,
   type Capability,
   Denied,
   hash,
@@ -118,8 +118,8 @@ export async function control(env: Env, identity: BrowserIdentity, a: GrantActio
   allow(
     Array.isArray(a.permissions) &&
       ((a.permissions.includes('read') &&
-        a.permissions.length <= capabilities.length &&
-        a.permissions.every((p) => capabilities.some((cap) => p === cap))) ||
+        a.permissions.length <= grantCapabilities.length &&
+        a.permissions.every((p) => grantCapabilities.some((cap) => p === cap))) ||
         (a.permissions.length === 1 && a.permissions[0] === 'witness')),
     400,
     'invalid_scope',
