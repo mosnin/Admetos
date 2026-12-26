@@ -1,3 +1,4 @@
+import { PRIVATE_FETCH } from "./http.js";
 import { jwtVerify, type JWTVerifyGetKey } from "jose";
 import {
   ACCESS_TOKEN_TYPE,
@@ -488,7 +489,9 @@ async function tokenEndpoint<T>(
   body: URLSearchParams,
 ): Promise<T> {
   const doFetch = opts.fetch ?? fetch;
-  const res = await doFetch(`${opts.issuer ?? ADMETOS_ISSUER}/oauth2/token`, { method: "POST", headers, body: body.toString(), signal: opts.signal, redirect: "manual", credentials: "omit" });
+  const res = await doFetch(`${opts.issuer ?? ADMETOS_ISSUER}/oauth2/token`, {
+    ...PRIVATE_FETCH, method: "POST", headers, body: body.toString(), signal: opts.signal,
+  });
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok || typeof json.access_token !== "string") {
     throw new TokenRequestError(typeof json.error === "string" ? json.error : `http_${res.status}`, typeof json.error_description === "string" ? json.error_description : undefined);

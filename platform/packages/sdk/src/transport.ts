@@ -1,3 +1,4 @@
+import { PRIVATE_FETCH } from "./http.js";
 import { AGENT_TOKEN_HEADER } from "@admetos/contracts";
 import { activeTraceparent, formatTraceparent, startTrace } from "./context.js";
 
@@ -226,7 +227,7 @@ export async function requestJson(opts: ClientOptions, spec: RequestSpec): Promi
           };
           sent = true;
           const response = await doFetch(spec.url, {
-            method, headers, body: spec.body, signal, redirect: "manual", credentials: "omit", cache: "no-store",
+            method, headers, body: spec.body, signal, ...PRIVATE_FETCH,
           });
           status = response.status;
           if (!response.ok) {
@@ -276,7 +277,7 @@ export async function postOnce(
     return await deadline(spec.timeoutMs ?? opts.timeoutMs ?? 10_000, spec.signal, async (signal) => {
       sent = true;
       const res = await (opts.fetch ?? fetch)(spec.url, {
-        method: "POST", redirect: "manual", credentials: "omit", cache: "no-store", signal,
+        method: "POST", ...PRIVATE_FETCH, signal,
         headers: {
           "content-type": spec.operation === "token" ? "application/x-www-form-urlencoded" : "application/json",
           ...(spec.authorization ? { authorization: spec.authorization } : {}),

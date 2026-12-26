@@ -1,3 +1,4 @@
+import { PRIVATE_FETCH } from "./http.js";
 import { AGENT_TOKEN_HEADER, EventEnvelope, MAX_INLINE_DATA_BYTES, dataBytes, type EventEnvelopeInput } from "@admetos/contracts";
 
 /** Time-sortable id: 48-bit ms timestamp + 80 random bits, Crockford base32 (ULID layout). */
@@ -85,7 +86,7 @@ export function eventsClient(opts: EventsClientOptions) {
       }
       const res = await doFetch(`${opts.baseUrl}/v1/events`, {
         method: "POST",
-        redirect: "manual", credentials: "omit",
+        ...PRIVATE_FETCH,
         headers,
         body: JSON.stringify({ events: batch }),
         signal: AbortSignal.timeout(10000),
