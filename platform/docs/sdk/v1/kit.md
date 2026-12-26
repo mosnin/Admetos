@@ -1,0 +1,38 @@
+# Admetos application developer kit
+
+Preview 0.9.0 · Architecture v1 · 26 December 2026
+
+Use Node 22.24 or Node 24 and npm. Start in the extracted directory. Verify the files before editing them.
+
+```sh
+node verify.mjs
+cd field-notes
+npm ci --ignore-scripts --no-audit --no-fund
+npm test
+```
+
+The three Admetos packages are local tarballs. Keep `packs/` next to `field-notes/`. The first install needs the public npm registry or a populated cache for the remaining dependencies. After installation the tests need no network, account, secret, cloud resources or payment. The checksum inventory detects changes to these files. It cannot authenticate their origin.
+
+A successful run prints `One saved note, one receipt and one event.`, checks the app and its publisher, and validates `dist/admetos-app.json`. The delivery tests deliberately cause failed requests to a local test bus. Look for the ten passing `delivery.` lines at the end.
+
+## Start another application
+
+From `field-notes/` after the install, choose a fresh directory and a non-reserved id.
+
+```sh
+npx --no-install admetos-create ../team-log --id team-log --origin https://log.example.org --packs ../packs
+cd ../team-log
+npm install --ignore-scripts --no-audit --no-fund
+npm test
+```
+
+The generator writes a private project with the same three packages. It never registers or hosts your app. Use the `field-notes/README.md` guide in your copy to adapt the contract, permissions, storage, agent client and delivery schedule.
+
+## Read next
+
+- `architecture/README.md` maps the SDK and its decisions. It is a copy of `platform/docs/sdk/v1/`. Relative links from that directory into the rest of the repository refer to the companion source checkout.
+- `architecture/protocol.md` explains authenticated calls, ambiguous outcomes, agent activity and lifecycle handling.
+- `architecture/geometry.md` works from a single owner through a billion synthetic addresses. `architecture/verification.md` records the evidence and its limits.
+- `schemas/` contains the machine-readable wire shapes. Use the runtime validators too. The package tarballs contain the public TypeScript declarations and licences.
+
+The sample hosts a downstream tools service in the test process. Real installations require an HTTPS host, an operator registration, a workspace install, current authorization and durable storage. Keep credentials server-side. Review `architecture/operations.md` before a pilot.
