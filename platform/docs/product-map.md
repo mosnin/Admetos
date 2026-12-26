@@ -16,6 +16,7 @@ One Admetos account opens every product, the way one Google account opens Gmail,
 | | Podium | Talking: calls, meetings, channels, DMs, phone and SMS | Everest's team chat and calls; Operate's standalone Chat rooms, over time |
 | | Company OS | What the company is, decides and plans, versioned | Everest's docs and SOP text |
 | | Stored | What agents have learned | Poggle's notes and knowledge graph (Poggle keeps its brand on Stored's engine); Podium's memory store |
+| | Orbit | Investigate questions and trace decisions to source editions and measurements | |
 | | Pipes | The procedures people and agents follow, and their runs | Poggle's workflows; Everest's runnable SOPs |
 | Agents | Cadre | Your AI teammates, with their own computers | Burst (runtime, Mac app, device), Swarms (on-demand workers) |
 | Revenue | Scalar | The CRM: people, companies, deals | Everest's people, deals and leads; Company OS's Sales app; Glove's and Callix's lead lists |
@@ -154,6 +155,16 @@ Two shared-model rules this map adds:
 - Reads the brand kit, ICP and tone of voice from Company OS instead of keeping its own copy as the source.
 - Takes Everest's Marketing area (Metricool scheduling becomes a Marketer publishing destination).
 - Ads approvals publish `work` cards. Its x402 credits wait for the org wallet.
+
+## Orbit
+
+**Repository.** `mosnin/orbit` on `main`. [Product map](https://orbit-inky-alpha.vercel.app/platform) and [operator notes](runbooks/orbit.md).
+
+**Research.** A Core records a question, sources and tests. A plan directs people or authorized agents to gather evidence. A person reviews the result and records a decision tied to the editions and measurements available at review time. Source changes can reopen the question.
+
+**Ownership.** Orbit owns research records, task leases and review receipts. Operate owns general work. Company OS owns adopted company decisions. Stored owns reusable memory. An approved draft handoff can identify a Marketer campaign. Marketer retains publication, funding and execution authority. Seeing a research decision gives no authority to publish it.
+
+**Access.** Admetos Accounts signs people in. A public catalog connection cannot read private work. Managed research tools, publication of workspace activity and sharing of project structure require registration, permissions and owner action. See the operator notes for independent verification steps.
 
 ## Callix (inside Marketer)
 
