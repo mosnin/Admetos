@@ -1,3 +1,4 @@
+import { orbit, orbitLinks } from "./orbit.js";
 import registry from "../../../packages/site-kit/ecosystem.json";
 import { shell } from "./dashboard.js";
 import type { Db } from "./org.js";
@@ -20,6 +21,8 @@ export const catalog = [
   ...registry.brands.filter(b => b.id !== "admetos").map(b => ({
     ...b, name:b.id === "overkill" ? "Heat Ray" : b.id === "pipes" ? "Fabric1" : b.name,
   })),
+  // The shared registry and the Accounts release line ship separately.
+  ...(registry.brands.some(b => b.id === orbit.id) ? [] : [orbit]),
   { id:"poggle", name:"Poggle", tagline:"Verify agent runs and review the evidence behind them.", category:"Infrastructure", domain:null },
   { id:"sulphur", name:"Sulphur", tagline:"Design interfaces on a shared canvas and compare variations.", category:"Applications", domain:null },
 ];
@@ -45,8 +48,9 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
         manager ? "Installation is unavailable until the product is registered." : "A workspace administrator manages product access."],
       ...(install ? { href:manage } : registered ? { href:"/install?app=" + encodeURIComponent(id) + "&org=" + org } : {}),
     });
+    const research = id === orbit.id ? await orbitLinks(db, space.id, !!install) : undefined;
     const scopeList = install?.scopes.map(scope => row({ title:scope })).join("");
-    const links = (id === "poggle" && hasPoggle ? row({
+    const links = (research?.launch ? row({ title: accessLabel, href: manage }) : "") + (id === "poggle" && hasPoggle ? row({
       title:"Open build context", href:base + "/poggle?org=" + org + "&view=context",
       metaHtml:["Search your private snapshot or download it for Poggle. Live verification is separate."],
     }) : "") + (product.domain ? row({title:"Visit " + product.name, href:"https://" + product.domain, metaHtml:[esc(product.domain)]}) : "") +
@@ -55,8 +59,9 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
       row({title:"Review approvals",href:"/dashboard/approvals?org="+org});
     return shell(product.name,view({
       title:product.name, answer:product.tagline, back:{label:"Products",href:back}, wide:true, stack:true,
-      actionHtml:install ? primaryLink(accessLabel,manage) : registered ? primaryLink("Review installation","/install?app="+encodeURIComponent(id)+"&org="+org) : "",
+      actionHtml:install ? research?.launch || primaryLink(accessLabel,manage) : registered ? primaryLink("Review installation","/install?app="+encodeURIComponent(id)+"&org="+org) : "",
       bodyHtml:picker + panel({id:"access",label:"Workspace access",bodyHtml:rows(connection)}) +
+        (research?.panel ?? "") +
         (scopeList ? panel({id:"permissions",label:"Granted permissions",bodyHtml:rows(scopeList)}) : "") +
         panel({id:"links",label:"Explore",bodyHtml:rows(links)}),
     }),options);
