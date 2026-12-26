@@ -64,12 +64,7 @@ jobs:
           done
           ls -l "$RUNNER_TEMP/packs"
       - name: Verify the SDK API inventory, wire schemas and independent vectors
-        run: |
-          node packages/contracts/scripts/json-schema.mjs --check
-          node scripts/sdk-api.mjs
-          python3 scripts/geometry-vectors.py --check
-          python3 scripts/receipt-vectors.py
-          python3 scripts/sdk-evidence.py --check
+        run: bash scripts/check-sdk.sh
       - name: Conformance CLI from the packed packages
         run: bash ../.github/scripts/consumer-smoke.sh "$RUNNER_TEMP/packs" packages/conformance/test/fixtures
 

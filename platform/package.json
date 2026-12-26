@@ -8,6 +8,7 @@
     "test": "pnpm -r test",
     "build:packages": "pnpm --filter @admetos/contracts --filter @admetos/sdk --filter @admetos/conformance run build",
     "sdk:kit": "bash scripts/sdk-kit.sh",
+    "sdk:check": "pnpm build:packages && bash scripts/check-sdk.sh",
     "benchmark": "node packages/benchmark/src/cli.ts",
     "mcp:check": "pnpm -r --if-present mcp:check",
     "snyk": "npx --yes snyk test --all-projects --detection-depth=4 --severity-threshold=high && npx --yes snyk code test --severity-threshold=high",

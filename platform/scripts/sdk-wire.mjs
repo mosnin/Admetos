@@ -1,0 +1,97 @@
+// Portable examples and counterexamples derived from the shipped contract implementation.
+// Use --write only after reviewing an intentional change to the protocol.
+import { readFileSync, writeFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import * as contracts from "../packages/contracts/dist/index.js";
+
+const root = new URL("../", import.meta.url);
+const read = (path) => JSON.parse(readFileSync(new URL(path, root), "utf8"));
+const tests = [];
+function add(schema, validator, name, value, structural = true, runtime = structural) {
+  const parsed = validator.safeParse(value);
+  assert.equal(parsed.success, runtime, name);
+  tests.push({ name, schema: schema + ".schema.json", structural, runtime, value });
+}
+const { AppManifest, CellLayout, EventEnvelope, InstallationSnapshot, LayoutEntry, PrincipalQuery, PrincipalDecision,
+  RecordReceipt, canonicalJson, argumentsHash } = contracts;
+const app = read("packages/conformance/test/fixtures/admetos-app.json");
+const time = "2026-12-26T00:00:00.000Z";
+const now = Date.parse(time);
+const orgId = "org_example1", appId = "demo";
+const grant = { installationId: "00000000-1111-4222-8333-444444444444", revision: 7 };
+const owner = read("docs/sdk/v1/evidence/owners-linux-x64.json").interrupted.witness;
+const receipt = owner.receipt;
+const event = {
+  specversion: "1.0", id: receipt.eventId, source: "adm://demo", orgid: orgId, type: "com.admetos.demo.profile.changed",
+  time: receipt.committedAt, subject: receipt.subject, datacontenttype: "application/json", data: { version: receipt.version },
+  actortype: "system", actorid: "demo", idempotencykey: "sdk." + receipt.eventId,
+};
+const layout = { geometryVersion: 1, revision: 8, depth: 1, splits: ["0", "01"] };
+const entry = { entryVersion: 1, appId, domain: "production", reference: "review-08", recordedAt: time, layout };
+const snapshot = {
+  snapshotVersion: 1, appId, orgId, observedAt: now, expiresAt: now + 60_000,
+  installation: { accountsId: "ins_example", grant, scopes: ["context:read"], status: "active", validFrom: now / 1000 },
+};
+const query = {
+  queryVersion: 1, nonce: "067f8422-0f45-4414-a973-d215996c110e", appId, orgId,
+  issuedAt: now / 1000, expiresAt: now / 1000 + 300, keyId: "test-issuer-key",
+  actor: { kind: "person", id: "usr_00000001", membershipVersion: 5, role: "member", teams: [] },
+};
+const answer = { decisionVersion: 1, queryHash: await argumentsHash(query), grant, checkedAt: now, validUntil: now + 5000 };
+
+add("admetos.app", AppManifest, "public manifest", app);
+add("admetos.app", AppManifest, "unsupported manifest version", { ...app, manifestVersion: 99 }, false);
+add("event", EventEnvelope, "saved record notification", event);
+add("event", EventEnvelope, "unsupported event version", { ...event, specversion: "9.0" }, false);
+add("cell-layout.v1", CellLayout, "nonuniform layout", layout);
+add("cell-layout.v1", CellLayout, "past the last cell bit", { ...layout, depth: 25, splits: [] }, false);
+add("cell-layout.v1", CellLayout, "orphaned prefix", { ...layout, splits: ["01"] }, true, false);
+add("cell-layout.v1", CellLayout, "duplicate prefix", { ...layout, splits: ["0", "0"] }, true, false);
+add("layout-entry.v1", LayoutEntry, "reviewed grouping", entry);
+add("layout-entry.v1", LayoutEntry, "invalid review reference", { ...entry, reference: "free text" }, false);
+add("layout-entry.v1", LayoutEntry, "entry with a missing ancestor", { ...entry, layout: { ...layout, splits: ["01"] } }, true, false);
+add("installation-snapshot.v1", InstallationSnapshot, "sixty second installation observation", snapshot);
+add("installation-snapshot.v1", InstallationSnapshot, "unknown installation version", { ...snapshot, snapshotVersion: 2 }, false);
+add("installation-snapshot.v1", InstallationSnapshot, "expired at issue", { ...snapshot, expiresAt: now }, true, false);
+add("installation-snapshot.v1", InstallationSnapshot, "sixty seconds plus one millisecond", { ...snapshot, expiresAt: now + 60_001 }, true, false);
+add("principal-query.v1", PrincipalQuery, "person question", query);
+add("principal-query.v1", PrincipalQuery, "agent question", { ...query, actor: { kind: "agent", id: "agt_test0001" } });
+add("principal-query.v1", PrincipalQuery, "wrong agent identity type", { ...query, actor: { kind: "agent", id: "usr_00000001" } }, false);
+add("principal-query.v1", PrincipalQuery, "reversed token interval", { ...query, expiresAt: query.issuedAt - 1 }, true, false);
+add("principal-decision.v1", PrincipalDecision, "bound directory observation", answer);
+add("principal-decision.v1", PrincipalDecision, "invalid query reference", { ...answer, queryHash: "missing" }, false);
+add("principal-decision.v1", PrincipalDecision, "five seconds plus one millisecond", { ...answer, validUntil: now + 5001 }, true, false);
+add("record-receipt.v1", RecordReceipt, "committed record after restart", receipt);
+add("record-receipt.v1", RecordReceipt, "version zero is not a commit", { ...receipt, version: 0 }, false);
+const { requestHash, ...incomplete } = receipt;
+add("record-receipt.v1", RecordReceipt, "legacy evidence without request binding", incomplete, false);
+const request = {
+  protocol: "admetos.record.request.v1", orgId, subject: receipt.subject, principal: receipt.principal,
+  tool: "save", argumentsHash: await argumentsHash(owner.requested), idempotencyKey: owner.operation,
+  version: owner.expectedVersion + 1, ifMatch: null,
+};
+assert.equal(await argumentsHash(request), requestHash);
+const json = [];
+for (const [name, value] of [
+  ["argument snapshot", owner.requested],
+  ["record request", request],
+  ["private principal query", query],
+  ["JSON scalar spelling", [null, true, false, 1e-7, 0.000001, 1.2, 1e21, 9007199254740991]],
+  ["UTF-16 property order", { "\ue000": "BMP", "𐀀": "supplementary", a: { z: 1, é: 2 } }],
+  ["escaping and distinct normalization", ["é", "e\u0301", "𝄞", "\n\t\r", '"', "\\", "\u0000"]],
+  ["ordered values", { z: [3, 2, 1], a: { b: false, a: "東京" } }],
+]) {
+  json.push({ name, value, canonical: canonicalJson(value), digest: await argumentsHash(value) });
+}
+const content = {
+  fixtureVersion: 1, contracts: tests, json,
+  placement: read("packages/sdk/test/fixtures/geometry-v1.json"),
+};
+const path = new URL("docs/sdk/v1/interop.json", root);
+const body = JSON.stringify(content, null, 2) + "\n";
+if (process.argv[2] === "--check") {
+  assert.equal(readFileSync(path, "utf8"), body, "Wire examples changed. Review the protocol and version first.");
+} else if (process.argv[2] === "--write") {
+  writeFileSync(path, body);
+} else throw new Error("Specify --check or --write");
+console.log("Verified", tests.length, "wire examples,", json.length, "canonical JSON cases and", content.placement.length, "placement vectors.");

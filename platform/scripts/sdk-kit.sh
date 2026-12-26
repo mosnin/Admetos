@@ -11,6 +11,7 @@ cd "$(dirname "$0")/.."
 pnpm build:packages
 node packages/contracts/scripts/json-schema.mjs --check
 node scripts/sdk-api.mjs
+node scripts/sdk-wire.mjs --check
 mkdir "$dest/packs"
 for part in contracts sdk conformance; do
   (cd "packages/$part" && pnpm pack --pack-destination "$dest/packs")
