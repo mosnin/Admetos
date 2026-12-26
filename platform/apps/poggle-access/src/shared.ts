@@ -12,7 +12,7 @@ export const resource = 'urn:admetos:app:poggle'
 export const callback = 'https://poggle.admetos.si/auth/callback'
 export const scope = 'openid offline_access org:read context:read context:write'
 export const capabilities = ['read', 'work', 'plan', 'verify'] as const
-export type Capability = (typeof capabilities)[number]
+export type Capability = (typeof capabilities)[number] | 'witness'
 export type Actor = {
   org: string
   workspace: string
@@ -26,6 +26,7 @@ export type Actor = {
   permissions: Capability[]
   project?: string
   sponsor?: string
+  subject?: string
 }
 export type Credential = { type: 'browser' | 'bearer'; value: string }
 export type Answer<T> = { ok: true; value: T } | { ok: false; status: number; code: string }

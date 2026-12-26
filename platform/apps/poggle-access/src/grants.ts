@@ -117,9 +117,10 @@ export async function control(env: Env, identity: BrowserIdentity, a: GrantActio
   allow(a.hours && Number.isInteger(a.hours) && a.hours >= 1 && a.hours <= 720, 400, 'invalid_duration')
   allow(
     Array.isArray(a.permissions) &&
-      a.permissions.includes('read') &&
-      a.permissions.length <= 4 &&
-      a.permissions.every((p) => capabilities.includes(p)),
+      ((a.permissions.includes('read') &&
+        a.permissions.length <= capabilities.length &&
+        a.permissions.every((p) => capabilities.some((cap) => p === cap))) ||
+        (a.permissions.length === 1 && a.permissions[0] === 'witness')),
     400,
     'invalid_scope',
   )
@@ -295,6 +296,10 @@ export async function resolveToken(env: Env, token: string, now = Date.now()): P
       current.version === grant.membership_version &&
       role(current) !== 'member',
   )
+  const permitted = JSON.parse(grant.permissions) as Capability[]
+  // A blind check may see only pinned inputs. Never downgrade this grant
+  // into general read access when consent is narrowed to context:read.
+  if (permitted.includes('witness')) allow(write && permitted.length === 1, 403, 'scope_required')
   return {
     org: grant.org,
     workspace: current.name,
@@ -305,8 +310,9 @@ export async function resolveToken(env: Env, token: string, now = Date.now()): P
     name: grant.name,
     actor: 'agent:' + grant.id,
     sponsor: 'user:' + grant.issuer,
+    ...(grant.subject ? { subject: grant.subject } : {}),
     project: grant.project,
     expires: Math.min(grant.expires, expires),
-    permissions: write ? (JSON.parse(grant.permissions) as Capability[]) : ['read'],
+    permissions: write ? permitted : ['read'],
   }
 }

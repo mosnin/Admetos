@@ -247,3 +247,20 @@ it('preserves the old identity and audit trail when renewing one expired subject
     'grant.created',
   ])
 }, 20000)
+
+it('keeps blind witness credentials exclusive and subject to issuer membership', async () => {
+  const { env, identity } = await world()
+  await expect(control(env, identity, { ...request, permissions: ['read', 'witness'] })).rejects.toThrow(
+    'invalid_scope',
+  )
+  await expect(control(env, identity, { ...request, permissions: ['work', 'witness'] })).rejects.toThrow(
+    'invalid_scope',
+  )
+  const result = await control(env, identity, { ...request, permissions: ['witness'] })
+  if (!('secret' in result && result.secret)) throw Error('Expected one-time grant')
+  const a = await resolveToken(env, result.secret)
+  expect(a.permissions).toEqual(['witness'])
+  expect(a.sponsor).toBe(identity.actor.actor)
+  await control(env, identity, { action: 'revoke', id: result.grant!.id })
+  await expect(resolveToken(env, result.secret)).rejects.toThrow('reauthorize')
+})
