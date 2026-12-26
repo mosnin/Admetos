@@ -141,3 +141,14 @@ a model. Retain the existing general gateway for trusted server integrations.
   reads a note and conditionally writes it. Another turn with the same operation
   observes it. Change the target, authority or loading conditions in independent
   negative tests. No turn can approve an obligation or create its own authority.
+
+## Follow-up protocol · repeated physical layouts
+
+The first run with the person receipt index overlapped type checking. Retain it
+as a development measurement. Repeat the same full workload four times in
+fresh processes without another large experiment in parallel. Start the one-file
+case first in runs 1 and 3, and the four-file case first in runs 2 and 4. Record
+every run. Require all the existing correctness controls including separate
+verification of the erasure and publication indexes. Compare the median and
+range of per-run throughput, p50 and p99 for the independent-writer case.
+Do not pool percentiles or infer that storage scales linearly.
