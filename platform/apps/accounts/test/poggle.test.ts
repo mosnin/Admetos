@@ -51,6 +51,25 @@ describe("Poggle build context", () => {
     read.mockResolvedValueOnce(null);
     expect((await browser.fetch(download)).status).toBe(404);
   });
+  it("opens the selected workspace and setup through Admetos without implying app installation", async () => {
+    const env = await setup({passwordHasher:cheapPasswordHasher});
+    const {id,owner,member} = await org(env,"field-team");
+    const link = 'https://poggle.admetos.si/auth/start?workspace=' + encodeURIComponent(id);
+    for (const user of [owner,member]) {
+      const shared = await (await user.browser.fetch(product + "?org=field-team")).text();
+      expect(shared).toContain('href="' + link + '"');
+      expect(shared).toContain('href="' + link + '&amp;next=%2Fapp%2Fsettings%2Fagents"');
+      expect(shared).toContain('href="https://docs.admetos.si/poggle"');
+      expect(shared).toContain("Not connected");
+      expect(shared).not.toContain("Open build context");
+      const own = await (await user.browser.fetch(product)).text();
+      expect(own).toContain("Open Poggle workspace");
+      expect(own).not.toContain(link);
+    }
+    const visitor = await person(env,"visitor@example.com");
+    expect(await (await visitor.browser.fetch(product+"?org=field-team")).text()).not.toContain(link);
+    expect(await (await member.browser.fetch("/dashboard/products/stored")).text()).not.toContain(link);
+  });
   it("keeps the catalog available without a box binding", async () => {
     const env = await setup({passwordHasher:cheapPasswordHasher});
     const owner = await person(env,"owner@example.com");
