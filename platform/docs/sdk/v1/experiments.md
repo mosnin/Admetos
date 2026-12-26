@@ -75,3 +75,26 @@ in distributions including tail latency. Separate correctness assertions from
 the host's observed speed. This measures local record operations including
 validation, hashing, lock wait and persistence. It excludes credentials, network,
 external publication and replicas. No timing threshold or required speedup.
+
+## Follow-up protocol · capacity advice
+
+Recorded after the population census and before implementing the planner. Feed
+ascending home totals from a closed observation window, checked against the
+expected number of positive rows and total units. Demand is a nonnegative
+additive integer. A planner may advise refinement only. Keep the previous
+layout and its revision until an operator approves and installs a change.
+No online adaptation, quota increases, data transfers or authority changes.
+
+Compare the minimum number of new binary splits with an independent exhaustive
+enumeration on a small subtree. Fail on any disagreement, lost demand,
+unaffected prefix change or unstable address. Exceed a single home, propose
+too many changes, omit a row and reorder input as separate negative controls.
+Check an empty domain and a handful of users. Independently recompute peak
+load after the proposed cut on every represented home.
+
+Revisit the previous one-billion census and its 8,991-to-one demand weighting.
+Start with one group and a ceiling of 250,000 profiles, then start the weighted
+case with a depth of 12 and 2,500,000 units. Also run one deliberately hot home
+and a one-split change limit. The previous distributions are already known.
+The new measurements concern feasibility and minimality of a refinement on
+those inputs. These ceilings are illustrative, unrelated to provider limits.
