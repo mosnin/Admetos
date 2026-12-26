@@ -56,12 +56,6 @@ jobs:
           if-no-files-found: error
       - name: Build the published packages
         run: pnpm build:packages
-      - name: Verify the SDK API inventory, wire schemas and independent vectors
-        run: |
-          node packages/contracts/scripts/json-schema.mjs --check
-          node scripts/sdk-api.mjs
-          python3 scripts/geometry-vectors.py --check
-          python3 scripts/receipt-vectors.py
       - name: Pack the published packages
         run: |
           mkdir -p "$RUNNER_TEMP/packs"
@@ -69,6 +63,12 @@ jobs:
             (cd "packages/$p" && pnpm pack --pack-destination "$RUNNER_TEMP/packs")
           done
           ls -l "$RUNNER_TEMP/packs"
+      - name: Verify the SDK API inventory, wire schemas and independent vectors
+        run: |
+          node packages/contracts/scripts/json-schema.mjs --check
+          node scripts/sdk-api.mjs
+          python3 scripts/geometry-vectors.py --check
+          python3 scripts/receipt-vectors.py
       - name: Conformance CLI from the packed packages
         run: bash ../.github/scripts/consumer-smoke.sh "$RUNNER_TEMP/packs" packages/conformance/test/fixtures
 
