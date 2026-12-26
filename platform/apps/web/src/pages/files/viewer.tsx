@@ -1,0 +1,416 @@
+import { useEffect, useRef, useState } from "react";
+import { type DriveFileDetail, type DriveItem } from "../../client/types";
+import { Discussion, PresenceStack } from "../../components/collab";
+import { Menu } from "../../components/data";
+import { Load } from "../../components/load";
+import { Button, Modal } from "../../components/ui";
+import { useClient, useResource } from "../../lib/data";
+import { appName, stamp } from "../../lib/format";
+import { type UploadTarget, uploadFile } from "../../lib/upload";
+import { Author, failed, fileSubject, History, Shares } from "./actions";
+import type { Draft } from "./draft";
+import { displayBytes, format } from "./formats";
+import type { ArchiveDestination } from "./unpack";
+import { Preview } from "./preview";
+import { FilesWindow } from "./window";
+
+interface Props {
+  destination: ArchiveDestination;
+  choose?: (item: DriveItem) => void;
+  id: string;
+  gallery: DriveItem[];
+  details: boolean;
+  personal: boolean;
+  tick: number;
+  onClose: () => void;
+  onStep: (item: DriveItem) => void;
+  onShare: (item: DriveItem) => void;
+  onEdit: (draft: Draft) => void;
+  onChange: () => void;
+}
+
+function OpenWith({ id }: { id: string }) {
+  const r = useResource("drive:open-with:" + id, (c) => c.driveOpenWith(id));
+  const apps = r.data?.filter((o) => o.app !== "drive") ?? [];
+  if (!apps.length) return null;
+  return (
+    <Menu
+      label="Open with"
+      items={apps.map((o) => ({
+        label: "Open in " + o.label,
+        onSelect: () => window.open(o.url, "_blank", "noopener,noreferrer"),
+      }))}
+      trigger={({ open, toggle, ref }) => (
+        <Button ref={ref} size="sm" aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
+          Open with
+        </Button>
+      )}
+    />
+  );
+}
+
+export function Viewer(props: Props) {
+  const { id, onClose, gallery, onStep, tick } = props;
+  const client = useClient();
+  const resource = useResource("drive:file:" + id, (c) => c.driveFile(id));
+  const previousTick = useRef(tick);
+  const visited = useRef(false);
+  const [details, setDetails] = useState(props.details);
+  const [pending, setPending] = useState(false);
+  const [version, setVersion] = useState<string>();
+  const historical = resource.data?.versions.find((v) => v.id === version && !v.current);
+  const index = gallery.findIndex((item) => item.id === id);
+  const previous = gallery[index - 1];
+  const next = index < 0 ? undefined : gallery[index + 1];
+  useEffect(() => {
+    if (tick !== previousTick.current) {
+      previousTick.current = tick;
+      resource.reload();
+    }
+  }, [resource.reload, tick]);
+  useEffect(() => {
+    if (resource.status === "ready" && !resource.error && !visited.current) {
+      visited.current = true;
+      void client.drivePreference(id, "open").catch(() => undefined);
+    }
+  }, [resource.status, resource.error, id, client]);
+  return (
+    <FilesWindow title={resource.data?.item.name ?? "File preview"} onClose={() => !pending && onClose()}>
+      <div
+        className="files-viewer"
+        onKeyDown={(e) => {
+          if (pending || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || e.defaultPrevented) return;
+          if (
+            (e.target as Element).closest("textarea,input,select,audio,video,[contenteditable=true],[role=menu],.files-side,.files-sheet,.t-modal")
+          )
+            return;
+          const step = e.key === "ArrowLeft" ? previous : e.key === "ArrowRight" ? next : null;
+          if (step) {
+            e.preventDefault();
+            onStep(step);
+          }
+        }}
+      >
+        <header className="files-window-head">
+          <button type="button" className="files-glyph" aria-label="Close preview" onClick={onClose} title="Close (Esc)" disabled={pending}>
+            ×
+          </button>
+          <h2 title={resource.data?.item.name}>{resource.data?.item.name ?? "Preview"}</h2>
+          {resource.data && !resource.error && (
+            <>
+              <PresenceStack subject={{ kind: "file", id, title: resource.data.item.name }} />
+              <div className="files-head-actions">
+                {!historical && props.choose && resource.data.item.versionId && (
+                  <Button size="sm" variant="primary" onClick={() => props.choose?.(resource.data!.item)}>
+                    Choose file
+                  </Button>
+                )}
+                {!historical && <OpenWith id={id} />}
+                {!historical && !resource.data.item.readOnly && (
+                  <Button size="sm" onClick={() => props.onShare(resource.data!.item)}>
+                    Share
+                  </Button>
+                )}
+                <a
+                  className="files-link"
+                  download={resource.data.item.name}
+                  href={client.driveContentUrl(id, { version: historical?.id ?? resource.data.item.versionId, download: true })}
+                >
+                  {historical ? "Download v" + historical.version : "Download"}
+                </a>
+                <Button size="sm" variant={details ? "primary" : "secondary"} aria-pressed={details} onClick={() => setDetails(!details)}>
+                  Details
+                </Button>
+              </div>
+            </>
+          )}
+        </header>
+        {resource.error && resource.status === "ready" ? (
+          <div className="files-message" role="alert">
+            Can’t verify access. <Button onClick={resource.reload}>Retry</Button>
+          </div>
+        ) : (
+          <Load r={resource} rows={5}>
+            {(file) => (
+              <Versions
+                {...props}
+                file={file}
+                version={version}
+                setVersion={setVersion}
+                details={details}
+                toggle={() => setDetails(!details)}
+                busy={pending}
+                setBusy={setPending}
+              />
+            )}
+          </Load>
+        )}
+        {index >= 0 && gallery.length > 1 && (
+          <div className="files-gallery">
+            <button disabled={!previous || pending} aria-label="Previous file" onClick={() => previous && onStep(previous)}>
+              ‹
+            </button>
+            <span className="tabular" aria-live="polite">
+              {index + 1} of {gallery.length}
+            </span>
+            <button disabled={!next || pending} aria-label="Next file" onClick={() => next && onStep(next)}>
+              ›
+            </button>
+          </div>
+        )}
+      </div>
+    </FilesWindow>
+  );
+}
+
+function Versions({
+  file,
+  destination,
+  details,
+  toggle,
+  personal,
+  onChange,
+  onEdit,
+  busy,
+  setBusy,
+  version,
+  setVersion,
+}: Props & {
+  version: string | undefined;
+  setVersion: (id: string | undefined) => void;
+  file: DriveFileDetail;
+  toggle: () => void;
+  busy: boolean;
+  setBusy: (b: boolean) => void;
+}) {
+  const client = useClient();
+  const picker = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [extract, setExtract] = useState<File | null>(null);
+  const [restoring, setRestoring] = useState<string>();
+  const v = file.versions.find((v) => v.id === version) ?? file.versions.find((v) => v.current);
+  const item: DriveItem = {
+    ...file.item,
+    mediaType: v?.mediaType ?? file.mediaType,
+    versionId: v?.id ?? file.item.versionId,
+    sizeBytes: v?.bytes ?? file.item.sizeBytes,
+  };
+  const current = v?.current !== false;
+  const writable = !item.readOnly;
+  const action = async (what: string, work: () => Promise<unknown>, done?: string) => {
+    setBusy(true);
+    setMessage("");
+    setError("");
+    try {
+      await work();
+      if (done) setMessage(done);
+      onChange();
+    } catch (e) {
+      setError(failed(e, what));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async (source: File, replacing: boolean) => {
+    // An extracted copy goes only to the viewer's own space, including for shared ZIPs.
+    const target: UploadTarget = replacing
+      ? { folder: item.folder ?? null, replace: item.id, baseVersionId: file.item.versionId }
+      : { folder: null, space: personal ? "workspace" : "private" };
+    let handle: string | undefined;
+    await action(
+      "Saving",
+      async () => {
+        try {
+          await uploadFile(client, source, target, {
+            onHandle: (h) => {
+              handle = h;
+            },
+            onProgress: (n) => setMessage("Uploaded " + displayBytes(n) + " of " + displayBytes(source.size)),
+          });
+          setVersion(undefined);
+        } catch (e) {
+          if (handle) void client.driveAbortUpload(handle).catch(() => undefined);
+          setMessage("");
+          throw e;
+        }
+      },
+      replacing ? "New version saved." : "Saved " + source.name + (personal ? " in My files." : " in Only me."),
+    );
+  };
+  return (
+    <>
+      {error && (
+        <div className="files-warning" role="alert">
+          {error}
+        </div>
+      )}
+      {(message || busy) && (
+        <div className="files-notice" role="status">
+          {message || "Saving…"}
+          {!busy && (
+            <button aria-label="Dismiss message" onClick={() => setMessage("")}>
+              ×
+            </button>
+          )}
+        </div>
+      )}
+      {!current && (
+        <div className="files-notice">
+          Viewing version {v?.version}
+          <Button size="sm" onClick={() => setVersion(undefined)}>
+            Back to current
+          </Button>
+        </div>
+      )}
+      <div className="files-view-body" data-details={details}>
+        <div className="files-stage">
+          <Preview
+            key={item.versionId ?? item.id}
+            item={item}
+            onEdit={writable && current && item.versionId && !busy ? onEdit : undefined}
+            onExtract={busy ? undefined : setExtract}
+            destination={busy ? undefined : destination}
+          />
+        </div>
+        <aside className="files-side" hidden={!details} aria-label="File details">
+          <div className="files-side-heading">
+            <h3>File details</h3>
+            <button className="files-glyph" aria-label="Hide details" onClick={toggle}>
+              ×
+            </button>
+          </div>
+          <dl>
+            <dt>Type</dt>
+            <dd>{format(item).label}</dd>
+            <dt>Size</dt>
+            <dd>{displayBytes(item.sizeBytes ?? 0)}</dd>
+            <dt>Product</dt>
+            <dd>{appName(item.app)}</dd>
+            <dt>Added by</dt>
+            <dd>
+              <Author d={item} />
+            </dd>
+            <dt>{current ? "Modified" : "Version saved"}</dt>
+            <dd>{stamp(current ? file.item.updatedAt : v!.at)}</dd>
+            <dt>Access</dt>
+            <dd>{writable ? "Can edit" : "View only"}</dd>
+          </dl>
+          <section>
+            <div className="files-side-heading">
+              <h3>Versions</h3>
+              {writable && current && (
+                <Button size="sm" disabled={busy} onClick={() => picker.current?.click()}>
+                  New version
+                </Button>
+              )}
+            </div>
+            <input
+              type="file"
+              hidden
+              ref={picker}
+              aria-label="Choose a new version"
+              onChange={(e) => {
+                const f = e.currentTarget.files?.[0];
+                e.currentTarget.value = "";
+                if (f) void save(f, true);
+              }}
+            />
+            <ul className="files-versions">
+              {file.versions.map((one) => (
+                <li key={one.id}>
+                  <button
+                    disabled={busy}
+                    aria-pressed={one.id === v?.id}
+                    onClick={() => {
+                      setVersion(one.current ? undefined : one.id);
+                      if (window.matchMedia("(max-width: 720px)").matches) toggle();
+                    }}
+                  >
+                    Version {one.version}
+                    {one.current ? " · Current" : ""}
+                    <small>
+                      {stamp(one.at)} · {displayBytes(one.bytes)}
+                    </small>
+                  </button>
+                  {!one.current && writable && (
+                    <Button size="sm" disabled={busy} variant="ghost" onClick={() => setRestoring(one.id)}>
+                      Restore
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section>
+            <h3>Shared with</h3>
+            {file.shares.length ? (
+              <Shares
+                shares={file.shares}
+                onRemove={writable && !busy ? (s) => void action("Removing access", () => client.driveUnshare(s.id)) : undefined}
+              />
+            ) : (
+              <p>Access follows the containing folder and space.</p>
+            )}
+          </section>
+          {details && (
+            <>
+              <History target={item.id} />
+              <Discussion subject={fileSubject({ ...file, versions: file.versions.map((one) => ({ ...one, current: one.id === v?.id })) })} />
+            </>
+          )}
+        </aside>
+      </div>
+      <Modal
+        open={!!extract}
+        title="Save a copy"
+        onClose={() => setExtract(null)}
+        footer={
+          <>
+            <Button onClick={() => setExtract(null)}>Cancel</Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                if (extract) void save(extract, false);
+                setExtract(null);
+              }}
+            >
+              Save copy
+            </Button>
+          </>
+        }
+      >
+        Save {extract?.name} to {personal ? "My files" : "Only me"}?
+      </Modal>
+      <Modal
+        open={!!restoring}
+        title="Restore version"
+        onClose={() => setRestoring(undefined)}
+        footer={
+          <>
+            <Button onClick={() => setRestoring(undefined)}>Cancel</Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                if (restoring)
+                  void action(
+                    "Restoring the version",
+                    async () => {
+                      await client.driveRestoreVersion(item.id, restoring);
+                      setVersion(undefined);
+                    },
+                    "Version restored.",
+                  );
+                setRestoring(undefined);
+              }}
+            >
+              Restore
+            </Button>
+          </>
+        }
+      >
+        This version will become current. The previous version will stay in history.
+      </Modal>
+    </>
+  );
+}

@@ -11,6 +11,11 @@ const MAGIC: { type: string; at?: number; bytes: number[] }[] = [
   { type: "image/gif", bytes: [0x47, 0x49, 0x46, 0x38] },
   { type: "application/pdf", bytes: [0x25, 0x50, 0x44, 0x46, 0x2d] },
   { type: "application/zip", bytes: [0x50, 0x4b, 0x03, 0x04] },
+  { type: "application/zip", bytes: [0x50, 0x4b, 0x05, 0x06] },
+  { type: "application/x-7z-compressed", bytes: [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c] },
+  { type: "application/vnd.rar", bytes: [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07] },
+  { type: "audio/flac", bytes: [0x66, 0x4c, 0x61, 0x43] },
+  { type: "image/x-icon", bytes: [0, 0, 1, 0] },
   { type: "application/gzip", bytes: [0x1f, 0x8b] },
   { type: "audio/mpeg", bytes: [0x49, 0x44, 0x33] },
   { type: "video/webm", bytes: [0x1a, 0x45, 0xdf, 0xa3] },
@@ -32,7 +37,7 @@ function ascii(head: Uint8Array, from: number, to: number): string {
 function isUtf8(head: Uint8Array): boolean {
   try {
     // A multi-byte character cut at the end of the head is not a reason to call it binary.
-    new TextDecoder("utf-8", { fatal: true }).decode(head.subarray(0, Math.max(0, head.length - 3)));
+    new TextDecoder("utf-8", { fatal: true }).decode(head, { stream: head.length === 512 });
     // Control bytes other than tab, newline, form feed and carriage return mean binary.
     return !head.subarray(0, 512).some((b) => (b < 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0c && b !== 0x0d) || b === 0x7f);
   } catch {
@@ -45,7 +50,17 @@ export function sniff(head: Uint8Array, declared?: string | null): string {
   for (const m of MAGIC) if (startsWith(head, m.bytes, m.at)) return m.type;
   if (ascii(head, 0, 4) === "RIFF" && ascii(head, 8, 12) === "WEBP") return "image/webp";
   if (ascii(head, 0, 4) === "RIFF" && ascii(head, 8, 12) === "WAVE") return "audio/wav";
-  if (ascii(head, 4, 8) === "ftyp") return "video/mp4";
+  if (ascii(head, 0, 2) === "BM" && head.length >= 26 && head[6] === 0 && head[7] === 0) return "image/bmp";
+  if (ascii(head, 0, 4) === "OggS") return ascii(head, 0, 160).includes("theora") ? "video/ogg" : "audio/ogg";
+  if (head[0] === 0xff && head[1] !== undefined && (head[1] & 0xe0) === 0xe0)
+    return (head[1] & 0x06) === 0 ? "audio/aac" : "audio/mpeg";
+  if (ascii(head, 4, 8) === "ftyp") {
+    const brand = ascii(head, 8, 12);
+    if (["avif", "avis"].includes(brand)) return "image/avif";
+    if (["heic", "heix", "mif1", "msf1"].includes(brand)) return "image/heic";
+    if (["M4A ", "M4B ", "F4A "].includes(brand)) return "audio/mp4";
+    return brand === "qt  " ? "video/quicktime" : "video/mp4";
+  }
   if (head.length === 0) return "text/plain";
   if (!isUtf8(head)) return "application/octet-stream";
   const text = new TextDecoder().decode(head.subarray(0, 512)).trimStart().toLowerCase();
@@ -56,7 +71,7 @@ export function sniff(head: Uint8Array, declared?: string | null): string {
 }
 
 /** Types a browser may show in place. Everything else is a download, so nothing Drive serves can run as a page. */
-const INLINE = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "audio/mpeg", "audio/wav", "video/mp4", "video/webm", "text/plain", "text/markdown", "text/csv", "application/json", "text/tab-separated-values"]);
+const INLINE = new Set(["image/bmp", "image/x-icon", "image/avif", "image/heic", "audio/aac", "audio/mp4", "audio/ogg", "audio/flac", "video/ogg", "video/quicktime", "image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "audio/mpeg", "audio/wav", "video/mp4", "video/webm", "text/plain", "text/markdown", "text/csv", "application/json", "text/tab-separated-values"]);
 
 export function servesInline(mediaType: string): boolean {
   return INLINE.has(mediaType);

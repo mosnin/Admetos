@@ -13,6 +13,7 @@ import { chunk } from "./lib/chunk";
 import { useResource } from "./lib/data";
 import { destinationFor, safeReturnPath } from "./lib/links";
 import { Shell, useShell } from "./shell";
+import { FileTransferProvider } from "./components/file-transfers";
 import { GroupSkeleton } from "./components/group-list";
 
 const HomePage = chunk(() => import("./pages/home"), "HomePage");
@@ -34,7 +35,7 @@ const SCREENS = [HomePage, AgentsPage, AgentPage, WorkPage, ChatListPage, ChatTh
 /** Fetches every screen's chunk and the discussion's; the app calls it when the browser is idle, tests before rendering. */
 export const preloadScreens = () => Promise.all([...SCREENS, Discussion].map((s) => s.preload()));
 
-const TITLES: Record<string, string> = { agents: "Agents", work: "Work", chat: "Chat", drive: "Drive", connections: "Connections", governance: "Approvals", billing: "Billing", org: "Members" };
+const TITLES: Record<string, string> = { agents: "Agents", work: "Work", chat: "Chat", files: "Files", drive: "Files", connections: "Connections", governance: "Approvals", billing: "Billing", org: "Members" };
 
 /** While a screen's chunk loads: its header and the loading rows, in the geometry the screen will have. */
 function ScreenLoading() {
@@ -132,24 +133,27 @@ function SignedIn() {
       {preload ? <PostSignInPreloader play timing={preloaderTiming} ready={viewer.status !== "loading"} name={viewer.status === "ready" ? viewer.data.workspace.name : ""} onDone={() => setPreload(false)} /> : null}
       <Shell>
         <SignInGate />
-        <Suspense fallback={<ScreenLoading />}>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/agents" element={<AgentsPage />} />
-          <Route path="/agents/:id" element={<AgentPage />} />
-          <Route path="/work" element={<WorkPage />} />
-          <Route path="/chat" element={<ChatListPage />} />
-          <Route path="/chat/:id" element={<ChatThreadPage />} />
-          <Route path="/drive" element={<DrivePage />} />
-          <Route path="/connections" element={<ConnectionsPage />} />
-          <Route path="/governance" element={<GovernancePage />} />
-          <Route path="/governance/:section" element={<GovernancePage />} />
-          <Route path="/billing" element={<BillingPage />} />
-          <Route path="/org" element={<OrgPage />} />
-          <Route path="/l/*" element={<DeepLink />} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-        </Suspense>
+        <FileTransferProvider>
+          <Suspense fallback={<ScreenLoading />}>
+            <Routes>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/agents" element={<AgentsPage />} />
+              <Route path="/agents/:id" element={<AgentPage />} />
+              <Route path="/work" element={<WorkPage />} />
+              <Route path="/chat" element={<ChatListPage />} />
+              <Route path="/chat/:id" element={<ChatThreadPage />} />
+              <Route path="/files" element={<DrivePage />} />
+              <Route path="/drive" element={<DrivePage />} />
+              <Route path="/connections" element={<ConnectionsPage />} />
+              <Route path="/governance" element={<GovernancePage />} />
+              <Route path="/governance/:section" element={<GovernancePage />} />
+              <Route path="/billing" element={<BillingPage />} />
+              <Route path="/org" element={<OrgPage />} />
+              <Route path="/l/*" element={<DeepLink />} />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </Suspense>
+        </FileTransferProvider>
       </Shell>
     </>
   );

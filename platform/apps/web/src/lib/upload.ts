@@ -2,15 +2,18 @@
 // when the network or Drive blinks), then finish. A part sent again replaces itself, so a failed upload
 // resumes from its handle by asking which parts Drive already holds and sending only the rest; one Drive
 // finished already (its answer lost) is finished again, which answers the same file.
-import type { AdmetosClient } from "../client/port";
+import type { AdmetosClient, FilesActor } from "../client/port";
 import { ClientError } from "../client/port";
 import type { DriveItem, DriveRequestReceipt, DriveSpaceChoice } from "../client/types";
 
 export interface UploadTarget {
+  /** Prevent a queued write if another tab has switched the session. */
+  actor?: FilesActor;
   folder: string | null;
   space?: DriveSpaceChoice;
   /** A new version of this file rather than a new file. */
   replace?: string;
+  baseVersionId?: string;
 }
 
 export interface UploadOptions {
@@ -58,7 +61,7 @@ interface Transfer<T> {
 export async function uploadFile(client: AdmetosClient, file: Blob & { name: string }, target: UploadTarget, opts: UploadOptions = {}): Promise<DriveItem> {
   return send(
     {
-      start: () => client.driveStartUpload({ name: file.name, bytes: file.size, ...(file.type ? { mediaType: file.type } : {}), folder: target.folder, ...(target.space ? { space: target.space } : {}), ...(target.replace ? { replace: target.replace } : {}) }),
+      start: () => client.driveStartUpload({ ...(target.actor ? { actor: target.actor } : {}), name: file.name, bytes: file.size, ...(file.type ? { mediaType: file.type } : {}), folder: target.folder, ...(target.space ? { space: target.space } : {}), ...(target.replace ? { replace: target.replace } : {}), ...(target.baseVersionId ? { baseVersionId: target.baseVersionId } : {}) }),
       part: (h, n, b) => client.driveSendPart(h, n, b),
       status: (h) => client.driveUploadStatus(h),
       finish: (h) => client.driveFinishUpload(h),
@@ -108,15 +111,23 @@ async function send<T>(t: Transfer<T>, file: Blob, opts: UploadOptions): Promise
   let sent = [...held].reduce((s, n) => s + Math.max(0, size(n)), 0);
   opts.onProgress?.(sent);
   const queue = Array.from({ length: parts }, (_, i) => i + 1).filter((n) => !held.has(n));
+  // Before exposing Resume, drain parts already in flight. Otherwise an old
+  // attempt could report progress or write a part after the new status read.
+  let failure: { error: unknown } | undefined;
   const worker = async () => {
-    for (let n = queue.shift(); n !== undefined; n = queue.shift()) {
-      const part = n;
-      await retried(() => t.part(handle, part, file.slice((part - 1) * partBytes, part * partBytes)), opts.signal, sleep);
-      sent += size(part);
-      opts.onProgress?.(sent);
+    while (!failure && queue.length) {
+      const part = queue.shift()!;
+      try {
+        await retried(() => t.part(handle, part, file.slice((part - 1) * partBytes, part * partBytes)), opts.signal, sleep);
+        sent += size(part);
+        opts.onProgress?.(sent);
+      } catch (error) {
+        failure ??= { error };
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(PARALLEL, queue.length) }, worker));
+  if (failure) throw failure.error;
   if (opts.signal?.aborted) throw stopped();
   return retried(() => t.finish(handle), opts.signal, sleep);
 }

@@ -1,10 +1,10 @@
 // The http adapter: the browser talks only to its own origin (/api, the app's Worker). The Worker holds
 // the person's tokens server side and calls the platform (ADR 0050); no token, vendor SDK or platform
 // origin reaches this code. Responses are already in the app's shapes (types.ts).
-import { type AdmetosClient, ClientError, type ClientErrorCode, SURFACES, type Surface } from "./port";
+import { type AdmetosClient, type ContentOptions, ClientError, type ClientErrorCode, SURFACES, type Surface } from "./port";
 import type { DriveShareView } from "./types";
 
-const STATUS: Record<number, ClientErrorCode> = { 400: "invalid", 401: "unauthenticated", 402: "unpaid", 403: "forbidden", 404: "not_found", 409: "conflict", 413: "full" };
+const STATUS: Record<number, ClientErrorCode> = { 400: "invalid", 401: "unauthenticated", 402: "unpaid", 403: "forbidden", 404: "not_found", 409: "conflict", 413: "full", 451: "blocked" };
 
 export async function api<T>(path: string, init: RequestInit = {}, fetcher: typeof fetch = fetch): Promise<T> {
   let res: Response;
@@ -34,6 +34,8 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     const s = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => e[1] !== undefined)).toString();
     return s ? `?${s}` : "";
   };
+  const driveContentUrl = (id: string, opts: ContentOptions = {}) =>
+    `${opts.folderToken ? "/api/requests/" + encodeURIComponent(opts.folderToken) : "/api/drive"}/files/${encodeURIComponent(id)}/content${q({ v: opts.version, download: opts.download ? "1" : undefined })}`;
   return {
     viewer: () => get("/api/session"),
     work: (filter, cursor) => get(`/api/work${q({ filter, cursor })}`),
@@ -58,12 +60,52 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     revokeMandate: (id, key) => post(`/api/mandates/${encodeURIComponent(id)}/revoke`, {}, key),
     policies: pending("policies"),
     audit: pending("audit"),
-    drive: (at = {}) => get(`/api/drive${q({ folder: at.folder, space: at.space && at.space !== "workspace" ? at.space : undefined, trash: at.trash ? "1" : undefined })}`),
+    drive: (at = {}) => get(`/api/drive${q({ folder: at.folder, space: at.space && at.space !== "workspace" ? at.space : undefined, trash: at.trash ? "1" : undefined, view: at.view, q: at.query, cursor: at.cursor })}`),
+    driveContentUrl,
+    driveRead: async (id, opts) => {
+      const response = await fetcher(driveContentUrl(id, opts), { credentials: "same-origin", signal: opts.signal });
+      if (!response.ok) throw new ClientError(STATUS[response.status] ?? "unavailable");
+      if (Number(response.headers.get("content-length")) > opts.limit) {
+        await response.body?.cancel();
+        throw new ClientError("too_large");
+      }
+      const reader = response.body?.getReader();
+      if (!reader) return new ArrayBuffer(0);
+      const parts: Uint8Array<ArrayBuffer>[] = [];
+      let size = 0;
+      for (; ;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > opts.limit) {
+          await reader.cancel();
+          throw new ClientError("too_large");
+        }
+        parts.push(value as Uint8Array<ArrayBuffer>);
+      }
+      return new Blob(parts).arrayBuffer();
+    },
+    drivePicker: (input) => post("/api/drive/picker", input),
+    driveDisplay: settings => settings ? post("/api/drive/display", settings) : get("/api/drive/display"),
+    drivePreference: (id, action) => post(`/api/drive/items/${encodeURIComponent(id)}/preference`, { action }).then(() => undefined),
+    drivePlanBulk: (input) => post("/api/drive/plans/bulk", input),
     driveSearch: (query) => get(`/api/drive/search${q({ q: query })}`),
     driveUsage: () => get("/api/drive/usage"),
+    driveArchive: async (ids) => {
+      const path = "/api/drive/archive?" + new URLSearchParams(ids.map((id) => [id.startsWith("fld_") ? "folder" : "file", id]));
+      // Folder size isn't known locally. Surface a helpful limit or access
+      // error before sending the browser to the download.
+      if (ids.some(id => id.startsWith("fld_"))) await get(path + "&check=1");
+      return path;
+    },
+    driveStorage: () => get("/api/drive/storage"),
+    driveSetQuota: (bytes) => post("/api/drive/quota", { bytes }).then(() => undefined),
     driveFile: (id) => get(`/api/drive/files/${encodeURIComponent(id)}`),
     driveFolderShares: (id) => get<{ shares: DriveShareView[] }>(`/api/drive/folders/${encodeURIComponent(id)}`).then((r) => r.shares),
     driveNewFolder: (input) => post("/api/drive/folders", input),
+    drivePendingTransfers: () => get("/api/drive/transfers"),
+    driveResumeTransfer: input => post("/api/drive/transfers/resume", input),
+    driveDiscardTransfer: (id, revision) => post("/api/drive/transfers/discard", { id, revision }).then(() => undefined),
     driveStartUpload: (input) => post("/api/drive/uploads", input),
     driveSendPart: (handle, n, bytes) => api(`/api/drive/uploads/${encodeURIComponent(handle)}/parts/${n}`, { method: "POST", body: bytes, headers: { "content-type": "application/octet-stream" } }, fetcher).then(() => undefined),
     driveUploadStatus: (handle) => get(`/api/drive/uploads/${encodeURIComponent(handle)}`),
@@ -71,6 +113,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     driveAbortUpload: (handle) => post(`/api/drive/uploads/${encodeURIComponent(handle)}/abort`, {}).then(() => undefined),
     driveRename: (id, name) => post(`/api/drive/items/${encodeURIComponent(id)}/rename`, { name }).then(() => undefined),
     driveMove: (id, folder) => post(`/api/drive/items/${encodeURIComponent(id)}/move`, { folder }).then(() => undefined),
+    driveDeleteTrash: (items) => post("/api/drive/trash/delete", { items }),
     driveTrash: (id) => post(`/api/drive/items/${encodeURIComponent(id)}/trash`, {}).then(() => undefined),
     driveRestore: (id) => post(`/api/drive/items/${encodeURIComponent(id)}/restore`, {}).then(() => undefined),
     drivePurge: (id) => post(`/api/drive/items/${encodeURIComponent(id)}/purge`, {}).then(() => undefined),
@@ -85,6 +128,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     driveShare: (id, to, role) => post(`/api/drive/items/${encodeURIComponent(id)}/shares`, { to, role }),
     driveUnshare: (id) => post(`/api/drive/shares/${encodeURIComponent(id)}/revoke`, {}).then(() => undefined),
     driveRequestFiles: (id, input) => post(`/api/drive/folders/${encodeURIComponent(id)}/requests`, input),
+    folderLink: (token, folder, cursor) => get(`/api/requests/${encodeURIComponent(token)}${q({ folder, cursor })}`),
     fileRequest: (token) => get(`/api/requests/${encodeURIComponent(token)}`),
     requestStartUpload: (token, input) => post(`/api/requests/${encodeURIComponent(token)}/uploads`, input),
     requestSendPart: (token, handle, n, bytes) => api(`/api/requests/${encodeURIComponent(token)}/uploads/${encodeURIComponent(handle)}/parts/${n}`, { method: "POST", body: bytes, headers: { "content-type": "application/octet-stream" } }, fetcher).then(() => undefined),

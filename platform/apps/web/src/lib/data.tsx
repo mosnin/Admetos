@@ -10,14 +10,24 @@ import type { RealtimeFeed } from "../client/realtime";
 interface Ctx {
   client: AdmetosClient;
   cache: Map<string, unknown>;
+  seed?: Map<string, unknown>;
   bus: EventTarget;
 }
 const DataContext = createContext<Ctx | null>(null);
 
 /** `seed` pre-fills the cache (tests render a screen in a known state without waiting on a load). */
 export function DataProvider({ client, feed, seed, children }: { client: AdmetosClient; feed?: RealtimeFeed; seed?: Map<string, unknown>; children: ReactNode }) {
-  const value = useMemo<Ctx>(() => ({ client, cache: seed ?? new Map(), bus: new EventTarget() }), [client, seed]);
+  const value = useMemo<Ctx>(() => ({ client, seed, cache: seed ?? new Map(), bus: new EventTarget() }), [client, seed]);
   useEffect(() => feed?.subscribe(() => value.bus.dispatchEvent(new Event("nudge"))), [feed, value]);
+  return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
+}
+
+/** Give a sensitive subtree its own resource lifetime. Mount by account and
+ * workspace so late responses from another session cannot populate this cache.
+ * The client and realtime bus still come from the signed-in shell. */
+export function ResourceScope({ children }: { children: ReactNode }) {
+  const parent = useContext(DataContext);
+  const value = useMemo(() => parent && { ...parent, cache: new Map(parent.seed) }, [parent]);
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildCompensatingCall, DRIVE_COPY_MAX_ITEMS, DRIVE_TOOLS, driveUrn } from "@admetos/contracts";
-import { applyBulkPlan, copyFile, createFolder, getFile, listFolder, planCopy, purge, purgeCheck, readContent, share, trash, writeFile, zipUrl, ZIP_NOTE } from "../src/drive.js";
+import { applyBulkPlan, copyFile, createFolder, getFile, listFolder, planCopy, purge, purgeCheck, readContent, share, streamSelection, trash, unshare, writeFile, zipUrl, ZIP_NOTE } from "../src/drive.js";
 import { crc32, zipStream } from "../src/zip.js";
 import { ADA, AGENT, agent, BOB, CAROL, http, ORG, person, text, world } from "./harness.js";
 
@@ -229,6 +229,38 @@ describe("copies (decision 20)", () => {
     const applied = await h.tool(token, "apply_bulk_plan", { plan: plan.plan, digest: plan.digest, count: plan.count });
     expect(applied.isError).toBeFalsy();
     expect(w.raw.prepare("SELECT count(*) AS n FROM folder WHERE org_id = ? AND name = 'Copy of D'").get(ORG)).toEqual({ n: 1 });
+  });
+});
+
+describe("combined Files downloads", () => {
+  it("includes empty directories, disambiguates names, and includes a file also inside the selected folder only once", async () => {
+    const { drive } = world();
+    const p = person(ADA);
+    const a = await createFolder(drive, p, { name: "Notes", parentId: null });
+    const b = await createFolder(drive, p, { name: "Notes", parentId: null });
+    const c = await createFolder(drive, p, { name: "Nested", parentId: a.id });
+    const f = await writeFile(drive, p, { name: "Summary.txt", folderId: c.id, bytes: text("first") });
+    const g = await writeFile(drive, p, { name: "Summary.txt", folderId: c.id, bytes: text("second") });
+    const other = await writeFile(drive, p, { name: "Plan", bytes: text("loose") });
+    const response = await streamSelection(drive, p, [g.id, b.id, c.id, a.id, f.id, other.id]);
+    const archive = unzip(new Uint8Array(await response.arrayBuffer()));
+    expect([...archive.keys()].sort()).toEqual(["Notes/", "Notes (2)/", "Notes/Nested/", "Notes/Nested/Summary.txt", "Notes/Nested/Summary (2).txt", "Plan"].sort());
+    expect([archive.get("Notes/Nested/Summary.txt"), archive.get("Notes/Nested/Summary (2).txt")].sort()).toEqual(["first", "second"]);
+    expect(archive.get("Plan")).toBe("loose");
+  });
+  it("checks access before streaming, and skips a file if its folder grant ends before the next entry", async () => {
+    const { drive } = world();
+    const a = await createFolder(drive, person(ADA), { name: "Notes", parentId: null, space: { kind: "private", userId: ADA } });
+    await writeFile(drive, person(ADA), { name: "Secret", folderId: a.id, bytes: text("unavailable") });
+    const other = await writeFile(drive, person(BOB), { name: "Kept", bytes: text("available") });
+    await expect(streamSelection(drive, person(BOB), [other.id, a.id])).rejects.toMatchObject({ code: "not_found" });
+    const grant = await share(drive, person(ADA), a.id, { grantee: { kind: "person", userId: BOB }, role: "viewer" });
+    const response = await streamSelection(drive, person(BOB), [a.id, other.id]);
+    await unshare(drive, person(ADA), grant.shareId);
+    const archive = unzip(new Uint8Array(await response.arrayBuffer()));
+    expect(archive.get("Kept")).toBe("available");
+    expect(archive.has("Notes/Secret")).toBe(false);
+    expect(archive.get(ZIP_NOTE)).toContain("Notes/Secret");
   });
 });
 

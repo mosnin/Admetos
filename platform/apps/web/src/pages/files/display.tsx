@@ -1,0 +1,63 @@
+import { useRef, useState } from "react";
+import type { FilesDisplay, FolderColor } from "@admetos/contracts";
+import { Folder } from "../../components/icons";
+import { Modal } from "../../components/ui";
+import { useClient, useResource } from "../../lib/data";
+import type { DriveItem } from "../../client/types";
+
+const defaults: FilesDisplay = { layout: "list", sort: "name", ascending: true };
+
+/** Apply immediately and serialize saves. The last click must win, even on
+ * a slow connection. Switching accounts remounts the entire Files scope. */
+export function useDisplay(onError: (message: string) => void) {
+  const client = useClient();
+  const saved = useResource("files:display", (c) => c.driveDisplay());
+  const [local, setLocal] = useState<FilesDisplay>();
+  const pending = useRef(Promise.resolve());
+  const current = local ?? saved.data ?? defaults;
+  const change = (update: Partial<FilesDisplay>) => {
+    const next = { ...current, ...update };
+    setLocal(next);
+    pending.current = pending.current.then(async () => {
+      try {
+        await client.driveDisplay(next);
+      } catch {
+        onError("Your layout changed here, but couldn’t be saved to your account.");
+      }
+    });
+  };
+  return { current, change };
+}
+export type DisplaySettings = ReturnType<typeof useDisplay>;
+
+const colors: Record<FolderColor, string> = {
+  blue: "#4285da",
+  teal: "#199687",
+  green: "#5a9e3f",
+  amber: "#d9941f",
+  coral: "#dc644c",
+  pink: "#d95496",
+  violet: "#905cdb",
+  slate: "#637386",
+};
+export const folderColor = (d: DriveItem) => (d.kind === "folder" && d.color ? colors[d.color] : undefined);
+const options = [null, ...(Object.keys(colors) as FolderColor[])];
+export function ColorDialog({ item, close, choose }: { item: DriveItem; close: () => void; choose: (color: FolderColor | null) => void }) {
+  return (
+    <Modal open title="Folder color" onClose={close}>
+      <p className="text-[13px] leading-5 break-words">
+        Choose a color for <strong>{item.name}</strong>. Only you see this change.
+      </p>
+      <div role="group" aria-label="Folder color" className="files-color-palette">
+        {options.map((color) => (
+          <button key={color ?? "default"} type="button" aria-pressed={(item.color ?? null) === color} onClick={() => choose(color)}>
+            <span style={{ color: color ? colors[color] : "#777eb5" }}>
+              <Folder size={27} variant="solid" />
+            </span>
+            {color ? color[0]!.toUpperCase() + color.slice(1) : "Default"}
+          </button>
+        ))}
+      </div>
+    </Modal>
+  );
+}

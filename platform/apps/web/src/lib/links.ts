@@ -27,7 +27,8 @@ export function destinationFor(urn: string, issuer: string = ISSUER): Destinatio
   if (kind === "agent" && (app === "govern" || app === "accounts" || app === "agents")) return { kind: "app", path: `/agents/${q(id)}` };
   if (app === "connections" && kind === "connection") return { kind: "app", path: `/connections?connection=${q(id)}` };
   if (app === "cards" && kind === "card") return { kind: "app", path: `/billing?card=${q(id)}` };
-  if (app === "drive") return { kind: "app", path: `/drive?item=${q(urn)}` };
+  if (app === "drive" && kind === "folder") return { kind: "app", path: `/files?folder=${q(id)}` };
+  if (app === "drive" && kind === "file") return { kind: "app", path: `/files?item=${q(urn)}` };
   if (app === "accounts" && (kind === "person" || kind === "team" || kind === "organization")) return { kind: "app", path: `/org?${kind}=${q(id)}` };
   return { kind: "product", href: `${issuer}/l/${q(urn)}` };
 }

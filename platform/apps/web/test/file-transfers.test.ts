@@ -1,0 +1,114 @@
+import { describe, expect, it, vi } from "vitest";
+import { fakeClient } from "../src/client/fake";
+import { destinations, TransferQueue } from "../src/components/file-transfers";
+import { checkSources, droppedFiles, sourceFiles } from "../src/lib/file-drop";
+
+function gate() {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, resolve: release };
+}
+
+const actor = { workspace: "org_1", person: "usr_1" };
+const files = (...names: string[]) => sourceFiles(names.map((name) => new File(["hello"], name, { type: "text/plain" })));
+const root = { folder: null, space: "private" as const };
+
+describe("the shell's Files transfers", () => {
+  it("makes one private folder per path in one batch and keeps the original actor", async () => {
+    const c = fakeClient("new");
+    const newFolder = vi.spyOn(c, "driveNewFolder");
+    const resolve = destinations(c, { ...root, actor });
+    const [a, b, cousin] = await Promise.all([resolve(["Team", "One"]), resolve(["Team", "One"]), resolve(["Team", "Two"])]);
+    expect(newFolder).toHaveBeenCalledTimes(3);
+    expect(newFolder).toHaveBeenCalledWith({ name: "Team", parent: null, space: "private", actor });
+    expect(a).toEqual(b);
+    expect(a.folder).not.toBe(cousin.folder);
+    expect(a.actor).toEqual(actor);
+    const again = await destinations(c, root)(["Team", "One"]);
+    expect(again.folder).not.toBe(a.folder);
+  });
+
+  it("drains paged drops and creates empty folders without fake files or extra reservations", async () => {
+    const directory = (name: string, pages: unknown[][] = []) => ({
+      name,
+      isDirectory: true,
+      createReader: () => ({ readEntries: (read: (entries: unknown[]) => void) => read(pages.shift() ?? []) }),
+    });
+    const file = new File(["notes"], "Notes.txt");
+    const top = directory("Trip", [[directory("Empty")], [{ isFile: true, file: (read: (f: File) => void) => read(file) }]]);
+    const data = { items: [{ kind: "file", webkitGetAsEntry: () => top }] } as unknown as DataTransfer;
+    const sources = await droppedFiles(data);
+    expect(sources).toEqual([{ path: ["Trip", "Empty"] }, { path: ["Trip"], file }]);
+    checkSources(sources);
+    const c = fakeClient("new");
+    const newFolder = vi.spyOn(c, "driveNewFolder");
+    const start = vi.spyOn(c, "driveStartUpload");
+    const queue = new TransferQueue(c, actor);
+    queue.add(sources, root);
+    await vi.waitFor(() => expect(queue.snapshot().rows.map((r) => r.state)).toEqual(["done", "done"]), { timeout: 5000 });
+    expect(newFolder).toHaveBeenCalledTimes(2);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(queue.snapshot().rows[0]).toMatchObject({ folder: true, name: "Empty", size: 0 });
+    queue.dispose();
+  });
+
+  it("rejects unsafe names and folder depth before making any folders", () => {
+    const f = files("Readme.txt")[0]!;
+    expect(() => checkSources([{ ...f, path: ["a", ".."] }])).toThrow();
+    expect(() => checkSources([{ ...f, path: Array(32).fill("deep") }])).toThrow();
+    expect(() => checkSources(Array(2001).fill(f))).toThrow();
+    expect(() => checkSources(files(".env", "recipes 你好.json", "assets.zip"))).not.toThrow();
+  });
+
+  it("pauses only after in-flight parts settle and resumes without starting or sending the same part again", async () => {
+    const c = fakeClient("new");
+    const start = vi.spyOn(c, "driveStartUpload");
+    const held = gate();
+    const landed = gate();
+    const send = c.driveSendPart;
+    const part = vi.spyOn(c, "driveSendPart").mockImplementation(async (h, n, b) => {
+      await send(h, n, b);
+      landed.resolve();
+      await held.promise;
+    });
+    const queue = new TransferQueue(c, actor);
+    queue.add(files("Expenses.csv"), root);
+    await landed.promise;
+    const key = queue.snapshot().rows[0]!.key;
+    queue.pause(key);
+    expect(queue.snapshot().rows[0]?.state).toBe("pausing");
+    held.resolve();
+    await vi.waitFor(() => expect(queue.snapshot().rows[0]?.state).toBe("paused"));
+    queue.retry(key);
+    await vi.waitFor(() => expect(queue.snapshot().rows[0]?.state).toBe("done"));
+    expect(part).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ ...root, actor }));
+    expect(queue.hasUnfinished()).toBe(false);
+    expect((await c.drive({ space: "private" })).items).toHaveLength(1);
+    queue.clear();
+    expect(queue.snapshot().rows).toEqual([]);
+    queue.dispose();
+  });
+
+  it("bounds concurrency, clears paused transfers and releases reservations on a user change", async () => {
+    const c = fakeClient("new");
+    const held = gate();
+    vi.spyOn(c, "driveSendPart").mockImplementation(() => held.promise);
+    const abort = vi.spyOn(c, "driveAbortUpload");
+    const queue = new TransferQueue(c, actor);
+    queue.add(files("one.txt", "two.txt", "three.txt"), root);
+    await vi.waitFor(() => expect(c.driveSendPart).toHaveBeenCalledTimes(2));
+    expect(queue.snapshot().rows.map((r) => r.state)).toEqual(["sending", "sending", "queued"]);
+    queue.pause(queue.snapshot().rows[2]!.key);
+    queue.dispose();
+    held.resolve();
+    queue.add(files("stale.txt"), root);
+    expect(abort).toHaveBeenCalledTimes(2);
+    await vi.waitFor(async () => expect((await c.driveUsage()).reservedBytes).toBe(0));
+    expect(queue.snapshot().rows).toEqual([]);
+    expect(await c.drive({ space: "private" })).toMatchObject({ items: [] });
+  });
+});

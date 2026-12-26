@@ -1,5 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { ADMETOS_ISSUER, DRIVE_AUDIENCE, type DriveCaller, type DriveRequestAt, type DriveRequestInput, type DriveRoomCaller, type DriveGrantee, type DriveRole, type DriveSpace } from "@admetos/contracts";
+import { ADMETOS_ISSUER, DRIVE_AUDIENCE, type DriveCaller, type DriveReadOptions, type ResumeTransfer, type FilesDisplay, type FilePreferenceAction, type FilesQuery, type DriveRequestAt, type DriveRequestInput, type DriveRoomCaller, type DriveGrantee, type DriveRole, type DriveSpace } from "@admetos/contracts";
 import { admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
 import { durableObjectLimiter, memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
@@ -90,7 +90,7 @@ function limiterFor(env: Env): RateLimiter {
 
 const handle = withTrace("drive", (request: Request, env: Env, ctx: ExecutionContext) => {
   const drive = driveFor(env, ctx);
-  if (!drive) return Response.json({ error: "unavailable", message: "Drive is not configured" }, { status: 503 });
+  if (!drive) return Response.json({ error: "unavailable", message: "Files storage is not configured" }, { status: 503 });
   const app = createApp({
     drive,
     verifyAgent: (token) => verifyAgentToken(token, { issuer: env.ISSUER, audience: DRIVE_AUDIENCE }),
@@ -134,11 +134,29 @@ function scheduled(env: Env): Promise<void> {
 export class DriveStore extends WorkerEntrypoint<Env> {
   private service() {
     const drive = driveFor(this.env, this.ctx);
-    if (!drive) throw new Error("Drive is not configured");
+    if (!drive) throw new Error("Files storage is not configured");
     return driveService(drive, { limiter: limiterFor(this.env) });
   }
-  list(c: DriveCaller, at: { space: DriveSpace; folderId?: string | null; trashed?: boolean }) {
+  list(c: DriveCaller, at: { space: DriveSpace; folderId?: string | null; trashed?: boolean; cursor?: string }) {
     return this.service().list(c, at);
+  }
+  library(c: DriveCaller, at: FilesQuery) {
+    return this.service().library(c, at);
+  }
+  display(c: DriveCaller, settings?: FilesDisplay) {
+    return this.service().display(c, settings);
+  }
+  preference(c: DriveCaller, id: string, action: FilePreferenceAction) {
+    return this.service().preference(c, id, action);
+  }
+  planBulk(c: DriveCaller, input: { op: "move" | "trash" | "restore"; files: string[]; folderId?: string | null }) {
+    return this.service().planBulk(c, input);
+  }
+  archive(c: DriveCaller, files: string[]) {
+    return this.service().archive(c, files);
+  }
+  content(c: DriveCaller, id: string, opts: DriveReadOptions) {
+    return this.service().content(c, id, opts);
   }
   get(c: DriveCaller, id: string) {
     return this.service().get(c, id);
@@ -152,8 +170,17 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   createFolder(c: DriveCaller, input: { space: DriveSpace; parentId: string | null; name: string }) {
     return this.service().createFolder(c, input);
   }
-  startUpload(c: DriveCaller, input: { space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string }) {
+  startUpload(c: DriveCaller, input: { space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string; baseVersionId?: string; resumable?: boolean }) {
     return this.service().startUpload(c, input);
+  }
+  pendingTransfers(c: DriveCaller) {
+    return this.service().pendingTransfers(c);
+  }
+  resumeTransfer(c: DriveCaller, input: ResumeTransfer) {
+    return this.service().resumeTransfer(c, input);
+  }
+  discardTransfer(c: DriveCaller, id: string, revision: number) {
+    return this.service().discardTransfer(c, id, revision);
   }
   putPart(uploadId: string, token: string, n: number, bytes: Uint8Array) {
     return this.service().putPart(uploadId, token, n, bytes);
@@ -200,6 +227,9 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   rememberFolder(c: DriveCaller, id: string, on: boolean) {
     return this.service().rememberFolder(c, id, on);
   }
+  attach(c: DriveCaller, id: string, versionId: string, app: string) {
+    return this.service().attach(c, id, versionId, app);
+  }
   copy(c: DriveCaller, id: string, into: { space: DriveSpace; folderId: string | null }) {
     return this.service().copy(c, id, into);
   }
@@ -231,6 +261,12 @@ export class DriveStore extends WorkerEntrypoint<Env> {
     return this.service().requestFiles(c, folderId, input);
   }
   /** A file request's holder, as the app's Worker saw them (the token and their address): ADR 0053 decision 18. */
+  folderLink(at: DriveRequestAt, folder?: string, cursor?: string) {
+    return this.service().folderLink(at, folder, cursor);
+  }
+  folderLinkContent(at: DriveRequestAt, id: string, options: DriveReadOptions) {
+    return this.service().folderLinkContent(at, id, options);
+  }
   fileRequest(at: DriveRequestAt) {
     return this.service().fileRequest(at);
   }
@@ -248,6 +284,15 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   }
   abortRequestUpload(at: DriveRequestAt, uploadId: string, token: string) {
     return this.service().abortRequestUpload(at, uploadId, token);
+  }
+  deleteTrash(c: DriveCaller, items: { id: string; trashedAt: string }[]) {
+    return this.service().deleteTrash(c, items);
+  }
+  storage(c: DriveCaller) {
+    return this.service().storage(c);
+  }
+  setQuota(c: DriveCaller, bytes: number) {
+    return this.service().setQuota(c, bytes);
   }
   usage(c: DriveCaller) {
     return this.service().usage(c);

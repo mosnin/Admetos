@@ -1,0 +1,354 @@
+import { useEffect, useRef, useState } from "react";
+import type { DriveAt } from "../../client/port";
+import type { DriveFolderView, DriveItem, DrivePlace, DriveSpaceChoice, DriveUsageView } from "../../client/types";
+import { Folder, Upload } from "../../components/icons";
+import { Load } from "../../components/load";
+import { Button } from "../../components/ui";
+import { useClient, useResource, type Resource } from "../../lib/data";
+import { appName, now } from "../../lib/format";
+import { useShell } from "../../shell";
+import type { Destination } from "../drive";
+import { driveKey, finishEdit, focusRow, freshFolderName, NEW_FOLDER, spaceOptions } from "./actions";
+import { Browser, Filter, Options, type View } from "./browser";
+import type { DisplaySettings } from "./display";
+import type { Commands } from "./commands";
+import { newDraft, type Draft } from "./draft";
+import { droppedFiles, sourceFiles } from "../../lib/file-drop";
+import { displayBytes } from "./formats";
+import { usePages } from "./paging";
+import { StorageSummary } from "./storage";
+import { Recovery } from "./recovery";
+import type { useUploads } from "../../components/file-transfers";
+
+interface Props {
+  choose?: (item: DriveItem) => void;
+  at: DriveAt;
+  view: View;
+  space: DriveSpaceChoice;
+  tick: number;
+  display: DisplaySettings;
+  commands: Commands;
+  usage: Resource<DriveUsageView>;
+  go: (to: Destination) => void;
+  uploads: ReturnType<typeof useUploads>;
+  onOpen: (item: DriveItem, order: DriveItem[], details?: boolean) => void;
+  onCreate: (draft: Draft, place: DrivePlace) => void;
+}
+
+const headings: Record<View, string> = {
+  home: "My files",
+  recent: "Recent",
+  starred: "Starred",
+  shared: "Shared with me",
+  apps: "App files",
+  trash: "Trash",
+  storage: "Storage",
+  search: "Search results",
+};
+const states: Record<View, [string, string]> = {
+  home: ["No files yet", "Drag files or a folder here, or create a document to get started."],
+  recent: ["No recent files", "Files you open will appear here."],
+  starred: ["No starred items", "Use the star beside a file or folder to keep it here."],
+  shared: ["Nothing shared yet", "Files and folders shared directly with you will appear here."],
+  apps: ["No app files", "Attachments from your connected apps will appear here when you have access."],
+  trash: ["The trash is empty", "Items moved here can be restored for 30 days."],
+  storage: ["No files to show", "Your largest files will appear here."],
+  search: ["No results", "Check the spelling or try a shorter search."],
+};
+
+export function Directory(props: Props) {
+  const { at, tick, view, space, go, usage } = props;
+  const { viewer } = useShell();
+  const personal = viewer?.workspace.personal ?? true;
+  const members = useResource(personal ? "members:none" : "members", (c) => (personal ? Promise.resolve({ members: [], teams: [] }) : c.members()));
+  const spaces = spaceOptions(members.data ?? null, viewer?.person.id);
+  const manager = viewer?.workspace.role === "owner" || viewer?.workspace.role === "admin";
+  const trashSpaces = [
+    ...(personal ? [{ value: "workspace", label: "My files" }] : spaces),
+    ...(manager ? [{ value: "apps", label: "App files" }] : []),
+  ];
+  const pages = usePages(driveKey(at), at);
+  const { resource } = pages;
+  const prev = useRef(tick);
+  useEffect(() => {
+    if (prev.current !== tick) {
+      prev.current = tick;
+      resource.reload();
+    }
+  }, [tick, resource.reload]);
+  const home = resource.data?.folder?.space ?? space;
+  const folder = resource.data?.folder;
+  const outside = folder?.app ? "apps" : folder?.sharedSpace ? "shared" : undefined;
+  const teamLabel = spaces.find((s) => s.value === home)?.label;
+  const title = folder?.name ?? headings[view];
+  return (
+    <>
+      <div className="files-heading">
+        <div className="files-context">
+          {at.folder && (
+            <nav className="files-path" aria-label="Folder path">
+              {outside ? (
+                <button onClick={() => go({ view: outside })}>{outside === "apps" ? "Apps" : "Shared with me"}</button>
+              ) : (
+                <button onClick={() => go({ space: home })}>My files</button>
+              )}
+              {resource.data?.path.map((f) => (
+                <span key={f.id}>
+                  {" "}
+                  /{" "}
+                  <button onClick={() => go({ folder: f.id, space: home })} title={f.name}>
+                    {f.name}
+                  </button>
+                </span>
+              ))}
+            </nav>
+          )}
+          <div className="files-title">
+            <h2 title={title}>{title}</h2>
+            {!outside && !personal && view === "home" && (
+              <Filter label="Space" value={home} options={spaces} onChange={(v) => go({ space: v as DriveSpaceChoice, view })} />
+            )}
+            {view === "trash" && trashSpaces.length > 1 && (
+              <Filter
+                label="Space"
+                value={at.view === "apps" ? "apps" : home}
+                options={trashSpaces}
+                onChange={(v) => go(v === "apps" ? { view, appTrash: true } : { view, space: v as DriveSpaceChoice })}
+              />
+            )}
+          </div>
+        </div>
+        {view === "trash" && resource.data && !resource.data.cursor && resource.data.items.length > 0 && resource.data.items.length <= 100 && (
+          <Button disabled={props.commands.busy} onClick={() => props.commands.setPurge({ items: resource.data!.items })}>
+            Empty trash
+          </Button>
+        )}
+        {view === "home" && resource.data && resource.data.writable !== false && (
+          <CreateButtons {...props} here={{ space: home, folder: at.folder ?? null }} />
+        )}
+      </div>
+      {view === "storage" && (
+        <StorageSummary
+          manager={manager}
+          tick={tick}
+          name={viewer?.workspace.name ?? "Your account"}
+          usage={usage.data}
+          reload={usage.reload}
+          trash={() => go({ view: "trash" })}
+        />
+      )}
+      {(view === "storage" || view === "home") && props.uploads.available && (view === "storage" || !!usage.data?.reservedBytes) && (
+        <Recovery
+          tick={tick}
+          reload={usage.reload}
+          resume={props.uploads.resume}
+          review={view === "storage" ? undefined : () => go({ view: "storage" })}
+        />
+      )}
+      {view === "trash" && !!resource.data?.items.length && (
+        <p className="files-notice">Items in this space use storage until you delete them permanently or 30 days pass.</p>
+      )}
+      {folder?.app && <p className="files-notice">This folder belongs to {appName(folder.app)}. Files added here are accessible to the app.</p>}
+      {outside === "shared" && resource.data?.writable && (
+        <p className="files-notice">Files you add here will be shared with everyone who can access this folder.</p>
+      )}
+      {view === "home" && resource.data?.writable === false && (
+        <p className="files-notice">You can view this folder. Ask an editor to add files.</p>
+      )}
+      {view === "home" && home === "private" && !at.folder && <p className="files-notice">Private to you unless you share an item.</p>}
+      <Load r={resource} rows={6}>
+        {(data) => <Contents {...props} pages={pages} data={data} home={home} spaceLabel={teamLabel} />}
+      </Load>
+    </>
+  );
+}
+
+// The controls and directory body share the same keyed location. A picker
+// opened in one folder cannot silently retarget after a navigation.
+function CreateButtons({ commands, here, uploads, onCreate, usage }: Props & { here: DrivePlace }) {
+  const files = useRef<HTMLInputElement>(null);
+  const directory = useRef<HTMLInputElement>(null);
+  const choose = (el: HTMLInputElement) => {
+    if (el.files?.length) uploads.add(sourceFiles(Array.from(el.files)), here);
+    el.value = "";
+  };
+  const makeFolder = () => commands.edit(NEW_FOLDER);
+  return (
+    <div className="files-create">
+      <input ref={files} type="file" multiple hidden aria-label="Upload files" onChange={(e) => choose(e.currentTarget)} />
+      <input
+        ref={(el) => {
+          directory.current = el;
+          el?.setAttribute("webkitdirectory", "");
+        }}
+        type="file"
+        multiple
+        hidden
+        aria-label="Upload folder"
+        onChange={(e) => choose(e.currentTarget)}
+      />
+      <Options
+        buttonClass="files-new"
+        label="New"
+        align="start"
+        items={[
+          { label: "New folder", onSelect: makeFolder },
+          { label: "Upload folder", onSelect: () => directory.current?.click() },
+          { label: "Document", onSelect: () => onCreate(newDraft("markdown"), here), separator: true },
+          { label: "Spreadsheet", onSelect: () => onCreate(newDraft("table"), here) },
+          { label: "Code snippet", onSelect: () => onCreate(newDraft("code"), here) },
+          { label: "Text file", onSelect: () => onCreate(newDraft("text"), here) },
+        ]}
+      >
+        <span aria-hidden>+</span> New
+      </Options>
+      <Button className="files-new-folder" onClick={makeFolder}>
+        <Folder size={16} />
+        New folder
+      </Button>
+      <Button variant="primary" disabled={usage.data?.writesHeld} onClick={() => files.current?.click()}>
+        <Upload size={16} />
+        Upload
+      </Button>
+    </div>
+  );
+}
+
+function Contents(props: Props & { pages: ReturnType<typeof usePages>; data: DriveFolderView; home: DriveSpaceChoice; spaceLabel?: string }) {
+  const { data, home, spaceLabel, view, at, usage, commands, display, go, uploads, onOpen } = props;
+  const client = useClient();
+  const { viewer } = useShell();
+  const personal = viewer?.workspace.personal ?? true;
+  const here: DrivePlace = { space: home, folder: at.folder ?? null };
+  const { items, cursor } = data;
+  const { more, loading, error } = props.pages;
+  const { editing, edit, session } = commands;
+  const draft: DriveItem | null =
+    editing === NEW_FOLDER
+      ? {
+          id: NEW_FOLDER,
+          name: freshFolderName(items),
+          urn: "urn:admetos:drive:folder:new" as DriveItem["urn"],
+          kind: "folder",
+          sizeBytes: null,
+          app: "drive",
+          updatedAt: new Date(now()).toISOString(),
+          by: { kind: "user", name: viewer?.person.name ?? null },
+        }
+      : null;
+  const named = (d: DriveItem, name: string | null) =>
+    finishEdit(
+      session,
+      async () => {
+        if (name === null) return d.id;
+        if (d.id === NEW_FOLDER) {
+          let made = "";
+          const ok = await commands.act("Making a folder", async () => {
+            made = (await client.driveNewFolder({ name, parent: here.folder, ...(here.folder ? {} : { space: home }) })).id;
+          });
+          return ok ? made : false;
+        }
+        if (name !== d.name && !(await commands.act("Renaming", () => client.driveRename(d.id, name)))) return false;
+        return d.id;
+      },
+      {
+        close: () => edit(null),
+        focus: (id) => {
+          if (id !== NEW_FOLDER) focusRow(id);
+        },
+      },
+    );
+  const canDrop = view === "home" && data.writable !== false && !usage.data?.writesHeld;
+  const [dragging, setDragging] = useState(false);
+  const drop = (transfer: DataTransfer, destination?: DriveItem) => {
+    const place = destination ? { folder: destination.id, space: destination.space ?? home } : here;
+    void droppedFiles(transfer).then(
+      (sources) => uploads.add(sources, place),
+      (e) => commands.setError(e instanceof Error ? e.message : "Couldn’t read these files."),
+    );
+  };
+  const label = data.folder?.name ?? (personal ? "My files" : (spaceLabel ?? "My files"));
+  const [heading, body] = states[view];
+  const empty = cursor ? (
+    <div className="files-empty">
+      <h2>More files available</h2>
+      <p>Load the next page to continue browsing.</p>
+    </div>
+  ) : (
+    <div className="files-empty">
+      <div className="files-empty-art" aria-hidden>
+        <Folder size={66} variant="solid" />
+      </div>
+      <h2>{data.folder ? "This folder is empty" : heading}</h2>
+      <p>{view === "home" && !canDrop ? "Files added to this folder will appear here." : body}</p>
+      {canDrop && usage.data?.maxFileBytes && <small>Up to {displayBytes(usage.data.maxFileBytes)} per file</small>}
+      {view !== "home" && <Button onClick={() => go({ space: home })}>Go to My files</Button>}
+    </div>
+  );
+  return (
+    <div
+      className="files-dropzone"
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = canDrop ? "copy" : "none";
+        if (canDrop) setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        if (canDrop && e.dataTransfer.types.includes("Files")) drop(e.dataTransfer);
+      }}
+    >
+      <Browser
+        choose={props.choose}
+        items={items}
+        view={view}
+        display={display}
+        personal={personal}
+        recent={commands.recent}
+        busy={commands.busy}
+        editing={editing}
+        draft={draft}
+        onName={named}
+        onOpen={(item, order, details) => {
+          if (item.kind === "folder") {
+            void client.drivePreference(item.id, "open").catch(() => undefined);
+            go({ folder: item.id, space: item.space ?? home });
+          } else onOpen(item, order, details);
+        }}
+        onAction={(action, selected, to) => {
+          const d = selected[0]!;
+          if (action === "rename") edit(d.id);
+          else if (action === "location") go({ folder: d.folder ?? undefined, space: d.space ?? home });
+          else commands.run(action, selected, here, to);
+        }}
+        onDropFiles={drop}
+        onDragEnd={() => setDragging(false)}
+        empty={empty}
+        more={!!cursor}
+      />
+      {error && (
+        <p className="files-warning" role="alert">
+          {error}
+        </p>
+      )}
+      {cursor && (
+        <div className="files-more-pages">
+          <Button loading={loading} onClick={() => void more()}>
+            Load more
+          </Button>
+        </div>
+      )}
+      {dragging && (
+        <div className="files-drop-hint" role="status">
+          <Upload size={32} />
+          Drop to upload to {label}
+        </div>
+      )}
+    </div>
+  );
+}

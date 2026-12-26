@@ -76,7 +76,7 @@ export function Shell({ children }: { children: ReactNode }) {
       { to: "/agents", label: "Agents", icon: Agents, count: agentCounts(roster).total || undefined },
       { to: "/work", label: "Work", icon: Work, count: working || undefined },
       { to: "/chat", label: "Chat", icon: Chat },
-      { to: "/drive", label: "Drive", icon: Drive },
+      { to: "/files", label: "Files", icon: Drive },
       { to: "/governance", label: "Approvals", icon: Governance, count: asks || undefined, attention: asks > 0 },
     ],
     team ? [{ to: "/org", label: "Members", icon: Org }] : [],

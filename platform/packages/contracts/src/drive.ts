@@ -208,6 +208,8 @@ export const DriveFolder = z.object({
   name: DriveName,
   trashedAt: z.string().datetime().nullable(),
   createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime().optional(),
+  createdBy: z.object({ type: z.enum(DRIVE_ACTOR_TYPES), id: PrincipalId }).optional(),
   /** Stored was asked to remember it (decision 26). Absent otherwise. */
   remembered: z.literal(true).optional(),
 });
@@ -451,7 +453,74 @@ export interface DriveCaller {
 
 export type DriveResult<T> = { ok: true; value: T } | { ok: false; code: string; message: string };
 
+export type FilesView = "recent" | "starred" | "shared" | "apps" | "storage" | "search";
+/** Advanced search filters apply to all visible candidates before paging.
+ * Date limits are inclusive UTC calendar days. Size is in bytes. */
+export interface FilesFilters {
+  type?: "folder" | "document" | "sheet" | "slides" | "pdf" | "image" | "video" | "audio" | "code" | "zip";
+  in?: "workspace" | "private" | "team" | "apps" | "shared";
+  by?: "me" | "others" | "agent" | "app" | "link";
+  after?: string;
+  before?: string;
+  extension?: string;
+  minimumBytes?: number;
+  starred?: boolean;
+  nameOnly?: boolean;
+}
+export interface FilesQuery {
+  filters?: FilesFilters;
+  view: FilesView;
+  /** Managers can review trash across app spaces. Other spaces use list(). */
+  trashed?: boolean;
+  query?: string;
+  cursor?: string;
+}
+
+/** Picker replies contain no download capability. Reference mode preserves
+ * the original's ACL. Copy mode names the new, separately managed attachment. */
+export interface FileReference {
+  urn: string;
+  id: string;
+  versionId: string;
+  name: string;
+  mediaType: string;
+  bytes: number;
+}
+export interface FileRecipient {
+  workspace: string;
+  app: string;
+  origin: string;
+  mode: "reference" | "copy";
+}
+export interface FilesPickerInput extends FileRecipient {
+  file?: { id: string; versionId: string };
+}
+export interface FilesPickerAnswer extends FileRecipient {
+  name: string;
+  file?: FileReference;
+}
+
+export type FolderColor = "blue" | "teal" | "green" | "amber" | "coral" | "pink" | "violet" | "slate";
+export type FilePreferenceAction = "open" | "star" | "unstar" | "forget" | { color: FolderColor | null };
+export interface FilesDisplay {
+  layout: "grid" | "list";
+  sort: "name" | "type" | "size" | "updated" | "default";
+  ascending: boolean;
+}
+export interface FilePreference {
+  color?: FolderColor;
+  starred?: boolean;
+  openedAt?: string;
+}
+
 export interface DriveListing {
+  /** Person-specific data is separate from shared file metadata. */
+  preferences?: Record<string, FilePreference>;
+  /** Access to the current folder or the root. Individual items can have additional grants. */
+  writable?: boolean;
+  cursor?: string;
+  order?: string[];
+  readOnly?: string[];
   folder: DriveFolder | null;
   /** The folders above `folder`, outermost first, as far up as the caller may see (breadcrumbs). */
   path?: DriveFolder[];
@@ -471,6 +540,18 @@ export interface DriveRequestInput {
 export interface DriveRequestAt {
   token: string;
   address: string;
+}
+
+/** Public view links return a bounded folder page without workspace ids,
+ * actors, activity, permissions, prior versions or storage object keys. */
+export interface FolderLinkPage {
+  path: { id: string; name: string }[];
+  items: ({ id: string; name: string } & (
+    { kind: "folder" } |
+    { kind: "file"; versionId: string; bytes: number; mediaType: string }
+  ))[];
+  expiresAt: string;
+  cursor?: string;
 }
 
 /** All a file request's holder learns before uploading. */
@@ -521,7 +602,26 @@ export interface DriveEditLink {
   expiresAt: string;
 }
 
+export interface DriveReadOptions {
+  versionId?: string;
+  range?: string;
+  download?: boolean;
+}
+
+/** Storage by retention purpose. A given R2 object contributes exactly once. */
+export interface DriveStorage {
+  current: number;
+  history: number;
+  trash: number;
+  maxQuota: number;
+}
+
 export interface DriveUsage {
+  /** Bytes reserved by incomplete uploads are separate from used storage. */
+  reservedBytes: number;
+  maxFileBytes: number;
+  writesHeld: boolean;
+  microsPerGiBMonth: number;
   bytes: number;
   quota: number;
   freeBytes: number;
@@ -530,6 +630,23 @@ export interface DriveUsage {
   /** How many live edit links the workspace holds: what turning them off ends. */
   editLinkCount?: number;
 }
+
+/** A signed-in person's unfinished browser transfer. No reusable credential,
+ * part digest or internal storage key is exposed when listing transfers. */
+export interface FilesTransfer {
+  id: string;
+  name: string;
+  bytes: number;
+  revision: number;
+  received: number[];
+  receivedBytes: number;
+  partBytes: number;
+  expiresAt: string;
+  busy: boolean;
+  destination: string | null;
+}
+export interface FilesTransfers { items: FilesTransfer[]; more: boolean }
+export interface ResumeTransfer { id: string; revision: number; proof: string }
 
 /** What starting an upload answers: where each part goes, and the credential it goes with. */
 export interface DriveUploadTicket {
@@ -548,11 +665,18 @@ export interface DriveUploadTicket {
  * role in `caller.orgId`; Drive checks every node against the caller again.
  */
 export interface DriveService {
-  list(caller: DriveCaller, at: { space: DriveSpace; folderId?: string | null; trashed?: boolean }): Promise<DriveResult<DriveListing>>;
-  get(caller: DriveCaller, fileId: string): Promise<DriveResult<DriveFile & { versions: { id: string; version: number; bytes: number; createdAt: string }[]; shares: DriveShare[] }>>;
+  list(caller: DriveCaller, at: { space: DriveSpace; folderId?: string | null; trashed?: boolean; cursor?: string }): Promise<DriveResult<DriveListing>>;
+  library(caller: DriveCaller, at: FilesQuery): Promise<DriveResult<DriveListing>>;
+  display(caller: DriveCaller, settings?: FilesDisplay): Promise<DriveResult<FilesDisplay>>;
+  preference(caller: DriveCaller, id: string, action: FilePreferenceAction): Promise<DriveResult<null>>;
+  planBulk(caller: DriveCaller, input: { op: "move" | "trash" | "restore"; files: string[]; folderId?: string | null }): Promise<DriveResult<{ plan: string; digest: string; count: number; refused: number; unchanged: number }>>;
+  get(caller: DriveCaller, fileId: string): Promise<DriveResult<DriveFile & { writable: boolean; versions: { id: string; version: number; bytes: number; mediaType: string; createdAt: string }[]; shares: DriveShare[] }>>;
   search(caller: DriveCaller, query: string): Promise<DriveResult<DriveFile[]>>;
   createFolder(caller: DriveCaller, input: { space: DriveSpace; parentId: string | null; name: string }): Promise<DriveResult<DriveFolder>>;
-  startUpload(caller: DriveCaller, input: { space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string }): Promise<DriveResult<DriveUploadTicket>>;
+  startUpload(caller: DriveCaller, input: { space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string; baseVersionId?: string; resumable?: boolean }): Promise<DriveResult<DriveUploadTicket>>;
+  pendingTransfers(caller: DriveCaller): Promise<DriveResult<FilesTransfers>>;
+  resumeTransfer(caller: DriveCaller, input: ResumeTransfer): Promise<DriveResult<DriveUploadTicket>>;
+  discardTransfer(caller: DriveCaller, id: string, revision: number): Promise<DriveResult<null>>;
   /**
    * The parts of an upload `startUpload` began, sent by the app as its Worker received them from the page,
    * so the page talks only to its own origin (ADR 0050). The ticket's credential authorises them, as on
@@ -573,6 +697,7 @@ export interface DriveService {
    * Delete forever, from the trash only. People only. `lastCopy` is true when no other live file the caller
    * can see in the workspace holds the same bytes (SHA-256), so this deleted the last copy they know of.
    */
+  deleteTrash(caller: DriveCaller, items: { id: string; trashedAt: string }[]): Promise<DriveResult<{ items: number; pending: boolean }>>;
   purge(caller: DriveCaller, fileId: string): Promise<DriveResult<{ lastCopy: boolean }>>;
   restoreVersion(caller: DriveCaller, fileId: string, versionId: string): Promise<DriveResult<null>>;
   share(caller: DriveCaller, fileId: string, input: { grantee: DriveGrantee; role: DriveRole; expiresAt?: string }): Promise<DriveResult<{ shareId: string; linkUrl?: string }>>;
@@ -584,6 +709,9 @@ export interface DriveService {
    * its digest is kept. The caller must be able to make a link there; ends within 30 days.
    */
   requestFiles(caller: DriveCaller, folderId: string, input: DriveRequestInput): Promise<DriveResult<{ shareId: string; token: string; expiresAt: string }>>;
+  /** An expiring read-only folder link can browse live descendants and read a current version. */
+  folderLink(at: DriveRequestAt, folder?: string, cursor?: string): Promise<DriveResult<FolderLinkPage>>;
+  folderLinkContent(at: DriveRequestAt, file: string, options: DriveReadOptions): Promise<DriveResult<Response>>;
   /** What a file request's holder may know: the folder's name and the request's note. Anything else is not_found. */
   fileRequest(at: DriveRequestAt): Promise<DriveResult<DriveFileRequest>>;
   /** Begin an upload through a file request: always a new file in its folder. Parts, status, finish and abort follow, each with the request's token. */
@@ -592,9 +720,17 @@ export interface DriveService {
   requestUploadStatus(at: DriveRequestAt, uploadId: string, token: string): Promise<DriveResult<{ status: string; parts: number; received: number[]; expiresAt: string }>>;
   completeRequestUpload(at: DriveRequestAt, uploadId: string, token: string): Promise<DriveResult<DriveRequestReceipt>>;
   abortRequestUpload(at: DriveRequestAt, uploadId: string, token: string): Promise<DriveResult<null>>;
+  /** A bounded selection streamed from R2 under the caller's current grants. */
+  archive(caller: DriveCaller, files: string[]): Promise<DriveResult<Response>>;
+  /** Signed-in, version-pinned streaming content. No public URL or bearer token. */
+  content(caller: DriveCaller, fileId: string, opts: DriveReadOptions): Promise<DriveResult<Response>>;
   /** A short-lived URL the page can put in an `<img>` or a download link. */
   contentUrl(caller: DriveCaller, fileId: string, opts?: { download?: boolean }): Promise<DriveResult<{ url: string; expiresAt: string }>>;
   usage(caller: DriveCaller): Promise<DriveUsage>;
+  storage(caller: DriveCaller): Promise<DriveResult<DriveStorage>>;
+  setQuota(caller: DriveCaller, bytes: number): Promise<DriveResult<null>>;
+  /** Only the first-party Files picker calls this after checking the target installation. */
+  attach(caller: DriveCaller, fileId: string, versionId: string, app: string): Promise<DriveResult<DriveFile>>;
   /**
    * Copy a file (ADR 0053 decision 20) into a folder or the top of a space the caller may add to, in the same
    * workspace. The copy reads the same stored bytes, so it adds nothing to the workspace's storage.

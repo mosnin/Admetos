@@ -9,10 +9,12 @@ export interface BlobObject {
   body: ReadableStream<Uint8Array>;
 }
 
+type ReadSpan = { offset: number; length: number; playback?: boolean };
+
 export interface BlobStore {
   put(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
   /** The object, or the range `[offset, offset + length)` of it. Null when there is none. */
-  get(key: string, range?: { offset: number; length: number }): Promise<BlobObject | null>;
+  get(key: string, range?: ReadSpan): Promise<BlobObject | null>;
   delete(keys: string[]): Promise<void>;
   createMultipart(key: string, contentType: string): Promise<string>;
   uploadPart(key: string, uploadId: string, n: number, bytes: Uint8Array): Promise<string>;
@@ -24,6 +26,44 @@ export function objectKey(orgId: string, fileId: string, versionId: string): str
   return `o/${orgId}/${fileId}/${versionId}`;
 }
 
+/** Keep a seek or metadata probe cheap. Start with 2 MiB, then grow to
+ * 8, 32 and 128 MiB as the player continues reading. Even a 5 GiB movie
+ * takes at most 43 GETs. The next range is requested only after the previous
+ * pipe completes. Cancelling the response cancels the active R2 body.
+ *
+ * R2 keys identify immutable versions. Reject an unexpected replacement
+ * between reads so a response can never splice two versions together. */
+async function playback(bucket: R2Bucket, key: string, span: ReadSpan): Promise<BlobObject | null> {
+  const end = span.offset + span.length;
+  const start = 2 * 1024 ** 2;
+  const first = await bucket.get(key, { range: { offset: span.offset, length: start } });
+  if (!first) return null;
+  if (first.size < end) {
+    await first.body.cancel();
+    return null;
+  }
+  const output = new FixedLengthStream(span.length);
+  async function pump(part: R2ObjectBody) {
+    const { version, etag, size } = part;
+    let offset = span.offset;
+    let length = start;
+    for (;;) {
+      offset += length;
+      await part.body.pipeTo(output.writable, { preventClose: offset < end });
+      if (offset === end) return;
+      length = Math.min(length * 4, 128 * 1024 ** 2, end - offset);
+      const next = await bucket.get(key, { range: { offset, length } });
+      if (!next || next.version !== version || next.etag !== etag || next.size !== size) {
+        await next?.body.cancel();
+        throw new Error("Media version unavailable");
+      }
+      part = next;
+    }
+  }
+  void pump(first).catch((error) => output.writable.abort(error)).catch(() => {});
+  return { size: first.size, body: output.readable };
+}
+
 /** R2 through its Worker binding: no S3 keys exist anywhere in Drive. */
 export function r2BlobStore(bucket: R2Bucket): BlobStore {
   return {
@@ -31,6 +71,7 @@ export function r2BlobStore(bucket: R2Bucket): BlobStore {
       await bucket.put(key, bytes, { httpMetadata: { contentType } });
     },
     async get(key, range) {
+      if (range?.playback && range.length > 8 * 1024 ** 2) return playback(bucket, key, range);
       const o = await bucket.get(key, range ? { range: { offset: range.offset, length: range.length } } : undefined);
       if (!o) return null;
       return { size: o.size, body: o.body };

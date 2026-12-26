@@ -1,0 +1,25 @@
+# These isolated resources run locally in workerd. Never deploy this fixture.
+name = "files-test-store"
+main = "../../apps/drive/src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
+workers_dev = false
+preview_urls = false
+[vars]
+ISSUER = "https://accounts.example.invalid"
+PUBLIC_URL = "http://127.0.0.1:8794"
+DRIVE_URL_SECRET = "local-workerd-tests-only-never-use-in-production"
+[[d1_databases]]
+binding = "DB"
+database_name = "files-test-db"
+database_id = "00000000-0000-0000-0000-000000000001"
+migrations_dir = "../../apps/drive/migrations"
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "files-test-r2"
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimitCounter"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimitCounter"]

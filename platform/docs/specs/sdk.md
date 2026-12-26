@@ -2,6 +2,8 @@
 
 Products install these instead of copying the Sign in with Admetos client by hand.
 
+For account files and app attachments see [the Files picker and server client](files.md#integration-for-linked-products) in `@admetos/sdk/files`.
+
 | Package | What it is |
 |---|---|
 | `@admetos/contracts` | The shared types and zod schemas: ids, scopes, tokens, events, the app manifest, the shared model. |

@@ -1,0 +1,160 @@
+// One-command acceptance run. No remote configuration, browser account,
+// Cloudflare credentials, shared local state or persistent services required.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { as, origin, upload } from "./local-client.mjs";
+import { stageLargeTransfer } from "./large.mjs";
+
+const platform = fileURLToPath(new URL("../../", import.meta.url));
+const chrome = [process.env.CHROMIUM_PATH, chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(
+  (p) => p && existsSync(p),
+);
+if (!chrome) throw new Error("Set CHROMIUM_PATH or run pnpm --filter @admetos/e2e exec playwright-core install chromium");
+const port = Number(new URL(origin).port);
+const state = await mkdtemp(join(tmpdir(), "admetos-files-"));
+const env = { ...process.env, WRANGLER_SEND_METRICS: "false", CHROMIUM_PATH: chrome };
+const children = new Set();
+
+function start(command, args, quiet = false) {
+  const child = spawn(command, args, {
+    cwd: platform,
+    env,
+    stdio: quiet ? ["ignore", "pipe", "pipe"] : "inherit",
+    detached: process.platform !== "win32",
+  });
+  children.add(child);
+  child.once("exit", () => children.delete(child));
+  if (quiet) {
+    const print = (chunk) => process.stderr.write(chunk.toString().replace(/(uploads|requests|\/r)\/[^/\s?]+/g, "$1/[redacted]"));
+    child.stdout.on("data", print);
+    child.stderr.on("data", print);
+  }
+  return child;
+}
+function signal(child, code) {
+  if (!child.pid || !children.has(child)) return;
+  try {
+    if (process.platform === "win32") child.kill(code);
+    else process.kill(-child.pid, code);
+  } catch (e) {
+    if (e.code !== "ESRCH") throw e;
+  }
+}
+async function stop(child) {
+  if (!child || !children.has(child)) return;
+  const done = once(child, "exit");
+  const timer = setTimeout(() => signal(child, "SIGKILL"), 5000);
+  try {
+    signal(child, "SIGTERM");
+    await done;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function run(command, ...args) {
+  const [code] = await once(start(command, args), "exit");
+  if (code !== 0) throw new Error(command + " " + args.join(" ") + " exited with " + code);
+}
+async function available() {
+  const check = createServer();
+  check.listen(port, "127.0.0.1");
+  try {
+    await once(check, "listening");
+  } catch {
+    throw new Error("Files testing requires a free loopback port " + port + ". No existing service was contacted.");
+  } finally {
+    if (check.listening) await new Promise((r) => check.close(r));
+  }
+}
+const wrangler = ["--filter", "@admetos/drive", "exec", "wrangler"];
+const web = "../../e2e/files/web.toml",
+  store = "../../e2e/files/store.toml";
+let worker;
+async function serve() {
+  await available();
+  worker = start(
+    "pnpm",
+    [
+      ...wrangler,
+      "dev",
+      "--local",
+      "--ip",
+      "127.0.0.1",
+      "--port",
+      String(port),
+      "--config",
+      web,
+      "--config",
+      store,
+      "--persist-to",
+      state,
+      "--log-level",
+      "error",
+      "--show-interactive-dev-session=false",
+    ],
+    true,
+  );
+  const deadline = Date.now() + 90000;
+  while (Date.now() < deadline && children.has(worker)) {
+    const response = await fetch(origin + "/api/test-only/ready", { signal: AbortSignal.timeout(1500), redirect: "manual" }).catch(() => null);
+    if (response?.ok && (await response.text()) === "files-loopback") return;
+    await delay(200);
+  }
+  throw new Error("The loopback Files fixture failed to start");
+}
+
+for (const event of ["SIGINT", "SIGTERM"]) {
+  process.once(event, () => {
+    process.exitCode = event === "SIGINT" ? 130 : 143;
+    for (const child of children) signal(child, "SIGTERM");
+  });
+}
+try {
+  await available();
+  await run("pnpm", "--filter", "@admetos/contracts", "build");
+  await run("pnpm", "--filter", "@admetos/sdk", "build");
+  await run("pnpm", "--filter", "@admetos/web", "build");
+  await run("pnpm", "--filter", "@admetos/e2e", "exec", "vitest", "run", "test/files.test.ts", "--testTimeout=30000");
+  await run("pnpm", ...wrangler, "d1", "migrations", "apply", "DB", "--local", "--config", store, "--persist-to", state);
+  await serve();
+  await run(process.execPath, "e2e/files/smoke.mjs");
+  const large = env.FILES_TEST_LARGE;
+  const verifyLargeTransfer = large === "1" || large === "max" ? await stageLargeTransfer(chrome, large === "max") : undefined;
+
+  // Prove the actual R2 body, D1 metadata, in-flight reservation and part
+  // acknowledgements survive replacing both Workers and the local runtime.
+  const owner = as("owner");
+  const data = new TextEncoder().encode("Across a restart");
+  const saved = await upload("Saved.txt", data, { space: "private" });
+  const queued = await owner.post("/uploads", { name: "Pending.txt", bytes: data.length, space: "private" });
+  await owner.part(queued.handle, 1, data);
+  await stop(worker);
+  await serve();
+  if (verifyLargeTransfer) await verifyLargeTransfer();
+  const path = "/files/" + saved.id + "/content?v=" + saved.versionId;
+  assert.deepEqual(new Uint8Array(await (await owner.request(path)).arrayBuffer()), data);
+  await as("member").request(path, undefined, 404);
+  const current = await owner.get("/uploads/" + queued.handle);
+  assert.deepEqual(current.received, [1]);
+  const next = await owner.post("/uploads/" + queued.handle + "/complete");
+  assert.notEqual(next.id, saved.id);
+  assert.equal((await owner.get("/usage")).reservedBytes, 0);
+  console.log("Persisted object, access controls and in-progress upload recovery after a workerd restart passed");
+
+  await run(process.execPath, "e2e/files/browser.mjs");
+  await run(process.execPath, "e2e/files/readers.mjs");
+  await run(process.execPath, "e2e/files/links.mjs");
+  await run(process.execPath, "e2e/files/recovery.mjs");
+} finally {
+  await Promise.all([...children].map(stop));
+  await rm(state, { recursive: true, force: true });
+}

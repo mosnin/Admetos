@@ -14,6 +14,8 @@ describe("links", () => {
     expect(destinationFor("urn:admetos:govern:agent:agt_1")).toEqual({ kind: "app", path: "/agents/agt_1" });
     expect(destinationFor("urn:admetos:connections:connection:con_1")).toEqual({ kind: "app", path: "/connections?connection=con_1" });
     expect(destinationFor("urn:admetos:operate:task:tsk_1")).toEqual({ kind: "product", href: "https://accounts.admetos.org/l/urn%3Aadmetos%3Aoperate%3Atask%3Atsk_1" });
+    expect(destinationFor("urn:admetos:drive:file:fil_1")).toEqual({ kind: "app", path: "/files?item=urn%3Aadmetos%3Adrive%3Afile%3Afil_1" });
+    expect(destinationFor("urn:admetos:drive:folder:fld_1")).toEqual({ kind: "app", path: "/files?folder=fld_1" });
     expect(destinationFor("javascript:alert(1)")).toEqual({ kind: "invalid" });
     expect(destinationFor("urn:admetos:operate:task:../../x")).toEqual({ kind: "invalid" });
   });

@@ -2,6 +2,8 @@ import { DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, type DriveCaller, type DriveReques
 import { memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 import { DEFAULT_REQUEST_LIMITS, takeRequest, type RequestLimits } from "./request-limits.js";
+import { display, library, personalize, preference } from "./library.js";
+import { browseLink, linkedContent } from "./folder-links.js";
 import { THUMBNAIL_TYPE } from "./preview.js";
 import {
   abortRequestUpload,
@@ -9,10 +11,14 @@ import {
   applyAccountsEvent,
   applyBulkPlan,
   copyFile,
+  attachFile,
   planCopy,
   purgeCheck,
+  deleteTrash,
   listActivity,
   setEditLinks,
+  setQuota,
+  storageBreakdown,
   editLink,
   startEditUpload,
   rememberFolder,
@@ -26,6 +32,10 @@ import {
   getFolder,
   listFolder,
   moveFile,
+  moveFolder,
+  renameFolder,
+  planBulk,
+  EDITOR,
   purge,
   putPart,
   readThumbnail,
@@ -39,7 +49,12 @@ import {
   search,
   share,
   signedUrl,
+  streamContent,
+  streamSelection,
   startRequestUpload,
+  pendingTransfers,
+  resumeTransfer,
+  discardTransfer,
   startUpload,
   trash,
   unshare,
@@ -66,7 +81,7 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     } catch (err) {
       if (err instanceof DriveError) return { ok: false, code: err.code, message: err.message };
       log.error("drive call failed", errorFields(err));
-      return { ok: false, code: "unavailable", message: "Drive is unavailable right now. Try again." };
+      return { ok: false, code: "unavailable", message: "Files is unavailable right now. Try again." };
     }
   }
   const person = (c: DriveCaller): Principal => ({ kind: "person", orgId: c.orgId, userId: c.userId, role: c.role, personal: c.personal, scopes: [DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE] });
@@ -79,10 +94,17 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
       return work();
     });
   return {
-    list: (c, at) => result(() => listFolder(d, person(c), at)),
+    list: (c, at) => result(async () => personalize(d, c, await listFolder(d, person(c), at, { cursor: at.cursor }))),
+    library: (c, at) => result(() => library(d, person(c), at)),
+    display: (c, settings) => result(() => display(d, c, settings)),
+    preference: (c, id, action) => result(() => preference(d, person(c), id, action).then(done)),
+    planBulk: (c, input) => result(async () => {
+      const { plan, digest, count, refused, unchanged } = await planBulk(d, person(c), input);
+      return { plan, digest, count, refused: refused.length, unchanged: unchanged.length };
+    }),
     get: (c, id) => result(async () => {
       const g = await getFile(d, person(c), id);
-      return { ...g.file, versions: g.versions, shares: g.shares };
+      return { ...g.file, writable: g.level >= EDITOR, versions: g.versions, shares: g.shares };
     }),
     getFolder: (c, id) => result(async () => {
       const g = await getFolder(d, person(c), id);
@@ -91,21 +113,29 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     search: (c, q) => result(() => search(d, person(c), q)),
     createFolder: (c, input) => result(() => createFolder(d, person(c), input)),
     startUpload: (c, input) => result(() => startUpload(d, person(c), { ...input, replaceFileId: input.replaceFileId })),
+    pendingTransfers: (c) => result(() => pendingTransfers(d, person(c))),
+    resumeTransfer: (c, input) => result(() => resumeTransfer(d, person(c), input)),
+    discardTransfer: (c, id, revision) => result(() => discardTransfer(d, person(c), id, revision).then(done)),
     putPart: (id, token, n, bytes) => result(() => putPart(d, id, token, n, bytes)),
     uploadStatus: (id, token) => result(() => uploadStatus(d, id, token)),
-    completeUpload: (id, token) => result(() => completeUpload(d, id, token)),
+    completeUpload: (id, token) => result(() => completeUpload(d, id, token, "reject")),
     abortUpload: (id, token) => result(() => abortUpload(d, id, token).then(done)),
-    rename: (c, id, name) => result(() => renameFile(d, person(c), id, name).then(done)),
-    move: (c, id, folderId) => result(() => moveFile(d, person(c), id, folderId).then(done)),
+    rename: (c, id, name) => result(() => (id.startsWith("fld_") ? renameFolder : renameFile)(d, person(c), id, name).then(done)),
+    move: (c, id, folderId) => result(() => (id.startsWith("fld_") ? moveFolder : moveFile)(d, person(c), id, folderId).then(done)),
     trash: (c, id) => result(() => trash(d, person(c), id).then(done)),
     restore: (c, id) => result(() => restore(d, person(c), id).then(done)),
+    deleteTrash: (c, items) => result(() => deleteTrash(d, person(c), items)),
     purge: (c, id) => result(() => purge(d, person(c), id)),
     restoreVersion: (c, id, v) => result(() => restoreVersion(d, person(c), id, v).then(done)),
     share: (c, id, input) => result(() => share(d, person(c), id, input)),
     unshare: (c, id) => result(() => unshare(d, person(c), id).then(done)),
     thumbnail: (c, id) => result(async () => ({ bytes: new Uint8Array(await new Response((await readThumbnail(d, person(c), id)).object.body).arrayBuffer()), mediaType: THUMBNAIL_TYPE })),
+    archive: (c, ids) => result(() => streamSelection(d, person(c), ids)),
+    content: (c, id, opts) => result(() => streamContent(d, person(c), id, opts)),
     contentUrl: (c, id, opts) => result(() => signedUrl(d, person(c), id, opts ?? {})),
     requestFiles: (c, folderId, input) => result(() => requestFiles(d, person(c), folderId, input)),
+    folderLink: (at, folder, cursor) => asHolder(at, () => browseLink(d, at.token, folder, cursor)),
+    folderLinkContent: (at, id, options) => asHolder(at, () => linkedContent(d, at.token, id, options)),
     fileRequest: (at) => asHolder(at, () => fileRequest(d, at.token)),
     startRequestUpload: (at, input) => asHolder(at, () => startRequestUpload(d, at.token, input)),
     requestPutPart: (at, id, token, n, bytes) => asHolder(at, () => requestPutPart(d, at.token, id, token, n, bytes)),
@@ -113,6 +143,9 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     completeRequestUpload: (at, id, token) => asHolder(at, () => completeRequestUpload(d, at.token, id, token)),
     abortRequestUpload: (at, id, token) => asHolder(at, () => abortRequestUpload(d, at.token, id, token).then(done)),
     usage: (c) => usage(d, person(c)),
+    storage: (c) => result(() => storageBreakdown(d, person(c))),
+    setQuota: (c, bytes) => result(() => setQuota(d, person(c), bytes).then(done)),
+    attach: (c, id, versionId, app) => result(() => attachFile(d, person(c), id, versionId, app)),
     copy: (c, id, into) => result(() => copyFile(d, person(c), id, into)),
     planCopy: (c, id, into) => result(() => planCopy(d, person(c), { folderId: id, into })),
     applyPlan: (c, plan) => result(async () => {

@@ -117,6 +117,7 @@ import {
   twoFactorPage,
   twoFactorSetupPage,
 } from "./pages.js";
+import { fileRecipient } from "./files.js";
 import { openersFor, resolveUrn } from "./resolve.js";
 import { readSetup, saveSetup, setupCaller, SetupRefused } from "./setup.js";
 import { memberRoleCaller, readMemberRole } from "./member-role.js";
@@ -2868,6 +2869,18 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       const { db, caller } = await setupAs(c);
       const org = { id: caller.org.id, personal: isPersonal(caller.org.metadata) };
       return c.json(await workspaceMembers(db, auth.security.db, org, caller.role), 200, { "cache-control": "no-store" });
+    } catch (err) {
+      return setupRefusal(c, err);
+    }
+  });
+
+  // A picker asks twice, on opening and when the person confirms the file.
+  app.get("/v1/orgs/:org/files/recipient", async (c) => {
+    try {
+      const { db, caller } = await setupAs(c);
+      const target = await fileRecipient(db, caller.org.id, c.req.query("app") ?? "", c.req.query("origin") ?? "", c.req.query("mode") ?? "");
+      if (!target) return c.json({ error: "not_found" }, 404, { "cache-control": "no-store" });
+      return c.json(target, 200, { "cache-control": "no-store" });
     } catch (err) {
       return setupRefusal(c, err);
     }

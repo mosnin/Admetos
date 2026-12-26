@@ -3,7 +3,7 @@
 // and tests use the fake. No vendor SDK, token or platform origin appears below this file.
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router";
+import { BrowserRouter, useLocation } from "react-router";
 import { App } from "./app";
 import type { Scenario } from "./client/fake";
 import { httpClient } from "./client/http";
@@ -51,17 +51,27 @@ const connectCollab = scenario
       return probeCollab(httpTransport(f), me.id, { live: liveFeed(sseConnector({ streamUrl: workerStreamUrl(f) })) });
     };
 
+// Public Files links must not open a member session, subscribe to workspace
+// updates or use cached account data, even when the visitor is signed in.
+function RouteData() {
+  const { pathname } = useLocation();
+  if (pathname.startsWith("/r/")) return <DataProvider key="public" client={client}><App /></DataProvider>;
+  return (
+    <DataProvider key="account" client={client} feed={feed}>
+      <CollabRoot connect={connectCollab}>
+        <App />
+      </CollabRoot>
+    </DataProvider>
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <TunedTokens />
     {/* The live tuning panel in development; nothing at all in a build (lib/tuning). */}
     <TuningRoot />
     <BrowserRouter>
-      <DataProvider client={client} feed={feed}>
-        <CollabRoot connect={connectCollab}>
-          <App />
-        </CollabRoot>
-      </DataProvider>
+      <RouteData />
     </BrowserRouter>
   </StrictMode>,
 );

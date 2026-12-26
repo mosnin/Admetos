@@ -1,0 +1,312 @@
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import type { DriveItem } from "../../client/types";
+import { Button } from "../../components/ui";
+import { useClient } from "../../lib/data";
+import { ClientError } from "../../client/port";
+import type { Archive } from "./archive";
+import type { ArchiveDestination } from "./unpack";
+import type { Draft } from "./draft";
+import { displayBytes, extension, format, limits, type Reader } from "./formats";
+import type { OfficeDocument } from "./office";
+import type { readDelimited } from "./table";
+import { Zoom } from "./zoom";
+
+const Pdf = lazy(() => import("./pdf"));
+const TextView = lazy(() => import("./text").then((m) => ({ default: m.TextView })));
+const SheetGrid = lazy(() => import("./grid").then((m) => ({ default: m.SheetGrid })));
+const ArchiveView = lazy(() => import("./archive-view").then((m) => ({ default: m.ArchiveView })));
+
+export const loading = (
+  <p className="files-message" role="status">
+    Opening file…
+  </p>
+);
+const unable = "Preview unavailable. Download the original or open it in a linked app.";
+
+class ReaderBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? <p className="files-message">{unable}</p> : this.props.children;
+  }
+}
+
+function Media({ src, name, reader }: { src: string; name: string; reader: Reader }) {
+  const [failed, setFailed] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [rotation, setRotation] = useState(0);
+  const [natural, setNatural] = useState({ w: 0, h: 0 });
+  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    if (!frame || reader !== "image") return;
+    const resize = new ResizeObserver(([entry]) => setSize({ w: entry!.contentRect.width, h: entry!.contentRect.height }));
+    resize.observe(frame);
+    return () => resize.disconnect();
+  }, [frame, reader]);
+  const flip = rotation % 180 !== 0;
+  const w = flip ? natural.h : natural.w;
+  const h = flip ? natural.w : natural.h;
+  const scale = w && h && size.w ? Math.min(size.w / w, size.h / h) * zoom : 1;
+  if (failed)
+    return (
+      <p role="alert" className="files-message">
+        This browser can’t display the file. Download it to open on your device.
+      </p>
+    );
+  const media = { src, onError: () => setFailed(true), "aria-label": name };
+  return (
+    <div className="files-reader">
+      {reader === "image" && (
+        <div className="files-reader-tools">
+          {natural.w > 0 && (
+            <span className="tabular">
+              {natural.w} × {natural.h}
+            </span>
+          )}
+          <Zoom value={zoom} onChange={setZoom} />
+          <Button size="sm" variant="ghost" onClick={() => setRotation((rotation + 90) % 360)}>
+            Rotate
+          </Button>
+        </div>
+      )}
+      <div className="files-media files-reader-body" data-video={reader === "video"} ref={setFrame}>
+        {reader === "video" ? (
+          <video controls playsInline preload="metadata" {...media} />
+        ) : reader === "audio" ? (
+          <div className="files-audio">
+            <h3>{name}</h3>
+            <audio controls preload="metadata" {...media} />
+          </div>
+        ) : (
+          <div style={{ width: w * scale, height: h * scale }} className="files-picture" onDoubleClick={() => setZoom(zoom === 1 ? 2 : 1)}>
+            <img
+              {...media}
+              alt={name}
+              draggable={false}
+              style={{ width: natural.w * scale, height: natural.h * scale, transform: "rotate(" + rotation + "deg)" }}
+              onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+type Opened =
+  | { kind: "pdf"; bytes: ArrayBuffer }
+  | { kind: "text" | "code" | "markdown"; text: string }
+  | { kind: "table"; text: string; table: ReturnType<typeof readDelimited> }
+  | { kind: "office"; doc: OfficeDocument }
+  | { kind: "zip"; archive: Archive }
+  | { kind: "error"; message: string };
+
+function DocumentView({ doc, name, onEdit }: { doc: OfficeDocument; name: string; onEdit?: Props["onEdit"] }) {
+  const base = name.replace(/\.[^.]*$/, "").slice(0, 160);
+  if (doc.kind === "workbook")
+    return (
+      <SheetGrid
+        sheets={doc.sheets}
+        action={(sheet) =>
+          onEdit &&
+          !sheet.truncated && (
+            <Button
+              size="sm"
+              onClick={() => {
+                const tab = sheet.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, "-").slice(0, 70);
+                onEdit({ mode: "table", text: "", name: base + " - " + tab + ".csv", rows: sheet.rows, imported: "sheet" });
+              }}
+            >
+              Edit a CSV copy
+            </Button>
+          )
+        }
+      />
+    );
+  return (
+    <div className="files-reader">
+      <div className="files-reader-tools">
+        <span>Text preview</span>
+        {onEdit && doc.blocks.length > 0 && (
+          <Button
+            size="sm"
+            onClick={() => {
+              const text = doc.blocks
+                .map((block) =>
+                  block.kind === "break"
+                    ? ""
+                    : block.kind === "table"
+                      ? block.rows.map((row) => row.join("\t")).join("\n")
+                      : block.runs.map((r) => r.text).join(""),
+                )
+                .join("\n\n");
+              onEdit({ mode: "text", text, name: base + ".txt", imported: "text" });
+            }}
+          >
+            Edit a text copy
+          </Button>
+        )}
+      </div>
+      <div className="files-reader-body">
+        <article className="files-paper">
+          {doc.blocks.length ? (
+            doc.blocks.map((block, i) => {
+              if (block.kind === "break") return <hr key={i} />;
+              if (block.kind === "table")
+                return (
+                  <div className="files-scroll" key={i}>
+                    <table>
+                      <tbody>
+                        {block.rows.map((row, r) => (
+                          <tr key={r}>
+                            {row.map((cell, c) => (
+                              <td key={c}>{cell}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              const Tag = (["p", "h1", "h2", "h3", "h4", "h5", "h6"] as const)[block.level] ?? "p";
+              return (
+                <Tag key={i}>
+                  {block.runs.map((r, j) => (
+                    <span
+                      key={j}
+                      style={{ fontWeight: r.bold ? "bold" : undefined, fontStyle: r.italic ? "italic" : undefined, whiteSpace: "pre-wrap" }}
+                    >
+                      {r.text}
+                    </span>
+                  ))}
+                </Tag>
+              );
+            })
+          ) : (
+            <p>No readable text. Download the original to see all content.</p>
+          )}
+        </article>
+      </div>
+    </div>
+  );
+}
+
+interface Props {
+  item: DriveItem;
+  folderToken?: string;
+  onEdit?: (draft: Draft) => void;
+  onExtract?: (file: File) => void;
+  destination?: ArchiveDestination;
+}
+
+/** Only buffer bounded documents. Images, audio and video stream directly.
+ * The outer viewer keys this component by version, cancelling stale reads. */
+function PreviewBody({ item, onEdit, onExtract, destination, folderToken }: Props) {
+  const client = useClient();
+  const { reader } = format(item);
+  const ext = extension(item.name);
+  const max = limits[reader];
+  const size = item.sizeBytes ?? 0;
+  const [opened, setOpened] = useState<Opened>();
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!max || size > max) return;
+    let archive: Archive | undefined;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function read(): Promise<Opened> {
+      const bytes = await client.driveRead(item.id, { folderToken, version: item.versionId, limit: max!, signal });
+      signal.throwIfAborted();
+      if (reader === "pdf") return { kind: "pdf", bytes };
+      if (reader === "office") return { kind: "office", doc: await (await import("./office")).readOffice(bytes, signal) };
+      if (reader === "zip") {
+        archive = await (await import("./archive")).openArchive(bytes, signal);
+        if (signal.aborted) await archive.close();
+        return { kind: "zip", archive };
+      }
+      const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+      if (text.includes("\0")) throw new Error("Binary data");
+      if (reader === "table")
+        return {
+          kind: "table",
+          text,
+          table: (await import("./table")).readDelimited(text, ext === "tsv" || item.mediaType === "text/tab-separated-values"),
+        };
+      if (reader === "text" || reader === "code" || reader === "markdown") return { kind: reader, text };
+      return { kind: "error", message: unable };
+    }
+    void read().then(
+      (data) => {
+        if (!signal.aborted) setOpened(data);
+      },
+      (error) => {
+        if (!signal.aborted)
+          setOpened({
+            kind: "error",
+            message: error instanceof ClientError && error.code === "not_found" ? "You no longer have access to this version." : unable,
+          });
+      },
+    );
+    return () => {
+      controller.abort();
+      void archive?.close();
+    };
+  }, [client, folderToken, item.id, item.versionId, item.mediaType, ext, reader, max, size, retry]);
+  if (reader === "image" || reader === "video" || reader === "audio")
+    return <Media src={client.driveContentUrl(item.id, { folderToken, version: item.versionId })} reader={reader} name={item.name} />;
+  if (!max || size > max)
+    return (
+      <p className="files-message">
+        {max ? "The preview limit for this format is " + displayBytes(max) + ". Download the full file to open it." : unable}
+      </p>
+    );
+  if (!opened) return loading;
+  if (opened.kind === "error")
+    return (
+      <div className="files-message">
+        <p>{opened.message}</p>
+        <Button
+          onClick={() => {
+            setOpened(undefined);
+            setRetry(retry + 1);
+          }}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  if (opened.kind === "pdf") return <Pdf bytes={opened.bytes} />;
+  if (opened.kind === "office") return <DocumentView doc={opened.doc} name={item.name} onEdit={onEdit} />;
+  if (opened.kind === "zip") return <ArchiveView archive={opened.archive} save={onExtract} name={item.name} destination={destination} />;
+  const editable = onEdit && !(opened.kind === "table" && (opened.table.truncated || opened.table.malformed));
+  const action = editable ? (
+    <Button size="sm" onClick={() => onEdit({ item, mode: opened.kind, name: item.name, text: opened.text, contentType: item.mediaType })}>
+      Edit {opened.kind === "table" ? "sheet" : "file"}
+    </Button>
+  ) : null;
+  return (
+    <div className="files-reader">
+      {opened.kind === "table" ? (
+        <>
+          {opened.table.malformed && <p className="files-warning">Some quotes could not be parsed. This preview is read-only.</p>}
+          <SheetGrid action={action} sheets={[{ name: item.name, rows: opened.table.rows, truncated: opened.table.truncated }]} />
+        </>
+      ) : (
+        <TextView action={action} text={opened.text} code={opened.kind === "code"} markdown={opened.kind === "markdown"} ext={ext} />
+      )}
+    </div>
+  );
+}
+
+export function Preview(props: Props) {
+  return (
+    <ReaderBoundary key={props.item.versionId ?? props.item.id}>
+      <Suspense fallback={loading}>
+        <PreviewBody {...props} />
+      </Suspense>
+    </ReaderBoundary>
+  );
+}

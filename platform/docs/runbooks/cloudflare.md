@@ -46,7 +46,7 @@ For a zone that already exists, keep `manage_zone = false` (the default) so the 
 
 - Registrars: set the name servers from `terraform output zones` for every zone that was created here.
 - Turnstile: `terraform output turnstile_site_keys` gives each product's public key; `terraform output -json turnstile_secrets` gives the secrets. Put each secret in that product's Doppler project as `TURNSTILE_SECRET_KEY` and the site key as the product's public variable (`NEXT_PUBLIC_TURNSTILE_SITE_KEY` on Next.js, `TURNSTILE_SITE_KEY` on Workers). The products verify the token server-side on sign-in; Accounts does once both are set (`docs/specs/sign-in.md`, "Turnstile").
-- R2: Drive's buckets are already named in `apps/drive/wrangler.toml`. Collab keeps no files (a comment links a Drive file by its URN), so it has no bucket.
+- [Files setup and verification](files.md) uses the R2 buckets named in `apps/drive/wrangler.toml`. Collab keeps no files (a comment links a Drive file by its URN), so it has no bucket.
 - Check one host of each zone: `curl -sI https://<host>/` shows `strict-transport-security` and no `x-powered-by`; `curl -s -o /dev/null -w '%{http_code}' https://<host>/.env` answers 403 on a proxied host.
 
 ## Changing it

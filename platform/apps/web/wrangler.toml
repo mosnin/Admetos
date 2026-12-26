@@ -28,7 +28,7 @@ class_name = "SessionVault"
 tag = "v1"
 new_sqlite_classes = ["SessionVault"]
 
-# Admetos Drive (apps/drive, ADR 0053), over RPC from its named entrypoint: the Drive page reads the
+# Admetos Files (apps/drive, ADR 0053) uses this RPC entrypoint to read the
 # workspace's files as the signed-in person. Without this binding /api/drive answers pending.
 [[services]]
 binding = "DRIVE"

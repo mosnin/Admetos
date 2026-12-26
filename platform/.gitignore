@@ -5,3 +5,6 @@ dist/
 
 # Accounts skin: built from a licensed theme in a private repository, copied in at deploy.
 apps/accounts/public/assets/skin/
+
+# Local, environment-specific Wrangler bindings for Admetos Files.
+apps/*/wrangler.files.*.local.toml

@@ -3,7 +3,7 @@
 // folder is shown, because Drive tells the holder nothing else. Uploads go through the same resumable
 // client as the Drive page, with the request's own routes. An edit link (ADR 0053 decision 24) opens here too:
 // its heading is the file's name, and what is sent becomes the file's new version.
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { ClientError } from "../client/port";
 import { BrandLogo } from "../components/brand-logo";
@@ -32,8 +32,17 @@ const failure = (e: unknown) =>
         ? ERROR_COPY.too_large
         : "This file did not send. Try again.";
 
+// View links load their reader separately. The two receiving forms never
+// request a listing or any of the files already in a folder.
+const SharedFolder = lazy(() => import("./files/shared-folder"));
+
 export function RequestPage() {
   const token = useParams().token ?? "";
+  if (token.startsWith("dfv_")) return <Suspense fallback={<p role="status">Opening shared folder…</p>}><SharedFolder key={token} token={token} /></Suspense>;
+  return <UploadPage key={token} token={token} />;
+}
+
+function UploadPage({ token }: { token: string }) {
   const client = useClient();
   const request = useResource(`request:${token}`, (c) => c.fileRequest(token));
   const [rows, setRows] = useState<Row[]>([]);

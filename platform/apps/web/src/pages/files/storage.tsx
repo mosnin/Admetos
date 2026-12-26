@@ -1,0 +1,270 @@
+import type { DriveUsageView } from "../../client/types";
+import { useEffect, useRef, useState } from "react";
+import { ClientError } from "../../client/port";
+import { Button, Input, Modal } from "../../components/ui";
+import { useClient, useResource } from "../../lib/data";
+import { displayBytes } from "./formats";
+
+function Meter({ usage }: { usage: DriveUsageView }) {
+  const progress = (bytes: number) => Math.max(0, Math.min(100, (100 * bytes) / Math.max(1, usage.quota)));
+  const used = progress(usage.bytes);
+  const reserved = progress(usage.reservedBytes ?? 0);
+  return (
+    <span
+      className="files-meter"
+      data-used={used > 0}
+      role="meter"
+      aria-label="Storage used"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={used}
+      aria-valuetext={displayBytes(usage.bytes) + " of " + displayBytes(usage.quota)}
+      data-full={used + reserved >= 90}
+    >
+      <span style={{ width: used + "%" }} />
+      <span style={{ width: reserved + "%" }} />
+    </span>
+  );
+}
+
+export function StorageButton({ usage, open }: { usage?: DriveUsageView; open: () => void }) {
+  return (
+    <button type="button" className="files-storage" onClick={open} aria-label="Storage">
+      <span>Storage</span>
+      {usage && (
+        <>
+          <span className="tabular">
+            {displayBytes(usage.bytes)}
+            <span className="files-limit"> of {displayBytes(usage.quota)}</span>
+          </span>
+          <Meter usage={usage} />
+        </>
+      )}
+    </button>
+  );
+}
+
+export function StorageSummary({
+  usage,
+  name,
+  trash,
+  reload,
+  manager,
+  tick,
+}: {
+  manager: boolean;
+  tick: number;
+  usage?: DriveUsageView;
+  name: string;
+  trash: () => void;
+  reload: () => void;
+}) {
+  if (!usage)
+    return (
+      <div className="files-notice">
+        Storage totals unavailable.{" "}
+        <Button size="sm" onClick={reload}>
+          Retry
+        </Button>
+      </div>
+    );
+  const reserved = usage.reservedBytes ?? 0;
+  const available = Math.max(0, usage.quota - usage.bytes - reserved);
+  return (
+    <section className="files-storage-summary" aria-label={"Storage for " + name}>
+      <div>
+        <h2>{name}</h2>
+        <p>
+          <strong>{displayBytes(usage.bytes)}</strong> used of {displayBytes(usage.quota)}
+        </p>
+        <Meter usage={usage} />
+        <p className="tabular">
+          {displayBytes(available)} available{reserved > 0 ? " · " + displayBytes(reserved) + " reserved for uploads" : ""}
+        </p>
+        {manager && <StorageControls usage={usage} name={name} reload={reload} tick={tick} />}
+      </div>
+      <div>
+        {usage.maxFileBytes != null && <h3>Up to {displayBytes(usage.maxFileBytes)} per file</h3>}
+        {usage.freeBytes != null && usage.microsPerGiBMonth != null && (
+          <p>
+            {displayBytes(usage.freeBytes)} included. Additional storage is billed at ${(usage.microsPerGiBMonth / 1e6).toFixed(2)} per GiB per
+            month, based on daily peaks.
+          </p>
+        )}
+        <p>Totals include retained versions and trash across this workspace. Files below are the current versions you can open.</p>
+        <button type="button" className="files-link" onClick={trash}>
+          Review trash
+        </button>
+      </div>
+    </section>
+  );
+}
+
+const GiB = 1024 ** 3;
+
+function StorageControls({ usage, name, reload, tick }: { usage: DriveUsageView; name: string; reload: () => void; tick: number }) {
+  const resource = useResource("drive:storage-breakdown", (c) => c.driveStorage());
+  const [editing, setEditing] = useState(false);
+  const [message, setMessage] = useState("");
+  const last = useRef(tick);
+  useEffect(() => {
+    if (tick !== last.current) {
+      last.current = tick;
+      resource.reload();
+    }
+  }, [tick, resource.reload]);
+  const details = resource.data;
+  if (resource.error)
+    return (
+      <Button size="sm" onClick={resource.reload}>
+        Retry storage details
+      </Button>
+    );
+  if (!details) return null;
+  return (
+    <>
+      <dl className="files-storage-categories">
+        {(
+          [
+            ["Current files", details.current],
+            ["Older versions", details.history],
+            ["Trash", details.trash],
+          ] as const
+        ).map(([label, n]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd className="tabular">{displayBytes(n)}</dd>
+          </div>
+        ))}
+      </dl>
+      <button
+        type="button"
+        className="files-link"
+        onClick={() => {
+          setMessage("");
+          setEditing(true);
+        }}
+      >
+        Change storage limit
+      </button>
+      <span role="status">{message}</span>
+      {editing && (
+        <StorageLimit
+          usage={usage}
+          ceiling={details.maxQuota}
+          name={name}
+          close={() => setEditing(false)}
+          done={() => {
+            setEditing(false);
+            setMessage("Limit saved");
+            reload();
+            resource.reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function StorageLimit({
+  usage,
+  ceiling,
+  name,
+  close,
+  done,
+}: {
+  usage: DriveUsageView;
+  ceiling: number;
+  name: string;
+  close: () => void;
+  done: () => void;
+}) {
+  const client = useClient();
+  const [value, setValue] = useState(String(usage.quota / GiB));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const bytes = Math.round(Number(value) * GiB);
+  const floor = usage.bytes + (usage.reservedBytes ?? 0);
+  const invalid =
+    !value.trim() || !Number.isSafeInteger(bytes) || bytes > ceiling || bytes < 0
+      ? "Enter a limit between 0 and " + ceiling / GiB + " GiB."
+      : bytes < floor
+        ? "The limit must cover the " + displayBytes(floor) + " already used or reserved."
+        : "";
+  async function save() {
+    if (invalid || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await client.driveSetQuota(bytes);
+      done();
+    } catch (e) {
+      setError(
+        e instanceof ClientError && e.code === "conflict"
+          ? "Storage usage has changed. Choose a higher limit or refresh Files."
+          : "Couldn’t change the limit. Check your permissions and try again.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Modal
+      open
+      title="Change storage limit"
+      onClose={() => {
+        if (!saving) close();
+      }}
+      footer={
+        <>
+          <Button disabled={saving} onClick={close}>
+            Cancel
+          </Button>
+          <Button variant="primary" loading={saving} disabled={!!invalid || usage.quota === bytes} onClick={() => void save()}>
+            Save limit
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3 text-[13px]">
+        <p>
+          This limit applies to everyone in <strong>{name}</strong>. New uploads pause at the limit. Existing files stay available.
+        </p>
+        <label className="block">
+          Storage limit in GiB
+          <Input
+            autoFocus
+            className="mt-1"
+            type="number"
+            inputMode="decimal"
+            min={0}
+            max={ceiling / GiB}
+            step="any"
+            value={value}
+            onChange={(e) => {
+              setValue(e.currentTarget.value);
+              setError("");
+            }}
+          />
+        </label>
+        <p className="text-muted-foreground">Up to {displayBytes(ceiling)}. Lowering the limit won’t change storage charges already incurred.</p>
+        {usage.freeBytes != null && usage.freeBytes >= floor && usage.freeBytes <= ceiling && (
+          <Button
+            size="sm"
+            onClick={() => {
+              setValue(String(usage.freeBytes! / GiB));
+              setError("");
+            }}
+          >
+            Use included storage only
+          </Button>
+        )}
+        {(invalid || error) && (
+          <p className="text-destructive" role="alert">
+            {invalid || error}
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}

@@ -153,7 +153,7 @@ events, mcp or research were ever deployed: every `database_id` is
 | `admetos-billing` | `apps/billing` | `0001` to `0003` |
 | `admetos-cards` | `apps/cards` | `0001` |
 | `admetos-connections` | `apps/connections` | `0001`, `0002` |
-| `admetos-drive`, `admetos-drive-preview` (`--env preview`) | `apps/drive` | `0001` to `0008` |
+| `admetos-drive`, `admetos-drive-preview` (`--env preview`) | `apps/drive` | `0001` to `0014` |
 | `admetos-events` | `apps/events` | `0001` to `0011` |
 | `admetos-mcp` (binding `METERS`) | `apps/mcp` | `0001`, `0002` |
 | `admetos-research` | `apps/research` | `0001` |
@@ -183,6 +183,16 @@ rebuilds `share` (an editor link on a file, with its maker's role and an upload 
 `npx wrangler d1 execute admetos-drive --remote --command "select name from sqlite_master where name in ('memory_file', 'memory_folder', 'audit_target', 'folder_child')"`
 (four rows). Undo: `drop table memory_file`, `drop index audit_target` and `drop index folder_child`; the
 widened checks and the new columns can stay, since nothing older writes them.
+
+For [Files](files.md), migration `0009_files` adds user preferences, guarded edits
+and folder rules. `0010_trash` records confirmed deletions and external cleanup.
+`0011_files_consistency` coordinates part writes and guards the final upload and
+purge transactions. `0012_transfer_recovery` identifies signed-in browser
+transfers that can be resumed later. `0013_files_display` stores each member’s
+folder colors, preferred view and sort order. `0014_folder_view_links` ends and audits
+public folder view links on trash. Keep the queue tables until all work has
+finished. Apply the migrations before releasing the storage service, then
+Accounts and Web. Use the Files runbook for the local config and checks.
 
 For each: `npx wrangler d1 create <name>`, write the id into the app's
 `wrangler.toml`, `npx wrangler d1 migrations apply <name> --remote`, then

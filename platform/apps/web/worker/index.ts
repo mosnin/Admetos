@@ -6,7 +6,7 @@ import { DurableObject } from "cloudflare:workers";
 import { type Client, discover, exchangeCode, refresher, revoke, verifyIdToken, verifyLogoutToken } from "./oidc";
 import { cookie, open, randomToken, readCookie, seal, sealKey, sha256url } from "./seal";
 import { type SessionRecord, Vault, type VaultStorage } from "./vault";
-import { ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, orbColor, orgEventsChannel, PersonConnections, SlackChannelsPageView, SlackChoiceView, WorkspaceMembers } from "@admetos/contracts";
+import { ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, type FileRecipient, type FilesPickerAnswer, orbColor, orgEventsChannel, PersonConnections, SlackChannelsPageView, SlackChoiceView, WorkspaceMembers } from "@admetos/contracts";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { returnPath } from "./paths";
 import { driveApi, requestApi } from "./drive";
@@ -80,7 +80,10 @@ export default {
         return r;
       }
     } catch (e) {
-      console.error(`web: ${req.method} ${p} failed: ${e instanceof Error ? e.message : "unknown"}`);
+      // Public links and sealed transfer handles can appear in the path.
+      // Keep both the URL and exceptions quoting it out of diagnostic logs.
+      if (p.startsWith("/r/") || p.startsWith("/api/requests/") || p.startsWith("/api/drive/uploads/")) console.error("web: Files request failed");
+      else console.error(`web: ${req.method} ${p} failed: ${e instanceof Error ? e.message : "unknown"}`);
       return p.startsWith("/api/") ? json({ error: "unavailable" }, 503) : new Response("Sign-in is unavailable. Try again in a moment.", { status: 503 });
     }
     return env.ASSETS.fetch(req);
@@ -190,6 +193,12 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return (Array.isArray(list) ? (list as { app: string; label: string; url: string }[]) : []).filter((o) => typeof o?.url === "string" && o.url.startsWith("https://"));
   };
 
+  const recipient = async ({ workspace, app, origin, mode }: FileRecipient) => {
+    if (!record.org || workspace !== record.org.id) return null;
+    const v = await call(env.ISSUER, `/v1/orgs/${encodeURIComponent(workspace)}/files/recipient?${new URLSearchParams({ app, origin, mode })}`, vault, AUDIENCE.accounts);
+    return v instanceof Response ? null : v as FilesPickerAnswer;
+  };
+
   if (p.startsWith("/api/collab/")) {
     if (req.method !== "GET" && req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
     if (p === "/api/collab/live") return req.method === "POST" ? collabLive(req, env, record) : json({ error: "not_found" }, 404);
@@ -198,7 +207,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (req.method === "POST") {
     // Writes come only from this origin's own pages.
     if (req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
-    const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people, openers);
+    const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people, openers, recipient);
     if (files) return files;
     if (p === "/api/realtime") return realtime(env, vault, record.org?.id);
     if (p === "/api/setup") return saveSetup(req, env, vault, record.org?.id);
@@ -222,7 +231,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (l instanceof Response) return l;
     return json(toWallet(w as Parameters<typeof toWallet>[0], l as Parameters<typeof toWallet>[1]));
   }
-  const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people, openers);
+  const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people, openers, recipient);
   if (files) return files;
   if (p === "/api/connections") {
     const r = await accountsConnections(env, vault, record.org?.id, "GET", "");

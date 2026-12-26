@@ -89,7 +89,7 @@ describe("screens", () => {
   it("the sidebar names the app's own places; connections and billing stay with Accounts", async () => {
     const html = await render("org", "/");
     const sidebar = text(/<aside aria-label="Admetos"[^>]*>[\s\S]*?<\/aside>/.exec(html)?.[0] ?? "");
-    for (const place of ["Home", "Agents", "Work", "Chat", "Drive", "Approvals", "Members"]) expect(sidebar).toContain(place);
+    for (const place of ["Home", "Agents", "Work", "Chat", "Files", "Approvals", "Members"]) expect(sidebar).toContain(place);
     expect(sidebar).not.toContain("Connections");
     expect(sidebar).not.toContain("Billing");
     // Approvals sits with the main places, not under a heading of its own.
@@ -119,11 +119,12 @@ describe("screens", () => {
     ["/governance/audit", "Recent"],
     ["/billing", "By agent"],
     ["/billing", "Ledger"],
-    ["/drive", "Drive"],
-    ["/drive", "Every file"],
+    ["/drive", "My files"],
+    ["/files", "Files"],
+    ["/files", "Starred"],
     ["/drive?folder=fld_reports", "November close"],
     ["/drive", "New folder"],
-    ["/drive", "Space used"],
+    ["/files", "Storage"],
     ["/drive?view=trash", "The trash is empty"],
     ["/drive?view=trash&space=private", "Kept for me"],
     ["/drive?item=urn:admetos:drive:file:fl_q4", "Everyone in Northwind"],

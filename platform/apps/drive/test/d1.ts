@@ -73,7 +73,9 @@ export function wrap(raw: DatabaseSync): D1Database {
     async batch(stmts: Stmt[]) {
       raw.exec("BEGIN");
       try {
-        const out = stmts.map((s) => (/^\s*select/i.test(s.sql) ? s.allSync() : s.runSync()));
+        // WITH queries can return rows too. Inspect the prepared statement
+        // so a batched recursive listing behaves like a D1 read.
+        const out = stmts.map((s) => (raw.prepare(s.sql).columns().length ? s.allSync() : s.runSync()));
         raw.exec("COMMIT");
         return out;
       } catch (err) {

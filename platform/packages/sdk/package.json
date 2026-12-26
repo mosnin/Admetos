@@ -16,6 +16,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./auth": "./src/auth.ts",
+    "./files": "./src/files.ts",
     "./events": "./src/events.ts",
     "./realtime": "./src/realtime.ts",
     "./manifest": "./src/manifest.ts",
@@ -44,6 +45,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./files": {
+        "types": "./dist/files.d.ts",
+        "default": "./dist/files.js"
       },
       "./auth": {
         "types": "./dist/auth.d.ts",

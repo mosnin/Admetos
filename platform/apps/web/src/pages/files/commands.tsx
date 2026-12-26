@@ -1,0 +1,365 @@
+import { useEffect, useRef, useState } from "react";
+import type { BulkInput } from "../../client/port";
+import type { DriveItem, DrivePlace } from "../../client/types";
+import { Button, Modal } from "../../components/ui";
+import { useClient } from "../../lib/data";
+import { failed, moveFrom, MoveSheet, withRecent, zipUrl } from "./actions";
+import { ClientError } from "../../client/port";
+import type { Action } from "./browser";
+import { fileLink } from "./formats";
+import { ColorDialog } from "./display";
+
+type Undo = () => Promise<void>;
+type Status = { text: string; undo?: Undo };
+type Move = { items: DriveItem[]; copy: boolean; here: DrivePlace };
+type Purge = { items: DriveItem[]; lastCopy?: boolean };
+
+export function useCommands(refresh: () => void) {
+  const client = useClient();
+  const [editing, setEditing] = useState<string | null>(null);
+  const session = useRef(0);
+  const edit = (id: string | null) => {
+    session.current++;
+    setEditing(id);
+  };
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [recent, setRecent] = useState<string[]>([]);
+  const [coloring, setColoring] = useState<DriveItem>();
+  const [moving, setMoving] = useState<Move>();
+  const [purge, setPurge] = useState<Purge>();
+  const [sharing, setSharing] = useState<DriveItem>();
+  const [status, setStatus] = useState<Status>();
+  const act = async (what: string, work: () => Promise<unknown>) => {
+    setError("");
+    setBusy(true);
+    try {
+      await work();
+      return true;
+    } catch (e) {
+      setError(failed(e, what));
+      return false;
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  };
+  const undoPlan =
+    (plan: Parameters<typeof client.driveApplyPlan>[0]): Undo =>
+    async () => {
+      const result = await client.driveApplyPlan(plan);
+      if (result.skipped) setError(result.skipped + " changed items were left alone.");
+    };
+  const copy = (d: DriveItem, to: DrivePlace) =>
+    act("Copying", async () => {
+      if (d.kind === "folder") {
+        const { plan, digest, count } = await client.drivePlanCopy(d.id, to);
+        const done = await client.driveApplyPlan({ plan, digest, count });
+        setStatus({
+          text: "Copied " + done.applied + " items" + (done.skipped ? " · " + done.skipped + " skipped" : ""),
+          undo: undoPlan(done.undo),
+        });
+      } else {
+        const made = await client.driveCopy(d.id, to);
+        setStatus({ text: "Copied " + d.name, undo: () => client.driveTrash(made.id) });
+      }
+    });
+  const change = (op: BulkInput["op"], items: DriveItem[], target?: { id: string | null; name: string }) =>
+    act(op === "move" ? "Moving" : op === "trash" ? "Moving to trash" : "Restoring", async () => {
+      // The Drive journal handles file batches, with one guarded inverse plan.
+      // Folders are distinct operations because each affects a whole subtree.
+      const undo: Undo[] = [];
+      let applied = 0,
+        skipped = 0;
+      const files = items.filter((d) => d.kind !== "folder");
+      const folders = items.filter((d) => d.kind === "folder");
+      const destination = target?.id ?? null;
+      if (files.length) {
+        const result = await client.drivePlanBulk({ op, files: files.map((d) => d.id), ...(op === "move" ? { folder: destination } : {}) });
+        skipped += result.refused + result.unchanged;
+        if (result.count) {
+          const { plan, digest, count } = result;
+          const done = await client.driveApplyPlan({ plan, digest, count });
+          skipped += done.skipped;
+          applied += done.applied;
+          if (done.applied) undo.push(undoPlan(done.undo));
+        }
+      }
+      for (const d of folders) {
+        try {
+          if (op === "move") {
+            if (d.id === destination || destination === d.folder) {
+              skipped++;
+              continue;
+            }
+            await client.driveMove(d.id, destination);
+            undo.unshift(() => client.driveMove(d.id, d.folder ?? null));
+          } else if (op === "trash") {
+            await client.driveTrash(d.id);
+            undo.unshift(() => client.driveRestore(d.id));
+          } else {
+            await client.driveRestore(d.id);
+            undo.unshift(() => client.driveTrash(d.id));
+          }
+          applied++;
+        } catch (e) {
+          if (items.length === 1) throw e;
+          skipped++;
+        }
+      }
+      if (target?.id && applied) setRecent((r) => withRecent(r, target.id!));
+      const label = applied === 1 ? "" : " " + applied + " items";
+      if (!applied) {
+        setError("Nothing changed. Check access and the destination, then try again.");
+        return;
+      }
+      const text = op === "trash" ? "Moved" + label + " to trash" : op === "restore" ? "Restored" + label : "Moved" + label + " to " + target?.name;
+      setStatus({
+        text: text + (skipped ? " · " + skipped + " skipped" : ""),
+        undo: async () => {
+          let missed = 0;
+          for (const revert of undo) {
+            try {
+              await revert();
+            } catch {
+              missed++;
+            }
+          }
+          if (missed) setError("Some changes could not be undone. Refresh to check the current files.");
+        },
+      });
+    });
+  const preference = (op: "star" | "unstar" | "forget", items: DriveItem[]) =>
+    act("Updating your files", async () => {
+      let missed = 0;
+      for (let start = 0; start < items.length; start += 4) {
+        const results = await Promise.allSettled(items.slice(start, start + 4).map((d) => client.drivePreference(d.id, op)));
+        missed += results.filter((r) => r.status === "rejected").length;
+      }
+      if (missed) setError("Couldn’t update " + missed + (missed === 1 ? " item." : " items."));
+    });
+  const run = (action: Exclude<Action, "location" | "rename">, items: DriveItem[], here: DrivePlace, to?: DriveItem) => {
+    const d = items[0];
+    if (!d || busy) return;
+    switch (action) {
+      case "move":
+      case "copy":
+        if (to && action === "move") void change("move", items, to);
+        else setMoving({ items, copy: action === "copy", here });
+        break;
+      case "trash":
+      case "restore":
+        void change(action, items);
+        break;
+      case "purge":
+        if (items.some((item) => !item.trashedAt)) return;
+        if (items.length === 1 && d.kind !== "folder")
+          void client.drivePurgeCheck(d.id).then(
+            ({ lastCopy }) => setPurge({ items, lastCopy }),
+            () => setPurge({ items }),
+          );
+        else setPurge({ items });
+        break;
+      case "share":
+        setSharing(d);
+        break;
+      case "color":
+        if (d.kind === "folder") setColoring(d);
+        break;
+      case "star":
+      case "unstar":
+      case "forget":
+        void preference(action, items);
+        break;
+      case "link": {
+        const link = new URL(fileLink(d), window.location.origin).href;
+        if (!navigator.clipboard) {
+          setError("Clipboard unavailable. Use Share to create a link.");
+          return;
+        }
+        void navigator.clipboard.writeText(link).then(
+          () => setStatus({ text: "Link copied. Access is unchanged." }),
+          () => setError("Clipboard access was denied."),
+        );
+        break;
+      }
+      case "download": {
+        if (items.length > 1 && items.reduce((sum, item) => sum + (item.sizeBytes ?? 0), 0) > 2 * 1024 ** 3) {
+          setError("Select up to 2 GiB per ZIP, or download large files individually.");
+          return;
+        }
+        const download = (url: string) => {
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = items.length === 1 ? d.name + (d.kind === "folder" ? ".zip" : "") : "Files.zip";
+          a.click();
+        };
+        if (items.length === 1)
+          download(d.kind === "folder" ? zipUrl(d.id) : client.driveContentUrl(d.id, { version: d.versionId, download: true }));
+        else {
+          setBusy(true);
+          setError("");
+          void client
+            .driveArchive(items.map((item) => item.id))
+            .then(download, (e: unknown) => {
+              setError(
+                e instanceof ClientError && e.code === "too_large"
+                  ? "A combined ZIP holds up to 100 items including folder contents, or 2 GiB. Download large folders individually."
+                  : "Couldn’t prepare this ZIP. Check your access and try again.",
+              );
+            })
+            .finally(() => setBusy(false));
+        }
+        break;
+      }
+    }
+  };
+  return {
+    editing,
+    edit,
+    session,
+    act,
+    run,
+    recent,
+    error,
+    setError,
+    busy,
+    sharing,
+    setSharing,
+    status,
+    setStatus,
+    purge,
+    setPurge,
+    moving,
+    setMoving,
+    copy,
+    change,
+    refresh,
+    coloring,
+    setColoring,
+  };
+}
+export type Commands = ReturnType<typeof useCommands>;
+
+export function CommandDialogs({ commands: c }: { commands: Commands }) {
+  const { status, setStatus, moving, setMoving, purge, setPurge, coloring, setColoring } = c;
+  const client = useClient();
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!status || held) return;
+    const timer = setTimeout(() => setStatus(undefined), 10000);
+    return () => clearTimeout(timer);
+  }, [status, held, setStatus]);
+  const first = moving?.items[0];
+  return (
+    <>
+      {coloring && (
+        <ColorDialog
+          item={coloring}
+          close={() => setColoring(undefined)}
+          choose={(color) => {
+            setColoring(undefined);
+            void c.act("Setting folder color", () => client.drivePreference(coloring.id, { color }));
+          }}
+        />
+      )}
+      {moving && first && (
+        <MoveSheet
+          item={moving.items.length > 1 ? { ...first, name: moving.items.length + " items", id: "bulk:" + first.id } : first}
+          verb={moving.copy ? "Copy" : "Move"}
+          {...moveFrom(first, moving.here)}
+          exclude={moving.items.filter((i) => i.kind === "folder").map((i) => i.id)}
+          onClose={() => setMoving(undefined)}
+          onFolder={c.refresh}
+          onMove={(folder, name, space) => (moving.copy ? c.copy(first, { space, folder }) : c.change("move", moving.items, { id: folder, name }))}
+        />
+      )}
+      <Modal
+        open={!!purge}
+        onClose={() => setPurge(undefined)}
+        title="Delete forever"
+        footer={
+          <>
+            <Button onClick={() => setPurge(undefined)}>Cancel</Button>
+            <PurgeButton commands={c} />
+          </>
+        }
+      >
+        {purge && (
+          <div className="space-y-3 text-[13px]">
+            <p>
+              Delete{" "}
+              <strong className="break-words">{purge.items.length === 1 ? purge.items[0]?.name : purge.items.length + " selected items"}</strong>{" "}
+              permanently?
+            </p>
+            <p>
+              All saved versions{purge.items.some((d) => d.kind === "folder") ? " and the contents moved to trash with these folders" : ""} will be
+              deleted. This cannot be undone.
+            </p>
+            {purge.lastCopy && <p>There are no other visible copies in Files.</p>}
+          </div>
+        )}
+      </Modal>
+      {status && (
+        <div
+          role="status"
+          className="drive-status t-pop rounded-xl"
+          onPointerEnter={() => setHeld(true)}
+          onPointerLeave={() => setHeld(false)}
+          onFocus={() => setHeld(true)}
+          onBlur={() => setHeld(false)}
+        >
+          <span className="min-w-0 truncate">{status.text}</span>
+          {status.undo && (
+            <button
+              type="button"
+              className="press hit shrink-0 font-medium"
+              disabled={c.busy}
+              onClick={() => {
+                setHeld(false);
+                setStatus(undefined);
+                void c.act("Undoing", status.undo!);
+              }}
+            >
+              Undo
+            </button>
+          )}
+          <button
+            className="press hit shrink-0"
+            aria-label="Dismiss message"
+            onClick={() => {
+              setHeld(false);
+              setStatus(undefined);
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function PurgeButton({ commands: c }: { commands: Commands }) {
+  const client = useClient();
+  return (
+    <Button
+      variant="danger"
+      onClick={() => {
+        const items = c.purge?.items;
+        c.setPurge(undefined);
+        if (items?.length)
+          void c.act("Deleting", async () => {
+            const result = await client.driveDeleteTrash(items.map((d) => ({ id: d.id, trashedAt: d.trashedAt! })));
+            c.setStatus({
+              text:
+                (result.items === 1 ? "Item deleted" : result.items + " items deleted") +
+                (result.pending ? " · Storage will update as cleanup finishes" : ""),
+            });
+          });
+      }}
+    >
+      Delete forever
+    </Button>
+  );
+}

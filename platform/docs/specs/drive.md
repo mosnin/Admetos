@@ -1,4 +1,6 @@
-# Drive
+# Files storage service
+
+[Files in the Admetos shell](files.md) covers browsing, preview formats, upload recovery and the connected-product picker. The service keeps its original Drive identifiers.
 
 A workspace's files: what people keep, what products attach and what agents read and write. Decisions are in ADR 0053; the contract is `packages/contracts/src/drive.ts`; the service is `apps/drive`.
 
@@ -17,13 +19,16 @@ Every route below except the part, link and signed routes takes `Authorization: 
 
 | Route | What |
 |---|---|
-| `POST /v1/uploads` `{name, bytes, folder?, space?, mediaType?, replace?}` | Reserve and open an upload. Answers `{uploadId, url, token, partBytes, parts, expiresAt}` (201). `replace` names a file to add a version to. |
+| `GET /v1/files?folder=&space=&trash=&cursor=` | Page through a visible folder, root or trash. Use `q` with optional `cursor` for search. |
+| `POST /v1/folders` `{name, parent?, space?}` | Create a folder in a writable space. |
+| `GET /v1/usage` | Signed-in person's workspace storage limits, usage and reservations. |
+| `POST /v1/uploads` `{name, bytes, folder?, space?, mediaType?, replace?, baseVersionId?}` | Reserve and open an upload. Answers `{uploadId, url, token, partBytes, parts, expiresAt}` (201). `replace` names a file to add a version to. |
 | `PUT /v1/uploads/:id/parts/:n` | Bearer `dut_…`. Exactly `partBytes` bytes, the last part the rest. Sending a part again replaces it. |
 | `GET /v1/uploads/:id` | Bearer `dut_…`. `{status, parts, received, expiresAt}`: what to resend. |
 | `POST /v1/uploads/:id/complete` | Bearer `dut_…`. The file. A repeat answers the same file. |
 | `DELETE /v1/uploads/:id` | Bearer `dut_…`. Abort and release the reservation. |
 | `GET /v1/files/:id` | The file, its versions and (for editors) its shares. |
-| `GET /v1/files/:id/content` | The bytes. `Range` is honoured. |
+| `GET /v1/files/:id/content?version=` | The requested version, or current bytes when omitted. `Range` is honoured. |
 | `POST /v1/files/:id/url` `{download?}` | `{url, expiresAt}`: five minutes, for one version. |
 | `DELETE /v1/files/:id` | Trash it. With `?forever=1`, purge a trashed file (people and apps only). |
 | `GET /c/:file/:version?exp&d&sig` | A signed URL's bytes. |
@@ -98,8 +103,10 @@ Upload parts go through the binding as well (`putPart`, `uploadStatus`, `complet
 | `POST /api/drive/folders` | `{name, parent, space?}` |
 | `POST /api/drive/uploads` | `{name, bytes, mediaType?, folder, space?, replace?}`: answers `{handle, parts, partBytes}`, the handle sealing the upload's id and credential to the person |
 | `POST /api/drive/uploads/:handle/parts/:n`, `GET /api/drive/uploads/:handle`, `POST …/complete`, `POST …/abort` | The parts (raw bytes, 8 MiB at most); `{state: "open", received}` or, once finished, `{state: "completed", versionId}` (finishing again answers the same file, so a page that lost the answer resends nothing); finish; give up |
-| `POST /api/drive/items/:id/{rename,move,trash,restore,purge,shares}` | Rename and move take a file; the rest a file or folder (purge a file only; a link share a file only, since a folder behind a link has no reader) |
+| `POST /api/drive/items/:id/{rename,move,trash,restore,purge,shares}` | Rename, move, trash, restore and share files or folders. Single-item purge takes a file. Folder view links open in the Web reader. |
 | `POST /api/drive/files/:id/versions/:v/restore`, `POST /api/drive/shares/:id/revoke` | Restore a version; end a share |
+| `GET /api/requests/:dfvToken?folder=&cursor=` | A folder view link, with a path bounded by its shared root and a page of up to 100 live children |
+| `GET /api/requests/:dfvToken/files/:id/content?v=&download=1` | Current version only. Rechecks the link, location and scan before each read, including byte ranges |
 | `POST /api/drive/folders/:id/requests` | `{days, note?}` (1, 7 or 30 days): a file request on the folder. Answers `{share, linkUrl}`, the link `/r/<token>` on the app, shown once |
 | `GET /api/requests/:token`, `POST /api/requests/:token/uploads`, `POST …/uploads/:handle/parts/:n`, `GET …/uploads/:handle`, `POST …/complete`, `POST …/abort` | A file request's holder, signed in or not: the folder's name and note; an upload whose handle is sealed to that request; a receipt `{name, bytes, blocked}`. Writes from this origin only; every dead token answers the same 404 |
 

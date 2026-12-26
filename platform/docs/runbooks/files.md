@@ -1,0 +1,95 @@
+# Connecting Admetos Files to Cloudflare
+
+Files ships with Admetos Web and Accounts. The existing `admetos-drive` Worker owns the private R2 binding and D1 metadata. The bytes never go into a browser database. The [feature guide](../specs/files.md) explains the account model and the picker.
+
+## Local verification
+
+Use Node 24 and pnpm 10.28.0 in `platform/`.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @admetos/drive files:config
+pnpm --filter @admetos/e2e files
+```
+
+The [test command](../testing/files.md) runs the signed-in Web path, local Cloudflare workers and Chromium. It requires no production credentials. It does not verify the existence or permissions of a live bucket.
+
+Treat `/r/*`, `/api/requests/*`, `/l/*`, signed content URLs, download tickets and upload handles as private capabilities. Exclude them from access logs, analytics, error reporting and shared caches. Use the existing no-referrer and no-store response policies on the public Web routes.
+
+## Bind the right environment
+
+| Environment | Storage Worker | D1 database | Private R2 bucket |
+| --- | --- | --- | --- |
+| Production | `admetos-drive` | `admetos-drive` | `admetos-drive` |
+| Storage preview | `admetos-drive-preview` | `admetos-drive-preview` | `admetos-drive-preview` |
+
+1. Confirm the Cloudflare account and environment. Use Wrangler's supported login or inject a scoped API token through the deployment system. Keep credentials out of the repository, chat, browser and build logs. Check the existing [Cloudflare infrastructure](cloudflare.md) before provisioning. Terraform already declares both buckets. Reuse existing databases and buckets, importing them into management when necessary. Only provision missing resources in the intended account.
+2. Keep the buckets private. Bind R2 to the storage Worker as `FILES`, D1 as `DB` and the rate limiter as `RATE_LIMITER`. Use HTTPS service hosts. Keep the existing five-minute cron. An R2 lifecycle rule that aborts abandoned multipart uploads should allow the 24-hour recovery window. Do not expire live objects by age.
+3. For production, verify that the Web client is registered from `apps/web/admetos-app.json` with the correct callback and logout URLs in Accounts. Web and Accounts both need the `DRIVE` service binding to `admetos-drive` at `DriveStore`. Accounts supplies membership and installation checks. The storage Worker uses the existing audience `urn:admetos:app:drive`. Do not rename these identifiers.
+4. Use the config command below to create deployment-local Wrangler files. It only reads Cloudflare with `--discover`. The command will not overwrite a different existing config or deploy anything. An ordinary check validates the binding templates. Add `--require-ready` to fail on unresolved identifiers.
+
+For production, set the non-secret identifiers `CLOUDFLARE_ACCOUNT_ID` and `FILES_WEB_CLIENT_ID` in the deployment environment. Discovery reads Wrangler's D1 inventory and checks that the named R2 bucket exists. Alternatively, provide `FILES_D1_ID` and `ACCOUNTS_D1_ID` from the infrastructure inventory and omit `--discover`.
+
+```sh
+pnpm --filter @admetos/drive exec wrangler whoami
+pnpm --filter @admetos/drive files:config --discover --write
+```
+
+The three generated `wrangler.files.production.local.toml` files live next to the checked-in configs in `apps/drive`, `apps/accounts` and `apps/web`. They are ignored by Git. If a template or target changes, review and retire its generated local file before regenerating.
+
+For the isolated storage preview, use `--preview` and either discovery or `FILES_PREVIEW_D1_ID`. This creates only `apps/drive/wrangler.files.preview.local.toml`. Pass `--env preview` on every Wrangler command using it. The Web and Accounts templates in this tree target production. For end-to-end staging deploy them only with separately configured nonproduction clients, workers, domains, service bindings and databases. Never deploy the e2e fixtures.
+
+```sh
+pnpm --filter @admetos/drive files:config --preview --discover --write
+pnpm --filter @admetos/drive exec wrangler d1 migrations list DB --remote --config wrangler.files.preview.local.toml --env preview
+pnpm --filter @admetos/drive exec wrangler deploy --dry-run --config wrangler.files.preview.local.toml --env preview
+```
+
+## Runtime secrets
+
+Configure secrets in the target environment through the normal secret manager or Wrangler's interactive secret input. The config generator handles public identifiers only.
+
+| Worker | Configuration |
+| --- | --- |
+| Files storage | A stable, independent `DRIVE_URL_SECRET` of at least 32 random bytes encoded as base64. Without this secret or R2 the Worker refuses storage operations. Never enable `DRIVE_ALLOW_MEMORY` in a deployment. |
+| Metering and events | Configure `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET`, `BILLING_URL` and `EVENTS_URL` with the existing authorized service client. Verify storage metering and event publication before enabling paid use. |
+| Admetos Web | Existing `SESSION_KEY` and `CLIENT_SECRET`, plus the registered client ID, Accounts issuer and Web app origin. Keep session and upload handle keys stable through rollouts. |
+| Accounts | The current Accounts deployment's signing, authentication, event and database configuration. Files needs no new Accounts secret. |
+| Optional services | Cloudflare Images for generated thumbnails. The installed vector search bindings and model for semantic search. Neither is required for basic uploads, metadata, full-text lookup or local readers. |
+
+## Migration and release
+
+Before any remote change, confirm the release branch against concurrent Admetos work, active environment and current migration history. Take a D1 recovery bookmark or equivalent backup. Follow the existing [pending migrations runbook](pending-migrations.md) for other services. This feature adds no Accounts schema change.
+
+From `platform/`, build and check the release bundles. A dry run checks packaging and bindings. It does not contact R2 or prove remote authorization.
+
+```sh
+pnpm build:packages
+pnpm --filter @admetos/web build
+cfg=wrangler.files.production.local.toml
+pnpm --filter @admetos/drive exec wrangler d1 migrations list DB --remote --config "$cfg"
+pnpm --filter @admetos/drive exec wrangler deploy --dry-run --config "$cfg"
+pnpm --filter @admetos/accounts exec wrangler deploy --dry-run --config "$cfg"
+pnpm --filter @admetos/web exec wrangler deploy --dry-run --config "$cfg"
+```
+
+For an approved production release, apply the reviewed pending storage migrations through `0014_folder_view_links.sql`, then release storage, Accounts and Web in order. Keep existing unrelated services and secrets configured. Install or publish updated SDK packages through the normal Admetos package release when an external product is ready to use them.
+
+```sh
+pnpm --filter @admetos/drive exec wrangler d1 migrations apply DB --remote --config "$cfg"
+pnpm --filter @admetos/drive exec wrangler d1 migrations list DB --remote --config "$cfg"
+pnpm --filter @admetos/drive exec wrangler deploy --config "$cfg"
+pnpm --filter @admetos/accounts exec wrangler deploy --config "$cfg"
+pnpm --filter @admetos/web exec wrangler deploy --config "$cfg"
+```
+
+## Verify the actual account
+
+1. Check `/healthz` on the selected storage host, then sign in to Web and open `/files`. Confirm the workspace name, quota and bytes correspond to the intended account. A healthy HTTP endpoint alone does not validate storage.
+2. In a disposable private folder upload a unique text sample and a file over 8 MiB. Reopen from a new session, download and compare both originals. Verify a middle video seek returns 206. Check reserved bytes return to baseline after completion.
+3. Use a second test member to verify the private folder is unavailable, grant read access and revoke it. Confirm a new read fails. Check the app picker with an installed test client and then after removing the grant.
+4. Trash and restore the samples. Delete only the approved test samples permanently. Check the quota, audit events, scheduled cleanup and billing outbox. Allow for deduplicated objects, retained versions, daily peak charging and queued deletions.
+
+## Rollback
+
+Roll back Web and Accounts first. Keep a compatible storage Worker running until pending deletion, cleanup and multipart jobs have completed. The new tables, columns and guard views can remain in place. Do not restore an old D1 snapshot against a newer bucket or drop the queue tables as a routine rollback. A confirmed permanent delete can already have reclaimed its R2 bytes. If recovery is required, reconcile metadata with the corresponding object backups before reopening writes.

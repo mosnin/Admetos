@@ -2,9 +2,9 @@
   "$schema": "https://admetos.org/schemas/admetos.app.schema.json",
   "manifestVersion": 1,
   "id": "drive",
-  "name": "Drive",
-  "description": "One place for the files of a person or a workspace, with versions, a trash and sharing, that people and their agents use alike.",
-  "homepage": "https://accounts.admetos.org/drive",
+  "name": "Files",
+  "description": "Store, preview and share files across your Admetos account and connected products.",
+  "homepage": "https://app.admetos.org/files",
   "publisher": {
     "name": "Admetos",
     "url": "https://admetos.org",
@@ -417,13 +417,13 @@
     {
       "kind": "file",
       "is": "file",
-      "url": "https://drive.admetos.org/files/{id}",
-      "description": "A file in a person's or a workspace's Drive"
+      "url": "https://app.admetos.org/files?item=urn:admetos:drive:file:{id}",
+      "description": "A file kept in Admetos Files"
     },
     {
       "kind": "folder",
       "is": "document",
-      "url": "https://drive.admetos.org/folders/{id}",
+      "url": "https://app.admetos.org/files?folder={id}",
       "description": "A folder of files"
     }
   ],

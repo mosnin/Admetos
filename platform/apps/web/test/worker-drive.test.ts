@@ -127,6 +127,25 @@ describe("/api/drive", () => {
     expect(calls.at(-1)!.args[1]).toEqual({ space: { kind: "workspace" }, folderId: null });
   });
 
+  it.each([
+    [{ kind: "private", userId: "usr_other" }, { sharedSpace: true }],
+    [{ kind: "private", userId: record.sub }, { space: "private" }],
+    [{ kind: "app", appId: "notes" }, { app: "notes" }],
+  ] as const)("does not label another person's or a product's folder as a personal destination", async (space, location) => {
+    const { DRIVE } = setup({
+      list: () => ok({
+        folder: folder({ space }), path: [], folders: [], files: [file({ space, folderId: FOLDER })],
+      })
+    });
+    const { call } = await harness(DRIVE);
+    const { body } = await call("GET", "/api/drive?folder=" + FOLDER);
+    expect(body).toMatchObject({ folder: { id: FOLDER, ...location }, items: [{ id: FILE, ...location }] });
+    if (!("space" in location)) {
+      expect(body?.folder).not.toHaveProperty("space");
+      expect(body).not.toHaveProperty("items.0.space");
+    }
+  });
+
   it("a personal workspace has no private space of its own: its Drive already is one", async () => {
     const { calls, DRIVE } = setup();
     const { call } = await harness(DRIVE, { ...record, org: { ...record.org!, personal: true, slug: "p-abcdefabcdef", role: "owner" } });
@@ -140,7 +159,7 @@ describe("/api/drive", () => {
     expect((await call("GET", "/api/drive/search?q=plan")).body).toMatchObject([{ id: FILE }]);
     expect(calls.at(-1)).toEqual({ method: "search", args: [CALLER, "plan"] });
     expect((await call("GET", "/api/drive/search?q=")).body).toEqual([]);
-    expect((await call("GET", "/api/drive/usage")).body).toEqual({ bytes: 12, quota: 100, editLinks: false, editLinkCount: 0 });
+    expect((await call("GET", "/api/drive/usage")).body).toEqual({ bytes: 12, quota: 100, freeBytes: 0, editLinks: false, editLinkCount: 0 });
     expect((await call("GET", `/api/drive/files/${FILE}`)).body).toMatchObject({ version: 2, versions: [{ id: VER, current: true }] });
     const open = await call("GET", `/api/drive/files/${FILE}/open?download=1`);
     expect(open.status).toBe(302);
@@ -236,8 +255,9 @@ describe("/api/drive", () => {
     expect(calls.at(-1)).toEqual({ method: "purge", args: [CALLER, FILE] });
     await call("POST", `/api/drive/files/${FILE}/versions/${VER}/restore`, {});
     expect(calls.at(-1)).toEqual({ method: "restoreVersion", args: [CALLER, FILE, VER] });
+    expect((await call("POST", `/api/drive/items/${FOLDER}/rename`, { name: "x" })).status).toBe(200);
+    expect(calls.at(-1)).toEqual({ method: "rename", args: [CALLER, FOLDER, "x"] });
     const n = calls.length;
-    expect((await call("POST", `/api/drive/items/${FOLDER}/rename`, { name: "x" })).status).toBe(400);
     expect((await call("POST", `/api/drive/items/${FOLDER}/purge`, {})).status).toBe(404);
     expect((await call("POST", `/api/drive/items/${FILE}/move`, { folder: "nope" })).status).toBe(400);
     expect((await call("POST", `/api/drive/items/${FILE}/move`, {})).status).toBe(400);
@@ -283,11 +303,19 @@ describe("/api/drive", () => {
     expect((await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "link", days: 365 }, role: "viewer" })).status).toBe(400);
     expect((await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "agent", id: "x" }, role: "viewer" })).status).toBe(400);
     expect((await call("POST", `/api/drive/items/${FILE}/shares`, { to: { kind: "workspace" }, role: "owner" })).status).toBe(400);
-    // A link opens a file only: a folder behind one could never be read, so none is made.
-    expect((await call("POST", `/api/drive/items/${FOLDER}/shares`, { to: { kind: "link", days: 7 }, role: "viewer" })).status).toBe(400);
+    // Replacement links only apply to files.
+    expect((await call("POST", `/api/drive/items/${FOLDER}/shares`, { to: { kind: "link", days: 7 }, role: "editor" })).status).toBe(400);
     expect(calls.length).toBe(n);
     await call("POST", `/api/drive/shares/${SHARE}/revoke`, {});
     expect(calls.at(-1)).toEqual({ method: "unshare", args: [CALLER, SHARE] });
+  });
+
+  it("opens read-only folder links on the trusted Web origin", async () => {
+    const token = "dfv_" + "k".repeat(40);
+    const { DRIVE } = setup({ share: () => ok({ shareId: SHARE, linkUrl: "/r/" + token }) });
+    const { call } = await harness(DRIVE);
+    const link = await call("POST", `/api/drive/items/${FOLDER}/shares`, { to: { kind: "link", days: 7 }, role: "viewer" });
+    expect(link.body).toMatchObject({ linkUrl: ORIGIN + "/r/" + token, share: { kind: "link", role: "viewer" } });
   });
 
   it("says where each search result lives, so Move opens in its space and folder", async () => {
@@ -608,5 +636,100 @@ describe("activity, edit links, Stored and open with (ADR 0053 decisions 23 to 2
     const start = await req("POST", `/api/requests/${EDIT}/uploads`, { name: "Plan v2.md", bytes: 2 });
     expect(start.status).toBe(201);
     expect(calls.at(-1)).toEqual({ method: "startEditUpload", args: [{ token: EDIT, address: "203.0.113.9" }, { bytes: 2 }] });
+  });
+});
+
+describe("Files web routes", () => {
+  it("only accepts known folder colors and complete layout settings", async () => {
+    const settings = { layout: "grid", sort: "size", ascending: false } as const;
+    const { DRIVE, calls } = setup({ preference: () => ok(null), display: () => ok(settings) });
+    const { call } = await harness(DRIVE);
+    const color = (id: string, color: unknown) => call("POST", "/api/drive/items/" + id + "/preference", { action: { color } });
+    expect((await color(FOLDER, "teal")).status).toBe(200);
+    expect(calls.at(-1)).toEqual({ method: "preference", args: [CALLER, FOLDER, { color: "teal" }] });
+    expect((await color(FOLDER, null)).status).toBe(200);
+    expect((await call("GET", "/api/drive/display")).body).toEqual(settings);
+    expect((await call("POST", "/api/drive/display", settings)).body).toEqual(settings);
+    expect(calls.at(-1)).toEqual({ method: "display", args: [CALLER, settings] });
+    const n = calls.length;
+    expect((await color(FOLDER, "#777")).status).toBe(400);
+    expect((await color(FILE, "blue")).status).toBe(400);
+    for (const changes of [{ sort: "other" }, { layout: "tiles" }, { ascending: 1 }])
+      expect((await call("POST", "/api/drive/display", { ...settings, ...changes })).status).toBe(400);
+    expect(calls).toHaveLength(n);
+  });
+
+  it("maps collections, per-user preferences, limits, versions and plans", async () => {
+    const { DRIVE, calls } = setup({
+      library: () => ok({ folder: null, folders: [], files: [file()], readOnly: [FILE], preferences: { [FILE]: { starred: true } }, cursor: "100" }),
+      preference: () => ok(null),
+      usage: () => ({ bytes: 10, quota: 100, reservedBytes: 20, maxFileBytes: 40, freeBytes: 5, microsPerGiBMonth: 20000, writesHeld: false }),
+      planBulk: () => ok({ count: 1, plan: "p", digest: "abc", unchanged: 0, refused: 0 }),
+    });
+    const { call } = await harness(DRIVE);
+    const listing = await call("GET", "/api/drive?view=search&q=plan&cursor=10");
+    expect(listing.body).toMatchObject({ items: [{ id: FILE, versionId: VER, mediaType: "text/markdown", starred: true, readOnly: true }], cursor: "100" });
+    expect(calls[0]).toMatchObject({ method: "library", args: [CALLER, { view: "search", query: "plan", cursor: "10" }] });
+    expect((await call("POST", "/api/drive/items/" + FILE + "/preference", { action: "star" })).status).toBe(200);
+    expect(calls.at(-1)).toEqual({ method: "preference", args: [CALLER, FILE, "star"] });
+    expect((await call("GET", "/api/drive/usage")).body).toMatchObject({ reservedBytes: 20, freeBytes: 5, maxFileBytes: 40, writesHeld: false });
+    expect((await call("POST", "/api/drive/plans/bulk", { op: "move", files: [FILE], folder: FOLDER })).status).toBe(200);
+    expect(calls.at(-1)).toEqual({ method: "planBulk", args: [CALLER, { op: "move", files: [FILE], folderId: FOLDER }] });
+    const n = calls.length;
+    for (const url of ["?view=home", "?view=trash&folder=" + FOLDER, "?view=recent&trash=1", "/archive?file=" + FOLDER])
+      expect((await call("GET", "/api/drive" + url)).status).toBe(400);
+    expect((await call("POST", "/api/drive/plans/bulk", { op: "trash", files: Array(101).fill(FILE) })).status).toBe(400);
+    expect((await call("POST", "/api/drive/items/" + FILE + "/preference", { action: "all" })).status).toBe(400);
+    expect((await call("POST", "/api/drive/uploads", { name: "x", bytes: 1, baseVersionId: VER })).status).toBe(400);
+    expect(calls).toHaveLength(n);
+  });
+  it("passes a media response and a batch ZIP through RPC without JSON buffering", async () => {
+    const { DRIVE, calls } = setup({
+      content: () => ok(new Response("234", { status: 206, headers: { "content-range": "bytes 2-4/12" } })),
+      archive: () => ok(new Response("archive", { headers: { "content-type": "application/zip" } })),
+    });
+    const { env } = await harness(DRIVE);
+    const cookie = SESSION_COOKIE + "=" + await seal(await sealKey(KEY), SESSION_COOKIE, { sid: record.sid, sub: record.sub }, 600);
+    const get = (url: string) => worker.fetch(new Request(ORIGIN + "/api/drive/" + url, { headers: { cookie, range: "bytes=2-4" } }), env);
+    const media = await get("files/" + FILE + "/content?v=" + VER + "&download=1");
+    expect(media.status).toBe(206);
+    expect(media.headers.get("content-range")).toBe("bytes 2-4/12");
+    expect(await media.text()).toBe("234");
+    expect(calls.at(-1)).toEqual({ method: "content", args: [CALLER, FILE, { versionId: VER, range: "bytes=2-4", download: true }] });
+    expect((await get("archive?file=" + FILE)).headers.get("content-type")).toBe("application/zip");
+    expect(calls.at(-1)).toEqual({ method: "archive", args: [CALLER, [FILE]] });
+    expect(await (await get("archive?file=" + FILE + "&folder=" + FOLDER + "&check=1")).json()).toEqual({ ready: true });
+    expect(calls.at(-1)).toEqual({ method: "archive", args: [CALLER, [FILE, FOLDER]] });
+  });
+  it("prevents a transfer from following a person to a different workspace", async () => {
+    const { DRIVE } = setup();
+    const original = await harness(DRIVE);
+    const other = await harness(DRIVE, { ...record, org: { ...record.org!, id: "org_two" } });
+    const t = await original.call("POST", "/api/drive/uploads", { name: "notes", bytes: 10 });
+    expect((await other.call("GET", "/api/drive/uploads/" + t.body!.handle)).status).toBe(404);
+  });
+  it("verifies picker target twice and releases only minimal, pinned metadata", async () => {
+    const { driveApi } = await import("../worker/drive");
+    const source = file({ orgId: "org_1" });
+    const { DRIVE, calls } = setup({ get: () => ok(source), attach: () => ok({ ...source, name: "Attached copy" }) });
+    const target = { app: "notes", origin: "https://notes.example.com", workspace: "org_1", mode: "reference" as const };
+    const selected = { id: FILE, versionId: VER };
+    const url = new URL(ORIGIN + "/api/drive/picker");
+    let connected = true;
+    const ask = (input: unknown) => driveApi(new Request(url, { method: "POST", body: JSON.stringify(input) }), DRIVE, record, url, KEY, undefined, undefined,
+      async (v) => connected ? { ...v, name: "Notes" } : null);
+    expect(await (await ask(target))!.json()).toEqual({ ...target, name: "Notes" });
+    expect(calls).toHaveLength(0);
+    connected = false;
+    expect((await ask({ ...target, file: selected }))!.status).toBe(403);
+    connected = true;
+    for (const bad of [{ origin: target.origin + "/redirect" }, { workspace: "unrelated" }, { mode: "full" }, { origin: "*" }])
+      expect((await ask({ ...target, file: selected, ...bad }))!.status).toBe(403);
+    expect(calls).toHaveLength(0);
+    const ref = await (await ask({ ...target, file: selected }))!.json();
+    expect(ref).toEqual({ ...target, name: "Notes", file: { ...selected, urn: source.urn, name: source.name, bytes: source.bytes, mediaType: source.mediaType } });
+    expect((await ask({ ...target, file: { ...selected, versionId: "ver_xxxxxxxxxxxxxxxx" } }))!.status).toBe(409);
+    expect((await ask({ ...target, mode: "copy", file: selected }))!.status).toBe(200);
+    expect(calls.at(-1)).toEqual({ method: "attach", args: [CALLER, FILE, VER, target.app] });
   });
 });

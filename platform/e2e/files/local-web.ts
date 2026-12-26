@@ -1,0 +1,80 @@
+// Loopback integration fixture. Imported only by the e2e config. Production
+// session verification and Files routes run unchanged. The identity provider,
+// members directory, unrelated panels and other workspace products are stubs.
+import web, { type Env, SESSION_COOKIE } from "../../apps/web/worker/index";
+import { driveApi } from "../../apps/web/worker/drive";
+import { seal, sealKey } from "../../apps/web/worker/seal";
+import { memoryStorage, type SessionRecord, Vault } from "../../apps/web/worker/vault";
+
+const key = btoa(String.fromCharCode(...new Uint8Array(32).fill(11)));
+const identity = (which: string | null): SessionRecord => {
+  const who = which === "member" ? "Lena" : which === "other" ? "Eli" : "Robin";
+  const personal = which === "personal";
+  const workspace = which === "other" ? "two" : personal ? "personal" : "studio";
+  return {
+    sub: "usr_" + who.toLowerCase(),
+    sid: "session_" + who + "_" + workspace,
+    name: who,
+    email: who.toLowerCase() + "@example.test",
+    createdAt: Date.now(),
+    refreshToken: "local-fixture",
+    org: {
+      id: "org_" + workspace,
+      name: personal ? "Robin’s files" : "Studio",
+      slug: personal ? "p-123456789012" : workspace,
+      role: which === "member" ? "member" : "owner",
+      personal,
+    },
+  };
+};
+
+export default {
+  async fetch(request: Request, env: Env & { TEST_ONLY: string; STORE: Fetcher }) {
+    const url = new URL(request.url);
+    if (env.TEST_ONLY !== "files-loopback" || !["127.0.0.1", "localhost"].includes(url.hostname)) return new Response(null, { status: 404 });
+    const path = url.pathname;
+    if (path === "/api/test-only/ready") return new Response("files-loopback");
+    if (/^\/(?:z|l|c)\//.test(path)) return env.STORE.fetch(request);
+    if (!path.startsWith("/api/") && !path.startsWith("/r/")) return env.ASSETS.fetch(request);
+    const person = request.headers.get("x-fixture-person");
+    const record = identity(person);
+    if (path === "/api/members")
+      return Response.json({
+        teams: [],
+        members: [identity(null), identity("member")].map((r) => ({
+          id: r.sub,
+          name: r.name,
+          email: r.email,
+          teams: [],
+          role: r.org?.role,
+          status: "active",
+        })),
+      });
+    if (path === "/api/agents") return Response.json([]);
+    if (!path.startsWith("/r/") && !/^\/api\/(session|drive|requests)(\/|$)/.test(path))
+      return Response.json({ error: "pending", waitingOn: "Unrelated test surface" }, { status: 501 });
+    if (path === "/api/drive/picker") {
+      if (person === "guest") return new Response(null, { status: 401 });
+      if (request.method !== "POST" || request.headers.get("origin") !== url.origin) return new Response(null, { status: 403 });
+      const response = await driveApi(request, env.DRIVE, record, url, key, undefined, undefined, async (target) =>
+        target.app === "notes" && target.workspace === "org_studio" && target.origin === "https://notes.example.test"
+          ? { ...target, name: "Notes" }
+          : null,
+      );
+      return response ?? new Response(null, { status: 404 });
+    }
+    const vault = new Vault(memoryStorage(), async () => ({ error: "invalid_grant" }));
+    await vault.create(record);
+    const fixture = {
+      ...env,
+      APP_ORIGIN: url.origin,
+      SESSION_KEY: key,
+      VAULT: { idFromName: (s: string) => s, get: () => vault },
+    } as unknown as Env;
+    const headers = new Headers(request.headers);
+    headers.delete("cookie");
+    if (person !== "guest")
+      headers.set("cookie", SESSION_COOKIE + "=" + (await seal(await sealKey(key), SESSION_COOKIE, { sid: record.sid, sub: record.sub }, 600)));
+    return web.fetch(new Request(request, { headers }), fixture);
+  },
+};

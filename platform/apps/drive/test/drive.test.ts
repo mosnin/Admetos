@@ -470,8 +470,8 @@ describe("a personal Drive", () => {
   it("exists on first touch with the personal quota and no setup", async () => {
     const w = world();
     const me = person(ADA, "owner", PERSONAL_ORG, { personal: true });
-    expect(await listFolder(w.drive, me, {})).toEqual({ folder: null, folders: [], files: [] });
-    expect(await usage(w.drive, me)).toEqual({ bytes: 0, quota: DRIVE_DEFAULT_QUOTA.personal, freeBytes: DRIVE_FREE_BYTES, editLinks: false, editLinkCount: 0 });
+    expect(await listFolder(w.drive, me, {})).toEqual({ folder: null, writable: true, folders: [], files: [] });
+    expect(await usage(w.drive, me)).toEqual({ bytes: 0, quota: DRIVE_DEFAULT_QUOTA.personal, freeBytes: DRIVE_FREE_BYTES, maxFileBytes: 5 * 1024 ** 3, writesHeld: false, reservedBytes: 0, microsPerGiBMonth: 20000, editLinks: false, editLinkCount: 0 });
     await writeFile(w.drive, me, { name: "hello.txt", bytes: text("hi") });
     expect(w.usageRow(PERSONAL_ORG)).toMatchObject({ personal: 1, used_bytes: 2 });
   });

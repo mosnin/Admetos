@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { DRIVE_APP_SCOPE, DRIVE_INDEX_TEXT_BYTES, DRIVE_PART_BYTES, DriveSpace, isAgentToken, parseScopes, parseUrn, type AccessTokenClaims, type AgentTokenClaims } from "@admetos/contracts";
+import { DRIVE_APP_SCOPE, DRIVE_INDEX_TEXT_BYTES, DRIVE_PART_BYTES, DriveFileId, DriveFolderId, DriveVersionId, DriveName, DriveSpace, TeamId, isAgentToken, parseScopes, parseUrn, type AccessTokenClaims, type AgentTokenClaims } from "@admetos/contracts";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { addressBucket, memoryLimiter, type Limit, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { createLogger, errorFields, setLogFields } from "@admetos/sdk/trace";
@@ -10,6 +10,12 @@ import {
   completeRequestUpload,
   completeUpload,
   DriveError,
+  createFolder,
+  listFolder,
+  canRead,
+  usage,
+  search,
+  streamContent,
   fileRequest,
   getFile,
   purge,
@@ -34,10 +40,11 @@ import {
   type Drive,
   type Principal,
 } from "./drive.js";
+import { library } from "./library.js";
 import { handleRpc } from "./mcp.js";
 import { DEFAULT_REQUEST_LIMITS, takeRequest, type RequestLimits } from "./request-limits.js";
 import { THUMBNAIL_TYPE } from "./preview.js";
-import { servesInline } from "./sniff.js";
+import { contentResponse, parseRange } from "./content.js";
 import { activityTarget } from "./service.js";
 
 const log = createLogger("drive");
@@ -104,6 +111,7 @@ const StartBody = z
     bytes: z.number().int().min(0),
     mediaType: z.string().max(100).optional(),
     replace: z.string().max(256).optional(),
+    baseVersionId: DriveVersionId.optional(),
   })
   .strict();
 
@@ -113,22 +121,26 @@ function idFrom(v: string | undefined): string | undefined {
   return v.startsWith("urn:") ? parseUrn(v)?.id : v;
 }
 
-/** `bytes=a-b`, `bytes=a-`, `bytes=-n` for a file of `size`; null when absent or unsatisfiable (the whole file is sent). */
-export function parseRange(header: string | undefined, size: number): { offset: number; length: number } | null {
-  const m = /^bytes=(\d*)-(\d*)$/.exec(header ?? "");
-  if (!m || (!m[1] && !m[2]) || size === 0) return null;
-  let start: number;
-  let end: number;
-  if (!m[1]) {
-    start = Math.max(0, size - Number(m[2]));
-    end = size - 1;
-  } else {
-    start = Number(m[1]);
-    end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
-  }
-  if (start > end || start >= size) return null;
-  return { offset: start, length: end - start + 1 };
+function checkedId(value: string, kind: "folder" | "file"): string {
+  const parsed = value.startsWith("urn:") ? parseUrn(value) : null;
+  const id = parsed?.id ?? value;
+  if ((parsed && (parsed.app !== "drive" || parsed.kind !== kind)) ||
+    !(kind === "folder" ? DriveFolderId : DriveFileId).safeParse(id).success)
+    throw new DriveError("invalid", "Invalid " + kind + " id");
+  return id;
 }
+
+function listingSpace(p: Principal, space?: string): DriveSpace | undefined {
+  if (!space || space === "workspace") return undefined;
+  if (p.kind === "person" && space === "private") return { kind: "private", userId: p.userId };
+  if (p.kind !== "app" && space.startsWith("team:")) {
+    const team = TeamId.safeParse(space.slice(5));
+    if (team.success) return { kind: "team", teamId: team.data };
+  }
+  throw new DriveError("invalid", "Unknown space");
+}
+
+export { parseRange } from "./content.js";
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, PUT, POST, DELETE, OPTIONS", "access-control-allow-headers": "authorization, content-type, range", "access-control-max-age": "600" };
 
@@ -236,23 +248,7 @@ export function createApp(deps: Deps) {
 
   /** Bytes out: the stored type only for types a browser shows safely; everything else downloads, sandboxed. */
   function serve(c: Context, r: { file: { name: string }; object: { body: ReadableStream<Uint8Array>; size: number }; mediaType: string; bytes: number }, range: { offset: number; length: number } | null, opts: { download?: boolean; cache: string }) {
-    const inline = !opts.download && servesInline(r.mediaType);
-    const headers: Record<string, string> = {
-      "content-type": inline ? r.mediaType : "application/octet-stream",
-      "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(r.file.name)}`,
-      "x-content-type-options": "nosniff",
-      "content-security-policy": "default-src 'none'; sandbox",
-      "accept-ranges": "bytes",
-      "cache-control": opts.cache,
-      ...CORS,
-    };
-    if (range) {
-      headers["content-range"] = `bytes ${range.offset}-${range.offset + range.length - 1}/${r.bytes}`;
-      headers["content-length"] = String(range.length);
-      return new Response(r.object.body, { status: 206, headers });
-    }
-    headers["content-length"] = String(r.bytes);
-    return new Response(r.object.body, { status: 200, headers });
+    return contentResponse(r, range, { ...opts, cors: CORS });
   }
 
   app.get("/healthz", (c) => c.text("ok"));
@@ -287,7 +283,9 @@ export function createApp(deps: Deps) {
       const body = StartBody.safeParse(await json(c));
       if (!body.success) throw new DriveError("invalid", "Send { name, bytes, folder?, space?, mediaType?, replace? }");
       const b = body.data;
-      const ticket = await startUpload(d, p, { ...(b.space ? { space: b.space } : {}), folderId: idFrom(b.folder) ?? null, name: b.name, bytes: b.bytes, mediaType: b.mediaType, replaceFileId: idFrom(b.replace) });
+      const folderId = b.folder === undefined ? null : checkedId(b.folder, "folder");
+      const replaceFileId = b.replace === undefined ? undefined : checkedId(b.replace, "file");
+      const ticket = await startUpload(d, p, { ...(b.space ? { space: b.space } : {}), folderId, name: b.name, bytes: b.bytes, mediaType: b.mediaType, replaceFileId, baseVersionId: b.baseVersionId });
       c.header("cache-control", "no-store");
       return c.json(ticket, 201);
     } catch (err) {
@@ -332,7 +330,7 @@ export function createApp(deps: Deps) {
     const token = uploadToken(c);
     if (!token) return c.json({ error: "not_found", message: "No such upload" }, 404);
     try {
-      return c.json(await completeUpload(d, c.req.param("id"), token));
+      return c.json(await completeUpload(d, c.req.param("id"), token, "reject"));
     } catch (err) {
       return failed(c, err);
     }
@@ -351,6 +349,59 @@ export function createApp(deps: Deps) {
   });
 
   // ---- files -------------------------------------------------------------------
+
+  // Product APIs use the same principal and visibility rules as MCP. An
+  // installation sees its attachment root, never a member's library.
+  app.get("/v1/files", async (c) => {
+    const p = await caller(c);
+    if (p instanceof Response) return p;
+    try {
+      if (!canRead(p)) throw new DriveError("forbidden", "Files access is required");
+      c.header("cache-control", "no-store");
+      const folder = c.req.query("folder");
+      const q = c.req.query("q");
+      const cursor = c.req.query("cursor");
+      if (q !== undefined) {
+        if (!q.trim() || q.length > 200 || folder !== undefined || c.req.query("space") || c.req.query("trash"))
+          throw new DriveError("invalid", "Pass a search string of up to 200 characters");
+        if (p.kind === "person") {
+          const page = await library(d, p, { view: "search", query: q, cursor });
+          // No personal stars, recents or unrelated account settings.
+          return c.json({ folder: null, folders: page.folders, files: page.files, order: page.order, cursor: page.cursor, readOnly: page.readOnly });
+        }
+        if (cursor) throw new DriveError("invalid", "No next page");
+        return c.json({ folder: null, folders: [], files: await search(d, p, q, { limit: 50 }) });
+      }
+      const at = { folderId: folder === undefined ? null : checkedId(folder, "folder"), space: listingSpace(p, c.req.query("space")), trashed: c.req.query("trash") === "1" };
+      const listing = await listFolder(d, p, at, { cursor });
+      return c.json({ ...listing, files: listing.files.filter((f) => f.scan === "clean") });
+    } catch (err) { return failed(c, err); }
+  });
+
+  app.post("/v1/folders", async (c) => {
+    const p = await caller(c);
+    if (p instanceof Response) return p;
+    try {
+      const input = z.object({ name: DriveName, parent: z.string().max(256).nullish(), space: z.string().max(80).optional() }).strict().safeParse(await json(c));
+      if (!input.success) throw new DriveError("invalid", "Pass a name, optional parent and space");
+      const { name, parent, space } = input.data;
+      const parentId = parent == null ? null : checkedId(parent, "folder");
+      c.header("cache-control", "no-store");
+      return c.json(await createFolder(d, p, { name, parentId, space: listingSpace(p, space) }), 201);
+    } catch (err) { return failed(c, err); }
+  });
+
+  app.get("/v1/usage", async (c) => {
+    const p = await caller(c);
+    if (p instanceof Response) return p;
+    if (p.kind !== "person" || !canRead(p)) return c.json({ error: "forbidden" }, 403);
+    const u = await usage(d, p);
+    c.header("cache-control", "no-store");
+    return c.json({
+bytes: u.bytes, reservedBytes: u.reservedBytes, quota: u.quota, maxFileBytes: u.maxFileBytes,
+      writesHeld: u.writesHeld, freeBytes: u.freeBytes, microsPerGiBMonth: u.microsPerGiBMonth
+});
+  });
 
   app.get("/v1/files/:id", async (c) => {
     const p = await caller(c);
@@ -403,6 +454,11 @@ export function createApp(deps: Deps) {
     if (p instanceof Response) return p;
     try {
       const id = idFrom(c.req.param("id")) ?? "";
+      const version = c.req.query("version");
+      if (version !== undefined) {
+        if (!DriveVersionId.safeParse(version).success) throw new DriveError("invalid", "Invalid version");
+        return await streamContent(d, p, id, { versionId: version, download: c.req.query("download") === "1", range: c.req.header("range") });
+      }
       const meta = await getFile(d, p, id);
       const range = parseRange(c.req.header("range"), meta.file.bytes);
       const r = await readContent(d, p, id, range ? { range } : {});

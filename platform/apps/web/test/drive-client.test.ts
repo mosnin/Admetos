@@ -262,9 +262,14 @@ describe("the fake Drive", () => {
     expect((await c.drive({ space: "private" })).items.map((d) => d.id)).toEqual([mine.id]);
   });
 
-  it("lists a folder's grants, and links only files", async () => {
+  it("lists folder grants and lets visitors view but never replace folder contents", async () => {
     const c = fakeClient("org");
-    await expect(c.driveShare("fld_reports", { kind: "link", days: 7 }, "viewer")).rejects.toMatchObject({ code: "invalid" });
+    const view = await c.driveShare("fld_reports", { kind: "link", days: 7 }, "viewer");
+    const token = view.linkUrl!.split("/").at(-1)!;
+    expect((await c.folderLink(token)).path[0]?.id).toBe("fld_reports");
+    await c.driveUnshare(view.share.id);
+    await expect(c.folderLink(token)).rejects.toMatchObject({ code: "not_found" });
+    await expect(c.driveShare("fld_reports", { kind: "link", days: 7 }, "editor")).rejects.toMatchObject({ code: "invalid" });
     const r = await c.driveShare("fld_reports", { kind: "person", id: "usr_eli" }, "editor");
     expect((await c.driveFolderShares("fld_reports")).map((s) => s.id)).toContain(r.share.id);
     await c.driveUnshare(r.share.id);

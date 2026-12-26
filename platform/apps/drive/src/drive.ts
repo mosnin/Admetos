@@ -12,6 +12,11 @@ import {
   DRIVE_EVENT_DATA,
   DRIVE_EVENT_TYPES,
   DRIVE_FREE_BYTES,
+  DRIVE_MICROS_PER_GIB_MONTH,
+  type DriveReadOptions,
+  type FilesTransfers,
+  type ResumeTransfer,
+  type DriveUsage,
   DRIVE_INDEX_TEXT_BYTES,
   DRIVE_MAX_DEPTH,
   DRIVE_MAX_FILE_BYTES,
@@ -53,6 +58,7 @@ import { pdfText } from "./pdftext.js";
 import { PREVIEW_MAX_BYTES, PREVIEW_TEXT_CHARS, previewKey, THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, type Thumbnailer } from "./preview.js";
 import { isImage, isText, sniff } from "./sniff.js";
 import type { FullTextIndex, SemanticIndex } from "./search.js";
+import { contentResponse, parseRange } from "./content.js";
 import { zipStream } from "./zip.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha256Hex } from "./util.js";
 
@@ -104,7 +110,7 @@ const VIEWER = 1;
  * change, which asks for an editor, is refused by the same check that grants it.
  */
 const KEEPER = 2;
-const EDITOR = 3;
+export const EDITOR = 3;
 const MANAGER = 4;
 const ROLE_LEVEL: Record<DriveRole, number> = { viewer: VIEWER, editor: EDITOR };
 
@@ -112,7 +118,7 @@ export function actorOf(p: Principal): Actor {
   return p.kind === "person" ? { type: "user", id: p.userId } : p.kind === "agent" ? { type: "agent", id: p.agentId } : { type: "app", id: p.appId };
 }
 
-function canRead(p: Principal): boolean {
+export function canRead(p: Principal): boolean {
   return p.kind === "app" ? true : p.scopes.includes(DRIVE_READ_SCOPE) || p.scopes.includes(DRIVE_WRITE_SCOPE);
 }
 function canWrite(p: Principal): boolean {
@@ -155,7 +161,11 @@ interface FolderRow {
   parent_id: string | null;
   name: string;
   trashed_at: number | null;
+  trashed_via: string | null;
   created_at: number;
+  updated_at?: number | null;
+  created_by_type: "user" | "agent" | "app";
+  created_by: string;
   remember_by?: string | null;
 }
 interface UploadRow {
@@ -169,7 +179,9 @@ interface UploadRow {
   declared_type: string | null;
   bytes: number;
   parts: number;
+  parts_revision: number;
   replace_file_id: string | null;
+  base_version_id: string | null;
   file_id: string;
   version_id: string;
   object_key: string;
@@ -215,7 +227,7 @@ export function fileView(r: FileRow): DriveFile {
   };
 }
 function folderView(r: FolderRow): DriveFolder {
-  return { id: r.id, urn: driveUrn("folder", r.id), orgId: r.org_id, space: spaceOf(r.space_kind, r.space_ref), parentId: r.parent_id, name: r.name, trashedAt: r.trashed_at === null ? null : iso(r.trashed_at), createdAt: iso(r.created_at), ...(r.remember_by ? { remembered: true as const } : {}) };
+  return { id: r.id, urn: driveUrn("folder", r.id), orgId: r.org_id, space: spaceOf(r.space_kind, r.space_ref), parentId: r.parent_id, name: r.name, trashedAt: r.trashed_at === null ? null : iso(r.trashed_at), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at ?? r.created_at), createdBy: { type: r.created_by_type, id: r.created_by }, ...(r.remember_by ? { remembered: true as const } : {}) };
 }
 
 // ---- statements ------------------------------------------------------------
@@ -308,7 +320,9 @@ async function levelOn(d: Drive, p: Principal, node: Node): Promise<number> {
       if (node.space_kind === "workspace") base = EDITOR;
     } else if (node.space_kind === "app" && node.space_ref === p.appId) base = MANAGER;
   }
-  if (base === MANAGER || p.kind === "app") return base;
+  // No share grants more than EDITOR, so there is no reason to walk the
+  // parent chain for a workspace member or another existing editor.
+  if (base >= EDITOR || p.kind === "app") return base;
   const targets = [node.id, ...(await ancestors(d, node.parent)).map((f) => f.id)];
   const marks = targets.map(() => "?").join(",");
   const { results } = await d.db
@@ -330,10 +344,10 @@ const fileNode = (f: FileRow): Node => ({ kind: "file", id: f.id, org_id: f.org_
 const folderNode = (f: FolderRow): Node => ({ kind: "folder", id: f.id, org_id: f.org_id, space_kind: f.space_kind, space_ref: f.space_ref, parent: f.parent_id });
 
 async function fileRow(d: Drive, id: string): Promise<FileRow | null> {
-  return d.db.prepare("SELECT * FROM file WHERE id = ?").bind(id).first<FileRow>();
+  return d.db.prepare("SELECT * FROM file WHERE id = ? AND NOT EXISTS (SELECT 1 FROM file_deletion WHERE target_id=file.id)").bind(id).first<FileRow>();
 }
 async function folderRow(d: Drive, id: string): Promise<FolderRow | null> {
-  return d.db.prepare("SELECT * FROM folder WHERE id = ?").bind(id).first<FolderRow>();
+  return d.db.prepare("SELECT * FROM folder WHERE id = ? AND NOT EXISTS (SELECT 1 FROM file_deletion WHERE target_id=folder.id)").bind(id).first<FolderRow>();
 }
 
 /** The file, if `p` reaches it at `need` or better. Anything less is "not found": existence is information. */
@@ -356,7 +370,7 @@ async function folderFor(d: Drive, p: Principal, id: string, need: number): Prom
 
 /** The space `p` writes into when it names `space` and `folderId`, checked. An app always writes into its own. */
 async function placeFor(d: Drive, p: Principal, space: DriveSpace | undefined, folderId: string | null): Promise<{ kind: FileRow["space_kind"]; ref: string; folderId: string | null }> {
-  if (!canWrite(p)) throw new DriveError("forbidden", "This token cannot write to Drive");
+  if (!canWrite(p)) throw new DriveError("forbidden", "This token cannot write to Files");
   if (folderId) {
     const { folder } = await folderFor(d, p, folderId, EDITOR);
     if (folder.trashed_at !== null) throw new DriveError("conflict", "That folder is in the trash");
@@ -412,7 +426,7 @@ async function reserve(d: Drive, orgId: string, bytes: number): Promise<void> {
   if (r.meta.changes) return;
   const u = await d.db.prepare("SELECT used_bytes, reserved_bytes, quota_bytes, writes_held, deleting FROM org_usage WHERE org_id = ?").bind(orgId).first<{ used_bytes: number; reserved_bytes: number; quota_bytes: number; writes_held: number; deleting: number }>();
   if (!u || u.deleting) throw new DriveError("not_found", "This workspace is being deleted");
-  if (u.used_bytes + u.reserved_bytes + bytes > u.quota_bytes) throw new DriveError("quota_exceeded", "This workspace's Drive is full");
+  if (u.used_bytes + u.reserved_bytes + bytes > u.quota_bytes) throw new DriveError("quota_exceeded", "This workspace has reached its storage limit");
   throw new DriveError("payment_required", "Storage past the free allowance needs a wallet balance");
 }
 function releaseStmt(d: Drive, orgId: string, bytes: number): D1PreparedStatement {
@@ -422,7 +436,7 @@ function releaseStmt(d: Drive, orgId: string, bytes: number): D1PreparedStatemen
 export async function startUpload(
   d: Drive,
   p: Principal,
-  input: { space?: DriveSpace; folderId?: string | null; name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined },
+  input: { space?: DriveSpace; folderId?: string | null; name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; resumable?: boolean },
 ): Promise<DriveUploadTicket> {
   const name = DriveName.safeParse(input.name);
   if (!name.success) throw new DriveError("invalid", "A file needs a name without slashes");
@@ -431,8 +445,10 @@ export async function startUpload(
   await ensureOrg(d, p.orgId, p.kind !== "agent" && p.personal);
   let place: { kind: FileRow["space_kind"]; ref: string; folderId: string | null };
   let fileId: string;
+  if (input.baseVersionId && !input.replaceFileId) throw new DriveError("invalid", "Only replacements can name a base version");
   if (input.replaceFileId) {
     const { file } = await fileFor(d, p, input.replaceFileId, EDITOR);
+    if (input.baseVersionId && file.version_id !== input.baseVersionId) throw new DriveError("conflict", "The file has changed");
     if (file.trashed_at !== null) throw new DriveError("conflict", "That file is in the trash");
     place = { kind: file.space_kind, ref: file.space_ref, folderId: file.folder_id };
     fileId = file.id;
@@ -440,7 +456,7 @@ export async function startUpload(
     place = await placeFor(d, p, input.space, input.folderId ?? null);
     fileId = newId("fil");
   }
-  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, [], p.kind === "person" ? p.role : null);
+  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId, baseVersionId: input.baseVersionId, resumable: !!input.resumable && p.kind === "person" && !input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, [], p.kind === "person" ? p.role : null);
 }
 
 /**
@@ -452,7 +468,7 @@ async function openUpload(
   orgId: string,
   place: { kind: FileRow["space_kind"]; ref: string; folderId: string | null },
   fileId: string,
-  input: { name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined },
+  input: { name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; resumable?: boolean },
   actor: Actor,
   urlBase: string,
   release: D1PreparedStatement[] = [],
@@ -474,12 +490,13 @@ async function openUpload(
     if (parts > 1) storeUpload = await d.blobs.createMultipart(key, "application/octet-stream");
     await d.db
       .prepare(
-        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?)`,
       )
-      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000)
+      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000, input.resumable ? 1 : 0)
       .run();
   } catch (err) {
+    if (storeUpload) await d.blobs.abortMultipart(key, storeUpload).catch(() => undefined);
     await d.db.batch([releaseStmt(d, orgId, input.bytes), ...release]);
     throw err;
   }
@@ -524,12 +541,45 @@ async function storePart(d: Drive, u: UploadRow, n: number, bytes: Uint8Array): 
   if (!Number.isInteger(n) || n < 1 || n > u.parts) throw new DriveError("invalid", `Parts are numbered 1 to ${u.parts}`);
   const want = n < u.parts ? DRIVE_PART_BYTES : u.bytes - DRIVE_PART_BYTES * (u.parts - 1);
   if (bytes.length !== want) throw new DriveError("invalid", `Part ${n} must be exactly ${want} bytes`);
-  const etag = u.parts === 1 ? "single" : await d.blobs.uploadPart(u.object_key, u.store_upload_id!, n, bytes);
-  if (u.parts === 1) await d.blobs.put(u.object_key, bytes, "application/octet-stream");
-  const stmts = [d.db.prepare("INSERT INTO upload_part (upload_id, n, etag, bytes, sha256) VALUES (?, ?, ?, ?, ?) ON CONFLICT (upload_id, n) DO UPDATE SET etag = excluded.etag, bytes = excluded.bytes, sha256 = excluded.sha256").bind(id, n, etag, bytes.length, await sha256Bytes(bytes))];
-  if (n === 1) stmts.push(d.db.prepare("UPDATE upload SET head_hex = ? WHERE id = ?").bind(hex(bytes.subarray(0, 512)), id));
-  await d.db.batch(stmts);
-  return { n, bytes: bytes.length };
+  const claim = newId("wrt");
+  const now = d.now();
+  // Claim before touching R2. Retrying a previously acknowledged part makes
+  // it incomplete again until the new bytes, digest and first bytes agree.
+  // Only a crashed writer needs the lease to expire. Failed writes release it.
+  const result = await d.db.batch([
+    d.db.prepare(`INSERT INTO upload_part (upload_id,n,etag,bytes,sha256,writing,claimed_at)
+      SELECT id,?2,'',0,'',?3,?4 FROM upload WHERE id=?1 AND status='open' AND expires_at>?4 AND token_hash=?6
+      ON CONFLICT(upload_id,n) DO UPDATE SET etag='',bytes=0,sha256='',writing=?3,claimed_at=?4
+      WHERE writing IS NULL OR claimed_at<=?5`).bind(id, n, claim, now, now - STRANDED_MS, u.token_hash),
+    d.db.prepare(`UPDATE upload SET parts_revision=parts_revision+1 WHERE id=?1 AND
+      EXISTS (SELECT 1 FROM upload_part WHERE upload_id=?1 AND n=?2 AND writing=?3)`).bind(id, n, claim),
+  ]);
+  if (!result[0]?.meta.changes) throw new DriveError("conflict", "This part is busy or its upload has closed");
+  try {
+    const etag = u.parts === 1 ? "single" : await d.blobs.uploadPart(u.object_key, u.store_upload_id!, n, bytes);
+    if (u.parts === 1) await d.blobs.put(u.object_key, bytes, "application/octet-stream");
+    const stmts = [];
+    stmts.push(d.db.prepare(`UPDATE upload SET parts_revision=parts_revision+1,head_hex=coalesce(?,head_hex)
+      WHERE id=? AND status='open' AND EXISTS (SELECT 1 FROM upload_part WHERE upload_id=? AND n=? AND writing=?)`)
+      .bind(n === 1 ? hex(bytes.subarray(0, 512)) : null, id, id, n, claim));
+    stmts.push(d.db.prepare(`UPDATE upload_part SET etag=?,bytes=?,sha256=?,writing=NULL,claimed_at=NULL
+      WHERE upload_id=? AND n=? AND writing=? AND EXISTS (SELECT 1 FROM upload WHERE id=? AND status='open')`)
+      .bind(etag, bytes.length, await sha256Bytes(bytes), id, n, claim, id));
+    const stored = await d.db.batch(stmts);
+    if (!stored.at(-1)?.meta.changes) {
+      // Cancel may have deleted the object while R2 was still receiving it.
+      // Only an aborted upload can release its key. Never delete a winner's.
+      if (u.parts === 1 && await d.db.prepare("SELECT 1 FROM upload WHERE id=? AND status='aborted'").bind(id).first()) {
+        await d.db.prepare("INSERT OR IGNORE INTO file_cleanup(kind,ref,org_id) VALUES ('object',?,?)").bind(u.object_key, u.org_id).run();
+        await releaseObjects(d, [u.object_key]).catch(() => undefined);
+      }
+      throw new DriveError("upload_closed", "This upload is closed");
+    }
+    return { n, bytes: bytes.length };
+  } catch (err) {
+    await d.db.prepare("DELETE FROM upload_part WHERE upload_id=? AND n=? AND writing=?").bind(id, n, claim).run();
+    throw err;
+  }
 }
 
 /** Where an upload stands. A completed one names its file and version: completing it again answers the same file. */
@@ -539,7 +589,7 @@ export async function uploadStatus(d: Drive, id: string, token: string): Promise
 }
 
 async function statusOf(d: Drive, u: UploadRow): Promise<{ status: string; parts: number; received: number[]; expiresAt: string }> {
-  const { results } = await d.db.prepare("SELECT n FROM upload_part WHERE upload_id = ? ORDER BY n").bind(u.id).all<{ n: number }>();
+  const { results } = await d.db.prepare("SELECT n FROM upload_part WHERE upload_id = ? AND writing IS NULL ORDER BY n").bind(u.id).all<{ n: number }>();
   return { status: u.status, parts: u.parts, received: results.map((r) => r.n), expiresAt: iso(u.expires_at) };
 }
 
@@ -547,15 +597,119 @@ export async function abortUpload(d: Drive, id: string, token: string): Promise<
   await abort(d, await uploadFor(d, id, token));
 }
 
-async function abort(d: Drive, u: UploadRow, from: "open" | "completing" = "open"): Promise<void> {
-  const r = await d.db.prepare("UPDATE upload SET status = 'aborted' WHERE id = ? AND status = ?").bind(u.id, from).run();
-  if (!r.meta.changes) return;
-  // A file request's upload gives back what it held of the request's caps, if the request is still there.
-  await d.db.batch([releaseStmt(d, u.org_id, u.bytes), ...(u.by_type === "link" ? [releaseRequestStmt(d, u.by_id, u.bytes)] : [])]);
-  if (u.parts > 1 && u.store_upload_id) await d.blobs.abortMultipart(u.object_key, u.store_upload_id).catch(() => undefined);
-  // One being completed may have put its parts together already: its object is nobody's, so it goes too.
-  if (u.parts === 1 || from === "completing") await d.blobs.delete([u.object_key]);
-  await d.db.prepare("DELETE FROM upload_part WHERE upload_id = ?").bind(u.id).run();
+async function abort(d: Drive, u: UploadRow, from: "open" | "completing" = "open", revision?: number): Promise<void> {
+  // Gate every statement on the same state in one transaction. A competing
+  // cancellation or a retried request can give back this reservation only once.
+  const where = "id=? AND status=? AND token_hash=?" + (revision !== undefined ? " AND parts_revision=?" : "");
+  const match = [u.id, from, u.token_hash, ...(revision !== undefined ? [revision] : [])];
+  const expected = "EXISTS (SELECT 1 FROM upload WHERE " + where + ")";
+  const remove = u.parts === 1 || from === "completing";
+  const writes = [
+    d.db.prepare(`UPDATE org_usage SET reserved_bytes=max(0,reserved_bytes-?) WHERE org_id=? AND ${expected}`)
+      .bind(u.bytes, u.org_id, ...match),
+    d.db.prepare(`DELETE FROM upload_part WHERE upload_id=? AND ${expected}`).bind(u.id, ...match),
+  ];
+  if (u.by_type === "link") writes.push(
+    d.db.prepare(`UPDATE share SET used_files=max(0,used_files-1),
+      used_bytes=CASE WHEN role='upload' THEN max(0,used_bytes-?) ELSE used_bytes END
+      WHERE id=? AND role IN ('upload','editor') AND ${expected}`).bind(u.bytes, u.by_id, ...match),
+  );
+  if (remove) writes.push(d.db.prepare(`INSERT OR IGNORE INTO file_cleanup(kind,ref,org_id)
+    SELECT 'object',object_key,org_id FROM upload WHERE ${where}`).bind(...match));
+  writes.push(d.db.prepare("UPDATE upload SET status='aborted' WHERE " + where).bind(...match));
+  const result = await d.db.batch(writes);
+  if (!result.at(-1)?.meta.changes) {
+    if (revision !== undefined) throw new DriveError("conflict", "This transfer has changed");
+    return;
+  }
+  if (u.store_upload_id) await releaseMultipart(d, u);
+  if (remove) await releaseObjects(d, [u.object_key]).catch(() => undefined);
+}
+
+/** A failed abort keeps its R2 upload id for the next sweep. */
+async function releaseMultipart(d: Drive, u: UploadRow) {
+  if (!u.store_upload_id) return;
+  try {
+    await d.blobs.abortMultipart(u.object_key, u.store_upload_id);
+  } catch (err) {
+    if (!(err instanceof Error && /missing|no such|does not exist|NoSuchUpload/i.test(err.message))) return;
+  }
+  await d.db.prepare("UPDATE upload SET store_upload_id=NULL WHERE id=? AND status='aborted'").bind(u.id).run();
+}
+
+// ---- recovery for signed-in browser transfers ------------------------------------
+
+const pendingWeb = "web_resume=1 AND by_type='user' AND by_id=? AND org_id=? AND status='open' AND expires_at>? AND replace_file_id IS NULL";
+
+async function recoverable(d: Drive, p: Principal, id: string, revision: number) {
+  if (p.kind !== "person" || !canWrite(p)) throw new DriveError("forbidden", "A signed-in person is required");
+  const u = await d.db.prepare(`SELECT * FROM upload WHERE ${pendingWeb} AND id=?`).bind(p.userId, p.orgId, d.now(), id).first<UploadRow>();
+  if (!u) throw new DriveError("not_found", "No unfinished upload");
+  if (revision !== u.parts_revision) throw new DriveError("conflict", "This upload has changed");
+  return u;
+}
+
+/** Describe only destinations the uploader can still write to. No folder
+ * names or parent paths from expired grants are returned to a former editor. */
+async function transferDestination(d: Drive, p: Principal, u: UploadRow) {
+  try {
+    if (u.folder_id) {
+      const { folder } = await folderFor(d, p, u.folder_id, EDITOR);
+      return folder.trashed_at === null ? folder.name : null;
+    }
+    await placeFor(d, p, spaceOf(u.space_kind, u.space_ref), null);
+    return u.space_kind === "private" ? "Only me" : u.space_kind === "team" ? "Team files" : p.kind === "person" && p.personal ? "My files" : "Workspace";
+  } catch (e) {
+    if (e instanceof DriveError) return null;
+    throw e;
+  }
+}
+
+export async function pendingTransfers(d: Drive, p: Principal): Promise<FilesTransfers> {
+  if (p.kind !== "person" || !canWrite(p)) throw new DriveError("forbidden", "A signed-in person is required");
+  const rows = await d.db.prepare(`SELECT * FROM upload WHERE ${pendingWeb} ORDER BY created_at DESC,id LIMIT 21`)
+    .bind(p.userId, p.orgId, d.now()).all<UploadRow>();
+  const selected = rows.results.slice(0, 20);
+  if (!selected.length) return { items: [], more: false };
+  const parts = await d.db.prepare(`SELECT upload_id,n,bytes,writing IS NOT NULL AS writing,claimed_at FROM upload_part
+    WHERE upload_id IN (SELECT value FROM json_each(?)) ORDER BY upload_id,n`)
+    .bind(JSON.stringify(selected.map(r => r.id))).all<{ upload_id: string; n: number; bytes: number; writing: number; claimed_at: number | null }>();
+  const items: FilesTransfers["items"] = [];
+  for (const u of selected) {
+    const own = parts.results.filter(row => row.upload_id === u.id);
+    const received = own.filter(r => !r.writing);
+    items.push({
+      id: u.id, name: u.name, bytes: u.bytes, revision: u.parts_revision, expiresAt: iso(u.expires_at), partBytes: DRIVE_PART_BYTES,
+      received: received.map(row => row.n), receivedBytes: received.reduce((n, row) => n + row.bytes, 0),
+      busy: own.some(row => row.writing && (row.claimed_at ?? 0) > d.now() - STRANDED_MS),
+      destination: await transferDestination(d, p, u),
+    });
+  }
+  return { items, more: rows.results.length > selected.length };
+}
+
+/** Require the same user, workspace, destination permission, part snapshot,
+ * and matching bytes for all acknowledged parts. Rotate the upload handle
+ * inside the compare-and-set so an older tab cannot send or cancel it. */
+export async function resumeTransfer(d: Drive, p: Principal, input: ResumeTransfer): Promise<DriveUploadTicket> {
+  const u = await recoverable(d, p, input.id, input.revision);
+  if (!(await transferDestination(d, p, u)) || p.kind !== "person") throw new DriveError("forbidden", "The destination is unavailable");
+  const parts = await d.db.prepare("SELECT n,sha256 FROM upload_part WHERE upload_id=? AND writing IS NULL ORDER BY n")
+    .bind(u.id).all<{ n: number; sha256: string }>();
+  const expected = await sha256Hex(parts.results.map(row => row.n + "=" + row.sha256).join(","));
+  if (!constantTimeEqual(expected, input.proof)) throw new DriveError("invalid", "Select the original file");
+  const token = "dut_" + randomText(40);
+  const claimed = await d.db.prepare(`UPDATE upload SET token_hash=?,by_role=?,parts_revision=parts_revision+1
+    WHERE id=? AND token_hash=? AND parts_revision=? AND status='open' AND expires_at>?
+    AND NOT EXISTS (SELECT 1 FROM upload_part WHERE upload_id=? AND writing IS NOT NULL AND claimed_at>?)`)
+    .bind(await sha256Hex(token), p.role, u.id, u.token_hash, input.revision, d.now(), u.id, d.now() - STRANDED_MS).run();
+  if (!claimed.meta.changes) throw new DriveError("conflict", "This transfer is already active or has changed");
+  return { uploadId: u.id, token, url: d.publicUrl + "/v1/uploads/" + u.id, parts: u.parts, partBytes: DRIVE_PART_BYTES, expiresAt: iso(u.expires_at) };
+}
+
+export async function discardTransfer(d: Drive, p: Principal, id: string, revision: number) {
+  const u = await recoverable(d, p, id, revision);
+  await abort(d, u, "open", revision);
 }
 
 async function readText(d: Drive, key: string, mediaType: string, bytes: number): Promise<string | null> {
@@ -575,16 +729,20 @@ async function textOf(d: Drive, key: string, mediaType: string, bytes: number, m
 }
 
 /** Finish an upload: the file (or its new version) exists after this, scanned and indexed. A repeat answers the same file. */
-export async function completeUpload(d: Drive, id: string, token: string): Promise<DriveFile> {
+export async function completeUpload(d: Drive, id: string, token: string, blocked: "reject" | "retain" = "retain"): Promise<DriveFile> {
   const u = await uploadFor(d, id, token);
-  if (u.status === "completed") return fileView((await fileRow(d, u.file_id))!);
-  return finishOpen(d, u);
+  if (u.status === "completed") {
+    const current = await fileRow(d, u.file_id);
+    if (!current) throw new DriveError("not_found", "The completed upload no longer exists");
+    return fileView(current);
+  }
+  return finishOpen(d, u, blocked);
 }
 
 /** Win the right to finish an open upload with all its parts, then finish it. */
-async function finishOpen(d: Drive, u: UploadRow): Promise<DriveFile> {
+async function finishOpen(d: Drive, u: UploadRow, blocked: "reject" | "retain" = "retain"): Promise<DriveFile> {
   if (u.status !== "open" || u.expires_at <= d.now()) throw new DriveError("upload_closed", "This upload is closed");
-  const { results: parts } = await d.db.prepare("SELECT n, etag, bytes, sha256 FROM upload_part WHERE upload_id = ? ORDER BY n").bind(u.id).all<{ n: number; etag: string; bytes: number; sha256: string }>();
+  const { results: parts } = await d.db.prepare("SELECT n, etag, bytes, sha256 FROM upload_part WHERE upload_id = ? AND writing IS NULL ORDER BY n").bind(u.id).all<{ n: number; etag: string; bytes: number; sha256: string }>();
   if (parts.length !== u.parts || parts.reduce((s, x) => s + x.bytes, 0) !== u.bytes) throw new DriveError("invalid", `Send all ${u.parts} parts first`);
   // Access is asked again as it is now, before the claim: an upload whose uploader may no longer write there
   // is ended, its space given back and its bytes deleted.
@@ -592,9 +750,9 @@ async function finishOpen(d: Drive, u: UploadRow): Promise<DriveFile> {
     await abort(d, u);
     throw u.by_type === "link" ? new DriveError("not_found", "No such upload") : new DriveError("forbidden", "You may no longer add this file there");
   }
-  const won = await d.db.prepare("UPDATE upload SET status = 'completing', completing_at = ? WHERE id = ? AND status = 'open'").bind(d.now(), u.id).run();
+  const won = await d.db.prepare("UPDATE upload SET status = 'completing', completing_at = ? WHERE id = ? AND status = 'open' AND parts_revision = ?").bind(d.now(), u.id, u.parts_revision).run();
   if (!won.meta.changes) throw new DriveError("conflict", "This upload is being completed");
-  return finish(d, u, parts);
+  return finish(d, u, parts, blocked);
 }
 
 /**
@@ -623,7 +781,7 @@ async function mayFinish(d: Drive, u: UploadRow): Promise<boolean> {
   return node !== null && (await levelOn(d, p, node)) >= EDITOR;
 }
 
-async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; sha256: string }[]): Promise<DriveFile> {
+async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; sha256: string }[], blocked: "reject" | "retain"): Promise<DriveFile> {
   if (u.parts > 1) await d.blobs.completeMultipart(u.object_key, u.store_upload_id!, parts.map((p) => ({ n: p.n, etag: p.etag }))).catch((err: unknown) => {
     // Completed already by an earlier attempt that lost its answer: the object is there.
     if (!(err instanceof Error && /missing|no such/i.test(err.message))) throw err;
@@ -638,8 +796,20 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   const by: Actor = { type: u.by_type, id: u.by_id };
   const now = d.now();
   const replacing = u.replace_file_id !== null;
+  // A rejected version must never hide a clean original. Browser and SDK
+  // uploads have no quarantine UI: release their space immediately. Requests
+  // retain their original, content-free receipt and moderation contract.
+  if (verdict === "blocked" && (blocked === "reject" || replacing)) {
+    await abort(d, u, "completing");
+    await d.db.batch([
+      auditStmt(d, u.org_id, by, "upload.blocked", u.file_id, { version: u.version_id, space: u.space_kind, ref: u.space_ref }),
+      eventStmt(d, u.org_id, DRIVE_EVENT_TYPES.fileBlocked, driveUrn("file", u.file_id),
+        { org: u.org_id, fileId: u.file_id, space: u.space_kind, by: evActor(by), versionId: u.version_id }),
+    ]);
+    throw new DriveError("blocked", "The file was blocked by the scan");
+  }
   const key = u.object_key;
-  const stmts: D1PreparedStatement[] = [];
+  const stmts: D1PreparedStatement[] = [d.db.prepare("INSERT INTO file_upload_guard(id) VALUES (?)").bind(u.id)];
   if (replacing) {
     stmts.push(
       d.db
@@ -675,7 +845,17 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
     const version = replacing ? ((await fileRow(d, u.file_id))?.version ?? 0) + 1 : 1;
     stmts.push(eventStmt(d, u.org_id, replacing ? DRIVE_EVENT_TYPES.fileVersioned : DRIVE_EVENT_TYPES.fileCreated, subject, { ...base, versionId: u.version_id, version }));
   }
-  await d.db.batch(stmts);
+  try {
+    await d.db.batch(stmts);
+  } catch (err) {
+    if (String(err).includes("upload_target_unavailable")) {
+      await abort(d, u, "completing");
+      throw new DriveError("conflict", "The destination is no longer available");
+    }
+    if (!u.base_version_id || !String(err).includes("stale_file_version")) throw err;
+    await abort(d, u, "completing");
+    throw new DriveError("conflict", "This file changed while you were editing it");
+  }
   // The same bytes already live in this space: point the version at that object and let the copy go.
   if (verdict === "clean") {
     const same = await sameBytes(d, u, sha256);
@@ -898,9 +1078,17 @@ async function shareBytes(d: Drive, u: UploadRow, same: string): Promise<void> {
       )
       .bind(same, u.version_id, u.object_key),
     d.db.prepare("UPDATE org_usage SET used_bytes = max(0, used_bytes - ?1) WHERE org_id = ?2 AND EXISTS (SELECT 1 FROM file_version WHERE id = ?3 AND object_key = ?4)").bind(u.bytes, u.org_id, u.version_id, same),
+    // DELETE triggers cannot see an object displaced by an UPDATE. Record
+    // the orphan atomically so a timeout or failed R2 delete is retryable.
+    d.db.prepare(
+      `INSERT OR IGNORE INTO file_cleanup(kind, ref, org_id)
+       SELECT 'object', ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM file_version WHERE object_key = ?1)`,
+    ).bind(u.object_key, u.org_id),
     auditStmt(d, u.org_id, { type: u.by_type, id: u.by_id }, "file.deduplicated", u.file_id, { version: u.version_id }, { id: u.version_id, key: same }),
   ]);
-  await releaseObjects(d, [u.object_key]);
+  // The upload is committed. A transient cleanup failure must not invite
+  // the client to repeat it and create an extra file or version.
+  await releaseObjects(d, [u.object_key]).catch(() => undefined);
 }
 
 /**
@@ -909,15 +1097,15 @@ async function shareBytes(d: Drive, u: UploadRow, same: string): Promise<void> {
  * never be read again.
  */
 async function releaseObjects(d: Drive, keys: string[]): Promise<void> {
-  const gone: string[] = [];
-  for (const key of keys) {
-    const ref = await d.db.prepare("SELECT 1 AS x FROM file_version WHERE object_key = ? LIMIT 1").bind(key).first<{ x: number }>();
-    if (!ref) gone.push(key);
-  }
+  if (!keys.length) return;
+  const rows = await d.db.prepare(`SELECT DISTINCT value AS key FROM json_each(?)
+    WHERE NOT EXISTS (SELECT 1 FROM file_version WHERE object_key=value)`).bind(JSON.stringify(keys)).all<{ key: string }>();
+  const gone = rows.results.map(r => r.key);
   if (!gone.length) return;
   // Previews go with their bytes. The rows first: a preview being made right now then sees its row gone and deletes what it wrote.
-  await d.db.batch(gone.map((k) => d.db.prepare("DELETE FROM preview WHERE object_key = ?").bind(k)));
+  await d.db.prepare("DELETE FROM preview WHERE object_key IN (SELECT value FROM json_each(?))").bind(JSON.stringify(gone)).run();
   await d.blobs.delete([...gone, ...gone.flatMap((k) => [previewKey(k, "thumbnail"), previewKey(k, "text")])]);
+  await d.db.prepare("DELETE FROM file_cleanup WHERE kind='object' AND ref IN (SELECT value FROM json_each(?))").bind(JSON.stringify(gone)).run();
 }
 
 /**
@@ -981,11 +1169,11 @@ export async function writeFile(d: Drive, p: Principal, input: { space?: DriveSp
 
 // ---- reading ---------------------------------------------------------------
 
-export async function getFile(d: Drive, p: Principal, id: string): Promise<{ file: DriveFile; level: number; versions: { id: string; version: number; bytes: number; createdAt: string }[]; shares: DriveShare[] }> {
+export async function getFile(d: Drive, p: Principal, id: string): Promise<{ file: DriveFile; level: number; versions: { id: string; version: number; bytes: number; mediaType: string; createdAt: string }[]; shares: DriveShare[] }> {
   const { file, level } = await fileFor(d, p, id, VIEWER);
-  const { results: versions } = await d.db.prepare("SELECT id, version, bytes, created_at FROM file_version WHERE file_id = ? ORDER BY version DESC").bind(file.id).all<{ id: string; version: number; bytes: number; created_at: number }>();
+  const { results: versions } = await d.db.prepare("SELECT id, version, bytes, media_type, created_at FROM file_version WHERE file_id = ? ORDER BY version DESC").bind(file.id).all<{ id: string; version: number; bytes: number; media_type: string; created_at: number }>();
   const shares = level >= EDITOR ? await sharesOf(d, "file", file.id) : [];
-  return { file: fileView(file), level, versions: versions.map((v) => ({ id: v.id, version: v.version, bytes: v.bytes, createdAt: iso(v.created_at) })), shares };
+  return { file: fileView(file), level, versions: versions.map((v) => ({ id: v.id, version: v.version, bytes: v.bytes, mediaType: v.media_type, createdAt: iso(v.created_at) })), shares };
 }
 
 /**
@@ -1047,6 +1235,33 @@ async function contentOf(d: Drive, file: FileRow, opts: { versionId?: string | u
   return { file, object, mediaType: v.media_type, bytes: v.bytes };
 }
 
+/** Keep the version fixed while a media player seeks. The app checks the
+ * session and we check the file grant on every request, even after a long pause.
+ * Read only the requested R2 range and stream it across the Worker binding. */
+export async function streamContent(d: Drive, p: Principal, id: string, opts: DriveReadOptions): Promise<Response> {
+  const { file } = await fileFor(d, p, id, VIEWER);
+  servable(p, file);
+  const v = await d.db.prepare("SELECT object_key, media_type, bytes FROM file_version WHERE file_id = ? AND id = ? AND scan = 'clean'")
+    .bind(id, opts.versionId ?? file.version_id)
+    .first<{ object_key: string; media_type: string; bytes: number }>();
+  if (!v) throw new DriveError("not_found", "No such version");
+  return streamVersion(d, file, v, opts);
+}
+
+/** Called only after authorizing this exact version for the current request. */
+export async function streamVersion(d: Drive, file: { name: string }, v: { bytes: number; media_type: string; object_key: string }, opts: DriveReadOptions) {
+  const range = parseRange(opts.range, v.bytes);
+  if (opts.range && !range)
+    return new Response(null, { status: 416, headers: { "content-range": `bytes */${v.bytes}`, "accept-ranges": "bytes", "cache-control": "no-store" } });
+  // A browser can ask for an entire video just to read its metadata. Let
+  // the store start small for playback. Explicit downloads keep one GET.
+  const playback = !opts.download && v.bytes > 0 && /^(audio|video)\//.test(v.media_type);
+  const span = playback ? { offset: range?.offset ?? 0, length: range?.length ?? v.bytes, playback: true } : range ?? undefined;
+  const object = await d.blobs.get(v.object_key, span);
+  if (!object) throw new DriveError("unavailable", "File content unavailable");
+  return contentResponse({ file, object, mediaType: v.media_type, bytes: v.bytes }, range, { cache: "private, no-store", download: opts.download });
+}
+
 /** A URL anyone holding it may read for five minutes: `<img src>`, a download button, a product's page. */
 export async function signedUrl(d: Drive, p: Principal, id: string, opts: { download?: boolean } = {}): Promise<{ url: string; expiresAt: string }> {
   const { file } = await fileFor(d, p, id, VIEWER);
@@ -1065,17 +1280,37 @@ export async function readSigned(d: Drive, fileId: string, versionId: string, ex
   return { ...(await contentOf(d, file, { versionId, range })), download: disp === "a" };
 }
 
-export async function listFolder(d: Drive, p: Principal, at: { space?: DriveSpace; folderId?: string | null; trashed?: boolean }): Promise<{ folder: DriveFolder | null; path?: DriveFolder[]; folders: DriveFolder[]; files: DriveFile[] }> {
+/** Bound the two kinds of children independently. Callers that only browse
+ * folders can stop as soon as a page has fewer than 100 folders. Internal
+ * consumers that need the complete set retain their existing unpaged read. */
+async function childrenOf(d: Drive, where: string, args: string[], page?: { cursor?: string }) {
+  if (page?.cursor && !/^\d{1,9}$/.test(page.cursor)) throw new DriveError("invalid", "Invalid folder cursor");
+  const offset = Number(page?.cursor || 0);
+  const limit = page ? " LIMIT 101 OFFSET ?" : "";
+  where += " AND id NOT IN (SELECT target_id FROM file_deletion)";
+  const values = page ? [...args, offset] : args;
+  const [fo, fi] = await Promise.all([
+    d.db.prepare(`SELECT * FROM folder WHERE ${where.replace("PARENT", "parent_id")} ORDER BY name COLLATE NOCASE, id${limit}`).bind(...values).all<FolderRow>(),
+    d.db.prepare(`SELECT * FROM file WHERE ${where.replace("PARENT", "folder_id")}${page ? " AND scan = 'clean'" : ""} ORDER BY name COLLATE NOCASE, id${limit}`).bind(...values).all<FileRow>(),
+  ]);
+  return {
+    folders: (page ? fo.results.slice(0, 100) : fo.results).map(folderView),
+    files: (page ? fi.results.slice(0, 100) : fi.results).map(fileView),
+    ...(page && (fo.results.length > 100 || fi.results.length > 100) ? { cursor: String(offset + 100) } : {}),
+  };
+}
+
+export async function listFolder(d: Drive, p: Principal, at: { space?: DriveSpace; folderId?: string | null; trashed?: boolean }, page?: { cursor?: string }): Promise<{ folder: DriveFolder | null; path?: DriveFolder[]; folders: DriveFolder[]; files: DriveFile[]; writable?: boolean; cursor?: string }> {
   if (!canRead(p)) throw new DriveError("not_found", "No such folder");
   await ensureOrg(d, p.orgId, p.kind !== "agent" && p.personal);
   const trashed = at.trashed ? "IS NOT NULL" : "IS NULL";
   if (at.folderId) {
-    const { folder } = await folderFor(d, p, at.folderId, VIEWER);
-    const [fo, fi] = await Promise.all([
-      d.db.prepare(`SELECT * FROM folder WHERE parent_id = ? AND trashed_at ${trashed} ORDER BY name`).bind(folder.id).all<FolderRow>(),
-      d.db.prepare(`SELECT * FROM file WHERE folder_id = ? AND trashed_at ${trashed} ORDER BY name`).bind(folder.id).all<FileRow>(),
+    const { folder, level } = await folderFor(d, p, at.folderId, VIEWER);
+    const [children, path] = await Promise.all([
+      childrenOf(d, `PARENT = ? AND trashed_at ${trashed}`, [folder.id], page),
+      pathTo(d, p, folder),
     ]);
-    return { folder: folderView(folder), path: await pathTo(d, p, folder), folders: fo.results.map(folderView), files: fi.results.map(fileView) };
+    return { folder: folderView(folder), writable: canWrite(p) && level >= EDITOR && folder.trashed_at === null, path, ...children };
   }
   const s = p.kind === "app" ? ({ kind: "app", appId: p.appId } as const) : (at.space ?? ({ kind: "workspace" } as const));
   const key = spaceKey(s);
@@ -1088,11 +1323,8 @@ export async function listFolder(d: Drive, p: Principal, at: { space?: DriveSpac
     // No standing in the space: only what was shared with `p` directly, at the root of their view.
     return { folder: null, folders: [], files: at.trashed ? [] : await sharedWith(d, p) };
   }
-  const [fo, fi] = await Promise.all([
-    d.db.prepare(`SELECT * FROM folder WHERE org_id = ? AND space_kind = ? AND space_ref = ? AND ${where.replace("PARENT", "parent_id")} ORDER BY name`).bind(p.orgId, key.kind, key.ref).all<FolderRow>(),
-    d.db.prepare(`SELECT * FROM file WHERE org_id = ? AND space_kind = ? AND space_ref = ? AND ${where.replace("PARENT", "folder_id")} ORDER BY name`).bind(p.orgId, key.kind, key.ref).all<FileRow>(),
-  ]);
-  return { folder: null, folders: fo.results.map(folderView), files: fi.results.map(fileView) };
+  const children = await childrenOf(d, `org_id = ? AND space_kind = ? AND space_ref = ? AND ${where}`, [p.orgId, key.kind, key.ref], page);
+  return { folder: null, writable: canWrite(p) && level >= EDITOR, ...children };
 }
 
 /**
@@ -1110,6 +1342,46 @@ async function pathTo(d: Drive, p: Principal, folder: FolderRow): Promise<DriveF
     seen.push(f);
   }
   return seen.reverse().map(folderView);
+}
+
+/** Recheck a candidate (including one from personal history) before displaying it.
+ * This uses the content authority, including inherited grants, teams and archives. */
+export async function visibleItem(d: Drive, p: Principal, id: string) {
+  if (!canRead(p)) return null;
+  if (id.startsWith("fld_")) {
+    const folder = await folderRow(d, id);
+    if (!folder || folder.org_id !== p.orgId || folder.trashed_at !== null) return null;
+    const level = await levelOn(d, p, folderNode(folder));
+    return level >= VIEWER ? { folder: folderView(folder), writable: level >= EDITOR && canWrite(p) } : null;
+  }
+  const file = await fileRow(d, id);
+  if (!file || file.org_id !== p.orgId || file.trashed_at !== null || file.scan !== "clean") return null;
+  const level = await levelOn(d, p, fileNode(file));
+  return level >= VIEWER ? { file: fileView(file), writable: level >= EDITOR && canWrite(p) } : null;
+}
+
+/** Resolve a discovery page without a separate D1 round-trip for each
+ * workspace item. Re-read live records and rights, including inherited grants
+ * and team archives, just as a direct open does. */
+export async function visiblePage(d: Drive, p: Principal, ids: string[], appTrash = false) {
+  const visible = new Map<string, NonNullable<Awaited<ReturnType<typeof visibleItem>>>>();
+  if (!canRead(p) || !ids.length) return visible;
+  const args = [p.orgId, JSON.stringify(ids)];
+  const state = appTrash ? "space_kind = 'app' AND trashed_at IS NOT NULL AND trashed_via IS NULL AND id NOT IN (SELECT target_id FROM file_deletion)" : "trashed_at IS NULL";
+  const [files, folders] = await Promise.all([
+    d.db.prepare(`SELECT * FROM file WHERE org_id = ? AND ${state} AND scan = 'clean' AND id IN (SELECT value FROM json_each(?))`).bind(...args).all<FileRow>(),
+    d.db.prepare(`SELECT * FROM folder WHERE org_id = ? AND ${state} AND id IN (SELECT value FROM json_each(?))`).bind(...args).all<FolderRow>(),
+  ]);
+  const rows = [...files.results, ...folders.results];
+  for (let start = 0; start < rows.length; start += 5) {
+    await Promise.all(rows.slice(start, start + 5).map(async row => {
+      const level = await levelOn(d, p, "folder_id" in row ? fileNode(row) : folderNode(row));
+      if (level < VIEWER) return;
+      const writable = level >= EDITOR && canWrite(p);
+      visible.set(row.id, "folder_id" in row ? { file: fileView(row), writable } : { folder: folderView(row), writable });
+    }));
+  }
+  return visible;
 }
 
 /** Files shared with this person or agent directly (the "Shared with me" view). */
@@ -1164,6 +1436,38 @@ export async function moveFile(d: Drive, p: Principal, id: string, folderId: str
   ]);
 }
 
+export async function renameFolder(d: Drive, p: Principal, id: string, name: string): Promise<void> {
+  const n = DriveName.safeParse(name.trim());
+  if (!n.success) throw new DriveError("invalid", "Choose a valid folder name");
+  const { folder } = await folderFor(d, p, id, EDITOR);
+  if (folder.trashed_at !== null) throw new DriveError("conflict", "Restore this folder first");
+  await d.db.batch([
+    d.db.prepare("UPDATE folder SET name = ?, updated_at = ? WHERE id = ?").bind(n.data, d.now(), id),
+    auditStmt(d, folder.org_id, actorOf(p), "folder.renamed", id),
+  ]);
+}
+
+/** A move preserves the space. D1 checks cycles and total subtree depth at
+ * mutation time, including concurrent moves and descendants in the trash. */
+export async function moveFolder(d: Drive, p: Principal, id: string, parent: string | null): Promise<void> {
+  const { folder } = await folderFor(d, p, id, EDITOR);
+  if (folder.trashed_at !== null) throw new DriveError("conflict", "Restore this folder first");
+  if (folder.parent_id === parent) return;
+  const space = spaceOf(folder.space_kind, folder.space_ref);
+  const into = await placeFor(d, p, space, parent);
+  if (p.orgId !== folder.org_id || into.kind !== folder.space_kind || into.ref !== folder.space_ref || id === parent)
+    throw new DriveError("invalid", "Move a folder within its own space");
+  try {
+    await d.db.batch([
+      d.db.prepare("UPDATE folder SET parent_id = ?, updated_at = ? WHERE id = ?").bind(parent, d.now(), id),
+      auditStmt(d, folder.org_id, actorOf(p), "folder.moved", id, { folder: parent }),
+    ]);
+  } catch (err) {
+    if (String(err).includes("invalid_folder_move")) throw new DriveError("invalid", "This move would create a loop or exceed the folder depth limit");
+    throw err;
+  }
+}
+
 /** Trash a file, or a folder with everything in it. Reversible for 30 days. */
 export async function trash(d: Drive, p: Principal, id: string): Promise<void> {
   const actor = actorOf(p);
@@ -1199,6 +1503,7 @@ export async function restore(d: Drive, p: Principal, id: string): Promise<void>
     const { folder } = await folderFor(d, p, id, EDITOR);
     if (folder.trashed_at === null) return;
     await d.db.batch([
+      d.db.prepare("UPDATE folder SET parent_id = NULL WHERE id = ? AND parent_id IN (SELECT id FROM folder WHERE trashed_at IS NOT NULL)").bind(folder.id),
       d.db.prepare("UPDATE folder SET trashed_at = NULL, trashed_via = NULL WHERE id = ? OR trashed_via = ?").bind(folder.id, folder.id),
       d.db.prepare("UPDATE file SET trashed_at = NULL, trashed_via = NULL, revision = revision + 1 WHERE trashed_via = ?").bind(folder.id),
       auditStmt(d, folder.org_id, actor, "folder.restored", folder.id),
@@ -1244,16 +1549,19 @@ async function purgeFile(d: Drive, file: FileRow, actor: Actor, reason: "purged"
   // An object another file's version still reads (same bytes, stored once) stays, and that version now carries
   // its bytes. Decided in the same transaction as the delete, from the rows as they stand then.
   const out = await d.db.batch([
+    d.db.prepare("INSERT INTO file_purge_guard(id,revision,trashed_at) VALUES (?,?,?)").bind(file.id, file.revision, file.trashed_at),
     ...forgetStmts(d, file.org_id, { col: "file_id", value: file.id }),
     d.db.prepare("DELETE FROM share WHERE target_kind = 'file' AND target_id = ?").bind(file.id),
     d.db.prepare("DELETE FROM file_version WHERE file_id = ?").bind(file.id),
     d.db.prepare("DELETE FROM file WHERE id = ?").bind(file.id),
     eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileDeleted, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor), reason }),
     auditStmt(d, file.org_id, actor, "file.deleted", file.id, { reason, space: file.space_kind, ref: file.space_ref }),
-  ]);
-  await releaseObjects(d, forgottenKeys(out));
-  await d.text.remove([file.id]);
-  if (d.semantic) await d.semantic.remove(file.org_id, [file.id]);
+  ]).catch(err => {
+    if (String(err).includes("file_changed_before_purge")) throw new DriveError("conflict", "The item changed before deletion");
+    throw err;
+  });
+  await releaseObjects(d, forgottenKeys(out.slice(1)));
+  await removeSearch(d, file.org_id, [file.id]);
 }
 
 /** Make an earlier version current again, as a new version pointing at the same bytes: nothing is copied, nothing lost. */
@@ -1301,6 +1609,9 @@ export async function share(d: Drive, p: Principal, id: string, input: { grantee
     if (p.kind !== "person" || target.level < MANAGER) throw new DriveError("forbidden", "Only an owner or admin shares with another workspace");
     if (input.role !== "viewer") throw new DriveError("invalid", "Another workspace may only view");
   }
+  const viewFolder = g.kind === "link" && isFolder && input.role === "viewer";
+  if (viewFolder && (p.kind !== "person" || node.space_kind === "app" || !("folder" in target) || target.folder.trashed_at !== null))
+    throw new DriveError("forbidden", "Only people can make view links to active personal, workspace or team folders");
   const editLink = g.kind === "link" && input.role === "editor";
   if (editLink) {
     // An edit link (decision 24): a person who manages the file, in a workspace that turned them on, for 7 days at most.
@@ -1314,7 +1625,7 @@ export async function share(d: Drive, p: Principal, id: string, input: { grantee
   if (g.kind === "link" && !mayLink(p.kind, target.level, node.space_kind)) throw new DriveError("forbidden", "Only the space's owner makes links to it");
   const actor = actorOf(p);
   const shareId = newId("shr");
-  const linkToken = g.kind === "link" ? `${editLink ? "dle" : "dlk"}_${randomText(40)}` : null;
+  const linkToken = g.kind === "link" ? `${editLink ? "dle" : viewFolder ? "dfv" : "dlk"}_${randomText(40)}` : null;
   const gid = g.kind === "person" ? g.userId : g.kind === "agent" ? g.agentId : g.kind === "workspace" ? g.orgId : "";
   // An edit link is written only while the workspace's edit links are on, checked in the insert itself: the check
   // above answers early, and this is what holds if they are turned off in between (their turning off ends every
@@ -1324,15 +1635,20 @@ export async function share(d: Drive, p: Principal, id: string, input: { grantee
     d.db
       .prepare(
         `INSERT INTO share (id, org_id, target_kind, target_id, grantee_kind, grantee_id, role, link_hash, expires_at, created_by_type, created_by, created_at, maker_role, max_files)
-         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS (SELECT 1 FROM org_usage WHERE org_id = ? AND edit_links = 1)`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE (? = 0 OR EXISTS (SELECT 1 FROM org_usage WHERE org_id = ? AND edit_links = 1))
+           AND (? = 0 OR EXISTS (SELECT 1 FROM folder WHERE id = ? AND org_id = ? AND trashed_at IS NULL))`,
       )
-      .bind(shareId, node.org_id, node.kind, node.id, g.kind, gid, input.role, linkToken ? await sha256Hex(linkToken) : null, exp, actor.type, actor.id, d.now(), editLink && p.kind === "person" ? p.role : null, editLink ? DRIVE_EDIT_LINK_UPLOADS : null, editLink ? 1 : 0, node.org_id),
+      .bind(shareId, node.org_id, node.kind, node.id, g.kind, gid, input.role, linkToken ? await sha256Hex(linkToken) : null, exp, actor.type, actor.id, d.now(), (editLink || viewFolder) && p.kind === "person" ? p.role : null, editLink ? DRIVE_EDIT_LINK_UPLOADS : null, editLink ? 1 : 0, node.org_id, viewFolder ? 1 : 0, node.id, node.org_id),
     auditStmt(d, node.org_id, actor, `${node.kind}.shared`, node.id, { share: shareId, grantee: g.kind }, made),
   ];
   if (node.kind === "file") stmts.push(eventStmt(d, node.org_id, DRIVE_EVENT_TYPES.fileShared, driveUrn("file", node.id), { org: node.org_id, fileId: node.id, space: node.space_kind, by: evActor(actor), shareId, grantee: g.kind, role: input.role }, made));
   await d.db.batch(stmts);
   if (editLink && !(await d.db.prepare("SELECT 1 AS x FROM share WHERE id = ?").bind(shareId).first())) throw new DriveError("forbidden", "Edit links are off in this workspace");
-  return linkToken ? { shareId, linkUrl: `${d.publicUrl}/l/${linkToken}` } : { shareId };
+  if (viewFolder && !(await d.db.prepare("SELECT 1 FROM share WHERE id = ?").bind(shareId).first())) throw new DriveError("not_found", "Folder unavailable");
+  // Only the Web holder page can browse a folder. Return a Web-relative
+  // URL for the session Worker to resolve against its own trusted origin.
+  return linkToken ? { shareId, linkUrl: viewFolder ? "/r/" + linkToken : `${d.publicUrl}/l/${linkToken}` } : { shareId };
 }
 
 export async function unshare(d: Drive, p: Principal, shareId: string): Promise<void> {
@@ -1523,6 +1839,18 @@ async function liveRequest(d: Drive, token: string): Promise<{ request: RequestR
   return { request, folder };
 }
 
+/** A distinct prefix and maker role keep all previously issued file and
+ * upload-only capabilities separate from this read-only authority. */
+export async function liveFolderLink(d: Drive, token: string) {
+  const row = /^dfv_[A-Za-z0-9]{32,64}$/.test(token) ? await d.db.prepare(
+    `SELECT * FROM share WHERE link_hash=? AND grantee_kind='link' AND role='viewer'
+     AND target_kind='folder' AND created_by_type='user' AND maker_role IS NOT NULL`
+  ).bind(await sha256Hex(token)).first<RequestRow>() : null;
+  const folder = row ? await requestStands(d, row) : null;
+  if (!row || !folder) throw new DriveError("not_found", "This link is unavailable");
+  return { share: row.id, root: folder.id, org: folder.org_id, kind: folder.space_kind, ref: folder.space_ref, expiresAt: row.expires_at };
+}
+
 /** The request's folder while the request still stands; null once anything that ends it has happened. */
 async function requestStands(d: Drive, request: RequestRow): Promise<FolderRow | null> {
   if (request.target_kind !== "folder" || request.expires_at <= d.now()) return null;
@@ -1639,12 +1967,34 @@ export async function readLink(d: Drive, token: string, range?: { offset: number
 
 // ---- usage -----------------------------------------------------------------
 
-export async function usage(d: Drive, p: Principal): Promise<{ bytes: number; quota: number; freeBytes: number; editLinks: boolean; editLinkCount: number }> {
+export async function usage(d: Drive, p: Principal): Promise<DriveUsage> {
   await ensureOrg(d, p.orgId, p.kind !== "agent" && p.personal);
-  const u = (await d.db.prepare("SELECT used_bytes, quota_bytes, edit_links FROM org_usage WHERE org_id = ?").bind(p.orgId).first<{ used_bytes: number; quota_bytes: number; edit_links: number }>())!;
+  const u = (await d.db.prepare("SELECT used_bytes, reserved_bytes, quota_bytes, writes_held, edit_links FROM org_usage WHERE org_id = ?").bind(p.orgId).first<{ used_bytes: number; reserved_bytes: number; quota_bytes: number; writes_held: number; edit_links: number }>())!;
   // How many edit links turning them off would end: every one still in the table, as `setEditLinks` deletes them.
   const n = await d.db.prepare("SELECT count(*) AS n FROM share WHERE org_id = ? AND grantee_kind = 'link' AND role = 'editor' AND expires_at > ?").bind(p.orgId, d.now()).first<{ n: number }>();
-  return { bytes: u.used_bytes, quota: u.quota_bytes, freeBytes: DRIVE_FREE_BYTES, editLinks: u.edit_links === 1, editLinkCount: n?.n ?? 0 };
+  return { bytes: u.used_bytes, reservedBytes: u.reserved_bytes, quota: u.quota_bytes, freeBytes: DRIVE_FREE_BYTES, maxFileBytes: DRIVE_MAX_FILE_BYTES, writesHeld: u.writes_held === 1, microsPerGiBMonth: DRIVE_MICROS_PER_GIB_MONTH, editLinks: u.edit_links === 1, editLinkCount: n?.n ?? 0 };
+}
+
+/** Count shared objects once, in the live category that will retain them longest.
+ * Only managers may see this workspace-wide aggregate. No object id, file name,
+ * private owner or individual file size leaves the store. */
+export async function storageBreakdown(d: Drive, p: Principal) {
+  if (p.kind !== "person" || (p.role !== "owner" && p.role !== "admin")) throw new DriveError("forbidden", "Only an owner or admin can review storage");
+  const totals = await d.db.prepare(`
+    WITH objects AS (
+      SELECT v.object_key, MAX(v.bytes) AS bytes,
+        MAX(CASE WHEN f.trashed_at IS NOT NULL THEN 0 WHEN f.version_id = v.id THEN 2 ELSE 1 END) AS category
+      FROM file f JOIN file_version v ON v.file_id = f.id
+      WHERE f.org_id = ?
+      GROUP BY v.object_key
+    )
+    SELECT COALESCE(SUM(bytes) FILTER (WHERE category = 2), 0) AS current,
+           COALESCE(SUM(bytes) FILTER (WHERE category = 1), 0) AS history,
+           COALESCE(SUM(bytes) FILTER (WHERE category = 0), 0) AS trash
+    FROM objects
+  `).bind(p.orgId).first<{ current: number; history: number; trash: number }>();
+  if (!totals) throw new DriveError("unavailable", "Could not read storage");
+  return { ...totals, maxQuota: p.personal ? DRIVE_DEFAULT_QUOTA.personal : DRIVE_DEFAULT_QUOTA.team };
 }
 
 /** An owner lowers (or, within the default, raises) the quota. Never below what is stored. */
@@ -2206,8 +2556,10 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
         return false;
       }
       if (f.mark) stmts.push(f.mark);
+      stmts.push(guarded(f.guard, "DELETE FROM file_preference WHERE org_id = ? AND user_id = ?", org, data.userId));
+      stmts.push(guarded(f.guard, "DELETE FROM files_display WHERE org_id = ? AND user_id = ?", org, data.userId));
       // Their file requests and their edit links (decision 24), each recorded as unshared from its own target.
-      const theirs = "s.org_id = ? AND s.grantee_kind = 'link' AND s.role IN ('upload', 'editor') AND s.created_by_type = 'user' AND s.created_by = ?";
+      const theirs = "s.org_id = ? AND s.grantee_kind = 'link' AND (s.role IN ('upload', 'editor') OR (s.role='viewer' AND s.target_kind='folder' AND s.maker_role IS NOT NULL)) AND s.created_by_type = 'user' AND s.created_by = ?";
       const { results: open } = await d.db
         .prepare(`SELECT DISTINCT u.by_id FROM upload u JOIN share s ON s.id = u.by_id WHERE u.by_type = 'link' AND u.status IN ('open', 'completing') AND ${theirs} LIMIT ${REQUEST_UPLOADS_SWEPT}`)
         .bind(org, data.userId)
@@ -2253,7 +2605,7 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
       // The whole set at once: the requests the new role could not have made are recorded and revoked by the
       // same selection, the rest move to the new role. Their open uploads end after the batch.
       const lost = requestsLostSql(role === "owner" || role === "admin");
-      const sel = `s.org_id = ? AND s.role = 'upload' AND s.created_by_type = 'user' AND s.created_by = ? AND ${lost} AND ${f.guard.when}`;
+      const sel = `s.org_id = ? AND (s.role = 'upload' OR (s.grantee_kind='link' AND s.role='viewer' AND s.target_kind='folder' AND s.maker_role IS NOT NULL)) AND s.created_by_type = 'user' AND s.created_by = ? AND ${lost} AND ${f.guard.when}`;
       const selArgs = [org, data.userId, ...f.guard.args];
       const { results: open } = await d.db
         .prepare(`SELECT DISTINCT u.by_id FROM upload u JOIN share s ON s.id = u.by_id WHERE u.by_type = 'link' AND u.status IN ('open', 'completing') AND s.org_id = ? AND s.role = 'upload' AND s.created_by_type = 'user' AND s.created_by = ? AND ${lost} LIMIT ${REQUEST_UPLOADS_SWEPT}`)
@@ -2268,7 +2620,7 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
           )
           .bind(d.now(), org, outboundTraceparent() ?? null, ...selArgs),
         d.db.prepare(`DELETE FROM share AS s WHERE ${sel}`).bind(...selArgs),
-        guarded(f.guard, "UPDATE share SET maker_role = ? WHERE org_id = ? AND grantee_kind = 'link' AND role IN ('upload', 'editor') AND created_by_type = 'user' AND created_by = ? AND maker_role <> ?", role, org, data.userId, role),
+        guarded(f.guard, "UPDATE share SET maker_role = ? WHERE org_id = ? AND grantee_kind = 'link' AND (role IN ('upload','editor') OR (role='viewer' AND target_kind='folder' AND maker_role IS NOT NULL)) AND created_by_type = 'user' AND created_by = ? AND maker_role <> ?", role, org, data.userId, role),
         // What they asked Stored to remember is held to their role now too (decision 26).
         guarded(f.guard, "UPDATE folder SET remember_role = ? WHERE org_id = ? AND remember_by = ?", role, org, data.userId),
         // Their uploads still unfinished are completed under the role they hold now.
@@ -2324,6 +2676,7 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
       break;
     case ACCOUNTS_EVENT_TYPES.organizationDeleted:
       await ensureOrg(d, org, false);
+      stmts.push(d.db.prepare("DELETE FROM files_display WHERE org_id=?").bind(org), d.db.prepare("DELETE FROM file_preference WHERE org_id=?").bind(org));
       stmts.push(d.db.prepare("UPDATE org_usage SET deleting = 1 WHERE org_id = ?").bind(org), d.db.prepare("DELETE FROM share WHERE org_id = ? OR (grantee_kind = 'workspace' AND grantee_id = ?)").bind(org, org), auditStmt(d, org, actor, "organization.deleting", org));
       break;
     default:
@@ -2444,7 +2797,7 @@ async function storePlan(d: Drive, p: Principal, op: PlanOp, items: PlanItem[], 
  * checks it, no more and no less.
  */
 export async function planBulk(d: Drive, p: Principal, input: { op: BulkOp; files: string[]; folderId?: string | null }): Promise<BulkPlan> {
-  if (!canWrite(p)) throw new DriveError("forbidden", "This token cannot write to Drive");
+  if (!canWrite(p)) throw new DriveError("forbidden", "This token cannot write to Files");
   const ids = [...new Set(input.files)];
   if (ids.length === 0) throw new DriveError("invalid", "Name at least one file");
   if (ids.length > DRIVE_BULK_MAX_ITEMS) throw new DriveError("invalid", `A plan names at most ${DRIVE_BULK_MAX_ITEMS} files`);
@@ -2514,7 +2867,7 @@ export async function applyBulkPlan(d: Drive, p: Principal, input: { plan: strin
   const read = () => d.db.prepare("SELECT * FROM bulk_plan WHERE id = ?").bind(input.plan).first<PlanRow>();
   const row = /^bpl_[A-Za-z0-9]{16,40}$/.test(input.plan) ? await read() : null;
   if (!row || row.org_id !== p.orgId || row.actor !== actorKey(p)) throw new DriveError("not_found", "No such plan");
-  if (!canWrite(p)) throw new DriveError("forbidden", "This token cannot write to Drive");
+  if (!canWrite(p)) throw new DriveError("forbidden", "This token cannot write to Files");
   if (!constantTimeEqual(row.digest, input.digest)) throw new DriveError("conflict", "That digest is not this plan's; apply the plan you were shown");
   if (row.count !== input.count) throw new DriveError("conflict", `This plan changes ${row.count} files, not ${input.count}`);
   if (row.result) return JSON.parse(row.result) as BulkResult;
@@ -2795,6 +3148,21 @@ export async function copyFile(d: Drive, p: Principal, id: string, into: { space
   copyable(p, file, file.scan);
   const place = await placeFor(d, p, into.space, into.folderId);
   copyStays(p, file, place);
+  return copyInto(d, p, file, place);
+}
+
+/** Picker-only RPC. The web Worker has checked the installed app, its exact
+ * HTTPS origin and drive:app grant, as the signed-in member. This operation
+ * does not give the person read or edit access to any other app attachments. */
+export async function attachFile(d: Drive, p: Principal, id: string, versionId: string, app: string): Promise<DriveFile> {
+  if (p.kind !== "person" || !canWrite(p) || !/^[a-z][a-z0-9-]{1,39}$/.test(app)) throw new DriveError("forbidden", "Invalid recipient");
+  const { file } = await fileFor(d, p, id, VIEWER);
+  copyable(p, file, file.scan);
+  if (file.version_id !== versionId) throw new DriveError("conflict", "The selected version changed");
+  return copyInto(d, p, file, { kind: "app", ref: app, folderId: null });
+}
+
+async function copyInto(d: Drive, p: Principal, file: FileRow, place: { kind: SpaceKind; ref: string; folderId: string | null }) {
   const beside = place.kind === file.space_kind && place.ref === file.space_ref && place.folderId === file.folder_id;
   const to = { id: newId("fil"), versionId: newId("ver"), kind: place.kind, ref: place.ref, folderId: place.folderId, name: copyName(file.name, beside) };
   await d.db.batch(copyStmts(d, file, to, actorOf(p)));
@@ -2817,16 +3185,25 @@ export interface CopyPlan {
 
 /** A folder's live tree, breadth first, at most `max` nodes past which it refuses; names sorted within each folder. */
 async function treeOf(d: Drive, root: FolderRow, max: number, what: string): Promise<{ folders: { row: FolderRow; depth: number }[]; files: FileRow[] }> {
-  const folders = [{ row: root, depth: 0 }];
-  const files: FileRow[] = [];
-  for (let i = 0; i < folders.length; i++) {
-    const { row, depth } = folders[i]!;
-    const kids = await d.db.prepare("SELECT * FROM folder WHERE parent_id = ? AND trashed_at IS NULL ORDER BY name, id").bind(row.id).all<FolderRow>();
-    const own = await d.db.prepare("SELECT * FROM file WHERE folder_id = ? AND trashed_at IS NULL ORDER BY name, id").bind(row.id).all<FileRow>();
-    folders.push(...kids.results.map((k) => ({ row: k, depth: depth + 1 })));
-    files.push(...own.results);
-    if (folders.length + files.length > max) throw new DriveError("too_large", `${what} holds at most ${max} files and folders`);
-  }
+  // Read one bounded snapshot. Two queries per directory exhausted D1's
+  // per-invocation query budget on wide trees, including empty directories.
+  const tree = `(WITH RECURSIVE branch(id,depth) AS (
+      SELECT id,0 FROM folder WHERE id=?1 AND org_id=?2 AND trashed_at IS NULL
+      UNION ALL SELECT f.id,b.depth+1 FROM folder f JOIN branch b ON f.parent_id=b.id
+        WHERE f.org_id=?2 AND f.trashed_at IS NULL LIMIT ?3
+    ) SELECT * FROM branch) b`;
+  const args = [root.id, root.org_id, max + 1];
+  const result = await d.db.batch([
+    d.db.prepare(`SELECT f.*,b.depth AS tree_depth FROM ${tree} JOIN folder f ON f.id=b.id
+      ORDER BY b.depth,f.name,f.id LIMIT ?3`).bind(...args),
+    d.db.prepare(`SELECT f.* FROM ${tree} JOIN file f ON f.folder_id=b.id
+      WHERE f.org_id=?2 AND f.trashed_at IS NULL ORDER BY b.depth,b.id,f.name,f.id LIMIT ?3`).bind(...args),
+  ]);
+  const rows = result[0]!.results as unknown as (FolderRow & { tree_depth: number })[];
+  const files = result[1]!.results as unknown as FileRow[];
+  if (!rows.length) throw new DriveError("not_found", "The folder is unavailable");
+  if (rows.length + files.length > max) throw new DriveError("too_large", `${what} holds at most ${max} files and folders`);
+  const folders = rows.map(row => ({ row, depth: row.tree_depth }));
   return { folders, files };
 }
 
@@ -2946,6 +3323,82 @@ function uniquePath(taken: Set<string>, dir: string, name: string): string {
   return path;
 }
 
+/** Unlike a public link, a multi-selection never creates a bearer ticket.
+ * Authorize every file before streaming, pin each version, and skip anything
+ * that changes or becomes unavailable by the time its turn comes. */
+export async function streamSelection(d: Drive, p: Principal, files: string[]): Promise<Response> {
+  if (!files.length || files.length > DRIVE_BULK_MAX_ITEMS) throw new DriveError("invalid", "Invalid selection size");
+  const ids = [...new Set(files)];
+  const taken = new Set([ZIP_NOTE.toLowerCase()]);
+  const left: string[] = [];
+  const entries: { path: string; open: () => Promise<ReadableStream<Uint8Array> | null> }[] = [];
+  const added = new Set<string>();
+  let total = 0;
+  const include = (id: string) => {
+    if (added.has(id)) return false;
+    // Every streamed file gets a second, live permissions check. Keep the
+    // combined selection bounded, including nested and empty directories.
+    if (added.size >= DRIVE_BULK_MAX_ITEMS) throw new DriveError("too_large", "Choose up to 100 files and folders including their contents");
+    added.add(id);
+    return true;
+  };
+  const addFile = (file: FileRow, dir: string) => {
+    if (!include(file.id)) return;
+    const path = uniquePath(taken, dir, file.name);
+    if (file.scan !== "clean") { left.push(path); return; }
+    servable(p, file);
+    total += file.bytes;
+    if (total > DRIVE_ZIP.maxBytes) throw new DriveError("too_large", "Choose fewer files");
+    entries.push({
+      path,
+      open: async () => {
+        try {
+          const { file: current } = await fileFor(d, p, file.id, VIEWER);
+          if (current.trashed_at !== null || current.version_id !== file.version_id || current.scan !== "clean") return null;
+          const v = await d.db.prepare("SELECT object_key FROM file_version WHERE id=? AND file_id=? AND scan='clean'")
+            .bind(file.version_id, file.id).first<{ object_key: string }>();
+          return v ? (await d.blobs.get(v.object_key))?.body ?? null : null;
+        } catch (err) {
+          if (err instanceof DriveError) return null;
+          throw err;
+        }
+      }
+    });
+  };
+  // Prefer the folder path when its file was also selected separately.
+  const trees = [];
+  for (const id of ids.filter(id => id.startsWith("fld_"))) {
+    const { folder } = await folderFor(d, p, id, VIEWER);
+    if (folder.trashed_at !== null) throw new DriveError("not_found", "Folder unavailable");
+    trees.push(await treeOf(d, folder, DRIVE_BULK_MAX_ITEMS, "A combined selection"));
+  }
+  // If both an ancestor and its descendant are selected, visit the ancestor first.
+  trees.sort((a, b) => b.folders.length - a.folders.length);
+  for (const tree of trees) {
+    if (added.has(tree.folders[0]!.row.id)) continue;
+    const dirs = new Map<string, string>();
+    for (const { row } of tree.folders) {
+      if (!include(row.id)) continue;
+      const path = uniquePath(taken, dirs.get(row.parent_id ?? "") ?? "", row.name) + "/";
+      dirs.set(row.id, path);
+      entries.push({ path, open: async () => new Blob([]).stream() });
+    }
+    for (const f of tree.files) addFile(f, dirs.get(f.folder_id!)!);
+  }
+  for (const id of ids.filter(id => !id.startsWith("fld_") && !added.has(id))) {
+    const { file } = await fileFor(d, p, id, VIEWER);
+    if (file.trashed_at !== null || file.scan !== "clean") throw new DriveError("not_found", "File unavailable");
+    addFile(file, "");
+  }
+  entries.push({ path: ZIP_NOTE, open: async () => left.length ? new Blob([ZIP_NOTE_TEXT, left.join("\n")]).stream() : null });
+  return new Response(zipStream(entries, d.now(), (path) => path !== ZIP_NOTE && left.push(path)), {
+headers: {
+      "cache-control": "private, no-store", "content-type": "application/zip",
+      "content-disposition": 'attachment; filename="Files.zip"', "x-content-type-options": "nosniff",
+    }
+});
+}
+
 /**
  * A URL that downloads a folder, with everything live in it, as one zip, for five minutes (as `signedUrl`).
  * Holds the files `p` may read as they are now, each by its current version; a file the scan blocked or has
@@ -3021,6 +3474,105 @@ export async function purgeCheck(d: Drive, p: Principal, id: string): Promise<{ 
   return { lastCopy: !(await sameBytesVisible(d, p, file)) };
 }
 
+/** Confirmed selection from one trash view. Match each root's exact trash
+ * date and mark only the items trashed with that root. Independent trash
+ * entries keep their own retention window even when a parent is removed. */
+export async function deleteTrash(d: Drive, p: Principal, items: { id: string; trashedAt: string }[]) {
+  if (p.kind !== "person" || !canWrite(p)) throw new DriveError("forbidden", "Only people empty the trash");
+  if (!items.length || items.length > 100 || new Set(items.map(i => i.id)).size !== items.length) throw new DriveError("invalid", "Choose up to 100 different items");
+  const roots: { id: string; at: number }[] = [];
+  for (const item of items) {
+    const node = item.id.startsWith("fld_") ? (await folderFor(d, p, item.id, KEEPER)).folder : (await fileFor(d, p, item.id, KEEPER)).file;
+    if (node.org_id !== p.orgId || node.trashed_at === null || node.trashed_via !== null || iso(node.trashed_at) !== item.trashedAt)
+      throw new DriveError("conflict", "The trash changed. Refresh before deleting.");
+    roots.push({ id: node.id, at: node.trashed_at });
+  }
+  const batch = newId("del");
+  const now = d.now();
+  const statements = [
+    d.db.prepare(`WITH requested AS (
+      SELECT json_extract(value,'$.id') AS id,json_extract(value,'$.at') AS stamp FROM json_each(?1)
+    ), roots(id) AS (
+      SELECT f.id FROM file f JOIN requested r ON r.id=f.id
+        WHERE f.org_id=?2 AND f.trashed_at=r.stamp AND f.trashed_via IS NULL
+      UNION ALL
+      SELECT f.id FROM folder f JOIN requested r ON r.id=f.id
+        WHERE f.org_id=?2 AND f.trashed_at=r.stamp AND f.trashed_via IS NULL
+    ), affected(id) AS (
+      SELECT id FROM roots
+      UNION ALL SELECT id FROM file WHERE org_id=?2 AND trashed_at IS NOT NULL AND trashed_via IN (SELECT id FROM roots)
+      UNION ALL SELECT id FROM folder WHERE org_id=?2 AND trashed_at IS NOT NULL AND trashed_via IN (SELECT id FROM roots)
+    )
+    INSERT INTO file_deletion(target_id,batch_id,org_id,user_id,requested_at)
+    SELECT id,?3,?2,?4,?5 FROM affected WHERE (SELECT COUNT(*) FROM roots)=(SELECT COUNT(*) FROM requested)
+      AND NOT EXISTS (SELECT 1 FROM roots JOIN file_deletion q ON q.target_id=roots.id)`)
+      .bind(JSON.stringify(roots), p.orgId, batch, p.userId, now),
+    ...(["file", "folder"] as const).map(kind => {
+      const parent = kind === "file" ? "folder_id" : "parent_id";
+      return d.db.prepare(`UPDATE ${kind} SET ${parent}=NULL${kind === "file" ? ",revision=revision+1" : ""}
+        WHERE org_id=?1 AND trashed_at IS NOT NULL AND trashed_via IS NULL
+        AND ${parent} IN (SELECT target_id FROM file_deletion WHERE batch_id=?2)
+        AND id NOT IN (SELECT target_id FROM file_deletion WHERE batch_id=?2)`).bind(p.orgId, batch);
+    }),
+    d.db.prepare("DELETE FROM share WHERE target_id IN (SELECT target_id FROM file_deletion WHERE batch_id=?)").bind(batch),
+    d.db.prepare("SELECT count(*) AS n FROM file_deletion WHERE batch_id=?").bind(batch),
+  ];
+  const result = await d.db.batch<{ n: number }>(statements);
+  const total = Number(result.at(-1)?.results[0]?.n ?? 0);
+  if (!total) throw new DriveError("conflict", "The trash changed. Refresh before deleting.");
+  // A close or interrupted request cannot lose the work: sweep continues it.
+  try {
+    await drainDeletions(d, batch);
+    const pending = await d.db.prepare("SELECT 1 AS x FROM file_deletion WHERE batch_id=? LIMIT 1").bind(batch).first();
+    return { items: total, pending: !!pending };
+  } catch {
+    // The user cannot undo a committed deletion. Report its actual state and
+    // let the durable queues finish D1, R2 and index cleanup on the next run.
+    return { items: total, pending: true };
+  }
+}
+
+/** Bounded per invocation, including when a single folder holds thousands of
+ * versions. Folder foreign keys are respected by removing empty leaves first. */
+async function drainDeletions(d: Drive, batch?: string): Promise<number> {
+  const filter = batch ? " AND q.batch_id=?" : "";
+  const args = batch ? [batch] : [];
+  const queued = await d.db.prepare(`SELECT f.*,q.user_id AS erased_by FROM file_deletion q JOIN file f ON f.id=q.target_id
+    WHERE f.trashed_at IS NOT NULL${filter} ORDER BY q.requested_at, f.id LIMIT ${batch ? 12 : 32}`).bind(...args).all<FileRow & { erased_by: string }>();
+  for (const file of queued.results) await purgeFile(d, file, { type: "user", id: file.erased_by }, "purged");
+  for (let i = 0; i < 8; i++) {
+    const empty = "trashed_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM file WHERE folder_id=folder.id) AND NOT EXISTS (SELECT 1 FROM folder child WHERE child.parent_id=folder.id)";
+    const gone = await d.db.prepare(`SELECT folder.*,q.user_id AS erased_by FROM file_deletion q JOIN folder ON folder.id=q.target_id
+      WHERE ${empty}${filter} ORDER BY q.requested_at LIMIT 24`).bind(...args).all<FolderRow & { erased_by: string }>();
+    if (!gone.results.length) break;
+    await d.db.batch(gone.results.flatMap(f => [
+      auditStmt(d, f.org_id, { type: "user", id: f.erased_by }, "folder.deleted", f.id, { reason: "purged", space: f.space_kind, ref: f.space_ref },
+        { when: `EXISTS (SELECT 1 FROM folder WHERE id=? AND ${empty})`, args: [f.id] }),
+      d.db.prepare(`DELETE FROM folder WHERE id=? AND ${empty}`).bind(f.id),
+    ]));
+  }
+  return queued.results.length;
+}
+
+/** Retry external cleanup without retaining content or filenames in the queue. */
+async function drainCleanup(d: Drive) {
+  const rows = await d.db.prepare("SELECT kind,ref,org_id FROM file_cleanup LIMIT 100").all<{ kind: string; ref: string; org_id: string }>();
+  const objects = rows.results.filter(r => r.kind === "object").map(r => r.ref);
+  if (objects.length) await releaseObjects(d, objects);
+  const indexes = new Map<string, string[]>();
+  for (const row of rows.results) if (row.kind === "index") {
+    const group = indexes.get(row.org_id) ?? [];
+    group.push(row.ref); indexes.set(row.org_id, group);
+  }
+  for (const [org, ids] of indexes) await removeSearch(d, org, ids);
+}
+
+async function removeSearch(d: Drive, org: string, ids: string[]) {
+  await d.text.remove(ids);
+  if (d.semantic) await d.semantic.remove(org, ids);
+  await d.db.prepare("DELETE FROM file_cleanup WHERE kind='index' AND org_id=? AND ref IN (SELECT value FROM json_each(?))").bind(org, JSON.stringify(ids)).run();
+}
+
 // ---- the cron ----------------------------------------------------------------
 
 /** Abort expired uploads, finish ones left completing, purge expired trash and deleted workspaces. Bounded per run. */
@@ -3040,22 +3592,38 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     if ((await fileRow(d, u.file_id))?.version_id === u.version_id) await d.db.prepare("UPDATE upload SET status = 'completed' WHERE id = ?").bind(u.id).run();
     // Finished only while its uploader may still write there (a file request's, while its request stands), as on completion; otherwise it gives back what it held.
     else if (!(await mayFinish(d, u))) await abort(d, u, "completing");
-    else await finish(d, u, parts);
+    else {
+      try {
+        await finish(d, u, parts, u.by_type === "link" ? "retain" : "reject");
+      } catch (err) {
+        // These terminal outcomes have already cleaned up the upload.
+        if (!(err instanceof DriveError && (err.code === "blocked" || err.code === "conflict"))) throw err;
+      }
+    }
     out.finished++;
   }
+  const abandoned = await d.db.prepare("SELECT * FROM upload WHERE status='aborted' AND store_upload_id IS NOT NULL LIMIT 20").all<UploadRow>();
+  for (const u of abandoned.results) await releaseMultipart(d, u);
+  await drainCleanup(d);
+  out.purged += await drainDeletions(d);
   const { results: old } = await d.db
-    .prepare("SELECT * FROM file WHERE (trashed_at IS NOT NULL AND trashed_at <= ?) OR org_id IN (SELECT org_id FROM org_usage WHERE deleting = 1) LIMIT 200")
+    .prepare("SELECT * FROM file WHERE ((trashed_at IS NOT NULL AND trashed_at <= ?) OR org_id IN (SELECT org_id FROM org_usage WHERE deleting = 1)) AND id NOT IN (SELECT target_id FROM file_deletion) LIMIT 60")
     .bind(now - DRIVE_TRASH_DAYS * 86_400_000)
     .all<FileRow>();
   const deleting = new Set((await d.db.prepare("SELECT org_id FROM org_usage WHERE deleting = 1").all<{ org_id: string }>()).results.map((r) => r.org_id));
   for (const f of old) {
-    await purgeFile(d, f, { type: "system", id: DRIVE_APP }, deleting.has(f.org_id) ? "organization_deleted" : "trash_expired");
-    out.purged++;
+    try {
+      await purgeFile(d, f, { type: "system", id: DRIVE_APP }, deleting.has(f.org_id) ? "organization_deleted" : "trash_expired");
+      out.purged++;
+    } catch (err) {
+      // A restore, rename, or another sweep won. Re-read any new state next time.
+      if (!(err instanceof DriveError && err.code === "conflict")) throw err;
+    }
   }
   // Empty folders of a deleted workspace, and folders past the trash window with nothing left in them (leaves first, one level a run).
   // Each with a `folder.deleted` row naming its space, as a purged file's, so activity can tell whose it was.
   const empty = "NOT EXISTS (SELECT 1 FROM file WHERE folder_id = folder.id) AND NOT EXISTS (SELECT 1 FROM folder c WHERE c.parent_id = folder.id)";
-  const eligible = "(folder.org_id IN (SELECT org_id FROM org_usage WHERE deleting = 1) OR (folder.trashed_at IS NOT NULL AND folder.trashed_at <= ?))";
+  const eligible = "folder.id NOT IN (SELECT target_id FROM file_deletion) AND (folder.org_id IN (SELECT org_id FROM org_usage WHERE deleting = 1) OR (folder.trashed_at IS NOT NULL AND folder.trashed_at <= ?))";
   const cutoff = now - DRIVE_TRASH_DAYS * 86_400_000;
   const { results: gone } = await d.db
     .prepare(`SELECT id, org_id, space_kind, space_ref FROM folder WHERE ${eligible} AND ${empty} LIMIT 200`)

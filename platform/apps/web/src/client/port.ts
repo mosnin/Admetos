@@ -3,6 +3,7 @@
 // the person's tokens) and `fake` (deterministic fixtures, for tests, previews and surfaces whose
 // backend has not landed). Which adapter serves which surface is the SURFACES table, so a surface
 // moves from fake to real by changing one line, and production never shows fixture data.
+import type { DriveStorage, FilesPickerInput, FilesPickerAnswer, FilesTransfers, ResumeTransfer, FilePreferenceAction, FilesDisplay } from "@admetos/contracts";
 import type {
   Agent,
   AgentRun,
@@ -42,7 +43,17 @@ import type {
   WorkItem,
 } from "./types";
 
+export type FilesActor = { workspace: string; person: string };
+export type FilesView = "recent" | "starred" | "shared" | "apps" | "storage" | "search";
+export type PreferenceAction = FilePreferenceAction;
+export type BulkInput = { op: "trash" | "restore" | "move"; files: string[]; folder?: string | null };
+export type ContentOptions = { folderToken?: string; version?: string; download?: boolean };
+export type ReadOptions = ContentOptions & { limit: number; signal?: AbortSignal };
+
 export interface DriveAt {
+  view?: FilesView;
+  query?: string;
+  cursor?: string;
   folder?: string;
   space?: DriveSpaceChoice;
   trash?: boolean;
@@ -85,27 +96,41 @@ export interface AdmetosClient {
   members(): Promise<{ members: Member[]; teams: Team[] }>;
   /** One folder (the root when none) of the workspace's shared space or the viewer's private one, or the trash. */
   drive(at?: DriveAt): Promise<DriveFolderView>;
+  drivePicker(input: FilesPickerInput): Promise<FilesPickerAnswer>;
+  drivePreference(id: string, action: PreferenceAction): Promise<void>;
+  driveDisplay(settings?: FilesDisplay): Promise<FilesDisplay>;
+  drivePlanBulk(input: BulkInput): Promise<{ plan: string; digest: string; count: number; unchanged: number; refused: number }>;
+  driveContentUrl(id: string, options?: ContentOptions): string;
+  /** A bounded buffer for document readers. Media uses a streaming URL instead. */
+  driveRead(id: string, options: ReadOptions): Promise<ArrayBuffer>;
   /** Files whose name or text matches, across every space the viewer can read. */
   driveSearch(query: string): Promise<DriveItem[]>;
   driveUsage(): Promise<DriveUsageView>;
+  driveArchive(ids: string[]): Promise<string>;
+  driveStorage(): Promise<DriveStorage>;
+  driveSetQuota(bytes: number): Promise<void>;
   /** A file with its versions and who it is shared with. */
   driveFile(id: string): Promise<DriveFileDetail>;
   /** Who a folder is shared with (an editor sees them; others get an empty list). */
   driveFolderShares(id: string): Promise<DriveShareView[]>;
-  driveNewFolder(input: { name: string; parent: string | null; space?: DriveSpaceChoice }): Promise<DriveItem>;
+  driveNewFolder(input: { actor?: FilesActor; name: string; parent: string | null; space?: DriveSpaceChoice }): Promise<DriveItem>;
   /** Begin an upload: a new file in a folder, or a new version of `replace`. Parts go next, then finish. */
-  driveStartUpload(input: { name: string; bytes: number; mediaType?: string; folder: string | null; space?: DriveSpaceChoice; replace?: string }): Promise<DriveUploadTicket>;
+  driveStartUpload(input: { actor?: FilesActor; name: string; bytes: number; mediaType?: string; folder: string | null; space?: DriveSpaceChoice; replace?: string; baseVersionId?: string }): Promise<DriveUploadTicket>;
   /** Part n (from 1). Sending a part again replaces it, which is how an upload resumes. */
   driveSendPart(handle: string, n: number, bytes: Blob): Promise<void>;
   /** Which parts Drive holds; once finished, the version it made (finishing again answers the same file). */
   driveUploadStatus(handle: string): Promise<DriveUploadState>;
   driveFinishUpload(handle: string): Promise<DriveItem>;
   driveAbortUpload(handle: string): Promise<void>;
+  drivePendingTransfers(): Promise<FilesTransfers>;
+  driveResumeTransfer(input: ResumeTransfer): Promise<DriveUploadTicket>;
+  driveDiscardTransfer(id: string, revision: number): Promise<void>;
   driveRename(id: string, name: string): Promise<void>;
   /** Into a folder, or to the top of its space with null. */
   driveMove(id: string, folder: string | null): Promise<void>;
   /** A file or a folder, with everything inside it. */
   driveTrash(id: string): Promise<void>;
+  driveDeleteTrash(items: { id: string; trashedAt: string }[]): Promise<{ items: number; pending: boolean }>;
   driveRestore(id: string): Promise<void>;
   /** Delete forever, from the trash only. */
   drivePurge(id: string): Promise<void>;
@@ -130,6 +155,7 @@ export interface AdmetosClient {
   /** A file request on a folder (ADR 0053 decision 18): its link answers once and is never shown again. */
   driveRequestFiles(folderId: string, input: { days: number; note?: string }): Promise<{ share: DriveShareView; linkUrl: string }>;
   /** The request a link names, for whoever holds it, signed in or not. */
+  folderLink(token: string, folder?: string, cursor?: string): Promise<import("@admetos/contracts").FolderLinkPage>;
   fileRequest(token: string): Promise<DriveRequestView>;
   /** Sending through a request: the same resumable upload, answering only a receipt. */
   requestStartUpload(token: string, input: { name: string; bytes: number; mediaType?: string }): Promise<DriveUploadTicket>;
@@ -146,7 +172,7 @@ export interface AdmetosClient {
 }
 
 /** Why a call failed, as a closed set. Screens choose their error copy from the code, never from server text. */
-export type ClientErrorCode = "unauthenticated" | "forbidden" | "not_found" | "conflict" | "invalid" | "full" | "too_large" | "unpaid" | "offline" | "unavailable" | "pending";
+export type ClientErrorCode = "unauthenticated" | "forbidden" | "not_found" | "conflict" | "invalid" | "full" | "too_large" | "unpaid" | "offline" | "unavailable" | "blocked" | "pending";
 
 export class ClientError extends Error {
   constructor(
@@ -189,7 +215,16 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   audit: { status: "pending", source: "Accounts audit log JSON (console spec, ADR 0051)" },
   members: { status: "live", source: "Accounts GET /v1/orgs/:org/members (accounts audience, org:read; ADR 0042, 0051)" },
   drive: { status: "live", source: "Drive service binding, DriveStore.list (ADR 0053)" },
+  drivePicker: { status: "live", source: "Accounts installed web origin and DriveStore.get/attach" },
+  driveDisplay: { status: "live", source: "DriveStore.display, personal file layout and sort order" },
+  drivePreference: { status: "live", source: "DriveStore.preference" },
+  drivePlanBulk: { status: "live", source: "DriveStore.planBulk" },
+  driveContentUrl: { status: "live", source: "DriveStore.content" },
+  driveRead: { status: "live", source: "DriveStore.content" },
   driveSearch: { status: "live", source: "Drive service binding, DriveStore.search (ADR 0053)" },
+  driveArchive: { status: "live", source: "DriveStore.archive, checked files and folders streamed as a ZIP" },
+  driveStorage: { status: "live", source: "DriveStore.storage, workspace storage by retention purpose" },
+  driveSetQuota: { status: "live", source: "DriveStore.setQuota, owner or admin only" },
   driveUsage: { status: "live", source: "Drive service binding, DriveStore.usage (ADR 0053)" },
   driveFile: { status: "live", source: "Drive service binding, DriveStore.get (ADR 0053)" },
   driveFolderShares: { status: "live", source: "Drive service binding, DriveStore.getFolder (ADR 0053)" },
@@ -198,9 +233,13 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   driveSendPart: { status: "live", source: "Drive service binding, DriveStore.putPart (ADR 0053)" },
   driveUploadStatus: { status: "live", source: "Drive service binding, DriveStore.uploadStatus (ADR 0053)" },
   driveFinishUpload: { status: "live", source: "Drive service binding, DriveStore.completeUpload (ADR 0053)" },
+  drivePendingTransfers: { status: "live", source: "DriveStore.pendingTransfers, unfinished uploads for this person" },
+  driveResumeTransfer: { status: "live", source: "DriveStore.resumeTransfer after reselecting the original file" },
+  driveDiscardTransfer: { status: "live", source: "DriveStore.discardTransfer, confirmed cancellation" },
   driveAbortUpload: { status: "live", source: "Drive service binding, DriveStore.abortUpload (ADR 0053)" },
   driveRename: { status: "live", source: "Drive service binding, DriveStore.rename (ADR 0053)" },
   driveMove: { status: "live", source: "Drive service binding, DriveStore.move (ADR 0053)" },
+  driveDeleteTrash: { status: "live", source: "DriveStore.deleteTrash, confirmed trash entries and their descendants" },
   driveTrash: { status: "live", source: "Drive service binding, DriveStore.trash (ADR 0053)" },
   driveRestore: { status: "live", source: "Drive service binding, DriveStore.restore (ADR 0053)" },
   drivePurge: { status: "live", source: "Drive service binding, DriveStore.purge (ADR 0053)" },
@@ -215,6 +254,7 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   driveShare: { status: "live", source: "Drive service binding, DriveStore.share (ADR 0053)" },
   driveUnshare: { status: "live", source: "Drive service binding, DriveStore.unshare (ADR 0053)" },
   driveRequestFiles: { status: "live", source: "Drive service binding, DriveStore.requestFiles (ADR 0053 decision 18)" },
+  folderLink: { status: "live", source: "DriveStore.folderLink" },
   fileRequest: { status: "live", source: "Drive service binding, DriveStore.fileRequest (ADR 0053 decision 18)" },
   requestStartUpload: { status: "live", source: "Drive service binding, DriveStore.startRequestUpload (ADR 0053 decision 18)" },
   requestSendPart: { status: "live", source: "Drive service binding, DriveStore.requestPutPart (ADR 0053 decision 18)" },

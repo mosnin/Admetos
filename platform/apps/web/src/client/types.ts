@@ -1,7 +1,7 @@
 // The shapes the app renders. Each one is the platform's own record narrowed to what a screen shows:
 // ids, URNs, statuses and enums come from @admetos/contracts so the app can never draw a state the
 // platform does not have. Money is integer micro-dollars (as billing stores it) or credits; never floats.
-import type { AiClient, ApprovalStatus, ObjectUrn, WorkspaceSetup } from "@admetos/contracts";
+import type { AiClient, ApprovalStatus, ObjectUrn, WorkspaceSetup, FolderColor } from "@admetos/contracts";
 
 export type Role = "owner" | "admin" | "member";
 
@@ -226,6 +226,12 @@ export interface Team {
 }
 
 export interface DriveItem {
+  color?: FolderColor;
+  mediaType?: string;
+  versionId?: string;
+  starred?: boolean;
+  openedAt?: string;
+  readOnly?: boolean;
   id: string;
   urn: ObjectUrn;
   name: string;
@@ -234,13 +240,17 @@ export interface DriveItem {
   /** The product whose space holds it (an app's attachments), or "drive" for the workspace's own files. */
   app: string;
   updatedAt: string;
-  /** Who added it. Drive keeps ids, not names: the name is known only for the viewer, otherwise null. "link": sent through a file request. */
+  /** A short, plain-text sample for the grid, only for clean files. */
+  sample?: string;
+  /** Names come from the active workspace directory. A file request never identifies its sender. */
   by: { kind: "user" | "agent" | "app" | "link"; name: string | null };
   /** Set only in the trash view: when it went to the trash. */
   trashedAt?: string;
   /** Set when Drive has made a thumbnail of the current version (images). */
   thumbnail?: true;
-  /** Where it lives, for moving it: the workspace's space, the viewer's own or a team's (absent for a product's own space), and its folder. */
+  /** Another person's private space is not a destination in the viewer's space picker. */
+  sharedSpace?: true;
+  /** Absent for a product's space or another person's private space. */
   space?: DriveSpaceChoice;
   folder?: string | null;
 }
@@ -264,8 +274,10 @@ export type DriveSpaceChoice = "workspace" | "private" | `team:${string}`;
 
 /** One folder listing: what is in it, and the folders above it for the breadcrumbs, outermost first. */
 export interface DriveFolderView {
+  cursor?: string;
+  writable?: boolean;
   /** The folder being listed; null at the top of a space and in the trash. */
-  folder: { id: string; name: string; space: DriveSpaceChoice } | null;
+  folder: { id: string; name: string; space?: DriveSpaceChoice; app?: string; sharedSpace?: true } | null;
   items: DriveItem[];
   path: { id: string; name: string }[];
 }
@@ -289,7 +301,7 @@ export interface DriveFileDetail {
   mediaType: string;
   version: number;
   excerpt: string | null;
-  versions: { id: string; version: number; bytes: number; at: string; current: boolean }[];
+  versions: { id: string; version: number; bytes: number; mediaType?: string; at: string; current: boolean }[];
   shares: DriveShareView[];
 }
 
@@ -323,6 +335,11 @@ export interface DriveRequestReceipt {
 export type DriveUploadState = { state: "open"; received: number[] } | { state: "completed"; received: number[]; versionId: string };
 
 export interface DriveUsageView {
+  reservedBytes?: number;
+  freeBytes?: number;
+  writesHeld?: boolean;
+  maxFileBytes?: number;
+  microsPerGiBMonth?: number;
   bytes: number;
   quota: number;
   /** Whether a manager may make an edit link (ADR 0053 decision 24). */

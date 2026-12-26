@@ -1,0 +1,46 @@
+# Testing Files
+
+Run from `platform/` in a full Admetos checkout with Node 24 and pnpm 10.28.0. The Web build calls `../scripts/sync-jiggicons.mjs`. Chromium is required for the browser scenarios. Use a system installation, set `CHROMIUM_PATH`, or install the browser used by Playwright.
+
+```sh
+pnpm install --frozen-lockfile
+# Only when a compatible Chromium installation is missing
+pnpm --filter @admetos/e2e exec playwright-core install chromium
+pnpm --filter @admetos/e2e files
+# Optional, with about 1 GiB of additional temporary disk space
+FILES_TEST_LARGE=1 pnpm --filter @admetos/e2e files
+# Optional full 5 GiB boundary instead. Allow at least 7 GiB of temporary space and extra time.
+FILES_TEST_LARGE=max pnpm --filter @admetos/e2e files
+```
+
+The command needs loopback port 8794. It refuses to target an existing service. It builds the packages and SPA, runs the Accounts integration test, applies migrations to a new temporary D1 database, and starts two local Workers with a real Cloudflare service binding and local R2. It stops the workers and removes its temporary data on exit. It performs no deployment and needs no cloud credentials.
+
+## What each check exercises
+
+| Check | Coverage |
+| --- | --- |
+| `e2e/test/files.test.ts` | In-process Accounts, registry, OAuth sign-in, Web session vault and service with memory adapters. Exercises another member, installation removal and logout. |
+| `e2e/files/smoke.mjs` | Real workerd Web routes, service RPC, quota, reservations, multipart resume, R2 reads, ranges, workspace and private permissions, grants, search, blocked uploads, revision conflicts, bulk undo and permanent deletion. |
+| `e2e/files/large.mjs` | Optional boundary checks. Reserve two 5 GiB uploads, reject one byte over the quota and file limits, then send either 256 MiB plus 313 bytes in 33 parts or exactly 5 GiB in 640 parts. Complete twice, restart the Workers, seek across an R2 part boundary (4 GiB in the full test), cancel a preview, check the complete stream against its SHA-256 digest, trash, delete and verify storage reclamation. |
+| `e2e/files/run.mjs` | Persistence through a full local runtime restart for an existing object and a pending upload. |
+| `e2e/files/browser.mjs` | Built shell, legacy route, folders, formatting and undo, spreadsheet sorting, versions and restoration, advanced search, ZIP, navigation while uploading, conflicts across two tabs, quota changes, deletion, two-window product picker, app trash, copy destinations, mixed downloads and saved display preferences. |
+| `e2e/files/readers.mjs` | Search across worksheets, cell navigation, generated Office, OpenDocument, code, Markdown, TSV, PDF, archive, image and video fixtures, forward and backward seeks on a 12.8 MB silent audio sample, malformed and unknown files, personal copies and mobile layout. |
+| `e2e/files/links.mjs` | Public read-only folder link, owner and guest sessions, private parent exclusion, range reads, media, download fidelity, no referrer or account calls, revocation and mobile layout. |
+| `e2e/files/recovery.mjs` | A new browser session recovers only its own upload, detects different bytes with the same name and size, sends only the missing part and releases a discarded reservation. |
+
+Large-transfer tests extend a short generated WebM recording with an EBML Void element containing random bytes. The client streams the file with a bounded number of parts in flight. The local R2 emulator can read ahead on large objects, so allow additional memory and measure production latency separately.
+
+The local Worker fixture replaces identity, the directory and unrelated products. It accepts test identities only on loopback and is separate from all deployable configs. Virtual HTTPS origins in the browser exercise the opener and picker without sending requests to external products. The Accounts test covers real sign-in and app installation logic separately. These checks do not exercise the live R2 bucket, external event delivery, production metering, licensed shell assets, Cloudflare Images or third-party clients.
+
+## Focused and regression tests
+
+```sh
+pnpm --filter @admetos/drive test
+pnpm --filter @admetos/web test
+pnpm --filter @admetos/accounts exec vitest run test/setup.test.ts
+pnpm --filter @admetos/sdk exec vitest run test/files.test.ts
+pnpm -r --no-bail --workspace-concurrency=2 typecheck
+pnpm -r --no-bail --workspace-concurrency=1 test --testTimeout=30000 --maxWorkers=3
+```
+
+For live checks with disposable samples and the intended Admetos account, use the [Cloudflare rollout guide](../runbooks/files.md#verify-the-actual-account).

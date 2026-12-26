@@ -1,0 +1,384 @@
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type AdmetosClient, ClientError, type FilesActor } from "../client/port";
+import { Button, ERROR_COPY } from "./ui";
+import { useClient } from "../lib/data";
+import { useShell } from "../lib/shell-context";
+import { type UploadTarget, uploadFile } from "../lib/upload";
+import { checkSources, type SourceEntry } from "../lib/file-drop";
+import { displayBytes } from "../lib/file-format";
+import "./file-transfers.css";
+
+type State = "queued" | "sending" | "pausing" | "paused" | "failed" | "done";
+type Progress = {
+  key: string;
+  name: string;
+  folder?: true;
+  size: number;
+  state: State;
+  sent: number;
+  error?: string;
+};
+type Transfer = {
+  file?: File;
+  destination: () => Promise<UploadTarget>;
+  handle?: string;
+  recovered?: boolean;
+  stop?: AbortController;
+};
+
+/** Scope the folder map to a single upload. Never merge into a pre-existing
+ * share just because it happens to have the same name. */
+export function destinations(client: AdmetosClient, target: UploadTarget) {
+  const dirs = new Map<string, Promise<UploadTarget>>();
+  const resolve = (path: string[]): Promise<UploadTarget> => {
+    if (!path.length) return Promise.resolve(target);
+    const key = path.join("/");
+    if (!dirs.has(key)) {
+      const pending = resolve(path.slice(0, -1))
+        .then(async (parent) => {
+          const folder = await client.driveNewFolder({ name: path.at(-1)!, parent: parent.folder, space: parent.space, actor: parent.actor });
+          return { folder: folder.id, space: parent.space, actor: parent.actor };
+        })
+        .catch((e) => {
+          dirs.delete(key);
+          throw e;
+        });
+      dirs.set(key, pending);
+    }
+    return dirs.get(key)!;
+  };
+  return resolve;
+}
+
+/** A single shell session owns this queue. Only the tray subscribes to part
+ * progress. The Files page reloads its current directory on batched changes.
+ * Dropping completed File objects promptly also releases local file handles. */
+export class TransferQueue {
+  private readonly rows = new Map<string, Progress>();
+  private readonly jobs = new Map<string, Transfer>();
+  private readonly observers = new Set<() => void>();
+  private value: { rows: Progress[]; open: boolean } = { rows: [], open: true };
+  private timer?: ReturnType<typeof setTimeout>;
+  private closed = false;
+  readonly changes = new EventTarget();
+  constructor(
+    private readonly client: AdmetosClient,
+    private readonly actor: FilesActor,
+  ) {}
+
+  snapshot = () => this.value;
+  subscribe = (observer: () => void) => {
+    this.observers.add(observer);
+    return () => {
+      this.observers.delete(observer);
+    };
+  };
+  private publish(open = this.value.open) {
+    this.value = { rows: Array.from(this.rows.values(), (r) => ({ ...r })), open };
+    for (const observer of this.observers) observer();
+  }
+  private changed() {
+    if (this.timer === undefined)
+      this.timer = setTimeout(() => {
+        this.timer = undefined;
+        this.changes.dispatchEvent(new Event("change"));
+      }, 300);
+  }
+  hasUnfinished() {
+    return this.jobs.size > 0;
+  }
+  toggle() {
+    this.publish(!this.value.open);
+  }
+  add(sources: SourceEntry[], target: UploadTarget) {
+    if (this.closed) return;
+    const dirs = destinations(this.client, { ...target, actor: this.actor });
+    for (const { file, path } of sources) {
+      const key = crypto.randomUUID();
+      this.rows.set(key, {
+        key,
+        state: "queued",
+        name: file?.name ?? path.at(-1)!,
+        size: file?.size ?? 0,
+        ...(!file ? { folder: true as const } : {}),
+        sent: 0,
+      });
+      this.jobs.set(key, { file, destination: () => dirs(path) });
+    }
+    this.pump(true);
+  }
+  resume(file: File, handle: string) {
+    if (this.closed) return false;
+    const key = crypto.randomUUID();
+    this.rows.set(key, { key, name: file.name, size: file.size, state: "queued", sent: 0 });
+    // The existing handle fixes the destination. A stale recovered job must
+    // never fall back to beginning an unrelated upload at the workspace root.
+    this.jobs.set(key, { file, handle, recovered: true, destination: async () => ({ folder: null, actor: this.actor }) });
+    this.pump(true);
+    return true;
+  }
+  private cancel(key: string) {
+    const job = this.jobs.get(key);
+    job?.stop?.abort();
+    if (job?.handle) void this.client.driveAbortUpload(job.handle).catch(() => undefined);
+    this.jobs.delete(key);
+    this.rows.delete(key);
+  }
+  private pump(open = this.value.open) {
+    // Two files in parallel, up to three parts per file.
+    const all = Array.from(this.rows.values());
+    const free = 2 - all.filter((r) => r.state === "sending" || r.state === "pausing").length;
+    for (const row of all.filter((r) => r.state === "queued").slice(0, free)) {
+      const job = this.jobs.get(row.key)!;
+      row.state = "sending";
+      row.error = undefined;
+      const stop = (job.stop = new AbortController());
+      void job
+        .destination()
+        .then((destination) => {
+          if (!job.file) return;
+          stop.signal.throwIfAborted();
+          return uploadFile(this.client, job.file, destination, {
+            handle: job.handle,
+            signal: stop.signal,
+            onHandle: (h) => {
+              job.handle = h;
+              this.changed();
+            },
+            onProgress: (sent) => {
+              if (!stop.signal.aborted) {
+                row.sent = sent;
+                this.publish();
+              }
+            },
+          });
+        })
+        .then(() => {
+          row.state = "done";
+          row.sent = row.size;
+          this.jobs.delete(row.key);
+        })
+        .catch((e: unknown) => {
+          if (stop.signal.aborted) {
+            row.state = "paused";
+            return;
+          }
+          row.state = "failed";
+          row.error = e instanceof ClientError ? ERROR_COPY[e.code] : "Upload failed. Try again.";
+          if (e instanceof ClientError && ["not_found", "conflict", "blocked"].includes(e.code)) {
+            if (!job.recovered) job.handle = undefined;
+            row.sent = 0;
+          }
+        })
+        .finally(() => {
+          if (!this.rows.has(row.key)) return;
+          job.stop = undefined;
+          this.changed();
+          this.pump();
+        });
+    }
+    this.publish(open);
+  }
+  pause(key: string) {
+    const row = this.rows.get(key);
+    if (row?.state === "queued") row.state = "paused";
+    if (row?.state === "sending") {
+      row.state = "pausing";
+      this.jobs.get(key)?.stop?.abort();
+    }
+    this.publish();
+  }
+  retry(key: string) {
+    const row = this.rows.get(key);
+    if (row?.state !== "failed" && row?.state !== "paused") return;
+    row.state = "queued";
+    this.pump();
+  }
+  remove(key: string) {
+    this.cancel(key);
+    this.changed();
+    this.pump();
+  }
+  clear() {
+    for (const row of this.rows.values()) if (row.state === "done") this.rows.delete(row.key);
+    this.publish();
+  }
+  cancelAll() {
+    for (const key of this.jobs.keys()) this.cancel(key);
+    this.publish();
+    this.changed();
+  }
+  activate() {
+    this.closed = false;
+  }
+  dispose() {
+    this.closed = true;
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = undefined;
+    for (const key of this.jobs.keys()) this.cancel(key);
+    this.rows.clear();
+    this.publish();
+  }
+}
+
+const TransferContext = createContext<TransferQueue | null>(null);
+
+export function FileTransferProvider({ children }: { children: ReactNode }) {
+  const client = useClient();
+  const { viewer } = useShell();
+  const person = viewer?.person.id,
+    workspace = viewer?.workspace.id;
+  const queue = useMemo(() => (person && workspace ? new TransferQueue(client, { person, workspace }) : null), [client, person, workspace]);
+  useEffect(() => {
+    if (!queue) return;
+    queue.activate();
+    const leave = (e: BeforeUnloadEvent) => {
+      if (queue.hasUnfinished()) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", leave);
+    return () => {
+      window.removeEventListener("beforeunload", leave);
+      queue.dispose();
+    };
+  }, [queue]);
+  return (
+    <TransferContext.Provider value={queue}>
+      {children}
+      {queue && <Uploads queue={queue} />}
+    </TransferContext.Provider>
+  );
+}
+
+const noTransferSubscription = () => () => undefined;
+const noTransferQueue = () => false;
+export function useUploads(refresh: () => void, onError: (message: string) => void, maxFileBytes?: number) {
+  const queue = useContext(TransferContext);
+  const reload = useRef(refresh);
+  reload.current = refresh;
+  useEffect(() => {
+    if (!queue) return;
+    const changed = () => reload.current();
+    queue.changes.addEventListener("change", changed);
+    return () => queue.changes.removeEventListener("change", changed);
+  }, [queue]);
+  const available = useSyncExternalStore(queue?.subscribe ?? noTransferSubscription, () => !!queue && !queue.hasUnfinished(), noTransferQueue);
+  return {
+    available,
+    resume: (file: File, handle: string) => queue?.resume(file, handle) ?? false,
+    add(sources: SourceEntry[], target: UploadTarget) {
+      if (!queue) {
+        onError("Open a workspace before uploading files.");
+        return;
+      }
+      try {
+        checkSources(sources);
+      } catch (e) {
+        onError((e as Error).message);
+        return;
+      }
+      const selected = sources.filter((s) => !s.file || !maxFileBytes || s.file.size <= maxFileBytes);
+      const skipped = sources.length - selected.length;
+      if (skipped) onError(skipped + (skipped === 1 ? " file exceeds" : " files exceed") + " the " + displayBytes(maxFileBytes!) + " file limit.");
+      if (selected.length) queue.add(selected, target);
+    },
+  };
+}
+
+function Uploads({ queue }: { queue: TransferQueue }) {
+  const u = useSyncExternalStore(queue.subscribe, queue.snapshot, queue.snapshot);
+  const [count, setCount] = useState(8);
+  const done = u.rows.filter((r) => r.state === "done").length;
+  const failed = u.rows.filter((r) => r.state === "failed").length;
+  if (!u.rows.length) return null;
+  const folders = u.rows.some((row) => row.folder);
+  const order = { failed: 0, sending: 1, pausing: 1, paused: 2, queued: 3, done: 4 };
+  const rows = [...u.rows].sort((a, b) => order[a.state] - order[b.state]);
+  return (
+    <aside className="files-transfers" aria-label="Uploads">
+      <div className="files-transfer-heading">
+        <button onClick={() => queue.toggle()} aria-expanded={u.open}>
+          <span role="status">
+            {done === u.rows.length
+              ? done + (folders ? (done === 1 ? " item added" : " items added") : done === 1 ? " file uploaded" : " files uploaded")
+              : done + " of " + u.rows.length + " uploaded"}
+            {failed > 0 ? " · " + failed + " failed" : ""}
+          </span>
+          <span aria-hidden>{u.open ? "−" : "+"}</span>
+        </button>
+        {done > 0 && (
+          <Button size="sm" variant="ghost" onClick={() => queue.clear()}>
+            Clear
+          </Button>
+        )}
+        {u.rows.length - done > 1 && (
+          <Button size="sm" variant="ghost" onClick={() => queue.cancelAll()}>
+            Cancel all
+          </Button>
+        )}
+      </div>
+      {u.open && (
+        <ul>
+          {rows.slice(0, count).map((row) => (
+            <li key={row.key}>
+              <div>
+                <div className="truncate" title={row.name}>
+                  {row.name}
+                </div>
+                {row.state === "failed" ? (
+                  <span role="alert">{row.error}</span>
+                ) : (
+                  <small>
+                    {row.folder
+                      ? row.state === "done"
+                        ? "Folder created"
+                        : row.state === "paused"
+                          ? "Paused"
+                          : "Creating folder…"
+                      : row.state === "queued"
+                        ? "Queued"
+                        : row.state === "pausing"
+                          ? "Pausing…"
+                          : row.state === "paused"
+                            ? "Paused · " + displayBytes(row.sent) + " of " + displayBytes(row.size)
+                            : row.state === "done"
+                              ? "Uploaded · " + displayBytes(row.size)
+                              : displayBytes(row.sent) + " of " + displayBytes(row.size)}
+                  </small>
+                )}
+                {row.state === "sending" && <progress aria-label={row.name} value={row.sent} max={Math.max(1, row.size)} />}
+              </div>
+              {(row.state === "queued" || row.state === "sending") && (
+                <Button size="sm" onClick={() => queue.pause(row.key)}>
+                  Pause
+                </Button>
+              )}
+              {row.state === "paused" && (
+                <Button size="sm" onClick={() => queue.retry(row.key)}>
+                  Resume
+                </Button>
+              )}
+              {row.state === "failed" && (
+                <Button size="sm" onClick={() => queue.retry(row.key)}>
+                  Retry
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" onClick={() => queue.remove(row.key)}>
+                {row.state === "done" || row.state === "failed" ? "Dismiss" : "Cancel"}
+              </Button>
+            </li>
+          ))}
+          {rows.length > count && (
+            <li>
+              <Button variant="ghost" onClick={() => setCount(count + 20)}>
+                Show more
+              </Button>
+            </li>
+          )}
+        </ul>
+      )}
+    </aside>
+  );
+}
