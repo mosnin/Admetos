@@ -1,5 +1,6 @@
 import { decodeJwt, type JWTVerifyGetKey } from "jose";
 import {
+  mcpMount,
   CLIENT_TOOL_NAME,
   MCP_CORS_EXPOSED_HEADERS,
   MCP_CORS_REQUEST_HEADERS,
@@ -184,7 +185,7 @@ export interface Graph {
 }
 
 export interface GatewayDeps {
-  /** Public base with optional mount, e.g. https://admetos.si/mcp. */
+  /** Public origin, e.g. https://mcp.admetos.org. */
   origin: string;
   issuer: string;
   /** Verify a gateway token; throw if it is not one. */
@@ -315,11 +316,8 @@ interface RpcMessage {
 type Tool = Record<string, unknown> & { name: string };
 
 export function createGateway(deps: GatewayDeps) {
-  // Service bindings strip a public mount before dispatch. Keep it on
-  // canonical resource and approval URLs and after RFC 9728's well-known path.
-  const base = new URL(deps.origin);
-  const mount = base.pathname.replace(/\/+$/, "");
-  const origin = base.origin + mount;
+  const mount = mcpMount(deps.origin);
+  const origin = mount.base;
   const now = deps.now ?? Date.now;
   const rawLog = deps.log ?? ((entry) => console.log(JSON.stringify(entry)));
   // Every line the gateway logs is scrubbed of credential shapes (ADR 0075): a reason can quote an app's answer.
@@ -406,7 +404,7 @@ export function createGateway(deps: GatewayDeps) {
     return tooMany(id, d.retryAfterSeconds);
   }
 
-  const metadataUrl = (path: string) => `${base.origin}/.well-known/oauth-protected-resource${mount}/${path}`;
+  const metadataUrl = (path: string) => `${mount.origin}${mount.metadata}/${path}`;
   const issuer = deps.issuer.replace(/\/+$/, "");
 
   function challenge(path: string, status: 401 | 403, error?: string, description?: string): Response {
@@ -1927,14 +1925,17 @@ export function createGateway(deps: GatewayDeps) {
 
   async function route(req: Request): Promise<Response> {
     const url = new URL(req.url);
-    const segments = url.pathname.split("/").filter(Boolean);
-    if (segments.length === 3 && segments[1] === "approvals" && Slug.safeParse(segments[0]).success) return handleApproval(req, segments[0]!, segments[2]!);
-    const prm = /^\/\.well-known\/oauth-protected-resource\/(.+)$/.exec(url.pathname);
-    if (prm && req.method === "GET") {
-      const at = address(prm[1]!.split("/"));
+    // An edge route on a shared host forwards the original pathname.
+    // Metadata is rooted at the host, calls at the configured mount.
+    if (req.method === "GET" && url.pathname.startsWith(mount.metadata + "/")) {
+      const at = address(url.pathname.slice(mount.metadata.length + 1).split("/"));
       return unauthenticated(req, () => (at ? protectedResourceMetadata(at.mode === "all" ? `${at.slug}/${ALL_SEGMENT}` : at.slug) : notFound()));
     }
-    const at = address(url.pathname.split("/").filter(Boolean));
+    if (!url.pathname.startsWith(mount.path + "/")) return unauthenticated(req, notFound);
+    const path = url.pathname.slice(mount.path.length + 1).replace(/\/$/, "");
+    const segments = path.split("/");
+    if (segments.length === 3 && segments[1] === "approvals" && Slug.safeParse(segments[0]).success) return handleApproval(req, segments[0]!, segments[2]!);
+    const at = address(segments);
     if (at) return handleMcp(req, at.slug, at.mode);
     return unauthenticated(req, notFound);
   }

@@ -2,6 +2,21 @@
 
 One MCP address per org: `https://mcp.admetos.org/<org slug>`. Every app installed in the org that declares `mcp.url` contributes its tools; people and agents sign in once, at Accounts. Decision and reasons: ADR 0012. Code: `apps/mcp` (the gateway), `apps/accounts/src/mcp.ts` (registration, catalog, token exchange). Constants: `@admetos/contracts` `mcp.ts`.
 
+## A shared hostname
+
+A deployment can keep a dedicated host or publish the gateway under a fixed path. Set Accounts’ `MCP_ORIGIN` and the gateway’s `PUBLIC_ORIGIN` to the same absolute HTTPS base. Accounts’ `ISSUER` remains unchanged. Use the base in setup, in any copied server URL, and for authorization and refresh. The routes below assume the dedicated host.
+
+For example, to use `https://admetos.si/mcp/workspaces`, preserve both prefixes when routing to the MCP Worker.
+
+| Route | Purpose |
+|---|---|
+| `/mcp/workspaces/*` | Organization calls, `/all` and approval lookups |
+| `/.well-known/oauth-protected-resource/mcp/workspaces/*` | OAuth discovery on the origin, with the full path |
+
+Leave `/mcp`, `/mcp/apps`, `/mcp/apps/poggle` and Accounts routes on their current owners. Routing the entire `/mcp/*` prefix would intercept the app catalog. A workspace address ends in one slug and optionally `/all`. The path of a sibling product grants no gateway audience. On the shared host, the bare base does not select a workspace.
+
+Before cutting over, register the gateway client, configure its confidential exchange, verify its bindings to Accounts, Govern, meters and Events, then check the discovery response and the unauthenticated challenge for both addresses. The resource must include the exact base, slug and mode. Check a scoped sign-in, refresh, catalog, held call and its approval link in one test workspace. Recheck personal MCP and the catalog independently. To roll back, restore both base values together with the two previous route assignments.
+
 ## Address and discovery
 
 | Request | Answer |

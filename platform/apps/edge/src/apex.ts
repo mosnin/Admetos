@@ -100,7 +100,7 @@ export function gatewayPath(path: string): string | undefined {
   const metadata = path.startsWith(discovery + "/mcp/") || path.startsWith("/mcp" + discovery + "/");
   const tail = metadata ? path.slice(discovery.length + 4) : path.slice(4);
   if ((!metadata && !path.startsWith("/mcp/")) || !teamRoute.test(tail) || (metadata && tail.includes("/approvals/"))) return;
-  return (metadata ? discovery : "") + tail.replace(/\/$/, "");
+  return (metadata ? discovery : "") + "/mcp" + tail.replace(/\/$/, "");
 }
 const gatewayHeaders = new Set([
   "authorization", "content-type", "accept", "origin", "mcp-protocol-version", "mcp-session-id",

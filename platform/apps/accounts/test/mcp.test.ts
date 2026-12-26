@@ -10,9 +10,9 @@ import {
   TOKEN_EXCHANGE_GRANT,
 } from "@admetos/contracts";
 import { admetosVerifier, mintAgentToken, pkcePair, verifyAgentToken } from "@admetos/sdk";
+import { gatewayResource } from "../src/mcp.js";
 import { setAgentStatus } from "../src/agents.js";
 import { installFirstPartyApp, type RegisteredApp } from "../src/clients.js";
-import { gatewayResource } from "../src/mcp.js";
 import { uninstall } from "../src/installations.js";
 import { ISSUER, appAudience, consent, follow, manifest, org, register, setup, tokenRequest, type Env } from "./helpers.js";
 
@@ -30,8 +30,8 @@ const OPERATE_TOOLS = [
   { name: "delete_task", effect: "destructive", target: { argument: "urn" } },
 ];
 
-async function world(mcpOrigin?: string) {
-  const env = await setup(mcpOrigin ? { mcpOrigin } : {});
+async function world(mcpOrigin: string = MCP_ORIGIN) {
+  const env = await setup({ mcpOrigin });
   const govern = await register(env, manifest({ id: "govern", firstParty: true, scopes: GOVERN_SCOPES }));
   const gateway = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
   const operate = await register(
@@ -45,7 +45,7 @@ async function world(mcpOrigin?: string) {
   const acme = await org(env, "acme");
   const seed = (appId: string, slug = "acme") => installFirstPartyApp(env.auth, env.config, { org: slug, appId }, { headers: env.operator });
   for (const app of ["govern", "operate", "stored"]) await seed(app);
-  return { env, govern, gateway, operate, acme, seed };
+  return { env, govern, gateway, operate, acme, seed, mcpOrigin };
 }
 
 async function registerClient(env: Env, body: Record<string, unknown>) {
@@ -58,7 +58,7 @@ async function registerClient(env: Env, body: Record<string, unknown>) {
 }
 
 /** An MCP client registers itself, then a person signs in through it to the acme address. */
-async function personToken(w: Awaited<ReturnType<typeof world>>, who = w.acme.owner, resource = `${MCP_ORIGIN}/acme`) {
+async function personToken(w: Awaited<ReturnType<typeof world>>, who = w.acme.owner) {
   const { env } = w;
   const reg = await registerClient(env, { client_name: "Claude", redirect_uris: [REDIRECT] });
   const clientId = reg.json.client_id as string;
@@ -72,7 +72,7 @@ async function personToken(w: Awaited<ReturnType<typeof world>>, who = w.acme.ow
     state: "s1",
     code_challenge: challenge,
     code_challenge_method: "S256",
-    resource,
+    resource: `${w.mcpOrigin}/acme`,
   }).toString();
   const step = await follow(who.browser, url.toString());
   expect(new URL(step.url).pathname).toBe("/consent");
@@ -84,7 +84,7 @@ async function personToken(w: Awaited<ReturnType<typeof world>>, who = w.acme.ow
   const res = await env.app.request(`${ISSUER}/oauth2/token`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, code_verifier: verifier, client_id: clientId, resource }).toString(),
+    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, code_verifier: verifier, client_id: clientId, resource: `${w.mcpOrigin}/acme` }).toString(),
   });
   const json = (await res.json()) as Record<string, unknown>;
   expect(res.status, JSON.stringify(json)).toBe(200);
@@ -256,13 +256,13 @@ describe("a person through the gateway", () => {
     expect(gatewayResource(root + "/acme", root + "/")).toEqual({ slug: "acme" });
     expect(gatewayResource(root + "/acme/all", root)).toEqual({ slug: "acme" });
     const w = await world(root);
-    const { token } = await personToken(w, w.acme.owner, root + "/acme");
+    const { token } = await personToken(w);
     const claims = decodeJwt(token);
     expect([claims.aud].flat()).toContain(MCP_AUDIENCE);
     expect(claims.org).toMatchObject({ slug: "acme", role: "owner" });
   });
-  it("signs in once for the org named by the address and gets a gateway token", async () => {
-    const w = await world();
+  it.each([MCP_ORIGIN, ISSUER + "/mcp/workspaces"])("signs in once and refreshes for the org at %s", async (base) => {
+    const w = await world(base);
     const { token, refresh, clientId } = await personToken(w);
     const claims = decodeJwt(token);
     expect([claims.aud].flat()).toContain(MCP_AUDIENCE);
@@ -270,9 +270,12 @@ describe("a person through the gateway", () => {
     expect((claims.scope as string).split(" ").every((s) => (MCP_CLIENT_SCOPES as string[]).includes(s))).toBe(true);
     expect(claims.scope).not.toMatch(/profile|email|org:admin/);
     expect(refresh).toBeTruthy();
+    const { status, json } = await catalog(w.env, token);
+    expect(status).toBe(200);
+    expect(json.org?.slug).toBe("acme");
     // Refreshing, with the address as resource or none, keeps the gateway's audience.
     let current = refresh!;
-    for (const resource of [`${MCP_ORIGIN}/acme`, undefined]) {
+    for (const resource of [`${w.mcpOrigin}/acme`, undefined]) {
       const res = await w.env.app.request(`${ISSUER}/oauth2/token`, {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -280,7 +283,9 @@ describe("a person through the gateway", () => {
       });
       const json = (await res.json()) as Record<string, unknown>;
       expect(res.status, `${resource} ${JSON.stringify(json)}`).toBe(200);
-      expect([decodeJwt(json.access_token as string).aud].flat()).toContain(MCP_AUDIENCE);
+      const rotated = decodeJwt(json.access_token as string);
+      expect([rotated.aud].flat()).toContain(MCP_AUDIENCE);
+      expect(rotated.org).toMatchObject({ slug: "acme", role: "owner" });
       current = json.refresh_token as string;
     }
     // Not an app's token.

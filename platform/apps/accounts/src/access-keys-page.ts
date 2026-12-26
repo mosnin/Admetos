@@ -46,6 +46,7 @@ function keyRow(k: AccessKey, workspaces: Map<string, KeyWorkspace>, now: number
 export function accessKeysPage(
   opts: {
     keys: AccessKey[];
+    mcpOrigin?: string;
     workspaces: KeyWorkspace[];
     /** The key just minted, shown this once, and where it reaches. */
     minted?: { key: string; name: string; slug: string };
@@ -64,7 +65,7 @@ export function accessKeysPage(
         label: opts.minted.name,
         bodyHtml: `${callout("Copy this key now. It is not shown again.", "warn")}
 <div class="ui-pad">${copyField("minted-key", "Key", opts.minted.key)}
-${copyField("minted-url", "Server URL", mcpAddress(opts.minted.slug))}</div>`,
+${copyField("minted-url", "Server URL", mcpAddress(opts.minted.slug, opts.mcpOrigin))}</div>`,
       })
     : "";
 

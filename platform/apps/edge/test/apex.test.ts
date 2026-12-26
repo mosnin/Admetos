@@ -59,11 +59,11 @@ describe("the team MCP mount", () => {
     expect(await (await visit(p,active)).text()).toBe("accounts|"+origin+p+"|true");
   });
   it.each([
-    ["/mcp/team-a","/team-a"],
-    ["/mcp/team-a/all","/team-a/all"],
-    ["/mcp/atlas/approvals/req_01","/atlas/approvals/req_01"],
-    ["/.well-known/oauth-protected-resource/mcp/superior","/.well-known/oauth-protected-resource/superior"],
-    ["/mcp/.well-known/oauth-protected-resource/superior/all","/.well-known/oauth-protected-resource/superior/all"],
+    ["/mcp/team-a","/mcp/team-a"],
+    ["/mcp/team-a/all","/mcp/team-a/all"],
+    ["/mcp/atlas/approvals/req_01","/mcp/atlas/approvals/req_01"],
+    ["/.well-known/oauth-protected-resource/mcp/superior","/.well-known/oauth-protected-resource/mcp/superior"],
+    ["/mcp/.well-known/oauth-protected-resource/superior/all","/.well-known/oauth-protected-resource/mcp/superior/all"],
   ])("forwards %s once without account cookies or query parameters",async (input,expected)=>{
     expect(await (await visit(input+"?a=b",active)).text()).toBe("team|"+origin+expected+"|false");
   });

@@ -5,6 +5,7 @@ import type { OAuthExtensionGrantHandler } from "@better-auth/oauth-provider";
 import { jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
 import {
   ACCESS_TOKEN_TYPE,
+  mcpMount,
   AGENT_AUTHORITY_APP,
   AGENT_LAYER_APP,
   AGENTS_GATEWAY_SCOPE,
@@ -368,31 +369,26 @@ function grantError(error: string, description: string): APIError {
 }
 
 /**
- * Match a resource against the configured gateway base. On a shared
- * origin /mcp is the Personal reader and /mcp/apps is an Accounts
- * endpoint. Only the path after the mount identifies the organization.
+ * The workspace is the first segment after the gateway's configured mount.
+ * A shared-host gateway must never treat another application on the
+ * Accounts origin as its own resource (RFC 9728/8707).
  */
 export function gatewayResource(resource: string, mcpOrigin: string): { slug?: string } | undefined {
-  let url: URL, base: URL;
+  let url: URL;
   try {
     url = new URL(resource);
-    base = new URL(mcpOrigin);
   } catch {
     return undefined;
   }
-  if (url.origin !== base.origin || url.username || url.password || url.hash) return undefined;
-  const prefix = base.pathname.replace(/\/+$/, "");
-  // Preserve dedicated gateway origins and their existing address forms.
-  if (!prefix) {
-    const first = url.pathname.split("/")[1] ?? "";
-    return Slug.safeParse(first).success ? { slug: first } : {};
-  }
-  if (!url.pathname.startsWith(prefix + "/") || url.search) return undefined;
-  const segments = url.pathname.slice(prefix.length + 1).replace(/\/$/, "").split("/");
-  if (segments.length !== 1 && !(segments.length === 2 && segments[1] === "all")) return undefined;
-  const slug = Slug.safeParse(segments[0]);
-  if (!slug.success || (prefix === "/mcp" && slug.data === "apps")) return undefined;
-  return { slug: slug.data };
+  const mount = mcpMount(mcpOrigin);
+  if (url.origin !== mount.origin || url.username || url.password || url.hash || url.search) return undefined;
+  if (!url.pathname.startsWith(mount.path + "/")) return undefined;
+  const path = url.pathname.slice(mount.path.length + 1);
+  // Retain origin-only addresses on a dedicated gateway host.
+  if (!mount.path && !path) return {};
+  const target = /^([^/]+)(?:\/all)?\/?$/.exec(path);
+  if (!target || (mount.path === "/mcp" && target[1] === "apps") || !Slug.safeParse(target[1]).success) return undefined;
+  return { slug: target[1]! };
 }
 
 /** A client an MCP client registered for itself: no app behind it, linked to the gateway's audience. */
