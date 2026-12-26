@@ -288,3 +288,32 @@ representative manifests, canonical arguments, event rules and tracing.
 Report changed defaults separately. Static assignability cannot establish all
 runtime behavior or prove source compatibility for a particular application.
 Preserve the published name counts and the exact source and dependency versions.
+
+## Follow-up protocol · independent connector clients
+
+Use both the 1.30.0 and 2.4.1 releases of the official Python MCP package.
+Connect through their Streamable HTTP transports to a generated, installed
+Field Notes project. Route HTTP through a private test pipe, with no listening
+server or network requests. Use only the shipped conformance issuer, an
+in-memory record owner and the recording bus. Keep this test independent of
+the Admetos gateway client. The gateway itself has separate end-to-end tests.
+
+1. Require a negotiated protocol version, initialization notification and
+   listing of exactly the tools appropriate to each fixture's scopes.
+2. Read as an agent. Prepare the operation, current tag and expected receipt
+   independently in Python. Lose the first successful save response in the
+   transport. Count every save request, including any automatic replay.
+3. Reconnect as the same agent and require the confirmed receipt, exact
+   intent binding, expected version and changed note. Replay explicitly and
+   require the same evidence. A changed command with the original key and a
+   new command with the old precondition must both fail.
+4. A person in the workspace can read the saved note but cannot obtain the
+   agent's private operation evidence. A read-only principal cannot see the
+   save tool. Deny a withdrawn agent. Count one accepted event after a drain
+   and a fresh second drain.
+
+Fail on silent data or identity loss, repeated effects, automatic dispatch
+of the lost mutation or a client that cannot consume the result schema.
+Record every version-specific limitation. These tests do not establish the
+behavior of other connectors, proxies, hosted services or arbitrary JSON
+number codecs.
