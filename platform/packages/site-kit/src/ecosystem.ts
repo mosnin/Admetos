@@ -11,6 +11,8 @@ export interface Brand {
   category: string;
   /** MCP endpoint agents connect to over HTTP, when the product hosts one. */
   mcp?: string;
+  /** Published guides in the suite reader, when a product has no separate docs host. */
+  guides?: { home: string; help: string; quickstart: string };
   /** The product's own sign-in route (it hands off to Admetos). Defaults to /sign-in. */
   signIn?: string;
 }
@@ -40,15 +42,15 @@ export function hosts(b: Brand) {
   return {
     site: `https://${b.domain}`,
     app: `https://${b.domain}`,
-    docs: `https://docs.${b.domain}`,
-    help: `https://help.${b.domain}`,
+    docs: b.guides?.home ?? `https://docs.${b.domain}`,
+    help: b.guides?.help ?? `https://help.${b.domain}`,
   };
 }
 
 /** The docs quickstart every "get started" link points at. One path, served by the shared docs engine. */
 export function quickstart(b: Brand): string | null {
   const h = hosts(b);
-  return h ? `${h.docs}/docs/getting-started/quickstart` : null;
+  return h ? b.guides?.quickstart ?? `${h.docs}/docs/getting-started/quickstart` : null;
 }
 
 /** The ecosystem strip for a footer: every other brand with a confirmed domain. */

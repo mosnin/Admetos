@@ -3,6 +3,7 @@
 The shared contract for every Admetos marketing, docs and help site (ADR 0008, 0009). Sites draw it in their own theme.
 
 - `ecosystem.json`: brands, apex domains, MCP endpoints. `null` means unconfirmed, and sites omit it.
+- Orbit uses the shared [Admetos reader](https://docs.admetos.si/orbit). Its public MCP serves catalog research. Managed research requires the organization's installed gateway. See [Orbit operations](../../docs/runbooks/orbit.md).
 - `nav(brand, product, solutions)`: Product, Solutions, Company, then Docs and Sign in (Admetos-only).
 - Nav entries name a Jiggicons id (`docs/design/icons.md`); sparkle and lightning ids are refused by `test/icons.guard.test.ts`.
 - `agentInstalls(brand)`: the "Get started with your agent" rows for Claude, Codex and Grok; `marks/` holds their marks (MIT, from @lobehub/icons-static-svg).

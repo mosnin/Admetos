@@ -131,6 +131,22 @@
       "category": "Applications"
     },
     {
+      "id": "orbit",
+      "name": "Orbit",
+      "domain": "orbit-inky-alpha.vercel.app",
+      "theme": null,
+      "repo": "orbit",
+      "tagline": "Trace research decisions to the evidence.",
+      "mcp": "https://orbit-inky-alpha.vercel.app/mcp",
+      "signIn": "/research",
+      "guides": {
+        "home": "https://docs.admetos.si/orbit",
+        "help": "https://docs.admetos.si/#product/orbit/help",
+        "quickstart": "https://docs.admetos.si/orbit/start"
+      },
+      "category": "Workspaces"
+    },
+    {
       "id": "marketer",
       "name": "Marketer",
       "domain": "marketer.sh",
