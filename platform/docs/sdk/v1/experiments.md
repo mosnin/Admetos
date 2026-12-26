@@ -152,3 +152,28 @@ every run. Require all the existing correctness controls including separate
 verification of the erasure and publication indexes. Compare the median and
 range of per-run throughput, p50 and p99 for the independent-writer case.
 Do not pool percentiles or infer that storage scales linearly.
+
+## Follow-up protocol · admission while requests are active
+
+A busy process might never drain. Keep the current drained switch and add a
+separate, explicit operator action. Test the latter against a straightforward
+reference that recomputes occupancy from every active request. Compile new
+layouts before adoption. Preserve the original ticket and storage home while
+charging every active request to its current group. Refuse a merge if the new
+limit would already be exceeded. Failed attempts must leave all counters and
+the current revision unchanged.
+
+Enumerate all cuts through depth three over eight representative addresses
+with zero or one ticket for each. Compare the decision for every pair of
+cuts with every feasible initial occupancy at a group limit of two. Check the
+next admission after a change as well as release and a stale revision. Then
+run deterministic randomized sequences with repeated addresses, releases in
+arbitrary order, rejection and multiple revisions. Include two colliding full
+keys. Require exact agreement and no leftover counters. Record a counterexample
+for the strategy that resets counters at a layout change.
+
+Use a single private journal with two independent database connections to
+check stale proposals, an ambiguous acknowledgement, restart, revision order,
+explicit rollback with a later revision and two independent application scopes.
+A journal entry records a reviewed proposal. Neither an entry nor an admission
+change authorizes access to an application or moves a physical writer.
