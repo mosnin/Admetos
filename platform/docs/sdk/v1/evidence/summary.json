@@ -44,6 +44,51 @@
     "records": 4102,
     "replayed": 46
   },
+  "jointReview": {
+    "bytes": 1229702,
+    "plans": [
+      {
+        "additional": 1543,
+        "groups": 5639,
+        "name": "profiles",
+        "peaks": [
+          244300,
+          2905132
+        ],
+        "violations": [
+          0,
+          862
+        ]
+      },
+      {
+        "additional": 1394,
+        "groups": 5490,
+        "name": "activity",
+        "peaks": [
+          245818,
+          2499995
+        ],
+        "violations": [
+          1011,
+          0
+        ]
+      },
+      {
+        "additional": 2405,
+        "groups": 6501,
+        "name": "joint",
+        "peaks": [
+          244299,
+          2499995
+        ],
+        "violations": [
+          0,
+          0
+        ]
+      }
+    ],
+    "reports": 4096
+  },
   "offlineBundleBytes": {
     "agent": 521117,
     "app": 571557,

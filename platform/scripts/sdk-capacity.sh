@@ -2,6 +2,9 @@
 # Optional first argument is a retained binary census produced by geometry-crosscheck.cpp.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+bench="capacity"
+if [[ "${1:-}" == "--joint" ]]; then bench="workload"; shift; fi
+if [[ $# -gt 1 ]]; then echo "Usage: bash scripts/sdk-capacity.sh [--joint] [histograms]" >&2; exit 2; fi
 if [[ $# -gt 0 ]]; then
   census="$(realpath "$1")"
 else
@@ -11,4 +14,4 @@ else
   "$dir/census" > "$dir/histograms"
   census="$dir/histograms"
 fi
-bash scripts/sdk-bench.sh capacity "$census" "$PWD/docs/sdk/v1/evidence/geometry-crosscheck.json"
+bash scripts/sdk-bench.sh "$bench" "$census" "$PWD/docs/sdk/v1/evidence/geometry-crosscheck.json"

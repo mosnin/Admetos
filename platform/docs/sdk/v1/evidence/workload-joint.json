@@ -1,0 +1,167 @@
+{
+  "experiment": 1,
+  "sdk": "0.9.0",
+  "node": "v22.24.0",
+  "population": "6078b9e0cc5c52f998f4cd1e43c885534bec5b7eb0dd9b32d18d31e3229669b0",
+  "window": {
+    "windowVersion": 1,
+    "appId": "demo",
+    "domain": "simulation",
+    "snapshot": "population-weighted-01",
+    "start": 0,
+    "end": 60000,
+    "layout": {
+      "geometryVersion": 1,
+      "revision": 2,
+      "depth": 12,
+      "splits": []
+    },
+    "expectedHomes": 16777216,
+    "maxNewSplits": 4096,
+    "metrics": [
+      {
+        "name": "profiles",
+        "capacity": 244300,
+        "expectedUnits": 1000000000
+      },
+      {
+        "name": "activity",
+        "capacity": 2500000,
+        "expectedUnits": 9990000000
+      }
+    ]
+  },
+  "windowHash": "sha256:94d11243dae43ded4687446452aa4dcc89993e611ea4fade18b25bd4853707b4",
+  "jointStats": {
+    "homes": 16777216,
+    "requiredSplits": 2405,
+    "overloadedHomes": 0,
+    "examples": [],
+    "metrics": [
+      {
+        "name": "profiles",
+        "capacity": 244300,
+        "units": 1000000000,
+        "peakBefore": 245818,
+        "peakAfter": 244299
+      },
+      {
+        "name": "activity",
+        "capacity": 2500000,
+        "units": 9990000000,
+        "peakBefore": 2905876,
+        "peakAfter": 2499995
+      }
+    ]
+  },
+  "plans": [
+    {
+      "name": "profiles",
+      "groups": 5639,
+      "additional": 1543,
+      "peaks": [
+        244300,
+        2905132
+      ],
+      "violations": [
+        0,
+        862
+      ]
+    },
+    {
+      "name": "activity",
+      "groups": 5490,
+      "additional": 1394,
+      "peaks": [
+        245818,
+        2499995
+      ],
+      "violations": [
+        1011,
+        0
+      ]
+    },
+    {
+      "name": "joint",
+      "groups": 6501,
+      "additional": 2405,
+      "peaks": [
+        244299,
+        2499995
+      ],
+      "violations": [
+        0,
+        0
+      ]
+    }
+  ],
+  "controls": {
+    "small": {
+      "kind": "fits",
+      "stats": {
+        "homes": 5,
+        "requiredSplits": 0,
+        "overloadedHomes": 0,
+        "examples": [],
+        "metrics": [
+          {
+            "name": "profiles",
+            "capacity": 244300,
+            "units": 5,
+            "peakBefore": 5,
+            "peakAfter": 5
+          },
+          {
+            "name": "activity",
+            "capacity": 2500000,
+            "units": 5,
+            "peakBefore": 5,
+            "peakAfter": 5
+          }
+        ]
+      }
+    },
+    "hot": {
+      "kind": "hold",
+      "reason": "overloaded_home",
+      "stats": {
+        "homes": 1,
+        "requiredSplits": 12,
+        "overloadedHomes": 1,
+        "examples": [
+          1
+        ],
+        "metrics": [
+          {
+            "name": "profiles",
+            "capacity": 244300,
+            "units": 1000000000,
+            "peakBefore": 1000000000,
+            "peakAfter": 1000000000
+          },
+          {
+            "name": "activity",
+            "capacity": 2500000,
+            "units": 9990000000,
+            "peakBefore": 9990000000,
+            "peakAfter": 9990000000
+          }
+        ]
+      }
+    }
+  },
+  "reports": {
+    "count": 4096,
+    "homesPerReport": 4096,
+    "bytes": 1229702,
+    "largestBytes": 306,
+    "orderedLinesSha256": "46e21d9f31ebb05b7a8040ec0ce9eb324d0adc932b9aa6fbc708e1f1bdcef8fe",
+    "rootHash": "sha256:d0955019fa2025551bc59142eb61d4b6e55ede42c65125c763ea670226358bf9",
+    "proposedHash": "sha256:9bec2d1b30b3854e21ff74bb2e9204e3402783de06b98f9ea6b044c5d1608adc"
+  },
+  "timings": {
+    "singleStreamAllThreeMs": 4902,
+    "sequentialReportsAndTwoReductionsMs": 4774,
+    "recountThreeRoutersMs": 40916
+  }
+}

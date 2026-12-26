@@ -1,6 +1,8 @@
 """Check retained v1 evidence for internal consistency. Does not rerun a census or benchmark."""
 import argparse
 from collections import Counter
+from hashlib import sha256
+import struct
 import json
 from pathlib import Path
 import runpy
@@ -198,6 +200,78 @@ def delivery():
     return dict(eventsPerTrial=n, calls=calls)
 
 
+def workload():
+    """Reconstruct every ordered packet and the candidate layout from the two child histograms."""
+    data = load("workload-ranges")
+    r = load("workload-joint")
+    h = load("geometry-crosscheck")["matches"]
+    check(r["population"] == h["billionHomes"] and r["experiment"] == 1, "workload input")
+    w = r["window"]
+    groups, width = 4096, 4096
+    caps = [244_300, 2_500_000]
+    totals = [1_000_000_000, 9_990_000_000]
+    expected = [dict(name=k, capacity=c, expectedUnits=n) for k, c, n in zip(("profiles", "activity"), caps, totals)]
+    check(w["metrics"] == expected and w["expectedHomes"] == width*groups and w["maxNewSplits"] == groups and
+          w["layout"] == dict(geometryVersion=1, revision=2, depth=12, splits=[]), "workload limits")
+
+    def wire(value):
+        return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+    def binding(value):
+        return "sha256:" + sha256(wire(value)).hexdigest()
+
+    check(r["windowHash"] == binding(dict(protocol="admetos.workload.window.v1", window=w)), "review binding")
+    for name, key in (("population", "billionGroups"), ("popular", "millionGroups")):
+        counts = data[name]
+        check(len(counts) == 2*groups and all(isinstance(n, int) and n >= 0 for n in counts), name)
+        parents = [a+b for a, b in zip(counts[::2], counts[1::2])]
+        check(sha256(struct.pack("<4096I", *parents)).hexdigest() == h[key], "group census " + name)
+    children = [[p, p+8990*q] for p, q in zip(data["population"], data["popular"])]
+    check([sum(values) for values in zip(*children)] == totals, "simulation totals")
+    check(all(max(values) <= cap for cap, values in zip(caps, zip(*children))), "need grandchildren for recount")
+    lanes = [[], [], []]
+    parents, splits, sizes = [], [], []
+    stream = sha256()
+
+    def packet(prefix, n, units, old, new, changes):
+        return dict(reportVersion=1, windowHash=r["windowHash"], prefix=prefix, homes=n, units=units, peakBefore=old,
+                    peakAfter=new, overloadedHomes=0, examples=[], requiredSplits=len(changes), splits=changes)
+
+    def peaks(rows):
+        return [max(values) for values in zip(*rows)]
+
+    for i in range(groups):
+        pair = children[2*i:2*i+2]
+        units = [sum(values) for values in zip(*pair)]
+        parents.append(units)
+        over = [a > b for a, b in zip(units, caps)]
+        for lane, test in zip(lanes, [*over, any(over)]):
+            lane.extend(pair if test else [units])
+        prefix = f"{i:012b}"
+        changes = [prefix] if any(over) else []
+        splits.extend(changes)
+        body = wire(packet(prefix, width, units, units, peaks(pair) if changes else units, changes))
+        sizes.append(len(body))
+        stream.update(body + b"\n")
+    root = packet("", groups*width, totals, peaks(parents), peaks(lanes[-1]), splits)
+    proposed = dict(geometryVersion=1, revision=3, depth=12, splits=splits)
+    check(r["reports"] == dict(count=groups, homesPerReport=width, bytes=sum(sizes), largestBytes=max(sizes),
+                               orderedLinesSha256=stream.hexdigest(), rootHash=binding(root),
+                               proposedHash=binding(proposed)), "partial and full reports")
+    metrics = [dict(name=m["name"], capacity=m["capacity"], units=m["expectedUnits"],
+                    peakBefore=root["peakBefore"][i], peakAfter=root["peakAfter"][i]) for i, m in enumerate(expected)]
+    check(r["jointStats"] == dict(metrics=metrics, homes=groups*width, requiredSplits=len(splits),
+                                  overloadedHomes=0, examples=[]), "joint peak accounting")
+    plans = []
+    for name, lane in zip(("profiles", "activity", "joint"), lanes):
+        bad = [sum(row[j] > cap for row in lane) for j, cap in enumerate(caps)]
+        plans.append(dict(name=name, groups=len(lane), additional=len(lane)-groups, peaks=peaks(lane), violations=bad))
+    check(r["plans"] == plans and plans[-1]["violations"] == [0,0], "independent joint recount")
+    check(r["controls"]["small"]["kind"] == "fits" and r["controls"]["hot"]["reason"] == "overloaded_home",
+          "small and concentrated workloads")
+    return dict(reports=groups, bytes=sum(sizes), plans=plans)
+
+
 def connectors():
     checks = {}
     for version, library, http in (("1.30.0", "httpx", "0.29.0"), ("2.4.1", "httpx2", "2.18.2")):
@@ -278,14 +352,14 @@ def main():
     args = parser.parse_args()
     data = dict(evidenceVersion=1, placement=placement(), directory=access(), owners=owners(), delivery=delivery(),
                 handoff=handoff(), offlineBundleBytes=bundles(), compatibility=compatibility(),
-                pythonMcp=connectors())
+                pythonMcp=connectors(), jointReview=workload())
     path = BASE / "summary.json"
     output = json.dumps(data, indent=2, sort_keys=True) + "\n"
     if args.check:
         check(path.read_text() == output, "summary drift")
     else:
         path.write_text(output)
-    print("Verified three SDK censuses, independent counts, capacity, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
+    print("Verified three SDK censuses, independent counts, capacity, 4,096 joint reports, membership, physical subdivision, bundles, compatibility, two Python clients, nine delivery trials, six receipt bindings and four paired trials.")
 
 
 if __name__ == "__main__":
