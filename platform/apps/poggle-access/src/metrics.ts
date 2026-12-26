@@ -86,6 +86,13 @@ const acceptedSignals = new Set([
   'indexInputs',
   'queryInputs',
   'embeddingErrors',
+  'deliveryHolds',
+  'effectsVerified',
+  'effectsRefuted',
+  'effectsUnknown',
+  'receiverReports',
+  'busConfirmed',
+  'deliveryRetries',
 ])
 const bounded = (x: unknown, max: number) => Number.isSafeInteger(x) && Number(x) >= 0 && Number(x) <= max
 function cleanSignals(signals?: Signals): Signals | undefined {
@@ -273,6 +280,9 @@ export async function monitor(env: Env, org: string, minutes: number, now = Date
     warnings.push('Check the permissions of connected clients.')
   if (total >= 2000) warnings.push('Showing the 2,000 most recent snapshots.')
   if (signals.mismatch) warnings.push('An independent reproduction disagreed with a submitted result.')
+  if (signals.deliveryHolds)
+    warnings.push('A subscription stopped. Review pending deliveries in Connections.')
+  if (signals.effectsRefuted) warnings.push('A destination disagreed with an expected effect.')
   if (signals.rolloutHalted) warnings.push('A rollout halted during this period.')
   if (signals.paused) warnings.push('A scheduled workflow needs attention.')
   if (signals.embeddingErrors) warnings.push('Embedding requests failed. Keyword search remains available.')

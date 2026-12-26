@@ -1,3 +1,4 @@
+import { localBus } from './events.js'
 import Database from 'better-sqlite3'
 import { createLocalJWKSet, type JSONWebKeySet } from 'jose'
 import { AGENT_TOKEN_GRANT, EventObjectData, MCP_AUDIENCE } from '@admetos/contracts'
@@ -56,6 +57,11 @@ it.skipIf(!project)(
     const path = pathToFileURL(resolve(project!, 'test/runtime.mjs')).href
     const { runtime, http, origin } = await import(/* @vite-ignore */ path)
     const root = process.cwd()
+    const discovery = await runtime({ artifact: resolve(project!, 'dist/index.js') })
+    const exposed = await (await discovery.dispatchFetch(origin + '/.well-known/admetos-app.json')).json()
+    await discovery.dispose()
+    const machine = await register(auth, exposed)
+    const bus = await localBus(auth)
     const fixture = async (req: Request) => {
       const headers = new Headers(req.headers)
       headers.set('cf-connecting-ip', '203.0.113.42')
@@ -65,7 +71,19 @@ it.skipIf(!project)(
     }
     const access = {
       script: readFileSync(resolve(root, 'dist/index.js'), 'utf-8'),
-      serviceBindings: { ACCOUNTS: fixture },
+      bindings: { POGGLE_CLIENT_ID: machine.clientId, POGGLE_CLIENT_SECRET: machine.clientSecret! },
+      serviceBindings: {
+        ACCOUNTS: fixture,
+        EVENTS: async (req: Request) => {
+          expect(new URL(req.url).origin).toBe('https://events.admetos.si')
+          const r = await bus.app.request(req.url, {
+            method: req.method,
+            headers: req.headers,
+            body: req.method === 'POST' ? await req.text() : undefined,
+          })
+          return new Response(await r.arrayBuffer(), { status: r.status, headers: r.headers })
+        },
+      },
       durableObjects: { BROWSERS: { className: 'BrowserSession', useSQLite: true } },
       d1Databases: { CONTROL: 'test-control', DIRECTORY: 'test-dir', METRICS: 'test-metrics' },
     }
@@ -188,7 +206,7 @@ it.skipIf(!project)(
           key: crypto.randomUUID(),
           name: 'Verifier',
           project: projects.body.data.id,
-          permissions: ['read', 'verify', 'observe'],
+          permissions: ['read', 'verify', 'observe', 'deliver'],
           hours: 2,
         },
         null,
@@ -199,6 +217,18 @@ it.skipIf(!project)(
       expect(grant.body.data.grant.permissions).toContain('observe')
       const token = grant.body.data.secret
       expect((await api.command('focus', {}, token, undefined, team.id)).status).toBe(200)
+      const channel = await command('stream.configure', {
+        action: 'create',
+        project: projects.body.data.id,
+        name: 'Build feed',
+        destination: 'consumer',
+        agent: grant.body.data.grant.actor,
+        topics: ['work'],
+      })
+      expect(channel.status).toBe(200)
+      expect((await api.command('streams', {}, token, undefined, team.id)).body.data.items[0].id).toBe(
+        channel.body.data.id,
+      )
       const scopeCheck = await api.post('/api/v1/library', { action: 'status' }, null, team.id, headers)
       expect(scopeCheck.status).toBe(403)
       expect(
@@ -210,7 +240,7 @@ it.skipIf(!project)(
       // stand-ins are transport, DNS and the billing-free policy store.
       const issuer = 'https://admetos.si'
       const publicApp = await (await open(origin + '/.well-known/admetos-app.json')).json()
-      await register(auth, publicApp)
+      expect(publicApp).toEqual(exposed)
       for (const [kind, is, view] of [
         ['project', 'work', 'project'],
         ['task', 'work', 'task'],
@@ -407,6 +437,7 @@ it.skipIf(!project)(
         headers,
       )
       expect((await read()).isError).toBe(true)
+      await verifyEventRoundTrip(command, bus.sent)
       const closed = await api.post('/auth/logout', {}, null, team.id, headers)
       expect(closed.status).toBe(200)
       expect((await command('workspace')).status).toBe(401)
@@ -471,7 +502,92 @@ it.skipIf(!project)(
     } finally {
       await m.dispose()
       personalDB.close()
+      bus.raw.close()
     }
   },
   process.env.POGGLE_METRICS_E2E ? 130000 : 40000,
 )
+
+// One approved verdict crosses both compiled Workers and the actual Events
+// and Accounts applications. Read back the card through a second machine scope.
+async function verifyEventRoundTrip(
+  command: (op: string, input?: object) => Promise<{ status: number; body: any }>,
+  sent: unknown[],
+) {
+  const ok = async (op: string, input: object) => {
+    const r = await command(op, input)
+    expect(r.status, op + ' ' + JSON.stringify(r.body?.error)).toBe(200)
+    return r.body.data
+  }
+  const { id: project } = await ok('project.create', {
+    name: 'Live transfer',
+    goal: 'Inspect receipt and state',
+  })
+  const { id } = await ok('stream.configure', {
+    action: 'create',
+    project,
+    name: 'Verified runs',
+    destination: 'admetos',
+    topics: ['verification'],
+  })
+  await ok('suite.publish', {
+    project,
+    name: 'Receipt',
+    slug: 'receipt',
+    expected: 0,
+    cases: [{ key: 'ready', expected: 'Private answer' }],
+  })
+  const task = (
+    await ok('work.plan', {
+      project,
+      tasks: [{ title: 'Private assignment', acceptance: 'Read a source', suite: 'receipt' }],
+    })
+  ).tasks[0].id
+  const { session } = (await ok('work.claim', { task, project })).leases[0]
+  const { run } = await ok('work.step', {
+    task,
+    session,
+    progress: 'Ready',
+    action: 'submit',
+    artifact: { output: 'Private answer' },
+  })
+  const until = Date.now() + 12000
+  let state
+  do {
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    state = await ok('stream', { id })
+    if (state.delivered) break
+  } while (Date.now() < until && state.state === 'active')
+  expect(state).toMatchObject({ delivered: 1, pending: false, receipts: [{ by: 'admetos' }] })
+  expect(sent).toHaveLength(1)
+  expect(JSON.stringify(sent)).not.toContain('Private')
+  const approved = await ok('effect.save', {
+    action: 'create',
+    project,
+    name: 'Events receipt',
+    viaAdmetos: true,
+    condition: {
+      effect: 'field_changed',
+      urn: 'urn:admetos:poggle:run:' + run,
+      field: 'state',
+      value: 'succeeded',
+    },
+  })
+  const proof = await ok('effect.check', { id: approved.id, digest: approved.digest })
+  expect(proof.result).toBe('verified')
+  const answer = await ok('effect.proof', { id: proof.id })
+  expect(answer.record).toMatchObject({
+    source: 'admetos',
+    result: 'verified',
+    evidence: [{ observed: { value: 'succeeded' } }],
+  })
+  expect(answer.proof.receipt.split('.')).toHaveLength(3)
+  const page = await ok('effect.save', {
+    action: 'create',
+    project,
+    name: 'Issuer online',
+    condition: { effect: 'url_serves', target: 'issuer', contains: 'https://admetos.si/oauth2/authorize' },
+  })
+  const snapshot = await ok('effect.check', { id: page.id, digest: page.digest })
+  expect(snapshot.result).toBe('verified')
+}

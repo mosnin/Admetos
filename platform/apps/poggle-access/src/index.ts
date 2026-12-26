@@ -1,3 +1,4 @@
+import { connection, inspectDocument, publish, observe, confirm, type Verification } from './event-link.js'
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import type { SpaceInput } from './library.js'
 import { workspaces, type BrowserIdentity } from './accounts.js'
@@ -12,7 +13,7 @@ import {
   type Credential,
   type Answer,
 } from './shared.js'
-import { control, resolveToken, type GrantAction } from './grants.js'
+import { control, deliveryTarget, resolveToken, type GrantAction } from './grants.js'
 import { ingest, monitor, prune, type Frame } from './metrics.js'
 export { BrowserSession } from './session.js'
 
@@ -124,6 +125,24 @@ export class PoggleAccess extends WorkerEntrypoint<Env> {
       )
       return true
     })
+  }
+  async recipient(org: string, project: string, agent: string) {
+    return safe(() => deliveryTarget(this.env, org, project, agent))
+  }
+  async busState(org: string) {
+    return safe(() => connection(this.env, org))
+  }
+  async publish(org: string, rows: Verification[]) {
+    return safe(() => publish(this.env, org, rows))
+  }
+  async document(target: 'docs' | 'issuer', contains?: string) {
+    return safe(() => inspectDocument(target, contains, this.env))
+  }
+  async graph(org: string, urn: string) {
+    return safe(() => observe(this.env, org, urn))
+  }
+  async confirmOccurrence(org: string, proof: { urn: string; event: string; state: string }) {
+    return safe(() => confirm(this.env, org, proof))
   }
   async metrics(frame: Frame) {
     return safe(async () => {

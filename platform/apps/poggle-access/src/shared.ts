@@ -1,6 +1,11 @@
 import type { BrowserSession } from './session.js'
 export interface Env {
   ACCOUNTS: Fetcher
+  EVENTS?: Fetcher
+  POGGLE_CLIENT_ID?: string
+  POGGLE_CLIENT_SECRET?: string
+  OPERATE_PROOF_KEYS?: string
+  OPERATE_PROOF_ORIGIN?: string
   DIRECTORY: D1Database
   CONTROL: D1Database
   METRICS: D1Database
@@ -14,7 +19,7 @@ export const scope = 'openid offline_access org:read context:read context:write'
 export const capabilities = ['read', 'work', 'plan', 'verify'] as const
 // Browser capabilities stay stable across releases so existing operation
 // receipts retain the exact authority under which they were committed.
-export const grantCapabilities = [...capabilities, 'propose', 'observe', 'invoke'] as const
+export const grantCapabilities = [...capabilities, 'propose', 'observe', 'invoke', 'deliver'] as const
 export type Capability = (typeof grantCapabilities)[number] | 'witness'
 export type Actor = {
   org: string

@@ -294,6 +294,9 @@ importers:
       '@admetos/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@admetos/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
       jose:
         specifier: ^6.3.0
         version: 6.3.0

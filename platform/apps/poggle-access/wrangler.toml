@@ -16,6 +16,12 @@ invocation_logs = false
 binding = "ACCOUNTS"
 service = "admetos-accounts"
 
+# Reads and publications require a Poggle installation plus POGGLE_CLIENT_ID
+# and POGGLE_CLIENT_SECRET from the operator-approved registration.
+[[services]]
+binding = "EVENTS"
+service = "admetos-events"
+
 [[d1_databases]]
 binding = "DIRECTORY"
 database_name = "admetos-accounts"

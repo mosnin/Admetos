@@ -38,6 +38,7 @@ export type GrantAction = {
   hours?: number
   subject?: string
   key?: string
+  receivers?: boolean
   before?: number
 }
 function expose(g: Grant) {
@@ -79,12 +80,18 @@ export async function control(env: Env, identity: BrowserIdentity, a: GrantActio
     return { items: results.slice(0, 100), next: results.length > 100 ? results[99]!.seq : null }
   }
   if (a.action === 'list') {
+    const filtered = a.receivers === true
+    allow(
+      !filtered || (typeof a.project === 'string' && /^prj_[a-f0-9]{32}$/.test(a.project)),
+      400,
+      'invalid_project',
+    )
     const { results } = await db
       .prepare(
         `SELECT rowid seq,id,project,name,permissions,created,issuer,subject,expires,revoked FROM project_grants
-   WHERE org=? AND rowid<? ORDER BY rowid DESC LIMIT 101`,
+   WHERE org=? AND rowid<? ${filtered ? `AND project=? AND revoked IS NULL AND expires>? AND instr(permissions,'"deliver"')>0` : ''} ORDER BY rowid DESC LIMIT 101`,
       )
-      .bind(org, a.before ?? Number.MAX_SAFE_INTEGER)
+      .bind(org, a.before ?? Number.MAX_SAFE_INTEGER, ...(filtered ? [a.project!, now] : []))
       .all<Grant & { seq: number }>()
     return {
       items: results.slice(0, 100).map(expose),
@@ -317,4 +324,35 @@ export async function resolveToken(env: Env, token: string, now = Date.now()): P
     expires: Math.min(grant.expires, expires),
     permissions: write ? permitted : ['read'],
   }
+}
+
+/** Activation checks one exact receiver. Each read and acknowledgment still
+ * resolves the actual token, membership and active installation afresh. */
+export async function deliveryTarget(env: Env, org: string, project: string, agent: string) {
+  allow(
+    validId(org) && /^prj_[a-f0-9]{32}$/.test(project) && /^agent:pga_[a-f0-9]{32}$/.test(agent),
+    400,
+    'invalid_target',
+  )
+  const target = await env.CONTROL.prepare(
+    'SELECT permissions,issuer,member,membership_version FROM project_grants WHERE org=? AND project=? AND id=? AND revoked IS NULL AND expires>?',
+  )
+    .bind(org, project, agent.slice(6), Date.now())
+    .first<Grant>()
+  allow(target, 403, 'delivery_grant_required')
+  const permissions = JSON.parse(target.permissions)
+  allow(
+    Array.isArray(permissions) && permissions.includes('read') && permissions.includes('deliver'),
+    403,
+    'delivery_grant_required',
+  )
+  const current = await member(env, target.issuer, org)
+  allow(
+    current.member === target.member &&
+      current.version === target.membership_version &&
+      role(current) !== 'member',
+    403,
+    'delivery_grant_required',
+  )
+  return true
 }
