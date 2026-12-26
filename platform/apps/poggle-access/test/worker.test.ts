@@ -1,4 +1,11 @@
 import Database from 'better-sqlite3'
+import { createLocalJWKSet, type JSONWebKeySet } from 'jose'
+import { AGENT_TOKEN_GRANT, MCP_AUDIENCE } from '@admetos/contracts'
+import { register, manifest, tokenRequest } from '../../accounts/test/helpers.js'
+import { installFirstPartyApp } from '../../accounts/src/clients.js'
+import { createGateway, gatewayTokenVerifier } from '../../mcp/src/gateway.js'
+import { httpAccounts } from '../../mcp/src/accounts.js'
+import { memoryPolicy } from '../../mcp/src/policy.js'
 import { d1 } from './d1.js'
 import { expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -154,6 +161,172 @@ it.skipIf(!project)(
         (await api.post('/api/v1/library', { action: 'read', args: { id: 'source' } }, token, team.id))
           .status,
       ).toBe(403)
+      // Use the published manifest and the real Accounts catalog, RFC 8693
+      // exchange, scope filtering, app discovery and policy floor. The only
+      // stand-ins are transport, DNS and the billing-free policy store.
+      const issuer = 'https://admetos.si'
+      const publicApp = await (await open(origin + '/.well-known/admetos-app.json')).json()
+      await register(auth, publicApp)
+      const authority = await register(
+        auth,
+        manifest({
+          id: 'govern',
+          firstParty: true,
+          scopes: ['openid', 'org:read', 'agents:read', 'agents:act'],
+        }),
+      )
+      const client = await register(auth, manifest({ id: 'mcp', firstParty: true, scopes: ['openid'] }))
+      for (const appId of ['poggle', 'govern'])
+        await installFirstPartyApp(
+          auth.auth,
+          auth.config,
+          { org: team.slug, appId },
+          { headers: auth.operator },
+        )
+      const runner = 'agt_lab_poggle_01'
+      const ticket = await tokenRequest(
+        auth,
+        authority,
+        new URLSearchParams({
+          grant_type: AGENT_TOKEN_GRANT,
+          org: team.slug,
+          agent_id: runner,
+          agent_name: 'Fixture runner',
+          resource: MCP_AUDIENCE,
+        }),
+      )
+      expect(ticket.status).toBe(200)
+      for (const [table, columns] of [
+        ['appInstallation', 'organizationId,appId,scopes,status'],
+        ['agentPrincipal', 'agentId,organizationId,status,appId'],
+      ] as const) {
+        await dir.prepare('CREATE TABLE ' + table + '(' + columns + ')').run()
+        for (const row of auth.sqlite
+          .prepare('SELECT ' + columns + ' FROM ' + table)
+          .raw()
+          .all() as unknown[][])
+          await dir
+            .prepare('INSERT INTO ' + table + ' VALUES(?,?,?,?)')
+            .bind(...row)
+            .run()
+      }
+      const grantRequest = {
+        action: 'create',
+        key: crypto.randomUUID(),
+        name: 'Govern verifier',
+        project: projects.body.data.id,
+        permissions: ['read', 'work', 'verify'],
+        hours: 2,
+        subject: 'agent:' + runner,
+      }
+      const bind = await api.post('/api/v1/grants', grantRequest, null, team.id, headers)
+      expect(bind.status).toBe(200)
+      expect(bind.body.data.secret).toBeUndefined()
+      const keys = (await (
+        await auth.app.request(issuer + '/.well-known/jwks.json')
+      ).json()) as JSONWebKeySet
+      const policy = memoryPolicy()
+      const accounts = httpAccounts({
+        issuer,
+        clientId: client.clientId,
+        clientSecret: client.clientSecret!,
+        fetch: async (url, init) => fixture(new Request(url, init)),
+      })
+      const catalog = await accounts.catalog(String(ticket.json.access_token), new AbortController().signal)
+      expect(catalog.find((a) => a.id === 'poggle')?.tools?.map((t) => t.name)).toContain('report')
+      const requestHosts = new Set<string>()
+      const gateway = createGateway({
+        origin: issuer + '/mcp',
+        issuer,
+        accounts,
+        verify: gatewayTokenVerifier({ issuer, jwks: createLocalJWKSet(keys) }),
+        log: () => {},
+        policy,
+        resolve: async () => ['93.184.216.34'],
+        fetch: async (input, init) => {
+          const req = new Request(input, init)
+          if (req.url !== origin + '/api/mcp') throw new Error('Unexpected app URL')
+          requestHosts.add(req.url)
+          const response = await m.dispatchFetch(req.url, {
+            method: req.method,
+            headers: Object.fromEntries(req.headers),
+            body: await req.text(),
+            redirect: 'manual',
+          })
+          return new Response(
+            response.status === 202 || response.status === 204 ? null : await response.arrayBuffer(),
+            { status: response.status, headers: response.headers },
+          )
+        },
+      })
+      const tool = async (name: string, args: Record<string, unknown>) => {
+        const response = await gateway.fetch(
+          new Request(issuer + '/' + team.slug, {
+            method: 'POST',
+            headers: {
+              authorization: 'Bearer ' + String(ticket.json.access_token),
+              'content-type': 'application/json',
+              accept: 'application/json, text/event-stream',
+            },
+            body: JSON.stringify({
+              jsonrpc: '2.0',
+              id: 13,
+              method: 'tools/call',
+              params: { name, arguments: args },
+            }),
+          }),
+        )
+        expect(response.status).toBe(200)
+        const rpc = await response.json<{
+          result?: { content: { text: string }[]; isError?: boolean }
+          error?: { code: number }
+        }>()
+        expect(rpc.error).toBeUndefined()
+        return rpc.result!
+      }
+      const search = await tool('admetos_search', { app: 'poggle' })
+      expect(search.content[0]?.text).toContain('poggle_view')
+      const schema = await tool('admetos_describe', { name: 'poggle_claim' })
+      expect(schema.content[0]?.text).toContain('slots')
+      const read = () => tool('admetos_call', { name: 'poggle_view', arguments: { view: 'focus' } })
+      const focus = await read()
+      expect(focus.content[0]?.text).toContain(projects.body.data.id)
+      expect(focus.isError).not.toBe(true)
+      const plan = await command('work.plan', {
+        project: projects.body.data.id,
+        tasks: [{ title: 'Gateway exercise', acceptance: 'Check the result' }],
+      })
+      const task = plan.body.data.tasks[0].id
+      const claim = await tool('admetos_call', {
+        name: 'poggle_claim',
+        arguments: { task, key: crypto.randomUUID() },
+      })
+      expect(claim.content[0]?.text).toContain(task)
+      expect(claim.isError).not.toBe(true)
+      const assignment = (await command('task', { id: task })).body.data
+      expect(assignment.state).toBe('active')
+      const args = {
+        key: crypto.randomUUID(),
+        task,
+        session: assignment.session,
+        action: 'submit',
+        progress: 'Finished',
+        artifact: { output: 'completed' },
+        usage: { tokens: 10, cents: 3 },
+      }
+      const report = await tool('admetos_call', { name: 'poggle_report', arguments: args })
+      expect(report.content[0]?.text).toContain('review')
+      expect((await command('task', { id: task })).body.data.state).toBe('review')
+      expect(policy.requests.length).toBeGreaterThanOrEqual(3)
+      expect([...requestHosts]).toEqual([origin + '/api/mcp'])
+      await api.post(
+        '/api/v1/grants',
+        { action: 'revoke', id: bind.body.data.grant.id },
+        null,
+        team.id,
+        headers,
+      )
+      expect((await read()).isError).toBe(true)
       const closed = await api.post('/auth/logout', {}, null, team.id, headers)
       expect(closed.status).toBe(200)
       expect((await command('workspace')).status).toBe(401)
