@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createLocalJWKSet, type JSONWebKeySet, type JWTVerifyGetKey } from "jose";
-import { EVENTS_AUDIENCE, MCP_AUDIENCE, MCP_ORIGIN, MCP_TOOL_SCOPES_META, UNTRUSTED_OUTPUT_META, WEBHOOK_SIGNATURE_HEADER, orgEventsChannel, type EventEnvelope } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_TYPES, EVENTS_AUDIENCE, MCP_AUDIENCE, MCP_ORIGIN, MCP_TOOL_SCOPES_META, UNTRUSTED_OUTPUT_META, WEBHOOK_SIGNATURE_HEADER, orgEventsChannel, type EventEnvelope } from "@admetos/contracts";
 import { admetosVerifier, appAudience, appToken, createEvent, eventsClient, memoryProvider, mintAgentToken, verifyAgentToken, verifyWebhook, type RealtimeBrowserFeed } from "@admetos/sdk";
 import { Browser, ISSUER, follow, location, manifest, operatorBrowser, person, registerThroughPage, setup, signInWithCode, type Env } from "@admetos/accounts/test/helpers.js";
-import { installationGrant, removedInstallationGrant } from "@admetos/accounts/src/installations.js";
+import { httpBusPublisher } from "@admetos/accounts/src/outbox.js";
+import { activeInstallation, installationGrant, removedInstallationGrant } from "@admetos/accounts/src/installations.js";
 import { createApp as createBus, type QueueMessage } from "@admetos/events/src/app.js";
 import type { InstallationDirectory } from "@admetos/events/src/installations.js";
 import { handleQueue } from "@admetos/events/src/queue.js";
@@ -12,6 +13,11 @@ import { testD1 } from "@admetos/events/test/d1.js";
 import { httpAccounts } from "@admetos/mcp/src/accounts.js";
 import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js";
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
+import { connectGateway } from "@admetos/sdk/gateway";
+import { memoryStore } from "@admetos/sdk/storage";
+import { notes, webhook } from "../../packages/conformance/templates/notes/src/contract.js";
+import { createService, createPublisher, registry } from "../../packages/conformance/templates/notes/src/server.js";
+import { saveNote } from "../../packages/conformance/templates/notes/src/client.js";
 
 /**
  * The demo (docs/demo.md), end to end and offline: the real Accounts, event
@@ -196,7 +202,8 @@ async function world() {
   const governMints = (org: string, resource: string) =>
     mintAgentToken({ issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!, org, agent: AGENT, resource, fetch: accountsFetch });
 
-  return { env, bus, realtime, queued, drainQueue, publishAs, operate, stored, operateLog, storedState, storedSubscribes, gatewayLog, rpc, governMints };
+  return { env, bus, realtime, queued, drainQueue, publishAs, operate, stored, operateLog, storedState, storedSubscribes, gatewayLog, rpc, governMints,
+    register, appsByHost, gateway, jwks, busFetch, accountsFetch, webhooks };
 }
 
 /** Beat 1: sign up with email, follow the emailed link, create the org from the console. */
@@ -386,4 +393,101 @@ describe("the demo", () => {
     expect(direct.status).toBe(401);
     await expect(w.governMints("acme", EVENTS_AUDIENCE)).rejects.toThrow(/invalid_target/);
   });
+});
+
+describe("application SDK", () => {
+  it("installs a third-party app, discovers it, reconciles an agent's lost reply, publishes once and withdraws access", async () => {
+    const w = await world();
+    const registered = await w.register(notes.manifest);
+    const owner = await signUpAndCreateOrg(w.env, { name: "Ada", email: "ada@acme.example", org: "Acme", slug: "acme" });
+    await installApp(owner.browser, "govern", "Govern", owner.orgId);
+    await installApp(owner.browser, notes.manifest.id, notes.manifest.name, owner.orgId);
+    const installation = await activeInstallation((await w.env.auth.$context).adapter, owner.orgId, registered.appId);
+    expect(installation?.tools?.map((t) => t.name)).toEqual(["get", "receipt", "save"]);
+    const token = (await w.governMints("acme", MCP_AUDIENCE)).access_token;
+    const store = memoryStore();
+    // This test has one installation and one verified agent. Mirror withdrawal on the owner too.
+    const stamp = store.transaction((tx) => {
+      const active = registry.install(tx, { orgId: owner.orgId, accountsId: installation!.id, scopes: installation!.scopes, expectedRevision: 0 });
+      registry.admitAgent(tx, owner.orgId, AGENT.id);
+      return active;
+    });
+    expect(stamp.installationId).not.toBe(installation!.id);
+    const beforeRemoval = (await w.governMints("acme", appAudience(registered.appId))).access_token;
+    const busToken = await appToken({ issuer: ISSUER, clientId: registered.clientId, clientSecret: registered.clientSecret!,
+      org: owner.orgId, resource: EVENTS_AUDIENCE, scopes: ["events:subscribe"], fetch: w.accountsFetch });
+    const filter = ACCOUNTS_EVENT_TYPES.installationRemoved;
+    const subscribed = await w.bus.request("/v1/subscriptions", {
+      method: "POST", headers: { authorization: "Bearer " + busToken.access_token, "content-type": "application/json" },
+      body: JSON.stringify({ filter, endpoint: webhook }),
+    });
+    expect(subscribed.status).toBe(201);
+    const { secret } = await subscribed.json() as { secret: string };
+    const app = createService({
+      issuer: ISSUER, jwks: w.jwks, store,
+      permit: (_tx, { principal }) => principal.kind === "agent" && principal.id === AGENT.id && principal.org.id === owner.orgId,
+      lookup: ({ orgId, type }) => orgId === owner.orgId && type === filter ?
+        { orgId, filter, installationId: stamp.installationId, secret } : null,
+    });
+    const endpoint = new URL(notes.manifest.mcp.url);
+    w.webhooks.set(endpoint.host, app.fetch);
+    const listDirect = () => app.fetch(new Request(endpoint, {
+      method: "POST", headers: { authorization: "Bearer " + beforeRemoval, "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    }));
+    expect((await listDirect()).status).toBe(200);
+    let saves = 0;
+    w.appsByHost[endpoint.host] = async (req) => {
+      const msg = await req.clone().json() as { params?: { name?: string } };
+      if (msg.params?.name === "save") saves++;
+      return app.fetch(req);
+    };
+    let lose = true;
+    const fetchGateway: typeof fetch = async (url, init) => {
+      const response = await w.gateway.fetch(new Request(url, init));
+      if (lose && typeof init?.body === "string" && JSON.parse(init.body).params?.name === "fieldnotes_save") {
+        lose = false;
+        throw new Error("connection interrupted after commit");
+      }
+      return response;
+    };
+    const client = await connectGateway({ slug: "acme", token, mode: "all", fetch: fetchGateway });
+    const names: string[] = [];
+    for await (const tool of client.tools()) names.push(tool.name);
+    expect(names).toContain("fieldnotes_save");
+    const urn = "urn:admetos:fieldnotes:note:first";
+    const saved = await saveNote(client, urn, "First note", "request-1");
+    expect(saved).toMatchObject({
+      kind: "reconciliation", saved: { kind: "indeterminate" },
+      check: { kind: "result", value: { receipt: {
+        subject: urn, orgId: owner.orgId, principal: { id: AGENT.id, kind: "agent" }, version: 1,
+      } } },
+    });
+    expect(saves).toBe(1);
+    expect(await client.call(notes, "get", { urn })).toMatchObject({
+      kind: "result", value: { version: 1, value: { text: "First note" } }, untrusted: { app: "fieldnotes", tool: "get" },
+    });
+    const publisher = createPublisher({
+      store, issuer: ISSUER, eventsUrl: EVENTS_URL,
+      clientId: registered.clientId, clientSecret: registered.clientSecret!,
+      fetch: (input, init) => String(input).startsWith(ISSUER + "/") ? w.accountsFetch(input, init) : w.busFetch(input, init),
+      onRequest: () => {},
+    });
+    expect(await publisher.drain()).toMatchObject({ sent: 1 });
+    expect(await publisher.drain()).toMatchObject({ claimed: 0 });
+    const wrong = { slug: "elsewhere", token, fetch: fetchGateway };
+    await expect(connectGateway(wrong)).rejects.toMatchObject({ code: "forbidden" });
+    expect((await owner.browser.post("/orgs/acme/apps/remove", { app: notes.manifest.id })).status).toBe(303);
+    const accountsPublisher = httpBusPublisher({
+      eventsUrl: EVENTS_URL, token: async (o) => (await w.env.auth.api.platformBusToken({ body: { org: o } })).token,
+      fetch: w.busFetch,
+    });
+    expect(await w.env.auth.security.outbox.drain(accountsPublisher)).toBeGreaterThanOrEqual(1);
+    await w.drainQueue();
+    expect(store.transaction((tx) => registry.state(tx, owner.orgId)?.status)).toBe("removed");
+    expect((await listDirect()).status).toBe(403);
+    expect((await client.call(notes, "get", { urn })).kind).not.toBe("result");
+    expect(saves).toBe(1);
+    expect(JSON.stringify(w.gatewayLog)).not.toContain(token);
+  }, 15_000);
 });

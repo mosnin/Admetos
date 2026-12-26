@@ -37,7 +37,9 @@
     "./gateway": "./src/gateway.ts",
     "./storage": "./src/storage.ts",
     "./records": "./src/records.ts",
-    "./outbox": "./src/outbox.ts"
+    "./outbox": "./src/outbox.ts",
+    "./inbox": "./src/inbox.ts",
+    "./lifecycle": "./src/lifecycle.ts"
   },
   "files": [
     "dist",
@@ -142,6 +144,14 @@
       "./outbox": {
         "types": "./dist/outbox.d.ts",
         "default": "./dist/outbox.js"
+      },
+      "./inbox": {
+        "types": "./dist/inbox.d.ts",
+        "default": "./dist/inbox.js"
+      },
+      "./lifecycle": {
+        "types": "./dist/lifecycle.d.ts",
+        "default": "./dist/lifecycle.js"
       }
     }
   },

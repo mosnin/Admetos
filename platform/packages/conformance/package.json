@@ -14,14 +14,16 @@
     "node": ">=20"
   },
   "bin": {
-    "admetos-conformance": "./src/cli.ts"
+    "admetos-conformance": "./src/cli.ts",
+    "admetos-create": "./src/create.ts"
   },
   "exports": {
     ".": "./src/index.ts"
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "templates"
   ],
   "sideEffects": false,
   "publishConfig": {
@@ -33,7 +35,8 @@
       }
     },
     "bin": {
-      "admetos-conformance": "./dist/cli.js"
+      "admetos-conformance": "./dist/cli.js",
+      "admetos-create": "./dist/create.js"
     }
   },
   "scripts": {

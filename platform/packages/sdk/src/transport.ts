@@ -3,7 +3,7 @@ import { activeTraceparent, formatTraceparent, startTrace } from "./context.js";
 export type ErrorCode =
   | "invalid_argument" | "unauthenticated" | "forbidden" | "not_found" | "conflict"
   | "precondition_failed" | "rate_limited" | "unavailable" | "invalid_response"
-  | "payload_too_large" | "deadline_exceeded" | "aborted" | "http_error";
+  | "capacity_exhausted" | "payload_too_large" | "deadline_exceeded" | "aborted" | "http_error";
 
 export class AdmetosError extends Error {
   readonly name = "AdmetosError";

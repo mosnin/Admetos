@@ -8,7 +8,8 @@ tarballs="$(cd "$1" && pwd)"
 fixtures="$(cd "$2" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-cd "$work"
+mkdir "$work/consumer"
+cd "$work/consumer"
 npm init -y >/dev/null
 npm pkg set type=module
 npm install --no-audit --no-fund --ignore-scripts \
@@ -29,6 +30,23 @@ TS
 cat > tsconfig.json <<'JSON'
 { "compilerOptions": { "target": "ES2022", "module": "NodeNext", "moduleResolution": "NodeNext", "strict": true, "noEmit": true, "lib": ["ES2022", "DOM"] }, "include": ["index.ts"] }
 JSON
+# Check the complete published export map in both the Node resolver and the TypeScript compiler.
+node --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { appendFileSync, readFileSync } from "node:fs";
+import { SDK_VERSION } from "@admetos/sdk/app";
+let index = 0;
+for (const part of ["contracts", "sdk", "conformance"]) {
+  const pkg = JSON.parse(readFileSync("./node_modules/@admetos/" + part + "/package.json", "utf8"));
+  assert.equal(pkg.version, SDK_VERSION);
+  for (const entry of Object.keys(pkg.exports)) {
+    const name = pkg.name + entry.slice(1);
+    await import(name);
+    appendFileSync("index.ts", "import * as entry" + index++ + " from " + JSON.stringify(name) + ";\n");
+  }
+}
+console.log("Resolved", index, "published entry points");
+JS
 npx --no-install tsc -p .
 node --experimental-strip-types index.ts
 
@@ -37,4 +55,26 @@ if npx --no-install admetos-conformance "$fixtures/invalid-app.json"; then
   echo "an invalid manifest passed the CLI" >&2
   exit 1
 fi
+# The generated app has no access to this consumer's node_modules.
+create="$work/consumer/node_modules/.bin/admetos-create"
+"$create" "$work/field-notes" --origin https://notes.example.org --packs "$tarballs"
+printf 'keep\n' > "$work/field-notes/untouched"
+if "$create" "$work/field-notes" || "$create" "$work/bad" --id accounts || "$create" "$work/bad" --origin http://example.org; then
+  echo "invalid or existing project accepted" >&2
+  exit 1
+fi
+test "$(cat "$work/field-notes/untouched")" = keep
+test ! -e "$work/bad"
+cd "$work/field-notes"
+npm install --no-audit --no-fund --ignore-scripts >/dev/null
+npm test
+node --input-type=module <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const m = JSON.parse(readFileSync("dist/admetos-app.json", "utf8"));
+assert.equal(m.id, "field-notes");
+assert.equal(m.publisher.firstParty, false);
+assert.equal(m.mcp.url, "https://notes.example.org/mcp");
+assert.deepEqual(m.mcp.tools.map(t => t.name), ["get", "receipt", "save"]);
+JS
 echo "consumer smoke passed"
