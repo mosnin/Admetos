@@ -101,7 +101,11 @@ function compareKeys(a: string, b: string): number {
 }
 
 /** Local runs only. Never evicts a receipt to admit a new operation. Byte limit covers payload, keys and queue names. */
-export function memoryStore(opts: { maxRows?: number; maxBytes?: number } = {}): AtomicStore & { stats(): { rows: number; bytes: number } } {
+export function memoryStore(opts: { maxRows?: number; maxBytes?: number } = {}): AtomicStore & {
+  stats(): { rows: number; bytes: number };
+  /** Sensitive, includes every row. Use only with synthetic fixtures in offline conformance tests. */
+  snapshotForTests(): { key: string; value: string; schedule?: Schedule }[];
+} {
   const { maxRows = 10_000, maxBytes = 16 * 1024 * 1024 } = opts;
   if (![maxRows, maxBytes].every((x) => Number.isSafeInteger(x) && x > 0)) throw new RangeError("Expected positive limits");
   const rows = new Map<string, Row>();
@@ -109,6 +113,11 @@ export function memoryStore(opts: { maxRows?: number; maxBytes?: number } = {}):
   let busy = false;
   return {
     stats: () => ({ rows: rows.size, bytes }),
+    snapshotForTests() {
+      if (busy) throw new Error("Complete the transaction before taking a snapshot");
+      return [...rows.entries()].sort(([a], [b]) => compareKeys(a, b))
+        .map(([key, { value, schedule }]) => ({ key, value, schedule: schedule && { ...schedule } }));
+    },
     transaction<T>(work: (tx: Transaction) => T) {
       if (busy) throw new Error("Nested transactions are not supported");
       busy = true;

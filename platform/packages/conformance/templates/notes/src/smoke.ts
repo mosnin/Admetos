@@ -1,10 +1,11 @@
 // Test-only identity and storage. Never import this module into the deployed server.
 import { mockIssuer, orgClaim, TEST_AGENT, TEST_ORG, formatResults, runConformance, recordingBus } from "@admetos/conformance";
-import { RecordReceipt, formatUrn } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_TYPES, RecordReceipt, accountsUrn, formatUrn } from "@admetos/contracts";
+import { createEvent } from "@admetos/sdk/events";
 import { appAudience } from "@admetos/sdk/auth";
 import { memoryStore } from "@admetos/sdk/storage";
 import { notes, webhook } from "./contract.js";
-import { createPublisher, createService, registry } from "./server.js";
+import { createPublisher, createService, enrollMember, registry } from "./server.js";
 
 const issuer = await mockIssuer();
 const store = memoryStore();
@@ -68,30 +69,57 @@ await publisher.drain();
 if (bus.stored.length !== 1 || bus.stored[0]?.id !== first.eventId) throw new Error("Missing notification");
 console.log("One saved note, one receipt and one event.");
 
-const seeded: { org: string; userId: string }[] = [];
+// Only the offline store exposes a snapshot. Count real rows, including tombstones and delivery bookkeeping.
+const part = (key: string) => key.startsWith("[") ? JSON.parse(key) as string[] : [];
 const lookup = (org: string, user: string) => store.transaction((tx) => registry.member(tx, org, user));
 const suite = await runConformance({
   manifest: notes.manifest,
   webhookSecret: (e) => secret(e.orgid, e.type),
   receiveWebhook: async (body, headers) => (await service.fetch(new Request(webhook, { method: "POST", body, headers }))).status,
   members: {
-    async seed({ org, userId, role }) {
+    async seed({ org, userId, role, name }) {
       install(org);
       store.transaction((tx) => {
-        if (!registry.enroll(tx, { orgId: org, userId, role })) throw new Error("Enrollment failed");
+        if (!enrollMember(tx, { orgId: org, userId, role }, name)) throw new Error("Enrollment failed");
       });
       const bearer = await issuer.accessToken({ audience, scope, sub: userId, org: orgClaim(org, role) });
-      const work = { ...args, requestId: "seed-" + userId, urn: formatUrn(notes.manifest.id, "note", userId) };
+      const work = { ...args, requestId: crypto.randomUUID(), urn: formatUrn(notes.manifest.id, "note", crypto.randomUUID()) };
       RecordReceipt.parse((await request(bearer, "tools/call", { name: "save", arguments: work }))?.structuredContent);
-      seeded.push({ org, userId });
     },
     role: async (org, user) => lookup(org, user)?.role ?? null,
-    workRecords: async (org) => seeded.filter((s) => s.org === org).length,
+    workRecords: async (org) => store.snapshotForTests().filter(({ key }) => {
+      const parts = part(key);
+      return parts[2] === "record" && parts[3] === org;
+    }).length,
   },
   teams: async (org, user) => lookup(org, user)?.teams ?? null,
   sessionLive: async (org, user) => lookup(org, user) !== null,
   seedAgent: async (org, a) => { store.transaction((tx) => registry.admitAgent(tx, org, a.id)); },
-  snapshot: async () => seeded.map(({ org, userId }) => ({ org, userId, membership: lookup(org, userId) })),
+  snapshot: async () => {
+    const entries = store.snapshotForTests();
+    return {
+      inbox: entries.filter((row) => part(row.key)[2] === "inbox"),
+      domain: entries.filter((row) => part(row.key)[2] !== "inbox"),
+    };
+  },
+  bookkeeping: ["inbox"],
+  objectEvents: async () => bus.stored,
+  inboundEvent: async () => {
+    const org = TEST_ORG.id, userId = "usr_delivery_case";
+    store.transaction((tx) => enrollMember(tx, { orgId: org, userId, role: "member", membershipVersion: 1 }));
+    return createEvent({
+      source: "adm://accounts", type: ACCOUNTS_EVENT_TYPES.memberRemoved, subject: accountsUrn("person", userId),
+      orgid: org, actortype: "system", actorid: "accounts",
+      data: { org, memberId: "mem_delivery_case", userId, role: "member", reason: "removed", by: "usr_test0001", membershipVersion: 2 },
+    });
+  },
+  undoInbound: async () => {
+    store.transaction((tx) => {
+      if (!enrollMember(tx, { orgId: TEST_ORG.id, userId: "usr_delivery_case", role: "member", membershipVersion: 3 })) {
+        throw new Error("Cannot restore membership");
+      }
+    });
+  },
   mcpTools: async () => (await request(human, "tools/list", {}))?.tools,
   acceptsToken: (token) => accepts(token, "person"),
   acceptsAgentToken: (token) => accepts(token, "agent"),

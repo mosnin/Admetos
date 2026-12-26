@@ -3,6 +3,7 @@ import { GrantRevision, OperationKey, RecordReceipt, argumentsHash, parseUrn } f
 import { ToolRefusal, type ToolContext } from "./app.js";
 import { freezeJson, validateShape, type Application } from "./definition.js";
 import { noteCommit } from "./effects.js";
+import { personReceipts } from "./erasure.js";
 import { eventId } from "./events.js";
 import { address, type RecordAddress } from "./geometry.js";
 import { objectEvent } from "./objects.js";
@@ -175,7 +176,9 @@ export function records<S extends z.ZodObject>(options: RecordOptions<S>): Recor
           ...(event ? { eventId: eventId(now) } : {}),
         });
         tx.put(key, serialized);
-        tx.put(opKey, JSON.stringify({ grant: ctx.grant, intent, receipt }));
+        const index = principal.kind === "person"
+          ? { queue: personReceipts(ctx.appId, ctx.route.orgId, principal.id), at: 0 } : undefined;
+        tx.put(opKey, JSON.stringify({ grant: ctx.grant, intent, receipt }), index);
         if (event && receipt.eventId) {
           // A later process announces the app's durable version, without impersonating
           // a user or retaining their bearer. Name an initiating agent explicitly.

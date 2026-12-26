@@ -3,10 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
-import { toolAction, type GrantRevision } from "@admetos/contracts";
+import { ACCOUNTS_EVENT_TYPES, accountsUrn, toolAction, type GrantRevision } from "@admetos/contracts";
 import { z, type ToolContext } from "@admetos/sdk/app";
 import { geometry, type Geometry } from "@admetos/sdk/geometry";
 import { compareReceipt, expectCommit, records, recordEtag } from "@admetos/sdk/records";
+import { lifecycle, ACCESS_EVENTS } from "@admetos/sdk/lifecycle";
+import { createEvent } from "@admetos/sdk/events";
 import { outbox } from "@admetos/sdk/outbox";
 import { StoreFull, memoryStore, sqliteStore, type AtomicStore, type Transaction } from "@admetos/sdk/storage";
 import { checkDelivery, DELIVERY_RULES } from "../src/delivery.js";
@@ -155,6 +157,50 @@ for (const create of [local, sqlite]) describe(create.name, () => {
       expect(installed.receipt(read, "one")).toBeNull();
       await expect(installed.change({ ...a, grant: newGrant }, 0, note)).rejects.toMatchObject({ code: "conflict" });
       await expect(db.change({ ...a, route: c.route }, 0, note)).rejects.toMatchObject({ code: "forbidden" });
+    } finally { close(); }
+  });
+
+  it("erases only the specified person's receipts in resumable batches and retains shared work", async () => {
+    const { store, close } = create();
+    try {
+      const registry = lifecycle(app), userId = "usr_test0001", second = "org_another1", other = "usr_test0002";
+      expect(ACCESS_EVENTS).toContain(ACCOUNTS_EVENT_TYPES.personErased);
+      const provision = (orgId: string) => store.transaction((tx) => {
+        const issued = registry.install(tx, { orgId, expectedRevision: 0, accountsId: "ins_" + orgId, scopes: app.manifest.auth.scopes });
+        for (const id of [userId, other]) registry.enroll(tx, { orgId, userId: id, role: "member" });
+        registry.admitAgent(tx, orgId, "agt_test0001");
+        return issued;
+      });
+      const a = provision(org), b = provision(second);
+      const db = records({ ...config, store, current: registry.authorize });
+      const input = async (tool: "read" | "write", key: string, props: Parameters<typeof context>[2]) => ({
+        ...await context(tool, key, props), grant: props?.orgId === second ? b : a,
+      });
+      for (let n = 0; n < 5; n++) await db.change(await input("write", "p" + n, { version: n }), n, note);
+      const secondOrg = await db.change(await input("write", "p0", { orgId: second }), 0, note);
+      const otherUser = await db.change(await input("write", "p0", { id: other, version: 5 }), 5, note);
+      const agent = await db.change(await input("write", "p0", { agent: true, version: 6 }), 6, note);
+      const event = createEvent({
+        source: "adm://accounts", type: ACCOUNTS_EVENT_TYPES.personErased, subject: accountsUrn("person", userId),
+        orgid: org, actortype: "system", actorid: "accounts", data: { org, userId, by: userId },
+      });
+      const page = () => store.transaction((tx) => registry.eraseReceipts(tx, 2));
+      expect(page()).toEqual({ deleted: 0, more: false });
+      expect(store.transaction((tx) => registry.apply(tx, event))).toEqual({ kind: "person_erased", orgId: org, userId });
+      const erased = await input("read", "p0", {});
+      expect(() => db.receipt(erased, "p0")).toThrow(/forbidden/);
+      expect(store.transaction((tx) => registry.enroll(tx, { orgId: org, userId, role: "admin", membershipVersion: 100 }))).toBe(false);
+      expect(() => store.transaction((tx) => { registry.eraseReceipts(tx, 2); throw new Error("interrupted"); })).toThrow(/interrupted/);
+      expect(page()).toEqual({ deleted: 2, more: true });
+      expect(store.transaction((tx) => registry.apply(tx, event))).toBeUndefined();
+      expect(page()).toEqual({ deleted: 2, more: true });
+      expect(page()).toEqual({ deleted: 1, more: false });
+      expect(page()).toEqual({ deleted: 0, more: false });
+      const survivor = await input("read", "p0", { id: other });
+      expect(db.read(survivor)).toMatchObject({ version: 7, value: note });
+      expect(db.receipt(survivor, "p0")).toEqual(otherUser);
+      expect(db.receipt(await input("read", "p0", { orgId: second }), "p0")).toEqual(secondOrg);
+      expect(db.receipt(await input("read", "p0", { agent: true }), "p0")).toEqual(agent);
     } finally { close(); }
   });
 

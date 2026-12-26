@@ -5,6 +5,7 @@ import {
   OrganizationDeletedData, PersonErasedData, Scope, SigningKeyRetiredData, TeamIds, accountsUrn, canonicalJson,
   membershipChangeApplies, type EventEnvelope,
 } from "@admetos/contracts";
+import { erasePage, erasures } from "./erasure.js";
 import type { AccessRequest } from "./app.js";
 import type { Application } from "./definition.js";
 import { storeKey, type StoreReader, type Transaction } from "./storage.js";
@@ -41,7 +42,7 @@ export interface InstallationInput {
 
 export const ACCESS_EVENTS = [
   types.organizationDeleted, types.installationRemoved, types.agentRevoked,
-  types.memberRemoved, types.memberRoleChanged, types.memberTeamsChanged, types.signingKeyRetired,
+  types.personErased, types.memberRemoved, types.memberRoleChanged, types.memberTeamsChanged, types.signingKeyRetired,
 ] as const;
 
 const sameTeams = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
@@ -187,7 +188,7 @@ export function lifecycle(app: Application) {
   }
 
   /** Apply only after authenticating the publisher. Reconcile omitted events separately. */
-  function apply(tx: Transaction, e: EventEnvelope): void {
+  function apply(tx: Transaction, e: EventEnvelope): { kind: "person_erased"; orgId: string; userId: string } | undefined {
     if (e.source !== "adm://accounts" || e.actortype !== "system" || e.actorid !== "accounts") return;
     const org = e.orgid;
     const entry = state(tx, org);
@@ -236,8 +237,18 @@ export function lifecycle(app: Application) {
       membershipVersion: d.membershipVersion ?? old?.membershipVersion, erased,
       validFrom: d.membershipVersion ? 0 : newTokenRequired(),
     });
-    tx.put(memberKey(org, d.userId), JSON.stringify(row));
+    tx.put(memberKey(org, d.userId), JSON.stringify(row), erased ? { queue: erasures(id), at: 0 } : undefined);
+    if (erased) return { kind: "person_erased", orgId: org, userId: d.userId };
   }
 
-  return { state, grant, install, snapshot, applySnapshot, enroll, member, admitAgent, authorize, apply };
+  /**
+   * Run on a durable schedule at each owner, including after restart. One
+   * erased account per transaction, bounded by limit. Keep the deny marker.
+   * The product must handle its own data and backups separately.
+   */
+  function eraseReceipts(tx: Transaction, limit = 100) {
+    return erasePage(tx, id, limit, (org, person) => stored(tx, org, person)?.erased === true);
+  }
+
+  return { state, grant, install, snapshot, applySnapshot, enroll, member, admitAgent, authorize, apply, eraseReceipts };
 }
