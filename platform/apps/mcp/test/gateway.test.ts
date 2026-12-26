@@ -78,6 +78,14 @@ type Mode = "ok" | "down" | "500" | "slow" | "sse" | "redirect" | "metadata" | "
 /** Faults on `tools/call` only, after the session opened: the call has left the gateway (ADR 0038). */
 type CallFault = "call-hang" | "call-500" | "call-400" | "call-garbled" | "call-leak";
 
+// Fetch also rejects when its request has already expired while the exchange was running.
+function waitForAbort(signal: AbortSignal): Promise<Response> {
+  return new Promise((_, reject) => {
+    signal.throwIfAborted();
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+}
+
 /** A fake MCP server for one app: verifies the downstream token is for it, then serves tools. */
 function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mode, gate: { call?: Promise<void>; forgetSession?: boolean; errorData?: unknown } = {}) {
   return async (req: Request): Promise<Response> => {
@@ -86,7 +94,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
     if (m === "500") return new Response("boom", { status: 500 });
     if (m === "redirect") return new Response(null, { status: 307, headers: { location: "https://elsewhere.test/mcp" } });
     if (m === "metadata") return new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest/meta-data/" } });
-    if (m === "slow") return new Promise<Response>((_, reject) => req.signal.addEventListener("abort", () => reject(req.signal.reason)));
+    if (m === "slow") return waitForAbort(req.signal);
     const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
     const claims = await jwtVerify(bearer ?? "", jwks, { issuer: ISSUER, audience: appAudience(appId) }).then(
       (r) => r.payload,
@@ -101,7 +109,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
     else if (msg.method === "initialize") body = { jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: appId, version: "1" } } };
     else if (msg.method === "tools/list") body = { jsonrpc: "2.0", id: msg.id, result: { tools } };
     else if (msg.method === "tools/call") {
-      if (m === "call-hang") return new Promise<Response>((_, reject) => req.signal.addEventListener("abort", () => reject(req.signal.reason)));
+      if (m === "call-hang") return waitForAbort(req.signal);
       if (m === "call-500") return new Response("boom", { status: 500 });
       if (m === "call-400") return new Response("bad session", { status: 400 });
       if (m === "call-garbled") return new Response("<html>gateway error</html>", { headers: { "content-type": "application/json" } });
@@ -135,7 +143,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
   };
 }
 
-function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels; decisions?: boolean } = {}) {
+function world(opts: { publicBase?: string; catalogStatus?: number; hold?: boolean; meters?: { budget?: ShadowBudget }; taint?: TaintLabels; decisions?: boolean } = {}) {
   const seen: Seen[] = [];
   const logs: Record<string, unknown>[] = [];
   const modes: Record<string, Mode> = { operate: "ok", stored: "sse", down: "down", slow: "slow" };
@@ -202,6 +210,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
     const verifyGatewayToken = async (token: string) =>
       (await jwtVerify(token, jwks, { issuer: ISSUER, audience: MCP_AUDIENCE, typ: "at+jwt" })).payload;
     if (url.pathname === "/mcp/apps") {
+      if (opts.catalogStatus) return Response.json({ error: "private upstream details" }, { status: opts.catalogStatus });
       const bearer = /^Bearer (\S+)$/.exec(req.headers.get("authorization") ?? "")?.[1] ?? "";
       const ok = await verifyGatewayToken(bearer).catch(() => undefined);
       if (!ok) return Response.json({ error: "invalid_token" }, { status: 401 });
@@ -334,7 +343,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
   const dns: Record<string, string[]> = {};
   const connected: { host: string; address: string }[] = [];
   const gateway = createGateway({
-    origin: ORIGIN,
+    origin: opts.publicBase ?? ORIGIN,
     issuer: ISSUER,
     verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
     accounts: httpAccounts({ issuer: ISSUER, clientId: GATEWAY.id, clientSecret: GATEWAY.secret, fetch: net }),
@@ -357,7 +366,7 @@ function world(opts: { hold?: boolean; meters?: { budget?: ShadowBudget }; taint
 
   async function rpc(token: string | undefined, method: string, params: Record<string, unknown> = {}, slug = "acme/all") {
     const res = await gateway.fetch(
-      new Request(`${ORIGIN}/${slug}`, {
+      new Request(`${(opts.publicBase ?? ORIGIN).replace(/\/$/, "")}/${slug}`, {
         method: "POST",
         headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(token ? { authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params }),
@@ -437,6 +446,23 @@ const GRAPH: Record<
 };
 
 describe("sign-in", () => {
+  it("keeps resource and challenge URLs under a path-mounted gateway", async () => {
+    const base = "https://admetos.si/mcp/workspaces";
+    const gw = world({ publicBase: base + "/" }).gateway;
+    for (const path of ["acme", "acme/all"]) {
+      const metadata = "https://admetos.si/.well-known/oauth-protected-resource/mcp/workspaces/" + path;
+      const challenge = await gw.fetch(new Request(base + "/" + path, { method: "POST" }));
+      expect(challenge.status).toBe(401);
+      expect(challenge.headers.get("www-authenticate")).toContain('resource_metadata="' + metadata + '"');
+      const resource = await gw.fetch(new Request(metadata));
+      expect(resource.status).toBe(200);
+      expect(await resource.json()).toMatchObject({ resource: base + "/" + path, authorization_servers: [ISSUER] });
+    }
+    for (const path of ["/mcp", "/mcp/apps", "/mcp/workspacesX/acme", "/acme", "/.well-known/oauth-protected-resource/mcp"]) {
+      expect((await gw.fetch(new Request("https://admetos.si" + path))).status).toBe(404);
+    }
+  });
+
   it("publishes protected resource metadata naming Accounts", async () => {
     const res = await w.gateway.fetch(new Request(`${ORIGIN}/.well-known/oauth-protected-resource/acme`));
     expect(res.status).toBe(200);
@@ -471,6 +497,35 @@ describe("sign-in", () => {
       expect(res.status).toBe(401);
       expect(res.headers.get("www-authenticate")).toContain('error="invalid_token"');
     }
+  });
+
+  it("challenges a previously valid token refused by Accounts at catalog lookup", async () => {
+    const token = await agentToken();
+    for (const status of [401, 403]) {
+      const h = world({ catalogStatus: status });
+      for (const slug of ["acme", "acme/all"]) {
+        const { res, json } = await h.rpc(token, "tools/call", { name: "operate_complete_task", arguments: {} }, slug);
+        expect(res.status).toBe(status);
+        expect(res.headers.get("cache-control")).toBe("no-store");
+        expect(res.headers.get("www-authenticate")).toContain("oauth-protected-resource/" + slug);
+        expect(res.headers.get("www-authenticate")).toContain(status === 401 ? "invalid_token" : "insufficient_scope");
+        expect(JSON.stringify(json)).not.toContain("private upstream");
+      }
+      expect((await h.rpc(token, "tools/list")).res.status).toBe(status);
+      expect(h.exchanges).toHaveLength(0);
+      expect(h.connected).toHaveLength(0);
+    }
+  });
+
+  it("distinguishes a catalog outage from a revoked principal without dispatch", async () => {
+    const h = world({ catalogStatus: 500 });
+    const { res, json } = await h.rpc(await personToken(), "tools/list");
+    expect(res.status).toBe(503);
+    expect(res.headers.get("www-authenticate")).toBeNull();
+    expect(res.headers.get("retry-after")).toBe("5");
+    expect(json).toMatchObject({ id: 7, error: { code: -32603 } });
+    expect(JSON.stringify(json)).not.toContain("private upstream");
+    expect(h.exchanges).toHaveLength(0);
   });
 
   it("refuses another org's token at this address", async () => {
@@ -1189,6 +1244,17 @@ describe("the approval waitpoint (ADR 0026)", () => {
     const pending = PendingApproval.parse(r.structuredContent);
     return { agent, pending, id: pending.approval!.id, r };
   }
+
+  it("returns an approval URL that resolves under the configured path", async () => {
+    const base = "https://admetos.si/mcp/workspaces";
+    h = world({ hold: true, publicBase: base });
+    h.catalog[0]!.tools = [{ name: "create_task", effect: "destructive" }];
+    const { agent, pending, id } = await heldCall();
+    expect(pending.approval!.url).toBe(base + "/acme/approvals/" + id);
+    const response = await h.gateway.fetch(new Request(pending.approval!.url, { headers: { authorization: "Bearer " + agent } }));
+    expect(response.status).toBe(200);
+    expect(appCalls()).toHaveLength(0);
+  });
 
   it("holds the exact call, runs it once when approved, and answers the same result after", async () => {
     const { agent, pending, id, r } = await heldCall();
