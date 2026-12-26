@@ -13,7 +13,22 @@ describe("ecosystem", () => {
       docs: "https://docs.operate.to",
       help: "https://help.operate.to",
     });
-    expect(hosts(brand("pipes"))).toBeNull();
+    expect(hosts(brand("overkill"))).toBeNull();
+  });
+  it("keeps the pipes identity and uses Fabric1's published guides and MCP endpoint", async () => {
+    const { quickstart } = await import("../src/ecosystem.js");
+    const app = brand("pipes");
+    expect(app.name).toBe("Fabric1");
+    expect(hosts(app)?.site).toBe("https://fabric1.si");
+    expect(quickstart(app)).toBe("https://docs.admetos.si/pipes/first-project");
+    const one = [{ label: "x", href: "/x" }];
+    const menu = nav(app, one, one);
+    expect(menu.signIn).toBe("/login");
+    expect(menu.docs).toBe("https://docs.admetos.si/pipes");
+    expect(menu.company.find((link) => link.label === "Help center")?.href).toBe(menu.docs);
+    expect(agentInstalls(app)![0]!.command).toBe("claude mcp add --transport http pipes https://fabric1.si/api/mcp");
+    expect(siblings("admetos")).toContain(app);
+    expect(quickstart({ ...app, domain: null })).toBeNull();
   });
   it("keeps the Admetos website, Help and Docs on the public .si domain", async () => {
     const { company, quickstart } = await import("../src/ecosystem.js");
@@ -29,7 +44,7 @@ describe("ecosystem", () => {
   it("points every quickstart at the docs engine's path", async () => {
     const { quickstart } = await import("../src/ecosystem.js");
     expect(quickstart(brand("govern"))).toBe("https://docs.govern.sh/docs/getting-started/quickstart");
-    expect(quickstart(brand("pipes"))).toBeNull();
+    expect(quickstart(brand("overkill"))).toBeNull();
   });
   it("never links a brand whose domain is unconfirmed", () => {
     expect(siblings("operate").every((b) => b.domain)).toBe(true);
@@ -64,7 +79,7 @@ describe("get started with your agent", () => {
     expect(JSON.parse(rows[2]!.command).tools[0].server_url).toBe("https://operate.to/api/mcp");
   });
   it("is absent for a product with no MCP endpoint", () => {
-    expect(agentInstalls(brand("pipes"))).toBeNull();
+    expect(agentInstalls(brand("overkill"))).toBeNull();
   });
 });
 
@@ -113,7 +128,7 @@ describe("seo", async () => {
   it("puts canonicals on the apex and none for an unconfirmed domain", () => {
     expect(seo.canonical(op, "/product/tasks/")).toBe("https://operate.to/product/tasks");
     expect(seo.canonical(op, "/")).toBe("https://operate.to/");
-    expect(seo.canonical(brand("pipes"), "/")).toBeNull();
+    expect(seo.canonical(brand("overkill"), "/")).toBeNull();
   });
   it("cannot be broken out of its script tag", () => {
     const out = seo.jsonLd(seo.faqLd([{ q: "</script><script>alert(1)</script>", a: "no" }]));
