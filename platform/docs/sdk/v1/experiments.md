@@ -230,3 +230,42 @@ owner addresses or the number of durable events.
 - Measure calls at the SDK boundary. The underlying bus still validates,
   sequences and stores events individually. Count reductions alone say
   nothing about sustained bus capacity, user activity or tail latency.
+
+## Follow-up protocol · splitting a physical SQLite record owner
+
+Register a separate maintenance procedure before adding an API. A load group
+changes admission. A storage change must also move durable facts and retire a
+writer. Limit this experiment to dedicated, on-disk SQLite databases on one
+host under rollback journals. Use the documented attached-database transaction.
+Require a stable, unique binding per owner. A routing decision can be stale.
+Every old handle must check that its binding is still active inside each
+transaction, including reads and scheduler work.
+
+1. Start at five records and one root. Insert 4,096 more independent records,
+   including events and caller-scoped evidence. Add two full keys with an
+   identical home, a tombstone, an outstanding notification and a permanent
+   dead letter. Preserve the complete key, value and schedule of every local
+   record, operation and event. Copy only explicitly bounded access metadata
+   to each child. Reject unrecognized rows, active delivery claims, missing
+   indexes, invalid schedules, wrong bindings, unsupported journal or sync
+   modes and an exceeded review limit. Do not process real customer data.
+2. Divide the root and both children. Reconstruct the four leaves solely from
+   the root binding and the confirmed splits in arbitrary order. Independently
+   compare routing with the two high bits of each stable home. Close and reopen
+   files. Require exact row conservation including duplicate-coordinate
+   records, range checks, maintenance history, negative membership markers,
+   replay receipts and retry schedules. Verify a new update on the selected
+   leaf, an interrupted response, a dead letter redrive and a blocked old
+   handle. Fail closed on inconsistent lineages and report the cost in copies.
+3. Terminate a separate writer process after both targets have content inside
+   the open transaction and after commit before a response. Inspect all three
+   files from a fresh process. Before commit there must be only one usable
+   source, after commit two nonoverlapping children and a permanent retirement
+   decision. Under the same review reference a repeated request must find
+   the original result. Competing requests may not replace it.
+4. Keep stale routing, duplicate references, malformed plans, unsupported
+   application state, sibling overlap and missing proof as negative controls.
+   Validate with both Node's SQLite interface and the repository's native
+   SQLite adapter. This is a bounded maintenance exercise. It cannot validate
+   another host, a network filesystem, power loss, replicas or a restored
+   backup allowed to serve without fresh external fencing.
